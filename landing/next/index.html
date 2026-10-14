@@ -48,7 +48,6 @@ img { max-width: 100%; height: auto; }
 a { color: var(--accent-ink); text-underline-offset: 3px; }
 a:hover { text-decoration-thickness: 2px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--r-sm); }
-code, kbd, .mono { font-family: var(--font-mono); font-size: 0.9em; }
 h1, h2, h3 { font-weight: var(--fw-medium); line-height: 1.2; margin: 0; letter-spacing: -0.01em; }
 p { margin: 0; }
 .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--sp-7); }
@@ -56,18 +55,13 @@ p { margin: 0; }
 .skip:focus { left: var(--sp-7); top: var(--sp-7); background: var(--elev); padding: var(--sp-4) var(--sp-6); z-index: 20; }
 
 /* ---- Draft ribbon ---- */
-.draft-bar {
-  background: color-mix(in oklch, var(--sem-attn), transparent 86%);
-  border-bottom: 1px solid color-mix(in oklch, var(--sem-attn), transparent 60%);
-  color: var(--ink); font-size: var(--fs-meta); text-align: center; padding: var(--sp-4) var(--sp-7);
-}
-.draft-bar strong { color: var(--sem-attn); font-weight: var(--fw-strong); letter-spacing: .06em; text-transform: uppercase; font-size: var(--fs-badge); margin-right: var(--sp-3); }
+.draft-bar { justify-content: center; text-align: center; }
 
 /* ---- Nav ---- */
 .nav { position: sticky; top: 0; z-index: 10; background: color-mix(in oklch, var(--bg), transparent 8%); backdrop-filter: blur(10px); border-bottom: 1px solid var(--hair); }
 .nav .wrap { display: flex; align-items: center; gap: var(--sp-7); height: 56px; }
 .brand { display: flex; align-items: center; gap: var(--sp-4); color: var(--ink); text-decoration: none; font-weight: var(--fw-medium); font-size: var(--fs-md); }
-.brand img { width: 26px; height: 26px; border-radius: 6px; }
+.brand img { width: 26px; height: 26px; border-radius: var(--r-sm); }
 .nav-links { display: flex; gap: var(--sp-7); margin-left: auto; }
 .nav-links a { color: var(--ink-2); text-decoration: none; font-size: var(--fs-xs); }
 .nav-links a:hover { color: var(--ink); }
@@ -97,8 +91,8 @@ section { padding: var(--sp-section) 0 0; scroll-margin-top: 64px; }
 .hero .lead { font-size: clamp(var(--fs-sm), 2.2vw, var(--fs-lg)); }
 .hero .ctas { display: flex; flex-wrap: wrap; gap: var(--sp-6); margin-top: var(--sp-10); }
 .hero .products { margin-top: calc(var(--sp-11) * 2); }
-.product .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: var(--sp-4); vertical-align: middle; }
-.d-live { background: var(--sem-live); } .d-add { background: var(--sem-add); } .d-attn { background: var(--sem-attn); }
+.product .o-dot { margin-right: var(--sp-4); }
+.d-live { --d: var(--sem-live); } .d-add { --d: var(--sem-add); } .d-attn { --d: var(--sem-attn); }
 
 /* ---- Platform map ---- */
 .map { margin-top: var(--sp-11); background: var(--panel-2); border: 1px solid var(--hair); border-radius: var(--r-lg); padding: var(--sp-9); }
@@ -131,9 +125,9 @@ section { padding: var(--sp-section) 0 0; scroll-margin-top: 64px; }
 .install { margin-top: var(--sp-9); display: grid; gap: var(--sp-6); }
 .cmd { display: flex; align-items: center; gap: var(--sp-6); background: var(--panel); border: 1px solid var(--hair); border-radius: var(--r-md); padding: var(--sp-5) var(--sp-5) var(--sp-5) var(--sp-7); min-width: 0; }
 .cmd .os { flex: none; width: 92px; color: var(--ink-3); font-size: var(--fs-meta); }
-.cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; color: var(--ink); font-size: var(--fs-xs); padding: var(--sp-2) 0; }
+.cmd code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; color: var(--ink); font-size: var(--fs-xs); padding: var(--sp-2) 0; border: 0; background: none; }
 .cmd code::before { content: "$ "; color: var(--ink-4); }
-.cmd .copy { flex: none; height: 28px; padding: 0 var(--sp-6); }
+.cmd .copy { flex: none; }
 @media (max-width: 560px) { .cmd { flex-wrap: wrap; } .cmd .os { width: 100%; } .cmd code { flex-basis: calc(100% - 80px); } }
 .note { color: var(--ink-3); font-size: var(--fs-meta); margin-top: var(--sp-6); }
 
@@ -151,7 +145,7 @@ figure { margin: 0; }
 .frame img { width: 100%; }
 figcaption { color: var(--ink-3); font-size: var(--fs-meta); margin-top: var(--sp-5); }
 .phones { display: flex; gap: var(--sp-7); justify-content: center; }
-.phones .frame { width: min(240px, 46%); border-radius: 22px; }
+.phones .frame { width: min(240px, 46%); border-radius: var(--r-xl); }
 
 /* ---- Hosting table ---- */
 .tbl { width: 100%; border-collapse: collapse; margin-top: var(--sp-9); font-size: var(--fs-xs); }
@@ -168,7 +162,6 @@ figcaption { color: var(--ink-3); font-size: var(--fs-meta); margin-top: var(--s
 }
 
 /* ---- Pricing teaser ---- */
-.draft-chip { display: inline-flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-5); border-radius: var(--r-pill); background: color-mix(in oklch, var(--sem-attn), transparent 84%); color: var(--sem-attn); font: var(--fw-strong) var(--fs-badge)/1.4 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; }
 .price { font: var(--fw-medium) var(--fs-xl)/1.1 var(--font-mono); color: var(--ink); margin: var(--sp-6) 0 var(--sp-3); }
 .price small { font-size: var(--fs-xs); color: var(--ink-3); font-weight: var(--fw-normal); }
 .specs { color: var(--ink-3); font: var(--fs-meta) var(--font-mono); }
@@ -185,7 +178,7 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="draft-bar" role="note"><strong>Draft</strong>The platform landing, for review. The live site is at <a href="../">orrery.kouji.dev</a>.</div>
+<div class="draft-bar o-banner o-banner--warn o-banner--flat" role="note"><span class="o-banner__body"><strong>Draft</strong> The platform landing, for review. The live site is at <a href="../">orrery.kouji.dev</a>.</span></div>
 
 <header class="nav">
   <div class="wrap">
@@ -218,19 +211,19 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
 
     <div class="grid g3 products">
       <article class="o-card card product">
-        <span class="tag"><span class="dot d-live"></span>Orrery Harness</span>
+        <span class="tag"><span class="o-dot d-live"></span>Orrery Harness</span>
         <h3>The runtime</h3>
         <p>The <code>orrery</code> CLI, the node daemon and the TUI. A harness you customize at every level; the built-in one is only the default assembly.</p>
         <a class="more" href="#harness">Harness →</a>
       </article>
       <article class="o-card card product">
-        <span class="tag"><span class="dot d-add"></span>Orrery ADE</span>
+        <span class="tag"><span class="o-dot d-add"></span>Orrery ADE</span>
         <h3>The desktop app</h3>
         <p>Every agent on one rail: Claude Code, Codex and pi in terminals, harness sessions in a chat, each on its own worktree. What waits on you, in one list.</p>
         <a class="more" href="#ade">ADE →</a>
       </article>
       <article class="o-card card product">
-        <span class="tag"><span class="dot d-attn"></span>Orrery Cloud</span>
+        <span class="tag"><span class="o-dot d-attn"></span>Orrery Cloud</span>
         <h3>The control plane</h3>
         <p>The web app and the phone: your machines, sessions, providers and extensions in one place, and cloud instances when you want a machine that stays on.</p>
         <a class="more" href="#cloud">Cloud →</a>
@@ -519,7 +512,7 @@ footer a:hover { color: var(--ink); text-decoration: underline; }
     <span class="kicker">Pricing</span>
     <h2 class="h2">You pay for instances. Nothing else.</h2>
     <p class="lead">The harness, the ADE, the web app, the phone and pairing your own computers cost nothing. A cloud instance is the provider's price plus a flat fee, billed monthly. Model tokens are yours, on your own provider keys.</p>
-    <p style="margin-top: var(--sp-9)"><span class="draft-chip">Draft · prices not confirmed</span></p>
+    <p style="margin-top: var(--sp-9)"><span class="o-badge o-badge--attn o-badge--mono">Draft · prices not confirmed</span></p>
     <div class="grid g3" style="margin-top: var(--sp-7)">
       <article class="o-card card"><h3>Small</h3><div class="price">€9.99<small> /mo</small></div><div class="specs">2 vCPU · 4 GB · 40 GB · 2 agents at once</div></article>
       <article class="o-card card"><h3>Medium</h3><div class="price">€14.99<small> /mo</small></div><div class="specs">4 vCPU · 8 GB · 80 GB · 3 agents at once</div></article>

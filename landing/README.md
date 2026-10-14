@@ -1,8 +1,8 @@
 # Orrery landing site
 
 Zero-dependency static site implementing the **Orrery Home** + **Changelog**
-designs from the Claude Design handoff. No build step — what's in this folder
-is what ships.
+designs from the Claude Design handoff. The only build step is
+copying the shared design system into `css/` (see "Design system").
 
 | File | Purpose |
 |---|---|
@@ -23,17 +23,15 @@ is what ships.
 
 ## Design system
 
-Every page links `css/tokens.css`, `css/base.css` and `css/components.css`: committed copies of
-`ui/styles/` (`@orrery/styles`, decision 0010), each headed with its source. Pages define no tokens and
+Every page links `css/tokens.css`, `css/base.css` and `css/components.css`: generated copies of
+`ui/styles/` (`@orrery/styles`, decision 0010), each headed with its source. They are not committed:
+Render runs `node scripts/landing-styles.mjs` as its build command, and `landing/css/` is git-ignored.
+Never edit them by hand. Pages define no tokens and
 no buttons/chips/cards of their own, only page layout; use the `.o-*` classes.
 
 ```bash
-node scripts/landing-styles.mjs           # refresh landing/css from ui/styles
-node scripts/landing-styles.mjs --check   # exit 1 when a copy is stale
+node scripts/landing-styles.mjs           # write landing/css from ui/styles (--check is a no-op)
 ```
-
-Run it after any change under `ui/styles/`. The site deploys the folder as-is (no build step), so the
-copy has to be committed.
 
 Brand: Space Grotesk + JetBrains Mono, on the app's own purple `#a855f7` /
 cyan `#22d3ee` tokens. The mark is the epicycle (rosette) shared with the app splash.
@@ -42,6 +40,7 @@ cyan `#22d3ee` tokens. The mark is the epicycle (rosette) shared with the app sp
 
 ```bash
 # from the repo root
+node scripts/landing-styles.mjs   # css/ is generated, not committed
 npx serve landing      # or: python -m http.server -d landing 8080
 ```
 

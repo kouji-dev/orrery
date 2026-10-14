@@ -165,7 +165,9 @@
 .o-dialog {
   position: relative;
   display: flex; flex-direction: column;
-  width: 600px; max-width: calc(100% - 32px); max-height: calc(100% - 48px);
+  /* viewport-relative: inside kouji's overlay the parent is the shrink-wrapped panel host, so a % cap
+     resolved against the dialog's own width and took 32px off every size (md came out 568) */
+  width: 600px; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px);
   background: var(--panel);
   color: var(--ink);
   border: 1px solid var(--hair-2);
@@ -174,6 +176,7 @@
   overflow: hidden;
   animation: o-rise var(--dur-enter) var(--ease);
 }
+.o-scrim > .o-dialog { max-width: calc(100% - 32px); max-height: calc(100% - 48px); } /* framed (canvas, .o-sheet-host): cap to the scrim */
 .o-dialog--sm { width: 480px; }
 .o-dialog--md { width: 600px; }
 .o-dialog--lg { width: 880px; }
@@ -551,11 +554,12 @@
 .o-tree__empty { padding: var(--sp-4) var(--sp-6); color: var(--ink-3); font-size: var(--fs-meta); }
 
 /* ═══ diff ═══ */
-.o-diff { display: flex; flex-direction: column; min-width: 0; background: var(--panel-2); font: var(--fs-code) / var(--lh-code) var(--font-mono); color: var(--ink-2); overflow: auto; }
+.o-diff { display: flex; flex-direction: column; min-width: 0; background: var(--well); font: var(--fs-code) / var(--lh-code) var(--font-mono); color: var(--ink-2); overflow: auto; }
 .o-diff:focus-visible { outline: none; box-shadow: inset var(--ui-ring); }
 .o-diff__file { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-6); background: var(--panel); border-bottom: 1px solid var(--hair); font: var(--fs-meta) / 1.4 var(--font-mono); color: var(--ink); }
 .o-diff__line { display: grid; grid-template-columns: 44px 44px 16px minmax(0, 1fr); min-width: max-content; white-space: pre; }
 .o-diff--split .o-diff__line { grid-template-columns: 44px 16px minmax(0, 1fr) 44px 16px minmax(0, 1fr); }
+.o-diff--nonum .o-diff__line { grid-template-columns: 16px minmax(0, 1fr); }
 .o-diff__num { padding: 0 var(--sp-3); text-align: right; color: var(--ink-4); user-select: none; font-variant-numeric: tabular-nums; }
 .o-diff__sign { text-align: center; color: var(--ink-4); user-select: none; }
 .o-diff__text { padding-right: var(--sp-7); min-width: 0; }
@@ -660,6 +664,63 @@
 .o-consent__rule code { color: var(--ink-2); }
 .o-consent__actions { display: flex; gap: var(--sp-4); flex-wrap: wrap; align-items: center; }
 .o-consent__actions .o-kbd { margin-left: var(--sp-2); }
+
+/* ═══ thread (App-00 Agent-mode conversation = @orrery/chat variant="agent") ═══
+   A turn is a head line (who · hover actions) over a bubble. Tools are .o-tool--row lines with a status dot;
+   edits are a 31 px card with file chips; consent is .o-consent--flat; the composer is .o-composer--thread. */
+.o-turn { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.o-who { display: flex; align-items: center; gap: 7px; min-width: 0; color: var(--ink-3); font: var(--fs-badge) / normal var(--font-ui); }
+.o-who__you { padding: 1px 5px; border-radius: 3px; background: color-mix(in oklch, var(--accent), transparent 88%); color: var(--accent-ink); font: var(--fs-micro) / normal var(--font-mono); }
+.o-who__via { color: var(--ink-4); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.o-who__acts { margin-left: auto; display: flex; align-items: center; gap: 1px; opacity: 0; transition: opacity var(--dur-fast) var(--ease); }
+.o-turn:hover .o-who__acts, .o-turn:focus-within .o-who__acts { opacity: 1; }
+.o-who__act { display: grid; place-items: center; flex: none; width: 17px; height: 17px; padding: 3px; border: 0; border-radius: 4px; background: transparent; color: var(--ink-3); cursor: pointer; }
+.o-who__act:hover { background: var(--panel-3); color: var(--ink); }
+.o-who__act:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+.o-who__act svg { width: 11px; height: 11px; }
+.o-bubble { min-width: 0; padding: 8px 11px; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--panel); color: var(--ink); line-height: 21.7px; overflow-wrap: anywhere; }
+.o-bubble--user { background: var(--panel-2); border-color: var(--hair-2); white-space: pre-wrap; }
+.o-bubble__cursor { margin-left: 1px; color: var(--sem-live); animation: o-blink 1s steps(2) infinite; }
+.o-working .o-bubble { display: flex; align-items: center; gap: var(--sp-4); }
+.o-tool__dot { --d: var(--ink-3); width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--d); box-shadow: 0 0 0 3px color-mix(in oklch, var(--d), transparent 78%); }
+.o-tool__dot[data-state="running"] { --d: var(--sem-live); animation: o-pulse 1.4s ease-in-out infinite; }
+.o-tool__dot[data-state="error"] { --d: var(--sem-del); }
+.o-tool--row[data-open] .o-tool__chev { transform: rotate(180deg); }
+.o-edits { min-width: 0; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--panel); overflow: hidden; }
+.o-edits__head { display: flex; align-items: center; gap: 9px; width: 100%; height: 31px; padding: 7px 10px; border: 0; background: transparent; color: var(--ink-2); font: var(--fs-meta) / normal var(--font-ui); letter-spacing: normal; text-align: left; cursor: pointer; }
+.o-edits__head:hover .o-edits__open { color: var(--accent-ink); }
+.o-edits__head:focus-visible { outline: none; box-shadow: inset var(--ui-ring); }
+.o-edits__head > svg { width: 15px; height: 15px; flex: none; color: var(--accent-ink); }
+.o-edits__title { color: var(--ink); white-space: nowrap; }
+.o-edits__stat { color: var(--ink-4); font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.o-edits__open { margin-left: auto; color: var(--ink-4); font-size: var(--fs-badge); white-space: nowrap; }
+.o-edits__chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: 0 10px 9px; }
+.o-filechip { display: inline-flex; align-items: center; gap: var(--sp-3); height: 22px; padding: 2px 7px; border: 1px solid var(--hair); border-radius: 4px; background: var(--panel-2); color: var(--ink-2); font: var(--fs-badge) / normal var(--font-mono); letter-spacing: normal; white-space: nowrap; cursor: pointer; }
+.o-filechip:hover { border-color: var(--hair-2); color: var(--ink); }
+.o-filechip:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+.o-filechip__stat { color: var(--ink-4); font-variant-numeric: tabular-nums; }
+.o-filechip--more { border-style: dashed; }
+/* consent, flat (App-00): hairline card, bolt + title, `$ command` on --bg, three 29 px answers, no key hints */
+.o-consent--flat { gap: 7px; padding: 9px var(--sp-6); border-color: var(--hair-2); border-radius: var(--r-md); box-shadow: none; }
+.o-consent--flat .o-consent__head { gap: var(--sp-4); color: var(--ink-2); font-size: var(--fs-meta); font-weight: var(--fw-normal); }
+.o-consent--flat .o-consent__head > svg { width: 15px; height: 15px; flex: none; color: var(--sem-attn); }
+.o-consent--flat .o-consent__cmd { padding: var(--sp-3) 9px; background: var(--bg); color: var(--ink-2); font: var(--fs-meta) / normal var(--font-mono); word-break: break-all; }
+.o-consent--flat .o-consent__actions { gap: var(--sp-3); }
+/* composer, thread (App-00): the bar under the textarea — agent chip, model, cost meta, spacer, Stop, Send */
+.o-composer__chip { display: inline-flex; align-items: center; gap: 5px; flex: none; min-width: 0; height: 22px; padding: 0 7px; border: 1px solid var(--hair); border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font: var(--fs-badge) / normal var(--font-ui); letter-spacing: normal; white-space: nowrap; overflow: hidden; }
+button.o-composer__chip { cursor: pointer; }
+button.o-composer__chip:hover { border-color: var(--hair-2); color: var(--ink); }
+button.o-composer__chip:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+.o-composer__chip > svg { width: 11px; height: 11px; flex: none; }
+.o-composer__chip > svg.o-composer__chev { width: 10px; height: 10px; color: var(--ink-4); }
+.o-composer__meta { display: inline-flex; align-items: center; gap: 4px; flex: none; min-width: 0; padding: 2px 6px; border: 1px solid var(--hair); border-radius: 4px; color: var(--ink-3); font: var(--fs-micro) / var(--fs-micro) var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+.o-composer__meta > i { margin: 0 1px; color: var(--ink-4); font-style: normal; }
+.o-composer__spacer { flex: 1 1 0; min-width: 4px; }
+/* phone (PhoneApp-00): the working bar over the composer, and the meta line under it */
+.o-workbar { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-6); border-top: 1px solid var(--hair); background: var(--panel-2); color: var(--ink-3); font-size: var(--fs-meta); }
+.o-workbar__queued { padding: 2px var(--sp-4); border: 1px solid var(--hair); border-radius: var(--r-pill); background: var(--panel); color: var(--ink-2); font: var(--fs-badge) / normal var(--font-mono); white-space: nowrap; }
+.o-composer__foot { display: flex; gap: var(--sp-5); padding: 0 var(--sp-2); color: var(--ink-4); font: 11.5px / normal var(--font-mono); white-space: nowrap; overflow: hidden; }
+.o-composer__foot > .o-composer__also { margin-left: auto; overflow: hidden; text-overflow: ellipsis; }
 
 /* ═══ status bar ═══ */
 .o-status { display: flex; align-items: center; gap: var(--sp-6); height: var(--statusbar-h); padding: 0 var(--sp-6); background: var(--panel); border-top: 1px solid var(--hair); color: var(--ink-3); font: var(--fs-badge) / 1 var(--font-ui); white-space: nowrap; overflow: hidden; min-width: 0; }
@@ -769,7 +830,7 @@
 .o-tool--row .o-tool__head { min-height: 19px; height: 19px; padding: 1px 0; gap: 7px; font: var(--fs-meta) / normal var(--font-ui); letter-spacing: normal; color: var(--ink-3); }
 .o-tool--row .o-tool__head:hover { background: transparent; color: var(--ink); }
 .o-tool--row .o-tool__name { font-family: var(--font-ui); font-weight: var(--fw-normal); color: var(--ink-2); }
-.o-tool--row .o-tool__arg { flex: 0 1 auto; min-width: 0; padding: 0; font: var(--fs-badge) / normal var(--font-mono); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.o-tool--row .o-tool__arg { flex: 0 1 auto; min-width: 0; padding: 0; border: 0; border-radius: 0; background: transparent; font: var(--fs-badge) / normal var(--font-mono); color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .o-tool__meta { flex: none; color: var(--ink-4); font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .o-tool--row .o-tool__chev { width: 11px; height: 11px; color: var(--ink-4); }
 .o-tool--row .o-tool__body { margin: var(--sp-2) 0 var(--sp-3) var(--sp-6); border: 1px solid var(--hair); border-radius: var(--r-sm); }
@@ -820,6 +881,31 @@
 }
 /* on a filled (primary) button the hint takes the button's ink, quieted */
 .o-btn--default .o-kbd > kbd, .o-btn--default .o-kbd__key, .o-btn:not([class*="o-btn--"]) .o-kbd__key { color: inherit; opacity: 0.7; }
+
+/* ═══ choice cards (orr-choices / orr-choice): a radio group drawn as cards (CloudApp-00 Run on, instance size) ═══
+   Row card: icon or dot, title, sub line; selected = accent border on --ui-sel. `.o-choice--card`: the stacked
+   size card on --panel-2 (title row, mono spec, note); selected = accent border + focus ring. */
+.o-choices { display: grid; grid-template-columns: repeat(var(--n, 2), minmax(0, 1fr)); gap: var(--sp-4); min-width: 0; }
+.o-choices--card { gap: var(--sp-5); }
+.o-choice {
+  display: flex; align-items: center; gap: 9px; min-width: 0;
+  padding: 9px var(--sp-5);
+  border: 1px solid var(--hair); border-radius: var(--r-md);
+  background: transparent; color: var(--ink);
+  font: var(--fw-normal) var(--fs-meta) / 1.35 var(--font-ui); letter-spacing: normal; text-align: left;
+  cursor: pointer;
+  transition: border-color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.o-choice:hover { border-color: var(--hair-2); }
+.o-choice[aria-checked="true"] { border-color: var(--accent); background: var(--ui-sel); }
+.o-choice:focus-visible { outline: none; box-shadow: var(--ui-ring); }
+.o-choice:disabled, .o-choice[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+.o-choice__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.o-choice__title { font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.o-choice__sub { font-size: var(--fs-badge); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.o-choice--card { flex-direction: column; align-items: stretch; gap: var(--sp-3); padding: var(--sp-6); background: var(--panel-2); font-size: var(--fs-body); }
+.o-choice--card[aria-checked="true"] { background: var(--panel-2); box-shadow: var(--ui-ring); }
+.o-choice--card .o-choice__sub { white-space: normal; }
 
 /* ═══ overlays scoped to a frame ═══ */
 .o-scrim--local { position: absolute; }

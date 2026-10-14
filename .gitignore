@@ -108,3 +108,6 @@ __pycache__/
 *.pyc
 .stack/
 .stack-*/
+
+# Landing: generated at deploy by scripts/landing-styles.mjs
+landing/css/

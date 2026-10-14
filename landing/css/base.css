@@ -14,6 +14,8 @@ body {
   text-rendering: optimizeLegibility;
 }
 h1, h2, h3, h4, h5, h6, p, figure, blockquote, dl, dd, ul, ol { margin: 0; }
+/* [hidden] always wins: @orrery/ui hides empty heads / feet (.o-dialog__foot, .o-card__foot, …) with it, and a class display would otherwise show them */
+[hidden] { display: none !important; }
 ul[class], ol[class] { padding: 0; list-style: none; }
 h1 { font-size: var(--fs-xl); font-weight: var(--fw-medium); letter-spacing: -0.4px; line-height: 1.2; }
 h2 { font-size: var(--fs-lg); font-weight: var(--fw-medium); line-height: 1.3; }

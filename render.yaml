@@ -16,8 +16,8 @@ services:
   - type: web
     name: orrery-landing
     runtime: static
-    # Pure static — nothing to compile. Keep a no-op so Render is happy.
-    buildCommand: "echo 'orrery-landing: static, no build step'"
+    # Copies the shared design system (ui/styles) into landing/css; that folder is not committed.
+    buildCommand: "node scripts/landing-styles.mjs"
     staticPublishPath: ./landing
     autoDeploy: false
     pullRequestPreviewsEnabled: false
@@ -26,6 +26,8 @@ services:
     buildFilter:
       paths:
         - landing/**
+        - ui/styles/**
+        - scripts/landing-styles.mjs
       ignoredPaths:
         - landing/README.md
 
