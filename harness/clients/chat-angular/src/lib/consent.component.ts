@@ -25,6 +25,7 @@ import {
   signal,
 } from "@angular/core";
 import { KjButtonComponent, KjKbdComponent } from "@kouji-ui/components";
+import { OrrIconComponent } from "@orrery/ui";
 
 import type { ConsentAnswer } from "./connection";
 import { holdsFocus, shown } from "./focus";
@@ -44,17 +45,40 @@ function editable(target: EventTarget | null): boolean {
 @Component({
   selector: "orrery-consent",
   standalone: true,
-  imports: [KjButtonComponent, KjKbdComponent],
+  imports: [KjButtonComponent, KjKbdComponent, OrrIconComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     role: "region",
     "aria-label": "Permission request",
     "[attr.data-prompt]": "item().prompt.id",
     "[attr.aria-busy]": "item().answering",
+    "[class.o-consent]": "flat()",
+    "[class.o-consent--flat]": "flat()",
     tabindex: "-1",
     "(document:keydown)": "onKey($event)",
   },
   template: `
+    @if (flat()) {
+      <!-- App-00: the flat card — bolt, title, $ command, three answers; the keys still work -->
+      <div class="o-consent__head">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 3L5 14h6l-1 7 8-11h-6l1-7z" /></svg>
+        <span class="title">{{ item().title }}</span>
+        @if (secondsLeft() !== null) {
+          <span class="o-consent__age">{{ secondsLeft() }} s left</span>
+        } @else if (item().queued > 0) {
+          <span class="o-consent__age">+{{ item().queued }} queued</span>
+        }
+      </div>
+      <code class="o-consent__cmd">$ {{ item().cmd }}</code>
+      <div class="o-consent__actions">
+        <kj-button kjVariant="default" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'allow-once'" (click)="choose('allow-once')"><orr-icon name="check" [size]="15" />Allow once</kj-button>
+        <kj-button kjVariant="outline" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'allow-always'" (click)="choose('allow-always')">{{ alwaysLabel() }}</kj-button>
+        <kj-button kjVariant="outline" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'deny'" (click)="choose('deny')"><orr-icon name="x" [size]="15" />Deny</kj-button>
+      </div>
+      @if (item().answering) {
+        <div class="wait" role="status">answered · waiting for the session to settle it</div>
+      }
+    } @else {
     <div class="head">
       <span class="pulse" aria-hidden="true"></span>
       <span class="title">{{ item().title }}</span>
@@ -76,9 +100,9 @@ function editable(target: EventTarget | null): boolean {
         }
       </div>
       <div class="actions">
-        <kj-button kjVariant="default" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'allow-once'" (click)="choose('allow-once')">Allow once</kj-button>
+        <kj-button kjVariant="default" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'allow-once'" (click)="choose('allow-once')"><orr-icon name="check" [size]="15" />Allow once</kj-button>
         <kj-button kjVariant="outline" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'allow-always'" (click)="choose('allow-always')">{{ alwaysLabel() }}</kj-button>
-        <kj-button kjVariant="destructive" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'deny'" (click)="choose('deny')">Deny</kj-button>
+        <kj-button kjVariant="destructive" kjSize="sm" [kjDisabled]="item().answering" [kjLoading]="item().answering && chosen() === 'deny'" (click)="choose('deny')"><orr-icon name="x" [size]="15" />Deny</kj-button>
         @if (keys()) {
           <span class="keys" aria-label="Keys: Y allow once, A always, N deny">
             <kj-kbd kjSize="sm">Y</kj-kbd><kj-kbd kjSize="sm">A</kj-kbd><kj-kbd kjSize="sm">N</kj-kbd>
@@ -89,10 +113,13 @@ function editable(target: EventTarget | null): boolean {
         <div class="wait" role="status">answered · waiting for the session to settle it</div>
       }
     </div>
+    }
   `,
   styles: [
     `
-      :host { display: block; outline: none; border: 1px solid color-mix(in oklch, var(--sem-attn), transparent 55%); border-radius: var(--r-md); background: var(--panel); overflow: hidden; container-type: inline-size; }
+      :host(.o-consent--flat) { display: flex; outline: none; }
+      :host(.o-consent--flat) .title { color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      :host(:not(.o-consent--flat)) { display: block; outline: none; border: 1px solid color-mix(in oklch, var(--sem-attn), transparent 55%); border-radius: var(--r-md); background: var(--panel); overflow: hidden; container-type: inline-size; }
       .head { display: flex; align-items: center; gap: 9px; padding: 8px 12px; background: color-mix(in oklch, var(--sem-attn), transparent 88%); border-bottom: 1px solid color-mix(in oklch, var(--sem-attn), transparent 70%); }
       .pulse { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; background: var(--sem-attn); animation: oc-pulse 1.1s ease-in-out infinite; }
       .title { font-size: 13px; font-weight: 500; }
@@ -120,8 +147,10 @@ export class OrreryConsentComponent {
   readonly item = input.required<ConsentItem>();
   /** Whether the keys answer this card: only the first pending prompt's card listens. */
   readonly keys = input(true, { transform: booleanAttribute });
-  /** The "Always" button's words: the scope the host would remember it for. */
-  readonly alwaysLabel = input("Always");
+  /** The "Always" button's words: "Always allow" in the ADE and on the web, "Always" on the phone. */
+  readonly alwaysLabel = input("Always allow");
+  /** The flat card of Agent mode (App-00): no attention head, no key hints. */
+  readonly flat = input(false, { transform: booleanAttribute });
   readonly answer = output<{ prompt: string; answer: ConsentAnswer }>();
 
   protected readonly chosen = signal<ConsentAnswer | null>(null);

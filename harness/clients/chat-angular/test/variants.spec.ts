@@ -1,0 +1,216 @@
+/**
+ * The chat's three looks on one session: Agent mode (App-00: head lines, one row per tool call, the
+ * edits card with file chips, the flat consent card, the composer bar), the Cloud session
+ * (CloudApp-00: the lg input and Send) and the phone (PhoneApp-00: `/` Commands, "Steer the agent…",
+ * the working bar). Plus what every look shares: the per-message actions and "open changes →".
+ */
+
+import { Component, signal } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import type { Frame } from "@orrery/client";
+
+import { type ChatState, type ChatVariant, FixtureConnection, type MessageAction, OrreryChatComponent, changedFiles } from "../src/public-api";
+import { MARK, settle } from "./fixtures";
+import { apiRefactor } from "./script";
+
+@Component({
+  standalone: true,
+  imports: [OrreryChatComponent],
+  template: `
+    <orrery-chat
+      [connection]="connection()"
+      [variant]="variant()"
+      [changesView]="changesView()"
+      alsoIn="narut-desktop"
+      address="cloud-orrery-1/api-refactor"
+      (ready)="state.set($event)"
+      (openChanges)="opened.push($event)"
+      (messageAction)="actions.push($event)"
+      (commandsRequest)="commands.push($event)"
+    />
+  `,
+})
+class Host {
+  readonly connection = signal<FixtureConnection | null>(null);
+  readonly variant = signal<ChatVariant | null>(null);
+  readonly changesView = signal(false);
+  readonly state = signal<ChatState | null>(null);
+  readonly opened: (string | null)[] = [];
+  readonly actions: MessageAction[] = [];
+  readonly commands: { commands: { name: string; summary: string }[]; pick: (name: string) => void }[] = [];
+}
+
+async function mount(variant: ChatVariant, opts: { changesView?: boolean; frames?: Frame[] } = {}) {
+  const conn = new FixtureConnection(opts.frames ?? apiRefactor(MARK).frames);
+  const fixture = TestBed.createComponent(Host);
+  fixture.componentInstance.connection.set(conn);
+  fixture.componentInstance.variant.set(variant);
+  fixture.componentInstance.changesView.set(opts.changesView ?? false);
+  document.body.appendChild(fixture.nativeElement as HTMLElement);
+  fixture.detectChanges();
+  await settle();
+  fixture.detectChanges();
+  const el = fixture.nativeElement as HTMLElement;
+  const refresh = async () => {
+    await settle();
+    fixture.detectChanges();
+  };
+  return { fixture, el, conn, host: fixture.componentInstance, refresh };
+}
+
+afterEach(() => {
+  TestBed.resetTestingModule();
+  document.body.innerHTML = "";
+});
+
+describe("orrery-chat variant=agent (App-00)", () => {
+  it("draws a head line per message, a 19 px row per tool call, the edits card with chips, the flat consent", async () => {
+    const { el } = await mount("agent");
+    // user: the `you` chip, its actions (Copy, Edit and resend), the bubble on panel-2
+    const user = el.querySelector('[data-kind="user"]')!;
+    expect(user.querySelector(".o-who__you")!.textContent).toBe("you");
+    expect([...user.querySelectorAll(".o-who__act")].map((b) => b.getAttribute("aria-label"))).toEqual(["Copy", "Edit and resend"]);
+    expect(user.querySelector(".o-bubble--user")).not.toBeNull();
+    // agent: Copy and Retry
+    expect([...el.querySelectorAll('[data-kind="asst"] .o-who__act')].map((b) => b.getAttribute("aria-label"))).toEqual(["Copy", "Retry"]);
+    // tools: no card, one .o-tool--row per call with dot, name, arg, meta, chevron
+    expect(el.querySelector('[data-kind="tools"] .card')).toBeNull();
+    const rows = [...el.querySelectorAll('[data-kind="tools"] .o-tool--row')];
+    expect(rows.length).toBeGreaterThanOrEqual(2);
+    expect(rows[0]!.querySelector(".o-tool__dot")).not.toBeNull();
+    expect(rows[0]!.querySelector(".o-tool__chev")).not.toBeNull();
+    // edits: the 31 px head, + / − stat, "open changes →", a chip per file (basename, +a −d), show all N
+    const edits = el.querySelector('[data-kind="edits"] .o-edits')!;
+    expect(edits.querySelector(".o-edits__title")!.textContent).toBe("edited 2 files");
+    expect(edits.querySelector(".o-edits__stat")!.textContent).toMatch(/^\+\d+ −\d+$/);
+    expect(edits.querySelector(".o-edits__open")!.textContent).toBe("open changes →");
+    const chips = [...edits.querySelectorAll(".o-filechip:not(.o-filechip--more)")];
+    expect(chips.map((c) => c.getAttribute("title"))).toEqual(["api/routes/users.rs", "api/routes.rs"]);
+    expect(chips[0]!.textContent).toMatch(/^users\.rs\+\d+/);
+    expect(edits.querySelector(".o-filechip--more")!.textContent).toBe("show all 2");
+    // consent: flat, "Always allow", no key hints
+    const consent = el.querySelector("orrery-consent")!;
+    expect(consent.classList.contains("o-consent--flat")).toBe(true);
+    expect([...consent.querySelectorAll("kj-button")].map((b) => b.textContent!.trim())).toEqual(["Allow once", "Always allow", "Deny"]);
+    expect(consent.querySelector("kbd")).toBeNull();
+    expect(consent.querySelector(".o-consent__cmd")!.textContent).toMatch(/^\$ /);
+  });
+
+  it("the composer: textarea over the bar — agent chip, model (runs /model), tok · $ · ctx, Stop, Send", async () => {
+    const { el, conn, refresh } = await mount("agent");
+    const comp = el.querySelector("kj-prompt-input.o-composer--thread")!;
+    const chips = [...comp.querySelectorAll(".o-composer__chip")];
+    expect(chips[0]!.getAttribute("title")).toBe("the agent behind this session");
+    expect(chips[1]!.tagName).toBe("BUTTON");
+    expect(chips[1]!.getAttribute("title")).toBe("Model for the next turn");
+    expect(chips[1]!.textContent).toContain("claude · sonnet-4.6");
+    expect(comp.querySelector(".o-composer__meta")!.textContent).toBe("41.2k tok·$0.38·ctx 31%");
+    expect([...comp.querySelectorAll(".bar kj-button")].map((b) => b.textContent!.trim())).toEqual(["Stop", "Send"]);
+    // The model chip types /model: the host's picker opens (the session is live, so it queues).
+    (chips[1] as HTMLButtonElement).click();
+    await refresh();
+    const sent = conn.sent.filter((x) => x.t === "submit");
+    const queued = [...el.querySelectorAll(".queue li")].map((l) => l.textContent);
+    expect(sent.length > 0 ? sent.some((x) => x.t === "submit" && x.text === "/model") : queued.some((q) => q!.includes("/model"))).toBe(true);
+  });
+
+  it("an edits card folds its orr-diff open in the thread, or asks the host's changes view", async () => {
+    const plain = await mount("agent");
+    (plain.el.querySelector(".o-edits__head") as HTMLButtonElement).click();
+    await plain.refresh();
+    expect(plain.el.querySelectorAll(".o-edits__diff orr-diff").length).toBe(2);
+    expect(plain.host.opened).toEqual([]);
+    TestBed.resetTestingModule();
+
+    const view = await mount("agent", { changesView: true });
+    (view.el.querySelector(".o-edits__head") as HTMLButtonElement).click();
+    (view.el.querySelectorAll(".o-filechip")[1] as HTMLButtonElement).click();
+    (view.el.querySelector(".o-filechip--more") as HTMLButtonElement).click();
+    await view.refresh();
+    expect(view.host.opened).toEqual([null, "api/routes.rs", null]);
+    expect(view.el.querySelector(".o-edits__diff")).toBeNull();
+  });
+});
+
+describe("per-message actions", () => {
+  it("Copy copies, Edit and resend puts the text back in the composer, Retry sends the turn's message again", async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    const { el, host, conn, refresh } = await mount("session");
+    const userText = el.querySelector('[data-kind="user"] .bubble')!.textContent!;
+    const act = (kind: string, label: string) => el.querySelector<HTMLButtonElement>(`[data-kind="${kind}"] .o-who__act[aria-label="${label}"]`)!;
+    act("user", "Copy").click();
+    expect(writeText).toHaveBeenCalledWith(userText);
+    act("user", "Edit and resend").click();
+    await refresh();
+    expect(el.querySelector<HTMLTextAreaElement>(".dockwrap textarea")!.value).toBe(userText);
+    act("asst", "Retry").click();
+    await refresh();
+    const resent = conn.sent.some((x) => x.t === "submit" && x.text === userText) || [...el.querySelectorAll(".queue li")].some((l) => l.textContent!.includes(userText));
+    expect(resent).toBe(true);
+    expect(host.actions.map((a) => a.action)).toEqual(["copy", "edit", "retry"]);
+    expect(host.actions.every((a) => a.turn.length > 0 && a.text === userText)).toBe(true);
+  });
+});
+
+describe("orrery-chat variant=session (CloudApp-00)", () => {
+  it("draws the lg input with a Send button, the footer line, the consent card with keys", async () => {
+    const { el } = await mount("session");
+    const comp = el.querySelector("kj-prompt-input.o-composer--row")!;
+    expect([...comp.querySelectorAll("kj-button")].map((b) => b.textContent!.trim())).toEqual(["Send"]);
+    expect(el.querySelector(".footer")!.textContent).toContain("41.2k tok · $0.38 · ctx 31%");
+    const consent = el.querySelector("orrery-consent")!;
+    expect(consent.classList.contains("o-consent--flat")).toBe(false);
+    expect([...consent.querySelectorAll("kj-button")].map((b) => b.textContent!.trim())).toEqual(["Allow once", "Always allow", "Deny"]);
+  });
+});
+
+describe("orrery-chat variant=phone (PhoneApp-00)", () => {
+  it("draws `/` Commands, the tap input, Send, the working bar with Stop and the meta line", async () => {
+    const { el, conn, refresh } = await mount("phone");
+    const comp = el.querySelector("kj-prompt-input.o-composer--tap")!;
+    expect(comp.querySelector(".o-composer__lead")!.textContent!.trim()).toBe("/");
+    expect(comp.querySelector(".o-composer__send")!.getAttribute("aria-label") ?? comp.querySelector(".o-composer__send button")!.getAttribute("aria-label")).toBe("Send");
+    const bar = el.querySelector(".o-workbar")!;
+    expect(bar.textContent).toContain("The agent is working");
+    expect(bar.querySelector("kj-button")!.textContent!.trim()).toBe("Stop");
+    expect(el.querySelector(".o-composer__foot")!.textContent).toBe("ctx 31%41.2k tok$0.38also in narut-desktop");
+    expect(el.querySelector(".footer")).toBeNull();
+    // the consent card keeps "Always" on the phone
+    expect([...el.querySelectorAll("orrery-consent kj-button")].map((b) => b.textContent!.trim())).toContain("Always");
+    (bar.querySelector("kj-button button") as HTMLButtonElement | null)?.click();
+    await refresh();
+    expect(conn.sent.some((x) => x.t === "cancel")).toBe(true);
+  });
+
+  it("the host's placeholder wins; with none the phone says Steer the agent…", async () => {
+    const { el } = await mount("phone", { frames: [{ seq: 1, type: "RUN_STARTED", threadId: "s", runId: "t1" } as Frame] });
+    expect(el.querySelector(".dockwrap textarea")!.getAttribute("placeholder")).toBe("Steer the agent…");
+    expect(el.querySelector(".o-workbar")).not.toBeNull();
+  });
+
+  it("the `/` button asks the host for the commands sheet; a pick goes into the composer", async () => {
+    const { el, host, refresh } = await mount("phone");
+    (el.querySelector(".o-composer__lead button") as HTMLButtonElement).click();
+    await refresh();
+    expect(host.commands).toHaveLength(1);
+    expect(host.commands[0]!.commands[0]).toEqual({ name: "/model", summary: "pick a model" });
+    host.commands[0]!.pick("/model");
+    await refresh();
+    expect(el.querySelector<HTMLTextAreaElement>(".dockwrap textarea")!.value).toBe("/model ");
+  });
+});
+
+describe("changedFiles", () => {
+  it("lists the session's changed files with their diff lines, for the changes view", async () => {
+    const { host } = await mount("session");
+    const files = changedFiles(host.state()!.state());
+    expect(files.map((f) => f.path)).toEqual(["api/routes/users.rs", "api/routes.rs"]);
+    expect(files[0]!.lines[0]!.t).toBe("hunk");
+    expect(files[0]!.lines.some((l) => l.t === "add" && typeof l.b === "number")).toBe(true);
+    expect(files.every((f) => f.status === "A" || f.status === "M")).toBe(true);
+    expect(host.state()!.changes().map((f) => f.path)).toEqual(files.map((f) => f.path));
+  });
+});

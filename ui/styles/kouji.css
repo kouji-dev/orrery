@@ -951,3 +951,39 @@ kj-select { display: block; min-width: 0; }
 .kj-alert__title { color: var(--ink); font-weight: var(--fw-medium); }
 .kj-progress-bar { --kj-progress-bar-track: var(--panel-3); --kj-progress-bar-fill: var(--ui-meter); --kj-progress-bar-radius: var(--r-pill); }
 .kj-avatar { --kj-avatar-bg: var(--panel-3); --kj-avatar-fg: var(--ink); font-family: var(--font-ui); font-weight: var(--fw-medium); }
+
+/* ─── prompt input = the design's composers (opt-in by class on <kj-prompt-input>) ─────────────────────────────
+   kouji's round send is hidden: each composer draws its own Send (and Stop) in the [kjPromptAttachments] slot,
+   which sits inside kouji's form, so a type="submit" button there sends.
+   .o-composer--thread (App-00): one hairline box, the 36 px textarea over the tool bar; Stop / Send 27 px.
+   .o-composer--row (CloudApp-00): the lg input and Send on one row.
+   .o-composer--tap (PhoneApp-00): `/` Commands · the 44 px input · Send, in that order. */
+.kj-prompt-host.o-composer--thread, .kj-prompt-host.o-composer--row, .kj-prompt-host.o-composer--tap { display: block; min-width: 0; }
+:is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__btn { display: none; }
+:is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__textarea { color: var(--ink); font-family: var(--font-ui); letter-spacing: normal; }
+:is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__textarea::placeholder { color: var(--ink-4); }
+:is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__slash { background: var(--elev); border-color: var(--hair-2); border-radius: var(--r-md); box-shadow: var(--shadow); }
+:is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__slash-item.is-active,
+:is(.o-composer--thread, .o-composer--row, .o-composer--tap) .kj-prompt__slash-item:hover { background: var(--elev-hover); color: var(--ink); }
+.o-composer--thread .kj-prompt { flex-direction: column; align-items: stretch; gap: 0; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--panel-2); }
+.o-composer--thread .kj-prompt:focus-within { border-color: var(--accent); }
+.o-composer--thread .kj-prompt__textarea { min-height: 36px; max-height: 180px; padding: 9px var(--sp-6) var(--sp-2); font-size: var(--fs-body); line-height: 21px; }
+.o-composer--thread .kj-prompt__actions { padding: var(--sp-2) var(--sp-4) var(--sp-3); gap: 7px; min-width: 0; }
+.o-composer--thread .kj-prompt__attachments { display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0; }
+.o-composer--thread .kj-button { --kj-button-height: 27px; --kj-button-padding-x: var(--sp-5); --kj-button-gap: 7px; flex: none; }
+.o-composer--row .kj-prompt { align-items: center; gap: var(--sp-4); padding: 0; border: 0; border-radius: 0; background: transparent; }
+.o-composer--row .kj-prompt__textarea { min-height: var(--ctl-h-lg); padding: 7px var(--sp-5); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--panel-2); font-size: var(--fs-body); line-height: 18px; }
+.o-composer--row .kj-prompt__textarea:hover { border-color: var(--hair-2); }
+.o-composer--row .kj-prompt__textarea:focus { border-color: var(--ui-focus); box-shadow: var(--ui-ring); }
+.o-composer--row .kj-prompt__actions, .o-composer--row .kj-prompt__attachments { display: flex; align-items: center; gap: var(--sp-4); }
+.o-composer--tap .kj-prompt { align-items: center; gap: var(--sp-3); padding: 0; border: 0; border-radius: 0; background: transparent; }
+.o-composer--tap .kj-prompt__actions, .o-composer--tap .kj-prompt__attachments { display: contents; }
+.o-composer--tap .kj-prompt__textarea { order: 0; min-width: 0; min-height: var(--tap); padding: 11px var(--sp-6); border: 1px solid var(--hair); border-radius: var(--r-sm); background: var(--panel-2); font-size: var(--fs-phone); line-height: 20px; }
+.o-composer--tap .kj-prompt__textarea:focus { border-color: var(--ui-focus); box-shadow: var(--ui-ring); }
+.o-composer--tap .o-composer__lead { order: -1; }
+.o-composer--tap .o-composer__send { order: 1; }
+.o-composer--tap .kj-button { --kj-button-height: var(--tap); flex: none; }
+.o-composer--tap .kj-button[data-size="icon"] { width: var(--tap); --kj-button-padding-x: 0; --kj-button-padding-y: 0; justify-content: center; }
+/* Stop in red ink (App-00 composer, PhoneApp-00 working bar); consent answers 29 px (App-00) */
+.kj-button.o-stop, .kj-button.o-stop:hover:not([aria-disabled="true"]) { --kj-button-fg: var(--sem-del); }
+.o-consent--flat .kj-button { --kj-button-height: 29px; --kj-button-padding-x: var(--sp-5); --kj-button-gap: 7px; }

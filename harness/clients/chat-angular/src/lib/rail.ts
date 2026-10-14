@@ -7,8 +7,9 @@
 
 import type { StoreState } from "@orrery/client";
 import { from, session } from "@orrery/cells";
+import type { DiffLine, ReviewFile } from "@orrery/ui";
 
-import { statusNode } from "./transcript";
+import { diffOf, statusNode } from "./transcript";
 
 export interface TodoRow {
   label: string;
@@ -176,4 +177,26 @@ export function rail(state: StoreState, opts: RailOptions = {}): RailModel {
     model: f?.model ?? null,
     live: state.live !== null,
   };
+}
+
+/**
+ * The session's changed files with their diffs, for a changes view (`orr-changes-panel`, App-00 /
+ * CloudApp-00 "open changes →"): the same set the rail lists (the live stream when the session has
+ * one, else the transcript's diffs), each with every hunk the transcript holds for it, in order.
+ * A file only the stream knows (changed by a command) has no lines: the view says so.
+ */
+export function changedFiles(state: StoreState): ReviewFile[] {
+  const lines = new Map<string, DiffLine[]>();
+  const added = new Set<string>();
+  for (const t of state.turns) {
+    for (const s of t.surfaces) {
+      const k = s.kind;
+      if (k.t !== "diff") continue;
+      const hunks = k.hunks ?? [];
+      if (!lines.has(k.path) && hunks.length > 0 && hunks.every((h) => h.old_start === 0 && h.old_lines === 0)) added.add(k.path);
+      lines.set(k.path, [...(lines.get(k.path) ?? []), ...diffOf(k.path, hunks).file.lines]);
+    }
+  }
+  const status = (kind: ChangeRow["kind"], path: string): string => (kind === "added" || added.has(path) ? "A" : kind === "deleted" ? "D" : "M");
+  return rail(state).changes.map((c) => ({ path: c.path, status: status(c.kind, c.path), add: c.add, del: c.del, lines: lines.get(c.path) ?? [] }));
 }

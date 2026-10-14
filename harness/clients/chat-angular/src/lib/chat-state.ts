@@ -9,9 +9,10 @@ import { type Signal, computed, signal } from "@angular/core";
 import { type Frame, type StoreState, SurfaceStore } from "@orrery/client";
 import { session } from "@orrery/cells";
 import type { AnimDef, UiDoc } from "@orrery/protocol";
+import type { ReviewFile } from "@orrery/ui";
 
 import { type ChatConnection, type ConsentAnswer, refusalOf } from "./connection";
-import { type RailModel, rail } from "./rail";
+import { type RailModel, changedFiles, rail } from "./rail";
 import { type TranscriptItem, pendingPrompts, statusNode, steerable, transcript } from "./transcript";
 
 /** A message typed while a run that does not take input is in flight. */
@@ -67,6 +68,10 @@ export class ChatState {
     }),
   );
   readonly rail: Signal<RailModel> = computed(() => rail(this._state(), { setup: this._setup() }));
+  /** The changed files with their diffs, for a changes view (`orr-changes-panel`). */
+  readonly changes: Signal<ReviewFile[]> = computed(() => changedFiles(this._state()));
+  /** Fold keys a person toggled (an App-00 tool row's is `<card key>#<row id>`). */
+  readonly toggled: Signal<ReadonlySet<string>> = this._toggled.asReadonly();
   /**
    * A container session's setup (decision 0046 §3), folded from its
    * `orrery.session.setup` events: the store does not keep them. Visible from

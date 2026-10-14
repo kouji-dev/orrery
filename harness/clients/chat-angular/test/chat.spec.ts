@@ -68,14 +68,20 @@ describe("orrery-chat", () => {
     expect(el.querySelector('orrery-ui-node[data-el="update"]')!.textContent).toContain("orrery 0.25.0 available");
   });
 
-  it("opens a fold on click and shows the diff", async () => {
+  it("opens a fold on click and shows the diff with orr-diff (gutter, sign, syntax)", async () => {
     const { el, refresh } = await mount(new FixtureConnection(apiRefactor().frames));
     expect(el.querySelector(".diff")).toBeNull();
     (el.querySelector('[data-kind="edits"] .card-head') as HTMLButtonElement).click();
     await refresh();
-    const rows = [...el.querySelectorAll('[data-kind="edits"] .dl')];
-    expect(rows.some((r) => r.getAttribute("data-kind") === "add" && r.textContent!.includes("merge(users::routes())"))).toBe(true);
-    expect(rows.some((r) => r.getAttribute("data-kind") === "remove")).toBe(true);
+    const diffs = [...el.querySelectorAll('[data-kind="edits"] orr-diff')];
+    expect(diffs.map((d) => d.querySelector(".o-diff__file span")!.textContent!.trim())).toEqual(["api/routes/users.rs", "api/routes.rs"]);
+    const add = [...el.querySelectorAll('[data-kind="edits"] .o-diff__line--add')];
+    expect(add.some((r) => r.textContent!.includes("merge(users::routes())"))).toBe(true);
+    expect(add[0]!.querySelector(".o-diff__sign")!.textContent).toBe("+");
+    expect(el.querySelector('[data-kind="edits"] .o-diff__line--del')).not.toBeNull();
+    // .rs is highlighted: the diff carries the syntax class and token spans
+    expect(diffs[0]!.classList.contains("o-diff--syn")).toBe(true);
+    expect(diffs[0]!.querySelector('[class^="tk-"]')).not.toBeNull();
   });
 
   it("answers consent from the card, waits, and shows it settled once the session says so", async () => {
@@ -288,12 +294,15 @@ describe("orrery-chat [banner]=false (the host draws the header)", () => {
     expect(head.stateLabel).toBe("needs you");
   });
 
-  it("moves Stop to the footer while a turn runs", async () => {
+  it("draws Agent mode (App-00): Stop in red ink left of Send in the composer bar while a turn runs", async () => {
     const s = new Script().anim(MARK);
     s.started("turn-1").ev({ type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" });
     const { fixture, el } = await mountHeadless(new FixtureConnection(s.frames));
     expect(el.querySelector(".banner")).toBeNull();
-    expect([...el.querySelectorAll(".footer kj-button")].some((b) => b.textContent!.includes("Stop"))).toBe(true);
+    expect(el.querySelector("orrery-chat")!.getAttribute("data-variant")).toBe("agent");
+    const bar = [...el.querySelectorAll("kj-prompt-input.o-composer--thread .bar kj-button")];
+    expect(bar.map((b) => b.textContent!.trim())).toEqual(["Stop", "Send"]);
+    expect(bar[0]!.classList.contains("o-stop")).toBe(true);
     expect(chatHead(fixture.componentInstance.state()!).live).toBe(true);
   });
 });

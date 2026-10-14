@@ -49,10 +49,12 @@ describe("chat theme", () => {
     }
   });
 
-  it("puts code on --well, never a ground derived from black", () => {
+  it("puts code on --well (diffs are orr-diff, whose .o-diff ground is --well), never a ground derived from black", () => {
     const item = readFileSync(join(LIB, "transcript-item.component.ts"), "utf8");
-    expect(item).toContain("var(--well)");
+    expect(item).toContain("<orr-diff");
     expect(item).not.toMatch(/black \d+%/);
+    const shared = readFileSync(join(LIB, "../../../../../ui/styles/components.css"), "utf8");
+    expect(shared).toMatch(/\.o-diff \{[^}]*background: var\(--well\)/);
   });
 });
 

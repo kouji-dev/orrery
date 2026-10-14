@@ -14,6 +14,7 @@
 import type { PromptView, StoreState, SurfaceView, TurnView } from "@orrery/client";
 import { from } from "@orrery/cells";
 import type { DiffLineKind, Hunk, Surface, TurnMeta, UiDoc } from "@orrery/protocol";
+import type { DiffLine } from "@orrery/ui";
 
 /** A tool row: `● test  pnpm vitest run api/  running`. */
 export interface ToolRow {
@@ -32,6 +33,8 @@ export interface FileChange {
   name: string;
   add: number;
   del: number;
+  /** The edit as `orr-diff` lines: hunk heads, then add (new number), del (old number), ctx (both). */
+  lines: DiffLine[];
 }
 
 export interface DiffRow {
@@ -46,8 +49,8 @@ export type Tone = "ok" | "err" | "warn" | "muted" | "live";
 
 export type TranscriptItem =
   | { kind: "meta"; key: string; text: string }
-  | { kind: "user"; key: string; text: string; via: string | null; steer: boolean }
-  | { kind: "asst"; key: string; markdown: string; streaming: boolean; cancelled: boolean }
+  | { kind: "user"; key: string; turn: string; text: string; via: string | null; steer: boolean }
+  | { kind: "asst"; key: string; turn: string; markdown: string; streaming: boolean; cancelled: boolean }
   | { kind: "reason"; key: string; label: string; text: string; open: boolean; streaming: boolean }
   | { kind: "tools"; key: string; title: string; meta: string; rows: ToolRow[]; open: boolean }
   | { kind: "edits"; key: string; title: string; add: number; del: number; files: FileChange[]; diff: DiffRow[]; open: boolean }
@@ -131,31 +134,37 @@ function toolRow(s: SurfaceView): ToolRow {
   return { id: s.id, glyph, tone, label: name, cmd: from.mainArg(k.title ?? "", raw), meta, running, result };
 }
 
-function diffOf(path: string, hunks: Hunk[]): { file: FileChange; rows: DiffRow[] } {
+export function diffOf(path: string, hunks: Hunk[]): { file: FileChange; rows: DiffRow[] } {
   let add = 0;
   let del = 0;
   const rows: DiffRow[] = [];
+  const lines: DiffLine[] = [];
   for (const h of hunks) {
-    rows.push({ n: "", sign: "@", kind: "hunk", text: `@@ -${h.old_start},${h.old_lines} +${h.new_start},${h.new_lines} @@` });
+    const head = `@@ -${h.old_start},${h.old_lines} +${h.new_start},${h.new_lines} @@`;
+    rows.push({ n: "", sign: "@", kind: "hunk", text: head });
+    lines.push({ t: "hunk", text: head });
     let o = h.old_start;
     let n = h.new_start;
     for (const l of h.lines ?? []) {
       if (l.kind === "add") {
         add += 1;
         rows.push({ n: String(n), sign: "+", kind: "add", text: l.text });
+        lines.push({ t: "add", b: n, text: l.text });
         n += 1;
       } else if (l.kind === "remove") {
         del += 1;
         rows.push({ n: String(o), sign: "-", kind: "remove", text: l.text });
+        lines.push({ t: "del", a: o, text: l.text });
         o += 1;
       } else {
         rows.push({ n: String(n), sign: " ", kind: "context", text: l.text });
+        lines.push({ t: "ctx", a: o, b: n, text: l.text });
         o += 1;
         n += 1;
       }
     }
   }
-  return { file: { name: path, add, del }, rows };
+  return { file: { name: path, add, del, lines }, rows };
 }
 
 /** Whether a fold starts open: a running tool card does, everything else starts closed. */
@@ -186,7 +195,7 @@ function workingText(state: StoreState, local: TranscriptLocal): { text: string;
 
 function turnItems(tv: TurnView, meta: TurnMeta | undefined, state: StoreState, local: TranscriptLocal, pending: PromptView[], out: TranscriptItem[]): void {
   const echo = meta?.echo ?? local.echoes.get(tv.id) ?? null;
-  if (echo != null) out.push({ kind: "user", key: `${tv.id}:user`, text: echo, via: null, steer: false });
+  if (echo != null) out.push({ kind: "user", key: `${tv.id}:user`, turn: tv.id, text: echo, via: null, steer: false });
   else if (tv.id === "(detached)") out.push({ kind: "meta", key: `${tv.id}:meta`, text: "earlier in this session" });
 
   const r = tv.reasoning;
@@ -233,6 +242,7 @@ function turnItems(tv: TurnView, meta: TurnMeta | undefined, state: StoreState, 
       out.push({
         kind: "asst",
         key: `${tv.id}:${s.id}`,
+        turn: tv.id,
         markdown: k.value,
         streaming: k.t === "markdown" ? !k.complete : s.status === "running",
         cancelled: s.status === "cancelled",
@@ -241,7 +251,7 @@ function turnItems(tv: TurnView, meta: TurnMeta | undefined, state: StoreState, 
     }
     if (k.t === "custom" && k.kind === from.STEER_KIND) {
       const text = typeof (k.payload as { text?: unknown } | null)?.text === "string" ? (k.payload as { text: string }).text : String(k.fallback ?? "");
-      out.push({ kind: "user", key: `${tv.id}:${s.id}`, text, via: "joined the run", steer: true });
+      out.push({ kind: "user", key: `${tv.id}:${s.id}`, turn: tv.id, text, via: "joined the run", steer: true });
       continue;
     }
     out.push({ kind: "surface", key: `${tv.id}:${s.id}`, turn: tv.id, surface: s });

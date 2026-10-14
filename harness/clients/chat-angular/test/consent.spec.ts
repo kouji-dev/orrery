@@ -58,7 +58,7 @@ describe("orrery-consent", () => {
     expect(el.querySelector(".queued")!.textContent).toBe("+1 queued");
     expect(el.querySelector(".left")!.textContent).toBe("60 s left");
     const buttons = [...el.querySelectorAll("button")].map((b) => b.textContent!.trim());
-    expect(buttons).toEqual(["Allow once", "Always", "Deny"]);
+    expect(buttons).toEqual(["Allow once", "Always allow", "Deny"]);
     expect([...el.querySelectorAll("kbd")].map((k) => k.textContent!.trim())).toEqual(["Y", "A", "N"]);
   });
 

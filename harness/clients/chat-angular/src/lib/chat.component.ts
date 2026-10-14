@@ -16,7 +16,7 @@
  * | `consent` | `orrery-consent`, keys `Y` `A` `N` |
  * | `overlay` | a panel over the thread while it has children |
  * | `dock` | above the input while it has children |
- * | `input` | `kj-prompt-input`: placeholder, label, hint, `/` commands; masked for a secret |
+ * | `input` | `kj-prompt-input`: placeholder, label, hint, `/` commands; masked for a secret; drawn as the design's composer for the `variant` |
  * | `footer` | model · tokens · cost · context · mode, the views, the queue note |
  * | `trust` `toast` `retry` `update` `exit` `notify` `mode` | `orrery-ui-node`, wherever the host puts them |
  */
@@ -49,6 +49,7 @@ import {
 import type { KjSlashCommand } from "@kouji-ui/core";
 import { from } from "@orrery/cells";
 import type { Node, UiDoc } from "@orrery/protocol";
+import { OrrIconComponent } from "@orrery/ui";
 
 import { ChatState } from "./chat-state";
 import { type ChatConnection, type ConsentAnswer, refusalFix } from "./connection";
@@ -57,7 +58,7 @@ import { OrreryMarkComponent } from "./mark.component";
 import { chatHead } from "./head";
 import { footerNode } from "./rail";
 import { type ChatTheme, TOKENS_CSS, animTheme, hostTheme, pageTheme } from "./theme";
-import { OrreryTranscriptItemComponent } from "./transcript-item.component";
+import { type ChatVariant, type MessageAction, OrreryTranscriptItemComponent } from "./transcript-item.component";
 import { OrreryUiNodeComponent, type UiAction } from "./ui-node.component";
 
 type Banner = Extract<Node, { type: "banner" }>;
@@ -81,11 +82,13 @@ function prefersDark(): boolean {
     OrreryMarkComponent,
     OrreryTranscriptItemComponent,
     OrreryUiNodeComponent,
+    OrrIconComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     "[attr.data-theme]": "hostTheme(theme())",
     "[attr.data-layout]": "layoutMode()",
+    "[attr.data-variant]": "look()",
     "[attr.aria-busy]": "!state()?.connected()",
   },
   template: `
@@ -148,7 +151,13 @@ function prefersDark(): boolean {
                   [mono]="mono()"
                   [agent]="model()"
                   [consentKeys]="it.kind === 'consent' && it.prompt.id === firstPending()"
+                  [variant]="look()"
+                  [changesView]="changesView()"
+                  [prompt]="it.kind === 'asst' ? promptOf(it.turn) : null"
+                  [openRows]="it.kind === 'tools' ? openRows(it.key) : noRows"
                   (toggle)="s.toggle($event)"
+                  (openChanges)="openChanges.emit($event)"
+                  (message)="onMessage($event)"
                   (answer)="onAnswer($event)"
                   (intent)="onIntent($event)"
                   (act)="onAct($event)"
@@ -176,6 +185,16 @@ function prefersDark(): boolean {
             <button type="button" class="jump" (click)="toBottom()">↓ new · end</button>
           }
 
+          @if (look() === "phone" && s.live()) {
+            <!-- PhoneApp-00: the working bar over the composer -->
+            <div class="o-workbar" role="status">
+              @if (s.queue().length > 0) {
+                <span class="o-workbar__queued">{{ s.queue().length }} queued</span>
+              }
+              <span>The agent is working</span>
+              <kj-button kjVariant="outline" kjSize="sm" kjAriaLabel="Stop the turn (Esc)" (click)="stop()"><orr-icon name="stop" [size]="15" />Stop</kj-button>
+            </div>
+          }
           <div class="dockwrap">
             <div class="column">
               @if (s.ui(); as doc) {
@@ -202,8 +221,10 @@ function prefersDark(): boolean {
                     <kj-password-input [(kjValue)]="secret" [kjPlaceholder]="placeholder()" kjAutocomplete="off" />
                     <kj-button kjVariant="default" kjSize="sm" kjType="submit">Send</kj-button>
                   </form>
-                } @else {
+                } @else if (look() === "agent") {
+                  <!-- App-00: the textarea over the bar (attach is not offered: the client sends text only) -->
                   <kj-prompt-input
+                    class="o-composer--thread"
                     [(kjValue)]="draft"
                     [kjPlaceholder]="placeholder()"
                     kjLabel="Message"
@@ -211,9 +232,66 @@ function prefersDark(): boolean {
                     [kjDisabled]="inputMode() === 'disabled' || s.refused() !== null"
                     [kjSlashCommands]="commands()"
                     (kjSend)="onSend($event)"
-                  />
+                  >
+                    <span kjPromptAttachments class="bar">
+                      <span class="o-composer__chip" title="the agent behind this session"><span class="badge" aria-hidden="true">✳</span>{{ title() }}</span>
+                      @if (canPickModel()) {
+                        <button type="button" class="o-composer__chip" title="Model for the next turn" (click)="pickModel()">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4m0 10v4m9-9h-4M7 12H3m12.5-5.5l-2 2m-5 5l-2 2m9 0l-2-2m-5-5l-2-2" /></svg>{{ model() ?? "model" }}<svg class="o-composer__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                        </button>
+                      } @else if (model()) {
+                        <span class="o-composer__chip" title="the model">
+                          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4m0 10v4m9-9h-4M7 12H3m12.5-5.5l-2 2m-5 5l-2 2m9 0l-2-2m-5-5l-2-2" /></svg>{{ model() }}
+                        </span>
+                      }
+                      @if (metaParts().length > 0) {
+                        <span class="o-composer__meta" title="running cost of this session">@for (p of metaParts(); track $index) {@if ($index > 0) {<i>·</i>}{{ p }}}</span>
+                      }
+                      <span class="o-composer__spacer"></span>
+                      @if (s.live()) {
+                        <kj-button class="o-stop" kjVariant="outline" kjSize="sm" kjAriaLabel="Stop the turn (Esc)" title="Stop the turn · the session stays" (click)="stop()"><orr-icon name="stop" [size]="15" />Stop</kj-button>
+                      }
+                      <kj-button kjVariant="default" kjSize="sm" kjType="submit" [kjDisabled]="!draft().trim()"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 10l-4 4 4 4M5 14h11a4 4 0 004-4V5" /></svg>Send</kj-button>
+                    </span>
+                  </kj-prompt-input>
+                } @else if (look() === "phone") {
+                  <!-- PhoneApp-00: / Commands · Steer the agent… · Send -->
+                  <kj-prompt-input
+                    class="o-composer--tap"
+                    [(kjValue)]="draft"
+                    [kjPlaceholder]="placeholder()"
+                    kjLabel="Message"
+                    [kjStreaming]="false"
+                    [kjDisabled]="inputMode() === 'disabled' || s.refused() !== null"
+                    (kjSend)="onSend($event)"
+                  >
+                    <kj-button kjPromptAttachments class="o-composer__lead slash" kjVariant="outline" kjSize="icon" kjAriaLabel="Commands" (click)="openCommands()">/</kj-button>
+                    <kj-button kjPromptAttachments class="o-composer__send" kjVariant="default" kjSize="icon" kjType="submit" kjAriaLabel="Send" [kjDisabled]="!draft().trim()"><orr-icon name="arrow-right" size="lg" /></kj-button>
+                  </kj-prompt-input>
+                } @else {
+                  <!-- CloudApp-00: the lg input and Send -->
+                  <kj-prompt-input
+                    class="o-composer--row"
+                    [(kjValue)]="draft"
+                    [kjPlaceholder]="placeholder()"
+                    kjLabel="Message"
+                    [kjStreaming]="false"
+                    [kjDisabled]="inputMode() === 'disabled' || s.refused() !== null"
+                    [kjSlashCommands]="commands()"
+                    (kjSend)="onSend($event)"
+                  >
+                    <kj-button kjPromptAttachments kjVariant="default" kjType="submit" [kjDisabled]="!draft().trim()"><orr-icon name="arrow-right" />Send</kj-button>
+                  </kj-prompt-input>
                 }
               </div>
+              @if (look() === "phone") {
+                <div class="o-composer__foot">
+                  @if (ctxPct() !== null) {<span>ctx {{ ctxPct() }}%</span>}
+                  @if (tokLabel()) {<span>{{ tokLabel() }}</span>}
+                  @if (costLabel()) {<span>{{ costLabel() }}</span>}
+                  @if (alsoIn()) {<span class="o-composer__also">also in {{ alsoIn() }}</span>}
+                </div>
+              } @else if (look() === "session" || views().length > 1 || (modeName() && modeName() !== "default")) {
               <div class="footer" role="contentinfo">
                 <span class="badge" aria-hidden="true">✳</span>
                 <span class="fmodel">{{ model() ?? "no model" }}</span>
@@ -231,11 +309,12 @@ function prefersDark(): boolean {
                   </span>
                 }
                 <span class="note">{{ queueNote() }}</span>
-                @if (!showBanner() && s.live()) {
-                  <!-- the host draws the header: Stop sits with the composer (design App-01) -->
-                  <kj-button class="fstop" kjVariant="outline" kjSize="xs" kjAriaLabel="Stop the turn (Esc)" (click)="stop()">■ Stop</kj-button>
+                @if (!showBanner() && s.live() && look() === "session") {
+                  <!-- the host draws the header: Stop sits with the composer -->
+                  <kj-button class="fstop o-stop" kjVariant="outline" kjSize="xs" kjAriaLabel="Stop the turn (Esc)" (click)="stop()"><orr-icon name="stop" size="sm" />Stop</kj-button>
                 }
               </div>
+              }
               @if (inputHint()) {
                 <div class="hint-row">{{ inputHint() }}</div>
               }
@@ -298,10 +377,21 @@ function prefersDark(): boolean {
       .views button[data-state="stopped"] { color: var(--ink-4); }
       .note { margin-left: auto; }
       .hint-row { font: 12px var(--font-mono); color: var(--ink-4); }
+      /* Agent mode (App-00): the thread at 16 px gutters, 6 px between items; the composer box */
+      :host([data-variant="agent"]) .thread { padding: 10px 16px 14px; }
+      :host([data-variant="agent"]) .thread .column { gap: 6px; }
+      :host([data-variant="agent"]) .dockwrap { padding: 8px 12px 10px; }
+      .bar { display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0; }
+      .o-composer__chip .badge { width: 13px; height: 13px; box-sizing: border-box; display: grid; place-items: center; flex-shrink: 0; border-radius: 4px; background: color-mix(in oklch, var(--tool-claude), transparent 84%); border: 1px solid color-mix(in oklch, var(--tool-claude), transparent 64%); color: var(--tool-claude); font-size: 8.06px; line-height: 8.06px; }
+      /* the phone (PhoneApp-00): 14 px gutters, the tap composer, the meta line */
+      :host([data-variant="phone"]) .thread { padding: 14px 14px 18px; }
+      :host([data-variant="phone"]) .dockwrap { padding: 8px 10px 22px; }
+      :host([data-variant="phone"]) .dockwrap .column { gap: 6px; }
+      .slash { font: 600 17px var(--font-mono); }
       /* A phone (360–430 px): no side gutters, the banner wraps, the rail is the host's to hide. */
       @container (max-width: 600px) {
-        .thread { padding: 12px 16px 16px; }
-        .dockwrap { padding: 8px 16px 10px; }
+        :host(:not([data-variant="phone"])) .thread { padding: 12px 16px 16px; }
+        :host(:not([data-variant="phone"])) .dockwrap { padding: 8px 16px 10px; }
         .overlay { padding: 12px 16px; }
         .banner { padding: 6px 16px; }
         .cost, .where { display: none; }
@@ -328,11 +418,32 @@ export class OrreryChatComponent {
    * Stop then moves to the footer. Default `true`.
    */
   readonly banner = input(true, { transform: booleanAttribute });
+  /**
+   * Which design to draw: `agent` (App-00, Agent mode), `session` (CloudApp-00, the web session),
+   * `phone` (PhoneApp-00). Unset: `session` with the banner, `agent` when the host draws the header.
+   */
+  readonly variant = input<ChatVariant | null>(null);
+  /**
+   * The host has a changes view: an edits card's "open changes →" and its files emit `openChanges`
+   * instead of folding the diff open in the thread.
+   */
+  readonly changesView = input(false, { transform: booleanAttribute });
+  /** Where else the session is open, for the phone's meta line (`also in narut-desktop`). */
+  readonly alsoIn = input<string | null>(null);
 
   /** The state this chat draws, so a rail can share it. */
   readonly ready = output<ChatState>();
   /** A `notify` element arrived: the host app decides about an OS notification or a push. */
   readonly notified = output<{ title: string; body: string }>();
+  /** An edits card asked for the changes view (`changesView`): a file's path, or null for all. */
+  readonly openChanges = output<string | null>();
+  /**
+   * A per-message action, after the chat did its part: Copy put the text on the clipboard; Edit and
+   * resend put it back in the composer; Retry sent the turn's message again.
+   */
+  readonly messageAction = output<MessageAction>();
+  /** The phone's `/` button: the host shows the commands (a sheet); `pick` puts one in the composer. */
+  readonly commandsRequest = output<{ commands: { name: string; summary: string }[]; pick: (name: string) => void }>();
 
   protected readonly draft = signal("");
   protected readonly secret = signal("");
@@ -355,6 +466,8 @@ export class OrreryChatComponent {
     return null;
   }
   protected readonly showBanner = computed(() => this.banner());
+  protected readonly look = computed((): ChatVariant => this.variant() ?? (this.banner() ? "session" : "agent"));
+  protected readonly noRows: ReadonlySet<string> = new Set();
   protected readonly bannerDoc = computed((): Banner | null => this.byType("banner")?.[1] ?? null);
   private readonly head = computed(() => {
     const s = this._state();
@@ -405,7 +518,24 @@ export class OrreryChatComponent {
   protected readonly inputMode = computed(() => this.inputNode()?.mode ?? "prompt");
   protected readonly inputLabel = computed(() => this.inputNode()?.label ?? null);
   protected readonly inputHint = computed(() => this.inputNode()?.hint ?? null);
-  protected readonly placeholder = computed(() => this.inputNode()?.placeholder ?? "Message…   / commands · Enter to send");
+  protected readonly placeholder = computed(
+    () =>
+      this.inputNode()?.placeholder ??
+      (this.look() === "phone" ? "Steer the agent…" : this.look() === "agent" ? `Message ${this.title()} · / command · ↵ send · ⇧↵ newline` : "Message…   / commands · Enter to send"),
+  );
+  /** The host offers `/model`: the model chip opens its picker. */
+  protected readonly canPickModel = computed(() => (this.inputNode()?.commands ?? []).some((c) => c.name === "/model"));
+  protected readonly ctxPct = computed(() => this.head()?.ctxPct ?? null);
+  protected readonly tokLabel = computed(() => {
+    const t = this.footer()?.tokens;
+    return t != null ? `${from.kilo(t)} tok` : null;
+  });
+  protected readonly costLabel = computed(() => {
+    const c = this.footer()?.micro_usd;
+    return c != null ? from.usd(c) : null;
+  });
+  /** App-00's `tok · $ · ctx n%` chip. */
+  protected readonly metaParts = computed(() => [this.tokLabel(), this.costLabel(), this.ctxPct() !== null ? `ctx ${this.ctxPct()}%` : null].filter((x): x is string => x !== null));
   protected readonly commands = computed((): KjSlashCommand[] =>
     (this.inputNode()?.commands ?? []).map((c) => ({ name: c.name, label: c.name, description: [c.args, c.summary].filter(Boolean).join(" — ") })),
   );
@@ -498,6 +628,54 @@ export class OrreryChatComponent {
     // A secret goes as typed and is never kept: not echoed, not queued.
     void this._state()?.connection.submit(v);
     this.secret.set("");
+  }
+
+  /** The message that started `turn`: what Retry sends again. */
+  protected promptOf(turn: string): string | null {
+    const u = this._state()?.items().find((i) => i.kind === "user" && i.turn === turn && !i.steer);
+    return u && u.kind === "user" ? u.text : null;
+  }
+
+  /** Tool rows of the card `key` a person opened (App-00 rows fold one by one). */
+  protected openRows(key: string): ReadonlySet<string> {
+    const t = this._state()?.toggled();
+    if (!t || t.size === 0) return this.noRows;
+    const out = new Set<string>();
+    for (const k of t) if (k.startsWith(`${key}#`)) out.add(k.slice(key.length + 1));
+    return out;
+  }
+
+  protected onMessage(m: MessageAction): void {
+    if (m.action === "copy") {
+      if (typeof navigator !== "undefined" && navigator.clipboard) void navigator.clipboard.writeText(m.text).catch(() => undefined);
+    } else if (m.action === "edit") {
+      this.draft.set(m.text);
+      this.focusComposer();
+    } else {
+      void this._state()?.send(m.text);
+      this.following.set(true);
+    }
+    this.messageAction.emit(m);
+  }
+
+  /** `/model`, as if typed: the host opens its model picker. */
+  protected pickModel(): void {
+    this.onSend("/model");
+  }
+
+  protected openCommands(): void {
+    const commands = (this.inputNode()?.commands ?? []).map((c) => ({ name: c.name, summary: c.summary ?? "" }));
+    this.commandsRequest.emit({
+      commands,
+      pick: (name) => {
+        this.draft.set(`${name} `);
+        this.focusComposer();
+      },
+    });
+  }
+
+  private focusComposer(): void {
+    queueMicrotask(() => this.host.nativeElement.querySelector<HTMLTextAreaElement>(".dockwrap textarea")?.focus());
   }
 
   protected onAnswer(e: { prompt: string; answer: ConsentAnswer }): void {
