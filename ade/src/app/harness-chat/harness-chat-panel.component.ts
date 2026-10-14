@@ -19,8 +19,9 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
  *
  * Every Tier 1 element (banner, thread, message, input, footer, status,
  * overlay, dock, consent, …: harness decision 0042) is drawn by `orrery-chat`
- * — the banner too, except in the deck, where the deck's header draws its
- * facts (`chatHead`) so a session has one header;
+ * — the banner too, except in Agent mode, where the deck's header draws its
+ * facts (`chatHead`) so a session has one header, and the deck's changes
+ * column draws its changes (`chatLive`);
  * the ADE says which session, and puts the rail beside it. Terminals stay for
  * the external agents (Claude Code, Codex, pi): this tab is the harness's own.
  */
@@ -62,7 +63,8 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
         @if (view() === "changes" && chat(); as st) {
           <app-session-changes class="hc-changes" [state]="st" [readDiff]="readDiff()" [(path)]="changesPath" (back)="view.set('chat')" />
         }
-        <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [banner]="!session()" [theme]="chatTheme()" [connection]="o.connection" [address]="o.address" [machine]="o.machine" (ready)="onReady($event)">
+        <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [banner]="!session()" [theme]="chatTheme()" [connection]="o.connection" [address]="o.address" [machine]="o.machine"
+          [changesView]="!!session()" (openChanges)="openChanges($event)" (ready)="onReady($event)">
           <orrery-session-rail [theme]="chatTheme()" [state]="chat()" [openIn]="openIn()" [machine]="machine()" (openChange)="openChanges($event)" />
         </orrery-chat>
       } @else {
@@ -149,15 +151,16 @@ export class HarnessChatPanelComponent {
       const t = this.target();
       untracked(() => void this.connect(t));
     });
-    // "Changes" asked from the deck's header for the session this panel shows.
+    // In Agent mode the deck's changes column reads this session's chat (its
+    // live changes, its worktree diff when the session is on this machine).
     effect(() => {
-      const r = this.deck.changesRequest();
       const t = this.target();
-      if (!r || !t || r.address !== t.address || !this.session()) return;
+      const st = this.chat();
+      const readDiff = this.readDiff();
+      if (!this.session() || !t) return;
       untracked(() => {
-        this.changesPath.set(r.path);
-        this.view.set("changes");
-        this.deck.changesRequest.set(null);
+        if (st) this.deck.chatLive.set({ address: t.address, state: st, readDiff });
+        else if (this.deck.chatLive()?.address === t.address) this.deck.chatLive.set(null);
       });
     });
     // In the deck the deck's header carries the banner's facts (one header,
@@ -175,6 +178,7 @@ export class HarnessChatPanelComponent {
     inject(DestroyRef).onDestroy(() => {
       const t = this.target();
       if (this.session() && t && this.deck.chatHead()?.address === t.address) this.deck.chatHead.set(null);
+      if (this.session() && t && this.deck.chatLive()?.address === t.address) this.deck.chatLive.set(null);
       this.generation += 1;
       void this.opened()?.close();
     });
@@ -205,10 +209,16 @@ export class HarnessChatPanelComponent {
   }
 
   /**
-   * A file clicked in the rail: the changes review, in place, on that file —
-   * local or relayed alike; never the Full IDE (readiness entry 123).
+   * A file clicked in the rail (or an edits card's "open changes →"): in Agent
+   * mode the deck's changes column opens beside the conversation, on that
+   * file; in a chat tab the review shows in place. Local or relayed alike;
+   * never IDE mode's diff (readiness entry 123).
    */
-  protected openChanges(path?: string): void {
+  protected openChanges(path?: string | null): void {
+    if (this.session()) {
+      this.deck.openChanges(path ?? null);
+      return;
+    }
     this.changesPath.set(path ?? null);
     this.view.set("changes");
   }

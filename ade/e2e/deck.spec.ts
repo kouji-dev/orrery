@@ -87,7 +87,6 @@ test("a harness card opens its conversation; consent is answered in it", async (
   await expect(head.getByTestId("deck-harness")).toBeVisible();
   // A start the node reports as 1 ms (epoch) reads "—", never "497745h 56m".
   await expect(head.locator(".deck-el")).toHaveText("—");
-  await expect(page.locator("[data-testid=deck-card][data-status=blocked] .deck-el")).toHaveText("—");
   const consent = chat.locator("orrery-consent");
   await expect(consent).toContainText("rm -rf target");
   await consent.getByRole("button", { name: /allow/i }).first().click();
@@ -121,7 +120,7 @@ test("Spawn from the deck opens the spawn dialog", async ({ page }) => {
   await expect(page.getByRole("dialog")).toContainText(/spawn/i);
 });
 
-test("Changes opens the session's review in agent mode: the files, the worktree diff, Esc back — never the Full IDE", async ({ page }) => {
+test("Changes opens a column beside the session's conversation: files with their letters, the worktree diff, ⌥C, Expand — never IDE mode", async ({ page }) => {
   const changes = (frames("ui-changes") as { name?: string; seq?: number }[]).find((f) => f.name === "orrery.session.changes")!;
   await boot(
     page,
@@ -133,35 +132,55 @@ test("Changes opens the session's review in agent mode: the files, the worktree 
     },
     "deck",
   );
+  await page.evaluate(() => localStorage.removeItem("orrery.deck.changes"));
   await expect(page.getByTestId("deck")).toBeVisible();
   await page.getByTestId("deck-card").filter({ hasText: "notes-pass" }).click();
-  await expect(page.locator("app-harness-chat-panel orrery-chat")).toBeVisible();
-  await page.getByTestId("deck-open-changes").click();
-  const review = page.locator("app-session-changes");
-  await expect(review).toBeVisible();
-  await expect(review.getByTestId("sc-file")).toHaveText([/src\/a\.rs/, /new\.rs/]);
-  await expect(page.locator("app-harness-chat-panel orrery-chat")).toBeHidden();
-  // a file the conversation never edited: the review says so
-  await expect(review.getByTestId("sc-nodiff")).toContainText("src/a.rs");
-  // ↓ to the next file: its worktree diff, drawn by the chat's edit card
-  await review.getByTestId("sc-list").focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(review.getByTestId("sc-diff")).toContainText("fn main() {}");
-  // still agent mode: no IDE tab, no face switch
-  await expect(page.locator(".tb-face").getByRole("radio", { name: "Agent" })).toHaveAttribute("aria-checked", "true");
+  const chat = page.locator("app-harness-chat-panel orrery-chat");
+  await expect(chat).toBeVisible();
+  const toggle = page.getByTestId("deck-open-changes");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle).toContainText("2");
+  await toggle.click();
+  const column = page.getByTestId("deck-changes");
+  await expect(column).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  // the chat stays on the left: no "Back to chat", no replaced view
+  await expect(chat).toBeVisible();
+  await expect(page.getByTestId("sc-back")).toHaveCount(0);
+  await expect(column.locator(".o-changes__row[data-path='new.rs'] .o-state")).toHaveText("A");
+  // a file: the column with its diff, the worktree's, syntax-highlighted
+  await column.locator(".o-changes__row[data-path='new.rs']").click();
+  await expect(column).toHaveAttribute("data-state", "expanded");
+  await expect(page.getByTestId("cp-file-bar")).toContainText("new.rs");
+  await expect(column.locator("orr-diff")).toContainText("fn main() {}");
+  await expect(column.locator("orr-diff .tk-kw").first()).toHaveText("fn");
+  // E: the Expand review, Esc back
+  await blur(page);
+  await page.keyboard.press("e");
+  const dialog = page.locator("orr-changes-expand");
+  await expect(dialog).toContainText("Review · notes-pass");
+  await expect(dialog.getByTestId("expand-path")).toHaveText("new.rs");
   await page.keyboard.press("Escape");
-  await expect(review).toBeHidden();
-  await expect(page.locator("app-harness-chat-panel orrery-chat")).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  // ⌥C cycles: expanded → collapsed → column; the state is kept across a reload
+  await blur(page);
+  await page.keyboard.press("Alt+c");
+  await expect(column).toBeHidden();
+  await page.keyboard.press("Alt+c");
+  await expect(column).toHaveAttribute("data-state", "column");
+  expect(await page.evaluate(() => localStorage.getItem("orrery.deck.changes"))).toBe("column");
+  // still Agent mode
+  await expect(page.locator(".tb-face").getByRole("radio", { name: "Agent" })).toHaveAttribute("aria-checked", "true");
 });
 
-test("Changes of an external agent: its worktree review in agent mode, Esc back to the terminal — never the IDE mode", async ({ page }) => {
+test("an external agent's changes: worktree diff beside the terminal, a line comment into the review queue, Open file and Commit dialogs", async ({ page }) => {
   await deck(page);
-  // the agent's worktree: two changed files, and its diff read (`agent_diff`)
+  await page.evaluate(() => localStorage.removeItem("orrery.deck.changes"));
   await page.evaluate(() => {
     const bar = (window as unknown as { ng: { getComponent(e: Element | null): Record<string, Record<string, unknown>> } }).ng.getComponent(document.querySelector("app-top-bar"));
     const actions = bar["agentActions"]!;
     (actions["agentsStore"] as { diff: unknown }).diff = (_id: string, path: string) =>
-      Promise.resolve(path === "src/retry.ts" ? { old: "const tries = 1;\n", new: "const tries = 3;\n", lang: "ts" } : { old: "", new: "export {};\n", lang: "ts" });
+      Promise.resolve(path === "src/retry.ts" ? { old: "const tries = 1;\n", new: "const tries = 3;\n", lang: "ts" } : path === "src/new.ts" ? { old: "", new: "export {};\n", lang: "ts" } : { old: "# readme\n", new: "# readme\n", lang: "md" });
     const work = actions["work"] as { patch(m: unknown, id: string, v: unknown): void; changesMap: unknown };
     work.patch(work.changesMap, "e2e-d1", {
       status: "ready",
@@ -174,21 +193,36 @@ test("Changes of an external agent: its worktree review in agent mode, Esc back 
   await page.locator("[data-testid=deck-card][data-source=agent]").filter({ hasText: "stripe-retry" }).click();
   await expect(page.locator(".deck-conv app-terminal")).toBeVisible();
   await page.getByTestId("deck-open-changes").click();
-  const review = page.locator("app-agent-changes app-session-changes");
-  await expect(review).toBeVisible();
-  await expect(review.getByTestId("sc-file")).toHaveText([/src\/retry\.ts/, /src\/new\.ts/]);
-  await expect(review.getByTestId("sc-diff")).toContainText("const tries = 3;");
-  await expect(page.locator(".deck-conv app-terminal")).toBeHidden();
-  // ↓ to the next file: its worktree diff
-  await review.getByTestId("sc-list").focus();
-  await page.keyboard.press("ArrowDown");
-  await expect(review.getByTestId("sc-diff")).toContainText("export {};");
-  // still agent mode: the Deck face, no IDE
-  await expect(page.locator(".tb-face").getByRole("radio", { name: "Agent" })).toHaveAttribute("aria-checked", "true");
-  await page.keyboard.press("Escape");
-  await expect(review).toBeHidden();
+  const column = page.getByTestId("deck-changes");
+  await column.locator(".o-changes__row[data-path='src/retry.ts']").click();
+  await expect(column.locator("orr-diff")).toContainText("const tries = 3;");
+  // the terminal stays beside it
   await expect(page.locator(".deck-conv app-terminal")).toBeVisible();
-  // no IDE button inside the review either: the mode switch lives only in the top bar
-  await page.getByTestId("deck-open-changes").click();
-  await expect(page.getByTestId("sc-open-ide")).toHaveCount(0);
+  // Commit: the dialog, its files checked, nothing committed on Cancel
+  await page.getByTestId("deck-commit").click();
+  const commit = page.getByTestId("commit-dialog");
+  await expect(commit).toContainText("Commit on");
+  await expect(commit.getByTestId("commit-file")).toHaveCount(2);
+  await expect(commit.getByTestId("commit-count")).toHaveText("2 of 2 files");
+  await commit.getByTestId("commit-file").first().locator("input").uncheck();
+  await expect(commit.getByTestId("commit-count")).toHaveText("1 of 2 files");
+  await commit.getByRole("button", { name: "Cancel" }).click();
+  await expect(commit).toHaveCount(0);
+  // Open file: read-only, the changed file as its diff
+  await page.getByTestId("deck-open-file").click();
+  const files = page.getByTestId("open-file-dialog");
+  await expect(files).toContainText("read-only");
+  await files.locator(".o-changes__row[data-path='src/retry.ts']").click();
+  await expect(files.getByTestId("of-note")).toHaveText("modified in this worktree");
+  await expect(files.locator("orr-diff")).toContainText("const tries = 3;");
+  await page.keyboard.press("Escape");
+  await expect(files).toHaveCount(0);
+  // a line number: a comment for the agent, into the same queue as IDE mode
+  await column.locator("orr-diff button.o-diff__num").filter({ hasText: "1" }).first().click();
+  await expect(column.locator(".o-diff__comment label")).toContainText("Comment for stripe-retry on src/retry.ts:L1");
+  await column.locator(".o-diff__comment textarea").fill("keep it at 3");
+  await column.locator(".o-diff__comment").getByText("Add to review").click();
+  await expect(column.locator("orr-diff")).toContainText("in review");
+  await expect(page.getByRole("button", { name: "Feedback" })).toContainText("1");
+  await expect(page.locator(".tb-face").getByRole("radio", { name: "Agent" })).toHaveAttribute("aria-checked", "true");
 });

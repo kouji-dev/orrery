@@ -5,12 +5,13 @@
  * raised and settled. No `orrery`, no network, no model.
  */
 
-import { OrrIconComponent } from "@orrery/ui";
+import { type DiffComment, OrrChangesPanelComponent, OrrDotComponent, OrrIconComponent } from "@orrery/ui";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Component, input, provideZonelessChangeDetection, signal } from "@angular/core";
+import { Component, input, model, output, provideZonelessChangeDetection, signal } from "@angular/core";
+import { By } from "@angular/platform-browser";
 import { TestBed } from "@angular/core/testing";
 import { type Frame, conformance } from "@orrery/client";
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,10 +23,11 @@ import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
 import { NotificationService } from "../notifications/notification.service";
 import { UiStore } from "../ui/ui.store";
-import { type DeckCard, agentChangeRows, harnessStatus, nextBlocked, orderDeck, setupLabel, walk } from "./deck-model";
+import { type DeckCard, agentReviewFiles, harnessStatus, nextBlocked, notesByPath, orderDeck, reviewComment, setupLabel, walk } from "./deck-model";
 import { DeckService } from "./deck.service";
-import { AgentChangesComponent } from "./agent-changes.component";
-import { SessionChangesComponent } from "../harness-chat/session-changes.component";
+import { DeckChangesComponent } from "./deck-changes.component";
+import { DeckDialogsService } from "./deck-dialogs.service";
+import { ReviewStore } from "../agents/review.store";
 import { AgentsStore } from "../stores/agents.store";
 import type { AgentFile } from "../models";
 import { fold } from "./fleet-watchers";
@@ -271,100 +273,143 @@ describe("live changes and setup on the deck", () => {
     expect(svc.totals(c!)).toEqual({ files: 0, add: 0, del: 0 });
   });
 
-  it("Changes: the session's review in agent mode, local or relayed alike — never the Full IDE", () => {
+  it("Changes: one column beside the conversation — collapsed, column, with the diff — kept across launches, never IDE mode", () => {
+    localStorage.removeItem("orrery.deck.changes");
     const { svc, calls } = deck([], [{ id: "ag1", branch: "agent/s7", tool: "claude" }]);
     svc.setFace("deck");
-    expect(svc.openChanges({ via: "local", address: "s7", branch: "agent/s7" }, "src/a.rs")).toBe(true);
-    expect(svc.changesRequest()).toEqual({ address: "s7", path: "src/a.rs", n: 1 });
-    expect(svc.openChanges({ via: "relay", address: "m/s8" })).toBe(true);
-    expect(svc.changesRequest()).toEqual({ address: "m/s8", path: null, n: 2 });
-    expect(svc.openChanges(undefined)).toBe(false);
+    expect(svc.changes()).toBe("collapsed");
+    svc.toggleChanges();
+    expect(svc.changes()).toBe("column");
+    svc.toggleChanges();
+    expect(svc.changes()).toBe("collapsed");
+    // ⌥C cycles all three
+    svc.cycleChanges();
+    svc.cycleChanges();
+    expect(svc.changes()).toBe("expanded");
+    svc.cycleChanges();
+    expect(svc.changes()).toBe("collapsed");
+    // "open changes →": the column; a file: the column with its diff
+    svc.openChanges(null);
+    expect(svc.changes()).toBe("column");
+    TestBed.tick();
+    svc.openChanges("src/a.rs");
+    expect(svc.changes()).toBe("expanded");
+    expect(svc.changesPath()).toBe("src/a.rs");
+    TestBed.tick();
+    expect(localStorage.getItem("orrery.deck.changes")).toBe("expanded");
+    // another card starts on its first file
+    svc.select("other");
+    TestBed.tick();
+    expect(svc.changesPath()).toBeNull();
     // no jump to the IDE's diff, no face switch
     expect(calls).toEqual([]);
     expect(svc.face()).toBe("deck");
   });
 
-  it("Changes of an external agent: its worktree review in place, in agent mode — the Full IDE only on ask", () => {
-    const { svc, calls } = deck([], [{ id: "ag1", branch: "agent/x", tool: "claude" }]);
-    svc.setFace("deck");
-    const ag = svc.cards().find((c) => c.agentId === "ag1")!;
-    expect(svc.showsAgentChanges(ag)).toBe(false);
-    expect(svc.openAgentChanges(ag, "src/a.ts")).toBe(true);
-    expect(svc.agentChanges()).toEqual({ agentId: "ag1", path: "src/a.ts" });
-    expect(svc.showsAgentChanges(ag)).toBe(true);
-    expect(calls).toEqual([]);
+  it("a review for a harness session goes in as one turn once its chat is up in Agent mode", () => {
+    const { svc } = deck([{}]);
+    const sent: string[] = [];
+    const harness = svc.cards()[0]!;
+    expect(svc.sendToSession("nope", "x")).toBe(false);
+    expect(svc.sendToSession("s0", "Review feedback:")).toBe(true);
     expect(svc.face()).toBe("deck");
-    svc.closeAgentChanges();
-    expect(svc.showsAgentChanges(ag)).toBe(false);
-    // a harness card is not an external agent: its review goes through openChanges
-    expect(svc.openAgentChanges({ ...ag, agentId: undefined })).toBe(false);
-    expect(svc.openAgentChanges(null)).toBe(false);
-    // the secondary action still reaches the IDE's diff
-    svc.openInIde(ag, "diff");
-    expect(svc.face()).toBe("ide");
+    expect(svc.selected()).toBe(harness.id);
+    TestBed.tick();
+    expect(sent).toEqual([]);
+    svc.chatLive.set({ address: "s0", state: { send: async (t: string) => void sent.push(t) } as never, readDiff: null });
+    TestBed.tick();
+    expect(sent).toEqual(["Review feedback:"]);
   });
 
-  it("agentChangeRows: git status as the review's rows", () => {
+  it("agentReviewFiles / notesByPath / reviewComment: git status as the column's files, the queue's lines", () => {
     expect(
-      agentChangeRows([
+      agentReviewFiles([
         { path: "a.ts", add: 3, del: 0, state: "A" },
-        { path: "b.ts", add: 1, del: 2, state: "M" },
-        { path: "c.ts", add: 0, del: 9, state: "D" },
         { path: "d.ts", add: 0, del: 0, state: "R", oldPath: "old/d.ts" },
       ]),
     ).toEqual([
-      { path: "a.ts", add: 3, del: 0, kind: "added", binary: false },
-      { path: "b.ts", add: 1, del: 2, kind: "modified", binary: false },
-      { path: "c.ts", add: 0, del: 9, kind: "deleted", binary: false },
-      { path: "d.ts", add: 0, del: 0, kind: "modified", binary: false },
+      { path: "a.ts", status: "A", add: 3, del: 0, lines: [] },
+      { path: "d.ts", status: "R", add: 0, del: 0, from: "old/d.ts", lines: [] },
     ]);
+    expect(notesByPath([{ file: "a.ts", fromLine: 3, toLine: 3 }, { file: "a.ts", fromLine: 7, toLine: 8 }, { file: "b.ts", fromLine: 1, toLine: 1 }])).toEqual({ "a.ts": [3, 7, 8], "b.ts": [1] });
+    expect(reviewComment({ path: "src/x.ts", line: 12, side: "new", text: "rename this", index: 4, quote: "const a = 1;" })).toEqual({
+      file: "src/x.ts",
+      view: "diff",
+      lang: "ts",
+      fromLine: 12,
+      toLine: 12,
+      side: "new",
+      snippet: "const a = 1;",
+      lines: ["const a = 1;"],
+      note: "rename this",
+    });
   });
 });
 
 @Component({ selector: "orr-icon", template: "" })
 class IconStub {
   readonly name = input<string>("");
-  readonly size = input<string>("");
+  readonly size = input<string | number>("");
 }
 
-describe("an external agent's changes review in the deck", () => {
+/** `@orrery/ui`'s signal inputs are not visible to the JIT here: the panel is a stub, its own spec lives in ui/angular. */
+@Component({ selector: "orr-changes-panel", template: "<ng-content />" })
+class PanelStub {
+  readonly files = input<readonly { path: string; status?: string; lines: readonly unknown[] }[]>([]);
+  readonly state = model<string>("column");
+  readonly selected = model<string | null>(null);
+  readonly mode = input("tree");
+  readonly reviewTitle = input("");
+  readonly commentable = input(false);
+  readonly commentLabel = input("");
+  readonly notes = input<Record<string, readonly number[]>>({});
+  readonly openable = input(true);
+  readonly emptyTextFor = input<((p: string) => string | null) | null>(null);
+  readonly cycleKey = input("");
+  readonly comment = output<DiffComment>();
+  readonly openFile = output<string>();
+  readonly modeChange = output<string>();
+}
+
+@Component({ selector: "orr-dot", template: "" })
+class DotStub2 {
+  readonly state = input<string>("idle");
+  readonly pulse = input<boolean>(false);
+}
+
+describe("Agent mode's changes column", () => {
   afterEach(() => TestBed.resetTestingModule());
 
-  it("draws the worktree's files and the selected file's worktree diff with the session review, re-read on a scan", async () => {
+  function mount() {
     const files = signal<AgentFile[]>([
       { path: "src/a.ts", add: 1, del: 1, state: "M" },
       { path: "new.ts", add: 1, del: 0, state: "A" },
     ]);
-    const seq = signal(1);
-    const pins: string[] = [];
     const reads: string[] = [];
-    let text = "b2";
+    const deckFake = { changes: signal<"collapsed" | "column" | "expanded">("column"), changesPath: signal<string | null>(null), chatLive: signal(null), expandAsk: signal(0) };
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
-        {
-          provide: AgentWorkStore,
-          useValue: {
-            changesFor: () => ({ status: "ready", data: files() }),
-            scanSeqFor: () => seq(),
-            pin: (id: string) => (pins.push(id), () => {}),
-            loadChanges: () => {},
-          },
-        },
+        { provide: DeckService, useValue: deckFake },
+        { provide: DeckDialogsService, useValue: { openFiles: () => {}, worktreeOf: () => "/wt/agent-a1" } },
+        { provide: AgentWorkStore, useValue: { changesFor: () => ({ status: "ready", data: files() }), scanSeqFor: () => 1, pin: () => () => {}, loadChanges: () => {} } },
         {
           provide: AgentsStore,
           useValue: {
             diff: async (id: string, path: string) => {
               reads.push(`${id}:${path}`);
-              return { old: "a\nb\nc\n", new: `a\n${text}\nc\n`, lang: "ts" };
+              return { old: "a\nb\nc\n", new: "a\nb2\nc\n", lang: "ts" };
             },
           },
         },
       ],
     });
-    TestBed.overrideComponent(SessionChangesComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
-    const f = TestBed.createComponent(AgentChangesComponent);
-    f.componentRef.setInput("agentId", "ag1");
+    TestBed.overrideComponent(DeckChangesComponent, {
+      remove: { imports: [OrrChangesPanelComponent, OrrDotComponent, OrrIconComponent] },
+      add: { imports: [PanelStub, DotStub2, IconStub] },
+    });
+    const f = TestBed.createComponent(DeckChangesComponent);
+    f.componentRef.setInput("card", { id: "agent:ag1", source: "agent", agentId: "ag1", name: "stripe-retry", group: "p", groupKey: "p", status: "running", tool: "claude", model: "m", machine: "local", needs: 0 });
     const render = async () => {
       for (let i = 0; i < 4; i += 1) {
         await new Promise((r) => setTimeout(r, 0));
@@ -372,18 +417,35 @@ describe("an external agent's changes review in the deck", () => {
         await f.whenStable();
       }
     };
+    const panel = () => f.debugElement.query(By.directive(PanelStub)).componentInstance as PanelStub;
+    return { f, el: f.nativeElement as HTMLElement, render, reads, panel, deck: deckFake, review: TestBed.inject(ReviewStore) };
+  }
+
+  it("hands the panel the worktree's files with their letters; reads a diff only when it shows beside them", async () => {
+    const { el, render, reads, panel, deck } = mount();
     await render();
-    const el = f.nativeElement as HTMLElement;
-    expect(pins).toEqual(["ag1"]);
-    expect([...el.querySelectorAll("[data-testid=sc-file] .p")].map((x) => x.textContent)).toEqual(["src/a.ts", "new.ts"]);
-    expect(el.querySelector("[data-testid=sc-count]")?.textContent).toBe("2");
+    expect(panel().files().map((x) => [x.path, x.status])).toEqual([["src/a.ts", "M"], ["new.ts", "A"]]);
+    expect(panel().reviewTitle()).toBe("Review · stripe-retry");
+    expect(panel().commentLabel()).toBe("Comment for stripe-retry on");
+    expect(el.querySelector("[data-testid=deck-changes-wt]")?.textContent).toContain("agent-a1");
+    expect(reads).toEqual([]);
+    expect(panel().emptyTextFor()!("src/a.ts")).toBe("Reading the diff…");
+    // the column with the diff (a file picked): that file's worktree diff, whole
+    deck.changesPath.set("src/a.ts");
+    deck.changes.set("expanded");
+    await render();
     expect(reads).toEqual(["ag1:src/a.ts"]);
-    expect(el.querySelector("[data-testid=sc-diff]")?.textContent).toContain("b2");
-    // a scan with the same counts: the diff is read again
-    text = "b3";
-    seq.set(2);
+    const a = panel().files().find((x) => x.path === "src/a.ts")!;
+    expect((a.lines as { t: string; text: string }[]).map((l) => l.t + l.text)).toEqual(["ctxa", "delb", "addb2", "ctxc"]);
+    expect(panel().files().find((x) => x.path === "new.ts")!.lines).toEqual([]);
+  });
+
+  it("a line comment joins the review queue as in IDE mode; the panel marks it in review", async () => {
+    const { render, panel, review } = mount();
     await render();
-    expect(reads).toEqual(["ag1:src/a.ts", "ag1:src/a.ts"]);
-    expect(el.querySelector("[data-testid=sc-diff]")?.textContent).toContain("b3");
+    panel().comment.emit({ path: "src/a.ts", line: 2, side: "new", text: "keep b", index: 2, quote: "b2" });
+    await render();
+    expect(review.list("ag1").map((c) => [c.file, c.fromLine, c.note])).toEqual([["src/a.ts", 2, "keep b"]]);
+    expect(panel().notes()).toEqual({ "src/a.ts": [2] });
   });
 });

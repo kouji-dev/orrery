@@ -1,5 +1,6 @@
-import type { ChangeRow } from "@orrery/chat";
+import type { DiffComment, ReviewFile } from "@orrery/ui";
 
+import type { ReviewComment } from "../agents/review.store";
 import type { AgentFile, AgentStatus, ChatTabTarget } from "../models";
 
 /**
@@ -135,15 +136,34 @@ export function harnessStatus(s: { prompts: number; running: boolean; finished: 
 
 /**
  * An external agent's worktree changes (git status, `agent_changes`) as the
- * rows the in-place changes review draws (readiness entry 126): added,
- * deleted, or modified (a rename shows at its new path).
+ * changes column's files: the VCS letter, the counts, a rename's old path.
+ * Their lines come once the column reads each file's worktree diff.
  */
-export function agentChangeRows(files: readonly AgentFile[]): ChangeRow[] {
-  return files.map((f) => ({
-    path: f.path,
-    add: f.add,
-    del: f.del,
-    kind: f.state === "A" ? "added" : f.state === "D" ? "deleted" : "modified",
-    binary: false,
-  }));
+export function agentReviewFiles(files: readonly AgentFile[]): ReviewFile[] {
+  return files.map((f) => ({ path: f.path, status: f.state, add: f.add, del: f.del, ...(f.oldPath ? { from: f.oldPath } : {}), lines: [] }));
+}
+
+/** A review queue's comments as the line numbers each file carries ("in review"). */
+export function notesByPath(comments: readonly Pick<ReviewComment, "file" | "fromLine" | "toLine">[]): Record<string, number[]> {
+  const out: Record<string, number[]> = {};
+  for (const c of comments) {
+    const lines = (out[c.file] ??= []);
+    for (let n = c.fromLine; n <= c.toLine; n += 1) lines.push(n);
+  }
+  return out;
+}
+
+/** A comment written on a diff line, as the review queue holds it (the same queue as IDE mode). */
+export function reviewComment(c: DiffComment): Omit<ReviewComment, "id"> {
+  return {
+    file: c.path,
+    view: "diff",
+    lang: c.path.slice(c.path.lastIndexOf(".") + 1),
+    fromLine: c.line,
+    toLine: c.line,
+    side: "new",
+    snippet: c.quote,
+    lines: [c.quote],
+    note: c.text,
+  };
 }

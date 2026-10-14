@@ -1,4 +1,4 @@
-import { Injectable, computed, effect, inject, signal } from "@angular/core";
+import { Injectable, computed, effect, inject, signal, untracked } from "@angular/core";
 
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
@@ -7,7 +7,8 @@ import { NotificationService } from "../notifications/notification.service";
 import { ProjectsStore } from "../stores/projects.store";
 import { UiStore } from "../ui/ui.store";
 import { session } from "@orrery/cells";
-import type { ChatHead } from "@orrery/chat";
+import type { ChatHead, ChatState } from "@orrery/chat";
+import { type ChangesState, nextChangesState } from "@orrery/ui";
 
 import { type DeckCard, harnessStatus, nextBlocked, orderDeck, setupLabel, walk } from "./deck-model";
 import { HarnessFleetService } from "./harness-fleet.service";
@@ -20,6 +21,17 @@ function setupOf(v: session.SetupView | undefined): DeckCard["setup"] | undefine
 export type Face = "deck" | "ide";
 
 const FACE_KEY = "orrery.face";
+const CHANGES_KEY = "orrery.deck.changes";
+
+/** Agent mode's changes column, as it was left: collapsed, the column, or the column with the diff. */
+export function loadChangesState(): ChangesState {
+  try {
+    const v = globalThis.localStorage?.getItem(CHANGES_KEY);
+    return v === "column" || v === "expanded" ? v : "collapsed";
+  } catch {
+    return "collapsed";
+  }
+}
 
 function loadFace(): Face {
   try {
@@ -33,8 +45,9 @@ function loadFace(): Face {
  * The deck (design App-01): every agent on one rail — the external agents the
  * runtime runs in PTYs and every harness session the fleet reaches, on this
  * machine or through the relay — and the selected one's conversation beside
- * it. Also the face switch: Deck or Full IDE (the top bar's segmented
- * control), remembered per window.
+ * it, with its changes in a column beside the conversation. Also the face
+ * switch: Agent mode or IDE mode (the top bar's segmented control),
+ * remembered per window.
  */
 @Injectable({ providedIn: "root" })
 export class DeckService {
@@ -118,6 +131,19 @@ export class DeckService {
 
   constructor() {
     effect(() => {
+      const c = this.changes();
+      try {
+        globalThis.localStorage?.setItem(CHANGES_KEY, c);
+      } catch {
+        /* private window */
+      }
+    });
+    // Another card: the column starts on its first file.
+    effect(() => {
+      this.selected();
+      untracked(() => this.changesPath.set(null));
+    });
+    effect(() => {
       const f = this.face();
       try {
         globalThis.localStorage?.setItem(FACE_KEY, f);
@@ -160,7 +186,7 @@ export class DeckService {
     this.selected.set(id);
   }
 
-  /** The selected card in the Full IDE: its agent tab, or a chat tab on its session. */
+  /** The selected card in IDE mode: its agent tab, or a chat tab on its session. */
   openInIde(card: DeckCard | null = this.current(), pane?: string): void {
     this.face.set("ide");
     if (!card) return;
@@ -180,13 +206,6 @@ export class DeckService {
   }
 
   /**
-   * "Changes" asked of a session from outside its panel (the deck's header):
-   * the panel showing that session switches to its changes review, on `path`
-   * when given. `n` makes the same ask twice a new ask.
-   */
-  readonly changesRequest = signal<{ address: string; path: string | null; n: number } | null>(null);
-
-  /**
    * The banner facts of the harness session the detail pane shows, published
    * by its chat panel: the deck draws them in its own header, and the chat
    * draws no banner of its own (one header, design App-01).
@@ -194,41 +213,76 @@ export class DeckService {
   readonly chatHead = signal<{ address: string; head: ChatHead } | null>(null);
 
   /**
-   * "Changes": the session's changes review, in agent mode, in place — for
-   * every harness session, local or relayed (readiness entry 123). Never the
-   * Full IDE. False when there is no session.
+   * The harness session the detail pane shows, once its chat is up, published
+   * by its chat panel: the changes column reads its live changes (and its
+   * worktree diff, when the session is on this machine), and a review sent to
+   * it goes in as one turn.
    */
-  openChanges(t: ChatTabTarget | undefined, path?: string): boolean {
-    if (!t) return false;
-    this.changesRequest.set({ address: t.address, path: path ?? null, n: (this.changesRequest()?.n ?? 0) + 1 });
+  readonly chatLive = signal<{ address: string; state: ChatState; readDiff: ((path: string) => Promise<{ old: string; new: string }>) | null } | null>(null);
+
+  /**
+   * Agent mode's changes column beside the conversation (T00): collapsed (the
+   * toolbar's counter only), the changed files, or the files with the selected
+   * one's diff. One state for every agent, kept across launches.
+   */
+  readonly changes = signal<ChangesState>(loadChangesState());
+  /** The file the column shows (null: the first); reset when another card is picked. */
+  readonly changesPath = signal<string | null>(null);
+  /** Bumps to open the Expand review (E), wherever the focus is in Agent mode. */
+  readonly expandAsk = signal(0);
+
+  /**
+   * "Changes" (or a file of an edits card): the column opens beside the
+   * conversation — on `path`, with its diff, when given. In agent mode, in
+   * place; never the IDE.
+   */
+  openChanges(path?: string | null): void {
+    if (path) {
+      this.changesPath.set(path);
+      this.changes.set("expanded");
+    } else if (this.changes() === "collapsed") {
+      this.changes.set("column");
+    }
+  }
+
+  /** The toolbar's Changes: the column, or collapsed again. */
+  toggleChanges(): void {
+    this.changes.set(this.changes() === "collapsed" ? "column" : "collapsed");
+  }
+
+  /** ⌥C: collapsed → column → column with the diff → collapsed. */
+  cycleChanges(): void {
+    this.changes.set(nextChangesState(this.changes()));
+  }
+
+  /** E: the Expand review of the selected card's changes. */
+  expand(): void {
+    this.expandAsk.update((n) => n + 1);
+  }
+
+  /** A message waiting for its harness session's chat to come up in the detail pane. */
+  private readonly outbox = signal<{ address: string; text: string } | null>(null);
+
+  /**
+   * Sends `text` to a harness session as one turn (a review): its card is shown
+   * in Agent mode and the text goes in once its chat is up. False when no card
+   * holds that session.
+   */
+  sendToSession(address: string, text: string): boolean {
+    const card = this.cards().find((c) => c.chat?.address === address);
+    if (!card) return false;
+    this.outbox.set({ address, text });
+    this.reveal(card.id);
     return true;
   }
 
-  /**
-   * The external agent whose changes review shows in the deck's detail pane,
-   * in place of its terminal (which stays attached underneath), on `path`.
-   * Null: the terminal.
-   */
-  readonly agentChanges = signal<{ agentId: string; path: string | null } | null>(null);
-
-  /**
-   * "Changes" of an external agent: its worktree's review, in agent mode, in
-   * place (readiness entry 126) — the Full IDE's diff is only the secondary
-   * "Open in Full IDE". False when the card is not an external agent.
-   */
-  openAgentChanges(card: DeckCard | null, path?: string): boolean {
-    if (!card?.agentId) return false;
-    this.agentChanges.set({ agentId: card.agentId, path: path ?? null });
-    return true;
-  }
-
-  /** Back from an external agent's changes review to its terminal. */
-  closeAgentChanges(): void {
-    this.agentChanges.set(null);
-  }
-
-  /** Is `card`'s changes review showing (an external agent's)? */
-  showsAgentChanges(card: DeckCard | null): boolean {
-    return !!card?.agentId && this.agentChanges()?.agentId === card.agentId;
-  }
+  private readonly flushOutbox = effect(() => {
+    const out = this.outbox();
+    const live = this.chatLive();
+    if (!out || !live || live.address !== out.address) return;
+    untracked(() => {
+      this.outbox.set(null);
+      void live.state.send(out.text);
+    });
+  });
 }

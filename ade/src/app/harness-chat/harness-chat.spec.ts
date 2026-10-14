@@ -245,8 +245,10 @@ class DotStub {
 describe("chat panel", () => {
   let backend: FixtureHarnessBackend;
   let ui: UiStore;
-  /** The deck's "Changes" ask (its header), as the real `DeckService` holds it. */
-  let changesRequest: WritableSignal<{ address: string; path: string | null; n: number } | null>;
+  /** The session the deck's changes column reads, as the real `DeckService` holds it. */
+  let chatLive: WritableSignal<{ address: string; state: unknown; readDiff: unknown } | null>;
+  /** The deck's changes column asked open (Agent mode), by path. */
+  let opened: (string | null)[];
   /** The banner facts the panel publishes for the deck's header. */
   let chatHead: WritableSignal<{ address: string; head: ChatHead } | null>;
 
@@ -260,7 +262,7 @@ describe("chat panel", () => {
         { provide: ProjectsStore, useValue: { all: signal([{ id: "p1", name: "orrery", path: "/code/orrery" }]) } },
         {
           provide: DeckService,
-          useValue: { changesRequest, chatHead },
+          useValue: { chatLive, chatHead, openChanges: (p: string | null) => opened.push(p) },
         },
       ],
     });
@@ -293,7 +295,8 @@ describe("chat panel", () => {
   }
 
   beforeEach(() => {
-    changesRequest = signal(null);
+    chatLive = signal(null);
+    opened = [];
     chatHead = signal(null);
     try {
       localStorage.clear();
@@ -485,7 +488,7 @@ describe("chat panel", () => {
     expect(el.querySelector("app-session-changes")).toBeNull();
   });
 
-  it("the deck's Changes opens the review in the panel showing that session, and only that one", async () => {
+  it("in Agent mode the panel hands its chat to the deck's changes column; a changed file opens the column, not a review in place", async () => {
     const changes = frames("ui-changes").filter((x) => (x as { name?: string }).name === "orrery.session.changes")[0]!;
     backend = new FixtureHarnessBackend({ sessions: SESSIONS, history: { "api-refactor": [{ ...changes, seq: 1 }] } });
     TestBed.configureTestingModule({
@@ -494,7 +497,7 @@ describe("chat panel", () => {
         provideZonelessChangeDetection(),
         { provide: HARNESS_BACKEND, useValue: backend },
         { provide: ProjectsStore, useValue: { all: signal([]) } },
-        { provide: DeckService, useValue: { changesRequest, chatHead } },
+        { provide: DeckService, useValue: { chatLive, chatHead, openChanges: (p: string | null) => opened.push(p) } },
       ],
     });
     TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });
@@ -503,13 +506,16 @@ describe("chat panel", () => {
     f.componentRef.setInput("session", { via: "local", address: "api-refactor" });
     await render(f);
     const el = f.nativeElement as HTMLElement;
-    changesRequest.set({ address: "docs-pass", path: null, n: 1 });
+    expect(chatLive()?.address).toBe("api-refactor");
+    expect((chatLive()!.state as { changes(): { path: string }[] }).changes().map((c) => c.path)).toEqual(["src/a.rs", "new.rs"]);
+    // the rail's file: the deck's column on that file, no in-place review
+    const rail = f.debugElement.query(By.css("orrery-session-rail"));
+    rail.triggerEventHandler("openChange", "new.rs");
     await render(f);
+    expect(opened).toEqual(["new.rs"]);
     expect(el.querySelector("app-session-changes")).toBeNull();
-    changesRequest.set({ address: "api-refactor", path: "new.rs", n: 2 });
-    await render(f);
-    expect(el.querySelector("app-session-changes [aria-selected=true] .p")?.textContent).toBe("new.rs");
-    expect(changesRequest()).toBeNull();
+    f.destroy();
+    expect(chatLive()).toBeNull();
   });
 
   it("in the deck: the chat draws no banner, the deck's header gets its facts; a chat tab keeps its banner", async () => {
@@ -520,7 +526,7 @@ describe("chat panel", () => {
         provideZonelessChangeDetection(),
         { provide: HARNESS_BACKEND, useValue: backend },
         { provide: ProjectsStore, useValue: { all: signal([]) } },
-        { provide: DeckService, useValue: { changesRequest, chatHead } },
+        { provide: DeckService, useValue: { chatLive, chatHead, openChanges: (p: string | null) => opened.push(p) } },
       ],
     });
     TestBed.overrideComponent(HarnessChatPanelComponent, { remove: { imports: [OrrIconComponent] }, add: { imports: [IconStub] } });

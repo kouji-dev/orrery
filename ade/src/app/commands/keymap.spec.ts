@@ -13,6 +13,8 @@ import { AgentActionsService } from "../agents/agent-actions.service";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
 import { DeckService } from "../deck/deck.service";
+import { DeckDialogsService } from "../deck/deck-dialogs.service";
+import { GitDialogsService } from "../workspace/git/git-dialogs";
 import { DevPanelStore } from "../dev-tools/dev-panel.store";
 import { ExtensionsStore } from "../extensions/extensions.store";
 import { ProjectActionsService } from "../projects/project-actions.service";
@@ -64,7 +66,10 @@ let current: CommandRegistryService | null = null;
 function setup(opts: { face?: "deck" | "ide"; preset?: "vscode" | "intellij"; keymap?: Record<string, string> } = {}) {
   const face = signal<"deck" | "ide">(opts.face ?? "ide");
   const settings = signal({ keymap: opts.keymap ?? {}, keymapTerminal: {}, keymapPreset: opts.preset ?? "vscode" });
-  const deck = { face, current: signal(null), selected: signal(null), setFace: vi.fn((f: "deck" | "ide") => face.set(f)), walk: vi.fn(), nextBlocked: vi.fn(), openInIde: vi.fn() };
+  const card = { id: "agent:a1", agentId: "a1", source: "agent", name: "alpha" };
+  const deck = { face, current: signal<typeof card | null>(card), selected: signal(null), setFace: vi.fn((f: "deck" | "ide") => face.set(f)), walk: vi.fn(), nextBlocked: vi.fn(), openInIde: vi.fn(), totals: () => null, cycleChanges: vi.fn(), expand: vi.fn() };
+  const dialogs = { agentOf: (c: { agentId?: string } | null) => (c?.agentId ? ag : null), openFiles: vi.fn() };
+  const git = { openCommit: vi.fn(), openPush: vi.fn() };
   const needs = { togglePanel: vi.fn() };
   const ag = { id: "a1", name: "alpha", projectId: "p1", status: "running", commits: 1 };
   TestBed.configureTestingModule({
@@ -82,6 +87,8 @@ function setup(opts: { face?: "deck" | "ide"; preset?: "vscode" | "intellij"; ke
       { provide: EditsStore, useValue: { dirtyKeys: signal(new Set()) } },
       { provide: TabCloseGuardService, useValue: { requestClose: vi.fn() } },
       { provide: DeckService, useValue: deck },
+      { provide: DeckDialogsService, useValue: dialogs },
+      { provide: GitDialogsService, useValue: git },
       { provide: DevPanelStore, useValue: { openResources: vi.fn() } },
       { provide: NavHistoryService, useValue: { canBack: signal(false), canForward: signal(false), back: vi.fn(), forward: vi.fn() } },
       { provide: NeedsYouService, useValue: needs },
@@ -90,7 +97,7 @@ function setup(opts: { face?: "deck" | "ide"; preset?: "vscode" | "intellij"; ke
   const reg = TestBed.inject(CommandRegistryService);
   current = reg;
   const ui = TestBed.inject(UiStore);
-  return { reg, ui, deck, face, settings, needs };
+  return { reg, ui, deck, face, settings, needs, dialogs, git };
 }
 
 function byId(reg: CommandRegistryService) {
@@ -164,6 +171,20 @@ describe("CommandRegistryService (ADE-10)", () => {
     expect(press("n", { alt: true })).toBe(true);
     expect(needs.togglePanel).toHaveBeenCalledTimes(1);
     expect(deck.nextBlocked).toHaveBeenCalledTimes(1);
+  });
+
+  it("Agent mode (T00): ⌥C cycles the changes column, E expands, O opens a file — only while it shows", () => {
+    const { reg, deck, face, dialogs } = setup({ face: "deck" });
+    reg.start();
+    expect(press("c", { alt: true })).toBe(true);
+    expect(deck.cycleChanges).toHaveBeenCalledTimes(1);
+    expect(press("e")).toBe(true);
+    expect(deck.expand).toHaveBeenCalledTimes(1);
+    expect(press("o")).toBe(true);
+    expect(dialogs.openFiles).toHaveBeenCalledTimes(1);
+    face.set("ide");
+    expect(press("e")).toBe(false);
+    expect(deck.expand).toHaveBeenCalledTimes(1);
   });
 
   it("N opens the one Needs-you panel (the bell's)", () => {

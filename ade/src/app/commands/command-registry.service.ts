@@ -3,7 +3,6 @@ import { KjOverlayStack } from "@kouji-ui/core";
 import { AgentActionsService } from "../agents/agent-actions.service";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
-import { BRIDGE, Commands } from "../data-source/bridge";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { SettingsStore } from "../settings/settings.store";
 import { ExtensionsStore } from "../extensions/extensions.store";
@@ -17,6 +16,8 @@ import { EditorNavService } from "./editor-nav.service";
 import { matchBinding } from "./fuzzy";
 import { type KeymapPreset, resolveBinding } from "./keymap-presets";
 import { DeckService } from "../deck/deck.service";
+import { DeckDialogsService } from "../deck/deck-dialogs.service";
+import { GitDialogsService } from "../workspace/git/git-dialogs";
 import { NeedsYouService } from "../needs-you/needs-you.service";
 import { NavHistoryService } from "./nav-history.service";
 import { DevPanelStore } from "../dev-tools/dev-panel.store";
@@ -105,6 +106,8 @@ export class CommandRegistryService {
   private edits = inject(EditsStore);
   private closeGuard = inject(TabCloseGuardService);
   private deck = inject(DeckService);
+  private deckDialogs = inject(DeckDialogsService);
+  private gitDialogs = inject(GitDialogsService);
   private devPanel = inject(DevPanelStore);
   private history = inject(NavHistoryService);
   private needs = inject(NeedsYouService);
@@ -184,6 +187,11 @@ export class CommandRegistryService {
     const preset: KeymapPreset = this.settings.settings().keymapPreset === "intellij" ? "intellij" : "vscode";
     const face = this.deck.face();
     const overlayKind = this.overlay()?.kind ?? null;
+    // Agent mode acts on the selected card; IDE mode on the scope agent.
+    const card = face === "deck" ? this.deck.current() : null;
+    const gitAg = face === "deck" ? this.deckDialogs.agentOf(card) : ag;
+    const gitChanges = !!gitAg && this.work.changesFor(gitAg.id).data.length > 0;
+    const cardChanges = !!card && ((card.agentId ? this.work.changesFor(card.agentId).data.length : 0) || (this.deck.totals(card)?.files ?? 0)) > 0;
 
     const c = (
       cmd: Omit<AppCommand, "enabled"> & { enabled?: boolean },
@@ -225,13 +233,18 @@ export class CommandRegistryService {
       c({ id: "deck.prev", label: "Agent mode: Previous Agent", group: "Agent mode", icon: "chevsUp", kbd: "k", scope: "deck", active: face === "deck", run: () => this.deck.walk(-1) }),
       c({ id: "deck.nextBlocked", label: "Agent mode: Next Blocked Agent", group: "Agent mode", icon: "bell", kbd: "Alt+n", scope: "deck", active: face === "deck", run: () => this.deck.nextBlocked() }),
       c({ id: "deck.openIde", label: "Agent mode: Open in IDE mode", group: "Agent mode", icon: "columns-3", scope: "deck", active: face === "deck", enabled: !!this.deck.current(), run: () => this.deck.openInIde() }),
+      // T00: ⌥C cycles the changes column (collapsed → column → with the diff), E expands, O opens any file.
+      c({ id: "deck.changes", label: "Agent mode: Changes", group: "Agent mode", icon: "diff", kbd: "Alt+c", scope: "deck", active: face === "deck", enabled: !!card, run: () => this.deck.cycleChanges() }),
+      c({ id: "deck.expand", label: "Agent mode: Expand the Changes", group: "Agent mode", icon: "maximize", kbd: "e", scope: "deck", active: face === "deck", enabled: cardChanges, run: () => this.deck.expand() }),
+      c({ id: "deck.openFile", label: "Agent mode: Open a File", group: "Agent mode", icon: "file", kbd: "o", scope: "deck", active: face === "deck", enabled: !!this.deckDialogs.agentOf(card), run: () => this.deckDialogs.openFiles(card) }),
 
       // ---- search ----
       c({ id: "find.inFiles", label: "Find in Files", group: "Search", icon: "search", kbd: "Ctrl+Shift+f", enabled: !!ag || this.projects.all().length > 0, run: () => this.open("find") }),
 
       // ---- git (scope agent) ----
-      c({ id: "git.commit", label: "Commit Changes", group: "Git", icon: "commit", kbd: "Ctrl+Enter", inInputs: false, enabled: hasChanges, run: () => ag && this.agentActions.act(ag.id, "commit") }),
-      c({ id: "git.push", label: "Push to origin", group: "Git", icon: "push", kbd: "Ctrl+Shift+k", enabled: !!ag && ag.commits > 0, run: () => ag && this.agentActions.act(ag.id, "push") }),
+      // Commit / Push open their dialogs (T00), the same in both modes.
+      c({ id: "git.commit", label: "Commit Changes…", group: "Git", icon: "commit", kbd: "Ctrl+Enter", inInputs: false, enabled: gitChanges, run: () => gitAg && this.gitDialogs.openCommit(gitAg.id) }),
+      c({ id: "git.push", label: "Push to origin…", group: "Git", icon: "push", kbd: "Ctrl+Shift+k", enabled: !!gitAg && gitAg.commits > 0, run: () => gitAg && this.gitDialogs.openPush(gitAg.id) }),
       c({ id: "git.rebase", label: `Rebase onto ${branchTarget} (AI)`, group: "Git", icon: "sparkles", kbd: "Ctrl+Shift+r", enabled: !!ag, run: () => ag && this.agentActions.act(ag.id, "rebase") }),
       c({ id: "git.merge", label: `Merge ${branchTarget} (AI)`, group: "Git", icon: "merge", kbd: "Ctrl+Shift+m", enabled: !!ag, run: () => ag && this.agentActions.act(ag.id, "merge") }),
       c({ id: "git.discard", label: "Discard Changes", group: "Git", icon: "discard", danger: true, enabled: hasChanges, run: () => ag && this.agentActions.act(ag.id, "discard") }),
@@ -367,6 +380,10 @@ export class CommandRegistryService {
     // whose binding matches, and which may fire from where the focus is, wins;
     // an inactive one lets the key through untouched.
     const bare = !(e.ctrlKey || e.metaKey || e.altKey);
+    // A kouji dialog of the app's own (the Expand review, Commit, Open a file)
+    // owns the bare keys while it is open: its N / P / [ / ] are not the
+    // queue's or the rail's.
+    if (bare && !this.overlay() && this.overlayStack.stackSize > 0 && document.querySelector("kj-dialog-shell")) return;
     const onEditorSurface = !!target?.closest?.("app-pane-node, app-file-view, .monaco-editor");
     let disabled: AppCommand | null = null;
     // A scoped binding (the deck's) outranks a global one on the same key.
@@ -406,28 +423,4 @@ export class CommandRegistryService {
   };
 }
 
-/** Cached per-agent worktree file listings (Search Everywhere "Files" corpus).
- *  Short TTL — a worktree walk is cheap but not free at 20k entries. */
-@Injectable({ providedIn: "root" })
-export class WorkspaceFilesService {
-  private bridge = inject(BRIDGE);
-  private cache = new Map<string, { at: number; files: string[] }>();
-  private inflight = new Map<string, Promise<string[]>>();
-
-  filesFor(agentId: string, ttlMs = 30_000): Promise<string[]> {
-    const hit = this.cache.get(agentId);
-    if (hit && Date.now() - hit.at < ttlMs) return Promise.resolve(hit.files);
-    const running = this.inflight.get(agentId);
-    if (running) return running;
-    const p = this.bridge
-      .invoke<string[]>(Commands.SearchFiles, { id: agentId })
-      .then((files) => {
-        this.cache.set(agentId, { at: Date.now(), files });
-        return files;
-      })
-      .catch(() => hit?.files ?? [])
-      .finally(() => this.inflight.delete(agentId));
-    this.inflight.set(agentId, p);
-    return p;
-  }
-}
+export { WorkspaceFilesService } from "./workspace-files.service";
