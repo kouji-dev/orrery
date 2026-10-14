@@ -191,6 +191,8 @@ export class CommandRegistryService {
     const card = face === "deck" ? this.deck.current() : null;
     const gitAg = face === "deck" ? this.deckDialogs.agentOf(card) : ag;
     const gitChanges = !!gitAg && this.work.changesFor(gitAg.id).data.length > 0;
+    // Agent mode's sessions are harness sessions: their Commit / Push / Open file run on the node (decision 0051).
+    const harnessCard = card?.chat ? card : null;
     const cardChanges = !!card && ((card.agentId ? this.work.changesFor(card.agentId).data.length : 0) || (this.deck.totals(card)?.files ?? 0)) > 0;
 
     const c = (
@@ -236,15 +238,15 @@ export class CommandRegistryService {
       // T00: ⌥C cycles the changes column (collapsed → column → with the diff), E expands, O opens any file.
       c({ id: "deck.changes", label: "Agent mode: Changes", group: "Agent mode", icon: "diff", kbd: "Alt+c", scope: "deck", active: face === "deck", enabled: !!card, run: () => this.deck.cycleChanges() }),
       c({ id: "deck.expand", label: "Agent mode: Expand the Changes", group: "Agent mode", icon: "maximize", kbd: "e", scope: "deck", active: face === "deck", enabled: cardChanges, run: () => this.deck.expand() }),
-      c({ id: "deck.openFile", label: "Agent mode: Open a File", group: "Agent mode", icon: "file", kbd: "o", scope: "deck", active: face === "deck", enabled: !!this.deckDialogs.agentOf(card), run: () => this.deckDialogs.openFiles(card) }),
+      c({ id: "deck.openFile", label: "Agent mode: Open a File", group: "Agent mode", icon: "file", kbd: "o", scope: "deck", active: face === "deck", enabled: !!harnessCard || !!this.deckDialogs.agentOf(card), run: () => this.deckDialogs.openFiles(card) }),
 
       // ---- search ----
       c({ id: "find.inFiles", label: "Find in Files", group: "Search", icon: "search", kbd: "Ctrl+Shift+f", enabled: !!ag || this.projects.all().length > 0, run: () => this.open("find") }),
 
       // ---- git (scope agent) ----
       // Commit / Push open their dialogs (T00), the same in both modes.
-      c({ id: "git.commit", label: "Commit Changes…", group: "Git", icon: "commit", kbd: "Ctrl+Enter", inInputs: false, enabled: gitChanges, run: () => gitAg && this.gitDialogs.openCommit(gitAg.id) }),
-      c({ id: "git.push", label: "Push to origin…", group: "Git", icon: "push", kbd: "Ctrl+Shift+k", enabled: !!gitAg && gitAg.commits > 0, run: () => gitAg && this.gitDialogs.openPush(gitAg.id) }),
+      c({ id: "git.commit", label: "Commit Changes…", group: "Git", icon: "commit", kbd: "Ctrl+Enter", inInputs: false, enabled: harnessCard ? cardChanges : gitChanges, run: () => (harnessCard ? this.deckDialogs.openCommit(harnessCard) : gitAg && this.gitDialogs.openCommit(gitAg.id)) }),
+      c({ id: "git.push", label: "Push to origin…", group: "Git", icon: "push", kbd: "Ctrl+Shift+k", enabled: !!harnessCard || (!!gitAg && gitAg.commits > 0), run: () => (harnessCard ? this.deckDialogs.openPush(harnessCard) : gitAg && this.gitDialogs.openPush(gitAg.id)) }),
       c({ id: "git.rebase", label: `Rebase onto ${branchTarget} (AI)`, group: "Git", icon: "sparkles", kbd: "Ctrl+Shift+r", enabled: !!ag, run: () => ag && this.agentActions.act(ag.id, "rebase") }),
       c({ id: "git.merge", label: `Merge ${branchTarget} (AI)`, group: "Git", icon: "merge", kbd: "Ctrl+Shift+m", enabled: !!ag, run: () => ag && this.agentActions.act(ag.id, "merge") }),
       c({ id: "git.discard", label: "Discard Changes", group: "Git", icon: "discard", danger: true, enabled: hasChanges, run: () => ag && this.agentActions.act(ag.id, "discard") }),

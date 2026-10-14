@@ -83,6 +83,7 @@ describe("workspace requests on the local node", () => {
   it("finds the code in the IPC's text when the error carries none", () => {
     expect(failureCode(new Error('POST /control: 400 {"code":"too_large","message":"x"}'))).toBe("too_large");
     expect(failureCode(new Error("POST /control: 400 no_remote: the repository has none"))).toBe("no_remote");
+    expect(failureCode(new Error("POST /control: 422 too_large: the file is over 1 MiB (no_remote)"))).toBe("too_large");
     expect(workspaceFailure(new Error("POST /control: 500 disk on fire")).message).toBe("disk on fire");
   });
 

@@ -39,6 +39,8 @@ export function failureCode(e: unknown): string | undefined {
   const own = (e as { code?: unknown } | null)?.code;
   if (typeof own === "string" && own in FIXES) return own;
   const text = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+  const named = /^POST \/control: \d+ ([a-z_]+): /.exec(text)?.[1];
+  if (named && named in FIXES) return named;
   const json = /"code"\s*:\s*"([a-z_]+)"/.exec(text)?.[1];
   if (json && json in FIXES) return json;
   return Object.keys(FIXES).find((c) => text.includes(c));
@@ -49,7 +51,7 @@ export function workspaceFailure(e: unknown): WorkspaceFailure {
   if (e instanceof WorkspaceFailure) return e;
   const code = failureCode(e);
   const raw = e instanceof Error ? e.message : typeof e === "string" ? e : String((e as { message?: unknown } | null)?.message ?? e);
-  const said = raw.replace(/^POST \/control:\s*\d+\s*/, "").trim();
+  const said = raw.replace(/^POST \/control:\s*\d+\s*(?:[a-z_]+:\s*)?/, "").trim();
   return new WorkspaceFailure(code ? FIXES[code]! : said || "The request failed. Try again.", code);
 }
 

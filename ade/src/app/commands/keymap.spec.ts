@@ -68,7 +68,7 @@ function setup(opts: { face?: "deck" | "ide"; preset?: "vscode" | "intellij"; ke
   const settings = signal({ keymap: opts.keymap ?? {}, keymapTerminal: {}, keymapPreset: opts.preset ?? "vscode" });
   const card = { id: "agent:a1", agentId: "a1", source: "agent", name: "alpha" };
   const deck = { face, current: signal<typeof card | null>(card), selected: signal(null), setFace: vi.fn((f: "deck" | "ide") => face.set(f)), walk: vi.fn(), nextBlocked: vi.fn(), openInIde: vi.fn(), totals: () => null, cycleChanges: vi.fn(), expand: vi.fn() };
-  const dialogs = { agentOf: (c: { agentId?: string } | null) => (c?.agentId ? ag : null), openFiles: vi.fn() };
+  const dialogs = { agentOf: (c: { agentId?: string } | null) => (c?.agentId ? ag : null), openFiles: vi.fn(), openCommit: vi.fn(), openPush: vi.fn() };
   const git = { openCommit: vi.fn(), openPush: vi.fn() };
   const needs = { togglePanel: vi.fn() };
   const ag = { id: "a1", name: "alpha", projectId: "p1", status: "running", commits: 1 };
@@ -171,6 +171,22 @@ describe("CommandRegistryService (ADE-10)", () => {
     expect(press("n", { alt: true })).toBe(true);
     expect(needs.togglePanel).toHaveBeenCalledTimes(1);
     expect(deck.nextBlocked).toHaveBeenCalledTimes(1);
+  });
+
+  it("in Agent mode Ctrl+Enter / Ctrl+Shift+K / O act on the harness session (decision 0051)", () => {
+    const { reg, deck, dialogs, git } = setup({ face: "deck" });
+    const session = { id: "h:s1", source: "harness", name: "s1", chat: { via: "local", address: "s1" } };
+    (deck.current as unknown as { set(v: unknown): void }).set(session);
+    (deck as { totals: unknown }).totals = () => ({ files: 2, add: 3, del: 0 });
+    reg.start();
+    expect(press("Enter", { ctrl: true })).toBe(true);
+    expect(dialogs.openCommit).toHaveBeenLastCalledWith(session);
+    expect(press("K", { ctrl: true, shift: true })).toBe(true);
+    expect(dialogs.openPush).toHaveBeenLastCalledWith(session);
+    expect(press("o")).toBe(true);
+    expect(dialogs.openFiles).toHaveBeenLastCalledWith(session);
+    expect(git.openCommit).not.toHaveBeenCalled();
+    expect(git.openPush).not.toHaveBeenCalled();
   });
 
   it("Agent mode (T00): ⌥C cycles the changes column, E expands, O opens a file — only while it shows", () => {
