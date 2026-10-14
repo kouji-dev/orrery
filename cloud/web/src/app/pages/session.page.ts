@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { KjSheetRef, KjSheetService } from "@kouji-ui/components";
 import { type ChatConnection, type ChatState, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
-import { OrrDotComponent } from "@orrery/ui";
+import { type ChangesState, OrrChangesPanelComponent, OrrDotComponent } from "@orrery/ui";
 
 import { DEFAULT_AGENT } from "../lib/catalog";
-import { ConsentSheetComponent, type ConsentItem, InfoSheetComponent } from "../shell/sheets";
+import { CommandsSheetComponent, type CommandsSheetData, ConsentSheetComponent, type ConsentItem, InfoSheetComponent } from "../shell/sheets";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
 import { SESSION_STREAMS } from "../state/session-streams";
@@ -22,19 +22,43 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
 @Component({
   selector: "cw-session-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrreryChatComponent, OrrerySessionRailComponent, OrrDotComponent, SessionActivityComponent],
+  imports: [OrreryChatComponent, OrrerySessionRailComponent, OrrChangesPanelComponent, OrrDotComponent, SessionActivityComponent],
   host: { class: "page session-page" },
   template: `
     @if (status(); as st) {
       <div class="session-status" role="status"><orr-dot state="running" pulse />{{ st }}</div>
     }
     @if (connection(); as c) {
-      <orrery-chat class="cw-chat" [connection]="c" [address]="address()" [machine]="machineName()" (ready)="chat.set($event)">
+      <orrery-chat
+        class="cw-chat"
+        [connection]="c"
+        [address]="address()"
+        [machine]="machineName()"
+        [variant]="layout.phone() ? 'phone' : 'session'"
+        [changesView]="!layout.phone()"
+        [alsoIn]="machineName()"
+        (ready)="chat.set($event)"
+        (openChanges)="openChanges($event)"
+        (commandsRequest)="openCommands($event)"
+      >
         @if (!layout.phone()) {
-          <div class="cw-rail-col">
-            <orrery-session-rail [state]="chat()" [openIn]="openIn()" />
-            <cw-session-activity [machine]="machine()!" [session]="session()!" [live]="live()" />
-          </div>
+          @if (changes() !== "collapsed") {
+            <!-- "open changes →" / a changed file: the changes view (App-00's, shared by every client) -->
+            <orr-changes-panel
+              class="cw-changes"
+              [files]="chat()?.changes() ?? []"
+              [(state)]="changes"
+              [(selected)]="changePath"
+              [reviewTitle]="'Review · ' + (session() ?? '')"
+              [openable]="false"
+              emptyText="No diff of this file reached this screen: it changed outside the agent's edits."
+            />
+          } @else {
+            <div class="cw-rail-col">
+              <orrery-session-rail [state]="chat()" [openIn]="openIn()" (openChange)="openChanges($event)" />
+              <cw-session-activity [machine]="machine()!" [session]="session()!" [live]="live()" />
+            </div>
+          }
         }
       </orrery-chat>
     }
@@ -53,6 +77,9 @@ export class SessionPage {
   private readonly sheets = inject(KjSheetService);
 
   protected readonly chat = signal<ChatState | null>(null);
+  /** The changes view beside the chat: collapsed (the rail shows), the file list, or list + diff. */
+  protected readonly changes = signal<ChangesState>("collapsed");
+  protected readonly changePath = signal<string | null>(null);
   protected readonly connection = signal<ChatConnection | null>(null);
   /** Starting on the node, reconnecting to the relay: what the chat is waiting for. */
   protected readonly status = signal<string | null>(null);
@@ -90,6 +117,8 @@ export class SessionPage {
         this.closeSheet();
         this.shownFor = new Set();
         this.chat.set(null);
+        this.changes.set("collapsed");
+        this.changePath.set(null);
         this.status.set(null);
         this.connection.set(m && s ? this.streams.open(m, s, (st) => this.status.set(st)) : null);
       });
@@ -123,6 +152,22 @@ export class SessionPage {
       this.closeSheet();
       this.ui.phoneSession.set(null);
     });
+  }
+
+  /** "open changes →" (null: every file) or a file (its diff beside the list). */
+  protected openChanges(path: string | null): void {
+    if (path) {
+      this.changePath.set(path);
+      this.changes.set("expanded");
+    } else if (this.changes() === "collapsed") {
+      this.changes.set("column");
+    }
+  }
+
+  /** The phone's `/` button: the Commands sheet (design/PhoneApp-10). */
+  protected openCommands(req: CommandsSheetData): void {
+    this.closeSheet();
+    this.sheet = this.sheets.open(CommandsSheetComponent, { ariaLabel: "Commands", data: req });
   }
 
   private openConsent(item: ConsentItem): void {

@@ -14,7 +14,8 @@ test("toggle an extension → the config.toml diff → save to the machine", asy
   await page.getByRole("button", { name: "Toggle web-search" }).click();
   await expect(page.locator(".ext-row.changed")).toContainText("[extensions.web-search] enabled = true");
   await expect(pending).toContainText("1 change to save");
-  await expect(pending.locator(".diff-line")).toHaveText([" [extensions.web-search]", "-enabled = false", "+enabled = true"]);
+  // orr-diff (decision 0010): sign column + the TOML, syntax-highlighted on --well
+  await expect(pending.locator(".o-diff__line")).toHaveText([" [extensions.web-search]", "−enabled = false", "+enabled = true"]);
 
   await pending.getByRole("button", { name: "Save to cloud-orrery-1" }).click();
   await expect(pending).toContainText("No unsaved changes");

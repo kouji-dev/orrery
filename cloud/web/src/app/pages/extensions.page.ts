@@ -11,7 +11,7 @@ import {
   KjToggleComponent,
 } from "@kouji-ui/components";
 import { KjInput, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
-import { OrrBadgeComponent, OrrIconComponent, OrrSegComponent, OrrSkeletonComponent, OrrToolBadgeComponent, type SegOption } from "@orrery/ui";
+import { OrrBadgeComponent, OrrDiffComponent, OrrIconComponent, OrrSegComponent, OrrSkeletonComponent, OrrToolBadgeComponent, type SegOption } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { ConfigKey, ConfigLayer } from "../api/types";
@@ -43,7 +43,7 @@ const TABS: { id: Tab; label: string }[] = [
 @Component({
   selector: "cw-extensions-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrBadgeComponent, OrrSegComponent, OrrSkeletonComponent, OrrIconComponent, OrrToolBadgeComponent, 
+  imports: [OrrBadgeComponent, OrrDiffComponent, OrrSegComponent, OrrSkeletonComponent, OrrIconComponent, OrrToolBadgeComponent, 
     KjButtonComponent,
     KjInput,
     KjTooltipContent,
@@ -221,7 +221,7 @@ const TABS: { id: Tab; label: string }[] = [
           @if (changes().length > 0) {
             <span class="eyebrow small">{{ pendingText() }}</span>
             <p class="muted lh">Saving writes these keys on {{ targetName() }}. Running sessions pick them up on their next turn.</p>
-            <pre class="diff-well">@for (d of diff(); track $index) {<div class="diff-line" [attr.data-kind]="d.kind">{{ d.text }}</div>}</pre>
+            <orr-diff class="pending-diff" [lines]="diff()" lang="toml" nonum [fileHead]="false" [keys]="false" [context]="99" />
             <div class="row-gap">
               <kj-button kjVariant="default" [kjLoading]="saving()" (click)="save()">Save to {{ targetName() }}</kj-button>
               <kj-button kjVariant="ghost" (click)="discard()">Discard</kj-button>

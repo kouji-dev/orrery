@@ -3,7 +3,7 @@
    Tokens, base, the .o-* components and kouji-ui's dress come from
    @orrery/styles (angular.json loads its index.css first); the shared
    components from @orrery/ui. This sheet defines no token and no kj-*
-   selector (one marked exception: the card radios): it places the pages (design/CloudApp-00, design/PhoneApp-00).
+   selector: it places the pages (design/CloudApp-00, design/PhoneApp-00).
    ═════════════════════════════════════════════════════════════════════════ */
 
 html, body { height: 100%; overflow: hidden; }
@@ -213,10 +213,8 @@ cw-shell.app {
 .onoff { font-size: var(--fs-badge); color: var(--ink-3); }
 .onoff.on { color: var(--sem-add); }
 .pending { width: 330px; flex-shrink: 0; padding: var(--sp-7); display: flex; flex-direction: column; gap: var(--sp-6); }
-.diff-well { margin: 0; padding: var(--sp-5) 0; border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--hair); font: 12.5px / 18px var(--font-mono); overflow-x: auto; white-space: pre; }
-.diff-line { padding: 0 var(--sp-6); color: var(--ink-4); }
-.diff-line[data-kind="del"] { color: var(--code-del-ink); background: var(--code-del-bg); }
-.diff-line[data-kind="add"] { color: var(--code-add-ink); background: var(--code-add-bg); }
+/* the pending config.toml change (CloudApp-00): orr-diff on its own well */
+.pending-diff { padding: var(--sp-5) 0; border-radius: var(--r-sm); border: 1px solid var(--hair); font-size: 12.5px; }
 .agent-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .agent-card { padding: var(--sp-7); display: flex; flex-direction: column; gap: var(--sp-5); }
 .ag-head { display: flex; align-items: center; gap: var(--sp-4); }
@@ -248,21 +246,6 @@ cw-shell.app {
 .cmd-well { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5); border-radius: var(--r-sm); background: var(--well); border: 1px solid var(--hair); font-size: var(--fs-meta); }
 .pair-wait { display: flex; align-items: center; gap: var(--sp-4); font-size: var(--fs-meta); color: var(--ink-3); }
 .pair-done { display: flex; align-items: center; gap: var(--sp-5); padding: var(--sp-5) var(--sp-6); border-radius: var(--r-md); border: 1px solid var(--add-line); background: var(--add-fill); font-size: var(--fs-meta); }
-.size-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-5); }
-.size {
-  padding: var(--sp-6);
-  border-radius: var(--r-md);
-  border: 1px solid var(--hair);
-  background: var(--panel-2);
-  color: var(--ink);
-  font-size: var(--fs-body);
-  text-align: left;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-}
-.size:has([aria-checked="true"]) { border-color: var(--accent); box-shadow: var(--ui-ring); }
 .skel-size { cursor: default; }
 .size-top { display: flex; align-items: center; }
 .size-price { margin-left: auto; font-weight: var(--fw-medium); color: var(--ui-ink); }
@@ -276,18 +259,6 @@ cw-shell.app {
 .step[data-state="done"] .step-glyph { color: var(--sem-add); }
 .step[data-state="now"] .step-glyph { color: var(--sem-live); animation: o-pulse var(--dur-pulse) ease-in-out infinite; }
 
-/* Card radios (the size picker, New session's Run on): kouji's kj-radio-group
-   keeps the roving focus and the arrow keys; the whole card is the radio.
-   The one place this sheet still reaches into kj-*: @orrery/ui has no choice
-   card yet. TODO: replace with the shared component when it lands. */
-.card-radios kj-radio { position: relative; min-width: 0; }
-.card-radios .kj-radio-inner { display: block; }
-.card-radios .kj-radio-label { min-width: 0; overflow: hidden; }
-.card-radios .kj-radio-dot { position: absolute; inset: 0; width: auto; height: auto; margin: 0; border: 0; border-radius: inherit; background: transparent; opacity: 0; cursor: pointer; }
-.card-radios .kj-radio-dot::after, .card-radios .kj-radio-dot::before { display: none; }
-.card-radios kj-radio:has(.kj-radio-dot:focus-visible) { box-shadow: var(--ui-ring); }
-.size .kj-radio-label { display: flex; flex-direction: column; gap: var(--sp-3); }
-.ns-choice .kj-radio-label { display: flex; align-items: center; gap: 9px; }
 
 /* Settings */
 .settings-grid { padding: 18px var(--page-x); display: grid; align-content: start; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
@@ -316,6 +287,9 @@ cw-shell.app {
 .session-status { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-8); font-size: var(--fs-meta); color: var(--ink-2); border-bottom: 1px solid var(--hair); background: var(--panel-2); }
 .cw-rail-col { display: flex; flex-direction: column; width: 300px; flex-shrink: 0; min-height: 0; border-left: 1px solid var(--hair); background: var(--panel); overflow: auto; }
 .cw-rail-col orrery-session-rail { width: auto; flex-shrink: 0; border-left: 0; overflow: visible; }
+/* the changes view in place of the rail (App-00 widths): the file list, then list + diff */
+.cw-changes { flex-shrink: 0; width: 320px; }
+.cw-changes[data-state="expanded"] { width: min(60%, 960px); }
 
 /* Session activity (plan 07): under the rail on desktop, in the details sheet on the phone. No template draws it. */
 .act { display: flex; flex-direction: column; gap: var(--sp-4); padding: 14px var(--sp-7); border-bottom: 1px solid var(--hair); min-width: 0; }
@@ -409,22 +383,6 @@ cw-shell.app {
 
 /* ═════════════════ overlays: palette, new session, sheets ═══════════════ */
 .ns-grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: var(--sp-6); }
-.ns-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-4); }
-.ns-choice {
-  display: flex; align-items: center; gap: 9px;
-  padding: 9px var(--sp-5);
-  border-radius: var(--r-md);
-  border: 1px solid var(--hair);
-  background: transparent;
-  color: var(--ink);
-  font-size: var(--fs-meta);
-  text-align: left;
-  cursor: pointer;
-}
-.ns-choice:has([aria-checked="true"]) { border-color: var(--accent); background: var(--ui-sel); }
-.ns-choice-text { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.ns-choice-text b { font-weight: var(--fw-medium); }
-.ns-choice-text span { font-size: var(--fs-badge); color: var(--ink-3); }
 /* the phone's New session sheet (design/PhoneApp-00): repo and machine chips at thumb size */
 .ns-chips { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
 .ns-chip { height: 32px; padding: 0 var(--sp-6); gap: var(--sp-3); font-size: var(--fs-body); cursor: pointer; }
@@ -442,6 +400,12 @@ cw-shell.app {
 .cs-detail { font-size: var(--fs-badge); color: var(--ink-4); }
 .cs-key { font: var(--fs-badge) var(--font-mono); color: var(--ink-4); }
 .cs-answers { display: flex; flex-direction: column; gap: var(--sp-4); }
+/* the phone's Commands sheet (design/PhoneApp-10): 52 px rows, the name in accent mono, what it does */
+.cmd-list { display: flex; flex-direction: column; }
+.cmd-row { display: flex; align-items: center; gap: var(--sp-6); min-height: 52px; padding: 0 var(--sp-2); border: 0; border-bottom: 1px solid var(--hair); background: transparent; color: var(--ink); font: var(--fs-phone) var(--font-ui); text-align: left; cursor: pointer; }
+.cmd-row:focus-visible { outline: none; box-shadow: inset var(--ui-ring); }
+.cmd-name { min-width: 84px; flex: none; font: var(--fs-body) var(--font-mono); color: var(--accent-ink); }
+.cmd-desc { min-width: 0; color: var(--ink-3); font-size: var(--fs-body); }
 .cs-foot { text-align: center; font-size: var(--fs-badge); color: var(--ink-4); }
 
 /* ═════════════════════════════ phone ═══════════════════════════════════

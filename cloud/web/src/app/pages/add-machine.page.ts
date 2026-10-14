@@ -4,12 +4,10 @@ import {
   KjButtonComponent,
   KjCheckboxComponent,
   KjOptionComponent,
-  KjRadioComponent,
-  KjRadioGroupComponent,
   KjSelectComponent,
 } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
-import { OrrDotComponent, OrrIconComponent, OrrSkeletonComponent } from "@orrery/ui";
+import { OrrChoiceComponent, OrrChoicesComponent, OrrDotComponent, OrrIconComponent, OrrSkeletonComponent } from "@orrery/ui";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import type { Instance, PairInfo } from "../api/types";
@@ -66,8 +64,8 @@ export function normalizeCode(raw: string): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [OrrSkeletonComponent, OrrDotComponent, OrrIconComponent, 
     KjCheckboxComponent,
-    KjRadioGroupComponent,
-    KjRadioComponent,
+    OrrChoicesComponent,
+    OrrChoiceComponent,
     KjInput,RouterLink, KjButtonComponent, KjSelectComponent, KjOptionComponent],
   host: { class: "page" },
   template: `
@@ -130,19 +128,19 @@ export function normalizeCode(raw: string): string {
         @if (!creating()) {
           <p class="muted lh">A VPS we provision and keep running for you. It is yours: same machine every time, SSH if you want it. Sessions on it run in containers from the universal image, so any repo works.</p>
           @if (store.sizeList().length === 0) {
-            <div class="size-grid" aria-busy="true" aria-label="Loading sizes">
-              @for (i of [1, 2, 3]; track i) { <div class="size skel-size"><orr-skeleton [lines]="3" /></div> }
+            <div class="o-choices o-choices--card size-grid" style="--n: 3" aria-busy="true" aria-label="Loading sizes">
+              @for (i of [1, 2, 3]; track i) { <div class="o-choice o-choice--card skel-size"><orr-skeleton [lines]="3" /></div> }
             </div>
           } @else {
-            <kj-radio-group class="size-grid card-radios" ariaLabel="Size" orientation="horizontal" [value]="chosen()?.id ?? null" (valueChange)="size.set($any($event))">
+            <orr-choices class="size-grid" card [columns]="3" label="Size" [value]="chosen()?.id ?? null" (valueChange)="size.set($any($event))">
               @for (z of store.sizeList(); track z.id) {
-                <kj-radio class="size" [value]="z.id">
-                  <span class="size-top"><b class="w500">{{ z.label }}</b><span class="size-price mono">{{ shownMonthly(z.display, z.total_cents, z.currency) }}</span></span>
+                <orr-choice [value]="z.id">
+                  <span class="size-top"><b class="o-choice__title">{{ z.label }}</b><span class="size-price mono">{{ shownMonthly(z.display, z.total_cents, z.currency) }}</span></span>
                   <span class="mono small ink2">{{ spec(z) }}</span>
-                  <span class="small muted">{{ z.fits }}</span>
-                </kj-radio>
+                  <span class="o-choice__sub">{{ z.fits }}</span>
+                </orr-choice>
               }
-            </kj-radio-group>
+            </orr-choices>
           }
           <div class="two-col">
             <div>

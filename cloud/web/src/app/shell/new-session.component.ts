@@ -11,8 +11,6 @@ import {
 import { Router } from "@angular/router";
 import {
   KjButtonComponent,
-  KjRadioComponent,
-  KjRadioGroupComponent,
   KjDialogRef,
   KjDialogService,
   KjOptionComponent,
@@ -23,7 +21,7 @@ import {
 } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
 import { NgTemplateOutlet } from "@angular/common";
-import { OrrDialogFootDirective, OrrDialogShellComponent, OrrDotComponent, OrrIconComponent, OrrKbdComponent, OrrSegComponent, OrrSheetShellComponent } from "@orrery/ui";
+import { OrrChoiceComponent, OrrChoicesComponent, OrrDialogFootDirective, OrrDialogShellComponent, OrrDotComponent, OrrIconComponent, OrrKbdComponent, OrrSegComponent, OrrSheetShellComponent } from "@orrery/ui";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import { DEFAULT_AGENT } from "../lib/catalog";
@@ -64,8 +62,8 @@ export interface RunOnChoice {
     KjSelectComponent,
     KjOptionComponent,
     KjTextareaComponent,
-    KjRadioGroupComponent,
-    KjRadioComponent,
+    OrrChoicesComponent,
+    OrrChoiceComponent,
     KjInput,
   ],
   host: { role: "dialog", "aria-modal": "true", "aria-label": "New session", "(keydown)": "onKey($event)" },
@@ -159,20 +157,20 @@ export interface RunOnChoice {
 
         <div class="o-field">
           <span class="o-label">Run on</span>
-          <kj-radio-group class="ns-choices card-radios" ariaLabel="Run on" orientation="horizontal" [value]="where()" (valueChange)="where.set($any($event))">
+          <orr-choices class="ns-choices" label="Run on" [value]="where()" (valueChange)="where.set($any($event))">
             @for (w of whereChoices(); track w.id) {
-              <kj-radio class="ns-choice" [value]="w.id">
+              <orr-choice [value]="w.id">
                 @if (w.isInstance) { <orr-icon name="cloud" color="var(--ui-ink)" /> }
                 @if (w.hasRepo) { <orr-dot state="done" size="sm" label="repo already there" /> }
-                <span class="ns-choice-text">
-                  <b>{{ w.label }}</b>
-                  <span>{{ w.sub }} · {{ w.note }}</span>
+                <span class="o-choice__text">
+                  <b class="o-choice__title">{{ w.label }}</b>
+                  <span class="o-choice__sub">{{ w.sub }} · {{ w.note }}</span>
                 </span>
-              </kj-radio>
+              </orr-choice>
             } @empty {
               <span class="o-hint">No machine is online. Start <code>orrery node up</code> on one, or create an instance.</span>
             }
-          </kj-radio-group>
+          </orr-choices>
           <span class="o-hint">{{ envNote() }}</span>
         </div>
 

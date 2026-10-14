@@ -113,7 +113,7 @@ export function validTime(t: string): boolean {
           <kj-toggle appearance="switch" size="sm" ariaLabel="Quiet hours" [pressed]="quiet()" (pressedChange)="setNotify(QUIET_KEY, $event)" /></div>
         @if (quiet()) { <div class="p-pad"><ng-container [ngTemplateOutlet]="quietTimes" /></div> }
         <div class="p-eyebrow">Theme</div>
-        <div class="p-seg"><orr-seg label="Theme" [options]="themeOptions" [value]="theme.pref()" (valueChange)="theme.set($any($event))" /></div>
+        <div class="p-seg"><orr-seg label="Theme" block size="tap" [options]="themeOptions" [value]="theme.pref()" (valueChange)="theme.set($any($event))" /></div>
         <div class="p-eyebrow">Instances &amp; billing</div>
         @for (m of instances(); track m.id) {
           <div class="p-row inst"><orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" /><span class="w500">{{ m.name }}</span><span class="push price-tag">{{ m.price }}</span></div>

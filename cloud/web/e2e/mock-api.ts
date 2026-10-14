@@ -38,6 +38,8 @@ export interface MockState {
   provisionPolls: number;
   /** Frames the relay mock plays to an attached chat. */
   scenario: string;
+  /** Or these frames as they are (a scripted session), instead of the scenario's. */
+  streamFrames: unknown[] | null;
   /** Machines `POST /sessions` answers 409 `machine_offline` for (gone offline since the list loaded). */
   offlineOnStart: string[];
   /** Hellos the relay mock received (the token rides in them). */
@@ -80,6 +82,7 @@ export function defaultState(): MockState {
     writes: [],
     provisionPolls: 1,
     scenario: "ui-consent",
+    streamFrames: null,
     offlineOnStart: [],
     hellos: [],
     csrfRefused: 0,
@@ -326,7 +329,7 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
         return;
       }
       ws.send(JSON.stringify({ format: "json", protocol: "1.0" }));
-      for (const f of frames(st.scenario)) {
+      for (const f of st.streamFrames ?? frames(st.scenario)) {
         ws.send(JSON.stringify(f));
         if (st.stopAfter && (f as { name?: string }).name === st.stopAfter) break;
       }

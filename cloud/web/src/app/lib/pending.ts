@@ -5,17 +5,14 @@
  * Pure.
  */
 
+import type { DiffLine } from "@orrery/ui";
+
 import { extensionKey } from "./config";
 
 export interface ExtChange {
   id: string;
   from: boolean;
   to: boolean;
-}
-
-export interface DiffLine {
-  text: string;
-  kind: "ctx" | "add" | "del";
 }
 
 /** The ids whose draft differs from what is saved, in draft order. */
@@ -29,12 +26,12 @@ export function pendingChanges(saved: Readonly<Record<string, boolean>>, draft: 
   return out;
 }
 
-/** ` [extensions.web-search]` / `-enabled = false` / `+enabled = true`, per change. */
+/** ` [extensions.web-search]` / `-enabled = false` / `+enabled = true`, per change, as `orr-diff` lines. */
 export function pendingDiff(changes: readonly ExtChange[]): DiffLine[] {
-  return changes.flatMap((c) => [
-    { text: ` [extensions.${c.id}]`, kind: "ctx" as const },
-    { text: `-enabled = ${c.from}`, kind: "del" as const },
-    { text: `+enabled = ${c.to}`, kind: "add" as const },
+  return changes.flatMap((c): DiffLine[] => [
+    { t: "ctx", text: `[extensions.${c.id}]` },
+    { t: "del", text: `enabled = ${c.from}` },
+    { t: "add", text: `enabled = ${c.to}` },
   ]);
 }
 

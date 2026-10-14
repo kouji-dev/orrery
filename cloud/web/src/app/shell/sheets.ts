@@ -85,3 +85,41 @@ export class InfoSheetComponent {
   protected readonly dot = orrDot;
   protected readonly pulses = dotPulses;
 }
+
+export interface CommandsSheetData {
+  /** The host's `/` commands (its input node). */
+  commands: { name: string; summary: string }[];
+  /** Puts `name ` in the composer. */
+  pick: (name: string) => void;
+}
+
+/**
+ * The phone's Commands sheet (design/PhoneApp-10): the session's `/` commands at thumb size; a pick
+ * goes into the composer, ready to send.
+ */
+@Component({
+  selector: "cw-commands-sheet",
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [OrrSheetShellComponent, OrrDialogActionsDirective],
+  template: `
+    <orr-sheet-shell>
+      <span orrDialogActions class="sheet-eyebrow"><span class="eyebrow small">Commands</span></span>
+      <div class="cmd-list" role="list">
+        @for (c of data.commands; track c.name) {
+          <button type="button" class="cmd-row" role="listitem" (click)="pick(c.name)"><span class="cmd-name">{{ c.name }}</span><span class="cmd-desc">{{ c.summary }}</span></button>
+        } @empty {
+          <p class="p-empty">This session offers no commands.</p>
+        }
+      </div>
+    </orr-sheet-shell>
+  `,
+})
+export class CommandsSheetComponent {
+  protected readonly data = inject(SHEET_DATA) as CommandsSheetData;
+  protected readonly ref = inject(KjSheetRef, { optional: true });
+
+  protected pick(name: string): void {
+    this.data.pick(name);
+    this.ref?.close();
+  }
+}

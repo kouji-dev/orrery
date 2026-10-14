@@ -37,9 +37,9 @@ describe("pending diff (Extensions & agents)", () => {
 
   it("draws the config.toml diff the design shows", () => {
     expect(pendingDiff([{ id: "web-search", from: false, to: true }])).toEqual([
-      { text: " [extensions.web-search]", kind: "ctx" },
-      { text: "-enabled = false", kind: "del" },
-      { text: "+enabled = true", kind: "add" },
+      { t: "ctx", text: "[extensions.web-search]" },
+      { t: "del", text: "enabled = false" },
+      { t: "add", text: "enabled = true" },
     ]);
   });
 
