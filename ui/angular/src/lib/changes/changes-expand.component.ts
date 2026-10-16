@@ -4,6 +4,8 @@ import { KjDialogRef } from "@kouji-ui/core";
 import { OrrDialogFootDirective, OrrDialogActionsDirective, OrrDialogShellComponent, OrrDialogTitleDirective } from "../containers/dialog-shell.component";
 import { diffStat } from "../diff/diff-model";
 import { type DiffComment, OrrDiffComponent } from "../diff/diff.component";
+import type { DiffLine } from "../diff/diff-model";
+import { OrrMonacoDiffComponent } from "../code/monaco-diff.component";
 import { OrrIconComponent } from "../icon/icon.component";
 import { OrrKbdComponent } from "../status/kbd.component";
 import { ChangesReview } from "./changes-review";
@@ -26,6 +28,13 @@ export interface ChangesExpandContext {
 
 /** The VCS letter as the review head names it. */
 const STATE_WORD: Record<string, string> = { A: "Added", M: "Modified", D: "Deleted", R: "Renamed", C: "Conflicted", U: "Conflicted", "?": "Untracked", "!": "Ignored" };
+
+/** The new-side line of the change starting at `i`: its first line there, else where a removal sat. */
+export function newSideLine(lines: readonly DiffLine[], i: number): number {
+  for (let k = i; k < lines.length; k++) if (lines[k]!.b !== undefined) return lines[k]!.b!;
+  for (let k = i - 1; k >= 0; k--) if (lines[k]!.b !== undefined) return lines[k]!.b!;
+  return 1;
+}
 
 /** True when a key event comes from a place the person types in. */
 export function isTyping(e: KeyboardEvent): boolean {
@@ -52,6 +61,7 @@ export function isTyping(e: KeyboardEvent): boolean {
     OrrFileTreeComponent,
     OrrDiffComponent,
     OrrIconComponent,
+    OrrMonacoDiffComponent,
     OrrKbdComponent,
   ],
   host: { "(keydown)": "onKey($event)" },
@@ -64,7 +74,7 @@ export function isTyping(e: KeyboardEvent): boolean {
       .orr-expand__facts { display: flex; gap: var(--sp-4); font-size: var(--fs-badge); font-variant-numeric: tabular-nums; }
       .orr-expand__path { display: flex; align-items: center; gap: var(--sp-3); margin-top: var(--sp-1); color: var(--ink-2); font-size: var(--fs-meta); min-width: 0; }
       .orr-expand__path span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .orr-expand__file > orr-diff { flex: 1; min-height: 0; }
+      .orr-expand__file > orr-diff, .orr-expand__file > orr-monaco-diff { flex: 1; min-height: 0; }
       .orr-expand__where { font-family: var(--font-mono); font-size: var(--fs-meta); color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; min-width: 0; }
       .orr-expand__pos { font-size: var(--fs-meta); color: var(--ink-4); }
       .orr-expand__legend { display: flex; flex-wrap: wrap; gap: 14px; margin-right: auto; color: var(--ink-3); font-size: var(--fs-meta); }
@@ -107,9 +117,17 @@ export function isTyping(e: KeyboardEvent): boolean {
                 </div>
                 <div class="orr-expand__path"><orr-icon name="file" [size]="13" /><span>{{ f.path }}</span></div>
               </div>
-              <orr-diff [lines]="f.lines" [file]="f.path" whole [fileHead]="false" [keys]="false" [current]="c.review.currentLine()"
-                [commentable]="c.commentable" [commentLabel]="c.commentLabel ?? 'Comment on'" [notes]="notesFor(c, f.path)"
-                [emptyText]="c.emptyText?.(f.path) ?? 'No changes'" (comment)="c.onComment($event)" />
+              @if (f.before !== undefined && f.after !== undefined) {
+                <!-- the panel's Monaco, the current change brought to the centre -->
+                <orr-monaco-diff [before]="f.before" [after]="f.after" [path]="f.path" [reveal]="revealLine()"
+                  [commentable]="c.commentable" [notes]="notesFor(c, f.path)" (comment)="c.onComment($event)" />
+              } @else if (f.reading) {
+                <orr-monaco-diff [path]="f.path" loading />
+              } @else {
+                <orr-diff [lines]="f.lines" [file]="f.path" whole [fileHead]="false" [keys]="false" [current]="c.review.currentLine()"
+                  [commentable]="c.commentable" [commentLabel]="c.commentLabel ?? 'Comment on'" [notes]="notesFor(c, f.path)"
+                  [emptyText]="c.emptyText?.(f.path) ?? 'No changes'" (comment)="c.onComment($event)" />
+              }
             </div>
           }
         </div>
@@ -133,6 +151,11 @@ export class OrrChangesExpandComponent {
     const old = ls.filter((l) => l.t === "ctx" || l.t === "del").length;
     const neu = ls.filter((l) => l.t === "ctx" || l.t === "add").length;
     return `@@ -1,${old} +1,${neu} @@`;
+  });
+  /** The current change as a new-side line, for Monaco. */
+  readonly revealLine = computed(() => {
+    const i = this.ctx()?.review.currentLine() ?? -1;
+    return i < 0 ? null : newSideLine(this.file()?.lines ?? [], i);
   });
   readonly ref = inject(KjDialogRef, { optional: true });
 

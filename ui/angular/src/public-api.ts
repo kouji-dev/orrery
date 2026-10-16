@@ -93,7 +93,7 @@ export {
 } from "./lib/diff/diff-model";
 export { type DiffComment, OrrDiffComponent, lineNo, stepChange } from "./lib/diff/diff.component";
 export { OrrCodeComponent, lineSet } from "./lib/code/code.component";
-export { OrrMonacoDiffComponent } from "./lib/code/monaco-diff.component";
+export { type MonacoDiffReady, OrrMonacoDiffComponent } from "./lib/code/monaco-diff.component";
 export {
   type MonacoApi,
   applyMonacoTheme,
@@ -114,5 +114,5 @@ export {
 
 // composites
 export { ChangesReview, type ReviewFile, sameReviewFiles } from "./lib/changes/changes-review";
-export { type ChangesExpandContext, OrrChangesExpandComponent, isTyping } from "./lib/changes/changes-expand.component";
+export { type ChangesExpandContext, OrrChangesExpandComponent, isTyping, newSideLine } from "./lib/changes/changes-expand.component";
 export { type ChangesState, OrrChangesPanelComponent, nextChangesState } from "./lib/changes/changes-panel.component";

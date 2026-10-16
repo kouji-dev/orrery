@@ -17,6 +17,7 @@ import {
   OrrChangesPanelComponent,
   type ReviewFile,
   fileLines,
+  newSideLine,
   nextChangesState,
   sameLines,
   sameReviewFiles,
@@ -328,5 +329,15 @@ describe("orr-changes-expand", () => {
     (el.querySelector(".o-dialog__close button") as HTMLElement | null)?.click();
     fixture.detectChanges();
     expect(close).toHaveBeenCalled();
+  });
+});
+
+describe("newSideLine", () => {
+  it("maps a change to the new-side line Monaco brings to the centre", () => {
+    // 1 kept, 2 removed, 3 added, 4 kept, 5 removed at the end
+    const ls = fileLines("a\nb\nd\ne", "a\nc\nd");
+    const starts = ls.map((l, i) => (l.t !== "ctx" && (i === 0 || ls[i - 1]!.t === "ctx") ? i : -1)).filter((i) => i >= 0);
+    expect(starts.map((i) => newSideLine(ls, i))).toEqual([2, 3]);
+    expect(newSideLine([], 0)).toBe(1);
   });
 });

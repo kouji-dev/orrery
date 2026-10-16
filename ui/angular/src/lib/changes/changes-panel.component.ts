@@ -108,7 +108,9 @@ export function nextChangesState(s: ChangesState): ChangesState {
             </div>
             @if (f.before !== undefined && f.after !== undefined) {
               <!-- both sides known: IDE mode's diff (Monaco), unchanged regions folded, opened on the first change -->
-              <orr-monaco-diff [before]="f.before" [after]="f.after" [path]="f.path" [commentable]="commentable()" (comment)="comment.emit($event)" />
+              <orr-monaco-diff [before]="f.before" [after]="f.after" [path]="f.path" [commentable]="commentable()" [notes]="notesFor(f.path)" (comment)="comment.emit($event)" />
+            } @else if (f.reading) {
+              <orr-monaco-diff [path]="f.path" loading />
             } @else {
               <orr-diff [lines]="f.lines" [file]="f.path" [fileHead]="false" [(current)]="currentChange" [commentable]="commentable()"
                 [commentLabel]="commentLabel()" [notes]="notesFor(f.path)" [emptyText]="emptyFor(f.path)" (comment)="comment.emit($event)" />

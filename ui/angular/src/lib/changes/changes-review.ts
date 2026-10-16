@@ -9,6 +9,8 @@ export interface ReviewFile extends ChangedFile {
   /** Both sides of the file, when the host read them: the changes view then shows IDE mode's Monaco diff. */
   before?: string;
   after?: string;
+  /** Its two sides are being fetched: the view shows the spinner, not the transcript's lines. */
+  reading?: boolean;
 }
 
 /**
@@ -22,7 +24,7 @@ export function sameReviewFiles(a: readonly ReviewFile[], b: readonly ReviewFile
   for (let i = 0; i < a.length; i++) {
     const x = a[i]!;
     const y = b[i]!;
-    if (x !== y && !(sameChangedFile(x, y) && sameLines(x.lines, y.lines) && x.before === y.before && x.after === y.after)) return false;
+    if (x !== y && !(sameChangedFile(x, y) && sameLines(x.lines, y.lines) && x.before === y.before && x.after === y.after && x.reading === y.reading)) return false;
   }
   return true;
 }

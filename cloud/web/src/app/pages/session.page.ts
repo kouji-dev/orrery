@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from "@angular/core";
 import { KjSheetRef, KjSheetService } from "@kouji-ui/components";
 import { type ChatConnection, type ChatState, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
 import { type ChangesState, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent, type ReviewFile, fileLines, sameReviewFiles } from "@orrery/ui";
@@ -91,15 +91,28 @@ export class SessionPage {
   protected readonly connection = signal<ChatConnection | null>(null);
   /** Both sides of a file, read on its node, by path · counts; a string says why not. */
   private readonly read = signal<ReadonlyMap<string, { old: string; new: string } | string>>(new Map());
-  /** A file read on the node shows as IDE mode does (Monaco); one not read yet keeps the transcript's diff. */
+  /** A file read on the node shows as IDE mode does (Monaco); one being read shows the spinner; one that could not be read keeps the transcript's diff. */
   protected readonly reviewFiles = computed<ReviewFile[]>(
-    () =>
-      (this.chat()?.changes() ?? []).map((f) => {
+    () => {
+      const wanted = this.wanted();
+      return (this.chat()?.changes() ?? []).map((f) => {
         const got = this.read().get(readKey(f));
-        return typeof got === "object" ? { ...f, lines: f.lines.length > 0 ? f.lines : fileLines(got.old, got.new), before: got.old, after: got.new } : f;
-      }),
+        if (typeof got === "object") return { ...f, lines: f.lines.length > 0 ? f.lines : fileLines(got.old, got.new), before: got.old, after: got.new };
+        return got === undefined && wanted.has(f.path) ? { ...f, reading: true } : f;
+      });
+    },
     { equal: sameReviewFiles },
   );
+  private readonly panel = viewChild(OrrChangesPanelComponent);
+  /** The files on screen, read on the node: the panel's, and while the review dialog is open all of its (N / P walks every change). */
+  private readonly wanted = computed(() => {
+    const out = new Set<string>();
+    if (!(this.connection() instanceof RelayConnection) || this.changes() === "collapsed") return out;
+    const shown = this.shown();
+    if (shown) out.add(shown.path);
+    for (const p of this.panel()?.reviewing() ?? []) out.add(p);
+    return out;
+  });
   private readonly shown = computed(() => {
     const files = this.chat()?.changes() ?? [];
     return files.find((f) => f.path === this.changePath()) ?? files[0] ?? null;
@@ -160,18 +173,26 @@ export class SessionPage {
         s ? { id: s, sub: `${this.machineName() ?? ""} · ${this.summary()?.agent ?? DEFAULT_AGENT}`, state: this.summary()?.state ?? "running", label: this.summary()?.label ?? "" } : null,
       );
     });
-    // The shown file: both sides read on its node, once per change.
+    // The files on screen: both sides read on their node, once per change.
+    const inFlight = new Set<string>();
     effect(() => {
-      const f = this.changes() === "collapsed" ? null : this.shown();
+      const wanted = this.wanted();
+      const files = this.chat()?.changes() ?? [];
       const conn = this.connection();
-      if (!f || !(conn instanceof RelayConnection)) return;
-      const key = readKey(f);
-      if (untracked(this.read).has(key)) return;
-      const put = (v: { old: string; new: string } | string) => this.read.update((m) => new Map(m).set(key, v));
-      conn.readDiff(f.path).then(
-        (d) => put(d),
-        (e: unknown) => put(e instanceof Error ? e.message : String(e)),
-      );
+      if (!(conn instanceof RelayConnection)) return;
+      for (const f of files) {
+        const key = readKey(f);
+        if (!wanted.has(f.path) || inFlight.has(key) || untracked(this.read).has(key)) continue;
+        inFlight.add(key);
+        const put = (v: { old: string; new: string } | string) => {
+          inFlight.delete(key);
+          this.read.update((m) => new Map(m).set(key, v));
+        };
+        conn.readDiff(f.path).then(
+          (d) => put(d),
+          (e: unknown) => put(e instanceof Error ? e.message : String(e)),
+        );
+      }
     });
     // Phone, or opened from a push (`?review=1`): a consent goes to the bottom sheet, once per prompt.
     effect(() => {
