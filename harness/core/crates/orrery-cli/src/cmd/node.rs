@@ -563,7 +563,10 @@ impl Hosting {
         }
         hub.publish_agui(vec![phase_event("resumed")]);
         let kernel = session.id().to_string();
-        let mut node = self.host_in(session, &record.prepared.workspace);
+        let mut node = self.host_in_as(session, &record.prepared.workspace, false);
+        // Resumed: the setup block a client opened at `resumed` ends here,
+        // as a container session's does at `ready`.
+        hub.publish_agui(vec![phase_event("ready")]);
         node.id.clone_from(&record.id);
         node.repo.clone_from(&record.prepared.repo);
         node.started_ms = record.started_ms;
@@ -602,6 +605,12 @@ impl Hosting {
     /// started this process watches them itself (`ORRERY_NO_WATCH`: the
     /// `serve` inside a session container).
     pub(crate) fn host_in(&self, session: Session, workspace: &Path) -> NodeSession {
+        self.host_in_as(session, workspace, true)
+    }
+
+    /// [`Hosting::host_in`]; `welcome` false for a session that resumes a
+    /// conversation: the first-run welcome (`firstrun`) is for an empty one.
+    fn host_in_as(&self, session: Session, workspace: &Path, welcome: bool) -> NodeSession {
         if std::env::var_os("ORRERY_NO_WATCH").is_none()
             && let Some(watch) = crate::cmd::node_sessions::watch_changes(workspace, &session.hub())
         {
@@ -615,7 +624,7 @@ impl Hosting {
         // same commands and the same screen a local one does (decision 0002).
         // No onboarding: nobody is attached yet to be asked anything.
         if let Some(flows) = control.flows() {
-            flows.declare(env!("CARGO_PKG_VERSION"), self.trusted);
+            flows.declare_screen(env!("CARGO_PKG_VERSION"), self.trusted, welcome);
         }
         let gate = crate::ui::HttpGate {
             answerers: Arc::clone(session.publisher().answerers()),
@@ -916,6 +925,11 @@ impl orrery_transport::node::WorkspaceOps for PersonActions {
             },
             code: answered.as_ref().err().map(|f| f.code.as_str().to_owned()),
         });
+        // A commit or a push moves nothing a file event shows: the live
+        // changes are told (decision 0046 §6).
+        if let Ok(answer) = &answered {
+            crate::cmd::node_sessions::after_person_action(workspace, request, answer);
+        }
         answered
     }
 }

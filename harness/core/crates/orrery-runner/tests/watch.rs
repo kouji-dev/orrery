@@ -225,3 +225,39 @@ fn watch_holds_a_bounded_set() {
     assert!(set.apply(&change(watch::MAX_TRACKED)), "room again");
     assert_eq!(set.files.len(), watch::MAX_TRACKED);
 }
+
+#[test]
+fn a_workspace_that_already_holds_work_reports_it_at_once() {
+    let r = repo();
+    git(r.path(), &["commit", "-q", "-m", "base"]);
+    std::fs::write(r.path().join("a.txt"), "one\nTWO\nthree\n").unwrap();
+    std::fs::write(r.path().join("new.rs"), "fn main() {}\n").unwrap();
+    std::fs::write(r.path().join("ignored.log"), "noise\n").unwrap();
+    std::fs::create_dir_all(r.path().join(".orrery")).unwrap();
+    std::fs::write(r.path().join(".orrery/sessions.db"), "state").unwrap();
+
+    let seen = watch::scan(r.path());
+    let paths: Vec<&str> = seen.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, ["a.txt", "new.rs"], "{seen:?}");
+
+    // The watch starts from it: published before any file moves.
+    let (tx, rx) = mpsc::channel();
+    let w = watch::watch(r.path(), Duration::from_millis(150), move |b| {
+        let _ = tx.send(b);
+    })
+    .unwrap();
+    let b = until(&rx, |b| b.totals.files == 2);
+    let a = b.files.iter().find(|f| f.path == "a.txt").unwrap();
+    assert_eq!((a.kind, a.add, a.del), (ChangeKind::Modified, 1, 1));
+
+    // A commit moves only `.git`: a rescan sees the set empty again.
+    git(r.path(), &["add", "-A"]);
+    git(r.path(), &["commit", "-q", "-m", "work"]);
+    w.rescan();
+    let b = until(&rx, |b| b.totals.files == 0);
+    assert!(
+        b.changed.iter().all(|c| c.kind == ChangeKind::Clean) && b.changed.len() == 2,
+        "{b:?}"
+    );
+    w.stop();
+}

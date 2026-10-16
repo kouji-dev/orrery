@@ -15,6 +15,12 @@
 //! flush, and the whole change set so a client that joins late is current
 //! after one event.
 //!
+//! The set starts from the workspace as it is ([`scan`]): a session resumed
+//! on a worktree that already holds work reports it at once, not at the
+//! first file that moves. [`Watch::rescan`] reads it whole again, for what no
+//! file event shows (a commit moves only `.git`, and a worktree's `.git` is
+//! a file pointing elsewhere).
+//!
 //! # What the watcher reads (security review M6)
 //!
 //! The watcher runs as the node's user (root on an instance) over a
@@ -257,8 +263,32 @@ pub enum WatchError {
 pub struct Watch {
     watcher: Option<notify::RecommendedWatcher>,
     stop: Arc<AtomicBool>,
+    rescan: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
     set: Arc<Mutex<ChangeSet>>,
+}
+
+/// Asks a running [`Watch`] to read its workspace whole again; a no-op once
+/// the watch is gone.
+#[derive(Clone, Debug)]
+pub struct Rescan(std::sync::Weak<AtomicBool>);
+
+impl Rescan {
+    /// Whether the watch still runs.
+    #[must_use]
+    pub fn alive(&self) -> bool {
+        self.0.strong_count() > 0
+    }
+
+    /// Read the workspace whole again at the watch's next tick, and publish
+    /// the set when it moved. False when the watch is gone.
+    #[must_use]
+    pub fn request(&self) -> bool {
+        self.0.upgrade().is_some_and(|flag| {
+            flag.store(true, Ordering::SeqCst);
+            true
+        })
+    }
 }
 
 impl std::fmt::Debug for Watch {
@@ -276,6 +306,19 @@ impl Watch {
     #[must_use]
     pub fn changeset(&self) -> ChangeSet {
         self.set.lock().expect("change set lock").clone()
+    }
+
+    /// Read the workspace whole again ([`scan`]) at the next tick and
+    /// publish the set when it moved: for what no file event shows, such as
+    /// a commit.
+    pub fn rescan(&self) {
+        self.rescan.store(true, Ordering::SeqCst);
+    }
+
+    /// A handle that asks for a [`Watch::rescan`] without holding the watch.
+    #[must_use]
+    pub fn rescanner(&self) -> Rescan {
+        Rescan(Arc::downgrade(&self.rescan))
     }
 
     /// Stop watching and wait for the last flush.
@@ -300,6 +343,9 @@ impl Drop for Watch {
 
 /// Watch `root` and call `sink` with a [`Batch`] after each quiet period.
 ///
+/// The set is seeded from the workspace as it is ([`scan`]) before the first
+/// event is read; when it holds anything, `sink` gets it at once.
+///
 /// # Errors
 ///
 /// When the OS watcher cannot be set up on `root`.
@@ -321,15 +367,28 @@ pub fn watch(
             source,
         })?;
     let stop = Arc::new(AtomicBool::new(false));
+    // The seed is the first rescan.
+    let rescan = Arc::new(AtomicBool::new(true));
     let set = Arc::new(Mutex::new(ChangeSet::default()));
     let thread = {
         let stop = stop.clone();
+        let rescan = rescan.clone();
         let set = set.clone();
         std::thread::spawn(move || {
             let mut pending: HashMap<PathBuf, Instant> = HashMap::new();
             let tick = (debounce / 5).max(Duration::from_millis(10));
             let mut said_full = false;
             loop {
+                if rescan.swap(false, Ordering::SeqCst) {
+                    let found = scan(&root);
+                    let mut guard = set.lock().expect("change set lock");
+                    let changed = reseed(&mut guard, found);
+                    if !changed.is_empty() {
+                        let batch = Batch::new(changed, &guard);
+                        drop(guard);
+                        sink(batch);
+                    }
+                }
                 match rx.recv_timeout(tick) {
                     Ok(Ok(event)) => {
                         let now = Instant::now();
@@ -397,9 +456,99 @@ pub fn watch(
     Ok(Watch {
         watcher: Some(watcher),
         stop,
+        rescan,
         thread: Some(thread),
         set,
     })
+}
+
+/// Every file in `root` that differs from the index now, as the watcher
+/// counts it: modified, deleted and untracked (not ignored) files, never
+/// [`harness_owned`] ones, at most [`MAX_TRACKED`]. Empty when `root` is not
+/// a git repository.
+#[must_use]
+pub fn scan(root: &Path) -> Vec<FileChanged> {
+    use gix::status::index_worktree::Item;
+    let Some(repo) = Repo::open(root) else {
+        return Vec::new();
+    };
+    let Ok(platform) = repo.repo.status(gix::progress::Discard) else {
+        return Vec::new();
+    };
+    let Ok(iter) = platform
+        .untracked_files(gix::status::UntrackedFiles::Files)
+        .index_worktree_rewrites(None)
+        .into_index_worktree_iter(Vec::<gix::bstr::BString>::new())
+    else {
+        return Vec::new();
+    };
+    let mut rels: Vec<String> = Vec::new();
+    for item in iter.flatten() {
+        let rel = match &item {
+            Item::Modification { rela_path, .. } => rela_path.to_str_lossy().into_owned(),
+            Item::DirectoryContents { entry, .. } => {
+                let file = entry
+                    .disk_kind
+                    .is_some_and(|k| !matches!(k, gix::dir::entry::Kind::Directory));
+                if !(file && matches!(entry.status, gix::dir::entry::Status::Untracked)) {
+                    continue;
+                }
+                entry.rela_path.to_str_lossy().into_owned()
+            }
+            Item::Rewrite { .. } => continue,
+        };
+        let rel = rel.replace('\\', "/");
+        if !harness_owned(&rel) {
+            rels.push(rel);
+        }
+    }
+    rels.sort();
+    rels.dedup();
+    let mut out = Vec::new();
+    for rel in rels {
+        if out.len() >= MAX_TRACKED {
+            break;
+        }
+        // The content decides, as for an event: a stale stat is not a change.
+        if let Some(change) = diff_against(Some(&repo), root, &rel)
+            && change.kind != ChangeKind::Clean
+        {
+            out.push(change);
+        }
+    }
+    out
+}
+
+/// Replace `set` with `found`; what moved: each new or different entry, and
+/// a `clean` one for each that left.
+fn reseed(set: &mut ChangeSet, found: Vec<FileChanged>) -> Vec<FileChanged> {
+    let mut next = ChangeSet::default();
+    for f in found {
+        next.apply(&f);
+    }
+    let mut changed: Vec<FileChanged> = set
+        .files
+        .keys()
+        .filter(|k| !next.files.contains_key(*k))
+        .map(|k| FileChanged {
+            path: k.clone(),
+            kind: ChangeKind::Clean,
+            add: 0,
+            del: 0,
+            binary: false,
+            symlink: false,
+            size: None,
+        })
+        .collect();
+    changed.extend(
+        next.files
+            .values()
+            .filter(|f| set.files.get(&f.path) != Some(*f))
+            .cloned(),
+    );
+    changed.sort_by(|a, b| a.path.cmp(&b.path));
+    *set = next;
+    changed
 }
 
 /// The workspace-relative, `/`-separated form of an absolute event path.

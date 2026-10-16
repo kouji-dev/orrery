@@ -579,6 +579,140 @@ async fn a_host_session_survives_a_node_crash() {
     assert!(says(&seen, "three crates"), "{seen:#?}");
 }
 
+/// The `orrery.session.changes` values in `frames`, in order.
+fn changes_values(frames: &[serde_json::Value]) -> Vec<serde_json::Value> {
+    frames
+        .iter()
+        .filter(|f| f["type"] == "CUSTOM" && f["name"] == "orrery.session.changes")
+        .map(|f| f["value"].clone())
+        .collect()
+}
+
+/// The `orrery.session.setup` phases in `frames`, in order.
+fn setup_phases(frames: &[serde_json::Value]) -> Vec<String> {
+    frames
+        .iter()
+        .filter(|f| f["type"] == "CUSTOM" && f["name"] == "orrery.session.setup")
+        .filter_map(|f| f["value"]["phase"].as_str().map(str::to_owned))
+        .collect()
+}
+
+fn lists(value: &serde_json::Value, path: &str) -> bool {
+    value["files"]
+        .as_array()
+        .is_some_and(|fs| fs.iter().any(|f| f["path"] == path))
+}
+
+/// Found in the running ADE: a host session resumed after a restart, its
+/// worktree already holding work, published no live changes until a file
+/// moved; its chat kept "resuming" forever (`resumed` with nothing after);
+/// and the first-run welcome (`firstrun`) came up in the resumed
+/// conversation. Now the watch starts from the worktree as it is, `ready`
+/// follows `resumed`, and a resumed session gets no welcome.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resumed_session_reports_its_work_ends_setup_and_skips_the_welcome() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let first = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let h1 = host_session_with_a_turn(&first, repo.path());
+    let ws_dir = std::path::PathBuf::from(
+        listed_row(&first, &h1).unwrap()["repo"]["workspace"]
+            .as_str()
+            .unwrap(),
+    );
+    let down = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(["node", "down"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("the orrery binary runs");
+    assert!(
+        down.status.success(),
+        "{}",
+        String::from_utf8_lossy(&down.stderr)
+    );
+    drop(first);
+
+    // Work in the worktree while no node watches it.
+    std::fs::write(ws_dir.join("README.md"), "hello\nagain\n").unwrap();
+    std::fs::write(ws_dir.join("left.txt"), "a\nb\n").unwrap();
+
+    let second = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    wait_state(&second, &h1, "hibernated");
+    let (_client, seen) = attach_until(&second, &h1, Duration::from_secs(30), |f| {
+        setup_phases(f).iter().any(|p| p == "ready")
+            && changes_values(f)
+                .last()
+                .is_some_and(|v| lists(v, "left.txt") && lists(v, "README.md"))
+    })
+    .await;
+    let first_changes = changes_values(&seen).into_iter().next().unwrap();
+    assert!(
+        lists(&first_changes, "left.txt") && lists(&first_changes, "README.md"),
+        "the first changes event holds the work already there: {first_changes}"
+    );
+    let phases = setup_phases(&seen);
+    let resumed = phases.iter().position(|p| p == "resumed").expect("resumed");
+    assert!(
+        phases[resumed..].iter().any(|p| p == "ready"),
+        "setup ends after `resumed`: {phases:?}"
+    );
+    assert!(
+        !says(&seen, "\"firstrun\""),
+        "a resumed conversation is not a first run: {seen:#?}"
+    );
+}
+
+/// Found in the running ADE: after the person's own `workspace.commit`
+/// (decision 0051), the live changes still listed the committed files: a
+/// commit moves only `.git`, which no worktree event shows. Now the node
+/// reads the workspace again and publishes the set without them.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_persons_commit_empties_the_live_changes() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    git(repo.path(), &["config", "user.name", "T"]);
+    git(repo.path(), &["config", "user.email", "t@example.com"]);
+    let node = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let id = host_session_with_a_turn(&node, repo.path());
+    let ws_dir = std::path::PathBuf::from(
+        listed_row(&node, &id).unwrap()["repo"]["workspace"]
+            .as_str()
+            .unwrap(),
+    );
+    let (mut client, seen) = attach_until(&node, &id, Duration::from_secs(30), |f| {
+        says(f, "three crates")
+    })
+    .await;
+    std::fs::write(ws_dir.join("note.txt"), "one\n").unwrap();
+    let seen = read_until(&mut client, seen, Duration::from_secs(20), |f| {
+        changes_values(f)
+            .last()
+            .is_some_and(|v| lists(v, "note.txt"))
+    })
+    .await;
+
+    let (status, body) = post(
+        &node.http,
+        &serde_json::json!({ "t": "workspace.commit", "id": "c1", "session": id, "message": "add a note" }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{body}");
+    let seen = read_until(&mut client, seen, Duration::from_secs(20), |f| {
+        changes_values(f)
+            .last()
+            .is_some_and(|v| v["totals"]["files"] == 0)
+    })
+    .await;
+    let last = changes_values(&seen).pop().unwrap();
+    assert!(!lists(&last, "note.txt"), "{last}");
+    assert!(
+        last["changed"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["path"] == "note.txt" && c["kind"] == "clean"),
+        "{last}"
+    );
+}
+
 /// $1 in, $2 out, per million: `text-turn` (812 in, 11 out) costs 834 micro-USD.
 const PRICED: &str = "\
 [prices.fixture]
@@ -681,10 +815,27 @@ fn a_row_reports_how_full_the_context_is_against_the_models_window() {
 
     let base = base(dir.path(), &[&stream]);
     let plain = common::orrery_in(home.path(), &common::args(&base, &["run", "-p", "hi"]));
-    assert!(plain.status.success(), "{}", String::from_utf8_lossy(&plain.stderr));
-    assert_eq!(String::from_utf8_lossy(&plain.stdout).trim(), "Read it all.");
-    let json = common::orrery_in(home.path(), &common::args(&base, &["run", "-p", "hi", "--json"]));
-    assert!(json.status.success(), "{}", String::from_utf8_lossy(&json.stderr));
+    assert!(
+        plain.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plain.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&plain.stdout).trim(),
+        "Read it all."
+    );
+    let json = common::orrery_in(
+        home.path(),
+        &common::args(&base, &["run", "-p", "hi", "--json"]),
+    );
+    assert!(
+        json.status.success(),
+        "{}",
+        String::from_utf8_lossy(&json.stderr)
+    );
     let out = String::from_utf8_lossy(&json.stdout);
-    assert!(!out.contains("\"limit\"") && !out.contains("ctx_pct"), "{out}");
+    assert!(
+        !out.contains("\"limit\"") && !out.contains("ctx_pct"),
+        "{out}"
+    );
 }

@@ -632,9 +632,14 @@ impl Prepared {
 /// `orrery.session.changes` (decision 0046 §2). `None` when it is not a git
 /// repository (counts are against the index) or cannot be watched.
 ///
+/// The set starts from the workspace as it is: a session resumed (or
+/// re-attached after a node restart) on a worktree that holds work publishes
+/// it at once.
+///
 /// Once the session's own `git.push` (or `git.pr`) succeeds, the event says
 /// so (`pushed: {branch, pr_url?}`): published at once with the last change
-/// set, and carried by every later one.
+/// set, and carried by every later one. The person's own commit and push
+/// (decision 0051) reach it through [`after_person_action`].
 #[must_use]
 pub fn watch_changes(workspace: &Path, hub: &Hub) -> Option<orrery_runner::Watch> {
     if !workspace.join(".git").exists() {
@@ -648,6 +653,13 @@ pub fn watch_changes(workspace: &Path, hub: &Hub) -> Option<orrery_runner::Watch
         Arc::clone(&pushed),
         Arc::clone(&last),
     ));
+    let live = Live {
+        workspace: workspace.to_path_buf(),
+        hub: hub.clone(),
+        pushed: Arc::clone(&pushed),
+        last: Arc::clone(&last),
+        rescan: None,
+    };
     let hub = hub.clone();
     match orrery_runner::watch::watch(workspace, orrery_runner::watch::DEBOUNCE, move |batch| {
         let mut changes = batch.to_changes();
@@ -655,12 +667,103 @@ pub fn watch_changes(workspace: &Path, hub: &Hub) -> Option<orrery_runner::Watch
         last.lock().expect("last").clone_from(&changes);
         hub.publish_agui(vec![orrery_agui::changes_event(&changes)]);
     }) {
-        Ok(watch) => Some(watch),
+        Ok(watch) => {
+            let live = Live {
+                rescan: Some(watch.rescanner()),
+                ..live
+            };
+            let mut all = live_changes().lock().expect("live changes");
+            all.retain(Live::alive);
+            all.push(live);
+            Some(watch)
+        }
         Err(e) => {
             tracing::warn!(error = %e, workspace = %workspace.display(), "live changes are off for this session");
             None
         }
     }
+}
+
+/// One watched workspace, for what the person does in it.
+struct Live {
+    workspace: PathBuf,
+    hub: Hub,
+    pushed: Arc<Mutex<Option<orrery_proto::Pushed>>>,
+    last: Arc<Mutex<orrery_proto::SessionChanges>>,
+    rescan: Option<orrery_runner::watch::Rescan>,
+}
+
+impl Live {
+    /// Whether its watch still runs (a dead one is dropped from the list).
+    fn alive(&self) -> bool {
+        self.rescan.as_ref().is_some_and(|r| r.alive())
+    }
+}
+
+/// Every watched workspace in this process.
+fn live_changes() -> &'static Mutex<Vec<Live>> {
+    static LIVE: OnceLock<Mutex<Vec<Live>>> = OnceLock::new();
+    LIVE.get_or_init(Mutex::default)
+}
+
+/// The person's own `workspace.commit` or `workspace.push` succeeded in
+/// `workspace` (decision 0051): what no file event shows reaches the live
+/// changes. A commit reads the workspace whole again (it moved only `.git`,
+/// and a worktree's `.git` is a file pointing elsewhere); a push says
+/// `pushed` with the branch, published at once with the set. `answer` is
+/// what the request answered: a push the remote refused (`ok: false`) is not
+/// a push.
+pub fn after_person_action(
+    workspace: &Path,
+    request: &orrery_proto::WorkspaceRequest,
+    answer: &serde_json::Value,
+) {
+    let all = live_changes().lock().expect("live changes");
+    for live in all.iter().filter(|l| l.workspace == workspace) {
+        match request {
+            orrery_proto::WorkspaceRequest::Commit { .. } => {
+                if let Some(r) = &live.rescan {
+                    let _ = r.request();
+                }
+            }
+            orrery_proto::WorkspaceRequest::Push { .. }
+                if answer.get("ok").and_then(serde_json::Value::as_bool) == Some(true) =>
+            {
+                mark_pushed(&live.workspace, &live.hub, &live.pushed, &live.last, None);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Record a push of the workspace's current branch (`pr_url` when `git.pr`
+/// opened one, else the last one known) and publish the last set with it.
+fn mark_pushed(
+    workspace: &Path,
+    hub: &Hub,
+    pushed: &Mutex<Option<orrery_proto::Pushed>>,
+    last: &Mutex<orrery_proto::SessionChanges>,
+    pr_url: Option<String>,
+) {
+    let branch = orrery_ext_api::proc::command("git")
+        .arg("-C")
+        .arg(workspace)
+        .args(["symbolic-ref", "--short", "HEAD"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
+        .unwrap_or_default();
+    let now = {
+        let mut held = pushed.lock().expect("pushed");
+        let pr_url = pr_url.or_else(|| held.as_ref().and_then(|p| p.pr_url.clone()));
+        let next = orrery_proto::Pushed { branch, pr_url };
+        held.replace(next.clone());
+        next
+    };
+    let mut changes = last.lock().expect("last").clone();
+    changes.pushed = Some(now);
+    hub.publish_agui(vec![orrery_agui::changes_event(&changes)]);
 }
 
 /// A `git.push` or `git.pr` tool call, by its name on the wire.
@@ -723,29 +826,12 @@ fn push_tap(
             if !ok {
                 return;
             }
-            let branch = orrery_ext_api::proc::command("git")
-                .arg("-C")
-                .arg(&workspace)
-                .args(["symbolic-ref", "--short", "HEAD"])
-                .output()
-                .ok()
-                .filter(|o| o.status.success())
-                .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
-                .unwrap_or_default();
-            let now = {
-                let mut held = pushed.lock().expect("pushed");
-                let pr_url = if verb == "pr" {
-                    first_url(content)
-                } else {
-                    held.as_ref().and_then(|p| p.pr_url.clone())
-                };
-                let next = orrery_proto::Pushed { branch, pr_url };
-                held.replace(next.clone());
-                next
+            let pr_url = if verb == "pr" {
+                first_url(content)
+            } else {
+                None
             };
-            let mut changes = last.lock().expect("last").clone();
-            changes.pushed = Some(now);
-            hub.publish_agui(vec![orrery_agui::changes_event(&changes)]);
+            mark_pushed(&workspace, &hub, &pushed, &last, pr_url);
         }
         _ => {}
     })

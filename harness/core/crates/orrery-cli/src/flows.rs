@@ -616,6 +616,12 @@ impl Flows {
     /// The screen (decision 0002): the layout, the banner, an empty thread,
     /// the input and the footer, declared before anything is asked.
     pub fn declare(&self, version: &str, trusted: bool) {
+        self.declare_screen(version, trusted, true);
+    }
+
+    /// [`Self::declare`]; `welcome` false leaves the first-run welcome
+    /// (`firstrun`) out: a resumed conversation is not a first run.
+    pub fn declare_screen(&self, version: &str, trusted: bool, welcome: bool) {
         let mut commands = self.commands.specs();
         if let Some(tool_commands) = self.tool_commands.get() {
             commands.extend(tool_commands.iter().map(|c| orrery_proto::CommandSpec {
@@ -646,6 +652,9 @@ impl Flows {
             },
             commands,
         ));
+        if !welcome {
+            return;
+        }
         self.publisher.ui_notice(
             crate::view::WELCOME,
             orrery_proto::Node::new(orrery_proto::NodeKind::Element {
