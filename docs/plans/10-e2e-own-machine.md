@@ -40,7 +40,7 @@ One scripted run, then the same by hand:
 - [x] Cloud: the "Add a machine" walkthrough for one's own computer (command per OS, copy, waiting,
       online, what to do when it does not come online). A machine is online only once its node
       heartbeats (`node join` alone no longer shows it online).
-- [ ] ADE: a session of a machine that is this machine is listed once (local), not again as relayed.
+- [x] ADE: a session of a machine that is this machine is listed once (local), not again as relayed (6ac2f9b).
 - [ ] Harness: the context meter knows the Gemini models in use.
 - [ ] Passed, fixture and Gemini; then handed to the owner to run by hand. Fixture: passed
       2026-10-16. Gemini (2026-10-16): steps 1–4 pass; both turns refused by Google —

@@ -73,8 +73,8 @@ updates without flicker.
       fingerprint, a silent full pull for a list on screen). 10 s idle, column expanded: 3 flashes,
       3 re-reads, 204 DOM mutations, 8 change-detection ticks → 0, 0, 0, 3.
 - [x] **H · Cloud dev stack.** `pnpm -C cloud/web dev:stack` reads the `GITHUB_*` keys from `cloud/.env`. — 83782b1.
-- [ ] **Verified** in the running debug ADE (CDP, fixture provider, Graphite and Paper), and the e2e
-      Agent mode → New session → chat → consent → changes → commit.
+- [x] **Verified** in the running debug ADE (CDP, fixture provider, Graphite and Paper), and the e2e
+      Agent mode → New session → chat → consent → changes → commit. — 2026-10-16 in the dev ADE (CDP, fixture provider, Graphite and Paper): New session → consent → changes → Commit (5802ffe, as the person); resume across two node restarts; idle DOM changes 0 in the Agent-mode changes column and the IDE git panel (30 s), 15 for 6 file edits. e2e `agent-mode-session.spec.ts` 14/14 with deck + harness-chat. Standalone `orrery`: ConPTY 0 failures at 80/40 columns, `node_workspace` 4/4.
 
 ## Depends on
 
