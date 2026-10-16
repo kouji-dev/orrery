@@ -86,6 +86,12 @@ export class ChatState {
   readonly rail: Signal<RailModel> = computed(() => rail(this._state(), { setup: this._setup() }), { equal: sameData });
   /** The changed files with their diffs, for a changes view (`orr-changes-panel`). */
   readonly changes: Signal<ReviewFile[]> = computed(() => changedFiles(this._state()), { equal: sameData });
+  private readonly _touched = signal<ReadonlyMap<string, number>>(new Map());
+  /**
+   * How many times the live stream reported each file as written: it moves even when a write
+   * leaves the +/- counts as they were, so a view holding the file's text knows to read it again.
+   */
+  readonly touched: Signal<ReadonlyMap<string, number>> = this._touched.asReadonly();
   /** Fold keys a person toggled (an App-00 tool row's is `<card key>#<row id>`). */
   readonly toggled: Signal<ReadonlySet<string>> = this._toggled.asReadonly();
   /**
@@ -172,6 +178,14 @@ export class ChatState {
     const changes = this.store.apply(frame);
     this._connected.set(true);
     for (const c of changes) {
+      if (c.kind === "changes-updated") {
+        const written = this.store.state().changes?.changed ?? [];
+        if (written.length > 0) {
+          const m = new Map(this._touched());
+          for (const f of written) m.set(f.path, (m.get(f.path) ?? 0) + 1);
+          this._touched.set(m);
+        }
+      }
       if (c.kind === "turn-started") {
         const shown = session.setupTurnStarted(this._setup());
         if (shown !== this._setup()) this._setup.set(shown);

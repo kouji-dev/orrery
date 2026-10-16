@@ -465,6 +465,8 @@ class Stack:
             with open(os.path.join(self.home, ".orrery", "config.toml"), "a", encoding="utf-8") as f:
                 f.write(f'\n[cloud]\ntls_ca = "{ca.replace(chr(92), "/")}"\n')
             say(f"tls           dev CA {ca} (cloud.tls_ca in {self.home}/.orrery/config.toml)")
+        # `--keep` keeps the database, so it keeps the key that opens its vault too.
+        kept = (self.state.get("cloud_vars") or {}) if a.keep else {}
         self.state = {"dir": self.dir, "cloud_url": cloud_url, "relay_url": relay_url, "pids": {},
                       "container": a.container, "tls_ca": ca,
                       "streams": [os.path.abspath(x) for x in a.stream] if a.stream else None,
@@ -477,8 +479,8 @@ class Stack:
         cloud_vars = dict(CLOUD_DEV="1", CLOUD_BIND=f"127.0.0.1:{cloud_port}",
                           CLOUD_BASE_URL=a.web_url or cloud_url,
                           CLOUD_DATABASE_URL=os.path.join(self.dir, "data", "orrery-cloud.db"),
-                          CLOUD_MASTER_KEY=base64.b64encode(secrets.token_bytes(32)).decode(),
-                          CLOUD_METRICS_TOKEN="stack-" + secrets.token_hex(12),
+                          CLOUD_MASTER_KEY=kept.get("CLOUD_MASTER_KEY") or base64.b64encode(secrets.token_bytes(32)).decode(),
+                          CLOUD_METRICS_TOKEN=kept.get("CLOUD_METRICS_TOKEN") or "stack-" + secrets.token_hex(12),
                           RELAY_TOKEN=RELAY_TOKEN,
                           CLOUD_RELAY_URL=f"{'wss' if a.tls else 'ws'}://127.0.0.1:{relay_port}",
                           CLOUD_RELAY_HTTP_URL=relay_url, CLOUD_RATE_LIMIT="1000",

@@ -159,3 +159,16 @@ describe("orrery-session-rail", () => {
     expect(el.querySelector('[aria-label="Setting up"] .error')!.textContent).toContain("did not resume");
   });
 });
+
+describe("touched", () => {
+  it("counts every write the live stream reports, even when the +/- counts stay the same", () => {
+    const state = new ChatState(new FixtureConnection([]));
+    const file = { path: "README.md", kind: "modified", add: 33, del: 33, binary: false, symlink: false };
+    const batch = (seq: number) =>
+      ({ seq, type: "CUSTOM", name: "orrery.session.changes", value: { changed: [file], files: [file], totals: { files: 1, add: 33, del: 33 } } }) as unknown as Frame;
+    expect(state.touched().get("README.md")).toBeUndefined();
+    state.apply(batch(1));
+    state.apply(batch(2));
+    expect(state.touched().get("README.md")).toBe(2);
+  });
+});
