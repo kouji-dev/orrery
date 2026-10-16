@@ -438,3 +438,28 @@ describe("orrery-chat consent keys", () => {
     expect(document.activeElement).toBe(ta);
   });
 });
+
+describe("orrery-chat empty state (platform decision 0012 §7)", () => {
+  const doc = (model?: string) => ({
+    root: "root",
+    nodes: {
+      root: { type: "layout", mode: "fullscreen", children: ["banner", "thread", "input", "footer"] },
+      banner: { type: "banner", name: "Orrery", version: "0.1.0", logo: "orrery", workspace: "~/app", trusted: true, ...(model ? { model } : {}) },
+      thread: { type: "thread", children: [] },
+      input: { type: "input", placeholder: "Type a message", mode: "prompt", commands: [] },
+      footer: { type: "footer", children: [] },
+    },
+  });
+
+  it("a session that names no model says there is no provider, and the way out", async () => {
+    const { el } = await mount(new FixtureConnection(new Script().ui(doc() as never).frames));
+    const note = el.querySelector(".state-note.no-provider");
+    expect(note?.textContent).toBe("No provider yet — type /providers or set one in Cloud.");
+  });
+
+  it("a session with a model keeps the plain empty state", async () => {
+    const { el } = await mount(new FixtureConnection(new Script().ui(doc("localco · small-1") as never).frames));
+    expect(el.querySelector(".no-provider")).toBeNull();
+    expect(el.querySelector(".thread")!.textContent).toContain("Nothing here yet");
+  });
+});

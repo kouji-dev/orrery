@@ -144,10 +144,10 @@ const STEP_LABEL: Record<NewSessionStep, string> = { machine: "Machine", repo: "
               <p class="o-hint" data-testid="ns-saved">Saved to <code>{{ s.file }}</code>: <code>providers.default = "{{ s.default }}"</code>.</p>
             }
             @if (f.remoteProviderNote(); as note) {
-              <p class="o-hint ns-remote" data-testid="ns-remote-providers">
+              <p class="o-hint ns-remote" data-testid="ns-remote-providers" [attr.role]="f.remoteProvider() === false ? 'alert' : null">
                 {{ note }}
-                @if (f.agentDefaultsUrl()) {
-                  <kj-button kjVariant="ghost" kjSize="sm" data-testid="ns-open-cloud" (click)="f.openAgentDefaults()"><orr-icon name="globe" size="sm" />Open Agent defaults</kj-button>
+                @if (f.cloudLink(); as link) {
+                  <kj-button kjVariant="ghost" kjSize="sm" data-testid="ns-open-cloud" (click)="f.openAgentDefaults()"><orr-icon name="globe" size="sm" />{{ link.label }}</kj-button>
                 }
               </p>
             }

@@ -209,6 +209,17 @@ export class NewSessionFlow {
     if (!base || this.isLocal()) return null;
     return `${base}/extensions?machine=${encodeURIComponent(this.machine())}&tab=agents`;
   });
+  /** Orrery Cloud's Providers tab for the picked machine (platform decision 0012 §7). */
+  readonly providersUrl = computed(() => this.agentDefaultsUrl()?.replace(/tab=agents$/, "tab=providers") ?? null);
+  /** Where the note's button goes: Providers when the machine has none, else Agent defaults. */
+  readonly cloudLink = computed(() => {
+    if (this.remoteProvider() === false) {
+      const url = this.providersUrl();
+      return url ? { url, label: "Set one in Cloud" } : null;
+    }
+    const url = this.agentDefaultsUrl();
+    return url ? { url, label: "Open Agent defaults" } : null;
+  });
   /** Whether Orrery Cloud gives the picked machine a default provider: null while unknown. */
   readonly remoteProvider = signal<boolean | null>(null);
   readonly remoteProviderNote = computed(() => {
@@ -216,7 +227,7 @@ export class NewSessionFlow {
     const has = this.remoteProvider();
     if (has) return null;
     return has === false
-      ? `${this.machineName()} has no provider: set one in Orrery Cloud → Agent defaults.`
+      ? `No provider yet on ${this.machineName()} — type /providers in the session or set one in Cloud.`
       : `${this.machineName()} uses the providers set in Orrery Cloud → Agent defaults (or its own config.toml).`;
   });
 
@@ -369,7 +380,7 @@ export class NewSessionFlow {
   }
 
   async openAgentDefaults(): Promise<void> {
-    const url = this.agentDefaultsUrl();
+    const url = this.cloudLink()?.url;
     if (!url) return;
     try {
       const { openUrl } = await import("@tauri-apps/plugin-opener");

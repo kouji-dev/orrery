@@ -165,6 +165,8 @@ export function looksLikeId(text: string): boolean {
             <div class="column">
               @if (!s.connected() && !s.error()) {
                 <div class="state-note" role="status">connecting to {{ address() || "the session" }}…</div>
+              } @else if (s.items().length === 0 && !s.error() && noProvider()) {
+                <div class="state-note no-provider" role="note"><b>No provider yet</b> — type <code>/providers</code> or set one in Cloud.</div>
               } @else if (s.items().length === 0 && !s.error()) {
                 <div class="state-note">Nothing here yet. Type a message below; <code>/</code> for commands.</div>
               }
@@ -594,6 +596,8 @@ export class OrreryChatComponent {
   protected readonly stateLabel = computed(() => this.head()?.stateLabel ?? "connecting");
   private readonly footer = computed(() => (this._state() ? footerNode(this._state()!.state()) : null));
   protected readonly model = computed(() => this.head()?.model ?? null);
+  /** The session said who it is (its banner) and names no model: it has no provider (platform decision 0012 §7). */
+  protected readonly noProvider = computed(() => !!this.bannerDoc() && !this.model());
   protected readonly costLine = computed(() => this.head()?.cost ?? "");
   protected readonly footerFacts = computed(() => {
     const f = this.footer();
