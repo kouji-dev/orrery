@@ -99,7 +99,6 @@ const EMPTY: RailModel = {
       } @empty {
         <p class="empty">No changes yet.</p>
       }
-      <p class="note">Streamed from the session's worktree as the agent edits. Leaves by git, per the permissions.</p>
     </section>
     <section aria-label="Agents">
       <div class="head"><h2>Agents</h2></div>
@@ -138,7 +137,7 @@ const EMPTY: RailModel = {
       h2 { margin: 0; font-size: 10.5px; font-weight: 400; letter-spacing: 1.26px; text-transform: uppercase; color: var(--ink-4); }
       .count { margin-left: auto; font: 12px var(--font-mono); color: var(--ink-3); }
       ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-      .empty, .note { margin: 0; font-size: 12px; color: var(--ink-4); }
+      .empty { margin: 0; font-size: 12px; color: var(--ink-4); }
       .live { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: 11px var(--font-mono); color: var(--sem-live); }
       .live .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sem-live); animation: oc-pulse 1.4s ease-in-out infinite; }
       .change { display: flex; align-items: center; gap: 7px; width: 100%; padding: 1px 0; border: 0; background: transparent; color: inherit; text-align: left; font: 12px var(--font-mono); cursor: pointer; border-radius: 4px; }
