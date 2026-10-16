@@ -465,14 +465,14 @@ describe("chat panel", () => {
     expect(el.querySelector("[data-testid=hc-setup]")?.textContent).toBe("setting up");
     const rail = el.querySelector("orrery-session-rail")!;
     expect(rail.querySelector('[aria-label="Setting up"]')).not.toBeNull();
-    expect([...rail.querySelectorAll(".change .path")].map((x) => x.textContent)).toEqual(["src/a.rs", "new.rs"]);
+    expect([...rail.querySelectorAll(".o-changes__row:not(.o-changes__row--dir)")].map((x) => x.getAttribute("data-path"))).toEqual(["src/a.rs", "new.rs"]);
     // local: no machine to stream from
     expect(rail.querySelector('[aria-label="Live changes"] .live')?.textContent ?? "").not.toContain("streaming from");
     expect(el.querySelector("[data-testid=hc-open-changes]")?.textContent).toContain("2");
     const tabs = ui.tabs().length;
 
     // a file in the rail: the review on that file, the conversation kept attached underneath
-    (rail.querySelectorAll(".change")[1] as HTMLButtonElement).click();
+    rail.querySelector<HTMLElement>('.o-changes__row:not(.o-changes__row--dir)[data-path="new.rs"]')!.click();
     await render(f);
     const review = el.querySelector("app-session-changes")!;
     expect(review).not.toBeNull();

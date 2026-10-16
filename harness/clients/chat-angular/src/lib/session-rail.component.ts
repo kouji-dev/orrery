@@ -6,8 +6,9 @@
  * is projected beside the transcript) or anywhere else.
  */
 
-import { ChangeDetectionStrategy, Component, computed, input, output } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, input, model, output } from "@angular/core";
 import { KjProgressBarComponent } from "@kouji-ui/components";
+import { type ChangedFile, type FileListMode, OrrFileTreeComponent, sameChangedFiles } from "@orrery/ui";
 
 import type { ChatState } from "./chat-state";
 import { type RailModel, rail } from "./rail";
@@ -33,7 +34,7 @@ const EMPTY: RailModel = {
 @Component({
   selector: "orrery-session-rail",
   standalone: true,
-  imports: [KjProgressBarComponent],
+  imports: [KjProgressBarComponent, OrrFileTreeComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { role: "complementary", "aria-label": "Session", "[attr.data-theme]": "hostTheme(theme())" },
   template: `
@@ -78,25 +79,16 @@ const EMPTY: RailModel = {
               <span class="live ok">{{ n.text }}</span>
             }
           } @else {
-            <span class="live"><span class="dot"></span>{{ n.text }}</span>
+            <span class="live" [title]="n.title ?? n.text"><span class="dot"></span><span class="ltext">{{ n.text }}</span></span>
           }
         } @else if (r.live) {
           <span class="live"><span class="dot"></span>live</span>
         }
       </div>
       @if (r.changes.length > 0) {
-        <div class="totals"><span class="add">+{{ r.changesTotal.add }}</span>@if (r.changesTotal.del > 0) {<span class="del">−{{ r.changesTotal.del }}</span>}</div>
-      }
-      @for (c of r.changes; track c.path) {
-        <button type="button" class="change" [attr.data-kind]="c.kind" [attr.aria-label]="'Open the diff of ' + c.path" (click)="open(c.path)">
-          <span class="o-state" [attr.data-state]="letter(c.kind)" [attr.title]="c.kind">{{ letter(c.kind) }}</span><span class="path" [title]="c.path">{{ c.path }}</span>
-          @if (c.binary) {
-            <span class="bin">binary</span>
-          } @else {
-            <span class="add">+{{ c.add }}</span><span class="del">@if (c.del > 0) {−{{ c.del }}}</span>
-          }
-        </button>
-      } @empty {
+        <!-- the same list as the changes review (orr-filetree): Tree / Flat, folders fold, keys walk it -->
+        <orr-filetree class="files" heading="Changed" label="Live changes" [files]="files()" [selected]="null" [mode]="mode()" (modeChange)="mode.set($event)" (fileOpen)="open($event)" />
+      } @else {
         <p class="empty">No changes yet.</p>
       }
     </section>
@@ -138,14 +130,12 @@ const EMPTY: RailModel = {
       .count { margin-left: auto; font: 12px var(--font-mono); color: var(--ink-3); }
       ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
       .empty { margin: 0; font-size: 12px; color: var(--ink-4); }
-      .live { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: 11px var(--font-mono); color: var(--sem-live); }
+      .live { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; min-width: 0; font: 11px var(--font-mono); color: var(--sem-live); white-space: nowrap; }
+      .live .dot { flex-shrink: 0; }
+      .ltext { overflow: hidden; text-overflow: ellipsis; }
+      .head h2 { white-space: nowrap; flex-shrink: 0; }
+      .files { margin: 0 -16px -14px; }
       .live .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sem-live); animation: oc-pulse 1.4s ease-in-out infinite; }
-      .change { display: flex; align-items: center; gap: 7px; width: 100%; padding: 1px 0; border: 0; background: transparent; color: inherit; text-align: left; font: 12px var(--font-mono); cursor: pointer; border-radius: 4px; }
-      .change:hover .path, .change:focus-visible .path { color: var(--ink); text-decoration: underline; }
-      .change:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-      .bin { margin-left: auto; color: var(--ink-4); }
-      .totals { display: flex; gap: 6px; font: 12px var(--font-mono); }
-      .totals .add { margin-left: 0; }
       a.live { text-decoration: none; }
       .live.ok { color: var(--sem-add); }
       .setup .sstate { font-size: 11px; }
@@ -198,6 +188,8 @@ export class OrrerySessionRailComponent {
    * before ` · `) when that names somewhere besides this screen.
    */
   readonly machine = input<string | null | undefined>(undefined);
+  /** The list's layout, Tree or Flat; bind it to the host's own setting to keep it (`[(mode)]`). */
+  readonly mode = model<FileListMode>("tree");
   /** A file in "Live changes" was clicked: its path. The rail has already asked the chat to open its diff. */
   readonly openChange = output<string>();
 
@@ -212,6 +204,12 @@ export class OrrerySessionRailComponent {
     const s = this.state();
     return s ? rail(s.state(), { machine: this.machineName(), setup: s.setup() }) : EMPTY;
   });
+
+  /** The live changes as `orr-filetree` rows: the VCS letter from the change's kind. */
+  protected readonly files = computed<ChangedFile[]>(
+    () => this.model().changes.map((c) => ({ path: c.path, status: this.letter(c.kind), add: c.binary ? undefined : c.add, del: c.binary ? undefined : c.del })),
+    { equal: sameChangedFiles },
+  );
 
   protected open(path: string): void {
     this.state()?.revealFile(path);

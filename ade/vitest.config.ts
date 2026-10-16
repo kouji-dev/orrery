@@ -4,7 +4,7 @@ import { defineConfig, type Plugin } from "vitest/config";
 
 /**
  * The Angular CLI's JIT transform, for the sources that mount `@orrery/chat`
- * (its own sources, and the ADE's chat panel). Under raw vitest the JIT
+ * (its own sources, the `@orrery/ui` components it draws, and the ADE's chat panel). Under raw vitest the JIT
  * compiler cannot see signal inputs, outputs and queries (NG0950); the CLI
  * runs this transform before JIT. Same plugin as
  * `harness/clients/chat-angular/vitest.config.ts`, scoped to those paths so
@@ -30,7 +30,7 @@ function angularJit(): Plugin {
     enforce: "pre",
     transform(code, id) {
       const file = id.split("?")[0]!.replaceAll("\\", "/");
-      if (!/\/(chat-angular\/src|ade\/src\/app\/(harness-chat|deck|cloud|needs-you))\/.*\.ts$/.test(file) || !code.includes("@angular/core")) return null;
+      if (!/\/(chat-angular\/src|ui\/angular\/src\/lib|ade\/src\/app\/(harness-chat|deck|cloud|needs-you))\/.*\.ts$/.test(file) || !code.includes("@angular/core")) return null;
       const host = ts.createCompilerHost(options);
       const getSourceFile = host.getSourceFile.bind(host);
       host.getSourceFile = (name, lang, ...rest) =>

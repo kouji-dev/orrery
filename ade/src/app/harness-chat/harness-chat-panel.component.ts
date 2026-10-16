@@ -71,7 +71,7 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
         <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [banner]="!session()" [connection]="o.connection" [address]="o.address" [machine]="o.machine" [you]="cloud.you()"
           [changesView]="!!session()" (openChanges)="openChanges($event)" (ready)="onReady($event)"
           [review]="reviewQueue()" (reviewEdit)="editReview($event)" (reviewRemove)="removeReview($event)" (reviewNote)="reviewNote.set($event)" (reviewSend)="sendReview($event)" (reviewDiscard)="discardReview()">
-          <orrery-session-rail [state]="chat()" [openIn]="openIn()" [machine]="machine()" (openChange)="openChanges($event)" />
+          <orrery-session-rail [state]="chat()" [openIn]="openIn()" [machine]="machine()" [mode]="ui.diffTreeMode() ? 'tree' : 'flat'" (modeChange)="ui.diffTreeMode.set($event === 'tree')" (openChange)="openChanges($event)" />
         </orrery-chat>
       } @else {
         <div class="hc-wait" aria-live="polite" aria-busy="true"><span class="hc-wait-line">Connecting to {{ t.address }}…</span><kj-skeleton kjSkeletonShape="text-block" [kjLines]="4" /></div>
@@ -105,7 +105,7 @@ export class HarnessChatPanelComponent {
   /** A fixed session instead of a tab's (the deck's detail pane): no picker, no switching. */
   readonly session = input<ChatTabTarget | null>(null);
 
-  private readonly ui = inject(UiStore);
+  protected readonly ui = inject(UiStore);
   private readonly harness = inject(HarnessChatService);
   private readonly deck = inject(DeckService);
   private readonly reviews = inject(ReviewStore);

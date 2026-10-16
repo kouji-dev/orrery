@@ -32,6 +32,8 @@ export interface ChangesNote {
   text: string;
   /** `ok` once pushed; `live` while it streams. */
   tone: "ok" | "live";
+  /** The note in full (`streaming from <machine>`) when `text` is short for it (the machine alone). */
+  title?: string;
 }
 
 /** A container session coming up (decision 0046 §3), while it is shown. */
@@ -166,7 +168,7 @@ export function rail(state: StoreState, opts: RailOptions = {}): RailModel {
     done: todos.filter((t) => t.status === "done").length,
     changes: rows,
     changesTotal: totals,
-    changesNote: note ? { text: note[0], tone: note[1] === "ok" ? "ok" : "live" } : null,
+    changesNote: note ? railNote(note[0], note[1] === "ok" ? "ok" : "live") : null,
     pr: git?.pr != null ? { n: git.pr, url: git.url } : null,
     streamed,
     setup: setupModel(opts.setup),
@@ -199,4 +201,10 @@ export function changedFiles(state: StoreState): ReviewFile[] {
   }
   const status = (kind: ChangeRow["kind"], path: string): string => (kind === "added" || added.has(path) ? "A" : kind === "deleted" ? "D" : "M");
   return rail(state).changes.map((c) => ({ path: c.path, status: status(c.kind, c.path), add: c.add, del: c.del, lines: lines.get(c.path) ?? [] }));
+}
+
+/** The rail names the machine alone (`VECTORGP66`), `streaming from …` in its title; other notes as they are. */
+function railNote(text: string, tone: ChangesNote["tone"]): ChangesNote {
+  const m = /^streaming from (.+)$/.exec(text);
+  return m ? { text: m[1]!, tone, title: text } : { text, tone };
 }

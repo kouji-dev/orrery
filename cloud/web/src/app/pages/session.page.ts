@@ -50,13 +50,15 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
               [files]="chat()?.changes() ?? []"
               [(state)]="changes"
               [(selected)]="changePath"
+              [mode]="ui.fileListMode()"
+              (modeChange)="ui.setFileListMode($event)"
               [reviewTitle]="'Review · ' + (session() ?? '')"
               [openable]="false"
               emptyText="No diff of this file reached this screen: it changed outside the agent's edits."
             />
           } @else {
             <div class="cw-rail-col">
-              <orrery-session-rail [state]="chat()" [openIn]="openIn()" (openChange)="openChanges($event)" />
+              <orrery-session-rail [state]="chat()" [openIn]="openIn()" [mode]="ui.fileListMode()" (modeChange)="ui.setFileListMode($event)" (openChange)="openChanges($event)" />
               <cw-session-activity [machine]="machine()!" [session]="session()!" [live]="live()" />
             </div>
           }

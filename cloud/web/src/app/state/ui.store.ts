@@ -17,6 +17,16 @@ export class UiStore {
   readonly phoneSession = signal<{ id: string; sub: string; state: import("../lib/views").DotState; label: string } | null>(null);
   /** The phone header's "Session details" button: the session page opens the sheet. */
   readonly sessionInfo = signal(false);
+  /** The changed-file lists' layout (the rail and the changes review), kept across sessions in this browser. */
+  readonly fileListMode = signal<"tree" | "flat">(loadFileListMode());
+  setFileListMode(m: "tree" | "flat"): void {
+    this.fileListMode.set(m);
+    try {
+      localStorage.setItem(FILE_LIST_KEY, m);
+    } catch {
+      // storage blocked: the choice holds for this page only
+    }
+  }
 
   openPalette(): void {
     this.newSession.set(null);
@@ -31,5 +41,15 @@ export class UiStore {
   }
   closeNewSession(): void {
     this.newSession.set(null);
+  }
+}
+
+const FILE_LIST_KEY = "cw.fileListMode";
+
+function loadFileListMode(): "tree" | "flat" {
+  try {
+    return globalThis.localStorage?.getItem(FILE_LIST_KEY) === "flat" ? "flat" : "tree";
+  } catch {
+    return "tree";
   }
 }

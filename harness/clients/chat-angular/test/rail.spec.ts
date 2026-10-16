@@ -18,11 +18,12 @@ import { frames, storeAt } from "./fixtures";
 @Component({
   standalone: true,
   imports: [OrrerySessionRailComponent],
-  template: `<orrery-session-rail [state]="state()" [openIn]="openIn()" [machine]="machine()" (openChange)="opened.push($event)" />`,
+  template: `<orrery-session-rail [state]="state()" [openIn]="openIn()" [machine]="machine()" [(mode)]="mode" (openChange)="opened.push($event)" />`,
 })
 class Host {
   readonly state = signal<ChatState | null>(null);
   readonly openIn = signal<readonly string[]>([]);
+  mode: "tree" | "flat" = "tree";
   readonly machine = signal<string | null | undefined>(undefined);
   readonly opened: string[] = [];
 }
@@ -56,7 +57,7 @@ describe("the rail model", () => {
       { path: "new.rs", add: 12, del: 0, kind: "added", binary: false },
     ]);
     expect(r.changesTotal).toEqual({ files: 2, add: 14, del: 1 });
-    expect(r.changesNote).toEqual({ text: "streaming from cloud-orrery-1", tone: "live" });
+    expect(r.changesNote).toEqual({ text: "cloud-orrery-1", tone: "live", title: "streaming from cloud-orrery-1" });
     expect(rail(storeAt("ui-changes", 4).state()).changes.map((c) => c.path)).toEqual(["new.rs"]);
   });
 
@@ -76,23 +77,33 @@ describe("the rail model", () => {
 });
 
 describe("orrery-session-rail", () => {
-  it("lists the live changes with their totals and where they stream from", () => {
-    const { el } = mount(chat(frames("ui-changes").slice(0, 3)), { openIn: ["cloud-orrery-1 · tmux", "this browser"] });
+  it("lists the live changes as the changes review does (Tree / Flat), and the machine they stream from", () => {
+    const { fixture, el } = mount(chat(frames("ui-changes").slice(0, 3)), { openIn: ["cloud-orrery-1 · tmux", "this browser"] });
     const sec = el.querySelector('[aria-label="Live changes"]')!;
     expect(sec.querySelector("h2")!.textContent).toBe("Live changes · 2 files");
-    expect([...sec.querySelectorAll(".change .path")].map((x) => x.textContent)).toEqual(["src/a.rs", "new.rs"]);
-    expect([...sec.querySelectorAll(".change")].map((x) => x.getAttribute("data-kind"))).toEqual(["modified", "added"]);
-    // The VCS letter of each file, as every changes list draws it (.o-state).
-    expect([...sec.querySelectorAll(".change .o-state")].map((x) => [x.getAttribute("data-state"), x.textContent])).toEqual([["M", "M"], ["A", "A"]]);
-    expect(sec.querySelector(".totals")!.textContent).toBe("+14−1");
-    expect(sec.querySelector(".live")!.textContent).toBe("streaming from cloud-orrery-1");
+    // orr-filetree, as the review's list: a tree by default, folders first.
+    const tree = sec.querySelector("orr-filetree")!;
+    const files = () => [...tree.querySelectorAll(".o-changes__row:not(.o-changes__row--dir)")];
+    expect(files().map((x) => x.getAttribute("data-path"))).toEqual(["src/a.rs", "new.rs"]);
+    expect([...tree.querySelectorAll(".o-changes__row--dir")].map((x) => x.getAttribute("data-path"))).toEqual(["src"]);
+    expect(files().map((x) => x.getAttribute("data-status"))).toEqual(["M", "A"]);
+    // Flat: one row per file, no folders.
+    tree.querySelector<HTMLElement>('[role="tab"][aria-selected="false"]')!.click();
+    fixture.detectChanges();
+    expect(fixture.componentInstance.mode).toBe("flat");
+    expect(tree.querySelectorAll(".o-changes__row--dir").length).toBe(0);
+    expect(files().map((x) => x.getAttribute("data-path")).sort()).toEqual(["new.rs", "src/a.rs"]);
+    // The machine alone, on one line; "streaming from …" in its title.
+    const live = sec.querySelector(".live")!;
+    expect(live.textContent).toBe("cloud-orrery-1");
+    expect(live.getAttribute("title")).toBe("streaming from cloud-orrery-1");
   });
 
   it("says No changes yet when nothing changed", () => {
     for (const n of [2, undefined]) {
       const { el } = mount(chat(frames("ui-changes").slice(0, n)));
       expect(el.querySelector('[aria-label="Live changes"] .empty')!.textContent).toBe("No changes yet.");
-      expect(el.querySelectorAll(".change").length).toBe(0);
+      expect(el.querySelectorAll("orr-filetree").length).toBe(0);
       TestBed.resetTestingModule();
     }
   });
@@ -109,7 +120,7 @@ describe("orrery-session-rail", () => {
     const { fixture, el } = mount(state);
     const edits = state.items().find((i) => i.kind === "edits")!;
     expect(edits.kind === "edits" && edits.open).toBe(false);
-    const row = [...el.querySelectorAll<HTMLButtonElement>(".change")].find((b) => b.querySelector(".path")!.textContent === "api/routes.rs")!;
+    const row = el.querySelector<HTMLElement>('.o-changes__row:not(.o-changes__row--dir)[data-path="api/routes.rs"]')!;
     row.click();
     expect(fixture.componentInstance.opened).toEqual(["api/routes.rs"]);
     const after = state.items().find((i) => i.key === edits.key)!;

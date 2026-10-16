@@ -49,8 +49,15 @@ test.describe("desktop", () => {
     await panel.getByRole("button", { name: "Collapse changes" }).click();
     const rail = page.locator("orrery-session-rail");
     await expect(rail).toBeVisible();
-    await rail.locator(".change", { hasText: "api/routes/users.rs" }).click();
+    // The rail's list is the review's (orr-filetree): Tree by default, Flat on the switch; one setting for both, kept on reload.
+    const layout = rail.getByRole("tablist", { name: "File list layout" });
+    await expect(rail.locator(".o-changes__row--dir").first()).toBeVisible();
+    await layout.getByRole("tab", { name: /Flat/ }).click();
+    await expect(rail.locator(".o-changes__row--dir")).toHaveCount(0);
+    await rail.locator('.o-changes__row[data-path="api/routes/users.rs"]').click();
     await expect(page.locator("orr-changes-panel .orr-cp__path")).toHaveText("api/routes/users.rs");
+    await expect(page.locator("orr-changes-panel .o-changes__row--dir")).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("cw.fileListMode"))).toBe("flat");
   });
 
   test("per-message actions: Copy, Edit and resend, Retry", async ({ page, context }) => {
