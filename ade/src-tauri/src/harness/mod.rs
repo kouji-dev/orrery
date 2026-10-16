@@ -250,6 +250,20 @@ fn harness_bin() -> Result<PathBuf, String> {
     Err("no harness `orrery` found: install the Orrery Harness CLI, or set ORRERY_HARNESS_BIN to its path".into())
 }
 
+/// The person's own global git config, for a node whose `HOME` the dev ADE
+/// moved (`ORRERY_HARNESS_HOME`): `GIT_CONFIG_GLOBAL` when they set one, else
+/// `~/.gitconfig` in their real home when it exists.
+fn real_git_config() -> Option<PathBuf> {
+    if let Some(set) = std::env::var_os("GIT_CONFIG_GLOBAL").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(set));
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .filter(|v| !v.is_empty())?;
+    let cfg = PathBuf::from(home).join(".gitconfig");
+    cfg.is_file().then_some(cfg)
+}
+
 /// Extra arguments for `node up`, from `ORRERY_HARNESS_ARGS` (space separated):
 /// a fixture provider in a test, say.
 fn extra_args() -> Vec<String> {
@@ -275,6 +289,11 @@ fn node_up(workspace: Option<&str>) -> Result<(), String> {
     }
     if let Some(home) = std::env::var_os("ORRERY_HARNESS_HOME").filter(|v| !v.is_empty()) {
         cmd.env("HOME", &home).env("USERPROFILE", &home);
+        // The isolated home holds the harness's state, not the person: git still
+        // commits as them (their ~/.gitconfig), unless they named one already.
+        if let Some(cfg) = real_git_config() {
+            cmd.env("GIT_CONFIG_GLOBAL", cfg);
+        }
     }
     cmd.args(extra_args())
         .args(["node", "up"])
@@ -776,6 +795,20 @@ mod tests {
         }
         if let Some(p) = prev {
             std::env::set_var("ORRERY_HARNESS_HOME", p);
+        }
+    }
+
+    #[test]
+    fn a_moved_home_keeps_the_persons_git_identity() {
+        let prev = std::env::var_os("GIT_CONFIG_GLOBAL");
+        std::env::set_var("GIT_CONFIG_GLOBAL", r"C:\me\.gitconfig");
+        assert_eq!(real_git_config(), Some(PathBuf::from(r"C:\me\.gitconfig")));
+        std::env::remove_var("GIT_CONFIG_GLOBAL");
+        if let Some(c) = real_git_config() {
+            assert!(c.ends_with(".gitconfig") && c.is_file());
+        }
+        if let Some(p) = prev {
+            std::env::set_var("GIT_CONFIG_GLOBAL", p);
         }
     }
 
