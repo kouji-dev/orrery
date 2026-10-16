@@ -50,6 +50,16 @@ One scripted run, then the same by hand:
       A session started from Cloud web is listed once in Agent mode (local), same transcript with the
       person's message on the right; a message sent from the ADE shows in Cloud web; its consent answered in
       Cloud web settled in the ADE.
+- [x] Live, Gemini (2026-10-16), by hand through the UIs on the running dev stack: Machines shows
+      VECTORGP66 online; key typed in Providers (masked, `••••` + last 4 shown back), Agent defaults
+      gemini / `gemini-3.1-flash-lite` / reasoning off saved; a session from Cloud web on
+      `gperf/repo` answered PONG; listed once in ADE Agent mode (local), same transcript, person's
+      message on the right; PING sent from the ADE answered in both. 2 turns, 218 in / 3 out tokens,
+      $0.000058 (both clients show $0.0001; per turn $0.0000; ctx 0%). Found: `providers.default` typed
+      on the node (`ollama`) was kept over Cloud's (decision 0007 §4) with no word anywhere — Cloud
+      says "Save to every machine", the node logs nothing; removed by hand, the next 5-min poll
+      delivered it (no restart needed). Cloud web's session header shows the node's `--workspace` and
+      its branch (`.dev/orrery-home · feat/harness_claude-0917`), not the session's repo/worktree.
 - [x] The chat's `you`: the ADE passes the signed-in Cloud account's name (else GitHub login, else email;
       `cloud_me` → `GET /me`), else the OS user (`os_user_name`); Cloud web passes the account's
       (`CloudStore.youName`). The avatar beside the person's messages shows the initial.
