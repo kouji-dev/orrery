@@ -40,6 +40,26 @@ extension is configured from Cloud and takes effect without a restart.
       node tests for hash record and pending changes; TUI + `run -p` unchanged when not joined.
 - [ ] Live: VECTORGP66 (already set up) rejoined → import offered → synced; a hand edit asked about.
 
+## Wire (one mechanism for join, hand edits and flows)
+
+A **local change** is a user-layer key on a joined machine whose value is not what Cloud delivered:
+added here, changed here, or removed here. At join, every local key Cloud does not hold the same is
+one, so the join import and a later hand edit are the same thing.
+
+- **Node → Cloud, heartbeat:** `local_changes: [{ key, kind: "added"|"changed"|"removed", shown,
+  secret, origin: "hand"|"flow" }]`. `shown` is the value for a plain key, `••••` + last 4 for a
+  secret; never the secret. Replaces `overrides` (kept as the names, for older Clouds).
+- **Cloud → node, answer:** the person picks per key **Sync to Cloud** or **Use Cloud's**. Cloud
+  stores it and hints the node over the relay (`config` hint, no values: invariant 5). On its next
+  `GET /node/config` the node gets `answers: { upload: [keys], use_cloud: [keys] }`.
+- **Node → Cloud, values:** for `upload`, the node `POST /api/v1/node/config/upload` (node token,
+  HTTPS, never the relay) `{ keys: { "<dotted>": <toml value> } }`; Cloud seals secrets, writes the
+  account layer (or the machine layer when the person picks "this machine only"), and hints every
+  node. For `use_cloud`, the node drops its own value and takes Cloud's.
+- **Flows:** a write made by a setup flow on a joined machine carries `origin: "flow"`; Cloud
+  answers it **Sync to Cloud** on its own (decision 0012 §3). A hand edit waits for the person.
+- **Not joined:** no record, no report, nothing changes.
+
 ## Depends on
 
 Plans 03 (Cloud), 01 (node), 10 (the live stack).
