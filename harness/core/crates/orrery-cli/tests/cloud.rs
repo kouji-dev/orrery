@@ -55,6 +55,13 @@ struct Cloud {
     nonces: Vec<String>,
     /// Each `/node/auth`: the bearer it presented, and its body.
     node_auths: Vec<(Option<String>, Value)>,
+    /// The person's answers (platform plan 11): when set, `/node/config`
+    /// answers JSON to a node that accepts it, once.
+    answers: Option<Value>,
+    /// The keys `/node/config` says it holds sealed, in its JSON answer.
+    sealed: Vec<String>,
+    /// Each `POST /node/config/upload` body.
+    uploads: Vec<Value>,
 }
 
 type Shared = Arc<Mutex<Cloud>>;
@@ -185,7 +192,27 @@ async fn node_config(State(c): State<Shared>, h: HeaderMap) -> Response {
         .config
         .clone()
         .unwrap_or_else(|| format!("[providers.anthropic]\napiKey = \"{SECRET}\"\n"));
+    let json = h
+        .get("accept")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.contains("application/json"));
+    if json && let Some(answers) = c.answers.take() {
+        return Json(json!({ "config": text, "answers": answers, "secrets": c.sealed }))
+            .into_response();
+    }
     ([("content-type", "application/toml; charset=utf-8")], text).into_response()
+}
+
+async fn node_config_upload(
+    State(c): State<Shared>,
+    h: HeaderMap,
+    Json(b): Json<Value>,
+) -> Response {
+    if bearer(&h).as_deref() != Some(NODE_TOKEN) {
+        return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    c.lock().unwrap().uploads.push(b);
+    Json(json!({ "ok": true })).into_response()
 }
 
 async fn node_ok(State(c): State<Shared>, h: HeaderMap) -> Response {
@@ -311,6 +338,7 @@ async fn cloud_and_relay() -> (String, String, Shared) {
         .route("/node/commands/:id/ack", post(node_ack))
         .route("/node/commands/:id/progress", post(node_progress))
         .route("/node/config", get(node_config))
+        .route("/node/config/upload", post(node_config_upload))
         .route("/node/register", post(node_ok))
         .route("/node/heartbeat", post(heartbeat))
         .route("/relay/verify", post(verify))
@@ -1469,7 +1497,11 @@ async fn a_hand_key_over_a_delivered_one_is_reported_and_its_removal_is_taken_at
     let user = home.path().join(".orrery").join("config.toml");
     let delivered = std::fs::read_to_string(&user).unwrap();
     assert!(delivered.contains("default = \"gemini\""), "{delivered}");
-    let cloud_keys = home.path().join(".orrery").join("node").join("cloud-keys.json");
+    let cloud_keys = home
+        .path()
+        .join(".orrery")
+        .join("node")
+        .join("cloud-keys.json");
     let record = std::fs::read_to_string(&cloud_keys).unwrap();
     // The cloud never wrote `providers.default` as far as the record goes:
     // it is the person's from here on.
@@ -1537,9 +1569,16 @@ async fn a_hand_key_over_a_delivered_one_is_reported_and_its_removal_is_taken_at
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     let body = shared.lock().unwrap().last_heartbeat.clone().unwrap();
+    // `overrides` stays names only; a plain value is shown in
+    // `local_changes` (decision 0055), a secret never.
     assert!(
-        !body.to_string().contains("ollama") && !body.to_string().contains(SECRET),
-        "key names only, never a value: {body}"
+        !body["overrides"].to_string().contains("ollama") && !body.to_string().contains(SECRET),
+        "key names only, never a secret: {body}"
+    );
+    assert_eq!(
+        body["local_changes"],
+        json!([{ "key": "providers.default", "kind": "changed", "shown": "ollama",
+                 "secret": false, "origin": "hand" }])
     );
     let said_once = |log: &str| log.matches("overrides what Orrery Cloud delivers").count();
     let started = Instant::now();
@@ -1553,7 +1592,8 @@ async fn a_hand_key_over_a_delivered_one_is_reported_and_its_removal_is_taken_at
     }
     let line = log.lock().unwrap().clone();
     assert!(
-        line.contains("providers.default") && line.contains("orrery config unset providers.default"),
+        line.contains("providers.default")
+            && line.contains("orrery config unset providers.default"),
         "{line}"
     );
     assert!(!line.contains("ollama") && !line.contains(SECRET), "{line}");
@@ -1564,11 +1604,19 @@ async fn a_hand_key_over_a_delivered_one_is_reported_and_its_removal_is_taken_at
     let started = Instant::now();
     while shared.lock().unwrap().config_fetches == fetched {
         let _ = reqwest_post(&format!("{relay}/hint"), RELAY_TOKEN, &hint_body).await;
-        assert!(started.elapsed() < Duration::from_secs(10), "the hint never fetched");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the hint never fetched"
+        );
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
     tokio::time::sleep(Duration::from_millis(300)).await;
-    assert_eq!(said_once(&log.lock().unwrap()), 1, "{}", log.lock().unwrap());
+    assert_eq!(
+        said_once(&log.lock().unwrap()),
+        1,
+        "{}",
+        log.lock().unwrap()
+    );
 
     // Taken out by hand: the cloud's value lands within seconds.
     let text = std::fs::read_to_string(&user).unwrap();
@@ -1593,5 +1641,201 @@ async fn a_hand_key_over_a_delivered_one_is_reported_and_its_removal_is_taken_at
             shared.lock().unwrap().last_heartbeat
         );
         tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Platform plan 11 on the node: a key set here before joining and a key a
+/// setup flow writes after are local changes on the heartbeat (`hand` and
+/// `flow`, a secret masked, never its value); "Sync to Cloud" posts the value
+/// to `/node/config/upload`, "Use Cloud's" drops the machine's own; once
+/// the cloud holds the same, nothing is pending.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn local_changes_are_reported_and_answered_sync_or_use_clouds() {
+    const FLOW_KEY: &str = "sk-flow-0123456789";
+    let (_cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (
+        workspace(),
+        home_with("[ui]\ntheme = \"dark\"\n\n[permissions]\nshell = \"ask\"\n"),
+    );
+    let cloud_config =
+        format!("[providers]\ndefault = \"gemini\"\n\n[providers.gemini]\napiKey = \"{SECRET}\"\n");
+    shared.lock().unwrap().config = Some(cloud_config.clone());
+    let out = orrery(dir.path(), home.path(), &["node", "join", &relay, "--json"]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let done: Value = serde_json::from_str(stdout.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(
+        done["local_changes"],
+        json!([{ "key": "permissions.shell", "kind": "added", "shown": "ask", "secret": false, "origin": "hand" }]),
+        "the setup found at join is offered; `ui.theme` is the machine's own: {stdout}"
+    );
+    let orrery_dir = home.path().join(".orrery");
+    assert!(
+        orrery_dir.join("config-writes.json").exists(),
+        "a joined machine keeps the write journal"
+    );
+    let record: Value = serde_json::from_str(
+        &std::fs::read_to_string(orrery_dir.join("node").join("cloud-keys.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(record["version"], 2);
+    assert_eq!(record["delivered"].as_array().unwrap().len(), 2, "{record}");
+
+    // A setup command after joining: the flow's write.
+    let add = orrery(
+        dir.path(),
+        home.path(),
+        &[
+            "providers",
+            "add",
+            "fixture",
+            "--api-key",
+            FLOW_KEY,
+            "--no-verify",
+        ],
+    )
+    .await;
+    assert!(add.status.success(), "{}", said(&add));
+
+    let args = [
+        "--workspace".to_owned(),
+        dir.path().display().to_string(),
+        "--state-dir".to_owned(),
+        dir.path().join(".orrery").display().to_string(),
+        "--provider".to_owned(),
+        format!("fixture:{}", stream("text-turn.jsonl").display()),
+        "node".to_owned(),
+        "run".to_owned(),
+    ];
+    let child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the node runs");
+    let _node = Node(child);
+    let changes = |shared: &Shared| {
+        shared
+            .lock()
+            .unwrap()
+            .last_heartbeat
+            .as_ref()
+            .map(|b| b["local_changes"].clone())
+    };
+    let wait = async |what: &str, ok: &dyn Fn(&Value) -> bool| {
+        let started = Instant::now();
+        loop {
+            if let Some(now) = changes(&shared)
+                && ok(&now)
+            {
+                return now;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "{what}: {:?}",
+                shared.lock().unwrap().last_heartbeat
+            );
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    let now = wait("the flow's key never reported", &|c: &Value| {
+        c.as_array()
+            .is_some_and(|a| a.iter().any(|c| c["key"] == "providers.fixture.apiKey"))
+    })
+    .await;
+    let key = now
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["key"] == "providers.fixture.apiKey")
+        .unwrap();
+    assert_eq!(
+        (&key["kind"], &key["secret"], &key["origin"], &key["shown"]),
+        (
+            &json!("added"),
+            &json!(true),
+            &json!("flow"),
+            &json!("••••6789")
+        ),
+        "{now}"
+    );
+    let theme = now
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["key"] == "permissions.shell")
+        .expect("the hand key too");
+    assert_eq!(theme["origin"], "hand");
+    let body = shared.lock().unwrap().last_heartbeat.clone().unwrap();
+    assert!(
+        !body.to_string().contains(FLOW_KEY),
+        "never the secret: {body}"
+    );
+    assert!(
+        body["overrides"].is_array(),
+        "older clouds still read the names"
+    );
+
+    assert!(
+        !now.to_string().contains("ui.theme"),
+        "only what Cloud keeps is offered: {now}"
+    );
+    // The person answers: sync the flow's key, take Cloud's for the rule.
+    {
+        let mut c = shared.lock().unwrap();
+        c.answers = Some(json!({
+            "upload": ["providers.fixture.apiKey"],
+            "use_cloud": ["permissions.shell"],
+        }));
+        c.sealed = vec!["providers.gemini.apiKey".to_owned()];
+    }
+    let hint_body = json!({ "machine_id": MACHINE, "what": "config" });
+    let started = Instant::now();
+    while shared.lock().unwrap().uploads.is_empty() {
+        let _ = reqwest_post(&format!("{relay}/hint"), RELAY_TOKEN, &hint_body).await;
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "never uploaded"
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    let upload = shared.lock().unwrap().uploads[0].clone();
+    assert_eq!(
+        upload,
+        json!({ "keys": { "providers.fixture.apiKey": FLOW_KEY } }),
+        "the value, on the person's answer, over the control plane"
+    );
+    let user = orrery_dir.join("config.toml");
+    let text = std::fs::read_to_string(&user).unwrap();
+    assert!(
+        !text.contains("shell"),
+        "Use Cloud's drops the machine's own: {text}"
+    );
+    assert!(
+        text.contains("theme"),
+        "a key Cloud does not keep is left alone: {text}"
+    );
+    assert!(text.contains(FLOW_KEY), "synced, so kept: {text}");
+
+    // Cloud now holds it and delivers it back: neither is pending.
+    shared.lock().unwrap().config = Some(format!(
+        "{cloud_config}\n[providers.fixture]\napiKey = \"{FLOW_KEY}\"\n"
+    ));
+    let answered = |c: &Value| {
+        c.as_array().is_some_and(|a| {
+            !a.iter()
+                .any(|c| c["key"] == "providers.fixture.apiKey" || c["key"] == "permissions.shell")
+        })
+    };
+    let started = Instant::now();
+    while !changes(&shared).is_some_and(|c| answered(&c)) {
+        let _ = reqwest_post(&format!("{relay}/hint"), RELAY_TOKEN, &hint_body).await;
+        assert!(
+            started.elapsed() < Duration::from_secs(15),
+            "still pending: {:?}",
+            changes(&shared)
+        );
+        tokio::time::sleep(Duration::from_millis(300)).await;
     }
 }

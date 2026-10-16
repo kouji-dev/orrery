@@ -1261,3 +1261,35 @@ async fn every_client_sees_the_persons_messages_live_in_history_and_after_a_rest
         "{order:?}"
     );
 }
+
+/// `/providers` typed into a node session opens the provider setup there
+/// (platform plan 11): a session with no provider is told to run it, so it
+/// has to work where the session runs.
+#[tokio::test(flavor = "multi_thread")]
+async fn slash_providers_opens_the_setup_in_a_node_session() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let node = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let id = host_session_with_a_turn(&node, repo.path());
+    let (status, answer) = post(
+        &node.http,
+        &serde_json::json!({ "t": "turn.submit", "id": orrery_proto::ReqId::new().to_string(), "session": id, "input": { "text": "/providers" } }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{answer}");
+    // The command runs in the session, not as a model pass: with a provider
+    // built in it lists them; this test build has none, which /providers
+    // says the same way it does in bare `orrery`.
+    let (_c, seen) = attach_until(&node, &id, Duration::from_secs(30), |f| {
+        f.iter().any(|e| {
+            let t = e.to_string();
+            (e["type"] == "STATE_DELTA" && t.contains("\"pending\"") && t.contains("\"Providers\""))
+                || t.contains("this build has no model providers")
+        })
+    })
+    .await;
+    assert_eq!(
+        count(&seen, "three crates"),
+        1,
+        "no model pass for /providers: {seen:#?}"
+    );
+}

@@ -197,6 +197,10 @@ fn api_key_stdin_keeps_the_key_off_the_command_line() {
         user_config(home.path())
     );
     assert!(!argv.join(" ").contains("sk-from-stdin"));
+    assert!(
+        !home.path().join(".orrery/config-writes.json").exists(),
+        "a machine that never joined keeps no write journal (decision 0055)"
+    );
 
     let empty = with_stdin(home_with("").path(), &argv, "\n");
     assert_eq!(empty.status.code(), Some(2), "{}", said(&empty));

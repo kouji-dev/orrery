@@ -14,8 +14,11 @@
 //!
 //! - `~/.orrery/node/cloud.json` (owner-only): the node's enrolment: cloud
 //!   URL, relay URL, machine id and node token.
-//! - `~/.orrery/node/cloud-keys.json`: which `config.toml` keys the cloud
-//!   wrote (`orrery_config::cloud`).
+//! - `~/.orrery/node/cloud-keys.json`: each `config.toml` key the cloud
+//!   delivered, with its value's hash (`orrery_config::cloud`).
+//! - `~/.orrery/config-writes.json`: the write journal, kept on a joined
+//!   machine so a setup flow's write is told from a hand edit
+//!   (`orrery_config::journal`, harness decision 0055).
 //! - `~/.orrery/cloud.json` (owner-only): this terminal's sign-in: cloud URL,
 //!   relay URL and client token.
 //!
@@ -238,19 +241,113 @@ fn parse_env_file(path: &Path) -> std::collections::HashMap<String, String> {
         .collect()
 }
 
-/// Fetch `/node/config` and merge it into the user layer.
+/// Fetch `/node/config`, merge it into the user layer and act on the
+/// person's answers (platform plan 11): "Use Cloud's" keys take the cloud's
+/// value in the merge; "Sync to Cloud" keys are posted to
+/// `/node/config/upload` after it, over this HTTPS channel, never the relay.
+///
+/// A joined machine keeps the write journal beside its `config.toml`, so a
+/// setup flow's write is told from a hand edit (harness decision 0055).
 ///
 /// # Errors
 ///
-/// The cloud's error, or why the file could not be written.
+/// The cloud's error, or why the file could not be written. A failed
+/// upload is logged; the change stays and is asked about again.
 pub async fn fetch_config(
     cloud: &Cloud,
     token: &str,
     dir: &Path,
 ) -> Result<orrery_config::cloud::Applied, String> {
-    let text = cloud.node_config(token).await.map_err(|e| e.to_string())?;
+    let fetched = cloud
+        .node_config_answers(token)
+        .await
+        .map_err(|e| e.to_string())?;
     let user = user_config_file().ok_or("no home directory for the user layer")?;
-    orrery_config::cloud::apply(&user, &cloud_keys_file(dir), &text).map_err(|e| e.to_string())
+    if let Err(e) = orrery_config::journal::enable(&user) {
+        tracing::debug!(error = %e, "the write journal could not be started");
+    }
+    let applied = orrery_config::cloud::apply_delivery(
+        &user,
+        &cloud_keys_file(dir),
+        &orrery_config::cloud::Delivery {
+            config: &fetched.config,
+            secrets: fetched.secrets.as_deref(),
+            use_cloud: &fetched.answers.use_cloud,
+        },
+    )
+    .map_err(|e| e.to_string())?;
+    if !applied.taken.is_empty() {
+        tracing::info!(keys = %applied.taken.join(", "), "took Orrery Cloud's value, as answered");
+    }
+    let upload = &fetched.answers.upload;
+    if !upload.is_empty() {
+        let keys = orrery_config::cloud::values(&user, upload).map_err(|e| e.to_string())?;
+        match cloud.node_config_upload(token, &keys).await {
+            Ok(_) => {
+                tracing::info!(keys = %upload.join(", "), "synced to Orrery Cloud, as answered")
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, keys = %upload.join(", "), "could not sync to Orrery Cloud; asked again at the next fetch")
+            }
+        }
+    }
+    Ok(applied)
+}
+
+/// The sections Orrery Cloud keeps for a machine (platform decision 0012):
+/// a local key elsewhere (`ui.theme`, …) is this machine's own and is not
+/// offered.
+pub const SYNCED_SECTIONS: &[&str] = &["providers", "extensions", "agents", "permissions"];
+
+/// The most local changes one heartbeat carries.
+const MAX_CHANGES: usize = 256;
+
+/// The longest `shown` a heartbeat carries, in characters.
+const MAX_SHOWN: usize = 1024;
+
+/// A key Cloud can hold: a synced section, then plain segments.
+fn syncable(key: &str) -> bool {
+    let parts: Vec<&str> = key.split('.').collect();
+    parts.len() >= 2
+        && SYNCED_SECTIONS.contains(&parts[0])
+        && parts.iter().all(|s| {
+            !s.is_empty()
+                && s.len() <= 64
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        })
+}
+
+/// A value as one line of at most [`MAX_SHOWN`] characters.
+fn one_line(shown: &str) -> String {
+    let line: String = shown
+        .chars()
+        .map(|c| if c.is_control() && c != '\t' { ' ' } else { c })
+        .collect();
+    if line.chars().count() <= MAX_SHOWN {
+        return line;
+    }
+    let mut cut: String = line.chars().take(MAX_SHOWN - 1).collect();
+    cut.push('…');
+    cut
+}
+
+/// The heartbeat's `local_changes` (platform plan 11, Wire): each change to
+/// a key Cloud can hold ([`SYNCED_SECTIONS`]), as JSON, a secret's value
+/// already masked, a plain one on one line.
+#[must_use]
+pub fn local_changes(applied: &orrery_config::cloud::Applied) -> Vec<serde_json::Value> {
+    applied
+        .local
+        .iter()
+        .filter(|c| syncable(&c.key))
+        .take(MAX_CHANGES)
+        .filter_map(|c| {
+            let mut c = c.clone();
+            c.shown = c.shown.as_deref().map(one_line);
+            serde_json::to_value(c).ok()
+        })
+        .collect()
 }
 
 /// The user layer's `config.toml`, where delivered keys land.
@@ -392,10 +489,26 @@ pub fn join(
                 "cloud_url": enrolment.cloud_url,
                 "config": applied.as_ref().ok(),
                 "config_error": applied.as_ref().err(),
+                "local_changes": applied.as_ref().map(local_changes).unwrap_or_default(),
             })
         );
     }
     let mut report = Report::success(format!("joined as machine {}", enrolment.machine_id));
+    let offered = applied.as_ref().map(local_changes).unwrap_or_default();
+    if !offered.is_empty() {
+        // The import (platform decision 0012 §2): offered in Cloud, never
+        // sent before the person confirms there.
+        report = report.note(format!(
+            "this machine has {} setting(s) Orrery Cloud does not hold the same ({}); the node \
+             offers them in Cloud when it runs, to sync or to replace with Cloud's",
+            offered.len(),
+            offered
+                .iter()
+                .filter_map(|c| c["key"].as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+    }
     match &applied {
         Ok(a) if !a.written.is_empty() || !a.kept_local.is_empty() => {
             report = report.note(format!(
@@ -727,6 +840,8 @@ pub fn start(
     // The delivered keys this machine's own layer overrides, as the last
     // fetch found them: the heartbeat carries them.
     let overrides: Arc<Mutex<Vec<String>>> = Arc::default();
+    // This machine's local changes, as the last fetch found them.
+    let changes: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
     let dir = dir.to_path_buf();
     let installs = Arc::new(Installs {
         node: install,
@@ -800,11 +915,18 @@ pub fn start(
         let commands_now = Arc::clone(&commands_now);
         let inventory = Arc::clone(&installs.extensions);
         let overrides = Arc::clone(&overrides);
+        let changes = Arc::clone(&changes);
         tokio::spawn(async move {
             // Every HEARTBEAT, and at once when a session's state changes
             // (a consent opens: the machine shows `needs` now, not in 30 s)
             // or what this machine overrides does.
-            let mut sent: Option<(Vec<SessionReport>, Vec<String>, std::time::Instant)> = None;
+            type Sent = (
+                Vec<SessionReport>,
+                Vec<String>,
+                Vec<serde_json::Value>,
+                std::time::Instant,
+            );
+            let mut sent: Option<Sent> = None;
             let mut seen: Option<std::collections::HashMap<String, (String, bool)>> = None;
             loop {
                 let list = sessions.list();
@@ -845,8 +967,12 @@ pub fn start(
                         .collect(),
                 );
                 let overridden = overrides.lock().expect("overrides").clone();
-                let due = sent.as_ref().is_none_or(|(last, over, at)| {
-                    *last != reports || *over != overridden || at.elapsed() >= HEARTBEAT
+                let local = changes.lock().expect("changes").clone();
+                let due = sent.as_ref().is_none_or(|(last, over, ch, at)| {
+                    *last != reports
+                        || *over != overridden
+                        || *ch != local
+                        || at.elapsed() >= HEARTBEAT
                 });
                 if due {
                     // The numbers ride along, but only a change of state
@@ -854,7 +980,7 @@ pub fn start(
                     let full = with_activity(reports.clone(), activity);
                     let extensions = inventory.lock().expect("inventory").clone();
                     let answered = cloud
-                        .heartbeat(&held, &full, &extensions, &overridden)
+                        .heartbeat(&held, &full, &extensions, &overridden, &local)
                         .await;
                     // A node that missed a hint learns from the heartbeat's answer.
                     if let Ok(answer) = &answered
@@ -872,7 +998,7 @@ pub fn start(
                         }
                     }
                     // A failed one is tried again at the next beat, not every tick.
-                    sent = Some((reports, overridden, std::time::Instant::now()));
+                    sent = Some((reports, overridden, local, std::time::Instant::now()));
                 }
                 tokio::time::sleep(CHANGE_TICK).await;
             }
@@ -896,6 +1022,7 @@ pub fn start(
                                 "configuration from the cloud applied; new sessions use it"
                             );
                         }
+                        *changes.lock().expect("changes") = local_changes(&applied);
                         let now = overridden(&applied);
                         let mut held = overrides.lock().expect("overrides");
                         if let Some(line) = override_notice(&held, &now, &file) {
@@ -1368,14 +1495,25 @@ mod tests {
             written: vec!["providers.gemini.apiKey".into()],
             removed: Vec::new(),
             kept_local: vec!["providers.gemini.model".into(), "providers.default".into()],
+            ..Default::default()
         };
         let now = overridden(&applied);
         assert_eq!(now, ["providers.default", "providers.gemini.model"]);
         let line = override_notice(&[], &now, "/h/.orrery/config.toml").expect("a change");
-        assert!(line.contains("providers.default, providers.gemini.model"), "{line}");
+        assert!(
+            line.contains("providers.default, providers.gemini.model"),
+            "{line}"
+        );
         assert!(line.contains("/h/.orrery/config.toml"), "{line}");
-        assert!(line.contains("`orrery config unset providers.default`"), "{line}");
-        assert_eq!(override_notice(&now, &now, "f"), None, "the same set is not said again");
+        assert!(
+            line.contains("`orrery config unset providers.default`"),
+            "{line}"
+        );
+        assert_eq!(
+            override_notice(&now, &now, "f"),
+            None,
+            "the same set is not said again"
+        );
         let cleared = override_notice(&now, &[], "f").expect("cleared");
         assert!(cleared.contains("no longer overrides"), "{cleared}");
         assert_eq!(override_notice(&[], &[], "f"), None);
@@ -1405,6 +1543,10 @@ mod tests {
                 source: "builtin".into(),
             }],
             &["providers.default".to_owned()],
+            &[
+                serde_json::json!({ "key": "providers.default", "kind": "changed",
+                "shown": "ollama", "secret": false, "origin": "hand" }),
+            ],
         );
         assert_eq!(
             body,
@@ -1413,6 +1555,8 @@ mod tests {
                     "cost_usd": 0.25, "ctx_pct": 40 }],
                 "extensions": [{ "id": "git", "version": "0.1.0", "source": "builtin" }],
                 "overrides": ["providers.default"],
+                "local_changes": [{ "key": "providers.default", "kind": "changed",
+                    "shown": "ollama", "secret": false, "origin": "hand" }],
             })
         );
     }
@@ -1507,5 +1651,35 @@ mod tests {
                 .unwrap_err()
                 .contains("orrery machines")
         );
+    }
+    #[test]
+    fn only_keys_cloud_keeps_are_offered_on_one_line() {
+        use orrery_config::cloud::{Applied, Kind, LocalChange};
+        let change = |key: &str, shown: &str| LocalChange {
+            key: key.into(),
+            kind: Kind::Added,
+            shown: Some(shown.into()),
+            secret: false,
+            origin: "hand".into(),
+        };
+        let applied = Applied {
+            local: vec![
+                change("ui.theme", "dark"),
+                change("notify.needs", "true"),
+                change("providers.default", "ollama"),
+                change("permissions.shell", "a\nb"),
+                change("agents.x y", "z"),
+                change("providers.long", &"x".repeat(2000)),
+            ],
+            ..Applied::default()
+        };
+        let out = local_changes(&applied);
+        let keys: Vec<&str> = out.iter().filter_map(|c| c["key"].as_str()).collect();
+        assert_eq!(
+            keys,
+            ["providers.default", "permissions.shell", "providers.long"]
+        );
+        assert_eq!(out[1]["shown"], "a b");
+        assert_eq!(out[2]["shown"].as_str().unwrap().chars().count(), 1024);
     }
 }

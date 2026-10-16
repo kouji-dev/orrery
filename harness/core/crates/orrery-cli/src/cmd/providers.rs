@@ -590,7 +590,9 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
     let Some(path) = user_config_path() else {
         fail(Exit::Kernel, "no home directory to keep the user config in");
     };
-    let mut user = orrery_config::UserConfig::open(&path).unwrap_or_else(|e| fail(Exit::Kernel, e));
+    let mut user = orrery_config::UserConfig::open(&path)
+        .unwrap_or_else(|e| fail(Exit::Kernel, e))
+        .tagged(orrery_config::journal::FLOW);
 
     // A table of that name already there is changed, not replaced — unless it
     // is another provider's, which a flag cannot quietly take over.
@@ -803,7 +805,9 @@ fn remove(cli: &Cli, name: &str) -> ! {
     let Some(path) = user_config_path() else {
         fail(Exit::Kernel, "no home directory to keep the user config in");
     };
-    let mut user = orrery_config::UserConfig::open(&path).unwrap_or_else(|e| fail(Exit::Kernel, e));
+    let mut user = orrery_config::UserConfig::open(&path)
+        .unwrap_or_else(|e| fail(Exit::Kernel, e))
+        .tagged(orrery_config::journal::FLOW);
     if !user.providers().iter().any(|p| p == name) {
         fail_with(
             Exit::Usage,

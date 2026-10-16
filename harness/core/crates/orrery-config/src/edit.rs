@@ -62,6 +62,9 @@ const LEGACY: &str = "provider";
 pub struct UserConfig {
     path: PathBuf,
     doc: DocumentMut,
+    /// The document as opened, and the tag a save notes its changes under
+    /// in the write journal ([`crate::journal`]); `None`: untagged.
+    tag: Option<(String, DocumentMut)>,
 }
 
 impl UserConfig {
@@ -88,7 +91,21 @@ impl UserConfig {
                 message: e.message().to_owned(),
                 file: path.clone(),
             })?;
-        Ok(Self { path, doc })
+        Ok(Self {
+            path,
+            doc,
+            tag: None,
+        })
+    }
+
+    /// Tag this write (the setup flows say `"flow"`): on save, the keys it
+    /// changed are noted under the tag in the write journal, when one is
+    /// kept beside the file ([`crate::journal`]). Untagged, or with no
+    /// journal, a save is what it always was.
+    #[must_use]
+    pub fn tagged(mut self, by: &str) -> Self {
+        self.tag = Some((by.to_owned(), self.doc.clone()));
+        self
     }
 
     /// Where it will be written.
@@ -442,7 +459,11 @@ impl UserConfig {
         tmp.push(".tmp");
         let tmp = PathBuf::from(tmp);
         std::fs::write(&tmp, self.doc.to_string()).map_err(|e| io(&tmp, e))?;
-        std::fs::rename(&tmp, &self.path).map_err(|e| io(&self.path, e))
+        std::fs::rename(&tmp, &self.path).map_err(|e| io(&self.path, e))?;
+        if let Some((by, before)) = &self.tag {
+            crate::journal::note(&self.path, by, before.as_table(), self.doc.as_table());
+        }
+        Ok(())
     }
 
     /// The document as it would be written.

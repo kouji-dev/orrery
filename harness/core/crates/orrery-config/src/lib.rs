@@ -29,6 +29,7 @@ pub mod edit;
 pub mod error;
 pub mod explain;
 pub mod import;
+pub mod journal;
 pub mod layer;
 pub mod merge;
 pub mod node;

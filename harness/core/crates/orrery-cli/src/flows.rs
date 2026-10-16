@@ -127,7 +127,10 @@ impl ConfigSource {
                 "there is no home directory to save a choice in; name a provider with `--provider <id>:<model>` instead".to_owned(),
             )
         })?;
-        Ok(UserConfig::open(dir.join(orrery_config::CONFIG_FILE))?)
+        // A flow's write is tagged: where a write journal is kept (a
+        // joined machine), it is told from a hand edit (decision 0055).
+        Ok(UserConfig::open(dir.join(orrery_config::CONFIG_FILE))?
+            .tagged(orrery_config::journal::FLOW))
     }
 }
 

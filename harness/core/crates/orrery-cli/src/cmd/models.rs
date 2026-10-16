@@ -182,7 +182,7 @@ fn add(
         Exit::Kernel.exit();
     };
     let mut user = match orrery_config::UserConfig::open(&path) {
-        Ok(user) => user,
+        Ok(user) => user.tagged(orrery_config::journal::FLOW),
         Err(e) => {
             style::Report::failure(e.to_string()).eprint();
             Exit::Kernel.exit();

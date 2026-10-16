@@ -457,6 +457,10 @@ mod live {
             !dir.path().join(".orrery/config.toml").exists(),
             "the workspace layer is somebody's repository, and is not touched"
         );
+        assert!(
+            !home.path().join(".orrery/config-writes.json").exists(),
+            "a machine that never joined keeps no write journal (decision 0055)"
+        );
 
         // Configuration is the setup: a fresh process, no flags, the file alone.
         let run = orrery_env(

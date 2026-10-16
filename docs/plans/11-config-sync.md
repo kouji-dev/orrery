@@ -23,11 +23,15 @@ extension is configured from Cloud and takes effect without a restart.
 
 ## Work
 
-- [ ] Node: record each delivered key's value (hash); a local change to a delivered key, or a new
+- [x] Node: record each delivered key's value (hash); a local change to a delivered key, or a new
       local key, is a pending local change reported to Cloud (names + masked values), never
-      overwritten by the next fetch until answered.
-- [ ] Join: `orrery node join` sends the machine's user layer summary; Cloud compares and shows
+      overwritten by the next fetch until answered. (`orrery_config::cloud::apply_delivery`,
+      `cloud-keys.json` version 2, a version-1 record migrated; `local_changes` on the heartbeat;
+      `answers` acted on: `use_cloud` in the merge, `upload` posted; harness decision 0055.)
+- [x] Join: `orrery node join` sends the machine's user layer summary; Cloud compares and shows
       import / conflict rows; the answer writes Cloud's config (keys sealed) and is delivered.
+      (Node: the join's fetch finds every key Cloud does not hold the same; the node's first
+      heartbeat carries them; `node join` says how many it offers.)
 - [ ] Cloud: per-machine pending changes with **Sync to Cloud** / **Use Cloud's**; the machine page
       and the agent defaults show them. *Web done* (`cloud/web/src/app/ui/local-changes.component.ts`:
       machine page, Agent defaults / Providers banner, Add a machine after pairing; join import /
@@ -36,8 +40,12 @@ extension is configured from Cloud and takes effect without a restart.
   - [x] Control plane: `local_changes` stored per machine, `GET …/changes`, `POST …/changes/resolve`,
         answers on `GET /node/config`, `POST /node/config/upload` (sealed, audited, hinted), `flow`
         answered on its own, `provider` on the machine; tests in `cloud/server/tests/production.rs`.
-- [ ] Flows on a joined machine save to Cloud (`/providers` and the setup flows), through a generic
+- [x] Flows on a joined machine save to Cloud (`/providers` and the setup flows), through a generic
       seam in the core; standalone `orrery` unchanged (TUI ConPTY + `run -p` checks).
+      (`UserConfig::tagged("flow")` notes the write in `config-writes.json` only where a joined node
+      created it; reported `origin: "flow"`; ConPTY `bare_orrery.py` 0 failures, `run -p` and
+      `--json` unchanged, no journal on a machine that never joined; `/providers` runs in a node
+      session, `tests/node_sessions.rs`.)
 - [x] Providers: the first saved provider becomes `providers.default`; "not set" shown when unset.
       (Cloud web writes it with the first provider saved; removing that provider removes the default.
       The control plane does the same on any provider save, so every client and an upload get it.)
@@ -53,6 +61,8 @@ extension is configured from Cloud and takes effect without a restart.
       needs a harness decision before the node can report options.
 - [ ] Tests: unit per part; Cloud web e2e for join import, conflict, pending change, no-provider;
       node tests for hash record and pending changes; TUI + `run -p` unchanged when not joined.
+      (Node done: orrery-config `cloud` / `journal` unit tests; `tests/cloud.rs`
+      `local_changes_are_reported_and_answered_sync_or_use_clouds`.)
 - [ ] Live: VECTORGP66 (already set up) rejoined → import offered → synced; a hand edit asked about.
 
 ## Wire (one mechanism for join, hand edits and flows)

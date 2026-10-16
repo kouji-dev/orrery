@@ -255,15 +255,49 @@ pub struct ExtensionReport {
 }
 
 /// The body of `POST /node/heartbeat`. `overrides` names the delivered
-/// keys this machine's own layer keeps over the cloud's (platform decision
-/// 0007 §4): dotted key names only, never a value.
+/// keys this machine's own layer keeps over the cloud's (harness decision
+/// 0054): dotted key names only. `local_changes` is each user-layer key
+/// whose value is not what the cloud delivered, `{ key, kind, shown, secret,
+/// origin }` with a secret's value masked (platform plan 11, Wire).
 #[must_use]
 pub fn heartbeat_body(
     sessions: &[SessionReport],
     extensions: &[ExtensionReport],
     overrides: &[String],
+    local_changes: &[Value],
 ) -> Value {
-    json!({ "sessions": sessions, "extensions": extensions, "overrides": overrides })
+    json!({
+        "sessions": sessions,
+        "extensions": extensions,
+        "overrides": overrides,
+        "local_changes": local_changes,
+    })
+}
+
+/// What `GET /node/config` answered: the configuration, and what the person
+/// answered about this machine's local changes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct NodeConfig {
+    /// The `config.toml` text (the account's user layer, then this
+    /// machine's layer, secrets decrypted).
+    pub config: String,
+    /// The answers, by dotted key.
+    #[serde(default)]
+    pub answers: Answers,
+    /// The dotted keys the cloud holds sealed; `None` from an older cloud.
+    #[serde(default)]
+    pub secrets: Option<Vec<String>>,
+}
+
+/// The person's answers to this machine's local changes (platform plan 11).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Answers {
+    /// "Sync to Cloud": the node posts these keys' values.
+    #[serde(default)]
+    pub upload: Vec<String>,
+    /// "Use Cloud's": the node drops its value and takes the cloud's.
+    #[serde(default)]
+    pub use_cloud: Vec<String>,
 }
 
 /// `https://cloud.example` → `https://cloud.example/api/v1`.
@@ -510,11 +544,12 @@ impl Cloud {
         sessions: &[SessionReport],
         extensions: &[ExtensionReport],
         overrides: &[String],
+        local_changes: &[Value],
     ) -> Result<Value, CloudError> {
         self.post(
             "/node/heartbeat",
             Some(node_token),
-            &heartbeat_body(sessions, extensions, overrides),
+            &heartbeat_body(sessions, extensions, overrides, local_changes),
         )
         .await
     }
@@ -535,11 +570,65 @@ impl Cloud {
     ///
     /// As any call.
     pub async fn node_config(&self, node_token: &str) -> Result<String, CloudError> {
-        self.get("/node/config", node_token)
-            .await?
+        Ok(self.node_config_answers(node_token).await?.config)
+    }
+
+    /// `GET /node/config` with the person's answers: a cloud that has them
+    /// answers JSON ([`NodeConfig`]); an older one answers the bare TOML,
+    /// read as no answers.
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn node_config_answers(&self, node_token: &str) -> Result<NodeConfig, CloudError> {
+        let path = "/node/config";
+        let builder = self
+            .http
+            .get(format!("{}{path}", self.api))
+            .header(
+                reqwest::header::ACCEPT,
+                "application/json, application/toml;q=0.5",
+            )
+            .bearer_auth(node_token);
+        let response = self.send(builder, path).await?;
+        let json = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("application/json"));
+        let text = response
             .text()
             .await
-            .map_err(|e| CloudError::Decode(e.to_string()))
+            .map_err(|e| CloudError::Decode(e.to_string()))?;
+        if json {
+            serde_json::from_str(&text).map_err(|e| CloudError::Decode(e.to_string()))
+        } else {
+            Ok(NodeConfig {
+                config: text,
+                ..NodeConfig::default()
+            })
+        }
+    }
+
+    /// `POST /node/config/upload`: the values of the keys the person
+    /// answered "Sync to Cloud", `{ "keys": { "<dotted>": <value> } }` (`null`:
+    /// taken out here). Over the node's own HTTPS channel to the control
+    /// plane, never the relay (platform decision 0012 §5).
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn node_config_upload(
+        &self,
+        node_token: &str,
+        keys: &serde_json::Map<String, Value>,
+    ) -> Result<Value, CloudError> {
+        self.post(
+            "/node/config/upload",
+            Some(node_token),
+            &json!({ "keys": keys }),
+        )
+        .await
     }
 
     /// `POST /node/notify`: a session wants the person (`needs`), or
