@@ -22,7 +22,11 @@ pub fn answer(
     request: &WorkspaceRequest,
 ) -> Result<serde_json::Value, WorkspaceFailure> {
     let value = match request {
-        WorkspaceRequest::Read { path, .. } => serde_json::to_value(read(root, path)?),
+        WorkspaceRequest::Read { path, base, .. } => serde_json::to_value(if *base {
+            read_base(root, path)?
+        } else {
+            read(root, path)?
+        }),
         WorkspaceRequest::Commit { message, paths, .. } => {
             serde_json::to_value(commit(root, message, paths.as_deref())?)
         }
@@ -50,6 +54,23 @@ pub fn read(root: &Path, path: &str) -> Result<WorkspaceFile, WorkspaceFailure> 
     #[cfg(feature = "git-tools")]
     {
         orrery_ext_git::workspace::read(root, path).map_err(Into::into)
+    }
+    #[cfg(not(feature = "git-tools"))]
+    {
+        let _ = (root, path);
+        Err(unavailable())
+    }
+}
+
+/// `workspace.read` with `base`: the file as git's index holds it.
+///
+/// # Errors
+///
+/// The refusal.
+pub fn read_base(root: &Path, path: &str) -> Result<WorkspaceFile, WorkspaceFailure> {
+    #[cfg(feature = "git-tools")]
+    {
+        orrery_ext_git::workspace::read_base(root, path).map_err(Into::into)
     }
     #[cfg(not(feature = "git-tools"))]
     {

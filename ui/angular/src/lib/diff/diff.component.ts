@@ -11,6 +11,7 @@ import {
   numberAttribute,
   output,
   signal,
+  untracked,
 } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
 import { type SyntaxToken, lang as synLang, tokenize } from "@orrery/styles/syntax";
@@ -173,6 +174,12 @@ export class OrrDiffComponent {
       const c = this.current();
       if (c < 0) return;
       queueMicrotask(() => this.host.querySelector('[data-current="1"]')?.scrollIntoView?.({ block: "center" }));
+    });
+    // A file opens on its first change, as an IDE's diff does.
+    effect(() => {
+      const first = this.starts()[0];
+      if (first === undefined || untracked(this.current) >= 0) return;
+      queueMicrotask(() => this.host.querySelector(`[data-i="${first}"]`)?.scrollIntoView?.({ block: "center" }));
     });
   }
 

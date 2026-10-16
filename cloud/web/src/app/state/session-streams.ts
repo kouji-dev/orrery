@@ -12,6 +12,8 @@ import {
   type Transport,
   type Unsubscribe,
   WebSocketTransport,
+  workspaceErrorCode,
+  workspaceRead,
 } from "@orrery/client";
 
 import { errorText } from "../api/cloud-api";
@@ -131,8 +133,8 @@ export const START_WAIT_MS = 90_000;
 
 /**
  * A session through the relay, over WebSocket (`WebSocketTransport`): the
- * relay carries the session's AG-UI stream and nothing else (platform
- * decision 0007 §3). The first frames are the late-join snapshot. A session
+ * relay carries the session's AG-UI stream and the person's workspace
+ * requests (harness decision 0051). The first frames are the late-join snapshot. A session
  * just started through `POST /sessions` is not on its node until the node
  * picks up the command, so "no such session" is waited out; every other
  * failure ends the stream with a sentence that says what to do.
@@ -157,8 +159,9 @@ export class RelayStreams implements SessionStreams {
 }
 
 /** One live attach, re-dialled while the session is starting or the relay is briefly away. */
-class RelayConnection implements ChatConnection {
+export class RelayConnection implements ChatConnection {
   private current: ChatConnection | null = null;
+  private transport: Transport | null = null;
   private ready: Promise<ChatConnection> | null = null;
   private resolveReady: ((c: ChatConnection) => void) | null = null;
 
@@ -192,7 +195,8 @@ class RelayConnection implements ChatConnection {
       } catch (e) {
         throw new Error(errorText(e));
       }
-      const agui = AguiSession.over(new CheckedTransport(url, token));
+      this.transport = new CheckedTransport(url, token);
+      const agui = AguiSession.over(this.transport);
       const conn = sessionConnection(agui, this.address, since);
       this.current = conn;
       let got = false;
@@ -246,5 +250,20 @@ class RelayConnection implements ChatConnection {
   }
   async uiIntent(node: string, action: string, value: unknown): Promise<void> {
     return (await this.conn()).uiIntent(node, action, value);
+  }
+
+  /** A changed file, both sides, read on its node (`workspace.read`, harness decisions 0051, 0056); a side git or the disk lacks is empty. */
+  async readDiff(path: string): Promise<{ old: string; new: string }> {
+    await this.conn();
+    const side = (base: boolean) =>
+      workspaceRead(this.transport!, { session: this.session, path, base }).then(
+        (f) => f.text.replace(/\r\n/g, "\n"),
+        (e: unknown) => {
+          if (workspaceErrorCode(e) === "not_found") return "";
+          throw e;
+        },
+      );
+    const [old, now] = await Promise.all([side(true), side(false)]);
+    return { old, new: now };
   }
 }

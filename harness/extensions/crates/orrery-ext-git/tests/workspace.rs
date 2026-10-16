@@ -51,6 +51,30 @@ fn read_answers_a_file_inside_the_workspace() {
     assert_eq!(workspace::read(dir.path(), &abs).unwrap().text, "hello\n");
 }
 
+/// `base` (harness decision 0056): the index's side of a change, so a client
+/// far from the disk can draw the diff the live changes count.
+#[test]
+fn read_base_answers_the_index_side_of_a_change() {
+    let dir = repo();
+    let p = dir.path();
+    std::fs::write(p.join("README.md"), "hello\nworld\n").unwrap();
+    assert_eq!(workspace::read_base(p, "README.md").unwrap().text, "hello\n");
+    assert_eq!(workspace::read(p, "README.md").unwrap().text, "hello\nworld\n");
+    // Untracked: no base, the file is new.
+    std::fs::write(p.join("new.txt"), "n\n").unwrap();
+    let new = workspace::read_base(p, "new.txt").map(drop).unwrap_err();
+    assert_eq!(new.code(), WorkspaceErrorCode::NotFound);
+    // A workspace that is a folder of a larger repository reads its own file.
+    std::fs::create_dir_all(p.join("sub")).unwrap();
+    std::fs::write(p.join("sub/a.txt"), "one\n").unwrap();
+    git(p, &["add", "sub/a.txt"]);
+    std::fs::write(p.join("sub/a.txt"), "two\n").unwrap();
+    assert_eq!(workspace::read_base(&p.join("sub"), "a.txt").unwrap().text, "one\n");
+    // Never outside the workspace.
+    let out = workspace::read_base(&p.join("sub"), "../README.md").map(drop).unwrap_err();
+    assert_eq!(out.code(), WorkspaceErrorCode::OutsideWorkspace);
+}
+
 #[test]
 fn read_refuses_what_is_outside_too_large_binary_or_missing() {
     let parent = tempfile::tempdir().unwrap();

@@ -43,6 +43,12 @@ export const WORKSPACE_READ_CAP_BYTES = 1 << 20;
 export interface WorkspaceReadAsk {
   session: string;
   path: string;
+  /**
+   * The file as git's index holds it, not the disk: the side the live changes
+   * are measured against (harness decision 0056). Not in the index (a new
+   * file): refused with `not_found`.
+   */
+  base?: boolean;
 }
 
 /** `workspace.commit`: every change, or only `paths`. */
@@ -65,7 +71,9 @@ function requestId(): string {
 /** The wire form of each request, with a fresh `id`. */
 export const workspaceRequest = {
   read(ask: WorkspaceReadAsk): Request {
-    return { t: WORKSPACE_READ, id: requestId(), session: ask.session, path: ask.path };
+    const req: Request = { t: WORKSPACE_READ, id: requestId(), session: ask.session, path: ask.path };
+    if (ask.base) req["base"] = true;
+    return req;
   },
   commit(ask: WorkspaceCommitAsk): Request {
     const req: Request = { t: WORKSPACE_COMMIT, id: requestId(), session: ask.session, message: ask.message };

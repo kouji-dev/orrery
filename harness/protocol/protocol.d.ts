@@ -1563,6 +1563,10 @@ export type WorkspaceErrorCode =
 export type WorkspaceRequest =
   | {
       /**
+       * Read the file as git's index holds it — what the live changes (`orrery.session.changes`) are measured against — instead of the disk (harness decision 0056). Not in the index: `not_found`.
+       */
+      base?: boolean;
+      /**
        * The request's id, echoed as the reply's `reqId`.
        */
       id?: string;

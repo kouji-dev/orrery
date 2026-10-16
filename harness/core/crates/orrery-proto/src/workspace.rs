@@ -6,6 +6,7 @@
 //!
 //! ```json
 //! {"t":"workspace.read","id":"r1","session":"<id>","path":"src/main.rs"}
+//! {"t":"workspace.read","id":"r4","session":"<id>","path":"src/main.rs","base":true}
 //! {"t":"workspace.commit","id":"r2","session":"<id>","message":"fix the build","paths":["src/main.rs"]}
 //! {"t":"workspace.push","id":"r3","session":"<id>"}
 //! ```
@@ -20,6 +21,10 @@
 //! [`WorkspaceErrorCode`] in `code` and a message that says the fix.
 
 use serde::{Deserialize, Serialize};
+
+fn is_false(b: &bool) -> bool {
+    !*b
+}
 
 /// The `t` of [`WorkspaceRequest::Read`].
 pub const WORKSPACE_READ: &str = "workspace.read";
@@ -47,6 +52,11 @@ pub enum WorkspaceRequest {
         /// The file, relative to the workspace (an absolute path inside it is
         /// taken too). Never outside it.
         path: String,
+        /// Read the file as git's index holds it — what the live changes
+        /// (`orrery.session.changes`) are measured against — instead of the
+        /// disk (harness decision 0056). Not in the index: `not_found`.
+        #[serde(default, skip_serializing_if = "is_false")]
+        base: bool,
     },
     /// Commit the workspace's changes.
     #[serde(rename = "workspace.commit")]
@@ -235,6 +245,13 @@ mod tests {
         .unwrap();
         assert_eq!(read.tag(), WORKSPACE_READ);
         assert_eq!(read.session(), "s");
+        assert!(matches!(read, WorkspaceRequest::Read { base: false, .. }), "the disk unless asked");
+        let base: WorkspaceRequest = serde_json::from_value(serde_json::json!({
+            "t": "workspace.read", "session": "s", "path": "a.txt", "base": true,
+        }))
+        .unwrap();
+        assert!(matches!(base, WorkspaceRequest::Read { base: true, .. }));
+        assert!(serde_json::to_value(&read).unwrap().get("base").is_none(), "absent when false");
         let commit: WorkspaceRequest = serde_json::from_value(serde_json::json!({
             "t": "workspace.commit", "id": "r2", "session": "s", "message": "m",
         }))

@@ -260,9 +260,9 @@
   --ink-2: #b0b1b3;
   --ink-3: #8a8b8c;
   --ink-4: #68696b;
-  --code-add-bg: color-mix(in oklch, var(--sem-add), transparent 88%);
+  --code-add-bg: color-mix(in oklch, var(--sem-add), transparent 78%);
   --code-add-ink: #7fd7a5;
-  --code-del-bg: color-mix(in oklch, var(--sem-del), transparent 88%);
+  --code-del-bg: color-mix(in oklch, var(--sem-del), transparent 78%);
   --code-del-ink: #ef8a95;
   --well: #0d0e10;
   --glow: 0 0 0 1px color-mix(in oklch, var(--accent), transparent 45%);
@@ -304,9 +304,9 @@
   --sem-attn: #996100;
   --sem-change: #1c6dc8;
   --sem-live: #00788b;
-  --code-add-bg: color-mix(in oklch, var(--sem-add), transparent 90%);
+  --code-add-bg: color-mix(in oklch, var(--sem-add), transparent 82%);
   --code-add-ink: #146b33;
-  --code-del-bg: color-mix(in oklch, var(--sem-del), transparent 90%);
+  --code-del-bg: color-mix(in oklch, var(--sem-del), transparent 82%);
   --code-del-ink: #a83234;
   --well: #e9e9e9;
   --glow: 0 0 0 1px color-mix(in oklch, var(--accent), transparent 50%);

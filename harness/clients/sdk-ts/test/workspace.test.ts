@@ -149,4 +149,9 @@ describe("workspaceRequest", () => {
     expect("paths" in req).toBe(false);
     expect(workspaceErrorCode(new Error("plain"))).toBeUndefined();
   });
+
+  it("asks for the index's side with `base`, and leaves it out otherwise (decision 0056)", () => {
+    expect(workspaceRequest.read({ session: "s", path: "a.rs", base: true })).toMatchObject({ t: "workspace.read", path: "a.rs", base: true });
+    expect("base" in workspaceRequest.read({ session: "s", path: "a.rs" })).toBe(false);
+  });
 });

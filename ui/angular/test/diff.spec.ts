@@ -99,6 +99,21 @@ const press = (el: HTMLElement, key: string) => el.dispatchEvent(new KeyboardEve
 afterEach(() => TestBed.resetTestingModule());
 
 describe("orr-diff", () => {
+  it("opens on its first change: that line scrolls into view", async () => {
+    const seen: string[] = [];
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(this.getAttribute("data-i") ?? "");
+    };
+    try {
+      mount();
+      await Promise.resolve();
+      expect(seen[0]).toBe("2");
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
   it("gutter: old and new numbers as plain columns, sign, file head with counts", () => {
     const { el } = mount();
     expect(el.classList).toContain("o-diff");

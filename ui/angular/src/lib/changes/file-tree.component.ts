@@ -6,8 +6,8 @@ import { OrrAddDelComponent, OrrStateComponent, VCS_STATE_NAMES } from "../statu
 import { type ChangedFile, type FileListMode, type FileRow, fileRows, sameChangedFiles, sameRows, treeKey } from "./file-tree";
 
 const MODES: SegOption[] = [
-  { value: "tree", label: "Tree", icon: "git-branch", title: "Tree view" },
-  { value: "flat", label: "Flat", icon: "menu", title: "Flat view" },
+  { value: "tree", label: "", icon: "git-branch", title: "Tree view" },
+  { value: "flat", label: "", icon: "menu", title: "Flat view" },
 ];
 
 /**

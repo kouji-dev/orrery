@@ -237,6 +237,67 @@ pub fn read(root: &Path, path: &str) -> Result<WorkspaceFile, WorkspaceError> {
 }
 
 /// What one `git` run said.
+/// `workspace.read` with `base`: the file as git's index holds it, the side
+/// the live changes are measured against (harness decision 0056). A file the
+/// index does not hold (new, untracked) is `not_found`: a client shows it as
+/// added.
+///
+/// # Errors
+///
+/// What [`read`] refuses, plus `not_a_repository` and `git_missing`.
+pub fn read_base(root: &Path, path: &str) -> Result<WorkspaceFile, WorkspaceError> {
+    if path.trim().is_empty() {
+        return Err(WorkspaceError::BadRequest(
+            "`workspace.read` names the `path` to read, relative to the workspace".to_owned(),
+        ));
+    }
+    let target = inside(root, path)?;
+    repository(root)?;
+    let rel = target
+        .strip_prefix(root)
+        .unwrap_or(&target)
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/");
+    // `:./x` is the index entry relative to `-C root`, so a workspace inside
+    // a larger repository reads its own file.
+    let spec = format!(":./{rel}");
+    let ran = run(root, &["show", &spec], GIT_TIMEOUT)?;
+    if ran.timed_out {
+        return Err(WorkspaceError::Git {
+            args: format!("show {spec}"),
+            said: format!("timed out after {} s", GIT_TIMEOUT.as_secs()),
+        });
+    }
+    if !ran.ok {
+        return Err(WorkspaceError::NotFound {
+            path: path.to_owned(),
+            workspace: root.display().to_string(),
+        });
+    }
+    // `run` reads stdout lossily: a replacement character means it was not UTF-8.
+    let not_text = ran.stdout.contains('\u{FFFD}');
+    let bytes = ran.stdout.into_bytes();
+    if bytes.len() as u64 > READ_CAP_BYTES {
+        return Err(WorkspaceError::TooLarge {
+            path: path.to_owned(),
+            bytes: bytes.len() as u64,
+            cap: READ_CAP_BYTES,
+        });
+    }
+    if not_text || bytes[..bytes.len().min(SNIFF)].contains(&0) {
+        return Err(WorkspaceError::Binary(path.to_owned()));
+    }
+    let size = bytes.len() as u64;
+    let text = String::from_utf8(bytes).map_err(|_| WorkspaceError::Binary(path.to_owned()))?;
+    Ok(WorkspaceFile {
+        path: path.to_owned(),
+        text,
+        bytes: size,
+    })
+}
+
 struct Ran {
     ok: bool,
     timed_out: bool,

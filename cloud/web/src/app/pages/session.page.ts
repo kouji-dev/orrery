@@ -1,13 +1,13 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { KjSheetRef, KjSheetService } from "@kouji-ui/components";
 import { type ChatConnection, type ChatState, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
-import { type ChangesState, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent } from "@orrery/ui";
+import { type ChangesState, type DiffLine, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent, type ReviewFile, fileLines, sameReviewFiles } from "@orrery/ui";
 
 import { DEFAULT_AGENT } from "../lib/catalog";
 import { CommandsSheetComponent, type CommandsSheetData, ConsentSheetComponent, type ConsentItem, InfoSheetComponent } from "../shell/sheets";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
-import { SESSION_STREAMS } from "../state/session-streams";
+import { RelayConnection, SESSION_STREAMS } from "../state/session-streams";
 import { RAIL_WIDTH, UiStore } from "../state/ui.store";
 import { SessionActivityComponent } from "../ui/session-activity.component";
 
@@ -51,14 +51,14 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
             <orr-changes-panel
               class="cw-changes"
               [style.width.px]="changes() === 'expanded' ? null : ui.railWidth()"
-              [files]="chat()?.changes() ?? []"
+              [files]="reviewFiles()"
               [(state)]="changes"
               [(selected)]="changePath"
               [mode]="ui.fileListMode()"
               (modeChange)="ui.setFileListMode($event)"
               [reviewTitle]="'Review · ' + (session() ?? '')"
               [openable]="false"
-              emptyText="No diff of this file reached this screen: it changed outside the agent's edits."
+              [emptyText]="diffNote()"
             />
           } @else {
             <div class="cw-rail-col" [style.width.px]="ui.railWidth()">
@@ -89,6 +89,22 @@ export class SessionPage {
   protected readonly changes = signal<ChangesState>("collapsed");
   protected readonly changePath = signal<string | null>(null);
   protected readonly connection = signal<ChatConnection | null>(null);
+  /** Diffs read on the node for files the transcript holds none of, by path · counts; a string says why not. */
+  private readonly read = signal<ReadonlyMap<string, readonly DiffLine[] | string>>(new Map());
+  protected readonly reviewFiles = computed<ReviewFile[]>(
+    () => (this.chat()?.changes() ?? []).map((f) => (f.lines.length > 0 ? f : { ...f, lines: (this.read().get(readKey(f)) as DiffLine[] | undefined) ?? [] })),
+    { equal: sameReviewFiles },
+  );
+  private readonly shown = computed(() => {
+    const files = this.chat()?.changes() ?? [];
+    return files.find((f) => f.path === this.changePath()) ?? files[0] ?? null;
+  });
+  protected readonly diffNote = computed(() => {
+    const f = this.shown();
+    const got = f ? this.read().get(readKey(f)) : undefined;
+    if (typeof got === "string") return `Could not read ${f!.path} on ${this.machineName() ?? "its machine"}: ${got}`;
+    return f && got === undefined ? `Reading ${f.path} on ${this.machineName() ?? "its machine"}…` : "No changes in this file.";
+  });
   /** Starting on the node, reconnecting to the relay: what the chat is waiting for. */
   protected readonly status = signal<string | null>(null);
 
@@ -137,6 +153,19 @@ export class SessionPage {
       this.ui.crumbs.set(s ? [repo && repo !== "—" ? repo.split("/").pop()! : "Sessions", s] : ["Sessions"]);
       this.ui.phoneSession.set(
         s ? { id: s, sub: `${this.machineName() ?? ""} · ${this.summary()?.agent ?? DEFAULT_AGENT}`, state: this.summary()?.state ?? "running", label: this.summary()?.label ?? "" } : null,
+      );
+    });
+    // The shown file has no diff in the transcript: read both sides on its node, once per change.
+    effect(() => {
+      const f = this.changes() === "collapsed" ? null : this.shown();
+      const conn = this.connection();
+      if (!f || f.lines.length > 0 || !(conn instanceof RelayConnection)) return;
+      const key = readKey(f);
+      if (untracked(this.read).has(key)) return;
+      const put = (v: readonly DiffLine[] | string) => this.read.update((m) => new Map(m).set(key, v));
+      conn.readDiff(f.path).then(
+        (d) => put(fileLines(d.old, d.new)),
+        (e: unknown) => put(e instanceof Error ? e.message : String(e)),
       );
     });
     // Phone, or opened from a push (`?review=1`): a consent goes to the bottom sheet, once per prompt.
@@ -204,4 +233,9 @@ export class SessionPage {
     this.sheet?.close();
     this.sheet = null;
   }
+}
+
+/** A file's read is kept per path and counts: a new edit reads it again. */
+function readKey(f: { path: string; add?: number; del?: number }): string {
+  return `${f.path} @ ${f.add ?? 0}/${f.del ?? 0}`;
 }
