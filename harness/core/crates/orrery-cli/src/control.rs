@@ -486,6 +486,7 @@ impl KernelControl {
                 .harness
                 .send(input.clone(), InputSource::Person, target)
         {
+            self.publisher.user_message(turn, &input, true);
             self.publisher.run_input(&echo_line(&input), target);
             return (turn, SendResult::Delivered);
         }
@@ -543,12 +544,20 @@ impl KernelControl {
     fn start_input(&self, input: UserInput, lead: Option<String>) -> TurnId {
         let turn = TurnId::new();
         let echo = echo_line(&input);
+        // As sent, for every client's transcript (decision 0053): the
+        // resolved input carries blocks, not the parts' names.
+        let original = UserInput {
+            text: input.text.clone(),
+            parts: input.parts.clone(),
+            ..UserInput::default()
+        };
         // Files the model cannot be shown: a run of its own says why, as a
         // busy flow does, and nothing reaches the model (decision 0050 §5).
         let input = match self.harness.resolve_input(input) {
             Ok(input) => input,
             Err(e) => {
                 if lead.is_none() {
+                    self.publisher.user_message(turn, &original, false);
                     self.publisher.ui_echo(turn, &echo);
                 }
                 self.publisher.turn_started(turn);
@@ -586,6 +595,7 @@ impl KernelControl {
         // The line as typed goes above the turn, before any notes join it; the
         // first one closes the welcome (`Publisher::ui_echo`).
         if lead.is_none() {
+            self.publisher.user_message(turn, &original, false);
             self.publisher.ui_echo(turn, &echo);
         }
         // What `!command` printed goes with this message: the model sees what

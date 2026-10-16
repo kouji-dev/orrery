@@ -108,15 +108,27 @@ pub fn dispatch(cli: &Cli, session: &str) -> ! {
 /// The user's own text is not re-emitted, for the same reason a live run does
 /// not emit it: the person typed it, and the frames are what came *back*.
 fn encode(profile: &str, rows: &[TurnRow]) -> Vec<Frame> {
-    encode_rows(profile, rows)
+    encode_turns(profile, rows, false)
         .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not replay the session: {e}")))
 }
 
 /// [`encode`], for a caller that must not exit: a node putting a session's
-/// history in front of a late joiner (platform plan 01 gap 6).
+/// history in front of a late joiner (platform plan 01 gap 6), or a resumed
+/// session's. History is for clients, so each prompt is there as the
+/// person's message (decision 0053), before the run it opened; and the
+/// files it carried are named on it, not replayed as the answer's text.
 pub(crate) fn encode_rows(
     profile: &str,
     rows: &[TurnRow],
+) -> Result<Vec<Frame>, orrery_transport::ReplayError> {
+    encode_turns(profile, rows, true)
+}
+
+/// The rows as frames; `people` adds the person's messages.
+fn encode_turns(
+    profile: &str,
+    rows: &[TurnRow],
+    people: bool,
 ) -> Result<Vec<Frame>, orrery_transport::ReplayError> {
     // Sized from the rows so the ring cannot swallow the front of a long
     // session: `attach(None)` is an error, not a truncation, if it does.
@@ -130,10 +142,26 @@ pub(crate) fn encode_rows(
                 if let Some((turn, usage)) = open.take() {
                     publisher.turn_settled(turn, usage);
                 }
+                if people {
+                    let attachments: Vec<serde_json::Value> = input
+                        .attachments
+                        .iter()
+                        .map(|b| {
+                            let kind = serde_json::to_value(b)
+                                .ok()
+                                .and_then(|v| v["t"].as_str().map(str::to_owned))
+                                .unwrap_or_else(|| "file".to_owned());
+                            serde_json::json!({ "type": kind })
+                        })
+                        .collect();
+                    publisher.user_message_with(row.id, &input.text, &attachments, false);
+                }
                 publisher.turn_started(row.id);
                 open = Some((row.id, Usage::default()));
-                for block in &input.attachments {
-                    replay_block(&publisher, block);
+                if !people {
+                    for block in &input.attachments {
+                        replay_block(&publisher, block);
+                    }
                 }
             }
             TurnKind::Assistant { content, usage } => {

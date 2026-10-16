@@ -69,6 +69,40 @@ pub fn changes_event(changes: &orrery_proto::SessionChanges) -> crate::AguiEvent
     }
 }
 
+/// The `Custom` name the person's message rides under (decision 0053): one
+/// per prompt or steer a client sent, so every client of the session — a
+/// second one, a late joiner, a resumed one — shows what was asked, not
+/// only what came back. `value` is an AG-UI user message:
+/// `{ id, role: "user", content, run_id, attachments, steer }`. The sender
+/// matches it to its own echo by `run_id` (`id` is `<run>:user` for the
+/// message that opened the run). Not on `run -p`'s output: nothing there is
+/// sent by a client.
+pub const USER_MESSAGE: &str = "orrery.user.message";
+
+/// The person's message as the `Custom` event every client draws.
+/// `attachments` are the files' names and kinds (`{ type, filename? }`), not
+/// their bytes: the model's copy is in the store.
+#[must_use]
+pub fn user_message_event(
+    id: &str,
+    run_id: &str,
+    text: &str,
+    attachments: &[serde_json::Value],
+    steer: bool,
+) -> crate::AguiEvent {
+    crate::AguiEvent::Custom {
+        name: USER_MESSAGE.to_owned(),
+        value: serde_json::json!({
+            "id": id,
+            "role": "user",
+            "content": text,
+            "run_id": run_id,
+            "attachments": attachments,
+            "steer": steer,
+        }),
+    }
+}
+
 /// The root the shared state's surfaces hang off.
 pub const SURFACES_ROOT: &str = "/surfaces";
 

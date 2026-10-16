@@ -6,7 +6,7 @@
  */
 
 import { type Signal, computed, signal } from "@angular/core";
-import { type ContentPart, type Frame, type StoreState, SurfaceStore } from "@orrery/client";
+import { type ContentPart, type Frame, type StoreState, SurfaceStore, USER_MESSAGE } from "@orrery/client";
 import { session } from "@orrery/cells";
 import type { AnimDef, UiDoc } from "@orrery/protocol";
 import type { ReviewFile } from "@orrery/ui";
@@ -166,13 +166,18 @@ export class ChatState {
       const next = session.applySetup(this._setup(), (frame as { value?: unknown }).value);
       if (next !== this._setup()) this._setup.set(next);
     }
+    if (frame.type === "CUSTOM" && (frame as { name?: string }).name === USER_MESSAGE) {
+      this.userMessage((frame as { value?: unknown }).value);
+    }
     const changes = this.store.apply(frame);
     this._connected.set(true);
     for (const c of changes) {
       if (c.kind === "turn-started") {
         const shown = session.setupTurnStarted(this._setup());
         if (shown !== this._setup()) this._setup.set(shown);
-        const sent = this.unclaimed.shift();
+        // Already named by the person's message (decision 0053): this
+        // client's own echo was matched to it there.
+        const sent = this._echoes().has(c.turn) ? undefined : this.unclaimed.shift();
         if (sent !== undefined) {
           const m = new Map(this._echoes());
           m.set(c.turn, sent.text);
@@ -190,6 +195,39 @@ export class ChatState {
       } else if (c.kind === "turn-settled") {
         this.flushQueue();
       }
+    }
+  }
+
+  /**
+   * The person's message as the session sends it to every client (decision
+   * 0053): typed here, elsewhere, or before this client attached. The run it
+   * opened shows it once — this client's own echo, matched by its text, is
+   * the same message and is not drawn again. A steer is drawn from its own
+   * `orrery.steer` surface.
+   */
+  private userMessage(value: unknown): void {
+    const v = (value ?? {}) as { run_id?: unknown; content?: unknown; steer?: unknown; attachments?: unknown };
+    if (v.steer === true || typeof v.run_id !== "string") return;
+    const run = v.run_id;
+    const text = typeof v.content === "string" ? v.content : "";
+    const mine = this.unclaimed.findIndex((u) => u.text === text);
+    const local = mine >= 0 ? this.unclaimed.splice(mine, 1)[0] : undefined;
+    if (!this._echoes().has(run)) {
+      const m = new Map(this._echoes());
+      m.set(run, text);
+      this._echoes.set(m);
+    }
+    const named = Array.isArray(v.attachments)
+      ? v.attachments.map((a, i) => {
+          const f = (a ?? {}) as { filename?: unknown; type?: unknown };
+          return typeof f.filename === "string" ? f.filename : `${typeof f.type === "string" ? f.type : "attachment"} ${i + 1}`;
+        })
+      : [];
+    const files = local && local.files.length > 0 ? local.files : named;
+    if (files.length > 0 && !this._echoFiles().has(run)) {
+      const f = new Map(this._echoFiles());
+      f.set(run, files);
+      this._echoFiles.set(f);
     }
   }
 

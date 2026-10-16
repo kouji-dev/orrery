@@ -28,6 +28,13 @@ import { ANIM, OUT_OF_ORDER, parseAnim } from "./anim.js";
 /** The `Custom` name live file changes ride under (platform plan 07). */
 export const SESSION_CHANGES = "orrery.session.changes";
 
+/**
+ * The `Custom` name the person's message rides under (harness decision 0053):
+ * `{ id, role: "user", content, run_id, attachments, steer }`, one per prompt
+ * or steer any client sent, in history and on resume too.
+ */
+export const USER_MESSAGE = "orrery.user.message";
+
 /** The turn surfaces land in when replay picks up mid-turn. */
 export const DETACHED_TURN = "(detached)";
 

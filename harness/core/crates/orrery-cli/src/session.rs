@@ -495,6 +495,50 @@ impl Publisher {
         self.ui(|v| v.drop_notice(node));
     }
 
+    /// The person's message, on the session's stream for every client
+    /// (decision 0053): the one that opened `turn`, or (`steer`) one that
+    /// joined it. A client that sent it draws it once, matching by `run_id`.
+    pub fn user_message(&self, turn: TurnId, input: &orrery_proto::UserInput, steer: bool) {
+        let attachments: Vec<serde_json::Value> = input
+            .parts
+            .iter()
+            .map(|p| {
+                let kind = serde_json::to_value(p)
+                    .ok()
+                    .and_then(|v| v["type"].as_str().map(str::to_owned))
+                    .unwrap_or_else(|| "file".to_owned());
+                match p.filename() {
+                    Some(name) => serde_json::json!({ "type": kind, "filename": name }),
+                    None => serde_json::json!({ "type": kind }),
+                }
+            })
+            .collect();
+        self.user_message_with(turn, &input.text, &attachments, steer);
+    }
+
+    /// [`Self::user_message`] from parts already described: what a replay of
+    /// the stored turns sends.
+    pub fn user_message_with(
+        &self,
+        turn: TurnId,
+        text: &str,
+        attachments: &[serde_json::Value],
+        steer: bool,
+    ) {
+        let id = if steer {
+            format!("{turn}:user:{}", TurnId::new())
+        } else {
+            format!("{turn}:user")
+        };
+        self.hub.publish_agui(vec![orrery_agui::user_message_event(
+            &id,
+            &turn.to_string(),
+            text,
+            attachments,
+            steer,
+        )]);
+    }
+
     /// The line a turn was started by.
     pub fn ui_echo(&self, turn: TurnId, line: &str) {
         // The first line typed — a prompt or a command — closes the welcome

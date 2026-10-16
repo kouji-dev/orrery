@@ -1086,3 +1086,127 @@ fn run_json_still_sends_a_slash_led_prompt_to_the_model() {
     assert!(stdout.contains("three crates"), "{stdout}");
     assert!(stdout.contains("RUN_FINISHED"), "{stdout}");
 }
+
+/// The person's messages, in order, from `frames` (decision 0053).
+fn user_messages(frames: &[serde_json::Value]) -> Vec<(String, String)> {
+    frames
+        .iter()
+        .filter(|f| f["type"] == "CUSTOM" && f["name"] == "orrery.user.message")
+        .map(|f| {
+            assert_eq!(f["value"]["role"], "user", "{f}");
+            (
+                f["value"]["content"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
+                f["value"]["run_id"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// Each message comes before the run it opened.
+fn before_its_run(frames: &[serde_json::Value]) {
+    for (i, f) in frames.iter().enumerate() {
+        if f["type"] == "CUSTOM" && f["name"] == "orrery.user.message" {
+            let run = &f["value"]["run_id"];
+            let started = frames
+                .iter()
+                .position(|g| g["type"] == "RUN_STARTED" && &g["runId"] == run)
+                .unwrap_or_else(|| panic!("no RUN_STARTED for {run}: {frames:#?}"));
+            assert!(i < started, "the message precedes its run: {frames:#?}");
+        }
+    }
+}
+
+/// Found by the owner beside the ADE: a second client (Cloud web) showed
+/// only the agent's answers, never what was asked, and neither did a
+/// resumed session's history. Every prompt is on the stream as the
+/// person's message (decision 0053): a late joiner gets the ones before it,
+/// an attached client gets the next one live, and after `node down` / `up`
+/// the history has each prompt once, in order, before its answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn every_client_sees_the_persons_messages_live_in_history_and_after_a_restart() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let first = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    // Client A starts it with a prompt (`sessions.new`), and the turn runs.
+    let id = host_session_with_a_turn(&first, repo.path());
+
+    // Client B joins late: the first prompt is in what it is sent.
+    let (mut b, seen) = attach_until(&first, &id, Duration::from_secs(30), |f| {
+        !user_messages(f).is_empty() && finished(f) >= 1
+    })
+    .await;
+    assert_eq!(
+        user_messages(&seen)
+            .iter()
+            .map(|(t, _)| t.as_str())
+            .collect::<Vec<_>>(),
+        ["what is in here?"]
+    );
+
+    // A sends another; B, attached, sees it come.
+    let (status, answer) = post(
+        &first.http,
+        &serde_json::json!({ "t": "turn.submit", "id": orrery_proto::ReqId::new().to_string(), "session": id, "input": { "text": "and the tests?" } }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{answer}");
+    let seen = read_until(&mut b, seen, Duration::from_secs(30), |f| {
+        user_messages(f).len() >= 2 && finished(f) >= 2
+    })
+    .await;
+    let live = user_messages(&seen);
+    assert_eq!(
+        live.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>(),
+        ["what is in here?", "and the tests?"]
+    );
+    let submitted: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(
+        live[1].1,
+        submitted["turn"].as_str().unwrap(),
+        "the run the sender was told"
+    );
+    before_its_run(&seen);
+    wait_state(&first, &id, "done");
+    drop(b);
+
+    // `node down`, `node up`: the resumed history has both, once each, in order.
+    down(first, home.path());
+    let second = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    wait_state(&second, &id, "hibernated");
+    let (_c, history) = attach_until(&second, &id, Duration::from_secs(30), |f| {
+        says(f, "\"resumed\"") && finished(f) >= 2
+    })
+    .await;
+    let asked: Vec<String> = user_messages(&history)
+        .into_iter()
+        .map(|(t, _)| t)
+        .collect();
+    assert_eq!(
+        asked,
+        ["what is in here?", "and the tests?"],
+        "{history:#?}"
+    );
+    before_its_run(&history);
+    // Each answer follows its prompt.
+    let order: Vec<&str> = history
+        .iter()
+        .filter_map(|f| {
+            if f["type"] == "CUSTOM" && f["name"] == "orrery.user.message" {
+                Some("user")
+            } else if f["type"] == "TEXT_MESSAGE_START" {
+                Some("assistant")
+            } else {
+                None
+            }
+        })
+        .collect();
+    let mut compact = order.clone();
+    compact.dedup();
+    assert_eq!(
+        compact,
+        ["user", "assistant", "user", "assistant"],
+        "{order:?}"
+    );
+}
