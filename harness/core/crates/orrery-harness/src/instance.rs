@@ -260,6 +260,10 @@ impl Provider for Named {
     fn models(&self) -> ModelList {
         self.inner.models()
     }
+
+    fn context_window(&self, model: &str) -> Option<u64> {
+        self.inner.context_window(model)
+    }
 }
 
 #[cfg(test)]

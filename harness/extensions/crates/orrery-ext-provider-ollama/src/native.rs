@@ -516,6 +516,12 @@ impl Provider for OllamaProvider {
             Ok(Some(models))
         })
     }
+    /// The window it asks for: every request carries it as
+    /// `options.num_ctx`, and Ollama loads the model at that size. Known, not
+    /// guessed — whatever model is named.
+    fn context_window(&self, _model: &str) -> Option<u64> {
+        Some(self.capabilities.max_context)
+    }
 }
 
 #[cfg(test)]
@@ -546,6 +552,11 @@ mod tests {
             Arc::from([Message::text(MessageRole::User, "hi")]),
             512,
         )
+    }
+
+    #[test]
+    fn it_reports_the_window_it_asks_for() {
+        assert_eq!(provider("").context_window("qwen3:4b"), Some(16_384));
     }
 
     #[test]

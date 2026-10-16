@@ -423,6 +423,13 @@ impl Publisher {
         self.ui(|v| v.status(state, title, detail, now));
     }
 
+    /// How full the context is: the footer's meter. `used` is the last
+    /// pass's prompt (`None` keeps what it said), `limit` the model's window
+    /// (`None` when unknown: no meter, never a guessed one).
+    pub fn ui_context(&self, used: Option<u64>, limit: Option<u64>) {
+        self.ui(|v| v.context(used, limit));
+    }
+
     /// The model the banner names.
     pub fn ui_model(&self, model: Option<String>) {
         self.ui(|v| v.model(model));
@@ -1290,6 +1297,23 @@ async fn view_props(
 /// What an attached agent's block says while its brief is written.
 const BRIEFING: &str = "writing its brief";
 
+/// The prompt tokens the newest turn's last model pass sent: how full the
+/// context was the last time the model saw it. A turn's own usage sums every
+/// pass, which counts the conversation once per tool call. `None` when the
+/// newest turn made no pass that was kept (it failed, or was refused, first).
+fn last_prompt_tokens(rows: &[TurnRow]) -> Option<u64> {
+    for row in rows.iter().rev() {
+        match &row.kind {
+            TurnKind::Assistant { usage, .. } if usage.input_tokens > 0 => {
+                return Some(usage.input_tokens);
+            }
+            TurnKind::User { .. } => return None,
+            _ => {}
+        }
+    }
+    None
+}
+
 fn unix_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1431,6 +1455,10 @@ impl Provider for Narrating {
 
     fn models(&self) -> ModelList {
         self.inner.models()
+    }
+
+    fn context_window(&self, model: &str) -> Option<u64> {
+        self.inner.context_window(model)
     }
 }
 
@@ -1574,6 +1602,10 @@ impl Provider for Switchable {
             Some(p) => p.models(),
             None => Box::pin(async { Ok(None) }),
         }
+    }
+
+    fn context_window(&self, model: &str) -> Option<u64> {
+        self.current().and_then(|p| p.context_window(model))
     }
 }
 
@@ -1935,6 +1967,7 @@ impl Switcher {
         self.slot.set(provider);
         self.harness.kernel().set_model(model);
         self.harness.use_prices_of(choice);
+        self.harness.use_windows_of(choice);
         Ok(())
     }
 
@@ -2106,6 +2139,7 @@ impl Session {
         // sheet says (decision 0019).
         if let Some(choice) = &setup.provider {
             harness.use_prices_of(choice);
+            harness.use_windows_of(choice);
         }
         // Tool calls are narrated with the tool they resolve to, by the same
         // registry and scope the kernel dispatches through.
@@ -2405,6 +2439,16 @@ impl Session {
                     _ => {}
                 }
                 publisher.flush_view().await;
+                // The footer's context meter: the prompt the turn's last pass
+                // sent, against the model's window. Only for a client that
+                // draws chrome; `run -p` declares none and reads nothing.
+                if publisher.declared() {
+                    let used = match harness.store().turns(harness.branch()).await {
+                        Ok(rows) => last_prompt_tokens(&rows),
+                        Err(_) => None,
+                    };
+                    publisher.ui_context(used, harness.context_window());
+                }
                 let tools = publisher.turn_settled(turn, stop.usage());
                 Ok(Completed { stop, tools })
             }
@@ -3077,5 +3121,48 @@ mod agents_panel {
                 "{why}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod context_meter {
+    use super::*;
+
+    fn row(kind: TurnKind) -> TurnRow {
+        TurnRow {
+            id: TurnId::new(),
+            branch: BranchId::new(),
+            seq: orrery_proto::Seq(0),
+            kind,
+            created_at: 0,
+        }
+    }
+
+    fn pass(input_tokens: u64) -> TurnRow {
+        row(TurnKind::Assistant {
+            content: Vec::new(),
+            usage: Usage {
+                input_tokens,
+                output_tokens: 7,
+                ..Usage::default()
+            },
+        })
+    }
+
+    fn prompt() -> TurnRow {
+        row(TurnKind::User {
+            input: orrery_proto::UserInput::text("hi"),
+        })
+    }
+
+    #[test]
+    fn the_meter_reads_the_newest_turns_last_pass_not_the_turns_sum() {
+        // Three passes of one turn: the context the model saw last is the
+        // last pass's prompt, not 1_000 + 1_400 + 1_900.
+        let rows = [prompt(), pass(600), prompt(), pass(1_000), pass(1_400), pass(1_900)];
+        assert_eq!(last_prompt_tokens(&rows), Some(1_900));
+        // A newest turn that made no pass says nothing: the last reading stays.
+        assert_eq!(last_prompt_tokens(&[prompt(), pass(600), prompt()]), None);
+        assert_eq!(last_prompt_tokens(&[]), None);
     }
 }

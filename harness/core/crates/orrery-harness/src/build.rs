@@ -455,6 +455,9 @@ pub enum BuildError {
 /// What `build` assembled, before it is wrapped in a runtime.
 pub(crate) struct Assembled {
     pub kernel: Arc<Kernel>,
+    /// The provider the kernel was handed: asked for the window a model runs
+    /// in when it knows one at runtime.
+    pub provider: Arc<dyn orrery_provider::Provider>,
     pub registry: Arc<Registry>,
     pub router: orrery_router::Router,
     pub surfaces: crate::surfaces::KernelSurfaces,
@@ -893,7 +896,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             .push_str(&format!("\n\n## {name} ({ext})\n{text}"));
     }
     let kernel = Arc::new(
-        Kernel::new(store.clone(), provider, registry.clone(), kernel_config)
+        Kernel::new(store.clone(), provider.clone(), registry.clone(), kernel_config)
             .with_audit(config.audit.clone())
             .with_revoker(LedgerRevoker::new(engine.ledger().clone())),
     );
@@ -991,6 +994,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     };
 
     Ok(Assembled {
+        provider,
         workflows,
         recorder,
         plan,

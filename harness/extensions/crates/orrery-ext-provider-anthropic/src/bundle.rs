@@ -80,6 +80,7 @@ pub fn def() -> ProviderDef {
         .with_endpoint(Endpoint::Fixed(crate::BASE_URL.to_owned()))
         .with_key_help("https://console.anthropic.com/settings/keys")
         .with_prices(crate::prices::sheet())
+        .with_windows(crate::windows::sheet())
         .with_setting(
             SettingSpec::reasoning(
                 "Extended thinking with a token budget: low 1024, medium 8192, high 32768. \

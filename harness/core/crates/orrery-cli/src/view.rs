@@ -452,6 +452,19 @@ impl View {
         )
     }
 
+    /// How full the context is, in the footer. `used` is the newest prompt's
+    /// size, `None` to keep the last one; `limit` the model's window, `None`
+    /// when unknown — then there is no meter at all rather than a guessed one.
+    pub fn context(&mut self, used: Option<u64>, limit: Option<u64>) -> Vec<UiOp> {
+        self.footer_with(|f| {
+            let used = used.or(f.context.map(|c| c.used));
+            f.context = match (used, limit.filter(|l| *l > 0)) {
+                (Some(used), Some(limit)) => Some(orrery_proto::ContextUse { used, limit }),
+                _ => None,
+            };
+        })
+    }
+
     /// A turn ended: what it took, on its outcome line, and the session's
     /// running totals in the footer.
     pub fn settled(
@@ -705,6 +718,34 @@ mod tests {
         }
         assert_eq!(doc, serde_json::to_value(view.doc()).unwrap());
         doc
+    }
+
+    #[test]
+    fn the_context_meter_needs_a_known_window_and_keeps_its_last_reading() {
+        let mut v = view();
+        let wire = serde_json::to_value(v.doc()).unwrap();
+        let context = |v: &View| match &v.doc().nodes[&id(FOOTER)].kind {
+            NodeKind::Footer { context, .. } => *context,
+            _ => unreachable!(),
+        };
+        assert!(v.context(Some(812), None).is_empty(), "no window: no meter, nothing sent");
+        assert_eq!(context(&v), None);
+        let ops = v.context(Some(50_000), Some(200_000));
+        let wire = client_copy(&v, &ops, wire);
+        assert_eq!(
+            context(&v),
+            Some(orrery_proto::ContextUse { used: 50_000, limit: 200_000 })
+        );
+        // A turn with no pass keeps the reading; a new model's window moves it.
+        let ops = v.context(None, Some(100_000));
+        client_copy(&v, &ops, wire);
+        assert_eq!(
+            context(&v),
+            Some(orrery_proto::ContextUse { used: 50_000, limit: 100_000 })
+        );
+        // A model nothing lists drops the meter rather than keep a stale limit.
+        v.context(Some(1), None);
+        assert_eq!(context(&v), None);
     }
 
     #[test]

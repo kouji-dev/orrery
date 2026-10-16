@@ -101,4 +101,8 @@ impl Provider for Sequence {
     fn auth(&self) -> Arc<dyn ProviderAuth> {
         self.passes[0].auth()
     }
+
+    fn context_window(&self, model: &str) -> Option<u64> {
+        self.passes[0].context_window(model)
+    }
 }

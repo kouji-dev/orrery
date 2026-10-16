@@ -289,6 +289,22 @@ pub fn provider_prices(choice: &crate::ProviderChoice) -> orrery_kernel::PriceTa
         })
 }
 
+/// How many tokens the chosen provider's models hold, from the catalog its
+/// extension declared. Empty for a provider that declared none, or one the
+/// caller built.
+#[must_use]
+pub fn provider_windows(choice: &crate::ProviderChoice) -> orrery_ext_api::def::WindowSheet {
+    let kind = match choice {
+        crate::ProviderChoice::Named { id, settings } => crate::instance::Instance::split(id, settings).kind,
+        crate::ProviderChoice::Fixture { .. } => "fixture".to_owned(),
+        crate::ProviderChoice::Custom(_) => return orrery_ext_api::def::WindowSheet::default(),
+    };
+    registry()
+        .provider(&kind)
+        .map(|def| def.windows)
+        .unwrap_or_default()
+}
+
 /// What is registered, as a comma-separated list for a message.
 #[must_use]
 pub fn provider_ids() -> String {

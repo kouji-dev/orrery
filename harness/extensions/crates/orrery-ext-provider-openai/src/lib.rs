@@ -33,6 +33,7 @@ pub mod map;
 pub mod prices;
 pub mod replay;
 pub mod request;
+pub mod windows;
 
 use std::sync::Arc;
 
@@ -549,6 +550,7 @@ pub fn def() -> ProviderDef {
     .with_endpoint(Endpoint::Fixed(BASE_URL.to_owned()))
     .with_key_help(KEY_HELP)
     .with_prices(prices::sheet())
+    .with_windows(windows::sheet())
     .with_setting(SettingSpec::reasoning(
         "How hard a reasoning model thinks before it answers (`reasoning.effort`); unset \
          leaves the model's default, `off` sends `none`. `effort` is the older name.",

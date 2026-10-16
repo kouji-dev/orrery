@@ -28,6 +28,7 @@ pub mod prices;
 pub mod reasoning;
 pub mod request;
 pub mod sse;
+pub mod windows;
 
 use std::sync::Arc;
 

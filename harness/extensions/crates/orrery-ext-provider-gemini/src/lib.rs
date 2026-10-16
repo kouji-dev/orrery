@@ -39,6 +39,7 @@ pub mod memo;
 pub mod oauth;
 pub mod prices;
 pub mod request;
+pub mod windows;
 
 use std::sync::Arc;
 
@@ -192,6 +193,7 @@ pub fn def() -> ProviderDef {
     .with_endpoint(Endpoint::Fixed(BASE_URL.to_owned()))
     .with_key_help(KEY_HELP)
     .with_prices(prices::sheet())
+    .with_windows(windows::sheet())
     .with_setting(SettingSpec::reasoning(
         "How much the model thinks before it answers (`thinkingConfig`). Unset lets the \
          model decide; `off` is the least the model allows. `thinking` is the older name.",

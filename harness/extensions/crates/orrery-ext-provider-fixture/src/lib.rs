@@ -36,6 +36,11 @@
 
 pub mod bundle;
 
+/// The window a recording runs in: what it declares as
+/// [`Capabilities::max_context`], and what its catalog lists for its model,
+/// `fixture`, so a context meter has something real to measure against.
+pub const WINDOW: u64 = 200_000;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -209,7 +214,7 @@ impl FixtureProvider {
                 tools: true,
                 images: true,
                 cache: true,
-                max_context: 200_000,
+                max_context: WINDOW,
                 max_output: 64_000,
             },
         })

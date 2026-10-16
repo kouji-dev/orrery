@@ -67,7 +67,12 @@ impl NativeExtension for Fixtures {
 /// One stream, replayed. No key, no network.
 #[must_use]
 pub fn def() -> ProviderDef {
-    ProviderDef::new(ID, "A recorded stream, replayed", build()).with_form("<path-to.jsonl>")
+    ProviderDef::new(ID, "A recorded stream, replayed", build())
+        .with_form("<path-to.jsonl>")
+        .with_windows(
+            orrery_ext_api::def::WindowSheet::from("the recording's own capabilities", "")
+                .with(ID, crate::WINDOW),
+        )
 }
 
 fn build() -> BuildProvider {

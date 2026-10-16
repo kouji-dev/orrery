@@ -352,6 +352,10 @@ pub struct ProviderDef {
     /// What its models cost (decision 0019). Empty for a provider that
     /// cannot know: a generic endpoint could be anyone's gateway.
     pub prices: PriceSheet,
+    /// How many tokens each of its models holds: what a footer's context
+    /// meter is measured against. Empty for a provider that cannot know; a
+    /// model it does not list has no known window, never a guessed one.
+    pub windows: WindowSheet,
 }
 
 /// What a provider's models cost, and where that was read.
@@ -388,6 +392,73 @@ impl PriceSheet {
     pub fn with(mut self, price: ModelPrice) -> Self {
         self.models.push(price);
         self
+    }
+}
+
+/// How many tokens each of a provider's models holds, and where that was
+/// read: data, the way [`PriceSheet`] is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WindowSheet {
+    /// The page the windows were read from.
+    pub source: String,
+    /// When, as `YYYY-MM-DD`.
+    pub as_of: String,
+    /// One window per model or `prefix*`.
+    pub models: Vec<ModelWindow>,
+}
+
+/// One model's context window, in tokens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModelWindow {
+    /// The model id, or a prefix ending in `*` for dated ids.
+    pub model: String,
+    /// The tokens it holds: prompt and answer together.
+    pub tokens: u64,
+}
+
+impl WindowSheet {
+    /// Windows read from `source` on `as_of`.
+    #[must_use]
+    pub fn from(source: impl Into<String>, as_of: impl Into<String>) -> Self {
+        Self {
+            source: source.into(),
+            as_of: as_of.into(),
+            models: Vec::new(),
+        }
+    }
+
+    /// Add one model's window.
+    #[must_use]
+    pub fn with(mut self, model: impl Into<String>, tokens: u64) -> Self {
+        self.models.push(ModelWindow {
+            model: model.into(),
+            tokens,
+        });
+        self
+    }
+
+    /// The window this sheet has for `model`: an exact id before a prefix, a
+    /// longer prefix before a shorter one, the same rule prices follow.
+    /// `models/` (Gemini's spelling) is ignored. `None` when the sheet does
+    /// not list it — never a guess.
+    #[must_use]
+    pub fn window(&self, model: &str) -> Option<u64> {
+        let model = model.strip_prefix("models/").unwrap_or(model);
+        self.models
+            .iter()
+            .filter_map(|w| {
+                let rank = match w.model.strip_suffix('*') {
+                    Some(prefix) => model.starts_with(prefix).then_some(prefix.len()),
+                    None => (w.model == model).then_some(usize::MAX),
+                }?;
+                Some((rank, w.tokens))
+            })
+            .fold(None, |best: Option<(usize, u64)>, (rank, tokens)| match best {
+                Some((b, _)) if b >= rank => best,
+                _ => Some((rank, tokens)),
+            })
+            .map(|(_, tokens)| tokens)
+            .filter(|t| *t > 0)
     }
 }
 
@@ -455,6 +526,7 @@ impl ProviderDef {
             multi: false,
             settings: Vec::new(),
             prices: PriceSheet::default(),
+            windows: WindowSheet::default(),
         }
     }
 
@@ -462,6 +534,13 @@ impl ProviderDef {
     #[must_use]
     pub fn with_prices(mut self, prices: PriceSheet) -> Self {
         self.prices = prices;
+        self
+    }
+
+    /// Declare how many tokens its models hold.
+    #[must_use]
+    pub fn with_windows(mut self, windows: WindowSheet) -> Self {
+        self.windows = windows;
         self
     }
 
@@ -736,5 +815,28 @@ mod reasoning_tests {
         let spec = SettingSpec::reasoning("how hard it thinks");
         assert_eq!(spec.key, "reasoning");
         assert_eq!(spec.choices, ["off", "low", "medium", "high"]);
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::WindowSheet;
+
+    #[test]
+    fn a_window_is_looked_up_like_a_price_and_an_unlisted_model_has_none() {
+        let sheet = WindowSheet::from("a page", "2026-10-15")
+            .with("vendorco-large", 200_000)
+            .with("vendorco-large-1m", 1_000_000)
+            .with("vendorco-*", 32_000)
+            .with("vendorco-large-20*", 180_000)
+            .with("broken", 0);
+        assert_eq!(sheet.window("vendorco-large"), Some(200_000), "exact");
+        assert_eq!(sheet.window("vendorco-large-1m"), Some(1_000_000), "exact beats prefix");
+        assert_eq!(sheet.window("vendorco-large-20251001"), Some(180_000), "longer prefix wins");
+        assert_eq!(sheet.window("vendorco-small"), Some(32_000), "prefix");
+        assert_eq!(sheet.window("models/vendorco-large"), Some(200_000), "Gemini's spelling");
+        assert_eq!(sheet.window("someone-else"), None, "unlisted: unknown, not guessed");
+        assert_eq!(sheet.window("broken"), None, "a zero window is no window");
+        assert_eq!(WindowSheet::default().window("vendorco-large"), None);
     }
 }

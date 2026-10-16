@@ -588,7 +588,8 @@ outputPerMillion = 2000000
 
 /// After a turn, the session's row carries what it cost and how full its
 /// context is, read off its own frames (the footer every chat shows):
-/// `cost_usd` priced, `ctx_pct` `null` while the host knows no limit. The
+/// `cost_usd` priced, `ctx_pct` measured against the window the fixture's
+/// catalog lists (812 of 200,000 rounds to 0, which is not `null`). The
 /// standalone harness prints exactly what it did before.
 #[test]
 fn a_row_reports_cost_and_context_after_a_turn() {
@@ -619,7 +620,7 @@ fn a_row_reports_cost_and_context_after_a_turn() {
     let id = host_session_with_a_turn(&node, repo.path());
     let row = listed_row(&node, &id).expect("listed");
     assert_eq!(row["cost_usd"], 0.000_834, "{row}");
-    assert!(row["ctx_pct"].is_null(), "no limit known: {row}");
+    assert_eq!(row["ctx_pct"], 0, "the fixture's window is known: {row}");
     drop(node);
 
     // `run -p` and `--json` are untouched by the row's new fields.
@@ -653,4 +654,37 @@ fn a_row_reports_cost_and_context_after_a_turn() {
         .find(|f| f["type"] == "RUN_FINISHED")
         .expect("the run finished");
     assert_eq!(finished["result"]["micro_usd"], 834, "{finished}");
+}
+
+/// A turn whose prompt was 50,000 tokens, in a model whose catalog says it
+/// holds 200,000: the session's row says its context is a quarter full — the
+/// footer's meter, read off the frames. `run -p` and `--json` print what they
+/// did before: no meter, no limit.
+#[test]
+fn a_row_reports_how_full_the_context_is_against_the_models_window() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let stream = dir.path().join("big-prompt.jsonl");
+    std::fs::write(
+        &stream,
+        "{\"t\":\"started\",\"id\":\"msg_big\"}\n\
+         {\"t\":\"text-delta\",\"text\":\"Read it all.\"}\n\
+         {\"t\":\"usage\",\"usage\":{\"input_tokens\":50000,\"output_tokens\":4,\"cache_hits\":0}}\n\
+         {\"t\":\"done\",\"stop\":\"end-turn\"}\n",
+    )
+    .unwrap();
+    let stream = stream.display().to_string();
+    let node = node(dir.path(), home.path(), &[&stream]);
+    let id = host_session_with_a_turn(&node, repo.path());
+    let row = listed_row(&node, &id).expect("listed");
+    assert_eq!(row["ctx_pct"], 25, "50,000 of 200,000: {row}");
+    drop(node);
+
+    let base = base(dir.path(), &[&stream]);
+    let plain = common::orrery_in(home.path(), &common::args(&base, &["run", "-p", "hi"]));
+    assert!(plain.status.success(), "{}", String::from_utf8_lossy(&plain.stderr));
+    assert_eq!(String::from_utf8_lossy(&plain.stdout).trim(), "Read it all.");
+    let json = common::orrery_in(home.path(), &common::args(&base, &["run", "-p", "hi", "--json"]));
+    assert!(json.status.success(), "{}", String::from_utf8_lossy(&json.stderr));
+    let out = String::from_utf8_lossy(&json.stdout);
+    assert!(!out.contains("\"limit\"") && !out.contains("ctx_pct"), "{out}");
 }

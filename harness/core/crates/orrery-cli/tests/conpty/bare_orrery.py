@@ -1,6 +1,7 @@
 """Bare `orrery` in a real terminal (ConPTY) is unchanged by harness decision
 0051: a fixture turn draws its answer, at 80 and at 40 columns, and nothing
-of `workspace.*` or `person.action` reaches the screen.
+of `workspace.*` or `person.action` reaches the screen. After the turn the
+footer carries the context meter, measured against the fixture's window.
 
     pip install pywinpty pyte
     python harness/core/crates/orrery-cli/tests/conpty/bare_orrery.py --bin <orrery.exe>
@@ -101,6 +102,8 @@ def scenario(out, exe, cols, fails):
         tui.pump(0.5)
         tui.proc.write("\r")
         check("a fixture turn draws its answer", tui.wait_for(TAIL, 30), tui.text())
+        # The footer's context meter: 812 tokens of the fixture's 200,000.
+        check("the footer shows the context meter", tui.wait_for("ctx", 10) and "0%" in tui.text(), tui.text())
         screen = tui.text()
         for word in ("workspace.read", "workspace.commit", "workspace.push", "person.action"):
             check(f"no `{word}` on the screen", word not in screen, screen)

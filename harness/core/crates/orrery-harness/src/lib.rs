@@ -75,6 +75,16 @@ pub use plan::{Skip, skip_for};
 pub use steps::KernelSteps;
 pub use surfaces::{KernelSurfaces, NoPatches, SurfacePatches};
 
+/// A model's window: what its provider reports at runtime, else what the
+/// catalog lists, held to the context the kernel budgets (`max_context`).
+/// Neither known is `None`: no meter, never a guess.
+fn window_of(reported: Option<u64>, listed: Option<u64>, max_context: u64) -> Option<u64> {
+    reported
+        .or(listed)
+        .map(|w| w.min(max_context))
+        .filter(|w| *w > 0)
+}
+
 /// A tool's command, as a person types it (decision 0020).
 #[derive(Clone, Debug, PartialEq)]
 pub struct ToolCommand {
@@ -123,6 +133,11 @@ pub struct Harness {
     /// `[prices]` from configuration, laid over whichever provider is in use
     /// (decision 0019).
     config_prices: orrery_kernel::PriceTable,
+    /// The provider the kernel talks to, asked first for a model's window.
+    provider: Arc<dyn orrery_provider::Provider>,
+    /// How many tokens the provider in use says its models hold: the
+    /// catalog a footer's context meter is measured against.
+    windows: parking_lot::RwLock<orrery_ext_api::def::WindowSheet>,
     /// Who holds the session's writer lease, and where it can be reached
     /// (platform plan 01 gap 7). Kept so a fresh conversation, or an
     /// endpoint learned after the build, is claimed the same way.
@@ -155,6 +170,8 @@ impl Harness {
         let config_prices = config.kernel.prices.clone();
         Ok(Self {
             config_prices,
+            provider: assembled.provider,
+            windows: parking_lot::RwLock::new(features::provider_windows(&config.provider)),
             holder: parking_lot::Mutex::new(orrery_session::Holder {
                 pid: std::process::id(),
                 kind: config.holder.clone(),
@@ -193,6 +210,28 @@ impl Harness {
     pub fn use_prices_of(&self, choice: &ProviderChoice) {
         self.kernel
             .set_prices(features::provider_prices(choice).overlaid(&self.config_prices));
+    }
+
+    /// Measure context against this provider's catalog: what switching
+    /// provider does to the footer's meter.
+    pub fn use_windows_of(&self, choice: &ProviderChoice) {
+        *self.windows.write() = features::provider_windows(choice);
+    }
+
+    /// How many tokens the model in use holds, when that is known: what the
+    /// provider reports at runtime, else what its extension's catalog lists
+    /// for the model — never more than the kernel budgets a context to
+    /// ([`Capabilities::max_context`](orrery_provider::Capabilities)), since
+    /// that is where the harness elides or compacts. `None` for a model
+    /// nothing lists: unknown, never guessed.
+    #[must_use]
+    pub fn context_window(&self) -> Option<u64> {
+        let model = self.kernel.model();
+        window_of(
+            self.provider.context_window(&model),
+            self.windows.read().window(&model),
+            self.provider.capabilities().max_context,
+        )
     }
 
     /// Whether the model in use is priced, and if not, the key that would
@@ -907,5 +946,36 @@ impl Harness {
             }
         }
         self.store.lease(branch).await.map(Some)
+    }
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::window_of;
+
+    #[test]
+    fn the_runtime_report_wins_the_catalog_follows_and_unknown_stays_unknown() {
+        assert_eq!(window_of(Some(16_384), Some(1_000_000), 200_000), Some(16_384), "reported wins");
+        assert_eq!(window_of(None, Some(128_000), 200_000), Some(128_000), "the catalog");
+        assert_eq!(
+            window_of(None, Some(1_000_000), 200_000),
+            Some(200_000),
+            "held to what the kernel budgets: where it elides"
+        );
+        assert_eq!(window_of(None, None, 200_000), None, "unknown: no guess");
+        assert_eq!(window_of(Some(0), None, 200_000), None);
+    }
+
+    #[cfg(feature = "fixture-provider")]
+    #[test]
+    fn the_catalog_is_the_chosen_providers_own() {
+        let fixture = crate::features::provider_windows(&crate::ProviderChoice::Fixture { passes: Vec::new() });
+        assert_eq!(fixture.window("fixture"), Some(orrery_ext_provider_fixture::WINDOW));
+        assert_eq!(fixture.window("anything-else"), None);
+        let named = crate::features::provider_windows(&crate::ProviderChoice::Named {
+            id: "nobody-registered-this".into(),
+            settings: orrery_ext_api::def::ProviderSettings::new(),
+        });
+        assert_eq!(named, orrery_ext_api::def::WindowSheet::default(), "no extension, no catalog");
     }
 }

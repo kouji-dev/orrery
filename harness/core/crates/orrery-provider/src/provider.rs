@@ -109,4 +109,17 @@ pub trait Provider: Send + Sync + 'static {
     fn models(&self) -> ModelList {
         Box::pin(async { Ok(None) })
     }
+
+    /// The window `model` runs in, in tokens, when this provider knows it
+    /// for certain at runtime — a local server it sizes per request, a
+    /// recording that declares its own.
+    ///
+    /// `None` — the default — means "ask the catalog": the window its
+    /// extension declares for the model, else unknown. It is not
+    /// [`Capabilities::max_context`], which is what the context assembler
+    /// budgets against for every model the provider serves.
+    fn context_window(&self, model: &str) -> Option<u64> {
+        let _ = model;
+        None
+    }
 }
