@@ -15,6 +15,7 @@ test("connect a computer: install per OS, join, approve the code → paired, wai
   await os.getByRole("tab", { name: "Windows" }).click();
   await expect(install).toContainText("irm https://orrery.kouji.dev/install.ps1 | iex");
   await expect(install).toContainText("PS>");
+  await expect(card).toContainText("puts orrery.exe in ~\\.orrery\\bin and on your PATH");
   await os.getByRole("tab", { name: "macOS" }).click();
   await expect(install).toContainText("curl -fsSL https://orrery.kouji.dev/install.sh | sh");
   await os.getByRole("tab", { name: "Linux" }).click();

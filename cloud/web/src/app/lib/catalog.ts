@@ -97,7 +97,7 @@ export type JoinOs = "windows" | "macos" | "linux";
 export const INSTALL_BASE = "https://orrery.kouji.dev";
 
 export const JOIN_OS: readonly { id: JoinOs; label: string; hint: string }[] = [
-  { id: "windows", label: "Windows", hint: "In PowerShell; puts orrery.exe in ~\.orrery\bin and on your PATH." },
+  { id: "windows", label: "Windows", hint: "In PowerShell; puts orrery.exe in ~\\.orrery\\bin and on your PATH." },
   { id: "macos", label: "macOS", hint: "In Terminal; Apple silicon." },
   { id: "linux", label: "Linux", hint: "Any shell; /usr/local/bin when writable, else ~/.local/bin." },
 ];
