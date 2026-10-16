@@ -1,4 +1,4 @@
-import { OrrIconComponent, OrrDotComponent, OrrSelectComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrDotComponent, OrrSelectComponent, OrrSpinnerComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from "@angular/core";
 import {
   KjButtonComponent,
@@ -38,6 +38,7 @@ export interface PickedSession {
   selector: "app-harness-session-picker",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    OrrSpinnerComponent,
     OrrIconComponent,
     OrrSelectComponent,
     OrrDotComponent,
@@ -113,7 +114,7 @@ export interface PickedSession {
           </div>
           @switch (harness.nodeState()) {
             @case ("starting") {
-              <p class="hc-wait" aria-live="polite"><kj-spinner kjSize="sm" /> Starting the local node (<code>orrery node up</code>)…</p>
+              <p class="hc-wait" aria-live="polite"><orr-spinner size="sm" /> Starting the local node (<code>orrery node up</code>)…</p>
             }
             @case ("error") {
               <p class="hc-error" role="alert">{{ harness.nodeError() }}</p>

@@ -1,3 +1,4 @@
+import { OrrSpinnerComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, inject, input, output } from "@angular/core";
 import { Agent, FileDiff } from "../../models";
 import { DIFF_LIST_MAX, DIFF_LIST_MIN, UiStore } from "../../ui/ui.store";
@@ -16,7 +17,7 @@ import type { DiffEntry } from "./diff-file-list.component";
 @Component({
   selector: "app-diff-split",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DiffFileListComponent, PaneResizerComponent, DiffOrBlameComponent],
+  imports: [OrrSpinnerComponent, DiffFileListComponent, PaneResizerComponent, DiffOrBlameComponent],
   template: `
     <div class="diff-grid" [style.grid-template-columns]="listW() + 'px 6px 1fr'">
       <app-diff-file-list
@@ -49,7 +50,7 @@ import type { DiffEntry } from "./diff-file-list.component";
         />
       } @else {
         <div class="pane-empty" style="background:var(--bg)">
-          {{ loading() ? 'loading…' : 'select a file' }}
+          @if (loading()) { <orr-spinner /> } @else { select a file }
         </div>
       }
     </div>

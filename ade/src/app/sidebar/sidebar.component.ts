@@ -1,106 +1,146 @@
 import { OrrIconComponent } from "@orrery/ui";
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
-import { Agent, Project } from "../models";
+import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, signal, viewChild } from "@angular/core";
+import { Agent, AgentStatus } from "../models";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { AgentWorkStore } from "../agents/agent-work.store";
 import { ProjectActionsService } from "../projects/project-actions.service";
 import { AgentsStore } from "../stores/agents.store";
-import { TicketsStore } from "../stores/tickets.store";
 import { UiStore } from "../ui/ui.store";
-import { ProjectGroupComponent } from "./project-group.component";
+import { DismissDirective } from "../shared/dismiss.directive";
+import { AgentRowComponent, isAlive } from "./agent-row.component";
 import { SidebarFilesComponent } from "./files/sidebar-files.component";
 import { FilesRootService } from "./files/files-root.service";
 
+/** Running first, then the rest, each in status order. */
+const STATUS_PRIORITY: Record<AgentStatus, number> = { blocked: 0, running: 1, waiting: 2, queued: 3, done: 4, idle: 5 };
+const byStatus = (a: Agent, b: Agent) => STATUS_PRIORITY[a.status] - STATUS_PRIORITY[b.status];
+
+interface SbGroup {
+  key: string;
+  label: string;
+  agents: Agent[];
+  archived: boolean;
+  /** Set when the group is one repository (Group by repository). */
+  projectId?: string;
+}
+
+/**
+ * IDE mode's left sidebar (design App-00, the `ide` start): the Agents list —
+ * Running / Not running, or one group per repository — with a find toggle, a
+ * menu (Add a repository…, Group by repository, Show archived) and an archive
+ * footer, then the Files section. The collapse toggle lives in the top bar.
+ */
 @Component({
   selector: "app-sidebar",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, ProjectGroupComponent, SidebarFilesComponent],
+  imports: [OrrIconComponent, AgentRowComponent, SidebarFilesComponent, DismissDirective],
   template: `
-    <aside style="display:flex;flex-direction:column;min-height:0;background:var(--panel);border-right:1px solid var(--hair)">
-      <!-- nav section (App-02): Orchestrator + Backlog NavRows on an 8px pad.
-           design NavRow: idle transparent, active = panel-3 ground + hairline
-           ring + a 2.5px --ui-ind bar on the sidebar's left edge. -->
-      <div class="sb-nav" style="padding:var(--sp-4);border-bottom:1px solid var(--hair);display:flex;flex-direction:column;gap:var(--sp-1)">
-        @for (n of navRows; track n.kind) {
-          @let on = ui.activeTabKind() === n.kind;
-          <!-- design NavRow = .o-item--bar: panel-3 + hair-2 ring + 2.5px --ui-ind bar when current -->
-          <button type="button" class="o-item o-item--bar sb-navrow" [attr.aria-current]="on ? 'page' : null" (click)="openNav(n.kind)">
-            <orr-icon [name]="n.icon" [size]="13" />
-            <span class="o-item__text"><span class="o-item__title">{{ n.label }}</span></span>
-            @if (n.kind === 'backlog' && openTicketCount() > 0) {
-              <span class="o-badge o-badge--neutral tnum">{{ openTicketCount() }}</span>
-            }
-          </button>
-        }
-      </div>
-      <div style="padding:var(--sp-5) var(--sp-6) var(--sp-4);border-bottom:1px solid var(--hair)">
-        <!-- nowrap + the collapse button owning the auto-margin keeps it pinned
-             to the far right of THIS row whatever the counts do -->
-        <div style="display:flex;align-items:center;flex-wrap:nowrap;gap:var(--sp-3);margin-bottom:var(--sp-4);min-width:0">
-          <orr-icon name="layers" size="sm" color="var(--ui-ink)" />
-          <span class="up trunc" style="color:var(--ink-3)">Projects</span>
-          <span class="o-badge o-badge--neutral tnum">{{ projects.all().length }}</span>
-          <span class="o-badge o-badge--neutral tnum" title="Running sessions · at most 5 at once">
-            <span class="o-dot o-dot--running o-dot--sm"></span>{{ totalRunning() }}/5
+    <aside style="display:flex;flex-direction:column;min-height:0;overflow:hidden;background:var(--panel);border-right:1px solid var(--hair)">
+      <div class="sb-hdr">
+        <div class="sb-hdr-row">
+          <orr-icon name="layers" [size]="15" color="var(--accent-ink)" />
+          <span class="sb-title">Agents</span>
+          <span class="sb-pill mono tnum" title="Running agents / all agents">
+            <span class="o-dot o-dot--running o-dot--sm"></span>{{ nRunning() }}/{{ live().length }}
           </span>
-          <button type="button" class="o-btn o-btn--ghost sb-act push" (click)="toggleAll()"
-            [title]="allCollapsed() ? 'Expand all projects' : 'Collapse all projects'"
-            [attr.aria-label]="allCollapsed() ? 'Expand all projects' : 'Collapse all projects'">
-            <orr-icon [size]="13" [name]="allCollapsed() ? 'chevrons-down' : 'chevrons-up'" />
+          <button type="button" class="sb-ic" style="margin-left:auto" title="Filter agents" aria-label="Filter agents"
+            [attr.aria-pressed]="find()" (click)="toggleFind()">
+            <orr-icon name="search" [size]="13" />
           </button>
-          <button type="button" class="o-btn o-btn--ghost sb-act" (click)="ui.toggleSidebarCompact()" title="Collapse sidebar" aria-label="Collapse sidebar">
-            <orr-icon [size]="13" name="panel-left" />
+          <button type="button" class="sb-ic" title="More" aria-label="More" aria-haspopup="menu"
+            [attr.aria-expanded]="menu()" data-dismiss-ignore (click)="menu.set(!menu())">
+            <orr-icon name="more" [size]="13" />
+          </button>
+          <button type="button" class="o-btn o-btn--default o-btn--icon o-btn--sm" style="margin-left:var(--sp-2);flex:none"
+            title="Spawn agent" aria-label="Spawn agent" (click)="ui.openSpawn(null)">
+            <orr-icon name="plus" size="sm" />
           </button>
         </div>
-        <label class="sb-filter">
-          <orr-icon name="search" [size]="13" />
-          <input [value]="ui.query()" (input)="ui.query.set($any($event.target).value)" placeholder="filter sessions…" aria-label="Filter sessions" spellcheck="false" />
-          @if (ui.query()) {
-            <button type="button" class="o-btn o-btn--ghost sb-act" aria-label="Clear the filter" (click)="ui.query.set('')"><orr-icon name="x" [size]="13" /></button>
-          }
-        </label>
-      </div>
-
-      <!-- panel actions sit ABOVE the list (design/orrery-v2.html): the files
-           section owns the sidebar's bottom edge, so a footer would be buried -->
-      <div class="sb-actions" style="padding:var(--sp-4) var(--sp-5);border-bottom:1px solid var(--hair);display:flex;gap:var(--sp-4)">
-        <button type="button" class="o-btn o-btn--outline" style="flex:1" (click)="ui.openAddProject()">
-          <orr-icon name="folder" [size]="13" />Add project
-        </button>
-        <button type="button" class="o-btn o-btn--default" (click)="ui.openSpawn(null)" title="Spawn agent">
-          <orr-icon name="plus" [size]="13" />Spawn
-        </button>
-      </div>
-
-      <!-- agents section: empty space below the groups still offers the
-           panel-level actions; project/agent rows stopPropagation via
-           ui.openMenu, so theirs win -->
-      <div class="scroll-y" style="flex:1;min-height:0;padding:var(--sp-3) 0" (contextmenu)="onEmptyContext($event)">
-        @for (g of groups(); track g.project.id) {
-          <app-project-group
-            [project]="g.project"
-            [agents]="g.agents"
-            [activeAgent]="activeAgent()"
-            [collapsed]="!!collapsed()[g.project.id]"
-            (toggle)="toggle($event)"
-          />
+        @if (menu()) {
+          <div class="o-menu sb-pop" role="menu" (appDismiss)="menu.set(false)">
+            <button type="button" class="o-menu__item" role="menuitem" (click)="menu.set(false); ui.openAddProject()">
+              <orr-icon name="repo" />Add a repository…
+            </button>
+            <hr class="o-menu__sep" />
+            <button type="button" class="o-menu__item" role="menuitemcheckbox" [attr.aria-checked]="ui.sidebarByRepo()"
+              (click)="menu.set(false); ui.sidebarByRepo.set(!ui.sidebarByRepo())">
+              <orr-icon name="layers" />Group by repository
+            </button>
+            <button type="button" class="o-menu__item" role="menuitemcheckbox" [attr.aria-checked]="ui.sidebarShowArchived()"
+              (click)="menu.set(false); toggleArchived()">
+              <orr-icon name="history" />Show archived
+            </button>
+          </div>
+        }
+        @if (find()) {
+          <label class="sb-filter">
+            <orr-icon name="search" [size]="15" />
+            <input #q [value]="ui.query()" (input)="ui.query.set(q.value)" (keydown.escape)="closeFind()"
+              placeholder="filter agents…" aria-label="Filter agents" spellcheck="false" />
+          </label>
         }
       </div>
 
-      <!-- files section (v2): the repo tree with its worktree root chip -->
+      <button type="button" class="sb-foot" (click)="toggleArchived()">
+        <orr-icon name="history" size="sm" />{{ archLabel() }}
+      </button>
+
+      <!-- right-click on empty list space: the panel-level actions; rows stop
+           propagation through ui.openMenu, so theirs win -->
+      <div class="scroll-y sb-list" (contextmenu)="onEmptyContext($event)">
+        @for (g of groups(); track g.key) {
+          @let shut = !!collapsed()[g.key];
+          <div class="sb-grp" role="button" tabindex="0" [attr.aria-expanded]="!shut"
+            (click)="toggle(g)" (keydown.enter)="toggle(g)"
+            (contextmenu)="g.projectId && ui.openMenu($event, projects.projectMenu(g.projectId))">
+            <orr-icon name="chevron-down" [size]="11" color="var(--ink-4)" [style.transform]="shut ? 'rotate(-90deg)' : null" style="transition:transform .15s" />
+            <span class="trunc" style="font-weight:var(--fw-strong)">{{ g.label }}</span>
+            <span class="mono tnum" style="color:var(--ink-4);font-size:var(--fs-badge)">{{ g.agents.length }}</span>
+            @if (g.projectId) {
+              <button type="button" class="sb-ic" style="margin-left:auto" title="Spawn agent in this project" aria-label="Spawn agent in this project"
+                (click)="$event.stopPropagation(); ui.openSpawn(g.projectId)">
+                <orr-icon name="plus" [size]="13" />
+              </button>
+            }
+          </div>
+          @if (!shut) {
+            @for (ag of g.agents; track ag.id) {
+              <app-agent-row [agent]="ag" [active]="!g.archived && ag.id === activeAgent()" [archived]="g.archived" [line2]="ui.sidebarByRepo() ? 'branch' : 'project'" />
+            }
+          }
+        }
+        @if (ui.query().trim() && !visible().length) {
+          <div class="o-empty o-empty--line" style="padding:14px 16px">No agent matches the filter.</div>
+        } @else if (!ui.query().trim() && !live().length) {
+          <div class="o-empty o-empty--line" style="padding:14px 16px">Nothing running. Spawn an agent with +.</div>
+        }
+      </div>
+
       <app-sidebar-files />
     </aside>
   `,
   styles: [
     `
-      .sb-navrow { min-height: 0; padding: round(calc(7px * var(--density)), 1px) round(calc(9px * var(--density)), 1px); gap: var(--sp-3); border-radius: var(--r-md); color: var(--ink-2); font-weight: var(--fw-medium); }
-      .sb-navrow[aria-current="page"]::before { left: calc(-1 * var(--sp-4)); }
-      .sb-act { width: round(calc(19px * var(--density)), 1px); height: round(calc(19px * var(--density)), 1px); padding: 0; border-radius: 4px; flex: none; color: var(--ink-3); }
+      .sb-hdr { position: relative; padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-6); border-bottom: 1px solid var(--hair); }
+      .sb-hdr-row { display: flex; align-items: center; gap: 7px; min-height: var(--ctl-h-sm); }
+      .sb-title { color: var(--ink-3); font-size: var(--fs-badge); letter-spacing: 0.12em; text-transform: uppercase; }
+      .sb-pill { display: inline-flex; align-items: center; gap: 5px; padding: 1px 6px; border: 1px solid var(--hair); border-radius: 999px; background: var(--panel-2); color: var(--ink-2); font-size: var(--fs-micro); white-space: nowrap; }
+      .sb-ic { display: grid; place-items: center; width: 19px; height: 19px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--ink-3); cursor: pointer; flex: none; }
+      .sb-ic:hover, .sb-ic[aria-pressed="true"], .sb-ic[aria-expanded="true"] { background: var(--elev-hover); color: var(--ink); }
+      .sb-pop { position: absolute; right: 8px; top: 36px; z-index: 40; min-width: 220px; }
       /* T00 filter: one bordered panel-2 box, icon inline, mono 13 */
-      .sb-filter { display: flex; align-items: center; gap: round(calc(7px * var(--density)), 1px); padding: round(calc(5px * var(--density)), 1px) var(--sp-4); background: var(--panel-2); border: 1px solid var(--hair); border-radius: var(--r-sm); color: var(--ink-4); }
+      .sb-filter { display: flex; align-items: center; gap: 7px; margin-top: var(--sp-3); padding: 5px 8px; background: var(--panel-2); border: 1px solid var(--hair); border-radius: var(--r-sm); color: var(--ink-4); }
       .sb-filter:focus-within { border-color: var(--ui-focus); box-shadow: var(--ui-ring); }
-      .sb-filter input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: var(--fs-meta) / 1.3 var(--font-mono); }
+      .sb-filter input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ink); font: 13px / 1.3 var(--font-mono); }
       .sb-filter input::placeholder { color: var(--ink-4); }
+      /* the box carries the ring; the global :focus-visible ring would double it */
+      .sb-filter input:focus-visible { box-shadow: none; }
+      .sb-foot { display: flex; align-items: center; gap: 7px; width: 100%; height: 28px; padding: 0 14px; border: 0; border-bottom: 1px solid var(--hair); background: transparent; color: var(--ink-3); font: var(--fs-badge) var(--font-ui); text-align: left; cursor: pointer; flex: none; }
+      .sb-foot:hover { color: var(--ink); }
+      .sb-list { flex: 1; min-height: 80px; padding: 6px 0; }
+      .sb-grp { display: flex; align-items: center; gap: 8px; margin: 0 6px; padding: 7px 10px; border-radius: 8px; cursor: pointer; }
+      .sb-grp:hover { background: var(--elev-hover); }
+      .sb-grp:focus-visible { outline: none; box-shadow: var(--ui-ring); }
     `,
   ],
 })
@@ -109,103 +149,101 @@ export class SidebarComponent {
   readonly projects = inject(ProjectActionsService);
   readonly runtime = inject(AgentRuntimeService);
   private readonly agentsStore = inject(AgentsStore);
-  private readonly ticketsStore = inject(TicketsStore);
   private readonly filesRoot = inject(FilesRootService);
+  /** Group key → folded. Session-only, like the design's. */
   readonly collapsed = signal<Record<string, boolean>>({});
+  readonly find = signal(!!this.ui.query());
+  readonly menu = signal(false);
 
   constructor() {
     // one full-count pass for every agent's sidebar counters; afterwards only
     // running/visible agents' watcher scans update them
     inject(AgentWorkStore).initTotals();
+    // the filter takes focus as it opens
+    effect(() => this.filterInput()?.nativeElement.focus());
   }
+  private readonly filterInput = viewChild<ElementRef<HTMLInputElement>>("q");
 
   readonly activeAgent = computed(() => this.runtime.activeAgent()?.id ?? null);
-  readonly totalRunning = computed(
-    () => this.runtime.agents().filter((a) => a.status === "running").length,
-  );
-  readonly openTicketCount = computed(
-    () => this.ticketsStore.all().filter((t) => t.status !== "done").length,
-  );
-  /** The sidebar's NavRows (App-02): the two fixed tabs. */
-  readonly navRows = [
-    { kind: "orchestrator", label: "Orchestrator", icon: "grid" },
-    { kind: "backlog", label: "Backlog", icon: "columns-3" },
-  ] as const;
-  openNav(kind: "orchestrator" | "backlog") {
-    if (kind === "backlog") this.ui.openBacklog();
-    else this.ui.selectTab(this.ui.tabs().find((t) => t.kind === "orchestrator")?.id ?? "orchestrator");
-  }
 
-  /**
-   * The filter reads PROJECT-FIRST: a query that hits a project's name keeps
-   * that whole project — every agent under it, even one whose own name/task
-   * misses — so "orrery" means "show me orrery", not "show me nothing".
-   * Projects the query does not name fall back to matching their agents, and
-   * drop out entirely when none match.
-   */
-  readonly groups = computed<{ project: Project; agents: Agent[] }[]>(() => {
-    const q = this.ui.query().trim().toLowerCase();
-    // spawn placeholders ride along until agent://created lands under their id
+  /** Every agent, spawn placeholders included until agent://created lands. */
+  private readonly all = computed(() => {
     const live = this.runtime.agents();
-    const liveIds = new Set(live.map((a) => a.id));
-    const agents = [...live, ...this.agentsStore.pendingAgents().filter((p) => !liveIds.has(p.id))];
-    const byProject = new Map<string, Agent[]>();
-    for (const a of agents) {
-      const list = byProject.get(a.projectId);
-      if (list) list.push(a);
-      else byProject.set(a.projectId, [a]);
-    }
-    const out: { project: Project; agents: Agent[] }[] = [];
-    for (const project of this.projects.all()) {
-      const own = byProject.get(project.id) ?? [];
-      if (!q || project.name.toLowerCase().includes(q)) {
-        out.push({ project, agents: own });
-        continue;
+    const ids = new Set(live.map((a) => a.id));
+    return [...live, ...this.agentsStore.pendingAgents().filter((p) => !ids.has(p.id))];
+  });
+  private readonly archivedSet = computed(() => new Set(this.ui.archivedAgents()));
+  /** Not archived. */
+  readonly live = computed(() => this.all().filter((a) => !this.archivedSet().has(a.id)));
+  readonly nRunning = computed(() => this.live().filter((a) => isAlive(a.status)).length);
+
+  /** The filter reads an agent's name, task, repository and tool, so a
+   *  repository's name keeps all of its agents. */
+  private matches(a: Agent, q: string): boolean {
+    if (!q) return true;
+    const project = this.projects.projectOf(a.projectId)?.name ?? "";
+    return `${a.name} ${a.task} ${project} ${a.tool}`.toLowerCase().includes(q);
+  }
+  private readonly q = computed(() => this.ui.query().trim().toLowerCase());
+  readonly visible = computed(() => this.live().filter((a) => this.matches(a, this.q())));
+
+  readonly groups = computed<SbGroup[]>(() => {
+    const vis = this.visible();
+    const out: SbGroup[] = [];
+    if (this.ui.sidebarByRepo()) {
+      // one group per repository that has a visible agent, busiest first
+      const byProject = new Map<string, Agent[]>();
+      for (const a of vis) byProject.set(a.projectId, [...(byProject.get(a.projectId) ?? []), a]);
+      const running = (l: Agent[]) => l.filter((a) => isAlive(a.status)).length;
+      for (const [projectId, agents] of [...byProject].sort((x, y) => running(y[1]) - running(x[1]))) {
+        const label = this.projects.projectOf(projectId)?.name ?? projectId;
+        out.push({ key: "repo:" + projectId, label, agents: [...agents].sort(byStatus), archived: false, projectId });
       }
-      const hits = own.filter(
-        (a) => a.name.toLowerCase().includes(q) || a.task.toLowerCase().includes(q),
-      );
-      if (hits.length) out.push({ project, agents: hits });
+    } else {
+      const run = vis.filter((a) => isAlive(a.status)).sort(byStatus);
+      const rest = vis.filter((a) => !isAlive(a.status)).sort(byStatus);
+      if (run.length) out.push({ key: "running", label: "Running", agents: run, archived: false });
+      if (rest.length) out.push({ key: "rest", label: "Not running", agents: rest, archived: false });
+    }
+    if (this.ui.sidebarShowArchived()) {
+      const arch = this.all().filter((a) => this.archivedSet().has(a.id) && this.matches(a, this.q()));
+      if (arch.length) out.push({ key: "archived", label: "Archived", agents: arch, archived: true });
     }
     return out;
   });
 
-  /** All *visible* groups collapsed — the button flips to "expand all" there. */
-  readonly allCollapsed = computed(() => {
-    const g = this.groups();
-    return g.length > 0 && g.every((x) => this.collapsed()[x.project.id]);
+  readonly archLabel = computed(() => {
+    if (this.ui.sidebarShowArchived()) return "Hide archived";
+    const n = this.all().filter((a) => this.archivedSet().has(a.id)).length;
+    return n ? `${n} archived` : "No archived agents";
   });
 
-  /** A project row is also "work on this project": it roots the files tree at
-   *  the project's main — unless the project is already in scope, where
-   *  re-rooting would yank the tree off the worktree in use (FilesRootService).
-   *  The collapse/expand is unconditional either way. */
-  toggle(id: string) {
-    this.collapsed.update((c) => ({ ...c, [id]: !c[id] }));
-    this.filesRoot.selectProject(id);
+  toggleArchived(): void {
+    this.ui.sidebarShowArchived.update((v) => !v);
   }
 
-  /** One click folds every visible project away, the next brings them back. */
-  toggleAll(): void {
-    const groups = this.groups();
-    if (this.allCollapsed()) {
-      this.collapsed.update((c) => {
-        const next = { ...c };
-        for (const g of groups) delete next[g.project.id];
-        return next;
-      });
-      return;
-    }
-    this.collapsed.update((c) => ({
-      ...c,
-      ...Object.fromEntries(groups.map((g) => [g.project.id, true])),
-    }));
+  toggleFind(): void {
+    if (this.find()) this.closeFind();
+    else this.find.set(true);
+    this.menu.set(false);
+  }
+  closeFind(): void {
+    this.find.set(false);
+    this.ui.query.set("");
+  }
+
+  /** A repository group is also "work on this project": it roots the files
+   *  tree at the project's main (FilesRootService keeps a project already in
+   *  scope). The fold is unconditional. */
+  toggle(g: SbGroup): void {
+    this.collapsed.update((c) => ({ ...c, [g.key]: !c[g.key] }));
+    if (g.projectId) this.filesRoot.selectProject(g.projectId);
   }
 
   /** Right-click on empty panel space: the panel-level actions. */
   onEmptyContext(e: MouseEvent): void {
     this.ui.openMenu(e, [
-      { label: "Add Project…", icon: "folderOpen", onClick: () => this.ui.openAddProject() },
+      { label: "Add a repository…", icon: "folderOpen", onClick: () => this.ui.openAddProject() },
       { label: "Spawn Agent…", icon: "plus", onClick: () => this.ui.openSpawn(null) },
     ]);
   }

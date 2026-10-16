@@ -24,6 +24,9 @@ function docFixture(partial: Partial<WorkspaceDoc> = {}): Partial<WorkspaceDoc> 
     diffSelections: { a1: "src/x.ts" },
     diffListWidth: 420,
     sidebarCompact: true,
+    sidebarByRepo: true,
+    sidebarShowArchived: true,
+    archivedAgents: ["a7"],
     scroll: { plain: { "a1:docs/x.md": 640 }, view: {}, diff: {} },
     updateResume: null,
     ...partial,
@@ -60,12 +63,16 @@ describe("WorkspaceStore", () => {
     const store = make(docFixture());
     await store.ready();
     const ui = TestBed.inject(UiStore);
-    expect(ui.tabs().map((t) => t.id)).toEqual(["orchestrator", "backlog", "tab4"]);
+    // a doc saved with the (removed) Orchestrator tab drops it on load
+    expect(ui.tabs().map((t) => t.id)).toEqual(["backlog", "tab4"]);
     expect(ui.activeTab()).toBe("tab4");
     expect(ui.scopeAgentId()).toBe("a1");
     expect(ui.diffSelections()["a1"]).toBe("src/x.ts");
     expect(ui.diffListWidth()).toBe(420);
     expect(ui.sidebarCompact()).toBe(true);
+    expect(ui.sidebarByRepo()).toBe(true);
+    expect(ui.sidebarShowArchived()).toBe(true);
+    expect(ui.archivedAgents()).toEqual(["a7"]);
     expect(TestBed.inject(ScrollStateService).getPlain("a1", "docs/x.md")).toBe(640);
   });
 
@@ -131,7 +138,7 @@ describe("WorkspaceStore", () => {
     await store.ready();
     vi.useFakeTimers();
     const ui = TestBed.inject(UiStore);
-    ui.activeTab.set("orchestrator");
+    ui.activeTab.set("tab4");
     TestBed.tick(); // run the persist effect
     ui.activeTab.set("backlog");
     TestBed.tick();

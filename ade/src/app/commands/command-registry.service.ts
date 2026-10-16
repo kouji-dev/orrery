@@ -218,7 +218,6 @@ export class CommandRegistryService {
       c({ id: "goto.line", label: "Go to Line…", group: "Navigate", icon: "enter", kbd: "Ctrl+l", enabled: !!fileLeaf, run: () => this.open("goto") }),
       c({ id: "goto.file", label: "Go to File…", group: "Navigate", icon: "file", kbd: "Ctrl+p", kbdAlt: "Ctrl+Shift+o", enabled: !!ag, run: () => this.open("search", "files") }),
       c({ id: "goto.symbol", label: "Go to Symbol…", group: "Navigate", icon: "box", kbd: "Ctrl+Shift+s", kbdAlt: "Ctrl+Alt+Shift+o", enabled: !!ag, run: () => this.open("search", "symbols") }),
-      c({ id: "view.orchestrator", label: "Open Orchestrator", group: "Navigate", icon: "grid", kbd: "Ctrl+1", run: () => { this.deck.setFace("ide"); this.ui.selectTab("orchestrator"); } }),
       c({ id: "view.backlog", label: "Open Backlog", group: "Navigate", icon: "archive", kbd: "Ctrl+2", run: () => { this.deck.setFace("ide"); this.ui.openBacklog(); } }),
       c({ id: "view.face", label: face === "deck" ? "Switch to IDE mode" : "Switch to Agent mode", group: "Navigate", icon: face === "deck" ? "code" : "bot", kbd: "Alt+d", run: () => this.deck.switchFace(face === "deck" ? "ide" : "deck") }),
       // platform plan 05: a chat on the harness — the picker opens first.
@@ -226,7 +225,7 @@ export class CommandRegistryService {
       c({
         id: "tab.close", label: "Close Tab", group: "Navigate", icon: "x", kbd: "Ctrl+w",
         active: face === "ide",
-        enabled: tabKind !== "orchestrator" && activeTab !== "backlog",
+        enabled: activeTab !== "backlog",
         run: () => this.closeGuard.requestClose(activeTab),
       }),
 
@@ -291,7 +290,7 @@ export class CommandRegistryService {
       c({ id: "ws.splitRight", label: "Split Terminal Right", group: "Workspace", icon: "splitCol", kbd: "Ctrl+\\", active: face === "ide", enabled: !!ag && tabKind !== "orchestrator", run: () => ag && this.ui.splitTerminal(ag.id, "v") }),
       c({ id: "ws.splitDown", label: "Split Terminal Down", group: "Workspace", icon: "splitRow", active: face === "ide", enabled: !!ag && tabKind !== "orchestrator", run: () => ag && this.ui.splitTerminal(ag.id, "h") }),
       c({ id: "view.tweaks", label: "Tweaks — theme, layout, motion", group: "Workspace", icon: "sparkle", run: () => this.ui.tweaksOpen.set(!this.ui.tweaksOpen()) }),
-      c({ id: "ws.sidebar", label: "Toggle Compact Sidebar", group: "Workspace", icon: "columns-3", kbd: "Ctrl+b", run: () => this.ui.toggleSidebarCompact() }),
+      c({ id: "ws.sidebar", label: "Toggle Sidebar", group: "Workspace", icon: "columns-3", kbd: "Ctrl+b", run: () => this.ui.toggleSidebarCompact() }),
       c({ id: "ws.theme", label: `Switch to ${theme === "dark" ? "Light" : "Dark"} Theme`, group: "Workspace", icon: theme === "dark" ? "sun" : "moon", run: () => this.ui.toggleTheme() }),
 
       // ---- tools ----

@@ -8,7 +8,7 @@ import {
   Output,
   signal,
 } from "@angular/core";
-import { OrrSelectComponent, OrrToolBadgeComponent, SelectGroup, SelectOption } from "@orrery/ui";
+import { OrrSelectComponent, OrrToolBadgeComponent, SelectGroup, SelectOption, OrrSpinnerComponent } from "@orrery/ui";
 import { AGENT_TOOLS, effortLevelsFor } from "../data";
 import { AgentTool } from "../models";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
@@ -17,7 +17,6 @@ import {
   KjComboboxComponent,
   KjComboboxEmptyComponent,
   KjComboboxOptionComponent,
-  KjSpinnerComponent,
 } from "@kouji-ui/components";
 
 /**
@@ -115,12 +114,12 @@ let nextId = 0;
   selector: "app-agent-tool-controls",
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    OrrSpinnerComponent,
     OrrSelectComponent,
     OrrToolBadgeComponent,
     KjComboboxComponent,
     KjComboboxEmptyComponent,
     KjComboboxOptionComponent,
-    KjSpinnerComponent,
   ],
   template: `
     <!-- agent tool -->
@@ -144,7 +143,7 @@ let nextId = 0;
                    from a fact. "can’t run" carries the backend's reason in
                    the tooltip — Settings is where you act on it. -->
               @if (checking) {
-                <span class="ts tchk"><kj-spinner kjSize="xs" [kjAriaLabel]="'Checking whether ' + tl.name + ' is installed'" />checking…</span>
+                <span class="ts tchk"><orr-spinner size="sm" [label]="'Checking whether ' + tl.name + ' is installed'" />checking…</span>
               } @else if (det?.status === 'error') {
                 <span class="ts" style="color:var(--sem-attn)" [title]="det?.reason ?? ''">can’t run</span>
               } @else if (!runtime.toolAvailable(tl.id)) {

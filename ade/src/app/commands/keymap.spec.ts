@@ -42,7 +42,6 @@ const SPEC: Record<string, string> = {
   "goto.line": "Ctrl+l",
   "goto.file": "Ctrl+p",
   "goto.symbol": "Ctrl+Shift+s",
-  "view.orchestrator": "Ctrl+1",
   "view.backlog": "Ctrl+2",
   "tab.close": "Ctrl+w",
   "find.inFiles": "Ctrl+Shift+f",

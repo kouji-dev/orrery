@@ -164,7 +164,7 @@ describe("SettingsModal sections render", () => {
     navTo(s, "Agent defaults");
     const tools = Array.from(s.el.querySelectorAll<HTMLButtonElement>(".set-tool"));
     expect(tools).toHaveLength(5);
-    expect(tools.every((t) => t.querySelector("kj-spinner") !== null)).toBe(true);
+    expect(tools.every((t) => t.querySelector("orr-spinner") !== null)).toBe(true);
     expect(s.el.textContent).toContain("checking");
     expect(s.el.textContent).not.toContain("not found");
     expect(s.el.textContent).not.toContain("not installed");

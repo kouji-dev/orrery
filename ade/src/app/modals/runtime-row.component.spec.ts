@@ -129,7 +129,7 @@ describe("RuntimeRowComponent", () => {
     // prompting for a path for a tool that may well be on PATH is noise.
     const { el } = mount(null, true);
     expect(el.querySelector(".set-rt-st")?.textContent).toContain("checking");
-    expect(el.querySelector(".set-rt-st kj-spinner")).not.toBeNull();
+    expect(el.querySelector(".set-rt-st orr-spinner")).not.toBeNull();
     expect(el.textContent).not.toContain("not installed");
     expect(el.querySelector(".set-rt-input")).toBeNull();
   });

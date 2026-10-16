@@ -21,6 +21,7 @@ import {
   OrrSettingRowComponent,
   OrrToolBadgeComponent,
   SegOption,
+  OrrSpinnerComponent,
 } from "@orrery/ui";
 import { AGENT_TOOLS, effortLevelsFor, modelOption } from "../data";
 import { BRIDGE } from "../data-source/bridge";
@@ -177,6 +178,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
     CloudSignInComponent,
     CloudMachinesComponent,
     KjSpinnerComponent,
+    OrrSpinnerComponent,
     KjToggleComponent,
   ],
   host: { role: "dialog", "aria-modal": "true", "aria-label": "Settings" },
@@ -403,7 +405,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                         <div class="tn">{{ tl.name }}</div>
                         <div class="ts">
                           @if (checking) {
-                            <kj-spinner kjSize="xs" [kjAriaLabel]="'Checking whether ' + tl.name + ' is installed'" />checking…
+                            <orr-spinner size="sm" [label]="'Checking whether ' + tl.name + ' is installed'" />checking…
                           } @else if (runnable) {
                             <orr-dot state="done" size="sm" />detected{{ e?.version ? ' · v' + e?.version : '' }}
                           } @else if (broken) {

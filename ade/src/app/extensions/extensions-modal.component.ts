@@ -7,6 +7,7 @@ import {
   OrrIconComponent,
   OrrMeterComponent,
   OrrSettingGroupComponent,
+  OrrSpinnerComponent,
 } from "@orrery/ui";
 import { NgTemplateOutlet } from "@angular/common";
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, inject, signal, ViewEncapsulation } from "@angular/core";
@@ -20,7 +21,6 @@ import {
   KjConfirmPopupMessageComponent,
   KjConfirmPopupTriggerComponent,
   KjNumberInputComponent,
-  KjSpinnerComponent,
   KjToggleComponent,
 } from "@kouji-ui/components";
 import { KjButton } from "@kouji-ui/core";
@@ -69,6 +69,7 @@ function fmtMb(bytes: number): string {
   // svg glyphs inside the icon/badge child components.
   encapsulation: ViewEncapsulation.None,
   imports: [
+    OrrSpinnerComponent,
     NgTemplateOutlet,
     OrrIconComponent,
     SetRowComponent,
@@ -87,7 +88,6 @@ function fmtMb(bytes: number): string {
     KjConfirmPopupActionComponent,
     KjConfirmPopupCancelComponent,
     KjNumberInputComponent,
-    KjSpinnerComponent,
     KjToggleComponent,
     KjButton,
   ],
@@ -265,7 +265,7 @@ function fmtMb(bytes: number): string {
           } @else {
           @switch (store.registryState()) {
             @case ("refreshing") {
-              <span class="meta set-instant"><kj-spinner kjSize="xs" kjAriaLabel="Refreshing the registry" />registry · refreshing…</span>
+              <span class="meta set-instant"><orr-spinner size="sm" label="Refreshing the registry" />registry · refreshing…</span>
             }
             @case ("offline") {
               <span class="meta set-instant fl ext-off"><orr-icon name="warn" size="sm" />registry offline — showing the cached list</span>
@@ -433,7 +433,7 @@ function fmtMb(bytes: number): string {
                   <orr-icon name="server" size="sm" />
                   <span class="pj">{{ i.projectName }}</span>
                   <orr-badge [tone]="live.tone === 'live' ? 'live' : live.tone === 'err' ? 'del' : 'neutral'">
-                    @if (live.spin) { <kj-spinner kjSize="xs" kjAriaLabel="starting" /> }{{ live.label }}
+                    @if (live.spin) { <orr-spinner size="sm" label="starting" /> }{{ live.label }}
                   </orr-badge>
                   <span class="fig">{{ i.memBytes ? fmtMem(i.memBytes) : '—' }}</span>
                   <span class="fig">up {{ uptime(i) }}</span>

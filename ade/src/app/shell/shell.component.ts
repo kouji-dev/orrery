@@ -22,10 +22,8 @@ import { ExtensionsStore } from '../extensions/extensions.store';
 import { UpdateWatcherService } from '../updater/update-watcher.service';
 import { FileDropService } from '../shared/file-drop.service';
 import { UiStore } from '../ui/ui.store';
-import { OverviewComponent } from '../overview/overview.component';
 import { BacklogComponent } from '../backlog/backlog.component';
 import { SidebarComponent } from '../sidebar/sidebar.component';
-import { CompactRailComponent } from '../sidebar/compact-rail.component';
 import { StatusBarComponent } from '../status-bar/status-bar.component';
 import { TopBarComponent } from '../top-bar/top-bar.component';
 import { TweaksPanelComponent } from '../tweaks/tweaks-panel.component';
@@ -48,8 +46,6 @@ declare const ngDevMode: boolean | undefined;
   imports: [
     TopBarComponent,
     SidebarComponent,
-    CompactRailComponent,
-    OverviewComponent,
     BacklogComponent,
     PaneManagerComponent,
     TicketPageComponent,
@@ -81,9 +77,7 @@ declare const ngDevMode: boolean | undefined;
         class="workspace"
         [class.compact]="ui.sidebarCompact()"
       >
-        @if (ui.sidebarCompact()) {
-          <app-compact-rail />
-        } @else {
+        @if (!ui.sidebarCompact()) {
           <app-sidebar />
         }
 
@@ -91,7 +85,6 @@ declare const ngDevMode: boolean | undefined;
              window (IntelliJ-style dock) docked under it when open -->
         <div class="center-col">
           @switch (ui.activeTabKind()) {
-            @case ('orchestrator') { <app-overview /> }
             @case ('backlog') { <app-backlog /> }
             @case ('chat') {
               <!-- deferred: @orrery/chat + @orrery/client load with the first chat tab -->

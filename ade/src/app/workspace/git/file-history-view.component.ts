@@ -8,7 +8,7 @@ import {
   signal,
   untracked,
 } from "@angular/core";
-import { OrrIconComponent, OrrAddDelComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrAddDelComponent, OrrSpinnerComponent } from "@orrery/ui";
 import { Agent, FileHistoryEntry, FileDiff } from "../../models";
 import { GitInspectStore } from "../../agents/git-inspect.store";
 import { AuthorAvatarComponent } from "../../shared/git/author-avatar.component";
@@ -44,7 +44,7 @@ function relTime(when: number): string {
 @Component({
   selector: "app-file-history-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, AuthorAvatarComponent, ShaChipComponent, OrrAddDelComponent, CodeDiffComponent, KjButtonComponent, KjEmptyStateComponent, KjEmptyStateTitleComponent, KjSkeletonComponent],
+  imports: [OrrSpinnerComponent, OrrIconComponent, AuthorAvatarComponent, ShaChipComponent, OrrAddDelComponent, CodeDiffComponent, KjButtonComponent, KjEmptyStateComponent, KjEmptyStateTitleComponent, KjSkeletonComponent],
   template: `
     <div class="split-pane fh-grid">
 
@@ -160,7 +160,7 @@ function relTime(when: number): string {
                 [lang]="fileLang()"
               />
             } @placeholder {
-              <div class="pane-empty" style="height:100%">loading…</div>
+              <div class="pane-empty" style="height:100%"><orr-spinner /></div>
             }
           } @else if (revisions().length < 2) {
             <div class="pane-empty" style="height:100%">need at least 2 revisions to compare</div>

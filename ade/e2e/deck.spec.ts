@@ -103,7 +103,7 @@ test("Agent mode ↔ IDE mode from the top bar only; the mode is remembered", as
   await deck(page);
   await page.locator(".tb-face").getByRole("radio", { name: "IDE" }).click();
   await expect(page.getByTestId("deck")).toHaveCount(0);
-  await expect(page.locator(".tab-strip [data-tab-kind=orchestrator]")).toBeVisible();
+  await expect(page.locator(".tab-strip [data-tab-kind=backlog]")).toBeVisible();
   await page.locator(".tb-face").getByRole("radio", { name: "Agent" }).click();
   await expect(page.getByTestId("deck")).toBeVisible();
   // the mode switch lives only in the top bar: the Agent toolbar carries no IDE button

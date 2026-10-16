@@ -7,7 +7,7 @@ import {
   input,
   signal,
 } from "@angular/core";
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrSpinnerComponent } from "@orrery/ui";
 import { Agent, AgentFile, BlameIntern, BlameLine, FileDiff, hydrateBlame } from "../models";
 import { GitActionBarComponent } from "./git-action-bar.component";
 import { AgentsStore } from "../stores/agents.store";
@@ -21,7 +21,7 @@ import { UnifiedCodeComponent } from "./review/unified-code.component";
 import { AnnotateBlameComponent } from "./review/annotate-blame.component";
 import { SendReviewButtonComponent } from "./review/send-review.component";
 import { DiffStats } from "./review/chunk-stats";
-import { KjBadgeComponent, KjButtonComponent } from "@kouji-ui/components";
+import { KjButtonComponent } from "@kouji-ui/components";
 
 /** Worktree paths travel with forward slashes; the backend joins them itself. */
 const norm = (p: string): string => p.replace(/\\/g, "/");
@@ -29,7 +29,7 @@ const norm = (p: string): string => p.replace(/\\/g, "/");
 @Component({
   selector: "app-diff-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, UnifiedCodeComponent, AnnotateBlameComponent, SendReviewButtonComponent, GitActionBarComponent, KjBadgeComponent, KjButtonComponent, DiffFileListComponent, PaneResizerComponent],
+  imports: [OrrSpinnerComponent, OrrIconComponent, UnifiedCodeComponent, AnnotateBlameComponent, SendReviewButtonComponent, GitActionBarComponent, KjButtonComponent, DiffFileListComponent, PaneResizerComponent],
   template: `
     <div style="flex:1;display:flex;flex-direction:column;min-height:0;min-width:0">
     <div
@@ -77,7 +77,7 @@ const norm = (p: string): string => p.replace(/\\/g, "/");
               <div class="diff-head-path">
                 <orr-icon name="file" size="sm" color="var(--ink-3)" />
                 <span class="trunc" [title]="f.path">{{ f.path }}</span>
-                @if (loading()) { <kj-badge class="tnum">loading…</kj-badge> }
+                @if (loading()) { <orr-spinner size="sm" label="Loading the diff" /> }
               </div>
             } @else {
               <span style="color:var(--ink-4);font-size:var(--fs-meta)">—</span>

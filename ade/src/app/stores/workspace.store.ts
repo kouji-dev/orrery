@@ -28,6 +28,9 @@ export interface WorkspaceDoc {
   sidebarCompact: boolean;
   sidebarFilesH: number | null;
   sidebarFilesCollapsed: boolean;
+  sidebarByRepo: boolean;
+  sidebarShowArchived: boolean;
+  archivedAgents: string[];
   filesRootOverride: Record<string, string>;
   /** Bottom dock (v2): the open panel (null = the collapsed graph strip) and
    *  the user-resized height (null = default). */
@@ -192,6 +195,9 @@ export class WorkspaceStore {
       sidebarCompact: this.ui.sidebarCompact(),
       sidebarFilesH: this.ui.sidebarFilesH(),
       sidebarFilesCollapsed: this.ui.sidebarFilesCollapsed(),
+      sidebarByRepo: this.ui.sidebarByRepo(),
+      sidebarShowArchived: this.ui.sidebarShowArchived(),
+      archivedAgents: this.ui.archivedAgents(),
       filesRootOverride: this.ui.filesRootOverride(),
       toolWindowPanel: this.toolWindow.panel(),
       toolWindowH: this.toolWindow.height(),

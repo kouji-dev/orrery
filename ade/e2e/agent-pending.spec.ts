@@ -78,7 +78,7 @@ test("spawn shows a creating placeholder at once, replaced in place when the age
 
   // placeholder: spinner, dimmed, not interactive, labelled as creating
   await expect(pendingRow(page)).toHaveCount(1, { timeout: 500 });
-  await expect(pendingRow(page).locator("kj-spinner")).toBeVisible();
+  await expect(pendingRow(page).locator("orr-spinner")).toBeVisible();
   await expect(pendingRow(page)).toContainText("fresh-agent");
   await expect(pendingRow(page)).toContainText("creating worktree…");
   await expect(pendingRow(page)).toHaveCSS("pointer-events", "none");
@@ -93,7 +93,7 @@ test("spawn shows a creating placeholder at once, replaced in place when the age
   await expect(pendingRow(page)).toHaveCount(0);
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first()).toContainText("fresh-agent");
-  await expect(rows(page).first().locator("kj-spinner")).toHaveCount(0);
+  await expect(rows(page).first().locator("orr-spinner")).toHaveCount(0);
 });
 
 test("a failed spawn drops the placeholder again", async ({ page }) => {
@@ -117,7 +117,7 @@ test("remove dims the row with a spinner immediately, and restores it when the b
   await page.evaluate(`void window.ng.getComponent(document.querySelector("app-top-bar")).agentActions.confirmRemoveAgent("e2e-pend-1", true)`);
   await expect(pendingRow(page)).toHaveCount(1, { timeout: 500 });
   await expect(pendingRow(page)).toContainText("removing…");
-  await expect(pendingRow(page).locator("kj-spinner")).toBeVisible();
+  await expect(pendingRow(page).locator("orr-spinner")).toBeVisible();
 
   await page.evaluate(`window.__remove.reject("locked")`);
   await expect(pendingRow(page)).toHaveCount(0);

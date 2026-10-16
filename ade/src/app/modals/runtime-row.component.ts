@@ -6,7 +6,7 @@ import {
   Input,
   signal,
 } from "@angular/core";
-import { OrrIconComponent, OrrToolBadgeComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrToolBadgeComponent, OrrSpinnerComponent } from "@orrery/ui";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { BRIDGE } from "../data-source/bridge";
 import { SettingsStore } from "../settings/settings.store";
@@ -22,7 +22,7 @@ import { KjButtonComponent, KjInputComponent, KjSpinnerComponent } from "@kouji-
 @Component({
   selector: "app-runtime-row",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, OrrToolBadgeComponent, KjButtonComponent, KjInputComponent, KjSpinnerComponent],
+  imports: [OrrSpinnerComponent, OrrIconComponent, OrrToolBadgeComponent, KjButtonComponent, KjInputComponent, KjSpinnerComponent],
   template: `
     @let d = det();
     <div class="set-rt" [class.warn]="d?.status === 'error'">
@@ -35,7 +35,7 @@ import { KjButtonComponent, KjInputComponent, KjSpinnerComponent } from "@kouji-
           <div class="set-rt-st" [class.ok]="isOk()" [class.err]="d?.status === 'error'"
             [class.miss]="!probing() && (!d || d?.status === 'missing')">
             @if (probing()) {
-              <kj-spinner kjSize="xs" [kjAriaLabel]="'Checking whether ' + toolName() + ' is installed'" />
+              <orr-spinner size="sm" [label]="'Checking whether ' + toolName() + ' is installed'" />
             } @else {
               <span class="rd"></span>
             }{{ statusLabel() }}

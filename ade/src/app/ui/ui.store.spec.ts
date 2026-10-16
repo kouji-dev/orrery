@@ -27,7 +27,7 @@ describe("UiStore closeTabsForAgent", () => {
 
     expect(ui.tabs().some((t) => t.id === tabId)).toBe(false);
     expect(ui.paneRoots()[tabId]).toBeUndefined();
-    expect(ui.activeTab()).toBe("orchestrator");
+    expect(ui.activeTab()).toBe("backlog");
     expect(ui.scopeAgentId()).toBeNull();
   });
 
@@ -50,7 +50,6 @@ describe("UiStore closeTabsForAgent", () => {
     ui.closeTabsForAgent("a1");
 
     expect(ui.tabs().some((t) => t.id === otherTab)).toBe(true);
-    expect(ui.tabs().some((t) => t.id === "orchestrator")).toBe(true);
     expect(ui.tabs().some((t) => t.id === "backlog")).toBe(true);
   });
 
@@ -90,24 +89,23 @@ describe("UiStore reorderTab", () => {
     const b = open("a2");
     const c = open("a3");
     ui.reorderTab(c, a, true);
-    expect(order()).toEqual(["orchestrator", "backlog", c, a, b]);
+    expect(order()).toEqual(["backlog", c, a, b]);
     ui.reorderTab(a, b, false);
-    expect(order()).toEqual(["orchestrator", "backlog", c, b, a]);
+    expect(order()).toEqual(["backlog", c, b, a]);
   });
 
-  it("never lets an agent tab land in front of Orchestrator or Backlog", () => {
+  it("never lets an agent tab land in front of Backlog", () => {
     const a = open("a1");
     const b = open("a2");
-    ui.reorderTab(b, "orchestrator", true);
-    expect(order()).toEqual(["orchestrator", "backlog", b, a]);
+    ui.reorderTab(b, "backlog", true);
+    expect(order()).toEqual(["backlog", b, a]);
     ui.reorderTab(a, "backlog", true);
-    expect(order()).toEqual(["orchestrator", "backlog", a, b]);
+    expect(order()).toEqual(["backlog", a, b]);
   });
 
   it("refuses to move the fixed tabs themselves", () => {
     const a = open("a1");
     ui.reorderTab("backlog", a, false);
-    ui.reorderTab("orchestrator", a, false);
-    expect(order()).toEqual(["orchestrator", "backlog", a]);
+    expect(order()).toEqual(["backlog", a]);
   });
 });

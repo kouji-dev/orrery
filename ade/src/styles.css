@@ -64,8 +64,9 @@ app-root {
   min-height: 0;
   overflow: hidden;
 }
+/* sidebar hidden (App-00 ide collapse): the centre takes the whole row */
 .workspace.compact {
-  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
 }
 
 /* Component-host wrappers must not break the flex/grid height chain. Collapsing

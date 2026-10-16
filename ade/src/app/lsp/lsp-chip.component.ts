@@ -1,6 +1,6 @@
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrSpinnerComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, DestroyRef, effect, inject, signal, viewChild } from "@angular/core";
-import { KjBadgeComponent, KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
+import { KjBadgeComponent, KjButtonComponent } from "@kouji-ui/components";
 import { KjButton, KjPopoverContent, KjPopoverTrigger } from "@kouji-ui/core";
 import { ExtensionsStore } from "../extensions/extensions.store";
 import { LspServer } from "../models";
@@ -73,7 +73,7 @@ export function uptimeOf(s: LspServer, now: number): string {
 @Component({
   selector: "app-lsp-chip",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, KjBadgeComponent, KjButtonComponent, KjSpinnerComponent, KjButton, KjPopoverTrigger, KjPopoverContent],
+  imports: [OrrSpinnerComponent, OrrIconComponent, KjBadgeComponent, KjButtonComponent, KjButton, KjPopoverTrigger, KjPopoverContent],
   host: { style: "display:contents" },
   template: `
   <button kjButton type="button" kjPopoverTrigger #lt="kjPopoverTrigger"
@@ -82,7 +82,7 @@ export function uptimeOf(s: LspServer, now: number): string {
       [class.none]="store.aggregate() === 'none'" [class.open]="lt.controller.isOpen()"
       [title]="title()" data-testid="lsp-chip">
       @if (store.aggregate() === 'starting') {
-        <kj-spinner kjSize="xs" kjAriaLabel="A language server is starting" />
+        <orr-spinner size="sm" label="A language server is starting" />
       } @else {
         <orr-icon [name]="one() ? 'server' : 'layers'" size="sm" />
       }
@@ -119,7 +119,7 @@ export function uptimeOf(s: LspServer, now: number): string {
                   <orr-icon name="server" size="sm" />
                   <span class="nm">{{ shortLabel(s) }}</span>
                   <kj-badge class="ext-badge sm" [class.live]="live.tone === 'live'" [class.idle]="live.tone === 'idle'" [class.err]="live.tone === 'err'" variant="outline" [dot]="!live.spin">
-                    @if (live.spin) { <kj-spinner kjSize="xs" kjAriaLabel="starting" /> }{{ live.label }}
+                    @if (live.spin) { <orr-spinner size="sm" label="starting" /> }{{ live.label }}
                   </kj-badge>
                   <span class="fig">{{ s.memBytes ? fmtLspMem(s.memBytes) : '—' }}</span>
                   <span class="fig sub">{{ s.cpu != null ? s.cpu.toFixed(2) + '%' : '—' }} · {{ uptime(s) }}</span>

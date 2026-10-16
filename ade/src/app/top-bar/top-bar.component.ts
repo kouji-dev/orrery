@@ -62,6 +62,14 @@ import { NeedsYouService } from "../needs-you/needs-you.service";
             {{ stat() }}
           </span>
         </div>
+        @if (deck.face() === 'ide') {
+          <!-- App-00 ide: the sidebar's hide/show toggle sits at the brand's right edge -->
+          <button type="button" class="o-btn o-btn--ghost o-btn--icon" style="margin-left:auto"
+            [title]="ui.sidebarCompact() ? 'Show the sidebar' : 'Hide the sidebar'" [attr.aria-label]="ui.sidebarCompact() ? 'Show the sidebar' : 'Hide the sidebar'"
+            [attr.aria-pressed]="ui.sidebarCompact()" (click)="ui.toggleSidebarCompact()">
+            <orr-icon name="panel-left" />
+          </button>
+        }
       </div>
 
       <div class="vdiv"></div>

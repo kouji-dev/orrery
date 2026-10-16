@@ -5,8 +5,8 @@ import { expect, Page, test } from "@playwright/test";
  *
  * The drag runs on pointer events (not HTML5 dnd, which the Windows webview
  * swallows while Tauri's own file-drop handling is on), so Playwright's mouse
- * drives it exactly the way a user does. Orchestrator and Backlog are fixed:
- * they cannot be picked up, and nothing can be dropped in front of them.
+ * drives it exactly the way a user does. Backlog is fixed:
+ * it cannot be picked up, and nothing can be dropped in front of them.
  */
 
 // Wide enough that three agent tabs fit beside the top bar's Deck/Full IDE switch
@@ -47,14 +47,14 @@ async function boot(page: Page): Promise<{ a: string; b: string; c: string }> {
   const a = (await page.evaluate(seedAgent("e2e-dnd-a", "alpha"))) as string;
   const b = (await page.evaluate(seedAgent("e2e-dnd-b", "bravo"))) as string;
   const c = (await page.evaluate(seedAgent("e2e-dnd-c", "charlie"))) as string;
-  expect(await page.evaluate(tabOrder)).toEqual(["orchestrator", "backlog", a, b, c]);
+  expect(await page.evaluate(tabOrder)).toEqual(["backlog", a, b, c]);
   return { a, b, c };
 }
 
 test("an agent tab dropped on the leading edge of another moves in front of it", async ({ page }) => {
   const { a, b, c } = await boot(page);
   await dragTab(page, c, a, 0.1);
-  expect(await page.evaluate(tabOrder)).toEqual(["orchestrator", "backlog", c, a, b]);
+  expect(await page.evaluate(tabOrder)).toEqual(["backlog", c, a, b]);
   // the release did not double as a click on the dragged tab
   expect(await page.evaluate(activeTab)).toBe(c);
 });
@@ -62,24 +62,22 @@ test("an agent tab dropped on the leading edge of another moves in front of it",
 test("an agent tab dropped on the trailing edge of another moves behind it", async ({ page }) => {
   const { a, b, c } = await boot(page);
   await dragTab(page, a, c, 0.9);
-  expect(await page.evaluate(tabOrder)).toEqual(["orchestrator", "backlog", b, c, a]);
+  expect(await page.evaluate(tabOrder)).toEqual(["backlog", b, c, a]);
 });
 
 test("dropping on the middle of another agent tab tiles the two together", async ({ page }) => {
   const { a, b, c } = await boot(page);
   await dragTab(page, c, b, 0.5);
-  expect(await page.evaluate(tabOrder)).toEqual(["orchestrator", "backlog", a, b]);
+  expect(await page.evaluate(tabOrder)).toEqual(["backlog", a, b]);
   await expect(tab(page, b)).toContainText("+1");
 });
 
-test("Orchestrator and Backlog stay put: not draggable, not a landing spot", async ({ page }) => {
+test("Backlog stays put: not draggable, not a landing spot", async ({ page }) => {
   const { a, b, c } = await boot(page);
   await dragTab(page, "backlog", c, 0.9);
-  await dragTab(page, "orchestrator", c, 0.9);
-  expect(await page.evaluate(tabOrder)).toEqual(["orchestrator", "backlog", a, b, c]);
+  expect(await page.evaluate(tabOrder)).toEqual(["backlog", a, b, c]);
   await dragTab(page, c, "backlog", 0.1);
-  await dragTab(page, c, "orchestrator", 0.1);
-  expect(await page.evaluate(tabOrder)).toEqual(["orchestrator", "backlog", a, b, c]);
+  expect(await page.evaluate(tabOrder)).toEqual(["backlog", a, b, c]);
 });
 
 test("a plain click on a tab still selects it", async ({ page }) => {

@@ -43,6 +43,9 @@ export interface WorkspaceLayout {
   sidebarCompact?: boolean;
   sidebarFilesH?: number | null;
   sidebarFilesCollapsed?: boolean;
+  sidebarByRepo?: boolean;
+  sidebarShowArchived?: boolean;
+  archivedAgents?: string[];
   filesRootOverride?: Record<string, string>;
 }
 
@@ -70,11 +73,8 @@ export class UiStore {
    *  state would snap back to "This week" each time the user came back. */
   readonly gridRange = signal<GridRange>("week");
 
-  readonly tabs = signal<Tab[]>([
-    { id: "orchestrator", kind: "orchestrator" },
-    { id: "backlog", kind: "backlog" },
-  ]);
-  readonly activeTab = signal<string>("orchestrator");
+  readonly tabs = signal<Tab[]>([{ id: "backlog", kind: "backlog" }]);
+  readonly activeTab = signal<string>("backlog");
   // the "focused" agent within the active tab — drives the sidebar highlight and
   // the right panel scope. A tab can tile several agents; this is the live one.
   readonly scopeAgentId = signal<string | null>(null);
@@ -146,10 +146,10 @@ export class UiStore {
     return "tab" + ++this.tabSeq;
   }
 
-  /** Computed kind of the currently active tab (defaults to "orchestrator"). */
+  /** Computed kind of the currently active tab (defaults to "backlog"). */
   readonly activeTabKind = computed<string>(() => {
     const id = this.activeTab();
-    return this.tabs().find((t) => t.id === id)?.kind ?? "orchestrator";
+    return this.tabs().find((t) => t.id === id)?.kind ?? "backlog";
   });
 
   /** The ticketId of the active tab when its kind is "ticket", else null. */
@@ -188,9 +188,12 @@ export class UiStore {
    *  shell paint already shows the restored workspace. */
   restoreWorkspace(ws: WorkspaceLayout): void {
     if (!Array.isArray(ws.tabs) || !ws.tabs.length || !ws.paneRoots) return;
-    this.tabs.set(ws.tabs);
+    // the Orchestrator tab is gone (App-00 ide); a workspace saved with it drops it
+    const tabs = ws.tabs.filter((t) => t.kind !== "orchestrator");
+    if (!tabs.some((t) => t.kind === "backlog")) tabs.unshift({ id: "backlog", kind: "backlog" });
+    this.tabs.set(tabs);
     this.paneRoots.set(ws.paneRoots);
-    if (ws.tabs.some((t) => t.id === ws.activeTab)) this.activeTab.set(ws.activeTab);
+    if (tabs.some((t) => t.id === ws.activeTab)) this.activeTab.set(ws.activeTab);
     this.scopeAgentId.set(ws.scopeAgentId ?? null);
     this.gitViews.set(ws.gitViews ?? {});
     this.diffSelections.set(ws.diffSelections ?? {});
@@ -200,6 +203,9 @@ export class UiStore {
     this.sidebarCompact.set(ws.sidebarCompact ?? false);
     this.sidebarFilesH.set(ws.sidebarFilesH ?? null);
     this.sidebarFilesCollapsed.set(ws.sidebarFilesCollapsed ?? false);
+    this.sidebarByRepo.set(ws.sidebarByRepo ?? false);
+    this.sidebarShowArchived.set(ws.sidebarShowArchived ?? false);
+    this.archivedAgents.set(ws.archivedAgents ?? []);
     this.filesRootOverride.set(ws.filesRootOverride ?? {});
     // fresh ids must not collide with restored "tabN"/"paneN" ids
     for (const t of ws.tabs) {
@@ -314,7 +320,7 @@ export class UiStore {
       const { [id]: _drop, ...rest } = m;
       return rest;
     });
-    if (this.activeTab() === id) this.activeTab.set("orchestrator");
+    if (this.activeTab() === id) this.activeTab.set("backlog");
   }
 
   /** Remove an agent from every tab showing it: a tab tiling only this agent
@@ -520,6 +526,22 @@ export class UiStore {
   readonly sidebarCompact = signal(false);
   toggleSidebarCompact() {
     this.sidebarCompact.update((v) => !v);
+  }
+
+  // ---- sidebar agents list (App-00 ide): grouping, archive ----
+  // Public: the WorkspaceStore persists/hydrates them.
+  /** Group the agents by repository instead of Running / Not running. */
+  readonly sidebarByRepo = signal(false);
+  /** Show the Archived group under the live ones. */
+  readonly sidebarShowArchived = signal(false);
+  /** Agent ids the user archived out of the list. UI-only: the agent and its
+   *  worktree are untouched (no backend archive exists). */
+  readonly archivedAgents = signal<string[]>([]);
+  setArchived(agentId: string, archived: boolean) {
+    this.archivedAgents.update((ids) => {
+      const rest = ids.filter((x) => x !== agentId);
+      return archived ? [...rest, agentId] : rest;
+    });
   }
 
   // ---- sidebar files section (v2) ----

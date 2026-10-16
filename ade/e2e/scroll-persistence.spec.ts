@@ -153,8 +153,8 @@ test("diff tab keeps its selected file and scroll after switching tabs and back"
     .toBeGreaterThan(1000);
   await page.evaluate(diffEditor(`.setScrollTop(800)`));
 
-  // away to the orchestrator tab (destroys the pane + diff view) and back
-  await page.evaluate(ui(`.activeTab.set("orchestrator")`));
+  // away to the backlog tab (destroys the pane + diff view) and back
+  await page.evaluate(ui(`.activeTab.set("backlog")`));
   await expect(page.locator(".diff-head")).toHaveCount(0);
   await page.evaluate(ui(`.openAgent("e2e-sp3", "diff")`));
 

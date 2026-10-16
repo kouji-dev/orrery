@@ -368,7 +368,7 @@ describe("SpawnModal — tool tile detection states", () => {
     const { fixture } = setup({ pending: () => true, available: () => false });
     const all = tiles(fixture);
     expect(all).toHaveLength(AGENT_TOOLS.length);
-    expect(all.every((t) => t.querySelector("kj-spinner") !== null)).toBe(true);
+    expect(all.every((t) => t.querySelector("orr-spinner") !== null)).toBe(true);
     expect(fixture.nativeElement.textContent).toContain("checking");
     expect(fixture.nativeElement.textContent).not.toContain("not found");
   });
@@ -377,7 +377,7 @@ describe("SpawnModal — tool tile detection states", () => {
     const { fixture } = setup({ available: (id) => id !== "gemini" });
     const gemini = tiles(fixture).find((t) => t.textContent?.includes("Gemini"))!;
     expect(gemini.textContent).toContain("not found");
-    expect(gemini.querySelector("kj-spinner")).toBeNull();
+    expect(gemini.querySelector("orr-spinner")).toBeNull();
   });
 
   it("probed but unrunnable reads 'can’t run' and carries the reason on hover", () => {

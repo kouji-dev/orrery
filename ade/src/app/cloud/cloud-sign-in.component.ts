@@ -1,4 +1,4 @@
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrSpinnerComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, inject, input } from "@angular/core";
 import { KjButtonComponent, KjFieldComponent, KjFieldLabelComponent, KjInputComponent, KjSpinnerComponent } from "@kouji-ui/components";
 
@@ -16,7 +16,7 @@ import { CloudService } from "./cloud.service";
 @Component({
   selector: "app-cloud-sign-in",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, KjButtonComponent, KjFieldComponent, KjFieldLabelComponent, KjInputComponent, KjSpinnerComponent],
+  imports: [OrrSpinnerComponent, OrrIconComponent, KjButtonComponent, KjFieldComponent, KjFieldLabelComponent, KjInputComponent, KjSpinnerComponent],
   host: { class: "cs", "data-testid": "cloud-sign-in" },
   template: `
     @let st = cloud.status();
@@ -34,7 +34,7 @@ import { CloudService } from "./cloud.service";
         <span class="cs-label">Approve this code in the web app</span>
         <code class="cs-code">{{ si.start.userCode }}</code>
         <span class="cs-sub">
-          <kj-spinner kjSize="sm" /> Waiting for approval at
+          <orr-spinner size="sm" /> Waiting for approval at
           <a [href]="si.start.verificationUriComplete || si.start.verificationUri" target="_blank" rel="noreferrer">{{ si.start.verificationUri }}</a>
           · the code lasts {{ minutes(si.start.expiresIn) }} min
         </span>

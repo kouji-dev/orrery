@@ -8,6 +8,7 @@ import {
   OrrIconComponent,
   OrrKbdComponent,
   OrrSegComponent,
+  OrrSpinnerComponent,
 } from "@orrery/ui";
 
 import { LOCAL, NewSessionFlow, type NewSessionStep, REASONING_LEVELS } from "./new-session-flow";
@@ -25,6 +26,7 @@ const STEP_LABEL: Record<NewSessionStep, string> = { machine: "Machine", repo: "
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [NewSessionFlow],
   imports: [
+    OrrSpinnerComponent,
     OrrDialogShellComponent,
     OrrDialogFootDirective,
     OrrChoicesComponent,
@@ -57,7 +59,7 @@ const STEP_LABEL: Record<NewSessionStep, string> = { machine: "Machine", repo: "
               }
             </orr-choices>
             @if (f.machinesLoading()) {
-              <p class="o-hint ns-wait" aria-live="polite"><kj-spinner kjSize="sm" /> Looking for your other machines…</p>
+              <p class="o-hint ns-wait" aria-live="polite"><orr-spinner size="sm" /> Looking for your other machines…</p>
             } @else if (f.machinesNote(); as n) {
               <p class="o-hint" data-testid="ns-machines-note">{{ n }}</p>
             }
@@ -86,7 +88,7 @@ const STEP_LABEL: Record<NewSessionStep, string> = { machine: "Machine", repo: "
           }
           @case ("provider") {
             @if (f.providersLoading()) {
-              <p class="o-hint ns-wait" aria-live="polite"><kj-spinner kjSize="sm" /> Reading this machine's providers (<code>orrery providers</code>)…</p>
+              <p class="o-hint ns-wait" aria-live="polite"><orr-spinner size="sm" /> Reading this machine's providers (<code>orrery providers</code>)…</p>
             } @else if (f.providersError(); as e) {
               <p class="ns-error" role="alert">{{ e }}</p>
             } @else if (!f.kinds().length) {

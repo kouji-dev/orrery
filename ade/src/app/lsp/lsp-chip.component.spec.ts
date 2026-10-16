@@ -116,7 +116,7 @@ describe("LspChip", () => {
     const c = chip(s)!;
     expect(text(c)).toBe("servers");
     expect(c.classList.contains("running")).toBe(true);
-    expect(c.querySelector("kj-spinner")).toBeNull();
+    expect(c.querySelector("orr-spinner")).toBeNull();
     expect(c.title).toBe("jdtls · p1");
   });
 
@@ -135,7 +135,7 @@ describe("LspChip", () => {
   it("a starting instance swaps the icon for a spinner", async () => {
     const s = await setup({ servers: [server({ id: "server.jdtls:p1", state: "starting", memBytes: 0, startedAt: null })] });
     expect(chip(s)!.classList.contains("starting")).toBe(true);
-    expect(chip(s)!.querySelector("kj-spinner")).not.toBeNull();
+    expect(chip(s)!.querySelector("orr-spinner")).not.toBeNull();
   });
 
   it("a crashed instance tints the chip without adding text; all crashed → 'no servers' in the error tint", async () => {

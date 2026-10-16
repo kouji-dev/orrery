@@ -10,7 +10,7 @@ import {
   signal,
   untracked,
 } from "@angular/core";
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrSpinnerComponent } from "@orrery/ui";
 import { DomSanitizer, SafeResourceUrl } from "@angular/platform-browser";
 import { Agent, BlameIntern, BlameLine, hydrateBlame, VirtualDoc } from "../models";
 import { AgentsStore } from "../stores/agents.store";
@@ -28,6 +28,8 @@ import { KjBadgeComponent, KjButtonComponent, KjTabComponent, KjTabListComponent
 
 /** Don't try to render megabyte-scale documents in the editor. */
 const MAX_CHARS = 1_500_000;
+/** notice() sentinel: the template draws the spinner in its place. */
+const LOADING = "loading…";
 
 /**
  * Read-only single-file view for a pane's file tab. Content is the
@@ -39,7 +41,7 @@ const MAX_CHARS = 1_500_000;
 @Component({
   selector: "app-file-view",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, MarkdownPreviewComponent, MonacoFileEditorComponent, SendReviewButtonComponent, KjButtonComponent, KjBadgeComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
+  imports: [OrrSpinnerComponent, OrrIconComponent, MarkdownPreviewComponent, MonacoFileEditorComponent, SendReviewButtonComponent, KjButtonComponent, KjBadgeComponent, KjTabsComponent, KjTabListComponent, KjTabComponent],
   template: `
     @if (kind() === 'virtual') {
       <!-- M3 virtual read-only doc (design LibDocToolbar + LibBanner): the
@@ -103,7 +105,7 @@ const MAX_CHARS = 1_500_000;
     <!-- body -->
     @if (kind() === 'virtual') {
       @if (notice(); as n) {
-        <div class="pane-empty pad" style="text-align:center">{{ n }}</div>
+        <div class="pane-empty pad" style="text-align:center">@if (n === LOADING) { <orr-spinner /> } @else { {{ n }} }</div>
       } @else {
         <div class="lib-banner" data-testid="lib-banner">
           <orr-icon name="lock" size="sm" />This file comes from a library source and cannot be edited.<span class="mono">{{ path() }}</span>
@@ -121,10 +123,10 @@ const MAX_CHARS = 1_500_000;
       } @else if (kind() === 'pdf' && mediaSafeUrl()) {
         <embed [src]="mediaSafeUrl()" type="application/pdf" style="flex:1;width:100%;min-height:0" />
       } @else {
-        <div class="pane-empty">loading…</div>
+        <div class="pane-empty"><orr-spinner /></div>
       }
     } @else if (notice(); as n) {
-      <div class="pane-empty pad" style="text-align:center">{{ n }}</div>
+      <div class="pane-empty pad" style="text-align:center">@if (n === LOADING) { <orr-spinner /> } @else { {{ n }} }</div>
     } @else if (isMarkdown() && preview() && !annotate()) {
       <app-markdown-preview [source]="content()!" [agent]="agent()" [path]="path()" />
     } @else {
@@ -193,6 +195,7 @@ const MAX_CHARS = 1_500_000;
   ],
 })
 export class FileViewComponent {
+  readonly LOADING = LOADING;
   readonly agent = input.required<Agent>();
   readonly path = input.required<string>();
 
@@ -271,7 +274,7 @@ export class FileViewComponent {
   readonly notice = computed<string | null>(() => {
     if (this.error()) return this.error();
     const c = this.content();
-    if (c === null) return this.loading() ? "loading…" : null;
+    if (c === null) return this.loading() ? LOADING : null;
     if (c.length > MAX_CHARS) return "file too large to display";
     if (c.includes("\u0000")) return "binary file — no preview";
     return null;

@@ -78,7 +78,7 @@ test("the sidebar files root chip follows the project tab to main", async ({ pag
 
 test("re-opening the same project reuses its tab", async ({ page }) => {
   await openProjectTab(page);
-  await page.evaluate(ui(`.selectTab("orchestrator")`));
+  await page.evaluate(ui(`.selectTab("backlog")`));
   await page.evaluate(ui(`.openProject("p-e2e")`));
   const projTabs = page.locator("app-top-bar .tab-strip > div", { hasText: "e2e-proj" });
   await expect(projTabs).toHaveCount(1);
@@ -88,7 +88,16 @@ test("the project context menu offers Open project workspace", async ({ page }) 
   await page.goto("/");
   await page.waitForSelector("app-top-bar");
   await page.evaluate(seedProject);
-  await page.locator("app-project-group", { hasText: "e2e-proj" }).first().click({ button: "right" });
+  // the repository's header (Group by repository) carries the project menu
+  await page.evaluate(`(() => {
+    const bar = window.ng.getComponent(document.querySelector("app-top-bar"));
+    bar.agentActions["agentsStore"]["store"].upsert({
+      id: "e2e-pt1", projectId: "p-e2e", tool: "claude", model: "m", name: "alpha", task: "", status: "idle",
+      branch: "agent/alpha", worktree: "C:/wt/alpha", base: "main", commits: 0, elapsed: 0, progress: 0, pending: [],
+    });
+    bar.ui.sidebarByRepo.set(true);
+  })()`);
+  await page.locator("app-sidebar .sb-grp", { hasText: "e2e-proj" }).click({ button: "right" });
   const menu = page.locator("app-context-menu");
   await expect(menu.getByText("Open project workspace")).toBeVisible();
   await menu.getByText("Open project workspace").click();
