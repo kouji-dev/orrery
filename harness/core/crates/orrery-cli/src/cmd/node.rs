@@ -419,17 +419,22 @@ impl Hosting {
             ..Prepared::default()
         };
         let agent = self.setup.profile.clone();
-        self.keep(&mut node, &kernel, prepared, &agent, (false, None));
+        let store = self.setup.state_dir.clone();
+        self.keep(&mut node, &kernel, &store, prepared, &agent, (false, None));
         node
     }
 
     /// Write a host session down (`orrery node run` only) and keep its row
     /// current: a run marks it `ran`, every run moves its last activity, and
     /// ending it forgets it. `(ran, last_activity)` carry a resumed one's.
+    /// `kernel` and `store` are the session's own: a resumed one passes its
+    /// row's, never this node's (whose state directory follows its cwd), so
+    /// it resumes after any number of restarts. The store is kept absolute.
     fn keep(
         &self,
         node: &mut NodeSession,
         kernel: &str,
+        store: &Path,
         prepared: Prepared,
         agent: &str,
         (ran, last_activity): (bool, Option<i64>),
@@ -443,7 +448,7 @@ impl Hosting {
             prepared,
             agent: agent.to_owned(),
             model: model_of(self.setup.provider.as_ref()),
-            store: self.setup.state_dir.clone(),
+            store: std::path::absolute(store).unwrap_or_else(|_| store.to_path_buf()),
             started_ms: node.started_ms,
             last_activity,
             ran,
@@ -562,6 +567,7 @@ impl Hosting {
             }
         }
         hub.publish_agui(vec![phase_event("resumed")]);
+        // The kernel the watch is filed under; the row keeps the record's own.
         let kernel = session.id().to_string();
         let mut node = self.host_in_as(session, &record.prepared.workspace, false);
         // Resumed: the setup block a client opened at `resumed` ends here,
@@ -586,7 +592,8 @@ impl Hosting {
         }));
         self.keep(
             &mut node,
-            &kernel,
+            &record.kernel,
+            &record.store,
             record.prepared.clone(),
             &record.agent,
             (record.ran, record.last_activity),
@@ -855,8 +862,14 @@ impl SessionFactory for NewSessions {
                 prepared.remove();
             }
         }));
-        self.0
-            .keep(&mut node, &kernel, kept, &setup.profile, (false, None));
+        self.0.keep(
+            &mut node,
+            &kernel,
+            &setup.state_dir,
+            kept,
+            &setup.profile,
+            (false, None),
+        );
         if let Some(prompt) = spec.prompt.as_deref().filter(|p| !p.trim().is_empty())
             && let Ok(session) = id.parse()
         {
@@ -1590,7 +1603,9 @@ fn spawn_detached_env(
             const DETACHED_PROCESS: u32 = 0x0000_0008;
             const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
             const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-            let mut flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | orrery_ext_api::proc::CREATE_NO_WINDOW;
+            let mut flags = DETACHED_PROCESS
+                | CREATE_NEW_PROCESS_GROUP
+                | orrery_ext_api::proc::CREATE_NO_WINDOW;
             if breakaway {
                 flags |= CREATE_BREAKAWAY_FROM_JOB;
             }

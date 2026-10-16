@@ -543,6 +543,120 @@ async fn a_host_session_survives_node_down_and_up_hibernated() {
     assert!(row.get("hibernated_at").is_none(), "{row}");
 }
 
+/// `orrery node run` started from `cwd` with no `--workspace` and no
+/// `--state-dir`: the node's own state directory follows its cwd.
+fn node_from(cwd: &Path, home: &Path, streams: &[&str]) -> Node {
+    let mut args = Vec::new();
+    for name in streams {
+        args.push("--provider".to_owned());
+        args.push(format!("fixture:{}", common::stream(name).display()));
+    }
+    args.extend(["node".to_owned(), "run".to_owned()]);
+    let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home)
+        .current_dir(cwd)
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the orrery binary runs");
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let (mut pipe, mut http) = (String::new(), String::new());
+    out.read_line(&mut pipe).unwrap();
+    out.read_line(&mut http).unwrap();
+    let mut err = child.stderr.take().unwrap();
+    std::thread::spawn(move || {
+        let mut sink = String::new();
+        let _ = err.read_to_string(&mut sink);
+    });
+    Node {
+        child,
+        http: http.trim().to_owned(),
+    }
+}
+
+/// `orrery node down`, and the node gone.
+fn down(node: Node, home: &Path) {
+    let out = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home)
+        .args(["node", "down"])
+        .stdin(Stdio::null())
+        .output()
+        .expect("the orrery binary runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    drop(node);
+}
+
+/// Resume `id` on `node` by attaching (its history in front), run a new
+/// turn on it, and wait for it to finish.
+async fn resume_and_run(node: &Node, id: &str, turns_before: usize) {
+    wait_state(node, id, "hibernated");
+    let (mut client, seen) = attach_until(node, id, Duration::from_secs(30), |f| {
+        says(f, "\"resumed\"") && finished(f) >= turns_before
+    })
+    .await;
+    assert!(
+        says(&seen, "three crates"),
+        "its history is in front: {seen:#?}"
+    );
+    let before = finished(&seen);
+    let (status, answer) = post(
+        &node.http,
+        &serde_json::json!({ "t": "turn.submit", "id": orrery_proto::ReqId::new().to_string(), "session": id, "input": { "text": "again" } }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{answer}");
+    read_until(&mut client, seen, Duration::from_secs(30), |f| {
+        finished(f) > before
+    })
+    .await;
+    wait_state(node, id, "done");
+}
+
+/// Found in the dev ADE: a host session resumed after one restart, but the
+/// resume wrote the new node's state directory (from its cwd) into the
+/// session's row, so after a second `down` and an `up` from another cwd
+/// the attach failed: "could not be resumed from its store (<new
+/// cwd>\.orrery)". The store and the kernel id are the session's own, and
+/// it resumes across any number of restarts, wherever the node starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_host_session_resumes_across_restarts_from_any_cwd() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let (cwd_a, cwd_b) = (workspace(), workspace());
+    let first = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let h1 = host_session_with_a_turn(&first, repo.path());
+    let row = |home: &Path| {
+        host_ledger(home)
+            .into_iter()
+            .find(|r| r["id"] == h1.as_str())
+            .expect("h1 written down")
+    };
+    let (kernel, store) = {
+        let r = row(home.path());
+        (r["kernel"].clone(), r["store"].clone())
+    };
+    assert!(
+        Path::new(store.as_str().unwrap()).is_absolute(),
+        "the store is absolute: {store}"
+    );
+    down(first, home.path());
+
+    let streams = ["text-turn.jsonl"];
+    let second = node_from(cwd_a.path(), home.path(), &streams);
+    resume_and_run(&second, &h1, 1).await;
+    let r = row(home.path());
+    assert_eq!((&r["kernel"], &r["store"]), (&kernel, &store), "{r}");
+    down(second, home.path());
+
+    let third = node_from(cwd_b.path(), home.path(), &streams);
+    resume_and_run(&third, &h1, 2).await;
+    let r = row(home.path());
+    assert_eq!((&r["kernel"], &r["store"]), (&kernel, &store), "{r}");
+}
+
 /// The same after a crash: no clean `down`, the ledger written on start and
 /// on every run is enough. A session that never ran on no repository (the
 /// node's own first one) is not brought back.
