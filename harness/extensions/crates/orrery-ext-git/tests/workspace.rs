@@ -60,6 +60,9 @@ fn read_base_answers_the_index_side_of_a_change() {
     std::fs::write(p.join("README.md"), "hello\nworld\n").unwrap();
     assert_eq!(workspace::read_base(p, "README.md").unwrap().text, "hello\n");
     assert_eq!(workspace::read(p, "README.md").unwrap().text, "hello\nworld\n");
+    // The reply says which side it is, so a client can tell a node that ignored `base` (decision 0057).
+    assert!(workspace::read_base(p, "README.md").unwrap().base);
+    assert!(!workspace::read(p, "README.md").unwrap().base);
     // Untracked: no base, the file is new.
     std::fs::write(p.join("new.txt"), "n\n").unwrap();
     let new = workspace::read_base(p, "new.txt").map(drop).unwrap_err();

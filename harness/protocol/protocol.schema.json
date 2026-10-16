@@ -5509,6 +5509,10 @@
         "text"
       ],
       "properties": {
+        "base": {
+          "description": "The index side (asked with `base`, decision 0057). A node older than decision 0056 never sets it: it ignores `base` and answers with the working file.",
+          "type": "boolean"
+        },
         "bytes": {
           "description": "Its size on disk, in bytes.",
           "type": "integer",

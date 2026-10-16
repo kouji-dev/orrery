@@ -233,6 +233,7 @@ pub fn read(root: &Path, path: &str) -> Result<WorkspaceFile, WorkspaceError> {
         path: path.to_owned(),
         text,
         bytes: size,
+        base: false,
     })
 }
 
@@ -295,6 +296,7 @@ pub fn read_base(root: &Path, path: &str) -> Result<WorkspaceFile, WorkspaceErro
         path: path.to_owned(),
         text,
         bytes: size,
+        base: true,
     })
 }
 

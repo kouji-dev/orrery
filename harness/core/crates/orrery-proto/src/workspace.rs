@@ -121,6 +121,10 @@ pub struct WorkspaceFile {
     pub text: String,
     /// Its size on disk, in bytes.
     pub bytes: u64,
+    /// The index side (asked with `base`, decision 0057). A node older than decision 0056
+    /// never sets it: it ignores `base` and answers with the working file.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub base: bool,
 }
 
 /// The answer to `workspace.commit`.

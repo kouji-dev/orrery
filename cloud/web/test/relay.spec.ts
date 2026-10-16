@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { duration, shown, shownMonthly } from "../src/app/lib/format";
 import { usageLine } from "../src/app/lib/views";
 import { vapidBytes } from "../src/app/state/pwa";
-import { explainRelayError, wsUrl } from "../src/app/state/session-streams";
+import { explainRelayError, sideText, wsUrl } from "../src/app/state/session-streams";
 
 describe("relay attach", () => {
   it("turns the server's attach_url into a WebSocket URL on this origin", () => {
@@ -39,6 +39,14 @@ describe("relay attach", () => {
     expect(down.message).toMatch(/relay is unreachable \(ws:\/\/localhost:4310\)/);
 
     expect(explainRelayError("ws ws://h/x: refused: you may not attach to that machine", url)).toMatchObject({ retry: "never", message: "you may not attach to that machine" });
+  });
+});
+
+describe("a changed file's sides", () => {
+  it("refuses a staged side from a node that ignored base, and reads line ends as LF", () => {
+    expect(sideText({ text: "a\r\nb\r\n", base: true }, true)).toBe("a\nb\n");
+    expect(sideText({ text: "a\r\n" }, false)).toBe("a\n");
+    expect(() => sideText({ text: "same as disk" }, true)).toThrow(/too old .* update orrery/);
   });
 });
 

@@ -43,6 +43,16 @@ export const RELAY_ORIGIN = new InjectionToken<() => string>("RELAY_ORIGIN", {
 });
 
 /** `/relay/attach/m/s` on `ws://host` → `ws://host/relay/attach/m/s`; a full `ws(s)://` URL as is. */
+/**
+ * One side of a changed file, as the diff compares it (LF line ends). A node older than decision
+ * 0056 ignores `base` and answers with the working file: both sides would match and the diff would
+ * show no change at all, so that refuses with what to do instead (decision 0057).
+ */
+export function sideText(f: { text: string; base?: boolean }, base: boolean): string {
+  if (base && !f.base) throw new Error("the orrery node on this machine is too old to read a file's staged side; update orrery there and restart its node");
+  return f.text.replace(/\r\n/g, "\n");
+}
+
 export function wsUrl(origin: string, attach: string): string {
   if (/^wss?:\/\//.test(attach)) return attach;
   if (/^https?:\/\//.test(attach)) return attach.replace(/^http/, "ws");
@@ -257,7 +267,7 @@ export class RelayConnection implements ChatConnection {
     await this.conn();
     const side = (base: boolean) =>
       workspaceRead(this.transport!, { session: this.session, path, base }).then(
-        (f) => f.text.replace(/\r\n/g, "\n"),
+        (f) => sideText(f, base),
         (e: unknown) => {
           if (workspaceErrorCode(e) === "not_found") return "";
           throw e;

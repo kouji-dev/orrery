@@ -571,6 +571,9 @@ struct Repo {
     repo: gix::Repository,
     index: gix::worktree::Index,
     ignore: gix::worktree::Stack,
+    /// `core.autocrlf` is `true` or `input`: git stores the file with LF, so the disk's CRLF is
+    /// turned into LF before comparing, as `git diff` does.
+    crlf: bool,
 }
 
 impl Repo {
@@ -585,10 +588,15 @@ impl Repo {
             )
             .ok()?
             .detach();
+        let crlf = repo
+            .config_snapshot()
+            .string("core.autocrlf")
+            .is_some_and(|v| matches!(v.to_str_lossy().to_ascii_lowercase().as_str(), "true" | "input"));
         Some(Self {
             repo,
             index,
             ignore,
+            crlf,
         })
     }
 
@@ -785,7 +793,11 @@ fn same_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool {
 
 fn diff_against(repo: Option<&Repo>, root: &Path, rel: &str) -> Option<FileChanged> {
     let indexed = repo.and_then(|r| r.blob(rel));
-    let disk = read_disk(&root.join(rel));
+    let disk = match read_disk(&root.join(rel)) {
+        // Line endings as git compares them: a CRLF-only difference is no change.
+        OnDisk::Bytes(b) if repo.is_some_and(|r| r.crlf) && b.contains(&b'\r') => OnDisk::Bytes(b.replace(b"\r\n", b"\n")),
+        d => d,
+    };
     let change = |kind, add, del, binary, symlink, size| FileChanged {
         path: rel.to_owned(),
         kind,

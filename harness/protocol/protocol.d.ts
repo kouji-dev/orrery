@@ -2424,6 +2424,10 @@ export interface WorkspaceFailure {
  */
 export interface WorkspaceFile {
   /**
+   * The index side (asked with `base`, decision 0057). A node older than decision 0056 never sets it: it ignores `base` and answers with the working file.
+   */
+  base?: boolean;
+  /**
    * Its size on disk, in bytes.
    */
   bytes: number;

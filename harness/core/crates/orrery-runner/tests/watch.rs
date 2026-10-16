@@ -261,3 +261,16 @@ fn a_workspace_that_already_holds_work_reports_it_at_once() {
     );
     w.stop();
 }
+
+#[test]
+fn line_endings_count_as_git_diff_does() {
+    let r = repo();
+    git(r.path(), &["config", "core.autocrlf", "true"]);
+    // the index holds LF; the disk has CRLF on every line and one real change
+    std::fs::write(r.path().join("a.txt"), "one\r\nTWO\r\nthree\r\n").unwrap();
+    std::fs::write(r.path().join("gone.txt"), "x\r\ny\r\n").unwrap();
+    let seen = watch::scan(r.path());
+    let a = seen.iter().find(|f| f.path == "a.txt").expect("a.txt changed");
+    assert_eq!((a.kind, a.add, a.del), (ChangeKind::Modified, 1, 1), "{seen:?}");
+    assert!(seen.iter().all(|f| f.path != "gone.txt"), "a CRLF-only file is clean: {seen:?}");
+}
