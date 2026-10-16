@@ -35,8 +35,23 @@ One scripted run, then the same by hand:
 - [x] Windows: test `A2w` runs the shown `irm …/install.ps1 | iex` against a local zip + manifest (sha256
       checked) into an isolated dir with `ORRERY_NO_PATH=1`; `orrery.exe --version` runs; the user PATH and
       real `~/.orrery/bin` are asserted unchanged. Skipped off Windows.
-      Not done: the ADE (CDP) as the second client; booting the instance (needs a Linux release and
-      Docker: `scripts/stack/walkthrough.py instance`).
+      Not done: the ADE (CDP) as the second client.
+- [x] The booked instance boots, joins itself and is online (2026-10-16, `OWN_INSTANCE_BOOT=1`, Docker
+      Desktop; helpers in `cloud/web/e2e/instance-boot.ts`): the fake Hetzner boots the user data in a
+      systemd + cloud-init container (`orrery-ubu-cloudinit:24.04` + a throwaway CA); cloud-init installs a
+      Linux `orrery` with the real `install.sh` from a local **https** release (install.sh takes plain http
+      from loopback only), pulls the glibc stand-in from a local registry, joins with the one-time token.
+      Passed in 3.9 min: creating → installing → joining → ready in 45 s, the page's five steps done;
+      cloud-init done, `orrery-node` active, join file shredded; listed online under Machines; a fixture
+      provider set in Cloud for that machine reached its config; a session started from Cloud web on it
+      answered, its container running on the server. Every container/volume/image is labelled and removed.
+
+          ORRERY_OWN_MACHINE=1 OWN_INSTANCE_BOOT=1 pnpm -C cloud/web exec playwright test e2e/own-machine.spec.ts -g "C ·"
+          # OWN_LINUX_BIN=<linux orrery> skips the Docker build (volume orrery-stack-target)
+
+      Found: the web dev server must listen on 127.0.0.1 with Vite's host check off for a booted server
+      to reach the cloud URL (`localhost` binds ::1 on Windows); the registry must be published on all
+      interfaces (Docker Desktop's engine cannot push to a 127.0.0.1-only port).
 
           ORRERY_OWN_MACHINE=1 pnpm -C cloud/web exec playwright test e2e/own-machine.spec.ts
           ORRERY_OWN_MACHINE=1 E2E_GEMINI=1 …   # E2E_GEMINI_MODEL=… to override the model

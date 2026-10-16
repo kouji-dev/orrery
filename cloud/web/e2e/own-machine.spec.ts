@@ -24,8 +24,16 @@
  *     same session sees the transcript, its message shows in the first, a
  *     consent answered in it settles in the first (fixture mode)
  * C · booked instance on the fake Hetzner: provisioning to "installing" (the
- *   server runs, its one-time join token issued). Booting it needs a Linux
- *   release and Docker (scripts/stack/walkthrough.py instance), not run here.
+ *   server runs, its one-time join token issued). With `OWN_INSTANCE_BOOT=1`
+ *   (Docker Desktop) the server boots for real: a systemd + cloud-init
+ *   container runs the user data, installs a Linux `orrery` from a local https
+ *   release, joins itself; the instance goes installing → joining → ready,
+ *   shows online under Machines, and a session started on it from Cloud web
+ *   answers (fixture provider, in a container from the stand-in image).
+ *   Helpers: e2e/instance-boot.ts.
+ *
+ *   ORRERY_OWN_MACHINE=1 OWN_INSTANCE_BOOT=1 pnpm -C cloud/web exec playwright test e2e/own-machine.spec.ts
+ *   (`OWN_LINUX_BIN=<linux orrery>` skips the Docker build.)
  *
  * The ADE as the second client is not driven here (plan 10 "The run" names the
  * CDP path; see the report).
@@ -42,10 +50,13 @@ import { gzipSync } from "node:zlib";
 import { type Browser, type BrowserContext, type Page, expect, test } from "@playwright/test";
 
 import { fromEnvFile } from "../scripts/env-file.mjs";
+import { type InstanceBoot, inServer, instanceBoot } from "./instance-boot";
 import { MAGIC_LINK, REPO, WEB, binary, build, start, startServers, waitHttp } from "../scripts/stack.mjs";
 
 const OWN = process.env["ORRERY_OWN_MACHINE"] === "1";
 const GEMINI = process.env["E2E_GEMINI"] === "1";
+/** C boots the instance for real (Docker). */
+const BOOT = process.env["OWN_INSTANCE_BOOT"] === "1" && !GEMINI;
 const STREAMS = join(REPO, "harness/clients/conformance/streams");
 const PORTS = { webPort: Number(process.env["OWN_WEB_PORT"] ?? 4331), cloudPort: Number(process.env["OWN_CLOUD_PORT"] ?? 8807), relayPort: Number(process.env["OWN_RELAY_PORT"] ?? 8809) };
 const WIN = process.platform === "win32";
@@ -105,6 +116,8 @@ interface Stack {
 }
 
 let S: Stack;
+/** C's Docker side, stopped in afterAll even when beforeAll failed half way. */
+let boot: InstanceBoot | null = null;
 
 function logLines(): string {
   return S.log.slice(-30).join("\n");
@@ -219,6 +232,8 @@ test.beforeAll(async () => {
   await new Promise<void>((r) => release.listen(0, "127.0.0.1", r));
   releaseUrl = `http://127.0.0.1:${(release.address() as { port: number }).port}`;
 
+  // C · OWN_INSTANCE_BOOT: what a server boots against (Docker), before the cloud that points at it.
+  if (BOOT) boot = await instanceBoot(tmp, (l) => onLine("boot", l));
   const servers = await startServers(
     {
       ...PORTS,
@@ -226,16 +241,20 @@ test.beforeAll(async () => {
       skipBuild: true,
       cloudEnv: {
         ...(GITHUB ?? {}),
-        // C · instances on the in-process fake Hetzner, no boot backend: no charge, no VM.
+        // C · instances on the in-process fake Hetzner: no charge, no VM; a container per server with OWN_INSTANCE_BOOT.
         CLOUD_PROVIDER: "fake-hetzner",
         FAKE_HETZNER_DIR: join(tmp, "fake-hetzner"),
         CLOUD_INSTALL_URL: `${releaseUrl}/install.sh`,
+        ...(boot?.cloudEnv ?? {}),
       },
     },
     onLine,
   );
   const procs: ChildProcess[] = [...servers.procs];
-  const ng = start("web", process.execPath, [join(WEB, "node_modules/@angular/cli/bin/ng.js"), "serve", "--port", String(PORTS.webPort), "--host", "localhost"], {
+  // A booted server reaches the web app (the cloud URL it joins) as host.docker.internal → this
+  // machine's 127.0.0.1: `localhost` alone binds ::1 on Windows, and Vite checks the Host header.
+  const listen = BOOT ? ["--host", "127.0.0.1", "--allowed-hosts"] : ["--host", "localhost"];
+  const ng = start("web", process.execPath, [join(WEB, "node_modules/@angular/cli/bin/ng.js"), "serve", "--port", String(PORTS.webPort), ...listen], {
     cwd: WEB,
     env: { CLOUD_PORT: String(PORTS.cloudPort), RELAY_PORT: String(PORTS.relayPort) },
     onLine,
@@ -281,7 +300,10 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (!S) return;
+  if (!S) {
+    await boot?.stop();
+    return;
+  }
   // The node `node up` started: stopped by its own pidfile (never by name).
   if (S.nodeUp && S.orrery) {
     const down = orrery(["node", "down"]);
@@ -291,6 +313,10 @@ test.afterAll(async () => {
   for (const p of S.procs) if (p.exitCode === null && !p.killed) p.kill();
   S.stopServers();
   await new Promise<void>((r) => S.release.close(() => r()));
+  if (boot) {
+    S.steps.push(...boot.notes);
+    await boot.stop();
+  }
   process.stdout.write(`\nplan 10 run (${GEMINI ? "Gemini" : "fixture"}):\n${S.steps.map((s) => `  ${s}`).join("\n")}\n`);
   await new Promise((r) => setTimeout(r, 800));
   if (process.env["OWN_KEEP"]) {
@@ -648,8 +674,22 @@ ${mask(existsSync(join(S.home, ".orrery/node/node.log")) ? readFileSync(join(S.h
   await b.context().close();
 });
 
-test("C · book an instance on the fake Hetzner: provisioning until its join token is out", async () => {
+test("C · book an instance on the fake Hetzner: provisioning, then (OWN_INSTANCE_BOOT) it boots, joins itself, is online and runs a session", async ({ browser }) => {
   test.skip(GEMINI, "the instance path does not depend on the provider: fixture pass only");
+  if (BOOT) test.setTimeout(1_500_000);
+  if (!S.page) {
+    // Run alone (`-g "C ·"`): sign in as A1 does.
+    const ctx = await browser.newContext();
+    S.ctx = ctx;
+    S.page = await ctx.newPage();
+    await S.page.goto(`${S.web}/sign-in`);
+    const mark = S.log.length;
+    await S.page.getByLabel("Email").fill("owner-e2e@example.com");
+    await S.page.getByRole("button", { name: "Email me a sign-in link" }).click();
+    await S.page.goto((await logLine(MAGIC_LINK, mark))[1]!);
+    await S.page.getByRole("button", { name: "Sign in" }).click();
+    await expect(S.page).toHaveURL(/\/machines$/);
+  }
   const page = S.page!;
   await page.goto(`${S.web}/add`);
   const card = page.getByRole("region", { name: "Create an instance" });
@@ -662,9 +702,120 @@ test("C · book an instance on the fake Hetzner: provisioning until its join tok
   // runs with its user data, the one-time join token in it.
   await expect(steps.nth(0)).toHaveAttribute("data-state", "done", { timeout: 60_000 });
   await expect(steps.nth(1)).toHaveAttribute("data-state", "now");
-  const list = (await (await S.ctx!.request.get(`${S.web}/api/v1/instances`)).json()) as { instances: { name: string; state: string; provider_server_id: string | null }[] };
+  type Inst = { id: string; name: string; state: string; provider_server_id: string | null; machine_id: string | null; failure: string | null; steps?: { state: string }[] };
+  const list = (await (await S.ctx!.request.get(`${S.web}/api/v1/instances`)).json()) as { instances: Inst[] };
   const inst = list.instances.find((i) => i.name === name);
   expect(inst?.state).toBe("installing");
   expect(inst?.provider_server_id).toBeTruthy();
-  S.steps.push(`C instance ${name} at the fake Hetzner: created → installing (join token issued); boot + self-join not run (needs a Linux release + Docker: walkthrough.py instance)`);
+  if (!BOOT) {
+    S.steps.push(`C instance ${name} at the fake Hetzner: created → installing (join token issued); boot + self-join not run (OWN_INSTANCE_BOOT=1, Docker)`);
+    return;
+  }
+  S.steps.push(`C instance ${name}: created → installing (join token issued): pass`);
+
+  // The server boots: a container of the cloud-init image running the user data.
+  const t0 = Date.now();
+  let container = "";
+  await expect
+    .poll(
+      () => {
+        const ids = execFileSync("docker", ["ps", "--filter", `label=${boot!.label}`, "--filter", `label=orrery.fake-hetzner.server=${inst!.provider_server_id}`, "--format", "{{.Names}}"], { encoding: "utf8" });
+        return (container = ids.trim().split(/\s+/)[0] ?? "");
+      },
+      { timeout: 120_000, message: "the fake Hetzner never booted the server" },
+    )
+    .not.toBe("");
+  S.steps.push(`C the fake Hetzner booted server ${inst!.provider_server_id} as container ${container}`);
+
+  // installing → joining → ready, as the page shows it; every state the API passes through recorded.
+  const seen: string[] = [];
+  const cur = async () => {
+    const v = (await (await S.ctx!.request.get(`${S.web}/api/v1/instances/${inst!.id}`)).json()) as Inst;
+    if (v.state && seen.at(-1) !== v.state) seen.push(v.state);
+    return v;
+  };
+  try {
+    await expect
+      .poll(
+        async () => {
+          const v = await cur();
+          if (v.state === "failed") throw new Error(`instance failed: ${v.failure}`);
+          return v.state;
+        },
+        { timeout: 1_200_000, intervals: [3000] },
+      )
+      .toBe("ready");
+  } catch (e) {
+    const ci = inServer(container, ["sh", "-c", "cloud-init status --long; tail -n 60 /var/log/cloud-init-output.log; journalctl -u orrery-node -n 40 --no-pager"]);
+    S.steps.push(`C FAILED waiting for ready (seen ${seen.join(" → ")}); the server says:\n${ci.out.slice(-4000)}`);
+    throw e;
+  }
+  const v = await cur();
+  const recorded = (v.steps ?? []).map((x) => x.state);
+  const path = recorded.length ? recorded : seen;
+  expect(path, `steps ${recorded.join(" → ")}; seen ${seen.join(" → ")}`).toEqual(expect.arrayContaining(["installing", "joining", "ready"]));
+  for (let i = 0; i < 5; i += 1) await expect(steps.nth(i)).toHaveAttribute("data-state", "done", { timeout: 30_000 });
+  await expect(card.getByRole("button", { name: `Open ${name}` })).toBeVisible();
+  S.steps.push(`C booted, installed and joined itself: ${path.join(" → ")} in ${((Date.now() - t0) / 1000).toFixed(0)} s; the page's five steps done: pass`);
+  // The node is online before cloud-init's last stage has closed: wait for it.
+  const ci = inServer(container, ["cloud-init", "status", "--wait", "--long"]);
+  expect(ci.out, ci.out).toContain("status: done");
+  const unit = inServer(container, ["systemctl", "is-active", "orrery-node"]);
+  expect(unit.out.trim(), unit.out).toBe("active");
+  expect(inServer(container, ["test", "-e", "/etc/orrery/join.env"]).code, "the join file is shredded after the join").not.toBe(0);
+  S.steps.push("C on the server: cloud-init done, orrery-node active (systemd), join file gone: pass");
+
+  // Listed under Machines, online.
+  const mid = v.machine_id!;
+  expect(mid).toBeTruthy();
+  await page.goto(`${S.web}/machines`);
+  const row = page.locator(".mc-name", { hasText: name }).first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await expect(row.locator(".mc-state")).not.toHaveAttribute("data-state", "offline", { timeout: 60_000 });
+  const presence = await row.locator(".mc-state").getAttribute("data-state");
+  S.steps.push(`C Machines lists ${name} with presence "${presence}" (${(await row.locator(".mc-state").innerText()).trim()}): pass`);
+
+  // A session on it: the fixture provider set in Cloud for this machine only, a repository on the server.
+  const csrf =
+    (await S.ctx!.cookies()).find((c) => c.name === "orrery_csrf")?.value ?? ((await (await S.ctx!.request.get(`${S.web}/api/v1/csrf`)).json()) as { token: string }).token;
+  const put = await S.ctx!.request.put(`${S.web}/api/v1/machines/${mid}/config`, {
+    headers: { "X-CSRF-Token": csrf },
+    data: {
+      keys: [
+        { key: "providers.default", value: "e2efx" },
+        { key: "providers.e2efx.kind", value: "fixture" },
+        { key: "providers.e2efx.path", value: "/work/.fixture/text-turn.jsonl" },
+      ],
+    },
+  });
+  expect(put.status(), await put.text()).toBe(200);
+  await expect
+    .poll(() => inServer(container, ["cat", "/root/.orrery/config.toml"]).out, { timeout: 60_000, message: "the instance never got its provider" })
+    .toMatch(/default\s*=\s*"e2efx"/);
+  const repo = inServer(
+    container,
+    ["sh", "-c", "set -e; rm -rf /root/ws; git init -q -b main /root/ws; cd /root/ws; git config user.email e2e@example.com; git config user.name e2e; mkdir .fixture; cat > .fixture/text-turn.jsonl; echo '# instance' > README.md; git add -A; git commit -q -m first"],
+    readFileSync(join(STREAMS, "text-turn.jsonl"), "utf8"),
+  );
+  expect(repo.code, repo.out).toBe(0);
+  S.steps.push("C fixture provider set in Cloud for the instance reached its config.toml; repository /root/ws on it: pass");
+
+  await page.locator(".top-actions").getByRole("button", { name: "New session" }).click();
+  const dialog = page.getByRole("dialog", { name: "New session" });
+  await dialog.locator("#ns-repo").fill("/root/ws");
+  await dialog.getByRole("radio", { name: new RegExp(name) }).first().click();
+  await dialog.locator("textarea").fill("What is in here?");
+  await dialog.getByRole("button", { name: "Start session" }).click();
+  await expect(page).toHaveURL(new RegExp(`/sessions/${mid}/[^/?]+$`), { timeout: 30_000 });
+  const transcript = page.getByRole("log", { name: "Transcript" });
+  try {
+    await expect(transcript).toContainText("three crates: proto, provider and kernel.", { timeout: 420_000 });
+  } catch (e) {
+    const j = inServer(container, ["sh", "-c", "docker ps -a; journalctl -u orrery-node -n 60 --no-pager"]);
+    S.steps.push(`C session FAILED; the page reads:\n${(await page.locator("#main").innerText()).slice(0, 1500)}\nserver:\n${j.out.slice(-3000)}`);
+    throw e;
+  }
+  const sid = /\/sessions\/[^/]+\/([^/?]+)$/.exec(page.url())![1]!;
+  const ctr = inServer(container, ["docker", "inspect", "-f", "{{.State.Running}} {{.Config.Image}}", `orrery-${sid}`]);
+  S.steps.push(`C session from Cloud web on ${name} answered (fixture); its container on the server: ${ctr.out.trim()}: pass`);
 });
