@@ -484,9 +484,7 @@ pub async fn heartbeat(
     short("location", &b.location, 64)?;
     let extensions = extensions_json(&b.extensions)?;
     let overrides = overrides_json(&b.overrides)?;
-    if let Some(list) = &b.local_changes {
-        super::changes::validate(list)?;
-    }
+    let local_changes = b.local_changes.as_deref().map(super::changes::sanitize);
     for s in &b.sessions {
         short("sessions[].branch", &s.branch, 255)?;
         short("sessions[].model", &s.model, 128)?;
@@ -588,7 +586,7 @@ pub async fn heartbeat(
                 tx.execute("UPDATE instances SET state = 'ready' WHERE id = ?1", [&inst])?;
                 super::instances::add_step(&tx, &inst, "ready", "the node is online", now)?;
             }
-            let answered = match &b.local_changes {
+            let answered = match &local_changes {
                 Some(list) => super::changes::store(&tx, &node.account_id, &node.machine_id, list, now)?,
                 None => false,
             };

@@ -3139,11 +3139,11 @@ async fn local_changes_are_listed_against_clouds_value_with_secrets_masked() {
 }
 
 #[tokio::test]
-async fn a_heartbeat_refuses_a_secret_in_clear_and_bad_entries() {
+async fn a_heartbeat_drops_a_secret_in_clear_and_bad_entries_and_keeps_the_machine_online() {
     let app = TestApp::new();
     let web = sign_in(&app, "lcb@example.com").await;
-    let (node, _) = pair_node(&app, &web, "pc").await;
-    for (entry, says) in [
+    let (node, mid) = pair_node(&app, &web, "pc").await;
+    for (entry, _why) in [
         (
             json!({ "key": "providers.openai.apiKey", "kind": "added", "shown": "sk-live-abcdef", "secret": false }),
             "secret",
@@ -3173,12 +3173,19 @@ async fn a_heartbeat_refuses_a_secret_in_clear_and_bad_entries() {
             &app,
             "/api/v1/node/heartbeat",
             Some(&node),
-            json!({ "sessions": [], "local_changes": [entry] }),
+            json!({ "sessions": [], "local_changes": [
+                entry,
+                { "key": "providers.default", "kind": "added", "shown": "ollama", "secret": false },
+            ] }),
         )
         .await;
-        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
-        assert!(r.text.contains(says), "{says}: {}", r.text);
-        assert!(!r.text.contains("sk-live"), "{}", r.text);
+        // The heartbeat is taken (the machine stays online); the bad entry is not stored.
+        assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+        let list = get(&app, &format!("/api/v1/machines/{mid}/changes"), Some(&web)).await;
+        assert_eq!(list.status, StatusCode::OK, "{}", list.text);
+        assert!(!list.text.contains("sk-live"), "{}", list.text);
+        let keys: Vec<String> = list.body["changes"].as_array().unwrap().iter().map(|c| c["key"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(keys, vec!["providers.default".to_owned()], "{}", list.text);
     }
 }
 

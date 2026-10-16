@@ -58,6 +58,24 @@ fn bad(msg: String) -> ApiError {
     ApiError::bad_request("bad_field", msg)
 }
 
+/// The entries of a report that are changes Cloud can hold. A bad entry (a
+/// name that does not sync, an unknown kind, above all a secret that looks sent
+/// in clear) is dropped and logged by name, never stored: one bad line must not
+/// refuse the heartbeat, which also keeps the machine online.
+pub fn sanitize(list: &[LocalChange]) -> Vec<LocalChange> {
+    let mut kept = Vec::new();
+    for c in list.iter() {
+        match validate(std::slice::from_ref(c)) {
+            Ok(()) if kept.len() < MAX_CHANGES => kept.push(c.clone()),
+            Ok(()) => {
+                tracing::warn!(key = %c.key, "local change dropped: over {MAX_CHANGES} entries");
+            }
+            Err(e) => tracing::warn!(key = %c.key, reason = %e.message, "local change dropped"),
+        }
+    }
+    kept
+}
+
 /// Refuse a report that is not one: bad names, unknown kinds, and above all a
 /// secret that looks sent in clear.
 pub fn validate(list: &[LocalChange]) -> ApiResult<()> {
