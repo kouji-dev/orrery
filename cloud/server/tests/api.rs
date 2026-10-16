@@ -1265,7 +1265,12 @@ async fn presence_transitions() {
     )
     .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(r.body["presence"], "online");
+    assert_eq!(
+        r.body["presence"], "offline",
+        "described (`orrery node join`), but no node runs yet"
+    );
+    let r = heartbeat(&app, &node, json!([])).await;
+    assert_eq!(r.body["presence"], "online", "its node heartbeats");
     let r = post(
         &app,
         "/api/v1/node/register",

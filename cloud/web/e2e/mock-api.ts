@@ -52,6 +52,8 @@ export interface MockState {
   stopAfter: string | null;
   /** "Install from a source" commands: the machine, the source, how often it was read back. */
   installs: Record<string, { machine: string; source: string; polls: number }>;
+  /** A machine paired at `/pair/approve` stays offline for this many `GET /machines` (its node not started yet). */
+  pairOnlineAfter: number;
 }
 
 const NOW = () => Math.floor(Date.now() / 1000);
@@ -91,6 +93,7 @@ export function defaultState(): MockState {
     currency: "EUR",
     stopAfter: null,
     installs: {},
+    pairOnlineAfter: 0,
   };
 }
 
@@ -235,7 +238,11 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
     if (path === "/pair/start" && body?.["kind"] === "client") return json(201, { device_code: "dev-web", user_code: "WEBC-HATT", verification_uri: "/pair", expires_in: 600, interval: 5 });
     if (path === "/pair/poll" && body?.["device_code"] === "dev-web") return json(200, { token_type: "bearer", access_token: CLIENT_TOKEN, scope: "client", account_id: "a1" });
     if (path === "/pair/approve" && body?.["user_code"] === "WEBC-HATT") return json(200, { status: "approved" });
-    if (path === "/machines" && method === "GET") return json(200, { machines: st.machines });
+    if (path === "/machines" && method === "GET") {
+      const paired = st.machines.find((m) => m["id"] === "m-studio");
+      if (paired && paired["presence"] === "offline" && --st.pairOnlineAfter <= 0) paired["presence"] = "online";
+      return json(200, { machines: st.machines });
+    }
     if (path === "/sessions" && method === "GET") return json(200, { sessions: st.sessions.map((x) => ({ attach_url: `/relay/attach/${String(x["machine_id"])}/${String(x["id"])}`, ...x })) });
     if (path === "/sessions" && method === "POST") {
       const mid = String(body!["machine_id"]);
@@ -349,7 +356,7 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
     const pc = /^\/pair\/code\/(.+)$/.exec(path);
     if (pc) return json(200, { kind: "node", name: "studio-pc", os: "Windows 11", status: "pending", expires_at: NOW() + 600, started_at: NOW() - 120, source_ip: "198.51.100.7" });
     if (path === "/pair/approve") {
-      st.machines.push({ id: "m-studio", name: "studio-pc", kind: "computer", os: "Windows 11", size: "8 cores · 32 GB", node_version: "0.25.0", repos: [], presence: "online", last_seen_at: NOW(), active_sessions: 0, created_at: NOW(), instance: null });
+      st.machines.push({ id: "m-studio", name: "studio-pc", kind: "computer", os: "Windows 11", size: "8 cores · 32 GB", node_version: "0.25.0", repos: [], presence: st.pairOnlineAfter > 0 ? "offline" : "online", last_seen_at: NOW(), active_sessions: 0, created_at: NOW(), instance: null });
       return json(200, { status: "approved" });
     }
     return err(404, "not_found", `${method} ${path}: not mocked`);

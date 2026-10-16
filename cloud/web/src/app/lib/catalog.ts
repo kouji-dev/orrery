@@ -37,7 +37,7 @@ export const REASONING_LEVELS = ["off", "low", "medium", "high"] as const;
 
 export const PROVIDERS: readonly ProviderDef[] = [
   { id: "anthropic", name: "Anthropic", models: "claude-sonnet-4.6 · claude-opus-4.6", auth: "API key", field: "apiKey", placeholder: "sk-…", reasoning: true },
-  { id: "gemini", name: "Gemini", models: "gemini-2.5-pro · 2.5-flash", auth: "OAuth", field: "auth", placeholder: "oauth", reasoning: true },
+  { id: "gemini", name: "Gemini", models: "gemini-2.5-pro · 2.5-flash · 2.5-flash-lite", auth: "API key", field: "apiKey", placeholder: "AIza…", reasoning: true },
   { id: "openai", name: "OpenAI", models: "gpt-5.1 · gpt-5.1-codex", auth: "API key", field: "apiKey", placeholder: "sk-…", reasoning: true },
   { id: "ollama", name: "Ollama", models: "qwen3 · local", auth: "URL", field: "baseUrl", placeholder: "http://127.0.0.1:11434", reasoning: true },
 ];
@@ -89,3 +89,35 @@ export function provisioningSteps(region: string): string[] {
     "Ready",
   ];
 }
+
+/** The operating systems "Connect a computer" has an install command for. */
+export type JoinOs = "windows" | "macos" | "linux";
+
+/** Where the harness installers live (the landing site; `landing/install.ps1`, `landing/install.sh`). */
+export const INSTALL_BASE = "https://orrery.kouji.dev";
+
+export const JOIN_OS: readonly { id: JoinOs; label: string; hint: string }[] = [
+  { id: "windows", label: "Windows", hint: "In PowerShell; puts orrery.exe in ~\.orrery\bin and on your PATH." },
+  { id: "macos", label: "macOS", hint: "In Terminal; Apple silicon." },
+  { id: "linux", label: "Linux", hint: "Any shell; /usr/local/bin when writable, else ~/.local/bin." },
+];
+
+/** The browser's OS, for the tab "Connect a computer" opens on. */
+export function detectJoinOs(userAgent: string): JoinOs {
+  if (/Windows/i.test(userAgent)) return "windows";
+  if (/Mac OS X|Macintosh/i.test(userAgent) && !/iPhone|iPad/i.test(userAgent)) return "macos";
+  return "linux";
+}
+
+/** Installs `orrery` on that machine (the landing site's script; checksums verified). */
+export function installCommand(os: JoinOs): string {
+  return os === "windows" ? `irm ${INSTALL_BASE}/install.ps1 | iex` : `curl -fsSL ${INSTALL_BASE}/install.sh | sh`;
+}
+
+/** Enrols it: a device code to approve here. `cloud` is this app's origin (it serves the API). */
+export function joinCommand(relay: string, cloud: string | null): string {
+  return cloud ? `orrery node join ${relay} --cloud ${cloud}` : `orrery node join ${relay}`;
+}
+
+/** Starts its node now and at every login. */
+export const NODE_UP_COMMAND = "orrery node up --install";

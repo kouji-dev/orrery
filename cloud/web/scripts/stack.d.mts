@@ -11,6 +11,8 @@ export interface StackOptions {
   dataDir?: string;
   webHost?: string;
   skipBuild?: boolean;
+  /** More variables for `orrery-cloud`. */
+  cloudEnv?: Record<string, string>;
 }
 
 export interface StackEnv {
@@ -27,7 +29,7 @@ export type OnLine = (tag: string, line: string) => void;
 
 export function stackEnv(opts?: StackOptions): StackEnv;
 export function targetDir(): string;
-export function build(packages: string[], opts?: { quiet?: boolean }): void;
+export function build(packages: string[], opts?: { quiet?: boolean; features?: string[] }): void;
 export function binary(name: string): string;
 export function orreryCopy(dir: string): string;
 export function privateCopy(name: string, dir: string, as?: string): string;

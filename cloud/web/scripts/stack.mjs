@@ -48,9 +48,13 @@ export function targetDir() {
   return JSON.parse(r.stdout).target_directory;
 }
 
-/** `cargo build -p …` for the packages, printing cargo's own progress. */
-export function build(packages, { quiet = false } = {}) {
-  const args = ["build", ...packages.flatMap((p) => ["-p", p])];
+/**
+ * `cargo build -p …` for the packages, printing cargo's own progress.
+ * `features` apply to the packages named (build one package per call when
+ * they differ: `-p a -p b --features x` does not reach every package).
+ */
+export function build(packages, { quiet = false, features = [] } = {}) {
+  const args = ["build", ...packages.flatMap((p) => ["-p", p]), ...(features.length ? ["--features", features.join(",")] : [])];
   const r = spawnSync("cargo", args, { cwd: REPO, stdio: quiet ? "pipe" : "inherit", encoding: "utf8" });
   if (r.status !== 0) throw new Error(`cargo ${args.join(" ")} failed${quiet ? `:\n${r.stderr}` : ""}`);
 }
@@ -125,7 +129,8 @@ export async function startServers(opts = {}, onLine) {
   mkdirSync(env.dataDir, { recursive: true });
   if (!opts.skipBuild) build(["orrery-cloud", "orrery-relay"]);
   const bin = join(env.dataDir, "bin");
-  const cloud = start("cloud", privateCopy("orrery-cloud", bin), [], { env: env.cloud, onLine });
+  // `cloudEnv`: more variables for the server (GitHub, the fake Hetzner…).
+  const cloud = start("cloud", privateCopy("orrery-cloud", bin), [], { env: { ...env.cloud, ...(opts.cloudEnv ?? {}) }, onLine });
   const relay = start(
     "relay",
     privateCopy("orrery-relay", bin),

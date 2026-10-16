@@ -243,3 +243,31 @@ describe("agent defaults pending", () => {
     ]);
   });
 });
+
+describe("connect a computer", () => {
+  it("installs per OS from the landing site", async () => {
+    const { installCommand } = await import("../src/app/lib/catalog");
+    expect(installCommand("windows")).toBe("irm https://orrery.kouji.dev/install.ps1 | iex");
+    expect(installCommand("macos")).toBe("curl -fsSL https://orrery.kouji.dev/install.sh | sh");
+    expect(installCommand("linux")).toBe("curl -fsSL https://orrery.kouji.dev/install.sh | sh");
+  });
+  it("joins the relay, naming the cloud when known", async () => {
+    const { joinCommand } = await import("../src/app/lib/catalog");
+    expect(joinCommand("wss://relay.example", "https://cloud.example")).toBe("orrery node join wss://relay.example --cloud https://cloud.example");
+    expect(joinCommand("wss://relay.example", null)).toBe("orrery node join wss://relay.example");
+  });
+  it("opens on the browser's OS", async () => {
+    const { detectJoinOs } = await import("../src/app/lib/catalog");
+    expect(detectJoinOs("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe("windows");
+    expect(detectJoinOs("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)")).toBe("macos");
+    expect(detectJoinOs("Mozilla/5.0 (X11; Linux x86_64)")).toBe("linux");
+    expect(detectJoinOs("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)")).toBe("linux");
+  });
+  it("counts a machine online unless offline", async () => {
+    const { isOnline } = await import("../src/app/pages/add-machine.page");
+    expect(isOnline({ presence: "online" })).toBe(true);
+    expect(isOnline({ presence: "needs" })).toBe(true);
+    expect(isOnline({ presence: "offline" })).toBe(false);
+    expect(isOnline(undefined)).toBe(false);
+  });
+});

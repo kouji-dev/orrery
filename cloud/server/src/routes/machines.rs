@@ -334,6 +334,11 @@ pub struct Register {
 
 /// The node describes itself. `kind` is fixed by how the machine joined
 /// (pairing → `computer`, instance join → `instance`) and cannot be changed here.
+///
+/// Describing itself is not being online: `orrery node join` registers and
+/// exits, and the node may not run until `orrery node up`. Only a heartbeat
+/// (a running node) moves `last_seen_at`, so "Add a machine" waits for the
+/// node instead of calling it online for the first 90 seconds (plan 10).
 pub async fn register(
     State(state): State<AppState>,
     node: NodeAuth,
@@ -360,10 +365,10 @@ pub async fn register(
             }
             c.execute(
                 "UPDATE machines SET name = COALESCE(?1, name), os = COALESCE(?2, os), size = COALESCE(?3, size),
-                 node_version = COALESCE(?4, node_version), repos = COALESCE(?5, repos), last_seen_at = ?6,
-                 location = COALESCE(?8, location), extensions = COALESCE(?9, extensions)
-                 WHERE id = ?7",
-                params![name, b.os, b.size, b.node_version, repos, now, node.machine_id, b.location, extensions],
+                 node_version = COALESCE(?4, node_version), repos = COALESCE(?5, repos),
+                 location = COALESCE(?7, location), extensions = COALESCE(?8, extensions)
+                 WHERE id = ?6",
+                params![name, b.os, b.size, b.node_version, repos, node.machine_id, b.location, extensions],
             )?;
             Ok(())
         })

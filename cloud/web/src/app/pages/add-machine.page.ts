@@ -7,11 +7,11 @@ import {
   KjSelectComponent,
 } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
-import { OrrChoiceComponent, OrrChoicesComponent, OrrDotComponent, OrrIconComponent, OrrSkeletonComponent } from "@orrery/ui";
+import { OrrChoiceComponent, OrrChoicesComponent, OrrDotComponent, OrrIconComponent, OrrSegComponent, OrrSkeletonComponent, type SegOption } from "@orrery/ui";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
-import type { Instance, PairInfo } from "../api/types";
-import { provisioningSteps } from "../lib/catalog";
+import type { Instance, Machine, PairInfo } from "../api/types";
+import { type JoinOs, JOIN_OS, NODE_UP_COMMAND, detectJoinOs, installCommand, joinCommand, provisioningSteps } from "../lib/catalog";
 import { money, monthly, shownMonthly } from "../lib/format";
 import { sizeSpec } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
@@ -38,7 +38,17 @@ export function stepIndex(state: Instance["state"]): number {
   }
 }
 
+/**
+ * Connect a computer: `idle` (the commands, the code field), `checking` (the
+ * code is being approved), `waiting` (paired, its node not dialled in yet),
+ * `done` (online), `failed` (the code was refused).
+ */
 export type PairPhase = "idle" | "checking" | "waiting" | "done" | "failed";
+
+/** A machine counts as online once its node has dialled the relay. */
+export function isOnline(m: Pick<Machine, "presence"> | undefined): boolean {
+  return !!m && m.presence !== "offline";
+}
 
 /** `cloud-orrery-<n>`, the first n not taken. */
 export function nextInstanceName(taken: readonly string[]): string {
@@ -62,7 +72,7 @@ export function normalizeCode(raw: string): string {
 @Component({
   selector: "cw-add-machine-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrSkeletonComponent, OrrDotComponent, OrrIconComponent, 
+  imports: [OrrSkeletonComponent, OrrDotComponent, OrrIconComponent, OrrSegComponent,
     KjCheckboxComponent,
     OrrChoicesComponent,
     OrrChoiceComponent,
@@ -88,35 +98,63 @@ export function normalizeCode(raw: string): string {
         </div>
         <p class="muted lh">Your PC, a server, a friend's box. It dials out to the relay, so there is no port to open.</p>
         <div class="add-step">
-          <span class="eyebrow small">1 · on that machine</span>
-          <div class="cmd-well mono">
-            <span class="faint">$</span>
-            <span class="grow">{{ joinCommand() }}</span>
-            <kj-button kjVariant="ghost" (click)="copy()">{{ copied() ? 'Copied' : 'Copy' }}</kj-button>
+          <div class="add-step-head">
+            <span class="eyebrow small">1 · install orrery on that machine</span>
+            <orr-seg class="kj-push" size="xs" label="Operating system" [options]="osOptions" [value]="os()" (valueChange)="pickOs($any($event))" />
           </div>
+          <div class="cmd-well mono" data-testid="install-command">
+            <span class="faint">{{ prompt() }}</span>
+            <span class="grow cmd-text">{{ installCmd() }}</span>
+            <kj-button kjVariant="ghost" [kjAriaLabel]="'Copy the ' + osLabel() + ' install command'" (click)="copy(installCmd(), 'install')">{{ copied() === 'install' ? 'Copied' : 'Copy' }}</kj-button>
+          </div>
+          <span class="o-hint">{{ osHint() }} Already installed? Skip it.</span>
         </div>
         <div class="add-step">
-          <span class="eyebrow small">2 · type the code it prints</span>
+          <span class="eyebrow small">2 · join this account</span>
+          <div class="cmd-well mono" data-testid="join-command">
+            <span class="faint">{{ prompt() }}</span>
+            <span class="grow cmd-text">{{ joinCmd() }}</span>
+            <kj-button kjVariant="ghost" kjAriaLabel="Copy the join command" (click)="copy(joinCmd(), 'join')">{{ copied() === 'join' ? 'Copied' : 'Copy' }}</kj-button>
+          </div>
+          <span class="o-hint">It prints a code and a link. Open the link, or type the code below.</span>
+        </div>
+        <div class="add-step">
+          <span class="eyebrow small">3 · approve the code it prints</span>
           <div class="row-gap">
             <label class="sr-only" for="a-code">Device code</label>
             <input kjInput id="a-code" class="o-input o-input--lg code-field" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH" [value]="code()" (input)="onCode($any($event.target).value)" (keydown.enter)="approve()" />
             <kj-button kjVariant="default" [kjDisabled]="code().length !== 9 || pair() === 'checking' || pair() === 'waiting'" [kjLoading]="pair() === 'checking'" (click)="approve()">Approve</kj-button>
           </div>
         </div>
-        @switch (pair()) {
-          @case ("idle") { <div class="muted">The code expires in 10 minutes.</div> }
-          @case ("waiting") {
-            <div class="pair-wait"><orr-dot state="running" pulse />Waiting for {{ pairInfo()?.name ?? 'the machine' }} to answer…</div>
+        <div class="add-step">
+          <span class="eyebrow small">4 · start its node, now and at every login</span>
+          <div class="cmd-well mono" data-testid="up-command">
+            <span class="faint">{{ prompt() }}</span>
+            <span class="grow cmd-text">{{ upCmd }}</span>
+            <kj-button kjVariant="ghost" kjAriaLabel="Copy the start command" (click)="copy(upCmd, 'up')">{{ copied() === 'up' ? 'Copied' : 'Copy' }}</kj-button>
+          </div>
+        </div>
+        <div class="add-step" role="status" aria-label="Connection">
+          @switch (pair()) {
+            @case ("idle") { <div class="muted">The code expires in 10 minutes. Opened the link it prints instead? This page notices.</div> }
+            @case ("checking") { <div class="pair-wait"><orr-dot state="running" pulse />Approving the code…</div> }
+            @case ("waiting") {
+              <div class="pair-wait"><orr-dot state="running" pulse /><span><b class="w500">{{ pairedName() }}</b> is paired. Waiting for it to come online…</span></div>
+              <p class="o-hint pair-help"><b>Not coming online?</b> Run <code>{{ upCmd }}</code> on it (step 4); <code>orrery node status</code> says whether its node runs, and <code>~/.orrery/node/node.log</code> why it stopped. It dials <code>{{ relayShown() }}</code> out: a proxy or a firewall that blocks it keeps it offline.</p>
+            }
+            @case ("done") {
+              <div class="pair-done">
+                <orr-icon name="check" size="md" color="var(--sem-add)" />
+                <span><b class="w500">{{ pairedName() }}</b> {{ pairedId() ? 'is online' : 'is connected' }}@if (pairedOs(); as o) { · {{ o }}}</span>
+                <kj-button kjVariant="outline" class="kj-push" [routerLink]="pairedId() ? ['/machines', pairedId()] : ['/machines']">Open</kj-button>
+                @if (pairedId()) {
+                  <kj-button kjVariant="default" (click)="ui.openNewSession({ machine: pairedId()! })"><orr-icon name="plus" size="sm" />New session on it</kj-button>
+                }
+              </div>
+            }
+            @case ("failed") { <div class="err-line" role="alert">{{ pairError() }}</div> }
           }
-          @case ("done") {
-            <div class="pair-done">
-              <orr-icon name="check" size="md" color="var(--sem-add)" />
-              <span><b class="w500">{{ pairedName() }}</b> connected@if (pairInfo()?.os) { · {{ pairInfo()!.os }}}</span>
-              <kj-button kjVariant="outline" class="kj-push" [routerLink]="pairedId() ? ['/machines', pairedId()] : ['/machines']">Open</kj-button>
-            </div>
-          }
-          @case ("failed") { <div class="err-line" role="alert">{{ pairError() }}</div> }
-        }
+        </div>
       </section>
 
       <section class="cw-card add-card accent-line" id="instance" aria-label="Create an instance">
@@ -221,14 +259,25 @@ export class AddMachinePage {
   protected readonly pairInfo = signal<PairInfo | null>(null);
   protected readonly pairError = signal("");
   protected readonly pairedId = signal<string | null>(null);
-  protected readonly copied = signal(false);
+  /** Which command was copied last (its button says so for a moment). */
+  protected readonly copied = signal<"install" | "join" | "up" | null>(null);
+  protected readonly osOptions: SegOption[] = JOIN_OS.map((o) => ({ value: o.id, label: o.label }));
+  protected readonly os = signal<JoinOs>(detectJoinOs(typeof navigator === "undefined" ? "" : navigator.userAgent));
+  protected readonly osLabel = computed(() => JOIN_OS.find((o) => o.id === this.os())?.label ?? "");
+  protected readonly osHint = computed(() => JOIN_OS.find((o) => o.id === this.os())?.hint ?? "");
   /** The relay `/me` names (nodes dial it), else this origin. */
-  protected readonly joinCommand = computed(() => {
-    const relay = this.store.relayUrl();
-    const where = relay ?? (typeof location === "undefined" ? "relay.example.dev" : location.origin);
-    return `orrery node join ${where}`;
-  });
-  protected readonly pairedName = computed(() => this.store.machines().find((m) => m.id === this.pairedId())?.name ?? this.pairInfo()?.name ?? "machine");
+  protected readonly relayShown = computed(() => this.store.relayUrl() ?? (typeof location === "undefined" ? "relay.example.dev" : location.origin));
+  /** This app serves the API, so its origin is the cloud the node talks to. */
+  protected readonly joinCmd = computed(() => joinCommand(this.relayShown(), typeof location === "undefined" ? null : location.origin));
+  protected readonly installCmd = computed(() => installCommand(this.os()));
+  protected readonly upCmd = NODE_UP_COMMAND;
+  protected readonly prompt = computed(() => (this.os() === "windows" ? "PS>" : "$"));
+  private readonly pairedMachine = computed(() => this.store.machines().find((m) => m.id === this.pairedId()));
+  protected readonly pairedName = computed(() => this.pairedMachine()?.name ?? this.pairInfo()?.name ?? "The machine");
+  protected readonly pairedOs = computed(() => this.pairedMachine()?.os ?? this.pairInfo()?.os ?? null);
+  /** Computers known when the page first saw the list: a new one is the one being connected. */
+  private known: Set<string> | null = null;
+  private watch: ReturnType<typeof setInterval> | null = null;
 
   // ── instance ─────────────────────────────────────────────────────────
   /** The picked size; empty (or a name the catalogue no longer has) picks the first. */
@@ -274,7 +323,53 @@ export class AddMachinePage {
       if (this.store.load() !== "ready" || this.nameEdited()) return;
       this.name.set(nextInstanceName(this.store.machines().map((m) => m.name)));
     });
-    inject(DestroyRef).onDestroy(() => this.stopPolling());
+    inject(DestroyRef).onDestroy(() => {
+      this.stopPolling();
+      this.stopWatch();
+    });
+    // Approved through the link the command prints (another tab, a phone):
+    // a computer that was not there when the page opened is the one.
+    this.watch = setInterval(() => void this.noticeNew(), PROVISION_POLL_MS);
+  }
+
+  private stopWatch(): void {
+    if (this.watch !== null) clearInterval(this.watch);
+    this.watch = null;
+  }
+
+  private async noticeNew(): Promise<void> {
+    if (this.pair() !== "idle" || this.store.load() !== "ready") return;
+    if (this.known === null) {
+      this.known = new Set(this.store.machinesRaw().map((m) => m.id));
+      return;
+    }
+    try {
+      await this.store.refreshMachines();
+    } catch {
+      return;
+    }
+    if (this.pair() !== "idle") return;
+    const fresh = this.store.machinesRaw().find((m) => m.kind === "computer" && !this.known!.has(m.id));
+    if (fresh) this.followOnline(fresh.id);
+  }
+
+  protected pickOs(os: JoinOs): void {
+    this.os.set(os);
+  }
+
+  /** Paired: wait for its node to dial in, then say it is online. */
+  private followOnline(id: string): void {
+    this.stopWatch();
+    this.pairedId.set(id);
+    this.pair.set("waiting");
+    this.poll(async () => {
+      await this.store.refreshMachines();
+      const m = this.store.machinesRaw().find((x) => x.id === id);
+      if (!m || !isOnline(m)) return false;
+      this.pair.set("done");
+      this.toasts.ok(`${m.name} is online`);
+      return true;
+    });
   }
 
   protected onCode(raw: string): void {
@@ -282,11 +377,11 @@ export class AddMachinePage {
     if (this.pair() === "failed") this.pair.set("idle");
   }
 
-  protected async copy(): Promise<void> {
+  protected async copy(text: string, which: "install" | "join" | "up"): Promise<void> {
     try {
-      await navigator.clipboard.writeText(this.joinCommand());
-      this.copied.set(true);
-      setTimeout(() => this.copied.set(false), 1600);
+      await navigator.clipboard.writeText(text);
+      this.copied.set(which);
+      setTimeout(() => this.copied.update((c) => (c === which ? null : c)), 1600);
     } catch {
       this.toasts.error("The browser blocked the clipboard: select the command and copy it.");
     }
@@ -299,18 +394,21 @@ export class AddMachinePage {
     try {
       const info = await this.api.pairInfo(code);
       this.pairInfo.set(info);
-      await this.api.pairApprove(code);
       const before = new Set(this.store.machinesRaw().map((m) => m.id));
+      await this.api.pairApprove(code);
+      if (info.kind === "client") {
+        // A terminal or an app, not a machine: nothing comes online.
+        this.pair.set("done");
+        this.toasts.ok(`${info.name} connected`);
+        return;
+      }
+      this.stopWatch();
       this.pair.set("waiting");
+      // The node polls for its token, then registers: find it, then wait for it online.
       this.poll(async () => {
         await this.store.refreshMachines();
         const fresh = this.store.machinesRaw().find((m) => !before.has(m.id));
-        if (fresh || info.kind === "client") {
-          this.pairedId.set(fresh?.id ?? null);
-          this.pair.set("done");
-          this.toasts.ok(`${fresh?.name ?? info.name} connected`);
-          return true;
-        }
+        if (fresh) this.followOnline(fresh.id);
         return false;
       });
     } catch (e) {

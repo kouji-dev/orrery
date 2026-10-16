@@ -27,10 +27,23 @@ One scripted run, then the same by hand:
 
 ## Work
 
-- [ ] The run: a script that starts Cloud + relay, drives Cloud web (Playwright) and the dev ADE (CDP),
-      joins a node, and checks steps 1–5; fixture pass, then a Gemini pass.
-- [ ] Cloud: the "Add a machine" walkthrough for one's own computer (command per OS, copy, waiting,
-      online, what to do when it does not come online).
+- [x] The run: `cloud/web/e2e/own-machine.spec.ts` starts Cloud (fake Hetzner) + relay + the dev server,
+      installs `orrery` (built `--features providers`) into an isolated HOME with the real `install.sh`
+      from a local release, runs the join exactly as Cloud shows it, approves the code on the page its
+      link opens, `orrery node up` (without `--install`), and checks steps 1–5 with a second **web**
+      client; plus booking an instance on the fake Hetzner up to its join token. Fixture pass green.
+      Not done: the ADE (CDP) as the second client; booting the instance (needs a Linux release and
+      Docker: `scripts/stack/walkthrough.py instance`).
+
+          ORRERY_OWN_MACHINE=1 pnpm -C cloud/web exec playwright test e2e/own-machine.spec.ts
+          ORRERY_OWN_MACHINE=1 E2E_GEMINI=1 …   # E2E_GEMINI_MODEL=… to override the model
+- [x] Cloud: the "Add a machine" walkthrough for one's own computer (command per OS, copy, waiting,
+      online, what to do when it does not come online). A machine is online only once its node
+      heartbeats (`node join` alone no longer shows it online).
 - [ ] ADE: a session of a machine that is this machine is listed once (local), not again as relayed.
 - [ ] Harness: the context meter knows the Gemini models in use.
-- [ ] Passed, fixture and Gemini; then handed to the owner to run by hand.
+- [ ] Passed, fixture and Gemini; then handed to the owner to run by hand. Fixture: passed
+      2026-10-16. Gemini (2026-10-16): steps 1–4 pass; both turns refused by Google —
+      `gemini-2.5-flash-lite` "is no longer available to new users" (0 tokens). Pick a model, then
+      rerun with `E2E_GEMINI_MODEL`. Found: a node already running does not take a provider delivered
+      later (the run restarts it; `OWN_NO_RESTART=1` shows it).

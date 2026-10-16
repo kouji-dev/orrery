@@ -476,3 +476,6 @@ cw-shell.app.phone { grid-template-rows: auto minmax(0, 1fr) auto; font-size: va
   /* @orrery/chat's own header repeats the phone header's facts. */
   cw-shell.phone .cw-chat .banner { display: none; }
 }
+.add-step-head { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.cmd-well .cmd-text { min-width: 0; overflow-wrap: anywhere; }
+.pair-help { margin: 0; }
