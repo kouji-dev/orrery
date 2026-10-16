@@ -54,13 +54,16 @@ export const EDIT_CHIPS = 4;
         <div class="meta">{{ it.text }}</div>
       }
       @case ("user") {
-        <article class="msg user o-turn" aria-label="You">
+        <article class="msg user o-turn o-turn--user" aria-label="You">
+          <div class="o-turn__line">
+            <div class="o-turn__main">
+          @if (it.text) {<div class="bubble o-bubble o-bubble--user">{{ it.text }}</div>}
+          @if (it.files?.length) {
+            <div class="o-attachments o-attachments--sent" aria-label="Attached files">
+              @for (f of it.files; track $index) {<span class="o-filechip" [title]="f">{{ f }}</span>}
+            </div>
+          }
           <div class="who o-who">
-            @if (agentLook()) {
-              <span class="o-who__you">you</span>
-            } @else {
-              <span class="name">you</span>
-            }
             @if (it.via) {<span class="via o-who__via">{{ it.via }}</span>}
             <span class="o-who__acts">
               <button type="button" class="o-who__act" aria-label="Copy" title="Copy" (click)="act2('copy', it.turn, it.text)">
@@ -71,12 +74,11 @@ export const EDIT_CHIPS = 4;
               </button>
             </span>
           </div>
-          @if (it.text) {<div class="bubble o-bubble o-bubble--user">{{ it.text }}</div>}
-          @if (it.files?.length) {
-            <div class="o-attachments o-attachments--sent" aria-label="Attached files">
-              @for (f of it.files; track $index) {<span class="o-filechip" [title]="f">{{ f }}</span>}
             </div>
-          }
+            <span class="o-avatar o-avatar--sm o-turn__avatar" role="img" [attr.aria-label]="you() || 'You'" [title]="you() || 'You'">
+              @if (youInitial(); as i) {{{ i }}} @else {<svg viewBox="0 0 24 24" width="11" height="11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6" /></svg>}
+            </span>
+          </div>
         </article>
       }
       @case ("asst") {
@@ -289,6 +291,9 @@ export class OrreryTranscriptItemComponent {
   readonly doc = input<UiDoc | undefined>(undefined);
   readonly markDef = input<AnimDef | undefined>(undefined);
   readonly animTheme = input("graphite");
+  /** The person's name, for their avatar beside their messages (its initial); none: a person glyph. */
+  readonly you = input<string | null>(null);
+  protected readonly youInitial = computed(() => this.you()?.trim().charAt(0).toUpperCase() || null);
   readonly mono = input(false);
   /** Who answers: `claude · sonnet-4.6`, from the footer's model. */
   readonly agent = input<string | null>(null);

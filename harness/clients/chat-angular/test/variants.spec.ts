@@ -78,7 +78,9 @@ describe("orrery-chat variant=agent (App-00)", () => {
     const { el } = await mount("agent");
     // user: the `you` chip, its actions (Copy, Edit and resend), the bubble on panel-2
     const user = el.querySelector('[data-kind="user"]')!;
-    expect(user.querySelector(".o-who__you")!.textContent).toBe("you");
+    // the person's turn sits on the right: their avatar beside a bubble as wide as its text
+    expect(user.querySelector(".o-turn--user .o-turn__avatar")!.getAttribute("aria-label")).toBe("You");
+    expect(user.querySelector(".o-turn__main .o-bubble--user")).not.toBeNull();
     expect([...user.querySelectorAll(".o-who__act")].map((b) => b.getAttribute("aria-label"))).toEqual(["Copy", "Edit and resend"]);
     expect(user.querySelector(".o-bubble--user")).not.toBeNull();
     // agent: Copy and Retry

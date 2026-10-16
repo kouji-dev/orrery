@@ -181,6 +181,7 @@ export function looksLikeId(text: string): boolean {
                   [doc]="it.kind === 'node' ? s.ui() : undefined"
                   [markDef]="markDef()"
                   [animTheme]="markTheme()"
+                  [you]="you()"
                   [mono]="mono()"
                   [agent]="model()"
                   [consentKeys]="it.kind === 'consent' && it.prompt.id === firstPending()"
@@ -467,6 +468,8 @@ export class OrreryChatComponent {
   /** The machine chip in the header, when the session is not local. */
   readonly machine = input<string | null>(null);
   readonly theme = input<ChatTheme>("inherit");
+  /** The person using this client, by name: their avatar beside their messages shows its initial. */
+  readonly you = input<string | null>(null);
   /** No colour: the mark draws its glyphs. */
   readonly mono = input(false, { transform: booleanAttribute });
   /**

@@ -679,6 +679,13 @@
 .o-who__act svg { width: 11px; height: 11px; }
 .o-bubble { min-width: 0; padding: 8px 11px; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--panel); color: var(--ink); line-height: 21.7px; overflow-wrap: anywhere; }
 .o-bubble--user { background: var(--panel-2); border-color: var(--hair-2); white-space: pre-wrap; }
+/* the person's turn: on the right, the bubble as wide as its text, their avatar beside it */
+.o-turn--user { align-items: flex-end; }
+.o-turn__line { display: flex; align-items: flex-end; gap: var(--sp-3); max-width: min(80%, 620px); min-width: 0; }
+.o-turn__main { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 0; }
+.o-turn--user .o-bubble { width: fit-content; max-width: 100%; border-radius: var(--r-md) var(--r-md) var(--r-sm) var(--r-md); }
+.o-turn--user .o-who { justify-content: flex-end; }
+.o-turn__avatar { margin-bottom: 18px; }
 .o-bubble__cursor { margin-left: 1px; color: var(--sem-live); animation: o-blink 1s steps(2) infinite; }
 .o-working .o-bubble { display: flex; align-items: center; gap: var(--sp-4); }
 .o-tool__dot { --d: var(--ink-3); width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--d); box-shadow: 0 0 0 3px color-mix(in oklch, var(--d), transparent 78%); }
