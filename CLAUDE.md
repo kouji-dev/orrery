@@ -65,6 +65,22 @@ built, not after.
 4. **Verify it in the real thing.** A UI change is checked in the running TUI
    (or the client it touches), not only in snapshots, before it is called done.
 
+# Designs and apps stay in sync, both ways — always
+
+The mockups in `design/` (copied from the Design canvas) and the apps (ADE,
+Cloud web, phone, `@orrery/chat`, `@orrery/ui`) never diverge.
+
+- **App changed → mockups in the same change.** Any change a person can see
+  (layout, copy, a control moved, an empty state, a new screen) updates the
+  mockups that draw it — usually a `*-00-Prototype.dc.html`, which the other
+  artboards import — in the same commit.
+- **Mockup changed → app in the same change.** A redesign in `design/` (or
+  synced in from the canvas) is implemented in every app that draws it before
+  it is called done; a mockup nobody has built yet is marked as such in its
+  plan, not left silently ahead.
+- Say in the reply which mockups and which apps the change touched. When the
+  canvas is newer than `design/`, sync it in first, then apply the change.
+
 # Configuration is the setup — always
 
 Whatever a command, a flow or the UI configures is a key in `config.toml`,
