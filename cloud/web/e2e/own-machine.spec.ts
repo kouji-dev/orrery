@@ -415,7 +415,8 @@ test("A2–A3 · Add a machine: install for real, join as shown, approve on the 
   const install = card.getByTestId("install-command");
   const shownText = async (testId: string) => (await card.getByTestId(testId).locator(".cmd-text").innerText()).trim();
 
-  // (a) the install command per OS.
+  // (a) the install command per OS, from a release (a local Cloud opens on a build of the checkout).
+  await card.getByRole("tablist", { name: "Install from" }).getByRole("tab", { name: "From a release" }).click();
   const installText = install.locator(".cmd-text");
   await os.getByRole("tab", { name: "Windows" }).click();
   await expect(installText).toHaveText("irm https://orrery.kouji.dev/install.ps1 | iex");

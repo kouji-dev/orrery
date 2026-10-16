@@ -109,15 +109,47 @@ export function detectJoinOs(userAgent: string): JoinOs {
   return "linux";
 }
 
-/** Installs `orrery` on that machine (the landing site's script; checksums verified). */
-export function installCommand(os: JoinOs): string {
+/**
+ * Where `orrery` comes from: the published release, or a build of the Orrery
+ * checkout. A Cloud on this computer (`localhost`, a dev stack) has no release of
+ * its own, so it offers the build too, and opens on it.
+ */
+export type InstallFrom = "release" | "source";
+
+/** A Cloud served from this computer: `localhost`, `127.0.0.1`, `::1`. */
+export function isLocalCloud(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1" || hostname.endsWith(".localhost");
+}
+
+/** The build of the checkout; its path is kept in `$o` for the next steps. */
+const SOURCE_BUILD = "cargo build -p orrery-cli --features providers";
+
+/** Installs `orrery` on that machine (the landing site's script; checksums verified), or builds it from the checkout. */
+export function installCommand(os: JoinOs, from: InstallFrom = "release"): string {
+  if (from === "source") {
+    return os === "windows"
+      ? `${SOURCE_BUILD}; $o = (Resolve-Path "$(if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' })/debug/orrery.exe").Path`
+      : `${SOURCE_BUILD} && o="$(cd "\${CARGO_TARGET_DIR:-target}/debug" && pwd)/orrery"`;
+  }
   return os === "windows" ? `irm ${INSTALL_BASE}/install.ps1 | iex` : `curl -fsSL ${INSTALL_BASE}/install.sh | sh`;
 }
 
+/** How the next steps name `orrery`: on the PATH, or the build kept in `$o`. */
+function orrery(os: JoinOs, from: InstallFrom): string {
+  if (from === "release") return "orrery";
+  return os === "windows" ? "& $o" : '"$o"';
+}
+
 /** Enrols it: a device code to approve here. `cloud` is this app's origin (it serves the API). */
-export function joinCommand(relay: string, cloud: string | null): string {
-  return cloud ? `orrery node join ${relay} --cloud ${cloud}` : `orrery node join ${relay}`;
+export function joinCommand(relay: string, cloud: string | null, os: JoinOs = "linux", from: InstallFrom = "release"): string {
+  const bin = orrery(os, from);
+  return cloud ? `${bin} node join ${relay} --cloud ${cloud}` : `${bin} node join ${relay}`;
 }
 
 /** Starts its node now and at every login. */
 export const NODE_UP_COMMAND = "orrery node up --install";
+
+/** Starts its node: a release also at every login; a build of the checkout only now (it moves with every rebuild). */
+export function upCommand(os: JoinOs, from: InstallFrom = "release"): string {
+  return from === "release" ? NODE_UP_COMMAND : `${orrery(os, from)} node up`;
+}

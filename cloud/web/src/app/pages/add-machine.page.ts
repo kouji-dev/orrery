@@ -11,7 +11,7 @@ import { OrrChoiceComponent, OrrChoicesComponent, OrrDotComponent, OrrIconCompon
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import type { Instance, Machine, PairInfo } from "../api/types";
-import { type JoinOs, JOIN_OS, NODE_UP_COMMAND, detectJoinOs, installCommand, joinCommand, provisioningSteps } from "../lib/catalog";
+import { type InstallFrom, type JoinOs, JOIN_OS, detectJoinOs, installCommand, isLocalCloud, joinCommand, provisioningSteps, upCommand } from "../lib/catalog";
 import { money, monthly, shownMonthly } from "../lib/format";
 import { sizeSpec } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
@@ -99,15 +99,22 @@ export function normalizeCode(raw: string): string {
         <p class="muted lh">Your PC, a server, a friend's box. It dials out to the relay, so there is no port to open.</p>
         <div class="add-step">
           <div class="add-step-head">
-            <span class="eyebrow small">1 · install orrery on that machine</span>
-            <orr-seg class="kj-push" size="xs" label="Operating system" [options]="osOptions" [value]="os()" (valueChange)="pickOs($any($event))" />
+            <span class="eyebrow small">1 · {{ from() === 'source' ? 'build orrery from your checkout' : 'install orrery on that machine' }}</span>
+            @if (localCloud) {
+              <orr-seg class="kj-push" size="xs" label="Install from" [options]="fromOptions" [value]="from()" (valueChange)="from.set($any($event))" />
+            }
+            <orr-seg [class.kj-push]="!localCloud" size="xs" label="Operating system" [options]="osOptions" [value]="os()" (valueChange)="pickOs($any($event))" />
           </div>
           <div class="cmd-well mono" data-testid="install-command">
             <span class="faint">{{ prompt() }}</span>
             <span class="grow cmd-text">{{ installCmd() }}</span>
             <kj-button kjVariant="ghost" [kjAriaLabel]="'Copy the ' + osLabel() + ' install command'" (click)="copy(installCmd(), 'install')">{{ copied() === 'install' ? 'Copied' : 'Copy' }}</kj-button>
           </div>
-          <span class="o-hint">{{ osHint() }} Already installed? Skip it.</span>
+          @if (from() === 'source') {
+            <span class="o-hint" data-testid="source-hint">This Cloud runs on this computer, so there is no release to download. Run it at the root of your Orrery checkout: it builds <code>orrery</code> and keeps its path in <code>$o</code> for the next steps, in the same {{ os() === 'windows' ? 'PowerShell' : 'shell' }}. An installed <code>orrery</code> is left alone.</span>
+          } @else {
+            <span class="o-hint">{{ osHint() }} Already installed? Skip it.</span>
+          }
         </div>
         <div class="add-step">
           <span class="eyebrow small">2 · join this account</span>
@@ -127,11 +134,11 @@ export function normalizeCode(raw: string): string {
           </div>
         </div>
         <div class="add-step">
-          <span class="eyebrow small">4 · start its node, now and at every login</span>
+          <span class="eyebrow small">4 · {{ from() === 'source' ? 'start its node (rerun it after a rebuild)' : 'start its node, now and at every login' }}</span>
           <div class="cmd-well mono" data-testid="up-command">
             <span class="faint">{{ prompt() }}</span>
-            <span class="grow cmd-text">{{ upCmd }}</span>
-            <kj-button kjVariant="ghost" kjAriaLabel="Copy the start command" (click)="copy(upCmd, 'up')">{{ copied() === 'up' ? 'Copied' : 'Copy' }}</kj-button>
+            <span class="grow cmd-text">{{ upCmd() }}</span>
+            <kj-button kjVariant="ghost" kjAriaLabel="Copy the start command" (click)="copy(upCmd(), 'up')">{{ copied() === 'up' ? 'Copied' : 'Copy' }}</kj-button>
           </div>
         </div>
         <div class="add-step" role="status" aria-label="Connection">
@@ -140,7 +147,7 @@ export function normalizeCode(raw: string): string {
             @case ("checking") { <div class="pair-wait"><orr-dot state="running" pulse />Approving the code…</div> }
             @case ("waiting") {
               <div class="pair-wait"><orr-dot state="running" pulse /><span><b class="w500">{{ pairedName() }}</b> is paired. Waiting for it to come online…</span></div>
-              <p class="o-hint pair-help"><b>Not coming online?</b> Run <code>{{ upCmd }}</code> on it (step 4); <code>orrery node status</code> says whether its node runs, and <code>~/.orrery/node/node.log</code> why it stopped. It dials <code>{{ relayShown() }}</code> out: a proxy or a firewall that blocks it keeps it offline.</p>
+              <p class="o-hint pair-help"><b>Not coming online?</b> Run <code>{{ upCmd() }}</code> on it (step 4); <code>orrery node status</code> says whether its node runs, and <code>~/.orrery/node/node.log</code> why it stopped. It dials <code>{{ relayShown() }}</code> out: a proxy or a firewall that blocks it keeps it offline.</p>
             }
             @case ("done") {
               <div class="pair-done">
@@ -268,9 +275,16 @@ export class AddMachinePage {
   /** The relay `/me` names (nodes dial it), else this origin. */
   protected readonly relayShown = computed(() => this.store.relayUrl() ?? (typeof location === "undefined" ? "relay.example.dev" : location.origin));
   /** This app serves the API, so its origin is the cloud the node talks to. */
-  protected readonly joinCmd = computed(() => joinCommand(this.relayShown(), typeof location === "undefined" ? null : location.origin));
-  protected readonly installCmd = computed(() => installCommand(this.os()));
-  protected readonly upCmd = NODE_UP_COMMAND;
+  protected readonly joinCmd = computed(() => joinCommand(this.relayShown(), typeof location === "undefined" ? null : location.origin, this.os(), this.from()));
+  /** A Cloud on this computer has no release: it offers a build of the checkout, and opens on it. */
+  protected readonly localCloud = typeof location !== "undefined" && isLocalCloud(location.hostname);
+  protected readonly fromOptions: SegOption[] = [
+    { value: "source", label: "From this checkout" },
+    { value: "release", label: "From a release" },
+  ];
+  protected readonly from = signal<InstallFrom>(this.localCloud ? "source" : "release");
+  protected readonly installCmd = computed(() => installCommand(this.os(), this.from()));
+  protected readonly upCmd = computed(() => upCommand(this.os(), this.from()));
   protected readonly prompt = computed(() => (this.os() === "windows" ? "PS>" : "$"));
   private readonly pairedMachine = computed(() => this.store.machines().find((m) => m.id === this.pairedId()));
   protected readonly pairedName = computed(() => this.pairedMachine()?.name ?? this.pairInfo()?.name ?? "The machine");
