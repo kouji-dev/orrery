@@ -50,8 +50,9 @@ What every part keeps. Changing one takes a decision that names it.
 
 1. **Nodes dial out.** A machine never opens an inbound port to be reachable.
 2. **Secrets are never readable by the relay.** The control plane stores them encrypted and hands them
-   only to the user's own nodes. On a machine the user configures by hand, they stay on that machine.
-   (Reworded by [decision 0007](decisions/0007-providers-configured-centrally.md).)
+   only to the user's own nodes. A key leaves a machine only when the person confirms it.
+   (Reworded by [decision 0007](decisions/0007-providers-configured-centrally.md), then
+   [0012](decisions/0012-config-syncs-both-ways.md).)
 3. **Consent is answered by a person, once.** A prompt reaches every client attached to the session.
    The first valid answer wins, and every client sees it settled (harness decision 0041).
 4. **Paying never changes the runtime.** An instance is priced, not a feature ([decision 0005](decisions/0005-instances-and-pricing.md)).
@@ -75,6 +76,7 @@ What every part keeps. Changing one takes a decision that names it.
 | [0009](decisions/0009-session-limits.md) | Session limits, automatic diagnosis and isolation on an instance | accepted |
 | [0010](decisions/0010-one-design-system-library.md) | One design system, shipped as `@orrery/styles` + `@orrery/ui`, used by every front end | accepted |
 | [0011](decisions/0011-agent-mode-is-the-harness.md) | Agent mode is the Orrery Harness (chat, any machine); IDE mode is any CLI on a worktree; both call their items sessions | accepted |
+| [0012](decisions/0012-config-syncs-both-ways.md) | A joined machine's configuration syncs with Cloud both ways; conflicts asked per key | accepted |
 
 ## 6 · Open questions
 

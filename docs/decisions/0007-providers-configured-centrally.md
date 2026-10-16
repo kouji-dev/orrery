@@ -1,6 +1,6 @@
 # 0007 · Providers are configured in Orrery Cloud and delivered to the user's nodes
 
-**Status.** accepted, settled with the user on 2026-10-12
+**Status.** accepted, settled with the user on 2026-10-12; §4 superseded for joined machines by [0012](0012-config-syncs-both-ways.md)
 **Date.** 2026-10-12
 **Amends.** `vision.md` §4 invariant 2 (reworded) and decision [0001](0001-one-runtime-many-machines.md)
 §3 (the control plane "never holds provider keys").
