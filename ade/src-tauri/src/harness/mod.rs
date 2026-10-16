@@ -286,6 +286,10 @@ fn node_up(workspace: Option<&str>) -> Result<(), String> {
     let mut cmd = crate::core::proc::cmd(&bin);
     if let Some(ws) = workspace.filter(|w| !w.is_empty()) {
         cmd.args(["--workspace", ws]);
+    } else if let Some(home) = harness_home() {
+        // No repository named (Agent mode waking the node): it runs in the person's
+        // home, never in whatever folder the ADE itself was started from.
+        cmd.current_dir(home);
     }
     if let Some(home) = std::env::var_os("ORRERY_HARNESS_HOME").filter(|v| !v.is_empty()) {
         cmd.env("HOME", &home).env("USERPROFILE", &home);
