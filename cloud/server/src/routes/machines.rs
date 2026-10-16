@@ -43,7 +43,17 @@ const MACHINE_COLS: &str = "m.id, m.name, m.kind, m.os, m.size, m.node_version, 
     (SELECT COUNT(*) FROM machine_sessions s WHERE s.machine_id = m.id AND s.state IN ('running','waiting')),
     (SELECT COUNT(*) FROM machine_sessions s WHERE s.machine_id = m.id AND s.needs_you = 1),
     i.id, i.state, i.provider_cents + i.fee_cents, i.currency, i.region,
-    m.extensions, m.uptime_s, m.latency_ms, m.location, m.restart_requested_at, m.overrides";
+    m.extensions, m.uptime_s, m.latency_ms, m.location, m.restart_requested_at, m.overrides,
+    CASE WHEN EXISTS (SELECT 1 FROM machine_local_changes lc WHERE lc.machine_id = m.id
+                        AND lc.key = 'providers.default' AND (lc.answer IS NULL OR lc.answer = 'upload'))
+      THEN (SELECT CASE WHEN lc.kind = 'removed' THEN NULL ELSE lc.shown END FROM machine_local_changes lc
+            WHERE lc.machine_id = m.id AND lc.key = 'providers.default')
+      ELSE COALESCE(
+        (SELECT json_extract(k.value, '$') FROM config_keys k WHERE k.account_id = m.account_id
+           AND k.layer = m.id AND k.key = 'providers.default'),
+        (SELECT json_extract(k.value, '$') FROM config_keys k WHERE k.account_id = m.account_id
+           AND k.layer = 'user' AND k.key = 'providers.default'))
+    END";
 
 fn machine_json(r: &rusqlite::Row<'_>, now: i64) -> rusqlite::Result<Value> {
     let repos: String = r.get(6)?;
@@ -93,6 +103,9 @@ fn machine_json(r: &rusqlite::Row<'_>, now: i64) -> rusqlite::Result<Value> {
         "restart_requested_at": r.get::<_, Option<i64>>(22)?,
         // Delivered keys its own `config.toml` keeps over the cloud's.
         "overrides": serde_json::from_str::<Value>(&r.get::<_, String>(23)?).unwrap_or(json!([])),
+        // The provider sessions on it use (`providers.default`): its own
+        // value while a local change to it waits, else Cloud's; null: none.
+        "provider": r.get::<_, Option<String>>(24)?.filter(|p| !p.is_empty()),
     }))
 }
 
@@ -428,6 +441,10 @@ pub struct Heartbeat {
     /// cloud's (platform decision 0007 §4), by dotted name, never a value;
     /// absent (an older node) leaves the last report.
     overrides: Option<Vec<String>>,
+    /// The machine's local changes to its user layer (platform decision
+    /// 0012, plan 11): replaces the last report; absent (an older node)
+    /// leaves it.
+    local_changes: Option<Vec<super::changes::LocalChange>>,
 }
 
 /// How many overridden keys a heartbeat may name.
@@ -467,6 +484,9 @@ pub async fn heartbeat(
     short("location", &b.location, 64)?;
     let extensions = extensions_json(&b.extensions)?;
     let overrides = overrides_json(&b.overrides)?;
+    if let Some(list) = &b.local_changes {
+        super::changes::validate(list)?;
+    }
     for s in &b.sessions {
         short("sessions[].branch", &s.branch, 255)?;
         short("sessions[].model", &s.model, 128)?;
@@ -494,7 +514,7 @@ pub async fn heartbeat(
         }
     }
     let now = state.now();
-    state
+    let (out, hinted) = state
         .db
         .call(move |c| {
             let tx = c.transaction()?;
@@ -568,13 +588,26 @@ pub async fn heartbeat(
                 tx.execute("UPDATE instances SET state = 'ready' WHERE id = ?1", [&inst])?;
                 super::instances::add_step(&tx, &inst, "ready", "the node is online", now)?;
             }
+            let answered = match &b.local_changes {
+                Some(list) => super::changes::store(&tx, &node.account_id, &node.machine_id, list, now)?,
+                None => false,
+            };
             let row = machine_query(&tx, now, &node.account_id, Some(&node.machine_id))?.pop();
             tx.commit()?;
             let presence = row.as_ref().map(|m| m["presence"].clone()).unwrap_or(Value::Null);
-            Ok(Json(json!({ "presence": presence, "next_heartbeat_in": HEARTBEAT_STALE / 3,
-                            "pending_commands": pending })))
+            Ok((
+                Json(json!({ "presence": presence, "next_heartbeat_in": HEARTBEAT_STALE / 3,
+                             "pending_commands": pending })),
+                answered.then_some((node.account_id, node.machine_id)),
+            ))
         })
-        .await
+        .await?;
+    // A flow's change was answered Sync to Cloud on its own: the node is
+    // told to fetch its answers now.
+    if let Some((account, machine)) = hinted {
+        super::config::hint_config(&state, account, Some(machine)).await;
+    }
+    Ok(out)
 }
 
 /// How long a sign-in challenge (`GET /node/auth/challenge`) stays usable.

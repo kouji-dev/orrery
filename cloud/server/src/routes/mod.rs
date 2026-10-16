@@ -7,6 +7,7 @@ use crate::AppState;
 
 pub mod account;
 pub mod billing;
+pub mod changes;
 pub mod commands;
 pub mod config;
 pub mod instances;
@@ -86,6 +87,8 @@ pub fn router(state: AppState) -> Router {
             "/machines/:id/config",
             get(config::machine_get).put(config::machine_put),
         )
+        .route("/machines/:id/changes", get(changes::list))
+        .route("/machines/:id/changes/resolve", post(changes::resolve))
         .route(
             "/machines/:id/config/keys/:key",
             delete(config::machine_delete),
@@ -104,6 +107,7 @@ pub fn router(state: AppState) -> Router {
         .route("/node/register", post(machines::register))
         .route("/node/heartbeat", post(machines::heartbeat))
         .route("/node/config", get(config::node_config))
+        .route("/node/config/upload", post(changes::upload))
         .route("/node/notify", post(push::node_notify))
         // instances and billing
         .route("/instances/sizes", get(instances::sizes))

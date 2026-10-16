@@ -844,8 +844,11 @@ async fn config_batch_is_atomic() {
     )
     .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    assert_eq!(r.body["keys"].as_array().unwrap().len(), 2);
-    assert_eq!(r.body["keys"][1]["secret"], true);
+    // The two, and `providers.default`: the first provider saved (decision 0012 §6).
+    assert_eq!(r.body["keys"].as_array().unwrap().len(), 3, "{}", r.text);
+    assert_eq!(r.body["keys"][1]["key"], "providers.default");
+    assert_eq!(r.body["keys"][1]["value"], "openai");
+    assert_eq!(r.body["keys"][2]["secret"], true);
 
     // Delete and set in one save.
     let r = put(
@@ -862,7 +865,14 @@ async fn config_batch_is_atomic() {
         .iter()
         .map(|k| k["key"].as_str().unwrap())
         .collect();
-    assert_eq!(keys, vec!["extensions.git", "providers.openai.apiKey"]);
+    assert_eq!(
+        keys,
+        vec![
+            "extensions.git",
+            "providers.default",
+            "providers.openai.apiKey"
+        ]
+    );
     let r = put(&app, "/api/v1/config", Some(&web), json!({ "keys": [] })).await;
     assert_eq!(r.body["error"], "empty_batch");
 }
@@ -2036,7 +2046,10 @@ async fn a_heartbeat_names_the_delivered_keys_the_machine_overrides() {
     let (node, mid) = pair_node(&app, &web, "VECTORGP66").await;
     let path = format!("/api/v1/machines/{mid}");
     heartbeat(&app, &node, json!({ "sessions": [] })).await;
-    assert_eq!(get(&app, &path, Some(&web)).await.body["overrides"], json!([]));
+    assert_eq!(
+        get(&app, &path, Some(&web)).await.body["overrides"],
+        json!([])
+    );
 
     heartbeat(
         &app,
@@ -2051,14 +2064,26 @@ async fn a_heartbeat_names_the_delivered_keys_the_machine_overrides() {
         "{m}"
     );
     let list = get(&app, "/api/v1/machines", Some(&web)).await.body;
-    assert_eq!(list["machines"][0]["overrides"][0], "providers.default", "{list}");
+    assert_eq!(
+        list["machines"][0]["overrides"][0], "providers.default",
+        "{list}"
+    );
 
     // An older node says nothing about it: the last report stays.
     heartbeat(&app, &node, json!({ "sessions": [] })).await;
-    assert_eq!(get(&app, &path, Some(&web)).await.body["overrides"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        get(&app, &path, Some(&web)).await.body["overrides"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
     // Taken out on the machine: cleared.
     heartbeat(&app, &node, json!({ "sessions": [], "overrides": [] })).await;
-    assert_eq!(get(&app, &path, Some(&web)).await.body["overrides"], json!([]));
+    assert_eq!(
+        get(&app, &path, Some(&web)).await.body["overrides"],
+        json!([])
+    );
 
     let r = post(
         &app,
@@ -2997,4 +3022,508 @@ async fn drain_finishes_in_flight_refuses_new_and_exits_zero() {
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     };
     assert!(exit.success(), "exit 0 after a clean drain: {exit:?}");
+}
+
+// ---------------------------------------------------------------- plan 11: local changes
+
+fn config_hints(app: &TestApp) -> Vec<(String, String)> {
+    app.hint.sent.lock().unwrap().clone()
+}
+
+async fn node_config_json(app: &TestApp, node: &str) -> Resp {
+    let auth = format!("Bearer {node}");
+    send(
+        app,
+        Method::GET,
+        "/api/v1/node/config",
+        &[
+            ("authorization", auth.as_str()),
+            ("accept", "application/json, application/toml;q=0.5"),
+        ],
+        None,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn local_changes_are_listed_against_clouds_value_with_secrets_masked() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "lc@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "VECTORGP66").await;
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "keys": [
+            { "key": "providers.anthropic.apiKey", "value": "sk-ant-cloud-secret-9999" },
+            { "key": "providers.default", "value": "anthropic" },
+        ] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+
+    // The first report after pairing is the join's.
+    heartbeat(
+        &app,
+        &node,
+        json!({ "sessions": [], "overrides": ["providers.default"], "local_changes": [
+            { "key": "providers.default", "kind": "changed", "shown": "ollama", "secret": false, "origin": "hand" },
+            { "key": "providers.anthropic.apiKey", "kind": "changed", "shown": "••••1234", "secret": true, "origin": "hand" },
+            { "key": "providers.ollama.model", "kind": "added", "shown": "qwen3", "secret": false, "origin": "hand" },
+        ] }),
+    )
+    .await;
+    let path = format!("/api/v1/machines/{mid}/changes");
+    let r = get(&app, &path, Some(&web)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(r.body["machine_id"], mid.as_str());
+    let ch = r.body["changes"].as_array().unwrap();
+    assert_eq!(ch.len(), 3, "{}", r.text);
+    let by = |k: &str| ch.iter().find(|c| c["key"] == k).unwrap().clone();
+    let key = by("providers.anthropic.apiKey");
+    assert_eq!(key["shown"], "••••1234");
+    assert_eq!(key["cloud"], "••••9999", "Cloud's secret, masked");
+    assert_eq!(key["origin"], "join");
+    assert!(key["seen_at"].is_i64());
+    assert_eq!(by("providers.default")["cloud"], "anthropic", "a conflict");
+    assert_eq!(
+        by("providers.ollama.model")["cloud"],
+        Value::Null,
+        "an import"
+    );
+    assert!(
+        !r.text.contains("sk-ant-cloud"),
+        "never the secret: {}",
+        r.text
+    );
+    // The machine's provider in effect: its own while the change waits.
+    let m = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web))
+        .await
+        .body;
+    assert_eq!(m["provider"], "ollama", "{m}");
+    assert_eq!(
+        m["overrides"],
+        json!(["providers.default"]),
+        "overrides kept"
+    );
+
+    // A later report: unchanged entries keep their origin, a new one is a hand edit.
+    heartbeat(
+        &app,
+        &node,
+        json!({ "sessions": [], "local_changes": [
+            { "key": "providers.default", "kind": "changed", "shown": "ollama", "secret": false, "origin": "hand" },
+            { "key": "agents.default.model", "kind": "added", "shown": "qwen3", "secret": false },
+        ] }),
+    )
+    .await;
+    let ch = get(&app, &path, Some(&web)).await.body["changes"].clone();
+    assert_eq!(
+        ch.as_array().unwrap().len(),
+        2,
+        "the report replaces the set: {ch}"
+    );
+    assert_eq!(ch[0]["key"], "agents.default.model");
+    assert_eq!(ch[0]["origin"], "hand");
+    assert_eq!(ch[1]["origin"], "join");
+
+    // An older node, without the field, leaves the set.
+    heartbeat(&app, &node, json!({ "sessions": [] })).await;
+    assert_eq!(
+        get(&app, &path, Some(&web)).await.body["changes"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn a_heartbeat_refuses_a_secret_in_clear_and_bad_entries() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "lcb@example.com").await;
+    let (node, _) = pair_node(&app, &web, "pc").await;
+    for (entry, says) in [
+        (
+            json!({ "key": "providers.openai.apiKey", "kind": "added", "shown": "sk-live-abcdef", "secret": false }),
+            "secret",
+        ),
+        (
+            json!({ "key": "providers.openai.apiKey", "kind": "added", "shown": "sk-live-abcdef", "secret": true }),
+            "never the value",
+        ),
+        (
+            json!({ "key": "providers.x.model", "kind": "moved", "shown": "a" }),
+            "kind",
+        ),
+        (
+            json!({ "key": "providers.x.model", "kind": "added", "shown": "a", "origin": "join" }),
+            "origin",
+        ),
+        (
+            json!({ "key": "node.sessions", "kind": "added", "shown": "a" }),
+            "cannot be synced",
+        ),
+        (
+            json!({ "key": "notify.done", "kind": "added", "shown": "true" }),
+            "Cloud setting",
+        ),
+    ] {
+        let r = post(
+            &app,
+            "/api/v1/node/heartbeat",
+            Some(&node),
+            json!({ "sessions": [], "local_changes": [entry] }),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+        assert!(r.text.contains(says), "{says}: {}", r.text);
+        assert!(!r.text.contains("sk-live"), "{}", r.text);
+    }
+}
+
+#[tokio::test]
+async fn an_answer_is_stored_hinted_without_values_and_served_to_the_node() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "lca@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "pc").await;
+    let (other, _) = pair_node(&app, &web, "other").await;
+    heartbeat(
+        &app,
+        &node,
+        json!({ "sessions": [], "local_changes": [
+            { "key": "providers.default", "kind": "added", "shown": "ollama", "secret": false },
+            { "key": "providers.openai.apiKey", "kind": "added", "shown": "••••cdef", "secret": true },
+            { "key": "providers.openai.model", "kind": "added", "shown": "gpt-5", "secret": false },
+        ] }),
+    )
+    .await;
+    let path = format!("/api/v1/machines/{mid}/changes/resolve");
+
+    // People only: a node token is refused, another account sees no machine.
+    let r = post(
+        &app,
+        &path,
+        Some(&node),
+        json!({ "upload": ["providers.default"] }),
+    )
+    .await;
+    assert!(r.status.is_client_error(), "{}", r.text);
+    let stranger = sign_in(&app, "stranger@example.com").await;
+    let r = post(
+        &app,
+        &path,
+        Some(&stranger),
+        json!({ "upload": ["providers.default"] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text);
+    let list = format!("/api/v1/machines/{mid}/changes");
+    let r = get(&app, &list, Some(&stranger)).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.text);
+    let r = get(&app, &list, Some(&other)).await;
+    assert!(r.status.is_client_error(), "a node token: {}", r.text);
+
+    for (body, code) in [
+        (json!({}), "empty_answer"),
+        (
+            json!({ "upload": ["providers.default"], "use_cloud": ["providers.default"] }),
+            "two_answers",
+        ),
+        (
+            json!({ "upload": ["providers.default"], "scope": "galaxy" }),
+            "bad_scope",
+        ),
+        (
+            json!({ "upload": ["providers.nope.model"] }),
+            "no_such_change",
+        ),
+    ] {
+        let r = post(&app, &path, Some(&web), body).await;
+        assert!(r.status.is_client_error(), "{}", r.text);
+        assert!(r.text.contains(code), "{code}: {}", r.text);
+    }
+
+    let before = config_hints(&app).len();
+    let r = post(
+        &app,
+        &path,
+        Some(&web),
+        json!({ "upload": ["providers.openai.apiKey", "providers.openai.model"], "use_cloud": ["providers.default"] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(
+        r.body["changes"],
+        json!([]),
+        "nothing left waiting: {}",
+        r.text
+    );
+    let sent = config_hints(&app);
+    assert_eq!(
+        sent[before..],
+        [(mid.clone(), "config".to_string())],
+        "one hint, a word only"
+    );
+
+    // The node reads its answers; an older node still gets TOML.
+    let r = node_config_json(&app, &node).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(
+        r.body["answers"],
+        json!({ "upload": ["providers.openai.apiKey", "providers.openai.model"], "use_cloud": ["providers.default"] })
+    );
+    assert!(r.body["config"].is_string(), "{}", r.text);
+    let r = get(&app, "/api/v1/node/config", Some(&node)).await;
+    assert!(
+        !r.text.trim_start().starts_with('{'),
+        "TOML for an older node: {}",
+        r.text
+    );
+    // The other machine has no answers.
+    let r = node_config_json(&app, &other).await;
+    assert_eq!(r.body["answers"], json!({ "upload": [], "use_cloud": [] }));
+}
+
+#[tokio::test]
+async fn an_upload_seals_secrets_writes_the_layer_clears_the_change_and_hints_every_node() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "lcu@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "pc").await;
+    let (other, other_mid) = pair_node(&app, &web, "other").await;
+    heartbeat(
+        &app,
+        &node,
+        json!({ "sessions": [], "local_changes": [
+            { "key": "providers.openai.apiKey", "kind": "added", "shown": "••••cdef", "secret": true },
+            { "key": "providers.openai.model", "kind": "added", "shown": "gpt-5", "secret": false },
+            { "key": "agents.default.model", "kind": "added", "shown": "gpt-5", "secret": false },
+        ] }),
+    )
+    .await;
+    let upload = "/api/v1/node/config/upload";
+
+    // Not answered yet: refused, nothing written.
+    let r = post(
+        &app,
+        upload,
+        Some(&node),
+        json!({ "keys": { "providers.openai.apiKey": "sk-live-abcdef" } }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
+    assert!(r.text.contains("not_answered"), "{}", r.text);
+
+    let resolve = format!("/api/v1/machines/{mid}/changes/resolve");
+    let r = post(
+        &app,
+        &resolve,
+        Some(&web),
+        json!({ "upload": ["providers.openai.apiKey", "providers.openai.model"] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = post(
+        &app,
+        &resolve,
+        Some(&web),
+        json!({ "upload": ["agents.default.model"], "scope": "machine" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+
+    // People cannot upload; another machine cannot upload this one's answers.
+    let body = json!({ "keys": { "providers.openai.apiKey": "sk-live-0123456789abcdef", "providers.openai.model": "gpt-5" } });
+    let r = post(&app, upload, Some(&web), body.clone()).await;
+    assert!(r.status.is_client_error(), "{}", r.text);
+    let r = post(&app, upload, Some(&other), body.clone()).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
+
+    let before = config_hints(&app).len();
+    let r = post(&app, upload, Some(&node), body).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let sent = config_hints(&app)[before..].to_vec();
+    assert_eq!(sent.len(), 2, "every machine of the account: {sent:?}");
+    assert!(sent.iter().all(|(_, w)| w == "config"));
+
+    // The account layer holds it, the secret sealed and masked; the first
+    // provider became the default.
+    let cfg = get(&app, "/api/v1/config", Some(&web)).await;
+    assert!(!cfg.text.contains("sk-live"), "{}", cfg.text);
+    let keys = cfg.body["keys"].as_array().unwrap();
+    let k = |n: &str| keys.iter().find(|k| k["key"] == n).cloned().unwrap();
+    assert_eq!(k("providers.openai.apiKey")["masked"], "••••cdef");
+    assert_eq!(k("providers.openai.apiKey")["secret"], true);
+    assert_eq!(k("providers.openai.model")["value"], "gpt-5");
+    assert_eq!(k("providers.default")["value"], "openai");
+    // The other node gets it, decrypted, on its own channel.
+    let r = node_config_json(&app, &other).await;
+    assert!(
+        r.body["config"]
+            .as_str()
+            .unwrap()
+            .contains("sk-live-0123456789abcdef"),
+        "{}",
+        r.text
+    );
+    assert_eq!(r.body["secrets"], json!(["providers.openai.apiKey"]));
+    let m = get(&app, &format!("/api/v1/machines/{other_mid}"), Some(&web))
+        .await
+        .body;
+    assert_eq!(m["provider"], "openai", "{m}");
+
+    // Cleared: the uploaded keys wait no more; the machine-only one is still answered.
+    let r = node_config_json(&app, &node).await;
+    assert_eq!(
+        r.body["answers"],
+        json!({ "upload": ["agents.default.model"], "use_cloud": [] })
+    );
+    let r = post(
+        &app,
+        upload,
+        Some(&node),
+        json!({ "keys": { "agents.default.model": "gpt-5" } }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let ml = get(&app, &format!("/api/v1/machines/{mid}/config"), Some(&web)).await;
+    assert_eq!(
+        ml.body["keys"][0]["key"], "agents.default.model",
+        "{}",
+        ml.text
+    );
+    let user = get(&app, "/api/v1/config", Some(&web)).await.body;
+    assert!(
+        user["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|k| k["key"] != "agents.default.model"),
+        "machine only: {user}"
+    );
+
+    // Audited, key names only.
+    let d = get(&app, "/api/v1/config/deliveries", Some(&web)).await;
+    assert!(!d.text.contains("sk-live"), "{}", d.text);
+    let up = d.body["uploads"].as_array().unwrap();
+    assert_eq!(up.len(), 2, "{}", d.text);
+    assert!(
+        up.iter()
+            .any(|u| u["secret_keys"] == json!(["providers.openai.apiKey"])
+                && u["layers"] == json!(["account"]))
+    );
+    assert!(up.iter().any(|u| u["layers"] == json!(["machine"])));
+}
+
+#[tokio::test]
+async fn a_flows_change_is_answered_sync_to_cloud_on_its_own() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "lcf@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "pc").await;
+    heartbeat(&app, &node, json!({ "sessions": [], "local_changes": [] })).await;
+    let before = config_hints(&app).len();
+    heartbeat(
+        &app,
+        &node,
+        json!({ "sessions": [], "local_changes": [
+            { "key": "providers.gemini.model", "kind": "added", "shown": "gemini-3", "secret": false, "origin": "flow" },
+            { "key": "providers.default", "kind": "added", "shown": "gemini", "secret": false, "origin": "hand" },
+        ] }),
+    )
+    .await;
+    assert_eq!(
+        config_hints(&app)[before..],
+        [(mid.clone(), "config".to_string())]
+    );
+    let ch = get(&app, &format!("/api/v1/machines/{mid}/changes"), Some(&web))
+        .await
+        .body;
+    assert_eq!(
+        ch["changes"].as_array().unwrap().len(),
+        1,
+        "only the hand edit waits: {ch}"
+    );
+    assert_eq!(ch["changes"][0]["origin"], "hand");
+    let r = node_config_json(&app, &node).await;
+    assert_eq!(
+        r.body["answers"]["upload"],
+        json!(["providers.gemini.model"])
+    );
+    // A key removed on the machine, uploaded as null, leaves Cloud too.
+    put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "providers.gemini.model", "value": "old" }),
+    )
+    .await;
+    let r = post(
+        &app,
+        "/api/v1/node/config/upload",
+        Some(&node),
+        json!({ "keys": { "providers.gemini.model": null } }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let keys = get(&app, "/api/v1/config", Some(&web)).await.body["keys"].clone();
+    assert!(
+        keys.as_array()
+            .unwrap()
+            .iter()
+            .all(|k| k["key"] != "providers.gemini.model"),
+        "{keys}"
+    );
+}
+
+#[tokio::test]
+async fn the_first_saved_provider_becomes_the_default() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "fp@example.com").await;
+    let (_node, mid) = pair_node(&app, &web, "pc").await;
+    let machine = format!("/api/v1/machines/{mid}");
+    assert_eq!(
+        get(&app, &machine, Some(&web)).await.body["provider"],
+        Value::Null
+    );
+    put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "providers.anthropic.apiKey", "value": "sk-ant-1234" }),
+    )
+    .await;
+    let default_of = |b: &Value| {
+        b["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|k| k["key"] == "providers.default")
+            .map(|k| k["value"].clone())
+    };
+    let b = get(&app, "/api/v1/config", Some(&web)).await.body;
+    assert_eq!(default_of(&b), Some(json!("anthropic")));
+    // A second provider does not take it over.
+    put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "key": "providers.openai.model", "value": "gpt-5" }),
+    )
+    .await;
+    let b = get(&app, "/api/v1/config", Some(&web)).await.body;
+    assert_eq!(default_of(&b), Some(json!("anthropic")));
+    assert_eq!(
+        get(&app, &machine, Some(&web)).await.body["provider"],
+        "anthropic"
+    );
+    // Deleting it on purpose, in the same batch as a provider save, is respected.
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        json!({ "keys": [{ "key": "providers.openai.model", "value": "gpt-5.1" }], "delete": ["providers.default"] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    assert_eq!(default_of(&r.body), None);
 }

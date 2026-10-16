@@ -49,6 +49,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
         "0011_machine_overrides",
         include_str!("../migrations/0011_machine_overrides.sql"),
     ),
+    (
+        "0012_local_changes",
+        include_str!("../migrations/0012_local_changes.sql"),
+    ),
 ];
 
 #[derive(Clone)]

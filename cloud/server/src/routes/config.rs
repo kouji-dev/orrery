@@ -8,8 +8,8 @@
 
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::{StatusCode, header};
-use axum::response::IntoResponse;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -163,7 +163,7 @@ pub fn is_secret_name(key: &str) -> bool {
     SECRET_NAMES.contains(&last.as_str())
 }
 
-fn json_to_toml(v: &Value) -> ApiResult<toml::Value> {
+pub(crate) fn json_to_toml(v: &Value) -> ApiResult<toml::Value> {
     Ok(match v {
         Value::Null => {
             return Err(ApiError::bad_request(
@@ -211,17 +211,21 @@ fn insert_path(root: &mut toml::Table, key: &str, value: toml::Value) {
     }
 }
 
-struct Row {
-    key: String,
-    value: Option<String>,
-    secret: bool,
+pub(crate) struct Row {
+    pub(crate) key: String,
+    pub(crate) value: Option<String>,
+    pub(crate) secret: bool,
     ciphertext: Option<Vec<u8>>,
     nonce: Option<Vec<u8>>,
-    hint: Option<String>,
+    pub(crate) hint: Option<String>,
     updated_at: i64,
 }
 
-fn load_layer(conn: &Connection, account_id: &str, layer: &str) -> rusqlite::Result<Vec<Row>> {
+pub(crate) fn load_layer(
+    conn: &Connection,
+    account_id: &str,
+    layer: &str,
+) -> rusqlite::Result<Vec<Row>> {
     let mut st = conn.prepare(
         "SELECT key, value, secret, ciphertext, nonce, hint, updated_at FROM config_keys
          WHERE account_id = ?1 AND layer = ?2 ORDER BY key",
@@ -310,7 +314,11 @@ pub(crate) fn dek(
         .map_err(|e| ApiError::internal(e.to_string()))
 }
 
-fn ensure_machine(conn: &Connection, account_id: &str, machine_id: &str) -> ApiResult<()> {
+pub(crate) fn ensure_machine(
+    conn: &Connection,
+    account_id: &str,
+    machine_id: &str,
+) -> ApiResult<()> {
     let ok: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM machines WHERE id = ?1 AND account_id = ?2)",
         params![machine_id, account_id],
@@ -369,9 +377,9 @@ pub async fn machine_get(
 
 #[derive(Deserialize)]
 pub struct PutKey {
-    key: String,
-    value: Value,
-    secret: Option<bool>,
+    pub(crate) key: String,
+    pub(crate) value: Value,
+    pub(crate) secret: Option<bool>,
 }
 
 /// `PUT /config` takes one key, or a batch saved all at once: if any key is
@@ -388,7 +396,7 @@ pub enum PutBody {
 }
 
 /// Name the key in a refusal from inside a batch.
-fn about(key: &str, e: ApiError) -> ApiError {
+pub(crate) fn about(key: &str, e: ApiError) -> ApiError {
     if e.message.contains(&format!("`{key}`")) {
         e
     } else {
@@ -440,6 +448,8 @@ async fn put_keys(
             for b in &keys {
                 put_one(&tx, &vault, &account_id, &layer, b, now).map_err(|e| about(&b.key, e))?;
             }
+            let written: Vec<&str> = keys.iter().map(|k| k.key.as_str()).collect();
+            first_provider_is_default(&tx, &vault, &account_id, &layer, &written, &delete, now)?;
             // Dropping `tx` on any error above rolls every key back.
             tx.commit()?;
             Ok(keys.len() + delete.len())
@@ -447,7 +457,53 @@ async fn put_keys(
         .await
 }
 
-fn put_one(
+/// The key that names the provider sessions use.
+pub const DEFAULT_PROVIDER: &str = "providers.default";
+
+/// Platform decision 0012 §6: the first provider saved becomes the one
+/// sessions use. When `written` saves a provider's key
+/// (`providers.<name>.…`) and neither the user layer nor, for a machine
+/// layer, that machine's layer sets `providers.default`, it is set to that
+/// provider's name, in `layer`. A batch that writes or deletes
+/// `providers.default` itself is left as it is.
+pub(crate) fn first_provider_is_default(
+    tx: &Connection,
+    vault: &Vault,
+    account_id: &str,
+    layer: &str,
+    written: &[&str],
+    deleted: &[String],
+    now: i64,
+) -> ApiResult<()> {
+    if written.contains(&DEFAULT_PROVIDER) || deleted.iter().any(|d| d == DEFAULT_PROVIDER) {
+        return Ok(());
+    }
+    let Some(name) = written.iter().find_map(|k| {
+        let mut parts = k.split('.');
+        match (parts.next(), parts.next(), parts.next()) {
+            (Some("providers"), Some(name), Some(_)) if name != "default" => Some(name),
+            _ => None,
+        }
+    }) else {
+        return Ok(());
+    };
+    let set: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM config_keys WHERE account_id = ?1 AND key = ?2 AND layer IN (?3, ?4))",
+        params![account_id, DEFAULT_PROVIDER, USER_LAYER, layer],
+        |r| r.get(0),
+    )?;
+    if set {
+        return Ok(());
+    }
+    let key = PutKey {
+        key: DEFAULT_PROVIDER.into(),
+        value: Value::String((*name).to_string()),
+        secret: Some(false),
+    };
+    put_one(tx, vault, account_id, layer, &key, now)
+}
+
+pub(crate) fn put_one(
     tx: &Connection,
     vault: &Vault,
     account_id: &str,
@@ -531,7 +587,7 @@ fn machine_layer_refuses(layer: &str, key: &str) -> bool {
 /// refresh: every machine of the account for the user layer, the one
 /// machine for its own. Best effort: a node the hint misses still fetches
 /// on its own.
-async fn hint_config(state: &AppState, account_id: String, machine: Option<String>) {
+pub(crate) async fn hint_config(state: &AppState, account_id: String, machine: Option<String>) {
     let machines = match machine {
         Some(m) => vec![m],
         None => state
@@ -637,20 +693,29 @@ pub async fn deliveries(State(state): State<AppState>, User(p): User) -> ApiResu
                     }))
                 })?
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(rows)
+            let uploads = super::changes::uploads(c, &p.account_id)?;
+            Ok((rows, uploads))
         })
         .await?;
-    Ok(Json(json!({ "deliveries": rows })))
+    let (rows, uploads) = rows;
+    Ok(Json(json!({ "deliveries": rows, "uploads": uploads })))
 }
 
 // ---------------------------------------------------------------- nodes
 
 /// `config.toml` for this node: user layer, then its machine layer on top,
 /// secrets decrypted. Node token only; every call is written to the audit log.
+///
+/// A node that accepts JSON (`Accept: application/json, application/toml;q=0.5`,
+/// plan 11) gets `{config, answers: {upload, use_cloud}, secrets}`: the same
+/// TOML text, the person's answers to its local changes, and which delivered
+/// keys are secrets. Anything else (an older node) gets the TOML alone.
 pub async fn node_config(
     State(state): State<AppState>,
     node: NodeAuth,
-) -> ApiResult<impl IntoResponse> {
+    headers: HeaderMap,
+) -> ApiResult<Response> {
+    let wants_json = super::changes::accepts_json(&headers);
     let now = state.now();
     let vault = state.vault.clone();
     let body = state
@@ -679,21 +744,33 @@ pub async fn node_config(
                 Ok(toml::Value::String(String::from_utf8(plain).map_err(|_| ApiError::internal("secret is not utf-8"))?))
             })?;
             let mut secret_keys: Vec<&str> = rows.iter().filter(|r| r.secret).map(|r| r.key.as_str()).collect();
+            secret_keys.sort_unstable();
             secret_keys.dedup();
+            let answers = super::changes::answers(&tx, &node.machine_id)?;
             tx.execute(
                 "INSERT INTO config_deliveries (id, account_id, machine_id, delivered_at, key_count, secret_keys)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![new_id(), node.account_id, node.machine_id, now, rows.len() as i64, serde_json::to_string(&secret_keys)?],
             )?;
+            let secrets: Vec<String> = secret_keys.iter().map(|k| (*k).to_string()).collect();
             tx.commit()?;
-            Ok(toml)
+            Ok((toml, answers, secrets))
         })
         .await?;
+    let (toml, answers, secrets) = body;
+    if wants_json {
+        return Ok((
+            [(header::CACHE_CONTROL, "no-store")],
+            Json(json!({ "config": toml, "answers": answers, "secrets": secrets })),
+        )
+            .into_response());
+    }
     Ok((
         [
             (header::CONTENT_TYPE, "application/toml; charset=utf-8"),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        body,
-    ))
+        toml,
+    )
+        .into_response())
 }
