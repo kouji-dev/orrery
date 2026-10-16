@@ -104,6 +104,11 @@ export interface Machine {
    * (platform decision 0007 §4), as its node's heartbeat names them: key names, never values.
    */
   overrides?: string[];
+  /**
+   * The provider in effect on the machine, as its node reports it (platform plan 11); `null` when
+   * it has none. Absent from older servers: the layers are read instead.
+   */
+  provider?: string | null;
   /** Only on `GET /machines/:id`. */
   sessions?: SessionSummary[];
 }
@@ -369,4 +374,40 @@ export interface PairToken {
 export interface ApiErrorBody {
   error: string;
   message: string;
+}
+
+/**
+ * A local change (platform decision 0012, plan 11 "Wire"): a user-layer key on a joined machine
+ * whose value is not what Orrery Cloud delivered. Values are shown, never sent: a secret is
+ * `••••` + its last 4.
+ */
+export interface LocalChange {
+  key: string;
+  kind: "added" | "changed" | "removed";
+  /** The machine's value as shown; `null` when it removed the key. */
+  shown: string | null;
+  secret: boolean;
+  /** `join`: found when the machine joined; `hand`: typed into its config.toml; `flow`: a setup flow (answered on its own). */
+  origin: "join" | "hand" | "flow";
+  /** Orrery Cloud's value as shown; `null` when Cloud has none. */
+  cloud: string | null;
+  /** When the node reported it, epoch seconds. */
+  seen_at: number;
+}
+
+/** `GET /machines/:id/changes`, and the answer to a resolve (what is left). */
+export interface MachineChanges {
+  machine_id: string;
+  changes: LocalChange[];
+}
+
+/**
+ * `POST /machines/:id/changes/resolve`: per key, **Sync to Cloud** (`upload`) or **Use Cloud's**
+ * (`use_cloud`); a key in neither stays pending. `scope` `machine` keeps an upload to this
+ * machine's layer ("this machine only").
+ */
+export interface ResolveChanges {
+  upload: string[];
+  use_cloud: string[];
+  scope?: "account" | "machine";
 }

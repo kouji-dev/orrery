@@ -14,6 +14,9 @@ test("toggle an extension → the config.toml diff → save to the machine", asy
   await page.getByRole("button", { name: "Toggle web-search" }).click();
   await expect(page.locator(".ext-row.changed")).toContainText("[extensions.web-search] enabled = true");
   await expect(pending).toContainText("1 change to save");
+  // Said as the node does it (harness decision 0052): an extension loads when its node restarts.
+  await expect(pending).toContainText("an extension turned on or off takes effect when cloud-orrery-1's node restarts");
+  await expect(pending).not.toContainText("next turn");
   // orr-diff (decision 0010): sign column + the TOML, syntax-highlighted on --well
   await expect(pending.locator(".o-diff__line")).toHaveText([" [extensions.web-search]", "−enabled = false", "+enabled = true"]);
 
@@ -38,16 +41,19 @@ test("Agent defaults: provider + model join the pending change and save as confi
   const pending = page.getByRole("complementary", { name: "Pending change" });
   const group = page.getByRole("group", { name: "Agent defaults" });
   await expect(group).toContainText("providers.default");
-  await expect(group).toContainText("Reasoning effort");
+  // Unset: said so, with no model or reasoning row for a provider nobody picked.
+  await expect(group).toContainText("No default provider");
+  await expect(group).not.toContainText("Reasoning effort");
   await expect(pending).toContainText("No unsaved changes");
 
-  await group.getByRole("button", { name: "anthropic" }).click();
+  await group.getByRole("button", { name: "not set" }).click();
   await page.getByRole("option", { name: "openai" }).click();
   await group.getByLabel("Default model").fill("gpt-5.1");
   await expect(group).toContainText("providers.openai.reasoning");
   await group.getByRole("button", { name: "default" }).click();
   await page.getByRole("option", { name: "high" }).click();
   await expect(pending).toContainText("3 changes to save");
+  await expect(pending).toContainText("a default reaches the next new session");
   await expect(pending.locator(".o-diff__line")).toContainText([
     "[providers]",
     '+default = "openai"',

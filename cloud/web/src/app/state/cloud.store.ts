@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, Injector, computed, inject, signal } from "@ang
 import { Router } from "@angular/router";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
-import type { Billing, ConfigLayer, Instance, InstanceSize, Machine, Me, SessionSummary, Sizes, SshKey, Token } from "../api/types";
+import type { Billing, ConfigLayer, Instance, InstanceSize, LocalChange, Machine, Me, SessionSummary, Sizes, SshKey, Token } from "../api/types";
 import { byRepo, instancesLabel, machineView, newestNode, onlineLabel, sessionView } from "../lib/views";
 import { RelayToken } from "./relay-token";
 
@@ -40,6 +40,8 @@ export class CloudStore {
   readonly userConfig = signal<ConfigLayer | null>(null);
   readonly machineConfigs = signal<Record<string, ConfigLayer>>({});
   readonly sshKeys = signal<SshKey[]>([]);
+  /** Each machine's local changes awaiting an answer (platform decision 0012); none for a server without the route. */
+  readonly changes = signal<Record<string, LocalChange[]>>({});
 
   readonly load = signal<Load>("idle");
   readonly error = signal<string | null>(null);
@@ -140,6 +142,7 @@ export class CloudStore {
       }
       this.keep();
       void this.loadMachineConfigs(machines);
+      void this.loadChanges(machines);
     } catch (e) {
       if (this.signedOutBy(e)) return;
       this.error.set(errorText(e));
@@ -218,6 +221,7 @@ export class CloudStore {
       this.syncedAt.set(this.now());
       this.reachable.set(true);
       this.keep();
+      void this.loadChanges(machines);
     } catch (e) {
       if (this.signedOutBy(e)) return;
       this.reachable.set(!(e instanceof ApiError && e.status === 0));
@@ -272,6 +276,29 @@ export class CloudStore {
 
   async refreshTokens(): Promise<void> {
     this.tokens.set(await this.api.tokens());
+  }
+
+  /** One machine's local changes, again (after an answer, or a page that needs them now). */
+  async refreshChanges(id: string): Promise<LocalChange[]> {
+    const list = (await this.api.machineChanges(id)).changes;
+    this.setChanges(id, list);
+    return list;
+  }
+
+  setChanges(id: string, list: LocalChange[]): void {
+    this.changes.update((m) => ({ ...m, [id]: list }));
+  }
+
+  /** Every online machine's local changes; an offline one keeps what it had (its node reports nothing new). */
+  private async loadChanges(machines: readonly Machine[]): Promise<void> {
+    const live = machines.filter((m) => m.presence !== "offline" || !(m.id in this.changes()));
+    const results = await Promise.allSettled(live.map((m) => this.api.machineChanges(m.id)));
+    const next: Record<string, LocalChange[]> = {};
+    for (const m of machines) if (this.changes()[m.id]) next[m.id] = this.changes()[m.id]!;
+    results.forEach((r, i) => {
+      if (r.status === "fulfilled") next[live[i]!.id] = r.value.changes ?? [];
+    });
+    this.changes.set(next);
   }
 
   private async loadMachineConfigs(machines: readonly Machine[]): Promise<void> {

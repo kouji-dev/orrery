@@ -25,6 +25,17 @@ export interface Key {
   updated_at: number;
 }
 
+/** A local change as `GET /machines/:id/changes` lists it (platform plan 11). */
+export interface Change {
+  key: string;
+  kind: "added" | "changed" | "removed";
+  shown: string | null;
+  secret: boolean;
+  origin: "join" | "hand" | "flow";
+  cloud: string | null;
+  seen_at: number;
+}
+
 export interface MockState {
   signedIn: boolean;
   machines: Record<string, unknown>[];
@@ -54,6 +65,8 @@ export interface MockState {
   installs: Record<string, { machine: string; source: string; polls: number }>;
   /** A machine paired at `/pair/approve` stays offline for this many `GET /machines` (its node not started yet). */
   pairOnlineAfter: number;
+  /** Each machine's local changes awaiting an answer; `null` answers 404 (a server without the route). */
+  changes: Record<string, Change[]> | null;
 }
 
 const NOW = () => Math.floor(Date.now() / 1000);
@@ -94,6 +107,7 @@ export function defaultState(): MockState {
     stopAfter: null,
     installs: {},
     pairOnlineAfter: 0,
+    changes: {},
   };
 }
 
@@ -352,6 +366,27 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
       const id = decodeURIComponent(mk[1]!);
       st.machineLayers[id] = (st.machineLayers[id] ?? []).filter((k) => k.key !== decodeURIComponent(mk[2]!));
       return route.fulfill({ status: 204, body: "" });
+    }
+    // Local changes (platform plan 11): listed, then answered per key; what is left comes back.
+    const ch = /^\/machines\/([^/]+)\/changes(\/resolve)?$/.exec(path);
+    if (ch && st.changes) {
+      const id = decodeURIComponent(ch[1]!);
+      const list = (st.changes[id] ??= []);
+      if (ch[2] && method === "POST") {
+        const up = (body?.["upload"] as string[] | undefined) ?? [];
+        const down = (body?.["use_cloud"] as string[] | undefined) ?? [];
+        const layer = body?.["scope"] === "machine" ? (st.machineLayers[id] ??= []) : st.user;
+        for (const key of up) {
+          const c = list.find((x) => x.key === key);
+          if (!c) continue;
+          if (c.shown === null) {
+            const i = layer.findIndex((k) => k.key === key);
+            if (i >= 0) layer.splice(i, 1);
+          } else put(layer, { key, value: c.secret ? `sealed-${c.shown.slice(-4)}` : c.shown, secret: c.secret });
+        }
+        st.changes[id] = list.filter((c) => !up.includes(c.key) && !down.includes(c.key));
+      }
+      return json(200, { machine_id: id, changes: st.changes[id] });
     }
     const pc = /^\/pair\/code\/(.+)$/.exec(path);
     if (pc) return json(200, { kind: "node", name: "studio-pc", os: "Windows 11", status: "pending", expires_at: NOW() + 600, started_at: NOW() - 120, source_ip: "198.51.100.7" });

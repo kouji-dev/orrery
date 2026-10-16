@@ -17,6 +17,7 @@ import { sizeSpec } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
 import { Toasts } from "../state/toasts";
 import { UiStore } from "../state/ui.store";
+import { LocalChangesComponent } from "../ui/local-changes.component";
 
 /** How often provisioning and a fresh pairing are polled. */
 export const PROVISION_POLL_MS = 2000;
@@ -74,6 +75,7 @@ export function normalizeCode(raw: string): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [OrrSkeletonComponent, OrrDotComponent, OrrIconComponent, OrrSegComponent,
     KjCheckboxComponent,
+    LocalChangesComponent,
     OrrChoicesComponent,
     OrrChoiceComponent,
     KjInput,RouterLink, KjButtonComponent, KjSelectComponent, KjOptionComponent],
@@ -162,6 +164,11 @@ export function normalizeCode(raw: string): string {
             @case ("failed") { <div class="err-line" role="alert">{{ pairError() }}</div> }
           }
         </div>
+        @if (pairedId() && pairedChanges()) {
+          <div class="add-step pair-changes">
+            <cw-local-changes [machine]="pairedId()!" />
+          </div>
+        }
       </section>
 
       <section class="cw-card add-card accent-line" id="instance" aria-label="Create an instance">
@@ -287,6 +294,11 @@ export class AddMachinePage {
   protected readonly upCmd = computed(() => upCommand(this.os(), this.from()));
   protected readonly prompt = computed(() => (this.os() === "windows" ? "PS>" : "$"));
   private readonly pairedMachine = computed(() => this.store.machines().find((m) => m.id === this.pairedId()));
+  /** What the machine had when it joined, against Cloud's (platform decision 0012 §2), right here. */
+  protected readonly pairedChanges = computed(() => {
+    const id = this.pairedId();
+    return !!id && (this.store.changes()[id] ?? []).some((c) => c.origin === "join");
+  });
   protected readonly pairedName = computed(() => this.pairedMachine()?.name ?? this.pairInfo()?.name ?? "The machine");
   protected readonly pairedOs = computed(() => this.pairedMachine()?.os ?? this.pairInfo()?.os ?? null);
   /** Computers known when the page first saw the list: a new one is the one being connected. */
@@ -378,6 +390,8 @@ export class AddMachinePage {
     this.pair.set("waiting");
     this.poll(async () => {
       await this.store.refreshMachines();
+      // Its join summary lands as it joins: the import / conflict rows show as soon as they do.
+      await this.store.refreshChanges(id).catch(() => undefined);
       const m = this.store.machinesRaw().find((x) => x.id === id);
       if (!m || !isOnline(m)) return false;
       this.pair.set("done");

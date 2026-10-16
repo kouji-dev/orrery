@@ -16,12 +16,13 @@ import { OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrSkeletonCompon
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { Instance } from "../api/types";
-import { overridesOf } from "../lib/config";
+import { overridesOf, pendingLocal } from "../lib/config";
 import { dotPulses, orrDot, type MachineView } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
 import { Toasts } from "../state/toasts";
 import { UiStore } from "../state/ui.store";
+import { LocalChangesComponent } from "../ui/local-changes.component";
 
 /**
  * Machines (design/CloudApp-01, -02): the needs-you banner, one card per
@@ -34,6 +35,7 @@ import { UiStore } from "../state/ui.store";
   imports: [OrrSkeletonComponent, OrrBadgeComponent, OrrIconComponent, OrrDotComponent, 
     NgTemplateOutlet,
     RouterLink,
+    LocalChangesComponent,
     KjButtonComponent,
     KjCheckboxComponent,
     KjConfirmPopupComponent,
@@ -61,6 +63,10 @@ import { UiStore } from "../state/ui.store";
           <div class="o-item o-item--tap p-row"><span class="muted">Node</span><span class="push mono small ink2">orrery {{ m.node }}</span></div>
           <div class="o-item o-item--tap p-row"><span class="muted">Providers</span><span class="push ink2 trunc">{{ m.providers }}</span></div>
           <div class="o-item o-item--tap p-row"><span class="muted">Repos</span><span class="push mono small ink2 trunc">{{ m.repoList }}</span></div>
+          @if (selChanges()) {
+            <div class="p-eyebrow">Changed on this machine</div>
+            <div class="p-pad" aria-label="Local changes"><cw-local-changes [machine]="m.id" /></div>
+          }
           <div class="p-eyebrow">Sessions</div>
           @for (x of selSessions(); track x.key) {
             <a class="o-item o-item--tap s-row" [routerLink]="['/sessions', x.machine, x.id]">
@@ -244,6 +250,12 @@ import { UiStore } from "../state/ui.store";
               }
             </div>
           }
+          @if (selChanges()) {
+            <div class="d-section" aria-label="Local changes">
+              <span class="eyebrow small">Changed on this machine</span>
+              <cw-local-changes [machine]="m.id" />
+            </div>
+          }
           <div class="d-section">
             <span class="eyebrow small">Sessions on this machine</span>
             @for (x of selSessions(); track x.key) {
@@ -335,6 +347,12 @@ export class MachinesPage {
   protected readonly selOverrides = computed(() => {
     const id = this.selected();
     return id ? overridesOf(this.store.machinesRaw(), id, () => true) : [];
+  });
+
+  /** Local changes awaiting an answer on the selected machine (platform decision 0012 §2, §4). */
+  protected readonly selChanges = computed(() => {
+    const id = this.selected();
+    return id ? pendingLocal(this.store.machinesRaw(), this.store.changes(), id).length > 0 : false;
   });
 
   constructor() {

@@ -25,7 +25,7 @@ import { OrrChoiceComponent, OrrChoicesComponent, OrrDialogFootDirective, OrrDia
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import { DEFAULT_AGENT } from "../lib/catalog";
-import { agents, keyMap } from "../lib/config";
+import { agents, keyMap, machineHasProvider } from "../lib/config";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
 import { Toasts } from "../state/toasts";
@@ -114,6 +114,9 @@ export interface RunOnChoice {
             }
           </div>
           <span class="o-hint">{{ envNote() }}</span>
+          @if (noProvider(); as name) {
+            <div class="o-banner o-banner--attn ns-noprov" role="alert"><orr-icon name="alert" size="sm" /><span class="o-banner__body"><b>{{ name }} has no provider yet.</b> The session starts, but cannot answer until one is set: type <code>/providers</code> in it, or set one in Cloud.</span><kj-button kjVariant="outline" kjSize="sm" (click)="toProviders()">Set up a provider</kj-button></div>
+          }
         </div>
         <div class="o-field">
           <span class="o-label">Agent</span>
@@ -172,6 +175,9 @@ export interface RunOnChoice {
             }
           </orr-choices>
           <span class="o-hint">{{ envNote() }}</span>
+          @if (noProvider(); as name) {
+            <div class="o-banner o-banner--attn ns-noprov" role="alert"><orr-icon name="alert" size="sm" /><span class="o-banner__body"><b>{{ name }} has no provider yet.</b> The session starts, but cannot answer until one is set: type <code>/providers</code> in it, or set one in Cloud.</span><kj-button kjVariant="outline" kjSize="sm" (click)="toProviders()">Set up a provider</kj-button></div>
+          }
         </div>
 
         <div class="o-field">
@@ -230,6 +236,23 @@ export class NewSessionDialogComponent {
       ? "Container from orrery-universal · env from lockfiles (node · pnpm · rust) · cached for this repo"
       : `Runs in a worktree on ${w.label}, as from the TUI`;
   });
+
+  /** The chosen machine's name when it has no provider in effect (platform decision 0012 §7), else null. */
+  protected readonly noProvider = computed(() => {
+    const id = this.where();
+    const m = this.store.machinesRaw().find((x) => x.id === id);
+    if (!m) return null;
+    const layer = this.store.machineConfigs()[id];
+    // Not loaded yet, and the node did not say: no warning on a guess.
+    if (m.provider === undefined && !layer) return null;
+    return machineHasProvider(m, this.store.userConfig(), layer, this.store.changes()[id] ?? []) ? null : m.name;
+  });
+
+  protected toProviders(): void {
+    const machine = this.where();
+    this.close();
+    void this.router.navigate(["/extensions"], { queryParams: { machine, tab: "providers" } });
+  }
 
   protected readonly canStart = computed(() => !!this.repo().trim() && !!this.where() && !!this.prompt().trim() && !this.busy());
 

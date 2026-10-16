@@ -29,13 +29,22 @@ extension is configured from Cloud and takes effect without a restart.
 - [ ] Join: `orrery node join` sends the machine's user layer summary; Cloud compares and shows
       import / conflict rows; the answer writes Cloud's config (keys sealed) and is delivered.
 - [ ] Cloud: per-machine pending changes with **Sync to Cloud** / **Use Cloud's**; the machine page
-      and the agent defaults show them.
+      and the agent defaults show them. *Web done* (`cloud/web/src/app/ui/local-changes.component.ts`:
+      machine page, Agent defaults / Providers banner, Add a machine after pairing; join import /
+      conflict rows with per-key pick, all from machine / Cloud, untick to leave pending, "this
+      machine only" = `scope: "machine"`); waits on the server routes.
 - [ ] Flows on a joined machine save to Cloud (`/providers` and the setup flows), through a generic
       seam in the core; standalone `orrery` unchanged (TUI ConPTY + `run -p` checks).
-- [ ] Providers: the first saved provider becomes `providers.default`; "not set" shown when unset.
-- [ ] No provider: Cloud New session, chat empty state, ADE say so with the way into the setup.
+- [x] Providers: the first saved provider becomes `providers.default`; "not set" shown when unset.
+      (Cloud web writes it with the first provider saved; removing that provider removes the default.)
+- [x] No provider: Cloud New session, chat empty state, ADE say so with the way into the setup.
+      (New session reads `machine.provider` when the server sends it, else the layers.)
 - [ ] Extensions: per-extension settings from the extension's declared options, saved in Cloud,
       applied on the node without a restart; the page's copy matches what happens.
+      Copy done: defaults reach the next new session, an extension needs its node restarted
+      (harness 0052). TODO: the heartbeat's extension report carries no declared options yet
+      (`ExtensionReport` = id, version, enabled, kind), so the page has no per-extension settings
+      to draw; add them when the node reports them.
 - [ ] Tests: unit per part; Cloud web e2e for join import, conflict, pending change, no-provider;
       node tests for hash record and pending changes; TUI + `run -p` unchanged when not joined.
 - [ ] Live: VECTORGP66 (already set up) rejoined → import offered → synced; a hand edit asked about.

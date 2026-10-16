@@ -174,3 +174,35 @@ export function boolKey(keys: KeyMap, key: string, fallback: boolean): boolean {
   const v = keys.get(key)?.value;
   return typeof v === "boolean" ? v : fallback;
 }
+
+/**
+ * Whether a machine has a provider in effect (platform decision 0012 §7): what its node reports
+ * (`machine.provider`) when the server sends it, else Cloud's layers for it, or a provider the
+ * machine keeps locally (a pending local change).
+ */
+export function machineHasProvider(
+  machine: Pick<Machine, "provider"> | undefined,
+  user: ConfigLayer | null | undefined,
+  machineLayer: ConfigLayer | null | undefined,
+  local: readonly { key: string; shown: string | null }[] = [],
+): boolean {
+  if (machine && machine.provider !== undefined) return !!machine.provider;
+  if (configuredProviders(keyMap(user), keyMap(machineLayer)).length > 0) return true;
+  return local.some((c) => c.shown !== null && /^providers\.([^.]+\.(apiKey|auth|baseUrl)|default)$/.test(c.key));
+}
+
+/** The machines with local changes awaiting an answer (flows are answered on their own), for `target` or all. */
+export function pendingLocal(
+  machines: readonly Machine[],
+  changes: Readonly<Record<string, readonly { key: string; origin: string }[]>>,
+  target: string | null,
+  match: (key: string) => boolean = () => true,
+): { machineId: string; machine: string; keys: string[]; join: boolean }[] {
+  const out: { machineId: string; machine: string; keys: string[]; join: boolean }[] = [];
+  for (const m of machines) {
+    if (target !== null && m.id !== target) continue;
+    const list = (changes[m.id] ?? []).filter((c) => c.origin !== "flow" && match(c.key));
+    if (list.length) out.push({ machineId: m.id, machine: m.name, keys: list.map((c) => c.key), join: list.some((c) => c.origin === "join") });
+  }
+  return out;
+}

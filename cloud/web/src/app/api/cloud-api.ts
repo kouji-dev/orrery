@@ -7,10 +7,12 @@ import type {
   Instance,
   KeyWrite,
   Machine,
+  MachineChanges,
   Me,
   NodeCommand,
   PairInfo,
   RelayTicket,
+  ResolveChanges,
   SessionLogs,
   SessionMetrics,
   SessionSummary,
@@ -236,6 +238,15 @@ export class CloudApi {
   }
   async deleteMachineKey(id: string, key: string): Promise<void> {
     await this.call("DELETE", `/machines/${enc(id)}/config/keys/${enc(key)}`);
+  }
+
+  /** A joined machine's local changes awaiting an answer (platform decision 0012). */
+  machineChanges(id: string): Promise<MachineChanges> {
+    return this.call("GET", `/machines/${enc(id)}/changes`);
+  }
+  /** Answer them: what is left comes back. */
+  resolveChanges(id: string, body: ResolveChanges): Promise<MachineChanges> {
+    return this.call("POST", `/machines/${enc(id)}/changes/resolve`, body);
   }
 
   // ── instances and billing ────────────────────────────────────────────
