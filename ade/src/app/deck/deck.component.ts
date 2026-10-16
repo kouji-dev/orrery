@@ -95,7 +95,6 @@ import { HarnessFleetService } from "./harness-fleet.service";
       @if (deck.order().flat.length) {
         <div class="deck-foot">
           <button type="button" class="o-btn o-btn--default deck-spawn" data-testid="deck-new" title="Start a harness session" (click)="deck.newSession()"><orr-icon name="plus" [size]="15" />New session</button>
-          <span class="deck-hint">j / k walk · {{ altN }} next blocked</span>
         </div>
       }
     </aside>
@@ -185,7 +184,6 @@ import { HarnessFleetService } from "./harness-fleet.service";
       .del { color: var(--sem-del); margin-left: 0.5ch; }
       .deck-foot { display: flex; flex-direction: column; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--hair); flex: none; }
       .deck-spawn { width: 100%; height: round(calc(29px * var(--density)), 1px); }
-      .deck-hint { color: var(--ink-4); font-family: var(--font-mono); font-size: var(--fs-micro); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .deck-empty { padding: var(--sp-9) var(--sp-6); }
       .deck-detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
       .deck-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-5); padding: var(--sp-2) var(--sp-6); background: var(--bg); border-bottom: 1px solid var(--hair); color: var(--ink-3); font-size: var(--fs-badge); flex: none; min-width: 0; }
@@ -237,7 +235,6 @@ export class DeckComponent {
   private readonly rail = viewChild<ElementRef<HTMLElement>>("rail");
 
   readonly label = STATUS_LABEL;
-  readonly altN = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "") ? "⌥N" : "Alt N";
 
   constructor() {
     // Agent mode is the harness: its node comes up when Agent mode shows.
