@@ -47,6 +47,8 @@ export class OrrMonacoDiffComponent {
   private readonly view = viewChild.required<ElementRef<HTMLElement>>("view");
   private monaco: MonacoApi | null = null;
   private diff: monacoApi.editor.IStandaloneDiffEditor | null = null;
+  /** A new file: no old side to diff against (Monaco would draw its empty line 1 as removed). */
+  private added: monacoApi.editor.IStandaloneCodeEditor | null = null;
   private comments: MonacoReviewApi | null = null;
   private token = 0;
 
@@ -64,11 +66,7 @@ export class OrrMonacoDiffComponent {
     });
     inject(DestroyRef).onDestroy(() => {
       this.token++;
-      this.comments?.dispose();
-      const m = this.diff?.getModel();
-      this.diff?.dispose();
-      m?.original.dispose();
-      m?.modified.dispose();
+      this.reset();
     });
   }
 
@@ -80,46 +78,58 @@ export class OrrMonacoDiffComponent {
       monaco = await loadMonaco();
       lang = await monacoLanguageFor(path);
     } catch {
-      if (token === this.token && !this.diff) el.textContent = after;
+      if (token === this.token && !this.diff && !this.added) el.textContent = after;
       return;
     }
     if (token !== this.token) return;
     this.monaco = monaco;
     applyMonacoTheme(monaco, this.theme() ?? pageTheme(el));
+    const common: monacoApi.editor.IEditorOptions = {
+      readOnly: true,
+      wordWrap: "on",
+      minimap: { enabled: false },
+      scrollBeyondLastLine: false,
+      automaticLayout: true,
+      fontSize: 12,
+      lineHeight: 18,
+      renderLineHighlight: "none",
+      stickyScroll: { enabled: false },
+      fixedOverflowWidgets: true,
+      ...monacoScrollbarOptions(),
+      glyphMargin: this.commentable(),
+    };
+    if (before === "") {
+      if (!this.added) {
+        this.reset();
+        el.textContent = "";
+        this.added = monaco.editor.create(el, common);
+        this.attachComments(monaco, this.added);
+      }
+      const editor = this.added;
+      const prev = editor.getModel();
+      const model = monaco.editor.createModel(after, lang);
+      editor.setModel(model);
+      prev?.dispose();
+      // every line is new: Monaco's own inserted-line colours, as the diff draws them
+      editor.createDecorationsCollection([
+        { range: model.getFullModelRange(), options: { isWholeLine: true, className: "line-insert", linesDecorationsClassName: "gutter-insert" } },
+      ]);
+      editor.revealLine(1);
+      return;
+    }
     if (!this.diff) {
+      this.reset();
       el.textContent = "";
-      // IDE mode's inline review diff (unified-code), minus its comments and symbol navigation.
+      // IDE mode's inline review diff (unified-code), minus its symbol navigation.
       this.diff = monaco.editor.createDiffEditor(el, {
-        readOnly: true,
+        ...common,
         renderSideBySide: false,
         hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 4 },
-        wordWrap: "on",
-        minimap: { enabled: false },
-        scrollBeyondLastLine: false,
-        automaticLayout: true,
-        fontSize: 12,
-        lineHeight: 18,
-        renderLineHighlight: "none",
-        stickyScroll: { enabled: false },
-        fixedOverflowWidgets: true,
-        ...monacoScrollbarOptions(),
         ...diffOverviewRulerOptions(),
-        glyphMargin: this.commentable(),
       });
-      if (this.commentable()) {
-        const editor = this.diff.getModifiedEditor();
-        this.comments = attachReviewComments(monaco, editor, {
-          save: (from, to, note) => {
-            const model = editor.getModel();
-            const lines: string[] = [];
-            for (let n = from; n <= to; n++) lines.push(model?.getLineContent(n) ?? "");
-            this.comment.emit({ path: this.path(), line: from, to, side: "new", text: note, index: -1, quote: lines[0] ?? "", lines });
-            // the host queues it (the review); the editor keeps no card of its own
-            this.comments?.setComments([]);
-          },
-          remove: () => undefined,
-        });
-      }
+      // one column of line numbers (the new file's): inline mode would add the old side's beside it
+      this.diff.getOriginalEditor().updateOptions({ lineNumbers: "off" });
+      this.attachComments(monaco, this.diff.getModifiedEditor());
     }
     const diff = this.diff;
     const prev = diff.getModel();
@@ -133,5 +143,35 @@ export class OrrMonacoDiffComponent {
       const first = diff.getLineChanges()?.[0];
       if (first) diff.getModifiedEditor().revealLineInCenter(Math.max(1, first.modifiedStartLineNumber));
     });
+  }
+
+  private attachComments(monaco: MonacoApi, editor: monacoApi.editor.IStandaloneCodeEditor): void {
+    if (!this.commentable()) return;
+    this.comments = attachReviewComments(monaco, editor, {
+      save: (from, to, note) => {
+        const model = editor.getModel();
+        const lines: string[] = [];
+        for (let n = from; n <= to; n++) lines.push(model?.getLineContent(n) ?? "");
+        this.comment.emit({ path: this.path(), line: from, to, side: "new", text: note, index: -1, quote: lines[0] ?? "", lines });
+        // the host queues it (the review); the editor keeps no card of its own
+        this.comments?.setComments([]);
+      },
+      remove: () => undefined,
+    });
+  }
+
+  /** Drops whichever editor is up (diff or added) with its models and comments. */
+  private reset(): void {
+    this.comments?.dispose();
+    this.comments = null;
+    const m = this.diff?.getModel();
+    this.diff?.dispose();
+    m?.original.dispose();
+    m?.modified.dispose();
+    this.diff = null;
+    const a = this.added?.getModel();
+    this.added?.dispose();
+    a?.dispose();
+    this.added = null;
   }
 }

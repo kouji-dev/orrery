@@ -575,6 +575,8 @@
 .o-diff__cell--del { background: var(--code-del-bg); color: var(--code-del-ink); }
 .o-diff__cell--empty { background: repeating-linear-gradient(135deg, transparent 0 4px, var(--side-a) 4px 8px); }
 .o-diff__line[data-current="1"], .o-diff__line[data-current="true"] { box-shadow: inset 2px 0 0 var(--ui-ind); background-image: linear-gradient(var(--ui-sel), var(--ui-sel)); }
+/* an added / removed row keeps its green / red while current: the bar marks it */
+.o-diff__line--add[data-current], .o-diff__line--del[data-current] { background-image: none; }
 .o-diff__line:hover .o-diff__num { color: var(--ink-2); }
 .o-diff__comment {
   margin: var(--sp-3) var(--sp-6) var(--sp-3) 104px;

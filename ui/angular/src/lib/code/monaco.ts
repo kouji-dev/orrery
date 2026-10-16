@@ -94,6 +94,9 @@ export function applyMonacoTheme(monaco: MonacoApi, appTheme: "dark" | "light"):
   put("editorLineNumber.activeForeground", "--ink-2");
   put("diffEditor.insertedTextBackground", "--code-add-bg");
   put("diffEditor.removedTextBackground", "--code-del-bg");
+  // whole rows too (Monaco's default is a faint tint); a changed word then layers over its row, darker
+  put("diffEditor.insertedLineBackground", "--code-add-bg");
+  put("diffEditor.removedLineBackground", "--code-del-bg");
   // Anchor marks in the diff overview ruler (the strip beside the vertical
   // scrollbar). Monaco would otherwise derive them from the *TextBackground
   // pair above, which is a ~90%-transparent row tint and all but invisible as
