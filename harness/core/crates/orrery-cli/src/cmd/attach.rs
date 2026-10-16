@@ -1138,6 +1138,7 @@ mod tests {
             cost_usd: None,
             ctx_pct: None,
             repo: None,
+            default: false,
         }
     }
 

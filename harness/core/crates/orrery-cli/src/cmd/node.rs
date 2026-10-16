@@ -1029,7 +1029,10 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         let restored = ledger.restore(now_secs());
         let _ = hosting.ledger.set(Arc::clone(&ledger));
         let _ = hosting.table.set(Arc::downgrade(&table));
-        table.insert(hosting.host(first));
+        let mut first = hosting.host(first);
+        // Where a bare `attach` lands; a client listing what people started leaves it out until it runs.
+        first.default = true;
+        table.insert(first);
         for record in restored {
             tracing::info!(session = %record.id, "restored hibernated after a node restart");
             table.insert(hosting.sleeping(record));

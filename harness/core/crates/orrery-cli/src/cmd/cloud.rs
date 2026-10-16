@@ -1286,6 +1286,7 @@ mod tests {
             cost_usd: Some(0.25),
             ctx_pct: Some(40),
             repo: None,
+            default: false,
         };
         let reports = session_reports(&[info]);
         let body = orrery_relay::cloud::heartbeat_body(
@@ -1323,6 +1324,7 @@ mod tests {
                 branch: "agent/s2".into(),
                 workspace: "/w/s2".into(),
             }),
+            default: false,
         };
         let body = serde_json::to_value(&session_reports(&[info])[0]).unwrap();
         assert_eq!(

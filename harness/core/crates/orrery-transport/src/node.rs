@@ -67,6 +67,10 @@ pub struct NodeSession {
     /// The repository and branch it works on, when it was started on one
     /// (`sessions.new { repo }`).
     pub repo: Option<RepoInfo>,
+    /// The session a host node opens on its own when it starts: where a bare
+    /// `attach` lands. A client listing what people started can leave it out
+    /// until it has run (platform decision 0011).
+    pub default: bool,
     /// What ending it does beyond leaving the table: stop its container,
     /// remove its worktree (`sessions.end`).
     pub on_end: Option<Arc<dyn Fn() + Send + Sync>>,
@@ -114,6 +118,7 @@ impl NodeSession {
             label: None,
             started_ms: unix_ms(),
             repo: None,
+            default: false,
             on_end: None,
             status: None,
             workspace: None,
@@ -227,6 +232,10 @@ pub struct SessionInfo {
     /// The repository it works on, when it was started on one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repo: Option<RepoInfo>,
+    /// The node's own session, opened when it started (where a bare `attach`
+    /// lands); absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default: bool,
 }
 
 /// Carries out the person's own actions on a session's workspace
@@ -428,6 +437,7 @@ impl Sessions {
                     cost_usd: usage.cost_usd,
                     ctx_pct: usage.ctx_pct,
                     repo: s.repo.clone(),
+                    default: s.default,
                 }
             })
             .collect()
@@ -768,6 +778,23 @@ mod tests {
         fn create(&self) -> Result<NodeSession, String> {
             Ok(session(&SessionId::new().to_string(), "made"))
         }
+    }
+
+    #[test]
+    fn the_nodes_own_session_is_listed_as_default_and_others_are_not() {
+        let table = Sessions::new();
+        let (a, b) = (SessionId::new().to_string(), SessionId::new().to_string());
+        let mut own = session(&a, "a");
+        own.default = true;
+        table.insert(own);
+        table.insert(session(&b, "b"));
+        let rows = table.list();
+        let row = |id: &str| rows.iter().find(|r| r.id == id).expect("row");
+        assert!(row(&a).default);
+        assert!(!row(&b).default);
+        let json = serde_json::to_value(row(&b)).expect("json");
+        assert!(json.get("default").is_none(), "false is left off the wire: {json}");
+        assert_eq!(serde_json::to_value(row(&a)).expect("json")["default"], true);
     }
 
     #[test]
