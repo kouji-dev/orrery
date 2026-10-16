@@ -161,7 +161,8 @@ cw-shell.app {
 .tc-item { height: var(--row-h); color: var(--ink-2); font-size: var(--fs-meta); text-decoration: none; }
 .tc-item:hover { background: var(--panel-2); color: var(--ink-2); text-decoration: none; }
 .tc-item .mono { font-size: var(--fs-badge); }
-.tc-id { display: flex; align-items: center; gap: var(--sp-4); color: var(--ink); font-weight: var(--fw-medium); }
+.tc-item > span { min-width: 0; white-space: nowrap; }
+.tc-id { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; color: var(--ink); font-weight: var(--fw-medium); }
 .tc-on { display: flex; align-items: center; gap: var(--sp-3); }
 .tc-on .inst { font-size: var(--fs-tag); color: var(--ui-ink); }
 .tc-row .r { text-align: right; }
@@ -281,7 +282,8 @@ cw-shell.app {
 .lc-hand { margin: 0; padding: var(--sp-3) var(--sp-4); align-items: flex-start; flex-wrap: wrap; font-size: var(--fs-meta); line-height: 20px; }
 .lc-hand code { font-family: var(--font-mono); white-space: nowrap; }
 .lc-vs, .lc-why { display: block; color: var(--ink-3); }
-.lc-acts { flex: none; }
+.lc-hand .o-banner__body { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.lc-acts { flex: none; margin-left: auto; }
 .lc-banner { margin: 0 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); align-items: center; font-size: var(--fs-meta); line-height: 20px; }
 .lc-banner code { font-family: var(--font-mono); }
 .def-unset { margin: var(--sp-3) 0 var(--sp-6); }

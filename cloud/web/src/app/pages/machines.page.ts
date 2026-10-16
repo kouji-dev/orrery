@@ -198,11 +198,11 @@ import { LocalChangesComponent } from "../ui/local-changes.component";
               </div>
               @for (x of store.sessions(); track x.key) {
                 <a class="tc-row tc-item" [routerLink]="['/sessions', x.machine, x.id]">
-                  <span class="tc-id"><orr-dot [state]="dot(x.state)" [pulse]="pulses(x.state)" />{{ x.id }}</span>
+                  <span class="tc-id"><orr-dot [state]="dot(x.state)" [pulse]="pulses(x.state)" /><span class="trunc" [title]="x.id">{{ x.id }}</span></span>
                   <span class="mono trunc">{{ x.repo }}{{ x.branch ? ' · ' + x.branch : '' }}</span>
                   <span class="tc-on trunc">{{ x.machineName }}@if (x.onInstance) {<span class="inst">instance</span>}</span>
                   <span class="mono">{{ x.agent }}</span>
-                  <span class="st" [attr.data-state]="x.state">{{ x.label }}</span>
+                  <span class="st trunc" [attr.data-state]="x.state" [title]="x.label">{{ x.label }}</span>
                   <span class="dim trunc">{{ x.openIn.length ? x.openIn.join(' · ') : '—' }}</span>
                   <span class="r mono faint">{{ x.last }}</span>
                 </a>
@@ -346,7 +346,7 @@ export class MachinesPage {
   /** Delivered keys this machine's own file keeps over Orrery Cloud's (decision 0007 §4). */
   protected readonly selOverrides = computed(() => {
     const id = this.selected();
-    return id ? overridesOf(this.store.machinesRaw(), id, () => true) : [];
+    return id ? overridesOf(this.store.machinesRaw(), id, () => true, this.store.changes()) : [];
   });
 
   /** Local changes awaiting an answer on the selected machine (platform decision 0012 §2, §4). */

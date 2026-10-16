@@ -32,11 +32,12 @@ extension is configured from Cloud and takes effect without a restart.
       import / conflict rows; the answer writes Cloud's config (keys sealed) and is delivered.
       (Node: the join's fetch finds every key Cloud does not hold the same; the node's first
       heartbeat carries them; `node join` says how many it offers.)
-- [ ] Cloud: per-machine pending changes with **Sync to Cloud** / **Use Cloud's**; the machine page
+- [x] Cloud: per-machine pending changes with **Sync to Cloud** / **Use Cloud's**; the machine page
       and the agent defaults show them. *Web done* (`cloud/web/src/app/ui/local-changes.component.ts`:
       machine page, Agent defaults / Providers banner, Add a machine after pairing; join import /
       conflict rows with per-key pick, all from machine / Cloud, untick to leave pending, "this
-      machine only" = `scope: "machine"`); waits on the server routes.
+      machine only" = `scope: "machine"`); server routes landed (below). A key with a pending change
+      no longer also shows the older "overrides … locally" note.
   - [x] Control plane: `local_changes` stored per machine, `GET …/changes`, `POST …/changes/resolve`,
         answers on `GET /node/config`, `POST /node/config/upload` (sealed, audited, hinted), `flow`
         answered on its own, `provider` on the machine; tests in `cloud/server/tests/production.rs`.
@@ -59,11 +60,18 @@ extension is configured from Cloud and takes effect without a restart.
       to draw; add them when the node reports them. The extension manifest
       (`orrery-ext-api` `ExtensionManifest`) declares no settings/options schema either: that
       needs a harness decision before the node can report options.
-- [ ] Tests: unit per part; Cloud web e2e for join import, conflict, pending change, no-provider;
+- [x] Tests: unit per part; Cloud web e2e for join import, conflict, pending change, no-provider;
       node tests for hash record and pending changes; TUI + `run -p` unchanged when not joined.
       (Node done: orrery-config `cloud` / `journal` unit tests; `tests/cloud.rs`
-      `local_changes_are_reported_and_answered_sync_or_use_clouds`.)
-- [ ] Live: VECTORGP66 (already set up) rejoined → import offered → synced; a hand edit asked about.
+      `local_changes_are_reported_and_answered_sync_or_use_clouds`. Cloud: `production.rs` (8, incl. a
+      bad entry dropped, the heartbeat kept). Web: `e2e/config-sync.spec.ts` 6/6, `overrides.spec.ts`.)
+- [x] Live (2026-10-16, dev stack restarted on the new server, dev node rebuilt): VECTORGP66's own
+      keys (`providers.ollama.model`, `permissions.ask`, typed there before) showed under "Changed on
+      this machine"; **Sync to Cloud** on `providers.ollama.model` → answer, node upload, Cloud's
+      account layer has it (74 ms), the machine lists "gemini · ollama (synced)". A hand edit of
+      `providers.gemini.model` showed within seconds with machine vs Cloud values; **Use Cloud's**
+      put Cloud's back in the file. Found and fixed: the row's text ran under its buttons; the older
+      override note doubled the new row; the sessions table's rows overlapped (ids wrapped).
 
 ## Wire (one mechanism for join, hand edits and flows)
 

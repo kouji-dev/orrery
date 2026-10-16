@@ -32,11 +32,18 @@ export interface Override {
  * The overrides the machines report for the keys `match` accepts: on every machine for the
  * user layer (`target` null), on that one machine otherwise.
  */
-export function overridesOf(machines: readonly Machine[], target: string | null, match: (key: string) => boolean): Override[] {
+export function overridesOf(
+  machines: readonly Machine[],
+  target: string | null,
+  match: (key: string) => boolean,
+  pending: Readonly<Record<string, readonly { key: string }[]>> = {},
+): Override[] {
   const out: Override[] = [];
   for (const m of machines) {
     if (target !== null && m.id !== target) continue;
-    for (const key of m.overrides ?? []) if (match(key)) out.push({ machineId: m.id, machine: m.name, key });
+    // A key with a local change awaiting an answer is drawn there, with its Sync / Use Cloud's (decision 0012).
+    const asked = new Set((pending[m.id] ?? []).map((c) => c.key));
+    for (const key of m.overrides ?? []) if (match(key) && !asked.has(key)) out.push({ machineId: m.id, machine: m.name, key });
   }
   return out;
 }

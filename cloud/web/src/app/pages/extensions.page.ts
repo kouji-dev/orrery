@@ -317,7 +317,7 @@ export class ExtensionsPage {
   /** Keys a machine's own file keeps over these (decision 0007 §4), said where they are set. */
   private overrides(match: (key: string) => boolean) {
     const t = this.target();
-    return overridesOf(this.store.machinesRaw(), t === USER_LAYER ? null : t, match);
+    return overridesOf(this.store.machinesRaw(), t === USER_LAYER ? null : t, match, this.store.changes());
   }
   protected readonly defaultsOverrides = computed(() => {
     const p = this.defProvider();
