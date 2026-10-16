@@ -99,6 +99,11 @@ export interface Machine {
   /** Where it runs (the node's report, or an instance's region). */
   location?: string | null;
   restart_requested_at?: number | null;
+  /**
+   * Delivered config keys this machine's own `config.toml` keeps over Orrery Cloud's
+   * (platform decision 0007 §4), as its node's heartbeat names them: key names, never values.
+   */
+  overrides?: string[];
   /** Only on `GET /machines/:id`. */
   sessions?: SessionSummary[];
 }

@@ -158,6 +158,21 @@ pub struct Flows {
     offers: std::sync::OnceLock<Arc<orrery_ext_api::offer::ExtRegistry>>,
     /// Every tool that carries a command (decision 0020).
     tool_commands: std::sync::OnceLock<Vec<orrery_harness::ToolCommand>>,
+    /// Where the session works, when that is not the configuration's
+    /// workspace: a node's session on a repository (decision 0046 §2).
+    place: std::sync::OnceLock<Place>,
+}
+
+/// What the banner says a session works on: the repository the person named
+/// and the session's own branch, and the directory it really runs in.
+#[derive(Clone, Debug)]
+pub struct Place {
+    /// What the banner shows as the workspace (the repository named).
+    pub shown: String,
+    /// The session's branch.
+    pub branch: Option<String>,
+    /// The directory the session runs in (its worktree).
+    pub dir: PathBuf,
 }
 
 impl std::fmt::Debug for Flows {
@@ -207,7 +222,15 @@ impl Flows {
             commands: CommandRegistry::builtin(),
             offers: std::sync::OnceLock::new(),
             tool_commands: std::sync::OnceLock::new(),
+            place: std::sync::OnceLock::new(),
         })
+    }
+
+    /// The session works somewhere else than the configuration's workspace
+    /// (a node's session on a repository): its banner says where. Once,
+    /// before the screen is declared.
+    pub fn set_place(&self, place: Place) {
+        let _ = self.place.set(place);
     }
 
     /// Reach what extensions registered, and the tools that carry a command
@@ -642,11 +665,21 @@ impl Flows {
                 summary: c.description.clone(),
             }));
         }
+        let (workspace, branch, dir) = self.place.get().map_or_else(
+            || {
+                (
+                    self.config.workspace.display().to_string(),
+                    crate::view::git_branch(&self.config.workspace),
+                    self.config.workspace.clone(),
+                )
+            },
+            |p| (p.shown.clone(), p.branch.clone(), p.dir.clone()),
+        );
         self.publisher.declare(crate::view::View::new(
             crate::view::Banner {
                 name: "Orrery".to_owned(),
                 version: version.to_owned(),
-                workspace: self.config.workspace.display().to_string(),
+                workspace,
                 trusted,
                 model: self
                     .switcher
@@ -659,7 +692,7 @@ impl Flows {
                     .map(|r| r.profile.name.clone())
                     .filter(|n| !n.is_empty())
                     .or_else(|| Some("default".to_owned())),
-                branch: crate::view::git_branch(&self.config.workspace),
+                branch,
                 session: Some(self.switcher.session_id()),
             },
             commands,
@@ -671,7 +704,7 @@ impl Flows {
             crate::view::WELCOME,
             orrery_proto::Node::new(orrery_proto::NodeKind::Element {
                 el: "firstrun".to_owned(),
-                props: crate::view::welcome(&self.config.workspace),
+                props: crate::view::welcome(&dir),
             }),
         );
     }

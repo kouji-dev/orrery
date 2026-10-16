@@ -259,6 +259,11 @@ cw-shell.app {
 .key-add kj-textarea { width: 100%; }
 .install-tip { display: inline-flex; }
 /* Install from a source (plan 03): the source row, the node's output, why it is off. */
+/* A key a machine's own config.toml keeps over Orrery Cloud's, said where the key is set. */
+.override-note { margin: 0; padding: var(--sp-3) var(--sp-4); align-items: flex-start; font-size: var(--fs-meta); line-height: 20px; }
+.override-note code { font-family: var(--font-mono); white-space: nowrap; }
+.agent-defaults .override-note { margin: var(--sp-4) 0 var(--sp-6); }
+.prov .override-note { margin-top: var(--sp-3); }
 .install-why { padding: var(--sp-3) var(--sp-7); border-bottom: 1px solid var(--hair); color: var(--ink-3); font-size: var(--fs-meta); }
 .install-panel { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-6) var(--sp-7); border-bottom: 1px solid var(--hair); background: var(--panel-2); }
 .install-panel .field-label { margin-bottom: 0; }

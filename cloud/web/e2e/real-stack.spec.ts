@@ -243,6 +243,32 @@ test("sign in by magic link → pair a node → start a session → fixture turn
   await expect(card).toHaveCount(1, { timeout: 30_000 });
   await expect(card).toContainText("online", { timeout: 60_000 });
 
+  // 3b · Plan 10, found live. A key saved in Cloud reaches the running node in
+  // seconds (the relay hint), not at its 5-minute refresh. A key typed on the
+  // machine over a delivered one (decision 0007 §4) is named by the heartbeat
+  // and said where the key is set; taken out by hand, Cloud's lands at once.
+  const userToml = join(S.env["HOME"]!, ".orrery", "config.toml");
+  const machineId = ((await (await page.request.get(`${S.web}/api/v1/machines`)).json()) as { machines: { id: string }[] }).machines[0]!.id;
+  const save = async (key: string, value: unknown) => {
+    const r = await page.request.put(`${S.web}/api/v1/config`, { data: { key, value }, headers: { "X-CSRF-Token": csrf } });
+    expect(r.status(), await r.text()).toBe(200);
+  };
+  await save("permissions.shell", "ask");
+  await expect.poll(() => readFileSync(userToml, "utf8"), { timeout: 10_000 }).toContain('shell = "ask"');
+  writeFileSync(userToml, readFileSync(userToml, "utf8") + '\n[providers]\ndefault = "ollama"\n');
+  await save("providers.default", "gemini");
+  const overrides = async () =>
+    ((await (await page.request.get(`${S.web}/api/v1/machines/${machineId}`)).json()) as { overrides?: string[] }).overrides ?? [];
+  await expect.poll(overrides, { timeout: 15_000 }).toEqual(["providers.default"]);
+  expect(readFileSync(userToml, "utf8")).toContain('default = "ollama"');
+  await page.goto(`${S.web}/extensions?machine=${machineId}&tab=agents`);
+  await expect(page.locator(".agent-defaults .override-note")).toContainText("overrides providers.default locally — remove it there, or orrery config unset providers.default");
+  writeFileSync(userToml, readFileSync(userToml, "utf8").replace('default = "ollama"\n', ""));
+  await expect.poll(() => readFileSync(userToml, "utf8"), { timeout: 10_000 }).toContain('default = "gemini"');
+  await expect.poll(overrides, { timeout: 15_000 }).toEqual([]);
+  await expect(page.locator(".agent-defaults .override-note")).toHaveCount(0, { timeout: 15_000 });
+  await page.goto(`${S.web}/machines`);
+
   // 4 · New session: repo first, then Run on, the agent, the first message.
   await page.locator(".top-actions").getByRole("button", { name: "New session" }).click();
   const dialog = page.getByRole("dialog", { name: "New session" });
@@ -257,6 +283,11 @@ test("sign in by magic link → pair a node → start a session → fixture turn
   const transcript = page.getByRole("log", { name: "Transcript" });
   await expect(transcript).toHaveAttribute("data-empty", "false", { timeout: 90_000 });
   await expect(page.locator(".session-status")).toHaveCount(0, { timeout: 90_000 });
+  // The header names the session's repository and its own branch, not the node's `--workspace`.
+  const where = page.locator("header.banner .where");
+  await expect(where).toContainText(S.repo, { timeout: 30_000 });
+  await expect(where).toContainText("agent/");
+  await expect(where).not.toContainText(S.ws);
   const input = page.getByRole("textbox", { name: "Message" });
   await input.fill("Commit the notes.");
   await input.press("Enter");

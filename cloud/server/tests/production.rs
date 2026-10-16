@@ -2024,6 +2024,53 @@ async fn node_reports_keep_the_web_start_and_config_edits_hint_the_node() {
     assert!(app.hint.sent.lock().unwrap().iter().all(|(m, _)| m == &mid));
 }
 
+/// Platform plan 10, found live: a key the machine's own layer keeps over a
+/// delivered one (decision 0007 §4) is named by its heartbeat and served on
+/// the machine, so the web app can say so where the key is set. Names only;
+/// an older node's heartbeat without `overrides` keeps the last report; `[]`
+/// clears it; a malformed list is refused.
+#[tokio::test]
+async fn a_heartbeat_names_the_delivered_keys_the_machine_overrides() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ov@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "VECTORGP66").await;
+    let path = format!("/api/v1/machines/{mid}");
+    heartbeat(&app, &node, json!({ "sessions": [] })).await;
+    assert_eq!(get(&app, &path, Some(&web)).await.body["overrides"], json!([]));
+
+    heartbeat(
+        &app,
+        &node,
+        json!({ "sessions": [], "overrides": ["providers.gemini.model", "providers.default"] }),
+    )
+    .await;
+    let m = get(&app, &path, Some(&web)).await.body;
+    assert_eq!(
+        m["overrides"],
+        json!(["providers.default", "providers.gemini.model"]),
+        "{m}"
+    );
+    let list = get(&app, "/api/v1/machines", Some(&web)).await.body;
+    assert_eq!(list["machines"][0]["overrides"][0], "providers.default", "{list}");
+
+    // An older node says nothing about it: the last report stays.
+    heartbeat(&app, &node, json!({ "sessions": [] })).await;
+    assert_eq!(get(&app, &path, Some(&web)).await.body["overrides"].as_array().unwrap().len(), 2);
+    // Taken out on the machine: cleared.
+    heartbeat(&app, &node, json!({ "sessions": [], "overrides": [] })).await;
+    assert_eq!(get(&app, &path, Some(&web)).await.body["overrides"], json!([]));
+
+    let r = post(
+        &app,
+        "/api/v1/node/heartbeat",
+        Some(&node),
+        json!({ "sessions": [], "overrides": ["bad\nkey"] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+    assert!(r.text.contains("overrides"), "{}", r.text);
+}
+
 #[test]
 fn cloud_init_runs_the_node_agents_contract() {
     let ud = orrery_cloud::provider::cloud_init(&orrery_cloud::provider::CloudInitParams {

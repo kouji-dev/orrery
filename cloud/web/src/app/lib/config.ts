@@ -5,7 +5,7 @@
  * them (`GET /node/config`). Pure.
  */
 
-import type { ConfigKey, ConfigLayer, ExtensionReport } from "../api/types";
+import type { ConfigKey, ConfigLayer, ExtensionReport, Machine } from "../api/types";
 import { DEFAULT_AGENT, PERMISSIONS, type PermissionValue, PROVIDERS } from "./catalog";
 
 export type KeyMap = ReadonlyMap<string, ConfigKey>;
@@ -19,6 +19,26 @@ export function merged(user: ConfigLayer | null | undefined, machine: ConfigLaye
   const m = keyMap(user);
   for (const k of machine?.keys ?? []) m.set(k.key, k);
   return m;
+}
+
+/** A delivered key a machine's own `config.toml` keeps over Orrery Cloud's (platform decision 0007 §4). */
+export interface Override {
+  machineId: string;
+  machine: string;
+  key: string;
+}
+
+/**
+ * The overrides the machines report for the keys `match` accepts: on every machine for the
+ * user layer (`target` null), on that one machine otherwise.
+ */
+export function overridesOf(machines: readonly Machine[], target: string | null, match: (key: string) => boolean): Override[] {
+  const out: Override[] = [];
+  for (const m of machines) {
+    if (target !== null && m.id !== target) continue;
+    for (const key of m.overrides ?? []) if (match(key)) out.push({ machineId: m.id, machine: m.name, key });
+  }
+  return out;
 }
 
 export function extensionKey(id: string): string {

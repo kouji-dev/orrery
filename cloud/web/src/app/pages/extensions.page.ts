@@ -16,7 +16,7 @@ import { OrrBadgeComponent, OrrDiffComponent, OrrIconComponent, OrrSegComponent,
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { ConfigKey, ConfigLayer, NodeCommand } from "../api/types";
 import { EXTENSION_NOTES, PERMISSIONS, PROVIDERS, REASONING_LEVELS, type PermissionValue, type ProviderDef } from "../lib/catalog";
-import { type AgentDef, agents, extensionStates, keyMap, merged, mergedInventory, permission, providerStatus } from "../lib/config";
+import { type AgentDef, agents, extensionStates, keyMap, merged, mergedInventory, overridesOf, permission, providerStatus } from "../lib/config";
 import { defaultsDiff, defaultsRemovals, defaultsWrites, extensionKeyLine, type KeyChange, pendingChanges, pendingDiff, pendingLabel, pendingWrites } from "../lib/pending";
 import { CloudStore } from "../state/cloud.store";
 import { Toasts } from "../state/toasts";
@@ -175,6 +175,9 @@ const TABS: { id: Tab; label: string }[] = [
                     <span class="mono faint">not for {{ defProvider() }}</span>
                   </orr-row>
                 }
+                @for (o of defaultsOverrides(); track o.machineId + o.key) {
+                  <p class="o-banner o-banner--attn override-note" role="note"><orr-icon name="alert" size="sm" /><span class="o-banner__body"><b>{{ o.machine }}</b> overrides <code>{{ o.key }}</code> locally — remove it there, or <code>orrery config unset {{ o.key }}</code></span></p>
+                }
               </orr-set-group>
               <section class="agent-grid" aria-label="Agents">
                 @for (a of agentList(); track a.name) {
@@ -217,6 +220,9 @@ const TABS: { id: Tab; label: string }[] = [
                         <div class="ext-title"><b>{{ p.def.name }}</b><span class="mono faint">{{ p.def.models }}</span></div>
                         <span class="muted prov-status">{{ p.status }}</span>
                         <span class="mono faint prov-key">{{ p.keyLine }}</span>
+                        @for (o of provOverrides(p.def.id); track o.machineId + o.key) {
+                          <p class="o-banner o-banner--attn override-note" role="note"><orr-icon name="alert" size="sm" /><span class="o-banner__body"><b>{{ o.machine }}</b> overrides <code>{{ o.key }}</code> locally — remove it there, or <code>orrery config unset {{ o.key }}</code></span></p>
+                        }
                       </div>
                       @if (p.where) {
                         <kj-button kjVariant="ghost" (click)="removeProvider(p.def, p.where)">Remove</kj-button>
@@ -296,6 +302,20 @@ export class ExtensionsPage {
 
   protected readonly USER = USER_LAYER;
   protected readonly tabs = TABS;
+
+  /** Keys a machine's own file keeps over these (decision 0007 §4), said where they are set. */
+  private overrides(match: (key: string) => boolean) {
+    const t = this.target();
+    return overridesOf(this.store.machinesRaw(), t === USER_LAYER ? null : t, match);
+  }
+  protected readonly defaultsOverrides = computed(() => {
+    const p = this.defProvider();
+    const keys = new Set(["providers.default", `providers.${p}.model`, `providers.${p}.reasoning`]);
+    return this.overrides((k) => keys.has(k));
+  });
+  protected provOverrides(id: string) {
+    return this.overrides((k) => k.startsWith(`providers.${id}.`));
+  }
   protected readonly store = inject(CloudStore);
   private readonly ui = inject(UiStore);
   private readonly api = inject(CloudApi);

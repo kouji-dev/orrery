@@ -133,6 +133,57 @@ async fn next_custom(client: &mut ws::WsClient, name: &str, within: Duration) ->
     }
 }
 
+/// Platform plan 10: a session on a repository says, in its banner, the
+/// repository named and its own branch, not the node's `--workspace`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_on_a_repo_names_the_repo_and_its_branch_in_its_banner() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let node = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let (status, body) = post(
+        &node.http,
+        &serde_json::json!({
+            "t": "sessions.new",
+            "id": "r1",
+            "repo": repo.path().display().to_string(),
+        }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{body}");
+    let made: serde_json::Value = serde_json::from_str(&body).expect("JSON");
+    let id = made["id"].as_str().expect("an id").to_owned();
+    let url = format!("{}/ws", node.http.replace("http://", "ws://"));
+    let mut client = ws::connect(
+        &url,
+        Hello {
+            session: Some(id.clone()),
+            ..Hello::default()
+        },
+        None,
+    )
+    .await
+    .expect("attached");
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    let banner = loop {
+        let frame = tokio::time::timeout_at(deadline, client.next_frame())
+            .await
+            .expect("the screen within 20 s")
+            .expect("the connection stays open");
+        if let orrery_agui::AguiEvent::StateSnapshot { snapshot } = frame.event
+            && let Some(nodes) = snapshot["ui"]["nodes"].as_object()
+            && let Some(b) = nodes.values().find(|n| n["type"] == "banner")
+        {
+            break b.clone();
+        }
+    };
+    assert_eq!(
+        banner["workspace"],
+        repo.path().display().to_string(),
+        "{banner}"
+    );
+    assert_eq!(banner["branch"], format!("agent/{id}"), "{banner}");
+    drop(node);
+}
+
 /// The whole round: new on a repository, the prompt runs, changes stream,
 /// the listing says what it is doing, end removes the worktree.
 #[tokio::test(flavor = "multi_thread")]

@@ -60,6 +60,15 @@ One scripted run, then the same by hand:
       says "Save to every machine", the node logs nothing; removed by hand, the next 5-min poll
       delivered it (no restart needed). Cloud web's session header shows the node's `--workspace` and
       its branch (`.dev/orrery-home · feat/harness_claude-0917`), not the session's repo/worktree.
+- [x] The three found live, fixed (harness decision 0054, 2026-10-16): the node's heartbeat names the
+      delivered keys its own layer overrides (names only) and logs it once per change with the way out;
+      Cloud web says "`VECTORGP66` overrides `providers.default` locally — remove it there, or `orrery
+      config unset providers.default`" beside the agent defaults / the provider and on the machine's page.
+      A Cloud save already hinted the node through the relay (the 5-min wait was the hand removal); now a
+      hand edit of the node's `config.toml` fetches at once too (2 s look). A session on a repo names the
+      repo and `agent/<session>` in its banner. Tests: `tests/cloud.rs` (override + hand removal),
+      `tests/node_sessions.rs` (banner), cloud `production.rs` (heartbeat `overrides`), web
+      `e2e/overrides.spec.ts`, `e2e/real-stack.spec.ts` steps 3b and 5.
 - [x] The chat's `you`: the ADE passes the signed-in Cloud account's name (else GitHub login, else email;
       `cloud_me` → `GET /me`), else the OS user (`os_user_name`); Cloud web passes the account's
       (`CloudStore.youName`). The avatar beside the person's messages shows the initial.

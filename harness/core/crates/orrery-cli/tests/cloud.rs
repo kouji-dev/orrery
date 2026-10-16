@@ -1450,3 +1450,148 @@ passes = [\"{passes}\"]
         said(&out)
     );
 }
+
+/// Platform plan 10, found live: a key typed on the machine over a delivered
+/// one (decision 0007 §4) is no longer silent. The heartbeat names it (key
+/// names only), the node's log says it once with the way out, and taking it
+/// out by hand fetches the cloud's value at once, not at the 5-minute
+/// refresh; the heartbeat then says nothing is overridden.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hand_key_over_a_delivered_one_is_reported_and_its_removal_is_taken_at_once() {
+    let (_cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (workspace(), home_with(""));
+    shared.lock().unwrap().config = Some(format!(
+        "[providers]\ndefault = \"gemini\"\n\n[providers.gemini]\napiKey = \"{SECRET}\"\n"
+    ));
+    let out = orrery(dir.path(), home.path(), &["node", "join", &relay]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    // Typed here by hand, after the join wrote the cloud's.
+    let user = home.path().join(".orrery").join("config.toml");
+    let delivered = std::fs::read_to_string(&user).unwrap();
+    assert!(delivered.contains("default = \"gemini\""), "{delivered}");
+    let cloud_keys = home.path().join(".orrery").join("node").join("cloud-keys.json");
+    let record = std::fs::read_to_string(&cloud_keys).unwrap();
+    // The cloud never wrote `providers.default` as far as the record goes:
+    // it is the person's from here on.
+    let record: Value = serde_json::from_str(&record).unwrap();
+    let kept: Vec<Value> = record["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|k| **k != json!(["providers", "default"]))
+        .cloned()
+        .collect();
+    std::fs::write(&cloud_keys, json!({ "keys": kept }).to_string()).unwrap();
+    std::fs::write(
+        &user,
+        delivered.replace("default = \"gemini\"", "default = \"ollama\""),
+    )
+    .unwrap();
+
+    let args = [
+        "--workspace".to_owned(),
+        dir.path().display().to_string(),
+        "--state-dir".to_owned(),
+        dir.path().join(".orrery").display().to_string(),
+        "--provider".to_owned(),
+        format!("fixture:{}", stream("text-turn.jsonl").display()),
+        "node".to_owned(),
+        "run".to_owned(),
+    ];
+    let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(args)
+        .env_remove("RUST_LOG")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the node runs");
+    let log = Arc::new(Mutex::new(String::new()));
+    let stderr = child.stderr.take().unwrap();
+    {
+        let log = Arc::clone(&log);
+        std::thread::spawn(move || {
+            for line in BufReader::new(stderr).lines().map_while(Result::ok) {
+                log.lock().unwrap().push_str(&line);
+                log.lock().unwrap().push('\n');
+            }
+        });
+    }
+    let _node = Node(child);
+    let overrides = |shared: &Shared| {
+        shared
+            .lock()
+            .unwrap()
+            .last_heartbeat
+            .as_ref()
+            .map(|b| b["overrides"].clone())
+    };
+    let started = Instant::now();
+    while overrides(&shared) != Some(json!(["providers.default"])) {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the heartbeat never named the override: {:?}\n{}",
+            shared.lock().unwrap().last_heartbeat,
+            log.lock().unwrap()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let body = shared.lock().unwrap().last_heartbeat.clone().unwrap();
+    assert!(
+        !body.to_string().contains("ollama") && !body.to_string().contains(SECRET),
+        "key names only, never a value: {body}"
+    );
+    let said_once = |log: &str| log.matches("overrides what Orrery Cloud delivers").count();
+    let started = Instant::now();
+    while said_once(&log.lock().unwrap()) == 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the node never said it: {}",
+            log.lock().unwrap()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let line = log.lock().unwrap().clone();
+    assert!(
+        line.contains("providers.default") && line.contains("orrery config unset providers.default"),
+        "{line}"
+    );
+    assert!(!line.contains("ollama") && !line.contains(SECRET), "{line}");
+
+    // A hint fetches again: the same override is not said twice.
+    let fetched = shared.lock().unwrap().config_fetches;
+    let hint_body = json!({ "machine_id": MACHINE, "what": "config" });
+    let started = Instant::now();
+    while shared.lock().unwrap().config_fetches == fetched {
+        let _ = reqwest_post(&format!("{relay}/hint"), RELAY_TOKEN, &hint_body).await;
+        assert!(started.elapsed() < Duration::from_secs(10), "the hint never fetched");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(said_once(&log.lock().unwrap()), 1, "{}", log.lock().unwrap());
+
+    // Taken out by hand: the cloud's value lands within seconds.
+    let text = std::fs::read_to_string(&user).unwrap();
+    std::fs::write(&user, text.replace("default = \"ollama\"\n", "")).unwrap();
+    let started = Instant::now();
+    while !std::fs::read_to_string(&user)
+        .unwrap_or_default()
+        .contains("default = \"gemini\"")
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the delivered key never came back: {}",
+            std::fs::read_to_string(&user).unwrap_or_default()
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let started = Instant::now();
+    while overrides(&shared) != Some(json!([])) {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the heartbeat still names an override: {:?}",
+            shared.lock().unwrap().last_heartbeat
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}

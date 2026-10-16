@@ -43,7 +43,7 @@ const MACHINE_COLS: &str = "m.id, m.name, m.kind, m.os, m.size, m.node_version, 
     (SELECT COUNT(*) FROM machine_sessions s WHERE s.machine_id = m.id AND s.state IN ('running','waiting')),
     (SELECT COUNT(*) FROM machine_sessions s WHERE s.machine_id = m.id AND s.needs_you = 1),
     i.id, i.state, i.provider_cents + i.fee_cents, i.currency, i.region,
-    m.extensions, m.uptime_s, m.latency_ms, m.location, m.restart_requested_at";
+    m.extensions, m.uptime_s, m.latency_ms, m.location, m.restart_requested_at, m.overrides";
 
 fn machine_json(r: &rusqlite::Row<'_>, now: i64) -> rusqlite::Result<Value> {
     let repos: String = r.get(6)?;
@@ -91,6 +91,8 @@ fn machine_json(r: &rusqlite::Row<'_>, now: i64) -> rusqlite::Result<Value> {
         "latency_ms": r.get::<_, Option<i64>>(20)?,
         "location": r.get::<_, Option<String>>(21)?.or(region),
         "restart_requested_at": r.get::<_, Option<i64>>(22)?,
+        // Delivered keys its own `config.toml` keeps over the cloud's.
+        "overrides": serde_json::from_str::<Value>(&r.get::<_, String>(23)?).unwrap_or(json!([])),
     }))
 }
 
@@ -422,6 +424,34 @@ pub struct Heartbeat {
     location: Option<String>,
     /// Installed extensions and their versions; absent leaves the last report.
     extensions: Option<Vec<ExtensionReport>>,
+    /// The delivered config keys this machine's own layer keeps over the
+    /// cloud's (platform decision 0007 §4), by dotted name, never a value;
+    /// absent (an older node) leaves the last report.
+    overrides: Option<Vec<String>>,
+}
+
+/// How many overridden keys a heartbeat may name.
+const MAX_OVERRIDES: usize = 256;
+
+/// The heartbeat's `overrides`, as stored (a JSON array), when it sent them.
+fn overrides_json(keys: &Option<Vec<String>>) -> ApiResult<Option<String>> {
+    let Some(keys) = keys else { return Ok(None) };
+    if keys.len() > MAX_OVERRIDES
+        || keys
+            .iter()
+            .any(|k| k.is_empty() || k.chars().count() > 255 || k.chars().any(char::is_control))
+    {
+        return Err(ApiError::bad_request(
+            "bad_field",
+            format!(
+                "`overrides` is up to {MAX_OVERRIDES} dotted config key names like `providers.default`"
+            ),
+        ));
+    }
+    let mut keys = keys.clone();
+    keys.sort();
+    keys.dedup();
+    Ok(Some(serde_json::to_string(&keys)?))
 }
 
 /// A start the node has not picked up in this long fails, so a dialog never waits forever.
@@ -436,6 +466,7 @@ pub async fn heartbeat(
 ) -> ApiResult<Json<Value>> {
     short("location", &b.location, 64)?;
     let extensions = extensions_json(&b.extensions)?;
+    let overrides = overrides_json(&b.overrides)?;
     for s in &b.sessions {
         short("sessions[].branch", &s.branch, 255)?;
         short("sessions[].model", &s.model, 128)?;
@@ -470,9 +501,9 @@ pub async fn heartbeat(
             tx.execute(
                 "UPDATE machines SET last_seen_at = ?1, uptime_s = COALESCE(?3, uptime_s),
                    latency_ms = COALESCE(?4, latency_ms), location = COALESCE(?5, location),
-                   extensions = COALESCE(?6, extensions)
+                   extensions = COALESCE(?6, extensions), overrides = COALESCE(?7, overrides)
                  WHERE id = ?2",
-                params![now, node.machine_id, b.uptime_s, b.latency_ms, b.location, extensions],
+                params![now, node.machine_id, b.uptime_s, b.latency_ms, b.location, extensions, overrides],
             )?;
             // Starts the node has not picked up in time fail, with their placeholder row.
             super::commands::expire(&tx, &node.machine_id, now)?;

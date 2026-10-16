@@ -55,6 +55,12 @@ pub const CHANGE_TICK: Duration = Duration::from_secs(1);
 /// How often a joined node fetches its configuration without a hint.
 pub const CONFIG_REFRESH: Duration = Duration::from_secs(300);
 
+/// How often a joined node looks at its own `config.toml`: a key typed or
+/// removed there by hand fetches the cloud's configuration at once, so a
+/// delivered key no longer overridden lands in seconds, not at the next
+/// [`CONFIG_REFRESH`].
+pub const LOCAL_TICK: Duration = Duration::from_secs(2);
+
 /// A node's enrolment (`~/.orrery/node/cloud.json`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NodeCloud {
@@ -243,10 +249,56 @@ pub async fn fetch_config(
     dir: &Path,
 ) -> Result<orrery_config::cloud::Applied, String> {
     let text = cloud.node_config(token).await.map_err(|e| e.to_string())?;
-    let user = orrery_config::layer::user_dir()
-        .ok_or("no home directory for the user layer")?
-        .join(orrery_config::CONFIG_FILE);
+    let user = user_config_file().ok_or("no home directory for the user layer")?;
     orrery_config::cloud::apply(&user, &cloud_keys_file(dir), &text).map_err(|e| e.to_string())
+}
+
+/// The user layer's `config.toml`, where delivered keys land.
+fn user_config_file() -> Option<PathBuf> {
+    Some(orrery_config::layer::user_dir()?.join(orrery_config::CONFIG_FILE))
+}
+
+/// What the user layer's file looks like from outside: its size and when it
+/// last changed. A different stamp is an edit (by hand, or `orrery config`).
+fn user_config_stamp() -> Option<(u64, std::time::SystemTime)> {
+    let meta = std::fs::metadata(user_config_file()?).ok()?;
+    Some((meta.len(), meta.modified().ok()?))
+}
+
+/// The delivered keys this machine's own layer keeps over the cloud's
+/// (platform decision 0007 §4), sorted: what the heartbeat reports.
+#[must_use]
+pub fn overridden(applied: &orrery_config::cloud::Applied) -> Vec<String> {
+    let mut keys = applied.kept_local.clone();
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// The node's log line when what it overrides changed (`None`: no change).
+/// Key names only, never a value: a key may be a secret.
+#[must_use]
+pub fn override_notice(before: &[String], now: &[String], file: &str) -> Option<String> {
+    if before == now {
+        return None;
+    }
+    if now.is_empty() {
+        return Some(
+            "this machine's own config.toml no longer overrides what Orrery Cloud delivers"
+                .to_owned(),
+        );
+    }
+    let unset = now
+        .iter()
+        .map(|k| format!("`orrery config unset {k}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!(
+        "this machine's own config.toml overrides what Orrery Cloud delivers for {}: \
+         its value here wins and Cloud's is not used. To take Cloud's, remove it from {file}, \
+         or run {unset}",
+        now.join(", ")
+    ))
 }
 
 /// `orrery node join`.
@@ -672,6 +724,9 @@ pub fn start(
     let token = Arc::new(Mutex::new(enrolment.token.clone()));
     let fetch_now = Arc::new(tokio::sync::Notify::new());
     let commands_now = Arc::new(tokio::sync::Notify::new());
+    // The delivered keys this machine's own layer overrides, as the last
+    // fetch found them: the heartbeat carries them.
+    let overrides: Arc<Mutex<Vec<String>>> = Arc::default();
     let dir = dir.to_path_buf();
     let installs = Arc::new(Installs {
         node: install,
@@ -744,10 +799,12 @@ pub fn start(
         let (cloud, token, renew) = (cloud.clone(), Arc::clone(&token), renew.clone());
         let commands_now = Arc::clone(&commands_now);
         let inventory = Arc::clone(&installs.extensions);
+        let overrides = Arc::clone(&overrides);
         tokio::spawn(async move {
             // Every HEARTBEAT, and at once when a session's state changes
-            // (a consent opens: the machine shows `needs` now, not in 30 s).
-            let mut sent: Option<(Vec<SessionReport>, std::time::Instant)> = None;
+            // (a consent opens: the machine shows `needs` now, not in 30 s)
+            // or what this machine overrides does.
+            let mut sent: Option<(Vec<SessionReport>, Vec<String>, std::time::Instant)> = None;
             let mut seen: Option<std::collections::HashMap<String, (String, bool)>> = None;
             loop {
                 let list = sessions.list();
@@ -787,15 +844,18 @@ pub fn start(
                         .map(|r| (r.id.clone(), (r.state.clone(), r.needs_you)))
                         .collect(),
                 );
-                let due = sent
-                    .as_ref()
-                    .is_none_or(|(last, at)| *last != reports || at.elapsed() >= HEARTBEAT);
+                let overridden = overrides.lock().expect("overrides").clone();
+                let due = sent.as_ref().is_none_or(|(last, over, at)| {
+                    *last != reports || *over != overridden || at.elapsed() >= HEARTBEAT
+                });
                 if due {
                     // The numbers ride along, but only a change of state
                     // makes a heartbeat early (CPU moves every sample).
                     let full = with_activity(reports.clone(), activity);
                     let extensions = inventory.lock().expect("inventory").clone();
-                    let answered = cloud.heartbeat(&held, &full, &extensions).await;
+                    let answered = cloud
+                        .heartbeat(&held, &full, &extensions, &overridden)
+                        .await;
                     // A node that missed a hint learns from the heartbeat's answer.
                     if let Ok(answer) = &answered
                         && pending(&answer["pending_commands"])
@@ -812,7 +872,7 @@ pub fn start(
                         }
                     }
                     // A failed one is tried again at the next beat, not every tick.
-                    sent = Some((reports, std::time::Instant::now()));
+                    sent = Some((reports, overridden, std::time::Instant::now()));
                 }
                 tokio::time::sleep(CHANGE_TICK).await;
             }
@@ -821,22 +881,49 @@ pub fn start(
     let config = {
         let (token, fetch_now) = (Arc::clone(&token), Arc::clone(&fetch_now));
         tokio::spawn(async move {
+            let file = user_config_file().map_or_else(
+                || "~/.orrery/config.toml".to_owned(),
+                |f| f.display().to_string(),
+            );
             loop {
                 let held = token.lock().expect("token").clone();
                 match fetch_config(&cloud, &held, &dir).await {
-                    Ok(applied) if !applied.written.is_empty() || !applied.removed.is_empty() => {
-                        tracing::info!(
-                            written = applied.written.len(),
-                            removed = applied.removed.len(),
-                            "configuration from the cloud applied; new sessions use it"
-                        );
+                    Ok(applied) => {
+                        if !applied.written.is_empty() || !applied.removed.is_empty() {
+                            tracing::info!(
+                                written = applied.written.len(),
+                                removed = applied.removed.len(),
+                                "configuration from the cloud applied; new sessions use it"
+                            );
+                        }
+                        let now = overridden(&applied);
+                        let mut held = overrides.lock().expect("overrides");
+                        if let Some(line) = override_notice(&held, &now, &file) {
+                            if now.is_empty() {
+                                tracing::info!("{line}");
+                            } else {
+                                tracing::warn!("{line}");
+                            }
+                        }
+                        *held = now;
                     }
-                    Ok(_) => {}
                     Err(e) => tracing::debug!(error = %e, "config fetch failed"),
                 }
-                tokio::select! {
-                    () = tokio::time::sleep(CONFIG_REFRESH) => {}
-                    () = fetch_now.notified() => {}
+                // Until the refresh, a hint, or the file edited here.
+                let stamp = user_config_stamp();
+                let refresh = tokio::time::sleep(CONFIG_REFRESH);
+                tokio::pin!(refresh);
+                loop {
+                    tokio::select! {
+                        () = &mut refresh => break,
+                        () = fetch_now.notified() => break,
+                        () = tokio::time::sleep(LOCAL_TICK) => {
+                            if user_config_stamp() != stamp {
+                                tracing::debug!("config.toml changed here; fetching the cloud's again");
+                                break;
+                            }
+                        }
+                    }
                 }
             }
         })
@@ -1273,6 +1360,27 @@ pub fn notice(
 mod tests {
     use super::*;
 
+    /// Platform decision 0007 §4: a hand key wins, and the node says so once
+    /// per change, by key name, with the way out.
+    #[test]
+    fn an_override_is_said_once_per_change_by_name_only() {
+        let applied = orrery_config::cloud::Applied {
+            written: vec!["providers.gemini.apiKey".into()],
+            removed: Vec::new(),
+            kept_local: vec!["providers.gemini.model".into(), "providers.default".into()],
+        };
+        let now = overridden(&applied);
+        assert_eq!(now, ["providers.default", "providers.gemini.model"]);
+        let line = override_notice(&[], &now, "/h/.orrery/config.toml").expect("a change");
+        assert!(line.contains("providers.default, providers.gemini.model"), "{line}");
+        assert!(line.contains("/h/.orrery/config.toml"), "{line}");
+        assert!(line.contains("`orrery config unset providers.default`"), "{line}");
+        assert_eq!(override_notice(&now, &now, "f"), None, "the same set is not said again");
+        let cleared = override_notice(&now, &[], "f").expect("cleared");
+        assert!(cleared.contains("no longer overrides"), "{cleared}");
+        assert_eq!(override_notice(&[], &[], "f"), None);
+    }
+
     #[test]
     fn a_heartbeat_carries_state_and_the_inventory() {
         let info = orrery_transport::node::SessionInfo {
@@ -1296,6 +1404,7 @@ mod tests {
                 version: "0.1.0".into(),
                 source: "builtin".into(),
             }],
+            &["providers.default".to_owned()],
         );
         assert_eq!(
             body,
@@ -1303,6 +1412,7 @@ mod tests {
                 "sessions": [{ "id": "s1", "title": "/w", "state": "waiting", "needs_you": true,
                     "cost_usd": 0.25, "ctx_pct": 40 }],
                 "extensions": [{ "id": "git", "version": "0.1.0", "source": "builtin" }],
+                "overrides": ["providers.default"],
             })
         );
     }

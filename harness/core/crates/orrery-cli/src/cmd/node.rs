@@ -424,7 +424,7 @@ impl Hosting {
     pub(crate) fn host(&self, session: Session) -> NodeSession {
         let workspace = self.setup.workspace.clone();
         let kernel = session.id().to_string();
-        let mut node = self.host_in(session, &workspace);
+        let mut node = self.host_in(session, &workspace, None);
         // Turns, tokens, errors and the log the control plane shows (plan 07).
         crate::cmd::node_sessions::activity().track(&node.id, &node.hub, "started");
         let prepared = Prepared {
@@ -580,7 +580,12 @@ impl Hosting {
         hub.publish_agui(vec![phase_event("resumed")]);
         // The kernel the watch is filed under; the row keeps the record's own.
         let kernel = session.id().to_string();
-        let mut node = self.host_in_as(session, &record.prepared.workspace, false);
+        let mut node = self.host_in_as(
+            session,
+            &record.prepared.workspace,
+            record.prepared.repo.as_ref(),
+            false,
+        );
         // Resumed: the setup block a client opened at `resumed` ends here,
         // as a container session's does at `ready`.
         hub.publish_agui(vec![phase_event("ready")]);
@@ -621,14 +626,27 @@ impl Hosting {
     /// [`Hosting::host`], for a session working in `workspace`: its live
     /// changes are watched there (decision 0046 §2), unless the node that
     /// started this process watches them itself (`ORRERY_NO_WATCH`: the
-    /// `serve` inside a session container).
-    pub(crate) fn host_in(&self, session: Session, workspace: &Path) -> NodeSession {
-        self.host_in_as(session, workspace, true)
+    /// `serve` inside a session container). On a repository (`repo`), its
+    /// banner names the repository and the session's branch, not the node's
+    /// own workspace.
+    pub(crate) fn host_in(
+        &self,
+        session: Session,
+        workspace: &Path,
+        repo: Option<&orrery_transport::node::RepoInfo>,
+    ) -> NodeSession {
+        self.host_in_as(session, workspace, repo, true)
     }
 
     /// [`Hosting::host_in`]; `welcome` false for a session that resumes a
     /// conversation: the first-run welcome (`firstrun`) is for an empty one.
-    fn host_in_as(&self, session: Session, workspace: &Path, welcome: bool) -> NodeSession {
+    fn host_in_as(
+        &self,
+        session: Session,
+        workspace: &Path,
+        repo: Option<&orrery_transport::node::RepoInfo>,
+        welcome: bool,
+    ) -> NodeSession {
         if std::env::var_os("ORRERY_NO_WATCH").is_none()
             && let Some(watch) = crate::cmd::node_sessions::watch_changes(workspace, &session.hub())
         {
@@ -642,6 +660,13 @@ impl Hosting {
         // same commands and the same screen a local one does (decision 0002).
         // No onboarding: nobody is attached yet to be asked anything.
         if let Some(flows) = control.flows() {
+            if let Some(repo) = repo {
+                flows.set_place(crate::flows::Place {
+                    shown: repo.repo.clone(),
+                    branch: Some(repo.branch.clone()),
+                    dir: workspace.to_path_buf(),
+                });
+            }
             flows.declare_screen(env!("CARGO_PKG_VERSION"), self.trusted, welcome);
         }
         let gate = crate::ui::HttpGate {
@@ -855,7 +880,7 @@ impl SessionFactory for NewSessions {
         let kernel_id = session.id().to_string();
         let id = chosen.unwrap_or_else(|| kernel_id.clone());
         prepared.rename(&tag, &id);
-        let mut node = self.0.host_in(session, &prepared.workspace);
+        let mut node = self.0.host_in(session, &prepared.workspace, prepared.repo.as_ref());
         node.id.clone_from(&id);
         node.repo.clone_from(&prepared.repo);
         crate::cmd::node_sessions::activity().track(&id, &node.hub, "started on a repository");

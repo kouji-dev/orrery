@@ -254,10 +254,16 @@ pub struct ExtensionReport {
     pub source: String,
 }
 
-/// The body of `POST /node/heartbeat`.
+/// The body of `POST /node/heartbeat`. `overrides` names the delivered
+/// keys this machine's own layer keeps over the cloud's (platform decision
+/// 0007 §4): dotted key names only, never a value.
 #[must_use]
-pub fn heartbeat_body(sessions: &[SessionReport], extensions: &[ExtensionReport]) -> Value {
-    json!({ "sessions": sessions, "extensions": extensions })
+pub fn heartbeat_body(
+    sessions: &[SessionReport],
+    extensions: &[ExtensionReport],
+    overrides: &[String],
+) -> Value {
+    json!({ "sessions": sessions, "extensions": extensions, "overrides": overrides })
 }
 
 /// `https://cloud.example` → `https://cloud.example/api/v1`.
@@ -491,8 +497,9 @@ impl Cloud {
         self.post("/node/auth", current, &body).await
     }
 
-    /// Presence, the session summary and the extension inventory:
-    /// `{ "sessions": [...], "extensions": [{ "id", "version", "source" }] }`.
+    /// Presence, the session summary, the extension inventory and the
+    /// delivered keys this machine overrides: `{ "sessions": [...],
+    /// "extensions": [{ "id", "version", "source" }], "overrides": ["providers.default"] }`.
     ///
     /// # Errors
     ///
@@ -502,11 +509,12 @@ impl Cloud {
         node_token: &str,
         sessions: &[SessionReport],
         extensions: &[ExtensionReport],
+        overrides: &[String],
     ) -> Result<Value, CloudError> {
         self.post(
             "/node/heartbeat",
             Some(node_token),
-            &heartbeat_body(sessions, extensions),
+            &heartbeat_body(sessions, extensions, overrides),
         )
         .await
     }

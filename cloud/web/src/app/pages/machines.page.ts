@@ -16,6 +16,7 @@ import { OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrSkeletonCompon
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { Instance } from "../api/types";
+import { overridesOf } from "../lib/config";
 import { dotPulses, orrDot, type MachineView } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
@@ -235,6 +236,14 @@ import { UiStore } from "../state/ui.store";
             <span class="k">Repos</span><span class="v mono trunc">{{ m.repoList }}</span>
             <span class="k">Extensions</span><span class="v mono trunc" [title]="extLine(m)">{{ extLine(m) }}</span>
           </div>
+          @if (selOverrides().length) {
+            <div class="d-section" aria-label="Overridden here">
+              <span class="eyebrow small">Its own config.toml wins</span>
+              @for (o of selOverrides(); track o.key) {
+                <p class="o-banner o-banner--attn override-note" role="note"><orr-icon name="alert" size="sm" /><span class="o-banner__body"><b>{{ o.machine }}</b> overrides <code>{{ o.key }}</code> locally — remove it there, or <code>orrery config unset {{ o.key }}</code></span></p>
+              }
+            </div>
+          }
           <div class="d-section">
             <span class="eyebrow small">Sessions on this machine</span>
             @for (x of selSessions(); track x.key) {
@@ -322,6 +331,11 @@ export class MachinesPage {
   protected readonly selected = computed(() => this.id() ?? null);
   protected readonly sel = computed(() => this.store.machines().find((m) => m.id === this.selected()) ?? null);
   protected readonly selSessions = computed(() => this.store.sessions().filter((s) => s.machine === this.selected()));
+  /** Delivered keys this machine's own file keeps over Orrery Cloud's (decision 0007 §4). */
+  protected readonly selOverrides = computed(() => {
+    const id = this.selected();
+    return id ? overridesOf(this.store.machinesRaw(), id, () => true) : [];
+  });
 
   constructor() {
     effect(() => {
