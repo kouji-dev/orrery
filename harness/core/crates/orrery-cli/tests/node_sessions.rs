@@ -953,3 +953,136 @@ fn a_row_reports_how_full_the_context_is_against_the_models_window() {
         "{out}"
     );
 }
+
+/// The session's turns as its store holds them, re-encoded by `orrery
+/// replay --json`: what a model pass leaves behind, read without a node.
+fn stored_frames(home: &Path, kernel: &str, store: &str) -> Vec<serde_json::Value> {
+    let out = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home)
+        .args(["--state-dir", store, "--json", "replay", kernel])
+        .stdin(Stdio::null())
+        .output()
+        .expect("the orrery binary runs");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
+}
+
+/// How many frames carry `text`.
+fn count(frames: &[serde_json::Value], text: &str) -> usize {
+    frames
+        .iter()
+        .filter(|f| f.to_string().contains(text))
+        .count()
+}
+
+/// Found in the dev ADE: the conversation gained another "Done" message
+/// (a model pass) for every `/model` typed in the chat, which sent it as
+/// `turn.submit` text, and it looked as if each restart added one. A command
+/// sent as a message runs as the command, with no model pass; a resume runs
+/// none either, and the history it replays holds each turn once, across any
+/// number of restarts.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_resume_runs_no_model_pass_and_replays_each_turn_once() {
+    let (dir, home, repo) = (workspace(), home_with(""), a_repo());
+    let streams = ["tool-call-write-docs.jsonl", "text-turn.jsonl"];
+    let first = node(dir.path(), home.path(), &streams);
+    let h1 = host_session_with_a_turn(&first, repo.path());
+    let r = host_ledger(home.path())
+        .into_iter()
+        .find(|r| r["id"] == h1.as_str())
+        .expect("h1 written down");
+    let (kernel, store) = (
+        r["kernel"].as_str().unwrap().to_owned(),
+        r["store"].as_str().unwrap().to_owned(),
+    );
+    let stored = stored_frames(home.path(), &kernel, &store);
+    let (runs, texts) = (finished(&stored), count(&stored, "three crates"));
+    assert_eq!((runs, texts), (1, 1), "one turn, one answer: {stored:#?}");
+
+    // A command typed as a message runs as the command: no model pass.
+    let (status, answer) = post(
+        &first.http,
+        &serde_json::json!({ "t": "turn.submit", "id": orrery_proto::ReqId::new().to_string(), "session": h1, "input": { "text": "/help" } }),
+    )
+    .unwrap();
+    assert_eq!(status, 200, "{answer}");
+    let (_c, seen) = attach_until(&first, &h1, Duration::from_secs(30), |f| {
+        says(f, "Type a message to talk to the model") && finished(f) >= 2
+    })
+    .await;
+    assert_eq!(count(&seen, "three crates"), 1, "{seen:#?}");
+    wait_state(&first, &h1, "done");
+    let stored = stored_frames(home.path(), &kernel, &store);
+    assert_eq!(
+        (finished(&stored), count(&stored, "three crates")),
+        (runs, texts),
+        "`/help` is no model pass: {stored:#?}"
+    );
+    down(first, home.path());
+
+    for _ in 0..2 {
+        let node = node(dir.path(), home.path(), &streams);
+        wait_state(&node, &h1, "hibernated");
+        let (mut client, seen) = attach_until(&node, &h1, Duration::from_secs(30), |f| {
+            setup_phases(f).iter().any(|p| p == "ready")
+        })
+        .await;
+        // Long enough for a pass the resume started to show.
+        let mut seen = seen;
+        let quiet = tokio::time::Instant::now() + Duration::from_secs(2);
+        while let Ok(Some(frame)) = tokio::time::timeout_at(quiet, client.next_frame()).await {
+            seen.push(serde_json::to_value(&frame.event).unwrap());
+        }
+        assert_eq!(
+            (finished(&seen), count(&seen, "three crates")),
+            (runs, texts),
+            "the history once, nothing run: {seen:#?}"
+        );
+        assert_eq!(
+            listed_row(&node, &h1).unwrap()["state"],
+            "done",
+            "a resume runs nothing"
+        );
+        drop(client);
+        down(node, home.path());
+    }
+    let after = stored_frames(home.path(), &kernel, &store);
+    assert_eq!(
+        (finished(&after), count(&after, "three crates")),
+        (runs, texts),
+        "no model pass on resume: {after:#?}"
+    );
+}
+
+/// `run -p` / `--json` as before: a prompt is the model's, a line that only
+/// starts with `/` (a path) included.
+#[test]
+fn run_json_still_sends_a_slash_led_prompt_to_the_model() {
+    let (dir, home) = (workspace(), home_with(""));
+    let mut args = base(dir.path(), &["text-turn.jsonl"]);
+    args.extend([
+        "--json".to_owned(),
+        "run".to_owned(),
+        "-p".to_owned(),
+        "/usr/bin holds what?".to_owned(),
+    ]);
+    let out = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(&args)
+        .stdin(Stdio::null())
+        .output()
+        .expect("the orrery binary runs");
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("three crates"), "{stdout}");
+    assert!(stdout.contains("RUN_FINISHED"), "{stdout}");
+}

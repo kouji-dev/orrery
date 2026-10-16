@@ -369,6 +369,26 @@ impl Flows {
         self.running.load(Ordering::SeqCst)
     }
 
+    /// A message that is one of this session's commands as typed (`/model`,
+    /// `/help me`, an extension's `/name …`): the command's name and the
+    /// text after it. `None` for anything else, which is a prompt — a line
+    /// that only starts with `/` (a path, say) included.
+    #[must_use]
+    pub fn typed_command(&self, text: &str) -> Option<(String, Option<String>)> {
+        let line = text.trim();
+        let rest = line.strip_prefix('/')?;
+        if line.contains('\n') {
+            return None;
+        }
+        let (name, arg) = match rest.split_once(char::is_whitespace) {
+            Some((name, arg)) => (name, Some(arg.trim()).filter(|a| !a.is_empty())),
+            None => (rest, None),
+        };
+        let known = (!name.is_empty() && self.commands.find(name).is_some())
+            || self.ext_command(name, arg).is_some();
+        known.then(|| (name.to_owned(), arg.map(str::to_owned)))
+    }
+
     /// Start a command. Returns at once; the flow runs on the kernel's runtime.
     pub fn command(self: &Arc<Self>, name: &str, args: Option<serde_json::Value>) {
         let name = name.trim_start_matches('/').to_owned();

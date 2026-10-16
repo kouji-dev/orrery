@@ -471,6 +471,15 @@ impl KernelControl {
             }
             crate::session::ViewTarget::Main => {}
         }
+        // A command typed as a message (a client that sends `/model` as
+        // `turn.submit` text) runs as the command, never as a model pass:
+        // the model would only be paid to read a slash.
+        if input.parts.is_empty()
+            && let Some((name, arg)) = self.flows.as_ref().and_then(|f| f.typed_command(&prompt))
+        {
+            self.command(&name, arg.map(serde_json::Value::String));
+            return (TurnId::default(), SendResult::Started);
+        }
         let joined = *self.current.lock().expect("current run");
         if let Some(turn) = joined
             && self
