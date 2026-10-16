@@ -51,11 +51,12 @@ import type { KjSlashCommand } from "@kouji-ui/core";
 import { from } from "@orrery/cells";
 import { type ContentPart, MAX_FILE_BYTES, MAX_MESSAGE_BYTES, filePart } from "@orrery/client";
 import type { Node, UiDoc } from "@orrery/protocol";
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrKbdComponent } from "@orrery/ui";
 
 import { ChatState } from "./chat-state";
 import { type ChatConnection, type ConsentAnswer, refusalFix } from "./connection";
-import { holdsFocus } from "./focus";
+import { holdsFocus, shown } from "./focus";
+import { hintParts } from "./keys";
 import { OrreryMarkComponent } from "./mark.component";
 import { type ChatReview, OrreryReviewCardComponent } from "./review-card.component";
 import { chatHead } from "./head";
@@ -116,6 +117,7 @@ export function looksLikeId(text: string): boolean {
     OrreryUiNodeComponent,
     OrreryReviewCardComponent,
     OrrIconComponent,
+    OrrKbdComponent,
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -159,14 +161,6 @@ export function looksLikeId(text: string): boolean {
 
       <div class="body">
         <div class="main">
-          @if (overlay().length > 0 && s.ui(); as doc) {
-            <section class="overlay" aria-label="Overlay">
-              @for (id of overlay(); track id) {
-                <orrery-ui-node [doc]="doc" [id]="id" (act)="onAct($event)" (intent)="onIntent($event)" />
-              }
-              <div class="overlay-keys">esc closes</div>
-            </section>
-          }
           <div class="thread" #thread role="log" tabindex="0" aria-label="Transcript" aria-live="off" [attr.data-empty]="s.items().length === 0" (scroll)="onScroll()">
             <div class="column">
               @if (!s.connected() && !s.error()) {
@@ -232,6 +226,21 @@ export function looksLikeId(text: string): boolean {
           }
           <div class="dockwrap">
             <div class="column">
+              @if (overlay().length > 0 && s.ui(); as doc) {
+                <!-- the overlay (a picker): a popover docked above the composer, over the end of the thread -->
+                <section class="overlay o-popover" aria-label="Overlay">
+                  <div class="o-popover__body">
+                    @for (id of overlay(); track id) {
+                      <orrery-ui-node [doc]="doc" [id]="id" (act)="onAct($event)" (intent)="onIntent($event)" />
+                    }
+                  </div>
+                  <div class="o-popover__foot overlay-keys">
+                    @for (h of overlayKeys(); track $index) {
+                      <span class="key-hint">@if (h.keys) {<orr-kbd [keys]="h.keys" [inline]="false" />}{{ h.text }}</span>
+                    }
+                  </div>
+                </section>
+              }
               @if (review(); as rv) {
                 <orrery-review-card
                   [review]="rv"
@@ -374,8 +383,12 @@ export function looksLikeId(text: string): boolean {
                 }
               </div>
               }
-              @if (inputHint()) {
-                <div class="hint-row">{{ inputHint() }}</div>
+              @if (inputHint() && overlay().length === 0) {
+                <div class="hint-row">
+                  @for (h of hintParts(inputHint()); track $index) {
+                    <span class="key-hint">@if (h.keys) {<orr-kbd [keys]="h.keys" [inline]="false" />}{{ h.text }}</span>
+                  }
+                </div>
               }
             </div>
           </div>
@@ -412,8 +425,11 @@ export function looksLikeId(text: string): boolean {
       .failed .hint { color: var(--ink-3); font-size: 12px; }
       .refused kj-alert-description { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
       .refused .hint { color: var(--ink-3); font-size: 12px; }
-      .overlay { position: absolute; inset: 0 0 auto 0; max-height: 70%; overflow: auto; z-index: 2; padding: 14px 40px; background: var(--panel); border-bottom: 1px solid var(--hair); box-shadow: 0 8px 24px -10px rgba(0, 0, 0, .65); display: flex; flex-direction: column; gap: 8px; }
-      .overlay-keys { font: 12px var(--font-mono); color: var(--ink-4); }
+      .dockwrap .column { position: relative; }
+      .overlay.o-popover { position: absolute; left: 0; right: 0; bottom: calc(100% + 10px); max-width: none; min-width: 0; z-index: 3; }
+      .overlay .o-popover__body { max-height: min(420px, 55vh); gap: 8px; padding: 8px; }
+      .overlay-keys, .hint-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+      .key-hint { display: inline-flex; align-items: center; gap: 6px; }
       .jump { position: absolute; left: 50%; transform: translateX(-50%); bottom: 132px; padding: 3px 10px; border-radius: var(--r-pill); border: 1px solid var(--hair); background: var(--panel-2); color: var(--ink-2); font: 12px var(--font-mono); cursor: pointer; }
       .dockwrap { flex-shrink: 0; padding: 10px 40px 12px; border-top: 1px solid var(--hair); background: var(--panel); }
       .dockwrap .column { gap: 8px; }
@@ -450,7 +466,6 @@ export function looksLikeId(text: string): boolean {
       @container (max-width: 600px) {
         :host(:not([data-variant="phone"])) .thread { padding: 12px 16px 16px; }
         :host(:not([data-variant="phone"])) .dockwrap { padding: 8px 16px 10px; }
-        .overlay { padding: 12px 16px; }
         .banner { padding: 6px 16px; }
         .cost, .where { display: none; }
         .note { margin-left: 0; flex-basis: 100%; }
@@ -604,6 +619,12 @@ export class OrreryChatComponent {
   protected readonly inputMode = computed(() => this.inputNode()?.mode ?? "prompt");
   protected readonly inputLabel = computed(() => this.inputNode()?.label ?? null);
   protected readonly inputHint = computed(() => this.inputNode()?.hint ?? null);
+  protected readonly hintParts = hintParts;
+  /** The overlay's keys: the harness's hint for it, else Esc closes it. */
+  protected readonly overlayKeys = computed(() => {
+    const parts = hintParts(this.inputHint());
+    return parts.some((p) => p.keys) ? parts : [{ keys: "Esc", text: "close" }];
+  });
   /**
    * The host's placeholder; with none, the design's. The phone always says "Steer the agent…"
    * (PhoneApp-00) unless a flow is asking (the input has a label): the composer steers the run.
@@ -667,6 +688,20 @@ export class OrreryChatComponent {
         const el = this.threadEl()?.nativeElement;
         if (el && v !== null) el.scrollTop = v;
       },
+    });
+    // A picker opens with its row under the cursor focused (↑↓ move, Enter
+    // chooses, Esc closes) — when this chat is the one the person is in.
+    let open = false;
+    afterRenderEffect(() => {
+      const now = this.overlay().length > 0;
+      if (now === open || !this.host.nativeElement.isConnected) return;
+      open = now;
+      if (!now) return;
+      const active = document.activeElement;
+      const host = this.host.nativeElement;
+      if (active && active !== document.body && !host.contains(active)) return;
+      const row = host.querySelector<HTMLElement>(".overlay [aria-selected='true']:not([disabled])") ?? host.querySelector<HTMLElement>(".overlay button:not([disabled])");
+      row?.focus();
     });
     // The rail asked for a file's diff: bring its edits into view.
     effect(() => {
@@ -825,8 +860,16 @@ export class OrreryChatComponent {
   }
 
   /** `/model`, as if typed: the host opens its model picker. */
+  /** The model chip opens `/model`'s picker; pressed while it is open, it closes it. */
   protected pickModel(): void {
+    if (this.overlay().length > 0) return this.closeOverlay();
     this.onSend("/model");
+  }
+
+  /** Close what the overlay shows (decision 0005): `close` on its node; the flow that put it up ends. */
+  private closeOverlay(): void {
+    const id = this.overlay()[0];
+    if (id) void this._state()?.uiIntent(id, "close", null);
   }
 
   protected openCommands(): void {
@@ -887,14 +930,18 @@ export class OrreryChatComponent {
    * elsewhere in the app, or in another chat, leaves this one running.
    */
   private onKey(e: KeyboardEvent): void {
-    if (e.key !== "Escape" || !this.ownsFocus()) return;
+    if (e.key !== "Escape") return;
     const s = this._state();
     if (!s) return;
-    if (this.overlay().length > 0) {
-      const id = this.byType("overlay")?.[0];
-      if (id) void s.uiIntent(id, "close", null);
+    // An open overlay takes Esc while this chat holds the focus, or while
+    // nothing does (a click on the page) and this chat is on screen.
+    const loose = document.activeElement === null || document.activeElement === document.body;
+    if (this.overlay().length > 0 && (this.ownsFocus() || (loose && shown(this.host.nativeElement)))) {
+      e.preventDefault();
+      this.closeOverlay();
       return;
     }
+    if (!this.ownsFocus()) return;
     if (s.live()) void s.cancel();
   }
 

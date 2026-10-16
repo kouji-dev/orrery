@@ -41,6 +41,15 @@ function everything(inputMode = "prompt"): UiDoc {
   } as unknown as UiDoc;
 }
 
+/** The input's hint as drawn — under the composer, or in the overlay's foot while one is open — keys as `[caps]`. */
+function hintOf(el: HTMLElement): string | undefined {
+  const row = el.querySelector(".hint-row") ?? el.querySelector(".overlay-keys");
+  if (!row) return undefined;
+  return [...row.querySelectorAll(".key-hint")]
+    .map((h) => [...h.querySelectorAll("kbd")].map((k) => `[${k.textContent}]`).join("") + " " + (h.lastChild?.textContent ?? "").trim())
+    .join(" · ");
+}
+
 function frames(inputMode = "prompt"): Frame[] {
   const s = new Script().anim(MARK);
   s.ui(everything(inputMode))
@@ -90,7 +99,7 @@ describe("Tier 1 (decision 0042)", () => {
       banner: el.querySelector(".banner .name")?.textContent === "payments-agent" && !!el.querySelector(".banner .untrusted"),
       thread: !!el.querySelector('[role="log"][aria-label="Transcript"]'),
       message: !!el.querySelector('orrery-transcript-item[data-kind="asst"]'),
-      input: el.querySelector("kj-prompt-input textarea")?.getAttribute("placeholder") === "Type a message" && el.querySelector(".hint-row")?.textContent === "Enter to send",
+      input: el.querySelector("kj-prompt-input textarea")?.getAttribute("placeholder") === "Type a message" && hintOf(el) === "[Enter] to send",
       footer: (el.querySelector('.footer[role="contentinfo"]')?.textContent ?? "").includes("sonnet-4.6"),
       status: el.querySelector(".banner .state")?.getAttribute("data-state") === "waiting" || el.querySelector(".banner .state")?.getAttribute("data-state") === "executing",
       overlay: !!el.querySelector('section.overlay orrery-ui-node[data-el="trust"]'),

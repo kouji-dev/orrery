@@ -142,7 +142,7 @@ const MODES = ["default", "accept", "plan", "bypass"];
             }
             @case ("models") {
               <!-- \`/model\` (element L2·20): one group per provider, its models by name; a choice is the row's index across groups. -->
-              <div class="models" role="listbox" aria-label="Models">
+              <div class="models" role="listbox" aria-label="Models" (keydown)="moveRow($event)">
                 @for (g of modelGroups(); track g.provider) {
                   <div class="mgroup">
                     <div class="mhead"><b>{{ g.provider }}</b> <span [class]="g.attention ? 'warn' : 'muted'">{{ g.status }}</span></div>
@@ -338,6 +338,18 @@ export class OrreryUiNodeComponent {
 
   protected range(n: number): number[] {
     return Array.from({ length: n }, (_, i) => i);
+  }
+
+  /** ↑↓ in a picker's list: the focus moves to the row above or below (Enter on a row chooses it). */
+  protected moveRow(e: KeyboardEvent): void {
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const list = e.currentTarget as HTMLElement;
+    const rows = [...list.querySelectorAll<HTMLElement>("[role=option]:not([disabled])")];
+    if (rows.length === 0) return;
+    e.preventDefault();
+    const at = rows.indexOf(document.activeElement as HTMLElement);
+    const next = at < 0 ? 0 : (at + (e.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+    rows[next]!.focus();
   }
 
   protected choose(i: number): void {

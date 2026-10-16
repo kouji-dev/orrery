@@ -557,16 +557,8 @@ impl Flows {
             "working",
             Some("esc to cancel"),
         );
-        let (_, value) = answer?;
-        let picked = match &value {
-            serde_json::Value::Number(n) => n
-                .as_u64()
-                .and_then(|i| values.get(usize::try_from(i).ok()?))
-                .cloned(),
-            serde_json::Value::String(s) if values.contains(s) => Some(s.clone()),
-            _ => None,
-        }
-        .ok_or_else(|| FlowError::Said(format!("`{value}` is not one of the options")))?;
+        let (action, value) = answer?;
+        let picked = element_answer(&action, &value, values)?;
         let label = values
             .iter()
             .position(|v| v == &picked)
@@ -1363,6 +1355,29 @@ fn usage_when_missing(
     Some(line)
 }
 
+/// What an action on a picker in the overlay answers: `choose` with the
+/// option's index (or its value) picks it; `close` — Esc, or the chip that
+/// opened it pressed again — cancels the question and nothing else
+/// (decision 0005: Esc closes the overlay before it stops a turn).
+fn element_answer(
+    action: &str,
+    value: &serde_json::Value,
+    values: &[String],
+) -> Result<String, FlowError> {
+    if matches!(action, "close" | "cancel") {
+        return Err(FlowError::Cancelled);
+    }
+    match value {
+        serde_json::Value::Number(n) => n
+            .as_u64()
+            .and_then(|i| values.get(usize::try_from(i).ok()?))
+            .cloned(),
+        serde_json::Value::String(s) if values.contains(s) => Some(s.clone()),
+        _ => None,
+    }
+    .ok_or_else(|| FlowError::Said(format!("`{value}` is not one of the options")))
+}
+
 /// The line under a provider in `/model`'s picker, and whether it needs the
 /// person's attention: why it could not list, that it cannot, that it listed
 /// none (the empty state), or its own label.
@@ -1414,6 +1429,29 @@ mod tests {
     }
 
     use super::*;
+
+    /// The `/model` picker: a choice picks the row, and Esc (`close`)
+    /// cancels the question — the overlay is taken either way.
+    #[test]
+    fn a_picker_answers_a_choice_and_closes_on_esc() {
+        let values = vec!["gemini a".to_owned(), "gemini b".to_owned()];
+        assert_eq!(
+            element_answer("choose", &serde_json::json!(1), &values).ok(),
+            Some("gemini b".to_owned())
+        );
+        assert_eq!(
+            element_answer("choose", &serde_json::json!("gemini a"), &values).ok(),
+            Some("gemini a".to_owned())
+        );
+        assert!(matches!(
+            element_answer("close", &serde_json::Value::Null, &values),
+            Err(FlowError::Cancelled)
+        ));
+        assert!(matches!(
+            element_answer("choose", &serde_json::json!(9), &values),
+            Err(FlowError::Said(_))
+        ));
+    }
 
     #[test]
     fn a_provider_that_lists_no_models_says_so() {
