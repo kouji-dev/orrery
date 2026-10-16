@@ -165,10 +165,16 @@ export function looksLikeId(text: string): boolean {
             <div class="column">
               @if (!s.connected() && !s.error()) {
                 <div class="state-note" role="status">connecting to {{ address() || "the session" }}…</div>
-              } @else if (s.items().length === 0 && !s.error() && noProvider()) {
-                <div class="state-note no-provider" role="note"><b>No provider yet</b> — type <code>/providers</code> or set one in Cloud.</div>
+              } @else if (welcomeOnly() && !s.error() && noProvider()) {
+                <div class="empty no-provider" role="note">
+                  <div class="e-title">No provider yet</div>
+                  <div class="e-sub">Type <code>/providers</code> to add one, or set one in Cloud.</div>
+                </div>
               } @else if (s.items().length === 0 && !s.error()) {
-                <div class="state-note">Nothing here yet. Type a message below; <code>/</code> for commands.</div>
+                <div class="empty" role="note">
+                  <div class="e-title">Nothing here yet</div>
+                  <div class="e-sub">@if (machine()) {{{ machine() }} is ready. }Type a message below; <code>/</code> for commands.</div>
+                </div>
               }
               @for (it of s.items(); track it.key) {
                 <orrery-transcript-item
@@ -191,6 +197,7 @@ export function looksLikeId(text: string): boolean {
                   (answer)="onAnswer($event)"
                   (intent)="onIntent($event)"
                   (act)="onAct($event)"
+                  (fill)="onFill($event)"
                 />
               }
               @if (s.refused(); as why) {
@@ -423,6 +430,11 @@ export function looksLikeId(text: string): boolean {
       .column { max-width: 768px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
       .state-note { padding: 24px 0; text-align: center; color: var(--ink-3); font-size: 13px; }
       .state-note code { font: 12px var(--font-mono); }
+      .empty { padding: 32px 0 8px; display: flex; flex-direction: column; gap: 6px; }
+      .e-title { font-size: 16px; font-weight: 500; color: var(--ink); }
+      .e-sub { font-size: 13px; color: var(--ink-3); }
+      .e-sub code { font: 12px var(--font-mono); }
+      .no-provider .e-title { color: var(--sem-attn); }
       .failed { padding: 10px 12px; border: 1px solid color-mix(in oklch, var(--sem-del), transparent 60%); border-radius: var(--r-md); background: color-mix(in oklch, var(--sem-del), transparent 90%); font-size: 13px; display: flex; flex-direction: column; gap: 4px; }
       .failed .hint { color: var(--ink-3); font-size: 12px; }
       .refused kj-alert-description { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
@@ -598,6 +610,13 @@ export class OrreryChatComponent {
   protected readonly model = computed(() => this.head()?.model ?? null);
   /** The session said who it is (its banner) and names no model: it has no provider (platform decision 0012 §7). */
   protected readonly noProvider = computed(() => !!this.bannerDoc() && !this.model());
+  /** Nothing in the thread but the first-run welcome (or nothing at all). */
+  protected readonly welcomeOnly = computed(() => {
+    const s = this._state();
+    if (!s) return true;
+    const doc = s.ui();
+    return s.items().every((it) => it.kind === "node" && (doc?.nodes[it.id] as { el?: unknown } | undefined)?.el === "firstrun");
+  });
   protected readonly costLine = computed(() => this.head()?.cost ?? "");
   protected readonly footerFacts = computed(() => {
     const f = this.footer();
@@ -897,6 +916,12 @@ export class OrreryChatComponent {
 
   protected onIntent(e: { surface: string; value: unknown }): void {
     void this._state()?.intent(e.surface, e.value);
+  }
+
+  /** A welcome suggestion: into the composer, to edit or send. */
+  protected onFill(text: string): void {
+    this.draft.set(text);
+    this.focusComposer();
   }
 
   protected onAct(e: UiAction): void {

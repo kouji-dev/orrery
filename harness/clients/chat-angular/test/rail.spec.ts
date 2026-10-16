@@ -87,8 +87,9 @@ describe("orrery-session-rail", () => {
     expect(files().map((x) => x.getAttribute("data-path"))).toEqual(["src/a.rs", "new.rs"]);
     expect([...tree.querySelectorAll(".o-changes__row--dir")].map((x) => x.getAttribute("data-path"))).toEqual(["src"]);
     expect(files().map((x) => x.getAttribute("data-status"))).toEqual(["M", "A"]);
-    // Flat: one row per file, no folders.
-    tree.querySelector<HTMLElement>('[role="tab"][aria-selected="false"]')!.click();
+    // Flat, from the switch on the "Live changes" row (the list draws no head of its own): one row per file, no folders.
+    expect(tree.querySelector(".o-changes__head")).toBeNull();
+    sec.querySelector<HTMLElement>('.head orr-seg [role="tab"][aria-selected="false"]')!.click();
     fixture.detectChanges();
     expect(fixture.componentInstance.mode).toBe("flat");
     expect(tree.querySelectorAll(".o-changes__row--dir").length).toBe(0);

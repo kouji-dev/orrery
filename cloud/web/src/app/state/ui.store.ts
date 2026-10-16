@@ -28,6 +28,17 @@ export class UiStore {
     }
   }
 
+  /** The session's right panel (the rail, the changes list), its width in px; dragged, kept in this browser. */
+  readonly railWidth = signal<number>(loadRailWidth());
+  setRailWidth(w: number): void {
+    this.railWidth.set(w);
+    try {
+      localStorage.setItem(RAIL_WIDTH_KEY, String(w));
+    } catch {
+      // storage blocked: the width holds for this page only
+    }
+  }
+
   openPalette(): void {
     this.newSession.set(null);
     this.paletteOpen.set(true);
@@ -51,5 +62,18 @@ function loadFileListMode(): "tree" | "flat" {
     return globalThis.localStorage?.getItem(FILE_LIST_KEY) === "flat" ? "flat" : "tree";
   } catch {
     return "tree";
+  }
+}
+
+const RAIL_WIDTH_KEY = "cw.railWidth";
+/** The rail's width before anyone drags it (design/CloudApp-03). */
+export const RAIL_WIDTH = 300;
+
+function loadRailWidth(): number {
+  try {
+    const n = Number(globalThis.localStorage?.getItem(RAIL_WIDTH_KEY));
+    return Number.isFinite(n) && n >= 220 && n <= 640 ? n : RAIL_WIDTH;
+  } catch {
+    return RAIL_WIDTH;
   }
 }

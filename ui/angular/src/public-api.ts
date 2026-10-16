@@ -60,6 +60,7 @@ export {
   OrrSkeletonComponent,
   OrrSpinnerComponent,
 } from "./lib/containers/containers.components";
+export { OrrPaneResizerComponent } from "./lib/containers/pane-resizer.component";
 
 // controls (kouji-ui with Orrery's shapes)
 export {

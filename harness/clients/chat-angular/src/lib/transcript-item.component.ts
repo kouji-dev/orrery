@@ -226,7 +226,7 @@ export const EDIT_CHIPS = 4;
       }
       @case ("node") {
         @if (doc(); as d) {
-          <orrery-ui-node [doc]="d" [id]="it.id" (act)="act.emit($event)" (intent)="intent.emit($event)" />
+          <orrery-ui-node [doc]="d" [id]="it.id" (act)="act.emit($event)" (intent)="intent.emit($event)" (fill)="fill.emit($event)" />
         }
       }
     }
@@ -311,6 +311,8 @@ export class OrreryTranscriptItemComponent {
   readonly answer = output<{ prompt: string; answer: ConsentAnswer }>();
   readonly intent = output<{ surface: string; value: unknown }>();
   readonly act = output<UiAction>();
+  /** Text for the composer (a welcome suggestion picked). */
+  readonly fill = output<string>();
   /** An edits card asked for the changes view: a file's path, or null for all of them. */
   readonly openChanges = output<string | null>();
   readonly message = output<MessageAction>();

@@ -32,8 +32,8 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
 /**
  * The ADE shell in a browser (design/Cloud-03): a 44 px top bar (brand cell,
  * breadcrumb, Ctrl K search, the needs-you pill, the action pills, the
- * account), the 252 px sidebar (nav, Machines with presence, Sessions by repo,
- * Add a machine) and the 24 px status bar (relay, machines online, instances
+ * account; Add a machine is the icon beside New session), the 252 px sidebar
+ * (nav, Machines with presence, Sessions by repo) and the 24 px status bar (relay, machines online, instances
  * and their monthly total, version).
  */
 @Component({
@@ -142,6 +142,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
         }
         <div class="top-btns" role="group" aria-label="Actions">
           <kj-button kjVariant="outline" (click)="ui.openNewSession()"><orr-icon name="plus" size="sm" /><span class="pill-text">New session</span></kj-button>
+          <kj-button kjVariant="ghost" kjSize="icon" class="kj-icon" kjAriaLabel="Add a machine" title="Add a machine" routerLink="/add"><orr-icon name="server" size="sm" /></kj-button>
           <kj-button kjVariant="ghost" kjSize="icon" class="kj-icon" kjAriaLabel="Notifications" routerLink="/settings" fragment="notifications"><orr-icon name="bell" size="sm" /></kj-button>
           <kj-button kjVariant="ghost" kjSize="icon" class="kj-icon" kjAriaLabel="Settings" routerLink="/settings"><orr-icon name="settings" size="sm" /></kj-button>
         </div>
@@ -184,7 +185,6 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
           @if (store.load() === 'ready') { <span class="side-empty">No sessions yet.</span> }
         }
 
-        <a class="o-item side-add-machine" routerLink="/add"><orr-icon name="plus" size="sm" /><span class="o-item__text"><span class="o-item__title">Add a machine</span></span></a>
     </aside>
     <main class="o-main app-main" id="main">
       <ng-container [ngTemplateOutlet]="offlineTpl" />

@@ -8,7 +8,7 @@
 
 import { ChangeDetectionStrategy, Component, computed, input, model, output } from "@angular/core";
 import { KjProgressBarComponent } from "@kouji-ui/components";
-import { type ChangedFile, type FileListMode, OrrFileTreeComponent, sameChangedFiles } from "@orrery/ui";
+import { type ChangedFile, type FileListMode, OrrFileTreeComponent, OrrSegComponent, type SegOption, sameChangedFiles } from "@orrery/ui";
 
 import type { ChatState } from "./chat-state";
 import { type RailModel, rail } from "./rail";
@@ -34,7 +34,7 @@ const EMPTY: RailModel = {
 @Component({
   selector: "orrery-session-rail",
   standalone: true,
-  imports: [KjProgressBarComponent, OrrFileTreeComponent],
+  imports: [KjProgressBarComponent, OrrFileTreeComponent, OrrSegComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { role: "complementary", "aria-label": "Session", "[attr.data-theme]": "hostTheme(theme())" },
   template: `
@@ -69,7 +69,7 @@ const EMPTY: RailModel = {
         }
       </section>
     }
-    <section aria-label="Live changes">
+    <section class="changes" aria-label="Live changes">
       <div class="head"><h2>Live changes · {{ r.changes.length }} file{{ r.changes.length === 1 ? "" : "s" }}</h2>
         @if (r.changesNote; as n) {
           @if (n.tone === "ok") {
@@ -84,10 +84,13 @@ const EMPTY: RailModel = {
         } @else if (r.live) {
           <span class="live"><span class="dot"></span>live</span>
         }
+        @if (r.changes.length > 0) {
+          <orr-seg class="layout" size="xs" label="File list layout" [options]="layouts" [value]="mode()" (valueChange)="mode.set($any($event))" />
+        }
       </div>
       @if (r.changes.length > 0) {
         <!-- the same list as the changes review (orr-filetree): Tree / Flat, folders fold, keys walk it -->
-        <orr-filetree class="files" heading="Changed" label="Live changes" [files]="files()" [selected]="null" [mode]="mode()" (modeChange)="mode.set($event)" (fileOpen)="open($event)" />
+        <orr-filetree class="files" [head]="false" label="Live changes" [files]="files()" [selected]="null" [mode]="mode()" (modeChange)="mode.set($event)" (fileOpen)="open($event)" />
       } @else {
         <p class="empty">No changes yet.</p>
       }
@@ -122,8 +125,12 @@ const EMPTY: RailModel = {
   styles: [
     TOKENS_CSS,
     `
-      :host { display: flex; flex-direction: column; width: 300px; flex-shrink: 0; border-left: 1px solid var(--hair); background: var(--panel); overflow: auto; }
-      section { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--hair); }
+      /* Every section keeps its height but the live changes: the file list takes what is left and scrolls. */
+      :host { display: flex; flex-direction: column; width: 300px; flex-shrink: 0; min-height: 0; border-left: 1px solid var(--hair); background: var(--panel); overflow: auto; }
+      section { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--hair); flex-shrink: 0; }
+      section.changes { flex: 1 1 auto; min-height: 96px; }
+      .layout { margin-left: auto; }
+      .live ~ .layout { margin-left: 6px; }
       section:last-child { border-bottom: 0; }
       .head { display: flex; align-items: center; gap: 6px; }
       h2 { margin: 0; font-size: 10.5px; font-weight: 400; letter-spacing: 1.26px; text-transform: uppercase; color: var(--ink-4); }
@@ -134,7 +141,7 @@ const EMPTY: RailModel = {
       .live .dot { flex-shrink: 0; }
       .ltext { overflow: hidden; text-overflow: ellipsis; }
       .head h2 { white-space: nowrap; flex-shrink: 0; }
-      .files { margin: 0 -16px -14px; }
+      .files { flex: 1 1 auto; min-height: 0; overflow: auto; margin: 0 -16px -14px; }
       .live .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sem-live); animation: oc-pulse 1.4s ease-in-out infinite; }
       a.live { text-decoration: none; }
       .live.ok { color: var(--sem-add); }
@@ -178,6 +185,11 @@ export class OrrerySessionRailComponent {
   readonly openIn = input<readonly string[]>([]);
   readonly theme = input<ChatTheme>("inherit");
   protected readonly hostTheme = hostTheme;
+  /** Tree / Flat, icons only, on the "Live changes" row. */
+  protected readonly layouts: SegOption[] = [
+    { value: "tree", label: "", icon: "git-branch", title: "Tree view" },
+    { value: "flat", label: "", icon: "menu", title: "Flat view" },
+  ];
   /** The VCS letter a changed file shows (`.o-state` in @orrery/styles): A, M or D. */
   protected letter(kind: "added" | "modified" | "deleted"): "A" | "M" | "D" {
     return kind === "added" ? "A" : kind === "deleted" ? "D" : "M";

@@ -453,8 +453,22 @@ describe("orrery-chat empty state (platform decision 0012 §7)", () => {
 
   it("a session that names no model says there is no provider, and the way out", async () => {
     const { el } = await mount(new FixtureConnection(new Script().ui(doc() as never).frames));
-    const note = el.querySelector(".state-note.no-provider");
-    expect(note?.textContent).toBe("No provider yet — type /providers or set one in Cloud.");
+    const note = el.querySelector(".empty.no-provider");
+    expect(note?.querySelector(".e-title")?.textContent).toBe("No provider yet");
+    expect(note?.querySelector(".e-sub")?.textContent).toBe("Type /providers to add one, or set one in Cloud.");
+  });
+
+  it("the first-run welcome draws its suggestions; one picked goes into the composer, not sent", async () => {
+    const d = doc("localco · small-1");
+    (d.nodes as Record<string, unknown>)["welcome"] = { type: "element", el: "firstrun", props: { suggestions: ["Run the tests and fix what fails"], state: "ready" } };
+    d.nodes.thread.children = ["welcome"] as never;
+    const conn = new FixtureConnection(new Script().ui(d as never).frames);
+    const { el, refresh } = await mount(conn);
+    expect(el.querySelector("[data-el=firstrun] .w-title")?.textContent).toBe("What should the agent do?");
+    expect(el.querySelector(".tier2")).toBeNull();
+    (el.querySelector(".sug") as HTMLButtonElement).click();
+    await refresh();
+    expect((el.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Run the tests and fix what fails");
   });
 
   it("a session with a model keeps the plain empty state", async () => {

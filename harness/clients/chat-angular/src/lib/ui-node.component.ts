@@ -78,6 +78,31 @@ const MODES = ["default", "accept", "plan", "bypass"];
         }
         @case ("element") {
           @switch (elName()) {
+            @case ("firstrun") {
+              <!-- L2·28 on an empty thread: a suggestion goes into the composer, as 1-3 do in the terminal. -->
+              <section class="welcome" aria-label="Start the session">
+                <div class="w-title">What should the agent do?</div>
+                @if (p()["state"] === "scanning") {
+                  <div class="muted">Reading the repo for suggestions…</div>
+                } @else if (p()["state"] === "empty") {
+                  <div class="muted">This folder is empty. Ask for a new project, or type <code>/</code> for commands.</div>
+                } @else {
+                  <div class="muted">Pick a start, or type your own below. <code>/</code> for commands.</div>
+                  @if (suggestions().length > 0) {
+                    <div class="sugs">
+                      @for (s of suggestions(); track $index) {
+                        <button type="button" class="sug" [attr.aria-label]="'Use: ' + s" (click)="fill.emit(s)">
+                          <span class="sug-n">{{ $index + 1 }}</span><span class="sug-t">{{ s }}</span>
+                        </button>
+                      }
+                    </div>
+                  }
+                }
+                @if (p()["warn"]) {
+                  <div class="warn">▲ {{ p()["warn"] }}</div>
+                }
+              </section>
+            }
             @case ("trust") {
               <section class="card trust" aria-label="Trust this folder">
                 <div class="title"><span class="warn">▲</span> Do you trust the files in this folder?</div>
@@ -253,6 +278,15 @@ const MODES = ["default", "accept", "plan", "bypass"];
       .mgroup { display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; }
       .mhead { padding: 6px 11px; font: 12px var(--font-mono); border-bottom: 1px solid var(--hair); background: var(--panel-2); }
       .mempty { padding: 6px 11px; font-size: 12px; }
+      .welcome { display: flex; flex-direction: column; gap: 8px; padding: 32px 0 8px; }
+      .w-title { font-size: 16px; font-weight: 500; color: var(--ink); }
+      .welcome code { font: 12px var(--font-mono); }
+      .sugs { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+      .sug { all: unset; box-sizing: border-box; display: flex; align-items: baseline; gap: 10px; padding: 9px 12px; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--panel); cursor: pointer; color: var(--ink-2); }
+      .sug:hover { border-color: color-mix(in oklch, var(--accent), transparent 50%); color: var(--ink); }
+      .sug:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+      .sug-n { font: 12px var(--font-mono); color: var(--ink-4); }
+      .sug-t { overflow-wrap: anywhere; }
       .tier2 { display: flex; flex-direction: column; gap: 6px; font: 12px var(--font-mono); }
       .status { font: 12px var(--font-mono); color: var(--ink-3); }
       @keyframes oc-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
@@ -265,8 +299,14 @@ export class OrreryUiNodeComponent {
   /** A choice made on this node or one under it. */
   readonly act$ = output<UiAction>({ alias: "act" });
   readonly intent = output<{ surface: string; value: unknown }>();
+  /** Text for the composer, not sent: a welcome suggestion picked. */
+  readonly fill = output<string>();
 
   protected readonly modes = MODES;
+  protected readonly suggestions = computed(() => {
+    const s = (this.p() as unknown as el.sessions.WelcomeView).suggestions;
+    return Array.isArray(s) ? s.filter((x): x is string => typeof x === "string") : [];
+  });
   protected readonly node = computed((): Node | undefined => this.doc().nodes[this.id()]);
   protected readonly elName = computed(() => {
     const n = this.node();

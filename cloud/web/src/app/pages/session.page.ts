@@ -1,14 +1,14 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { KjSheetRef, KjSheetService } from "@kouji-ui/components";
 import { type ChatConnection, type ChatState, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
-import { type ChangesState, OrrChangesPanelComponent, OrrDotComponent } from "@orrery/ui";
+import { type ChangesState, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent } from "@orrery/ui";
 
 import { DEFAULT_AGENT } from "../lib/catalog";
 import { CommandsSheetComponent, type CommandsSheetData, ConsentSheetComponent, type ConsentItem, InfoSheetComponent } from "../shell/sheets";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
 import { SESSION_STREAMS } from "../state/session-streams";
-import { UiStore } from "../state/ui.store";
+import { RAIL_WIDTH, UiStore } from "../state/ui.store";
 import { SessionActivityComponent } from "../ui/session-activity.component";
 
 /**
@@ -22,7 +22,7 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
 @Component({
   selector: "cw-session-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrreryChatComponent, OrrerySessionRailComponent, OrrChangesPanelComponent, OrrDotComponent, SessionActivityComponent],
+  imports: [OrreryChatComponent, OrrerySessionRailComponent, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent, SessionActivityComponent],
   host: { class: "page session-page" },
   template: `
     @if (status(); as st) {
@@ -43,10 +43,14 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
         (commandsRequest)="openCommands($event)"
       >
         @if (!layout.phone()) {
+          @if (changes() !== "expanded") {
+            <orr-pane-resizer side="right" label="Resize the session panel" [width]="ui.railWidth()" (widthChange)="ui.setRailWidth($event)" (reset)="ui.setRailWidth(railDefault)" />
+          }
           @if (changes() !== "collapsed") {
             <!-- "open changes →" / a changed file: the changes view (App-00's, shared by every client) -->
             <orr-changes-panel
               class="cw-changes"
+              [style.width.px]="changes() === 'expanded' ? null : ui.railWidth()"
               [files]="chat()?.changes() ?? []"
               [(state)]="changes"
               [(selected)]="changePath"
@@ -57,7 +61,7 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
               emptyText="No diff of this file reached this screen: it changed outside the agent's edits."
             />
           } @else {
-            <div class="cw-rail-col">
+            <div class="cw-rail-col" [style.width.px]="ui.railWidth()">
               <orrery-session-rail [state]="chat()" [openIn]="openIn()" [mode]="ui.fileListMode()" (modeChange)="ui.setFileListMode($event)" (openChange)="openChanges($event)" />
               <cw-session-activity [machine]="machine()!" [session]="session()!" [live]="live()" />
             </div>
@@ -76,6 +80,7 @@ export class SessionPage {
   protected readonly store = inject(CloudStore);
   protected readonly ui = inject(UiStore);
   protected readonly layout = inject(LayoutService);
+  protected readonly railDefault = RAIL_WIDTH;
   private readonly streams = inject(SESSION_STREAMS);
   private readonly sheets = inject(KjSheetService);
 

@@ -408,7 +408,7 @@ test("A2w · Windows: the shown install.ps1 command runs for real against a loca
 
 test("A2–A3 · Add a machine: install for real, join as shown, approve on the page the link opens, node up → online", async () => {
   const page = S.page!;
-  await page.getByRole("link", { name: "Add a machine" }).first().click();
+  await page.getByRole("group", { name: "Actions" }).getByLabel("Add a machine").click();
   await expect(page).toHaveURL(/\/add$/);
   const card = page.getByRole("region", { name: "Connect a computer" });
   const os = card.getByRole("tablist", { name: "Operating system" });

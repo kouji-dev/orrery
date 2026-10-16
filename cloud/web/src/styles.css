@@ -88,7 +88,6 @@ cw-shell.app {
 .side-empty { padding: var(--sp-2) 9px; font-size: var(--fs-meta); color: var(--ink-4); }
 .repo-head { display: flex; align-items: center; gap: 7px; padding: var(--sp-3) 9px var(--sp-1); font: var(--fs-badge) var(--font-mono); color: var(--ink-4); }
 .side-session { margin-left: var(--sp-4); width: calc(100% - var(--sp-4)); }
-.side-add-machine { margin-top: auto; }
 
 .app-main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; }
 .app-main > *:not(router-outlet) { flex: 1; min-height: 0; }
@@ -318,8 +317,10 @@ cw-shell.app {
 .session-page { display: flex; flex-direction: column; }
 .cw-chat { flex: 1; min-width: 0; min-height: 0; align-self: stretch; }
 .session-status { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-8); font-size: var(--fs-meta); color: var(--ink-2); border-bottom: 1px solid var(--hair); background: var(--panel-2); }
-.cw-rail-col { display: flex; flex-direction: column; width: 300px; flex-shrink: 0; min-height: 0; border-left: 1px solid var(--hair); background: var(--panel); overflow: auto; }
-.cw-rail-col orrery-session-rail { width: auto; flex-shrink: 0; border-left: 0; overflow: visible; }
+/* the rail fills the column: its live changes take what is left, Agents · Context · Open in · Activity stay in view */
+.cw-rail-col { display: flex; flex-direction: column; width: 300px; flex-shrink: 0; min-height: 0; border-left: 1px solid var(--hair); background: var(--panel); overflow: hidden; }
+.cw-rail-col orrery-session-rail { width: auto; flex: 1 1 auto; min-height: 0; border-left: 0; overflow: auto; }
+.cw-rail-col .act { flex: 0 0 auto; max-height: 35%; overflow: auto; }
 /* the changes view in place of the rail (App-00 widths): the file list, then list + diff */
 .cw-changes { flex-shrink: 0; width: 320px; }
 .cw-changes[data-state="expanded"] { width: min(60%, 960px); }
