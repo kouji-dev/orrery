@@ -87,10 +87,15 @@ One scripted run, then the same by hand:
 - [x] The chat's `you`: the ADE passes the signed-in Cloud account's name (else GitHub login, else email;
       `cloud_me` → `GET /me`), else the OS user (`os_user_name`); Cloud web passes the account's
       (`CloudStore.youName`). The avatar beside the person's messages shows the initial.
-- [ ] GitHub sign-in through the real GitHub login (2026-10-16): **not run yet, waiting on the owner's
-      click.** Proven so far: "Sign in with GitHub" answers 303 to github.com with the app's client and the
-      callback `http://localhost:4310/api/v1/auth/github/callback`. Left: the owner signs in; pass when the
-      stack log has the callback answered (200/303) and the account carries the GitHub identity.
+- [x] GitHub sign-in through the real GitHub login: **pass.** On the dev Cloud (`cloud/web/.dev`), the
+      owner signed in with GitHub on 2026-10-14 18:22 UTC: an OAuth state was issued (18:22:05), the
+      callback created the account `najih.driss73@gmail.com` with `github_id` 22368199 / login
+      `kouji-dev` and its web token (18:22:06). That session is the one the live run (step 1) used and
+      is still in use (last used 2026-10-16 16:00 UTC); VECTORGP66 is joined to that account
+      (2026-10-16 13:09 UTC). The redirect (303 to github.com, the app's client, the callback
+      `http://localhost:4310/api/v1/auth/github/callback`) checked again on 2026-10-16. Found: the
+      evidence is in the database (`accounts`, `oauth_states`, `tokens`); `stack.log` is rewritten at
+      every restart, so a grep of it alone missed it.
 - [ ] Harness: the context meter knows the Gemini models in use.
 - [ ] Passed, fixture and Gemini; then handed to the owner to run by hand. Fixture: passed
       2026-10-16. Gemini (2026-10-16): steps 1–4 pass; both turns refused by Google —
