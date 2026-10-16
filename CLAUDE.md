@@ -67,13 +67,17 @@ built, not after.
 
 # Designs and apps stay in sync, both ways — always
 
-The mockups in `design/` (copied from the Design canvas) and the apps (ADE,
-Cloud web, phone, `@orrery/chat`, `@orrery/ui`) never diverge.
+The mockups live in two places that are one design: the **Design canvas**
+(`https://claude.ai/artifact/ddfd4724-f0b2-4ad3-a0ef-08f8ad928042`, files
+under `project/`, read and published with the Artifact tool) and its copy in
+`design/` (same file names, without `project/`). Neither the canvas, `design/`
+nor the apps (ADE, Cloud web, phone, `@orrery/chat`, `@orrery/ui`) diverge.
 
 - **App changed → mockups in the same change.** Any change a person can see
   (layout, copy, a control moved, an empty state, a new screen) updates the
   mockups that draw it — usually a `*-00-Prototype.dc.html`, which the other
-  artboards import — in the same commit.
+  artboards import — in `design/` in the same commit **and** on the canvas
+  (read the canvas file first; publish only the files changed).
 - **Mockup changed → app in the same change.** A redesign in `design/` (or
   synced in from the canvas) is implemented in every app that draws it before
   it is called done; a mockup nobody has built yet is marked as such in its
