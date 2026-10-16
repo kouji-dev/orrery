@@ -87,6 +87,10 @@ One scripted run, then the same by hand:
 - [x] The chat's `you`: the ADE passes the signed-in Cloud account's name (else GitHub login, else email;
       `cloud_me` → `GET /me`), else the OS user (`os_user_name`); Cloud web passes the account's
       (`CloudStore.youName`). The avatar beside the person's messages shows the initial.
+- [ ] GitHub sign-in through the real GitHub login (2026-10-16): **not run yet, waiting on the owner's
+      click.** Proven so far: "Sign in with GitHub" answers 303 to github.com with the app's client and the
+      callback `http://localhost:4310/api/v1/auth/github/callback`. Left: the owner signs in; pass when the
+      stack log has the callback answered (200/303) and the account carries the GitHub identity.
 - [ ] Harness: the context meter knows the Gemini models in use.
 - [ ] Passed, fixture and Gemini; then handed to the owner to run by hand. Fixture: passed
       2026-10-16. Gemini (2026-10-16): steps 1–4 pass; both turns refused by Google —
