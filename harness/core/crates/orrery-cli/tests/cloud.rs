@@ -21,7 +21,7 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use common::{FINAL_TAIL, base, home_with, workspace};
+use common::{FINAL_TAIL, base, home_with, stream, workspace};
 use serde_json::{Value, json};
 
 const RELAY_TOKEN: &str = "relay-secret";
@@ -42,6 +42,8 @@ struct Cloud {
     online: bool,
     heartbeats: usize,
     config_fetches: usize,
+    /// What `/node/config` serves instead of the provider key, once set.
+    config: Option<String>,
     last_heartbeat: Option<Value>,
     commands: Vec<Value>,
     acks: Vec<(String, Value)>,
@@ -177,12 +179,13 @@ async fn node_config(State(c): State<Shared>, h: HeaderMap) -> Response {
     if bearer(&h).as_deref() != Some(NODE_TOKEN) {
         return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
-    c.lock().unwrap().config_fetches += 1;
-    (
-        [("content-type", "application/toml; charset=utf-8")],
-        format!("[providers.anthropic]\napiKey = \"{SECRET}\"\n"),
-    )
-        .into_response()
+    let mut c = c.lock().unwrap();
+    c.config_fetches += 1;
+    let text = c
+        .config
+        .clone()
+        .unwrap_or_else(|| format!("[providers.anthropic]\napiKey = \"{SECRET}\"\n"));
+    ([("content-type", "application/toml; charset=utf-8")], text).into_response()
 }
 
 async fn node_ok(State(c): State<Shared>, h: HeaderMap) -> Response {
@@ -1309,5 +1312,141 @@ async fn the_node_installs_an_extension_the_cloud_queued() {
             .count(),
         1,
         "one install, acknowledged once"
+    );
+}
+
+/// A provider the cloud delivers after the node started is the one the next
+/// new session runs on, with no restart (decision 0052; found by platform
+/// plan 10's e2e: the node kept the provider it started with, none). The node
+/// starts with no `--provider`; `/node/config` then sends a fixture provider,
+/// the relay hints, the node merges it, and a session the cloud starts
+/// answers from that fixture.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_provider_delivered_after_start_is_used_by_the_next_new_session() {
+    let (_cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (workspace(), home_with(""));
+    let out = orrery(dir.path(), home.path(), &["node", "join", &relay]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    let out = orrery(dir.path(), home.path(), &["login", &relay]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    // No `--provider`: the node starts with nothing to run turns on.
+    let args = [
+        "--workspace".to_owned(),
+        dir.path().display().to_string(),
+        "--state-dir".to_owned(),
+        dir.path().join(".orrery").display().to_string(),
+        "node".to_owned(),
+        "run".to_owned(),
+    ];
+    let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the node runs");
+    let mut out = BufReader::new(child.stdout.take().unwrap());
+    let mut first = String::new();
+    out.read_line(&mut first).unwrap();
+    std::thread::spawn(move || {
+        let mut sink = String::new();
+        let _ = out.read_to_string(&mut sink);
+    });
+    let _node = Node(child);
+    let started = Instant::now();
+    while !shared.lock().unwrap().online || shared.lock().unwrap().heartbeats == 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the node never came online"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // The cloud's configuration changes: a provider, delivered on a hint.
+    let passes = stream("text-turn.jsonl")
+        .display()
+        .to_string()
+        .replace('\\', "/");
+    shared.lock().unwrap().config = Some(format!(
+        "[provider]
+kind = \"fixture\"
+passes = [\"{passes}\"]
+"
+    ));
+    let fetched = shared.lock().unwrap().config_fetches;
+    let (hint_url, hint_body) = (
+        format!("{relay}/hint"),
+        json!({ "machine_id": MACHINE, "what": "config" }),
+    );
+    let hint = || reqwest_post(&hint_url, RELAY_TOKEN, &hint_body);
+    let hinted = hint().await;
+    assert!(hinted.starts_with("HTTP/1.1 2"), "{hinted}");
+    let user = home.path().join(".orrery").join("config.toml");
+    let started = Instant::now();
+    while shared.lock().unwrap().config_fetches <= fetched
+        || !std::fs::read_to_string(&user)
+            .unwrap_or_default()
+            .contains("fixture")
+    {
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the delivered provider never reached {} (fetches {}): {}",
+            user.display(),
+            shared.lock().unwrap().config_fetches,
+            std::fs::read_to_string(&user).unwrap_or_default()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        if shared.lock().unwrap().config_fetches == fetched
+            && started.elapsed() > Duration::from_secs(2)
+        {
+            // A hint sent before the node's link listened is not queued.
+            let _ = hint().await;
+        }
+    }
+
+    // `sessions.new`, as the cloud asks for it, then a turn on it.
+    let wanted = orrery_proto::SessionId::new().to_string();
+    shared.lock().unwrap().commands.push(json!({
+        "id": "s-1", "kind": "start_session", "session_id": wanted,
+        "args": { "repo": null, "agent": null, "branch": null, "model": null },
+        "prompt": null,
+    }));
+    let hinted = reqwest_post(
+        &format!("{relay}/hint"),
+        RELAY_TOKEN,
+        &json!({ "machine_id": MACHINE, "what": "commands" }),
+    )
+    .await;
+    assert!(hinted.starts_with("HTTP/1.1 2"), "{hinted}");
+    let started = Instant::now();
+    while shared.lock().unwrap().acks.is_empty() {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "the start was never acknowledged"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let (_, body) = shared.lock().unwrap().acks[0].clone();
+    assert_eq!(body["ok"], true, "{body}");
+    let out = orrery(
+        dir.path(),
+        home.path(),
+        &[
+            "attach",
+            &format!("box/{wanted}"),
+            "--ui",
+            "json",
+            "-p",
+            "what is in here?",
+        ],
+    )
+    .await;
+    let seen = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}", said(&out));
+    assert!(seen.contains("RUN_FINISHED"), "{}", said(&out));
+    assert!(
+        seen.contains(FINAL_TAIL),
+        "the delivered fixture answered: {}",
+        said(&out)
     );
 }

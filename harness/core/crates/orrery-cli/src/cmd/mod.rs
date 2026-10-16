@@ -182,6 +182,34 @@ pub fn active_choice(
     Some((id, model))
 }
 
+/// The provider the layers name and the kernel they build, with the
+/// `--max-turns` / `--budget` flags put back over them: what [`setup`] does
+/// when no `--provider` flag speaks. A node reads it again for each new
+/// session, so a provider the cloud delivered after it started is the one
+/// that session runs on (decision 0052).
+pub(crate) fn layered_provider(
+    resolved: &orrery_config::ResolvedConfig,
+    (max_turns, budget): (Option<u32>, Option<u64>),
+) -> (Option<ProviderChoice>, KernelConfig) {
+    let provider =
+        orrery_harness::config::provider_choice(&resolved.values, &resolved.profile.name);
+    let mut kernel = orrery_harness::kernel_config(
+        &resolved.values,
+        &resolved.profile.name,
+        KernelConfig {
+            model: model_named_by(provider.as_ref()).unwrap_or_else(|| "fixture".to_owned()),
+            ..KernelConfig::default()
+        },
+    );
+    if let Some(turns) = max_turns {
+        kernel.budget.max_turns = turns;
+    }
+    if let Some(micro) = budget {
+        kernel.budget.max_micro_usd = Some(micro);
+    }
+    (provider, kernel)
+}
+
 /// Turn the global flags into something [`Session::build`] can use.
 ///
 /// [`Session::build`]: crate::session::Session::build

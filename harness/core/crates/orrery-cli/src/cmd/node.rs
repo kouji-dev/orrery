@@ -299,6 +299,11 @@ pub(crate) struct Hosting {
     watches: Mutex<Vec<(String, orrery_runner::Watch)>>,
     /// `--profile`, so a new session's rules are read the way the node's were.
     profile: Option<String>,
+    /// `--provider` named the provider: a flag beats a file, so the layers
+    /// read again for a new session never replace it.
+    provider_flagged: bool,
+    /// `--max-turns` and `--budget`, put back over the layers read again.
+    flag_budget: (Option<u32>, Option<u64>),
     /// `orrery node run` only: the host sessions written down so a restart,
     /// an upgrade or a crash brings them back hibernated (`serve` keeps none).
     ledger: OnceLock<Arc<HostLedger>>,
@@ -346,43 +351,51 @@ impl Hosting {
             known: crate::ui::known_elements(&resolved),
             kept: Mutex::new(Vec::new()),
             profile: cli.profile.clone(),
+            provider_flagged: !cli.provider.is_empty(),
+            flag_budget: (cli.max_turns, cli.budget),
             ledger: OnceLock::new(),
             table: OnceLock::new(),
         }
     }
 
-    /// The permission rules as the layers on disk say **now**, for a session
-    /// starting in `workspace`: the cloud's configuration (`/node/config`,
-    /// merged into the user layer) changes while the node runs, and "new
-    /// sessions use it" (decision 0045 §5) is only true if each one reads it.
-    /// `None` (the node's own, read at start) when the layers do not resolve;
-    /// a node keeps running on a bad file and says why.
-    pub(crate) fn fresh_policy(
-        &self,
-        workspace: &Path,
-    ) -> Option<Arc<orrery_policy::ResolvedRules>> {
+    /// What the layers on disk say **now**, for a session starting in
+    /// `workspace`: the cloud's configuration (`/node/config`, merged into the
+    /// user layer) changes while the node runs, and "new sessions use it"
+    /// (decision 0045 §7, decision 0052) is only true if each one reads it.
+    /// The permission rules, and — unless `--provider` named one — the
+    /// provider, its model and the kernel's limits. The node's own (read at
+    /// start) stay when the layers do not resolve; a node keeps running on a
+    /// bad file and says why.
+    pub(crate) fn refresh(&self, setup: &mut Setup, workspace: &Path) {
         let mut ctx =
             orrery_config::StartupCtx::new(orrery_config::ConfigPaths::for_workspace(workspace));
         if let Some(p) = &self.profile {
             ctx = ctx.with_profile(p.clone());
         }
-        let rules = orrery_config::resolve(&ctx)
-            .map_err(|e| e.to_string())
-            .and_then(|r| {
-                if self.profile.is_some() {
-                    r.rules_in_force()
-                } else {
-                    r.policy()
-                }
-                .map_err(|e| e.to_string())
-            });
-        match rules {
-            Ok(rules) => Some(Arc::new(rules)),
+        let resolved = match orrery_config::resolve(&ctx) {
+            Ok(r) => r,
             Err(why) => {
-                tracing::warn!(%why, "the configuration does not resolve; the new session keeps the node's rules");
-                None
+                tracing::warn!(%why, "the configuration does not resolve; the new session keeps the node's setup");
+                return;
+            }
+        };
+        let rules = if self.profile.is_some() {
+            resolved.rules_in_force()
+        } else {
+            resolved.policy()
+        };
+        match rules {
+            Ok(rules) => setup.policy = Arc::new(rules),
+            Err(why) => {
+                tracing::warn!(%why, "the rules do not resolve; the new session keeps the node's rules");
             }
         }
+        if self.provider_flagged {
+            return;
+        }
+        let (provider, kernel) = super::layered_provider(&resolved, self.flag_budget);
+        setup.provider = provider;
+        setup.kernel = kernel;
     }
 
     /// The setup a session is built from.
@@ -542,9 +555,7 @@ impl Hosting {
         setup.workspace.clone_from(&record.prepared.workspace);
         setup.state_dir.clone_from(&record.store);
         setup.profile.clone_from(&record.agent);
-        if let Some(policy) = self.fresh_policy(&record.prepared.workspace) {
-            setup.policy = policy;
-        }
+        self.refresh(&mut setup, &record.prepared.workspace);
         let session = Session::open_on(&setup, hub.clone()).map_err(|e| {
             format!(
                 "session `{}` could not be resumed from its store ({}): {e}",
@@ -828,9 +839,7 @@ impl SessionFactory for NewSessions {
         let mut setup = self.0.setup.clone();
         setup.session = orrery_harness::resume::SessionChoice::New;
         setup.workspace.clone_from(&prepared.workspace);
-        if let Some(policy) = self.0.fresh_policy(&prepared.workspace) {
-            setup.policy = policy;
-        }
+        self.0.refresh(&mut setup, &prepared.workspace);
         if let Some(agent) = spec.agent.as_deref().filter(|a| !a.trim().is_empty()) {
             setup.profile = agent.to_owned();
         }
