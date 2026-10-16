@@ -647,7 +647,13 @@ pub async fn harness_file_diff(
     }
     no_symlink_in(&ws, &rel)?;
     tauri::async_runtime::spawn_blocking(move || {
-        crate::git::service::GitService::new().file_diff(&ws, &rel, None)
+        let mut d = crate::git::service::GitService::new().file_diff(&ws, &rel, None);
+        // The old side is the index, as the node's live changes (the +/- counts) and Cloud's read
+        // compare: HEAD would show a staged-new file as all added, a committed one as unchanged.
+        if let Some(old) = crate::git::gix_backend::index_text(&ws, &rel) {
+            d.old = old;
+        }
+        d
     })
     .await
     .map_err(|e| format!("join: {e}"))

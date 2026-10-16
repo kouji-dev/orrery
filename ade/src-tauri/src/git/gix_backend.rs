@@ -224,6 +224,15 @@ fn blob_bytes(repo: &gix::Repository, id: &gix::oid) -> Vec<u8> {
         .unwrap_or_default()
 }
 
+/// The staged (index, stage 0) text of `rel`: the base a node's live changes count against. None
+/// when the path is not in the index (untracked) or the repo cannot be read.
+pub fn index_text(worktree: &Path, rel: &str) -> Option<String> {
+    let repo = gix::open(worktree).ok()?;
+    let index = repo.open_index().ok()?;
+    let e = index.entry_by_path_and_stage(gix::bstr::BStr::new(rel), gix::index::entry::Stage::Unconflicted)?;
+    Some(lossy(&blob_bytes(&repo, &e.id)))
+}
+
 fn lossy(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).to_string()
 }
@@ -2555,5 +2564,25 @@ mod branch_order_tests {
     fn prefixed_conventional_names_are_ordinary_topic_branches() {
         let out = order_branches(items(&[("release/2.4", 1), ("feat/y", 2)]));
         assert_eq!(out, ["feat/y", "release/2.4"]);
+    }
+
+    #[test]
+    fn index_text_is_the_staged_side_not_head() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = git2::Repository::init(dir.path()).unwrap();
+        std::fs::write(dir.path().join("a.ts"), "one
+two
+").unwrap();
+        let mut index = repo.index().unwrap();
+        index.add_path(std::path::Path::new("a.ts")).unwrap();
+        index.write().unwrap();
+        // staged, never committed, then edited on disk: the base is what was staged
+        std::fs::write(dir.path().join("a.ts"), "one
+three
+").unwrap();
+        assert_eq!(super::index_text(dir.path(), "a.ts").as_deref(), Some("one
+two
+"));
+        assert_eq!(super::index_text(dir.path(), "missing.ts"), None);
     }
 }
