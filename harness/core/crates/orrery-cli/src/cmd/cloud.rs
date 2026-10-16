@@ -956,7 +956,7 @@ async fn install_extension(
         tracing::warn!(command = %id, error = %e, "could not mark the install started");
     }
     tracing::info!(command = %id, %source, "install from the cloud");
-    let mut cmd = tokio::process::Command::new(&installs.node.exe);
+    let mut cmd = orrery_ext_api::proc::tokio_command(&installs.node.exe);
     cmd.args(&args)
         .current_dir(&installs.node.workspace)
         .env("NO_COLOR", "1")

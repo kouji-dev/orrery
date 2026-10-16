@@ -212,7 +212,7 @@ impl RpcHost {
                 } else {
                     spec.command.clone()
                 };
-                let mut command = Command::new(program);
+                let mut command = orrery_ext_api::proc::tokio_command(program);
                 command.args(&spec.args);
                 for (key, value) in &spec.env {
                     command.env(key, value);
@@ -228,7 +228,7 @@ impl RpcHost {
                     .def
                     .launch
                     .launch(LaunchCtx::new(&manifest.name, &root, manifest))?;
-                let mut command = Command::new(&launch.program);
+                let mut command = orrery_ext_api::proc::tokio_command(&launch.program);
                 command.args(&launch.args);
                 for (key, value) in &launch.env {
                     command.env(key, value);

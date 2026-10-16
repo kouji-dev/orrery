@@ -16,7 +16,7 @@
 
 use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use orrery_proto::workspace::READ_CAP_BYTES;
@@ -257,7 +257,7 @@ impl Ran {
 
 /// Run `git -C root <args>`, no prompt, within `limit`.
 fn run(root: &Path, args: &[&str], limit: Duration) -> Result<Ran, WorkspaceError> {
-    let mut child = Command::new("git")
+    let mut child = orrery_ext_api::proc::command("git")
         .arg("-C")
         .arg(root)
         .args(args)

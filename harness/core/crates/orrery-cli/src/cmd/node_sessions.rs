@@ -97,7 +97,7 @@ pub struct Prepared {
 }
 
 fn git(cwd: Option<&Path>, args: &[&str]) -> Result<String, String> {
-    let mut cmd = std::process::Command::new("git");
+    let mut cmd = orrery_ext_api::proc::command("git");
     if let Some(dir) = cwd {
         cmd.arg("-C").arg(dir);
     }
@@ -723,7 +723,7 @@ fn push_tap(
             if !ok {
                 return;
             }
-            let branch = std::process::Command::new("git")
+            let branch = orrery_ext_api::proc::command("git")
                 .arg("-C")
                 .arg(&workspace)
                 .args(["symbolic-ref", "--short", "HEAD"])
@@ -1028,7 +1028,7 @@ impl Containers {
         // a node running as root hands it the workspace.
         #[cfg(unix)]
         if crate::cmd::node::is_root() {
-            let _ = std::process::Command::new("chown")
+            let _ = orrery_ext_api::proc::command("chown")
                 .args(["-R", "1000:1000"])
                 .arg(&prepared.workspace)
                 .status();
@@ -3306,7 +3306,7 @@ mod gap_tests {
         let repo = tempfile::tempdir().unwrap();
         let ok = |args: &[&str]| {
             assert!(
-                std::process::Command::new("git")
+                orrery_ext_api::proc::command("git")
                     .arg("-C")
                     .arg(repo.path())
                     .args(args)
@@ -3429,7 +3429,7 @@ mod gap_tests {
     fn a_path_inside_another_repository_is_refused() {
         let outer = tempfile::tempdir().unwrap();
         assert!(
-            std::process::Command::new("git")
+            orrery_ext_api::proc::command("git")
                 .arg("-C")
                 .arg(outer.path())
                 .args(["init", "-q"])
@@ -3600,7 +3600,7 @@ sessions = "container"
     fn a_failed_worktree_leaves_no_branch_and_no_directory() {
         let repo = tempfile::tempdir().unwrap();
         let run = |args: &[&str]| {
-            let ok = std::process::Command::new("git")
+            let ok = orrery_ext_api::proc::command("git")
                 .arg("-C")
                 .arg(repo.path())
                 .args(args)

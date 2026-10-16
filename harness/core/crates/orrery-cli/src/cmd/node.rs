@@ -1224,7 +1224,7 @@ impl NodeRt {
 /// Whether this process runs as root (a cloud instance's cloud-init does).
 pub(crate) fn is_root() -> bool {
     cfg!(target_os = "linux")
-        && std::process::Command::new("id")
+        && orrery_ext_api::proc::command("id")
             .arg("-u")
             .output()
             .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
@@ -1412,7 +1412,7 @@ fn hop(exe: &Path, argv: &[String], cwd: &Path) -> Result<u32, String> {
         ps_quote(&command_line(argv)),
         ps_quote(&cwd.display().to_string()),
     );
-    let out = std::process::Command::new(&powershell)
+    let out = orrery_ext_api::proc::command(&powershell)
         .args([
             "-NoProfile",
             "-NonInteractive",
@@ -1563,7 +1563,7 @@ fn spawn_detached_env(
     vars: &[(&str, &str)],
 ) -> std::io::Result<std::process::Child> {
     let command = |breakaway: bool| -> std::io::Result<std::process::Child> {
-        let mut cmd = std::process::Command::new(exe);
+        let mut cmd = orrery_ext_api::proc::command(exe);
         cmd.env_remove(HOP_ENV).envs(vars.iter().copied());
         cmd.args(args)
             .current_dir(cwd)
@@ -1576,7 +1576,7 @@ fn spawn_detached_env(
             const DETACHED_PROCESS: u32 = 0x0000_0008;
             const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
             const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-            let mut flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP;
+            let mut flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | orrery_ext_api::proc::CREATE_NO_WINDOW;
             if breakaway {
                 flags |= CREATE_BREAKAWAY_FROM_JOB;
             }
@@ -1659,7 +1659,7 @@ pub fn still_starts_note(at: &str) -> String {
 fn registration(dir: &Path) -> Option<String> {
     if cfg!(windows) {
         let name = task_name(dir);
-        let found = std::process::Command::new("schtasks")
+        let found = orrery_ext_api::proc::command("schtasks")
             .args(["/Query", "/TN", &name])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -2044,7 +2044,7 @@ fn service_file() -> Option<PathBuf> {
 /// Run a system tool; a missing one is said, not fatal: the node already
 /// runs, it just will not start at login.
 fn system(tool: &str, args: &[String]) -> Result<(), String> {
-    match std::process::Command::new(tool)
+    match orrery_ext_api::proc::command(tool)
         .args(args)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())

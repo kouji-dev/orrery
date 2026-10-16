@@ -27,7 +27,7 @@ globset = { workspace = true }
 parking_lot = { workspace = true }
 tokio-util = { workspace = true }
 # The event bus (decision 0014 §5): a broadcast channel, nothing else.
-tokio = { workspace = true, features = ["sync"] }
+tokio = { workspace = true, features = ["sync", "process"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

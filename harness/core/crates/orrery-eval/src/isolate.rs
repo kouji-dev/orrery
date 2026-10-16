@@ -28,7 +28,6 @@
 //! every existing call site untouched.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 use crate::case::{EvalCase, WorkspaceSpec};
@@ -142,7 +141,7 @@ impl CaseIsolator for GitWorktree {
         if let Some(commit) = commit {
             args.push(commit.clone());
         }
-        let out = Command::new(&self.program)
+        let out = orrery_ext_api::proc::command(&self.program)
             .current_dir(repo)
             .args(&args)
             .output()
@@ -163,7 +162,7 @@ impl CaseIsolator for GitWorktree {
         let Some(repo) = &prepared.source else {
             return;
         };
-        let _ = Command::new(&self.program)
+        let _ = orrery_ext_api::proc::command(&self.program)
             .current_dir(repo)
             .args([
                 "worktree",

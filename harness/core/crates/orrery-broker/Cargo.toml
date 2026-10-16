@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 orrery-proto = { workspace = true }
+orrery-ext-api = { workspace = true }
 orrery-policy = { workspace = true }
 orrery-audit = { workspace = true }
 orrery-tools = { workspace = true }

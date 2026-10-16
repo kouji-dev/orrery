@@ -59,7 +59,7 @@ impl Launcher for NodeRuntime {
     }
 
     fn probe(&self) -> Result<(), String> {
-        let status = std::process::Command::new(PROGRAM)
+        let status = orrery_ext_api::proc::command(PROGRAM)
             .arg("--version")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

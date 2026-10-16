@@ -216,11 +216,11 @@ mod tests {
     async fn dropping_the_containment_kills_the_tree() {
         // `cmd`/`sh` is on every machine this runs on; no toolchain needed.
         let mut command = if cfg!(windows) {
-            let mut c = tokio::process::Command::new("cmd");
+            let mut c = orrery_ext_api::proc::tokio_command("cmd");
             c.args(["/C", "ping -n 600 127.0.0.1 > NUL"]);
             c
         } else {
-            let mut c = tokio::process::Command::new("sh");
+            let mut c = orrery_ext_api::proc::tokio_command("sh");
             c.args(["-c", "sleep 600"]);
             c
         };

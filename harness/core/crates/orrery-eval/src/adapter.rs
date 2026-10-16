@@ -511,7 +511,7 @@ impl CaseRunner for ExternalRunner {
 
         let output = tokio::time::timeout(
             std::time::Duration::from_millis(self.timeout_ms),
-            tokio::process::Command::new(&program)
+            orrery_ext_api::proc::tokio_command(&program)
                 .args(&args)
                 .current_dir(ctx.workspace)
                 .output(),

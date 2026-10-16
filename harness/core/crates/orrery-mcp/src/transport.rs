@@ -184,7 +184,7 @@ pub async fn connect_stdio_with(
         message,
     };
 
-    let mut command = tokio::process::Command::new(&spec.program);
+    let mut command = orrery_ext_api::proc::tokio_command(&spec.program);
     command
         .args(&spec.args)
         .stdin(Stdio::piped())

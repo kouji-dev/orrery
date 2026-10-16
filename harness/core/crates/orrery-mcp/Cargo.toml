@@ -19,6 +19,7 @@ doc = false
 
 [dependencies]
 orrery-proto = { workspace = true }
+orrery-ext-api = { workspace = true }
 orrery-audit = { workspace = true }
 orrery-policy = { workspace = true }
 orrery-broker = { workspace = true }

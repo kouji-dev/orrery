@@ -378,7 +378,7 @@ impl Launcher for DeclaredRuntime {
         let Some((program, args)) = self.probe.split_first() else {
             return Ok(());
         };
-        let status = std::process::Command::new(program)
+        let status = crate::proc::command(program)
             .args(args)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

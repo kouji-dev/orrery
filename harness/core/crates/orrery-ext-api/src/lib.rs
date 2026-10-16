@@ -48,6 +48,7 @@ pub mod ledger;
 pub mod lifecycle;
 pub mod manifest;
 pub mod offer;
+pub mod proc;
 pub mod runtime;
 pub mod sink;
 pub mod testing;

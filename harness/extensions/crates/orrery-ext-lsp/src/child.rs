@@ -12,7 +12,7 @@
 
 use std::collections::HashMap;
 use std::io::BufReader;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -69,7 +69,7 @@ impl ChildTransport {
         args: &[String],
         cwd: Option<&std::path::Path>,
     ) -> Result<Self, LspError> {
-        let mut command = Command::new(program);
+        let mut command = orrery_ext_api::proc::command(program);
         command
             .args(args)
             .stdin(Stdio::piped())

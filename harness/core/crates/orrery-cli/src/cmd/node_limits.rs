@@ -235,7 +235,7 @@ pub fn safe_directory(workspace: &Path) -> String {
 /// directory only, with no fsmonitor or hooks of the repository's own.
 #[must_use]
 pub fn host_git(workspace: &Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new("git");
+    let mut cmd = orrery_ext_api::proc::command("git");
     cmd.arg("-c")
         .arg(format!("safe.directory={}", safe_directory(workspace)))
         .args([
@@ -798,7 +798,7 @@ mod tests {
         let ws = dir.path();
         let git = |args: &[&str]| {
             assert!(
-                std::process::Command::new("git")
+                orrery_ext_api::proc::command("git")
                     .arg("-C")
                     .arg(ws)
                     .args(args)
@@ -828,7 +828,7 @@ mod tests {
         let ws = dir.path();
         let git = |args: &[&str]| {
             assert!(
-                std::process::Command::new("git")
+                orrery_ext_api::proc::command("git")
                     .arg("-C")
                     .arg(ws)
                     .args(args)

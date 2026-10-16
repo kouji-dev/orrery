@@ -60,7 +60,7 @@ pub fn client_command(
             } else {
                 spec.command.clone()
             };
-            let mut c = Command::new(program);
+            let mut c = orrery_ext_api::proc::tokio_command(program);
             c.args(&spec.args);
             c.arg(root.join(entry));
             for (k, v) in &spec.env {
@@ -73,7 +73,7 @@ pub fn client_command(
             let launch = def
                 .launch
                 .launch(LaunchCtx::new(&manifest.name, root, manifest).with_entry(entry))?;
-            let mut c = Command::new(&launch.program);
+            let mut c = orrery_ext_api::proc::tokio_command(&launch.program);
             c.args(&launch.args);
             for (k, v) in &launch.env {
                 c.env(k, v);

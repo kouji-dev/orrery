@@ -162,7 +162,7 @@ impl Child {
         output_ceiling: u64,
         memory_bytes: Option<u64>,
     ) -> Result<Self, BrokerError> {
-        let mut command = tokio::process::Command::new(&spec.program);
+        let mut command = orrery_ext_api::proc::tokio_command(&spec.program);
         add_args(&mut command, spec);
         command
             .stdin(Stdio::null())

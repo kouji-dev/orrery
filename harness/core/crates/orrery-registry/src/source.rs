@@ -865,7 +865,7 @@ impl SystemGit {
     }
 
     fn run(&self, args: &[&str], cwd: Option<&Path>) -> Result<String, RegistryError> {
-        let mut cmd = std::process::Command::new(self.program.as_ref());
+        let mut cmd = orrery_ext_api::proc::command(self.program.as_ref());
         cmd.args(args);
         if let Some(dir) = cwd {
             cmd.current_dir(dir);
