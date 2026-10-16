@@ -20,6 +20,7 @@ import { IndexStatusStore } from "../symbols/index-status.store";
 import { LspChipComponent } from "../lsp/lsp-chip.component";
 import { ToolWindowStore } from "../tool-window/tool-window.store";
 import { UiStore } from "../ui/ui.store";
+import { NeedsYouService } from "../needs-you/needs-you.service";
 import { OrchestratorHealthStore } from "./orchestrator-health.store";
 import { StatusBarComponent } from "./status-bar.component";
 import { OrrIconComponent } from "@orrery/ui";
@@ -64,6 +65,7 @@ function mount(head: string | null, total: number | null) {
       { provide: IndexStatusStore, ...v({}) },
       { provide: LspStatusStore, ...v({}) },
       { provide: LibSrcStore, ...v({}) },
+      { provide: NeedsYouService, ...v({ count: signal(1) }) },
       { provide: OrchestratorHealthStore, ...v({ health: signal({ status: "healthy", agents: 1, reason: null }) }) },
       { provide: DeckService, ...v({ face: signal("deck"), cards: signal([{ id: "h:1" }]), chatHead: signal(head === null ? null : { address: "a", head: { cost: head } }) }) },
     ],
@@ -110,7 +112,10 @@ describe("StatusBarComponent right side (T00)", () => {
   });
 
   it("counts projects and the sessions of the mode on screen, singular for one", () => {
-    expect(mount(null, null).textContent).toContain("0 projects · 1 session");
+    const el = mount(null, null);
+    expect(el.textContent).toContain("0 projects · 1 session");
+    // what Needs you lists (a harness prompt included), not only blocked CLI agents
+    expect(el.textContent).toContain("1 need attention");
   });
 
   it("without a session count the total Claude cost keeps its place", () => {

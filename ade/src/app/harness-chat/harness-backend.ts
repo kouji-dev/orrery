@@ -39,6 +39,12 @@ export interface NodeSessionRow {
   cost_usd?: number | null;
   /** How full its context window is, 0–100, off its footer; `null` when the host knows no limit. */
   ctx_pct?: number | null;
+  /** What it is doing: `idle`, `running`, `waiting`, `done`, `failed`, `hibernated`. */
+  state?: string;
+  /** The repository it was started on (`sessions.new { repo }`): what it is about, not its worktree. */
+  repo?: { repo: string; branch: string; workspace: string } | null;
+  /** The node's own session, opened when it started (where a bare `attach` lands). */
+  default?: boolean;
 }
 
 /** What `harness_session_new` answers: the node's `sessions.new` reply, or the list-diff fallback (id only). */

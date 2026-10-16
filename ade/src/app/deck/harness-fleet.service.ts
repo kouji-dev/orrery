@@ -90,6 +90,11 @@ export function projectFor(projects: readonly Project[], repo: string | null | u
  * client on the session: it sees prompts raised and settled anywhere, which is
  * how Needs you learns that another screen answered first.
  */
+/** The node's own session, not yet run: no turn has priced or moved it. */
+export function unusedDefault(r: NodeSessionRow): boolean {
+  return !!r.default && r.cost_usd == null && (!r.state || r.state === "idle");
+}
+
 @Injectable({ providedIn: "root" })
 export class HarnessFleetService {
   private readonly backend = inject(HARNESS_BACKEND);
@@ -115,19 +120,23 @@ export class HarnessFleetService {
       const watch = this.watch();
       const out: FleetSession[] = [];
       for (const r of this.localRows()) {
+        // The node's own session (where a bare `attach` lands) is nobody's until it has run (decision 0011 §3).
+        if (unusedDefault(r)) continue;
         const key = `local:${r.id}`;
-        const proj = projectFor(projects, r.label);
+        // What it is about: the repository it was started on, not its worktree's folder.
+        const about = r.repo?.repo ?? r.label;
+        const proj = projectFor(projects, about);
         out.push({
           ...EMPTY,
           ...watch[key],
           key,
-          target: { via: "local", address: r.id, ...(proj ? { repo: proj.path } : r.label ? { repo: r.label } : {}) },
+          target: { via: "local", address: r.id, ...(proj ? { repo: proj.path } : about ? { repo: about } : {}) },
           name: r.id,
-          group: proj?.name ?? (r.label ? baseName(r.label) : "this machine"),
-          groupKey: proj ? `project:${proj.id}` : r.label ? `repo:${baseName(r.label).toLowerCase()}` : "machine:local",
+          group: proj?.name ?? (about ? baseName(about) : "this machine"),
+          groupKey: proj ? `project:${proj.id}` : about ? `repo:${baseName(about).toLowerCase()}` : "machine:local",
           machine: "local",
           startedMs: r.started_ms,
-          repo: r.label,
+          repo: about,
           ...usageOf(r),
         });
       }

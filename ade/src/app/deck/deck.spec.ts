@@ -210,6 +210,30 @@ describe("HarnessFleetService", () => {
     svc.stop();
   });
 
+  it("groups a session by the repository it was started on, not its worktree; the node's own session shows once it has run", async () => {
+    const { svc, backend } = fleet({
+      running: true,
+      sessions: [
+        { id: "own", label: "/code/orrery", clients: 1, started_ms: 1, default: true, state: "idle", cost_usd: null },
+        {
+          id: "s1",
+          label: "/home/me/.orrery/node/workspaces/worktrees/01a13cbd",
+          clients: 0,
+          started_ms: 2,
+          state: "done",
+          repo: { repo: "/code/gperf", branch: "agent/s1", workspace: "/home/me/.orrery/node/workspaces/worktrees/01a13cbd" },
+        },
+      ],
+    });
+    await svc.refresh();
+    expect(svc.sessions().map((x) => x.key)).toEqual(["local:s1"]);
+    expect(svc.sessions()[0]).toMatchObject({ group: "gperf", repo: "/code/gperf" });
+    backend.node.rows[0]!.state = "done";
+    await svc.refresh();
+    expect(svc.sessions().map((x) => x.key).sort()).toEqual(["local:own", "local:s1"]);
+    svc.stop();
+  });
+
   it("adds the account's relayed sessions when signed in, named by machine", async () => {
     const script = frames("consent-prompt");
     const upToPrompt = script.slice(0, script.findIndex((f) => (f as { name?: string }).name === "orrery.consent.request") + 1);

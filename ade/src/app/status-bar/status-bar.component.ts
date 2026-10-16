@@ -23,6 +23,7 @@ import { LibSrcStore } from "../extensions/libsrc.store";
 import { LspChipComponent } from "../lsp/lsp-chip.component";
 import { LspStatusStore } from "../lsp/lsp-status.store";
 import { DeckService } from "../deck/deck.service";
+import { NeedsYouService } from "../needs-you/needs-you.service";
 import { counted } from "../utils";
 import { OrchestratorHealthStore } from "./orchestrator-health.store";
 
@@ -246,12 +247,15 @@ export class StatusBarComponent {
   });
   readonly agentCost = computed(() => this.deck.chatHead()?.head.cost ?? "");
 
-  readonly running = computed(
-    () => this.runtime.agents().filter((a) => a.status === "running").length,
+  private readonly needs = inject(NeedsYouService);
+  /** Running: Agent mode's sessions in Agent mode, the CLI agents in IDE mode (decision 0011 §2). */
+  readonly running = computed(() =>
+    this.deck.face() === "deck"
+      ? this.deck.cards().filter((c) => c.status === "running").length
+      : this.runtime.agents().filter((a) => a.status === "running").length,
   );
-  readonly blocked = computed(
-    () => this.runtime.agents().filter((a) => a.status === "blocked").length,
-  );
+  /** Needs attention: what the Needs-you panel lists, harness prompts included. */
+  readonly blocked = computed(() => this.needs.count());
 
   // ---- gauge readout: AGENTS only (fed from the same subtree rollups the
   // Resources tree drills into — every non-"app", non-"lsp:" row is an agent
