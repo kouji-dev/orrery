@@ -18,6 +18,8 @@ export interface ReadDiff {
   /** `fileSig` when read: a later signature means the file moved, so it is read again (the old lines stay up meanwhile). */
   sig: string;
   lines: DiffLine[] | null;
+  /** Both sides as read: the panel shows IDE mode's Monaco diff for them. */
+  text?: { old: string; new: string };
 }
 
 /** What a file's content is read against: its letter, its counts and the worktree's scan count. */
@@ -31,17 +33,24 @@ export function fileSig(f: ReviewFile, rev: number): string {
  */
 export function withReadLines(base: readonly ReviewFile[], read: ReadonlyMap<string, ReadDiff>): ReviewFile[] {
   return base.map((f) => {
-    const lines = read.get(f.path)?.lines;
-    return lines && lines.length ? { ...f, lines } : f;
+    const r = read.get(f.path);
+    if (!r?.lines?.length) return f;
+    return r.text ? { ...f, lines: r.lines, before: r.text.old, after: r.text.new } : { ...f, lines: r.lines };
   });
 }
 
 /** Store a finished read; the map is kept as is when nothing moved (no re-render). */
-export function adoptRead(read: ReadonlyMap<string, ReadDiff>, path: string, sig: string, lines: DiffLine[] | null): ReadonlyMap<string, ReadDiff> {
+export function adoptRead(
+  read: ReadonlyMap<string, ReadDiff>,
+  path: string,
+  sig: string,
+  lines: DiffLine[] | null,
+  text?: { old: string; new: string },
+): ReadonlyMap<string, ReadDiff> {
   const prev = read.get(path);
   const same = !!prev && (prev.lines === lines || (!!prev.lines && !!lines && sameLines(prev.lines, lines)));
   if (prev && same && prev.sig === sig) return read;
-  return new Map(read).set(path, { sig, lines: same ? prev!.lines : lines });
+  return new Map(read).set(path, { sig, lines: same ? prev!.lines : lines, text: same ? (prev!.text ?? text) : text });
 }
 
 /**
@@ -245,13 +254,13 @@ export class DeckChangesComponent {
     if (this.read().get(path)?.sig === sig || this.reading.get(path) === sig) return;
     this.reading.set(path, sig);
     const card = this.cardId();
-    const done = (lines: DiffLine[] | null) => {
+    const done = (lines: DiffLine[] | null, text?: { old: string; new: string }) => {
       if (this.cardId() !== card || this.reading.get(path) !== sig) return; // another card, or a newer read
       this.reading.delete(path);
-      this.read.set(adoptRead(this.read(), path, sig, lines));
+      this.read.set(adoptRead(this.read(), path, sig, lines, text));
     };
     read(f).then(
-      (d) => done(fileLines(d.old, d.new)),
+      (d) => done(fileLines(d.old, d.new), d),
       () => done(null),
     );
   }

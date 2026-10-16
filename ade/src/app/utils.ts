@@ -319,41 +319,7 @@ export function langTag(path: string): string {
   return LANG_LABELS[ext] ?? ext.toUpperCase();
 }
 
-// extension → the canonical grammar tag understood by code-lang's `loadLangExt`
-// (a key in its LANGS map). Distinct from LANG_LABELS, which is display-only.
-const LANG_ID: Record<string, string> = {
-  ts: "javascript", mts: "javascript", cts: "javascript", tsx: "javascript",
-  js: "javascript", mjs: "javascript", cjs: "javascript", jsx: "javascript",
-  json: "json", jsonc: "json", json5: "json",
-  css: "css", scss: "sass", sass: "sass", less: "less",
-  html: "html", htm: "html", xhtml: "html",
-  xml: "xml", svg: "xml", xsd: "xml", xsl: "xml", plist: "xml", wsdl: "xml",
-  md: "markdown", markdown: "markdown", mdx: "markdown",
-  rs: "rust", py: "python", pyw: "python", pyi: "python",
-  java: "java", yaml: "yaml", yml: "yaml", toml: "toml", sql: "sql",
-  c: "cpp", h: "cpp", cpp: "cpp", cc: "cpp", cxx: "cpp", hpp: "cpp", hh: "cpp", hxx: "cpp",
-  php: "php", go: "go", vue: "vue", wat: "wast", wast: "wast",
-  rb: "ruby", gemspec: "ruby", rake: "ruby",
-  cs: "csharp", kt: "kotlin", kts: "kotlin", scala: "scala", sc: "scala",
-  dart: "dart", swift: "swift", lua: "lua", pl: "perl", pm: "perl",
-  r: "r", clj: "clojure", cljs: "clojure", cljc: "clojure", edn: "clojure",
-  hs: "haskell", jl: "julia", erl: "erlang", hrl: "erlang",
-  ps1: "powershell", psm1: "powershell", groovy: "groovy", gradle: "groovy",
-  diff: "diff", patch: "diff",
-  properties: "properties", ini: "properties", env: "properties", cfg: "properties", conf: "properties",
-  sh: "shell", bash: "shell", zsh: "shell",
-};
-
-/** Canonical CodeMirror grammar tag for a path (""=no grammar / plain text). */
-export function langId(path: string): string {
-  const name = path.replace(/\/$/, "").split("/").pop() ?? "";
-  if (/^dockerfile$/i.test(name) || /\.dockerfile$/i.test(name)) return "dockerfile";
-  // Angular CLI template convention → the Angular grammar (html + bindings)
-  if (/\.component\.html$/i.test(name)) return "angular";
-  const dot = name.lastIndexOf(".");
-  if (dot < 0) return "";
-  return LANG_ID[name.slice(dot + 1).toLowerCase()] ?? "";
-}
+export { langId } from "@orrery/ui";
 
 // ---- file-status label (diff header) ----
 // Maps the git status char from an AgentFile to a human-readable label.

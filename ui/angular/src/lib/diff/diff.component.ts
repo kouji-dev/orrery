@@ -32,6 +32,10 @@ export interface DiffComment {
   index: number;
   /** The line's own text, for quoting. */
   quote: string;
+  /** A range's last line (Monaco's drag-select), when it spans more than `line`. */
+  to?: number;
+  /** Every line of the range, when it spans more than one. */
+  lines?: string[];
 }
 
 /** The number a line is known by: its new-side number, or the old one for a removed line. */

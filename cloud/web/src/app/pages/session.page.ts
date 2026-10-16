@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { KjSheetRef, KjSheetService } from "@kouji-ui/components";
 import { type ChatConnection, type ChatState, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
-import { type ChangesState, type DiffLine, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent, type ReviewFile, fileLines, sameReviewFiles } from "@orrery/ui";
+import { type ChangesState, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent, type ReviewFile, fileLines, sameReviewFiles } from "@orrery/ui";
 
 import { DEFAULT_AGENT } from "../lib/catalog";
 import { CommandsSheetComponent, type CommandsSheetData, ConsentSheetComponent, type ConsentItem, InfoSheetComponent } from "../shell/sheets";
@@ -89,10 +89,15 @@ export class SessionPage {
   protected readonly changes = signal<ChangesState>("collapsed");
   protected readonly changePath = signal<string | null>(null);
   protected readonly connection = signal<ChatConnection | null>(null);
-  /** Diffs read on the node for files the transcript holds none of, by path · counts; a string says why not. */
-  private readonly read = signal<ReadonlyMap<string, readonly DiffLine[] | string>>(new Map());
+  /** Both sides of a file, read on its node, by path · counts; a string says why not. */
+  private readonly read = signal<ReadonlyMap<string, { old: string; new: string } | string>>(new Map());
+  /** A file read on the node shows as IDE mode does (Monaco); one not read yet keeps the transcript's diff. */
   protected readonly reviewFiles = computed<ReviewFile[]>(
-    () => (this.chat()?.changes() ?? []).map((f) => (f.lines.length > 0 ? f : { ...f, lines: (this.read().get(readKey(f)) as DiffLine[] | undefined) ?? [] })),
+    () =>
+      (this.chat()?.changes() ?? []).map((f) => {
+        const got = this.read().get(readKey(f));
+        return typeof got === "object" ? { ...f, lines: f.lines.length > 0 ? f.lines : fileLines(got.old, got.new), before: got.old, after: got.new } : f;
+      }),
     { equal: sameReviewFiles },
   );
   private readonly shown = computed(() => {
@@ -102,7 +107,7 @@ export class SessionPage {
   protected readonly diffNote = computed(() => {
     const f = this.shown();
     const got = f ? this.read().get(readKey(f)) : undefined;
-    if (typeof got === "string") return `Could not read ${f!.path} on ${this.machineName() ?? "its machine"}: ${got}`;
+    if (typeof got === "string" && !f!.lines.length) return `Could not read ${f!.path} on ${this.machineName() ?? "its machine"}: ${got}`;
     return f && got === undefined ? `Reading ${f.path} on ${this.machineName() ?? "its machine"}…` : "No changes in this file.";
   });
   /** Starting on the node, reconnecting to the relay: what the chat is waiting for. */
@@ -155,16 +160,16 @@ export class SessionPage {
         s ? { id: s, sub: `${this.machineName() ?? ""} · ${this.summary()?.agent ?? DEFAULT_AGENT}`, state: this.summary()?.state ?? "running", label: this.summary()?.label ?? "" } : null,
       );
     });
-    // The shown file has no diff in the transcript: read both sides on its node, once per change.
+    // The shown file: both sides read on its node, once per change.
     effect(() => {
       const f = this.changes() === "collapsed" ? null : this.shown();
       const conn = this.connection();
-      if (!f || f.lines.length > 0 || !(conn instanceof RelayConnection)) return;
+      if (!f || !(conn instanceof RelayConnection)) return;
       const key = readKey(f);
       if (untracked(this.read).has(key)) return;
-      const put = (v: readonly DiffLine[] | string) => this.read.update((m) => new Map(m).set(key, v));
+      const put = (v: { old: string; new: string } | string) => this.read.update((m) => new Map(m).set(key, v));
       conn.readDiff(f.path).then(
-        (d) => put(fileLines(d.old, d.new)),
+        (d) => put(d),
         (e: unknown) => put(e instanceof Error ? e.message : String(e)),
       );
     });

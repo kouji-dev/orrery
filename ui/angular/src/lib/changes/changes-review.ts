@@ -6,6 +6,9 @@ import { type ChangedFile, type FileListMode, fileOrder, sameChangedFile } from 
 /** A changed file with its diff: ideally every line of the file (`fileLines`), so a review can show it whole. */
 export interface ReviewFile extends ChangedFile {
   lines: readonly DiffLine[];
+  /** Both sides of the file, when the host read them: the changes view then shows IDE mode's Monaco diff. */
+  before?: string;
+  after?: string;
 }
 
 /**
@@ -19,7 +22,7 @@ export function sameReviewFiles(a: readonly ReviewFile[], b: readonly ReviewFile
   for (let i = 0; i < a.length; i++) {
     const x = a[i]!;
     const y = b[i]!;
-    if (x !== y && !(sameChangedFile(x, y) && sameLines(x.lines, y.lines))) return false;
+    if (x !== y && !(sameChangedFile(x, y) && sameLines(x.lines, y.lines) && x.before === y.before && x.after === y.after)) return false;
   }
   return true;
 }

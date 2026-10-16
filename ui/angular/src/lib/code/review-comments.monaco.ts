@@ -1,6 +1,6 @@
 import type * as monacoApi from "monaco-editor";
 
-import type { MonacoApi } from "../monaco-loader";
+import type { MonacoApi } from "./monaco";
 
 /** The slice of a ReviewComment the editor needs to render. */
 export interface ReviewCommentLite {

@@ -33,7 +33,7 @@ import {
   monacoScrollbarOptions,
 } from "./monaco-loader";
 import { ScrollStateService } from "./scroll-state.service";
-import { attachReviewComments, MonacoReviewApi } from "./review/review-comments.monaco";
+import { attachReviewComments, type MonacoReviewApi } from "@orrery/ui";
 import { MODEL_CACHE } from "./monaco-models";
 import { modelUri } from "./nav-providers";
 import { NavHintKind, NavProvidersService } from "./nav-providers.service";

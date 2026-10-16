@@ -201,6 +201,19 @@ describe("orr-changes-panel", () => {
     expect(el.querySelector(".orr-cp__diff orr-diff")!.textContent).toContain("No diff of this file reached this screen");
   });
 
+  it("a file with both sides read shows IDE mode's Monaco diff; one without keeps the line diff", () => {
+    const { fixture, el, host } = mount();
+    host.state.set("expanded");
+    host.selected.set("src/a.ts");
+    fixture.detectChanges();
+    expect(el.querySelector(".orr-cp__diff orr-monaco-diff")).toBeNull();
+    expect(el.querySelector(".orr-cp__diff orr-diff")).not.toBeNull();
+    host.files.set(FILES.map((f) => (f.path === "src/a.ts" ? { ...f, before: "a\n", after: "b\n" } : f)));
+    fixture.detectChanges();
+    expect(el.querySelector(".orr-cp__diff orr-monaco-diff")).not.toBeNull();
+    expect(el.querySelector(".orr-cp__diff orr-diff")).toBeNull();
+  });
+
   it("picking a file in the column shows its diff beside the list", () => {
     const { fixture, el, host } = mount();
     (el.querySelector('[data-path="src/b.ts"]') as HTMLElement).click();

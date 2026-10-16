@@ -31,7 +31,7 @@ import { diffModelUri } from "../nav-providers";
 import { NavProvidersService } from "../nav-providers.service";
 import { ScrollStateService } from "../scroll-state.service";
 import { DiffStats, lineChangeStats } from "./chunk-stats";
-import { attachReviewComments, MonacoReviewApi } from "./review-comments.monaco";
+import { attachReviewComments, type MonacoReviewApi } from "@orrery/ui";
 
 /**
  * Unified inline-review code surface for the agent diff view + file view —

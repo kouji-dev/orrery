@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { buildCard, buildComposer } from "./review-comments.monaco";
+import { buildCard, buildComposer } from "../src/lib/code/review-comments.monaco";
 
 // The full controller needs a live Monaco editor (WebView-only — covered by
 // the manual tauri-dev checkpoint). The DOM factories carry the behavioral

@@ -18,6 +18,7 @@ import { KjDialogService } from "@kouji-ui/core";
 
 import { diffStat } from "../diff/diff-model";
 import { type DiffComment, OrrDiffComponent } from "../diff/diff.component";
+import { OrrMonacoDiffComponent } from "../code/monaco-diff.component";
 import { OrrIconComponent } from "../icon/icon.component";
 import { OrrChangesExpandComponent, isTyping } from "./changes-expand.component";
 import { ChangesReview, type ReviewFile, sameReviewFiles } from "./changes-review";
@@ -46,7 +47,7 @@ export function nextChangesState(s: ChangesState): ChangesState {
   selector: "orr-changes-panel",
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrFileTreeComponent, OrrDiffComponent, OrrIconComponent],
+  imports: [OrrFileTreeComponent, OrrDiffComponent, OrrIconComponent, OrrMonacoDiffComponent],
   host: {
     class: "orr-changes-panel",
     tabindex: "-1",
@@ -74,7 +75,7 @@ export function nextChangesState(s: ChangesState): ChangesState {
       .orr-cp__diff { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-left: 1px solid var(--hair); background: var(--bg); }
       .orr-cp__diff-head { display: flex; align-items: center; gap: var(--sp-4); height: var(--row-h); padding: 0 var(--sp-4) 0 var(--sp-5); border-bottom: 1px solid var(--hair); background: var(--panel); font-size: var(--fs-badge); color: var(--ink-3); flex: none; }
       .orr-cp__path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-2); }
-      .orr-cp__diff > orr-diff { flex: 1; min-height: 0; }
+      .orr-cp__diff > orr-diff, .orr-cp__diff > orr-monaco-diff { flex: 1; min-height: 0; }
     `,
   ],
   template: `
@@ -105,8 +106,13 @@ export function nextChangesState(s: ChangesState): ChangesState {
                 <button type="button" class="o-btn o-btn--outline o-btn--sm" (click)="openFile.emit(f.path)" title="Open file · O">Open file</button>
               }
             </div>
-            <orr-diff [lines]="f.lines" [file]="f.path" [fileHead]="false" [(current)]="currentChange" [commentable]="commentable()"
-              [commentLabel]="commentLabel()" [notes]="notesFor(f.path)" [emptyText]="emptyFor(f.path)" (comment)="comment.emit($event)" />
+            @if (f.before !== undefined && f.after !== undefined) {
+              <!-- both sides known: IDE mode's diff (Monaco), unchanged regions folded, opened on the first change -->
+              <orr-monaco-diff [before]="f.before" [after]="f.after" [path]="f.path" [commentable]="commentable()" (comment)="comment.emit($event)" />
+            } @else {
+              <orr-diff [lines]="f.lines" [file]="f.path" [fileHead]="false" [(current)]="currentChange" [commentable]="commentable()"
+                [commentLabel]="commentLabel()" [notes]="notesFor(f.path)" [emptyText]="emptyFor(f.path)" (comment)="comment.emit($event)" />
+            }
           </div>
         }
       }

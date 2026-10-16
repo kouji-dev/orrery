@@ -93,6 +93,24 @@ export {
 } from "./lib/diff/diff-model";
 export { type DiffComment, OrrDiffComponent, lineNo, stepChange } from "./lib/diff/diff.component";
 export { OrrCodeComponent, lineSet } from "./lib/code/code.component";
+export { OrrMonacoDiffComponent } from "./lib/code/monaco-diff.component";
+export {
+  type MonacoApi,
+  applyMonacoTheme,
+  diffOverviewRulerOptions,
+  langId,
+  loadMonaco,
+  monacoLanguage,
+  monacoLanguageFor,
+  monacoScrollbarOptions,
+} from "./lib/code/monaco";
+export {
+  type CommentHost,
+  type MonacoReviewApi,
+  type ReviewCommentLite,
+  attachReviewComments,
+  clampComments,
+} from "./lib/code/review-comments.monaco";
 
 // composites
 export { ChangesReview, type ReviewFile, sameReviewFiles } from "./lib/changes/changes-review";

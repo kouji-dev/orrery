@@ -180,10 +180,10 @@ export function reviewComment(c: DiffComment): Omit<ReviewComment, "id"> {
     view: "diff",
     lang: c.path.slice(c.path.lastIndexOf(".") + 1),
     fromLine: c.line,
-    toLine: c.line,
+    toLine: c.to ?? c.line,
     side: "new",
     snippet: c.quote,
-    lines: [c.quote],
+    lines: c.lines ?? [c.quote],
     note: c.text,
   };
 }
