@@ -249,6 +249,22 @@ describe("HarnessFleetService", () => {
     svc.stop();
   });
 
+  it("this machine's node joined to Cloud: a session on both sides is one card, local; the machine's other sessions too", async () => {
+    const { svc } = fleet({
+      running: true,
+      sessions: [{ id: "s1", label: "/w/api", clients: 0, started_ms: 1, state: "done" }],
+      cloud: {
+        signedIn: true,
+        machines: [{ id: "m-me", name: "my-pc", presence: "online" }, { id: "m-1", name: "gpu-box", presence: "online" }],
+        nodes: { "m-me": { sessions: [{ id: "s1", label: "/w/api", clients: 0, started_ms: 1 }, { id: "s2", label: "/w/api", clients: 0, started_ms: 2 }] }, "m-1": { sessions: [{ id: "r1", clients: 0, started_ms: 1 }] } },
+      },
+    });
+    await svc.refresh();
+    expect(svc.sessions().map((x) => x.key).sort()).toEqual(["local:s1", "relay:m-1/r1"]);
+    expect(svc.thisMachineIds().has("m-me")).toBe(true);
+    svc.stop();
+  });
+
   it("adds the account's relayed sessions when signed in, named by machine", async () => {
     const script = frames("consent-prompt");
     const upToPrompt = script.slice(0, script.findIndex((f) => (f as { name?: string }).name === "orrery.consent.request") + 1);

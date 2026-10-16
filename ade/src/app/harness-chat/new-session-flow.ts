@@ -124,7 +124,10 @@ export class NewSessionFlow {
       },
     ];
     if (!this.cloud.signedIn()) return out;
+    // The Cloud entry for this very machine is "This machine": listed once.
+    const mine = this.fleet.thisMachineIds?.() ?? new Set<string>();
     for (const m of this.cloud.machines()) {
+      if (mine.has(m.id)) continue;
       const offline = m.presence === "offline";
       out.push({
         id: m.id,
@@ -394,6 +397,7 @@ export class NewSessionFlow {
       if (this.isLocal()) {
         const made = await this.harness.startLocalSession(ask);
         prompted = !!made.prompted;
+        this.fleet.noteThisMachine?.(made.machine);
         const r = made.repo ?? repo;
         target = { via: "local", address: made.id, ...(r ? { repo: r } : {}), ...(made.branch ? { branch: made.branch } : {}) };
       } else {

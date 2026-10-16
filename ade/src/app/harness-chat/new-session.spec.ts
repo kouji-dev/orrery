@@ -34,7 +34,10 @@ function mount(fixture: HarnessFixture = {}) {
     sendToSession: (address: string, text: string) => calls.push(["send", address, text]),
   };
   // the rail lists a session once the fleet looks again
+  const joined = new Set<string>();
   const fleet = {
+    thisMachineIds: () => joined,
+    noteThisMachine: (id: string) => joined.add(id),
     refresh: async () => {
       const local = backend.node.rows.map((r) => `harness:local:${r.id}`);
       const remote = [...backend.remote].flatMap(([m, n]) => n.rows.map((r) => `harness:relay:${m}/${r.id}`));
@@ -52,7 +55,7 @@ function mount(fixture: HarnessFixture = {}) {
       { provide: UiStore, useValue: { flash: (m: string) => calls.push(["flash", m]) } },
     ],
   });
-  return { flow: TestBed.inject(NewSessionFlow), backend, calls, missing: TestBed.inject(HarnessMissingService) };
+  return { joined, flow: TestBed.inject(NewSessionFlow), backend, calls, missing: TestBed.inject(HarnessMissingService) };
 }
 
 async function settle(): Promise<void> {
@@ -101,6 +104,13 @@ describe("New session", () => {
     // opens in Agent mode's chat: the node took the prompt, so the card is only revealed
     expect(calls).toContainEqual(["setFace", "deck"]);
     expect(calls).toContainEqual(["reveal", "harness:local:fixture-1"]);
+  });
+
+  it("this machine joined to Cloud is offered once, as This machine", async () => {
+    const { flow, joined } = mount({ cloud: { signedIn: true, machines: [{ id: "m-me", name: "my-pc", presence: "online" }, ...MACHINES], nodes: {} } });
+    joined.add("m-me");
+    await flow.load();
+    expect(flow.machines().map((m) => m.id)).toEqual(["local", "m-gpu", "m-old"]);
   });
 
   it("skips the provider step once this machine has providers.default", async () => {

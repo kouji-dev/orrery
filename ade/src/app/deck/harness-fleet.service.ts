@@ -111,6 +111,27 @@ export class HarnessFleetService {
   private started = false;
   private timers: ReturnType<typeof setInterval>[] = [];
 
+  /** Cloud machine ids learned from a `sessions.new` on this node (the reply's `machine`, the id once joined). */
+  private readonly notedMachines = signal<string[]>([]);
+
+  /**
+   * The Cloud machine(s) that are this machine: the machine id a session of this node was
+   * reported under, found by the same session id on both sides (a joined node's sessions,
+   * its own default one included, are in `/sessions` too), plus any `sessions.new` reply's id.
+   */
+  readonly thisMachineIds = computed<ReadonlySet<string>>(() => {
+    const ids = new Set<string>(this.notedMachines());
+    const local = new Set(this.localRows().map((r) => r.id));
+    if (this.cloud.signedIn()) for (const s of this.cloud.sessions()) if (local.has(s.id)) ids.add(s.machine_id);
+    return ids;
+  });
+
+  /** Remember the machine id a local `sessions.new` answered with (ignored unless it is a Cloud machine). */
+  noteThisMachine(id: string | null | undefined): void {
+    if (!id || this.notedMachines().includes(id)) return;
+    this.notedMachines.update((a) => [...a, id]);
+  }
+
   /**
    * Every harness session, with what its watcher saw. Held while equal: the polls and the watchers
    * rebuild it with nothing moved, and a new array would re-render every deck card and the changes column.
@@ -142,7 +163,10 @@ export class HarnessFleetService {
         });
       }
       if (this.cloud.signedIn()) {
+        // This machine's own sessions are listed once, as local (IPC, no relay).
+        const mine = this.thisMachineIds();
         for (const s of this.cloud.sessions()) {
+          if (mine.has(s.machine_id)) continue;
           const machine = this.cloud.machineName(s.machine_id);
           const address = `${s.machine_id}/${s.id}`;
           const key = `relay:${address}`;
