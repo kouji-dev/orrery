@@ -111,6 +111,10 @@ describe("orrery-chat variant=agent (App-00)", () => {
     const comp = el.querySelector("kj-prompt-input.o-composer--thread")!;
     const chips = [...comp.querySelectorAll(".o-composer__chip")];
     expect(chips[0]!.getAttribute("title")).toBe("the agent behind this session");
+    // the Orrery mark and the agent's name: no Claude badge, never a session id
+    expect(chips[0]!.querySelector("orrery-mark")).not.toBeNull();
+    expect(chips[0]!.textContent).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-/);
+    expect(chips[0]!.textContent).not.toContain("✳");
     expect(chips[1]!.tagName).toBe("BUTTON");
     expect(chips[1]!.getAttribute("title")).toBe("Model for the next turn");
     expect(chips[1]!.textContent).toContain("claude · sonnet-4.6");

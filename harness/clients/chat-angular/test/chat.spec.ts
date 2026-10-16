@@ -167,11 +167,10 @@ describe("orrery-chat", () => {
     expect(el.querySelector(".footer")!.textContent).toContain("41.2k tok · $0.38 · ctx 31%");
   });
 
-  it("the rail shows the plan, the live changes, the agents, the context and where it is open", async () => {
+  it("the rail shows the live changes, the agents, the context and where it is open — no plan", async () => {
     const { el } = await mount(new FixtureConnection(apiRefactor().frames));
     const rail = el.querySelector("orrery-session-rail")!;
-    expect(rail.querySelector('[aria-label="Plan"] .count')!.textContent).toBe("2 of 5");
-    expect([...rail.querySelectorAll(".todos li")].map((l) => l.getAttribute("data-status"))).toEqual(["done", "done", "running", "pending", "pending"]);
+    expect(rail.querySelector('[aria-label="Plan"]')).toBeNull();
     expect([...rail.querySelectorAll(".change .path")].map((x) => x.textContent)).toEqual(["api/routes/users.rs", "api/routes.rs"]);
     expect([...rail.querySelectorAll(".agent .aname")].map((x) => x.textContent)).toEqual(["main", "test-writer"]);
     expect(rail.querySelector('[aria-label="Context"] .count')!.textContent).toBe("31%");

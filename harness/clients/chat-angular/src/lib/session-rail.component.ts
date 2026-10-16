@@ -1,6 +1,6 @@
 /**
  * `orrery-session-rail`: the session's side panel (the prototype's
- * `<aside aria-label="Session">`) — the plan and its todos, the live changes,
+ * `<aside aria-label="Session">`) — the live changes,
  * the agents, the context meter and where else the session is open. It reads
  * the same [`ChatState`] the chat draws from; put it inside `orrery-chat` (it
  * is projected beside the transcript) or anywhere else.
@@ -68,19 +68,6 @@ const EMPTY: RailModel = {
         }
       </section>
     }
-    <section aria-label="Plan">
-      <div class="head"><h2>Plan</h2><span class="count">{{ r.todos.length > 0 ? r.done + " of " + r.todos.length : "" }}</span></div>
-      @if (r.todos.length > 0) {
-        <kj-progress-bar kjSize="xs" [kjValue]="r.done" [kjMax]="r.todos.length" kjAriaLabel="Plan progress" />
-        <ul class="todos">
-          @for (t of r.todos; track $index) {
-            <li [attr.data-status]="t.status"><span class="g">{{ t.glyph }}</span>{{ t.label }}</li>
-          }
-        </ul>
-      } @else {
-        <p class="empty">No plan yet. It shows here when the agent writes one.</p>
-      }
-    </section>
     <section aria-label="Live changes">
       <div class="head"><h2>Live changes · {{ r.changes.length }} file{{ r.changes.length === 1 ? "" : "s" }}</h2>
         @if (r.changesNote; as n) {
@@ -151,12 +138,6 @@ const EMPTY: RailModel = {
       h2 { margin: 0; font-size: 10.5px; font-weight: 400; letter-spacing: 1.26px; text-transform: uppercase; color: var(--ink-4); }
       .count { margin-left: auto; font: 12px var(--font-mono); color: var(--ink-3); }
       ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-      .todos li { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-2); }
-      .todos li[data-status="done"] { color: var(--ink-3); }
-      .todos .g { width: 14px; font: 12px var(--font-mono); color: var(--ink-4); }
-      .todos li[data-status="done"] .g { color: var(--sem-add); }
-      .todos li[data-status="running"] .g { color: var(--sem-live); }
-      .todos li[data-status="failed"] .g { color: var(--sem-del); }
       .empty, .note { margin: 0; font-size: 12px; color: var(--ink-4); }
       .live { margin-left: auto; display: inline-flex; align-items: center; gap: 5px; font: 11px var(--font-mono); color: var(--sem-live); }
       .live .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--sem-live); animation: oc-pulse 1.4s ease-in-out infinite; }

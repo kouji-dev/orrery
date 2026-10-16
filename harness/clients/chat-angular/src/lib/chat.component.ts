@@ -95,6 +95,11 @@ function prefersDark(): boolean {
   return typeof matchMedia !== "function" || !matchMedia("(prefers-color-scheme: light)").matches;
 }
 
+/** A session id or an address (`uuid`, `machine/uuid`): not something to call the agent. */
+export function looksLikeId(text: string): boolean {
+  return /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i.test(text);
+}
+
 @Component({
   selector: "orrery-chat",
   standalone: true,
@@ -285,7 +290,7 @@ function prefersDark(): boolean {
                   >
                     <span kjPromptAttachments class="bar">
                       <button type="button" class="o-composer__attach" title="Attach a file" aria-label="Attach a file" (click)="pickFiles()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15l6-6M10 7l1-1a4 4 0 016 6l-1 1M14 17l-1 1a4 4 0 01-6-6l1-1" /></svg></button>
-                      <span class="o-composer__chip" title="the agent behind this session"><span class="badge" aria-hidden="true">✳</span>{{ title() }}</span>
+                      <span class="o-composer__chip o-composer__agent" title="the agent behind this session"><orrery-mark class="badge" [def]="markDef()" [state]="agentState()" [theme]="markTheme()" [size]="13" [mono]="true" label="" />{{ agentLabel() }}</span>
                       @if (canPickModel()) {
                         <button type="button" class="o-composer__chip" title="Model for the next turn" (click)="pickModel()">
                           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v4m0 10v4m9-9h-4M7 12H3m12.5-5.5l-2 2m-5 5l-2 2m9 0l-2-2m-5-5l-2-2" /></svg>{{ model() ?? "model" }}<svg class="o-composer__chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
@@ -435,7 +440,7 @@ function prefersDark(): boolean {
       :host([data-variant="agent"]) .thread .column { gap: 6px; }
       :host([data-variant="agent"]) .dockwrap { padding: 8px 12px 10px; }
       .bar { display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0; }
-      .o-composer__chip .badge { width: 13px; height: 13px; box-sizing: border-box; display: grid; place-items: center; flex-shrink: 0; border-radius: 4px; background: color-mix(in oklch, var(--tool-claude), transparent 84%); border: 1px solid color-mix(in oklch, var(--tool-claude), transparent 64%); color: var(--tool-claude); font-size: 8.06px; line-height: 8.06px; }
+      .o-composer__chip .badge { width: 13px; height: 13px; display: grid; place-items: center; flex-shrink: 0; color: var(--accent-ink); }
       /* the phone (PhoneApp-00): 14 px gutters, the tap composer, the meta line */
       :host([data-variant="phone"]) .thread { padding: 14px 14px 18px; }
       :host([data-variant="phone"]) .dockwrap { padding: 8px 10px 22px; }
@@ -559,6 +564,11 @@ export class OrreryChatComponent {
     });
   });
   protected readonly title = computed(() => this.head()?.title ?? this.address() ?? "Orrery");
+  /** The composer's agent chip: the agent's name, never a session id (an address is not a name). */
+  protected readonly agentLabel = computed(() => {
+    const t = this.head()?.title?.trim();
+    return t && !looksLikeId(t) ? t : "Orrery";
+  });
   protected readonly fix = refusalFix;
   protected readonly bannerError = computed(() => this.bannerDoc()?.error ?? null);
   protected readonly markDef = computed(() => this._state()?.anims()["orrery"]);
@@ -598,7 +608,7 @@ export class OrreryChatComponent {
   protected readonly placeholder = computed(() => {
     const host = this.inputNode()?.placeholder;
     if (this.look() === "phone") return this.inputLabel() && host ? host : "Steer the agent…";
-    return host ?? (this.look() === "agent" ? `Message ${this.title()} · / command · ↵ send · ⇧↵ newline` : "Message…   / commands · Enter to send");
+    return host ?? (this.look() === "agent" ? `Message ${this.agentLabel()} · / command · ↵ send · ⇧↵ newline` : "Message…   / commands · Enter to send");
   });
   /** The host offers `/model`: the model chip opens its picker. */
   protected readonly canPickModel = computed(() => (this.inputNode()?.commands ?? []).some((c) => c.name === "/model"));
