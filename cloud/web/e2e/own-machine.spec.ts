@@ -193,9 +193,24 @@ test.beforeAll(async () => {
   const sha = createHash("sha256").update(archive).digest("hex");
   const archiveName = `orrery-0.0.0-e2e-${target()}.tar.gz`;
   let releaseUrl = "";
+  // Windows: the .zip install.ps1 reads (Compress-Archive), with its own manifest.
+  let winZip: { data: Buffer; sha: string } | null = null;
+  if (WIN) {
+    const stage = join(tmp, "winzip");
+    mkdirSync(stage, { recursive: true });
+    copyFileSync(join(built, "orrery.exe"), join(stage, "orrery.exe"));
+    const zip = join(tmp, "orrery-win.zip");
+    execFileSync("pwsh", ["-NoProfile", "-Command", `Compress-Archive -Path '${join(stage, "orrery.exe")}' -DestinationPath '${zip}'`], { stdio: "pipe" });
+    const data = readFileSync(zip);
+    winZip = { data, sha: createHash("sha256").update(data).digest("hex") };
+  }
   const release = createServer((req, res) => {
     const path = (req.url ?? "/").split("?")[0];
     if (path === "/install.sh") return void res.writeHead(200, { "content-type": "text/plain" }).end(readFileSync(join(REPO, "landing/install.sh")));
+    if (path === "/install.ps1") return void res.writeHead(200, { "content-type": "text/plain" }).end(readFileSync(join(REPO, "landing/install.ps1")));
+    if (path === "/harness-latest-win.json" && winZip)
+      return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ version: "0.0.0-e2e", targets: { "x86_64-pc-windows-msvc": { url: `${releaseUrl}/orrery-win.zip`, sha256: winZip.sha } } }));
+    if (path === "/orrery-win.zip" && winZip) return void res.writeHead(200, { "content-type": "application/zip" }).end(winZip.data);
     if (path === "/harness-latest.json")
       return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ version: "0.0.0-e2e", targets: { [target()]: { url: `${releaseUrl}/${archiveName}`, sha256: sha } } }));
     if (path === `/${archiveName}`) return void res.writeHead(200, { "content-type": "application/gzip" }).end(archive);
@@ -329,6 +344,42 @@ test("A1 · sign in: magic link; GitHub sign-in starts at github.com with this a
   }
 });
 
+test("A2w · Windows: the shown install.ps1 command runs for real against a local release, isolated", async () => {
+  test.skip(!WIN, "install.ps1 is the Windows path");
+  const realHome = process.env["USERPROFILE"] ?? "";
+  const userPath = () => execFileSync("pwsh", ["-NoProfile", "-Command", "[Environment]::GetEnvironmentVariable('Path','User')"], { encoding: "utf8" });
+  const realBin = join(realHome, ".orrery", "bin", "orrery.exe");
+  const before = { path: userPath(), bin: existsSync(realBin) ? statSync(realBin).mtimeMs : null };
+
+  const dir = join(S.home, "winbin");
+  let out = "";
+  const iex = `irm ${S.releaseUrl}/install.ps1 | iex`;
+  const proc = start("install-ps1", "pwsh", ["-NoProfile", "-NonInteractive", "-Command", iex], {
+    cwd: S.ws,
+    env: { ...S.env, ORRERY_MANIFEST_URL: `${S.releaseUrl}/harness-latest-win.json`, ORRERY_INSTALL_DIR: dir, ORRERY_NO_PATH: "1" },
+    onLine: (t, l) => {
+      out += `${l}
+`;
+      S.log.push(`[${t}] ${l}`);
+    },
+  });
+  S.procs.push(proc);
+  const code = await new Promise<number | null>((r) => (proc.exitCode !== null ? r(proc.exitCode) : proc.on("exit", r)));
+  expect(code, out).toBe(0);
+  expect(out).toContain("downloading orrery 0.0.0-e2e");
+  expect(out).toContain("installed");
+  expect(out).toContain("your PATH is untouched");
+  const exe = join(dir, "orrery.exe");
+  expect(existsSync(exe), out).toBe(true);
+  const v = spawnSync(exe, ["--version"], { encoding: "utf8", env: { ...process.env, ...S.env } });
+  expect(v.status, v.stderr).toBe(0);
+  expect(v.stdout).toMatch(/orrery/i);
+  // The real machine is as it was.
+  expect(userPath()).toBe(before.path);
+  expect(existsSync(realBin) ? statSync(realBin).mtimeMs : null).toBe(before.bin);
+  S.steps.push("A2w install.ps1 (irm | iex, local zip + manifest, sha256 checked) → orrery.exe runs --version; user PATH and real ~/.orrery/bin untouched: pass");
+});
+
 test("A2–A3 · Add a machine: install for real, join as shown, approve on the page the link opens, node up → online", async () => {
   const page = S.page!;
   await page.getByRole("link", { name: "Add a machine" }).first().click();
@@ -357,7 +408,7 @@ test("A2–A3 · Add a machine: install for real, join as shown, approve on the 
 
   // Install, for real: the shown POSIX command against a local mirror of the
   // landing site (install.sh honours ORRERY_MANIFEST_URL; loopback http is
-  // allowed). Windows' PowerShell form is not run: it writes the user PATH.
+  // allowed). The PowerShell form is run by A2w.
   const localInstall = installShown.replace("https://orrery.kouji.dev", S.releaseUrl).replace(/\|\s*sh$/, `| ORRERY_MANIFEST_URL=${S.releaseUrl}/harness-latest.json sh`);
   // Not spawnSync: the release server runs in this process and must answer.
   let instOut = "";

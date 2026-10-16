@@ -12,6 +12,7 @@
 #   ORRERY_RELAY=URL           join this relay with a device code, then
 #                              `orrery node up --install`
 #   ORRERY_MANIFEST_URL=URL    the release manifest to read (mirrors, tests)
+#   ORRERY_NO_PATH=1           do not touch the user PATH (tests, portable installs)
 #
 # The binary is `orrery.exe` in its own folder, never next to the desktop app
 # (under %LOCALAPPDATA%\Programs\Orrery: `orrery-ade.exe` from 0.25.0,
@@ -106,11 +107,15 @@ function Install-Orrery {
         & $orrery --version *> $null
         if ($LASTEXITCODE -ne 0) { Fail "$orrery does not run on this machine" }
 
-        $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
-        $parts = @($userPath -split ';' | Where-Object { $_ })
-        if ($parts -notcontains $dir) {
-            [Environment]::SetEnvironmentVariable('Path', (($parts + $dir) -join ';'), 'User')
-            Say "added $dir to your PATH (new terminals see it)"
+        if ($env:ORRERY_NO_PATH -eq '1') {
+            Say "ORRERY_NO_PATH=1: your PATH is untouched; run $orrery"
+        } else {
+            $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
+            $parts = @($userPath -split ';' | Where-Object { $_ })
+            if ($parts -notcontains $dir) {
+                [Environment]::SetEnvironmentVariable('Path', (($parts + $dir) -join ';'), 'User')
+                Say "added $dir to your PATH (new terminals see it)"
+            }
         }
         if (($env:Path -split ';') -notcontains $dir) { $env:Path = "$env:Path;$dir" }
 

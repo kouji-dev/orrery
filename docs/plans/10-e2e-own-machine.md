@@ -32,6 +32,9 @@ One scripted run, then the same by hand:
       from a local release, runs the join exactly as Cloud shows it, approves the code on the page its
       link opens, `orrery node up` (without `--install`), and checks steps 1–5 with a second **web**
       client; plus booking an instance on the fake Hetzner up to its join token. Fixture pass green.
+- [x] Windows: test `A2w` runs the shown `irm …/install.ps1 | iex` against a local zip + manifest (sha256
+      checked) into an isolated dir with `ORRERY_NO_PATH=1`; `orrery.exe --version` runs; the user PATH and
+      real `~/.orrery/bin` are asserted unchanged. Skipped off Windows.
       Not done: the ADE (CDP) as the second client; booting the instance (needs a Linux release and
       Docker: `scripts/stack/walkthrough.py instance`).
 
