@@ -3,14 +3,12 @@ import { KjDialogRef } from "@kouji-ui/components";
 import {
   type ChangedFile,
   type DiffComment,
-  type DiffLine,
+  type MonacoDiffReady,
   OrrBadgeComponent,
-  OrrCodeComponent,
-  OrrDiffComponent,
   OrrDialogShellComponent,
   OrrDialogTitleDirective,
   OrrFileTreeComponent,
-  fileLines,
+  OrrMonacoDiffComponent,
 } from "@orrery/ui";
 
 import { AgentWorkStore } from "../agents/agent-work.store";
@@ -50,14 +48,14 @@ export function browseRows(paths: readonly string[], changed: ReadonlyMap<string
 /**
  * Open a file (T00 `Open a file`, `.o-dialog--lg`): any file of the agent's
  * worktree, read-only, without leaving Agent mode. Left, a filter and the
- * files (`orr-filetree`, changed ones with their VCS letter); right, the file:
- * a changed file as its whole diff (a click on a line number comments, into
- * the same review queue as IDE mode), any other as `orr-code`.
+ * files (`orr-filetree`, changed ones with their VCS letter); right, the file
+ * in the one Monaco view (`orr-monaco-diff`): a changed file as its diff, any
+ * other whole; line comments go into the same review queue as IDE mode.
  */
 @Component({
   selector: "app-open-file-dialog",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrDialogShellComponent, OrrDialogTitleDirective, OrrFileTreeComponent, OrrCodeComponent, OrrDiffComponent, OrrBadgeComponent],
+  imports: [OrrDialogShellComponent, OrrDialogTitleDirective, OrrFileTreeComponent, OrrMonacoDiffComponent, OrrBadgeComponent],
   host: { "data-testid": "open-file-dialog" },
   template: `
     @if (ctx(); as c) {
@@ -79,13 +77,11 @@ export function browseRows(paths: readonly string[], changed: ReadonlyMap<string
                 <orr-badge>read-only</orr-badge>
                 <span class="of-note" data-testid="of-note">{{ note() }}</span>
               </div>
-              @if (text() === null) {
-                <div class="o-hint of-wait">{{ failed() ? (failMsg() ?? "This file could not be read.") : "Reading " + p + "…" }}</div>
-              } @else if (diff(); as d) {
-                <orr-diff class="of-view" [lines]="d" [file]="p" whole [fileHead]="false" commentable [commentLabel]="'Comment for ' + c.name + ' on'"
-                  [notes]="notesFor(p)" (comment)="onComment($event)" />
+              @if (failed()) {
+                <div class="o-hint of-wait">{{ failMsg() ?? "This file could not be read." }}</div>
               } @else {
-                <orr-code class="of-view" flat [text]="text() ?? ''" [lang]="p" />
+                <orr-monaco-diff class="of-view" [before]="before() ?? text() ?? ''" [after]="text() ?? ''" [path]="p" [loading]="text() === null"
+                  [theme]="ui.tweaks().theme" commentable [notes]="notesFor(p)" (comment)="onComment($event)" (ready)="onReady($event)" />
               }
             }
           </div>
@@ -105,8 +101,7 @@ export function browseRows(paths: readonly string[], changed: ReadonlyMap<string
       .of-head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-4) var(--sp-6); border-bottom: 1px solid var(--hair); flex: none; min-width: 0; }
       .of-path { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--fs-meta) var(--font-mono); color: var(--ink); }
       .of-note { margin-left: auto; font-size: var(--fs-badge); color: var(--ink-3); white-space: nowrap; }
-      .of-view { flex: 1; min-height: 0; overflow: auto; }
-      orr-code.of-view { background: var(--bg); }
+      .of-view { flex: 1; min-height: 0; }
       .of-wait { padding: var(--sp-7) var(--sp-6); }
     `,
   ],
@@ -116,7 +111,7 @@ export class OpenFileDialogComponent {
   private readonly agents = inject(AgentsStore);
   private readonly work = inject(AgentWorkStore);
   private readonly review = inject(ReviewStore);
-  private readonly ui = inject(UiStore);
+  protected readonly ui = inject(UiStore);
   readonly ref = inject(KjDialogRef, { optional: true });
 
   readonly ctx = signal<OpenFileContext | null>(null);
@@ -138,8 +133,9 @@ export class OpenFileDialogComponent {
     return browseRows(all, changed, this.q());
   });
 
-  /** The shown file: its text (null while reading) and, changed, its whole diff. */
+  /** The shown file: its text (null while reading) and, changed, its old side (null: unchanged, shown as is). */
   readonly text = signal<string | null>(null);
+  readonly before = signal<string | null>(null);
   readonly failed = signal(false);
   /** Why a harness session's file could not be read, in words that say what to do. */
   readonly failMsg = signal<string | null>(null);
@@ -148,7 +144,6 @@ export class OpenFileDialogComponent {
     if (this.ctx()?.harness) return "No changed file yet. Type a path in the filter and press Enter to open it.";
     return "No file matches. Clear the filter to see every file.";
   });
-  readonly diff = signal<DiffLine[] | null>(null);
   readonly note = computed(() => {
     const st = this.changed().get(this.sel() ?? "");
     return st === "A" ? "added in this worktree" : st === "D" ? "deleted in this worktree" : st ? "modified in this worktree" : "unchanged";
@@ -166,14 +161,13 @@ export class OpenFileDialogComponent {
       if (!c || !p) return;
       const st = untracked(() => this.changed().get(p));
       this.text.set(null);
-      this.diff.set(null);
+      this.before.set(null);
       this.failed.set(false);
       this.failMsg.set(null);
       if (c.harness) {
         c.harness.read(p).then(
           (t) => {
             if (this.sel() !== p) return;
-            this.diff.set(null);
             this.text.set(t);
           },
           (e: unknown) => {
@@ -187,7 +181,7 @@ export class OpenFileDialogComponent {
       this.agents.diff(c.agentId, p).then(
         (d) => {
           if (this.sel() !== p) return;
-          this.diff.set(st ? fileLines(d.old, d.new) : null);
+          this.before.set(st ? d.old : null);
           this.text.set(d.new);
         },
         () => {
@@ -221,6 +215,11 @@ export class OpenFileDialogComponent {
     if (!this.ctx()?.harness) return;
     const typed = this.q().trim().replaceAll("\\", "/");
     if (typed) this.sel.set(typed);
+  }
+
+  /** An unchanged file is one diff with nothing in it: show it whole, not folded away. */
+  protected onReady(r: MonacoDiffReady): void {
+    if (r.diff && this.before() === null) r.diff.updateOptions({ hideUnchangedRegions: { enabled: false } });
   }
 
   protected onComment(c: DiffComment): void {

@@ -31,10 +31,10 @@ export function fileSig(f: ReviewFile, rev: number): string {
  * The files with their lines: the worktree's when read (an older read stays up while a newer one is
  * in flight: a scan never blanks the diff), else what the conversation holds.
  */
-export function withReadLines(base: readonly ReviewFile[], read: ReadonlyMap<string, ReadDiff>): ReviewFile[] {
+export function withReadLines(base: readonly ReviewFile[], read: ReadonlyMap<string, ReadDiff>, inFlight: ReadonlyMap<string, string> = new Map()): ReviewFile[] {
   return base.map((f) => {
     const r = read.get(f.path);
-    if (!r?.lines?.length) return f;
+    if (!r?.lines?.length) return inFlight.has(f.path) ? { ...f, reading: true } : f;
     return r.text ? { ...f, lines: r.lines, before: r.text.old, after: r.text.new } : { ...f, lines: r.lines };
   });
 }
@@ -154,10 +154,10 @@ export class DeckChangesComponent {
   /** Read diffs, by path, for this card: the whole file's lines, or null when the worktree could not be read. */
   private readonly read = signal<ReadonlyMap<string, ReadDiff>>(new Map());
   /** Reads in flight: path to the signature being read. */
-  private readonly reading = new Map<string, string>();
+  private readonly reading = signal<ReadonlyMap<string, string>>(new Map());
 
   /** The files with their lines: the worktree's whole file when read, else what the conversation holds. */
-  readonly files = computed<ReviewFile[]>(() => withReadLines(this.base(), this.read()), { equal: sameReviewFiles });
+  readonly files = computed<ReviewFile[]>(() => withReadLines(this.base(), this.read(), this.reading()), { equal: sameReviewFiles });
 
   /** Commented line numbers per file, from the review queue (shown as "in review"). */
   protected readonly notes = computed(() => {
@@ -244,19 +244,21 @@ export class DeckChangesComponent {
       shownCard = id;
       untracked(() => {
         this.read.set(new Map());
-        this.reading.clear();
+        this.reading.set(new Map());
       });
     });
   }
 
   private load(f: ReviewFile, sig: string, read: (f: ReviewFile) => Promise<{ old: string; new: string }>): void {
     const path = f.path;
-    if (this.read().get(path)?.sig === sig || this.reading.get(path) === sig) return;
-    this.reading.set(path, sig);
+    if (this.read().get(path)?.sig === sig || this.reading().get(path) === sig) return;
+    this.reading.set(new Map(this.reading()).set(path, sig));
     const card = this.cardId();
     const done = (lines: DiffLine[] | null, text?: { old: string; new: string }) => {
-      if (this.cardId() !== card || this.reading.get(path) !== sig) return; // another card, or a newer read
-      this.reading.delete(path);
+      if (this.cardId() !== card || this.reading().get(path) !== sig) return; // another card, or a newer read
+      const rest = new Map(this.reading());
+      rest.delete(path);
+      this.reading.set(rest);
       this.read.set(adoptRead(this.read(), path, sig, lines, text));
     };
     read(f).then(

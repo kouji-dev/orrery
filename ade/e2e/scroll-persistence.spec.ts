@@ -129,8 +129,9 @@ const seedDiffChanges = (id: string) => `(() => {
   });
 })()`;
 
+// the new side's editor (b.ts is a new file: the shared view shows it in a plain editor, not a diff)
 const diffEditor = (expr: string) =>
-  `window.ng.getComponent(document.querySelector("app-unified-code"))["diffEditor"]${expr}`;
+  `window.ng.getComponent(document.querySelector("app-unified-code"))["editor"]${expr}`;
 
 test("diff tab keeps its selected file and scroll after switching tabs and back", async ({ page }) => {
   await page.goto("/");
@@ -146,11 +147,11 @@ test("diff tab keeps its selected file and scroll after switching tabs and back"
 
   // scroll the Monaco diff once it's live (the editor arrives as a lazy chunk —
   // under a loaded machine the first mount takes well past the default 5s poll)
-  await expect(page.locator("app-unified-code .monaco-diff-editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("app-unified-code .monaco-editor")).toBeVisible({ timeout: 30_000 });
   await expect
-    .poll(() => page.evaluate(diffEditor(`.getModifiedEditor().getScrollHeight()`)), { timeout: 15_000 })
+    .poll(() => page.evaluate(diffEditor(`.getScrollHeight()`)), { timeout: 15_000 })
     .toBeGreaterThan(1000);
-  await page.evaluate(diffEditor(`.getModifiedEditor().setScrollTop(800)`));
+  await page.evaluate(diffEditor(`.setScrollTop(800)`));
 
   // away to the orchestrator tab (destroys the pane + diff view) and back
   await page.evaluate(ui(`.activeTab.set("orchestrator")`));
@@ -159,9 +160,9 @@ test("diff tab keeps its selected file and scroll after switching tabs and back"
 
   // the opened file survives, and the diff restores its scroll position
   await expect(page.locator(".diff-head-path")).toContainText("src/b.ts");
-  await expect(page.locator("app-unified-code .monaco-diff-editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("app-unified-code .monaco-editor")).toBeVisible({ timeout: 30_000 });
   await expect
-    .poll(() => page.evaluate(diffEditor(`.getModifiedEditor().getScrollTop()`)), { timeout: 15_000 })
+    .poll(() => page.evaluate(diffEditor(`.getScrollTop()`)), { timeout: 15_000 })
     .toBeGreaterThan(600);
 });
 

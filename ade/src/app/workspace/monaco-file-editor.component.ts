@@ -12,7 +12,7 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrSpinnerComponent } from "@orrery/ui";
 import type * as monacoApi from "monaco-editor";
 
 import { ReviewStore } from "../agents/review.store";
@@ -53,12 +53,13 @@ import { KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
 @Component({
   selector: "app-monaco-file-editor",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjButtonComponent, KjSpinnerComponent, OrrIconComponent],
+  imports: [KjButtonComponent, KjSpinnerComponent, OrrIconComponent, OrrSpinnerComponent],
   // .nav-hinting hides Monaco's own "No definition found" box while our chip
   // is up; data-root lets the opener find the root of a virtual doc's tab
   host: { "[class.nav-hinting]": "hint() !== null", "[attr.data-root]": "agent()", "[attr.data-readonly]": "readOnly() ? '' : null" },
   template: `
     <div #host class="code-host"></div>
+    @if (loading()) { <orr-spinner class="mfe-spin" label="Loading the file" /> }
     <!-- M2/M3/M4 NavHint (design .nav-hint): a quiet bottom-right chip that
          fades on its own — "no definition found", the LSP fallback "jdtls
          starting… showing index result", or why the library index had
@@ -100,6 +101,7 @@ import { KjButtonComponent, KjSpinnerComponent } from "@kouji-ui/components";
       :host {
         position: relative;
       }
+      .mfe-spin { position: absolute; inset: 0; margin: auto; color: var(--ink-3); z-index: 1; }
       /* B4.3 change markers in the line-decorations column */
       :host ::ng-deep .gm-added {
         background: var(--sem-add);
@@ -219,6 +221,8 @@ export class MonacoFileEditorComponent {
   /** Bumped when a fresh editor is live, so dependent effects re-push. */
   private readonly viewGen = signal(0);
   private renderToken = 0;
+  /** Monaco is loading for this file: the spinner shows, centred. */
+  protected readonly loading = signal(false);
   /** Key the live editor was built for — teardown runs after the agent/file
    *  signals already hold the NEXT file, so saving must use this, not them. */
   private mountedKey: { agent: string; file: string } | null = null;
@@ -444,8 +448,9 @@ export class MonacoFileEditorComponent {
     const token = ++this.renderToken;
     const el = this.host().nativeElement;
     this.teardown();
+    this.loading.set(false);
     if (!agent || !file) return;
-    el.textContent = "loading…";
+    this.loading.set(true);
 
     let monaco: MonacoApi;
     let langId: string;
@@ -453,7 +458,10 @@ export class MonacoFileEditorComponent {
       monaco = await loadMonaco();
       langId = await monacoLanguage(lang);
     } catch {
-      if (token === this.renderToken) el.textContent = this.bufferText();
+      if (token === this.renderToken) {
+        this.loading.set(false);
+        el.textContent = this.bufferText();
+      }
       return;
     }
     if (token !== this.renderToken) return;
@@ -471,6 +479,7 @@ export class MonacoFileEditorComponent {
     // editor build (same rationale as the CM surfaces).
     await new Promise<void>((r) => setTimeout(r, 0));
     if (token !== this.renderToken) return;
+    this.loading.set(false);
     el.textContent = "";
 
     try {

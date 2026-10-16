@@ -3,13 +3,16 @@ import type * as monacoApi from "monaco-editor";
 
 import { OrrSpinnerComponent } from "../containers/containers.components";
 import type { DiffComment } from "../diff/diff.component";
-import { type MonacoApi, applyMonacoTheme, diffOverviewRulerOptions, loadMonaco, monacoLanguageFor, monacoScrollbarOptions } from "./monaco";
+import { type MonacoApi, applyMonacoTheme, diffOverviewRulerOptions, loadMonaco, monacoLanguageFor, monacoScrollbarOptions, tokenHex } from "./monaco";
 import { type MonacoReviewApi, attachReviewComments } from "./review-comments.monaco";
 
-/** The page's theme, from the closest `[data-theme]` (else the system's). */
-function pageTheme(host: HTMLElement): "dark" | "light" {
-  const t = host.closest("[data-theme]")?.getAttribute("data-theme") ?? document.documentElement.getAttribute("data-theme");
-  if (t === "light" || t === "dark") return t;
+/** The page's theme: light or dark by its code ground (`--well`), whatever the theme is called (graphite, paper, …). */
+export function pageTheme(host: HTMLElement): "dark" | "light" {
+  const hex = tokenHex(getComputedStyle(host), "--well");
+  if (hex && /^#[0-9a-f]{6}/i.test(hex)) {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 128 ? "light" : "dark";
+  }
   return globalThis.matchMedia?.("(prefers-color-scheme: light)").matches ? "light" : "dark";
 }
 

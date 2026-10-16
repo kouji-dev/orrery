@@ -52,7 +52,7 @@ export function loadMonaco(): Promise<MonacoApi> {
 // ---------------------------------------------------------------- themes ----
 
 /** Resolve a CSS design token to a Monaco-safe #rrggbb(aa) hex, or undefined. */
-function tokenHex(styles: CSSStyleDeclaration, name: string): string | undefined {
+export function tokenHex(styles: CSSStyleDeclaration, name: string): string | undefined {
   let raw = styles.getPropertyValue(name).trim();
   if (!raw) return undefined;
   if (raw.startsWith("#")) return raw;

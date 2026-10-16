@@ -166,13 +166,13 @@ test("F12 in the agent's DIFF view navigates too — the new side carries the fi
   await page.evaluate(setDefinition([DEF_LOC]));
   await page.evaluate(ui(`.openAgent("${AGENT}", "diff")`));
   await expect(page.locator(".diff-head-path")).toContainText(USE);
-  await expect(page.locator("app-unified-code .monaco-diff-editor")).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator("app-unified-code .monaco-editor")).toBeVisible({ timeout: 30_000 });
   await expect(page.locator("app-unified-code")).toContainText("helper();");
 
   // caret on the `helper` call in the NEW side, then F12
   await page.evaluate(`(() => {
     const c = window.ng.getComponent(document.querySelector("app-unified-code"));
-    const ed = c["diffEditor"].getModifiedEditor();
+    const ed = c["editor"];
     ed.setPosition({ lineNumber: 3, column: 2 });
     ed.focus();
   })()`);

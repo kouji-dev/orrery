@@ -70,7 +70,7 @@ describe("Open a file of a harness session", () => {
     expect(c.i.list().rows).toEqual([{ path: "a.ts", status: "M" }]);
     expect(asked).toEqual(["a.ts"]);
     expect(c.i.text()).toBe("hello");
-    expect(c.i.diff()).toBeNull();
+    expect(c.i.before()).toBeNull();
   });
 
   it("a typed path opens on Enter; a refusal (binary, too large) is shown, not a spinner", async () => {

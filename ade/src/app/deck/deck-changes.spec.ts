@@ -46,6 +46,14 @@ describe("read diffs: by path, re-read only when the file moved", () => {
     expect(withReadLines([{ ...f, add: 9 }], read)[0]!.lines.map((l) => l.text)).toEqual(["x"]);
     expect(withReadLines([{ ...f, path: "b.rs" }], read)[0]!.lines).toEqual([]);
   });
+
+  it("withReadLines marks a file reading while its first read is in flight (the panel's spinner), not once read", () => {
+    const read = adoptRead(new Map(), "a.rs", "s1", [L("x")]);
+    const inFlight = new Map([["a.rs", "s2"], ["b.rs", "s1"]]);
+    expect(withReadLines([{ ...f, path: "b.rs" }], read, inFlight)[0]!.reading).toBe(true);
+    expect(withReadLines([f], read, inFlight)[0]!.reading).toBeUndefined();
+    expect(withReadLines([{ ...f, path: "b.rs" }], read)[0]!.reading).toBeUndefined();
+  });
 });
 
 @Component({ selector: "orr-icon", template: "" })

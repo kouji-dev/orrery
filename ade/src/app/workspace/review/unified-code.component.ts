@@ -1,15 +1,14 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   DestroyRef,
   effect,
-  ElementRef,
   EventEmitter,
   inject,
   Input,
   Output,
   signal,
-  viewChild,
 } from "@angular/core";
 import type * as monacoApi from "monaco-editor";
 
@@ -17,31 +16,21 @@ import { ReviewStore } from "../../agents/review.store";
 import { EditorNavService } from "../../commands/editor-nav.service";
 import { UiStore } from "../../ui/ui.store";
 import { registerEditor } from "../editor-cap";
-import {
-  applyMonacoDensity,
-  applyMonacoTheme,
-  diffOverviewRulerOptions,
-  loadMonaco,
-  MonacoApi,
-  monacoDensityOptions,
-  monacoLanguage,
-  monacoScrollbarOptions,
-} from "../monaco-loader";
+import { applyMonacoDensity } from "../monaco-loader";
 import { diffModelUri } from "../nav-providers";
 import { NavProvidersService } from "../nav-providers.service";
 import { ScrollStateService } from "../scroll-state.service";
 import { DiffStats, lineChangeStats } from "./chunk-stats";
-import { attachReviewComments, type MonacoReviewApi } from "@orrery/ui";
+import { attachReviewComments, type MonacoDiffReady, type MonacoReviewApi, OrrMonacoDiffComponent } from "@orrery/ui";
 
 /**
- * Unified inline-review code surface for the agent diff view + file view —
- * Monaco edition (B1.1 migration; formerly CodeMirror `unifiedMergeView`).
- *
- * `view="diff"` renders a Monaco DiffEditor in INLINE mode (old text folded in
- * as removed lines, unchanged regions collapsed) and `view="file"` a plain
- * read-only editor. The review-comment UX (hover +, drag range, composer,
- * cards) attaches to the modified/only editor — new-side line anchors, exactly
- * as before. Stats come from the diff editor's own line changes.
+ * Unified inline-review code surface for the agent diff view + file view: the
+ * one shared Monaco view (`orr-monaco-diff`, inline, unchanged regions folded,
+ * opened on the first change). `view="file"` is the same view with both sides
+ * equal and nothing folded. What only the ADE adds hangs off its `(ready)`:
+ * review comments with their cards (the ReviewStore queue), symbol navigation
+ * on the new side, the saved scroll per agent:file, density, the header stats
+ * and the global editor cap.
  *
  * NOTE: Inputs use decorator @Input backed by signals (repo pattern) so the
  * component is testable under vitest JIT.
@@ -49,13 +38,21 @@ import { attachReviewComments, type MonacoReviewApi } from "@orrery/ui";
 @Component({
   selector: "app-unified-code",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [OrrMonacoDiffComponent],
   // The pane fill (app-unified-code), .code-host and the Monaco surface +
   // diff-tint recolour are all shared recipes in styles.css.
-  template: `<div #host class="code-host"></div>`,
+  template: `
+    @if (demoted() === newText()) {
+      <div class="code-host">{{ newText() }}</div>
+    } @else {
+      <orr-monaco-diff class="code-host" [before]="view() === 'diff' ? oldText() : newText()" [after]="newText()" [path]="file()"
+        [modelUri]="uri()" [theme]="ui.tweaks().theme" (ready)="onReady($event)" />
+    }
+  `,
 })
 export class UnifiedCodeComponent {
   private readonly review = inject(ReviewStore);
-  private readonly ui = inject(UiStore);
+  protected readonly ui = inject(UiStore);
   private readonly editorNav = inject(EditorNavService);
   private readonly scroll = inject(ScrollStateService);
   private readonly nav = inject(NavProvidersService);
@@ -78,62 +75,39 @@ export class UnifiedCodeComponent {
   /** Exact header stats from the diff editor's own line changes (null for view="file"). */
   @Output() readonly stats = new EventEmitter<DiffStats | null>();
 
-  private readonly host = viewChild.required<ElementRef<HTMLElement>>("host");
-  private monaco: MonacoApi | null = null;
+  /** The new-side model's uri, keyed for symbol navigation. */
+  protected readonly uri = computed(() => (this.agent() && this.file() ? diffModelUri(this.agent(), this.file()) : null));
+  /** The text the editor cap demoted this view to (plain until the text moves). */
+  protected readonly demoted = signal<string | null>(null);
+
   private editor: monacoApi.editor.IStandaloneCodeEditor | null = null;
   private diffEditor: monacoApi.editor.IStandaloneDiffEditor | null = null;
-  private models: monacoApi.editor.ITextModel[] = [];
   private subs: monacoApi.IDisposable[] = [];
   private api: MonacoReviewApi | null = null;
   /** Unhooks this component's entry in the global editor cap (A0.6). */
   private unregisterCap: (() => void) | null = null;
   /** Bumped when a new editor is live, so dependent effects re-push. */
   private readonly viewGen = signal(0);
-  private renderToken = 0;
-  /** agent:file the LIVE diff editor was built for — inputs may already point
-   *  at the next file by teardown time, so the save key is captured at mount. */
-  private mountedKey: { agent: string; file: string } | null = null;
-  /** Document the live editor renders — while it matches the inputs, content
-   *  updates go through updateInPlace() instead of a rebuild. */
-  private builtFor: { agent: string; file: string; mode: string; lang: string } | null = null;
+  /** The diff view state waiting to be saved (written on a short delay: scrolling fires often). */
+  private pendingSave: (() => void) | null = null;
+  private saveTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor() {
-    // Content/document changes: same document (agent+file+mode+lang) with a
-    // live editor updates the MODELS IN PLACE — no teardown, no "loading…"
-    // frame, scroll and comment widgets survive. Watcher-scan refreshes while
-    // an agent writes hit this path once per landed change; the full rebuild
-    // is only for a real document switch (different file/mode/lang).
+    // Density switch → push the new code metrics into the live editor.
+    effect(() => {
+      void this.ui.tweaks().density;
+      this.viewGen();
+      applyMonacoDensity(this.diffEditor ?? this.editor);
+    });
+    // Stats with no diff to wait for: a new file (plain editor), or view="file".
     effect(() => {
       const oldText = this.oldText();
       const newText = this.newText();
       const mode = this.view();
-      const lang = this.lang();
-      const doc = { agent: this.agent(), file: this.file(), mode, lang };
-      if (
-        this.builtFor &&
-        this.builtFor.agent === doc.agent &&
-        this.builtFor.file === doc.file &&
-        this.builtFor.mode === mode &&
-        this.builtFor.lang === lang &&
-        (this.diffEditor || this.editor)
-      ) {
-        this.updateInPlace(oldText, newText);
-        return;
-      }
-      void this.render(oldText, newText, mode, lang, doc);
-    });
-    // Theme switch restyles every live Monaco editor in place.
-    // Density switch → push the new code metrics into whichever editor is live.
-    // This surface swaps between a plain and a diff editor, so both are nudged;
-    // applyMonacoDensity is a no-op on the null one.
-    effect(() => {
-      void this.ui.tweaks().density;
-      applyMonacoDensity(this.editor);
-      applyMonacoDensity(this.diffEditor);
-    });
-    effect(() => {
-      const theme = this.ui.tweaks().theme;
-      if (this.monaco) applyMonacoTheme(this.monaco, theme);
+      this.viewGen();
+      if (!this.editor) return;
+      if (mode === "file") this.stats.emit(null);
+      else if (!this.diffEditor) this.stats.emit(lineChangeStats([], oldText, newText));
     });
     // Push comment updates into the live editor (add/remove/clear from anywhere).
     effect(() => {
@@ -152,8 +126,8 @@ export class UnifiedCodeComponent {
     effect(() => {
       const t = this.editorNav.target();
       this.viewGen();
-      const editor = this.activeEditor();
-      const model = editor?.getModel() as monacoApi.editor.ITextModel | null | undefined;
+      const editor = this.editor;
+      const model = editor?.getModel();
       if (!t || !editor || !model) return;
       if (t.agentId !== this.agent() || t.file !== this.file()) return;
       const line = Math.max(1, Math.min(t.line, model.getLineCount()));
@@ -162,165 +136,83 @@ export class UnifiedCodeComponent {
       editor.focus();
       this.editorNav.consume(t);
     });
-    inject(DestroyRef).onDestroy(() => this.teardown());
+    inject(DestroyRef).onDestroy(() => this.release());
   }
 
-  /** The nav-aware uri for the new-side model, when this view knows its file. */
-  private navUri(monaco: MonacoApi): monacoApi.Uri | undefined {
-    const agent = this.agent();
-    const file = this.file();
-    return agent && file ? monaco.Uri.parse(diffModelUri(agent, file)) : undefined;
-  }
-
-  /** The editor review comments + nav act on: modified side (diff) or the only one. */
-  private activeEditor(): monacoApi.editor.ICodeEditor | null {
-    return this.diffEditor ? this.diffEditor.getModifiedEditor() : this.editor;
-  }
-
-  /** Same-document content refresh: swap model text without touching the
-   *  editor. Value-guarded — an identical refetch writes nothing at all. */
-  private updateInPlace(oldText: string, newText: string): void {
-    if (this.diffEditor) {
-      const m = this.diffEditor.getModel();
-      if (m) {
-        if (m.original.getValue() !== oldText) m.original.setValue(oldText);
-        if (m.modified.getValue() !== newText) m.modified.setValue(newText);
-      }
-    } else if (this.editor) {
-      const m = this.editor.getModel();
-      if (m && m.getValue() !== newText) m.setValue(newText);
+  /** A fresh editor from the shared view: hang the ADE's extras on it. */
+  protected onReady({ monaco, diff, editor }: MonacoDiffReady): void {
+    this.release();
+    this.editor = editor;
+    this.diffEditor = diff;
+    editor.updateOptions({ glyphMargin: true }); // review-comment hover + / anchors
+    const mode = this.view();
+    if (diff && mode === "file") diff.updateOptions({ hideUnchangedRegions: { enabled: false } });
+    if (mode === "diff") {
+      const key = { agent: this.agent(), file: this.file() };
+      const saved = this.scroll.getDiffView(key.agent, key.file);
+      // the shared view opens on the first change (a new file: on line 1) right after this; the saved place wins, after it
+      const restore = (): void => {
+        if (saved) queueMicrotask(() => (diff ? diff.restoreViewState(saved) : editor.restoreViewState(saved.modified)));
+      };
+      if (diff) {
+        let first = true;
+        this.subs.push(
+          diff.onDidUpdateDiff(() => {
+            // read the LIVE inputs — in-place refreshes reuse this editor
+            this.stats.emit(lineChangeStats(diff.getLineChanges() ?? [], this.oldText(), this.newText()));
+            if (first) restore();
+            first = false;
+          }),
+        );
+      } else restore();
+      this.subs.push(
+        editor.onDidScrollChange(() => {
+          // a new file shows in a plain editor: its state goes in as the diff's new side
+          const state = diff ? diff.saveViewState() : { original: null, modified: editor.saveViewState(), modelState: null };
+          this.pendingSave = () => this.scroll.saveDiffView(key.agent, key.file, state);
+          clearTimeout(this.saveTimer);
+          this.saveTimer = setTimeout(() => this.flushSave(), 250);
+        }),
+      );
     }
+    this.api = attachReviewComments(monaco, editor, {
+      save: (fromLine, toLine, note) => this.saveComment(fromLine, toLine, note),
+      remove: (id) => this.review.remove(this.agent(), id),
+    });
+    // Symbol navigation on the new side: hover, Ctrl+click, references —
+    // the same providers the file editor uses, keyed by the diff model uri.
+    this.nav.ensureOpener(monaco);
+    this.nav.ensureLanguage(monaco, editor.getModel()?.getLanguageId() ?? "plaintext");
+    // A0.6 editor cap: demote to plain text to bound the webview heap.
+    this.unregisterCap = registerEditor(() => {
+      if (this.editor !== editor) return; // superseded
+      this.release();
+      this.demoted.set(this.newText());
+    });
+    this.viewGen.update((n) => n + 1);
   }
 
-  private teardown(): void {
-    if (this.diffEditor && this.mountedKey) {
-      this.scroll.saveDiffView(this.mountedKey.agent, this.mountedKey.file, this.diffEditor.saveViewState());
-    }
-    this.mountedKey = null;
-    this.builtFor = null;
+  private flushSave(): void {
+    clearTimeout(this.saveTimer);
+    this.pendingSave?.();
+    this.pendingSave = null;
+  }
+
+  /** Drops what this component hung on the live editor (the shared view owns the editor itself). */
+  private release(): void {
+    this.flushSave();
     this.unregisterCap?.();
     this.unregisterCap = null;
     this.api?.dispose();
     this.api = null;
     for (const s of this.subs) s.dispose();
     this.subs = [];
-    this.editor?.dispose();
     this.editor = null;
-    this.diffEditor?.dispose();
     this.diffEditor = null;
-    for (const m of this.models) m.dispose();
-    this.models = [];
-  }
-
-  private async render(
-    oldText: string,
-    newText: string,
-    mode: "diff" | "file",
-    lang: string,
-    doc?: { agent: string; file: string; mode: string; lang: string },
-  ): Promise<void> {
-    const token = ++this.renderToken;
-    const el = this.host().nativeElement;
-    this.teardown();
-    el.textContent = "loading…";
-
-    let monaco: MonacoApi;
-    let langId: string;
-    try {
-      monaco = await loadMonaco();
-      langId = await monacoLanguage(lang);
-    } catch {
-      if (token === this.renderToken) el.textContent = newText;
-      return;
-    }
-    if (token !== this.renderToken) return;
-    this.monaco = monaco;
-    applyMonacoTheme(monaco, this.ui.tweaks().theme);
-
-    // Yield a macrotask so the triggering frame paints before the synchronous
-    // editor build (same rationale as the CM implementation this replaces).
-    await new Promise<void>((r) => setTimeout(r, 0));
-    if (token !== this.renderToken) return;
-    el.textContent = "";
-
-    try {
-      const common: monacoApi.editor.IEditorConstructionOptions = {
-        readOnly: true,
-        glyphMargin: true, // review-comment hover + / anchors
-        wordWrap: "on",
-        minimap: { enabled: false },
-        scrollBeyondLastLine: false,
-        automaticLayout: true,
-        ...monacoDensityOptions(),
-        ...monacoScrollbarOptions(),
-        fixedOverflowWidgets: true,
-        renderLineHighlight: "none",
-        stickyScroll: { enabled: false },
-      };
-      let capTarget: { dispose(): void };
-      if (mode === "diff") {
-        const diff = monaco.editor.createDiffEditor(el, {
-          ...common,
-          renderSideBySide: false, // unified/inline — deletions fold in as rows
-          hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 4 },
-          ...diffOverviewRulerOptions(),
-        });
-        const original = monaco.editor.createModel(oldText, langId);
-        const modified = monaco.editor.createModel(newText, langId, this.navUri(monaco));
-        diff.setModel({ original, modified });
-        this.models = [original, modified];
-        this.diffEditor = diff;
-        capTarget = diff;
-        this.mountedKey = { agent: this.agent(), file: this.file() };
-        const viewState = this.scroll.getDiffView(this.agent(), this.file());
-        if (viewState) diff.restoreViewState(viewState);
-        // The diff computes async in the worker; line changes land afterwards.
-        this.subs.push(
-          diff.onDidUpdateDiff(() => {
-            if (this.diffEditor !== diff) return;
-            // read the LIVE inputs — in-place refreshes reuse this editor, so
-            // the mount-time closure texts can be stale by the time this fires
-            this.stats.emit(lineChangeStats(diff.getLineChanges() ?? [], this.oldText(), this.newText()));
-          }),
-        );
-        this.api = attachReviewComments(monaco, diff.getModifiedEditor(), this.commentHost());
-      } else {
-        const model = monaco.editor.createModel(newText, langId, this.navUri(monaco));
-        const editor = monaco.editor.create(el, { ...common, model });
-        this.models = [model];
-        this.editor = editor;
-        capTarget = editor;
-        this.stats.emit(null);
-        this.api = attachReviewComments(monaco, editor, this.commentHost());
-      }
-      // Symbol navigation on the new side: hover, Ctrl+click, references —
-      // the same providers the file editor uses, keyed by the diff model uri.
-      this.nav.ensureOpener(monaco);
-      this.nav.ensureLanguage(monaco, langId);
-      // A0.6 editor cap: demote to plain text to bound the webview heap.
-      const mine = capTarget;
-      this.unregisterCap = registerEditor(() => {
-        if ((this.diffEditor ?? this.editor) !== mine) return; // superseded
-        this.teardown();
-        el.textContent = newText;
-      });
-      this.builtFor = doc ?? { agent: this.agent(), file: this.file(), mode, lang };
-      this.viewGen.update((n) => n + 1);
-    } catch (e) {
-      console.warn("[unified-code] editor build failed, showing plain text", e);
-      el.textContent = newText;
-    }
-  }
-
-  private commentHost(): { save(f: number, t: number, n: string): void; remove(id: string): void } {
-    return {
-      save: (fromLine, toLine, note) => this.saveComment(fromLine, toLine, note),
-      remove: (id) => this.review.remove(this.agent(), id),
-    };
   }
 
   private saveComment(fromLine: number, toLine: number, note: string): void {
-    const model = this.activeEditor()?.getModel() as monacoApi.editor.ITextModel | null | undefined;
+    const model = this.editor?.getModel();
     if (!model) return;
     const lines = model.getLineCount();
     const from = Math.max(1, Math.min(fromLine, lines));

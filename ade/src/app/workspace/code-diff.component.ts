@@ -1,30 +1,22 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   effect,
-  ElementRef,
   DestroyRef,
   inject,
   input,
-  viewChild,
+  signal,
 } from "@angular/core";
 import type * as monacoApi from "monaco-editor";
+import { type MonacoDiffReady, OrrMonacoDiffComponent } from "@orrery/ui";
 
 import { BlameLine } from "../models";
 import { UiStore } from "../ui/ui.store";
 import { registerEditor } from "./editor-cap";
 import { diffModelUri } from "./nav-providers";
 import { NavProvidersService } from "./nav-providers.service";
-import {
-  applyMonacoDensity,
-  applyMonacoTheme,
-  diffOverviewRulerOptions,
-  loadMonaco,
-  MonacoApi,
-  monacoDensityOptions,
-  monacoLanguage,
-  monacoScrollbarOptions,
-} from "./monaco-loader";
+import { applyMonacoDensity, MonacoApi, monacoLanguage } from "./monaco-loader";
 
 /** Stable per-author hue (mirrors AuthorAvatarComponent / file-blame). */
 function authorColor(author: string): string {
@@ -104,19 +96,28 @@ export function blameDecorations(
 }
 
 /**
- * Side-by-side diff surface (commit / range / history inspection) — Monaco
- * DiffEditor edition (B1.1 migration; formerly CodeMirror `MergeView`). The
- * old/new split is resizable via Monaco's built-in sash, and the diff itself
- * computes in the editor worker (the CM main-thread stall guard is obsolete).
- * The "Annotate" toggle injects a per-line committer column on each side.
+ * Side-by-side diff surface (commit / range / history inspection): the one
+ * shared Monaco view (`orr-monaco-diff`) with `sideBySide`. The old/new split
+ * is resizable via Monaco's built-in sash. What only the ADE adds hangs off its
+ * `(ready)`: the "Annotate" per-line committer column on each side, symbol
+ * navigation on the new side, the grammar from `lang`, density and the global
+ * editor cap.
  */
 @Component({
   selector: "app-code-diff",
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [OrrMonacoDiffComponent],
   // .code-host and the Monaco surface/diff-tint recolour are the shared
   // recipes in styles.css; the host fill comes from the app-code-diff rule
   // there, so this component ships no styles of its own.
-  template: `<div #host class="code-host"></div>`,
+  template: `
+    @if (demoted() === newText()) {
+      <div class="code-host">{{ newText() }}</div>
+    } @else {
+      <orr-monaco-diff class="code-host" sideBySide [before]="oldText()" [after]="newText()" [path]="file()" [modelUri]="uri()"
+        [theme]="ui.tweaks().theme" (ready)="onReady($event)" />
+    }
+  `,
 })
 export class CodeDiffComponent {
   readonly oldText = input<string>("");
@@ -135,138 +136,82 @@ export class CodeDiffComponent {
   /** Blame for the NEW (right) side — one entry per line of `newText`. */
   readonly newBlame = input<BlameLine[]>([]);
 
-  private ui = inject(UiStore);
+  protected readonly ui = inject(UiStore);
   private readonly nav = inject(NavProvidersService);
-  private host = viewChild.required<ElementRef<HTMLElement>>("host");
-  private monaco: MonacoApi | null = null;
-  private diff: monacoApi.editor.IStandaloneDiffEditor | null = null;
-  private models: monacoApi.editor.ITextModel[] = [];
+  protected readonly uri = computed(() => (this.agent() && this.file() ? diffModelUri(this.agent(), this.file()) : null));
+  /** The text the editor cap demoted this view to (plain until the text moves). */
+  protected readonly demoted = signal<string | null>(null);
+  /** The live editor from the shared view; `diff` is null for a new file (one plain editor). */
+  private readonly live = signal<MonacoDiffReady | null>(null);
   private blameCollections: monacoApi.editor.IEditorDecorationsCollection[] = [];
   /** Unhooks this component's entry in the global editor cap (A0.6). */
   private unregisterCap: (() => void) | null = null;
-  private renderToken = 0;
 
   constructor() {
-    effect(() => {
-      void this.render(this.oldText(), this.newText(), this.lang());
-    });
-    // Theme switch restyles every live Monaco editor in place.
-    // Density switch → push the new code metrics into the live diff editor.
+    // Density switch → push the new code metrics into the live editor.
     effect(() => {
       void this.ui.tweaks().density;
-      applyMonacoDensity(this.diff);
+      const r = this.live();
+      applyMonacoDensity(r?.diff ?? r?.editor ?? null);
     });
+    // The grammar comes from `lang` (the path may be unknown: a local-history snapshot).
     effect(() => {
-      const theme = this.ui.tweaks().theme;
-      if (this.monaco) applyMonacoTheme(this.monaco, theme);
+      const lang = this.lang();
+      const r = this.live();
+      if (r) void this.setLanguage(r, lang);
     });
     // Blame toggles without rebuilding the editor.
     effect(() => {
       const show = this.showBlame();
       const oldB = this.oldBlame();
       const newB = this.newBlame();
-      this.applyBlame(show, oldB, newB);
+      const r = this.live();
+      this.applyBlame(r, show, oldB, newB);
     });
-    inject(DestroyRef).onDestroy(() => this.teardown());
+    inject(DestroyRef).onDestroy(() => this.release());
   }
 
-  private teardown(): void {
+  protected onReady(r: MonacoDiffReady): void {
+    this.release();
+    if (this.uri()) this.nav.ensureOpener(r.monaco);
+    // A0.6 editor cap: demote to plain text to bound the webview heap.
+    this.unregisterCap = registerEditor(() => {
+      if (this.live() !== r) return; // superseded — nothing to demote
+      this.release();
+      this.demoted.set(this.newText());
+    });
+    this.live.set(r);
+  }
+
+  private async setLanguage(r: MonacoDiffReady, lang: string): Promise<void> {
+    const id = await monacoLanguage(lang);
+    if (this.live() !== r) return;
+    const models = r.diff ? [r.diff.getModel()?.original, r.diff.getModel()?.modified] : [r.editor.getModel()];
+    for (const m of models) if (m && m.getLanguageId() !== id) r.monaco.editor.setModelLanguage(m, id);
+    if (this.uri()) this.nav.ensureLanguage(r.monaco, id);
+  }
+
+  private release(): void {
     this.unregisterCap?.();
     this.unregisterCap = null;
     for (const c of this.blameCollections) c.clear();
     this.blameCollections = [];
-    this.diff?.dispose();
-    this.diff = null;
-    for (const m of this.models) m.dispose();
-    this.models = [];
+    this.live.set(null);
   }
 
-  private applyBlame(show: boolean, oldB: BlameLine[], newB: BlameLine[]): void {
-    const diff = this.diff;
-    const monaco = this.monaco;
+  private applyBlame(r: MonacoDiffReady | null, show: boolean, oldB: BlameLine[], newB: BlameLine[]): void {
     for (const c of this.blameCollections) c.clear();
     this.blameCollections = [];
-    if (!show || !diff || !monaco) return;
-    const [original, modified] = this.models;
-    if (oldB.length && original) {
-      this.blameCollections.push(
-        diff.getOriginalEditor().createDecorationsCollection(
-          blameDecorations(monaco, original.getLineCount(), oldB),
-        ),
-      );
+    if (!show || !r) return;
+    const original = r.diff?.getOriginalEditor();
+    const modified = r.diff?.getModifiedEditor() ?? r.editor;
+    const oldModel = original?.getModel();
+    const newModel = modified.getModel();
+    if (oldB.length && original && oldModel) {
+      this.blameCollections.push(original.createDecorationsCollection(blameDecorations(r.monaco, oldModel.getLineCount(), oldB)));
     }
-    if (newB.length && modified) {
-      this.blameCollections.push(
-        diff.getModifiedEditor().createDecorationsCollection(
-          blameDecorations(monaco, modified.getLineCount(), newB),
-        ),
-      );
-    }
-  }
-
-  private async render(oldText: string, newText: string, lang: string): Promise<void> {
-    const token = ++this.renderToken;
-    const el = this.host().nativeElement;
-    this.teardown();
-    el.textContent = "loading…";
-
-    let monaco: MonacoApi;
-    let langId: string;
-    try {
-      monaco = await loadMonaco();
-      langId = await monacoLanguage(lang);
-    } catch {
-      if (token === this.renderToken) el.textContent = newText;
-      return;
-    }
-    if (token !== this.renderToken) return;
-    this.monaco = monaco;
-    applyMonacoTheme(monaco, this.ui.tweaks().theme);
-
-    // Yield a macrotask so the triggering frame paints before the synchronous
-    // editor build.
-    await new Promise<void>((r) => setTimeout(r, 0));
-    if (token !== this.renderToken) return;
-    el.textContent = "";
-
-    try {
-      const diff = monaco.editor.createDiffEditor(el, {
-        readOnly: true,
-        renderSideBySide: true,
-        hideUnchangedRegions: { enabled: true, contextLineCount: 3, minimumLineCount: 4 },
-        wordWrap: "off", // long lines scroll horizontally within each side
-        minimap: { enabled: false },
-        scrollBeyondLastLine: false,
-        automaticLayout: true,
-        ...monacoDensityOptions(),
-        ...monacoScrollbarOptions(),
-        fixedOverflowWidgets: true,
-        renderLineHighlight: "none",
-        stickyScroll: { enabled: false },
-        ...diffOverviewRulerOptions(),
-      });
-      const agent = this.agent();
-      const file = this.file();
-      const navUri = agent && file ? monaco.Uri.parse(diffModelUri(agent, file)) : undefined;
-      const original = monaco.editor.createModel(oldText, langId);
-      const modified = monaco.editor.createModel(newText, langId, navUri);
-      diff.setModel({ original, modified });
-      this.models = [original, modified];
-      this.diff = diff;
-      if (navUri) {
-        this.nav.ensureOpener(monaco);
-        this.nav.ensureLanguage(monaco, langId);
-      }
-      this.applyBlame(this.showBlame(), this.oldBlame(), this.newBlame());
-      // A0.6 editor cap: demote to plain text to bound the webview heap.
-      this.unregisterCap = registerEditor(() => {
-        if (this.diff !== diff) return; // superseded — nothing to demote
-        this.teardown();
-        el.textContent = newText;
-      });
-    } catch (e) {
-      console.warn("[code-diff] editor build failed, showing plain text", e);
-      el.textContent = newText;
+    if (newB.length && newModel) {
+      this.blameCollections.push(modified.createDecorationsCollection(blameDecorations(r.monaco, newModel.getLineCount(), newB)));
     }
   }
 }
