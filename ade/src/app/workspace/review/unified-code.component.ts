@@ -45,7 +45,7 @@ import { attachReviewComments, type MonacoDiffReady, type MonacoReviewApi, OrrMo
     @if (demoted() === newText()) {
       <div class="code-host">{{ newText() }}</div>
     } @else {
-      <orr-monaco-diff class="code-host" [before]="view() === 'diff' ? oldText() : newText()" [after]="newText()" [path]="file()"
+      <orr-monaco-diff class="code-host" [before]="oldText()" [after]="newText()" [path]="file()"
         [modelUri]="uri()" [theme]="ui.tweaks().theme" (ready)="onReady($event)" />
     }
   `,
@@ -99,6 +99,12 @@ export class UnifiedCodeComponent {
       this.viewGen();
       applyMonacoDensity(this.diffEditor ?? this.editor);
     });
+    // File tab: the whole file, its changes still coloured; Diff tab: unchanged regions folded.
+    effect(() => {
+      const fold = this.view() === "diff";
+      this.viewGen();
+      this.diffEditor?.updateOptions({ hideUnchangedRegions: { enabled: fold, contextLineCount: 3, minimumLineCount: 4 } });
+    });
     // Stats with no diff to wait for: a new file (plain editor), or view="file".
     effect(() => {
       const oldText = this.oldText();
@@ -146,7 +152,6 @@ export class UnifiedCodeComponent {
     this.diffEditor = diff;
     editor.updateOptions({ glyphMargin: true }); // review-comment hover + / anchors
     const mode = this.view();
-    if (diff && mode === "file") diff.updateOptions({ hideUnchangedRegions: { enabled: false } });
     if (mode === "diff") {
       const key = { agent: this.agent(), file: this.file() };
       const saved = this.scroll.getDiffView(key.agent, key.file);
