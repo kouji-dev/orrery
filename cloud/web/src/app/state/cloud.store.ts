@@ -77,6 +77,11 @@ export class CloudStore {
   readonly displayCurrency = computed(() => this.me()?.account.display_currency ?? "EUR");
   /** The relay nodes and clients reach (`/me` → `relay.url`). */
   readonly relayUrl = computed(() => this.me()?.relay?.url ?? null);
+  /** The signed-in person by name (name, else GitHub login, else email); `null` signed out. The chat's `you`. */
+  readonly youName = computed(() => {
+    const a = this.me()?.account;
+    return a?.name || a?.github_login || a?.email || null;
+  });
 
   /** Who is signed in; `null` when nobody is (401). Other failures throw. */
   async loadMe(): Promise<Me | null> {

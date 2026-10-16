@@ -255,10 +255,7 @@ export class ShellComponent implements AfterViewInit {
     return c.length > 0 ? c : ["Machines"];
   });
 
-  protected readonly accountName = computed(() => {
-    const a = this.store.me()?.account;
-    return a?.name ?? a?.github_login ?? a?.email ?? "you";
-  });
+  protected readonly accountName = computed(() => this.store.youName() ?? "you");
 
   protected readonly initials = computed(() => initialsOf(this.accountName()));
   /** `orr-avatar` draws the first letters of a name's first two words: the account's initials, spaced. */

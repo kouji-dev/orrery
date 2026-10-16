@@ -41,6 +41,15 @@ One scripted run, then the same by hand:
       online, what to do when it does not come online). A machine is online only once its node
       heartbeats (`node join` alone no longer shows it online).
 - [x] ADE: a session of a machine that is this machine is listed once (local), not again as relayed (6ac2f9b).
+- [x] Live, fixture provider (2026-10-16): the running dev ADE as the second client. `pnpm -C cloud/web
+      dev:stack`; the dev ADE signed in (Settings → Orrery Cloud, device code approved on `/pair`); its node
+      (`.dev/orrery-home`) joined with `orrery node join` as Cloud shows it and run with `--provider fixture:…`.
+      A session started from Cloud web is listed once in Agent mode (local), same transcript with the
+      person's message on the right; a message sent from the ADE shows in Cloud web; its consent answered in
+      Cloud web settled in the ADE.
+- [x] The chat's `you`: the ADE passes the signed-in Cloud account's name (else GitHub login, else email;
+      `cloud_me` → `GET /me`), else the OS user (`os_user_name`); Cloud web passes the account's
+      (`CloudStore.youName`). The avatar beside the person's messages shows the initial.
 - [ ] Harness: the context meter knows the Gemini models in use.
 - [ ] Passed, fixture and Gemini; then handed to the owner to run by hand. Fixture: passed
       2026-10-16. Gemini (2026-10-16): steps 1–4 pass; both turns refused by Google —

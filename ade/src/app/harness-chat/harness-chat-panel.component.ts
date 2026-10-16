@@ -6,6 +6,7 @@ import { type ChatReview, type ChatState, OrreryChatComponent, OrrerySessionRail
 
 import { AgentReviewService, HARNESS_REVIEW_PREFIX } from "../agents/agent-review.service";
 import { ReviewStore } from "../agents/review.store";
+import { CloudService } from "../cloud/cloud.service";
 import { groupByFile } from "../workspace/review/send-review.component";
 import { DeckService } from "../deck/deck.service";
 import { setupLabel } from "../deck/deck-model";
@@ -67,7 +68,7 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
         @if (view() === "changes" && chat(); as st) {
           <app-session-changes class="hc-changes" [state]="st" [readDiff]="readDiff()" [(path)]="changesPath" (back)="view.set('chat')" />
         }
-        <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [banner]="!session()" [connection]="o.connection" [address]="o.address" [machine]="o.machine"
+        <orrery-chat class="hc-chat" [class.hc-away]="view() === 'changes'" [banner]="!session()" [connection]="o.connection" [address]="o.address" [machine]="o.machine" [you]="cloud.you()"
           [changesView]="!!session()" (openChanges)="openChanges($event)" (ready)="onReady($event)"
           [review]="reviewQueue()" (reviewEdit)="editReview($event)" (reviewRemove)="removeReview($event)" (reviewNote)="reviewNote.set($event)" (reviewSend)="sendReview($event)" (reviewDiscard)="discardReview()">
           <orrery-session-rail [state]="chat()" [openIn]="openIn()" [machine]="machine()" (openChange)="openChanges($event)" />
@@ -108,6 +109,8 @@ export class HarnessChatPanelComponent {
   private readonly harness = inject(HarnessChatService);
   private readonly deck = inject(DeckService);
   private readonly reviews = inject(ReviewStore);
+  /** The person's name for the chat's `you`: the Cloud account, else the OS user. */
+  protected readonly cloud = inject(CloudService);
   /** Read on send only: the service reaches the agents store, which a chat tab does not otherwise need. */
   private readonly injector = inject(Injector);
 
@@ -199,6 +202,7 @@ export class HarnessChatPanelComponent {
   private generation = 0;
 
   constructor() {
+    void this.cloud.readOsUser();
     effect(() => {
       const t = this.target();
       untracked(() => void this.connect(t));

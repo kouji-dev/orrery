@@ -37,6 +37,7 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
         [variant]="layout.phone() ? 'phone' : 'session'"
         [changesView]="!layout.phone()"
         [alsoIn]="machineName()"
+        [you]="store.youName()"
         (ready)="chat.set($event)"
         (openChanges)="openChanges($event)"
         (commandsRequest)="openCommands($event)"

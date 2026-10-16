@@ -1,6 +1,7 @@
 import type { Frame, WebSocketCtor, WebSocketLike } from "@orrery/client";
 
 import type {
+  CloudAccount,
   CloudMachine,
   CloudSession,
   CloudStatus,
@@ -47,6 +48,8 @@ export interface HarnessFixture {
   noSessionsNew?: boolean;
   /** Orrery Cloud and the relay. */
   cloud?: CloudFixture;
+  /** The OS user (`os_user_name`); default `fixture-user`, null for unknown. */
+  osUser?: string | null;
   /** This machine's harness providers (`orrery providers`); the default list when absent. */
   providers?: ProvidersFixture;
   /** No harness `orrery` on this machine: the node and the provider calls fail with `harness_missing: …`. */
@@ -90,6 +93,8 @@ export interface CloudFixture {
   /** Every call answers `unreachable`. */
   offline?: boolean;
   machines?: CloudMachine[];
+  /** The signed-in account (`GET /me`). */
+  account?: CloudAccount;
   /** Each machine's node: its sessions, and the turn a submit plays. */
   nodes?: Record<string, { sessions?: NodeSessionRow[]; script?: Frame[]; history?: Record<string, Frame[]>; noSessionsNew?: boolean }>;
 }
@@ -403,6 +408,15 @@ export class FixtureHarnessBackend implements HarnessBackend {
     if (this.polls <= (this.fixture.cloud?.approveAfter ?? 1)) return { state: "pending" };
     this.signedIn = true;
     return { state: "signed_in" };
+  }
+
+  async cloudMe(): Promise<{ account?: CloudAccount | null }> {
+    this.cloudGate();
+    return { account: this.fixture.cloud?.account ?? { id: "acc-fixture", name: null, github_login: null, email: null } };
+  }
+
+  async osUserName(): Promise<string | null> {
+    return this.fixture.osUser === undefined ? "fixture-user" : this.fixture.osUser;
   }
 
   async cloudLogout(): Promise<void> {

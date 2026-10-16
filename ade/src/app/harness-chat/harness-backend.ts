@@ -73,6 +73,14 @@ export interface CloudStatus {
   accountId?: string | null;
 }
 
+/** The signed-in Cloud account (`cloud_me` → `GET /me`), the fields the ADE uses. */
+export interface CloudAccount {
+  id?: string;
+  name?: string | null;
+  github_login?: string | null;
+  email?: string | null;
+}
+
 /** A started device-code sign-in (`cloud_login_start`). */
 export interface LoginStart {
   userCode: string;
@@ -190,6 +198,10 @@ export interface HarnessBackend {
   cloudLogout(): Promise<void>;
   cloudMachines(): Promise<{ machines: CloudMachine[] }>;
   cloudSessions(): Promise<{ sessions: CloudSession[] }>;
+  /** `GET /me`: the signed-in account. Absent: the chat names the person by the OS user. */
+  cloudMe?(): Promise<{ account?: CloudAccount | null }>;
+  /** The person logged in to this computer (`USERNAME` / `USER`); null when unknown. */
+  osUserName?(): Promise<string | null>;
   /** Whether Orrery Cloud gives `machine` a default provider (account or machine layer). Absent: unknown. */
   cloudMachineHasProvider?(machine: string): Promise<boolean>;
   relayTicket(machine: string, session?: string | null): Promise<RelayTicket>;
@@ -260,6 +272,12 @@ export class TauriHarnessBackend implements HarnessBackend {
   }
   cloudSessions(): Promise<{ sessions: CloudSession[] }> {
     return invoke("cloud_sessions");
+  }
+  cloudMe(): Promise<{ account?: CloudAccount | null }> {
+    return invoke("cloud_me");
+  }
+  osUserName(): Promise<string | null> {
+    return invoke<string | null>("os_user_name");
   }
   cloudMachineHasProvider(machine: string): Promise<boolean> {
     return invoke("cloud_machine_has_provider", { machine });

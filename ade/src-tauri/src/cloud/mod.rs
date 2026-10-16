@@ -441,6 +441,27 @@ pub async fn cloud_machines(app: tauri::AppHandle) -> Result<serde_json::Value, 
     get_json(&format!("{}/machines", api_base(&s.cloud_url)), &s.token).await
 }
 
+/// `GET /me`: the signed-in account (`account.name`, `github_login`, `email`), the body as is.
+/// The chat names the person by it.
+#[tauri::command]
+pub async fn cloud_me(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    let s = signed_in(&app)?;
+    get_json(&format!("{}/me", api_base(&s.cloud_url)), &s.token).await
+}
+
+/// The person logged in to this computer (`USERNAME`, else `USER`): the chat's name for
+/// them when no Cloud account is signed in.
+#[tauri::command]
+pub fn os_user_name() -> Option<String> {
+    user_name_of(|k| std::env::var(k).ok())
+}
+
+pub fn user_name_of(var: impl Fn(&str) -> Option<String>) -> Option<String> {
+    ["USERNAME", "USER"]
+        .iter()
+        .find_map(|k| var(k).map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()))
+}
+
 /// `GET /sessions`: session summaries across the machines.
 #[tauri::command]
 pub async fn cloud_sessions(app: tauri::AppHandle) -> Result<serde_json::Value, String> {
@@ -510,6 +531,14 @@ fn ticket_of(text: &str) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_os_user_is_username_then_user() {
+        let env = |pairs: &'static [(&'static str, &'static str)]| move |k: &str| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| (*v).to_owned());
+        assert_eq!(super::user_name_of(env(&[("USERNAME", "narut"), ("USER", "x")])).as_deref(), Some("narut"));
+        assert_eq!(super::user_name_of(env(&[("USERNAME", " "), ("USER", "ada")])).as_deref(), Some("ada"));
+        assert_eq!(super::user_name_of(env(&[])), None);
+    }
+
     #[test]
     fn a_layer_names_the_default_provider() {
         use serde_json::json;

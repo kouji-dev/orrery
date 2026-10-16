@@ -393,6 +393,8 @@ pub fn run() {
             cloud::cloud_machines,
             cloud::cloud_machine_has_provider,
             cloud::cloud_sessions,
+            cloud::cloud_me,
+            cloud::os_user_name,
             cloud::cloud_relay_ticket,
             projects::commands::project_list,
             projects::commands::project_create,

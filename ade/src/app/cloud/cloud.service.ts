@@ -1,6 +1,7 @@
 import { Injectable, computed, inject, signal } from "@angular/core";
 
 import {
+  type CloudAccount,
   type CloudError,
   type CloudMachine,
   type CloudSession,
@@ -53,6 +54,20 @@ export class CloudService {
   readonly relayDraft = signal(rememberedRelay());
 
   readonly signedIn = computed(() => !!this.status()?.signedIn);
+  /** The signed-in account (`GET /me`); null signed out or not read yet. */
+  readonly account = signal<CloudAccount | null>(null, { equal: sameJson });
+  /** The person logged in to this computer; null unknown. */
+  readonly osUser = signal<string | null>(null);
+  /**
+   * The person using this ADE, by name, for the chat's `you`: the signed-in
+   * Cloud account's name (else its GitHub login, else its email), else the OS user.
+   */
+  readonly you = computed(() => {
+    const a = this.account();
+    return a?.name?.trim() || a?.github_login?.trim() || a?.email?.trim() || this.osUser()?.trim() || null;
+  });
+  private osUserRead = false;
+
   /** Machines by id, for naming a session's machine. */
   readonly machineById = computed(() => new Map(this.machines().map((m) => [m.id, m])));
 
@@ -64,14 +79,19 @@ export class CloudService {
     this.refreshing ??= (async () => {
       this.loading.set(true);
       try {
+        void this.readOsUser();
         const status = await this.backend.cloudStatus().catch(() => ({ signedIn: false }) as CloudStatus);
+        const was = this.status();
         this.status.set(status);
         if (!status.signedIn) {
+          this.account.set(null);
           this.machines.set([]);
           this.sessions.set([]);
           this.error.set(null);
           return;
         }
+        // The account once per sign-in, not on every refresh.
+        if (!this.account() || was?.accountId !== status.accountId || was?.cloudUrl !== status.cloudUrl) void this.readAccount();
         const [m, s] = await Promise.all([this.backend.cloudMachines(), this.backend.cloudSessions()]);
         this.machines.set(m.machines ?? []);
         this.sessions.set(s.sessions ?? []);
@@ -84,6 +104,22 @@ export class CloudService {
       }
     })();
     return this.refreshing;
+  }
+
+  private async readAccount(): Promise<void> {
+    try {
+      const me = await this.backend.cloudMe?.();
+      this.account.set(me?.account ?? null);
+    } catch {
+      /* an older cloud or a refused token: the OS user names the person meanwhile */
+    }
+  }
+
+  /** Read the OS user once (the chat's `you` when no Cloud account is signed in). */
+  async readOsUser(): Promise<void> {
+    if (this.osUserRead) return;
+    this.osUserRead = true;
+    this.osUser.set((await this.backend.osUserName?.().catch(() => null)) ?? null);
   }
 
   /** Start the device-code sign-in: show the code, open the web app, poll until it is settled. */

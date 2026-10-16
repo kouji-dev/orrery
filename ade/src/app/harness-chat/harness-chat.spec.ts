@@ -29,6 +29,7 @@ import { diffLines } from "@orrery/ui";
 import { HarnessSessionPickerComponent } from "./session-picker.component";
 import { CloudMachinesComponent } from "../cloud/cloud-machines.component";
 import { CloudSignInComponent } from "../cloud/cloud-sign-in.component";
+import { CloudService } from "../cloud/cloud.service";
 import { DeckService } from "../deck/deck.service";
 import { assembleReviewMessage, ReviewStore, type ReviewPayload } from "../agents/review.store";
 import { AgentReviewService } from "../agents/agent-review.service";
@@ -629,6 +630,40 @@ describe("chat panel", () => {
     expect(chatHead()?.head.title).toBeTruthy();
     f.destroy();
     expect(chatHead()).toBeNull();
+  });
+
+  it("names the person for the chat's `you`: the signed-in Cloud account, else the OS user; the avatar shows the initial", async () => {
+    const you = async (fixture: HarnessFixture) => {
+      const { f, el } = mount({ sessions: SESSIONS, ...fixture });
+      await TestBed.inject(CloudService).refresh();
+      await render(f);
+      (el.querySelector("[data-testid=hc-session]") as HTMLButtonElement).click();
+      await render(f);
+      const chat = f.debugElement.query(By.directive(OrreryChatComponent)).componentInstance as OrreryChatComponent;
+      const name = chat.you();
+      TestBed.resetTestingModule();
+      return name;
+    };
+    expect(await you({ cloud: { signedIn: true, account: { name: "Ada Lovelace", github_login: "ada", email: "ada@example.com" } } })).toBe("Ada Lovelace");
+    expect(await you({ cloud: { signedIn: true, account: { name: null, github_login: "ada", email: "ada@example.com" } } })).toBe("ada");
+    expect(await you({ cloud: { signedIn: true, account: { name: "", github_login: null, email: "ada@example.com" } } })).toBe("ada@example.com");
+    expect(await you({ cloud: { signedIn: false }, osUser: "narut" })).toBe("narut");
+    expect(await you({ cloud: { signedIn: false }, osUser: null })).toBeNull();
+  });
+
+  it("the person's message sits on the right with their initial in the avatar", async () => {
+    const { f, el } = mount({ sessions: SESSIONS, script: frames("text-only"), cloud: { signedIn: false }, osUser: "narut" });
+    await TestBed.inject(CloudService).refresh();
+    await render(f);
+    (el.querySelector("[data-testid=hc-session]") as HTMLButtonElement).click();
+    await render(f);
+    const chat = f.debugElement.query(By.directive(OrreryChatComponent)).componentInstance as unknown as { state(): { send(t: string): Promise<unknown> } | null };
+    void chat.state()?.send("hello there");
+    await render(f);
+    const mine = el.querySelector("article.o-turn--user");
+    expect(mine?.textContent).toContain("hello there");
+    expect(mine?.querySelector(".o-turn__avatar")?.textContent?.trim()).toBe("N");
+    expect(mine?.querySelector(".o-turn__avatar")?.getAttribute("aria-label")).toBe("narut");
   });
 });
 
