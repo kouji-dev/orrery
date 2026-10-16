@@ -791,7 +791,7 @@
      (orr-change {mode}), state badges, folder aggregates, inline dir in flat rows. Without `mode`: the quiet tree.
      Keys (focus inside the tree): ↑ ↓ move · ← collapse / parent · → expand · Enter/Space open · Home/End. */
   def('orr-filetree', class extends OrrElement {
-    static attrs = ['files', 'selected', 'flat', 'label', 'mode', 'heading'];
+    static attrs = ['files', 'selected', 'flat', 'label', 'mode', 'heading', 'nohead'];
     static css = ':host{display:block;min-width:0}';
     constructor() { super(); this._collapsed = new Set(); this._focus = null; }
     rows() {
@@ -874,10 +874,10 @@
           '<span class="o-changes__counts">' + addDel(+f.add || 0, +f.del || 0) + '</span></div>';
       }).join('');
       const hadFocus = this.shadowRoot.activeElement && this.shadowRoot.activeElement.hasAttribute('data-tree');
-      this.html('<div class="o-changes"><div class="o-changes__head"><span class="o-changes__title">' + esc(this.a('heading', 'Changed')) + ' · ' + files.length + '</span>' + addDel(totA, totD) +
+      this.html('<div class="o-changes">' + (this.has('nohead') ? '' : '<div class="o-changes__head"><span class="o-changes__title">' + esc(this.a('heading', 'Changed')) + ' · ' + files.length + '</span>' + addDel(totA, totD) +
         '<div class="o-seg o-seg--xs" role="tablist" aria-label="File list layout" style="margin-left:auto">' +
         '<button type="button" class="o-seg__opt" role="tab" data-mode="tree" title="Tree view" aria-selected="' + !flat + '">' + svgIcon('git-branch', 'sm') + 'Tree</button>' +
-        '<button type="button" class="o-seg__opt" role="tab" data-mode="flat" title="Flat view" aria-selected="' + flat + '">' + svgIcon('menu', 'sm') + 'Flat</button></div></div>' +
+        '<button type="button" class="o-seg__opt" role="tab" data-mode="flat" title="Flat view" aria-selected="' + flat + '">' + svgIcon('menu', 'sm') + 'Flat</button></div></div>') +
         '<div class="o-changes__list" data-tree role="tree" tabindex="0" aria-label="' + esc(this.a('label', 'Changed files')) + '">' + body + '</div></div>');
       this.$$('[data-mode]').forEach((b) => b.addEventListener('click', () => {
         const m = b.dataset.mode; if (m === this.a('mode')) return;
