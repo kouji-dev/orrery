@@ -210,6 +210,21 @@ describe("HarnessFleetService", () => {
     svc.stop();
   });
 
+  it("wake: Agent mode brings this machine's node up and lists what it holds; no harness reaches the install offer", async () => {
+    const { svc, backend } = fleet({ running: false, sessions: [{ id: "s9", clients: 0, started_ms: 1, state: "hibernated", cost_usd: 0.1 }] });
+    let started = 0;
+    const real = backend.ensureNode.bind(backend);
+    backend.ensureNode = async () => {
+      started += 1;
+      return real();
+    };
+    await svc.wake();
+    await svc.wake();
+    expect(started).toBe(1);
+    expect(svc.sessions().map((x) => x.key)).toEqual(["local:s9"]);
+    svc.stop();
+  });
+
   it("groups a session by the repository it was started on, not its worktree; the node's own session shows once it has run", async () => {
     const { svc, backend } = fleet({
       running: true,
@@ -615,7 +630,7 @@ describe("Agent mode's rail", () => {
         { provide: DeckService, useValue: deckFake },
         { provide: DeckDialogsService, useValue: {} },
         { provide: AgentRuntimeService, useValue: { now: signal(0) } },
-        { provide: HarnessFleetService, useValue: { sessions: signal(rows) } },
+        { provide: HarnessFleetService, useValue: { sessions: signal(rows), wake: async () => {} } },
       ],
     });
     (Element.prototype as { scrollIntoView?: () => void }).scrollIntoView ??= () => {};

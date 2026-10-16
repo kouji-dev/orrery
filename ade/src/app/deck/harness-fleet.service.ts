@@ -2,6 +2,7 @@ import { DestroyRef, Injectable, Injector, computed, inject, signal } from "@ang
 
 import { CloudService } from "../cloud/cloud.service";
 import { HARNESS_BACKEND, type NodeSessionRow } from "../harness-chat/harness-backend";
+import { HarnessMissingService, isHarnessMissing } from "../harness-chat/harness-missing";
 import type { ChatTabTarget, Project } from "../models";
 import { ProjectsStore } from "../stores/projects.store";
 import { sameJson } from "../utils";
@@ -186,6 +187,28 @@ export class HarnessFleetService {
     this.timers = [];
     this.started = false;
     this.watchers?.closeAll();
+  }
+
+  private waking: Promise<void> | null = null;
+
+  /**
+   * Agent mode is the harness (decision 0011): opening it brings this machine's node up, so the
+   * sessions it holds (hibernated ones included) are listed without a new session first. No
+   * harness: the install offer hears it. Once per launch; a node already up costs one status call.
+   */
+  wake(): Promise<void> {
+    this.waking ??= (async () => {
+      try {
+        await this.backend.ensureNode(null);
+        this.injector.get(HarnessMissingService).found();
+        await this.syncLocal();
+      } catch (e) {
+        const why = e instanceof Error ? e.message : String(e);
+        if (isHarnessMissing(why)) this.injector.get(HarnessMissingService).harnessMissing(why);
+        this.waking = null; // a later open tries again (installed meanwhile, say)
+      }
+    })();
+    return this.waking;
   }
 
   /** Look again now (after a new session, say). */

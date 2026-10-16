@@ -240,6 +240,8 @@ export class DeckComponent {
   readonly altN = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "") ? "⌥N" : "Alt N";
 
   constructor() {
+    // Agent mode is the harness: its node comes up when Agent mode shows.
+    void this.fleet.wake();
     // Keep the selected card in view as j/k walk the rail.
     effect(() => {
       const id = this.deck.selected();
