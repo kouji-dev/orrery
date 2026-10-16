@@ -72,10 +72,14 @@ describe("ChangesReview", () => {
   });
 });
 
+/** kouji's dialog as Esc and the scrim close it: `state` goes `closed`, `afterClosed$` stays silent. */
 class FakeDialog {
-  readonly closed = new Subject<unknown>();
+  readonly state = signal("open");
   instance: { bind: ReturnType<typeof vi.fn>; ctx?: ChangesExpandContext } = { bind: vi.fn() };
-  readonly open = vi.fn(() => ({ instance: this.instance, afterClosed$: this.closed.asObservable() }));
+  readonly open = vi.fn(() => {
+    this.state.set("open");
+    return { instance: this.instance, state: this.state, afterClosed$: new Subject<unknown>().asObservable() };
+  });
 }
 
 @Component({
@@ -257,9 +261,12 @@ describe("orr-changes-panel", () => {
     press(el.querySelector(".o-changes__list")!, "e");
     expect(dialog.open).toHaveBeenCalledTimes(1);
     ctx.review.stepChange(1);
-    dialog.closed.next(undefined);
+    dialog.state.set("closed");
     fixture.detectChanges();
     expect(host.selected()).toBe("src/b.ts");
+    // closed by Esc: E opens it again
+    press(el.querySelector(".o-changes__list")!, "e");
+    expect(dialog.open).toHaveBeenCalledTimes(2);
   });
 });
 

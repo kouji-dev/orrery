@@ -1,8 +1,8 @@
 import {
   ChangeDetectionStrategy,
   Component,
-  DestroyRef,
   ElementRef,
+  Injector,
   booleanAttribute,
   computed,
   effect,
@@ -145,7 +145,7 @@ export class OrrChangesPanelComponent {
   private readonly diff = viewChild(OrrDiffComponent);
   private readonly dialog = inject(KjDialogService);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
-  private readonly destroyed = inject(DestroyRef);
+  private readonly injector = inject(Injector);
 
   /** `files`, held while a new array carries the same files and lines: a host's poll or stream frame re-renders nothing. */
   readonly list = computed(() => this.files(), { equal: sameReviewFiles });
@@ -237,15 +237,22 @@ export class OrrChangesPanelComponent {
       onComment: (c) => this.comment.emit(c),
     });
     this.expandOpen.set(true);
-    const sub = ref.afterClosed$.subscribe(() => {
-      this.expandOpen.set(false);
-      this.review.set(null);
-      const at = review.current();
-      if (at) this.selectFile(at.path);
-      this.mode.set(review.mode());
-      this.host.focus?.({ preventScroll: true });
-    });
-    this.destroyed.onDestroy(() => sub.unsubscribe());
+    // `state`, not `afterClosed$`: kouji only fires that on `ref.close()`, so Esc and the scrim left the panel thinking it was still open.
+    const watch = effect(
+      () => {
+        if (ref.state() !== "closed") return;
+        watch.destroy();
+        untracked(() => {
+          this.expandOpen.set(false);
+          this.review.set(null);
+          const at = review.current();
+          if (at) this.selectFile(at.path);
+          this.mode.set(review.mode());
+          this.host.focus?.({ preventScroll: true });
+        });
+      },
+      { injector: this.injector },
+    );
   }
 
   onKey(e: KeyboardEvent): void {
