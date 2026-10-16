@@ -42,25 +42,25 @@ updates without flicker.
 
 ## Work
 
-- [ ] **A · Agent mode cleanup.** CLI agents leave the Agent-mode rail and the terminal branch goes;
+- [x] **A · Agent mode cleanup.** CLI agents leave the Agent-mode rail and the terminal branch goes;
       saved / running CLI agents show in IDE mode; "session" in both modes (user-visible text); rows
       per decision 0011 §2; "New session" is the empty state's action; a ticket in Agent mode starts a
-      harness session with the ticket as its first prompt; mode switch rule (decision 0011 §4).
-- [ ] **B · New session picker.** Machine → repository → provider / model, the last skipped once
+      harness session with the ticket as its first prompt; mode switch rule (decision 0011 §4). — 646d434, 4730ef7, 706f687, 334aada, 4f06669 (rows grouped by repository; the node's own session hidden until it runs, harness 8b79716).
+- [x] **B · New session picker.** Machine → repository → provider / model, the last skipped once
       `providers.default` is set on that machine; first-run provider setup for this machine writes the
       user layer's keys (`orrery config set`); a remote machine without providers says to set them in
-      Orrery Cloud (platform 0007). Fixture provider in tests.
-- [ ] **C · The person's git and file actions on the node.** Node-level `workspace.read`,
+      Orrery Cloud (platform 0007). Fixture provider in tests. — 34897db, 41d72c9, df2bf10, 8870b2e, 3264f0a; `orrery config set` / `--api-key-stdin` ff04450.
+- [x] **C · The person's git and file actions on the node.** Node-level `workspace.read`,
       `workspace.commit`, `workspace.push` on a session's workspace (every control path, the relay),
       implemented in `orrery-ext-git`; the Agent-mode Commit / Push / Open file dialogs use them for a
-      harness session, local or remote.
-- [ ] **D · Worktree per session.** `session.worktree` (default `true`); the ADE always names the
-      repository, so two sessions on one repository never share a folder.
-- [ ] **E · Dev isolation.** `pnpm dev` builds `orrery` from the checkout and sets `ORRERY_HARNESS_BIN`;
-      the dev node's `HOME` is `.dev/orrery-home`; `tauri.dev.conf.json` sets `com.kouji.orrery.dev`.
-- [ ] **F · Install / update.** The first Agent-mode open with no harness offers Install (release asset +
+      harness session, local or remote. — harness decision 0051, d50eb3b; ADE 73af150, ffa041b, 28784f7.
+- [x] **D · Worktree per session.** `session.worktree` (default `true`); the ADE always names the
+      repository, so two sessions on one repository never share a folder. — d50eb3b (`session.worktree`); a host session gets `agent/<id>` on its own worktree (seen in the dev ADE).
+- [x] **E · Dev isolation.** `pnpm dev` builds `orrery` from the checkout and sets `ORRERY_HARNESS_BIN`;
+      the dev node's `HOME` is `.dev/orrery-home`; `tauri.dev.conf.json` sets `com.kouji.orrery.dev`. — 83782b1, 8870b2e (the release's providers).
+- [x] **F · Install / update.** The first Agent-mode open with no harness offers Install (release asset +
       checksum into `~/.orrery/bin`, progress, Cancel, an error that says what to do); the supported
-      range is one constant; at connect: an update offer, or "this ADE is too old"; `harness.bin`.
+      range is one constant; at connect: an update offer, or "this ADE is too old"; `harness.bin`. — 243a6d5 (`SUPPORTED_HARNESS`, `harness.bin`).
 - [x] **G · Git files panel and performance.** The flicker's cause found and fixed (incremental
       updates, stable identity, scroll and selection kept); then Agent and IDE mode profiled for
       avoidable re-renders, polls and long tasks, each fix measured.
@@ -72,7 +72,7 @@ updates without flicker.
       an agent whose terminal is off screen reaches IDE mode's diff (a content stamp in the watcher
       fingerprint, a silent full pull for a list on screen). 10 s idle, column expanded: 3 flashes,
       3 re-reads, 204 DOM mutations, 8 change-detection ticks → 0, 0, 0, 3.
-- [ ] **H · Cloud dev stack.** `pnpm -C cloud/web dev:stack` reads the `GITHUB_*` keys from `cloud/.env`.
+- [x] **H · Cloud dev stack.** `pnpm -C cloud/web dev:stack` reads the `GITHUB_*` keys from `cloud/.env`. — 83782b1.
 - [ ] **Verified** in the running debug ADE (CDP, fixture provider, Graphite and Paper), and the e2e
       Agent mode → New session → chat → consent → changes → commit.
 
