@@ -914,7 +914,9 @@ impl Flows {
         let mut selected = 0usize;
         for row in &rows {
             let mut models = Vec::new();
-            for model in row.offered() {
+            let offered = row.offered();
+            let none_listed = offered.is_empty();
+            for model in offered {
                 let in_use = current
                     .as_ref()
                     .is_some_and(|(id, m)| id == &row.id && m == &model.id);
@@ -943,11 +945,7 @@ impl Flows {
             {
                 self.say(&format!("{}: {why}", row.id), TextStyle::Warning);
             }
-            let (status, attention) = match &row.listed {
-                Listed::Failed(why) | Listed::Refused(why) => (why.clone(), true),
-                Listed::CannotList => ("cannot list · add one by id".to_owned(), false),
-                Listed::Models(_) => (row.label.clone(), false),
-            };
+            let (status, attention) = group_status(&row.listed, none_listed, &row.label);
             groups.push(serde_json::json!({ "provider": row.id, "status": status, "attention": attention, "models": models }));
         }
         groups.push(serde_json::json!({
@@ -1365,6 +1363,18 @@ fn usage_when_missing(
     Some(line)
 }
 
+/// The line under a provider in `/model`'s picker, and whether it needs the
+/// person's attention: why it could not list, that it cannot, that it listed
+/// none (the empty state), or its own label.
+fn group_status(listed: &Listed, none_listed: bool, label: &str) -> (String, bool) {
+    match listed {
+        Listed::Failed(why) | Listed::Refused(why) => (why.clone(), true),
+        Listed::CannotList => ("cannot list · add one by id".to_owned(), false),
+        Listed::Models(_) if none_listed => ("lists no models · add one by id".to_owned(), false),
+        Listed::Models(_) => (label.to_owned(), false),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     /// Decision 0025: a bare command never asks in a form; one missing a
@@ -1404,6 +1414,23 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn a_provider_that_lists_no_models_says_so() {
+        let empty = Listed::Models(Vec::new());
+        assert_eq!(
+            group_status(&empty, true, "gemini"),
+            ("lists no models · add one by id".to_owned(), false)
+        );
+        assert_eq!(
+            group_status(&empty, false, "gemini"),
+            ("gemini".to_owned(), false)
+        );
+        assert_eq!(
+            group_status(&Listed::Failed("offline".into()), true, "x"),
+            ("offline".to_owned(), true)
+        );
+    }
 
     #[test]
     fn an_answer_is_read_however_it_was_spelled() {

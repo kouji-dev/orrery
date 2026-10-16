@@ -140,6 +140,29 @@ const MODES = ["default", "accept", "plan", "bypass"];
                 }
               </section>
             }
+            @case ("models") {
+              <!-- \`/model\` (element L2·20): one group per provider, its models by name; a choice is the row's index across groups. -->
+              <div class="models" role="listbox" aria-label="Models">
+                @for (g of modelGroups(); track g.provider) {
+                  <div class="mgroup">
+                    <div class="mhead"><b>{{ g.provider }}</b> <span [class]="g.attention ? 'warn' : 'muted'">{{ g.status }}</span></div>
+                    @if (g.empty) {
+                      <div class="muted mempty">{{ g.provider }} lists no models</div>
+                    }
+                    @for (r of g.rows; track r.index) {
+                      <button type="button" role="option" class="row" [disabled]="r.blocked" [attr.aria-selected]="r.index === modelsSelected()" (click)="choose(r.index)">
+                        <span class="label">{{ r.id }}</span>
+                        @if (r.note) {
+                          <span class="detail" [class.ok]="r.note === 'in use'">{{ r.note }}</span>
+                        }
+                      </button>
+                    }
+                  </div>
+                } @empty {
+                  <div class="muted">no providers set up · /providers to add one</div>
+                }
+              </div>
+            }
             @case ("notify") {
               <div class="notify" role="status">
                 <b>{{ p()["title"] }}</b>
@@ -226,6 +249,10 @@ const MODES = ["default", "accept", "plan", "bypass"];
       .live { width: 6px; height: 6px; border-radius: 50%; background: var(--sem-live); animation: oc-pulse 1.4s ease-in-out infinite; }
       .badge { padding: 1px 7px; border-radius: var(--r-pill); border: 1px solid color-mix(in oklch, var(--accent), transparent 55%); background: color-mix(in oklch, var(--accent), transparent 88%); color: var(--accent-ink); }
       .kv { display: grid; grid-template-columns: 90px minmax(0, 1fr); gap: 8px; font: 12px var(--font-mono); }
+      .models { display: flex; flex-direction: column; gap: 8px; }
+      .mgroup { display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-md); overflow: hidden; }
+      .mhead { padding: 6px 11px; font: 12px var(--font-mono); border-bottom: 1px solid var(--hair); background: var(--panel-2); }
+      .mempty { padding: 6px 11px; font-size: 12px; }
       .tier2 { display: flex; flex-direction: column; gap: 6px; font: 12px var(--font-mono); }
       .status { font: 12px var(--font-mono); color: var(--ink-3); }
       @keyframes oc-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
@@ -252,6 +279,21 @@ export class OrreryUiNodeComponent {
     return props && typeof props === "object" && !Array.isArray(props) ? (props as Record<string, unknown>) : {};
   });
   protected readonly choices = computed(() => (this.elName() ? from.options(this.elName()!, this.p()) : null));
+  /** `/model`'s groups, each model numbered by its place across groups (what `choose` sends). */
+  protected readonly modelGroups = computed(() => {
+    const groups = (this.p() as unknown as el.context.ModelsView).groups ?? [];
+    let k = 0;
+    return groups.map((g) => {
+      const rows = (g.models ?? []).map((m) => ({ index: k++, id: m.id, note: m.note ?? null, blocked: m.blocked != null }));
+      // The empty state: nothing to pick but the "add one" row.
+      const empty = g.provider !== "+" && rows.every((r) => r.id.startsWith("+"));
+      return { provider: g.provider, status: g.status, attention: g.attention === true, rows, empty };
+    });
+  });
+  protected readonly modelsSelected = computed(() => {
+    const s = this.p()["selected"];
+    return typeof s === "number" ? s : 0;
+  });
   protected readonly tier1 = computed(() => this.elName() !== null && (TIER1_ELEMENTS as readonly string[]).includes(this.elName()!));
 
   protected readonly trustOptions = computed(() => {
