@@ -74,12 +74,16 @@ harness [0058](../../harness/docs/decisions/0058-requests-carry-who-sent-them.md
      store is on its volume: while its `serve` is up the node drives its outbox over the bridge
      (`bridge.outbox`, harness decision 0064), so it replicates turn by turn too. The
      heartbeat reports each session's backlog as `unsynced`. Blobs: the route is there, but the
-     local store keeps none yet, so none are sent. Session pushes take up to 32 MiB
+     local store keeps none of its own; a row too big for a push is sent as one (below). Session pushes take up to 32 MiB
      (`CLOUD_MAX_SESSION_BODY`), so a turn with the most attachments a message may carry
      (10 MiB, about 13.4 MiB as base64) passes. A single row over 24 MiB (a huge tool output)
-     goes with its longest strings replaced by a note of their size, the same each resend, so it
-     never holds back the rows after it; the machine keeps the whole row
-     (`outbox::fit`, `MAX_ROW_BYTES`). Before that, the known secret patterns (provider and
+     goes whole as a blob first (`PUT /node/sessions/:id/blobs/:hash`, up to 256 MiB,
+     `CLOUD_MAX_BUNDLE_BODY`), and its entry goes with its longest strings replaced by a note of
+     their size and names the blob (`whole_blob`), so it never holds back the rows after it. A
+     person's read gets the short row; a node's read (taking the session over) gets the whole one
+     back (`outbox::fit`, `MAX_ROW_BYTES`, `routes::sessions::whole_rows`; tests
+     `cloud_sync a_row_too_big_for_a_push_goes_whole_as_a_blob_its_entry_names`,
+     `sessions_sync a_row_too_big_for_a_push_comes_back_whole_to_the_node`). Before that, the known secret patterns (provider and
      GitHub keys, AWS access keys, Slack tokens, private keys) are replaced in every row, as
      decision 0013 asks of a first version (`outbox::redact`). A machine that loses power can
      forget rows Cloud already has (`synchronous=NORMAL`) and number new ones the same: Cloud
