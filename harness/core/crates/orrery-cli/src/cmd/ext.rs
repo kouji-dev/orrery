@@ -139,7 +139,7 @@ fn list(cli: &Cli) -> ! {
 
     for found in &installed {
         let skip =
-            orrery_harness::plan::skip_for(&found.manifest.runtime, &found.root, managed.as_ref());
+            orrery_harness::plan::skip_for(&found.manifest, &found.root, managed.as_ref());
         // A listing does not start processes. Saying so is the whole point:
         // what this checked is the manifest, the skip test and the policy gate,
         // and the word it prints may not claim more than that.
@@ -333,7 +333,7 @@ fn test(cli: &Cli, target: Option<&Path>) -> ! {
         .filter(|_| !is_compiled_in)
         .and_then(|origin| {
             orrery_harness::plan::skip_for(
-                &manifest.runtime,
+                &manifest,
                 &origin.root,
                 orrery_harness::plan::managed_registry().as_ref(),
             )

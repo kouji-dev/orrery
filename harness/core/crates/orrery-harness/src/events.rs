@@ -9,7 +9,9 @@ use serde_json::json;
 /// The bus events one tree event is.
 pub(crate) fn of(event: &AgentEvent) -> Vec<BusEvent> {
     match event {
-        AgentEvent::Spawned { info, task, owner, .. } => vec![
+        AgentEvent::Spawned {
+            info, task, owner, ..
+        } => vec![
             BusEvent::new(EventKind::Agent, "spawned")
                 .agent(&info.id)
                 .detail(json!({
@@ -51,22 +53,37 @@ pub(crate) fn of(event: &AgentEvent) -> Vec<BusEvent> {
                 .detail(json!({ "event": format!("{event:?}") })),
         ],
         AgentEvent::RunEnded => vec![BusEvent::new(EventKind::Run, "ended")],
-        AgentEvent::Reported { from, to, headline, woke } => vec![
+        AgentEvent::Reported {
+            from,
+            to,
+            headline,
+            woke,
+        } => vec![
             BusEvent::new(EventKind::Agent, "reported")
                 .agent(from)
                 .detail(json!({ "to": to, "headline": headline, "woke": woke })),
         ],
-        AgentEvent::NoProgress { waits } => vec![
-            BusEvent::new(EventKind::Run, "no-progress").detail(json!({ "waits": waits })),
-        ],
+        AgentEvent::NoProgress { waits } => {
+            vec![BusEvent::new(EventKind::Run, "no-progress").detail(json!({ "waits": waits }))]
+        }
         AgentEvent::Claim { resource, by } => vec![
-            BusEvent::new(EventKind::Lock, if by.is_some() { "claimed" } else { "released" })
-                .detail(json!({ "resource": resource, "by": by })),
+            BusEvent::new(
+                EventKind::Lock,
+                if by.is_some() { "claimed" } else { "released" },
+            )
+            .detail(json!({ "resource": resource, "by": by })),
         ],
         AgentEvent::Lock { target, holder } => vec![
-            BusEvent::new(EventKind::Lock, if holder.is_some() { "locked" } else { "unlocked" })
-                .agent(target)
-                .detail(json!({ "holder": holder })),
+            BusEvent::new(
+                EventKind::Lock,
+                if holder.is_some() {
+                    "locked"
+                } else {
+                    "unlocked"
+                },
+            )
+            .agent(target)
+            .detail(json!({ "holder": holder })),
         ],
         _ => Vec::new(),
     }

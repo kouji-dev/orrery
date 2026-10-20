@@ -23,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 pub mod convert;
+pub mod outbox;
 pub mod read;
 pub mod schema;
 pub mod writer;

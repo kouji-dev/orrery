@@ -41,8 +41,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_kernel::{Kernel, TurnInput, TurnOutcome};
 use orrery_ext_api::workflow::{StepCalls, StepError as StepFailure, StepResult as StepOutput};
+use orrery_kernel::{Kernel, TurnInput, TurnOutcome};
 use orrery_proto::{
     AgentScope, BranchId, Budget, CallId, SessionId, Subject, ToolRef, TurnId, Usage, UserInput,
 };
@@ -200,9 +200,7 @@ impl KernelSteps {
                 format!("the turn stopped on its {kind:?} ceiling"),
             )),
             TurnOutcome::NeedsLogin { reason } => Err(fail("needs-login", reason)),
-            TurnOutcome::Cancelled { .. } => {
-                Err(fail("cancelled", "the turn was cancelled"))
-            }
+            TurnOutcome::Cancelled { .. } => Err(fail("cancelled", "the turn was cancelled")),
             TurnOutcome::Failed { code, message, .. } => Err(fail(code, message)),
             other => Err(fail(
                 "unknown-outcome",
@@ -342,10 +340,9 @@ impl StepCalls for KernelSteps {
             orrery_proto::Outcome::Cancelled { .. } => {
                 Err(fail("cancelled", "the call was cancelled"))
             }
-            orrery_proto::Outcome::Unloaded { ext } => Err(fail(
-                "unloaded",
-                format!("`{ext}` is no longer loaded"),
-            )),
+            orrery_proto::Outcome::Unloaded { ext } => {
+                Err(fail("unloaded", format!("`{ext}` is no longer loaded")))
+            }
             orrery_proto::Outcome::Failed { code, message } => Err(fail(code, message)),
             other => Err(fail(
                 "unknown-outcome",

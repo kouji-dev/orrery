@@ -45,6 +45,10 @@ pub struct SurfaceView {
     pub status: Option<Status>,
     /// What it is.
     pub kind: SurfaceKind,
+    /// Who a flow's question belongs to (decision 0058 §5). Absent: anyone
+    /// answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requester: Option<orrery_proto::Requester>,
 }
 
 /// A consent prompt, and how it stands.
@@ -535,6 +539,7 @@ impl SurfaceStore {
                     value: String::new(),
                     style: None,
                 },
+                requester: None,
             });
         }
         let surface = turn.surface_mut(id).expect("just inserted");

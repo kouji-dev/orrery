@@ -77,6 +77,7 @@ pub fn new_index(issued: &str, expires: &str) -> Result<Index, RegistryError> {
         issued: issued.to_owned(),
         expires: expires.to_owned(),
         extensions: Vec::new(),
+        revoked: Vec::new(),
     })
 }
 
@@ -106,7 +107,7 @@ pub fn entry_from_fetch(
     staging: &Path,
 ) -> Result<Entry, RegistryError> {
     std::fs::create_dir_all(staging).map_err(|e| RegistryError::io(staging, &e))?;
-    fetcher.stage(id, &source, staging)?;
+    fetcher.stage_version(id, &source, &version, staging)?;
     let sha256 = tree_sha256(staging)?;
 
     let manifest_file = staging.join("orrery.toml");
@@ -129,6 +130,7 @@ pub fn entry_from_fetch(
             .iter()
             .map(render_requirement)
             .collect(),
+        author: None,
     })
 }
 

@@ -1,0 +1,14 @@
+apiVersion: v2
+name: orrery
+description: >-
+  Orrery Cloud on Kubernetes (platform decision 0015, plan 13): the control
+  plane, the relay, and a node that runs one fresh pod per session from a warm
+  pool.
+type: application
+version: 0.1.0
+appVersion: "latest"
+kubeVersion: ">=1.29.0-0"
+home: https://github.com/kouji-dev/orrery
+sources:
+  - https://github.com/kouji-dev/orrery/tree/main/deploy/helm/orrery
+keywords: [orrery, agents, sessions]

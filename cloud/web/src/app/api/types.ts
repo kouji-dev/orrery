@@ -132,6 +132,51 @@ export interface SessionSummary {
   open_in?: string[];
   /** What the node counted (cloud/server/README.md, "Session metrics and logs"). */
   metrics?: SessionMetrics;
+  /** Entries its node had not pushed to Cloud yet (decision 0013). */
+  unsynced?: number | null;
+}
+
+/**
+ * A session's move to another machine (platform decision 0014): `POST` /
+ * `GET /sessions/:id/handoff`. `step` is the line a person reads as it goes.
+ */
+export interface Handoff {
+  id: string;
+  session_id: string;
+  source: { machine_id: string; name: string };
+  target: { machine_id: string; name: string };
+  state: "asked" | "ready" | "claimed" | "done" | "failed";
+  step: string | null;
+  requested_by: string;
+  untracked: "include" | "skip" | null;
+  via: "bundle" | "ref" | "none" | "snapshot" | null;
+  code: string | null;
+  error: string | null;
+  /** The files a refusal names. */
+  detail: { files?: string[] } | null;
+}
+
+/**
+ * `GET /sessions/kept`: a session Orrery Cloud keeps in full (platform decision 0013), listed
+ * while its machine is offline too.
+ */
+export interface KeptSession {
+  id: string;
+  machine_id: string;
+  machine_name: string;
+  presence: Presence | "removed";
+  /** The lease epoch: the cursor's first part. */
+  epoch: number;
+  lease: "held" | "expired";
+  title: string | null;
+  entries: number;
+  last: { epoch: number; seq: number } | null;
+  updated_at: number;
+  /** Its machine is offline: the last time Cloud heard from it (epoch seconds). */
+  offline_since?: number | null;
+  /** Entries its node had not pushed yet, as its last heartbeat said. */
+  unsynced?: number | null;
+  forks: { machine_id: string; machine_name: string; epoch: number; entries: number; label: string; fork: string }[];
 }
 
 /** `GET /sessions/:machine/:session/metrics`, and each session row's `metrics`. */
@@ -326,6 +371,8 @@ export interface StartSession {
   prompt: string;
   branch?: string;
   model?: string;
+  /** The profile it runs (platform decision 0017 §3); absent is `default`. */
+  profile?: string;
 }
 
 export interface StartedSession {

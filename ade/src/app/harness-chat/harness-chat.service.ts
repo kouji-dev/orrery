@@ -1,6 +1,6 @@
 import { Injectable, inject, signal } from "@angular/core";
 import { type ChatConnection, sessionConnection } from "@orrery/chat";
-import { AGUI_PROTOCOL_VERSION, AguiSession, WebSocketTransport, parseAddress } from "@orrery/client";
+import { AGUI_PROTOCOL_VERSION, AguiSession, type Moved, WebSocketTransport, parseAddress } from "@orrery/client";
 
 import type { ChatTabTarget } from "../models";
 import { HARNESS_BACKEND, type NewSession, type NewSessionAsk, type NodeEndpoint, type NodeSessionRow } from "./harness-backend";
@@ -191,7 +191,7 @@ export class HarnessChatService {
       if (!node) throw new Error("the local node is not running: start it from the picker");
       const session = AguiSession.over(new NodeIpcTransport(this.backend, node.http, node.token));
       return {
-        connection: sessionConnection(session, target.address, since),
+        connection: sessionConnection(session, target.address, since, (moved) => this.follow(moved)),
         address: target.address,
         machine: "this machine",
         session,
@@ -206,12 +206,26 @@ export class HarnessChatService {
       this.backend.WebSocket ? { WebSocket: this.backend.WebSocket } : {},
     );
     return {
-      connection: sessionConnection(session, target.address, since),
+      connection: sessionConnection(session, target.address, since, (moved) => this.follow(moved)),
       address: target.address,
       machine: target.machineName ?? address.machine,
       session,
       close: () => session.close(),
     };
+  }
+
+  /**
+   * The session moved to another machine (platform decision 0014): the same
+   * id there, through the relay, with a ticket for it. `null` without a
+   * sign-in: the chat keeps the move's line and stops.
+   */
+  private async follow(moved: Moved): Promise<AguiSession | null> {
+    try {
+      const ticket = await this.backend.relayTicket(moved.machine, moved.session);
+      return AguiSession.connect({ kind: "ws", url: ticket.url, token: ticket.token }, this.backend.WebSocket ? { WebSocket: this.backend.WebSocket } : {});
+    } catch {
+      return null;
+    }
   }
 
   private fail(): never {

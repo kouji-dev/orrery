@@ -52,6 +52,10 @@ pub struct HelloAck {
     /// say where it is streaming from. Absent on a bare `serve`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub machine: Option<String>,
+    /// The number this connection was given (decision 0058): a flow's
+    /// question whose `requester.conn` is another is somebody else's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conn: Option<orrery_proto::ConnId>,
     /// Why the connection was refused, in words that say what to do. Nothing
     /// follows a refused acknowledgement; the connection closes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -153,6 +157,7 @@ async fn refuse<W: AsyncWrite + Unpin>(
         replay_too_old: None,
         session: None,
         machine: None,
+        conn: None,
         refused: Some(why),
     };
     write_body(writer, &Codec::new(WireFormat::Json).encode(&ack)?).await
@@ -174,6 +179,9 @@ where
     let hello: Hello = json.decode(&read_body(&mut reader).await?)?;
     let codec = Codec::new(hello.format);
 
+    if sessions.bridge_only() && !sessions.is_bridge(hello.bridge.as_deref()) {
+        return refuse(&mut writer, &hello, crate::node::Sessions::BRIDGE_ONLY.to_owned()).await;
+    }
     // On this machine by construction: no token is fine, a bad one is not.
     if let Err(why) = crate::auth::admit(sessions.auth(), hello.token.as_deref(), true) {
         return refuse(&mut writer, &hello, why).await;
@@ -184,16 +192,24 @@ where
     };
     // On the consent board while connected, as an HTTP subscriber is
     // (decision 0041 section 2): a client that draws consent may answer.
+    let declared = Declared {
+        client: hello.client.clone(),
+        draws: hello.draws.clone(),
+    };
     let attached = match &session.gate {
-        Some(gate) => match gate.attach(&Declared {
-            client: hello.client.clone(),
-            draws: hello.draws.clone(),
-        }) {
+        Some(gate) => match gate.attach(&declared) {
             Ok(guard) => Some(guard),
             Err(why) => return refuse(&mut writer, &hello, why).await,
         },
         None => None,
     };
+    // Who every request on this connection is from (decision 0058): a local
+    // pipe client is its own requester, like any other.
+    let connected = sessions.connected(
+        crate::listener::sender_of(sessions.next_conn(), &declared, session.gate.as_ref()),
+        &session,
+        false,
+    );
     let hub = session.hub.clone();
 
     // Subscribe before joining, so nothing published in between is lost; the
@@ -217,6 +233,7 @@ where
         replay_too_old,
         session: Some(session.id.clone()).filter(|id| !id.is_empty()),
         machine: sessions.machine(),
+        conn: Some(connected.sender().conn),
         refused: None,
     };
     write_body(&mut writer, &json.encode(&ack)?).await?;
@@ -234,6 +251,7 @@ where
     let replies = std::sync::Arc::clone(&writer);
     let mine = session.clone();
     let table = Arc::clone(&sessions);
+    let from = connected.sender().clone();
     let mut reader_task = tokio::spawn(async move {
         loop {
             let Ok(body) = read_body(&mut reader).await else {
@@ -244,9 +262,13 @@ where
             let reply = match codec.decode::<serde_json::Value>(&body) {
                 Ok(raw) => match table.node_request(&raw).await {
                     Some(reply) => reply,
-                    None => match serde_json::from_value::<Request>(raw) {
-                        Ok(request) => crate::reply::answer_request(&mine, request),
-                        Err(e) => {
+                    None => match (
+                        // A pipe is never the node's bridge (that is a socket).
+                        crate::reply::forwarded(&from, &raw, false),
+                        serde_json::from_value::<Request>(raw),
+                    ) {
+                        (from, Ok(request)) => crate::reply::answer_request(&mine, request, &from),
+                        (_, Err(e)) => {
                             crate::reply::Reply::err(None, format!("not a control request: {e}"))
                         }
                     },
@@ -286,6 +308,7 @@ where
     reader_task.abort();
     // Off the consent board with the connection.
     drop(attached);
+    drop(connected);
     write_result
 }
 

@@ -1,6 +1,6 @@
 # 0012 · A joined machine's configuration syncs with Orrery Cloud both ways
 
-**Status.** accepted, settled with the user on 2026-10-16
+**Status.** accepted, settled with the user on 2026-10-16; its synced sections extended by [0017](0017-profiles-sync.md)
 **Date.** 2026-10-16
 **Amends.** [0007](0007-providers-configured-centrally.md) §4 ("a key typed on the machine itself …
 never leaves it"), superseded for joined machines; `vision.md` §4 invariant 2 (reworded below).

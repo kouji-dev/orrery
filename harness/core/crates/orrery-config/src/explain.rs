@@ -21,7 +21,7 @@ pub fn is_secret_key(key: &str) -> bool {
 /// reference is only a name, and shown as written.
 fn shown(key: &str, value: &toml::Value) -> toml::Value {
     match value.as_str() {
-        Some(s) if is_secret_key(key) && !s.starts_with('$') => toml::Value::String("••••".to_owned()),
+        Some(s) if (is_secret_key(key) || crate::profile::is_env_key(key)) && !s.starts_with('$') => toml::Value::String("••••".to_owned()),
         _ => value.clone(),
     }
 }

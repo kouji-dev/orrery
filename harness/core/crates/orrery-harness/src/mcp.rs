@@ -35,7 +35,9 @@
 //! # `list_changed` cannot grow this session, and says so
 //!
 //! [`Registry`] is `Arc`-shared and immutable once the kernel holds it, so a
-//! tool announced mid-session cannot be added to it. That is the conservative
+//! tool announced mid-session cannot be added to it (a person adding or
+//! removing a server is another matter: `Harness::reload_tools` builds a new
+//! registry, decision 0060 §5). That is the conservative
 //! direction and the plan's own rule — "a tool set that grows after the
 //! manifest was approved is exactly what the manifest exists to prevent" — so
 //! [`watch_for_growth`] re-resolves against what was admitted and **records the
@@ -152,15 +154,22 @@ pub async fn install(
 /// What it does is make the growth **visible**: the stream says which tools
 /// appeared and that this session refused them, instead of a server quietly
 /// offering something nobody agreed to and nobody could see.
+///
+/// It ends when `stop` fires: the registry was rebuilt over another set of
+/// servers (decision 0060 §5).
 pub fn watch_for_growth(
     servers: Arc<Servers>,
     watch: Arc<ListChangedWatch>,
     audit: Audit,
     admitted: BTreeSet<String>,
+    stop: tokio_util::sync::CancellationToken,
 ) {
     tokio::spawn(async move {
         loop {
-            watch.changed().await;
+            tokio::select! {
+                () = watch.changed() => {}
+                () = stop.cancelled() => return,
+            }
             let names: Vec<String> = servers
                 .discovered()
                 .iter()

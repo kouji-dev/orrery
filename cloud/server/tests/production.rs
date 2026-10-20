@@ -215,7 +215,7 @@ async fn start_session_reaches_the_node_and_its_row_waits_for_the_report() {
     let (node, mid) = pair_node(&app, &web, "laptop").await;
 
     // Offline: refused with what to do.
-    let body = json!({ "machine_id": mid, "repo": "kouji/orrery", "agent": "claude", "prompt": "fix the flaky test" });
+    let body = json!({ "machine_id": mid, "repo": "kouji/orrery", "agent": "claude", "prompt": "fix the flaky test", "profile": "work" });
     let r = post(&app, "/api/v1/sessions", Some(&web), body.clone()).await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.text);
     assert_eq!(r.body["error"], "machine_offline");
@@ -248,6 +248,7 @@ async fn start_session_reaches_the_node_and_its_row_waits_for_the_report() {
     assert_eq!(cmd["session_id"], sid.as_str());
     assert_eq!(cmd["prompt"], "fix the flaky test");
     assert_eq!(cmd["args"]["agent"], "claude");
+    assert_eq!(cmd["args"]["profile"], "work", "the picked profile reaches the node");
     let cid = cmd["id"].as_str().unwrap().to_string();
 
     // The prompt is stored sealed, never in the clear.
@@ -294,6 +295,14 @@ async fn start_session_reaches_the_node_and_its_row_waits_for_the_report() {
     )
     .await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = post(
+        &app,
+        "/api/v1/sessions",
+        Some(&web),
+        json!({ "machine_id": mid, "repo": "r", "agent": "a", "prompt": "x", "profile": "a b" }),
+    )
+    .await;
+    assert_eq!(r.body["error"], "bad_profile", "{}", r.text);
     let r = post(
         &app,
         "/api/v1/sessions",
@@ -643,7 +652,10 @@ async fn heartbeat_metadata_extensions_and_session_fields_are_served() {
     let m = get(&app, &format!("/api/v1/machines/{mid}"), Some(&web)).await;
     assert_eq!(m.body["extensions"][0]["id"], "git");
     assert_eq!(m.body["extensions"][1]["enabled"], false);
-    assert_eq!(m.body["uptime_s"], 110);
+    // The test clock is the wall clock plus an offset: a second may tick
+    // between the heartbeat and this read.
+    let up = m.body["uptime_s"].as_i64().unwrap();
+    assert!((110..=111).contains(&up), "{up}");
     assert_eq!(m.body["latency_ms"], 42);
     assert_eq!(m.body["location"], "Paris");
     let s = &m.body["sessions"][0];
@@ -3533,4 +3545,36 @@ async fn the_first_saved_provider_becomes_the_default() {
     .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     assert_eq!(default_of(&r.body), None);
+}
+
+/// Decision 0013 §9: `cloud.retention.days` is settable from the web, in the
+/// account's layer only, and no other `cloud.*` key syncs; harness decision
+/// 0061: `profiles.default` syncs with the profiles.
+#[tokio::test]
+async fn retention_and_the_default_profile_sync_and_nothing_else_of_cloud_does() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "r@example.com").await;
+    let (node, mid) = pair_node(&app, &web, "pc").await;
+    let set = |key: &str, value: Value| json!({ "key": key, "value": value });
+    let r = put(&app, "/api/v1/config", Some(&web), set("cloud.retention.days", json!(30))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    let r = put(&app, "/api/v1/config", Some(&web), set("profiles.default", json!("work"))).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+    for (key, value, error) in [
+        ("cloud.token", json!("x"), "bad_key"),
+        ("cloud.retention.days", json!(0), "bad_value"),
+        ("cloud.retention.days", json!("30"), "bad_value"),
+        ("profiles.other", json!("x"), "bad_key"),
+        ("profiles.default", json!("a b"), "bad_value"),
+    ] {
+        let r = put(&app, "/api/v1/config", Some(&web), set(key, value)).await;
+        assert_eq!(r.body["error"], error, "{key}: {}", r.text);
+    }
+    let r = put(&app, &format!("/api/v1/machines/{mid}/config"), Some(&web), set("cloud.retention.days", json!(5))).await;
+    assert_eq!(r.body["error"], "user_layer_only");
+    // Delivered, so the node's file holds what the web set (decision 0003).
+    let r = get(&app, "/api/v1/node/config", Some(&node)).await;
+    let toml: toml::Table = toml::from_str(&r.text).expect("TOML");
+    assert_eq!(toml["cloud"]["retention"]["days"].as_integer(), Some(30), "{}", r.text);
+    assert_eq!(toml["profiles"]["default"].as_str(), Some("work"));
 }

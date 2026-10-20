@@ -110,6 +110,11 @@ const ALLOWED: &[Allowed] = &[
         reason: "claude_code()/codex() readers - plan 19 Task G-import moves them behind ImporterDef",
     },
     Allowed {
+        file: "harness/core/crates/orrery-config/src/import.rs",
+        vendor: "openai",
+        reason: "the codex() reader's note names the provider section Codex's setting maps to - plan 19 Task G-import moves it behind ImporterDef with the reader",
+    },
+    Allowed {
         file: "harness/core/crates/orrery-eval/src/adapter.rs",
         vendor: "claude",
         reason: "known_adapter's hardcoded argv - plan 19 Task G-adapter",
@@ -128,16 +133,6 @@ const ALLOWED: &[Allowed] = &[
         file: "harness/core/crates/orrery-cli/src/cmd/init.rs",
         vendor: "claude",
         reason: "PERMANENT. The scaffold template's sample `model =` line. Example prose a person edits, not a lookup core performs: a starter config with no model in it teaches nothing.",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-config/src/validate.rs",
-        vendor: "claude",
-        reason: "PERMANENT. A model id inside a test fixture's TOML string. The validator never reads it as a name; it is there to be parsed.",
-    },
-    Allowed {
-        file: "harness/core/crates/orrery-harness/src/creds.rs",
-        vendor: "anthropic",
-        reason: "PERMANENT. A grant NAME in tests. A grant name is data the caller chose, not a coupling: this file has no idea what Anthropic is.",
     },
     Allowed {
         file: "harness/core/crates/orrery-harness/src/features.rs",
@@ -299,7 +294,10 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
         let path = entry.path();
         if path.is_dir() {
             out.extend(rust_files(&path));
-        } else if path.extension().is_some_and(|e| e == "rs") {
+        } else if path.extension().is_some_and(|e| e == "rs")
+            // A test module in its own file (`foo/tests.rs`): see `strip_comments`.
+            && path.file_name().is_none_or(|n| n != "tests.rs")
+        {
             out.push(path);
         }
     }
@@ -309,9 +307,25 @@ fn rust_files(dir: &Path) -> Vec<PathBuf> {
 
 /// Code only: a comment explaining *why* a vendor is not named here is not a
 /// violation, and forbidding the word would make the rule undocumentable.
+/// Nor is a test: a fixture may name a vendor as sample data, and nothing
+/// shipped branches on it. The `#[cfg(test)] mod` at a file's end goes with
+/// everything after it (the house layout).
 fn strip_comments(source: &str) -> String {
-    source
-        .lines()
+    let lines: Vec<&str> = source.lines().collect();
+    let end = lines
+        .iter()
+        .enumerate()
+        .position(|(i, l)| {
+            l.trim() == "#[cfg(test)]"
+                && lines[i + 1..]
+                    .iter()
+                    .find(|n| !n.trim().is_empty())
+                    .is_some_and(|n| n.trim_start().starts_with("mod "))
+        })
+        .unwrap_or(lines.len());
+    lines[..end]
+        .iter()
+        .copied()
         .filter(|l| {
             let t = l.trim_start();
             !t.starts_with("//") && !t.starts_with("#!")

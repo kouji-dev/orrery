@@ -60,3 +60,25 @@ test("new session on a machine that went offline says what to do", async ({ page
   await expect(dialog.getByRole("alert")).toContainText("narut-desktop went offline");
   await expect(dialog.getByRole("alert")).toContainText("orrery node");
 });
+
+test("new session runs the profile picked, and says nothing of one when it is default (platform decision 0017 §3)", async ({ page }) => {
+  const now = Math.floor(Date.now() / 1000);
+  const st = await mockCloud(page, {
+    scenario: "text-only",
+    user: [{ key: "profile.work.model", value: "m1", secret: false, masked: null, updated_at: now }],
+  });
+  await page.goto("/machines");
+  await page.locator(".top-actions").getByRole("button", { name: "New session" }).click();
+  const dialog = page.getByRole("dialog", { name: "New session" });
+  await dialog.locator("#ns-repo").fill("kouji-dev/orrery");
+  await dialog.getByRole("radio", { name: /cloud-orrery-1/ }).click();
+  const picker = dialog.getByLabel("Profile");
+  await expect(picker).toContainText("default");
+  await picker.click();
+  await page.getByRole("option", { name: "work" }).click();
+  await dialog.locator("textarea").fill("Check the profile.");
+  await dialog.getByRole("button", { name: "Start session" }).click();
+  await expect(page).toHaveURL(/\/sessions\/m-cloud1\//);
+  const start = st.writes.find((w) => w.path === "/sessions");
+  expect(start?.body).toMatchObject({ machine_id: "m-cloud1", profile: "work" });
+});

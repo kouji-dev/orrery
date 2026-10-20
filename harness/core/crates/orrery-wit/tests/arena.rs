@@ -122,6 +122,7 @@ fn any_surface() -> impl Strategy<Value = Surface> {
                 .map(orrery_proto::ids::SurfaceId::from_uuid),
             status,
             kind,
+            requester: None,
         });
 
     leaf.prop_recursive(5, 48, 4, |inner| {

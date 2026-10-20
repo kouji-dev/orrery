@@ -13,6 +13,9 @@
 //! | `--relay-token` | `RELAY_TOKEN` | `relay_token` | required (the control plane's `RELAY_TOKEN`) |
 //! | `--tls-cert` | `RELAY_TLS_CERT` | `tls_cert` | unset: plain HTTP, TLS by a reverse proxy |
 //! | `--tls-key` | `RELAY_TLS_KEY` | `tls_key` | unset |
+//! | `--internal-url` | `RELAY_INTERNAL_URL` | `internal_url` | unset: a relay of one. Set on each pooled replica: where the others and the control plane reach it (`http://<pod ip>:8790`) |
+//! | `--relay-id` | `RELAY_ID` | `relay_id` | `--internal-url`: this replica's name in `/relay/presence` |
+//! | `--peer-secret` | `RELAY_PEER_SECRET` | `peer_secret` | `--relay-token`: the key replicas sign `/internal/*` requests with |
 //!
 //! Limits (`[limits]` in `relay.toml`; `0` turns a count or a rate off;
 //! `GET /info` shows what is in force):
@@ -66,6 +69,17 @@ struct Args {
     /// The PEM private key for `--tls-cert`.
     #[arg(long, env = "RELAY_TLS_KEY")]
     tls_key: Option<PathBuf>,
+    /// Where the other relay replicas and the control plane reach this one
+    /// (`http://<pod ip>:8790`); set on each replica of a pool (plan 13).
+    #[arg(long, env = "RELAY_INTERNAL_URL")]
+    internal_url: Option<String>,
+    /// This replica's name among pooled relays (default: `--internal-url`).
+    #[arg(long, env = "RELAY_ID")]
+    relay_id: Option<String>,
+    /// The key replicas sign their requests to each other with (default:
+    /// `--relay-token`).
+    #[arg(long, env = "RELAY_PEER_SECRET", hide_env_values = true)]
+    peer_secret: Option<String>,
     /// A TOML file with the same keys.
     #[arg(long, env = "RELAY_CONFIG")]
     config: Option<PathBuf>,
@@ -239,6 +253,9 @@ struct File {
     relay_token: Option<String>,
     tls_cert: Option<PathBuf>,
     tls_key: Option<PathBuf>,
+    internal_url: Option<String>,
+    relay_id: Option<String>,
+    peer_secret: Option<String>,
     #[serde(default)]
     limits: LimitArgs,
 }
@@ -310,6 +327,11 @@ async fn main() {
         .map(|u| u.trim().trim_end_matches('/').to_owned())
         .filter(|u| !u.is_empty());
     cfg.limits = args.limits.resolve(file.limits);
+    let set = |v: Option<String>| v.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+    cfg.internal_url = set(args.internal_url.or(file.internal_url))
+        .map(|u| u.trim_end_matches('/').to_owned());
+    cfg.relay_id = set(args.relay_id.or(file.relay_id));
+    cfg.peer_secret = set(args.peer_secret.or(file.peer_secret));
     // Ping often enough that a live socket is never taken for an idle one.
     cfg.ping = cfg
         .ping

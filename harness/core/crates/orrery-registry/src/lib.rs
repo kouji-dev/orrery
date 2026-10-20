@@ -46,6 +46,14 @@
 //! the admin a file made by a tool that does not exist here". Offline, like
 //! everything else in this crate.
 //!
+//! # The public index, fetched (decision 0065)
+//!
+//! [`remote`] fetches an index over HTTPS through a transport the caller
+//! supplies (this crate links no TLS stack), checks its signature before
+//! parsing, caches it by ETag, and carries its `revoked` list to the load path.
+//! [`artifact`] downloads and unpacks a published npm / crates.io version for
+//! an install and for `orrery publish`.
+//!
 //! # Nothing executes before its signature is verified
 //!
 //! Fetching a crate is a download, not a `cargo install`: no build script and no
@@ -55,6 +63,7 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod artifact;
 pub mod author;
 pub mod diff;
 pub mod error;
@@ -62,6 +71,7 @@ pub mod fetch;
 pub mod index;
 pub mod install;
 pub mod pin;
+pub mod remote;
 pub mod source;
 pub mod verify;
 
@@ -71,7 +81,12 @@ pub use author::{
 pub use diff::{Approval, Decision, GrantDiff, GrantRow, RowState};
 pub use error::RegistryError;
 pub use fetch::{DirFetcher, NoHooks, PackageFetcher, PackageHooks, Verified, tree_sha256};
-pub use index::{Entry, EntrySource, Index, SCHEMA, Timestamp};
+pub use artifact::{Hosts, HttpFetcher, stage_published, unpack_tgz};
+pub use index::{Entry, EntrySource, Index, Revoked, SCHEMA, Timestamp};
+pub use remote::{
+    Chosen, Fetched, Http, PUBLIC_INDEX, Reply, UserRegistry, choose_index, fetch_index,
+    revoked_refusal, write_revoked,
+};
 // Re-exported so a caller can spell a pinned version without taking `semver`
 // itself: an exact version is part of this crate's vocabulary.
 pub use semver::Version;

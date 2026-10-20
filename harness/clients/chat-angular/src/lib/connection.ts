@@ -11,7 +11,7 @@
  * never mutates shared state (harness decision 0016, `@orrery/client`).
  */
 
-import { type AguiSession, CONSENT_RESOLVED, type ContentPart, type Frame } from "@orrery/client";
+import { type AguiSession, CONSENT_RESOLVED, type ContentPart, type Frame, type HandoffOptions, type Moved, movedOf } from "@orrery/client";
 
 import { TIER1 } from "./tier1";
 
@@ -35,7 +35,26 @@ export interface ChatConnection {
   intent(surface: string, value: unknown): Promise<void>;
   /** An action on a node of the UI document (decision 0002). */
   uiIntent(node: string, action: string, value: unknown): Promise<void>;
+  /**
+   * This client's connection id (harness decision 0058: the `HelloAck`'s
+   * `conn`, HTTP's `x-orrery-conn`), known once the stream is up. A flow's
+   * question whose `requester.conn` is another is someone else's: drawn
+   * read-only. Absent, or `0`, before the ack and for a host too old to say.
+   */
+  conn?(): number;
+  /**
+   * Move the session to another machine of the account (platform decision
+   * 0014), by its name or id. Absent where the connection cannot ask.
+   */
+  handoff?(to: string, options?: HandoffOptions): Promise<unknown>;
 }
+
+/**
+ * Where a moved session is attached next (platform decision 0014 §8): a new
+ * session on `moved.machine` (a relay ticket for it, say). `null` stops the
+ * stream there, the move's line on screen.
+ */
+export type FollowMove = (moved: Moved) => Promise<AguiSession | null>;
 
 /** The name this client declares at attach (decision 0041 §2). */
 export const CLIENT_NAME = "orrery-chat";
@@ -45,25 +64,48 @@ export const CLIENT_NAME = "orrery-chat";
  * (decision 0042), attaches to `address` (`[machine/]session`), and replays
  * from `since` when given.
  */
-export function sessionConnection(session: AguiSession, address: string, since?: number): ChatConnection {
-  session.declare(CLIENT_NAME, TIER1);
+export function sessionConnection(session: AguiSession, address: string, since?: number, follow?: FollowMove): ChatConnection {
+  let current = session;
+  current.declare(CLIENT_NAME, TIER1);
   let attached: Promise<void> | null = null;
-  const attach = (): Promise<void> => (attached ??= session.attach(address, since));
+  const attach = (): Promise<void> => (attached ??= current.attach(address, since));
   return {
     frames: () => ({
       async *[Symbol.asyncIterator]() {
         await attach();
-        yield* session.events(since);
+        let from = since;
+        for (;;) {
+          let moved: Moved | null = null;
+          for await (const frame of current.events(from)) {
+            yield frame;
+            moved = movedOf(frame);
+            if (moved) break;
+          }
+          // The session moved: the same id, on the other machine, from its start.
+          const next = moved && follow ? await follow(moved).catch(() => null) : null;
+          if (!moved || !next) return;
+          await current.close().catch(() => undefined);
+          current = next;
+          current.declare(CLIENT_NAME, TIER1);
+          attached = current.attach(`${moved.machine}/${moved.session}`);
+          await attached;
+          from = undefined;
+        }
       },
     }),
     submit: async (text, parts) => {
       await attach();
-      return session.submit(text, parts ?? []);
+      return current.submit(text, parts ?? []);
     },
-    cancel: (turn) => session.cancel(turn),
-    answer: (prompt, answer) => session.answer(prompt, answer),
-    intent: (surface, value) => session.intent(surface, value),
-    uiIntent: (node, action, value) => session.uiIntent(node, action, value),
+    cancel: (turn) => current.cancel(turn),
+    answer: (prompt, answer) => current.answer(prompt, answer),
+    intent: (surface, value) => current.intent(surface, value),
+    uiIntent: (node, action, value) => current.uiIntent(node, action, value),
+    conn: () => current.conn,
+    handoff: async (to, options) => {
+      await attach();
+      return current.handoff(to, options);
+    },
   };
 }
 
@@ -122,6 +164,8 @@ export interface FixtureOptions {
    * frame, `by: "user"`, so a script settles as a real session would.
    */
   settleConsent?: boolean;
+  /** This client's connection id (decision 0058); `0` when not given, as in-process. */
+  conn?: number;
 }
 
 /**
@@ -209,5 +253,9 @@ export class FixtureConnection implements ChatConnection {
 
   async uiIntent(node: string, action: string, value: unknown): Promise<void> {
     this.sent.push({ t: "ui", node, action, value });
+  }
+
+  conn(): number {
+    return this.options.conn ?? 0;
   }
 }

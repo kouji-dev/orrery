@@ -5,8 +5,9 @@
  * A question or a form answers through `intent`, never by writing state.
  */
 
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, InjectionToken, type Signal, computed, inject, input, output, signal } from "@angular/core";
 import { KjButtonComponent, KjProgressBarComponent } from "@kouji-ui/components";
+import { choosingLine } from "@orrery/client";
 import type { Surface, SurfaceKind, TreeNode } from "@orrery/protocol";
 
 import { OrreryMarkdownComponent } from "./markdown.component";
@@ -16,7 +17,16 @@ export interface SurfaceLike {
   id?: string | null;
   status?: string | null;
   kind: SurfaceKind;
+  /** A flow's question: the connection that asked it (harness decision 0058 §5). */
+  requester?: unknown;
 }
+
+/**
+ * This client's connection id (harness decision 0058), for the surfaces and
+ * nodes under an `orrery-chat`, which provides it. A question another
+ * connection asked is drawn read-only. Without a provider: `0` (in-process).
+ */
+export const OWN_CONN = new InjectionToken<Signal<number>>("orrery.ownConn");
 
 interface TreeRow {
   depth: number;
@@ -41,8 +51,11 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
   standalone: true,
   imports: [OrreryMarkdownComponent, KjButtonComponent, KjProgressBarComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { "[attr.data-kind]": "k().t" },
+  host: { "[attr.data-kind]": "k().t", "[attr.data-held]": "choosing() !== null ? '' : null" },
   template: `
+    @if (choosing() !== null && held() === null) {
+      <div class="choosing" role="status">{{ choosing() }}</div>
+    }
     @switch (k().t) {
       @case ("text") {
         <span class="text" [attr.data-style]="text().style ?? null">{{ text().value }}</span>
@@ -103,19 +116,21 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
           <div class="prompt">{{ question().prompt }}</div>
           <div class="choices">
             @for (c of question().choices ?? []; track c.value) {
-              <kj-button [kjVariant]="c.value === question().default ? 'default' : 'outline'" kjSize="sm" [kjDisabled]="answered()" (click)="answer(c.value)">{{ c.label }}</kj-button>
+              <kj-button [kjVariant]="c.value === question().default ? 'default' : 'outline'" kjSize="sm" [kjDisabled]="locked()" (click)="answer(c.value)">{{ c.label }}</kj-button>
             }
           </div>
           @if (question().free) {
             <form class="free" (submit)="$event.preventDefault(); answer(free.value)">
-              <input #free class="field" type="text" aria-label="Your answer" placeholder="Type an answer" [disabled]="answered()" />
-              <kj-button kjVariant="outline" kjSize="sm" kjType="submit" [kjDisabled]="answered()">Send</kj-button>
+              <input #free class="field" type="text" aria-label="Your answer" placeholder="Type an answer" [disabled]="locked()" />
+              <kj-button kjVariant="outline" kjSize="sm" kjType="submit" [kjDisabled]="locked()">Send</kj-button>
             </form>
           }
         </div>
       }
       @case ("form") {
         <form class="form" (submit)="$event.preventDefault(); submitForm($event)">
+          <!-- someone else's form (decision 0058): a disabled fieldset keeps every field and the submit inert -->
+          <fieldset class="fields" [disabled]="choosing() !== null">
           @for (f of form().fields ?? []; track f.name) {
             <label class="f">
               <span>{{ f.label }}@if (f.required) {<span aria-hidden="true"> *</span>}</span>
@@ -136,7 +151,8 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
               }
             </label>
           }
-          <kj-button kjVariant="default" kjSize="sm" kjType="submit" [kjDisabled]="answered()">{{ form().submit || "Submit" }}</kj-button>
+          <kj-button kjVariant="default" kjSize="sm" kjType="submit" [kjDisabled]="locked()">{{ form().submit || "Submit" }}</kj-button>
+          </fieldset>
         </form>
       }
       @case ("stack") {
@@ -145,13 +161,13 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
             <div class="stack-title">{{ stack().title }}</div>
           }
           @for (c of stack().children ?? []; track $index) {
-            <orrery-surface [surface]="c" (intent)="intent.emit($event)" />
+            <orrery-surface [surface]="c" [held]="choosing()" (intent)="intent.emit($event)" />
           }
         </div>
       }
       @case ("custom") {
         @if (fallback(); as fb) {
-          <orrery-surface [surface]="fb" (intent)="intent.emit($event)" />
+          <orrery-surface [surface]="fb" [held]="choosing()" (intent)="intent.emit($event)" />
         } @else {
           <span class="text" data-style="muted">{{ custom().kind }}</span>
         }
@@ -185,7 +201,9 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
       .stream { font: 12px var(--font-mono); color: var(--ink-3); display: flex; gap: 7px; align-items: center; }
       .live { width: 6px; height: 6px; border-radius: 50%; background: var(--sem-live); animation: oc-pulse 1.4s ease-in-out infinite; }
       .live:not([data-status="running"]):not(:not([data-status])) { background: var(--ink-4); animation: none; }
-      .question, .form { display: flex; flex-direction: column; gap: 8px; }
+      .question, .form, .fields { display: flex; flex-direction: column; gap: 8px; }
+      .fields { border: 0; margin: 0; padding: 0; min-width: 0; }
+      .choosing { margin-bottom: 6px; font: 12px var(--font-mono); color: var(--ink-3); overflow-wrap: anywhere; }
       .prompt { font-weight: 500; }
       .choices, .free { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-3); }
@@ -200,10 +218,16 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
 })
 export class OrrerySurfaceComponent {
   readonly surface = input.required<SurfaceLike>();
+  /** Set by the surface this one sits in (a Stack's child): that question's read-only line. */
+  readonly held = input<string | null>(null);
   /** What the surface produced: `{ surface, value }`, for `ChatConnection.intent`. */
   readonly intent = output<{ surface: string; value: unknown }>();
 
   protected readonly answered = signal(false);
+  private readonly own = inject(OWN_CONN, { optional: true });
+  /** `"<client> is choosing…"` when another connection asked this (decision 0058 §5): drawn read-only, nothing sent. */
+  protected readonly choosing = computed(() => this.held() ?? choosingLine(this.surface().requester, this.own?.() ?? 0));
+  protected readonly locked = computed(() => this.answered() || this.choosing() !== null);
   protected readonly k = computed(() => this.surface().kind);
   protected readonly text = computed(() => this.k() as Extract<SurfaceKind, { t: "text" }>);
   protected readonly md = computed(() => this.k() as Extract<SurfaceKind, { t: "markdown" }>);
@@ -238,14 +262,14 @@ export class OrrerySurfaceComponent {
 
   protected answer(value: string): void {
     const id = this.surface().id;
-    if (!id || this.answered()) return;
+    if (!id || this.locked()) return;
     this.answered.set(true);
     this.intent.emit({ surface: id, value });
   }
 
   protected submitForm(e: Event): void {
     const id = this.surface().id;
-    if (!id || this.answered()) return;
+    if (!id || this.locked()) return;
     const el = e.target as HTMLFormElement;
     const value: Record<string, unknown> = {};
     for (const f of this.form().fields ?? []) {

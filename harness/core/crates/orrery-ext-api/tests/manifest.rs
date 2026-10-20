@@ -418,3 +418,30 @@ fixtures = \"\"");
     let why = refused(&empty);
     assert!(why.contains("fixtures") && why.contains("directory"), "{why}");
 }
+
+/// `[listing]` (decision 0065): optional, gallery-only, and checked so a card
+/// never links somewhere it should not.
+#[test]
+fn listing_is_optional_and_checked() {
+    let plain = ExtensionManifest::from_toml_str(CANONICAL, "orrery.toml").expect("no listing");
+    assert_eq!(plain.listing, orrery_ext_api::ExtensionListing::default());
+
+    let with = format!(
+        "{CANONICAL}\n[listing]\nimage = \"docs/card.png\"\nhomepage = \"https://example.dev/bg\"\n"
+    );
+    let parsed = ExtensionManifest::from_toml_str(&with, "orrery.toml").expect("a listing");
+    assert_eq!(parsed.listing.image.as_deref(), Some("docs/card.png"));
+    assert_eq!(parsed.listing.homepage.as_deref(), Some("https://example.dev/bg"));
+
+    for (table, needle) in [
+        ("homepage = \"http://example.dev\"", "https://"),
+        ("image = \"../outside.png\"", "inside the package"),
+        ("image = \"C:/card.png\"", "inside the package"),
+        ("colour = \"red\"", "colour"),
+    ] {
+        let src = format!("{CANONICAL}\n[listing]\n{table}\n");
+        let err = ExtensionManifest::from_toml_str(&src, "orrery.toml")
+            .expect_err("a bad [listing] is refused");
+        assert!(err.to_string().contains(needle), "{table}: {err}");
+    }
+}

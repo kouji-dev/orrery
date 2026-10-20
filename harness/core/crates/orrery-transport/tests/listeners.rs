@@ -36,6 +36,7 @@ fn a_turn() -> Vec<Event> {
                 id: sid(1),
                 value: Surface {
                     id: Some(sid(1)),
+                    requester: None,
                     status: None,
                     kind: SurfaceKind::Markdown {
                         value: String::new(),
@@ -659,4 +660,193 @@ async fn http_events_since_is_contiguous() {
         "since=2 means 3 onwards"
     );
     server.shutdown();
+}
+
+/// Who sent each request, and who left (decision 0058).
+#[derive(Default)]
+struct Who {
+    from: Mutex<Vec<orrery_proto::Sender>>,
+    left: Mutex<Vec<orrery_proto::ConnId>>,
+}
+
+impl ControlHandler for Who {
+    fn control(&self, _: Request) -> Result<serde_json::Value, TransportError> {
+        unreachable!("every listener says who sent it")
+    }
+
+    fn control_from(
+        &self,
+        sender: &orrery_proto::Sender,
+        request: Request,
+    ) -> Result<serde_json::Value, TransportError> {
+        self.from.lock().expect("from").push(sender.clone());
+        if matches!(request, Request::Intent { .. }) {
+            return Err(TransportError::denied("not_requester", "tui-a is choosing"));
+        }
+        Ok(serde_json::Value::Null)
+    }
+
+    fn detached(&self, sender: &orrery_proto::Sender) {
+        self.left.lock().expect("left").push(sender.conn);
+    }
+}
+
+/// `GET /events` names its connection in `x-orrery-conn`; a `POST /control`
+/// naming it is from that client (what it declared it draws, the grants it
+/// holds), one naming nothing is anonymous; a coded refusal is a `403` with
+/// `x-orrery-code`; and the subscription closing is the client leaving.
+#[tokio::test]
+async fn http_control_knows_who_sent_it() {
+    let who = Arc::new(Who::default());
+    let addr: SocketAddr = "127.0.0.1:0".parse().expect("loopback");
+    let server = http::serve(
+        addr,
+        Hub::new("sess-1"),
+        Arc::clone(&who) as Arc<dyn ControlHandler>,
+        HttpConfig {
+            tick: Duration::ZERO,
+            ..HttpConfig::default()
+        },
+    )
+    .await
+    .expect("bind");
+    let client = http_client();
+    let events = client
+        .get(format!(
+            "{}/events?client=ink&draws=consent,input",
+            server.base_url()
+        ))
+        .send()
+        .await
+        .expect("get /events");
+    let conn: u64 = events
+        .headers()
+        .get(http::CONN_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse().ok())
+        .expect("x-orrery-conn");
+    let cancel = Request::TurnCancel {
+        id: orrery_proto::ReqId::new(),
+        session: a_session(),
+        turn: turn(),
+    };
+    let named = client
+        .post(format!("{}/control", server.base_url()))
+        .header(http::CONN_HEADER, conn.to_string())
+        .json(&cancel)
+        .send()
+        .await
+        .expect("post");
+    assert_eq!(named.status(), 200);
+    let anonymous = client
+        .post(format!("{}/control", server.base_url()))
+        .json(&cancel)
+        .send()
+        .await
+        .expect("post");
+    assert_eq!(anonymous.status(), 200);
+    let refused = client
+        .post(format!("{}/control", server.base_url()))
+        .header(http::CONN_HEADER, conn.to_string())
+        .json(&Request::Intent {
+            id: orrery_proto::ReqId::new(),
+            session: a_session(),
+            surface: sid(1),
+            value: serde_json::Value::Null,
+        })
+        .send()
+        .await
+        .expect("post");
+    assert_eq!(refused.status(), 403);
+    assert_eq!(
+        refused
+            .headers()
+            .get(http::CODE_HEADER)
+            .and_then(|v| v.to_str().ok()),
+        Some("not_requester")
+    );
+
+    let from = who.from.lock().expect("from").clone();
+    assert_eq!(from[0].conn, orrery_proto::ConnId(conn));
+    assert_eq!(from[0].client.as_deref(), Some("ink"));
+    assert_eq!(from[0].draws, vec!["consent".to_owned(), "input".to_owned()]);
+    assert!(from[0].may_answer_consent().is_ok(), "{:?}", from[0]);
+    assert_eq!(from[1], orrery_proto::Sender::anonymous());
+
+    drop(events);
+    let started = std::time::Instant::now();
+    while who.left.lock().expect("left").is_empty() {
+        assert!(started.elapsed() < Duration::from_secs(10), "never left");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(*who.left.lock().expect("left"), vec![orrery_proto::ConnId(conn)]);
+    server.shutdown();
+}
+
+/// A pipe client is told its number at the handshake, and every request on
+/// it is from that number; hanging up is leaving.
+#[tokio::test]
+async fn pipe_requests_carry_their_connection() {
+    let who = Arc::new(Who::default());
+    let name = unique_name("who");
+    let server = pipe::serve(
+        &name,
+        Hub::new("sess-1"),
+        Duration::ZERO,
+        ArcHandler(Arc::clone(&who)),
+    )
+    .expect("serve");
+    let mut client = pipe::connect(
+        &name,
+        Hello {
+            client: Some("tui".into()),
+            ..Hello::default()
+        },
+    )
+    .await
+    .expect("connect");
+    let conn = client.ack().conn.expect("a number");
+    client
+        .send(&Request::TurnCancel {
+            id: orrery_proto::ReqId::new(),
+            session: a_session(),
+            turn: turn(),
+        })
+        .await
+        .expect("send");
+    let started = std::time::Instant::now();
+    while who.from.lock().expect("from").is_empty() {
+        assert!(started.elapsed() < Duration::from_secs(10), "never asked");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let from = who.from.lock().expect("from")[0].clone();
+    assert_eq!(from.conn, conn);
+    assert!(from.may_answer_consent().is_err(), "declared nothing: {from:?}");
+    drop(client);
+    while who.left.lock().expect("left").is_empty() {
+        assert!(started.elapsed() < Duration::from_secs(10), "never left");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    server.shutdown();
+}
+
+/// `pipe::serve` takes a handler by value.
+struct ArcHandler(Arc<Who>);
+
+impl ControlHandler for ArcHandler {
+    fn control(&self, request: Request) -> Result<serde_json::Value, TransportError> {
+        self.0.control(request)
+    }
+
+    fn control_from(
+        &self,
+        sender: &orrery_proto::Sender,
+        request: Request,
+    ) -> Result<serde_json::Value, TransportError> {
+        self.0.control_from(sender, request)
+    }
+
+    fn detached(&self, sender: &orrery_proto::Sender) {
+        self.0.detached(sender);
+    }
 }

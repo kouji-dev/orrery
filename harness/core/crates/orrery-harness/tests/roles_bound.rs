@@ -28,7 +28,11 @@ fn a_declared_agent_is_clamped_to_its_declaration() {
     let bound = steps.scope_for("reviewer");
     assert_eq!(bound.tools, vec!["builtin.read".to_owned()]);
     assert!(
-        bound.grant.capabilities.iter().all(|c| c.aspect == Aspect::Read),
+        bound
+            .grant
+            .capabilities
+            .iter()
+            .all(|c| c.aspect == Aspect::Read),
         "only what it asked for, out of what the parent had: {:?}",
         bound.grant
     );

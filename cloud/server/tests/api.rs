@@ -1243,6 +1243,72 @@ async fn config_merge_produces_valid_toml() {
     assert!(t["providers"].get("ollama").is_none());
 }
 
+/// Platform decision 0017: `profile`, `mcp_servers` and `skills` sync both
+/// ways; a profile's `env` only as `$VAR` or a vault key.
+#[tokio::test]
+async fn profiles_mcp_servers_and_skills_sync_and_a_literal_env_is_refused() {
+    let app = TestApp::new();
+    let web = sign_in(&app, "ada@example.com").await;
+    let (node, _machine_id, _) = pair_node(&app, &web, "build-box").await;
+    let put = |key: &str, value: Value, secret: Option<bool>| {
+        let body = match secret {
+            Some(s) => json!({ "key": key, "value": value, "secret": s }),
+            None => json!({ "key": key, "value": value }),
+        };
+        call(&app, Method::PUT, "/api/v1/config", Some(&web), Some(body))
+    };
+    for (k, v) in [
+        ("profile.work.extensions", json!(["git", "mcp.jira"])),
+        ("profile.work.env.GITHUB_TOKEN", json!("$GITHUB_TOKEN")),
+        ("mcp_servers.jira.command", json!("jira-mcp")),
+        ("skills.paths", json!(["~/skills"])),
+    ] {
+        let r = put(k, v, None).await;
+        assert_eq!(r.status, StatusCode::OK, "{k}: {}", r.text);
+    }
+    let r = put("profile.work.env.REGION", json!("eu"), Some(false)).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.text);
+    assert_eq!(r.body["error"], "literal_env");
+    assert!(
+        r.text.contains("use `$VAR` or a key in the vault"),
+        "{}",
+        r.text
+    );
+    let r = put(
+        "profile.work.env",
+        json!({ "A": "$A", "B": "literal" }),
+        Some(false),
+    )
+    .await;
+    assert_eq!(r.body["error"], "literal_env", "{}", r.text);
+    // A value sealed in the vault is a key in the vault.
+    let r = put("profile.work.env.API", json!("sk-sealed"), Some(true)).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.text);
+
+    let r = get(&app, "/api/v1/node/config", Some(&node)).await;
+    let t: toml::Table = toml::from_str(&r.text).unwrap_or_else(|e| {
+        panic!(
+            "{e}
+{}",
+            r.text
+        )
+    });
+    assert_eq!(
+        t["profile"]["work"]["env"]["GITHUB_TOKEN"].as_str(),
+        Some("$GITHUB_TOKEN")
+    );
+    assert_eq!(
+        t["profile"]["work"]["extensions"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(
+        t["mcp_servers"]["jira"]["command"].as_str(),
+        Some("jira-mcp")
+    );
+    assert!(t["skills"]["paths"].is_array());
+    assert!(t["profile"]["work"]["env"].get("REGION").is_none());
+}
+
 // ---------------------------------------------------------------- presence
 
 #[tokio::test]
@@ -1353,6 +1419,18 @@ async fn presence_transitions() {
     .await;
     assert_eq!(r.body["scope"], "node");
     assert_eq!(r.body["machine_id"], machine_id.as_str());
+    assert!(r.body["user_id"].is_null(), "a node is no person");
+    let r = post(
+        &app,
+        "/api/v1/relay/verify",
+        Some("relay-secret"),
+        json!({ "token": web.clone() }),
+    )
+    .await;
+    assert_eq!(
+        r.body["user_id"], r.body["account_id"],
+        "the relay stamps `user` from this"
+    );
 
     // Removing a machine revokes its node token.
     let r = call(
@@ -1705,8 +1783,7 @@ async fn instance_creation_refused_while_the_account_is_closing() {
         })
         .await
         .unwrap();
-    orrery_cloud::routes::instances::provision(app.state.clone(), "i-2".into(), "ocj_x".into())
-        .await;
+    orrery_cloud::routes::instances::provision(app.state.clone(), "i-2".into()).await;
     assert!(app.provider.created.lock().unwrap().is_empty());
     let (state, failure): (String, String) = app
         .state
@@ -2388,6 +2465,7 @@ async fn body_limit_413_names_the_setting_and_routes_have_their_own() {
         max_body: 64,
         max_config_body: 4096,
         max_logs_body: 128,
+        max_session_body: 256,
         ..WebLimits::default()
     });
     let big = json!({ "email": "x".repeat(200) });
@@ -2429,6 +2507,23 @@ async fn body_limit_413_names_the_setting_and_routes_have_their_own() {
     )
     .await;
     assert_too_large(&r, 128, "CLOUD_MAX_LOGS_BODY");
+    // ...and a session push its own (a turn's inline attachments, G33).
+    let r = post(
+        &app,
+        "/api/v1/node/sessions/s1/entries",
+        Some("ocn_nobody"),
+        json!({ "entries": "x".repeat(200) }),
+    )
+    .await;
+    assert_ne!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{}", r.text);
+    let r = post(
+        &app,
+        "/api/v1/node/sessions/s1/entries",
+        Some("ocn_nobody"),
+        json!({ "entries": "x".repeat(400) }),
+    )
+    .await;
+    assert_too_large(&r, 256, "CLOUD_MAX_SESSION_BODY");
 
     // Under the limit, the route answers as before.
     let r = post(
@@ -2780,7 +2875,8 @@ async fn account_close_destroys_instances_billing_tokens_and_rows() {
     assert_eq!(d["subscriptions_cancelled"], 1);
     assert_eq!(d["machines"], 2);
     assert_eq!(d["sessions"], 1);
-    assert_eq!(d["config_keys"], 1);
+    // The key and the `providers.default` the first provider sets (decision 0012 §6).
+    assert_eq!(d["config_keys"], 2);
     assert_eq!(d["vault_keys"], 1);
     assert_eq!(d["push_subscriptions"], 1);
     assert!(d["tokens"].as_i64().unwrap() >= 4, "{d}");
@@ -3094,7 +3190,7 @@ async fn node_auth_keeps_one_token_per_machine_and_legacy_once() {
         .call(move |c| {
             Ok(c.query_row(
                 "SELECT COUNT(*) FROM tokens WHERE scope = 'node' AND machine_id = ?1 AND revoked_at IS NULL",
-                [mid],
+                [&mid],
                 |r| r.get(0),
             )?)
         })
@@ -3133,6 +3229,10 @@ async fn node_auth_keeps_one_token_per_machine_and_legacy_once() {
 #[tokio::test]
 async fn node_auth_migration_revokes_duplicate_node_tokens() {
     let app = TestApp::new();
+    if app.state.db.is_postgres() {
+        // It replays SQLite's 0004 itself; Postgres runs its own copy at open.
+        return;
+    }
     let web = sign_in(&app, "dups@example.com").await;
     let (paired, machine_id, _) = pair_node(&app, &web, "box").await;
     let mid = machine_id.clone();
@@ -3166,7 +3266,7 @@ async fn node_auth_migration_revokes_duplicate_node_tokens() {
         .call(move |c| {
             Ok(c.query_row(
                 "SELECT COUNT(*) FROM tokens WHERE scope = 'node' AND machine_id = ?1 AND revoked_at IS NULL",
-                [mid],
+                [&mid],
                 |r| r.get(0),
             )?)
         })

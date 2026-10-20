@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use orrery_harness::Harness;
-use orrery_proto::{InputSource, Request, SendResult, SendTarget, TurnId, UserInput};
+use orrery_proto::{InputSource, Request, SendResult, SendTarget, Sender, TurnId, UserInput};
 use orrery_transport::listener::ControlHandler;
 use orrery_transport::{Hub, TransportError};
 use tokio_util::sync::CancellationToken;
@@ -152,8 +152,15 @@ impl KernelControl {
         self.flows.as_ref()
     }
 
-    /// Run a command. Refused in words when this session has no flows.
+    /// Run a command, as the in-process client. Refused in words when this
+    /// session has no flows.
     pub fn command(&self, name: &str, args: Option<serde_json::Value>) {
+        self.command_from(&Sender::local(), name, args);
+    }
+
+    /// Run a command `sender` sent: a flow it starts asks `sender` alone
+    /// (decision 0058 §5).
+    pub fn command_from(&self, sender: &Sender, name: &str, args: Option<serde_json::Value>) {
         // `/tasks` on a screen is host chrome, not a run (decision 0027): it
         // opens, closes and stops rows while a turn works. Down a pipe it is
         // `tasks.list`'s command like any other, and prints.
@@ -164,7 +171,7 @@ impl KernelControl {
             return;
         }
         match &self.flows {
-            Some(flows) => flows.command(name, args),
+            Some(flows) => flows.command_from(name, args, Some(sender.requester())),
             None => {
                 let turn = TurnId::new();
                 self.publisher.turn_started(turn);
@@ -223,27 +230,61 @@ impl KernelControl {
         gone.map(orrery_ext_api::offer::Disposer::dispose).is_some()
     }
 
-    /// An answer to a surface. False when nothing was waiting for it.
+    /// An answer to a surface, from the in-process client. False when
+    /// nothing was waiting for it, or it was somebody else's question.
     pub fn intent(&self, surface: &str, value: serde_json::Value) -> bool {
-        let (Some(flows), Ok(surface)) = (&self.flows, surface.parse()) else {
-            return false;
-        };
-        flows.intent(surface, value)
+        self.intent_from(&Sender::local(), surface, value)
+            .unwrap_or(false)
     }
 
-    /// An action on a node of the UI document. False when nothing was
-    /// waiting on it.
+    /// An answer to a surface from `sender`. `Ok(false)` when nothing was
+    /// waiting for it.
+    ///
+    /// # Errors
+    ///
+    /// The sentence [`crate::flows::NOT_REQUESTER`] goes with: the question
+    /// is another connection's (decision 0058 §5).
+    pub fn intent_from(
+        &self,
+        sender: &Sender,
+        surface: &str,
+        value: serde_json::Value,
+    ) -> Result<bool, String> {
+        let (Some(flows), Ok(surface)) = (&self.flows, surface.parse()) else {
+            return Ok(false);
+        };
+        flows.intent_from(surface, value, sender)
+    }
+
+    /// An action on a node of the UI document, from the in-process client.
+    /// False when nothing was waiting on it.
     pub fn ui_intent(&self, node: &str, action: &str, value: serde_json::Value) -> bool {
+        self.ui_intent_from(&Sender::local(), node, action, value)
+            .unwrap_or(false)
+    }
+
+    /// [`Self::ui_intent`] from `sender`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::intent_from`].
+    pub fn ui_intent_from(
+        &self,
+        sender: &Sender,
+        node: &str,
+        action: &str,
+        value: serde_json::Value,
+    ) -> Result<bool, String> {
         // The `/tasks` list (decision 0027): `stop` a row, or `close` it;
         // `open` from the indicator and `view.switch` from a row (decision
         // 0031 §3). The switch is on the list's node, one intent.
         if node == crate::session::TASKS && action == "view.switch" {
             let Some(target) = crate::session::ViewTarget::of(&value).and_then(|t| self.view_of(t))
             else {
-                return false;
+                return Ok(false);
             };
             self.publisher.view_switch(&target);
-            return true;
+            return Ok(true);
         }
         if node == crate::session::TASKS {
             let id = value
@@ -253,14 +294,15 @@ impl KernelControl {
                 ("stop", Some(id)) => TasksAction::Stop(id.to_owned()),
                 ("close", _) => TasksAction::Close,
                 ("open", _) => TasksAction::Open,
-                _ => return false,
+                _ => return Ok(false),
             };
             self.tasks(action);
-            return true;
+            return Ok(true);
         }
-        self.flows
-            .as_ref()
-            .is_some_and(|flows| flows.ui_intent(node, action, value))
+        match &self.flows {
+            Some(flows) => flows.ui_intent_from(node, action, value, sender),
+            None => Ok(false),
+        }
     }
 
     /// What a `view.switch` names, as a view there is (decision 0031 §4):
@@ -434,7 +476,13 @@ impl KernelControl {
     /// the client that asked is still being written to; blocking here would
     /// stall the very connection that is meant to be watching.
     pub fn submit(&self, prompt: String) -> TurnId {
-        self.send_input(UserInput::text(prompt), SendTarget::Steer).0
+        self.send_input(UserInput::text(prompt), SendTarget::Steer)
+            .0
+    }
+
+    /// [`Self::send_input_from`] as the in-process client.
+    pub fn send_input(&self, input: UserInput, target: SendTarget) -> (TurnId, SendResult) {
+        self.send_input_from(&Sender::local(), input, target)
     }
 
     /// Send input to the session's run: it joins the run in flight at
@@ -442,8 +490,14 @@ impl KernelControl {
     /// the run's id and what happened.
     ///
     /// **Never waits for the run**, for the same reason as [`Self::submit`].
-    /// The input can carry files a person attached (decision 0050).
-    pub fn send_input(&self, input: UserInput, target: SendTarget) -> (TurnId, SendResult) {
+    /// The input can carry files a person attached (decision 0050). A
+    /// command typed as a message is `sender`'s command.
+    pub fn send_input_from(
+        &self,
+        sender: &Sender,
+        input: UserInput,
+        target: SendTarget,
+    ) -> (TurnId, SendResult) {
         let prompt = input.text.clone();
         // In an agent's view, typing steers that agent (decision 0031 §4):
         // a message into its inbox, as the person. A process's log is
@@ -477,7 +531,7 @@ impl KernelControl {
         if input.parts.is_empty()
             && let Some((name, arg)) = self.flows.as_ref().and_then(|f| f.typed_command(&prompt))
         {
-            self.command(&name, arg.map(serde_json::Value::String));
+            self.command_from(sender, &name, arg.map(serde_json::Value::String));
             return (TurnId::default(), SendResult::Started);
         }
         let joined = *self.current.lock().expect("current run");
@@ -619,6 +673,7 @@ impl KernelControl {
         let turns = self.turns.clone();
         let running = Arc::clone(&self.running);
         let current = Arc::clone(&self.current);
+        let flows = self.flows.clone();
         *current.lock().expect("current run") = Some(turn);
         turns.fetch_add(1, Ordering::SeqCst);
         self.handle.spawn(async move {
@@ -626,6 +681,11 @@ impl KernelControl {
                 text: prompt,
                 ..input
             };
+            // An extension installed or removed by another process since the
+            // last turn reaches this one (decision 0060 §5).
+            if let Some(flows) = &flows {
+                flows.pick_up_tools().await;
+            }
             let _ = Session::submit_led(harness, publisher, turn, input, cancel, lead).await;
             turns.fetch_sub(1, Ordering::SeqCst);
             running.lock().expect("running turns").remove(&turn);
@@ -640,16 +700,61 @@ impl KernelControl {
 
 impl ControlHandler for KernelControl {
     fn control(&self, request: Request) -> Result<serde_json::Value, TransportError> {
+        self.control_from(&Sender::local(), request)
+    }
+
+    fn detached(&self, sender: &Sender) {
+        if let Some(flows) = &self.flows {
+            flows.detached(sender.conn);
+        }
+    }
+
+    fn control_from(
+        &self,
+        sender: &Sender,
+        request: Request,
+    ) -> Result<serde_json::Value, TransportError> {
+        // Moving to another machine (platform decision 0014): what would start
+        // work here is refused, so the move never leaves a fork behind.
+        // Cancelling a turn, answering a question and attaching still work.
+        #[cfg(feature = "cloud")]
+        if matches!(
+            request,
+            Request::TurnSubmit { .. }
+                | Request::RunSend { .. }
+                | Request::Command { .. }
+                | Request::SessionHandoff { .. }
+        ) && let Some(why) = crate::cmd::handoff::moving(&self.hub)
+        {
+            self.publisher.view_note(&why);
+            return Err(TransportError::denied(crate::cmd::handoff::MOVING, why));
+        }
         match request {
             Request::TurnSubmit { input, .. } => {
-                let turn = self.send_input(input, SendTarget::Steer).0;
+                let turn = self.send_input_from(sender, input, SendTarget::Steer).0;
                 Ok(serde_json::json!({ "turn": turn.to_string() }))
             }
             Request::RunSend { input, target, .. } => {
-                let (turn, result) = self.send_input(input, target);
+                let (turn, result) = self.send_input_from(sender, input, target);
                 Ok(serde_json::json!({ "turn": turn.to_string(), "result": result }))
             }
             Request::TurnCancel { turn, .. } => {
+                // No kernel turn by that id stops the flow (`cancel_run`); a flow
+                // asking another screen is that screen's to close (decision 0058 §5).
+                let kernel_turn = self
+                    .running
+                    .lock()
+                    .expect("running turns")
+                    .contains_key(&turn)
+                    || self.closing.lock().expect("closing").contains_key(&turn);
+                if !kernel_turn
+                    && let Some(flows) = &self.flows
+                    && flows.busy()
+                {
+                    flows
+                        .held_by_other(sender)
+                        .map_err(|why| TransportError::denied(crate::flows::NOT_REQUESTER, why))?;
+                }
                 self.cancel_run(turn);
                 Ok(serde_json::Value::Null)
             }
@@ -672,23 +777,92 @@ impl ControlHandler for KernelControl {
                     "replayed": frames.len(),
                 }))
             }
+            // Answered only by a client that draws consent and holds the
+            // grant (decisions 0041 §2, 0058 §4); the prompt stays open for
+            // the others.
             Request::ConsentAnswer { prompt, answer, .. } => {
+                sender
+                    .may_answer_consent()
+                    .map_err(|why| TransportError::denied(CONSENT_NOT_GRANTED, why))?;
                 Ok(serde_json::json!({ "accepted": self.hub.answer(prompt, answer) }))
             }
-            Request::Intent { surface, value, .. } => Ok(serde_json::json!({
-                "accepted": self.intent(&surface.to_string(), value)
-            })),
+            Request::Intent { surface, value, .. } => {
+                let accepted = self
+                    .intent_from(sender, &surface.to_string(), value)
+                    .map_err(|why| TransportError::denied(crate::flows::NOT_REQUESTER, why))?;
+                Ok(serde_json::json!({ "accepted": accepted }))
+            }
             Request::UiIntent {
                 node,
                 action,
                 value,
                 ..
-            } => Ok(serde_json::json!({
-                "accepted": self.ui_intent(node.as_str(), &action.0, value)
-            })),
+            } => {
+                let accepted = self
+                    .ui_intent_from(sender, node.as_str(), &action.0, value)
+                    .map_err(|why| TransportError::denied(crate::flows::NOT_REQUESTER, why))?;
+                Ok(serde_json::json!({ "accepted": accepted }))
+            }
             Request::Command { name, args, .. } => {
-                self.command(&name, args);
+                if name.trim_start_matches('/') == "handoff" {
+                    may_hand_off(sender)?;
+                }
+                self.command_from(sender, &name, args);
                 Ok(serde_json::Value::Null)
+            }
+            // A move to another machine (platform decision 0014 §8): the
+            // `/handoff` flow, at a turn boundary the requester chose.
+            Request::SessionHandoff {
+                to,
+                untracked,
+                turn,
+                ..
+            } => {
+                may_hand_off(sender)?;
+                let arg = match untracked.as_deref() {
+                    Some(u @ ("include" | "skip")) => format!("{to} {u}"),
+                    Some(other) => {
+                        return Err(TransportError::denied(
+                            "bad_untracked",
+                            format!("`untracked` is `include` or `skip`, not `{other}`"),
+                        ));
+                    }
+                    None => to,
+                };
+                let args = Some(serde_json::json!({ "arg": arg }));
+                if self.turns.load(Ordering::SeqCst) == 0 {
+                    self.command_from(sender, "handoff", args);
+                    return Ok(serde_json::json!({ "started": true }));
+                }
+                match turn.as_deref() {
+                    Some("cancel") => {
+                        let current = *self.current.lock().expect("current run");
+                        if let Some(run) = current {
+                            self.cancel_run(run);
+                        }
+                    }
+                    Some("wait") => {}
+                    _ => {
+                        return Err(TransportError::denied(
+                            TURN_RUNNING,
+                            "a turn is running: wait for it (`turn: \"wait\"`) or cancel it (`turn: \"cancel\"`), and the move starts at the turn boundary",
+                        ));
+                    }
+                }
+                let (turns, flows, requester) = (
+                    Arc::clone(&self.turns),
+                    self.flows.clone(),
+                    sender.requester(),
+                );
+                self.handle.spawn(async move {
+                    while turns.load(Ordering::SeqCst) > 0 {
+                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                    }
+                    if let Some(flows) = flows {
+                        flows.command_from("handoff", args, Some(requester));
+                    }
+                });
+                Ok(serde_json::json!({ "started": false, "after": "turn" }))
             }
             // `query` is real vocabulary with no implementation in this build.
             // It is refused by name rather than silently accepted, so a client
@@ -700,6 +874,32 @@ impl ControlHandler for KernelControl {
         }
     }
 }
+
+/// The code `session.handoff` is refused with while a turn runs and the
+/// request said neither `wait` nor `cancel`.
+pub const TURN_RUNNING: &str = "turn_running";
+
+/// The code a move is refused with from a client without the `handoff` grant.
+pub const HANDOFF_NOT_GRANTED: &str = "handoff_not_granted";
+
+/// Only a client holding the `handoff` grant moves a session (platform
+/// decision 0014 §6); the in-process screen is the person at this machine.
+fn may_hand_off(sender: &Sender) -> Result<(), TransportError> {
+    if sender.conn == orrery_proto::ConnId::LOCAL || sender.grants.iter().any(|g| g == "handoff") {
+        return Ok(());
+    }
+    Err(TransportError::denied(
+        HANDOFF_NOT_GRANTED,
+        format!(
+            "{} does not hold the `handoff` grant: moving a session needs it (`[grants] client`, not refused by a managed layer)",
+            sender.client.as_deref().unwrap_or("this client")
+        ),
+    ))
+}
+
+/// The code a `consent.answer` is refused with when its sender does not draw
+/// `consent` or lacks the grant (decision 0058 §4).
+pub const CONSENT_NOT_GRANTED: &str = "consent_not_granted";
 
 /// What a `/tasks` command asks of the list on screen.
 #[derive(Debug, PartialEq)]
@@ -765,8 +965,12 @@ fn echo_line(input: &UserInput) -> String {
     if names.is_empty() {
         return input.text.clone();
     }
-    format!("{}
-⎿ attached {}", input.text, names.join(" · "))
+    format!(
+        "{}
+⎿ attached {}",
+        input.text,
+        names.join(" · ")
+    )
 }
 
 #[cfg(test)]
@@ -806,4 +1010,3 @@ mod tests {
         assert_eq!(TasksAction::of("model", None), None);
     }
 }
-

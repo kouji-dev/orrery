@@ -32,9 +32,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use crossterm::ExecutableCommand;
 use crossterm::cursor::{SetCursorStyle, Show};
+// Only the console API path forwards to crossterm's own mouse capture.
+#[cfg(windows)]
+use crossterm::event::EnableMouseCapture;
 use crossterm::event::{
     DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste,
-    EnableFocusChange, EnableMouseCapture,
+    EnableFocusChange,
 };
 use crossterm::terminal::{Clear, ClearType, EnterAlternateScreen, LeaveAlternateScreen};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};

@@ -78,6 +78,21 @@ pub enum StreamMsg {
     End { error: Option<String> },
 }
 
+/// What [`harness_events`] answers: the stream's id, and the node's
+/// connection id for it (`x-orrery-conn`, harness decision 0058), which
+/// [`harness_control`] sends back so a `POST /control` counts as this
+/// subscription. `None` from a node too old to say.
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct EventsOpened {
+    pub id: u32,
+    pub conn: Option<u64>,
+}
+
+/// The connection a `GET /events` reply names (`x-orrery-conn`), when it is a number.
+fn conn_of(headers: &reqwest::header::HeaderMap) -> Option<u64> {
+    headers.get("x-orrery-conn")?.to_str().ok()?.trim().parse().ok()
+}
+
 /// The home the harness resolves `~/.orrery` from: `ORRERY_HARNESS_HOME`
 /// (the dev ADE's isolated home) when set, else `HOME`, then `USERPROFILE`.
 fn harness_home() -> Option<PathBuf> {
@@ -145,8 +160,24 @@ async fn control(
     token: Option<&str>,
     body: &serde_json::Value,
 ) -> Result<serde_json::Value, String> {
+    control_as(base, token, None, body).await
+}
+
+/// `POST /control` as the subscription `conn` names (harness decision 0058):
+/// without it the node takes the request from an anonymous sender, which may
+/// not answer consent or another connection's question.
+async fn control_as(
+    base: &str,
+    token: Option<&str>,
+    conn: Option<u64>,
+    body: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
     let base = loopback_base(base)?;
-    let resp = with_token(client()?.post(format!("{base}/control")), token)
+    let mut req = with_token(client()?.post(format!("{base}/control")), token);
+    if let Some(c) = conn {
+        req = req.header("x-orrery-conn", c.to_string());
+    }
+    let resp = req
         .timeout(Duration::from_secs(30))
         .header("content-type", "application/json")
         .body(body.to_string())
@@ -366,14 +397,16 @@ pub async fn harness_node_status() -> Result<Option<NodeEndpoint>, String> {
     }
 }
 
-/// `POST /control` on the local node.
+/// `POST /control` on the local node; `conn` is the events stream's
+/// connection ([`EventsOpened`]) when the request belongs to it.
 #[tauri::command]
 pub async fn harness_control(
     base: String,
     token: Option<String>,
+    conn: Option<u64>,
     body: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
-    control(&base, token.as_deref(), &body).await
+    control_as(&base, token.as_deref(), conn, &body).await
 }
 
 type Streams = Mutex<HashMap<u32, tauri::async_runtime::JoinHandle<()>>>;
@@ -407,14 +440,15 @@ pub fn drain_sse(buffer: &mut String) -> Vec<String> {
 
 /// `GET /events?<query>` on the local node. Resolves once the node has
 /// accepted (a refusal comes back as the error, in the node's words) with the
-/// stream's id; frames then arrive on `on_frame`, and an `end` message closes it.
+/// stream's id and connection ([`EventsOpened`]); frames then arrive on
+/// `on_frame`, and an `end` message closes it.
 #[tauri::command]
 pub async fn harness_events(
     base: String,
     token: Option<String>,
     query: String,
     on_frame: Channel<StreamMsg>,
-) -> Result<u32, String> {
+) -> Result<EventsOpened, String> {
     let base = loopback_base(&base)?;
     let query = query.trim_start_matches('?');
     let url = if query.is_empty() {
@@ -434,6 +468,7 @@ pub async fn harness_events(
             .trim()
             .to_owned());
     }
+    let conn = conn_of(resp.headers());
     let id = NEXT_STREAM.fetch_add(1, Ordering::Relaxed);
     let task = tauri::async_runtime::spawn(async move {
         let mut resp = resp;
@@ -468,7 +503,7 @@ pub async fn harness_events(
     if let Ok(mut map) = streams().lock() {
         map.insert(id, task);
     }
-    Ok(id)
+    Ok(EventsOpened { id, conn })
 }
 
 /// Close a stream [`harness_events`] opened. Closing an unknown id is a no-op.
@@ -681,6 +716,16 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_events_reply_names_the_connection() {
+        let mut h = reqwest::header::HeaderMap::new();
+        assert_eq!(conn_of(&h), None, "a node too old to say");
+        h.insert("x-orrery-conn", "7".parse().unwrap());
+        assert_eq!(conn_of(&h), Some(7));
+        h.insert("x-orrery-conn", "seven".parse().unwrap());
+        assert_eq!(conn_of(&h), None);
+    }
 
     #[test]
     fn loopback_only() {

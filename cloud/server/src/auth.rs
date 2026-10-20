@@ -23,11 +23,12 @@
 //! An expired token is refused with `401 token_expired` and a message that
 //! says how to sign in again; an unknown or revoked one with `401 unauthorized`.
 
+use crate::sql::Connection;
 use axum::async_trait;
 use axum::extract::FromRequestParts;
 use axum::http::header;
 use axum::http::request::Parts;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 
 use crate::crypto::{new_token, sha256_hex};
 use crate::error::{ApiError, ApiResult};

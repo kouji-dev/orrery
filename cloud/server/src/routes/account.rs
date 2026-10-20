@@ -383,7 +383,7 @@ enum Link {
 }
 
 fn magic_lookup(
-    c: &rusqlite::Connection,
+    c: &crate::sql::Connection,
     now: i64,
     hash: &str,
     browser: Option<&str>,
@@ -617,7 +617,7 @@ pub async fn me(State(state): State<AppState>, User(p): User) -> ApiResult<Json<
         .call(move |c| {
             Ok(c.query_row(
                 "SELECT id, email, github_login, name, created_at, display_currency FROM accounts WHERE id = ?1",
-                [id],
+                [&id],
                 |r| {
                     Ok(json!({
                         "id": r.get::<_, String>(0)?,
@@ -804,13 +804,17 @@ struct Holdings {
     counts: Value,
 }
 
-fn strings(c: &rusqlite::Connection, sql: &str, account_id: &str) -> rusqlite::Result<Vec<String>> {
+fn strings(
+    c: &crate::sql::Connection,
+    sql: &str,
+    account_id: &str,
+) -> rusqlite::Result<Vec<String>> {
     c.prepare(sql)?
         .query_map([account_id], |r| r.get(0))?
         .collect()
 }
 
-fn holdings(c: &rusqlite::Connection, account_id: &str) -> ApiResult<Holdings> {
+fn holdings(c: &crate::sql::Connection, account_id: &str) -> ApiResult<Holdings> {
     let (email, login): (Option<String>, Option<String>) = c.query_row(
         "SELECT email, github_login FROM accounts WHERE id = ?1",
         [account_id],

@@ -85,6 +85,7 @@ pub fn dispatch(cli: &Cli, session: &str) -> ! {
     let mut renderer = match factory.open(RenderCtx {
         tty: ui::stdout_is_tty(),
         interactive: false,
+        conn: orrery_proto::ConnId::LOCAL,
     }) {
         Ok(renderer) => renderer,
         Err(e) => fail(Exit::Kernel, format!("could not start the renderer: {e}")),
@@ -124,16 +125,74 @@ pub(crate) fn encode_rows(
     encode_turns(profile, rows, true)
 }
 
+/// The name of the frame a kept session's history starts with: what Cloud
+/// said about it (`machine`, `offline_since`, `unsynced`, `read_only`).
+pub(crate) const KEPT_EVENT: &str = "orrery.kept";
+
+/// A session read from Orrery Cloud while its machine is offline (platform
+/// decision 0013 §7): [`KEPT_EVENT`] with `kept`, the screen with `notice` at
+/// the top of the thread and the input off (there is nothing to send to),
+/// then its turns as [`encode_rows`] has them.
+pub(crate) fn encode_kept(
+    session: &str,
+    rows: &[TurnRow],
+    notice: &str,
+    kept: serde_json::Value,
+) -> Result<Vec<Frame>, orrery_transport::ReplayError> {
+    encode_with("kept", rows, true, |hub, publisher| {
+        hub.publish_agui(vec![orrery_agui::AguiEvent::Custom {
+            name: KEPT_EVENT.to_owned(),
+            value: kept,
+        }]);
+        publisher.declare(crate::view::View::new(
+            crate::view::Banner {
+                name: "Orrery".to_owned(),
+                version: env!("CARGO_PKG_VERSION").to_owned(),
+                workspace: String::new(),
+                trusted: true,
+                model: None,
+                harness: None,
+                branch: None,
+                session: Some(session.to_owned()),
+            },
+            Vec::new(),
+        ));
+        publisher.ui_notice(
+            "kept",
+            orrery_proto::Node::new(orrery_proto::NodeKind::Surface {
+                surface: orrery_proto::Surface::new(orrery_proto::SurfaceKind::Markdown {
+                    value: notice.to_owned(),
+                    complete: true,
+                }),
+            }),
+        );
+    })
+}
+
 /// The rows as frames; `people` adds the person's messages.
 fn encode_turns(
     profile: &str,
     rows: &[TurnRow],
     people: bool,
 ) -> Result<Vec<Frame>, orrery_transport::ReplayError> {
+    encode_with(profile, rows, people, |_, _| {})
+}
+
+/// What a kept session's input says: there is nothing to send to.
+const KEPT_INPUT: &str = "read-only: the machine is offline";
+
+/// [`encode_turns`], with `before` publishing first.
+fn encode_with(
+    profile: &str,
+    rows: &[TurnRow],
+    people: bool,
+    before: impl FnOnce(&Hub, &Publisher),
+) -> Result<Vec<Frame>, orrery_transport::ReplayError> {
     // Sized from the rows so the ring cannot swallow the front of a long
     // session: `attach(None)` is an error, not a truncation, if it does.
     let hub = Hub::with_capacity(profile, rows.len().saturating_mul(16).max(1024));
     let publisher = Publisher::new(hub.clone());
+    before(&hub, &publisher);
 
     let mut open: Option<(TurnId, Usage)> = None;
     for row in rows {
@@ -155,6 +214,10 @@ fn encode_turns(
                         })
                         .collect();
                     publisher.user_message_with(row.id, &input.text, &attachments, false);
+                    // A declared screen (a kept session's) draws the prompt from its thread.
+                    if publisher.declared() {
+                        publisher.ui_echo(row.id, &input.text);
+                    }
                 }
                 publisher.turn_started(row.id);
                 open = Some((row.id, Usage::default()));
@@ -204,6 +267,10 @@ fn encode_turns(
     }
     if let Some((turn, usage)) = open.take() {
         publisher.turn_settled(turn, usage);
+    }
+    // A kept session's screen: nothing to send to, after the runs that took the input.
+    if publisher.declared() {
+        publisher.ui_input(orrery_proto::InputMode::Disabled, KEPT_INPUT);
     }
 
     hub.attach(None)

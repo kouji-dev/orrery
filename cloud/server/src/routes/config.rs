@@ -1,16 +1,19 @@
 //! Config sync (decision 0007). What the web app sets is a `config.toml` key
 //! (harness decision 0003): a dotted key under `providers`, `extensions`,
-//! `agents` or `permissions`, in the user layer or one machine's layer.
+//! `agents`, `permissions`, `profile`, `mcp_servers` or `skills`, in the user
+//! layer or one machine's layer; plus `profiles.default` (harness decision
+//! 0061) and `cloud.retention.days` (decision 0013 §9, the account's only).
 //!
 //! Secrets (`apiKey`, `token`, … or `secret: true`) are sealed by the vault.
 //! People only ever see them masked. A node, with its node token, fetches its
 //! merged `config.toml` with secrets decrypted, and every delivery is audited.
 
+use crate::sql::Connection;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -20,7 +23,26 @@ use crate::crypto::{Vault, mask_hint, value_aad};
 use crate::error::{ApiError, ApiResult};
 use crate::new_id;
 
-pub const SECTIONS: &[&str] = &["providers", "extensions", "agents", "permissions", "notify"];
+// The one `cloud.*` key that syncs: a node's own `[cloud]` (its token, the
+// relay) never leaves it.
+use super::sessions::RETENTION_KEY;
+
+/// Platform decision 0017 adds `profile`, `mcp_servers` and `skills`.
+pub const SECTIONS: &[&str] = &[
+    "providers",
+    "extensions",
+    "agents",
+    "permissions",
+    "profile",
+    "mcp_servers",
+    "skills",
+    "notify",
+    "profiles",
+    "cloud",
+];
+/// Account settings: the user layer only, never one machine's.
+const ACCOUNT_ONLY: &[&str] = &["notify", "cloud"];
+
 /// `notify.*` is the control plane's own setting (who gets which push, quiet
 /// hours): kept in the user layer, never delivered to a node.
 pub const CLOUD_ONLY: &[&str] = &["notify"];
@@ -65,7 +87,44 @@ pub fn validate_key(key: &str) -> ApiResult<()> {
             ),
         ));
     }
+    if parts[0] == "cloud" && key != RETENTION_KEY {
+        return Err(ApiError::bad_request(
+            "bad_key",
+            format!("`{key}` cannot be synced: the one `cloud` key is `{RETENTION_KEY}`"),
+        ));
+    }
+    if parts[0] == "profiles" && key != "profiles.default" {
+        return Err(ApiError::bad_request(
+            "bad_key",
+            format!("`{key}` cannot be synced: the one `profiles` key is `profiles.default`"),
+        ));
+    }
     Ok(())
+}
+
+/// `cloud.retention.days` takes whole days; `profiles.default` a profile name.
+fn validate_scalar(key: &str, value: &Value) -> ApiResult<()> {
+    let ok = match key {
+        RETENTION_KEY => value.as_i64().is_some_and(|d| (1..=3650).contains(&d)),
+        "profiles.default" => value.as_str().is_some_and(|s| {
+            !s.is_empty()
+                && s.len() <= 64
+                && s.chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        }),
+        _ => return Ok(()),
+    };
+    if ok {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(
+        "bad_value",
+        if key == RETENTION_KEY {
+            format!("`{key}` takes whole days, 1 to 3650 (remove it to keep sessions)")
+        } else {
+            format!("`{key}` takes a profile name: letters, digits, `-` and `_`")
+        },
+    ))
 }
 
 /// `notify.*` keys have fixed names and types (the web app's toggles).
@@ -115,6 +174,33 @@ fn validate_permission(key: &str, value: &Value) -> ApiResult<()> {
             ),
         )),
     }
+}
+
+/// A profile's `env` syncs only as references (platform decision 0017 §2):
+/// `"$VAR"`, or a value sealed in the vault (`secret`). A literal would turn a
+/// user-layer secret into a shared one.
+fn validate_profile_env(key: &str, value: &Value, secret: bool) -> ApiResult<()> {
+    let parts: Vec<&str> = key.split('.').collect();
+    let values: Vec<&Value> = match parts.as_slice() {
+        ["profile", _, "env", _] => vec![value],
+        ["profile", _, "env"] => value
+            .as_object()
+            .map(|o| o.values().collect())
+            .unwrap_or_else(|| vec![value]),
+        ["profile", _] => match value.get("env") {
+            Some(env) => return validate_profile_env(&format!("{key}.env"), env, secret),
+            None => return Ok(()),
+        },
+        _ => return Ok(()),
+    };
+    let reference = |v: &Value| v.as_str().is_some_and(|s| s.trim().starts_with('$'));
+    if (secret && parts.len() == 4) || values.into_iter().all(reference) {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(
+        "literal_env",
+        format!("`{key}` holds a value: use `$VAR` or a key in the vault"),
+    ))
 }
 
 fn validate_notify(key: &str, value: &Value) -> ApiResult<()> {
@@ -514,6 +600,7 @@ pub(crate) fn put_one(
     validate_key(&b.key)?;
     validate_notify(&b.key, &b.value)?;
     validate_permission(&b.key, &b.value)?;
+    validate_scalar(&b.key, &b.value)?;
     if machine_layer_refuses(layer, &b.key) {
         return Err(ApiError::bad_request(
             "user_layer_only",
@@ -525,6 +612,7 @@ pub(crate) fn put_one(
     }
     let secret =
         !b.key.starts_with("notify.") && b.secret.unwrap_or_else(|| is_secret_name(&b.key));
+    validate_profile_env(&b.key, &b.value, secret)?;
     let as_toml = json_to_toml(&b.value)?;
     if secret && !as_toml.is_str() {
         return Err(ApiError::bad_request(
@@ -579,7 +667,10 @@ pub(crate) fn put_one(
 }
 
 fn machine_layer_refuses(layer: &str, key: &str) -> bool {
-    layer != USER_LAYER && CLOUD_ONLY.iter().any(|s| key.split('.').next() == Some(*s))
+    layer != USER_LAYER
+        && ACCOUNT_ONLY
+            .iter()
+            .any(|s| key.split('.').next() == Some(*s))
 }
 
 /// Tell the nodes a layer reaches to fetch their configuration now (the

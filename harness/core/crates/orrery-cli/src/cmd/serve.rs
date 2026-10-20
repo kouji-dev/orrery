@@ -37,6 +37,86 @@ use crate::style::{self, Report};
 /// which is what a terminal can actually show.
 pub const TICK: Duration = Duration::from_millis(33);
 
+/// What a container's `serve` answers its node's bridge (decision 0064).
+pub struct InnerBridge {
+    /// Its session store.
+    pub db: std::path::PathBuf,
+    /// Its user layer (`~/.orrery`).
+    pub home: std::path::PathBuf,
+    /// The node's extension cache, mounted read-only.
+    pub cache: std::path::PathBuf,
+}
+
+impl orrery_transport::node::BridgeOps for InnerBridge {
+    fn answer(&self, raw: &serde_json::Value) -> Result<serde_json::Value, String> {
+        match raw["t"].as_str().unwrap_or_default() {
+            #[cfg(feature = "cloud")]
+            "bridge.outbox" => {
+                let mut o = orrery_harness::session_store::outbox::Outbox::open(&self.db)
+                    .map_err(|e| format!("{}: {e}", self.db.display()))?;
+                crate::cmd::cloud_sync::apply(&mut o, raw)
+            }
+            "bridge.extensions" => self.extensions(raw),
+            t => Err(format!("this `serve` does not answer `{t}`")),
+        }
+    }
+}
+
+impl InnerBridge {
+    /// The node's extensions moved: link `~/.orrery/extensions` to the
+    /// cache's `<hash>` (none: unlinked) and write the configuration it
+    /// rendered again. The sessions' tools poll reloads them.
+    fn extensions(&self, raw: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let io = |e: std::io::Error| e.to_string();
+        std::fs::create_dir_all(&self.home).map_err(io)?;
+        if let Some(config) = raw["config"].as_str() {
+            let tmp = self.home.join("config.toml.bridge");
+            std::fs::write(&tmp, config).map_err(io)?;
+            std::fs::rename(&tmp, self.home.join(orrery_config::CONFIG_FILE)).map_err(io)?;
+        }
+        let link = self.home.join("extensions");
+        let target = match raw["hash"].as_str() {
+            Some(h)
+                if !h.is_empty() && h.len() <= 64 && h.bytes().all(|b| b.is_ascii_hexdigit()) =>
+            {
+                let at = self.cache.join(h).join("extensions");
+                if !at.is_dir() {
+                    return Err(format!("{} is not in the extension cache", at.display()));
+                }
+                Some(at)
+            }
+            None => None,
+            Some(h) => return Err(format!("`{h}` is not an extension cache hash")),
+        };
+        match std::fs::symlink_metadata(&link) {
+            Ok(m) if m.is_dir() => {
+                return Err(format!(
+                    "{} is a directory, not the cache's link",
+                    link.display()
+                ));
+            }
+            Ok(_) => std::fs::remove_file(&link).map_err(io)?,
+            Err(_) => {}
+        }
+        if let Some(target) = target {
+            link_dir(&target, &link).map_err(io)?;
+        }
+        Ok(serde_json::json!({ "reloading": true }))
+    }
+}
+
+#[cfg(unix)]
+fn link_dir(target: &std::path::Path, link: &std::path::Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(target, link)
+}
+
+// shortcut: a container `serve` is Linux; elsewhere (tests) the link is a
+// file naming the target, which discovery does not follow.
+#[cfg(not(unix))]
+fn link_dir(target: &std::path::Path, link: &std::path::Path) -> std::io::Result<()> {
+    std::fs::write(link, target.display().to_string())
+}
+
 /// Start a kernel with no client attached.
 ///
 /// It holds a sessions table like a node does (platform plan 01): the
@@ -60,6 +140,24 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
         )));
     if let Some(key) = crate::cmd::node::existing_key() {
         table = table.with_auth(Arc::new(key.verifier()));
+    }
+    // A container's `serve`: the node's bridge may forward its clients'
+    // senders (decision 0058 §3). The agent shares the container's user and
+    // could read this, but it already reaches this `serve` on loopback.
+    table = table.with_bridge(std::env::var(orrery_transport::node::BRIDGE_ENV).ok());
+    // Its own requests (decision 0064): the store's outbox, the extensions.
+    // Nothing the agent, as the same user, could not already do to its files.
+    if std::env::var_os(orrery_transport::node::BRIDGE_ENV).is_some()
+        && let Some(home) = orrery_config::layer::user_dir()
+    {
+        table = table.with_bridge_ops(Arc::new(InnerBridge {
+            db: hosting.setup().state_dir.join("sessions.db"),
+            home,
+            cache: std::env::var_os("ORRERY_EXTENSION_CACHE").map_or_else(
+                || crate::cmd::node_sessions::EXTENSION_CACHE_DIR.into(),
+                std::path::PathBuf::from,
+            ),
+        }));
     }
     table.insert(first);
     let table = Arc::new(table);

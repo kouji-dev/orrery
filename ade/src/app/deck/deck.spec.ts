@@ -98,6 +98,8 @@ describe("deck order", () => {
   it("a harness session's status: a waiting prompt outranks a run, the cloud's word fills in", () => {
     expect(harnessStatus({ prompts: 1, running: true, finished: false })).toBe("blocked");
     expect(harnessStatus({ prompts: 0, running: true, finished: false })).toBe("running");
+    // Its machine offline: idle, not the green "done" it last reported (platform decision 0013 §7).
+    expect(harnessStatus({ prompts: 0, running: false, finished: false, cloudState: "done", offline: true })).toBe("idle");
     expect(harnessStatus({ prompts: 0, running: false, finished: true })).toBe("done");
     expect(harnessStatus({ prompts: 0, running: false, finished: false, cloudState: "waiting" })).toBe("waiting");
     expect(harnessStatus({ prompts: 0, running: false, finished: false, needsYou: true })).toBe("blocked");
@@ -634,6 +636,7 @@ describe("Agent mode's rail", () => {
       current: signal(cards[0] ?? null),
       changes: signal<"collapsed" | "column" | "expanded">("collapsed"),
       chatHead: signal(null),
+      chatLive: signal(null),
       totals: () => null,
       select: (id: string) => sel.set(id),
       newSession: () => calls.push("newSession"),

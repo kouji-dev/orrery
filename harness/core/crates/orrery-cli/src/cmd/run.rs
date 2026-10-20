@@ -59,6 +59,7 @@ pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
             .open(RenderCtx {
                 tty: ui::stdout_is_tty(),
                 interactive: false,
+                conn: orrery_proto::ConnId::LOCAL,
             })
             .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start the renderer: {e}")))
     });

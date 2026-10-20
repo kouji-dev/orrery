@@ -781,7 +781,8 @@ async fn workspace_requests_through_the_relay_reach_the_node() {
         .await
         .unwrap_err();
     assert!(
-        matches!(&why, TransportError::Refused(w) if w.contains("git remote add")),
+        // The reply's stable code survives the relay (decision 0051).
+        matches!(&why, TransportError::Denied { code, message } if code == "no_remote" && message.contains("git remote add")),
         "{why:?}"
     );
 }

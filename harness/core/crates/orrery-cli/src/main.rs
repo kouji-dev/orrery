@@ -22,6 +22,8 @@
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
+// The node's reporting to Cloud is only called from the `cloud` feature's code.
+#![cfg_attr(not(feature = "cloud"), allow(dead_code))]
 
 mod agent_view;
 mod args;
@@ -108,12 +110,41 @@ fn main() {
             submit.as_deref(),
         ),
         Some(Command::Node { command }) => cmd::node::dispatch(&cli, command),
+        #[cfg(feature = "cloud")]
         Some(Command::Login { relay, cloud, name }) => {
             cmd::cloud::login(&cli, relay, cloud.as_deref(), name.as_deref())
         }
+        #[cfg(feature = "cloud")]
         Some(Command::Logout) => cmd::cloud::logout(),
+        #[cfg(feature = "cloud")]
         Some(Command::Machines) => cmd::cloud::machines(&cli),
+        #[cfg(feature = "cloud")]
         Some(Command::Sessions) => cmd::cloud::sessions(&cli),
+        #[cfg(not(feature = "cloud"))]
+        Some(Command::Login { .. }) => cmd::no_cloud("orrery login"),
+        #[cfg(not(feature = "cloud"))]
+        Some(Command::Logout) => cmd::no_cloud("orrery logout"),
+        #[cfg(not(feature = "cloud"))]
+        Some(Command::Machines) => cmd::no_cloud("orrery machines"),
+        #[cfg(not(feature = "cloud"))]
+        Some(Command::Sessions) => cmd::no_cloud("orrery sessions"),
+        #[cfg(feature = "cloud")]
+        Some(Command::Handoff {
+            session,
+            to,
+            include_untracked,
+            skip_untracked,
+        }) => {
+            use cmd::handoff::Untracked;
+            let untracked = match (*include_untracked, *skip_untracked) {
+                (true, _) => Some(Untracked::Include),
+                (_, true) => Some(Untracked::Skip),
+                _ => None,
+            };
+            cmd::handoff::command(&cli, session, to, untracked)
+        }
+        #[cfg(not(feature = "cloud"))]
+        Some(Command::Handoff { .. }) => cmd::no_cloud("orrery handoff"),
         Some(Command::Replay { session }) => cmd::replay::dispatch(&cli, session),
         Some(Command::Session { command }) => cmd::session::dispatch(&cli, command),
         Some(Command::Install {
@@ -137,6 +168,9 @@ fn main() {
             cmd::install::remove(&cli, name, from.or(user.then_some(args::Layer::User)))
         }
         Some(Command::Registry { command }) => cmd::registry::dispatch(&cli, command),
+        Some(Command::Publish { path, dry_run }) => {
+            cmd::publish::publish(&cli, path.as_deref(), *dry_run)
+        }
         Some(Command::Ext { command }) => cmd::ext::dispatch(&cli, command),
         Some(Command::Permissions { command }) => cmd::permissions::dispatch(&cli, command),
         Some(Command::Config { command }) => cmd::config::dispatch(&cli, command),
@@ -148,6 +182,7 @@ fn main() {
             cmd::providers::dispatch(&cli, command.as_ref())
         }
         Some(Command::Models { command }) => cmd::models::dispatch(&cli, command.as_ref()),
+        Some(Command::Profile { command }) => cmd::profile::dispatch(&cli, command),
         Some(Command::Skills { command }) => cmd::skills::dispatch(&cli, command),
         Some(Command::Workflow { command }) => cmd::workflow::dispatch(&cli, command),
         Some(Command::Eval { command }) => cmd::eval::dispatch(&cli, command),

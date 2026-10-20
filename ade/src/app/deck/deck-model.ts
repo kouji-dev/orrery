@@ -139,8 +139,13 @@ export function rowUsage(s: { costUsd?: number; ctxPct?: number } | undefined): 
   };
 }
 
-/** A harness session's state → the deck's status. A prompt waiting outranks everything. */
-export function harnessStatus(s: { prompts: number; running: boolean; finished: boolean; cloudState?: string; needsYou?: boolean }): AgentStatus {
+/**
+ * A harness session's state → the deck's status. A prompt waiting outranks everything; a session
+ * whose machine is offline is idle whatever it last reported: it is read from Cloud, not live
+ * (platform decision 0013 §7).
+ */
+export function harnessStatus(s: { prompts: number; running: boolean; finished: boolean; cloudState?: string; needsYou?: boolean; offline?: boolean }): AgentStatus {
+  if (s.offline) return "idle";
   if (s.prompts > 0 || s.needsYou) return "blocked";
   if (s.running) return "running";
   switch (s.cloudState) {

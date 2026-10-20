@@ -182,6 +182,7 @@ fn a_question_widget_is_not_a_consent_bar() {
             default: None,
             deadline_ms: None,
         },
+        requester: None,
     });
     let mut buf = Buffer::empty(Rect::new(0, 0, 60, 4));
     widgets::render(&surface, buf.area, &mut buf, &Theme::colour());

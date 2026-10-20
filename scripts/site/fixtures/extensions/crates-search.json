@@ -1,0 +1,11 @@
+{
+  "crates": [
+    {
+      "name": "orrery-ext-buildgraph",
+      "max_version": "1.2.0",
+      "description": "The build graph.",
+      "downloads": 40,
+      "updated_at": "2026-10-10T00:00:00Z"
+    }
+  ]
+}

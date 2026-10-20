@@ -14,10 +14,11 @@
 
 use std::collections::BTreeMap;
 
+use crate::sql::Connection;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -29,8 +30,8 @@ use crate::error::{ApiError, ApiResult};
 use crate::integrations::BillingLine;
 use crate::new_id;
 use crate::provider::{
-    CloudInitParams, CloudProvider, CreateFirewall, CreateServer, REGIONS, ServerStatus,
-    cloud_init, find_size, sizes as size_catalogue,
+    CLOUD_LABEL, CloudInitParams, CloudProvider, CreateFirewall, CreateServer, INSTANCE_LABEL,
+    Labelled, REGIONS, ServerInfo, ServerStatus, cloud_init, find_size, sizes as size_catalogue,
 };
 use std::sync::Arc;
 
@@ -124,7 +125,7 @@ const INSTANCE_COLS: &str =
     "id, name, size, region, provider, provider_server_id, ipv4, state, failure, machine_id,
     provider_cents, fee_cents, currency, created_at, destroyed_at";
 
-fn instance_json(r: &rusqlite::Row<'_>) -> rusqlite::Result<Value> {
+fn instance_json(r: &crate::sql::Row<'_>) -> rusqlite::Result<Value> {
     let size: String = r.get(2)?;
     let provider_cents: i64 = r.get(10)?;
     let fee_cents: i64 = r.get(11)?;
@@ -272,16 +273,10 @@ pub async fn create(
         ));
     }
     let id = new_id();
-    let join_token = new_token("ocj");
     let now = state.now();
     let account_id = p.account_id.clone();
     let ssh_keys = b.ssh_keys.clone();
-    let (iid, name, prov_name, jh) = (
-        id.clone(),
-        b.name.clone(),
-        prov.name(),
-        sha256_hex(&join_token),
-    );
+    let (iid, name, prov_name) = (id.clone(), b.name.clone(), prov.name());
     state
         .db
         .call(move |c| {
@@ -301,14 +296,14 @@ pub async fn create(
                 return Err(ApiError::conflict("name_taken", format!("you already have an instance named `{name}`")));
             }
             tx.execute(
-                "INSERT INTO instances (id, account_id, name, size, region, provider, state, join_token_hash,
+                "INSERT INTO instances (id, account_id, name, size, region, provider, state,
                    provider_cents, fee_cents, currency, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'creating', ?7, ?8, ?9, ?10, ?11)",
-                params![iid, account_id, name, size.id, region, prov_name, jh, size.provider_cents, size.fee_cents, size.currency, now],
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'creating', ?7, ?8, ?9, ?10)",
+                params![iid, account_id, name, size.id, region, prov_name, size.provider_cents, size.fee_cents, size.currency, now],
             )?;
             for k in &ssh_keys {
                 tx.execute(
-                    "INSERT OR IGNORE INTO instance_ssh_keys (instance_id, key_id) VALUES (?1, ?2)",
+                    "INSERT INTO instance_ssh_keys (instance_id, key_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
                     params![iid, k],
                 )?;
             }
@@ -332,7 +327,22 @@ pub async fn create(
         )));
     }
 
-    tokio::spawn(provision(state.clone(), id.clone(), join_token));
+    // A labelled job (plan 13): if this replica dies mid-way, another (or
+    // this one restarted) claims it once the lease runs out and resumes.
+    let label = id.clone();
+    state
+        .db
+        .call(move |c| {
+            Ok(crate::jobs::enqueue(
+                c,
+                crate::jobs::PROVISION,
+                &label,
+                now,
+                now,
+            )?)
+        })
+        .await?;
+    crate::jobs::spawn_now(&state, crate::jobs::PROVISION, &id);
     let acct = p.account_id.clone();
     let v = state.db.call(move |c| load(c, &acct, &id)).await?;
     Ok((StatusCode::ACCEPTED, Json(v)))
@@ -418,7 +428,7 @@ async fn end_billing(state: &AppState, instance_id: &str) {
 
 /// Delete any server, stop billing, then mark failed (unless already
 /// destroyed): once a person sees `failed`, nothing is running or billed.
-async fn fail(state: &AppState, instance_id: &str, why: &str) {
+pub async fn fail(state: &AppState, instance_id: &str, why: &str) {
     let iid = instance_id.to_string();
     let server: Option<String> = state
         .db
@@ -465,7 +475,7 @@ async fn drop_firewall(state: &AppState, instance_id: &str) {
         .call(move |c| {
             Ok(c.query_row(
                 "SELECT provider_firewall_id FROM instances WHERE id = ?1",
-                [iid],
+                [&iid],
                 |r| r.get(0),
             )
             .optional()?
@@ -514,31 +524,55 @@ async fn closing(state: &AppState, account_id: &str) -> bool {
         .unwrap_or(true)
 }
 
-/// creating → installing, in the background.
-pub async fn provision(state: AppState, instance_id: String, join_token: String) {
+/// creating → installing: a [`crate::jobs`] job, safe to run again. A run
+/// first adopts what an earlier one made at the provider before it could
+/// record it (found by its `orrery-instance` label) instead of making it twice.
+pub async fn provision(state: AppState, instance_id: String) {
     let Ok(prov) = provider(&state) else { return };
     let iid = instance_id.clone();
     let row = state
         .db
         .call(move |c| {
             Ok(c.query_row(
-                "SELECT account_id, size, region FROM instances WHERE id = ?1",
-                [iid],
+                "SELECT account_id, size, region, state, provider_firewall_id, provider_server_id, ipv4,
+                   EXISTS(SELECT 1 FROM billing_items b WHERE b.instance_id = i.id AND b.ended_at IS NULL)
+                 FROM instances i WHERE id = ?1",
+                [&iid],
                 |r| {
                     Ok((
                         r.get::<_, String>(0)?,
                         r.get::<_, String>(1)?,
                         r.get::<_, String>(2)?,
+                        r.get::<_, String>(3)?,
+                        r.get::<_, Option<String>>(4)?,
+                        r.get::<_, Option<String>>(5)?,
+                        r.get::<_, Option<String>>(6)?,
+                        r.get::<_, bool>(7)?,
                     ))
                 },
-            )?)
+            )
+            .optional()?)
         })
         .await;
-    let Ok((account_id, size, region)) = row else {
+    let Ok(Some((account_id, size, region, st, fw_id, server_id, ipv4, billed))) = row else {
         return;
     };
+    // Past `creating` (or failed, destroyed): nothing is left to do here.
+    if st != "creating" {
+        return;
+    }
     if closing(&state, &account_id).await {
         return fail(&state, &instance_id, CLOSING_ABORT).await;
+    }
+    // Billing first, always (`create` starts it before the job): a resumed
+    // run never makes a server nobody bills.
+    if !billed {
+        return fail(
+            &state,
+            &instance_id,
+            "billing never started for this instance; nothing was left running",
+        )
+        .await;
     }
     // The VPS is created as the size's provider server type, which the
     // catalogue may have moved since the instance was ordered (`CLOUD_SIZES`).
@@ -550,30 +584,54 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
         )
         .await;
     };
+    let cloud = crate::provider::cloud_label(&state.cfg.base_url);
+    let labels = BTreeMap::from([
+        (INSTANCE_LABEL.to_string(), instance_id.clone()),
+        (CLOUD_LABEL.to_string(), cloud.clone()),
+    ]);
+    // What a run that died made before it could say so.
+    let found: Vec<Labelled> = if fw_id.is_none() || server_id.is_none() {
+        match prov.list_labelled(&cloud).await {
+            Ok(all) => all
+                .into_iter()
+                .filter(|r| r.instance == instance_id)
+                .collect(),
+            Err(e) => {
+                tracing::warn!(instance = %instance_id, error = %e, "provision: could not list the provider's resources; a server an earlier run made may be made twice");
+                Vec::new()
+            }
+        }
+    } else {
+        Vec::new()
+    };
+    let adopt = |firewall: bool| found.iter().find(|r| r.firewall == firewall).cloned();
     let iid = instance_id.clone();
     let ssh_keys = state
         .db
         .call(move |c| Ok(super::ssh::keys_for_instance(c, &iid)?))
         .await
         .unwrap_or_default();
-    // Decision 0008: nothing reaches the instance; owner SSH only if keys were given.
-    let firewall = match prov
-        .create_firewall(CreateFirewall {
-            name: format!("orrery-{}", instance_id.replace('-', "")),
-            allow_ssh: !ssh_keys.is_empty(),
-            labels: BTreeMap::from([("orrery-instance".into(), instance_id.clone())]),
-        })
-        .await
-    {
-        Ok(f) => f,
-        Err(e) => {
-            return fail(
-                &state,
-                &instance_id,
-                &format!("the provider could not create the firewall: {e}"),
-            )
-            .await;
-        }
+    let firewall = match fw_id.or_else(|| adopt(true).map(|r| r.id)) {
+        Some(f) => f,
+        // Decision 0008: nothing reaches the instance; owner SSH only if keys were given.
+        None => match prov
+            .create_firewall(CreateFirewall {
+                name: format!("orrery-{}", instance_id.replace('-', "")),
+                allow_ssh: !ssh_keys.is_empty(),
+                labels: labels.clone(),
+            })
+            .await
+        {
+            Ok(f) => f,
+            Err(e) => {
+                return fail(
+                    &state,
+                    &instance_id,
+                    &format!("the provider could not create the firewall: {e}"),
+                )
+                .await;
+            }
+        },
     };
     let (iid, fw) = (instance_id.clone(), firewall.clone());
     let _ = state
@@ -585,46 +643,103 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
             )?)
         })
         .await;
+    let existing = server_id.map(|id| ServerInfo { id, ipv4 }).or_else(|| {
+        adopt(false).map(|r| ServerInfo {
+            id: r.id,
+            ipv4: r.ipv4,
+        })
+    });
+    let info = match existing {
+        Some(info) => info,
+        None => {
+            match create_server(
+                &state,
+                &prov,
+                &instance_id,
+                (&account_id, &size, &region, &server_type),
+                firewall,
+                ssh_keys,
+                labels,
+            )
+            .await
+            {
+                Ok(info) => info,
+                Err(why) => return fail(&state, &instance_id, &why).await,
+            }
+        }
+    };
+    after_create(&state, &prov, &instance_id, &account_id, info).await;
+}
+
+/// A fresh join token (its hash stored first), then the server.
+async fn create_server(
+    state: &AppState,
+    prov: &Arc<dyn CloudProvider>,
+    instance_id: &str,
+    (account_id, size, region, server_type): (&str, &str, &str, &str),
+    firewall: String,
+    ssh_keys: Vec<String>,
+    mut labels: BTreeMap<String, String>,
+) -> Result<ServerInfo, String> {
+    let join_token = new_token("ocj");
+    let (iid, jh) = (instance_id.to_string(), sha256_hex(&join_token));
+    state
+        .db
+        .call(move |c| {
+            Ok(c.execute(
+                "UPDATE instances SET join_token_hash = ?1 WHERE id = ?2 AND state = 'creating'",
+                params![jh, iid],
+            )?)
+        })
+        .await
+        .map_err(|e| format!("could not store the join token: {}", e.message))?;
     let mut firewall_ids = vec![firewall];
     firewall_ids.extend(state.cfg.hetzner_firewall_id.clone());
     let user_data = cloud_init(&CloudInitParams {
-        instance_id: instance_id.clone(),
+        instance_id: instance_id.to_string(),
         cloud_url: state.cfg.base_url.clone(),
         relay_url: state.cfg.relay_url.clone(),
         join_token,
         install_url: state.cfg.install_url.clone(),
         image: state.cfg.image.clone(),
         ssh_keys,
-        size: size.clone(),
+        size: size.to_string(),
     });
     // Provider names are global to our project, so the user's name is a label.
     let req = CreateServer {
         name: format!("orrery-{}", instance_id.replace('-', "")),
-        server_type,
-        location: region,
+        server_type: server_type.to_string(),
+        location: region.to_string(),
         image: "ubuntu-24.04".into(),
         user_data,
-        labels: BTreeMap::from([
-            ("orrery-instance".into(), instance_id.clone()),
-            ("orrery-account".into(), account_id.clone()),
-        ]),
+        labels: {
+            labels.insert("orrery-account".into(), account_id.to_string());
+            labels
+        },
         firewall_ids,
     };
     // The last moment before a server exists: an account being closed gets none.
-    if closing(&state, &account_id).await {
-        return fail(&state, &instance_id, CLOSING_ABORT).await;
+    if closing(state, account_id).await {
+        return Err(CLOSING_ABORT.into());
     }
-    let info = match prov.create_server(req).await {
-        Ok(i) => i,
-        Err(e) => {
-            return fail(
-                &state,
-                &instance_id,
-                &format!("the provider could not create the server: {e}"),
-            )
-            .await;
-        }
-    };
+    prov.create_server(req)
+        .await
+        .map_err(|e| format!("the provider could not create the server: {e}"))
+}
+
+/// The server exists: record it, then wait for it to run.
+async fn after_create(
+    state: &AppState,
+    prov: &Arc<dyn CloudProvider>,
+    instance_id: &str,
+    account_id: &str,
+    info: ServerInfo,
+) {
+    let (state, instance_id, account_id) = (
+        state.clone(),
+        instance_id.to_string(),
+        account_id.to_string(),
+    );
     let now = state.now();
     let (iid, sid, ip) = (instance_id.clone(), info.id.clone(), info.ipv4.clone());
     let acct = account_id.clone();
@@ -632,7 +747,7 @@ pub async fn provision(state: AppState, instance_id: String, join_token: String)
         .db
         .call(move |c| {
             c.execute(
-                "UPDATE instances SET provider_server_id = ?1, ipv4 = ?2 WHERE id = ?3",
+                "UPDATE instances SET provider_server_id = ?1, ipv4 = COALESCE(?2, ipv4) WHERE id = ?3",
                 params![sid, ip, iid],
             )?;
             let st: Option<String> = c
@@ -884,4 +999,127 @@ pub async fn destroy(
     end_billing(&state, &id).await;
     let v = state.db.call(move |c| load(c, &acct, &id)).await?;
     Ok(Json(v))
+}
+
+/// An instance still `creating` this long after it was ordered, with no
+/// provision job pending, has lost its provisioner: the reconcile loop
+/// re-arms the job (seconds; past `create`'s billing step by far).
+const RESUME_AFTER: i64 = 300;
+
+/// What one reconcile round did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Reconciled {
+    /// Provisions given back their job.
+    pub resumed: usize,
+    pub servers_deleted: usize,
+    pub firewalls_deleted: usize,
+    /// Labelled resources with no instance row: kept and logged, never
+    /// deleted (after a restore they are live customers' servers).
+    pub unknown: usize,
+}
+
+/// The reconcile loop (plan 13; the `reconcile` job, every five minutes):
+///
+/// - an instance stuck in `creating` whose provision job is not pending gets
+///   it back, so the provision resumes (or fails after five tries);
+/// - a server or firewall labelled for an instance that no longer owns it
+///   (the row is `destroyed` or `failed`, or records another id) is deleted
+///   at the provider. A `creating` instance's resources are its provision's
+///   to adopt, never touched here. One whose row is gone is only logged: a
+///   database restored from a backup has lost rows of live, paid instances.
+///
+/// # Errors
+///
+/// A database error, or the provider's listing failed (nothing deleted).
+pub async fn reconcile(state: &AppState) -> Result<Reconciled, String> {
+    let now = state.now();
+    let mut out = Reconciled {
+        resumed: state
+            .db
+            .call(move |c| {
+                let stuck: Vec<String> = c
+                    .prepare(
+                        "SELECT id FROM instances WHERE state = 'creating' AND created_at < ?1",
+                    )?
+                    .query_map([now - RESUME_AFTER], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?;
+                let mut n = 0;
+                for id in &stuck {
+                    n += usize::from(crate::jobs::rearm(c, crate::jobs::PROVISION, id, now)?);
+                }
+                Ok(n)
+            })
+            .await
+            .map_err(|e| e.message)?,
+        ..Reconciled::default()
+    };
+    if out.resumed > 0 {
+        tracing::info!(instances = out.resumed, "reconcile: provisions resumed");
+    }
+    let Some(prov) = state.svc.provider.clone() else {
+        return Ok(out);
+    };
+    let found = prov
+        .list_labelled(&crate::provider::cloud_label(&state.cfg.base_url))
+        .await?;
+    let ids: Vec<String> = found.iter().map(|r| r.instance.clone()).collect();
+    let owners: std::collections::HashMap<String, (String, Option<String>, Option<String>)> = state
+        .db
+        .call(move |c| {
+            let mut m = std::collections::HashMap::new();
+            for id in &ids {
+                if let Some(row) = c
+                    .query_row(
+                        "SELECT state, provider_server_id, provider_firewall_id FROM instances WHERE id = ?1",
+                        [id],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .optional()?
+                {
+                    m.insert(id.clone(), row);
+                }
+            }
+            Ok(m)
+        })
+        .await
+        .map_err(|e| e.message)?;
+    for r in found {
+        let orphan = match owners.get(&r.instance) {
+            None => {
+                tracing::error!(kind = if r.firewall { "firewall" } else { "server" }, id = %r.id,
+                    instance = %r.instance,
+                    "reconcile: a labelled resource has no instance row (a restored database?); kept, delete it by hand if it is not a customer's");
+                out.unknown += 1;
+                false
+            }
+            Some((st, _, _)) if st == "creating" => false,
+            Some((st, _, _)) if st == "destroyed" || st == "failed" => true,
+            Some((_, _, fw)) if r.firewall => fw.as_deref() != Some(r.id.as_str()),
+            Some((_, server, _)) => server.as_deref() != Some(r.id.as_str()),
+        };
+        if !orphan {
+            continue;
+        }
+        let kind = if r.firewall { "firewall" } else { "server" };
+        let done = if r.firewall {
+            prov.delete_firewall(&r.id).await
+        } else {
+            prov.destroy(&r.id).await
+        };
+        match done {
+            Ok(()) => {
+                tracing::warn!(kind, id = %r.id, instance = %r.instance, "reconcile: deleted an orphan");
+                if r.firewall {
+                    out.firewalls_deleted += 1;
+                } else {
+                    out.servers_deleted += 1;
+                }
+            }
+            // A firewall stays attached a while after its server went: next round.
+            Err(e) => {
+                tracing::warn!(kind, id = %r.id, error = %e, "reconcile: could not delete an orphan")
+            }
+        }
+    }
+    Ok(out)
 }

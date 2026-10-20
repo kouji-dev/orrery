@@ -1,0 +1,52 @@
+# Re-check every entry a pull request adds or changes. Runs untrusted package
+# code (`orrery ext test`), so it has a read-only token and no secrets; the
+# comment is posted by comment.yml from the artifact this uploads.
+name: check
+
+on:
+  pull_request:
+    paths: ["entries/**", "revoked.toml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Get orrery
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/get-orrery.sh
+      - name: Re-check the entries
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          mkdir -p out
+          echo "$PR_NUMBER" > out/pr
+          echo "## orrery-registry check" > out/comment.md
+          status=0
+          for f in $(git diff --name-only --diff-filter=AM "$BASE"...HEAD -- 'entries/*/*.toml'); do
+            python3 scripts/check_entry.py "$f" "$ORRERY" "$PR_AUTHOR" out/comment.md || status=1
+          done
+          if [ -n "$(git diff --name-only --diff-filter=D "$BASE"...HEAD -- entries/)" ] \
+             || ! git diff --quiet "$BASE"...HEAD -- revoked.toml; then
+            echo "Removes or revokes a version: maintainer review required (see README, Revoke)." >> out/comment.md
+          fi
+          exit $status
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: check-comment
+          path: out/

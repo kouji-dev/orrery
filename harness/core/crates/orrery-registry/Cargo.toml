@@ -23,6 +23,8 @@ tracing = { workspace = true }
 # stack, not two. See `verify.rs` for the decision and plan 15 task 2.
 ring = { version = "0.17", default-features = false, features = ["alloc"] }
 hex = "0.4"
+# Unpacking a published `.tgz` / `.crate` (decision 0065): already in the tree.
+miniz_oxide = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

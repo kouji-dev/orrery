@@ -10,7 +10,8 @@
 //! does not open under the old key, nothing is written. Take a backup first
 //! (`cloud/README.md`, Backups): the old key opens only that backup afterwards.
 
-use rusqlite::{Connection, params};
+use crate::sql::Connection;
+use rusqlite::params;
 
 use crate::crypto::Vault;
 
@@ -47,8 +48,10 @@ pub fn rotate_master_key(
         )
         .map_err(|e| e.to_string())?;
     }
+    // The session keys (decision 0013) are wrapped the same way.
+    let sessions = crate::routes::sessions::rewrap_keys(&tx, &old_v, &new_v)?;
     tx.commit().map_err(|e| e.to_string())?;
-    Ok(rows.len())
+    Ok(rows.len() + sessions)
 }
 
 /// At start: every data key must open under `CLOUD_MASTER_KEY`. A server
@@ -65,10 +68,12 @@ pub fn check_master_key(conn: &Connection, key: [u8; 32]) -> Result<usize, Strin
         .map_err(|e| e.to_string())?
         .collect::<Result<_, _>>()
         .map_err(|e| e.to_string())?;
+    let sessions = crate::routes::sessions::bad_keys(conn, &vault)?;
     let bad: Vec<&str> = rows
         .iter()
         .filter(|(a, w, n)| vault.unwrap_dek(a, w, n).is_err())
         .map(|(a, _, _)| a.as_str())
+        .chain(sessions.iter().map(String::as_str))
         .collect();
     if let Some(first) = bad.first() {
         return Err(format!(

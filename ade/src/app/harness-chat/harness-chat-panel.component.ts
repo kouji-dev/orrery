@@ -2,7 +2,8 @@ import { OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, DestroyRef, Injector, computed, effect, inject, input, signal, untracked } from "@angular/core";
 import { KjButtonComponent, KjSkeletonComponent } from "@kouji-ui/components";
 import { session } from "@orrery/cells";
-import { type ChatReview, type ChatState, OrreryChatComponent, OrrerySessionRailComponent, chatHead } from "@orrery/chat";
+import { type ChatReview, type ChatState, OrreryChatComponent, OrreryKeptSessionComponent, OrrerySessionRailComponent, chatHead } from "@orrery/chat";
+import { type KeptEntry, type SessionCursor, readKept } from "@orrery/client";
 
 import { AgentReviewService, HARNESS_REVIEW_PREFIX } from "../agents/agent-review.service";
 import { ReviewStore } from "../agents/review.store";
@@ -33,7 +34,7 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
 @Component({
   selector: "app-harness-chat-panel",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, KjButtonComponent, KjSkeletonComponent, OrreryChatComponent, OrrerySessionRailComponent, HarnessSessionPickerComponent, SessionChangesComponent],
+  imports: [OrrIconComponent, KjButtonComponent, KjSkeletonComponent, OrreryChatComponent, OrreryKeptSessionComponent, OrrerySessionRailComponent, HarnessSessionPickerComponent, SessionChangesComponent],
   host: { class: "hc-panel", "[attr.data-via]": "target()?.via ?? null" },
   template: `
     @if (target(); as t) {
@@ -58,7 +59,11 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
         }
       </header>
       }
-      @if (openError(); as e) {
+      @if (offline(); as off) {
+        <!-- Its machine is offline: the session as Orrery Cloud keeps it, read-only (platform decision 0013 §7). -->
+        <orrery-kept-session class="hc-chat" variant="agent" [entries]="keptEntries()" [machine]="off.name" [offlineSince]="off.since" [unsynced]="off.unsynced"
+          [loading]="keptLoading()" [error]="keptError()" [status]="keptStatus()" [you]="cloud.you()" (handoff)="moveToCloud()" />
+      } @else if (openError(); as e) {
         <div class="hc-fail" role="alert">
           <p>{{ e }}</p>
           <kj-button kjVariant="outline" (click)="reopen()">Retry</kj-button>
@@ -136,6 +141,20 @@ export class HarnessChatPanelComponent {
     return setupLabel(v, !!v && session.setupBusy(v)) ?? null;
   });
   protected readonly changeCount = computed(() => this.chat()?.rail().changesTotal.files ?? 0);
+  /** A relayed session whose machine is offline: read from Orrery Cloud instead (platform decision 0013 §7). */
+  protected readonly offline = computed(() => {
+    const t = this.target();
+    if (t?.via !== "relay") return null;
+    const [machine, id] = t.address.split("/");
+    const m = this.cloud.machineById().get(machine!);
+    if (m?.presence !== "offline") return null;
+    const s = this.cloud.sessions().find((x) => x.machine_id === machine && x.id === id);
+    return { id: id!, name: m.name, since: m.last_seen_at ?? null, unsynced: s?.unsynced ?? null };
+  }, { equal: sameJson });
+  /** The kept log read so far, each `(epoch, seq)` once. */
+  protected readonly keptEntries = signal<KeptEntry[]>([]);
+  protected readonly keptLoading = signal(false);
+  protected readonly keptError = signal<string | null>(null);
   /** The conversation, or its changes review in its place (agent mode; readiness entry 123). */
   protected readonly view = signal<"chat" | "changes">("chat");
   protected readonly changesPath = signal<string | null>(null);
@@ -201,8 +220,79 @@ export class HarnessChatPanelComponent {
   private pendingFirst: { address: string; text: string } | null = null;
   private generation = 0;
 
+  /** A move of the offline session in progress, step by step. */
+  protected readonly keptStatus = signal<string | null>(null);
+
+  /**
+   * "Move to cloud" on an offline machine's session (platform decision 0014 §6): its node can't be
+   * asked, so Cloud is, for the account's cloud machine; each step shows, then the panel follows
+   * the session there.
+   */
+  protected async moveToCloud(): Promise<void> {
+    const off = this.offline();
+    const from = this.target()?.address.split("/")[0];
+    if (!off || !from) return;
+    const to = this.cloud.machines().find((m) => m.id !== from && m.kind === "instance" && m.presence !== "offline");
+    if (!to) {
+      this.keptError.set("No cloud machine is online to move it to: add one in Orrery Cloud (Add machine → In the cloud), then move it.");
+      return;
+    }
+    this.keptError.set(null);
+    try {
+      let job = await this.cloud.handoff(off.id, to.id);
+      while (job.state !== "done") {
+        if (job.state === "failed") {
+          const files = job.detail?.files ?? [];
+          this.keptError.set(`Not moved: ${job.error ?? "the move failed"}${files.length ? ` (${files.join(", ")})` : ""}`);
+          return;
+        }
+        this.keptStatus.set(`Moving to ${job.target.name}${job.step ? ` · ${job.step}` : "…"}`);
+        await new Promise((r) => setTimeout(r, 1000));
+        job = await this.cloud.handoffStatus(off.id);
+      }
+      const next: ChatTabTarget = { via: "relay", address: `${job.target.machine_id}/${off.id}`, machineName: job.target.name };
+      const tab = this.tabId();
+      if (tab) this.ui.setChatTarget(tab, next);
+      else this.ui.openChat(next);
+      void this.cloud.refresh();
+    } catch (e) {
+      this.keptError.set(`Not moved: ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      this.keptStatus.set(null);
+    }
+  }
+
   constructor() {
     void this.cloud.readOsUser();
+    // Offline: read the kept log, then again every few seconds for what is new.
+    effect((onCleanup) => {
+      const off = this.offline();
+      this.keptEntries.set([]);
+      this.keptError.set(null);
+      if (!off) return;
+      let stop = false;
+      let at: SessionCursor = {};
+      const seen = new Set<string>();
+      const read = async () => {
+        this.keptLoading.set(untracked(this.keptEntries).length === 0);
+        try {
+          const got = await readKept((after) => this.cloud.sessionLog(off.id, after), at, seen);
+          if (stop) return;
+          at = got.cursor;
+          if (got.entries.length) this.keptEntries.update((e) => [...e, ...got.entries]);
+        } catch (e) {
+          if (!stop) this.keptError.set(`Could not read the session from Orrery Cloud: ${e instanceof Error ? e.message : String(e)}`);
+        } finally {
+          if (!stop) this.keptLoading.set(false);
+        }
+      };
+      untracked(() => void read());
+      const timer = setInterval(() => void read(), 15_000);
+      onCleanup(() => {
+        stop = true;
+        clearInterval(timer);
+      });
+    });
     effect(() => {
       const t = this.target();
       untracked(() => void this.connect(t));
@@ -215,7 +305,9 @@ export class HarnessChatPanelComponent {
       const readDiff = this.readDiff();
       if (!this.session() || !t) return;
       untracked(() => {
-        if (st) this.deck.chatLive.set({ address: t.address, state: st, readDiff });
+        const conn = this.opened()?.connection;
+        const move = conn?.handoff ? (to: string) => conn.handoff!(to) : undefined;
+        if (st) this.deck.chatLive.set({ address: t.address, state: st, readDiff, ...(move ? { move } : {}) });
         else if (this.deck.chatLive()?.address === t.address) this.deck.chatLive.set(null);
       });
     });

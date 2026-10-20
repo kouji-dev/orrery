@@ -1,0 +1,23 @@
+schema = 2
+issued = "2026-10-01T00:00:00Z"
+expires = "2027-01-01T00:00:00Z"
+
+[[extension]]
+id = "buildgraph"
+version = "1.2.0"
+sha256 = "abababababababababababababababababababababababababababababababab"
+sig = "orrery-2026:00"
+requires = [
+    "read($WORKSPACE/**)",
+    "spawn(java)",
+]
+author = "kouji-dev"
+
+[extension.source]
+kind = "crates-io"
+name = "orrery-ext-buildgraph"
+
+[[revoked]]
+id = "buildgraph"
+version = "1.1.0"
+reason = "sent the workspace to a third party"

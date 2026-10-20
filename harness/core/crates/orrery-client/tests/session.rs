@@ -45,6 +45,7 @@ impl ControlHandler for FakeKernel {
                         id: sid(1),
                         value: Surface {
                             id: Some(sid(1)),
+                            requester: None,
                             status: None,
                             kind: SurfaceKind::Markdown {
                                 value: String::new(),

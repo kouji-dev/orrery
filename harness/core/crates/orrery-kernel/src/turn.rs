@@ -496,7 +496,10 @@ impl Default for KernelConfig {
 pub struct Kernel {
     store: Arc<dyn SessionStore>,
     provider: Arc<dyn Provider>,
-    registry: Arc<Registry>,
+    /// The tools a call resolves against. Swapped whole by
+    /// [`Kernel::set_registry`] when the extension set changes (harness
+    /// decision 0060 §5); each call reads it once.
+    registry: parking_lot::RwLock<Arc<Registry>>,
     interceptors: Arc<InterceptorSet>,
     lifecycle: Arc<LifecycleSet>,
     compactor: Arc<dyn Compactor>,
@@ -526,7 +529,7 @@ impl std::fmt::Debug for Kernel {
         f.debug_struct("Kernel")
             .field("provider", &self.provider.id())
             .field("model", &*self.model.read())
-            .field("tools", &self.registry.len())
+            .field("tools", &self.registry.read().len())
             .field("interceptors", &self.interceptors)
             .finish_non_exhaustive()
     }
@@ -544,7 +547,7 @@ impl Kernel {
         Self {
             store,
             provider,
-            registry,
+            registry: parking_lot::RwLock::new(registry),
             interceptors: Arc::new(InterceptorSet::new()),
             lifecycle: Arc::new(LifecycleSet::new()),
             compactor: Arc::new(NoCompactor),
@@ -620,10 +623,16 @@ impl Kernel {
         &self.store
     }
 
-    /// The tool registry.
+    /// The tool registry in force.
     #[must_use]
-    pub fn registry(&self) -> &Arc<Registry> {
-        &self.registry
+    pub fn registry(&self) -> Arc<Registry> {
+        self.registry.read().clone()
+    }
+
+    /// Replace the tool registry, from the next call on: a call already
+    /// resolved finishes on the registry it resolved in.
+    pub fn set_registry(&self, registry: Arc<Registry>) {
+        *self.registry.write() = registry;
     }
 
     /// The configuration this kernel was built with.
@@ -1137,7 +1146,9 @@ impl Kernel {
 
         // The registry resolves the name. `Unknown` is a value the model can act
         // on — it wrote the name — so it settles rather than raising.
-        let resolved = match self.registry.resolve(&pending.name, &input.scope) {
+        // One registry for the whole call, resolve to dispatch.
+        let registry = self.registry();
+        let resolved = match registry.resolve(&pending.name, &input.scope) {
             Resolution::Ok { r#ref } => r#ref,
             Resolution::Ambiguous { chose, .. } => chose,
             Resolution::Unknown { name, did_you_mean } => {
@@ -1259,7 +1270,7 @@ impl Kernel {
             }
             dispatched = CALL_CHARGES.scope(
                 Arc::clone(&charges),
-                self.registry.dispatch(&tool_input.r#ref, tool_input.input.clone(), call_ctx),
+                registry.dispatch(&tool_input.r#ref, tool_input.input.clone(), call_ctx),
             ) => {
                 dispatched?
             }
@@ -1362,7 +1373,7 @@ impl Kernel {
             let newest = history.pop().unwrap_or_else(|| input_message(&input.input));
 
             let tools = if capabilities.tools {
-                self.registry.visible(&input.scope)
+                self.registry().visible(&input.scope)
             } else {
                 Vec::new()
             };
@@ -1492,7 +1503,7 @@ impl Kernel {
 
 ",
             );
-            out.push_str(&tools_section(&self.registry.visible(&input.scope)));
+            out.push_str(&tools_section(&self.registry().visible(&input.scope)));
         }
         if !self.skills().is_empty() {
             out.push_str(

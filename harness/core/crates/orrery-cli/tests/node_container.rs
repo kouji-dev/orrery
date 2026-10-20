@@ -78,6 +78,9 @@ struct Node {
 
 impl Drop for Node {
     fn drop(&mut self) {
+        if std::thread::panicking() {
+            eprintln!("--- the node's log ---\n{}", self.log.lock().unwrap());
+        }
         let _ = post(&self.http, &serde_json::json!({ "t": "node.stop" }));
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {

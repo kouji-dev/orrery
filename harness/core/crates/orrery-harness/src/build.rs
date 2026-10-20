@@ -173,11 +173,12 @@ pub fn extension_sources(resolved: &orrery_config::ResolvedConfig) -> Vec<Extens
         // file that declared it, not at an install: it names a compiled-in or
         // installed extension, which is found by its own entry.
         .filter(|found| {
-            found.source.is_dir()
-                || found
-                    .source
-                    .file_name()
-                    .is_some_and(|n| n == "orrery.toml")
+            // A directory whose manifest is gone is being removed (`orrery
+            // remove` takes the manifest first), not an extension.
+            if found.source.is_dir() {
+                return found.source.join("orrery.toml").is_file();
+            }
+            found.source.file_name().is_some_and(|n| n == "orrery.toml")
                 || found
                     .source
                     .parent()
@@ -458,7 +459,8 @@ pub(crate) struct Assembled {
     /// The provider the kernel was handed: asked for the window a model runs
     /// in when it knows one at runtime.
     pub provider: Arc<dyn orrery_provider::Provider>,
-    pub registry: Arc<Registry>,
+    /// What the tool registry is built from, for a rebuild (decision 0060 §5).
+    pub tools: Tools,
     pub router: orrery_router::Router,
     pub surfaces: crate::surfaces::KernelSurfaces,
     pub store: Arc<dyn SessionStore>,
@@ -598,33 +600,10 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     let workflows = native.workflow_engine(crate::features::WORKFLOWS);
     let host = Arc::new(NativeHost::new(native).with_offers(offers.clone()));
 
-    // 5a · The MCP servers configuration declares. Discovery starts nothing;
-    //      what it builds is the host an `mcp.<server>` reference is routed to,
-    //      which has to exist before the registry does because a registry has
-    //      exactly one host. Everything else about an MCP tool - the namespace,
-    //      the policy gate, the audit line - is the ordinary path.
-    let mcp = if config.mcp_servers.is_empty() {
-        None
-    } else {
-        let watch = Arc::new(orrery_mcp::ListChangedWatch::new());
-        let servers = Arc::new(
-            orrery_mcp::Servers::discover(config.mcp_servers.clone()).with_handler(watch.clone()),
-        );
-        Some((servers, watch))
-    };
-    let tool_host: Arc<dyn orrery_tools::ToolHost> = match &mcp {
-        Some((servers, _)) => Arc::new(crate::mcp::RoutingHost::new(
-            table.clone(),
-            Arc::new(orrery_mcp::McpHost::new(servers.clone())),
-        )),
-        None => table.clone(),
-    };
-    // The internal agent tools (decision 0008 §4) sit in front of every other
-    // host, registered first and at the closest layer, so no extension can
-    // shadow them; they are offered only where they apply.
+    // 5a · The internal agent tools (decision 0008 §4) sit in front of every
+    //      other host, registered first and at the closest layer, so no
+    //      extension can shadow them; they are offered only where they apply.
     let agent_tools = orrery_agents::AgentTools::new();
-    let tool_host: Arc<dyn orrery_tools::ToolHost> =
-        orrery_agents::WithAgentTools::new(agent_tools.clone(), tool_host);
     // The session's tasks (decision 0027): core's registry, its tools in
     // front of the rest like the agent tools, its processes started through
     // the same broker every spawn goes through, its log in the session log.
@@ -632,14 +611,6 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     tasks.set_launcher(crate::tasks::PolicyLauncher::new(facade.clone()));
     tasks.set_log_dir(config.state_dir.join("tasks").join(session.to_string()));
     tasks.set_sink(recorder.task_sink());
-    let tool_host: Arc<dyn orrery_tools::ToolHost> =
-        orrery_agents::WithTaskTools::new(tasks.clone(), tool_host);
-    // Tools extensions register at runtime (decision 0020) run their handler
-    // here, once the registry's dispatch has checked the call.
-    let tool_host: Arc<dyn orrery_tools::ToolHost> = Arc::new(OfferedTools {
-        offers: offers.clone(),
-        inner: tool_host,
-    });
     let gate = Arc::new(EngineGate::new(engine.clone()));
     // Enforcement stays core's; an extension's policy can only narrow what
     // the engine allowed (decision 0009 open question 1).
@@ -648,31 +619,33 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         origins: facade.origins().clone(),
         offers: offers.clone(),
     });
-    // Every call is audited, whoever makes it (decision 0020 §2).
-    let mut registry = Registry::with_host(tool_host)
-        .with_audit(config.audit.clone())
-        .with_policy(narrowing)
-        .with_offer(agent_tools.clone());
-    let agent_ext = orrery_proto::ExtId::new(orrery_agents::TOOLS_EXT)
-        .expect("`agent` is a valid extension id");
-    for spec in orrery_agents::AgentTools::specs() {
-        registry.register(&agent_ext, Layer::Project, spec);
-    }
-    // Core's agent tools are fixed: no extension replaces them (decision
-    // 0014 §4). Built-ins such as `builtin.bash` stay shadowable by name.
-    registry.reserve(&agent_ext);
-    // The task tools (decision 0027), and `/tasks` is theirs. Not reserved:
-    // their names (`list`, `stop`) are other extensions' too, under their
-    // own ids.
-    let tasks_ext = orrery_proto::ExtId::new(orrery_agents::TASKS_EXT)
-        .expect("`tasks` is a valid extension id");
-    for spec in orrery_agents::tasks::specs() {
-        registry.register(&tasks_ext, Layer::Project, spec);
-    }
-    // The same names, refused where an extension registers a tool, so a
-    // clash fails its load naming the tool rather than vanishing.
-    offers.reserve_names(orrery_agents::AgentTools::specs().into_iter().map(|s| s.name));
+    // The agent tools' names, refused where an extension registers a tool, so
+    // a clash fails its load naming the tool rather than vanishing.
+    offers.reserve_names(
+        orrery_agents::AgentTools::specs()
+            .into_iter()
+            .map(|s| s.name),
+    );
     agent_tools.set_offers(offers.clone());
+    let mut tools = Tools {
+        table: table.clone(),
+        offers: offers.clone(),
+        agent_tools: agent_tools.clone(),
+        tasks: tasks.clone(),
+        narrowing,
+        gate,
+        audit: config.audit.clone(),
+        engine: engine.clone(),
+        facade: facade.clone(),
+        scope: scope.clone(),
+        managed: crate::plan::managed_registry(),
+        installed: Vec::new(),
+        mcp: None,
+        inputs: (
+            config.extensions.iter().map(|s| s.manifest_path.clone()).collect(),
+            config.mcp_servers.clone(),
+        ),
+    };
     for manifest in host.manifests() {
         let ext = manifest.name.clone();
         // The policy gate, at load. A compiled-in bundle is an ordinary
@@ -685,10 +658,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             .await;
         record_load(&config.audit, &outcome);
         match &outcome {
-            LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } => {
-                table.register_into(&mut registry, &ext);
-                register_offered(&mut registry, &offers, &ext, Layer::Project);
-            }
+            LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } => {}
             LoadOutcome::Failed { message, .. } => {
                 return Err(BuildError::Extension {
                     ext: ext.to_string(),
@@ -708,143 +678,13 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     //      extension a person installed reaches the model through the identical
     //      path a compiled-in one does, and the only difference is which host
     //      runs its code.
-    //
-    //      A third-party failure is **not** a build failure. A first-party
-    //      bundle that contributes nothing means this build is wrong; somebody
-    //      else's extension that will not start means their extension will not
-    //      start, and a harness that refused to open over it would be unusable.
-    //      It lands in the ledger, which is what `orrery ext list` reads.
-    let managed = crate::plan::managed_registry();
     for source in &config.extensions {
-        let Ok(text) = std::fs::read_to_string(&source.manifest_path) else {
-            tracing::warn!(
-                target: "orrery.harness.build",
-                path = %source.manifest_path.display(),
-                "an extension was discovered but its manifest could not be read"
-            );
-            continue;
-        };
-        let manifest = match ExtensionManifest::from_toml_str(
-            &text,
-            source.manifest_path.display().to_string(),
-        ) {
-            Ok(manifest) => Arc::new(manifest),
-            Err(e) => {
-                tracing::warn!(
-                    target: "orrery.harness.build",
-                    path = %source.manifest_path.display(),
-                    error = %e,
-                    "an extension's manifest does not parse"
-                );
-                continue;
-            }
-        };
-        let ext = manifest.name.clone();
-
-        // What the run path decides is what `orrery ext list` reports, because
-        // both ask `plan::skip_for`. A skip that is only a log line is a skip
-        // the listing cannot see, which is how `ext list` came to print `ok`
-        // for extensions this loop had already passed over.
-        //
-        // Except "no host for this runtime" for a package of clients alone: a
-        // `native` client is linked, not hosted, and a `node` one is started by
-        // its runtime when selected (plan 36 task 6). Only a managed refusal
-        // still skips it.
-        if let Some(skip) = crate::plan::skip_for(&manifest.runtime, &source.root, managed.as_ref())
-            .filter(|s| {
-                !(manifest.is_client_only() && matches!(s.reason, orrery_proto::SkipReason::Unsupported))
-            })
-        {
-            tracing::warn!(
-                target: "orrery.harness.build",
-                ext = %ext,
-                runtime = %manifest.runtime,
-                why = %skip.why,
-                "an installed extension is skipped"
-            );
-            table.ledger().record(skip.outcome(&ext));
-            // ...and into the stream, not only the in-memory ledger. A refusal
-            // to load is a decision, and section 8 phase 3 says every decision
-            // is logged: a fresh run under `unpinned = "refuse"` left
-            // `audit/*.jsonl` holding two `model.request` lines and nothing
-            // about the extension it had just refused, so `orrery ledger` was
-            // empty about the one thing that had happened.
-            config
-                .audit
-                .append(orrery_audit::AuditEvent::ExtensionLoad {
-                    ext: ext.clone(),
-                    status: "skipped".to_owned(),
-                    contributions: Vec::new(),
-                    problems: vec![skip.why.clone()],
-                });
-            continue;
-        }
-
-        // A package of clients alone has no guest to start: its clients run
-        // when selected (decision 0037 §4, plan 36 task 2).
-        if manifest.is_client_only() {
-            tracing::debug!(
-                target: "orrery.harness.build",
-                ext = %ext,
-                "a client-only package: nothing to load until a client is selected"
-            );
-            continue;
-        }
-        let Some(host) = crate::features::host_for(
-            &manifest.runtime,
-            &ext,
-            &source.root,
-            facade.clone() as Arc<dyn orrery_ext_api::BrokerFacade>,
-            Some(offers.clone()),
-        ) else {
-            // Unreachable while `plan::no_host_reason` and `features::host_for`
-            // agree, which `plan::tests::the_two_agree` holds them to.
-            tracing::warn!(
-                target: "orrery.harness.build",
-                ext = %ext,
-                runtime = %manifest.runtime,
-                "this build has no host for that runtime, so the extension is skipped"
-            );
-            continue;
-        };
-        let granted = extension_grant(&engine, &manifest, &scope);
-        let outcome = table.load(host, manifest, source.layer, granted).await;
-        record_load(&config.audit, &outcome);
-        match outcome {
-            LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } => {
-                table.register_into(&mut registry, &ext);
-                register_offered(&mut registry, &offers, &ext, source.layer);
-            }
-            other => tracing::warn!(
-                target: "orrery.harness.build",
-                ext = %ext,
-                outcome = ?other,
-                "an installed extension did not load"
-            ),
-        }
+        tools.load_installed(source).await;
     }
 
-    // 5c · What each declared MCP server offers, in the same registry behind the
-    //      same gate. This is the step whose absence made phase 7 PARTIAL: the
-    //      tools were listed by an inspection command and no turn could reach
-    //      one, because nothing ever put them in a registry a turn dispatches
-    //      through.
-    if let Some((servers, watch)) = &mcp {
-        let admitted = crate::mcp::install(
-            &mut registry,
-            servers,
-            &Subject::Agent,
-            gate.as_ref(),
-            &config.audit,
-        )
-        .await;
-        crate::mcp::watch_for_growth(
-            servers.clone(),
-            watch.clone(),
-            config.audit.clone(),
-            admitted,
-        );
-    }
+    // 5c · The registry over all of it, with what each declared MCP server
+    //      offers behind the same gate ([`Tools::registry`]).
+    let registry = tools.registry(&config.mcp_servers).await;
 
     // 6 · The router. Declared rules, or none at all: an empty set is not a
     //     router that refuses, it is one that decides on its own ladder, so a
@@ -868,26 +708,20 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     //     the kernel is built once.
     let provider = provider_for(&config.provider, &config.state_dir)?;
     let registry = Arc::new(registry);
-    // Every call made through the extension registry — an extension's, a
-    // person's command, a client's — goes through this registry's dispatch,
-    // with every check a model's call gets (decision 0020 §2).
-    offers.set_dispatch(Arc::new(RegistryDispatch {
-        registry: registry.clone(),
-        scope: scope.clone(),
-        budget: config.kernel.tool_budget,
-    }));
     let mut kernel_config = config.kernel.clone();
     // What tokens cost: the provider's own sheet, with `[prices]` over it
     // (decision 0019).
-    kernel_config.prices = crate::features::provider_prices(&config.provider).overlaid(&config.kernel.prices);
+    kernel_config.prices =
+        crate::features::provider_prices(&config.provider).overlaid(&config.kernel.prices);
     kernel_config
         .skills
         .extend(crate::skills::render(&config.skills));
     // `{{agent_tools}}` in a system prompt is the internal tools' reference
     // (decision 0008 §4): the harness author decides where it goes.
-    kernel_config.system_prompt = kernel_config
-        .system_prompt
-        .replace("{{agent_tools}}", &orrery_agents::AgentTools::prompt_section());
+    kernel_config.system_prompt = kernel_config.system_prompt.replace(
+        "{{agent_tools}}",
+        &orrery_agents::AgentTools::prompt_section(),
+    );
     // Sections extensions contributed (decision 0010): after the harness's
     // own prompt, each under its name.
     for (ext, name, text) in offers.prompt_sections() {
@@ -896,13 +730,31 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             .push_str(&format!("\n\n## {name} ({ext})\n{text}"));
     }
     let kernel = Arc::new(
-        Kernel::new(store.clone(), provider.clone(), registry.clone(), kernel_config)
-            .with_audit(config.audit.clone())
-            .with_revoker(LedgerRevoker::new(engine.ledger().clone())),
+        Kernel::new(
+            store.clone(),
+            provider.clone(),
+            registry.clone(),
+            kernel_config,
+        )
+        .with_audit(config.audit.clone())
+        .with_revoker(LedgerRevoker::new(engine.ledger().clone())),
     );
+    // Every call made through the extension registry — an extension's, a
+    // person's command, a client's — goes through the kernel's registry in
+    // force, with every check a model's call gets (decision 0020 §2).
+    offers.set_dispatch(Arc::new(RegistryDispatch {
+        kernel: Arc::downgrade(&kernel),
+        scope: scope.clone(),
+        budget: config.kernel.tool_budget,
+    }));
     // The agent tree runs every agent on this kernel; the internal tools reach
     // it once both exist.
-    let agents = orrery_agents::Agents::with_timing(kernel.clone(), store.clone(), config.tree, config.timing);
+    let agents = orrery_agents::Agents::with_timing(
+        kernel.clone(),
+        store.clone(),
+        config.tree,
+        config.timing,
+    );
     agent_tools.attach(&agents);
     tasks.attach(&agents);
     // Every tree event goes to the session log, and onto the run's event
@@ -926,7 +778,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         conversation: Arc::clone(&conversation),
         scope: scope.clone(),
         opened: parking_lot::Mutex::new(None),
-        registry: registry.clone(),
+        kernel: kernel.clone(),
         recorder: recorder.clone(),
     }));
     // The router the config names, registered by an extension.
@@ -1002,7 +854,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         agents,
         tasks,
         kernel,
-        registry,
+        tools,
         router,
         surfaces,
         store,
@@ -1011,6 +863,285 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         conversation,
         scope,
     })
+}
+
+/// What the tool registry is built from, kept so it can be built again when
+/// the extension set changes mid-session (decision 0060 §5): the table and
+/// everything that sits in front of it, the gate, and what was installed.
+pub(crate) struct Tools {
+    table: Arc<orrery_host::table::ExtensionTable>,
+    offers: Arc<orrery_ext_api::offer::ExtRegistry>,
+    agent_tools: Arc<orrery_agents::AgentTools>,
+    tasks: Arc<orrery_agents::Tasks>,
+    narrowing: Arc<dyn orrery_tools::PolicyCheck>,
+    gate: Arc<EngineGate>,
+    audit: Audit,
+    engine: Arc<PolicyEngine>,
+    facade: Arc<PolicyBroker>,
+    scope: AgentScope,
+    managed: Option<orrery_registry::ManagedRegistry>,
+    /// The installed extensions loaded, by the manifest they came from.
+    installed: Vec<(PathBuf, orrery_proto::ExtId)>,
+    /// The MCP servers the registry routes to, and the stop for their watch.
+    mcp: Option<(
+        Arc<orrery_mcp::Servers>,
+        tokio_util::sync::CancellationToken,
+    )>,
+    /// What the registry was last built from (manifests asked for, MCP
+    /// servers), so asking again with the same set changes nothing.
+    inputs: (Vec<PathBuf>, Vec<orrery_mcp::ServerSpec>),
+}
+
+impl Tools {
+    /// Load one installed extension into the table: its id when it loaded.
+    ///
+    /// A third-party failure is **not** a build failure. A first-party bundle
+    /// that contributes nothing means this build is wrong; somebody else's
+    /// extension that will not start means their extension will not start, and
+    /// a harness that refused to open over it would be unusable. It lands in
+    /// the ledger, which is what `orrery ext list` reads.
+    async fn load_installed(&mut self, source: &ExtensionSource) -> Option<orrery_proto::ExtId> {
+        let Ok(text) = std::fs::read_to_string(&source.manifest_path) else {
+            tracing::warn!(
+                target: "orrery.harness.build",
+                path = %source.manifest_path.display(),
+                "an extension was discovered but its manifest could not be read"
+            );
+            return None;
+        };
+        let manifest = match ExtensionManifest::from_toml_str(
+            &text,
+            source.manifest_path.display().to_string(),
+        ) {
+            Ok(manifest) => Arc::new(manifest),
+            Err(e) => {
+                tracing::warn!(
+                    target: "orrery.harness.build",
+                    path = %source.manifest_path.display(),
+                    error = %e,
+                    "an extension's manifest does not parse"
+                );
+                return None;
+            }
+        };
+        let ext = manifest.name.clone();
+
+        // What the run path decides is what `orrery ext list` reports, because
+        // both ask `plan::skip_for`. A skip that is only a log line is a skip
+        // the listing cannot see, which is how `ext list` came to print `ok`
+        // for extensions this loop had already passed over.
+        //
+        // Except "no host for this runtime" for a package of clients alone: a
+        // `native` client is linked, not hosted, and a `node` one is started by
+        // its runtime when selected (plan 36 task 6). Only a managed refusal
+        // still skips it.
+        if let Some(skip) =
+            crate::plan::skip_for(&manifest, &source.root, self.managed.as_ref()).filter(
+                |s| {
+                    !(manifest.is_client_only()
+                        && matches!(s.reason, orrery_proto::SkipReason::Unsupported))
+                },
+            )
+        {
+            tracing::warn!(
+                target: "orrery.harness.build",
+                ext = %ext,
+                runtime = %manifest.runtime,
+                why = %skip.why,
+                "an installed extension is skipped"
+            );
+            self.table.ledger().record(skip.outcome(&ext));
+            // ...and into the stream, not only the in-memory ledger: a refusal
+            // to load is a decision, and every decision is logged.
+            self.audit.append(orrery_audit::AuditEvent::ExtensionLoad {
+                ext: ext.clone(),
+                status: "skipped".to_owned(),
+                contributions: Vec::new(),
+                problems: vec![skip.why.clone()],
+            });
+            return None;
+        }
+
+        // A package of clients alone has no guest to start: its clients run
+        // when selected (decision 0037 §4, plan 36 task 2).
+        if manifest.is_client_only() {
+            tracing::debug!(
+                target: "orrery.harness.build",
+                ext = %ext,
+                "a client-only package: nothing to load until a client is selected"
+            );
+            return None;
+        }
+        let Some(host) = crate::features::host_for(
+            &manifest.runtime,
+            &ext,
+            &source.root,
+            self.facade.clone() as Arc<dyn orrery_ext_api::BrokerFacade>,
+            Some(self.offers.clone()),
+        ) else {
+            // Unreachable while `plan::no_host_reason` and `features::host_for`
+            // agree, which `plan::tests::the_two_agree` holds them to.
+            tracing::warn!(
+                target: "orrery.harness.build",
+                ext = %ext,
+                runtime = %manifest.runtime,
+                "this build has no host for that runtime, so the extension is skipped"
+            );
+            return None;
+        };
+        let granted = extension_grant(&self.engine, &manifest, &self.scope);
+        let outcome = self.table.load(host, manifest, source.layer, granted).await;
+        record_load(&self.audit, &outcome);
+        match outcome {
+            LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } => {
+                self.installed
+                    .push((source.manifest_path.clone(), ext.clone()));
+                Some(ext)
+            }
+            other => {
+                tracing::warn!(
+                    target: "orrery.harness.build",
+                    ext = %ext,
+                    outcome = ?other,
+                    "an installed extension did not load"
+                );
+                None
+            }
+        }
+    }
+
+    /// A registry over everything the table holds and the MCP servers in
+    /// `mcp_servers`, behind the one gate. The servers a previous registry
+    /// routed to are disconnected and their watch stopped.
+    async fn registry(&mut self, mcp_servers: &[orrery_mcp::ServerSpec]) -> Registry {
+        if let Some((old, stop)) = self.mcp.take() {
+            stop.cancel();
+            for spec in old.discovered() {
+                old.disconnect(&spec.name);
+            }
+        }
+        // Discovery starts nothing; what it builds is the host an
+        // `mcp.<server>` reference is routed to, which has to exist before the
+        // registry does because a registry has exactly one host. Everything
+        // else about an MCP tool - the namespace, the policy gate, the audit
+        // line - is the ordinary path.
+        let mcp = (!mcp_servers.is_empty()).then(|| {
+            let watch = Arc::new(orrery_mcp::ListChangedWatch::new());
+            let servers = Arc::new(
+                orrery_mcp::Servers::discover(mcp_servers.to_vec()).with_handler(watch.clone()),
+            );
+            (servers, watch)
+        });
+        let tool_host: Arc<dyn orrery_tools::ToolHost> = match &mcp {
+            Some((servers, _)) => Arc::new(crate::mcp::RoutingHost::new(
+                self.table.clone(),
+                Arc::new(orrery_mcp::McpHost::new(servers.clone())),
+            )),
+            None => self.table.clone(),
+        };
+        let tool_host: Arc<dyn orrery_tools::ToolHost> =
+            orrery_agents::WithAgentTools::new(self.agent_tools.clone(), tool_host);
+        let tool_host: Arc<dyn orrery_tools::ToolHost> =
+            orrery_agents::WithTaskTools::new(self.tasks.clone(), tool_host);
+        // Tools extensions register at runtime (decision 0020) run their
+        // handler here, once the registry's dispatch has checked the call.
+        let tool_host: Arc<dyn orrery_tools::ToolHost> = Arc::new(OfferedTools {
+            offers: self.offers.clone(),
+            inner: tool_host,
+        });
+        // Every call is audited, whoever makes it (decision 0020 §2).
+        let mut registry = Registry::with_host(tool_host)
+            .with_audit(self.audit.clone())
+            .with_policy(self.narrowing.clone())
+            .with_offer(self.agent_tools.clone());
+        let agent_ext = orrery_proto::ExtId::new(orrery_agents::TOOLS_EXT)
+            .expect("`agent` is a valid extension id");
+        for spec in orrery_agents::AgentTools::specs() {
+            registry.register(&agent_ext, Layer::Project, spec);
+        }
+        // Core's agent tools are fixed: no extension replaces them (decision
+        // 0014 §4). Built-ins such as `builtin.bash` stay shadowable by name.
+        registry.reserve(&agent_ext);
+        // The task tools (decision 0027), and `/tasks` is theirs. Not reserved:
+        // their names (`list`, `stop`) are other extensions' too, under their
+        // own ids.
+        let tasks_ext = orrery_proto::ExtId::new(orrery_agents::TASKS_EXT)
+            .expect("`tasks` is a valid extension id");
+        for spec in orrery_agents::tasks::specs() {
+            registry.register(&tasks_ext, Layer::Project, spec);
+        }
+        // What the table holds, in load order: the compiled-in bundle, then
+        // the installed set.
+        for instance in self.table.all() {
+            let ext = instance.ext().clone();
+            self.table.register_into(&mut registry, &ext);
+            register_offered(&mut registry, &self.offers, &ext, instance.layer());
+        }
+        // What each declared MCP server offers, in the same registry behind
+        // the same gate.
+        if let Some((servers, watch)) = mcp {
+            let admitted = crate::mcp::install(
+                &mut registry,
+                &servers,
+                &Subject::Agent,
+                self.gate.as_ref(),
+                &self.audit,
+            )
+            .await;
+            let stop = tokio_util::sync::CancellationToken::new();
+            crate::mcp::watch_for_growth(
+                servers.clone(),
+                watch,
+                self.audit.clone(),
+                admitted,
+                stop.clone(),
+            );
+            self.mcp = Some((servers, stop));
+        }
+        registry
+    }
+
+    /// The extension set changed (an install or a remove, decision 0060 §5):
+    /// unload what is gone through the host's disposer, load what is new, and
+    /// build the registry again over `mcp_servers`.
+    pub(crate) async fn reload(
+        &mut self,
+        extensions: &[ExtensionSource],
+        mcp_servers: &[orrery_mcp::ServerSpec],
+    ) -> Option<Registry> {
+        let inputs = (
+            extensions.iter().map(|s| s.manifest_path.clone()).collect(),
+            mcp_servers.to_vec(),
+        );
+        // The same set: nothing to unload, load or reconnect.
+        if inputs == self.inputs {
+            return None;
+        }
+        self.inputs = inputs;
+        let (kept, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.installed)
+            .into_iter()
+            .partition(|(path, _)| extensions.iter().any(|s| &s.manifest_path == path));
+        self.installed = kept;
+        for (_, ext) in gone {
+            if let Err(e) = self
+                .table
+                .unload(&ext, orrery_host::unload::DEFAULT_GRACE)
+                .await
+            {
+                tracing::warn!(target: "orrery.harness.build", %ext, error = %e, "could not unload a removed extension");
+            }
+        }
+        for source in extensions {
+            if !self
+                .installed
+                .iter()
+                .any(|(path, _)| path == &source.manifest_path)
+            {
+                self.load_installed(source).await;
+            }
+        }
+        Some(self.registry(mcp_servers).await)
+    }
 }
 
 /// What one extension is loaded under: its manifest's ask, put to the policy
@@ -1123,21 +1254,24 @@ struct TreeFacade {
     /// The agent a run was opened for, when this facade opened one: the run
     /// ends when that agent's result is taken (decision 0021).
     opened: parking_lot::Mutex<Option<String>>,
-    /// The tools this harness has, for an extension that names them to an
-    /// agent it spawns (decision 0023).
-    registry: Arc<Registry>,
+    /// The tools this harness has (its registry in force), for an extension
+    /// that names them to an agent it spawns (decision 0023).
+    kernel: Arc<Kernel>,
     /// The session log: a run this facade opens is recorded like any run
     /// (decision 0028 §2), so a quit mid-way is continued.
     recorder: crate::resume::Recorder,
 }
-
 
 impl TreeFacade {
     /// An attached agent asked for by the main thread while no run is going
     /// — a person's `/code-reviewer …` — gets a run of its own, opened on
     /// the conversation in use: the main agent waits in it, as it would in
     /// any run, and the run ends when the result is taken.
-    fn open_for_attached(&self, parent: &str, request: &orrery_ext_api::offer::SpawnRequest) -> bool {
+    fn open_for_attached(
+        &self,
+        parent: &str,
+        request: &orrery_ext_api::offer::SpawnRequest,
+    ) -> bool {
         if !request.attached || parent != orrery_agents::MAIN || self.agents.in_run() {
             return false;
         }
@@ -1148,14 +1282,22 @@ impl TreeFacade {
             Arc::new(orrery_kernel::Inbox::new()),
             tokio_util::sync::CancellationToken::new(),
         );
-        let run = format!("{}{}", crate::resume::ATTACHED_RUN, orrery_proto::TurnId::new());
+        let run = format!(
+            "{}{}",
+            crate::resume::ATTACHED_RUN,
+            orrery_proto::TurnId::new()
+        );
         self.recorder.run_start(&run, &request.task);
         true
     }
 
     /// The run this facade opened ends `stop`: recorded, then ended.
     fn end_attached(&self, stop: &str) {
-        if let Some(run) = self.recorder.current_run().filter(|r| r.starts_with(crate::resume::ATTACHED_RUN)) {
+        if let Some(run) = self
+            .recorder
+            .current_run()
+            .filter(|r| r.starts_with(crate::resume::ATTACHED_RUN))
+        {
             self.recorder.run_stop(&run, stop);
         }
         self.agents.end_run();
@@ -1179,12 +1321,13 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
         }
         // `Summary` (decision 0026): a brief written with the extension's
         // prompt, or core's default when it gave none.
-        let brief_prompt = (request.context == orrery_ext_api::offer::SpawnContext::Summary).then(|| {
-            request
-                .brief_prompt
-                .take()
-                .unwrap_or_else(|| orrery_agents::DEFAULT_BRIEF_PROMPT.to_owned())
-        });
+        let brief_prompt =
+            (request.context == orrery_ext_api::offer::SpawnContext::Summary).then(|| {
+                request
+                    .brief_prompt
+                    .take()
+                    .unwrap_or_else(|| orrery_agents::DEFAULT_BRIEF_PROMPT.to_owned())
+            });
         let opened = self.open_for_attached(parent, &request);
         // How hard it is asked to work rides the task, as it always has.
         if let Some(effort) = request.effort.take() {
@@ -1283,7 +1426,11 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
         let mine = self.opened.lock().as_deref() == Some(id);
         if mine {
             *self.opened.lock() = None;
-            self.end_attached(if result.is_ok() { "completed" } else { "failed" });
+            self.end_attached(if result.is_ok() {
+                "completed"
+            } else {
+                "failed"
+            });
         }
         result
     }
@@ -1293,7 +1440,8 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
     }
 
     fn tools(&self) -> Vec<(String, String)> {
-        self.registry
+        self.kernel
+            .registry()
             .entries()
             .map(|e| (e.r#ref.to_string(), e.spec.description.clone()))
             .collect()
@@ -1350,11 +1498,16 @@ impl orrery_tools::PolicyCheck for NarrowingGate {
         if matches!(ctx.subject, Subject::SubAgent(_)) {
             self.origins.note(ctx.call, &ctx.subject);
         }
-        let decided = orrery_tools::PolicyCheck::check_settled(self.engine.as_ref(), r#ref, input, ctx).await;
+        let decided =
+            orrery_tools::PolicyCheck::check_settled(self.engine.as_ref(), r#ref, input, ctx).await;
         self.narrowed(decided, r#ref, input, ctx)
     }
 
-    fn categorically_denies(&self, subject: &orrery_proto::Subject, r#ref: &orrery_proto::ToolRef) -> bool {
+    fn categorically_denies(
+        &self,
+        subject: &orrery_proto::Subject,
+        r#ref: &orrery_proto::ToolRef,
+    ) -> bool {
         orrery_tools::PolicyCheck::categorically_denies(self.engine.as_ref(), subject, r#ref)
     }
 }
@@ -1389,7 +1542,11 @@ impl NarrowingGate {
 struct RouterAdapter(Arc<dyn orrery_ext_api::offer::RouterHandler>);
 
 impl orrery_agents::Router for RouterAdapter {
-    fn route(&self, envelope: &orrery_agents::Envelope, run: &orrery_agents::RunView) -> orrery_agents::Route {
+    fn route(
+        &self,
+        envelope: &orrery_agents::Envelope,
+        run: &orrery_agents::RunView,
+    ) -> orrery_agents::Route {
         use orrery_ext_api::offer::RouteAnswer;
         match self.0.route(
             &envelope.from,
@@ -1424,7 +1581,10 @@ fn register_offered(
             .atomic(def.atomic)
             .with_command(def.command.clone());
         if let Some(c) = def.ceiling {
-            spec = spec.with_ceiling(orrery_tools::ToolBudget::new(c.wall_clock_ms, c.output_bytes));
+            spec = spec.with_ceiling(orrery_tools::ToolBudget::new(
+                c.wall_clock_ms,
+                c.output_bytes,
+            ));
         }
         registry.register(ext, layer, spec);
     }
@@ -1488,7 +1648,7 @@ impl orrery_tools::ToolHost for OfferedTools {
 /// The extension registry's calls, dispatched through the tool registry as
 /// their caller (decision 0020 §2).
 struct RegistryDispatch {
-    registry: Arc<Registry>,
+    kernel: std::sync::Weak<Kernel>,
     scope: AgentScope,
     budget: ToolBudget,
 }
@@ -1509,20 +1669,36 @@ impl orrery_ext_api::offer::ToolDispatch for RegistryDispatch {
         let subject = match caller {
             Caller::Person => Subject::Person,
             Caller::Client => Subject::Client,
-            Caller::Extension(e) | Caller::Own(e) => orrery_proto::ExtId::new(e.clone())
-                .map_or(Subject::Agent, Subject::Ext),
+            Caller::Extension(e) | Caller::Own(e) => {
+                orrery_proto::ExtId::new(e.clone()).map_or(Subject::Agent, Subject::Ext)
+            }
             Caller::Agent(a) if a != orrery_agents::MAIN => Subject::SubAgent(a.clone()),
             _ => Subject::Agent,
         };
-        let ctx = orrery_tools::CallCtx::new(orrery_proto::CallId::new(), subject, self.scope.clone(), self.budget);
-        match self.registry.dispatch(&r#ref, input, ctx).await {
+        let ctx = orrery_tools::CallCtx::new(
+            orrery_proto::CallId::new(),
+            subject,
+            self.scope.clone(),
+            self.budget,
+        );
+        let Some(kernel) = self.kernel.upgrade() else {
+            return Err(CallError::NoSuch {
+                tool: tool.to_owned(),
+                hint: "the session has ended".to_owned(),
+            });
+        };
+        let registry = kernel.registry();
+        match registry.dispatch(&r#ref, input, ctx).await {
             // A value and a surface travel back together, so a person's
             // command draws what the model's call would (decision 0021).
-            Ok(orrery_proto::Outcome::Ok { value: Some(value), surface: Some(surface) }) => {
-                Ok(orrery_ext_api::offer::with_surface(value, &surface))
-            }
+            Ok(orrery_proto::Outcome::Ok {
+                value: Some(value),
+                surface: Some(surface),
+            }) => Ok(orrery_ext_api::offer::with_surface(value, &surface)),
             Ok(orrery_proto::Outcome::Ok { value, surface }) => Ok(value.unwrap_or_else(|| {
-                surface.map_or(serde_json::Value::Null, |s| serde_json::to_value(s).unwrap_or_default())
+                surface.map_or(serde_json::Value::Null, |s| {
+                    serde_json::to_value(s).unwrap_or_default()
+                })
             })),
             Ok(orrery_proto::Outcome::Denied { reason, .. }) => Err(CallError::Denied(reason)),
             Ok(orrery_proto::Outcome::Failed { message, code }) if code == "invalid-input" => {

@@ -10,12 +10,13 @@
  * value — exactly as the terminal clients send it.
  */
 
-import { ChangeDetectionStrategy, Component, computed, input, output } from "@angular/core";
+import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
 import { KjButtonComponent, KjKbdComponent, KjProgressBarComponent } from "@kouji-ui/components";
 import { el, from } from "@orrery/cells";
+import { choosingLine } from "@orrery/client";
 import type { Node, UiDoc } from "@orrery/protocol";
 
-import { OrrerySurfaceComponent } from "./surface.component";
+import { OWN_CONN, OrrerySurfaceComponent } from "./surface.component";
 import { TIER1_ELEMENTS } from "./tier1";
 
 /** An action on a node, for `ChatConnection.uiIntent`. */
@@ -77,6 +78,10 @@ const MODES = ["default", "accept", "plan", "bypass"];
           </details>
         }
         @case ("element") {
+          @if (choosing(); as line) {
+            <!-- a picker another connection opened (decision 0058 §5): drawn, read-only -->
+            <div class="choosing" role="status">{{ line }}</div>
+          }
           @switch (elName()) {
             @case ("firstrun") {
               <!-- L2·28 on an empty thread: a suggestion goes into the composer, as 1-3 do in the terminal. -->
@@ -116,7 +121,7 @@ const MODES = ["default", "accept", "plan", "bypass"];
                 }
                 <div class="opts">
                   @for (o of trustOptions(); track $index) {
-                    <kj-button [kjVariant]="$index === 0 ? 'default' : $index === trustOptions().length - 1 ? 'destructive' : 'outline'" kjSize="sm" [kjDisabled]="!!p()['error'] && $index === 0" (click)="choose($index)">{{ $index + 1 }}. {{ o }}</kj-button>
+                    <kj-button [kjVariant]="$index === 0 ? 'default' : $index === trustOptions().length - 1 ? 'destructive' : 'outline'" kjSize="sm" [kjDisabled]="(!!p()['error'] && $index === 0) || choosing() !== null" (click)="choose($index)">{{ $index + 1 }}. {{ o }}</kj-button>
                   }
                 </div>
               </section>
@@ -175,7 +180,7 @@ const MODES = ["default", "accept", "plan", "bypass"];
                       <div class="muted mempty">{{ g.provider }} lists no models</div>
                     }
                     @for (r of g.rows; track r.index) {
-                      <button type="button" role="option" class="row" [disabled]="r.blocked" [attr.aria-selected]="r.index === modelsSelected()" (click)="choose(r.index)">
+                      <button type="button" role="option" class="row" [disabled]="r.blocked || choosing() !== null" [attr.aria-selected]="r.index === modelsSelected()" (click)="choose(r.index)">
                         <span class="label">{{ r.id }}</span>
                         @if (r.note) {
                           <span class="detail" [class.ok]="r.note === 'in use'">{{ r.note }}</span>
@@ -219,7 +224,7 @@ const MODES = ["default", "accept", "plan", "bypass"];
                 @if (choices() !== null) {
                   <div class="opts">
                     @for (i of range(choices()!); track i) {
-                      <kj-button kjVariant="outline" kjSize="sm" (click)="choose(i)">{{ i + 1 }}</kj-button>
+                      <kj-button kjVariant="outline" kjSize="sm" [kjDisabled]="choosing() !== null" (click)="choose(i)">{{ i + 1 }}</kj-button>
                     }
                   </div>
                 }
@@ -289,6 +294,7 @@ const MODES = ["default", "accept", "plan", "bypass"];
       .sug-t { overflow-wrap: anywhere; }
       .tier2 { display: flex; flex-direction: column; gap: 6px; font: 12px var(--font-mono); }
       .status { font: 12px var(--font-mono); color: var(--ink-3); }
+      .choosing { margin-bottom: 6px; font: 12px var(--font-mono); color: var(--ink-3); overflow-wrap: anywhere; }
       @keyframes oc-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
     `,
   ],
@@ -334,6 +340,9 @@ export class OrreryUiNodeComponent {
     const s = this.p()["selected"];
     return typeof s === "number" ? s : 0;
   });
+  private readonly own = inject(OWN_CONN, { optional: true });
+  /** `"<client> is choosing…"` for an element another connection opened (decision 0058 §5): read-only, nothing sent. */
+  protected readonly choosing = computed(() => (this.elName() !== null ? choosingLine(this.p()["requester"], this.own?.() ?? 0) : null));
   protected readonly tier1 = computed(() => this.elName() !== null && (TIER1_ELEMENTS as readonly string[]).includes(this.elName()!));
 
   protected readonly trustOptions = computed(() => {
@@ -397,7 +406,7 @@ export class OrreryUiNodeComponent {
   }
 
   protected act(action: string | null | undefined, value: unknown): void {
-    if (!action) return;
+    if (!action || this.choosing() !== null) return;
     this.act$.emit({ node: this.id(), action, value });
   }
 

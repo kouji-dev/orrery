@@ -333,6 +333,12 @@ impl Hub {
         }
     }
 
+    /// Whether `other` is this same hub (every clone is the same session).
+    #[must_use]
+    pub fn same(&self, other: &Hub) -> bool {
+        Arc::ptr_eq(&self.inner, &other.inner)
+    }
+
     /// The session's monotonic clock.
     #[must_use]
     pub fn clock(&self) -> &MonoClock {

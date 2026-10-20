@@ -19,10 +19,11 @@
 //! (the account's data key, bound to the command id), handed only to the
 //! node, and erased when the node acknowledges or the command expires.
 
+use crate::sql::Connection;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -152,6 +153,24 @@ pub struct StartSession {
     prompt: String,
     branch: Option<String>,
     model: Option<String>,
+    /// The profile it runs (platform decision 0017 §3); absent is the node's
+    /// `[profiles] default` (harness decision 0061).
+    profile: Option<String>,
+}
+
+/// A profile name, as `/profile new` takes one: letters, digits, `-`, `_`.
+fn profile_name(v: &str) -> ApiResult<String> {
+    let t = bounded("profile", v, 64)?;
+    if !t
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(ApiError::bad_request(
+            "bad_profile",
+            format!("`{t}` is not a profile name: letters, digits, `-` and `_`"),
+        ));
+    }
+    Ok(t)
 }
 
 /// `POST /sessions`: start a session on a machine. 202 with its id and where
@@ -176,6 +195,7 @@ pub async fn start_session(
         .as_deref()
         .map(|v| bounded("model", v, 128))
         .transpose()?;
+    let profile = b.profile.as_deref().map(profile_name).transpose()?;
     let now = state.now();
     let vault = state.vault.clone();
     let session_id = new_id();
@@ -200,7 +220,7 @@ pub async fn start_session(
             }
             let key = super::config::dek(&tx, &vault, &acct, now)?;
             let sealed = Vault::seal(&key, &value_aad(&acct, COMMAND_LAYER, &cid), prompt.as_bytes());
-            let args = json!({ "repo": repo, "agent": agent, "branch": branch, "model": model });
+            let args = json!({ "repo": repo, "agent": agent, "branch": branch, "model": model, "profile": profile });
             tx.execute(
                 "INSERT INTO node_commands (id, account_id, machine_id, kind, session_id, args, sealed, nonce, state, created_at)
                  VALUES (?1, ?2, ?3, 'start_session', ?4, ?5, ?6, ?7, 'pending', ?8)",
@@ -575,7 +595,7 @@ pub async fn node_progress(
                 return Err(ApiError::not_found("pending or running command"));
             };
             let mut lines: Vec<String> = serde_json::from_str(&progress).unwrap_or_default();
-            lines.extend(b.lines.into_iter().map(|l| {
+            lines.extend(b.lines.iter().map(|l| {
                 l.chars()
                     .filter(|ch| !ch.is_control() || *ch == '\t')
                     .take(MAX_PROGRESS_LINE)

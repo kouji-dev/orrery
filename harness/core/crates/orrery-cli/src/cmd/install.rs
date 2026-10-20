@@ -18,21 +18,19 @@
 //!
 //! # Where the index comes from
 //!
-//! A local file: `--index <path>`, or the `index` in the managed layer's
-//! `[registry]` table when that names a path. **Fetching a remote index is not
-//! in this build** — that is a `net` call, and a `net` call goes through the
-//! broker, which means a session. `orrery install <bare name>` with no index
-//! configured says exactly that, and never falls through to another host.
+//! `--index <path>`; else the managed layer's `[registry] index`; else the
+//! user's (`~/.orrery/config.toml`); else Orrery's public index
+//! (`orrery_registry::PUBLIC_INDEX`) - unless the managed layer sets
+//! `public = false` (decision 0065 section 4). A path is read off disk; a URL
+//! is fetched **by this command**, not through the broker: installing is the
+//! person's own act at their terminal (the reasoning of decision 0051). The
+//! signature is checked before the document is read, the copy is cached by
+//! ETag under `<state-dir>/registry/index-cache/`, and the fetch is written to
+//! the audit stream as a `person.action` `registry.fetch`. Only a bare name
+//! fetches; every other source works offline as before.
 //!
-//! What it must not say is that it looked. Under a managed layer naming a
-//! remote index it answered `buildgraph: not in the registry index
-//! https://registry.corp.internal/orrery/index.toml` instantly and with no
-//! fetch, which reads as "I looked and it is not there". The index was never
-//! opened, so [`orrery_registry::RegistryError::RemoteIndex`] says that instead
-//! and names `--index <path>`, which is the thing that does work. `local_index`
-//! and the installer decide "is this remote" through one function,
-//! [`orrery_registry::is_remote`], because two readings of one URL is how the
-//! message came to be about a different code path than the one that ran.
+//! What it must never say is that it looked when it did not: a fetch that
+//! fails says so and names the URL, never "not in the registry index".
 //!
 //! # A refused install is written down
 //!
@@ -59,8 +57,9 @@ use std::str::FromStr;
 
 use orrery_proto::{LoadOutcome, SurfaceKind};
 use orrery_registry::{
-    Decision, GrantDiff, Index, InstallOptions, Installer, Keyring, Layout, ManagedRegistry,
-    PackageHooks, PublicKey, RegistryError, Source, SystemGit, Target, Timestamp,
+    Chosen, Decision, GrantDiff, Hosts, Http, Index, InstallOptions, Installer, Keyring, Layout,
+    ManagedRegistry, PackageHooks, RegistryError, Reply, Source, SystemGit, Target, Timestamp,
+    UserRegistry,
 };
 
 use crate::args::{Cli, Layer};
@@ -88,21 +87,26 @@ pub fn install(
     let source = Source::from_str(source).unwrap_or_else(|e| fail(Exit::Usage, e));
     let layout = layout(cli);
     let managed = managed_registry();
-    let keyring = keyring(managed.as_ref());
-    let index_path = index
-        .map(Path::to_path_buf)
-        .or_else(|| managed.as_ref().and_then(|m| local_index(&m.index)));
-    let index_doc = index_path.as_deref().map(read_index);
-    let index_url = managed
-        .as_ref()
-        .map(|m| m.index.clone())
-        .or_else(|| index_path.as_ref().map(|p| p.display().to_string()))
-        .unwrap_or_default();
-
     let state = state_dir(cli);
+    let chosen = chosen_index(managed.as_ref(), index);
+    let keyring = chosen.keyring().unwrap_or_else(|e| fail(Exit::Usage, e));
+    let index_doc = match local_index(&chosen.index) {
+        Some(path) => Some(read_index(&path, &keyring)),
+        // Only a bare name needs the index; nothing else touches the network.
+        None if source.is_registry() => {
+            Some(fetch_remote(&state, &layout, &chosen.index, &keyring))
+        }
+        None => None,
+    };
+    let index_url = chosen.index.clone();
+
     let hooks = ClientProbe;
     let git = SystemGit;
-    let fetcher = orrery_registry::DirFetcher::new(mirror_dir(&state));
+    let fetcher = orrery_registry::HttpFetcher {
+        http: &Https,
+        hosts: hosts(),
+        mirror: orrery_registry::DirFetcher::new(mirror_dir(&state)),
+    };
 
     let installer = Installer {
         layout: layout.clone(),
@@ -140,7 +144,11 @@ pub fn install(
         // and leave no trace at all: `ledger`, `ledger --stream load` and
         // `ledger --subject ext:<name>` all answered "nothing recorded" for an
         // install the managed layer had just refused.
-        Err(e @ (RegistryError::Unpinned { .. } | RegistryError::RequiresMismatch { .. })) => {
+        Err(
+            e @ (RegistryError::Unpinned { .. }
+            | RegistryError::RequiresMismatch { .. }
+            | RegistryError::Revoked { .. }),
+        ) => {
             record_refusal(&state, &source, &e);
             fail(Exit::Denied, e)
         }
@@ -288,7 +296,26 @@ pub fn remove(cli: &Cli, name: &str, from: Option<Layer>) -> ! {
         Layer::User => Target::User,
         Layer::Workspace => Target::Workspace,
     });
-    match orrery_registry::remove(&layout, name, target) {
+    let mut removed = orrery_registry::remove(&layout, name, target);
+    // On Windows a running session's guest holds the directory (its working
+    // directory). Without its manifest it is no extension any more, so every
+    // session unloads it at its next look (decision 0060 §5) and lets go.
+    if cfg!(windows) && matches!(removed, Err(RegistryError::Io { .. })) {
+        for (_, dir) in layout
+            .installed(name)
+            .iter()
+            .filter(|(t, _)| target.is_none_or(|w| w == *t))
+        {
+            let _ = std::fs::remove_file(dir.join("orrery.toml"));
+        }
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while matches!(removed, Err(RegistryError::Io { .. })) && std::time::Instant::now() < until
+        {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            removed = orrery_registry::remove(&layout, name, target);
+        }
+    }
+    match removed {
         Ok(path) => {
             println!(
                 "{} {} {} {}",
@@ -404,24 +431,42 @@ fn keyring(managed: Option<&ManagedRegistry>) -> Keyring {
     let Some(key) = managed.and_then(|m| m.key.as_deref()) else {
         return Keyring::default();
     };
-    match PublicKey::new(
-        "managed",
-        key,
-        "1970-01-01T00:00:00Z",
-        "9999-12-31T23:59:59Z",
-    ) {
-        Ok(key) => Keyring::new(vec![key]),
-        Err(e) => fail(Exit::Usage, e),
+    orrery_registry::remote::configured_keyring("managed", key)
+        .unwrap_or_else(|e| fail(Exit::Usage, e))
+}
+
+/// `[registry]` in the user layer's `config.toml`. Never a workspace layer: a
+/// cloned repository must not redirect what a bare name resolves to.
+fn user_registry() -> UserRegistry {
+    let Some(file) = orrery_config::layer::user_dir().map(|d| d.join("config.toml")) else {
+        return UserRegistry::default();
+    };
+    match std::fs::read_to_string(&file) {
+        Ok(text) => {
+            UserRegistry::from_toml(&text, &file).unwrap_or_else(|e| fail(Exit::Usage, e))
+        }
+        Err(_) => UserRegistry::default(),
     }
 }
 
-/// The index URL, when it names a file this build can actually read.
+/// `--index <path>` (with the managed or user key), else
+/// [`orrery_registry::choose_index`].
+fn chosen_index(managed: Option<&ManagedRegistry>, flag: Option<&Path>) -> Chosen {
+    let user = user_registry();
+    match flag {
+        Some(path) => Chosen {
+            index: path.display().to_string(),
+            key: managed.and_then(|m| m.key.clone()).or(user.key),
+        },
+        None => orrery_registry::choose_index(managed, &user)
+            .unwrap_or_else(|e| fail(Exit::Usage, e)),
+    }
+}
+
+/// The index URL, when it names a file this build reads off disk.
 ///
 /// "Remote" is [`orrery_registry::is_remote`] and not a second `contains`:
-/// this function decides whether the installer is handed a document, and the
-/// installer decides what to *say* when it was not. Two readings of the same
-/// URL is how it came to say `not in the registry index <url>` for an index it
-/// had never opened.
+/// the installer asks the same question.
 fn local_index(url: &str) -> Option<PathBuf> {
     if url.is_empty() || orrery_registry::is_remote(url) {
         return None;
@@ -429,7 +474,7 @@ fn local_index(url: &str) -> Option<PathBuf> {
     Some(PathBuf::from(url))
 }
 
-fn read_index(path: &Path) -> Index {
+fn read_index(path: &Path, keyring: &Keyring) -> Index {
     let text = std::fs::read_to_string(path)
         .unwrap_or_else(|e| fail(Exit::Usage, format!("{}: {e}", path.display())));
     let index =
@@ -438,21 +483,140 @@ fn read_index(path: &Path) -> Index {
     // no `.sig` is usable only for what it pins per entry, and the entry
     // signatures are checked regardless.
     let sig_path = path.with_extension("toml.sig");
-    if let Ok(sig) = std::fs::read_to_string(&sig_path) {
-        let keyring = keyring(managed_registry().as_ref());
-        if let Err(e) = orrery_registry::verify::verify_index(
+    if let Ok(sig) = std::fs::read_to_string(&sig_path)
+        && let Err(e) = orrery_registry::verify::verify_index(
             &index,
             &text,
             sig.trim(),
-            &keyring,
+            keyring,
             &now(),
             &path.display().to_string(),
             &path.display().to_string(),
-        ) {
-            fail(Exit::Denied, e);
-        }
+        )
+    {
+        fail(Exit::Denied, e);
     }
     index
+}
+
+/// Fetch, verify and cache the remote index; record the fetch; hand its
+/// revocations to the load path. A failure exits, naming the URL.
+fn fetch_remote(state: &Path, layout: &Layout, url: &str, keyring: &Keyring) -> Index {
+    let fetched = orrery_registry::fetch_index(
+        &Https,
+        url,
+        keyring,
+        &now(),
+        &state.join("registry/index-cache"),
+    );
+    record_fetch(state, url, &fetched);
+    let fetched = fetched.unwrap_or_else(|e| match e {
+        RegistryError::BadSignature { .. } | RegistryError::UnknownKey { .. } => {
+            fail(Exit::Denied, e)
+        }
+        RegistryError::IndexFetch { .. } => fail(Exit::Kernel, e),
+        other => fail(Exit::Usage, other),
+    });
+    if let Some(why) = &fetched.offline {
+        Report::warning(format!("{url} could not be reached ({why})"))
+            .note("using the copy fetched and verified earlier")
+            .eprint();
+    }
+    // The load path reads revocations beside each layer's extensions.
+    let workspace = layout.layer_root(Target::Workspace);
+    let roots = std::iter::once(layout.layer_root(Target::User))
+        .chain(workspace.join("extensions").is_dir().then_some(workspace));
+    for root in roots {
+        if let Err(e) = orrery_registry::write_revoked(&root, &fetched.index, url) {
+            Report::warning(e.to_string()).eprint();
+        }
+    }
+    fetched.index
+}
+
+/// The fetch, in the audit stream `orrery ledger` reads: the person's own
+/// action (decision 0051), with a digest of what was received.
+fn record_fetch(
+    state: &Path,
+    url: &str,
+    fetched: &Result<orrery_registry::Fetched, RegistryError>,
+) {
+    let dir = crate::session::audit_dir(state);
+    let Ok(sink) = orrery_audit::FileSink::open(dir.join("install.jsonl")) else {
+        return;
+    };
+    let (input, outcome, code) = match fetched {
+        Ok(f) => (
+            orrery_audit::Digest::of_bytes(f.text.as_bytes()),
+            orrery_audit::CallOutcome::Ok,
+            None,
+        ),
+        Err(e) => (
+            orrery_audit::Digest::of_bytes(url.as_bytes()),
+            orrery_audit::CallOutcome::Failed,
+            Some(e.to_string()),
+        ),
+    };
+    orrery_audit::AuditSink::append(
+        &sink,
+        orrery_audit::AuditEvent::PersonAction {
+            action: "registry.fetch".to_owned(),
+            // No session: an install is a command. The index it fetched.
+            session: url.to_owned(),
+            input,
+            outcome,
+            code,
+        },
+    );
+}
+
+/// npm and crates.io, or a mirror named by `ORRERY_NPM_REGISTRY` /
+/// `ORRERY_CRATES_DOWNLOAD`.
+pub fn hosts() -> Hosts {
+    let mut hosts = Hosts::default();
+    if let Ok(npm) = std::env::var("ORRERY_NPM_REGISTRY") {
+        hosts.npm = npm;
+    }
+    if let Ok(crates) = std::env::var("ORRERY_CRATES_DOWNLOAD") {
+        hosts.crates = crates;
+    }
+    hosts
+}
+
+/// A blocking GET over the tree's one TLS stack (the client Cloud uses, with
+/// its extra CA).
+pub struct Https;
+
+impl Http for Https {
+    fn get(&self, url: &str, etag: Option<&str>) -> Result<Reply, String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        runtime.block_on(async {
+            let mut request = orrery_relay::cloud::http_client().get(url);
+            if let Some(tag) = etag {
+                request = request.header("If-None-Match", tag);
+            }
+            let response = request.send().await.map_err(|e| e.to_string())?;
+            match response.status().as_u16() {
+                304 => Ok(Reply::NotModified),
+                200 => {
+                    let etag = response
+                        .headers()
+                        .get("etag")
+                        .and_then(|v| v.to_str().ok())
+                        .map(ToOwned::to_owned);
+                    let bytes = response.bytes().await.map_err(|e| e.to_string())?;
+                    Ok(Reply::Body {
+                        bytes: bytes.to_vec(),
+                        etag,
+                    })
+                }
+                status => Err(format!("HTTP {status}")),
+            }
+        })
+    }
 }
 
 /// The instant every expiry is checked against.

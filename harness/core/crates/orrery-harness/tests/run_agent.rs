@@ -33,7 +33,11 @@ struct Recording {
 
 impl Recording {
     fn over(inner: Arc<Passes>) -> Arc<Self> {
-        Arc::new(Self { inner, systems: Mutex::new(Vec::new()), texts: Mutex::new(Vec::new()) })
+        Arc::new(Self {
+            inner,
+            systems: Mutex::new(Vec::new()),
+            texts: Mutex::new(Vec::new()),
+        })
     }
 }
 
@@ -81,7 +85,12 @@ async fn run() -> Run {
     {
         let lease = rig.lease().await;
         rig.store
-            .append(&lease, NewTurn::new(TurnKind::User { input: UserInput::text("start") }))
+            .append(
+                &lease,
+                NewTurn::new(TurnKind::User {
+                    input: UserInput::text("start"),
+                }),
+            )
             .await
             .unwrap();
     }
@@ -96,7 +105,14 @@ async fn run() -> Run {
     let inbox = Arc::new(Inbox::new());
     let cancel = CancellationToken::new();
     agents.begin_run(rig.session, rig.scope(), inbox.clone(), cancel.clone());
-    Run { rig, kernel, agents, model, inbox, cancel }
+    Run {
+        rig,
+        kernel,
+        agents,
+        model,
+        inbox,
+        cancel,
+    }
 }
 
 async fn idle(agents: &Agents, id: &str) {
@@ -105,7 +121,10 @@ async fn idle(agents: &Agents, id: &str) {
         agents.get(id).map(|a| a.status),
         Some(AgentStatus::Idle | AgentStatus::Stopped { .. })
     ) {
-        assert!(started.elapsed() < Duration::from_secs(10), "{id} never went idle");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{id} never went idle"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -136,14 +155,24 @@ async fn an_agents_system_prompt_reaches_its_own_run_only() {
     assert_eq!(id, "code-reviewer-1", "its name prefixes its id");
     idle(&r.agents, &id).await;
     drop(hold);
-    tokio::time::timeout(Duration::from_secs(10), main).await.unwrap().unwrap().unwrap();
+    tokio::time::timeout(Duration::from_secs(10), main)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
 
     let systems = r.model.systems.lock().clone();
     let own = "You are a code reviewer. Be terse.";
     let with: Vec<_> = systems.iter().filter(|s| s.contains(own)).collect();
-    assert!(!with.is_empty(), "the child was given its system prompt: {systems:#?}");
+    assert!(
+        !with.is_empty(),
+        "the child was given its system prompt: {systems:#?}"
+    );
     for s in &with {
-        assert!(!s.contains("## code-reviewer"), "composed like any system prompt, not marked: {s}");
+        assert!(
+            !s.contains("## code-reviewer"),
+            "composed like any system prompt, not marked: {s}"
+        );
     }
     for s in &with {
         assert!(
@@ -209,7 +238,12 @@ fn a_summary_spawn_without_a_prompt_uses_cores_default() {
         let lease = harness.store().lease(harness.branch()).await.unwrap();
         harness
             .store()
-            .append(&lease, NewTurn::new(TurnKind::User { input: UserInput::text("the todo app needs a due date") }))
+            .append(
+                &lease,
+                NewTurn::new(TurnKind::User {
+                    input: UserInput::text("the todo app needs a due date"),
+                }),
+            )
             .await
             .unwrap();
     });
@@ -220,7 +254,9 @@ fn a_summary_spawn_without_a_prompt_uses_cores_default() {
         attached: true,
         ..SpawnRequest::default()
     };
-    let id = harness.block_on(facade.spawn(MAIN, request)).expect("summary is built");
+    let id = harness
+        .block_on(facade.spawn(MAIN, request))
+        .expect("summary is built");
     let report = harness.block_on(facade.join(&id)).expect("it reports");
     assert!(report.contains("three crates"), "{report}");
 
@@ -231,14 +267,24 @@ fn a_summary_spawn_without_a_prompt_uses_cores_default() {
         .position(|s| s == orrery_agents::DEFAULT_BRIEF_PROMPT)
         .unwrap_or_else(|| panic!("core's default prompt, alone, wrote the brief: {systems:#?}"));
     assert!(
-        texts[at].iter().any(|t| t == "the todo app needs a due date"),
+        texts[at]
+            .iter()
+            .any(|t| t == "the todo app needs a due date"),
         "the brief call reads the creator's conversation: {:?}",
         texts[at]
     );
-    assert!(texts[at].last().is_some_and(|t| t.contains("add a due date")), "and is told the task: {:?}", texts[at]);
+    assert!(
+        texts[at]
+            .last()
+            .is_some_and(|t| t.contains("add a due date")),
+        "and is told the task: {:?}",
+        texts[at]
+    );
     let child = &texts[at + 1];
     assert!(
-        child.iter().any(|t| t.starts_with("The workspace has three crates") && t.contains("## Your task")),
+        child
+            .iter()
+            .any(|t| t.starts_with("The workspace has three crates") && t.contains("## Your task")),
         "the agent starts from the brief, then its task: {child:?}"
     );
     assert!(
@@ -246,7 +292,11 @@ fn a_summary_spawn_without_a_prompt_uses_cores_default() {
         "and nothing else of the conversation: {child:?}"
     );
     assert_eq!(SpawnContext::parse("summary"), Ok(SpawnContext::Summary));
-    assert!(SpawnContext::parse("forked").unwrap_err().contains("fresh, fork or summary"));
+    assert!(
+        SpawnContext::parse("forked")
+            .unwrap_err()
+            .contains("fresh, fork or summary")
+    );
 }
 
 /// Decision 0026 through the tree: the brief is written with the creator's
@@ -274,12 +324,23 @@ async fn a_summary_agent_starts_from_the_brief_its_creator_wrote() {
 
     let systems = r.model.systems.lock().clone();
     let texts = r.model.texts.lock().clone();
-    assert_eq!(systems.iter().filter(|s| *s == prompt).count(), 1, "one brief call: {systems:#?}");
+    assert_eq!(
+        systems.iter().filter(|s| *s == prompt).count(),
+        1,
+        "one brief call: {systems:#?}"
+    );
     let at = systems.iter().position(|s| s == prompt).unwrap();
-    assert!(texts[at].iter().any(|t| t == "start"), "on the creator's conversation: {:?}", texts[at]);
+    assert!(
+        texts[at].iter().any(|t| t == "start"),
+        "on the creator's conversation: {:?}",
+        texts[at]
+    );
 
     let brief = orrery_agents::brief_of(&r.agents, &id).expect("the brief is kept");
-    assert_eq!(brief, "The workspace has three crates: proto, provider and kernel.");
+    assert_eq!(
+        brief,
+        "The workspace has three crates: proto, provider and kernel."
+    );
     assert!(
         r.agents.log().iter().any(|e| matches!(
             e,
@@ -292,11 +353,21 @@ async fn a_summary_agent_starts_from_the_brief_its_creator_wrote() {
     let seen = r
         .rig
         .store
-        .materialise(branch, orrery_proto::TokenBudget { max: 1_000_000, reserve: 0 }, &orrery_session::CharsOverFour)
+        .materialise(
+            branch,
+            orrery_proto::TokenBudget {
+                max: 1_000_000,
+                reserve: 0,
+            },
+            &orrery_session::CharsOverFour,
+        )
         .await
         .unwrap();
     let seen = texts_of(&seen.messages);
-    assert!(!seen.iter().any(|t| t == "start"), "fresh: the conversation stays behind: {seen:?}");
+    assert!(
+        !seen.iter().any(|t| t == "start"),
+        "fresh: the conversation stays behind: {seen:?}"
+    );
     assert_eq!(
         seen.first().map(String::as_str),
         Some(format!("{brief}\n\n## Your task\n\nadd a due date").as_str()),
@@ -318,14 +389,30 @@ async fn nothing_said_yet_means_no_brief_call() {
     ));
     let agents = Agents::new(kernel, rig.store.clone(), AgentLimits::default());
     let inbox = Arc::new(Inbox::new());
-    agents.begin_run(rig.session, rig.scope(), inbox.clone(), CancellationToken::new());
+    agents.begin_run(
+        rig.session,
+        rig.scope(),
+        inbox.clone(),
+        CancellationToken::new(),
+    );
     let _hold = inbox.hold("keep the run");
     let id = agents
-        .spawn(MAIN, SpawnSpec { task: "t".into(), fresh: true, brief_prompt: Some("P".into()), ..SpawnSpec::default() })
+        .spawn(
+            MAIN,
+            SpawnSpec {
+                task: "t".into(),
+                fresh: true,
+                brief_prompt: Some("P".into()),
+                ..SpawnSpec::default()
+            },
+        )
         .await
         .unwrap();
     idle(&agents, &id).await;
-    assert!(!model.systems.lock().iter().any(|s| s == "P"), "no brief call");
+    assert!(
+        !model.systems.lock().iter().any(|s| s == "P"),
+        "no brief call"
+    );
     assert_eq!(orrery_agents::brief_of(&agents, &id), None);
 }
 
@@ -338,7 +425,15 @@ async fn a_brief_never_widens_and_a_refused_spawn_writes_none() {
     let _hold = r.inbox.hold("keep the run");
     let narrow = r
         .agents
-        .spawn(MAIN, SpawnSpec { task: "read only".into(), tools: Some(vec!["builtin.read".into()]), fresh: true, ..SpawnSpec::default() })
+        .spawn(
+            MAIN,
+            SpawnSpec {
+                task: "read only".into(),
+                tools: Some(vec!["builtin.read".into()]),
+                fresh: true,
+                ..SpawnSpec::default()
+            },
+        )
         .await
         .unwrap();
     idle(&r.agents, &narrow).await;
@@ -359,11 +454,23 @@ async fn a_brief_never_widens_and_a_refused_spawn_writes_none() {
         Err(SpawnError::Widens(what)) => assert!(what.contains("builtin.write"), "{what}"),
         other => panic!("a brief does not buy a wider tool set: {other:?}"),
     }
-    assert_eq!(r.model.inner.served(), served, "refused before any brief was written");
+    assert_eq!(
+        r.model.inner.served(),
+        served,
+        "refused before any brief was written"
+    );
 
     let briefed = r
         .agents
-        .spawn(MAIN, SpawnSpec { task: "t".into(), fresh: true, brief_prompt: Some("brief".into()), ..SpawnSpec::default() })
+        .spawn(
+            MAIN,
+            SpawnSpec {
+                task: "t".into(),
+                fresh: true,
+                brief_prompt: Some("brief".into()),
+                ..SpawnSpec::default()
+            },
+        )
         .await
         .unwrap();
     // Recorded as spawned once its brief is written (decision 0034 §1).
@@ -372,7 +479,11 @@ async fn a_brief_never_widens_and_a_refused_spawn_writes_none() {
         orrery_agents::AgentEvent::Spawned { info, grant, .. } if info.id == briefed => Some(grant),
         _ => None,
     });
-    assert_eq!(grant, Some(r.rig.scope().grant), "the creator's grant, no wider");
+    assert_eq!(
+        grant,
+        Some(r.rig.scope().grant),
+        "the creator's grant, no wider"
+    );
 }
 
 /// Decision 0026, as amended by 0034 §1: the brief call counts against its
@@ -384,12 +495,23 @@ async fn a_brief_never_widens_and_a_refused_spawn_writes_none() {
 async fn a_brief_is_charged_to_the_agents_own_share() {
     let r = run().await;
     let _hold = r.inbox.hold("keep the run");
-    let share = orrery_proto::Budget { max_turns: 0, max_tokens: 10_000, wall_clock_ms: 0, max_micro_usd: None };
+    let share = orrery_proto::Budget {
+        max_turns: 0,
+        max_tokens: 10_000,
+        wall_clock_ms: 0,
+        max_micro_usd: None,
+    };
     let id = r
         .agents
         .spawn(
             MAIN,
-            SpawnSpec { task: "count".into(), fresh: true, brief_prompt: Some("brief it".into()), budget: Some(share), ..SpawnSpec::default() },
+            SpawnSpec {
+                task: "count".into(),
+                fresh: true,
+                brief_prompt: Some("brief it".into()),
+                budget: Some(share),
+                ..SpawnSpec::default()
+            },
         )
         .await
         .unwrap();
@@ -399,7 +521,11 @@ async fn a_brief_is_charged_to_the_agents_own_share() {
         _ => None,
     });
     // text-turn.jsonl reports 812 in, 11 out: one brief.
-    assert_eq!(budget.map(|b| b.max_tokens), Some(10_000 - 812 - 11), "{budget:?}");
+    assert_eq!(
+        budget.map(|b| b.max_tokens),
+        Some(10_000 - 812 - 11),
+        "{budget:?}"
+    );
 }
 
 /// The text blocks of some messages, in order.
@@ -422,12 +548,25 @@ async fn a_fresh_agent_starts_empty_and_a_forked_one_sees_the_conversation() {
     let _hold = r.inbox.hold("keep the run");
     let fresh = r
         .agents
-        .spawn(MAIN, SpawnSpec { task: "fresh task".into(), fresh: true, ..SpawnSpec::default() })
+        .spawn(
+            MAIN,
+            SpawnSpec {
+                task: "fresh task".into(),
+                fresh: true,
+                ..SpawnSpec::default()
+            },
+        )
         .await
         .unwrap();
     let forked = r
         .agents
-        .spawn(MAIN, SpawnSpec { task: "forked task".into(), ..SpawnSpec::default() })
+        .spawn(
+            MAIN,
+            SpawnSpec {
+                task: "forked task".into(),
+                ..SpawnSpec::default()
+            },
+        )
         .await
         .unwrap();
     idle(&r.agents, &fresh).await;
@@ -438,7 +577,14 @@ async fn a_fresh_agent_starts_empty_and_a_forked_one_sees_the_conversation() {
         async move {
             // What the agent's model is given: its branch and every ancestor.
             let seen = store
-                .materialise(branch, orrery_proto::TokenBudget { max: 1_000_000, reserve: 0 }, &orrery_session::CharsOverFour)
+                .materialise(
+                    branch,
+                    orrery_proto::TokenBudget {
+                        max: 1_000_000,
+                        reserve: 0,
+                    },
+                    &orrery_session::CharsOverFour,
+                )
                 .await
                 .unwrap();
             seen.messages
@@ -452,8 +598,14 @@ async fn a_fresh_agent_starts_empty_and_a_forked_one_sees_the_conversation() {
         }
     };
     let f = texts(&fresh).await;
-    assert!(!f.iter().any(|t| t == "start"), "the creator's turns stay behind: {f:?}");
+    assert!(
+        !f.iter().any(|t| t == "start"),
+        "the creator's turns stay behind: {f:?}"
+    );
     assert!(f.iter().any(|t| t == "fresh task"), "{f:?}");
     let k = texts(&forked).await;
-    assert!(k.iter().any(|t| t == "start"), "a fork sees what was said: {k:?}");
+    assert!(
+        k.iter().any(|t| t == "start"),
+        "a fork sees what was said: {k:?}"
+    );
 }

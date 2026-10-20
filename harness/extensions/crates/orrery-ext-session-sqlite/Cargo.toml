@@ -20,6 +20,8 @@ tokio = { workspace = true }
 async-trait = { workspace = true }
 dashmap = { workspace = true }
 serde_json = { workspace = true }
+# Known secret patterns, blocked before a row goes to Cloud (platform decision 0013).
+regex = { workspace = true }
 tracing = { workspace = true }
 # Whether a writer lease's holder process is still alive (plan 25 step 4).
 sysinfo = { workspace = true }

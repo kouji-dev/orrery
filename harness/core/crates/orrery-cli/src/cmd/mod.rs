@@ -2,14 +2,22 @@
 //! its own plan; until then it exits 2 naming that plan.
 
 pub mod attach;
+// Cloud mode: the `cloud` feature (harness decision 0059).
+#[cfg(feature = "cloud")]
 pub mod cloud;
+#[cfg(feature = "cloud")]
+pub mod cloud_sync;
 pub mod config;
 pub mod eval;
 pub mod ext;
+#[cfg(feature = "cloud")]
+pub mod handoff;
 pub mod import;
 pub mod init;
 pub mod install;
 pub mod interactive;
+#[cfg(feature = "cloud")]
+pub mod kept;
 pub mod layers;
 pub mod ledger;
 pub mod mcp;
@@ -18,7 +26,9 @@ pub mod node;
 pub mod node_limits;
 pub mod node_sessions;
 pub mod permissions;
+pub mod profile;
 pub mod providers;
+pub mod publish;
 pub mod registry;
 pub mod replay;
 pub mod run;
@@ -36,6 +46,30 @@ use orrery_kernel::KernelConfig;
 use crate::args::Cli;
 use crate::exit::{Exit, fail};
 use crate::session::Setup;
+
+/// A cloud command in a build without the `cloud` feature (harness decision
+/// 0059 §3): it says so and exits non-zero, never silently.
+#[cfg(not(feature = "cloud"))]
+pub fn no_cloud(command: &str) -> ! {
+    crate::exit::fail_with(
+        Exit::Usage,
+        &crate::style::Report::failure(format!(
+            "`{command}`: this build has no `cloud` feature; install the release build"
+        ))
+        .step(
+            "or build it with the feature",
+            "cargo build -p orrery-cli --features cloud",
+        ),
+    )
+}
+
+/// What this machine is called before it is joined to an account.
+pub(crate) fn host_name() -> String {
+    ["COMPUTERNAME", "HOSTNAME"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok().filter(|h| !h.trim().is_empty()))
+        .unwrap_or_else(|| "this machine".to_owned())
+}
 
 /// The forms `--provider` understands, **generated from what is registered**.
 ///
@@ -292,7 +326,8 @@ pub fn setup(cli: &Cli) -> Setup {
         consent,
         workspace,
         state_dir,
-        profile: cli.profile.clone().unwrap_or_else(|| "default".to_owned()),
+        // `--profile`, else `[profiles] default`, else `default` (decision 0061).
+        profile: resolved.profile.name.clone(),
         provider,
         routing_toml,
         kernel,

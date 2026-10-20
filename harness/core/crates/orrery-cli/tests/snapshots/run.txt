@@ -9,6 +9,9 @@ Options:
       --profile <NAME>
           Which profile to resolve
 
+      --attach <PATH>
+          A file to send with the prompt: a text file goes inline, an image as an image where the model reads them. Repeatable; up to 5 MB a file, 10 MB in all
+
       --workspace <PATH>
           The workspace root. Defaults to the current directory
 

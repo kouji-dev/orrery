@@ -61,7 +61,11 @@ async fn max_turns_stops() {
 /// tool calls — past the 16 every run used to stop at — then an answer.
 #[tokio::test]
 async fn the_default_budget_has_no_turn_cap() {
-    assert_eq!(KernelConfig::default().budget, Budget::default(), "zero is no limit");
+    assert_eq!(
+        KernelConfig::default().budget,
+        Budget::default(),
+        "zero is no limit"
+    );
     let rig = Rig::open().await;
     let mut streams: Vec<_> = (0..20).map(|_| fixture("tool-call.jsonl")).collect();
     streams.push(fixture("text-turn.jsonl"));

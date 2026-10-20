@@ -101,7 +101,9 @@ async fn stub_server() -> (String, tokio::sync::oneshot::Receiver<String>) {
 /// The variant selects the provider, and a turn runs through it.
 #[test]
 fn the_anthropic_variant_runs_a_turn_through_a_stub() {
-    let _env = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _env = ENV
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     // `EnvCredStore` is the documented development fallback the provider reads
     // through. A literal, in this process, for a server on loopback.
     unsafe {
@@ -169,7 +171,9 @@ fn the_anthropic_variant_runs_a_turn_through_a_stub() {
 /// makes this an assertion about precedence as well as about wiring.
 #[test]
 fn a_token_in_the_creds_grant_is_what_signs_the_request() {
-    let _env = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let _env = ENV
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     unsafe {
         std::env::set_var("ANTHROPIC_API_KEY", "sk-ant-from-the-environment");
     }

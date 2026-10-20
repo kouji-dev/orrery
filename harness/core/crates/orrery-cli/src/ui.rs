@@ -287,15 +287,30 @@ impl orrery_transport::listener::http::AttachGate for HttpGate {
         if let Some(why) = assessment.refusal(name) {
             return Err(why);
         }
-        let grants: Vec<_> = [
+        let verdict = orrery_ext_api::elements::consent_verdict(name, draws, &self.held());
+        Ok(Box::new(self.answerers.register(verdict)))
+    }
+
+    fn grants(&self, declared: &orrery_transport::listener::http::Declared) -> Vec<String> {
+        if declared.draws.is_none() {
+            return Vec::new();
+        }
+        self.held().iter().map(|g| g.as_str().to_owned()).collect()
+    }
+}
+
+impl HttpGate {
+    /// What a declared client holds: `draw`, `consent` and `handoff`, less
+    /// what a managed layer refuses every client.
+    fn held(&self) -> Vec<orrery_ext_api::ClientGrant> {
+        [
             orrery_ext_api::ClientGrant::Draw,
             orrery_ext_api::ClientGrant::Consent,
+            orrery_ext_api::ClientGrant::Handoff,
         ]
         .into_iter()
         .filter(|g| !self.refused.contains(g))
-        .collect();
-        let verdict = orrery_ext_api::elements::consent_verdict(name, draws, &grants);
-        Ok(Box::new(self.answerers.register(verdict)))
+        .collect()
     }
 }
 

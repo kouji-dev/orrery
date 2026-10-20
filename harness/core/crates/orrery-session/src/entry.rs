@@ -256,6 +256,22 @@ pub enum EntryKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         exit: Option<i32>,
     },
+    /// The session moved to this machine (platform decision 0014 §6): the
+    /// audited record of a handoff, written by the machine that took it.
+    #[serde(rename = "handoff")]
+    Handoff {
+        /// The machine it left (its id on the account).
+        from: String,
+        /// The machine it moved to.
+        to: String,
+        /// The client that asked (`orrery`, `ade`, `web`, …).
+        by: String,
+        /// The lease epoch it holds here.
+        epoch: i64,
+        /// How the workspace came: `bundle`, `ref`, or `none` (an offline
+        /// source kept its workspace).
+        via: String,
+    },
 }
 
 impl EntryKind {
@@ -280,6 +296,7 @@ impl EntryKind {
             EntryKind::SettingChange { .. } => "setting.change",
             EntryKind::TaskStarted { .. } => "task.started",
             EntryKind::TaskStatus { .. } => "task.status",
+            EntryKind::Handoff { .. } => "handoff",
         }
     }
 

@@ -12,7 +12,8 @@ use orrery_proto::{Outcome, RoleAgentDef};
 use tokio_util::sync::CancellationToken;
 
 fn stream() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../clients/conformance/streams/text-turn.jsonl")
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../clients/conformance/streams/text-turn.jsonl")
 }
 
 fn built(dir: &Path, declare_theme: bool) -> Harness {
@@ -28,18 +29,30 @@ fn built(dir: &Path, declare_theme: bool) -> Harness {
 #[test]
 fn a_declared_extension_s_prompt_section_is_in_the_system_prompt() {
     let dir = tempfile::tempdir().unwrap();
-    let prompt = built(dir.path(), true).kernel().config().system_prompt.clone();
+    let prompt = built(dir.path(), true)
+        .kernel()
+        .config()
+        .system_prompt
+        .clone();
     assert!(prompt.contains("## theme (theme)"), "{prompt}");
     assert!(prompt.contains("The person's theme is dark"), "{prompt}");
-    let bare = built(dir.path(), false).kernel().config().system_prompt.clone();
-    assert!(!bare.contains("## theme"), "undeclared, it adds nothing: {bare}");
+    let bare = built(dir.path(), false)
+        .kernel()
+        .config()
+        .system_prompt
+        .clone();
+    assert!(
+        !bare.contains("## theme"),
+        "undeclared, it adds nothing: {bare}"
+    );
 }
 
 struct NoReading;
 
 impl PolicyHandler for NoReading {
     fn deny(&self, _subject: &str, tool: &str, _input: &serde_json::Value) -> Option<String> {
-        tool.ends_with(".read").then(|| "reading is off in this harness".to_owned())
+        tool.ends_with(".read")
+            .then(|| "reading is off in this harness".to_owned())
     }
 }
 
@@ -49,7 +62,9 @@ fn an_extension_policy_narrows_what_the_engine_allowed() {
     std::fs::write(dir.path().join("Cargo.toml"), "[package]\n").unwrap();
     let harness = built(dir.path(), false);
     let ctx = ExtCtx::new(harness.offers().clone(), "house", serde_json::json!({}));
-    ctx.policy("no-reading", Arc::new(NoReading)).unwrap().keep();
+    ctx.policy("no-reading", Arc::new(NoReading))
+        .unwrap()
+        .keep();
 
     let registry = harness.registry();
     let r = "builtin.read".parse().expect("a tool ref");
@@ -79,7 +94,9 @@ fn an_extension_agent_definition_is_bound_into_a_step() {
     ctx.agent(RoleAgentDef::named("reviewer").seeing(["builtin.read"]))
         .unwrap()
         .keep();
-    let scope = harness.steps(CancellationToken::new()).scope_for("reviewer");
+    let scope = harness
+        .steps(CancellationToken::new())
+        .scope_for("reviewer");
     assert_eq!(scope.tools, vec!["builtin.read".to_owned()]);
 }
 
@@ -113,10 +130,16 @@ fn a_personas_allowlist_narrows_a_real_dispatch_for_its_agents_only() {
         serde_json::json!({ "$found": [{ "path": file.display().to_string(), "layer": "user" }] }),
     );
     let harness = Harness::build(config).expect("builds");
-    let def = harness.offers().agent_definition("code-reviewer").expect("registered");
+    let def = harness
+        .offers()
+        .agent_definition("code-reviewer")
+        .expect("registered");
     assert_eq!(def.prompt.as_deref(), Some("You review."));
     let prompt = harness.kernel().config().system_prompt.clone();
-    assert!(prompt.contains("- code-reviewer: Reviews a change"), "{prompt}");
+    assert!(
+        prompt.contains("- code-reviewer: Reviews a change"),
+        "{prompt}"
+    );
 
     let registry = harness.registry();
     let bash = |agent: &str| {
@@ -138,12 +161,18 @@ fn a_personas_allowlist_narrows_a_real_dispatch_for_its_agents_only() {
     };
     match bash("code-reviewer-1") {
         Outcome::Denied { reason, .. } => {
-            assert!(reason.contains("`code-reviewer` may run `builtin.bash` only for: readonly"), "{reason}");
+            assert!(
+                reason.contains("`code-reviewer` may run `builtin.bash` only for: readonly"),
+                "{reason}"
+            );
         }
         other => panic!("the allowlist refused it: {other:?}"),
     }
     if let Outcome::Denied { reason, .. } = bash("sub-1") {
-        assert!(!reason.contains("may run"), "not a persona's agent: {reason}");
+        assert!(
+            !reason.contains("may run"),
+            "not a persona's agent: {reason}"
+        );
     }
 }
 
@@ -163,11 +192,18 @@ fn a_persons_command_goes_through_every_check() {
     let harness = Harness::build(config).expect("builds");
 
     let commands = harness.tool_commands();
-    let toggle = commands.iter().find(|c| c.command == "theme toggle").expect("the tool carries its command");
+    let toggle = commands
+        .iter()
+        .find(|c| c.command == "theme toggle")
+        .expect("the tool carries its command");
     assert_eq!(toggle.tool, "theme.toggle");
 
     let said = harness
-        .block_on(harness.offers().call_tool(&Caller::Person, "theme.toggle", serde_json::json!({})))
+        .block_on(harness.offers().call_tool(
+            &Caller::Person,
+            "theme.toggle",
+            serde_json::json!({}),
+        ))
         .expect("the person may");
     assert_eq!(said, serde_json::json!("theme is now light"));
     assert!(
@@ -181,18 +217,27 @@ fn a_persons_command_goes_through_every_check() {
     struct NotThePerson;
     impl PolicyHandler for NotThePerson {
         fn deny(&self, subject: &str, tool: &str, _input: &serde_json::Value) -> Option<String> {
-            (subject == "person" && tool == "theme.toggle").then(|| "the theme is locked".to_owned())
+            (subject == "person" && tool == "theme.toggle")
+                .then(|| "the theme is locked".to_owned())
         }
     }
     let ctx = ExtCtx::new(harness.offers().clone(), "house", serde_json::json!({}));
     ctx.policy("locked", Arc::new(NotThePerson)).unwrap().keep();
     let e = harness
-        .block_on(harness.offers().call_tool(&Caller::Person, "theme.toggle", serde_json::json!({})))
+        .block_on(harness.offers().call_tool(
+            &Caller::Person,
+            "theme.toggle",
+            serde_json::json!({}),
+        ))
         .expect_err("narrowed");
     assert!(e.to_string().contains("the theme is locked"), "{e}");
     assert!(
         harness
-            .block_on(harness.offers().call_tool(&Caller::Agent("main".into()), "theme.show", serde_json::json!({})))
+            .block_on(harness.offers().call_tool(
+                &Caller::Agent("main".into()),
+                "theme.show",
+                serde_json::json!({})
+            ))
             .is_ok(),
         "the policy narrows what it names, nothing else"
     );
@@ -211,18 +256,39 @@ fn a_persons_command_is_their_own_consent() {
         .insert("theme".to_owned(), serde_json::json!({ "default": "dark" }));
     config.policy = Some(Arc::new(
         orrery_policy::PolicyBuilder::new(dir.path())
-            .layer_toml(orrery_harness::DEFAULT_RULES, dir.path().join("default.toml"), orrery_proto::Layer::Workspace, true)
+            .layer_toml(
+                orrery_harness::DEFAULT_RULES,
+                dir.path().join("default.toml"),
+                orrery_proto::Layer::Workspace,
+                true,
+            )
             .unwrap()
-            .layer_toml("[permissions]\nask = [\"tool(theme.toggle)\"]\n", dir.path().join("orrery.toml"), orrery_proto::Layer::Project, true)
+            .layer_toml(
+                "[permissions]\nask = [\"tool(theme.toggle)\"]\n",
+                dir.path().join("orrery.toml"),
+                orrery_proto::Layer::Project,
+                true,
+            )
             .unwrap()
             .build()
             .unwrap(),
     ));
     let harness = Harness::build(config).expect("builds");
-    let said = harness.block_on(harness.offers().call_tool(&Caller::Person, "theme.toggle", serde_json::json!({})));
-    assert!(said.is_ok(), "the person typed it: that is the answer: {said:?}");
+    let said = harness.block_on(harness.offers().call_tool(
+        &Caller::Person,
+        "theme.toggle",
+        serde_json::json!({}),
+    ));
+    assert!(
+        said.is_ok(),
+        "the person typed it: that is the answer: {said:?}"
+    );
     let e = harness
-        .block_on(harness.offers().call_tool(&Caller::Agent("main".into()), "theme.toggle", serde_json::json!({})))
+        .block_on(harness.offers().call_tool(
+            &Caller::Agent("main".into()),
+            "theme.toggle",
+            serde_json::json!({}),
+        ))
         .expect_err("nobody answered for the model");
     assert!(e.to_string().contains("unanswered ask"), "{e}");
 }

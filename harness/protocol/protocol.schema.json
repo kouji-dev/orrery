@@ -4002,6 +4002,58 @@
           }
         },
         {
+          "description": "Move the session to another machine of the account (platform decision 0014 §8). Needs the `handoff` client grant. The move runs as the session's `/handoff` flow, so every client sees its progress; the old node then closes its clients with an `orrery.moved` event (`{ machine, epoch, by, at }`) and they re-attach to the session id.",
+          "type": "object",
+          "required": [
+            "id",
+            "session",
+            "t",
+            "to"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "session.handoff"
+              ]
+            },
+            "to": {
+              "description": "The machine to move to: its id or its name on the account.",
+              "type": "string"
+            },
+            "turn": {
+              "description": "A turn is running: `wait` for it, or `cancel` it. Absent: refused with `turn_running`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "untracked": {
+              "description": "The untracked files: `include` or `skip`. Absent: `[handoff] untracked` decides (`ask` asks the requester).",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
           "description": "Ask about state.",
           "type": "object",
           "required": [
@@ -4035,6 +4087,28 @@
           }
         }
       ]
+    },
+    "Requester": {
+      "description": "Who a flow's question belongs to: the connection that sent the `command` (decision 0058 §5). A client whose own connection is another draws the question read-only, as \"<client> is choosing…\".",
+      "type": "object",
+      "required": [
+        "conn"
+      ],
+      "properties": {
+        "client": {
+          "description": "What that client calls itself, for the read-only line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "conn": {
+          "description": "The connection that asked.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
     },
     "RuleId": {
       "type": "string",
@@ -4244,6 +4318,17 @@
           "allOf": [
             {
               "$ref": "#/definitions/SurfaceKind"
+            }
+          ]
+        },
+        "requester": {
+          "description": "Who a flow's question belongs to (decision 0058 §5): a client on another connection draws it read-only. Absent: anyone answers.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Requester"
+            },
+            {
+              "type": "null"
             }
           ]
         },

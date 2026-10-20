@@ -87,6 +87,7 @@ mod message {
     fn outcome_variants_round_trip() {
         let surface = Surface {
             id: None,
+            requester: None,
             status: None,
             kind: SurfaceKind::Text {
                 value: "done".into(),

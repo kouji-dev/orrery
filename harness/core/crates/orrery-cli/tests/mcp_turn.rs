@@ -249,3 +249,118 @@ fn strip_ansi(text: &str) -> String {
     }
     out
 }
+
+/// Decision 0060 §5: `/mcp add` in a running session reaches its next turn,
+/// and `/mcp remove` takes the tools away from the one after, with no
+/// restart. The session is driven a line at a time (`orrery --json`).
+#[test]
+fn mcp_add_and_remove_mid_session_reach_the_next_turn() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::{Command, Stdio};
+
+    let home = common::home_with("");
+    let ws = calling("mcp.fixture.echo", r#"{"text":"added mid-session"}"#);
+    // Two turns, each a call then an answer: the fixture's passes in order.
+    let mut flags = flags(ws.path());
+    flags.extend(flags[4..].to_vec());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .args(&flags)
+        .arg("--json")
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .env("ProgramData", home.path().join("ProgramData"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the binary runs");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut lines = BufReader::new(child.stdout.take().expect("stdout")).lines();
+    let mut say = |line: &str| {
+        stdin
+            .write_all(format!("{line}\n").as_bytes())
+            .expect("a line");
+        stdin.flush().expect("flushed");
+    };
+    // Every event up to the run's end, answering a form with `answer`.
+    let mut until_finished = |say: &mut dyn FnMut(&str), answer: &serde_json::Value| {
+        let mut seen = Vec::new();
+        for line in lines.by_ref() {
+            let event: serde_json::Value =
+                serde_json::from_str(&line.expect("a line")).expect("JSONL");
+            if event["type"] == "STATE_DELTA"
+                && let Some(id) = event["delta"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find_map(|op| {
+                        (op["value"]["status"] == "pending" && op["value"]["kind"]["t"] == "form")
+                            .then(|| {
+                                op["path"]
+                                    .as_str()?
+                                    .strip_prefix("/surfaces/")
+                                    .map(str::to_owned)
+                            })
+                            .flatten()
+                    })
+            {
+                say(
+                    &serde_json::json!({ "intent": { "surface": id, "value": answer } })
+                        .to_string(),
+                );
+            }
+            let done = event["type"] == "RUN_FINISHED" || event["type"] == "RUN_ERROR";
+            seen.push(event);
+            if done {
+                break;
+            }
+        }
+        seen
+    };
+    let outcome = |seen: &[serde_json::Value]| {
+        seen.iter()
+            .find(|f| f["type"] == "TOOL_CALL_RESULT")
+            .map(|f| f["outcome"]["t"].as_str().unwrap_or_default().to_owned())
+    };
+
+    let server = server_exe().display().to_string().replace('\\', "/");
+    say("/mcp add");
+    let added = until_finished(
+        &mut say,
+        &serde_json::json!({ "name": "fixture", "command": server }),
+    );
+    assert!(
+        added.iter().any(|e| e.to_string().contains("next message")),
+        "says it is live: {added:#?}"
+    );
+    say("echo it");
+    let first = until_finished(&mut say, &serde_json::Value::Null);
+    assert_eq!(
+        outcome(&first).as_deref(),
+        Some("ok"),
+        "the next turn calls it: {first:#?}"
+    );
+    assert!(
+        first
+            .iter()
+            .any(|e| e.to_string().contains("added mid-session"))
+    );
+
+    say("/mcp remove fixture");
+    until_finished(&mut say, &serde_json::Value::Null);
+    say("echo again");
+    let second = until_finished(&mut say, &serde_json::Value::Null);
+    assert_ne!(
+        outcome(&second).as_deref(),
+        Some("ok"),
+        "gone after remove: {second:#?}"
+    );
+    assert!(
+        second
+            .iter()
+            .any(|e| e.to_string().contains("no tool called")),
+        "it is no-such-tool: {second:#?}"
+    );
+    drop(stdin);
+    let _ = child.wait();
+}

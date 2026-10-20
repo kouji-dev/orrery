@@ -362,3 +362,143 @@ fn two_extensions_claim_search_and_killing_one_leaves_the_session_alive() {
     );
     assert_eq!(out.status.code(), Some(0), "{stderr}");
 }
+
+/// A node extension `greet` whose tool `hi` a person types as `/hi`.
+fn greet_package(at: &Path) -> PathBuf {
+    let dir = at.join("greet");
+    std::fs::create_dir_all(&dir).expect("the extension directory");
+    std::fs::write(
+        dir.join("orrery.toml"),
+        "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n\
+         [extension]\nid = \"greet\"\nversion = \"0.1.0\"\n\n\
+         [provides]\ntools = [\"hi\"]\n",
+    )
+    .expect("the manifest");
+    std::fs::write(
+        dir.join("index.mjs"),
+        "import { defineExtension } from \"@orrery/ext\";\n\
+         export default defineExtension({\n\
+         \x20 tools: {\n\
+         \x20   hi: {\n\
+         \x20     description: \"Say hi.\",\n\
+         \x20     command: \"hi\",\n\
+         \x20     input: { type: \"object\", properties: {} },\n\
+         \x20     async run(_input, ctx) { return ctx.ui.text(\"hi from greet\"); },\n\
+         \x20   },\n\
+         \x20 },\n\
+         });\n",
+    )
+    .expect("the entry point");
+    dir
+}
+
+/// Decision 0060 §5: an extension installed by **another process** while a
+/// session runs reaches that session's next turn — its tool and its slash
+/// command — and `orrery remove` takes both away again, with no restart.
+/// The session is driven a line at a time (`orrery --json`).
+#[test]
+fn an_extension_installed_by_another_process_reaches_the_next_turn() {
+    use std::io::{BufRead, BufReader, Write};
+    if !node_or_skip() {
+        return;
+    }
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    std::fs::create_dir_all(home.path().join("ProgramData")).expect("a sandboxed ProgramData");
+    greet_package(work.path());
+
+    let mut argv = own(&[
+        "--workspace",
+        &work.path().display().to_string(),
+        "--state-dir",
+        &work.path().join(".orrery").display().to_string(),
+    ]);
+    let call = |n: u8| {
+        calls(
+            &format!("msg_{n}"),
+            &format!("0192f3a0-0000-7000-8000-0000000000c{n}"),
+            "greet.hi",
+            "{}",
+        )
+    };
+    // Turn one: call it, answer. Turn two (after remove): call it, answer.
+    for (n, body) in [
+        (1, call(1)),
+        (2, says("msg_2", "done one")),
+        (3, call(3)),
+        (4, says("msg_4", "done two")),
+    ] {
+        argv.extend(pass(work.path(), &format!("p{n}.jsonl"), &body));
+    }
+    argv.push("--json".to_owned());
+    let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .args(&argv)
+        .current_dir(work.path())
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .env("ProgramData", home.path().join("ProgramData"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the binary runs");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut lines = BufReader::new(child.stdout.take().expect("stdout")).lines();
+    let mut say = |line: &str| {
+        stdin
+            .write_all(format!("{line}\n").as_bytes())
+            .expect("a line");
+        stdin.flush().expect("flushed");
+    };
+    let mut until_finished = || {
+        let mut seen = String::new();
+        for line in lines.by_ref() {
+            let line = line.expect("a line");
+            seen.push_str(&line);
+            seen.push('\n');
+            if line.contains("\"RUN_FINISHED\"") || line.contains("\"RUN_ERROR\"") {
+                break;
+            }
+        }
+        seen
+    };
+    let other = |verb: &[&str]| {
+        let out = orrery(home.path(), work.path(), &own(verb));
+        assert!(
+            out.status.success(),
+            "{verb:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+
+    // Installed by another process after the session opened.
+    other(&["install", "./greet", "--to", "user", "--yes"]);
+    say("greet me");
+    let first = until_finished();
+    assert!(
+        first.contains("hi from greet"),
+        "the next turn calls it: {first}"
+    );
+    say("/hi");
+    let typed = until_finished();
+    assert!(
+        typed.contains("hi from greet"),
+        "and `/hi` is a command: {typed}"
+    );
+
+    other(&["remove", "greet"]);
+    say("greet me again");
+    let second = until_finished();
+    assert!(
+        second.contains("no tool called"),
+        "gone after remove: {second}"
+    );
+    say("/hi");
+    let after = until_finished();
+    assert!(
+        after.contains("`/hi` is not a command") && !after.contains("hi from greet"),
+        "`/hi` is no command any more: {after}"
+    );
+    drop(stdin);
+    let _ = child.wait();
+}

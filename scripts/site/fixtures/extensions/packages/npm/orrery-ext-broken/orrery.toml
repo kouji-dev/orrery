@@ -1,0 +1,4 @@
+[extension]
+api     = "orrery-ext/2"
+name    = "broken"
+version = "1.0.0"

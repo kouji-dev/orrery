@@ -177,6 +177,19 @@ export function agents(keys: KeyMap): AgentDef[] {
   return list;
 }
 
+/** The profiles `[profile.<name>]` keys define, `default` first and always there (harness decision 0060 §3). */
+export function profiles(keys: KeyMap): string[] {
+  const names = new Set<string>();
+  for (const name of keys.keys()) {
+    const m = /^profile\.([^.]+)\./.exec(name);
+    if (m && m[1] !== DEFAULT_PROFILE) names.add(m[1]!);
+  }
+  return [DEFAULT_PROFILE, ...[...names].sort()];
+}
+
+/** The profile a session runs when none is named. */
+export const DEFAULT_PROFILE = "default";
+
 export function boolKey(keys: KeyMap, key: string, fallback: boolean): boolean {
   const v = keys.get(key)?.value;
   return typeof v === "boolean" ? v : fallback;

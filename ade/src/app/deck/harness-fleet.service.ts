@@ -45,6 +45,8 @@ export interface FleetSession extends WatchState {
   startedMs?: number;
   /** The control plane's summary (relayed sessions). */
   cloudState?: string;
+  /** Its machine is offline: the session is read from Cloud (platform decision 0013 §7). */
+  offline?: boolean;
   needsYou?: boolean;
   repo?: string;
   /** What it has cost so far (USD): its `sessions.list` row, or Orrery Cloud's (the heartbeat). Absent when unpriced. */
@@ -181,6 +183,7 @@ export class HarnessFleetService {
             groupKey: proj ? `project:${proj.id}` : s.repo ? `repo:${baseName(s.repo).toLowerCase()}` : `machine:${s.machine_id}`,
             machine,
             cloudState: s.state,
+            ...(this.cloud.machineById().get(s.machine_id)?.presence === "offline" ? { offline: true } : {}),
             needsYou: !!s.needs_you && !(key in watch),
             ...(s.repo ? { repo: s.repo } : {}),
             ...usageOf(s),

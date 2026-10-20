@@ -47,7 +47,10 @@ pub fn next_invoice_ts(now: i64) -> i64 {
 }
 
 /// The account's display currency.
-pub fn display_currency(conn: &rusqlite::Connection, account_id: &str) -> rusqlite::Result<String> {
+pub fn display_currency(
+    conn: &crate::sql::Connection,
+    account_id: &str,
+) -> rusqlite::Result<String> {
     Ok(conn
         .query_row(
             "SELECT display_currency FROM accounts WHERE id = ?1",
@@ -67,7 +70,7 @@ pub async fn customer_for(state: &AppState, account_id: &str) -> ApiResult<Strin
             Ok(c.query_row(
                 "SELECT b.customer_id, a.email FROM accounts a
                  LEFT JOIN billing_customers b ON b.account_id = a.id WHERE a.id = ?1",
-                [acct],
+                [&acct],
                 |r| {
                     Ok((
                         r.get::<_, Option<String>>(0)?,
@@ -94,7 +97,7 @@ pub async fn customer_for(state: &AppState, account_id: &str) -> ApiResult<Strin
         .db
         .call(move |c| {
             Ok(c.execute(
-                "INSERT OR IGNORE INTO billing_customers (account_id, customer_id) VALUES (?1, ?2)",
+                "INSERT INTO billing_customers (account_id, customer_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
                 params![acct, c2],
             )?)
         })
@@ -110,7 +113,7 @@ pub async fn has_card(state: &AppState, account_id: &str) -> ApiResult<bool> {
         .call(move |c| {
             Ok(c.query_row(
                 "SELECT EXISTS(SELECT 1 FROM billing_cards WHERE account_id = ?1)",
-                [acct],
+                [&acct],
                 |r| r.get(0),
             )?)
         })
@@ -236,7 +239,7 @@ pub async fn stripe_webhook(
         .db
         .call(move |c| {
             Ok(c.execute(
-                "INSERT OR IGNORE INTO billing_events (id, kind, received_at) VALUES (?1, ?2, ?3)",
+                "INSERT INTO billing_events (id, kind, received_at) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
                 params![eid, k2, now],
             )? == 1)
         })

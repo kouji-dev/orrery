@@ -31,18 +31,28 @@ fn stream(dir: &Path, name: &str, lines: &[String]) -> FixtureProvider {
     FixtureProvider::load(&path).unwrap()
 }
 
-fn tool_call(dir: &Path, name: &str, text: Option<&str>, tool: &str, input: &serde_json::Value) -> FixtureProvider {
+fn tool_call(
+    dir: &Path,
+    name: &str,
+    text: Option<&str>,
+    tool: &str,
+    input: &serde_json::Value,
+) -> FixtureProvider {
     let call = "0192f3a0-0000-7000-8000-00000000e001";
     let fragment = serde_json::to_string(&input.to_string()).unwrap();
     let mut lines = vec![r#"{"t":"started","id":"msg"}"#.to_owned()];
     if let Some(text) = text {
-        lines.push(format!(r#"{{"t":"text-delta","text":{}}}"#, serde_json::to_string(text).unwrap()));
+        lines.push(format!(
+            r#"{{"t":"text-delta","text":{}}}"#,
+            serde_json::to_string(text).unwrap()
+        ));
     }
     lines.extend([
         format!(r#"{{"t":"tool-use-start","call":"{call}","name":"{tool}"}}"#),
         format!(r#"{{"t":"tool-use-delta","call":"{call}","json_fragment":{fragment}}}"#),
         format!(r#"{{"t":"tool-use-end","call":"{call}"}}"#),
-        r#"{"t":"usage","usage":{"input_tokens":100,"output_tokens":10,"cache_hits":0}}"#.to_owned(),
+        r#"{"t":"usage","usage":{"input_tokens":100,"output_tokens":10,"cache_hits":0}}"#
+            .to_owned(),
         r#"{"t":"done","stop":"tool-use"}"#.to_owned(),
     ]);
     stream(dir, name, &lines)
@@ -54,8 +64,12 @@ fn text(dir: &Path, name: &str, text: &str) -> FixtureProvider {
         name,
         &[
             r#"{"t":"started","id":"msg"}"#.to_owned(),
-            format!(r#"{{"t":"text-delta","text":{}}}"#, serde_json::to_string(text).unwrap()),
-            r#"{"t":"usage","usage":{"input_tokens":100,"output_tokens":10,"cache_hits":0}}"#.to_owned(),
+            format!(
+                r#"{{"t":"text-delta","text":{}}}"#,
+                serde_json::to_string(text).unwrap()
+            ),
+            r#"{"t":"usage","usage":{"input_tokens":100,"output_tokens":10,"cache_hits":0}}"#
+                .to_owned(),
             r#"{"t":"done","stop":"end-turn"}"#.to_owned(),
         ],
     )
@@ -102,7 +116,10 @@ impl orrery_provider::Provider for Session01a0e778 {
         &self,
         req: orrery_provider::ModelRequest,
         cancel: CancellationToken,
-    ) -> futures_util::stream::BoxStream<'static, Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>> {
+    ) -> futures_util::stream::BoxStream<
+        'static,
+        Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>,
+    > {
         let seen = texts(&req.messages);
         if req.tools.is_empty() && seen.contains("Write the brief for a new agent") {
             return self.brief.stream(req, cancel);
@@ -140,13 +157,36 @@ impl orrery_provider::Provider for Session01a0e778 {
 fn session_01a0e778_one_spawn_a_budget_stop_and_main_gets_what_it_found() {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
-    let task = "Find the top 3 largest directories in the current working directory and report them.";
+    let task =
+        "Find the top 3 largest directories in the current working directory and report them.";
     let provider = Arc::new(Session01a0e778 {
-        spawn: tool_call(d, "spawn.jsonl", None, "spawn_agents", &serde_json::json!({ "name": "dir-finder", "tasks": [task] })),
-        wait: tool_call(d, "wait.jsonl", None, "wait_for", &serde_json::json!({ "agents": ["dir-finder-1"] })),
+        spawn: tool_call(
+            d,
+            "spawn.jsonl",
+            None,
+            "spawn_agents",
+            &serde_json::json!({ "name": "dir-finder", "tasks": [task] }),
+        ),
+        wait: tool_call(
+            d,
+            "wait.jsonl",
+            None,
+            "wait_for",
+            &serde_json::json!({ "agents": ["dir-finder-1"] }),
+        ),
         answer: text(d, "answer.jsonl", ANSWER),
-        brief: text(d, "brief.jsonl", "Find the three largest folders here. Read only. Report names and sizes."),
-        child: tool_call(d, "child.jsonl", Some(FOUND), "list_agents", &serde_json::json!({})),
+        brief: text(
+            d,
+            "brief.jsonl",
+            "Find the three largest folders here. Read only. Report names and sizes.",
+        ),
+        child: tool_call(
+            d,
+            "child.jsonl",
+            Some(FOUND),
+            "list_agents",
+            &serde_json::json!({}),
+        ),
         child_passes: AtomicUsize::new(0),
         main_saw: Mutex::new(Vec::new()),
     });
@@ -159,7 +199,12 @@ fn session_01a0e778_one_spawn_a_budget_stop_and_main_gets_what_it_found() {
         .block_on(async {
             tokio::time::timeout(
                 std::time::Duration::from_secs(60),
-                h.run(UserInput::text("can you run a sub agent that find top 3 dirs in the current ?"), CancellationToken::new()),
+                h.run(
+                    UserInput::text(
+                        "can you run a sub agent that find top 3 dirs in the current ?",
+                    ),
+                    CancellationToken::new(),
+                ),
             )
             .await
         })
@@ -186,7 +231,10 @@ fn session_01a0e778_one_spawn_a_budget_stop_and_main_gets_what_it_found() {
         .collect();
     assert_eq!(spawned, ["dir-finder-1"], "main does not spawn it again");
     let child_turns = provider.child_passes.load(Ordering::SeqCst);
-    assert!(child_turns >= 2, "the child worked until its budget stopped it: {child_turns} passes");
+    assert!(
+        child_turns >= 2,
+        "the child worked until its budget stopped it: {child_turns} passes"
+    );
 
     // Main's wait returned the budget stop and what the child found so far.
     let rows = h
@@ -198,18 +246,30 @@ fn session_01a0e778_one_spawn_a_budget_stop_and_main_gets_what_it_found() {
     let wait_result = rows
         .iter()
         .find_map(|r| match &r.kind {
-            TurnKind::ToolResult { r#ref, outcome, .. } if r#ref.name == "wait_for" => Some(format!("{outcome:?}")),
+            TurnKind::ToolResult { r#ref, outcome, .. } if r#ref.name == "wait_for" => {
+                Some(format!("{outcome:?}"))
+            }
             _ => None,
         })
         .expect("main's wait_for settled");
     assert!(wait_result.contains("budget-stop"), "{wait_result}");
-    assert!(wait_result.contains(&format!("{child_turns} turns")), "which budget: {wait_result}");
+    assert!(
+        wait_result.contains(&format!("{child_turns} turns")),
+        "which budget: {wait_result}"
+    );
     assert!(wait_result.contains(FOUND), "found so far: {wait_result}");
-    assert!(!wait_result.contains("idle\""), "not a word per child: {wait_result}");
+    assert!(
+        !wait_result.contains("idle\""),
+        "not a word per child: {wait_result}"
+    );
 
     // Main's next pass saw it, and answered from it.
     let saw = provider.main_saw.lock().clone();
-    assert_eq!(saw.len(), 1, "main answered once, then its run completed: {saw:?}");
+    assert_eq!(
+        saw.len(),
+        1,
+        "main answered once, then its run completed: {saw:?}"
+    );
     assert!(saw[0].contains(FOUND), "{}", saw[0]);
 
     // The report was handed over by the wait, not delivered again as a
@@ -229,5 +289,8 @@ fn session_01a0e778_one_spawn_a_budget_stop_and_main_gets_what_it_found() {
             _ => None,
         })
         .sum();
-    assert_eq!(left, claimed, "every input to main was claimed: the report was withdrawn");
+    assert_eq!(
+        left, claimed,
+        "every input to main was claimed: the report was withdrawn"
+    );
 }

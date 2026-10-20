@@ -55,6 +55,11 @@ export interface Connection {
    * value now and each change. Resolves to `stop()`.
    */
   watch?(ext: string, key: string, onChange: (value: unknown) => void): Promise<() => Promise<void>>;
+  /**
+   * This client's connection (decision 0058), as the HelloAck or
+   * `x-orrery-conn` gave it. Absent: `0`, the client the host linked itself.
+   */
+  readonly conn?: number;
 }
 
 /** What `<App>` needs. */
@@ -259,11 +264,13 @@ export function App({
         themeNamed={theme !== undefined || Boolean(process.env["ORRERY_THEME"])}
         extTheme={extTheme}
         setup={setupRef.current}
+        conn={connection.conn ?? 0}
       />
     );
   }
 
-  const focus: Focus = focusOf(prompt, live);
+  const conn = connection.conn ?? 0;
+  const focus: Focus = focusOf(prompt, live, conn);
   // The session's own rows: its setup while it comes up, its live changes
   // once it streams them (decision 0046 §3, §6).
   const kind = theme ?? detectTheme();
@@ -284,6 +291,7 @@ export function App({
           width={columns}
           active={focus === "surface"}
           open={openLive}
+          conn={conn}
           onIntent={onIntent}
         />
       ) : null}

@@ -91,6 +91,7 @@ overcommitted, with equal CPU shares so contention is fair. A hibernated session
 |---|---|---|---|
 | Idle → hibernate (container stopped, layer kept) | 15 min | `node.idle_minutes` | built |
 | Hibernated, no message → removed | 14 days; notified 2 days before | `node.retain_days` | built (hourly sweep) |
+| Worktree a moved session left (kept for the move back) → removed | 14 days, or when its `moved` stub is ended; never one changed since it left | `node.retain_days` | built (hourly sweep, `cmd/handoff.rs`) |
 | One run (a turn) wall clock | 60 min | `[budget] wallClockMs = 3600000` | key exists; cloud-init to write it |
 | One tool call | 10 min | `[budget] toolTimeoutMs = 600000` | key exists; cloud-init to write it |
 | Stalled run: no frame while running | 10 min | `session.stall_minutes` | built (checked every 10 s) |

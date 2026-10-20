@@ -10,6 +10,7 @@ pub mod billing;
 pub mod changes;
 pub mod commands;
 pub mod config;
+pub mod handoffs;
 pub mod instances;
 pub mod legal;
 pub mod machines;
@@ -17,6 +18,7 @@ pub mod observe;
 pub mod pair;
 pub mod push;
 pub mod relay;
+pub mod sessions;
 pub mod ssh;
 
 /// Routes added for the web app and production (sessions from the web, node
@@ -46,6 +48,40 @@ fn production() -> Router<AppState> {
         .route("/billing/card", post(billing::card_setup))
         .route("/billing/stripe/webhook", post(billing::stripe_webhook))
         .route("/push/vapid", get(push::vapid))
+        // Sessions kept in Cloud (platform decision 0013). The person's routes
+        // name their id `:machine`: `/sessions/:machine/:session/…` shares the
+        // segment, and the router wants one name per position.
+        .route("/node/sessions/:id/lease", post(sessions::lease))
+        .route("/node/sessions/:id/entries", post(sessions::entries))
+        .route("/node/sessions/:id/blobs/:hash", put(sessions::put_blob))
+        .route("/sessions/kept", get(sessions::list))
+        .route("/sessions/:machine", delete(sessions::remove))
+        .route("/sessions/:machine/log", get(sessions::log))
+        .route("/sessions/:machine/blobs/:hash", get(sessions::get_blob))
+        // A session moves between machines (platform decision 0014).
+        .route(
+            "/sessions/:machine/handoff",
+            get(handoffs::latest).post(handoffs::ask),
+        )
+        .route("/node/machines", get(handoffs::machines))
+        .route("/node/sessions/:id/handoff", post(handoffs::node_ask))
+        .route("/node/sessions/:id/log", get(handoffs::node_log))
+        .route(
+            "/node/sessions/:id/snapshot",
+            put(handoffs::put_snapshot).get(handoffs::get_snapshot),
+        )
+        .route("/node/handoffs", get(handoffs::pending))
+        .route("/node/handoffs/:id", get(handoffs::get_one))
+        .route("/node/handoffs/:id/progress", post(handoffs::progress))
+        .route(
+            "/node/handoffs/:id/bundle",
+            put(handoffs::put_bundle).get(handoffs::get_bundle),
+        )
+        .route("/node/handoffs/:id/ready", post(handoffs::ready))
+        .route("/node/handoffs/:id/refuse", post(handoffs::refuse))
+        .route("/node/handoffs/:id/fail", post(handoffs::refuse))
+        .route("/node/handoffs/:id/claim", post(handoffs::claim))
+        .route("/node/handoffs/:id/done", post(handoffs::done))
 }
 
 async fn api_not_found() -> crate::error::ApiError {
@@ -123,6 +159,7 @@ pub fn router(state: AppState) -> Router {
         // relay hooks
         .route("/relay/presence", post(relay::presence))
         .route("/relay/verify", post(relay::verify))
+        .route("/relay/locate", post(relay::locate))
         .route("/relay/notify", post(push::relay_notify))
         .route("/relay/ticket", post(relay::ticket))
         // push

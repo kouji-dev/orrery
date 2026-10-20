@@ -246,7 +246,10 @@ fn each_id_brings_its_own_endpoint_and_grant() {
 
     // The two local ones default to the port their manifest grants. Ollama's
     // is the server root: it speaks Ollama's own `/api/chat`.
-    assert_eq!(orrery_ext_provider_ollama::BASE_URL, "http://localhost:11434");
+    assert_eq!(
+        orrery_ext_provider_ollama::BASE_URL,
+        "http://localhost:11434"
+    );
     assert_eq!(
         orrery_ext_provider_vllm::BASE_URL,
         "http://localhost:8000/v1"

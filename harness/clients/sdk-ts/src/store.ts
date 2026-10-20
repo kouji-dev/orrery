@@ -47,11 +47,34 @@ export interface Gap {
   got: number;
 }
 
+/**
+ * Who a flow's question belongs to (harness decision 0058 §5): the connection
+ * that sent the `command`, and what that client calls itself.
+ */
+export interface Requester {
+  conn: number;
+  client?: string;
+}
+
 /** One surface, as a client holds it. */
 export interface SurfaceView {
   id: string;
   status: Status | null;
   kind: SurfaceKind;
+  /** Set on a flow's Question / Form: another connection's draws read-only. */
+  requester?: Requester;
+}
+
+/**
+ * The read-only line for a question another connection asked (decision 0058
+ * §5): `"<client> is choosing…"`, or `null` when it is this client's own (or
+ * nobody's). Takes a surface's `requester` or an overlay node's
+ * `props.requester` as it came off the wire.
+ */
+export function choosingLine(requester: unknown, ownConn: number): string | null {
+  const r = requester as Partial<Requester> | null | undefined;
+  if (!r || typeof r.conn !== "number" || r.conn === ownConn) return null;
+  return `${typeof r.client === "string" && r.client ? r.client : "another client"} is choosing…`;
 }
 
 /** How a consent prompt was settled. */
@@ -593,11 +616,12 @@ export class SurfaceStore {
 }
 
 function surfaceFromJson(id: string, value: unknown): SurfaceView {
-  const raw = (value ?? {}) as { status?: Status | null; kind?: SurfaceKind };
+  const raw = (value ?? {}) as { status?: Status | null; kind?: SurfaceKind; requester?: Requester | null };
   return {
     id,
     status: raw.status ?? null,
     kind: structuredClone(raw.kind ?? { t: "text", value: "" }),
+    ...(raw.requester ? { requester: structuredClone(raw.requester) } : {}),
   };
 }
 

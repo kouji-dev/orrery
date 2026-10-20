@@ -670,11 +670,11 @@ pub fn turn(turn: &TurnView, o: &TurnOpts<'_>, w: usize, m: bool) -> Vec<Line> {
                 out.extend(marked(tool_call(name, s.status, children, &local, w, m), &s.id));
             }
             SurfaceKind::Custom { kind, .. } if kind == AGENT_RESULT_KIND => {
-                let surface = Surface { id: None, status: s.status, kind: s.kind.clone() };
+                let surface = Surface { id: None, status: s.status, kind: s.kind.clone(), requester: None };
                 out.extend(marked(surface_lines(&surface, &local, w, m), &s.id));
             }
             _ => {
-                let surface = Surface { id: None, status: s.status, kind: s.kind.clone() };
+                let surface = Surface { id: None, status: s.status, kind: s.kind.clone(), requester: None };
                 out.extend(surface_lines(&surface, &local, w, m));
             }
         }
@@ -900,8 +900,8 @@ mod folded_calls {
 
     fn call(args: &str, output: &str) -> Vec<Surface> {
         vec![
-            Surface { id: None, status: None, kind: SurfaceKind::Text { value: args.into(), style: Some(TextStyle::Code) } },
-            Surface { id: None, status: None, kind: SurfaceKind::Text { value: output.into(), style: None } },
+            Surface { id: None, status: None, requester: None, kind: SurfaceKind::Text { value: args.into(), style: Some(TextStyle::Code) } },
+            Surface { id: None, status: None, requester: None, kind: SurfaceKind::Text { value: output.into(), style: None } },
         ]
     }
 

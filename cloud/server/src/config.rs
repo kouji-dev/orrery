@@ -219,10 +219,19 @@ impl Config {
         })
     }
 
-    /// In-memory database, fixed keys, fast provisioning polls.
+    /// In-memory database, fixed keys, fast provisioning polls. With
+    /// `CLOUD_TEST_DATABASE_URL=postgres://…` each test gets a fresh schema
+    /// of that Postgres instead (the same suites on the cluster's store).
     pub fn for_tests() -> Self {
+        let database_url = match std::env::var("CLOUD_TEST_DATABASE_URL") {
+            Ok(url) if url.starts_with("postgres") => {
+                let sep = if url.contains('?') { '&' } else { '?' };
+                format!("{url}{sep}schema=t_{}", uuid::Uuid::new_v4().simple())
+            }
+            _ => ":memory:".into(),
+        };
         Self {
-            database_url: ":memory:".into(),
+            database_url,
             base_url: "http://cloud.test".into(),
             master_key: [7u8; 32],
             github_client_id: Some("test-client".into()),

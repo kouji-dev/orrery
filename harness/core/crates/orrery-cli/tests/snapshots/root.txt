@@ -10,11 +10,13 @@ Commands:
   logout       Forget this terminal's Orrery Cloud sign-in
   machines     The machines on your account, and whether each is online. `--json` for a script
   sessions     The sessions on your machines, from Orrery Cloud. `--json` for a script
+  handoff      Move a session to another machine on your Orrery Cloud account, with its uncommitted work (platform decision 0014). Prints each step; `--json` prints them as lines and the move last
   node         This machine's node: the long-running kernel that holds its sessions
   replay       Re-emit a stored session as events, so any renderer can draw any past session
   session      Inspect stored sessions
   install      Install an extension. A bare name is the signed registry
   remove       Remove an installed extension
+  publish      Ask for a verified listing in Orrery's public index (decision 0065)
   registry     Author a signed registry index: the pin set an organisation enforces
   ext          Inspect and manage extensions
   permissions  Explain a permission decision
@@ -25,6 +27,7 @@ Commands:
   mcp          Inspect the MCP servers this workspace declares
   providers    The model providers: what this build can talk to, what is set up, and setting one up
   models       List every model the providers you set up serve, in one list
+  profile      The profiles the layers define; `default` is always one (decision 0060)
   skills       Inspect the skills the discovery pass found
   workflow     Check and run declared workflows
   eval         Run, compare and replay evaluation suites

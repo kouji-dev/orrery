@@ -36,6 +36,8 @@ export class HttpSseTransport implements Transport {
   private readonly token: string | undefined;
   private hub = new FrameHub();
   private abort: AbortController | null = null;
+  /** The subscription's number from `GET /events` (decision 0058), sent back on every `POST /control`. */
+  private conn: string | null = null;
 
   constructor(options: HttpTransportOptions) {
     this.url = options.url.replace(/\/+$/, "");
@@ -47,6 +49,8 @@ export class HttpSseTransport implements Transport {
     return {
       "content-type": "application/json",
       ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}),
+      // Without it a request is anonymous: it answers no question and no consent.
+      ...(this.conn !== null ? { "x-orrery-conn": this.conn } : {}),
     };
   }
 
@@ -56,6 +60,7 @@ export class HttpSseTransport implements Transport {
     if (this.hub.isEnded || this.abort) this.hub = new FrameHub();
     const abort = new AbortController();
     this.abort = abort;
+    this.conn = null;
     const params = new URLSearchParams();
     if (hello.since !== undefined) params.set("since", String(hello.since));
     if (hello.session !== undefined) params.set("session", hello.session);
@@ -74,9 +79,11 @@ export class HttpSseTransport implements Transport {
       const why = response.ok ? "" : await response.text().catch(() => "");
       throw new Error(`GET /events: ${response.status}${why ? ` ${why}` : ""}`);
     }
+    this.conn = response.headers.get("x-orrery-conn");
     const hub = this.hub;
     void this.pump(response.body, hub, abort.signal);
-    return { format: "json", protocol: AGUI_PROTOCOL_VERSION };
+    const conn = Number(this.conn ?? NaN);
+    return { format: "json", protocol: AGUI_PROTOCOL_VERSION, ...(Number.isInteger(conn) ? { conn } : {}) };
   }
 
   subscribe(onFrame: FrameListener, onClose?: CloseListener): Unsubscribe {

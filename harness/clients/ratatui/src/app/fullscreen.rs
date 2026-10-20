@@ -190,10 +190,41 @@ impl App {
         }
     }
 
+    /// Who the overlay's picker belongs to: its `props.requester`, set by the
+    /// kernel on a flow's element (decision 0058 §5).
+    pub(super) fn overlay_requester(&self) -> Option<orrery_proto::Requester> {
+        let doc = self.store.ui()?;
+        let overlay = doc
+            .nodes
+            .values()
+            .find(|n| matches!(n.kind, NodeKind::Overlay {}))?;
+        overlay
+            .children
+            .iter()
+            .rev()
+            .find_map(|id| match &doc.nodes.get(id)?.kind {
+                NodeKind::Element { el, props }
+                    if orrery_cells::from::options(el, props).is_some_and(|n| n > 0) =>
+                {
+                    Some(props.get("requester"))
+                }
+                _ => None,
+            })
+            .flatten()
+            .and_then(|r| serde_json::from_value(r.clone()).ok())
+    }
+
     /// The node that takes the keys: the newest list with an action, or
     /// button, in the dock, else in the thread — the question the host is
     /// waiting on.
     pub(super) fn active_node(&self) -> Option<(NodeId, NodeKind)> {
+        // Another connection's picker is theirs to answer (decision 0058 §5).
+        if self
+            .overlay_requester()
+            .is_some_and(|r| r.conn != self.own)
+        {
+            return None;
+        }
         let doc = self.store.ui()?;
         let thread = doc
             .nodes

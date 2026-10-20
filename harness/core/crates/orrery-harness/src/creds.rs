@@ -103,7 +103,10 @@ impl FileGrants {
     /// so a reader never sees half a file and a crash mid-write leaves the old
     /// one whole. Readers therefore need no lock at all, which keeps the rule
     /// that reading never creates anything.
-    fn modify(&self, change: impl FnOnce(&mut BTreeMap<String, String>) -> bool) -> BrokerResult<()> {
+    fn modify(
+        &self,
+        change: impl FnOnce(&mut BTreeMap<String, String>) -> bool,
+    ) -> BrokerResult<()> {
         let _in_process = self.lock.lock();
         if let Some(parent) = self.path.parent()
             && !parent.as_os_str().is_empty()
@@ -126,8 +129,15 @@ impl FileGrants {
         if !change(&mut held) {
             return Ok(());
         }
-        let body: String = held.iter().map(|(k, v)| format!("{k}={v}
-")).collect();
+        let body: String = held
+            .iter()
+            .map(|(k, v)| {
+                format!(
+                    "{k}={v}
+"
+                )
+            })
+            .collect();
         let staged = self
             .path
             .with_extension(format!("tmp-{}", std::process::id()));

@@ -257,6 +257,23 @@ pub enum Command {
     /// The sessions on your machines, from Orrery Cloud. `--json` for a
     /// script.
     Sessions,
+    /// Move a session to another machine on your Orrery Cloud account, with
+    /// its uncommitted work (platform decision 0014). Prints each step;
+    /// `--json` prints them as lines and the move last.
+    Handoff {
+        /// The session's id (`orrery sessions` lists them).
+        #[arg(value_name = "SESSION")]
+        session: String,
+        /// The machine to move it to: its name or id (`orrery machines`).
+        #[arg(long, value_name = "MACHINE")]
+        to: String,
+        /// Move the untracked files too, without asking.
+        #[arg(long, conflicts_with = "skip_untracked")]
+        include_untracked: bool,
+        /// Leave the untracked files on this machine.
+        #[arg(long)]
+        skip_untracked: bool,
+    },
     /// This machine's node: the long-running kernel that holds its sessions.
     Node {
         /// What to do with it.
@@ -320,6 +337,20 @@ pub enum Command {
         /// Shorthand for `--from user`.
         #[arg(long, conflicts_with = "from")]
         user: bool,
+    },
+    /// Ask for a verified listing in Orrery's public index (decision 0065).
+    ///
+    /// Checks `orrery.toml`, runs `orrery ext test`, hashes the version already
+    /// published to npm or crates.io, and opens a pull request to
+    /// `kouji-dev/orrery-registry` with `gh`. `--dry-run` prints the entry
+    /// instead; `--json` prints it as JSON.
+    Publish {
+        /// The extension's directory. Defaults to the workspace directory.
+        #[arg(value_name = "PATH")]
+        path: Option<std::path::PathBuf>,
+        /// Build and print the entry; open no pull request.
+        #[arg(long = "dry-run")]
+        dry_run: bool,
     },
     /// Author a signed registry index: the pin set an organisation enforces.
     ///
@@ -399,6 +430,12 @@ pub enum Command {
         /// What to do; bare `orrery models` lists.
         #[command(subcommand)]
         command: Option<ModelsCommand>,
+    },
+    /// The profiles the layers define; `default` is always one (decision 0060).
+    Profile {
+        /// What to do with them.
+        #[command(subcommand)]
+        command: ProfileCommand,
     },
     /// Inspect the skills the discovery pass found.
     Skills {
@@ -824,6 +861,19 @@ pub enum ModelsCommand {
         /// Also make it the model in use.
         #[arg(long = "use")]
         use_it: bool,
+    },
+}
+
+/// `orrery profile ...`
+#[derive(Debug, Subcommand)]
+pub enum ProfileCommand {
+    /// Every profile, `default` first.
+    List,
+    /// One profile: its model, extensions, skills and env (values masked).
+    Show {
+        /// The profile's name, as `[profile.<name>]` writes it.
+        #[arg(value_name = "NAME")]
+        name: String,
     },
 }
 

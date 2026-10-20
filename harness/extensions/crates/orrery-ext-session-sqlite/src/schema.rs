@@ -112,7 +112,11 @@ pub fn prepare(conn: &Connection) -> rusqlite::Result<()> {
 ///
 /// Anything SQLite refuses.
 pub fn apply(conn: &mut Connection) -> rusqlite::Result<()> {
-    let tx = conn.transaction()?;
+    // Immediate: the write lock first. A deferred one reads the schema, then
+    // upgrades to write, and WAL refuses that upgrade at once (no busy wait)
+    // when another connection wrote in between: an outbox pushing on the same
+    // file made opening the store fail `database is locked`.
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     tx.execute_batch(DDL)?;
     tx.execute(
         "INSERT INTO meta (key, value) VALUES ('schema_version', ?1) \

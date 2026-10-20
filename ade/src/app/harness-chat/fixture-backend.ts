@@ -1,10 +1,13 @@
+import type { KeptPage } from "@orrery/client";
 import type { Frame, WebSocketCtor, WebSocketLike } from "@orrery/client";
 
 import type {
   CloudAccount,
+  CloudHandoff,
   CloudMachine,
   CloudSession,
   CloudStatus,
+  EventsOpened,
   HarnessBackend,
   LoginPoll,
   LoginStart,
@@ -318,7 +321,7 @@ export class FixtureHarnessBackend implements HarnessBackend {
     return this.node.control(body as Record<string, unknown>);
   }
 
-  async events(_base: string, _token: string | null, query: string, onMsg: (m: StreamMsg) => void): Promise<number> {
+  async events(_base: string, _token: string | null, query: string, onMsg: (m: StreamMsg) => void): Promise<EventsOpened> {
     const q = new URLSearchParams(query);
     const wanted = q.get("session");
     const session = wanted ?? this.node.rows[0]?.id;
@@ -327,7 +330,8 @@ export class FixtureHarnessBackend implements HarnessBackend {
     }
     const id = this.nextStream++;
     this.streams.set(id, this.node.attach(session, Number(q.get("since") ?? "0"), (f) => onMsg({ t: "frame", data: JSON.stringify(f) })));
-    return id;
+    // The stream's id stands in for the node's connection id.
+    return { id, conn: id };
   }
 
   async closeEvents(id: number): Promise<void> {
@@ -428,6 +432,26 @@ export class FixtureHarnessBackend implements HarnessBackend {
     return { machines: this.fixture.cloud?.machines ?? [] };
   }
 
+  /** The kept logs a spec serves, by session id (`cloud_session_log`). */
+  keptLogs: Record<string, KeptPage["entries"]> = {};
+  async cloudSessionLog(session: string, after?: string): Promise<KeptPage> {
+    const all = this.keptLogs[session];
+    if (!all) throw new Error(`no session \`${session}\` is kept in Orrery Cloud`);
+    const seq = Number(after?.split(",")[1] ?? 0);
+    return { session_id: session, machine_id: "m", epoch: 1, lease: "expired", entries: all.filter((e) => e.seq > seq), next: null };
+  }
+  /** The moves a spec asked for (`cloud_session_handoff`), and the job states it plays back, last one repeating. */
+  handoffsAsked: { session: string; to: string }[] = [];
+  handoffSteps: CloudHandoff[] = [];
+  async cloudHandoff(session: string, to: string): Promise<CloudHandoff> {
+    this.handoffsAsked.push({ session, to });
+    return this.cloudHandoffStatus(session);
+  }
+  async cloudHandoffStatus(session: string): Promise<CloudHandoff> {
+    const next = this.handoffSteps.length > 1 ? this.handoffSteps.shift() : this.handoffSteps[0];
+    if (!next) throw new Error(`no move of \`${session}\` was asked`);
+    return next;
+  }
   async cloudSessions(): Promise<{ sessions: CloudSession[] }> {
     this.cloudGate();
     const sessions: CloudSession[] = [];

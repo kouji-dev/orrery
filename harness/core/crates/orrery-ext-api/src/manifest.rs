@@ -496,11 +496,14 @@ pub enum ClientGrant {
     Consent,
     /// Is handed the terminal.
     Tty,
+    /// Moves a session to another machine (`session.handoff`, `/handoff`;
+    /// platform decision 0014 §6).
+    Handoff,
 }
 
 impl ClientGrant {
     /// Every grant, as a manifest spells it.
-    pub const ALL: &'static [&'static str] = &["draw", "consent", "tty"];
+    pub const ALL: &'static [&'static str] = &["draw", "consent", "tty", "handoff"];
 
     /// The manifest spelling.
     #[must_use]
@@ -509,6 +512,7 @@ impl ClientGrant {
             ClientGrant::Draw => "draw",
             ClientGrant::Consent => "consent",
             ClientGrant::Tty => "tty",
+            ClientGrant::Handoff => "handoff",
         }
     }
 }
@@ -520,6 +524,7 @@ impl std::str::FromStr for ClientGrant {
             "draw" => Ok(ClientGrant::Draw),
             "consent" => Ok(ClientGrant::Consent),
             "tty" => Ok(ClientGrant::Tty),
+            "handoff" => Ok(ClientGrant::Handoff),
             _ => Err(()),
         }
     }
@@ -538,6 +543,19 @@ impl Grants {
     pub fn has(&self, grant: ClientGrant) -> bool {
         self.client.contains(&grant)
     }
+}
+
+/// The optional `[listing]` table: what the extension gallery shows beside the
+/// package's own description (decision 0065). Nothing at runtime reads it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtensionListing {
+    /// A card image: an `https://` URL, or a path inside the package.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// The project's page, `https://` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub homepage: Option<String>,
 }
 
 /// A manifest that is not a manifest.
@@ -664,6 +682,8 @@ pub struct ExtensionManifest {
     pub process: Option<ProcessSpec>,
     /// What it is handed beyond `requires`: `[grants] client`.
     pub grants: Grants,
+    /// What the gallery shows: `[listing]` (decision 0065).
+    pub listing: ExtensionListing,
 }
 
 impl ExtensionManifest {
@@ -816,6 +836,8 @@ struct RawManifest {
     process: Option<ProcessSpec>,
     #[serde(default)]
     grants: RawGrants,
+    #[serde(default)]
+    listing: ExtensionListing,
 }
 
 /// Strings, so an unknown grant is reported with the ones that exist.
@@ -873,6 +895,7 @@ impl RawManifest {
         }
 
         let grants = validate_clients(&file, &name, &self.provides, &self.grants)?;
+        validate_listing(&file, &self.listing)?;
 
         Ok(ExtensionManifest {
             api,
@@ -883,8 +906,39 @@ impl RawManifest {
             requires: self.requires,
             process: self.process,
             grants,
+            listing: self.listing,
         })
     }
+}
+
+/// `[listing]`: an `https://` homepage, and an image that is an `https://` URL
+/// or a relative path that stays inside the package.
+fn validate_listing(file: &str, listing: &ExtensionListing) -> Result<(), ManifestError> {
+    let bad = |message: String| ManifestError::Invalid {
+        file: file.to_owned(),
+        message,
+    };
+    if let Some(home) = &listing.homepage
+        && !home.starts_with("https://")
+    {
+        return Err(bad(format!(
+            "`[listing] homepage = \"{home}\"` is not an https:// URL: write the full https:// address"
+        )));
+    }
+    if let Some(image) = &listing.image {
+        let remote = image.starts_with("https://");
+        // A colon is a scheme or a drive letter; neither stays inside the package.
+        let inside = !image.is_empty()
+            && !image.starts_with(['/', '\\'])
+            && !image.contains(':')
+            && !image.split(['/', '\\']).any(|part| part == "..");
+        if !remote && !inside {
+            return Err(bad(format!(
+                "`[listing] image = \"{image}\"` must be an https:// URL or a path inside the package (no `..`, not absolute)"
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// Whether `id` is a legal client or element id: non-empty, no whitespace or

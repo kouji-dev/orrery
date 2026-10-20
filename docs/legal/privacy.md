@@ -9,11 +9,15 @@
 
 ## 1 · Where your data lives
 
-The design keeps your work off our servers (`docs/architecture.md` "Where things live"):
+The design keeps your code off our servers (`docs/architecture.md` "Where things live"). Session
+history is the exception once a machine joins Orrery Cloud (decision 0013): it is then kept on our
+control plane too, so you can read and continue a session while that machine is off.
 
 | Data | Lives on | Never on |
 |---|---|---|
-| Your code and session history | Your machines and your cloud instances | Our relay, our control plane |
+| Your code | Your machines and your cloud instances | Our relay, our control plane |
+| Session history (prompts, model output, tool calls and results) of a machine **not** joined to Cloud | That machine only | Our relay, our control plane |
+| Session history of a machine joined to Cloud | That machine, and our control plane, **encrypted at rest** with a key per account | The relay |
 | Model provider keys entered in the web app | Our control plane, **encrypted** per account; delivered only to your own machines | The relay |
 | Provider keys typed on a machine | That machine only | Relay, control plane |
 | Account, machine list, presence, instance list, billing lines | Our control plane | — |
@@ -21,6 +25,11 @@ The design keeps your work off our servers (`docs/architecture.md` "Where things
 
 Stored secrets: each account has its own data key, wrapped with AES-GCM under a key derived from a
 master key kept outside the database (`docs/security.md` §2.6, decision 0007).
+
+Session history kept in Cloud is encrypted with a second, separate key per account, wrapped the
+same way. This is **server-side encryption**: our control plane holds the keys and can decrypt your
+sessions, which is what lets the web app and your phone show them. It is not end-to-end encryption.
+Titles and session metadata (ids, machine, times) are stored unencrypted so they can be listed.
 
 ## 2 · What we collect and why
 
@@ -36,7 +45,8 @@ master key kept outside the database (`docs/security.md` §2.6, decision 0007).
 | Server logs: route templates, request ids, IP address | Security, rate limits, debugging | Legitimate interest |
 | Display currency and settings | Your preferences | Contract |
 
-Not stored on our servers: your prompts, model output, file contents and diffs. We do not sell data,
+Not stored on our servers: your prompts, model output, file contents and diffs, **unless** a machine
+is joined to Cloud, whose session history (which contains them) is kept encrypted as §1 says. We do not sell data,
 show ads, or train models on your data.
 
 ## 3 · Sub-processors
@@ -55,6 +65,7 @@ show ads, or train models on your data.
 | Data | Kept |
 |---|---|
 | Hibernated sessions on an instance | Removed after **14 days** without a message, notified 2 days before; never one with unpushed commits (decision 0009) |
+| Session history kept in Cloud | Until you delete the session or close the account, or past the number of days you set (`[cloud.retention] days`) since it was last used |
 | Control-plane database backups | Daily, **14 days** kept (`docs/operations.md` §5) |
 | Device tokens | Expire 30 days after their last use |
 | Invoices and billing records | `[OWNER: as tax law requires, e.g. 10 years]` |
@@ -65,7 +76,9 @@ show ads, or train models on your data.
 
 Close your account in the web app: **Settings → Account → Close account**, typing your email to
 confirm. It destroys your instances (the provider deletes the server and its disk), ends billing,
-revokes your tokens, and deletes your account data and vaulted keys from the control plane at once.
+revokes your tokens, and deletes your account data, your kept sessions, your vaulted keys and your
+session key from the control plane at once. Deleting one session in the app deletes its history the
+same way.
 Copies in backups age out within 14 days. Billing records are kept as the law requires. Code on
 your own computers is untouched. If a server cannot be deleted at that moment, the app says which
 one and we delete it by hand.

@@ -415,6 +415,11 @@ pub trait RelayHint: Send + Sync {
     /// (`POST <relay>/revoke`, `RELAY_TOKEN`; security review M1). Call it
     /// through [`revoke_on_relay`], which never fails the request.
     async fn revoke(&self, target: &RevokeTarget) -> Result<(), String>;
+
+    /// The database `/relay/presence` writes, so a hint goes to the relay
+    /// replica holding the machine (plan 13). Called once, when the state is
+    /// built; nothing to do for a relay of one or a mock.
+    fn use_presence(&self, _db: &crate::db::Db) {}
 }
 
 /// What `POST <relay>/revoke` closes: the sockets opened with one token, every
@@ -497,10 +502,14 @@ pub fn relay_http_client(tls_ca: Option<&std::path::Path>) -> Result<reqwest::Cl
         .map_err(|e| format!("relay http client: {e}"))
 }
 
+/// The relay over HTTP. `base` is its Service (any replica); with presence
+/// ([`RelayHint::use_presence`]) a hint goes to the replica holding the
+/// machine first, and a revoke reaches every replica holding a machine.
 pub struct HttpRelayHint {
     base: String,
     token: String,
     http: reqwest::Client,
+    presence: std::sync::OnceLock<crate::db::Db>,
 }
 
 impl HttpRelayHint {
@@ -509,42 +518,92 @@ impl HttpRelayHint {
             base: base.trim_end_matches('/').to_string(),
             token,
             http,
+            presence: std::sync::OnceLock::new(),
         }
+    }
+
+    async fn post(&self, base: &str, path: &str, body: &serde_json::Value) -> Result<(), String> {
+        let resp = self
+            .http
+            .post(format!("{}{path}", base.trim_end_matches('/')))
+            .bearer_auth(&self.token)
+            .json(body)
+            .send()
+            .await
+            .map_err(|e| format!("relay {path}: {e}"))?;
+        if resp.status().is_success() {
+            Ok(())
+        } else {
+            Err(format!("relay {path}: HTTP {}", resp.status()))
+        }
+    }
+
+    /// Where to send something for `machine` (the replica holding it, then
+    /// the Service), or for everyone (`None`: each replica holding a machine,
+    /// then the Service).
+    async fn targets(&self, machine: Option<&str>) -> Vec<String> {
+        let mut urls = match self.presence.get() {
+            Some(db) => {
+                let machine = machine.map(str::to_owned);
+                db.call(move |c| {
+                    let mut st = c.prepare(
+                        "SELECT DISTINCT relay_url FROM machines
+                         WHERE relay_online = 1 AND relay_url IS NOT NULL AND (?1 IS NULL OR id = ?1)",
+                    )?;
+                    let urls = st
+                        .query_map([&machine], |r| r.get::<_, String>(0))?
+                        .collect::<Result<Vec<_>, _>>()?;
+                    Ok(urls)
+                })
+                .await
+                .unwrap_or_default()
+            }
+            None => Vec::new(),
+        };
+        urls.push(self.base.clone());
+        urls.dedup();
+        urls
     }
 }
 
 #[async_trait]
 impl RelayHint for HttpRelayHint {
     async fn hint(&self, machine_id: &str, what: &str) -> Result<(), String> {
-        let resp = self
-            .http
-            .post(format!("{}/hint", self.base))
-            .bearer_auth(&self.token)
-            .json(&serde_json::json!({ "machine_id": machine_id, "what": what }))
-            .send()
-            .await
-            .map_err(|e| format!("relay hint: {e}"))?;
-        if resp.status().is_success() {
-            Ok(())
-        } else {
-            Err(format!("relay hint: HTTP {}", resp.status()))
+        let body = serde_json::json!({ "machine_id": machine_id, "what": what });
+        let mut last = Err("relay hint: nowhere to send it".to_owned());
+        for url in self.targets(Some(machine_id)).await {
+            last = self.post(&url, "/hint", &body).await;
+            if last.is_ok() {
+                break;
+            }
         }
+        last
     }
 
+    /// A machine: the replica holding it (its clients on other replicas are
+    /// carried through it), else everyone. A token or an account: everyone,
+    /// since its clients may sit on any replica; ok when one took it.
     async fn revoke(&self, target: &RevokeTarget) -> Result<(), String> {
-        let resp = self
-            .http
-            .post(format!("{}/revoke", self.base))
-            .bearer_auth(&self.token)
-            .json(&target.body())
-            .send()
-            .await
-            .map_err(|e| format!("relay revoke: {e}"))?;
-        if resp.status().is_success() {
-            Ok(())
-        } else {
-            Err(format!("relay revoke: HTTP {}", resp.status()))
+        let body = target.body();
+        if let RevokeTarget::MachineId(m) = target
+            && let Some(holder) = self.targets(Some(m)).await.into_iter().next()
+            && holder != self.base
+            && self.post(&holder, "/revoke", &body).await.is_ok()
+        {
+            return Ok(());
         }
+        let mut result = Err("relay /revoke: nowhere to send it".to_owned());
+        for url in self.targets(None).await {
+            let sent = self.post(&url, "/revoke", &body).await;
+            if result.is_err() {
+                result = sent;
+            }
+        }
+        result
+    }
+
+    fn use_presence(&self, db: &crate::db::Db) {
+        let _ = self.presence.set(db.clone());
     }
 }
 

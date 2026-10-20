@@ -6,6 +6,8 @@
 //! orrery-cloud rotate-key   re-wrap every data key: CLOUD_MASTER_KEY → CLOUD_NEW_MASTER_KEY
 //! orrery-cloud vapid-keys   print a fresh VAPID key pair for Web Push
 //! orrery-cloud healthcheck  exit 0 when the local server answers /readyz (container health)
+//! orrery-cloud migrate-to-postgres --from <sqlite path> --to <postgres url>
+//!                           copy a SQLite store into an empty Postgres one, once (plan 13)
 //! ```
 
 use std::net::SocketAddr;
@@ -44,6 +46,7 @@ async fn main() {
         "serve" => run().await,
         "rotate-key" => rotate().await,
         "healthcheck" => healthcheck(),
+        "migrate-to-postgres" => migrate_to_postgres().await,
         "vapid-keys" => {
             let (private, public) = Vapid::generate();
             println!(
@@ -58,18 +61,47 @@ async fn main() {
         "-h" | "--help" | "help" => {
             println!(
                 "orrery-cloud [serve | rotate-key | vapid-keys | healthcheck | --version]\n\
+                 orrery-cloud migrate-to-postgres --from <sqlite path> --to <postgres url>\n\
                  Configuration is the environment: see cloud/README.md."
             );
             Ok(())
         }
         other => Err(format!(
-            "unknown command `{other}`: use serve, rotate-key, vapid-keys or --help"
+            "unknown command `{other}`: use serve, rotate-key, vapid-keys, migrate-to-postgres or --help"
         )),
     };
     if let Err(e) = result {
         eprintln!("orrery-cloud: {e}");
         std::process::exit(1);
     }
+}
+
+/// `migrate-to-postgres --from <sqlite> --to <postgres-url>`: the one-time
+/// export ([`orrery_cloud::export`]), with the server stopped.
+async fn migrate_to_postgres() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(2).collect();
+    let arg = |name: &str| {
+        args.iter()
+            .position(|a| a == name)
+            .and_then(|i| args.get(i + 1))
+            .cloned()
+            .ok_or_else(|| {
+                format!(
+                    "migrate-to-postgres needs {name}: --from <sqlite path> --to <postgres url>"
+                )
+            })
+    };
+    let (from, to) = (arg("--from")?, arg("--to")?);
+    let counts = orrery_cloud::export::sqlite_to_postgres(&from, &to).await?;
+    for (table, n) in &counts {
+        println!("{table:<24} {n}");
+    }
+    println!(
+        "copied {} rows in {} tables, counts checked. Set CLOUD_DATABASE_URL to the Postgres URL and start the server.",
+        counts.iter().map(|(_, n)| n).sum::<i64>(),
+        counts.len()
+    );
+    Ok(())
 }
 
 async fn rotate() -> Result<(), String> {
@@ -250,6 +282,10 @@ async fn run() -> Result<(), String> {
         .await
         .map_err(|e| e.message)??;
     tracing::info!(data_keys = keys, "the master key opens the vault");
+    // Background work as labelled, leased jobs (plan 13): provisions, the
+    // handoff deadline sweep (decision 0014 §2), retention (decision 0013 §9)
+    // and the reconcile loop. Any replica runs them, each one at a time.
+    orrery_cloud::jobs::start(state.clone());
     let (grace, timeout) = (state.cfg.drain_grace, state.cfg.drain_timeout);
     let drain = state.drain.clone();
     let listener = tokio::net::TcpListener::bind(bind)

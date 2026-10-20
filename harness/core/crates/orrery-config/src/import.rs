@@ -435,7 +435,7 @@ pub fn init(profile: &Profile) -> String {
         "# Written by `orrery init` from the `{}` profile.\n\n",
         profile.name
     ));
-    if !profile.name.is_empty() {
+    if !profile.name.is_empty() && profile.name != crate::profile::DEFAULT_PROFILE {
         doc.insert("profile", toml_edit::value(profile.name.as_str()));
     }
     if let Some(model) = &profile.model {

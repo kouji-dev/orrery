@@ -272,8 +272,10 @@ pub struct RenewingAuth {
 #[async_trait]
 impl ProviderAuth for RenewingAuth {
     fn methods(&self) -> &[orrery_provider::AuthMethod] {
-        const M: &[orrery_provider::AuthMethod] =
-            &[orrery_provider::AuthMethod::oauth("device-code", "test sign-in")];
+        const M: &[orrery_provider::AuthMethod] = &[orrery_provider::AuthMethod::oauth(
+            "device-code",
+            "test sign-in",
+        )];
         M
     }
 

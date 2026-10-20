@@ -11,6 +11,11 @@
  *
  * 404.html is excluded on purpose: it is an error page, never an indexable URL.
  *
+ * The docs (/docs/ and /docs/<section>/<page>/) are listed from their Markdown
+ * source in docs-site/, not from landing/docs/: that folder is rendered at
+ * deploy (scripts/site/build-docs.mjs) and is not committed. Their lastmod is
+ * the source file's.
+ *
  * Run it whenever a page is added/renamed:
  *   node scripts/landing/gen-sitemap.mjs
  *
@@ -18,9 +23,10 @@
  * which is what keeps the committed XML honest.
  */
 import { execFileSync } from "node:child_process";
-import { readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { SECTIONS } from "../../../scripts/site/build-docs.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const LANDING = resolve(HERE, "../../../landing");
@@ -38,7 +44,7 @@ const order = (a, b) =>
 
 const ROOT = resolve(HERE, "../../..");
 const git = (...args) => execFileSync("git", args, { cwd: ROOT, encoding: "utf8" }).trim();
-const mtime = (file) => statSync(join(LANDING, file)).mtime.toISOString().slice(0, 10);
+const mtime = (rel) => statSync(join(ROOT, rel)).mtime.toISOString().slice(0, 10);
 
 /**
  * Last commit date (YYYY-MM-DD) of a page — except when the working tree holds
@@ -46,23 +52,35 @@ const mtime = (file) => statSync(join(LANDING, file)).mtime.toISOString().slice(
  * Without that branch, regenerating alongside an edit would publish the date of
  * the *previous* change. Falls back to mtime outside a git checkout.
  */
-function lastmod(file) {
+function lastmod(rel) {
   try {
-    if (git("diff", "--name-only", "HEAD", "--", `landing/${file}`)) return mtime(file);
-    const committed = git("log", "-1", "--format=%cs", "--", `landing/${file}`);
+    if (git("diff", "--name-only", "HEAD", "--", rel)) return mtime(rel);
+    const committed = git("log", "-1", "--format=%cs", "--", rel);
     if (committed) return committed;
   } catch {
     /* not a git checkout — fall through to mtime */
   }
-  return mtime(file);
+  return mtime(rel);
 }
 
 const pages = readdirSync(LANDING)
   .filter((f) => f.endsWith(".html") && !EXCLUDE.has(f))
   .sort(order);
 
-const urls = pages
-  .map((f) => `  <url>\n    <loc>${ORIGIN}${pathFor(f)}</loc>\n    <lastmod>${lastmod(f)}</lastmod>\n  </url>`)
+/** [url path, repo-relative source]: landing's own pages, then the docs in sidebar order. */
+const entries = pages.map((f) => [pathFor(f), `landing/${f}`]);
+const docs = SECTIONS.flatMap(({ slug }) => {
+  const dir = join(ROOT, "docs-site", slug);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".md"))
+    .sort()
+    .map((f) => [`/docs/${slug}/${f.slice(0, -3)}/`, `docs-site/${slug}/${f}`]);
+});
+if (docs.length) entries.push(["/docs/", "docs-site"], ...docs);
+
+const urls = entries
+  .map(([loc, rel]) => `  <url>\n    <loc>${ORIGIN}${loc}</loc>\n    <lastmod>${lastmod(rel)}</lastmod>\n  </url>`)
   .join("\n");
 
 const xml = `<?xml version="1.0" encoding="UTF-8"?>
@@ -73,4 +91,4 @@ ${urls}
 `;
 
 writeFileSync(join(LANDING, "sitemap.xml"), xml);
-console.log(`sitemap.xml — ${pages.length} url(s): ${pages.map(pathFor).join(", ")}`);
+console.log(`sitemap.xml — ${entries.length} url(s): ${pages.map(pathFor).join(", ")} and ${docs.length ? docs.length + 1 : 0} docs`);

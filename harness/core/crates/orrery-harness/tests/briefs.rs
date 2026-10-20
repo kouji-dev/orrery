@@ -27,7 +27,8 @@ use tokio_util::sync::CancellationToken;
 
 /// A line only the person's message holds: a brief that sees it was
 /// written from the producer's conversation.
-const PERSON: &str = "Run three sub-agents: a random colour, the time, Fibonacci in JS. (producer-line-7f3a)";
+const PERSON: &str =
+    "Run three sub-agents: a random colour, the time, Fibonacci in JS. (producer-line-7f3a)";
 const COLOUR: &str = "Pick a random colour and report it.";
 const TIME: &str = "Find the current time and report it.";
 const FIB: &str = "Write Fibonacci in JavaScript and report the code.";
@@ -45,7 +46,10 @@ fn text(dir: &Path, name: &str, text: &str) -> FixtureProvider {
         name,
         &[
             r#"{"t":"started","id":"msg"}"#.to_owned(),
-            format!(r#"{{"t":"text-delta","text":{}}}"#, serde_json::to_string(text).unwrap()),
+            format!(
+                r#"{{"t":"text-delta","text":{}}}"#,
+                serde_json::to_string(text).unwrap()
+            ),
             r#"{"t":"done","stop":"end-turn"}"#.to_owned(),
         ],
     )
@@ -151,11 +155,18 @@ impl Replay {
             return self.empty.clone();
         }
         let name = format!("brief-{}-{attempt}.jsonl", task.len());
-        text(&self.dir, &name, &format!("Brief for: {task} Report in one line."))
+        text(
+            &self.dir,
+            &name,
+            &format!("Brief for: {task} Report in one line."),
+        )
     }
 }
 
-type Events = futures_util::stream::BoxStream<'static, Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>>;
+type Events = futures_util::stream::BoxStream<
+    'static,
+    Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>,
+>;
 
 impl orrery_provider::Provider for Replay {
     fn id(&self) -> &str {
@@ -171,7 +182,10 @@ impl orrery_provider::Provider for Replay {
         let seen = texts(&req.messages);
         if req.tools.is_empty() {
             let asked = seen.last().cloned().unwrap_or_default();
-            let task = [COLOUR, TIME, FIB].into_iter().find(|t| asked.ends_with(t)).unwrap_or_default();
+            let task = [COLOUR, TIME, FIB]
+                .into_iter()
+                .find(|t| asked.ends_with(t))
+                .unwrap_or_default();
             let attempt = {
                 let mut briefs = self.briefs.lock();
                 briefs.push((task.to_owned(), seen));
@@ -181,13 +195,20 @@ impl orrery_provider::Provider for Replay {
                 Script::Hangs => futures_util::stream::pending().boxed(),
                 _ => self.brief_for(task, attempt).stream(req, cancel),
             };
-            let (gate, barrier, sequential) =
-                (Arc::clone(&self.spawned), Arc::clone(&self.side_by_side), Arc::clone(&self.sequential));
+            let (gate, barrier, sequential) = (
+                Arc::clone(&self.spawned),
+                Arc::clone(&self.side_by_side),
+                Arc::clone(&self.sequential),
+            );
             // Held until main has the spawn's answer, and a first brief until
             // all three are asked for.
             return futures_util::stream::once(async move {
                 let _ = gate.acquire().await;
-                if attempt == 1 && tokio::time::timeout(Duration::from_secs(5), barrier.wait()).await.is_err() {
+                if attempt == 1
+                    && tokio::time::timeout(Duration::from_secs(5), barrier.wait())
+                        .await
+                        .is_err()
+                {
                     sequential.store(true, std::sync::atomic::Ordering::SeqCst);
                 }
                 inner
@@ -199,10 +220,14 @@ impl orrery_provider::Provider for Replay {
             return self.child.stream(req, cancel);
         }
         self.main_saw.lock().push(seen.join("\n"));
-        let result = req.messages.iter().flat_map(|m| m.content.iter()).find_map(|b| match b {
-            ContentBlock::ToolResult { outcome, .. } => Some(format!("{outcome:?}")),
-            _ => None,
-        });
+        let result = req
+            .messages
+            .iter()
+            .flat_map(|m| m.content.iter())
+            .find_map(|b| match b {
+                ContentBlock::ToolResult { outcome, .. } => Some(format!("{outcome:?}")),
+                _ => None,
+            });
         match result {
             None => self.spawn.stream(req, cancel),
             Some(result) => {
@@ -236,8 +261,17 @@ struct Setup {
 
 fn setup(script: Script) -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let (h, provider, audit) = build(dir.path(), script, orrery_harness::resume::SessionChoice::New);
-    Setup { _dir: dir, h, provider, audit }
+    let (h, provider, audit) = build(
+        dir.path(),
+        script,
+        orrery_harness::resume::SessionChoice::New,
+    );
+    Setup {
+        _dir: dir,
+        h,
+        provider,
+        audit,
+    }
 }
 
 fn build(
@@ -268,13 +302,18 @@ fn build(
     config.session = session;
     let h = Arc::new(Harness::build(config).expect("builds"));
     // Reports wait for main's next run: this test reads them there.
-    h.agents().set_main_waker(Arc::new(|_: &orrery_agents::Wake| false));
+    h.agents()
+        .set_main_waker(Arc::new(|_: &orrery_agents::Wake| false));
     (h, provider, audit)
 }
 
 fn run(h: &Arc<Harness>, input: &str) -> RunStop {
     h.block_on(async {
-        tokio::time::timeout(Duration::from_secs(30), h.run(UserInput::text(input), CancellationToken::new())).await
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            h.run(UserInput::text(input), CancellationToken::new()),
+        )
+        .await
     })
     .expect("the run ends")
     .expect("a stop")
@@ -289,7 +328,11 @@ fn all_done(h: &Harness, ids: &[&str]) {
             Some(AgentStatus::Idle | AgentStatus::Parked | AgentStatus::Stopped { .. })
         )
     }) {
-        assert!(started.elapsed() < Duration::from_secs(20), "{ids:?} never finished: {:?}", h.agents().list());
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{ids:?} never finished: {:?}",
+            h.agents().list()
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -314,24 +357,46 @@ fn first_input(h: &Harness, id: &str) -> String {
 fn three_tasks_start_at_once_and_their_briefs_are_written_from_the_conversation() {
     let s = setup(Script::Written);
     let stop = run(&s.h, PERSON);
-    assert!(matches!(&stop, RunStop::Completed { text, .. } if text == STARTED), "{stop:?}");
-    let result = s.provider.result.lock().clone().expect("main read the spawn's result");
+    assert!(
+        matches!(&stop, RunStop::Completed { text, .. } if text == STARTED),
+        "{stop:?}"
+    );
+    let result = s
+        .provider
+        .result
+        .lock()
+        .clone()
+        .expect("main read the spawn's result");
     for (n, id) in ["sub-1", "sub-2", "sub-3"].iter().enumerate() {
-        assert!(result.contains(&format!("{}. started {id}", n + 1)), "{result}");
+        assert!(
+            result.contains(&format!("{}. started {id}", n + 1)),
+            "{result}"
+        );
     }
     assert!(result.contains("Ok"), "a result, not a failure: {result}");
     all_done(&s.h, &["sub-1", "sub-2", "sub-3"]);
 
     let briefs = s.provider.briefs.lock().clone();
     assert_eq!(briefs.len(), 3, "one brief per task: {briefs:?}");
-    assert!(!s.provider.sequential.load(std::sync::atomic::Ordering::SeqCst), "the three briefs were written side by side");
+    assert!(
+        !s.provider
+            .sequential
+            .load(std::sync::atomic::Ordering::SeqCst),
+        "the three briefs were written side by side"
+    );
     for (task, seen) in &briefs {
-        assert!(seen.iter().any(|t| t == PERSON), "the brief for {task:?} sees the producer's words: {seen:?}");
+        assert!(
+            seen.iter().any(|t| t == PERSON),
+            "the brief for {task:?} sees the producer's words: {seen:?}"
+        );
     }
     for (id, task) in [("sub-1", COLOUR), ("sub-2", TIME), ("sub-3", FIB)] {
         let brief = orrery_agents::brief_of(s.h.agents(), id).expect("a brief");
         assert_eq!(brief, format!("Brief for: {task} Report in one line."));
-        assert_eq!(first_input(&s.h, id), format!("{brief}\n\n## Your task\n\n{task}"));
+        assert_eq!(
+            first_input(&s.h, id),
+            format!("{brief}\n\n## Your task\n\n{task}")
+        );
     }
 }
 
@@ -344,16 +409,37 @@ fn an_empty_brief_is_retried_then_the_agent_starts_from_its_task() {
     let s = setup(Script::OneRetryOneFallback);
     let stop = run(&s.h, PERSON);
     assert!(matches!(&stop, RunStop::Completed { .. }), "{stop:?}");
-    let result = s.provider.result.lock().clone().expect("main read the spawn's result");
+    let result = s
+        .provider
+        .result
+        .lock()
+        .clone()
+        .expect("main read the spawn's result");
     assert!(
-        result.contains("1. started sub-1") && result.contains("2. started sub-2") && result.contains("3. started sub-3"),
+        result.contains("1. started sub-1")
+            && result.contains("2. started sub-2")
+            && result.contains("3. started sub-3"),
         "{result}"
     );
-    assert!(!result.contains("of 3") && !result.contains("empty brief"), "no brief fails a spawn: {result}");
+    assert!(
+        !result.contains("of 3") && !result.contains("empty brief"),
+        "no brief fails a spawn: {result}"
+    );
     all_done(&s.h, &["sub-1", "sub-2", "sub-3"]);
 
-    let asked = |task: &str| s.provider.briefs.lock().iter().filter(|(t, _)| t == task).count();
-    assert_eq!((asked(COLOUR), asked(TIME), asked(FIB)), (1, 2, 2), "retried once, never more");
+    let asked = |task: &str| {
+        s.provider
+            .briefs
+            .lock()
+            .iter()
+            .filter(|(t, _)| t == task)
+            .count()
+    };
+    assert_eq!(
+        (asked(COLOUR), asked(TIME), asked(FIB)),
+        (1, 2, 2),
+        "retried once, never more"
+    );
 
     // Empty once: the second brief is the one it starts from.
     assert_eq!(
@@ -368,9 +454,17 @@ fn an_empty_brief_is_retried_then_the_agent_starts_from_its_task() {
     // others' do not.
     let next = run(&s.h, "and?");
     assert!(matches!(&next, RunStop::Completed { .. }), "{next:?}");
-    let saw = s.provider.main_saw.lock().last().cloned().unwrap_or_default();
+    let saw = s
+        .provider
+        .main_saw
+        .lock()
+        .last()
+        .cloned()
+        .unwrap_or_default();
     let report = |id: &str| {
-        saw.split(&format!("[{id} finished")).nth(1).map(|r| r.split("\n[sub-").next().unwrap_or(r).to_owned())
+        saw.split(&format!("[{id} finished"))
+            .nth(1)
+            .map(|r| r.split("\n[sub-").next().unwrap_or(r).to_owned())
     };
     // Queued for that run while main was idle: each is said as joining it,
     // when it began, so a host draws its headline there.
@@ -381,7 +475,10 @@ fn an_empty_brief_is_retried_then_the_agent_starts_from_its_task() {
         assert!(joined, "{id}'s report is told as joining main's run");
     }
     let third = report("sub-3").expect("sub-3's report reached main");
-    assert!(third.contains("no brief: the model wrote an empty brief (stop: end-turn)"), "{third}");
+    assert!(
+        third.contains("no brief: the model wrote an empty brief (stop: end-turn)"),
+        "{third}"
+    );
     for id in ["sub-1", "sub-2"] {
         let r = report(id).unwrap_or_else(|| panic!("{id}'s report reached main: {saw}"));
         assert!(!r.contains("no brief"), "{r}");
@@ -398,11 +495,23 @@ fn an_empty_brief_is_retried_then_the_agent_starts_from_its_task() {
     let mut seen: Vec<(String, u32)> = records
         .into_iter()
         .map(|e| match e {
-            AuditEvent::Brief { agent, attempt, result, stop, output_tokens, thinking_tokens, thinking_chars, .. } => {
+            AuditEvent::Brief {
+                agent,
+                attempt,
+                result,
+                stop,
+                output_tokens,
+                thinking_tokens,
+                thinking_chars,
+                ..
+            } => {
                 assert_eq!(result, "empty");
                 assert_eq!(stop.as_deref(), Some("end-turn"));
                 assert_eq!(output_tokens, 1292);
-                assert_eq!(thinking_tokens, 1292, "no visible text: all of it was thinking");
+                assert_eq!(
+                    thinking_tokens, 1292,
+                    "no visible text: all of it was thinking"
+                );
                 assert!(thinking_chars > 0, "the thinking it exposed");
                 (agent, attempt)
             }
@@ -410,7 +519,14 @@ fn an_empty_brief_is_retried_then_the_agent_starts_from_its_task() {
         })
         .collect();
     seen.sort();
-    assert_eq!(seen, [("sub-2".to_owned(), 1), ("sub-3".to_owned(), 1), ("sub-3".to_owned(), 2)]);
+    assert_eq!(
+        seen,
+        [
+            ("sub-2".to_owned(), 1),
+            ("sub-3".to_owned(), 1),
+            ("sub-3".to_owned(), 2)
+        ]
+    );
 }
 
 /// Decision 0028 with 0034 §1 and 0032: an agent is recorded as soon as it
@@ -421,18 +537,28 @@ fn an_empty_brief_is_retried_then_the_agent_starts_from_its_task() {
 #[test]
 fn a_session_left_while_briefs_are_written_keeps_its_agents() {
     let dir = tempfile::tempdir().unwrap();
-    let (h, provider, _) = build(dir.path(), Script::Hangs, orrery_harness::resume::SessionChoice::New);
+    let (h, provider, _) = build(
+        dir.path(),
+        Script::Hangs,
+        orrery_harness::resume::SessionChoice::New,
+    );
     let session = h.session();
     let going = {
         let h = Arc::clone(&h);
         h.handle().spawn({
             let h = Arc::clone(&h);
-            async move { h.run(UserInput::text(PERSON), CancellationToken::new()).await }
+            async move {
+                h.run(UserInput::text(PERSON), CancellationToken::new())
+                    .await
+            }
         })
     };
     let started = std::time::Instant::now();
     while provider.briefs.lock().len() < 3 {
-        assert!(started.elapsed() < Duration::from_secs(10), "the briefs were never asked for");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "the briefs were never asked for"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     for id in ["sub-1", "sub-2", "sub-3"] {
@@ -443,21 +569,40 @@ fn a_session_left_while_briefs_are_written_keeps_its_agents() {
         );
     }
     let stop = h.block_on(going).unwrap().expect("a stop");
-    assert!(matches!(stop, RunStop::Completed { .. }), "main's run ended: {stop:?}");
+    assert!(
+        matches!(stop, RunStop::Completed { .. }),
+        "main's run ended: {stop:?}"
+    );
     assert!(h.close(), "its agents were going");
     h.block_on(h.recorder().flush());
     drop(h);
 
-    let (again, _, _) = build(dir.path(), Script::Written, orrery_harness::resume::SessionChoice::Continue);
+    let (again, _, _) = build(
+        dir.path(),
+        Script::Written,
+        orrery_harness::resume::SessionChoice::Continue,
+    );
     assert_eq!(again.session(), session);
     assert_eq!(again.interrupted(), None, "main had finished");
     let plan = again
-        .block_on(orrery_harness::resume::plan(again.store(), session, again.branch()))
+        .block_on(orrery_harness::resume::plan(
+            again.store(),
+            session,
+            again.branch(),
+        ))
         .unwrap();
     assert!(plan.outlived, "its agents outlived main's run");
     for (id, task) in [("sub-1", COLOUR), ("sub-2", TIME), ("sub-3", FIB)] {
-        let agent = plan.agents.iter().find(|a| a.id == id).unwrap_or_else(|| panic!("{id} is in the plan: {:?}", plan.agents));
-        assert_eq!(agent.pending.first().map(String::as_str), Some(task), "{id} starts from its task: {agent:?}");
+        let agent = plan
+            .agents
+            .iter()
+            .find(|a| a.id == id)
+            .unwrap_or_else(|| panic!("{id} is in the plan: {:?}", plan.agents));
+        assert_eq!(
+            agent.pending.first().map(String::as_str),
+            Some(task),
+            "{id} starts from its task: {agent:?}"
+        );
         assert_eq!(agent.brief, None);
     }
 }

@@ -342,6 +342,7 @@ fn arb_leaf() -> impl Strategy<Value = SurfaceKind> {
 fn arb_surface() -> impl Strategy<Value = Surface> {
     let leaf = (arb_leaf(), arb_status()).prop_map(|(kind, status)| Surface {
         id: None,
+        requester: None,
         status,
         kind,
     });

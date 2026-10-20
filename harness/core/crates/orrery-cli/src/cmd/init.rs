@@ -56,7 +56,7 @@ pub fn dispatch(cli: &Cli, profile: Option<&str>) -> ! {
 
     // With a profile, the file says what that profile does. Without one there
     // is nothing to expand, so the file has to document itself instead.
-    let text = if resolved.profile.name.is_empty() {
+    let text = if profile.or(cli.profile.as_deref()).is_none() {
         let defined = profiles(&resolved);
         if defined.is_empty() {
             Report::warning("no profile named, and none is defined yet")

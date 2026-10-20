@@ -69,7 +69,11 @@ fn assert_gone(log: &str) {
     std::thread::sleep(Duration::from_millis(500));
     let before = log_len(log);
     std::thread::sleep(Duration::from_millis(2500));
-    assert_eq!(log_len(log), before, "the tree still writes to {log}: it was not killed");
+    assert_eq!(
+        log_len(log),
+        before,
+        "the tree still writes to {log}: it was not killed"
+    );
 }
 
 fn started(h: &Harness, port: Option<u16>) -> orrery_proto::TaskInfo {
@@ -78,8 +82,17 @@ fn started(h: &Harness, port: Option<u16>) -> orrery_proto::TaskInfo {
         input["port"] = port.into();
     }
     let said = call(h, "tasks.start", input).expect("started");
-    assert!(said.as_str().is_some_and(|s| s.starts_with("started t")), "{said}");
-    let task = h.tasks().list().into_iter().rev().find(|t| t.kind == TaskKind::Process).expect("a task");
+    assert!(
+        said.as_str().is_some_and(|s| s.starts_with("started t")),
+        "{said}"
+    );
+    let task = h
+        .tasks()
+        .list()
+        .into_iter()
+        .rev()
+        .find(|t| t.kind == TaskKind::Process)
+        .expect("a task");
     let log = task.log.clone().expect("a log");
     h.block_on(async {
         for _ in 0..500 {
@@ -114,10 +127,14 @@ fn a_process_survives_a_cancelled_run_and_dies_with_the_session() {
     let cancel = CancellationToken::new();
     let run = {
         let (h, cancel) = (Arc::clone(&h), cancel.clone());
-        h.handle().spawn(async move { h.run(UserInput::text("start the dev server"), cancel).await })
+        h.handle()
+            .spawn(async move { h.run(UserInput::text("start the dev server"), cancel).await })
     };
     let task = started(&h, Some(5173));
-    assert_eq!((task.state, task.port, task.attached), (TaskState::Running, Some(5173), false));
+    assert_eq!(
+        (task.state, task.port, task.attached),
+        (TaskState::Running, Some(5173), false)
+    );
     assert!(task.pid.is_some(), "{task:?}");
     assert_eq!(h.tasks().running_background(), 1, "the status line's count");
 
@@ -125,10 +142,16 @@ fn a_process_survives_a_cancelled_run_and_dies_with_the_session() {
     let stop = h.block_on(run).unwrap().expect("a stop");
     assert!(matches!(stop, RunStop::Cancelled { .. }), "{stop:?}");
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(h.tasks().get(&task.id).unwrap().state, TaskState::Running, "the run's cancel does not reach it");
+    assert_eq!(
+        h.tasks().get(&task.id).unwrap().state,
+        TaskState::Running,
+        "the run's cancel does not reach it"
+    );
     let listed = call(&h, "tasks.list", serde_json::json!({})).unwrap();
     assert!(
-        listed.as_str().is_some_and(|l| l.contains(&task.id) && l.contains("running") && l.contains("port 5173")),
+        listed.as_str().is_some_and(|l| l.contains(&task.id)
+            && l.contains("running")
+            && l.contains("port 5173")),
         "{listed}"
     );
 
@@ -150,7 +173,11 @@ fn tasks_stop_kills_the_tree_and_keeps_the_row() {
     let first = started(&h, None);
     let second = started(&h, None);
     let said = call(&h, "tasks.stop", serde_json::json!({ "id": first.id })).unwrap();
-    assert!(said.as_str().is_some_and(|s| s.starts_with(&format!("stopped {}", first.id))), "{said}");
+    assert!(
+        said.as_str()
+            .is_some_and(|s| s.starts_with(&format!("stopped {}", first.id))),
+        "{said}"
+    );
     assert_eq!(h.tasks().get(&first.id).unwrap().state, TaskState::Stopped);
     assert_gone(first.log.as_deref().unwrap());
     let again = call(&h, "tasks.stop", serde_json::json!({ "id": first.id })).unwrap_err();
@@ -159,7 +186,11 @@ fn tasks_stop_kills_the_tree_and_keeps_the_row() {
     assert!(unknown.contains(&first.id), "{unknown}");
 
     h.close();
-    assert_eq!(h.tasks().get(&second.id).unwrap().state, TaskState::Killed, "a quit kills what is left");
+    assert_eq!(
+        h.tasks().get(&second.id).unwrap().state,
+        TaskState::Killed,
+        "a quit kills what is left"
+    );
     h.block_on(h.tasks().settle(Duration::from_secs(5)));
     assert_gone(second.log.as_deref().unwrap());
     assert_eq!(h.tasks().list().len(), 2, "both stay listed");
@@ -224,16 +255,29 @@ fn esc_on_an_attached_task_stops_it_and_what_it_started() {
             .expect("spawned");
         (reviewer, helper)
     });
-    let of = |agent: &str| h.tasks().list().into_iter().find(|t| t.agent.as_deref() == Some(agent)).expect("a task");
+    let of = |agent: &str| {
+        h.tasks()
+            .list()
+            .into_iter()
+            .find(|t| t.agent.as_deref() == Some(agent))
+            .expect("a task")
+    };
     let (r, s) = (of(&reviewer), of(&helper));
     assert!(r.attached && !s.attached, "{r:?} {s:?}");
-    assert_eq!(h.tasks().running_background(), 1, "only the helper is background");
+    assert_eq!(
+        h.tasks().running_background(),
+        1,
+        "only the helper is background"
+    );
 
     assert!(h.cancel_attached(), "an attached task was going");
     until(&h, &r.id, TaskState::Stopped);
     until(&h, &s.id, TaskState::Stopped);
     let joined = h.block_on(facade.join(&reviewer));
-    assert!(joined.is_ok_and(|j| j.contains("cancelled")), "the wait ends, saying so");
+    assert!(
+        joined.is_ok_and(|j| j.contains("cancelled")),
+        "the wait ends, saying so"
+    );
     assert_eq!(h.tasks().list().len(), 2, "kept in the session");
 }
 
@@ -246,7 +290,8 @@ fn stopping_the_main_thread_stops_its_sub_agents() {
     let cancel = CancellationToken::new();
     let run = {
         let (h, cancel) = (Arc::clone(&h), cancel.clone());
-        h.handle().spawn(async move { h.run(UserInput::text("split the work"), cancel).await })
+        h.handle()
+            .spawn(async move { h.run(UserInput::text("split the work"), cancel).await })
     };
     let facade = h.offers().agents().expect("core's agent facade");
     let sub = h.block_on(async {
@@ -267,8 +312,16 @@ fn stopping_the_main_thread_stops_its_sub_agents() {
             .await
             .expect("spawned")
     });
-    let task = h.tasks().list().into_iter().find(|t| t.agent.as_deref() == Some(&sub)).expect("a task");
-    assert_eq!((task.kind, task.state, task.attached), (TaskKind::Agent, TaskState::Running, false));
+    let task = h
+        .tasks()
+        .list()
+        .into_iter()
+        .find(|t| t.agent.as_deref() == Some(&sub))
+        .expect("a task");
+    assert_eq!(
+        (task.kind, task.state, task.attached),
+        (TaskKind::Agent, TaskState::Running, false)
+    );
     cancel.cancel();
     let _ = h.block_on(run);
     until(&h, &task.id, TaskState::Stopped);
@@ -300,7 +353,10 @@ impl orrery_provider::Provider for Routed {
         &self,
         req: orrery_provider::ModelRequest,
         cancel: CancellationToken,
-    ) -> futures_util::stream::BoxStream<'static, Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>> {
+    ) -> futures_util::stream::BoxStream<
+        'static,
+        Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>,
+    > {
         use futures_util::StreamExt;
         let busy = req.messages.iter().any(|m| {
             m.content
@@ -352,10 +408,15 @@ fn stopping_the_only_sub_agent_wakes_its_producer() {
     let h = Arc::new(Harness::build(config).expect("builds"));
     let (wakes_tx, mut wakes) = tokio::sync::mpsc::unbounded_channel();
     h.agents()
-        .set_main_waker(Arc::new(move |w: &orrery_agents::Wake| wakes_tx.send(w.clone()).is_ok()));
+        .set_main_waker(Arc::new(move |w: &orrery_agents::Wake| {
+            wakes_tx.send(w.clone()).is_ok()
+        }));
     let run = {
         let h = Arc::clone(&h);
-        h.handle().spawn(async move { h.run(UserInput::text("split the work"), CancellationToken::new()).await })
+        h.handle().spawn(async move {
+            h.run(UserInput::text("split the work"), CancellationToken::new())
+                .await
+        })
     };
     let facade = h.offers().agents().expect("core's agent facade");
     let sub = h.block_on(async {
@@ -385,7 +446,12 @@ fn stopping_the_only_sub_agent_wakes_its_producer() {
         .expect("a stop");
     assert!(matches!(stop, RunStop::Completed { .. }), "{stop:?}");
     assert!(h.agents().is_busy(&sub), "the child works on");
-    let task = h.tasks().list().into_iter().find(|t| t.agent.as_deref() == Some(&sub)).expect("a task");
+    let task = h
+        .tasks()
+        .list()
+        .into_iter()
+        .find(|t| t.agent.as_deref() == Some(&sub))
+        .expect("a task");
     call(&h, "tasks.stop", serde_json::json!({ "id": task.id })).expect("stopped");
     let wake = h
         .block_on(async { tokio::time::timeout(Duration::from_secs(10), wakes.recv()).await })

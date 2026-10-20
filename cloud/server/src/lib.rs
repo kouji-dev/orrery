@@ -15,14 +15,17 @@ pub mod currency;
 pub mod db;
 pub mod drain;
 pub mod error;
+pub mod export;
 pub mod fake_hetzner;
 pub mod integrations;
+pub mod jobs;
 pub mod mail;
 pub mod metrics;
 pub mod provider;
 pub mod rotate;
 pub mod routes;
 pub mod sizes;
+pub mod sql;
 pub mod stripe;
 pub mod testing;
 pub mod web;
@@ -74,6 +77,9 @@ pub struct Inner {
     pub metrics: Arc<metrics::Metrics>,
     /// Set by a shutdown signal or `POST /admin/drain` ([`drain`]).
     pub drain: Arc<drain::Drain>,
+    /// This process among the replicas: what holds a [`jobs`] lease
+    /// (`HOSTNAME`, the pod's name, plus a part of its own per start).
+    pub replica: String,
 }
 
 #[derive(Clone)]
@@ -91,6 +97,7 @@ impl AppState {
         let db = Db::open(&cfg.database_url)?;
         // Pushes and relay hints are counted for `/metrics`, whatever sends them.
         let metrics = Arc::new(metrics::Metrics::default());
+        svc.relay.use_presence(&db);
         svc.push = Arc::new(metrics::CountedPush {
             inner: svc.push,
             metrics: metrics.clone(),
@@ -110,6 +117,11 @@ impl AppState {
             limiter,
             metrics,
             drain: Arc::new(drain::Drain::default()),
+            replica: format!(
+                "{}-{}",
+                std::env::var("HOSTNAME").unwrap_or_else(|_| "cloud".into()),
+                &new_id()[24..]
+            ),
         })))
     }
 

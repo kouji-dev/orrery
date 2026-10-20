@@ -137,12 +137,7 @@ fn runtime() -> tokio::runtime::Runtime {
         .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start a runtime: {e}")))
 }
 
-pub(crate) fn host_name() -> String {
-    ["COMPUTERNAME", "HOSTNAME"]
-        .iter()
-        .find_map(|v| std::env::var(v).ok().filter(|h| !h.trim().is_empty()))
-        .unwrap_or_else(|| "this machine".to_owned())
-}
+pub(crate) use super::host_name;
 
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
@@ -297,7 +292,28 @@ pub async fn fetch_config(
 /// The sections Orrery Cloud keeps for a machine (platform decision 0012):
 /// a local key elsewhere (`ui.theme`, …) is this machine's own and is not
 /// offered.
-pub const SYNCED_SECTIONS: &[&str] = &["providers", "extensions", "agents", "permissions"];
+/// Platform decision 0017 adds `profile`, `mcp_servers` and `skills`;
+/// `profiles` and `cloud` each sync one key ([`SYNCED_ONE_KEY`]).
+pub const SYNCED_SECTIONS: &[&str] = &[
+    "providers",
+    "extensions",
+    "agents",
+    "permissions",
+    "profile",
+    "mcp_servers",
+    "skills",
+    "profiles",
+    "cloud",
+];
+
+/// The one key that syncs from a section that is otherwise this machine's:
+/// `[profiles] default` (harness decision 0061) and `[cloud.retention] days`
+/// (decision 0013 §9). The node's own `[cloud]` (its token, the relay) never
+/// leaves it.
+const SYNCED_ONE_KEY: &[(&str, &str)] = &[
+    ("profiles", "profiles.default"),
+    ("cloud", "cloud.retention.days"),
+];
 
 /// The most local changes one heartbeat carries.
 const MAX_CHANGES: usize = 256;
@@ -310,12 +326,30 @@ fn syncable(key: &str) -> bool {
     let parts: Vec<&str> = key.split('.').collect();
     parts.len() >= 2
         && SYNCED_SECTIONS.contains(&parts[0])
+        && SYNCED_ONE_KEY
+            .iter()
+            .all(|(section, only)| parts[0] != *section || key == *only)
         && parts.iter().all(|s| {
             !s.is_empty()
                 && s.len() <= 64
                 && s.chars()
                     .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
         })
+}
+
+/// A profile's `env` written as a value rather than a `$VAR` (platform
+/// decision 0017 §2): this machine's own, never offered to Cloud.
+fn literal_env(c: &orrery_config::cloud::LocalChange) -> bool {
+    // A secret-named one is shown masked: Cloud's upload check decides it.
+    let literal = orrery_config::profile::is_env_key(&c.key)
+        && !c.secret
+        && c.shown
+            .as_deref()
+            .is_some_and(|v| orrery_config::profile::reference(v).is_none());
+    if literal {
+        tracing::warn!(key = %c.key, "not synced: use `$VAR` or a key in the vault");
+    }
+    literal
 }
 
 /// A value as one line of at most [`MAX_SHOWN`] characters.
@@ -341,6 +375,7 @@ pub fn local_changes(applied: &orrery_config::cloud::Applied) -> Vec<serde_json:
         .local
         .iter()
         .filter(|c| syncable(&c.key))
+        .filter(|c| !literal_env(c))
         .take(MAX_CHANGES)
         .filter_map(|c| {
             let mut c = c.clone();
@@ -891,6 +926,14 @@ pub fn start(
         backoff: Duration::from_secs(1),
     });
 
+    // Moving sessions between machines (platform decision 0014).
+    #[cfg(feature = "cloud")]
+    let handoffs = crate::cmd::handoff::spawn(
+        &enrolment.cloud_url,
+        Arc::clone(&token),
+        dir.clone(),
+        Arc::clone(&sessions),
+    );
     let commands = {
         let (cloud, token, sessions, commands_now, installs) = (
             cloud.clone(),
@@ -929,7 +972,12 @@ pub fn start(
             let mut sent: Option<Sent> = None;
             let mut seen: Option<std::collections::HashMap<String, (String, bool)>> = None;
             loop {
-                let list = sessions.list();
+                // A session that moved away is the other machine's to report (decision 0014).
+                let list: Vec<_> = sessions
+                    .list()
+                    .into_iter()
+                    .filter(|s| s.state != crate::cmd::node::MOVED_STATE)
+                    .collect();
                 let reports = session_reports(&list);
                 let activity = crate::cmd::node_sessions::activity();
                 activity.retain(&list.iter().map(|s| s.id.as_str()).collect::<Vec<_>>());
@@ -1004,6 +1052,10 @@ pub fn start(
             }
         })
     };
+    // Session replication (platform decision 0013): the `cloud` feature's.
+    #[cfg(feature = "cloud")]
+    let replication =
+        crate::cmd::cloud_sync::spawn(&enrolment.cloud_url, Arc::clone(&token), dir.clone());
     let config = {
         let (token, fetch_now) = (Arc::clone(&token), Arc::clone(&fetch_now));
         tokio::spawn(async move {
@@ -1055,10 +1107,13 @@ pub fn start(
             }
         })
     };
-    Some(Joined {
-        _link: link,
-        tasks: vec![heartbeat, config, commands],
-    })
+    #[cfg_attr(not(feature = "cloud"), allow(unused_mut))]
+    let mut tasks = vec![heartbeat, config, commands];
+    #[cfg(feature = "cloud")]
+    tasks.push(replication);
+    #[cfg(feature = "cloud")]
+    tasks.push(handoffs);
+    Some(Joined { _link: link, tasks })
 }
 
 /// How an `install_extension` runs on this node: this binary, with the
@@ -1319,7 +1374,9 @@ pub async fn run_commands(
                     session,
                     repo: text("repo"),
                     branch: text("branch"),
-                    agent: text("agent"),
+                    // The profile Cloud's picker named (decision 0061 §4):
+                    // `sessions.new`'s `agent` is the profile the node runs.
+                    agent: text("profile"),
                     prompt: c["prompt"].as_str().map(str::to_owned),
                 };
                 // Until it is in the table, an early attach is told this.
@@ -1438,6 +1495,7 @@ pub fn session_reports(list: &[orrery_transport::node::SessionInfo]) -> Vec<Sess
             cost_usd: s.cost_usd,
             ctx_pct: s.ctx_pct,
             metrics: None,
+            unsynced: crate::cmd::cloud_sync::unsynced(&s.id),
         })
         .collect()
 }
@@ -1601,6 +1659,7 @@ mod tests {
             cost_usd: None,
             ctx_pct: None,
             metrics: None,
+            unsynced: None,
         };
         let was = |s: &str, n: bool| (s.to_owned(), n);
         assert_eq!(
@@ -1681,5 +1740,46 @@ mod tests {
         );
         assert_eq!(out[1]["shown"], "a b");
         assert_eq!(out[2]["shown"].as_str().unwrap().chars().count(), 1024);
+    }
+
+    /// Platform decision 0017: profiles, MCP servers and skills sync; a
+    /// profile's literal `env` value does not.
+    #[test]
+    fn profiles_mcp_and_skills_sync_but_a_literal_env_does_not() {
+        use orrery_config::cloud::{Applied, Kind, LocalChange};
+        let change = |key: &str, shown: &str| LocalChange {
+            key: key.into(),
+            kind: Kind::Added,
+            shown: Some(shown.into()),
+            secret: false,
+            origin: "hand".into(),
+        };
+        let applied = Applied {
+            local: vec![
+                change("profile.work.model", "m"),
+                change("profile.work.env.GH", "$GH"),
+                change("profile.work.env.REGION", "eu"),
+                change("mcp_servers.jira.command", "jira-mcp"),
+                change("skills.enabled", "true"),
+                change("profiles.default", "work"),
+                change("cloud.retention.days", "30"),
+                change("cloud.token", "never-offered"),
+                change("cloud.relay", "wss://x"),
+            ],
+            ..Applied::default()
+        };
+        let out = local_changes(&applied);
+        let keys: Vec<&str> = out.iter().filter_map(|c| c["key"].as_str()).collect();
+        assert_eq!(
+            keys,
+            [
+                "profile.work.model",
+                "profile.work.env.GH",
+                "mcp_servers.jira.command",
+                "skills.enabled",
+                "profiles.default",
+                "cloud.retention.days",
+            ]
+        );
     }
 }

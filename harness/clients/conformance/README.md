@@ -71,7 +71,7 @@ client detects a lost frame by arithmetic.
 
 Every client asserts the **same** count, from one named constant per language —
 `orrery_client::conformance::SCENARIO_COUNT` and `@orrery/client`'s
-`conformance.SCENARIO_COUNT`, both currently **35**. It is an equality, not a floor.
+`conformance.SCENARIO_COUNT`, both currently **36**. It is an equality, not a floor.
 Floors were how this drifted: ratatui asked for at least 16 and Ink for at least 10, so
 deleting six fixtures would have turned one suite red and left the other quiet. Adding a
 scenario means adding a row below and bumping both constants in the same commit; the set is
@@ -125,6 +125,7 @@ events alone.
 | `ui-consent` | `consent-prompt` (decision 0041, plan 37) | Two asks open at once — the second from a sub-agent, queued behind the first — then the first answered `allow-always` by the user and the second denied by its fallback at the deadline. The store keeps each prompt with its `deadline_ms` and how it was settled (`by: user` / `fallback`); a client draws the bar (`y` `a` `n` `d`, the countdown), `+N queued`, and on a `fallback` resolution the toast `denied — no answer in N s`. |
 | `consent-cancelled` | `consent-prompt` (decision 0005 §3, 0041) | The run stopped while its prompt is open: the prompt settles `deny` `by: cancelled` (before `orrery.turn.cancelled`), so every client drops the bar at once rather than at the deadline; the running call closes `cancelled` with the turn. Chat draws `denied — the run was stopped`; no expiry toast. |
 | `ui-anim` | — (decision 0043, plan 38) | An animation definition: one `CUSTOM` event `orrery.ui.anim` at `seq` 0, before the session's own frames. The store keeps it by `id` (a second one replaces it) and `seq` 0 is outside the order: the session's first frame being 7 is no gap. The definition here is a toy (`dot`); the real one is the host's `orrery`. |
+| `question-foreign-requester` | `text-turn` (decision 0058 §5) | A flow's question carries `requester` (`conn`, `client`): the store keeps it beside `kind`. A client whose own connection (HelloAck `conn`, HTTP `x-orrery-conn`, `0` in-process) is another draws it read-only with the line `ink is choosing…` (≤ 40 columns) and sends no intent; the kernel refuses one `not_requester`. An overlay element's `props.requester` is read the same way. |
 | `ui-changes` | — (platform plan 07) | Live file changes: `CUSTOM` `orrery.session.changes` (`changed`, `files`, `totals`). The store keeps the latest body in `changes`; `files` replaces wholesale and `clean` entries are dropped. Absent until the first event (drawn `no changes yet`), then present with no files once all is clean again (the same words). Pushed is not in the body: a client reads `pushed · PR #12` off the finished `git.push` / `git.pr` tool calls (`orrery_cells::session::git_outcome`, `@orrery/cells` `session.gitOutcome`). Setup progress (`orrery.session.setup`) is not kept by the store; a client folds it (`session::SetupView`). |
 
 ### One scenario per core surface

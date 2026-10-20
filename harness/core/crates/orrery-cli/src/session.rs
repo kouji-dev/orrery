@@ -453,6 +453,12 @@ impl Publisher {
         self.ui(|v| v.input_labelled(mode, placeholder, label, hint));
     }
 
+    /// The commands the input offers, when they change (an extension came
+    /// or went mid-session).
+    pub fn ui_commands(&self, commands: Vec<orrery_proto::CommandSpec>) {
+        self.ui(|view| view.commands(commands));
+    }
+
     /// The input box, back to taking a message — for the view on screen
     /// (decision 0031 §4): in an agent's, typing goes to that agent, and the
     /// label says so; a process's log is read-only.
@@ -2055,6 +2061,32 @@ impl Switcher {
     pub fn set_skills(&self, skills: Vec<String>) {
         self.harness.kernel().set_skills(skills);
     }
+
+    /// Apply the extensions and MCP servers the layers declare now, from the
+    /// next call on (decision 0060 §5): whether anything changed.
+    pub async fn reload_tools(
+        &self,
+        extensions: Vec<orrery_harness::ExtensionSource>,
+        mcp_servers: Vec<orrery_mcp::ServerSpec>,
+    ) -> bool {
+        self.harness.reload_tools(extensions, mcp_servers).await
+    }
+
+    /// Every tool that carries a command, in the registry in force.
+    #[must_use]
+    pub fn tool_commands(&self) -> Vec<orrery_harness::ToolCommand> {
+        self.harness.tool_commands()
+    }
+
+    /// Whether the MCP server `name` has tools in the registry in force.
+    #[must_use]
+    pub fn mcp_live(&self, name: &str) -> bool {
+        let ext = format!("mcp.{name}");
+        self.harness
+            .registry()
+            .entries()
+            .any(|e| e.r#ref.ext.as_str() == ext)
+    }
 }
 
 /// A built kernel with a hub in front of it./// A built kernel with a hub in front of it.
@@ -2063,6 +2095,8 @@ pub struct Session {
     publisher: Arc<Publisher>,
     slot: Arc<Switchable>,
     state_dir: PathBuf,
+    /// The profile it was built from.
+    profile: String,
 }
 
 /// A session that could not be built.
@@ -2187,10 +2221,15 @@ impl Session {
         }
         // Tool calls are narrated with the tool they resolve to, by the same
         // registry and scope the kernel dispatches through.
-        let registry = harness.registry();
+        // The registry in force, read at each call: a reload swaps it.
+        let live = Arc::downgrade(&harness);
         let scope = harness.scope().clone();
         publisher.resolve_with(Arc::new(move |name| {
-            registry.resolve(name, &scope).r#ref().cloned()
+            live.upgrade()?
+                .registry()
+                .resolve(name, &scope)
+                .r#ref()
+                .cloned()
         }));
         // An attached agent is a block in the thread (decision 0025), drawn
         // from the moment its spawn is asked for.
@@ -2318,6 +2357,7 @@ impl Session {
             publisher,
             slot,
             state_dir: setup.state_dir.clone(),
+            profile: setup.profile.clone(),
         })
     }
 
@@ -2341,6 +2381,12 @@ impl Session {
     #[must_use]
     pub fn publisher(&self) -> Arc<Publisher> {
         self.publisher.clone()
+    }
+
+    /// The profile it was built from.
+    #[must_use]
+    pub fn profile(&self) -> &str {
+        &self.profile
     }
 
     /// The session the kernel opened.
@@ -2420,9 +2466,7 @@ impl Session {
                 }
             })
         };
-        let ran = harness
-            .run_named(&turn.to_string(), input, cancel)
-            .await;
+        let ran = harness.run_named(&turn.to_string(), input, cancel).await;
         resumed.abort();
         match ran {
             Ok(stop) => {
@@ -3203,7 +3247,14 @@ mod context_meter {
     fn the_meter_reads_the_newest_turns_last_pass_not_the_turns_sum() {
         // Three passes of one turn: the context the model saw last is the
         // last pass's prompt, not 1_000 + 1_400 + 1_900.
-        let rows = [prompt(), pass(600), prompt(), pass(1_000), pass(1_400), pass(1_900)];
+        let rows = [
+            prompt(),
+            pass(600),
+            prompt(),
+            pass(1_000),
+            pass(1_400),
+            pass(1_900),
+        ];
         assert_eq!(last_prompt_tokens(&rows), Some(1_900));
         // A newest turn that made no pass says nothing: the last reading stays.
         assert_eq!(last_prompt_tokens(&[prompt(), pass(600), prompt()]), None);

@@ -723,6 +723,7 @@ impl App {
         let busy = self.busy();
         let placeholder = match &node {
             _ if consent => "answer the consent bar above to continue".to_owned(),
+            _ if self.choosing_elsewhere().is_some() => "Type to queue a message".to_owned(),
             Some((_, p)) if p != crate::app::PROMPT && p != "Type a message, or / for commands" => {
                 p.clone()
             }
@@ -834,6 +835,10 @@ impl App {
             } else {
                 "enter tasks|↑ input".into()
             };
+        }
+        // Their question's keys are theirs; typing here still queues.
+        if self.choosing_elsewhere().is_some() {
+            return "enter queue".into();
         }
         if docked {
             return match self.asking().map(|(_, s)| s.kind) {
@@ -1028,12 +1033,23 @@ impl App {
         else {
             return vec![];
         };
+        // Another connection's picker shows no cursor (decision 0058 §5): a
+        // cursor past the last row is on none.
+        let theirs = self.choosing_elsewhere().is_some();
+        let max = usize::MAX.to_string();
+        let cursor = |id: &orrery_proto::NodeId| {
+            if theirs {
+                Some(max.as_str())
+            } else {
+                self.node_cursor.get(id.as_str()).map(String::as_str)
+            }
+        };
         // An agent's view is not drawn over the thread's foot: it is the
         // thread (decision 0031 §4).
         ov.children
             .iter()
             .filter(|id| !matches!(doc.nodes.get(*id).map(|n| &n.kind), Some(NodeKind::Element { el, .. }) if el == "agentview"))
-            .flat_map(|id| from::node(doc, id, self.node_cursor.get(id.as_str()).map(String::as_str), w, m))
+            .flat_map(|id| from::node(doc, id, cursor(id), w, m))
             .collect()
     }
 

@@ -512,11 +512,31 @@ impl WsRequests {
             }
         };
         if reply.ok {
-            Ok(reply.value.unwrap_or(serde_json::Value::Null))
-        } else {
-            Err(TransportError::Refused(
-                reply.error.unwrap_or_else(|| "refused".to_owned()),
-            ))
+            return Ok(reply.value.unwrap_or(serde_json::Value::Null));
         }
+        let error = reply.error.unwrap_or_else(|| "refused".to_owned());
+        Err(match reply.code {
+            Some(code) => TransportError::denied(code, error),
+            None => TransportError::Refused(error),
+        })
+    }
+
+    /// Send a request on behalf of `from`, another connection's sender
+    /// (the node's bridge, decision 0058 §3), and wait for its reply.
+    ///
+    /// # Errors
+    ///
+    /// As [`WsRequests::request`].
+    pub async fn request_from(
+        &self,
+        request: &Request,
+        from: &orrery_proto::Sender,
+    ) -> Result<serde_json::Value, TransportError> {
+        let mut raw =
+            serde_json::to_value(request).map_err(|e| TransportError::Codec(e.to_string()))?;
+        if let (Some(o), Ok(from)) = (raw.as_object_mut(), serde_json::to_value(from)) {
+            o.insert(crate::reply::FROM.to_owned(), from);
+        }
+        self.raw(raw).await
     }
 }

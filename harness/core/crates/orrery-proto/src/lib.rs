@@ -36,6 +36,7 @@ pub mod message;
 pub mod roles;
 pub mod run;
 pub mod scope;
+pub mod sender;
 pub mod surface;
 pub mod task;
 pub mod tool;
@@ -63,6 +64,7 @@ pub use run::{
     AgentInfo, AgentStatus, Availability, InputSource, MessageMode, RunStop, SendResult, SendTarget,
 };
 pub use scope::{AgentScope, Layer, Role, Subject, SubjectError};
+pub use sender::{ConnId, Requester, Sender};
 pub use surface::{
     Cell, Choice, DiffLine, DiffLineKind, Field, FieldKind, Hunk, StackDir, Status, Surface,
     SurfaceError, SurfaceKind, SurfacePatch, TaskItem, TextStyle, TreeNode,

@@ -1,10 +1,14 @@
 import { Injectable, InjectionToken, inject } from "@angular/core";
 
+import type { KeptPage } from "@orrery/client";
+
 import type {
   Billing,
   CloseAccountResult,
   ConfigLayer,
+  Handoff,
   Instance,
+  KeptSession,
   KeyWrite,
   Machine,
   MachineChanges,
@@ -183,6 +187,27 @@ export class CloudApi {
   }
   async sessions(): Promise<SessionSummary[]> {
     return (await this.call<{ sessions: SessionSummary[] }>("GET", "/sessions")).sessions;
+  }
+  /** Every session Cloud keeps, offline machines' too (platform decision 0013); none from a server without the route. */
+  async keptSessions(): Promise<KeptSession[]> {
+    return (await this.call<{ sessions: KeptSession[] }>("GET", "/sessions/kept")).sessions;
+  }
+  /** One page of a kept session's log after `<epoch>,<seq>`, decrypted (plan 12, "Wire"). */
+  sessionLog(id: string, after?: string): Promise<KeptPage> {
+    const q = new URLSearchParams({ limit: "500" });
+    if (after) q.set("after", after);
+    return this.call("GET", `/sessions/${enc(id)}/log?${q.toString()}`);
+  }
+  /**
+   * Move a kept session to another machine (platform decision 0014): Cloud's
+   * job, which the source agrees to and the target claims.
+   */
+  handoff(session: string, to: string, untracked?: "include" | "skip"): Promise<Handoff> {
+    return this.call("POST", `/sessions/${enc(session)}/handoff`, { to, client: "web", ...(untracked ? { untracked } : {}) });
+  }
+  /** The session's latest move, as it stands. */
+  handoffStatus(session: string): Promise<Handoff> {
+    return this.call("GET", `/sessions/${enc(session)}/handoff`);
   }
   /** 202: the node is told through the relay; 409 `machine_offline`. */
   startSession(body: StartSession): Promise<StartedSession> {

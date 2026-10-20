@@ -1,0 +1,50 @@
+# Rebuild, sign and verify the index on every merge, and weekly so `expires`
+# (90 days) never lapses. The only workflow that sees the signing key.
+name: sign
+
+on:
+  push:
+    branches: [main]
+    paths: ["entries/**", "revoked.toml"]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sign
+  cancel-in-progress: false
+
+jobs:
+  sign:
+    runs-on: ubuntu-latest
+    environment: signing
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Get orrery
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/get-orrery.sh
+      - name: Build, sign, verify
+        env:
+          ORRERY_INDEX_SIGNING_KEY: ${{ secrets.ORRERY_INDEX_SIGNING_KEY }}
+          ORRERY_INDEX_PUBLIC_KEY: ${{ vars.ORRERY_INDEX_PUBLIC_KEY }}
+        run: |
+          python3 scripts/build_index.py > index.toml
+          key="$RUNNER_TEMP/key.toml"
+          printf '%s\n' "$ORRERY_INDEX_SIGNING_KEY" > "$key"
+          "$ORRERY" registry sign --index index.toml --key "$key"
+          rm -f "$key"
+          "$ORRERY" registry verify --index index.toml --key "$ORRERY_INDEX_PUBLIC_KEY"
+      - name: Commit
+        run: |
+          git config user.name "orrery-registry"
+          git config user.email "registry@orrery.kouji.dev"
+          git add index.toml index.toml.sig
+          git commit -m "sign index [skip ci]" || exit 0
+          git push

@@ -75,6 +75,18 @@ pub struct Hello {
     /// one that declares nothing never does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub draws: Option<Vec<String>>,
+    /// The account's user, stamped by the relay on the `Hello` it forwards
+    /// (decision 0058 §2). A node reads it only on a relayed connection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user: Option<String>,
+    /// The account, stamped by the relay alongside `user`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    /// The secret the node gave a container's `serve` ([`crate::node::BRIDGE_ENV`]):
+    /// this connection is the node's bridge, and may name each request's
+    /// sender in `from` (decision 0058 §3). Any other connection's `from` is ignored.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bridge: Option<String>,
 }
 
 impl Default for Hello {
@@ -87,6 +99,9 @@ impl Default for Hello {
             token: None,
             client: None,
             draws: None,
+            user: None,
+            account: None,
+            bridge: None,
         }
     }
 }

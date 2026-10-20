@@ -1,0 +1,1205 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery on a phone — one harness, every machine</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#07080d}
+:root{--sh-1:inset 0 1px 0 rgba(255,255,255,.035),0 1px 2px rgba(0,0,0,.35),0 10px 26px -14px rgba(0,0,0,.6);--sh-2:inset 0 1px 0 rgba(255,255,255,.05),0 2px 6px rgba(0,0,0,.35),0 28px 56px -24px rgba(0,0,0,.8);--sh-3:inset 0 1px 0 rgba(255,255,255,.04),0 14px 34px -18px rgba(0,0,0,.65),0 44px 100px -40px rgba(0,0,0,.9)}
+html{scroll-behavior:smooth}
+.mp[data-preset="nebula"]{--bg:#07080d;--panel:#0e1018;--panel-2:#11141e;--panel-3:#161a26;--elev:#1a1f2e;--hair:rgba(255,255,255,.07);--hair-2:rgba(255,255,255,.12);--well:#06070b;--ink:#e8ebf2;--ink-2:#aab2c5;--ink-3:#8a93a8;--ink-4:#6b7489;
+  background-color:#07080d;
+  background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(180deg,#11131d 0,#0c0e16 900px,#08090f 2200px,#050609 100%);
+  background-size:38px 38px,38px 38px,100% 100%}
+.mp-nav{transition:background .3s,border-color .3s}
+@supports (animation-timeline: scroll()){
+  .mp-nav{background:transparent;border-bottom-color:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;animation:mp-navbg linear both;animation-timeline:scroll(root);animation-range:0 140px}
+  @keyframes mp-navbg{from{background:rgba(7,8,13,0);border-bottom-color:rgba(255,255,255,0);backdrop-filter:blur(0px);-webkit-backdrop-filter:blur(0px)}to{background:rgba(7,8,13,.78);border-bottom-color:rgba(255,255,255,.07);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)}}
+}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+@keyframes blink{50%{opacity:0}}
+@keyframes rise{0%{transform:translateY(7px)}100%{transform:none}}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes bootpulse{0%,100%{opacity:.9}50%{opacity:.55}}
+a{color:#c39afc}a:hover{color:#dee0e2}
+.mp{position:relative;width:100%;max-width:430px;margin:0 auto;min-height:100vh;background:var(--bg);color:var(--ink);font-family:var(--font-ui);overflow-x:clip;
+  background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px);background-size:38px 38px}
+.mp-glow{position:absolute;top:0;left:0;right:0;height:1000px;pointer-events:none;
+  background:radial-gradient(80% 46% at 24% -4%,rgba(168,85,247,.22),transparent 66%),radial-gradient(60% 36% at 92% 34%,rgba(34,211,238,.09),transparent 70%)}
+.mp-pad{position:relative;padding:0 18px}
+.grad-h{background:linear-gradient(118deg,#ff5d9e 4%,#c45ae0 30%,#a855f7 52%,#6f93f2 74%,#22d3ee 96%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+.grad{background:linear-gradient(100deg,var(--brand-1),var(--brand-2),var(--brand-3));-webkit-background-clip:text;background-clip:text;color:transparent}
+.px{display:inline-block;overflow:hidden;flex:none;image-rendering:pixelated}
+.px img{display:block;height:100%;width:auto;max-width:none;image-rendering:pixelated}
+@keyframes px-run{to{transform:translateX(-100%)}}
+@supports (animation-timeline: view()){
+  .rv{animation:mp-rv linear both;animation-timeline:view();animation-range:entry 0% cover 30%}
+  .rv-2{animation-range:entry 6% cover 34%}.rv-3{animation-range:entry 12% cover 38%}.rv-4{animation-range:entry 18% cover 42%}
+  .rv-l{animation-name:mp-rv-l}.rv-s{animation-name:mp-rv-s}
+  @keyframes mp-rv{from{opacity:0;translate:0 34px;scale:.985}to{opacity:1;translate:0 0;scale:1}}
+  @keyframes mp-rv-l{from{opacity:0;translate:-28px 0}to{opacity:1;translate:0 0}}
+  @keyframes mp-rv-s{from{opacity:0;translate:0 40px;scale:.96}to{opacity:1;translate:0 0;scale:1}}
+}
+@media (prefers-reduced-motion: reduce){.rv{animation:none!important}}
+/* nav */
+.mp-nav{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:10px;height:60px;padding:0 18px;border-bottom:1px solid var(--hair);background:rgba(10,11,14,.78);backdrop-filter:blur(16px)}
+.mp-brand{display:flex;align-items:center;gap:9px;text-decoration:none}
+.mp-brand:hover{text-decoration:none}
+.mp-draft{margin-left:auto;font-family:var(--font-mono);font-size:10px;letter-spacing:.14em;color:var(--sem-attn);border:1px solid color-mix(in oklch,var(--sem-attn),transparent 55%);background:color-mix(in oklch,var(--sem-attn),transparent 88%);padding:3px 8px;border-radius:999px}
+.mp-burger{width:44px;height:44px;border-radius:11px;border:1px solid var(--hair-2);background:rgba(255,255,255,.02);display:grid;place-items:center;color:var(--ink-2);cursor:pointer}
+.mp-burger svg{width:18px;height:18px}
+.mp-menu{position:sticky;top:60px;z-index:29;padding:6px 18px 16px;background:rgba(10,11,14,.97);backdrop-filter:blur(16px);border-bottom:1px solid var(--hair);animation:o-rise .22s var(--ease)}
+.mp-menu a{display:flex;align-items:center;justify-content:space-between;min-height:50px;border-top:1px solid var(--hair);font-family:var(--font-mono);font-size:14px;color:var(--ink-2);text-decoration:none}
+.mp-menu a:first-child{border-top:0}
+.mp-menu a span{color:var(--ink-4);font-size:11px}
+.mp-menu .mp-btn{margin-top:12px}
+/* buttons */
+.mp-btn{display:flex;align-items:center;justify-content:center;gap:9px;height:50px;padding:0 18px;border-radius:12px;font-family:var(--font-brand);font-weight:600;font-size:15px;text-decoration:none;border:1px solid transparent;cursor:pointer;transition:filter .2s,transform .2s var(--ease)}
+.mp-btn:hover{text-decoration:none}
+.mp-btn:active{transform:scale(.98)}
+.mp-btn svg{width:16px;height:16px}
+.mp-btn--fill{background:var(--accent-fill);color:var(--accent-on);box-shadow:0 12px 32px -12px rgba(168,85,247,.85),inset 0 1px 0 rgba(255,255,255,.25)}
+.mp-btn--fill:hover{color:var(--accent-on)}
+.mp-btn--ghost{background:rgba(255,255,255,.02);color:var(--ink);border-color:var(--hair-2)}
+.mp-btn--ghost:hover{color:var(--ink)}
+/* hero */
+.mp-hero{position:relative;z-index:2;padding:26px 0 0}
+.mp-eyebrow{display:inline-flex;align-items:center;gap:8px;font-family:var(--font-mono);font-size:11px;color:var(--ink-2);padding:5px 12px 5px 7px;border:1px solid var(--hair-2);border-radius:999px;background:rgba(255,255,255,.02)}
+.mp-h1{font-family:var(--font-brand);font-weight:600;font-size:42px;line-height:1.0;letter-spacing:-.04em;margin:14px 0 0}
+.mp-h1 .cur{display:inline-block;width:.42em;height:.8em;margin-left:.06em;vertical-align:-.04em;background:var(--brand-3);animation:o-blink 1.05s steps(2) infinite;border-radius:2px}
+.mp-lead{font-size:15.5px;line-height:1.55;color:var(--ink-2);margin-top:12px;text-wrap:pretty}
+.mp-lead code{font-size:.85em}
+/* scene */
+.mp-scene{position:relative;width:354px;height:340px;margin:12px auto 0}
+.mp-scene svg.ell,.mp-scene svg.wires{position:absolute;left:0;top:0;width:354px;height:340px;overflow:visible}
+.mp-scene svg.ell{z-index:0}
+.mp-scene svg.wires{z-index:1}
+.mp-wire{fill:none;stroke-width:1.2;stroke-dasharray:2 6;transition:stroke .5s ease}
+.mp-trail{fill:none;stroke-width:2;stroke-linecap:round;stroke-dasharray:16 200;stroke-dashoffset:16;animation:mp-trail 2.2s cubic-bezier(.45,0,.25,1) infinite;transition:stroke .5s ease;opacity:.85}
+@keyframes mp-trail{from{stroke-dashoffset:16}to{stroke-dashoffset:-100}}
+.mp-pk{position:absolute;left:0;top:0;width:6px;height:6px;border-radius:50%;z-index:2;offset-rotate:0deg;animation:mp-pk 2.2s cubic-bezier(.45,0,.25,1) infinite}
+@keyframes mp-pk{from{offset-distance:0%;opacity:0}12%{opacity:1}88%{opacity:1}to{offset-distance:100%;opacity:0}}
+.mp-sat{position:absolute;left:0;top:0;offset-path:path('M177 210 A124 40 0 0 1 177 130 A124 40 0 0 1 177 210');offset-rotate:0deg;animation:mp-orbit 60s linear infinite,mp-depth 60s linear infinite}
+@keyframes mp-orbit{from{offset-distance:0%}to{offset-distance:100%}}
+@keyframes mp-depth{0%{transform:scale(1);opacity:1;z-index:7}22%{z-index:7}25%{transform:scale(.84);opacity:.85}28%{z-index:2}50%{transform:scale(.66);opacity:.5;z-index:2}72%{z-index:2}75%{transform:scale(.84);opacity:.85}78%{z-index:7}100%{transform:scale(1);opacity:1;z-index:7}}
+.mp-comet{position:absolute;left:0;top:0;width:5px;height:5px;border-radius:2px;offset-path:path('M177 234 A164 62 0 0 1 177 110 A164 62 0 0 1 177 234');offset-rotate:0deg;animation:mp-orbit 15s linear infinite,mp-depth 15s linear infinite}
+.mp-machine{position:relative;display:flex;align-items:center;gap:6px;padding:3px 9px 3px 4px;border-radius:999px;background:rgba(29,30,32,.96);border:1px solid var(--hair-2);box-shadow:0 10px 22px -10px #000;white-space:nowrap;font-family:var(--font-mono);font-size:10px;color:var(--ink-2)}
+.bot{width:24px;height:22px;display:block;animation:mp-bob 1.8s ease-in-out infinite alternate}
+.bot .eyes{animation:mp-look 5s steps(1) infinite}
+.bot .lids{opacity:0;animation:mp-lid 4.2s steps(1) infinite}
+.bot .ant{fill:#22d3ee;transition:fill .4s}
+@keyframes mp-bob{from{transform:translateY(0)}to{transform:translateY(-1.5px)}}
+@keyframes mp-look{0%,40%{transform:translateX(0)}45%,60%{transform:translateX(1px)}65%,80%{transform:translateX(-1px)}85%{transform:translateX(0)}}
+@keyframes mp-lid{0%,94%{opacity:0}95%,99%{opacity:1}}
+.st-ask .bot .ant{fill:#d9a441;animation:o-pulse .6s ease-in-out infinite}
+.st-ok .bot .ant{fill:#57c98a}
+.mp-core{position:absolute;left:131px;top:124px;width:92px;height:92px;z-index:4}
+.mp-core .halo{position:absolute;inset:4px;border-radius:50%;background:rgba(168,85,247,.38);filter:blur(18px);animation:o-shimmer 3.2s ease-in-out infinite;transition:background .6s}
+.mp-core svg{position:absolute;inset:0;width:92px;height:92px}
+.mp-core .bloom{position:absolute;inset:0}
+.st-ask .mp-core .halo{background:rgba(217,164,65,.42);animation:o-shimmer 1s ease-in-out infinite}
+.st-ok .mp-core .halo{background:rgba(87,201,138,.36)}
+/* the mark follows the agent states: thinking + executing while it works, waiting when it asks, done when answered */
+.ros-base{transition:opacity .5s ease}
+.ros-hl{opacity:0;stroke-linecap:round;transition:opacity .5s ease}
+.st-work .ros-hl-a{opacity:.9;animation:ros-run 3.4s linear infinite}
+.st-work .ros-hl-b{animation:ros-run2 1.15s linear infinite,ros-in .5s ease 1.8s both}
+@keyframes ros-run{to{stroke-dashoffset:-100}}
+@keyframes ros-run2{to{stroke-dashoffset:-50}}
+@keyframes ros-in{from{opacity:0}to{opacity:.8}}
+.core-wait,.core-done{opacity:0;transition:opacity .45s ease}
+.st-ask .ros-base{animation:ros-dim 1.6s ease-in-out infinite}
+@keyframes ros-dim{0%,100%{opacity:.95}50%{opacity:.5}}
+.st-ask .core-wait{opacity:1;animation:o-pulse 1.1s ease-in-out infinite}
+.ros-done{opacity:0}
+.ros-sweep{transform-origin:50px 50px;transform-box:view-box;transform:scale(0)}
+.st-ok .ros-sweep{animation:ros-sweep 1.1s cubic-bezier(.2,.7,.2,1) .15s both}
+.st-ok .ros-done{animation:ros-donefade 2.6s ease .15s both}
+@keyframes ros-sweep{from{transform:scale(0)}to{transform:scale(1)}}
+@keyframes ros-donefade{0%{opacity:1}55%{opacity:1}100%{opacity:0}}
+.st-ok .core-done{animation:ros-coredone 2.4s ease both}
+@keyframes ros-coredone{0%{opacity:0}12%{opacity:1}60%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion: reduce){.ros-hl{display:none}}
+.st-ok .mp-core .bloom{animation:mp-bloom .9s var(--ease) both}
+@keyframes mp-bloom{0%{transform:scale(1)}35%{transform:scale(1.16)}100%{transform:scale(1)}}
+.mp-ripple{position:absolute;left:177px;top:170px;width:92px;height:92px;margin:-46px 0 0 -46px;border-radius:50%;border:1.5px solid var(--sem-attn);opacity:0;z-index:3;animation:mp-ripple 2s cubic-bezier(.2,.7,.2,1) infinite;pointer-events:none}
+.mp-ripple.b{animation-delay:.66s}.mp-ripple.c{animation-delay:1.33s}
+@keyframes mp-ripple{0%{transform:scale(.7);opacity:.9}100%{transform:scale(4);opacity:0}}
+.mp-wave{position:absolute;left:177px;top:170px;width:92px;height:92px;margin:-46px 0 0 -46px;border-radius:50%;border:2px solid var(--sem-add);z-index:3;opacity:0;animation:mp-wave 1.2s cubic-bezier(.2,.7,.2,1) .5s both;pointer-events:none}
+@keyframes mp-wave{0%{transform:scale(.8);opacity:.95}100%{transform:scale(4.4);opacity:0}}
+.mp-back{position:absolute;left:0;top:0;width:9px;height:9px;border-radius:50%;background:var(--sem-add);box-shadow:0 0 12px 3px rgba(87,201,138,.7);z-index:9;offset-rotate:0deg;animation:mp-backgo .55s cubic-bezier(.5,0,.75,0) both}
+@keyframes mp-backgo{from{offset-distance:0%;opacity:1}90%{opacity:1}to{offset-distance:100%;opacity:0}}
+.mp-dev{position:absolute;z-index:8;width:64px;height:58px;padding:0;border-radius:13px;border:1px solid var(--hair-2);background:rgba(23,24,26,.96);color:var(--ink-3);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;font-family:var(--font-mono);font-size:9.5px;transition:all .45s var(--ease)}
+.mp-dev svg{width:19px;height:19px}
+.mp-dev.ask{border-color:var(--sem-attn);color:var(--sem-attn);box-shadow:0 0 0 3px color-mix(in oklch,var(--sem-attn),transparent 82%)}
+.mp-dev.ok{border-color:color-mix(in oklch,var(--sem-add),transparent 45%);color:var(--sem-add)}
+.mp-dev.win{transform:scale(1.08);border-color:var(--sem-add);box-shadow:0 0 0 4px color-mix(in oklch,var(--sem-add),transparent 78%)}
+/* consent card */
+.mp-ask{margin-top:6px;border-radius:15px;border:1px solid var(--hair-2);background:var(--panel);padding:14px;transition:border-color .45s,box-shadow .45s}
+.mp-ask.ask{border-color:color-mix(in oklch,var(--sem-attn),transparent 35%);box-shadow:0 0 0 3px color-mix(in oklch,var(--sem-attn),transparent 88%)}
+.mp-ask.ok{border-color:color-mix(in oklch,var(--sem-add),transparent 45%)}
+.mp-ask-hd{display:flex;align-items:center;gap:8px;font-family:var(--font-mono);font-size:11px;color:var(--ink-3)}
+.mp-ask-hd i{width:7px;height:7px;border-radius:50%;transition:background .4s}
+.mp-ask-hd b{margin-left:auto;font-weight:500;color:var(--accent-ink)}
+.mp-ask-t{margin-top:9px;font-size:14.5px;line-height:1.5;color:var(--ink);animation:o-fade .35s ease}
+.mp-ask-t code{font-size:.85em}
+.ticker{height:22px;overflow:hidden}
+.ticker div{animation:mp-tick 7.5s cubic-bezier(.65,0,.35,1) infinite}
+.ticker span{display:block;height:22px;line-height:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-family:var(--font-mono);font-size:12.5px;color:var(--ink-2)}
+@keyframes mp-tick{0%,16%{transform:translateY(0)}20%,36%{transform:translateY(-22px)}40%,56%{transform:translateY(-44px)}60%,76%{transform:translateY(-66px)}80%,96%{transform:translateY(-88px)}100%{transform:translateY(-110px)}}
+.mp-ask-row{display:flex;gap:8px;margin-top:12px;animation:o-rise .3s var(--ease)}
+.mp-ask-row button{flex:1;height:46px;border-radius:11px;font-family:var(--font-brand);font-weight:600;font-size:14.5px;cursor:pointer;border:1px solid var(--hair-2);background:transparent;color:var(--ink-2)}
+.mp-ask-row button.y{background:var(--sem-attn);border-color:var(--sem-attn);color:#17120a}
+.mp-ask-done{margin-top:10px;display:flex;align-items:center;gap:8px;font-family:var(--font-mono);font-size:12px;color:var(--sem-add);animation:o-rise .3s var(--ease)}
+.mp-ask-done em{font-style:normal;margin-left:auto;color:var(--accent-ink)}
+/* install */
+.mp-install{margin-top:22px;border:1px solid var(--hair-2);border-radius:13px;background:var(--well);overflow:hidden}
+.mp-install-hd{display:flex;align-items:center;border-bottom:1px solid var(--hair)}
+.mp-install-hd button.os{flex:1;height:44px;border:0;background:transparent;color:var(--ink-4);font-family:var(--font-mono);font-size:12px;cursor:pointer;position:relative}
+.mp-install-hd button.os.on{color:var(--ink)}
+.mp-install-hd button.os.on::after{content:'';position:absolute;left:16px;right:16px;bottom:-1px;height:2px;border-radius:2px;background:var(--accent)}
+.mp-install-cmd{display:block;padding:14px 15px 4px;font-family:var(--font-mono);font-size:12.5px;line-height:1.6;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere;animation:o-rise .3s var(--ease) both}
+.mp-install-cmd i{font-style:normal;color:var(--accent-ink)}
+.mp-install-cmd span{color:var(--ink-3)}
+.mp-copy{display:flex;align-items:center;justify-content:center;gap:7px;width:calc(100% - 24px);height:44px;margin:10px 12px 12px;border-radius:10px;border:1px solid var(--hair-2);background:transparent;color:var(--ink-2);font-family:var(--font-mono);font-size:12px;cursor:pointer}
+.mp-copy svg{width:14px;height:14px}
+.mp-copy.ok{color:var(--sem-add);border-color:color-mix(in oklch,var(--sem-add),transparent 55%)}
+.mp-ctas{display:flex;flex-direction:column;gap:10px;margin-top:14px}
+.mp-works{margin-top:20px}
+.mp-works em{display:block;font-style:normal;font-family:var(--font-mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-4);margin-bottom:7px}
+.mp-row{display:flex;flex-wrap:wrap;gap:6px}
+.mp-chipb{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px 0 7px;border:1px solid var(--hair);border-radius:999px;background:rgba(255,255,255,.015);font-size:12px;color:var(--ink-2)}
+.mp-chipb img{width:14px;height:14px}
+.mp-more-btn{cursor:pointer;font:inherit;font-size:12px}
+.mp-more-btn svg{width:13px;height:13px;color:var(--ink-4);transition:transform .2s}
+.mp-more-btn[aria-expanded="true"] svg{transform:rotate(180deg)}
+.mp-more-btn .stack{display:flex}
+.mp-more-btn .stack img{width:14px;height:14px;margin-right:-4px;border-radius:50%;background:var(--panel-3);box-shadow:0 0 0 2px var(--bg)}
+.mp-more-btn .stack img:last-child{margin-right:2px}
+.mp-pop{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;margin-top:10px;padding:10px;border-radius:13px;border:1px solid var(--hair-2);background:rgba(28,29,31,.98);animation:o-rise .22s var(--ease)}
+.mp-pop span{display:flex;align-items:center;gap:8px;height:34px;padding:0 8px;border-radius:8px;font-size:12.5px;color:var(--ink-2)}
+.mp-pop img{width:16px;height:16px}
+.mp-pop small{grid-column:1 / -1;padding:6px 8px 0;border-top:1px solid var(--hair);font-size:11.5px;color:var(--ink-3)}
+.mp-chipb .dot{width:14px;height:14px;border-radius:4px;display:grid;place-items:center;font-family:var(--font-mono);font-size:8.5px;font-weight:600;color:var(--ink-2);background:var(--panel-3);border:1px solid var(--hair-2)}
+/* sections */
+.mp-facts{position:relative;z-index:2;margin-top:44px;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);background:rgba(13,14,16,.5);display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.mp-fact{padding:16px 18px;border-top:1px solid var(--hair)}
+.mp-fact:nth-child(-n+2){border-top:0}
+.mp-fact:nth-child(even){border-left:1px solid var(--hair)}
+.mp-fact b{display:block;font-family:var(--font-brand);font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mp-fact span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:4px;font-size:12.5px;line-height:1.45;color:var(--ink-3)}
+.mp-sec{position:relative;z-index:2;padding:76px 0 0}
+.mp-kick{display:inline-flex;align-items:center;gap:9px;font-family:var(--font-mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--ink-4)}
+.mp-kick b{font-weight:400;color:var(--accent-ink)}
+.mp-h2{font-family:var(--font-brand);font-weight:600;font-size:31px;letter-spacing:-.035em;line-height:1.08;margin-top:12px}
+.mp-sub{font-size:15px;line-height:1.65;color:var(--ink-2);margin-top:12px}
+.mp-cards{display:flex;flex-direction:column;gap:12px;margin-top:24px}
+.mp-card{box-shadow:var(--sh-1);position:relative;background:var(--panel);border:1px solid var(--hair);border-radius:16px;padding:20px;overflow:hidden}
+.mp-card::after{content:'';position:absolute;right:-50px;top:-50px;width:140px;height:140px;border-radius:50%;border:1px dashed rgba(168,85,247,.16)}
+.mp-card-hd{display:flex;align-items:center;gap:12px}
+.mp-ico{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;border:1px solid var(--hair-2);background:var(--panel-2);color:var(--accent-ink);flex:none}
+.mp-ico svg{width:20px;height:20px}
+.mp-card h3{font-family:var(--font-brand);font-size:18px;font-weight:600}
+.mp-card h3 small{display:block;font-family:var(--font-mono);font-size:10.5px;font-weight:400;color:var(--ink-4);margin-top:2px}
+.mp-card p{font-size:14px;line-height:1.6;color:var(--ink-2);margin-top:12px}
+/* screens */
+.mp-seg{display:flex;gap:4px;margin-top:22px;padding:4px;border-radius:13px;border:1px solid var(--hair);background:var(--panel)}
+.mp-seg button{flex:1;min-height:42px;padding:0 8px;border-radius:10px;border:0;background:transparent;color:var(--ink-3);font-family:var(--font-mono);font-size:12px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:all .2s}
+.mp-seg button svg{width:15px;height:15px}
+.mp-seg button.on{background:var(--panel-3);color:var(--ink);box-shadow:0 0 0 1px var(--hair-2)}
+.mkx{position:relative;margin-top:12px;border-radius:16px;border:1px solid var(--hair-2);background:var(--panel);overflow:hidden;animation:o-fade .45s ease}
+.mkx-clip{position:relative;overflow:hidden;background:var(--bg)}
+.mkx-scale{transform-origin:0 0}
+.mkx-win{display:flex;align-items:center;gap:8px;height:26px;padding:0 10px;border-bottom:1px solid var(--hair);font-family:var(--font-mono);font-size:10px;color:var(--ink-4)}
+.mkx .dots{display:flex;gap:5px}.mkx .dots i{width:7px;height:7px;border-radius:50%;background:var(--hair-2)}
+.mkx-url{display:flex;align-items:center;height:28px;padding:0 10px;border-bottom:1px solid var(--hair);font-family:var(--font-mono);font-size:10px;color:var(--ink-3);white-space:nowrap;overflow:hidden}
+.mkx-url b{font-weight:400;color:var(--ink)}
+.mkx-phone{display:flex;justify-content:center;padding:16px 0;background:radial-gradient(70% 60% at 50% 0%,rgba(168,85,247,.14),transparent 70%),var(--well)}
+.mkx-dev{padding:8px;border-radius:38px;border:1px solid var(--hair-2);background:#0b0c0e;box-shadow:0 30px 60px -30px #000}
+.mp-shot-cap{font-size:13.5px;line-height:1.55;color:var(--ink-3);margin-top:12px}
+.mk{position:relative;margin-top:12px;height:430px;border-radius:16px;border:1px solid var(--hair-2);background:var(--bg);overflow:hidden;animation:o-fade .35s ease;font-size:12px}
+.mk-show{max-height:150px;margin-top:8px;overflow:hidden;transition:opacity .45s ease,transform .45s var(--ease),max-height .5s var(--ease),margin-top .5s var(--ease)}
+.mk-hide{opacity:0;transform:translateY(8px);max-height:0;margin-top:0}
+.mk-top{display:flex;align-items:center;gap:8px;height:38px;padding:0 12px;background:var(--panel);border-bottom:1px solid var(--hair);font-family:var(--font-mono);font-size:10.5px;color:var(--ink-3)}
+.mk-top .badge{color:var(--accent-ink);border:1px solid var(--ui-line);background:var(--ui-sel);padding:1px 7px;border-radius:5px}
+.mk-top .url{flex:1;min-width:0;height:22px;line-height:22px;padding:0 9px;border-radius:7px;background:var(--panel-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mk-top em{margin-left:auto;font-style:normal;padding:1px 8px;border-radius:999px;border:1px solid var(--hair-2);transition:all .3s}
+.mk-top em.ask{color:var(--sem-attn);border-color:color-mix(in oklch,var(--sem-attn),transparent 50%)}
+.mk-top em.ok{color:var(--sem-add);border-color:color-mix(in oklch,var(--sem-add),transparent 55%)}
+.mk-chat{padding:6px 14px 14px;display:flex;flex-direction:column}
+.msg-u{align-self:flex-end;max-width:84%;margin-top:8px;padding:7px 10px;border-radius:11px 11px 3px 11px;background:var(--panel-3);border:1px solid var(--hair-2);color:var(--ink)}
+.msg-a{padding:7px 10px;border-radius:11px;border:1px solid var(--hair);color:var(--ink-2);line-height:1.5}
+.msg-t{display:flex;align-items:center;gap:7px;font-family:var(--font-mono);font-size:10.5px;color:var(--ink-3)}
+.msg-t i{width:6px;height:6px;border-radius:50%;background:var(--sem-add)}
+.msg-t .add{color:var(--code-add-ink)}.msg-t .del{color:var(--code-del-ink)}
+.msg-c{padding:9px 11px;border-radius:11px;border:1px solid color-mix(in oklch,var(--sem-attn),transparent 45%);background:color-mix(in oklch,var(--sem-attn),transparent 92%)}
+.msg-c b{display:block;font-weight:500}
+.msg-c code{display:block;margin-top:6px;padding:5px 8px;border-radius:7px;font-size:10.5px;background:var(--well)}
+.msg-c .row{display:flex;gap:6px;margin-top:8px}
+.msg-c .row span{font-size:11px;padding:4px 10px;border-radius:7px;border:1px solid var(--hair-2);color:var(--ink-2)}
+.msg-c .row span.y{background:var(--sem-attn);border-color:var(--sem-attn);color:#17120a;font-weight:600}
+.msg-ok{font-family:var(--font-mono);font-size:10.5px;color:var(--sem-add)}
+.mkp-push{position:absolute;left:10px;right:10px;top:46px;z-index:3;display:flex;gap:9px;padding:10px 11px;border-radius:15px;background:rgba(44,45,48,.97);border:1px solid var(--hair-2);box-shadow:0 14px 30px -12px #000;transition:transform .5s var(--ease),opacity .5s}
+.mkp-push.off{transform:translateY(-140%);opacity:0}
+.mkp-push .ap{flex:none;width:26px;height:26px;border-radius:7px;background:#090a0f;display:grid;place-items:center}
+.mkp-push p{font-size:11px;line-height:1.4;color:var(--ink-2)}
+.mkp-push p b{display:block;color:var(--ink)}
+.mkp-sheet{position:absolute;left:0;right:0;bottom:0;z-index:2;padding:14px 14px 18px;border-radius:20px 20px 0 0;background:var(--elev);border-top:1px solid var(--hair-2);box-shadow:0 -20px 40px -20px #000;transition:transform .5s var(--ease)}
+.mkp-sheet.off{transform:translateY(105%)}
+.mkp-sheet .grab{width:34px;height:4px;border-radius:4px;background:var(--hair-2);margin:0 auto 10px}
+.mkp-sheet b{display:block;font-size:13px;font-weight:600}
+.mkp-sheet code{display:block;margin-top:8px;padding:8px 10px;border-radius:9px;background:var(--well);font-size:11px}
+.mkp-sheet .row{display:flex;gap:7px;margin-top:10px}
+.mkp-sheet .row span{flex:1;height:40px;border-radius:10px;display:grid;place-items:center;font-size:12.5px;border:1px solid var(--hair-2);color:var(--ink-2)}
+.mkp-sheet .row span.y{background:var(--sem-attn);border-color:var(--sem-attn);color:#17120a;font-weight:600}
+.mp-now{margin-top:12px;padding:11px 13px;border-radius:12px;border:1px dashed var(--hair-2);font-size:13px;line-height:1.5;color:var(--ink-3)}
+.mp-now b{color:var(--ink-2);font-weight:500}
+/* steps */
+.mp-steps{display:flex;flex-direction:column;gap:8px;margin-top:24px}
+.mp-step{box-shadow:var(--sh-1);border-radius:15px;border:1px solid var(--hair);background:var(--panel);overflow:hidden;transition:border-color .2s}
+.mp-step.on{border-color:var(--hair-2)}
+.mp-step-hd{display:flex;align-items:center;gap:12px;width:100%;min-height:62px;padding:12px 14px;border:0;background:transparent;text-align:left;cursor:pointer;color:var(--ink)}
+.mp-step-n{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--hair-2);font-family:var(--font-mono);font-size:12px;color:var(--ink-3)}
+.mp-step.on .mp-step-n{background:var(--accent-fill);border-color:var(--accent-fill);color:var(--accent-on)}
+.mp-step-hd b{flex:1;font-family:var(--font-brand);font-size:16px;font-weight:600}
+.mp-step-hd svg{width:16px;height:16px;color:var(--ink-4);transition:transform .25s var(--ease)}
+.mp-step.on .mp-step-hd svg{transform:rotate(180deg)}
+.mp-step-body{padding:0 14px 14px;animation:o-rise .3s var(--ease)}
+.mp-step-body p{font-size:14px;line-height:1.6;color:var(--ink-2)}
+.mp-term{display:flex;gap:10px;margin-top:12px;border-radius:12px;border:1px solid var(--hair);background:var(--well);padding:12px 13px}
+.mp-tls{flex:1;min-width:0;font-family:var(--font-mono);font-size:11.5px;line-height:1.7;overflow-x:auto}
+.mp-tl{white-space:pre-wrap;overflow-wrap:anywhere;animation:o-rise .35s var(--ease) both}
+.mp-tl.cmd{color:var(--ink)}
+.mp-tl.cmd::before{content:'$ ';color:var(--accent-ink)}
+.mp-tl.out{color:var(--ink-3)}
+.mp-tl.ok{color:var(--sem-add)}
+.mp-tl.note{color:var(--ink-4);font-style:italic}
+.mp-step-copy{margin-top:10px;width:100%;height:46px;border-radius:11px;border:1px solid var(--hair-2);background:transparent;color:var(--ink-2);font-family:var(--font-mono);font-size:12px;cursor:pointer}
+.mp-step-copy.ok{color:var(--sem-add);border-color:color-mix(in oklch,var(--sem-add),transparent 55%)}
+/* levels */
+.mp-chips{display:flex;gap:8px;margin-top:22px;overflow-x:auto;padding:0 18px 6px;scrollbar-width:none}
+.mp-chips::-webkit-scrollbar{display:none}
+.mp-chip{flex:none;height:42px;padding:0 15px;border-radius:999px;border:1px solid var(--hair-2);background:rgba(255,255,255,.02);color:var(--ink-2);font-family:var(--font-mono);font-size:12px;cursor:pointer;transition:all .2s}
+.mp-chip.on{background:var(--ui-sel);border-color:var(--ui-line);color:var(--ink)}
+.mp-chip.loop{border-style:dashed}
+.mp-level{box-shadow:var(--sh-1);margin-top:12px;background:var(--panel);border:1px solid var(--hair);border-radius:16px;padding:18px}
+.mp-level-hd{display:flex;align-items:center;gap:12px}
+.mp-level h3{font-family:var(--font-brand);font-size:18px;font-weight:600;margin-top:2px}
+.mp-level p{font-size:14px;line-height:1.6;color:var(--ink-2);margin-top:12px;animation:o-fade .3s ease}
+.mp-level pre{margin-top:12px;padding:12px;border-radius:11px;background:var(--well);border:1px solid var(--hair);font-size:11.5px;line-height:1.7;color:var(--ink-2);overflow-x:auto;animation:o-fade .3s ease}
+/* docs */
+.mp-search{display:flex;align-items:center;gap:10px;height:50px;margin-top:22px;padding:0 14px;border-radius:12px;border:1px solid var(--hair-2);background:var(--well);color:var(--ink-3)}
+.mp-search:focus-within{border-color:var(--ui-line);box-shadow:var(--ui-ring)}
+.mp-search svg{width:16px;height:16px;flex:none}
+.mp-search input{flex:1;min-width:0;height:100%;border:0;background:transparent;color:var(--ink);font-family:var(--font-ui);font-size:16px;outline:none}
+.mp-docs{box-shadow:var(--sh-1);display:flex;flex-direction:column;margin-top:12px;border:1px solid var(--hair);border-radius:15px;background:var(--panel);overflow:hidden}
+.mp-doc{display:flex;align-items:center;gap:12px;min-height:66px;padding:12px 14px;border-top:1px solid var(--hair);text-decoration:none;color:var(--ink)}
+.mp-doc:first-child{border-top:0}
+.mp-doc:hover{text-decoration:none;color:var(--ink);background:rgba(255,255,255,.02)}
+.mp-doc div{flex:1;min-width:0}
+.mp-doc b{display:block;font-family:var(--font-brand);font-size:15px;font-weight:600}
+.mp-doc span{display:block;font-size:12.5px;line-height:1.45;color:var(--ink-3);margin-top:2px}
+.mp-doc small{flex:none;font-family:var(--font-mono);font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-4)}
+.mp-empty{display:flex;align-items:center;gap:12px;padding:20px 14px;color:var(--ink-3);font-size:14px}
+/* pricing */
+.mp-prices{display:flex;flex-direction:column;gap:14px;margin-top:26px}
+.mp-price{position:relative;padding:18px;border-radius:16px;border:1px solid var(--hair);background:radial-gradient(90% 70% at 100% 0%,rgba(var(--pcr),.13),transparent 60%),var(--panel);box-shadow:var(--sh-1)}
+.mp-price::before{content:'';position:absolute;left:18px;right:18px;top:0;height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,var(--pc),transparent);opacity:.8}
+.mp-price.pop{border-color:rgba(var(--pcr),.55);background:radial-gradient(100% 80% at 100% 0%,rgba(var(--pcr),.22),transparent 62%),var(--panel);box-shadow:var(--sh-2),0 26px 50px -30px rgba(var(--pcr),.7)}
+.mp-price .pop-tag{position:absolute;top:-12px;left:18px;height:24px;padding:0 11px 0 8px;border-radius:999px;background:var(--pc);color:#0d0d0f;font-family:var(--font-mono);font-size:10.5px;font-weight:600;display:flex;align-items:center;gap:6px}
+.mp-price-hd{display:flex;align-items:center;gap:12px}
+.mp-price h3{font-family:var(--font-brand);font-size:17px;font-weight:600;color:var(--pc)}
+.mp-price strong{font-family:var(--font-brand);font-size:26px;font-weight:600;letter-spacing:-.03em;white-space:nowrap}
+.mp-price strong small{font-size:12.5px;color:var(--ink-4);font-weight:400;letter-spacing:0}
+.mp-price .spec{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-3);margin-top:3px}
+.mp-price .mp-btn{margin-top:14px;width:100%}
+.plan-orb{flex:none;display:grid;place-items:center;border-radius:50%;background:radial-gradient(circle,rgba(var(--pcr),.22),transparent 68%)}
+.plan-mark{display:block;filter:drop-shadow(0 0 8px rgba(var(--pcr),.55))}
+.plan-ros{transform-origin:50px 50px;transform-box:view-box}
+.mp-price.pop .plan-ros{animation:o-spin 24s linear infinite}
+.mp-price.pop .plan-mark{animation:o-shimmer 3s ease-in-out infinite}
+.plan-btn--ghost{background:rgba(255,255,255,.02);color:var(--ink);border-color:rgba(var(--pcr),.4)}
+.plan-btn--tint{background:rgba(var(--pcr),.08);color:var(--ink);border-color:rgba(var(--pcr),.45)}
+.plan-btn--ghost:hover,.plan-btn--tint:hover{color:var(--ink)}
+.plan-btn--fill{background:var(--pc);color:#0d0d0f;box-shadow:0 12px 30px -12px rgba(var(--pcr),.9),inset 0 1px 0 rgba(255,255,255,.3)}
+.plan-btn--fill:hover{color:#0d0d0f}
+.mp-assure{display:flex;flex-direction:column;gap:9px;margin-top:16px;font-size:13px;color:var(--ink-3)}
+.mp-assure span{display:flex;align-items:center;gap:8px}
+.mp-assure svg{width:15px;height:15px;color:var(--accent-ink);flex:none}
+.mp-cta{position:relative;margin-top:72px;padding:36px 20px 26px;border-radius:22px;border:1px solid var(--hair-2);text-align:center;overflow:hidden;background:radial-gradient(90% 100% at 50% 0%,rgba(168,85,247,.24),transparent 70%),var(--panel)}
+.mp-cta h2{font-family:var(--font-brand);font-size:31px;font-weight:600;letter-spacing:-.035em;line-height:1.1;margin-top:14px}
+.mp-cta p{font-size:14.5px;color:var(--ink-2);margin-top:12px;line-height:1.6}
+.mp-foot{position:relative;z-index:2;margin-top:64px;border-top:1px solid var(--hair);padding:30px 18px 48px}
+.mp-foot p{font-size:13px;color:var(--ink-3);margin-top:12px}
+.mp-foot nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px;margin-top:26px}
+.mp-foot nav div{display:flex;flex-direction:column}
+.mp-foot nav b{font-family:var(--font-mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-4);font-weight:500;margin-bottom:4px}
+.mp-foot nav a{display:flex;align-items:center;min-height:42px;font-size:14px;color:var(--ink-3);text-decoration:none}
+/* ── launch bar ── */
+.mp-announce{position:relative;z-index:31;display:flex;align-items:center;gap:10px;min-height:42px;padding:8px 18px;font-size:12.5px;line-height:1.35;color:var(--ink-2);border-bottom:1px solid var(--hair);background:linear-gradient(90deg,rgba(255,93,158,.07),rgba(168,85,247,.13) 50%,rgba(34,211,238,.07))}
+.mp-announce .new{flex:none;font-family:var(--font-mono);font-size:9.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:2px 7px;border-radius:999px;background:var(--accent-fill);color:var(--accent-on)}
+.mp-announce a{margin-left:auto;flex:none;display:inline-flex;align-items:center;gap:5px;color:var(--ink);font-weight:500;text-decoration:none}
+.mp-announce a svg{width:13px;height:13px}
+.mp-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px 0;margin-top:12px;font-family:var(--font-mono);font-size:11px;color:var(--ink-3)}
+.mp-meta>*+*::before{content:'·';margin:0 8px;color:var(--ink-4)}
+.mp-meta b{font-weight:500;color:var(--ink-2)}
+.mp-meta em{font-style:normal;margin-left:5px;padding:1px 6px;border-radius:999px;font-size:9.5px;color:var(--sem-attn);border:1px solid color-mix(in oklch,var(--sem-attn),transparent 60%)}
+.st-work .mp-trail{opacity:.35}
+/* ── why ── */
+.mp-pains{display:flex;flex-direction:column;gap:10px;margin-top:22px}
+.mp-pain{border-radius:16px;border:1px solid var(--hair-2);background:radial-gradient(90% 100% at 0% 100%,rgba(168,85,247,.1),transparent 60%),var(--panel);box-shadow:var(--sh-1);overflow:hidden}
+.mp-pain .was{padding:12px 16px;border-bottom:1px dashed var(--hair-2);font-size:12.5px;line-height:1.45;color:var(--ink-4)}
+.mp-pain .was b{display:block;font-family:var(--font-brand);font-size:14px;font-weight:600;color:var(--ink-3);text-decoration:line-through;text-decoration-color:rgba(232,92,92,.55)}
+.mp-pain .now{padding:13px 16px 15px}
+.mp-pain .now b{display:flex;align-items:center;gap:8px;font-family:var(--font-brand);font-size:16px;font-weight:600}
+.mp-pain .now b svg{width:15px;height:15px;color:var(--sem-add)}
+.mp-pain .now p{font-size:13.5px;line-height:1.55;color:var(--ink-2);margin-top:5px}
+/* ── how it works ── */
+.mp-band{position:relative;z-index:2;margin-top:76px;padding:60px 0;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);background:linear-gradient(180deg,rgba(255,255,255,.018),rgba(255,255,255,.006))}
+.mp-arch{margin-top:24px}
+.mp-node{border-radius:15px;border:1px solid var(--hair-2);background:var(--panel);box-shadow:var(--sh-2);overflow:hidden}
+.mp-node-hd{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--hair);font-family:var(--font-mono);font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--ink)}
+.mp-node-hd small{margin-left:auto;letter-spacing:0;text-transform:none;font-size:10px;color:var(--ink-4)}
+.mp-node-row{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid rgba(255,255,255,.035)}
+.mp-node-row:first-of-type{border-top:0}
+.mp-node-row .ic{flex:none;width:28px;height:28px;border-radius:8px;display:grid;place-items:center;border:1px solid var(--hair-2);background:var(--panel-2);color:var(--ink-2)}
+.mp-node-row .ic svg{width:14px;height:14px}
+.mp-node-row div{min-width:0;flex:1}
+.mp-node-row b{display:block;font-size:13.5px;font-weight:500}
+.mp-node-row small{display:block;font-family:var(--font-mono);font-size:10px;color:var(--ink-4)}
+.mp-node-row i{width:7px;height:7px;border-radius:50%;background:var(--sem-add);box-shadow:0 0 0 3px rgba(87,201,138,.14)}
+.mp-vlink{position:relative;height:84px;display:flex;align-items:center;gap:16px;padding-left:46px}
+.mp-vlink .line{position:absolute;left:28px;top:4px;bottom:4px;width:2px;background:repeating-linear-gradient(180deg,var(--hair-2) 0 5px,transparent 5px 11px)}
+.mp-vlink .pk{position:absolute;left:24px;width:8px;height:8px;margin-left:1px;border-radius:50%;background:var(--brand-3);box-shadow:0 0 10px 3px rgba(34,211,238,.5);animation:mp-vflow 2.6s cubic-bezier(.45,0,.25,1) infinite}
+.mp-vlink .pk.r{background:var(--sem-attn);box-shadow:0 0 10px 3px rgba(217,164,65,.5);animation-name:mp-vflow-r;animation-delay:-1.3s}
+@keyframes mp-vflow{0%{top:4px;opacity:0}15%{opacity:1}85%{opacity:1}100%{top:72px;opacity:0}}
+@keyframes mp-vflow-r{0%{top:72px;opacity:0}15%{opacity:1}85%{opacity:1}100%{top:4px;opacity:0}}
+.mp-vlink span{font-family:var(--font-mono);font-size:11px;line-height:1.5;color:var(--ink-4)}
+.mp-vlink span b{display:block;font-weight:500;color:var(--ink)}
+.mp-relay{padding:18px 16px;border-radius:17px;border:1px solid var(--ui-line);background:radial-gradient(90% 70% at 50% 0%,rgba(168,85,247,.2),transparent 70%),var(--panel);box-shadow:var(--sh-3),0 0 0 5px rgba(168,85,247,.06);display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:center}
+.mp-relay svg.mark{width:46px;height:46px;grid-row:span 2}
+.mp-relay svg.mark .plan-ros{animation:o-spin 40s linear infinite}
+.mp-relay h3{font-family:var(--font-brand);font-size:18px;font-weight:600}
+.mp-relay p{font-size:12.5px;line-height:1.45;color:var(--ink-2)}
+.mp-notes{display:flex;flex-direction:column;gap:18px;margin-top:30px}
+.mp-notes div{padding-top:14px;border-top:1px solid var(--hair-2)}
+.mp-notes small{font-family:var(--font-mono);font-size:10.5px;color:var(--accent-ink)}
+.mp-notes b{display:block;font-family:var(--font-brand);font-size:16px;font-weight:600;margin-top:6px}
+.mp-notes p{font-size:13.5px;line-height:1.6;color:var(--ink-2);margin-top:6px}
+@media (prefers-reduced-motion: reduce){.mp-vlink .pk{display:none}}
+/* ── promise ── */
+.mp-promise-h{font-family:var(--font-brand);font-weight:600;font-size:38px;letter-spacing:-.04em;line-height:1.04;margin-top:12px}
+.mp-proms{display:flex;flex-direction:column;gap:20px;margin-top:28px}
+.mp-prom{display:flex;gap:14px}
+.mp-prom .ic{flex:none;width:40px;height:40px;border-radius:11px;display:grid;place-items:center;border:1px solid var(--hair-2);background:var(--panel-2);color:var(--accent-ink)}
+.mp-prom .ic svg{width:18px;height:18px}
+.mp-prom b{display:block;font-family:var(--font-brand);font-size:16px;font-weight:600}
+.mp-prom p{font-size:13.5px;line-height:1.55;color:var(--ink-2);margin-top:4px}
+.mp-linkrow{display:flex;flex-direction:column;margin-top:24px;border-top:1px solid var(--hair)}
+.mp-linkrow a{display:flex;align-items:center;justify-content:space-between;min-height:48px;border-bottom:1px solid var(--hair);font-size:14px;color:var(--ink-2);text-decoration:none}
+.mp-linkrow a svg{width:15px;height:15px;color:var(--accent-ink)}
+/* ── pricing additions ── */
+.mp-launch{display:flex;align-items:flex-start;gap:9px;margin-top:16px;padding:10px 12px;border-radius:12px;border:1px solid var(--ui-line);background:var(--ui-sel);font-size:13px;line-height:1.45;color:var(--ink-2)}
+.mp-launch b{flex:none;font-family:var(--font-mono);font-size:9.5px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;padding:2px 7px;margin-top:1px;border-radius:999px;background:var(--accent-fill);color:var(--accent-on)}
+.mp-teams{margin-top:14px;padding:16px;border-radius:16px;border:1px dashed var(--hair-2);background:rgba(255,255,255,.012)}
+.mp-teams h3{display:flex;align-items:center;gap:9px;font-family:var(--font-brand);font-size:17px;font-weight:600}
+.mp-teams h3 svg{width:19px;height:19px;color:var(--ink-2)}
+.mp-teams h3 span{font-family:var(--font-mono);font-size:9.5px;font-weight:500;letter-spacing:.1em;text-transform:uppercase;padding:2px 7px;border-radius:999px;color:var(--ink-3);border:1px solid var(--hair-2)}
+.mp-teams p{font-size:13.5px;line-height:1.55;color:var(--ink-3);margin-top:8px}
+.mp-form{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.mp-form input{width:100%;height:48px;padding:0 14px;border-radius:12px;border:1px solid var(--hair-2);background:var(--well);color:var(--ink);font-family:var(--font-ui);font-size:16px;outline:none;box-sizing:border-box}
+.mp-form input:focus{border-color:var(--ui-line);box-shadow:var(--ui-ring)}
+.mp-form input.bad{border-color:color-mix(in oklch,var(--sem-del),transparent 30%)}
+.mp-form-ok{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13.5px;line-height:1.45;color:var(--sem-add)}
+.mp-form-ok svg{flex:none;width:16px;height:16px}
+.mp-form-err{font-size:12px;color:var(--sem-del)}
+.mp-cmp-tog{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:46px;margin-top:14px;border-radius:12px;border:1px solid var(--hair-2);background:transparent;color:var(--ink-2);font-family:var(--font-ui);font-size:14px;cursor:pointer}
+.mp-cmp-tog svg{width:14px;height:14px;transition:transform .25s var(--ease)}
+.mp-cmp-tog.open svg{transform:rotate(180deg)}
+.mp-cmp{margin-top:10px;border:1px solid var(--hair);border-radius:14px;background:var(--panel);overflow-x:auto;animation:o-fade .3s ease}
+.mp-cmp table{border-collapse:collapse;font-size:12.5px;min-width:560px}
+.mp-cmp th,.mp-cmp td{padding:10px 12px;text-align:left;border-top:1px solid var(--hair);white-space:nowrap}
+.mp-cmp thead th{border-top:0;font-family:var(--font-brand);font-size:13.5px;font-weight:600;background:var(--panel-2)}
+.mp-cmp tbody th{font-weight:400;color:var(--ink-3);position:sticky;left:0;background:var(--panel);white-space:normal;min-width:120px}
+.mp-cmp thead th:first-child{position:sticky;left:0;font-family:var(--font-mono);font-size:9.5px;font-weight:400;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-4)}
+.mp-cmp td{color:var(--ink-2)}
+.mp-cmp td.y{color:var(--sem-add)}
+.mp-cmp td.n{color:var(--ink-4)}
+.mp-cmp .hl{background:rgba(168,85,247,.07)}
+.mp-cmp thead .hl{color:#c39afc}
+.mp-cmp-hint{font-family:var(--font-mono);font-size:10.5px;color:var(--ink-4);margin-top:6px}
+/* ── roadmap, founder ── */
+.mp-road{display:flex;flex-direction:column;gap:12px;margin-top:22px}
+.mp-road-col{padding:16px;border-radius:15px;border:1px solid var(--hair);background:var(--panel);box-shadow:var(--sh-1)}
+.mp-road-col.later{background:transparent;border-style:dashed;box-shadow:none}
+.mp-road-col h3{display:flex;align-items:center;gap:8px;font-family:var(--font-brand);font-size:16px;font-weight:600}
+.mp-road-col h3 i{width:9px;height:9px;border-radius:50%}
+.mp-road-col h3 small{margin-left:auto;font-family:var(--font-mono);font-size:10px;font-weight:400;color:var(--ink-4)}
+.mp-road-col ul{list-style:none;padding:0;margin:12px 0 0;display:flex;flex-direction:column;gap:8px}
+.mp-road-col li{display:flex;gap:9px;font-size:13.5px;line-height:1.5;color:var(--ink-2)}
+.mp-road-col li::before{content:'';flex:none;width:6px;height:6px;margin-top:7px;border-radius:2px;background:var(--rc)}
+.mp-founder{margin-top:28px;padding:22px 18px;border-radius:18px;border:1px solid var(--hair);background:radial-gradient(80% 60% at 0% 0%,rgba(255,93,158,.08),transparent 70%),var(--panel);box-shadow:var(--sh-1)}
+.mp-founder-av{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--hair-2);background:var(--well)}
+.mp-founder blockquote{margin:16px 0 0;font-family:var(--font-brand);font-size:17.5px;font-weight:500;line-height:1.45;letter-spacing:-.01em}
+.mp-founder blockquote span{color:var(--ink-3)}
+.mp-founder cite{display:block;margin-top:14px;font-style:normal;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-3)}
+.mp-founder cite b{font-weight:500;color:var(--ink)}
+/* ── faq ── */
+.mp-faq{display:flex;flex-direction:column;gap:8px;margin-top:22px}
+.mp-q{border:1px solid var(--hair);border-radius:14px;background:var(--panel)}
+.mp-q.open{border-color:var(--hair-2);box-shadow:var(--sh-1)}
+.mp-q button{display:flex;align-items:center;gap:12px;width:100%;min-height:56px;padding:12px 16px;border:0;background:transparent;color:var(--ink);font-family:var(--font-brand);font-size:15.5px;font-weight:600;text-align:left;cursor:pointer}
+.mp-q button span{flex:1}
+.mp-q button svg{flex:none;width:16px;height:16px;color:var(--ink-4);transition:transform .25s var(--ease)}
+.mp-q.open button svg{transform:rotate(45deg);color:var(--accent-ink)}
+.mp-q p{padding:0 16px 16px;font-size:14px;line-height:1.6;color:var(--ink-2);animation:o-fade .3s ease}
+.mp-upd{margin-top:22px;padding-top:18px;border-top:1px solid var(--hair);text-align:left}
+.mp-upd small{display:block;font-size:13px;color:var(--ink-3)}
+.mp-foot-bot{margin-top:26px;padding-top:18px;border-top:1px solid var(--hair);display:flex;flex-direction:column;gap:6px;font-family:var(--font-mono);font-size:11px;color:var(--ink-4)}
+/* text holes render in a runtime span: it takes its parent's type, never a sibling rule */
+.mp .sc-interp{display:inline!important;font:inherit!important;color:inherit!important;margin:0!important;padding:0!important;letter-spacing:inherit!important;text-transform:inherit!important;max-width:none!important}
+</style>
+</helmet>
+<div class="mp" data-theme="graphite" data-preset="nebula">
+<div class="mp-glow"></div>
+
+<div class="mp-announce"><span class="new">New</span><span>Orrery 0.1 is out</span><a href="CloudLanding-03-Changelog.dc.html">What's new<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a></div>
+<header class="mp-nav">
+  <a class="mp-brand" href="CloudLanding-02-Home-phone.dc.html" aria-label="Orrery home">
+    <svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="mnvm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5d9e"></stop><stop offset=".5" stop-color="#a855f7"></stop><stop offset="1" stop-color="#22d3ee"></stop></linearGradient><radialGradient id="mnvmc"><stop offset="0" stop-color="#fff"></stop><stop offset=".45" stop-color="#a855f7"></stop><stop offset="1" stop-color="#a855f7" stop-opacity="0"></stop></radialGradient></defs><path d="{{rosette}}" fill="none" stroke="url(#mnvm)" stroke-width="6" stroke-linejoin="round"></path><circle cx="50" cy="50" r="13" fill="url(#mnvmc)"></circle></svg>
+    <span style="font-family: var(--font-brand); font-weight: 600; font-size: 17px; letter-spacing: -.01em; color: var(--ink)"><span style="color: var(--accent)">O</span>rrery</span>
+  </a>
+  <button type="button" class="mp-burger" onClick="{{toggleMenu}}" aria-label="{{menuLabel}}" aria-expanded="{{menuExpanded}}">
+    <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></sc-if>
+    <sc-if value="{{menuClosed}}" hint-placeholder-val="{{ true }}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg></sc-if>
+  </button>
+</header>
+<sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+  <nav class="mp-menu" aria-label="Sections">
+    <a href="#why" onClick="{{closeMenu}}">Why Orrery<span>I</span></a>
+    <a href="#how-it-works" onClick="{{closeMenu}}">How it works<span>II</span></a>
+    <a href="#screens" onClick="{{closeMenu}}">Screens<span>IV</span></a>
+    <a href="#how" onClick="{{closeMenu}}">Get started<span>VI</span></a>
+    <a href="#pricing" onClick="{{closeMenu}}">Pricing<span>VII</span></a>
+    <a href="#faq" onClick="{{closeMenu}}">FAQ<span>VIII</span></a>
+    <a href="Landing-02b-Docs-phone.dc.html" onClick="{{closeMenu}}">Docs<span>IX</span></a>
+    <a href="CloudLanding-03-Changelog.dc.html" onClick="{{closeMenu}}">Changelog<span>0.1</span></a>
+    <a href="Landing-01b-Home-phone.dc.html" onClick="{{closeMenu}}">Orrery<span>↗</span></a>
+    <a class="mp-btn mp-btn--fill" href="https://cloud.orrery.kouji.dev/signup" onClick="{{closeMenu}}" style="border-top: 0">Launch an instance</a>
+  </nav>
+</sc-if>
+
+<section class="mp-hero" id="top">
+  <div class="mp-pad">
+    <span class="mp-eyebrow"><span class="px" style="width: 17px; height: 17px"><img src="landing-brand/mark-sm-executing.svg" alt="" style="animation: px-run 1s steps(12) infinite"></span>The agent harness that runs anywhere</span>
+    <h1 class="mp-h1">One harness<br>Every machine<br>Always in <span class="grad">orbit</span><span class="cur" aria-hidden="true"></span></h1>
+    <p class="mp-lead">Orrery runs your AI coding agents on any machine and lets you supervise them from any screen. When it needs you, the first answer wins.</p>
+  </div>
+
+  <div class="{{sceneClass}}" aria-label="One session on three machines, answered from four screens">
+    <svg class="ell" viewBox="0 0 354 340" aria-hidden="true">
+      <ellipse cx="177" cy="170" rx="124" ry="40" fill="none" stroke="rgba(255,255,255,.07)"></ellipse>
+      <ellipse cx="177" cy="170" rx="164" ry="62" fill="none" stroke="rgba(168,85,247,.2)" stroke-dasharray="3 7"></ellipse>
+    </svg>
+    <svg class="wires" viewBox="0 0 354 340" aria-hidden="true">
+      <path class="mp-wire" d="{{p0}}" style="stroke: {{wire}}"></path>
+      <path class="mp-wire" d="{{p1}}" style="stroke: {{wire}}; transition-delay: .14s"></path>
+      <path class="mp-wire" d="{{p2}}" style="stroke: {{wire}}; transition-delay: .28s"></path>
+      <path class="mp-wire" d="{{p3}}" style="stroke: {{wire}}; transition-delay: .42s"></path>
+      <path class="mp-trail" d="{{p0}}" pathLength="100" style="stroke: {{packet}}"></path>
+      <path class="mp-trail" d="{{p1}}" pathLength="100" style="stroke: {{packet}}; animation-delay: -.55s"></path>
+      <path class="mp-trail" d="{{p2}}" pathLength="100" style="stroke: {{packet}}; animation-delay: -1.1s"></path>
+      <path class="mp-trail" d="{{p3}}" pathLength="100" style="stroke: {{packet}}; animation-delay: -1.65s"></path>
+    </svg>
+    <span class="mp-pk" style="offset-path: path('{{p0}}'); background: {{packet}}; box-shadow: 0 0 10px 3px {{packetGlow}}"></span>
+    <span class="mp-pk" style="offset-path: path('{{p1}}'); animation-delay: -.55s; background: {{packet}}; box-shadow: 0 0 10px 3px {{packetGlow}}"></span>
+    <span class="mp-pk" style="offset-path: path('{{p2}}'); animation-delay: -1.1s; background: {{packet}}; box-shadow: 0 0 10px 3px {{packetGlow}}"></span>
+    <span class="mp-pk" style="offset-path: path('{{p3}}'); animation-delay: -1.65s; background: {{packet}}; box-shadow: 0 0 10px 3px {{packetGlow}}"></span>
+
+    <sc-for list="{{machines}}" as="m" hint-placeholder-count="3">
+      <div class="mp-sat" style="animation-delay: {{m.delay}}, {{m.delay}}">
+        <div class="mp-machine">
+          <svg class="bot" viewBox="0 0 11 10" shape-rendering="crispEdges" aria-hidden="true">
+            <rect class="ant" x="5" y="0" width="1" height="1"></rect>
+            <rect x="5" y="1" width="1" height="1" fill="#68696b"></rect>
+            <rect x="2" y="2" width="7" height="1" fill="{{m.shell}}"></rect>
+            <rect x="1" y="3" width="1" height="4" fill="{{m.shell}}"></rect>
+            <rect x="9" y="3" width="1" height="4" fill="{{m.shell}}"></rect>
+            <rect x="2" y="3" width="7" height="4" fill="#121315"></rect>
+            <g class="eyes"><rect x="3" y="4" width="2" height="2" fill="#22d3ee"></rect><rect x="6" y="4" width="2" height="2" fill="#22d3ee"></rect></g>
+            <g class="lids"><rect x="3" y="4" width="2" height="2" fill="#121315"></rect><rect x="6" y="4" width="2" height="2" fill="#121315"></rect><rect x="3" y="5" width="2" height="1" fill="#22d3ee"></rect><rect x="6" y="5" width="2" height="1" fill="#22d3ee"></rect></g>
+            <rect x="2" y="7" width="7" height="1" fill="{{m.shell}}"></rect>
+            <rect x="3" y="8" width="5" height="1" fill="#6a3ccf"></rect>
+            <rect x="3" y="9" width="1" height="1" fill="#6a3ccf"></rect>
+            <rect x="7" y="9" width="1" height="1" fill="#6a3ccf"></rect>
+          </svg>
+          {{m.label}}
+        </div>
+      </div>
+    </sc-for>
+
+    <sc-if value="{{asking}}" hint-placeholder-val="{{ false }}">
+      <span class="mp-ripple"></span><span class="mp-ripple b"></span>
+    </sc-if>
+    <div class="mp-core">
+      <div class="halo"></div>
+      <div class="bloom">
+          <svg viewBox="0 0 100 100" aria-hidden="true">
+            <defs>
+              <linearGradient id="mhc-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5d9e"></stop><stop offset=".5" stop-color="#a855f7"></stop><stop offset="1" stop-color="#22d3ee"></stop></linearGradient>
+              <radialGradient id="mhc-c"><stop offset="0" stop-color="#ffffff"></stop><stop offset=".45" stop-color="#a855f7"></stop><stop offset="1" stop-color="#a855f7" stop-opacity="0"></stop></radialGradient>
+              <radialGradient id="mhc-cw"><stop offset="0" stop-color="#fbe7b5"></stop><stop offset=".45" stop-color="#d9a441"></stop><stop offset="1" stop-color="#d9a441" stop-opacity="0"></stop></radialGradient>
+              <radialGradient id="mhc-cd"><stop offset="0" stop-color="#ffffff"></stop><stop offset=".45" stop-color="#57c98a"></stop><stop offset="1" stop-color="#57c98a" stop-opacity="0"></stop></radialGradient>
+              <mask id="mhc-m" maskUnits="userSpaceOnUse" x="0" y="0" width="100" height="100"><circle class="ros-sweep" cx="50" cy="50" r="52" fill="#fff"></circle></mask>
+            </defs>
+            <g transform="rotate(-90 50 50)">
+              <path class="ros-base" d="{{rosette}}" fill="none" stroke="url(#mhc-g)" stroke-width="3.4" stroke-linejoin="round"></path>
+              <path class="ros-hl ros-hl-a" d="{{rosette}}" pathLength="100" fill="none" stroke="#ffffff" stroke-width="4.0" stroke-linejoin="round" stroke-dasharray="7 93"></path>
+              <path class="ros-hl ros-hl-b" d="{{rosette}}" pathLength="100" fill="none" stroke="#f3e3ff" stroke-width="3.8" stroke-linejoin="round" stroke-dasharray="5 45"></path>
+              <path class="ros-done" d="{{rosette}}" fill="none" stroke="#c9f0d8" stroke-width="3.8" stroke-linejoin="round" mask="url(#mhc-m)"></path>
+            </g>
+            <circle cx="50" cy="50" r="12" fill="url(#mhc-c)"></circle>
+            <circle class="core-wait" cx="50" cy="50" r="12" fill="url(#mhc-cw)"></circle>
+            <circle class="core-done" cx="50" cy="50" r="12" fill="url(#mhc-cd)"></circle>
+          </svg>
+      </div>
+    </div>
+    <sc-if value="{{settled}}" hint-placeholder-val="{{ false }}">
+      <span class="mp-wave"></span>
+      <span class="mp-back" style="offset-path: path('{{backPath}}')"></span>
+    </sc-if>
+    <sc-for list="{{devices}}" as="d" hint-placeholder-count="4">
+      <button type="button" class="{{d.cls}}" style="left: {{d.x}}px; top: {{d.y}}px; transition-delay: {{d.delay}}" onClick="{{d.answer}}" aria-label="{{d.label}}">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{d.icon}}"></path></svg>{{d.name}}
+      </button>
+    </sc-for>
+  </div>
+
+  <div class="mp-pad">
+    <div class="{{askCls}}" aria-live="polite">
+      <div class="mp-ask-hd"><i style="background: {{askDot}}"></i>{{askHead}}<b>{{askBest}}</b></div>
+      <sc-if value="{{working}}" hint-placeholder-val="{{ true }}">
+        <div class="mp-ask-t ticker"><div><span>● Read src/webhooks/stripe.ts</span><span>● Update retry.ts  +34 −6</span><span>● Write retry.test.ts  +61</span><span>● Update queue.ts  +5 −2</span><span>● Plan the test run</span><span>● Read src/webhooks/stripe.ts</span></div></div>
+      </sc-if>
+      <sc-if value="{{asking}}" hint-placeholder-val="{{ false }}">
+        <div class="mp-ask-t">stripe-retry wants to run <code>pnpm test</code>. Tap Allow here, or any screen above.</div>
+        <div class="mp-ask-row">
+          <button type="button" onClick="{{deny}}">No</button>
+          <button type="button" class="y" onClick="{{allow}}">Allow · y</button>
+        </div>
+      </sc-if>
+      <sc-if value="{{settled}}" hint-placeholder-val="{{ false }}">
+        <div class="mp-ask-t">run <code>pnpm test</code></div>
+        <div class="mp-ask-done">✓ {{settledText}}<em>{{settledTime}}</em></div>
+      </sc-if>
+    </div>
+
+    <div class="mp-install">
+      <div class="mp-install-hd" role="tablist" aria-label="Operating system">
+        <button type="button" role="tab" class="{{osUnixClass}}" onClick="{{pickUnix}}">macOS · Linux</button>
+        <button type="button" role="tab" class="{{osWinClass}}" onClick="{{pickWin}}">Windows</button>
+      </div>
+      <sc-if value="{{isUnix}}" hint-placeholder-val="{{ true }}">
+        <code class="mp-install-cmd"><i>$</i> curl -fsSL https://orrery.kouji.dev/install.sh <span>|</span> sh</code>
+      </sc-if>
+      <sc-if value="{{isWin}}" hint-placeholder-val="{{ false }}">
+        <code class="mp-install-cmd"><i>PS&gt;</i> irm https://orrery.kouji.dev/install.ps1 <span>|</span> iex</code>
+      </sc-if>
+      <button type="button" class="{{copyClass}}" onClick="{{copyInstall}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>{{copyLabel}}</button>
+    </div>
+    <div class="mp-meta"><b>v0.1.0</b><span>Linux · Windows</span><span>macOS<em>early access</em></span></div>
+    <div class="mp-ctas">
+      <a class="mp-btn mp-btn--fill" href="#how">Start in four steps<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+      <a class="mp-btn mp-btn--ghost" href="#how-it-works">See how it works</a>
+    </div>
+    <div class="mp-works">
+      <em>Any model</em>
+      <div class="mp-row">
+        <span class="mp-chipb"><img src="landing-brand/ai-claude.svg" alt="">Claude</span>
+        <span class="mp-chipb"><img src="landing-brand/ai-openai.svg" alt="">OpenAI</span>
+        <span class="mp-chipb"><img src="landing-brand/ai-gemini.svg" alt="">Gemini</span>
+        <span class="mp-chipb"><img src="landing-brand/ai-grok.svg" alt="">Grok</span>
+        <button type="button" class="mp-chipb mp-more-btn" onClick="{{toggleMore}}" aria-expanded="{{moreExpanded}}"><span class="stack"><img src="landing-brand/ai-ollama.svg" alt=""><img src="landing-brand/ai-deepseek.svg" alt=""><img src="landing-brand/ai-mistral.svg" alt=""></span>Others<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+      </div>
+      <sc-if value="{{moreOpen}}" hint-placeholder-val="{{ false }}">
+        <div class="mp-pop" role="list" aria-label="Other supported models">
+          <span role="listitem"><img src="landing-brand/ai-ollama.svg" alt="">Ollama</span>
+          <span role="listitem"><img src="landing-brand/ai-vllm.svg" alt="">vLLM</span>
+          <span role="listitem"><img src="landing-brand/ai-deepseek.svg" alt="">DeepSeek</span>
+          <span role="listitem"><img src="landing-brand/ai-mistral.svg" alt="">Mistral</span>
+          <span role="listitem"><img src="landing-brand/ai-qwen.svg" alt="">Qwen</span>
+          <span role="listitem"><img src="landing-brand/ai-openrouter.svg" alt="">OpenRouter</span>
+          <span role="listitem"><img src="landing-brand/ai-groq.svg" alt="">Groq</span>
+          <span role="listitem"><img src="landing-brand/ai-lmstudio.svg" alt="">LM Studio</span>
+        </div>
+      </sc-if>
+    </div>
+  </div>
+</section>
+
+<div class="mp-facts">
+  <div class="mp-fact"><b>One runtime</b><span>The same node on every machine.</span></div>
+  <div class="mp-fact"><b>Every screen</b><span>Answer anywhere, all settle.</span></div>
+  <div class="mp-fact"><b>Dials out only</b><span>No inbound ports, ever.</span></div>
+  <div class="mp-fact"><b>Any model</b><span>Your keys, never resold.</span></div>
+</div>
+
+<section class="mp-sec" id="why">
+  <div class="mp-pad">
+    <span class="mp-kick rv rv-l"><b>I</b> · Why Orrery</span>
+    <h2 class="mp-h2 rv">Agents got good. The way we run them didn't.</h2>
+    <p class="mp-sub">Coding agents can work for an hour on their own. Most still live in one terminal, waiting for one person to come back.</p>
+    <div class="mp-pains">
+      <div class="mp-pain rv"><div class="was"><b>Tied to one terminal</b>Close the laptop and the session stops.</div><div class="now"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Runs on any machine</b><p>Start on your laptop, keep it running on a server or a cloud instance.</p></div></div>
+      <div class="mp-pain rv"><div class="was"><b>Questions wait for you</b>It needs a yes while you are away.</div><div class="now"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Asked on every screen</b><p>Answer from the terminal, desktop, browser or phone. The first answer wins.</p></div></div>
+      <div class="mp-pain rv"><div class="was"><b>One vendor, one shape</b>Each agent CLI fixes its model, tools and loop.</div><div class="now"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Yours at every level</b><p>Any model, your tools, your memory, even the loop itself.</p></div></div>
+      <div class="mp-pain rv"><div class="was"><b>Nobody watching</b>Agents run in tabs no one checks.</div><div class="now"><b><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>One boundary, on record</b><p>Every action passes the same consent and policy, and lands in the audit log.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<section class="mp-band" id="how-it-works">
+  <div class="mp-pad">
+    <span class="mp-kick rv"><b>II</b> · How it works</span>
+    <h2 class="mp-h2 rv">Your machines dial out. Your screens tune in.</h2>
+    <p class="mp-sub">Every machine runs the same <code>orrery node</code> and opens one outbound connection to a relay. Your screens attach to the same relay, which carries the stream and keeps none of it.</p>
+    <div class="mp-arch">
+      <div class="mp-node rv">
+        <div class="mp-node-hd">Your machines<small>orrery node</small></div>
+        <div class="mp-node-row"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></span><div><b>Laptop</b><small>your PC · Windows</small></div><i></i></div>
+        <div class="mp-node-row"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="6" rx="1.5"></rect><rect x="4" y="14" width="16" height="6" rx="1.5"></rect><path d="M8 7h.01M8 17h.01"></path></svg></span><div><b>Home server</b><small>Linux · joined by code</small></div><i></i></div>
+        <div class="mp-node-row"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5z"></path></svg></span><div><b>Cloud instance</b><small>Orrery Cloud · eu-1</small></div><i></i></div>
+      </div>
+      <div class="mp-vlink" aria-hidden="true"><div class="line"></div><span class="pk"></span><span><b>Outbound only</b>no inbound ports · key proven on every connect</span></div>
+      <div class="mp-relay rv">
+        <svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="mrl-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5d9e"></stop><stop offset=".5" stop-color="#a855f7"></stop><stop offset="1" stop-color="#22d3ee"></stop></linearGradient><radialGradient id="mrl-c"><stop offset="0" stop-color="#fff"></stop><stop offset=".45" stop-color="#a855f7"></stop><stop offset="1" stop-color="#a855f7" stop-opacity="0"></stop></radialGradient></defs><g class="plan-ros"><path d="{{rosette}}" fill="none" stroke="url(#mrl-g)" stroke-width="4.5" stroke-linejoin="round"></path></g><circle cx="50" cy="50" r="13" fill="url(#mrl-c)"></circle></svg>
+        <h3>Relay</h3>
+        <p>Carries the live stream, keeps no prompts, code or diffs. Run by Orrery Cloud.</p>
+      </div>
+      <div class="mp-vlink" aria-hidden="true"><div class="line"></div><span class="pk"></span><span class="pk r"></span><span><b>One stream</b>asked everywhere · first answer wins</span></div>
+      <div class="mp-node rv">
+        <div class="mp-node-hd">Your screens<small>attach anytime</small></div>
+        <div class="mp-node-row"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"></rect><path d="m7.5 9.5 3 2.5-3 2.5M13 15h4"></path></svg></span><div><b>Terminal</b><small>orrery · the TUI</small></div></div>
+        <div class="mp-node-row"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 5h18v11H3zM8 20h8M12 16v4"></path></svg></span><div><b>Desktop</b><small>Orrery ADE</small></div></div>
+        <div class="mp-node-row"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="2"></rect><path d="M3 9h18M6 7h.01M8.5 7h.01"></path></svg></span><div><b>Browser</b><small>Orrery Cloud web app</small></div></div>
+        <div class="mp-node-row"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"></rect><path d="M11 18.5h2"></path></svg></span><div><b>Phone</b><small>installed web app · push</small></div></div>
+      </div>
+    </div>
+    <div class="mp-notes">
+      <div class="rv"><small>01</small><b>Machines dial out</b><p>No inbound ports. Each node signs a fresh challenge with the key paired at join.</p></div>
+      <div class="rv"><small>02</small><b>The relay carries, never keeps</b><p>Prompts, model output, code and diffs are not stored on our servers.</p></div>
+      <div class="rv"><small>03</small><b>The first answer wins</b><p>A question is asked on every screen and settled once, everywhere.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="mp-sec" id="everywhere">
+  <div class="mp-pad">
+    <span class="mp-kick rv rv-l"><b>III</b> · Runs everywhere</span>
+    <h2 class="mp-h2 rv">Wherever it runs, it's the same harness.</h2>
+    <p class="mp-sub">Your PC, a friend's box and a cloud instance enroll the same way, with the same config.</p>
+    <div class="mp-cards">
+      <article class="mp-card rv">
+        <div class="mp-card-hd"><div class="mp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></div><h3>Keeps working when you leave<small>orrery node</small></h3></div>
+        <p>Install the harness on every computer you own. Run long work on the one that stays on.</p>
+      </article>
+      <article class="mp-card rv">
+        <div class="mp-card-hd"><div class="mp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 18a4.5 4.5 0 0 1-.4-9A6 6 0 0 1 18 9.5a4 4 0 0 1-.5 8.5z"></path></svg></div><h3>A machine that never sleeps<small>Orrery Cloud</small></h3></div>
+        <p>A VPS that is yours alone, in the region you pick. Each session runs in its own hardened container.</p>
+      </article>
+      <article class="mp-card rv">
+        <div class="mp-card-hd"><div class="mp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"></rect><path d="M11 18.5h2"></path></svg></div><h3>Approve from your phone<small>with Orrery Cloud</small></h3></div>
+        <p>A push says a session needs you, without its content. Read the command, answer, done.</p>
+      </article>
+    </div>
+  </div>
+</section>
+
+<section class="mp-sec" id="screens">
+  <div class="mp-pad">
+    <span class="mp-kick rv rv-l"><b>IV</b> · Every screen</span>
+    <h2 class="mp-h2 rv">The same session, wherever you are.</h2>
+    <div class="mp-seg" role="tablist" aria-label="Screens">
+      <sc-for list="{{screens}}" as="s" hint-placeholder-count="3">
+        <button type="button" role="tab" class="{{s.cls}}" onClick="{{s.pick}}" aria-selected="{{s.sel}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{s.icon}}"></path></svg>{{s.title}}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{ph0}}" hint-placeholder-val="{{ true }}">
+      <div class="mkx mkx-phone rv rv-s" data-theme="graphite" role="img" aria-label="Orrery on a phone"><div class="mkx-dev"><div class="mkx-clip" style="width: 300px; height: 649px; border-radius: 30px"><div class="mkx-scale" style="width: 390px; height: 844px; transform: scale(.769)"><dc-import name="PhoneApp-00-Prototype" start="push" still="{{ true }}" hint-size="390px,844px"></dc-import></div></div></div></div>
+    </sc-if>
+    <sc-if value="{{ph1}}" hint-placeholder-val="{{ false }}">
+      <div class="mkx mkx-phone rv rv-s" data-theme="graphite" role="img" aria-label="Orrery on a phone"><div class="mkx-dev"><div class="mkx-clip" style="width: 300px; height: 649px; border-radius: 30px"><div class="mkx-scale" style="width: 390px; height: 844px; transform: scale(.769)"><dc-import name="PhoneApp-00-Prototype" start="consent" still="{{ true }}" hint-size="390px,844px"></dc-import></div></div></div></div>
+    </sc-if>
+    <sc-if value="{{ph2}}" hint-placeholder-val="{{ false }}">
+      <div class="mkx mkx-phone rv rv-s" data-theme="graphite" role="img" aria-label="Orrery on a phone"><div class="mkx-dev"><div class="mkx-clip" style="width: 300px; height: 649px; border-radius: 30px"><div class="mkx-scale" style="width: 390px; height: 844px; transform: scale(.769)"><dc-import name="PhoneApp-00-Prototype" start="answered" still="{{ true }}" hint-size="390px,844px"></dc-import></div></div></div></div>
+    </sc-if>
+    <sc-if value="{{ph3}}" hint-placeholder-val="{{ false }}">
+      <div class="mkx mkx-phone rv rv-s" data-theme="graphite" role="img" aria-label="Orrery on a phone"><div class="mkx-dev"><div class="mkx-clip" style="width: 300px; height: 649px; border-radius: 30px"><div class="mkx-scale" style="width: 390px; height: 844px; transform: scale(.769)"><dc-import name="PhoneApp-00-Prototype" start="chat" still="{{ true }}" hint-size="390px,844px"></dc-import></div></div></div></div>
+    </sc-if>
+    <sc-if value="{{showDesk}}" hint-placeholder-val="{{ false }}">
+      <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="The Orrery ADE in Agent mode, live">
+        <div class="mkx-win"><span class="dots"><i></i><i></i><i></i></span><span>Orrery ADE · live</span></div>
+        <div class="mkx-clip" style="height: 219px"><div class="mkx-scale" style="width: 1440px; height: 900px; transform: scale(.2431)"><dc-import name="App-00-Agent-mode-prototype" start="agent" still="{{ false }}" hint-size="1440px,900px"></dc-import></div></div>
+      </div>
+      <p class="mp-shot-cap">Agent mode in the ADE: every harness session on every machine, as a chat. Best seen on a big screen.</p>
+    </sc-if>
+    <sc-if value="{{web0}}" hint-placeholder-val="{{ false }}">
+      <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
+        <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/machines</div>
+        <div class="mkx-clip" style="height: 221px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.2431)"><dc-import name="CloudApp-00-Prototype" start="machines" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
+      </div>
+    </sc-if>
+    <sc-if value="{{web1}}" hint-placeholder-val="{{ false }}">
+      <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
+        <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/sessions/stripe-retry</div>
+        <div class="mkx-clip" style="height: 221px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.2431)"><dc-import name="CloudApp-00-Prototype" start="session" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
+      </div>
+    </sc-if>
+    <sc-if value="{{web2}}" hint-placeholder-val="{{ false }}">
+      <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
+        <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/sessions/stripe-retry</div>
+        <div class="mkx-clip" style="height: 221px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.2431)"><dc-import name="CloudApp-00-Prototype" start="pushconsent" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
+      </div>
+    </sc-if>
+    <sc-if value="{{web3}}" hint-placeholder-val="{{ false }}">
+      <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
+        <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/sessions/stripe-retry</div>
+        <div class="mkx-clip" style="height: 221px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.2431)"><dc-import name="CloudApp-00-Prototype" start="answered" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
+      </div>
+    </sc-if>
+    <div class="mp-now"><b>Now:</b> {{storyNow}}</div>
+  </div>
+</section>
+
+<section class="mp-sec" id="harness">
+  <div class="mp-pad">
+    <span class="mp-kick rv rv-l"><b>V</b> · Orrery Harness</span>
+    <h2 class="mp-h2 rv">Shape every level, down to the loop.</h2>
+    <p class="mp-sub">The built-in harness is only the default assembly. Swap any part; yours runs first-class in the <code>orrery</code> CLI.</p>
+  </div>
+  <div class="mp-chips">
+    <sc-for list="{{levels}}" as="v" hint-placeholder-count="9">
+      <button type="button" class="{{v.cls}}" onClick="{{v.pick}}">{{v.name}}</button>
+    </sc-for>
+  </div>
+  <div class="mp-pad">
+    <div class="mp-level rv rv-s">
+      <div class="mp-level-hd">
+        <div><span class="mp-kick" style="letter-spacing: .12em">{{levelKick}}</span><h3>{{levelTitle}}</h3></div>
+      </div>
+      <p>{{levelText}}</p>
+      <pre>{{levelCode}}</pre>
+    </div>
+  </div>
+</section>
+
+<section class="mp-sec" id="how">
+  <div class="mp-pad">
+    <span class="mp-kick rv rv-l"><b>VI</b> · Get started</span>
+    <h2 class="mp-h2 rv">From install to your phone in four steps.</h2>
+    <div class="mp-steps rv">
+      <sc-for list="{{steps}}" as="s" hint-placeholder-count="4">
+        <div class="{{s.cls}}">
+          <button type="button" class="mp-step-hd" onClick="{{s.pick}}" aria-expanded="{{s.open}}">
+            <span class="mp-step-n">{{s.n}}</span><b>{{s.title}}</b>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>
+          </button>
+          <sc-if value="{{s.isOpen}}" hint-placeholder-val="{{ false }}">
+            <div class="mp-step-body">
+              <p>{{s.text}}</p>
+              <div class="mp-term">
+                <div class="mp-tls">
+                  <sc-for list="{{s.lines}}" as="l" hint-placeholder-count="4">
+                    <div class="{{l.cls}}" style="animation-delay: {{l.delay}}">{{l.t}}</div>
+                  </sc-for>
+                </div>
+                <span class="px" style="width: 34px; height: 34px"><img src="{{s.mascot}}" alt="" style="animation: px-run {{s.dur}} steps({{s.frames}}) infinite"></span>
+              </div>
+              <button type="button" class="{{stepCopyClass}}" onClick="{{copyStep}}">{{stepCopyLabel}}</button>
+            </div>
+          </sc-if>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+</section>
+
+
+
+<section class="mp-band" id="promise">
+  <div class="mp-pad">
+    <span class="mp-kick rv">What we promise</span>
+    <h2 class="mp-promise-h rv">Your code stays <span class="grad">yours</span></h2>
+    <p class="mp-sub">Plain promises from day one, each one backed by how Orrery is built.</p>
+    <div class="mp-proms">
+      <div class="mp-prom rv"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"></circle><path d="m11 12 9-9M16.5 6.5l3 3M14 9l2 2"></path></svg></span><div><b>Your keys, your bill</b><p>Tokens go straight to your provider, on your own keys. Never resold.</p></div></div>
+      <div class="mp-prom rv"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M9 7h8v8"></path></svg></span><div><b>Machines dial out only</b><p>No inbound ports. Each machine proves its key on every connect.</p></div></div>
+      <div class="mp-prom rv"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"></rect><path d="M4 10h16M10 14h4"></path></svg></span><div><b>Nothing kept in transit</b><p>Prompts, code and diffs are not stored on our servers.</p></div></div>
+      <div class="mp-prom rv"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"></path></svg></span><div><b>You pick the region</b><p>Each instance runs where you choose, close to you and your data.</p></div></div>
+      <div class="mp-prom rv"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m5.7 5.7 12.6 12.6"></path></svg></span><div><b>No training, no ads</b><p>We do not train models on your code, sell your data or show ads.</p></div></div>
+      <div class="mp-prom rv"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"></path><path d="m9 12 2 2 4-4"></path></svg></span><div><b>A person says yes</b><p>Anything outside your permission rules is asked before it runs.</p></div></div>
+    </div>
+    <div class="mp-linkrow">
+      <a href="#docs">Read the security model<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg></a>
+      <a href="#docs">See the plans<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg></a>
+      <a href="#top">Privacy policy<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 5l7 7-7 7"></path></svg></a>
+    </div>
+  </div>
+</section>
+
+<section class="mp-sec" id="pricing">
+  <div class="mp-pad">
+    <span class="mp-kick rv rv-l"><b>VII</b> · Pricing</span>
+    <h2 class="mp-h2 rv">Free on your machine. Every screen with Cloud.</h2>
+    <p class="mp-sub">The harness, the TUI and the desktop app are free. The web app, the phone and an always-on machine come with Orrery Cloud, prorated to the day.</p>
+    <div class="mp-launch rv"><b>Launch</b>Start at today's price and keep it for as long as you stay subscribed.</div>
+    <div class="mp-prices">
+      <div class="mp-price rv pop" style="--pc: #a855f7; --pcr: 168,85,247">
+        <span class="pop-tag"><svg width="11" height="11" viewBox="0 0 100 100" aria-hidden="true"><path d="{{rosette}}" fill="none" stroke="currentColor" stroke-width="9" stroke-linejoin="round"></path></svg>Most picked</span>
+        <div class="mp-price-hd"><span class="plan-orb" style="width: 46px; height: 46px"><svg class="plan-mark" width="34" height="34" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="mpm-medium"><stop offset="0" stop-color="#fff"></stop><stop offset=".5" stop-color="var(--pc)"></stop><stop offset="1" stop-color="var(--pc)" stop-opacity="0"></stop></radialGradient></defs><g class="plan-ros"><path d="{{rosette}}" fill="none" stroke="var(--pc)" stroke-width="5" stroke-linejoin="round"></path></g><circle cx="50" cy="50" r="13" fill="url(#mpm-medium)"></circle></svg></span><div style="flex: 1; min-width: 0"><h3>Medium</h3><div class="spec">4 vCPU · 8 GB · 80 GB</div></div><strong>€14.99<small> /mo</small></strong></div>
+        <a class="mp-btn plan-btn plan-btn--fill" href="https://cloud.orrery.kouji.dev/signup?plan=medium">Launch Medium</a>
+      </div>
+      <div class="mp-price rv" style="--pc: #ff5d9e; --pcr: 255,93,158">
+        <div class="mp-price-hd"><span class="plan-orb" style="width: 39px; height: 39px"><svg class="plan-mark" width="27" height="27" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="mpm-small"><stop offset="0" stop-color="#fff"></stop><stop offset=".5" stop-color="var(--pc)"></stop><stop offset="1" stop-color="var(--pc)" stop-opacity="0"></stop></radialGradient></defs><g class="plan-ros"><path d="{{rosette}}" fill="none" stroke="var(--pc)" stroke-width="5" stroke-linejoin="round"></path></g><circle cx="50" cy="50" r="13" fill="url(#mpm-small)"></circle></svg></span><div style="flex: 1; min-width: 0"><h3>Small</h3><div class="spec">2 vCPU · 4 GB · 40 GB</div></div><strong>€9.99<small> /mo</small></strong></div>
+        <a class="mp-btn plan-btn plan-btn--tint" href="https://cloud.orrery.kouji.dev/signup?plan=small">Launch Small</a>
+      </div>
+      <div class="mp-price rv" style="--pc: #6f93f2; --pcr: 111,147,242">
+        <div class="mp-price-hd"><span class="plan-orb" style="width: 53px; height: 53px"><svg class="plan-mark" width="41" height="41" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="mpm-large"><stop offset="0" stop-color="#fff"></stop><stop offset=".5" stop-color="var(--pc)"></stop><stop offset="1" stop-color="var(--pc)" stop-opacity="0"></stop></radialGradient></defs><g class="plan-ros"><path d="{{rosette}}" fill="none" stroke="var(--pc)" stroke-width="5" stroke-linejoin="round"></path></g><circle cx="50" cy="50" r="13" fill="url(#mpm-large)"></circle></svg></span><div style="flex: 1; min-width: 0"><h3>Large</h3><div class="spec">8 vCPU · 16 GB · 160 GB</div></div><strong>€25.49<small> /mo</small></strong></div>
+        <a class="mp-btn plan-btn plan-btn--tint" href="https://cloud.orrery.kouji.dev/signup?plan=large">Launch Large</a>
+      </div>
+      <div class="mp-price rv" style="--pc: #22d3ee; --pcr: 34,211,238">
+        <div class="mp-price-hd"><span class="plan-orb" style="width: 33px; height: 33px"><svg class="plan-mark" width="21" height="21" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="mpm-free"><stop offset="0" stop-color="#fff"></stop><stop offset=".5" stop-color="var(--pc)"></stop><stop offset="1" stop-color="var(--pc)" stop-opacity="0"></stop></radialGradient></defs><g class="plan-ros"><path d="{{rosette}}" fill="none" stroke="var(--pc)" stroke-width="5" stroke-linejoin="round"></path></g><circle cx="50" cy="50" r="13" fill="url(#mpm-free)"></circle></svg></span><div style="flex: 1; min-width: 0"><h3>Your machines</h3><div class="spec">harness · TUI · desktop app</div></div><strong>€0<small></small></strong></div>
+        <a class="mp-btn plan-btn plan-btn--ghost" href="#how">Install free</a>
+      </div>
+    </div>
+    <div class="mp-teams rv">
+      <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 20v-1.5a4 4 0 0 0-4-4H7a4 4 0 0 0-4 4V20M9.5 10.5a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5zM21 20v-1.5a4 4 0 0 0-3-3.85M15.5 4.15a3.25 3.25 0 0 1 0 6.2"></path></svg>Teams<span>coming soon</span></h3>
+      <p>Shared machines, roles, single sign-on, audit export and self-hosting. Join the list and help shape it.</p>
+      <sc-if value="{{tOpen}}" hint-placeholder-val="{{ true }}">
+        <div class="mp-form"><input type="email" class="{{tCls}}" placeholder="you@company.com" aria-label="Work email" value="{{temail}}" onInput="{{onTEmail}}"><button type="button" class="mp-btn mp-btn--ghost" onClick="{{submitTeams}}">Join the Teams list</button>
+          <sc-if value="{{tErr}}" hint-placeholder-val="{{ false }}"><div class="mp-form-err">Enter a work email, like you@company.com</div></sc-if>
+        </div>
+      </sc-if>
+      <sc-if value="{{tDone}}" hint-placeholder-val="{{ false }}"><div class="mp-form-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>You're on the list. We'll write when Teams opens.</div></sc-if>
+    </div>
+    <button type="button" class="{{cmpCls}}" onClick="{{toggleCmp}}" aria-expanded="{{cmpExp}}">{{cmpLabel}}<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button>
+    <sc-if value="{{cmpOpen}}" hint-placeholder-val="{{ false }}">
+      <div class="mp-cmp">
+        <table>
+          <thead><tr><th scope="col">Plan</th><th scope="col">Yours</th><th scope="col">Small</th><th scope="col" class="hl">Medium</th><th scope="col">Large</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Price</th><td>€0</td><td>€9.99 /mo</td><td class="hl">€14.99 /mo</td><td>€25.49 /mo</td></tr>
+            <tr><th scope="row">Machine</th><td>Your own</td><td>2 vCPU · 4 GB · 40 GB</td><td class="hl">4 vCPU · 8 GB · 80 GB</td><td>8 vCPU · 16 GB · 160 GB</td></tr>
+            <tr><th scope="row">Agents at once</th><td>Up to your machine</td><td>2</td><td class="hl">3</td><td>5</td></tr>
+            <tr><th scope="row">Always on</th><td>While it is on</td><td class="y">✓</td><td class="y hl">✓</td><td class="y">✓</td></tr>
+            <tr><th scope="row">Isolated sessions</th><td class="n">—</td><td class="y">✓</td><td class="y hl">✓</td><td class="y">✓</td></tr>
+            <tr><th scope="row">Region of your choice</th><td class="n">—</td><td class="y">✓</td><td class="y hl">✓</td><td class="y">✓</td></tr>
+            <tr><th scope="row">Harness, TUI and desktop app</th><td class="y">✓</td><td class="y">✓</td><td class="y hl">✓</td><td class="y">✓</td></tr>
+            <tr><th scope="row">Web app and phone, with push</th><td class="n">—</td><td class="y">✓</td><td class="y hl">✓</td><td class="y">✓</td></tr>
+            <tr><th scope="row">Every screen on one session</th><td class="n">—</td><td class="y">✓</td><td class="y hl">✓</td><td class="y">✓</td></tr>
+            <tr><th scope="row">Consent and audit log</th><td class="y">✓</td><td class="y">✓</td><td class="y hl">✓</td><td class="y">✓</td></tr>
+            <tr><th scope="row">Billing</th><td>Free</td><td>Prorated to the day</td><td class="hl">Prorated to the day</td><td>Prorated to the day</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="mp-cmp-hint">Swipe the table sideways →</div>
+    </sc-if>
+    <div class="mp-assure rv">
+      <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>Prorated to the day</span>
+      <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"></path></svg>Destroy an instance and billing stops</span>
+      <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"></rect><path d="M8 11V8a4 4 0 0 1 8 0v3"></path></svg>Tokens on your own keys, never resold</span>
+      <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h10"></path></svg>EUR, excl. VAT · <a href="#top" style="margin-left: 4px">Refund policy</a></span>
+    </div>
+  </div>
+</section>
+
+<section class="mp-sec" id="roadmap">
+  <div class="mp-pad">
+    <span class="mp-kick rv rv-l">Next in orbit</span>
+    <h2 class="mp-h2 rv">Where Orrery is going.</h2>
+    <p class="mp-sub">What ships today, what comes next, and what teams have asked for. Direction, not dates.</p>
+    <div class="mp-road">
+      <div class="mp-road-col rv" style="--rc: var(--sem-add)"><h3><i style="background: var(--sem-add)"></i>Now<small>v0.1</small></h3><ul><li>The harness and the TUI on Linux and Windows</li><li>The Orrery ADE desktop app</li><li>Orrery Cloud instances, in the region you pick</li><li>The web app and the phone, with push</li></ul></div>
+      <div class="mp-road-col rv" style="--rc: var(--accent)"><h3><i style="background: var(--accent)"></i>Next<small>in progress</small></h3><ul><li>macOS builds, signed and tested</li><li>More providers and flows, as extensions</li><li>End-to-end encryption through the relay (exploring)</li></ul></div>
+      <div class="mp-road-col rv later" style="--rc: var(--ink-4)"><h3><i style="background: var(--ink-4)"></i>Later<small>for teams</small></h3><ul><li>Shared machines and roles</li><li>Self-host the relay and Orrery Cloud</li><li>Single sign-on: SAML and OIDC</li><li>Audit log export</li><li>Spending limits per machine</li></ul></div>
+    </div>
+    <div class="mp-founder rv" id="founder">
+      <span class="mp-founder-av"><span class="px" style="width: 42px; height: 42px"><img src="landing-brand/mark-lg-idle.svg" alt="" style="animation: px-run 3s steps(24) infinite"></span></span>
+      <blockquote>“I built Orrery because my agents kept stopping where I wasn't. <span>Orrery is the harness I wanted: it runs on any machine, asks on every screen, and every level of it is mine to shape. It's early. Tell me what breaks, I read everything.</span>”</blockquote>
+      <cite><b>Kouji</b> · building Orrery near Paris</cite>
+    </div>
+  </div>
+</section>
+
+<section class="mp-sec" id="faq">
+  <div class="mp-pad">
+    <span class="mp-kick rv rv-l"><b>VIII</b> · FAQ</span>
+    <h2 class="mp-h2 rv">Questions, answered.</h2>
+    <div class="mp-faq">
+      <sc-for list="{{faqs}}" as="f" hint-placeholder-count="8">
+        <div class="{{f.cls}}">
+          <button type="button" onClick="{{f.toggle}}" aria-expanded="{{f.exp}}"><span>{{f.q}}</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
+          <sc-if value="{{f.open}}" hint-placeholder-val="{{ false }}"><p>{{f.a}}</p></sc-if>
+        </div>
+      </sc-for>
+    </div>
+  </div>
+</section>
+
+<section class="mp-sec" id="docs">
+  <div class="mp-pad">
+    <span class="mp-kick rv rv-l"><b>IX</b> · Documentation</span>
+    <h2 class="mp-h2 rv">Everything is written down.</h2>
+    <label class="mp-search rv">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path></svg>
+      <span class="sr-only">Search the docs</span>
+      <input type="text" placeholder="Search the docs" value="{{query}}" onInput="{{onQuery}}">
+    </label>
+    <div class="mp-docs rv">
+      <sc-for list="{{docs}}" as="d" hint-placeholder-count="8">
+        <a class="mp-doc" href="#docs"><div><b>{{d.title}}</b><span>{{d.text}}</span></div><small>{{d.kind}}</small></a>
+      </sc-for>
+      <sc-if value="{{noDocs}}" hint-placeholder-val="{{ false }}">
+        <div class="mp-empty"><span class="px" style="width: 34px; height: 34px"><img src="landing-brand/mark-sm-waiting.svg" alt="" style="animation: px-run 2s steps(16) infinite"></span>Nothing in orbit for “{{query}}”. Try “relay” or “config”.</div>
+      </sc-if>
+    </div>
+  </div>
+</section>
+
+<section class="mp-sec" id="start-now">
+  <div class="mp-pad">
+    <div class="mp-cta rv" style="margin-top: 0">
+      <span class="px" style="width: 58px; height: 58px"><img src="landing-brand/mark-lg-done.svg" alt="" style="animation: px-run 2.5s steps(30) infinite"></span>
+      <h2>Build once. Answer from <span class="grad">anywhere.</span></h2>
+      <p>Install free on your machine. Add Orrery Cloud for every screen.</p>
+      <div class="mp-ctas">
+        <a class="mp-btn mp-btn--fill" href="https://cloud.orrery.kouji.dev/signup?plan=small">Launch · from €9.99/mo</a>
+        <a class="mp-btn mp-btn--ghost" href="#how">Install free</a>
+      </div>
+      <div class="mp-upd" id="updates">
+        <small>Not ready yet? Get the release notes, about twice a month.</small>
+        <sc-if value="{{uOpen}}" hint-placeholder-val="{{ true }}">
+          <div class="mp-form"><input type="email" class="{{uCls}}" placeholder="you@company.com" aria-label="Email" value="{{email}}" onInput="{{onEmail}}"><button type="button" class="mp-btn mp-btn--ghost" onClick="{{submitUpd}}">Get updates</button>
+            <sc-if value="{{uErr}}" hint-placeholder-val="{{ false }}"><div class="mp-form-err">Enter an email address, like you@company.com</div></sc-if>
+          </div>
+        </sc-if>
+        <sc-if value="{{uDone}}" hint-placeholder-val="{{ false }}"><div class="mp-form-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>You're on the list. No spam, unsubscribe in one click.</div></sc-if>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer class="mp-foot">
+  <img src="landing-brand/px-wordmark-lg.svg" alt="Orrery" style="height: 22px; width: auto; image-rendering: pixelated">
+  <p>The agent harness that runs anywhere. Runs your AI coding agents on any machine, answered from any screen.</p>
+  <nav aria-label="Footer">
+    <div><b>Product</b><a href="#harness">Harness</a><a href="#screens">Desktop app</a><a href="#how-it-works">Orrery Cloud</a><a href="#pricing">Pricing</a></div>
+    <div><b>Learn</b><a href="#how">Get started</a><a href="#docs">Docs</a><a href="#faq">FAQ</a><a href="CloudLanding-03-Changelog.dc.html">Changelog</a></div>
+    <div><b>Company</b><a href="#founder">About</a><a href="#roadmap">Roadmap</a><a href="#promise">Security</a><a href="#updates">Release notes</a></div>
+    <div><b>Legal</b><a href="#top">Terms</a><a href="#top">Privacy</a><a href="#top">Refunds</a><a href="#top">Legal notice</a></div>
+  </nav>
+  <div class="mp-foot-bot"><span>© 2026 Orrery · Made near Paris</span><span>v0.1.0 · Linux · Windows · macOS early access</span></div>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":13921}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    var best = null;
+    try { var b = window.localStorage && window.localStorage.getItem('orrery.lp.best'); if (b) best = parseFloat(b); } catch (e) {}
+    this.state = { more: false, phase: 'working', by: null, ms: null, auto: false, deny: false, best: best, menu: false, os: 'unix', copied: false, step: 0, stepCopied: false, screen: 0, story: 0, level: 8, query: '', faq: 0, cmp: false, email: '', uState: 'open', temail: '', tState: 'open' };
+  }
+  componentDidMount() {
+    this.go('working');
+    this.storyTimer = setInterval(() => {
+      const n = this.state.story + 1;
+      if (n > 3) this.setState({ story: 0, screen: (this.state.screen + 1) % 3 });
+      else this.setState({ story: n });
+    }, 3500);
+  }
+  componentWillUnmount() { clearTimeout(this.t1); clearTimeout(this.t2); clearInterval(this.storyTimer); }
+  go(phase) {
+    clearTimeout(this.t1); clearTimeout(this.t2);
+    if (phase === 'working') {
+      this.setState({ phase: 'working', by: null, ms: null, deny: false });
+      this.t1 = setTimeout(() => this.go('asking'), 5200);
+    } else {
+      this.askedAt = Date.now();
+      this.setState({ phase: 'asking' });
+      this.t2 = setTimeout(() => this.answer(1, true, false), 6000);
+    }
+  }
+  answer(i, auto, deny) {
+    if (this.state.phase !== 'asking') return;
+    clearTimeout(this.t2);
+    const ms = (Date.now() - (this.askedAt || Date.now())) / 1000;
+    let best = this.state.best;
+    if (!auto && (best === null || ms < best)) {
+      best = ms;
+      try { window.localStorage && window.localStorage.setItem('orrery.lp.best', String(ms)); } catch (e) {}
+    }
+    this.setState({ phase: 'settled', by: i, ms: ms, auto: !!auto, deny: !!deny, best: best });
+    this.t1 = setTimeout(() => this.go('working'), 4200);
+  }
+  copy(text, key) {
+    try { navigator.clipboard && navigator.clipboard.writeText(text); } catch (e) {}
+    this.setState({ [key]: true });
+    clearTimeout(this['ct' + key]);
+    this['ct' + key] = setTimeout(() => this.setState({ [key]: false }), 1600);
+  }
+  renderVals() {
+    const s = this.state;
+    const ph = s.phase;
+    const names = ['Terminal', 'Desktop', 'Browser', 'this phone'];
+    const defs = [
+      { name: 'TUI', label: 'Terminal', x: 6, y: 8, icon: 'M4 6l5 5-5 5M12 18h8', path: 'M177 170 C 150 120, 110 80, 70 52', back: 'M70 52 C 110 80, 150 120, 177 170' },
+      { name: 'ADE', label: 'Desktop', x: 284, y: 8, icon: 'M3 5h18v11H3zM8 20h8M12 16v4', path: 'M177 170 C 204 120, 244 80, 284 52', back: 'M284 52 C 244 80, 204 120, 177 170' },
+      { name: 'Web', label: 'Browser', x: 6, y: 274, icon: 'M3 5h18v14H3zM3 9h18', path: 'M177 170 C 150 220, 110 262, 70 290', back: 'M70 290 C 110 262, 150 220, 177 170' },
+      { name: 'Phone', label: 'Phone', x: 284, y: 274, icon: 'M7 2.5h10v19H7zM11 18.5h2', path: 'M177 170 C 204 220, 244 262, 284 290', back: 'M284 290 C 244 262, 204 220, 177 170' }
+    ];
+    const devices = defs.map((d, i) => ({
+      name: d.name, label: ph === 'asking' ? 'Answer from the ' + d.label : d.label, x: d.x, y: d.y, icon: d.icon,
+      delay: (i * 0.14).toFixed(2) + 's',
+      cls: 'mp-dev' + (ph === 'asking' ? ' ask' : ph === 'settled' ? ' ok' + (s.by === i ? ' win' : '') : ''),
+      answer: () => this.answer(i, false, false)
+    }));
+    const shellC = ph === 'asking' ? '#c08a2e' : ph === 'settled' ? '#3f9d6a' : '#8b4fe8';
+    const machines = [{ label: 'laptop', delay: '0s' }, { label: 'server', delay: '-12s' }, { label: 'cloud · eu-1', delay: '-24s' }].map((m) => Object.assign(m, { shell: shellC }));
+    const packet = ph === 'asking' ? '#d9a441' : ph === 'settled' ? '#57c98a' : '#22d3ee';
+    const packetGlow = ph === 'asking' ? 'rgba(217,164,65,.6)' : ph === 'settled' ? 'rgba(87,201,138,.55)' : 'rgba(34,211,238,.55)';
+    const where = s.by === 4 ? 'here' : 'on the ' + (['terminal', 'desktop', 'browser', 'phone'][s.by] || 'desktop');
+    const settledText = s.deny ? 'you said no here · settled everywhere'
+      : s.auto ? 'allowed on your desktop · settled here too'
+      : 'you answered ' + where + ' · settled everywhere';
+
+    const unixCmd = 'curl -fsSL https://orrery.kouji.dev/install.sh | sh';
+    const winCmd = 'irm https://orrery.kouji.dev/install.ps1 | iex';
+    const cmd = s.os === 'win' ? winCmd : unixCmd;
+    const steps = [
+      { title: 'Install the harness', text: 'One script per OS. It checks the release sha256 before it writes anything.', copy: cmd, m: ['mark-sm-waiting', 16, '2s'],
+        lines: [['cmd', cmd], ['out', 'sha256 verified · installing'], ['ok', '✓ orrery is on your PATH']] },
+      { title: 'Bring a model', text: 'Any provider, as an extension. In the TUI with /providers, or in one line.', copy: 'orrery providers add ollama --model qwen3:4b --use', m: ['mark-sm-thinking', 30, '2.5s'],
+        lines: [['cmd', 'orrery providers add ollama --model qwen3:4b --use'], ['ok', '✓ ollama set up · in use']] },
+      { title: 'Run a session', text: 'Bare orrery opens the TUI. orrery run -p is the same harness for scripts and CI.', copy: 'orrery run -p "add retries to the stripe webhook"', m: ['mark-sm-executing', 12, '1s'],
+        lines: [['cmd', 'orrery run -p "add retries to the stripe webhook"'], ['out', '● Update retry.ts  +34 −6'], ['ok', '✓ done · 9 tools · 41.2k tok']] },
+      { title: 'Join machines and screens', text: 'With Orrery Cloud, each machine dials out to your account. Pair the browser or this phone once.', copy: 'orrery node join https://cloud.orrery.kouji.dev', m: ['mark-sm-done', 30, '2.5s'],
+        lines: [['cmd', 'orrery node join https://cloud.orrery.kouji.dev'], ['out', 'enter WXDF-KQ7M to approve'], ['ok', '✓ approved · "laptop"'], ['cmd', 'orrery node up --install']] }
+    ];
+    const levels = [
+      { name: 'Providers', title: 'Any model, on its native wire', text: 'One extension per vendor, each with its own setup steps.', code: '[providers.local]\nkind = "openai-compat"\nmodel = "qwen3:4b"' },
+      { name: 'Tools', title: 'Which tools exist, and who sees them', text: 'Alias tools, hide them per agent, ship your own.', code: '[tools]\nvisible = ["read", "edit", "shell"]' },
+      { name: 'Context', title: 'What the model sees', text: 'Interceptors at context.build decide what goes in.', code: '[context]\ninterceptors = ["repo-map"]' },
+      { name: 'Memory', title: 'Swap the memory provider', text: 'File-backed by default; replace it and choose how a session compacts.', code: '[memory]\nprovider = "memory-file"' },
+      { name: 'Permissions', title: 'The boundary every harness sits behind', text: 'Grants, consent mode and scope, under a managed clamp.', code: '[permissions]\nconsent = "ask"' },
+      { name: 'Commands', title: 'Your own slash commands', text: 'Contributed by a harness or an extension, in every client.', code: '[[commands]]\nname = "ship"' },
+      { name: 'UI', title: 'Declare the whole UI', text: 'One node tree; every client draws it, cell for cell.', code: '[ui]\ndefault = "ratatui"' },
+      { name: 'Orchestration', title: 'Sub-agents, steps, joins', text: 'An extension on core’s run and agent APIs.', code: '[orchestration]\nextension = "subagents"' },
+      { name: 'The loop itself', title: 'Plan, act, verify, or anything else', text: 'The loop driver is an extension. One harness may plan, act and verify; another may never call a tool.', code: '[harness]\nflow = "plan-act-verify"' }
+    ];
+    const lv = levels[s.level];
+    const allDocs = [
+      { kind: 'Start', title: 'Getting started', text: 'Install, pick a provider, run your first session.', path: 'running-locally' },
+      { kind: 'Concepts', title: 'Vision & invariants', text: 'Every level you can change, and what never moves.', path: 'vision' },
+      { kind: 'Reference', title: 'Configuration', text: 'Every key in config.toml and how secrets are written.', path: 'config' },
+      { kind: 'Build', title: 'Extensions', text: 'Tools, commands, providers and clients, in any language.', path: 'extensions' },
+      { kind: 'Build', title: 'Clients & the UI contract', text: 'Write a client that draws every Tier 1 element.', path: 'clients' },
+      { kind: 'Platform', title: 'Node, relay & Cloud', text: 'How machines join and what the relay carries.', path: 'architecture' },
+      { kind: 'Operate', title: 'Self-hosting', text: 'Teams plan: the relay and Orrery Cloud on your own host.', path: 'self-host' },
+      { kind: 'Trust', title: 'Security model', text: 'Nodes dial out, sealed keys, a container per session.', path: 'security' }
+    ];
+    const q = (s.query || '').toLowerCase().trim();
+    const docs = q ? allDocs.filter((d) => (d.title + ' ' + d.text + ' ' + d.kind + ' ' + d.path).toLowerCase().indexOf(q) >= 0) : allDocs;
+    const k = Math.min(s.story, 3);
+    const nowP = ['A push reaches your phone. No content in it.', 'Open it: the exact command, and your answer.', 'Allowed here. The desktop and the browser settle.', 'Back to the chat, on the same session.'];
+    const nowW = ['Your machines in one list: laptop, server, cloud instance.', 'The session on the cloud instance needs you.', 'Tests pass. It asks to push and open a pull request.', 'Answered. Every screen settles at once.'];
+    const screensDef = [
+      { title: 'Phone', icon: 'M7 2.5h10v19H7zM11 18.5h2' },
+      { title: 'Desktop', icon: 'M3 5h18v11H3zM8 20h8M12 16v4' },
+      { title: 'Browser', icon: 'M3 5h18v14H3zM3 9h18' }
+    ];
+    const faqList = [
+      { q: 'Where does my code go?', a: 'It stays on the machine that runs the session. The relay carries the live stream to your screens and stores none of it: prompts, model output, file contents and diffs are not stored on our servers.' },
+      { q: 'Which models can I use?', a: 'Claude, OpenAI, Gemini and Grok, plus anything with an OpenAI-compatible endpoint: Ollama, vLLM, OpenRouter, Groq, LM Studio and more. You bring the keys.' },
+      { q: 'What is free, and what needs a plan?', a: 'The harness, the TUI and the desktop app are free on your own machine. Reaching your sessions from the browser or your phone, answering from every screen and a machine that stays on come with an Orrery Cloud plan.' },
+      { q: 'Can I self-host Orrery?', a: 'Self-hosting the relay and Orrery Cloud comes with the Teams plan, which opens soon. Join the Teams list in Pricing to hear first.' },
+      { q: 'What happens when my laptop sleeps?', a: 'A session waits until the machine it runs on wakes. Start long work on a server or a cloud instance and it keeps going.' },
+      { q: 'Who answers when several screens ask?', a: 'Whoever answers first. Every attached screen shows the question, the first answer settles it, and the others update at once.' },
+      { q: 'How does billing work?', a: 'Monthly, in euros, prorated to the day. Destroying an instance stops billing; powering it off does not.' },
+      { q: 'Which systems does it run on?', a: 'Linux and Windows today, macOS on Apple silicon in early access. The web app installs on your phone.' }
+    ];
+    const okMail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test((v || '').trim());
+    return {
+      rosette: 'M85.0 50.0 L84.8 48.7 L84.1 47.4 L83.0 46.3 L81.4 45.4 L79.6 44.7 L77.4 44.4 L74.9 44.4 L72.3 44.8 L69.6 45.7 L66.9 46.9 L64.3 48.5 L61.7 50.4 L59.4 52.7 L57.3 55.3 L55.5 58.1 L54.0 61.0 L53.0 64.0 L52.3 67.1 L51.9 70.0 L52.0 72.8 L52.4 75.4 L53.1 77.8 L54.1 79.7 L55.3 81.3 L56.7 82.5 L58.1 83.2 L59.5 83.5 L60.8 83.3 L62.0 82.7 L63.0 81.6 L63.7 80.2 L64.1 78.5 L64.1 76.5 L63.8 74.3 L63.0 72.0 L61.8 69.7 L60.2 67.3 L58.2 65.1 L55.9 63.1 L53.2 61.3 L50.3 59.8 L47.2 58.6 L44.0 57.7 L40.8 57.2 L37.6 57.1 L34.5 57.4 L31.6 58.0 L28.9 59.0 L26.6 60.2 L24.6 61.6 L23.0 63.1 L21.8 64.7 L21.2 66.4 L20.9 67.9 L21.1 69.4 L21.7 70.6 L22.7 71.5 L24.0 72.1 L25.5 72.4 L27.3 72.2 L29.2 71.6 L31.1 70.6 L33.1 69.2 L35.0 67.3 L36.7 65.1 L38.1 62.5 L39.4 59.6 L40.3 56.5 L40.8 53.3 L41.0 50.0 L40.8 46.7 L40.3 43.5 L39.4 40.4 L38.1 37.5 L36.7 34.9 L35.0 32.7 L33.1 30.8 L31.1 29.4 L29.2 28.4 L27.3 27.8 L25.5 27.6 L24.0 27.9 L22.7 28.5 L21.7 29.4 L21.1 30.6 L20.9 32.1 L21.2 33.6 L21.8 35.3 L23.0 36.9 L24.6 38.4 L26.6 39.8 L28.9 41.0 L31.6 42.0 L34.5 42.6 L37.6 42.9 L40.8 42.8 L44.0 42.3 L47.2 41.4 L50.3 40.2 L53.2 38.7 L55.9 36.9 L58.2 34.9 L60.2 32.7 L61.8 30.3 L63.0 28.0 L63.8 25.7 L64.1 23.5 L64.1 21.5 L63.7 19.8 L63.0 18.4 L62.0 17.3 L60.8 16.7 L59.5 16.5 L58.1 16.8 L56.7 17.5 L55.3 18.7 L54.1 20.3 L53.1 22.2 L52.4 24.6 L52.0 27.2 L51.9 30.0 L52.3 32.9 L53.0 36.0 L54.0 39.0 L55.5 41.9 L57.3 44.7 L59.4 47.3 L61.7 49.6 L64.3 51.5 L66.9 53.1 L69.6 54.3 L72.3 55.2 L74.9 55.6 L77.4 55.6 L79.6 55.3 L81.4 54.6 L83.0 53.7 L84.1 52.6 L84.8 51.3 Z',
+      menuOpen: s.menu, menuClosed: !s.menu, menuExpanded: s.menu ? 'true' : 'false', menuLabel: s.menu ? 'Close the menu' : 'Open the menu',
+      toggleMenu: () => this.setState({ menu: !this.state.menu }),
+      closeMenu: () => this.setState({ menu: false }),
+      sceneClass: 'mp-scene st-' + (ph === 'asking' ? 'ask' : ph === 'settled' ? 'ok' : 'work'),
+      p0: defs[0].path, p1: defs[1].path, p2: defs[2].path, p3: defs[3].path,
+      wire: ph === 'asking' ? 'rgba(217,164,65,.55)' : ph === 'settled' ? 'rgba(87,201,138,.5)' : 'var(--hair-2)',
+      packet: packet, packetGlow: packetGlow,
+      machines: machines, devices: devices,
+      backPath: (s.by !== null && s.by < 4) ? defs[s.by].back : defs[3].back,
+      working: ph === 'working', asking: ph === 'asking', settled: ph === 'settled',
+      askCls: 'mp-ask' + (ph === 'asking' ? ' ask' : ph === 'settled' ? ' ok' : ''),
+      askDot: ph === 'asking' ? 'var(--sem-attn)' : ph === 'settled' ? 'var(--sem-add)' : 'var(--sem-live)',
+      askHead: ph === 'asking' ? 'needs you · asked on every screen' : ph === 'settled' ? 'settled · first answer wins' : 'stripe-retry · cloud · eu-1',
+      askBest: s.best !== null ? 'best ' + s.best.toFixed(2) + 's' : '',
+      settledText: settledText,
+      settledTime: (ph === 'settled' && !s.auto && s.ms !== null) ? s.ms.toFixed(2) + 's' : '',
+      allow: () => this.answer(4, false, false),
+      deny: () => this.answer(4, false, true),
+      isUnix: s.os === 'unix', isWin: s.os === 'win',
+      osUnixClass: 'os' + (s.os === 'unix' ? ' on' : ''), osWinClass: 'os' + (s.os === 'win' ? ' on' : ''),
+      pickUnix: () => this.setState({ os: 'unix', copied: false }), pickWin: () => this.setState({ os: 'win', copied: false }),
+      copyLabel: s.copied ? 'copied ✓' : 'copy the command', copyClass: 'mp-copy' + (s.copied ? ' ok' : ''),
+      copyInstall: () => this.copy(cmd, 'copied'),
+      steps: steps.map((x, i) => ({
+        n: i + 1, title: x.title, text: x.text, isOpen: i === s.step, open: i === s.step ? 'true' : 'false',
+        cls: 'mp-step' + (i === s.step ? ' on' : ''),
+        mascot: 'landing-brand/' + x.m[0] + '.svg', frames: x.m[1], dur: x.m[2],
+        lines: x.lines.map((l, j) => ({ cls: 'mp-tl ' + l[0], t: l[1], delay: (j * 0.14).toFixed(2) + 's' })),
+        pick: () => this.setState({ step: this.state.step === i ? -1 : i, stepCopied: false })
+      })),
+      stepCopyLabel: s.stepCopied ? 'copied ✓' : 'copy the command',
+      stepCopyClass: 'mp-step-copy' + (s.stepCopied ? ' ok' : ''),
+      copyStep: () => { const st = steps[this.state.step]; if (st) this.copy(st.copy, 'stepCopied'); },
+      levels: levels.map((v, i) => ({ name: v.name, cls: 'mp-chip' + (i === 8 ? ' loop' : '') + (i === s.level ? ' on' : ''), pick: () => this.setState({ level: i }) })),
+      levelKick: 'Level · ' + lv.name.toLowerCase(), levelTitle: lv.title, levelText: lv.text, levelCode: lv.code,
+      screens: screensDef.map((x, i) => ({ title: x.title, icon: x.icon, sel: i === s.screen ? 'true' : 'false', cls: i === s.screen ? 'on' : '', pick: () => this.setState({ screen: i, story: 0 }) })),
+      showDesk: s.screen === 1,
+      ph0: s.screen === 0 && k === 0, ph1: s.screen === 0 && k === 1, ph2: s.screen === 0 && k === 2, ph3: s.screen === 0 && k === 3,
+      web0: s.screen === 2 && k === 0, web1: s.screen === 2 && k === 1, web2: s.screen === 2 && k === 2, web3: s.screen === 2 && k === 3,
+      storyNow: s.screen === 0 ? nowP[k] : s.screen === 2 ? nowW[k] : 'The ADE plays the session live, with plan, changes and context.',
+      moreOpen: s.more, moreExpanded: s.more ? 'true' : 'false',
+      toggleMore: () => this.setState({ more: !this.state.more }),
+      query: s.query,
+      onQuery: (e) => this.setState({ query: e && e.target ? e.target.value : '' }),
+      docs: docs, noDocs: docs.length === 0,
+      faqs: faqList.map((f, i) => ({ q: f.q, a: f.a, open: s.faq === i, exp: s.faq === i ? 'true' : 'false', cls: 'mp-q' + (s.faq === i ? ' open' : ''), toggle: () => this.setState({ faq: this.state.faq === i ? -1 : i }) })),
+      cmpOpen: s.cmp, cmpExp: s.cmp ? 'true' : 'false', cmpCls: 'mp-cmp-tog' + (s.cmp ? ' open' : ''), cmpLabel: s.cmp ? 'Hide the comparison' : 'Compare every plan',
+      toggleCmp: () => this.setState({ cmp: !this.state.cmp }),
+      email: s.email, onEmail: (e) => this.setState({ email: e && e.target ? e.target.value : '', uState: 'open' }),
+      uOpen: s.uState !== 'done', uDone: s.uState === 'done', uErr: s.uState === 'err', uCls: s.uState === 'err' ? 'bad' : '',
+      submitUpd: () => this.setState({ uState: okMail(this.state.email) ? 'done' : 'err' }),
+      temail: s.temail, onTEmail: (e) => this.setState({ temail: e && e.target ? e.target.value : '', tState: 'open' }),
+      tOpen: s.tState !== 'done', tDone: s.tState === 'done', tErr: s.tState === 'err', tCls: s.tState === 'err' ? 'bad' : '',
+      submitTeams: () => this.setState({ tState: okMail(this.state.temail) ? 'done' : 'err' })
+    };
+  }
+}
+</script>
+</body>
+</html>

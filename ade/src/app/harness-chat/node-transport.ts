@@ -26,6 +26,8 @@ export class NodeIpcTransport implements Transport {
   readonly kind = "node-ipc";
   private hub = new FrameHub();
   private stream: number | null = null;
+  /** The node's connection for the open stream (harness decision 0058): every request goes as it. */
+  private conn: number | null = null;
   private generation = 0;
 
   constructor(
@@ -47,7 +49,7 @@ export class NodeIpcTransport implements Transport {
       params.set("client", hello.client);
       params.set("draws", (hello.draws ?? []).join(","));
     }
-    this.stream = await this.backend.events(this.base, this.token, params.toString(), (m) => {
+    const opened = await this.backend.events(this.base, this.token, params.toString(), (m) => {
       if (generation !== this.generation) return;
       if (m.t === "frame") {
         try {
@@ -59,7 +61,9 @@ export class NodeIpcTransport implements Transport {
         hub.end(m.error ? new Error(m.error) : undefined);
       }
     });
-    return { format: "json", protocol: AGUI_PROTOCOL_VERSION };
+    this.stream = opened.id;
+    this.conn = opened.conn;
+    return { format: "json", protocol: AGUI_PROTOCOL_VERSION, ...(opened.conn !== null ? { conn: opened.conn } : {}) };
   }
 
   subscribe(onFrame: FrameListener, onClose?: CloseListener): Unsubscribe {
@@ -67,7 +71,7 @@ export class NodeIpcTransport implements Transport {
   }
 
   send(request: Request): Promise<unknown> {
-    return this.backend.control(this.base, this.token, request);
+    return this.backend.control(this.base, this.token, request, this.conn);
   }
 
   async close(): Promise<void> {
@@ -79,6 +83,7 @@ export class NodeIpcTransport implements Transport {
   private async stop(): Promise<void> {
     const id = this.stream;
     this.stream = null;
+    this.conn = null;
     if (id !== null) await this.backend.closeEvents(id).catch(() => undefined);
   }
 }

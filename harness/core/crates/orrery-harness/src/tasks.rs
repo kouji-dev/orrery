@@ -96,9 +96,9 @@ impl Launcher for PolicyLauncher {
             spawn = spawn.in_dir(cwd);
         }
         if let Some(dir) = request.log.parent() {
-            tokio::fs::create_dir_all(dir)
-                .await
-                .map_err(|e| format!("could not create the log directory {}: {e}", dir.display()))?;
+            tokio::fs::create_dir_all(dir).await.map_err(|e| {
+                format!("could not create the log directory {}: {e}", dir.display())
+            })?;
         }
         let file = tokio::fs::File::create(&request.log)
             .await

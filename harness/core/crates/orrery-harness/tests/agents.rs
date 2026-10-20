@@ -89,7 +89,10 @@ async fn idle(agents: &Agents, id: &str) {
         agents.get(id).map(|a| a.status),
         Some(AgentStatus::Idle | AgentStatus::Stopped { .. })
     ) {
-        assert!(started.elapsed() < Duration::from_secs(10), "{id} never went idle");
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{id} never went idle"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -108,7 +111,11 @@ async fn a_child_runs_on_its_own_and_its_report_reaches_main() {
     let (inbox, cancel) = (t.inbox.clone(), t.cancel.clone());
     let main = tokio::spawn(async move { kernel.run(lease, first, inbox, cancel).await });
 
-    let id = t.agents.spawn(MAIN, spec("count the crates")).await.expect("spawned");
+    let id = t
+        .agents
+        .spawn(MAIN, spec("count the crates"))
+        .await
+        .expect("spawned");
     assert_eq!(id, "sub-1");
     drop(hold);
     let stop = tokio::time::timeout(Duration::from_secs(10), main)
@@ -123,24 +130,36 @@ async fn a_child_runs_on_its_own_and_its_report_reaches_main() {
     // Main's next run: the report, if it was not read already, is its queued input.
     let inbox = Arc::new(Inbox::new());
     let cancel = CancellationToken::new();
-    t.agents.begin_run(t.rig.session, t.rig.scope(), inbox.clone(), cancel.clone());
+    t.agents
+        .begin_run(t.rig.session, t.rig.scope(), inbox.clone(), cancel.clone());
     let lease = t.rig.lease().await;
     let next = TurnInput::new(t.rig.session, UserInput::text("go on"), t.rig.scope());
-    let stop = tokio::time::timeout(Duration::from_secs(10), t.kernel.run(lease, next, inbox.clone(), cancel))
-        .await
-        .expect("the next run ends")
-        .unwrap();
+    let stop = tokio::time::timeout(
+        Duration::from_secs(10),
+        t.kernel.run(lease, next, inbox.clone(), cancel),
+    )
+    .await
+    .expect("the next run ends")
+    .unwrap();
     assert!(matches!(stop, RunStop::Completed { .. }), "{stop:?}");
     let child = orrery_agents::branch_of(&t.agents, &id).unwrap();
     let info = t.agents.get(&id).unwrap();
     t.agents.end_main_run(&inbox);
-    assert!(!t.agents.in_run(), "nothing works and nothing is on its way: the tree ended");
+    assert!(
+        !t.agents.in_run(),
+        "nothing works and nothing is on its way: the tree ended"
+    );
 
     let main_text = t.rig.materialised().await;
-    assert!(main_text.contains("[sub-1 finished · completed]"), "{main_text}");
+    assert!(
+        main_text.contains("[sub-1 finished · completed]"),
+        "{main_text}"
+    );
     let rows = t.rig.sqlite.reader().turns_on(child).await.unwrap();
     assert!(
-        rows.iter().any(|r| matches!(&r.kind, TurnKind::User { input } if input.text == "count the crates")),
+        rows.iter().any(
+            |r| matches!(&r.kind, TurnKind::User { input } if input.text == "count the crates")
+        ),
         "the task is the first row of the child's own branch"
     );
     assert_eq!(info.parent.as_deref(), Some(MAIN));
@@ -213,7 +232,10 @@ async fn availability_and_locks_decide_how_a_message_lands() {
     idle(&t.agents, &b).await;
 
     t.agents.set_availability(&b, Availability::Focused);
-    let d = t.agents.send(&a, &b, "look at auth.rs", MessageMode::Steer).unwrap();
+    let d = t
+        .agents
+        .send(&a, &b, "look at auth.rs", MessageMode::Steer)
+        .unwrap();
     assert_eq!(d.mode, MessageMode::Queue, "focused: the steer is queued");
     assert!(!d.as_asked);
 
@@ -222,14 +244,25 @@ async fn availability_and_locks_decide_how_a_message_lands() {
         Err(MessageError::Rejected(why)) => assert!(why.contains("closed"), "{why}"),
         other => panic!("a sibling cannot reach a closed agent: {other:?}"),
     }
-    assert!(t.agents.send(MAIN, &b, "parent speaking", MessageMode::Queue).is_ok());
-    assert!(t.agents.send("person", &b, "person speaking", MessageMode::Queue).is_ok());
+    assert!(
+        t.agents
+            .send(MAIN, &b, "parent speaking", MessageMode::Queue)
+            .is_ok()
+    );
+    assert!(
+        t.agents
+            .send("person", &b, "person speaking", MessageMode::Queue)
+            .is_ok()
+    );
 
     t.agents.set_availability(&b, Availability::Focused);
     let lock = t.agents.try_lock(&a, &b).expect("free");
     let d = t.agents.send(&a, &b, "now", MessageMode::Steer).unwrap();
     assert!(d.as_asked, "the lock holder steers a focused agent");
-    assert_eq!(t.agents.get(&b).unwrap().locked_by.as_deref(), Some(a.as_str()));
+    assert_eq!(
+        t.agents.get(&b).unwrap().locked_by.as_deref(),
+        Some(a.as_str())
+    );
     drop(lock);
     assert_eq!(t.agents.get(&b).unwrap().locked_by, None);
 }
@@ -244,12 +277,16 @@ async fn a_lock_is_handed_on_in_order() {
     let first = t.agents.lock(MAIN, &a, None).await.unwrap();
     let agents = t.agents.clone();
     let (bb, aa) = (b.clone(), a.clone());
-    let waiter = tokio::spawn(async move { agents.lock(&bb, &aa, Some(Duration::from_secs(5))).await });
+    let waiter =
+        tokio::spawn(async move { agents.lock(&bb, &aa, Some(Duration::from_secs(5))).await });
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(t.agents.get(&a).unwrap().locked_by.as_deref(), Some(MAIN));
     drop(first);
     let second = waiter.await.unwrap().expect("handed on");
-    assert_eq!(t.agents.get(&a).unwrap().locked_by.as_deref(), Some(b.as_str()));
+    assert_eq!(
+        t.agents.get(&a).unwrap().locked_by.as_deref(),
+        Some(b.as_str())
+    );
     drop(second);
 }
 
@@ -266,7 +303,14 @@ async fn a_cycle_of_asks_is_a_deadlock_both_sides_hear_about() {
     let agents = t.agents.clone();
     let (aa, bb) = (a.clone(), b.clone());
     let first = tokio::spawn(async move {
-        agents.ask(&aa, &bb, "what do you touch?", Some(Duration::from_secs(10))).await
+        agents
+            .ask(
+                &aa,
+                &bb,
+                "what do you touch?",
+                Some(Duration::from_secs(10)),
+            )
+            .await
     });
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(matches!(
@@ -302,7 +346,10 @@ async fn an_ask_is_answered_by_a_reply() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert_eq!(t.agents.reply(&a, 1, "src/auth.rs").unwrap(), MAIN);
     let answer = asked.await.unwrap().unwrap();
-    assert!(answer.contains("src/auth.rs") && answer.contains(&a), "{answer}");
+    assert!(
+        answer.contains("src/auth.rs") && answer.contains(&a),
+        "{answer}"
+    );
 }
 
 /// A router is the user's delegation algorithm: here, siblings go through the
@@ -314,7 +361,10 @@ async fn a_router_redirects_a_sibling_message_to_the_parent() {
     t.agents.set_router(Arc::new(SiblingsViaParent));
     let a = t.agents.spawn(MAIN, spec("a")).await.unwrap();
     let b = t.agents.spawn(MAIN, spec("b")).await.unwrap();
-    let d = t.agents.send(&a, &b, "your part overlaps mine", MessageMode::Queue).unwrap();
+    let d = t
+        .agents
+        .send(&a, &b, "your part overlaps mine", MessageMode::Queue)
+        .unwrap();
     assert_eq!(d.to, MAIN);
 }
 
@@ -350,7 +400,10 @@ async fn cancelling_a_parent_cancels_its_children() {
         t.agents.get(&a).map(|i| i.status),
         Some(AgentStatus::Stopped { .. })
     ) {
-        assert!(started.elapsed() < Duration::from_secs(5), "the child outlived its parent");
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "the child outlived its parent"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -380,7 +433,10 @@ async fn the_internal_tools_are_offered_only_where_they_apply() {
         ..t.rig.scope()
     };
     let child = names(&child_scope);
-    assert!(child.contains(&"report".to_owned()) && child.contains(&"agent_done".to_owned()), "{child:?}");
+    assert!(
+        child.contains(&"report".to_owned()) && child.contains(&"agent_done".to_owned()),
+        "{child:?}"
+    );
     let r = ToolRef {
         ext: ExtId::new("agent").unwrap(),
         name: "report".into(),
@@ -400,17 +456,27 @@ fn call_ctx(agent: &str, t: &Tree) -> orrery_tools::CallCtx {
     )
 }
 
-async fn tool(t: &Tree, agent: &str, name: &str, input: serde_json::Value) -> orrery_proto::Outcome {
+async fn tool(
+    t: &Tree,
+    agent: &str,
+    name: &str,
+    input: serde_json::Value,
+) -> orrery_proto::Outcome {
     let r = ToolRef {
         ext: ExtId::new("agent").unwrap(),
         name: name.to_owned(),
     };
-    t.registry.dispatch(&r, input, call_ctx(agent, t)).await.unwrap()
+    t.registry
+        .dispatch(&r, input, call_ctx(agent, t))
+        .await
+        .unwrap()
 }
 
 fn said(o: &orrery_proto::Outcome) -> String {
     match o {
-        orrery_proto::Outcome::Ok { value, .. } => value.clone().map(|v| v.to_string()).unwrap_or_default(),
+        orrery_proto::Outcome::Ok { value, .. } => {
+            value.clone().map(|v| v.to_string()).unwrap_or_default()
+        }
         other => format!("{other:?}"),
     }
 }
@@ -429,39 +495,116 @@ async fn each_internal_tool_does_what_it_says() {
     let listed = tool(&t, &a, "list_agents", serde_json::json!({})).await;
     assert!(said(&listed).contains(&b), "{}", said(&listed));
 
-    let o = tool(&t, &a, "send_message", serde_json::json!({ "to": b, "message": "hi", "mode": "queue" })).await;
+    let o = tool(
+        &t,
+        &a,
+        "send_message",
+        serde_json::json!({ "to": b, "message": "hi", "mode": "queue" }),
+    )
+    .await;
     assert!(said(&o).contains("delivered"), "{}", said(&o));
-    let o = tool(&t, &a, "send_message", serde_json::json!({ "to": b, "message": "hi", "mode": "shout" })).await;
-    assert!(format!("{o:?}").contains("steer") && format!("{o:?}").contains("inject"), "a bad mode names the choices: {o:?}");
-    let o = tool(&t, &a, "send_message", serde_json::json!({ "message": "hi" })).await;
-    assert!(format!("{o:?}").contains("to"), "a missing field is named: {o:?}");
+    let o = tool(
+        &t,
+        &a,
+        "send_message",
+        serde_json::json!({ "to": b, "message": "hi", "mode": "shout" }),
+    )
+    .await;
+    assert!(
+        format!("{o:?}").contains("steer") && format!("{o:?}").contains("inject"),
+        "a bad mode names the choices: {o:?}"
+    );
+    let o = tool(
+        &t,
+        &a,
+        "send_message",
+        serde_json::json!({ "message": "hi" }),
+    )
+    .await;
+    assert!(
+        format!("{o:?}").contains("to"),
+        "a missing field is named: {o:?}"
+    );
 
-    let o = tool(&t, &a, "report", serde_json::json!({ "message": "half done" })).await;
+    let o = tool(
+        &t,
+        &a,
+        "report",
+        serde_json::json!({ "message": "half done" }),
+    )
+    .await;
     assert!(said(&o).contains(MAIN), "{}", said(&o));
     let o = tool(&t, MAIN, "report", serde_json::json!({ "message": "?" })).await;
     assert!(format!("{o:?}").contains("no creator"), "{o:?}");
 
-    let o = tool(&t, &b, "set_availability", serde_json::json!({ "availability": "focused" })).await;
+    let o = tool(
+        &t,
+        &b,
+        "set_availability",
+        serde_json::json!({ "availability": "focused" }),
+    )
+    .await;
     assert_eq!(said(&o), "\"ok\"");
-    assert_eq!(t.agents.get(&b).unwrap().availability, Availability::Focused);
+    assert_eq!(
+        t.agents.get(&b).unwrap().availability,
+        Availability::Focused
+    );
 
     let o = tool(&t, &a, "claim", serde_json::json!({ "resource": "file:x" })).await;
     assert!(said(&o).contains("yours"));
     let o = tool(&t, &b, "claim", serde_json::json!({ "resource": "file:x" })).await;
-    assert!(format!("{o:?}").contains(&format!("claimed by {a}")), "{o:?}");
-    let o = tool(&t, &a, "release", serde_json::json!({ "resource": "file:x" })).await;
+    assert!(
+        format!("{o:?}").contains(&format!("claimed by {a}")),
+        "{o:?}"
+    );
+    let o = tool(
+        &t,
+        &a,
+        "release",
+        serde_json::json!({ "resource": "file:x" }),
+    )
+    .await;
     assert!(said(&o).contains("released"));
 
-    let o = tool(&t, &a, "escalate", serde_json::json!({ "question": "which db?" })).await;
-    assert!(said(&o).contains(MAIN), "escalate goes to the main agent: {}", said(&o));
+    let o = tool(
+        &t,
+        &a,
+        "escalate",
+        serde_json::json!({ "question": "which db?" }),
+    )
+    .await;
+    assert!(
+        said(&o).contains(MAIN),
+        "escalate goes to the main agent: {}",
+        said(&o)
+    );
 
-    let o = tool(&t, &a, "wait_for", serde_json::json!({ "agents": [b], "timeout_s": 5 })).await;
-    assert!(said(&o).contains(r#""outcome":"report""#), "one outcome per agent (decision 0030): {}", said(&o));
+    let o = tool(
+        &t,
+        &a,
+        "wait_for",
+        serde_json::json!({ "agents": [b], "timeout_s": 5 }),
+    )
+    .await;
+    assert!(
+        said(&o).contains(r#""outcome":"report""#),
+        "one outcome per agent (decision 0030): {}",
+        said(&o)
+    );
 
     let o = tool(&t, &a, "agent_inspect", serde_json::json!({ "id": b })).await;
     assert!(said(&o).contains(r#""state":"idle""#), "{}", said(&o));
-    let o = tool(&t, &a, "agent_inspect", serde_json::json!({ "id": "nobody" })).await;
-    assert!(format!("{o:?}").contains("there are"), "names the agents there are: {o:?}");
+    let o = tool(
+        &t,
+        &a,
+        "agent_inspect",
+        serde_json::json!({ "id": "nobody" }),
+    )
+    .await;
+    assert!(
+        format!("{o:?}").contains("there are"),
+        "names the agents there are: {o:?}"
+    );
 
     // ask / reply: the asker is suspended until the answer arrives.
     let asking = {
@@ -471,18 +614,34 @@ async fn each_internal_tool_does_what_it_says() {
                 ext: ExtId::new("agent").unwrap(),
                 name: "ask".to_owned(),
             };
-            t2.0.dispatch(&r, serde_json::json!({ "to": t2.2, "question": "ready?", "timeout_s": 5 }), t2.1)
-                .await
-                .unwrap()
+            t2.0.dispatch(
+                &r,
+                serde_json::json!({ "to": t2.2, "question": "ready?", "timeout_s": 5 }),
+                t2.1,
+            )
+            .await
+            .unwrap()
         })
     };
     tokio::time::sleep(Duration::from_millis(50)).await;
-    let o = tool(&t, &b, "reply", serde_json::json!({ "id": 1, "answer": "yes" })).await;
+    let o = tool(
+        &t,
+        &b,
+        "reply",
+        serde_json::json!({ "id": 1, "answer": "yes" }),
+    )
+    .await;
     assert!(said(&o).contains(&a), "{}", said(&o));
     let answered = asking.await.unwrap();
     assert!(said(&answered).contains("yes"), "{}", said(&answered));
 
-    let o = tool(&t, &a, "agent_done", serde_json::json!({ "summary": "all green" })).await;
+    let o = tool(
+        &t,
+        &a,
+        "agent_done",
+        serde_json::json!({ "summary": "all green" }),
+    )
+    .await;
     assert!(said(&o).contains("end your turn"));
     let o = tool(&t, &a, "agent_fail", serde_json::json!({})).await;
     assert!(format!("{o:?}").contains("reason"), "{o:?}");

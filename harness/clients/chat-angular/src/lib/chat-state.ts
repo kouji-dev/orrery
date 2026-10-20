@@ -42,6 +42,7 @@ export class ChatState {
   private readonly _connected = signal(false);
   private readonly _setup = signal<session.SetupView>(session.emptySetup());
   private readonly _focus = signal<{ key: string; n: number } | null>(null);
+  private readonly _conn = signal(0);
   /** Texts (and their files' names) sent with no turn yet to show them under. */
   private unclaimed: { text: string; files: readonly string[] }[] = [];
   private clock: { host: number; local: number } | null = null;
@@ -67,6 +68,11 @@ export class ChatState {
   readonly ended: Signal<boolean> = this._ended.asReadonly();
   /** The first frame arrived. */
   readonly connected: Signal<boolean> = this._connected.asReadonly();
+  /**
+   * This client's connection (harness decision 0058), as the connection last
+   * said: a question whose `requester.conn` is another is drawn read-only.
+   */
+  readonly conn: Signal<number> = this._conn.asReadonly();
 
   /**
    * The transcript. An item that did not change keeps its identity (matched
@@ -168,6 +174,7 @@ export class ChatState {
 
   /** Fold one frame into the store and this client's bookkeeping, without drawing it. */
   private ingest(frame: Frame): void {
+    this._conn.set(this.connection.conn?.() ?? 0);
     if (frame.type === "CUSTOM" && (frame as { name?: string }).name === session.SETUP_EVENT) {
       const next = session.applySetup(this._setup(), (frame as { value?: unknown }).value);
       if (next !== this._setup()) this._setup.set(next);

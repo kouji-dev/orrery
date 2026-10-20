@@ -44,12 +44,14 @@ import {
   KjAlertTitleComponent,
   KjBadgeComponent,
   KjButtonComponent,
+  KjOptionComponent,
   KjPasswordInputComponent,
   KjPromptInput,
+  KjSelectComponent,
 } from "@kouji-ui/components";
 import type { KjSlashCommand } from "@kouji-ui/core";
 import { from } from "@orrery/cells";
-import { type ContentPart, MAX_FILE_BYTES, MAX_MESSAGE_BYTES, filePart } from "@orrery/client";
+import { type ContentPart, MAX_FILE_BYTES, MAX_MESSAGE_BYTES, choosingLine, filePart } from "@orrery/client";
 import type { Node, UiDoc } from "@orrery/protocol";
 import { OrrIconComponent, OrrKbdComponent } from "@orrery/ui";
 
@@ -59,6 +61,7 @@ import { holdsFocus, shown } from "./focus";
 import { hintParts } from "./keys";
 import { OrreryMarkComponent } from "./mark.component";
 import { type ChatReview, OrreryReviewCardComponent } from "./review-card.component";
+import { OWN_CONN } from "./surface.component";
 import { chatHead } from "./head";
 import { footerNode } from "./rail";
 import { type ChatTheme, TOKENS_CSS, animTheme, hostTheme, pageTheme } from "./theme";
@@ -110,8 +113,10 @@ export function looksLikeId(text: string): boolean {
     KjAlertTitleComponent,
     KjBadgeComponent,
     KjButtonComponent,
+    KjOptionComponent,
     KjPasswordInputComponent,
     KjPromptInput,
+    KjSelectComponent,
     OrreryMarkComponent,
     OrreryTranscriptItemComponent,
     OrreryUiNodeComponent,
@@ -119,6 +124,8 @@ export function looksLikeId(text: string): boolean {
     OrrIconComponent,
     OrrKbdComponent,
   ],
+  // This client's connection, for every surface and node drawn under the chat (decision 0058).
+  providers: [{ provide: OWN_CONN, useFactory: () => inject(OrreryChatComponent).ownConn }],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     "[attr.data-theme]": "hostTheme(theme())",
@@ -150,6 +157,14 @@ export function looksLikeId(text: string): boolean {
           <span class="state" [attr.data-state]="agentState()">{{ stateLabel() }}</span>
         </div>
         <span class="cost">{{ costLine() }}</span>
+        @if (moveTargets().length > 0) {
+          <!-- "Move to…" (platform decision 0014 §9): the host moves it; the stream follows. -->
+          <kj-select class="move-to" aria-label="Move this session to another machine" placeholder="Move to…" [value]="null" (valueChange)="moveTo.emit($any($event))">
+            @for (m of moveTargets(); track m.id) {
+              <kj-option [value]="m.id" [kjLabel]="m.name">{{ m.name }}@if (m.presence) { · {{ m.presence }}}</kj-option>
+            }
+          </kj-select>
+        }
         @if (s.live()) {
           <kj-button kjVariant="outline" kjSize="sm" kjAriaLabel="Stop the turn (Esc)" (click)="stop()">■ Stop</kj-button>
         }
@@ -243,11 +258,13 @@ export function looksLikeId(text: string): boolean {
                       <orrery-ui-node [doc]="doc" [id]="id" (act)="onAct($event)" (intent)="onIntent($event)" />
                     }
                   </div>
-                  <div class="o-popover__foot overlay-keys">
-                    @for (h of overlayKeys(); track $index) {
-                      <span class="key-hint">@if (h.keys) {<orr-kbd [keys]="h.keys" [inline]="false" />}{{ h.text }}</span>
-                    }
-                  </div>
+                  @if (!overlayForeign()) {
+                    <div class="o-popover__foot overlay-keys">
+                      @for (h of overlayKeys(); track $index) {
+                        <span class="key-hint">@if (h.keys) {<orr-kbd [keys]="h.keys" [inline]="false" />}{{ h.text }}</span>
+                      }
+                    </div>
+                  }
                 </section>
               }
               @if (review(); as rv) {
@@ -392,7 +409,7 @@ export function looksLikeId(text: string): boolean {
                 }
               </div>
               }
-              @if (inputHint() && overlay().length === 0) {
+              @if (inputHint() && overlay().length === 0 && !foreignChoosing()) {
                 <div class="hint-row">
                   @for (h of hintParts(inputHint()); track $index) {
                     <span class="key-hint">@if (h.keys) {<orr-kbd [keys]="h.keys" [inline]="false" />}{{ h.text }}</span>
@@ -423,6 +440,7 @@ export function looksLikeId(text: string): boolean {
       .state[data-state="error"] { color: var(--sem-del); }
       .state[data-state="done"] { color: var(--sem-add); }
       .cost { margin-left: auto; font: 12px var(--font-mono); color: var(--ink-4); }
+      .move-to { min-width: 120px; }
       .banner-error { padding: 6px 20px; font-size: 13px; color: var(--sem-del); border-bottom: 1px solid var(--hair); }
       .body { flex: 1; min-height: 0; display: flex; }
       .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
@@ -524,6 +542,14 @@ export class OrreryChatComponent {
    * while it holds a comment. The chat keeps no queue; the host answers the five `review*` outputs.
    */
   readonly review = input<ChatReview | null>(null);
+  /**
+   * The machines the session can move to (platform decision 0014 §9): the
+   * header's "Move to…" lists them; none, it is not drawn. The host moves it
+   * (`moveTo`, a machine id) and the stream follows `orrery.moved`.
+   */
+  readonly moveTargets = input<readonly { id: string; name: string; presence?: string }[]>([]);
+  /** "Move to…" picked a machine: its id. */
+  readonly moveTo = output<string>();
 
   /** The state this chat draws, so a rail can share it. */
   readonly ready = output<ChatState>();
@@ -585,6 +611,35 @@ export class OrreryChatComponent {
   });
   private readonly inputNode = computed((): InputNode | null => this.byType("input")?.[1] ?? null);
   protected readonly overlay = computed(() => this.byType("overlay")?.[1].children ?? []);
+  /** This client's connection (decision 0058): what `OWN_CONN` hands the surfaces and nodes. */
+  readonly ownConn = computed(() => this._state()?.conn() ?? 0);
+  /**
+   * The overlay is a picker another connection opened (decision 0058 §5): drawn read-only, so
+   * no key closes it and its key hints are not shown (the kernel would refuse `not_requester`).
+   */
+  protected readonly overlayForeign = computed(() =>
+    this.overlay().some((id) => choosingLine((this.nodes()[id] as { props?: { requester?: unknown } } | undefined)?.props?.requester, this.ownConn()) !== null),
+  );
+  /**
+   * "<client> is choosing…" while a question another connection asked is open (an overlay picker
+   * or a turn's surface): the session's one input node says "choose above" with its keys to
+   * everyone, so this client says who is choosing instead and draws no keys (decision 0058 §5).
+   */
+  protected readonly foreignChoosing = computed((): string | null => {
+    const own = this.ownConn();
+    for (const id of this.overlay()) {
+      const line = choosingLine((this.nodes()[id] as { props?: { requester?: unknown } } | undefined)?.props?.requester, own);
+      if (line) return line;
+    }
+    for (const t of this._state()?.state().turns ?? []) {
+      if (t.settled) continue;
+      for (const v of t.surfaces) {
+        const line = choosingLine(v.requester, own);
+        if (line) return line;
+      }
+    }
+    return null;
+  });
   protected readonly dock = computed(() => this.byType("dock")?.[1].children ?? []);
   /** Root children no region claims: elements the host placed at the top level (an update notice, a toast). */
   protected readonly notices = computed(() => {
@@ -653,6 +708,8 @@ export class OrreryChatComponent {
    * (PhoneApp-00) unless a flow is asking (the input has a label): the composer steers the run.
    */
   protected readonly placeholder = computed(() => {
+    const choosing = this.foreignChoosing();
+    if (choosing) return choosing;
     const host = this.inputNode()?.placeholder;
     if (this.look() === "phone") return this.inputLabel() && host ? host : "Steer the agent…";
     return host ?? (this.look() === "agent" ? `Message ${this.agentLabel()} · / command · ↵ send · ⇧↵ newline` : "Message…   / commands · Enter to send");
@@ -892,7 +949,7 @@ export class OrreryChatComponent {
   /** Close what the overlay shows (decision 0005): `close` on its node; the flow that put it up ends. */
   private closeOverlay(): void {
     const id = this.overlay()[0];
-    if (id) void this._state()?.uiIntent(id, "close", null);
+    if (id && !this.overlayForeign()) void this._state()?.uiIntent(id, "close", null);
   }
 
   protected openCommands(): void {
@@ -971,7 +1028,8 @@ export class OrreryChatComponent {
       return;
     }
     if (!this.ownsFocus()) return;
-    if (s.live()) void s.cancel();
+    // A question another connection asked is its to close (decision 0058 §5): the kernel refuses this Esc.
+    if (s.live() && !this.foreignChoosing()) void s.cancel();
   }
 
   /** Whether the focus is inside this chat and the chat is shown. */

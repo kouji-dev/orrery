@@ -160,7 +160,10 @@ async fn exhaustion_is_an_outcome() {
             assert_eq!(code, "rate_limited");
             // Decision 0029 §1: the stop names the provider, the retries and
             // the wait.
-            assert_eq!(message, "rate-limited by fixture · retried 1× · try again in 1s");
+            assert_eq!(
+                message,
+                "rate-limited by fixture · retried 1× · try again in 1s"
+            );
         }
         other => panic!("exhaustion is an outcome: {other:?}"),
     }
@@ -192,7 +195,10 @@ async fn a_long_retry_after_stops_at_once_saying_when() {
     match run(&rig, &kernel).await {
         TurnOutcome::Failed { code, message, .. } => {
             assert_eq!(code, "rate_limited");
-            assert_eq!(message, "rate-limited by fixture · retried 0× · try again in 60m");
+            assert_eq!(
+                message,
+                "rate-limited by fixture · retried 0× · try again in 60m"
+            );
         }
         other => panic!("a provider limit ends the run as a value: {other:?}"),
     }

@@ -12,6 +12,18 @@ const SESSION: unknown[] = JSON.parse(readFileSync(join(dirname(fileURLToPath(im
 const WORKING = SESSION.filter((f) => (f as { name?: string }).name !== "orrery.consent.request");
 
 test.describe("desktop", () => {
+  test("a file the node reads shows IDE mode's diff (Monaco); one it cannot keeps the transcript's", async ({ page }) => {
+    await mockCloud(page, { streamFrames: SESSION, workspaceFiles: { "api/routes.rs": { base: "pub mod users;\n", now: "pub mod users;\npub mod sessions;\n" } } });
+    await page.goto("/sessions/m-cloud1/api-refactor");
+    const edits = page.locator('orrery-transcript-item[data-kind="edits"]');
+    await edits.locator("button.file").filter({ has: page.locator(".fname", { hasText: /^api\/routes\.rs$/ }) }).click();
+    const panel = page.locator("orr-changes-panel");
+    await expect(panel.locator("orr-monaco-diff")).toBeVisible();
+    await expect(panel.locator("orr-diff")).toHaveCount(0);
+    await panel.locator('.o-changes__row[data-path="api/routes/users.rs"]').click();
+    await expect(panel.locator("orr-diff")).toBeVisible();
+  });
+
   test("open changes → the changes view: file list, a file's syntax diff on --well, back to the rail", async ({ page }) => {
     await mockCloud(page, { streamFrames: SESSION });
     await page.goto("/sessions/m-cloud1/api-refactor");

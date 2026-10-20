@@ -116,6 +116,7 @@ mod surface {
     fn status_is_optional_and_kebab() {
         let surface = Surface {
             id: None,
+            requester: None,
             status: Some(Status::Running),
             kind: SurfaceKind::Text {
                 value: "hi".into(),

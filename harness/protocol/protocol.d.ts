@@ -1340,6 +1340,30 @@ export type Request =
        */
       id: ReqId;
       /**
+       * Which session.
+       */
+      session: SessionId;
+      t: "session.handoff";
+      /**
+       * The machine to move to: its id or its name on the account.
+       */
+      to: string;
+      /**
+       * A turn is running: `wait` for it, or `cancel` it. Absent: refused with `turn_running`.
+       */
+      turn?: string | null;
+      /**
+       * The untracked files: `include` or `skip`. Absent: `[handoff] untracked` decides (`ask` asks the requester).
+       */
+      untracked?: string | null;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The request id.
+       */
+      id: ReqId;
+      /**
        * What is being asked about.
        */
       of: QueryOf;
@@ -1834,6 +1858,10 @@ export interface Surface {
    */
   kind: SurfaceKind;
   /**
+   * Who a flow's question belongs to (decision 0058 §5): a client on another connection draws it read-only. Absent: anyone answers.
+   */
+  requester?: Requester | null;
+  /**
    * How far along it is.
    */
   status?: Status | null;
@@ -1971,6 +1999,20 @@ export interface Field {
    * Whether the form can be submitted without it.
    */
   required: boolean;
+  [k: string]: unknown;
+}
+/**
+ * Who a flow's question belongs to: the connection that sent the `command` (decision 0058 §5). A client whose own connection is another draws the question read-only, as "<client> is choosing…".
+ */
+export interface Requester {
+  /**
+   * What that client calls itself, for the read-only line.
+   */
+  client?: string | null;
+  /**
+   * The connection that asked.
+   */
+  conn: number;
   [k: string]: unknown;
 }
 /**

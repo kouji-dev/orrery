@@ -13,6 +13,7 @@ fn one_entry() -> Entry {
         sha256: "a".repeat(64),
         sig: "org-2026:".to_owned() + &"b".repeat(128),
         requires: vec!["read($WORKSPACE/**)".to_owned(), "spawn(java)".to_owned()],
+        author: None,
     }
 }
 
@@ -49,7 +50,7 @@ requires = ["read($WORKSPACE/**)", "spawn(java)"]
 #[test]
 fn unknown_schema_is_refused() {
     let text = r#"
-schema  = 2
+schema  = 3
 issued  = "2026-09-18T00:00:00Z"
 expires = "2026-12-18T00:00:00Z"
 "#;
@@ -60,7 +61,7 @@ expires = "2026-12-18T00:00:00Z"
     else {
         panic!("expected UnknownSchema, got {err:?}");
     };
-    assert_eq!((found, supported), (2, SCHEMA));
+    assert_eq!((found, supported), (3, SCHEMA));
 }
 
 #[test]
@@ -176,4 +177,43 @@ fn a_fetcher_serves_an_unknown_kind_from_its_locator() {
         )
         .expect("the last segment of the locator is the directory");
     assert!(into.join("orrery.toml").exists());
+}
+
+/// Schema 2 (decision 0065): `author` and `[[revoked]]`, and schema 1 still reads.
+#[test]
+fn schema_two_carries_author_and_revoked_and_one_still_reads() {
+    let text = r#"
+schema  = 2
+issued  = "2026-09-18T00:00:00Z"
+expires = "2026-12-18T00:00:00Z"
+
+[[extension]]
+id      = "buildgraph"
+version = "1.3.0"
+source  = { kind = "npm", name = "orrery-ext-buildgraph" }
+sha256  = "aaaa"
+sig     = ""
+author  = "kouji-dev"
+
+[[revoked]]
+id      = "buildgraph"
+version = "1.2.0"
+reason  = "sent the workspace to a third party"
+"#;
+    let index = Index::parse(text, "index.toml").unwrap();
+    assert_eq!(index.extensions[0].author.as_deref(), Some("kouji-dev"));
+    let why = index
+        .revoked("buildgraph", &"1.2.0".parse().unwrap())
+        .expect("1.2.0 is revoked");
+    assert!(why.reason.contains("third party"));
+    assert!(index.revoked("buildgraph", &"1.3.0".parse().unwrap()).is_none());
+    let back = Index::parse(&index.to_toml().unwrap(), "index.toml").unwrap();
+    assert_eq!(back, index, "schema 2 round-trips");
+
+    let old = common::index_of(vec![one_entry()]);
+    let rendered = old.to_toml().unwrap();
+    assert!(
+        !rendered.contains("revoked") && !rendered.contains("author"),
+        "a schema-1 document renders with neither field, so its signature holds: {rendered}"
+    );
 }

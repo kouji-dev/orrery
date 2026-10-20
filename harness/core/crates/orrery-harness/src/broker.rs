@@ -390,7 +390,9 @@ impl Lister {
 impl BrokerFacade for PolicyBroker {
     async fn read(&self, req: ReadRequest) -> BrokerResult<ReadChunk> {
         let path = self.resolve(&req.path);
-        let token = self.allow(PendingCall::read(path.display().to_string())).await?;
+        let token = self
+            .allow(PendingCall::read(path.display().to_string()))
+            .await?;
         // The ceiling is applied **while** reading: `LimitedReader` never pulls
         // more than it plus one buffer, so peak memory is bounded and not just
         // the result.
@@ -430,7 +432,9 @@ impl BrokerFacade for PolicyBroker {
 
     async fn write(&self, req: WriteRequest) -> BrokerResult<()> {
         let path = self.resolve(&req.path);
-        let token = self.allow(PendingCall::write(path.display().to_string())).await?;
+        let token = self
+            .allow(PendingCall::write(path.display().to_string()))
+            .await?;
         let mut handle = self
             .broker
             .write(token, &path, req.atomic)

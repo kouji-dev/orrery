@@ -55,6 +55,12 @@ export interface HelloAck {
   last_seq?: number;
   /** Set when `since` was older than the replay ring: ask the session store. */
   replay_too_old?: number;
+  /**
+   * This connection's number (harness decision 0058): a flow's question whose
+   * `requester.conn` is another is somebody else's. HTTP reads it from the
+   * `x-orrery-conn` header of `GET /events`.
+   */
+  conn?: number;
 }
 
 /**

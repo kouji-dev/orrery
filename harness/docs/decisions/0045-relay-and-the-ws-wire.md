@@ -1,6 +1,6 @@
 # 0045 · The relay, the WebSocket wire, and a reply to every request
 
-**Status.** accepted, from platform decisions [0001](../../../docs/decisions/0001-one-runtime-many-machines.md), [0007](../../../docs/decisions/0007-providers-configured-centrally.md) and [0008](../../../docs/decisions/0008-sign-in-network-relay.md), as platform [plan 02](../../../docs/plans/02-relay.md) built it
+**Status.** accepted, from platform decisions [0001](../../../docs/decisions/0001-one-runtime-many-machines.md), [0007](../../../docs/decisions/0007-providers-configured-centrally.md) and [0008](../../../docs/decisions/0008-sign-in-network-relay.md), as platform [plan 02](../../../docs/plans/02-relay.md) built it; §5 amended and §6 put behind the `cloud` feature by [0058](0058-requests-carry-who-sent-them.md) and [0059](0059-cloud-is-a-cli-feature.md)
 **Date.** 2026-10-13
 **Amends.** [plan 08](../plans/08-protocol-transport.md) (a fourth listener; requests on a byte stream get an answer); decision [0044](0044-node.md) §7 (`machine/` other than this one now goes through the relay) and its open question on `Control::watch` over a pipe (a reply path now exists)
 

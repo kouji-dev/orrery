@@ -12,10 +12,11 @@
 
 use std::collections::BTreeMap;
 
+use crate::sql::Connection;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, header};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -87,7 +88,7 @@ pub fn validate(list: &[LocalChange]) -> ApiResult<()> {
     for c in list {
         validate_key(&c.key).map_err(|e| {
             bad(format!(
-                "`local_changes`: {} (only providers, extensions, agents and permissions keys sync)",
+                "`local_changes`: {} (only providers, extensions, agents, permissions, profile, mcp_servers, skills, profiles.default and cloud.retention.days keys sync)",
                 e.message
             ))
         })?;

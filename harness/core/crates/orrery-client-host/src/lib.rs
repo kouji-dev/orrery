@@ -233,6 +233,9 @@ pub struct RenderCtx {
     /// renderer that grabbed the keyboard there would take `^C` away from the
     /// shell for a session it cannot submit to.
     pub interactive: bool,
+    /// This client's own connection (decision 0058 §5): a flow's question
+    /// whose `requester` is another is drawn read-only. `0` in-process.
+    pub conn: orrery_proto::ConnId,
 }
 
 /// A renderer, drawing until the frames stop.

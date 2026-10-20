@@ -1,6 +1,6 @@
 # 0001 · One runtime, many machines: node, relay, control plane
 
-**Status.** accepted, settled with the user on 2026-10-11; §3 ("never holds provider keys") amended by [0007](0007-providers-configured-centrally.md)
+**Status.** accepted, settled with the user on 2026-10-11; §3 ("never holds provider keys") amended by [0007](0007-providers-configured-centrally.md); §3 ("or code") superseded by [0013](0013-cloud-keeps-every-session.md) and [0014](0014-a-session-moves-between-machines.md); §4 amended by [0016](0016-the-requester-answers.md)
 **Date.** 2026-10-11
 **Amends.** nothing in the platform docs. Extends the harness: `orrery serve` becomes the node
 (harness plan 17), and harness plan 08 open item 1 (remote auth) is answered by

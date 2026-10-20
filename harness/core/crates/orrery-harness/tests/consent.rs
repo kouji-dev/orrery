@@ -6,11 +6,11 @@ use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use orrery_audit::AuditEvent;
+use orrery_ext_api::{BrokerFacade, WriteRequest};
+use orrery_harness::PolicyBroker;
 use orrery_harness::{Harness, ResolvedConfig};
 use orrery_kernel::TurnOutcome;
 use orrery_policy::{Asked, ConsentMode, Prompter, ResolvedRules};
-use orrery_ext_api::{BrokerFacade, WriteRequest};
-use orrery_harness::PolicyBroker;
 use orrery_proto::{ConsentAnswerKind, ConsentPrompt, Layer, Subject};
 use tokio_util::sync::CancellationToken;
 
@@ -53,7 +53,10 @@ fn rig(mode: ConsentMode) -> Rig {
     let dir = tempfile::tempdir().expect("workspace");
     let mut config = ResolvedConfig::fixture(
         dir.path(),
-        vec![stream("tool-call-write-docs.jsonl"), stream("text-turn.jsonl")],
+        vec![
+            stream("tool-call-write-docs.jsonl"),
+            stream("text-turn.jsonl"),
+        ],
     );
     std::fs::create_dir_all(dir.path().join("docs")).unwrap();
     let audit = orrery_audit::memory();
@@ -71,19 +74,25 @@ fn rig(mode: ConsentMode) -> Rig {
         .unwrap();
     config.policy = Some(Arc::<ResolvedRules>::new(rules));
     let harness = Harness::build(config).expect("harness builds");
-    Rig { dir, harness, audit }
+    Rig {
+        dir,
+        harness,
+        audit,
+    }
 }
 
 fn turn(rig: &Rig) {
     let out = rig
         .harness
-        .block_on(rig.harness.submit("write the notes", CancellationToken::new()))
+        .block_on(
+            rig.harness
+                .submit("write the notes", CancellationToken::new()),
+        )
         .expect("the turn runs");
     assert!(matches!(out, TurnOutcome::Completed { .. }), "{out:?}");
 }
 
 fn written(rig: &Rig) -> bool {
-
     rig.dir.path().join("docs/notes.md").exists()
 }
 
@@ -112,7 +121,10 @@ fn mode_never_denies_without_asking() {
     rig.harness.engine().set_prompter(Some(prompter.clone()));
     turn(&rig);
     assert!(!written(&rig));
-    assert!(prompter.seen.lock().unwrap().is_empty(), "never does not ask");
+    assert!(
+        prompter.seen.lock().unwrap().is_empty(),
+        "never does not ask"
+    );
 }
 
 #[test]
@@ -124,7 +136,11 @@ fn the_ask_waits_for_the_person_and_allow_once_writes() {
     assert!(written(&rig));
     let seen = prompter.seen.lock().unwrap();
     assert_eq!(seen.len(), 1);
-    assert!(seen[0].reason.contains("write(./docs/**)"), "{}", seen[0].reason);
+    assert!(
+        seen[0].reason.contains("write(./docs/**)"),
+        "{}",
+        seen[0].reason
+    );
     assert_eq!(answers(&rig), vec!["allow-once"], "the answer is audited");
 }
 
@@ -142,9 +158,11 @@ fn deny_leaves_the_file_unwritten_and_the_turn_alive() {
 #[test]
 fn nobody_to_answer_denies_at_once() {
     let rig = rig(ConsentMode::Ask);
-    rig.harness.engine().set_prompter(Some(Script::new(Asked::Nobody(
-        "no attached client can answer consent".into(),
-    ))));
+    rig.harness
+        .engine()
+        .set_prompter(Some(Script::new(Asked::Nobody(
+            "no attached client can answer consent".into(),
+        ))));
     turn(&rig);
     assert!(!written(&rig));
 }
@@ -168,7 +186,9 @@ fn broker_for(rig: &Rig, call: orrery_proto::CallId) -> Arc<PolicyBroker> {
         rig.harness.scope().clone(),
         orrery_harness::default_tool_budget(),
     );
-    facade.origins().note(call, &Subject::SubAgent("sub-1".into()));
+    facade
+        .origins()
+        .note(call, &Subject::SubAgent("sub-1".into()));
     facade.for_call(call, CancellationToken::new())
 }
 
@@ -186,16 +206,26 @@ fn a_childs_ask_names_the_agent_that_wants_it() {
         .block_on(broker.write(write_req()))
         .expect("allowed once");
     let seen = prompter.seen.lock().unwrap();
-    assert_eq!(seen[0].subject, Subject::SubAgent("sub-1".into()), "labelled with the agent");
-    assert!(seen[0].reason.starts_with("sub-1 wants — "), "and the words say so: {}", seen[0].reason);
+    assert_eq!(
+        seen[0].subject,
+        Subject::SubAgent("sub-1".into()),
+        "labelled with the agent"
+    );
+    assert!(
+        seen[0].reason.starts_with("sub-1 wants — "),
+        "and the words say so: {}",
+        seen[0].reason
+    );
 }
 
 #[test]
 fn a_child_that_cannot_prompt_fails_the_call_with_a_typed_error() {
     let rig = rig(ConsentMode::Ask);
-    rig.harness.engine().set_prompter(Some(Script::new(Asked::Nobody(
-        "no attached client can answer consent".into(),
-    ))));
+    rig.harness
+        .engine()
+        .set_prompter(Some(Script::new(Asked::Nobody(
+            "no attached client can answer consent".into(),
+        ))));
     let broker = broker_for(&rig, orrery_proto::CallId::new());
     let err = rig
         .harness

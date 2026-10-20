@@ -23,7 +23,7 @@ pub mod inproc;
 pub mod pipe;
 pub mod ws;
 
-use orrery_proto::Request;
+use orrery_proto::{Request, Sender};
 
 use crate::error::TransportError;
 
@@ -38,6 +38,77 @@ pub trait ControlHandler: Send + Sync + 'static {
     ///
     /// Whatever the kernel could not do.
     fn control(&self, request: Request) -> Result<serde_json::Value, TransportError>;
+
+    /// Handle one control request from `sender`, the connection that carried
+    /// it (decision 0058). A handler that does not care who asks keeps the
+    /// default, which is [`Self::control`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::control`], and the refusals that depend on who asked
+    /// ([`TransportError::Denied`]).
+    fn control_from(
+        &self,
+        sender: &Sender,
+        request: Request,
+    ) -> Result<serde_json::Value, TransportError> {
+        let _ = sender;
+        self.control(request)
+    }
+
+    /// `sender`'s connection closed: what it alone was asked (a flow's
+    /// question) is over (decision 0058 §5).
+    fn detached(&self, sender: &Sender) {
+        let _ = sender;
+    }
+}
+
+/// One connection on a session, from admission to hang-up: dropping it is the
+/// client leaving, which the session's control is told
+/// ([`ControlHandler::detached`]).
+pub struct Connected {
+    sender: Sender,
+    control: std::sync::Arc<dyn ControlHandler>,
+    table: Option<std::sync::Arc<crate::node::Conns>>,
+}
+
+impl std::fmt::Debug for Connected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Connected")
+            .field("sender", &self.sender)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Connected {
+    /// A connection, told to `control` when it ends; `table` holds it while
+    /// it lasts (the HTTP listener looks a `POST /control` up there).
+    pub(crate) fn new(
+        sender: Sender,
+        control: std::sync::Arc<dyn ControlHandler>,
+        table: Option<std::sync::Arc<crate::node::Conns>>,
+    ) -> Self {
+        Self {
+            sender,
+            control,
+            table,
+        }
+    }
+
+    /// Who this connection is.
+    #[must_use]
+    pub fn sender(&self) -> &Sender {
+        &self.sender
+    }
+}
+
+impl Drop for Connected {
+    fn drop(&mut self) {
+        if let Some(table) = &self.table {
+            table.remove(self.sender.conn);
+        }
+        self.control.detached(&self.sender);
+    }
 }
 
 impl<F> ControlHandler for F
@@ -46,5 +117,35 @@ where
 {
     fn control(&self, request: Request) -> Result<serde_json::Value, TransportError> {
         self(request)
+    }
+}
+
+/// What a declared client holds when its gate says nothing else: `draw` and
+/// `consent` for a client that says what it draws, nothing for one that
+/// does not (decision 0041 §2).
+#[must_use]
+pub fn declared_grants(declared: &http::Declared) -> Vec<String> {
+    if declared.draws.is_some() {
+        vec!["draw".to_owned(), orrery_proto::sender::CONSENT.to_owned()]
+    } else {
+        Vec::new()
+    }
+}
+
+/// The sender a connection is, from what it declared: the gate's grants,
+/// else [`declared_grants`].
+#[must_use]
+pub fn sender_of(
+    conn: orrery_proto::ConnId,
+    declared: &http::Declared,
+    gate: Option<&std::sync::Arc<dyn http::AttachGate>>,
+) -> Sender {
+    Sender {
+        conn,
+        client: declared.client.clone(),
+        draws: declared.draws.clone().unwrap_or_default(),
+        grants: gate.map_or_else(|| declared_grants(declared), |g| g.grants(declared)),
+        user: None,
+        account: None,
     }
 }

@@ -81,6 +81,24 @@ describe("NodeIpcTransport", () => {
     expect(await session.submit("hello")).toBe("turn-1");
     expect(backend.sent.at(-1)).toMatchObject({ t: "turn.submit", session: "api-refactor", input: { text: "hello" } });
   });
+
+  it("acks the node's connection for its stream and sends every request as it (decision 0058)", async () => {
+    const backend = new FixtureHarnessBackend({ sessions: SESSIONS, script: frames("text-only") });
+    backend.events = async (_b, _t, _q, _on) => ({ id: 3, conn: 7 });
+    const conns: (number | null | undefined)[] = [];
+    const control = backend.control.bind(backend);
+    backend.control = (b, t, body, conn) => (conns.push(conn), control(b, t, body, conn));
+    const t = new NodeIpcTransport(backend, backend.endpoint.http, null);
+    expect((await t.connect({ format: "json", protocol: "1.0", session: "api-refactor" })).conn).toBe(7);
+    // Every request, `consent.answer` and a flow's `intent` included, goes as the stream's connection.
+    await t.send({ t: "sessions.list", id: "x" } as never);
+    expect(conns).toEqual([7]);
+    // A node too old to say: no conn in the ack, none on the request.
+    backend.events = async () => ({ id: 4, conn: null });
+    expect((await t.connect({ format: "json", protocol: "1.0", session: "api-refactor" })).conn).toBeUndefined();
+    await t.send({ t: "sessions.list", id: "y" } as never);
+    expect(conns).toEqual([7, null]);
+  });
 });
 
 describe("HarnessChatService", () => {

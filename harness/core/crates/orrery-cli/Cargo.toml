@@ -37,8 +37,19 @@ doc = false
 #     cargo build -p orrery-cli --features anthropic
 #     cargo build -p orrery-cli --features openai-compat
 [features]
-default = []
+# `cloud` (harness decision 0059): session replication to Orrery Cloud
+# (platform decision 0013, `cmd/cloud_sync.rs`). On by default, so the shipped
+# and the dev build both have it; being joined is what turns it on at run time.
+# A build without it (`--no-default-features`) replicates nothing.
+default = ["cloud"]
+cloud = ["orrery-harness/sqlite", "dep:reqwest", "dep:sha2"]
 anthropic = ["orrery-harness/anthropic"]
+# `node.sessions = "k8s"`: one pod per session on a cluster (platform
+# decision 0015). The release build and the node image carry it; a build
+# without it refuses the key, naming this flag.
+#
+#     cargo build -p orrery-cli --features k8s
+k8s = ["orrery-runner/k8s"]
 # Phase 4's three ported example extensions, compiled in rather than discovered
 # on disk (a `native` extension is linked, not loaded). Off by default: a
 # shipped binary has no business carrying demos.
@@ -81,9 +92,15 @@ orrery-jsonrpc = { path = "../orrery-jsonrpc" }
 orrery-transport = { path = "../orrery-transport" }
 # The relay link, and Orrery Cloud's API (platform plans 02 and 03).
 orrery-relay = { path = "../orrery-relay" }
+# The Cloud outbox's HTTPS client (platform decision 0013): the `cloud`
+# feature's. The outbox itself comes through `orrery-harness` (`session_sqlite`).
+reqwest = { workspace = true, features = ["json"], optional = true }
+sha2 = { workspace = true, optional = true }
 # The session runner: containers per session, live changes (platform plan 07).
 orrery-runner = { path = "../orrery-runner" }
 base64 = { workspace = true }
+# The extension cache's key, by what is installed (platform decision 0015 §3).
+blake3 = { workspace = true }
 orrery-agui = { version = "0.1.0", path = "../orrery-agui" }
 orrery-ext-api = { workspace = true }
 orrery-client-host = { workspace = true }

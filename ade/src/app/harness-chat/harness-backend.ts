@@ -1,3 +1,4 @@
+import type { KeptPage } from "@orrery/client";
 import { InjectionToken } from "@angular/core";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { WebSocketCtor } from "@orrery/client";
@@ -107,6 +108,18 @@ export interface CloudMachine {
   presence: "online" | "offline" | "needs";
   repos?: string[];
   active_sessions?: number;
+  /** When Cloud last heard from it (Unix seconds): "offline since …". */
+  last_seen_at?: number | null;
+}
+
+/** A move as Orrery Cloud reports it (`POST|GET /sessions/:id/handoff`, platform decision 0014). */
+export interface CloudHandoff {
+  state: "asked" | "ready" | "claimed" | "done" | "failed" | string;
+  step?: string | null;
+  error?: string | null;
+  code?: string | null;
+  target: { machine_id: string; name: string };
+  detail?: { files?: string[] } | null;
 }
 
 /** A session summary (`GET /sessions`). */
@@ -123,6 +136,8 @@ export interface CloudSession {
   cost_usd?: number | null;
   /** How full its context window is, 0–100, as its node's heartbeat reported it. */
   ctx_pct?: number | null;
+  /** Entries its node had not pushed to Cloud yet (platform decision 0013): "n not synced". */
+  unsynced?: number | null;
 }
 
 /** Where the relay's socket for one `machine[/session]` is, and the token for its `Hello` (`cloud_relay_ticket`). */
@@ -176,6 +191,15 @@ export interface ProviderSaved {
   file: string;
 }
 
+/**
+ * An events stream the node accepted: its id, and the node's connection for it
+ * (`x-orrery-conn`, harness decision 0058; `null` from a node too old to say).
+ */
+export interface EventsOpened {
+  id: number;
+  conn: number | null;
+}
+
 /** One message on an events stream. */
 export type StreamMsg = { t: "frame"; data: string } | { t: "end"; error: string | null };
 
@@ -184,10 +208,14 @@ export interface HarnessBackend {
   ensureNode(workspace?: string | null): Promise<NodeEndpoint>;
   /** The local node if one answers; never starts one. */
   nodeStatus(): Promise<NodeEndpoint | null>;
-  /** `POST /control` on the local node. */
-  control(base: string, token: string | null, body: unknown): Promise<unknown>;
-  /** `GET /events?<query>`; resolves with a stream id once the node accepted. */
-  events(base: string, token: string | null, query: string, onMsg: (m: StreamMsg) => void): Promise<number>;
+  /**
+   * `POST /control` on the local node. `conn` (an [`EventsOpened`]'s) makes it
+   * that subscription's request: without it the node refuses a consent answer
+   * or an answer to a question (harness decision 0058).
+   */
+  control(base: string, token: string | null, body: unknown, conn?: number | null): Promise<unknown>;
+  /** `GET /events?<query>`; resolves with the stream's id and connection once the node accepted. */
+  events(base: string, token: string | null, query: string, onMsg: (m: StreamMsg) => void): Promise<EventsOpened>;
   closeEvents(id: number): Promise<void>;
   /** Start a session on the local node (`sessions.new`, or the list-diff fallback). */
   newSession(base: string, token: string | null, ask?: NewSessionAsk): Promise<NewSession>;
@@ -198,6 +226,15 @@ export interface HarnessBackend {
   cloudLogout(): Promise<void>;
   cloudMachines(): Promise<{ machines: CloudMachine[] }>;
   cloudSessions(): Promise<{ sessions: CloudSession[] }>;
+  /**
+   * One page of a session Orrery Cloud keeps (`GET /sessions/:id/log?after=<epoch>,<seq>`,
+   * platform decision 0013): what an offline machine's session is read from. Absent: an older ADE side.
+   */
+  cloudSessionLog?(session: string, after?: string): Promise<KeptPage>;
+  /** Ask Orrery Cloud to move a session to `to` (platform decision 0014). Absent: an older ADE side. */
+  cloudHandoff?(session: string, to: string): Promise<CloudHandoff>;
+  /** Where that move stands. */
+  cloudHandoffStatus?(session: string): Promise<CloudHandoff>;
   /** `GET /me`: the signed-in account. Absent: the chat names the person by the OS user. */
   cloudMe?(): Promise<{ account?: CloudAccount | null }>;
   /** The person logged in to this computer (`USERNAME` / `USER`); null when unknown. */
@@ -234,13 +271,13 @@ export class TauriHarnessBackend implements HarnessBackend {
   nodeStatus(): Promise<NodeEndpoint | null> {
     return invoke<NodeEndpoint | null>("harness_node_status");
   }
-  control(base: string, token: string | null, body: unknown): Promise<unknown> {
-    return invoke("harness_control", { base, token, body });
+  control(base: string, token: string | null, body: unknown, conn?: number | null): Promise<unknown> {
+    return invoke("harness_control", { base, token, conn: conn ?? null, body });
   }
-  events(base: string, token: string | null, query: string, onMsg: (m: StreamMsg) => void): Promise<number> {
+  events(base: string, token: string | null, query: string, onMsg: (m: StreamMsg) => void): Promise<EventsOpened> {
     const onFrame = new Channel<StreamMsg>();
     onFrame.onmessage = onMsg;
-    return invoke<number>("harness_events", { base, token, query, onFrame });
+    return invoke<EventsOpened>("harness_events", { base, token, query, onFrame });
   }
   async closeEvents(id: number): Promise<void> {
     await invoke("harness_events_close", { id });
@@ -269,6 +306,15 @@ export class TauriHarnessBackend implements HarnessBackend {
   }
   cloudMachines(): Promise<{ machines: CloudMachine[] }> {
     return invoke("cloud_machines");
+  }
+  cloudSessionLog(session: string, after?: string): Promise<KeptPage> {
+    return invoke("cloud_session_log", { session, after: after ?? null });
+  }
+  cloudHandoff(session: string, to: string): Promise<CloudHandoff> {
+    return invoke("cloud_session_handoff", { session, to });
+  }
+  cloudHandoffStatus(session: string): Promise<CloudHandoff> {
+    return invoke("cloud_session_handoff_status", { session });
   }
   cloudSessions(): Promise<{ sessions: CloudSession[] }> {
     return invoke("cloud_sessions");

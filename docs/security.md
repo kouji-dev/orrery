@@ -214,7 +214,8 @@ through `GET /csrf` on `403 csrf` — `cloud/web/src/app/api/cloud-api.ts:273` (
 
 Request bodies are capped before any handler reads them: 1 MiB on any `/api` route
 (`CLOUD_MAX_BODY`), 4 MiB on config uploads (`CLOUD_MAX_CONFIG_BODY`), 8 MiB on logs ingest
-(`CLOUD_MAX_LOGS_BODY`); by `Content-Length` when declared, else by reading at most the limit
+(`CLOUD_MAX_LOGS_BODY`), 32 MiB on a node's session push (`CLOUD_MAX_SESSION_BODY`: a turn holds
+its attachments inline, node tokens only); by `Content-Length` when declared, else by reading at most the limit
 (chunked); over it, `413 too_large` naming the setting — `server/web.rs:650-712` (`body_limit`,
 `limit_body`), axum's own 2 MiB cut off at `:84`, `WebLimits` at `:733-803`. Test: `api`
 `body_limit_413_names_the_setting_and_routes_have_their_own`.

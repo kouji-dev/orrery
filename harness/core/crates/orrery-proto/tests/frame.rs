@@ -110,6 +110,16 @@ mod frame {
                 "command",
             ),
             (
+                Request::SessionHandoff {
+                    id,
+                    session,
+                    to: "vps".into(),
+                    untracked: Some("skip".into()),
+                    turn: None,
+                },
+                "session.handoff",
+            ),
+            (
                 Request::Query {
                     id,
                     of: QueryOf::Sessions {},
@@ -286,6 +296,7 @@ mod frame {
             "intent",
             "consent.answer",
             "command",
+            "session.handoff",
             "query",
             "turn.started",
             "delta",

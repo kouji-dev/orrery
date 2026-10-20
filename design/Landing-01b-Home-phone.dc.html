@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery site — Home, phone</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#07080d}
+:root{--sh-1:inset 0 1px 0 rgba(255,255,255,.035),0 1px 2px rgba(0,0,0,.35),0 10px 26px -14px rgba(0,0,0,.6);--sh-2:inset 0 1px 0 rgba(255,255,255,.05),0 2px 6px rgba(0,0,0,.35),0 28px 56px -24px rgba(0,0,0,.8);--sh-3:inset 0 1px 0 rgba(255,255,255,.04),0 14px 34px -18px rgba(0,0,0,.65),0 44px 100px -40px rgba(0,0,0,.9)}
+.lp[data-preset="nebula"]{--bg:#07080d;--panel:#0e1018;--panel-2:#11141e;--panel-3:#161a26;--elev:#1a1f2e;--hair:rgba(255,255,255,.07);--hair-2:rgba(255,255,255,.12);--well:#06070b;--ink:#e8ebf2;--ink-2:#aab2c5;--ink-3:#8a93a8;--ink-4:#6b7489;
+  background-color:#07080d;
+  background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(180deg,#11131d 0,#0c0e16 900px,#08090f 2200px,#050609 100%);
+  background-size:38px 38px,38px 38px,100% 100%}
+.lp{position:relative;min-height:100vh;background:var(--bg);color:var(--ink);font-family:var(--font-ui);overflow-x:clip;
+  background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px);background-size:38px 38px}
+.lp-glow{position:absolute;top:0;left:0;right:0;height:1200px;pointer-events:none;
+  background:radial-gradient(40% 60% at 28% -10%,rgba(168,85,247,.2),transparent 66%),radial-gradient(34% 50% at 78% 18%,rgba(34,211,238,.09),transparent 70%),radial-gradient(24% 30% at 92% 4%,rgba(255,93,158,.07),transparent 70%)}
+.lp-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:46px;padding:0 20px;border-radius:11px;font-family:var(--font-brand);font-weight:600;font-size:15px;text-decoration:none;border:1px solid transparent;cursor:pointer;transition:transform .2s var(--ease),filter .2s,background .2s,border-color .2s,box-shadow .2s}
+.lp-btn:hover{text-decoration:none;transform:translateY(-1px)}
+.lp-btn svg{width:16px;height:16px;transition:transform .2s var(--ease)}
+.lp-btn--fill{background:var(--accent-fill);color:var(--accent-on);box-shadow:0 12px 32px -12px rgba(168,85,247,.85),inset 0 1px 0 rgba(255,255,255,.25)}
+.lp-btn--fill:hover{filter:brightness(1.07);color:var(--accent-on)}
+.lp-btn--ghost{background:rgba(255,255,255,.02);color:var(--ink);border-color:var(--hair-2)}
+.lp-btn--ghost:hover{border-color:var(--ink-4);color:var(--ink)}
+.lp-btn--sm{height:36px;padding:0 14px;font-size:13.5px;border-radius:9px}
+a{color:#c39afc}
+
+.pg{position:relative;overflow:hidden;box-sizing:border-box;color:var(--ink);font:var(--fw-normal) var(--fs-body)/1.6 var(--font-ui);-webkit-font-smoothing:antialiased;}
+.pg *,.pg *::before,.pg *::after{box-sizing:border-box;}
+.pg a:where(:not(.lp-btn)){color:inherit;text-decoration:none;}
+.pg p a,.pg li a,.pg a.more{color:var(--ui-link);}
+.pg p a:hover,.pg a.more:hover{color:var(--ink);}
+.pg a.o-btn{text-decoration:none;}
+.pg p{margin:0;}
+.pg h1,.pg h2,.pg h3{margin:0;font-family:var(--font-brand);font-weight:var(--fw-strong);letter-spacing:-.02em;line-height:1.08;color:var(--ink);}
+.pg code{font-family:var(--font-mono);}
+.pg .wrap{position:relative;max-width:1240px;margin-inline:auto;padding-inline:clamp(20px, 4vw, 48px);}
+.pg section:not(.hero) > .wrap > .kicker,.pg section:not(.hero) > .wrap > .h2,.pg section:not(.hero) > .wrap > .lead{text-align:center;margin-inline:auto;}
+.pg .tiers{justify-content:center;}
+.pg a.more{display:flex;width:fit-content;margin-inline:auto;}
+.pg--d .band{max-width:960px;margin-inline:auto;flex-direction:column;text-align:center;gap:var(--sp-9);}
+.pg--d .band p{margin-inline:auto;}
+.pg--d .band .screens{justify-content:center;}
+
+/* nav */
+.pg .nav{position:relative;z-index:30;border-bottom:1px solid var(--hair);background:rgba(7,8,13,.78);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);}
+.pg .nav .wrap{display:flex;align-items:center;gap:var(--sp-9);height:60px;}
+.pg .brand{display:flex;align-items:center;gap:var(--sp-4);color:var(--ink);font:var(--fw-strong) var(--fs-md)/1 var(--font-brand);letter-spacing:-.01em;}
+.pg .brand .sub{color:var(--ui-ink);}
+.pg .nav-links{display:flex;align-items:center;gap:var(--sp-9);}
+.pg .nav-links a{white-space:nowrap;font:var(--fs-2xs)/1 var(--font-mono);color:var(--ink-3);}
+.pg .nav-links a.on{color:var(--ink);}
+.pg .nav-links a .arr{color:var(--ink-4);margin-left:2px;}
+.pg .nav-r{margin-left:auto;display:flex;align-items:center;gap:var(--sp-6);}
+.pg .nav-r .gh{font:var(--fs-2xs)/1 var(--font-mono);color:var(--ink-3);display:flex;align-items:center;gap:var(--sp-3);}
+.pg .menu-btn{display:none;}
+
+/* sections */
+.pg section{padding:calc(var(--sp-11) * 3) 0 0;}
+.pg .kicker{display:block;font:var(--fw-strong) var(--fs-badge)/1 var(--font-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);margin-bottom:var(--sp-7);}
+.pg .h2{font-size:40px;max-width:28ch;}
+.pg .lead{color:var(--ink-2);font-size:var(--fs-md);line-height:1.6;max-width:72ch;margin-top:var(--sp-7);}
+.pg .note{color:var(--ink-3);font-size:var(--fs-meta);margin-top:var(--sp-7);max-width:72ch;}
+.pg .grid{display:grid;gap:var(--sp-7);}
+.pg .g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));}
+.pg .g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(320px,calc((100% - 2 * var(--sp-7)) / 3))),1fr));}
+
+/* interactive: levels picker, way tabs, phone menu */
+.pg .lv{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:var(--sp-9);margin-top:var(--sp-11);align-items:start;}
+.pg .lv-list{display:flex;flex-direction:column;gap:var(--sp-2);}
+.pg .lv-item{display:flex;align-items:center;gap:var(--sp-5);width:100%;text-align:left;padding:var(--sp-5) var(--sp-6);border:1px solid transparent;border-radius:var(--r-md);background:none;color:var(--ink-2);font:var(--fw-medium) var(--fs-xs)/1.3 var(--font-ui);cursor:pointer;}
+.pg .lv-item:hover{background:var(--panel-2);color:var(--ink);}
+.pg .lv-item.on{background:var(--ui-sel);border-color:var(--ui-line);color:var(--ink);}
+.pg .lv-item .o-badge{margin-left:auto;}
+.pg .lv-detail{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-10);display:flex;flex-direction:column;gap:var(--sp-7);min-width:0;}
+.pg .lv-detail.loop{border-color:var(--ui-line);}
+.pg .lv-detail h3{font:var(--fw-medium) var(--fs-lg)/1.3 var(--font-ui);letter-spacing:0;display:flex;align-items:center;gap:var(--sp-4);}
+.pg .lv-detail p{color:var(--ink-2);max-width:72ch;}
+.pg .lv-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--sp-7);}
+.pg .lv-col{display:flex;flex-direction:column;gap:var(--sp-4);min-width:0;}
+.pg .lv-lab{font:var(--fw-strong) var(--fs-micro)/1 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);min-height:22px;}
+.pg .code{padding:var(--sp-6) var(--sp-7);background:var(--well);border:1px solid var(--hair);border-radius:var(--r-md);font:var(--fs-badge)/1.7 var(--font-mono);color:var(--ink-2);overflow:hidden;}
+.pg .code .ln{display:block;white-space:pre;min-height:1lh;}
+.pg .code .k{color:var(--ui-ink);} .pg .code .c{color:var(--ink-4);} .pg .code .p{color:var(--ink-4);}
+.pg .lv-cmds{display:flex;flex-wrap:wrap;gap:var(--sp-4);}
+.pg .lv-cmds code{color:var(--ink);background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-4);font-size:var(--fs-badge);}
+.pg .ways{margin-top:var(--sp-11);border:1px solid var(--hair);border-radius:var(--r-lg);background:var(--panel);overflow:hidden;}
+.pg .ways .o-tabs{padding:0 var(--sp-6);}
+.pg .way-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--sp-10);padding:var(--sp-10);align-items:start;}
+.pg .way-body h3{font:var(--fw-medium) var(--fs-lg)/1.3 var(--font-ui);letter-spacing:0;margin-top:var(--sp-4);}
+.pg .way-body p{color:var(--ink-2);margin-top:var(--sp-5);max-width:60ch;}
+.pg .way-body .who{font:var(--fs-micro)/1 var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);}
+.pg .mnav{position:absolute;left:0;right:0;top:56px;bottom:0;z-index:20;background:var(--bg);padding:var(--sp-7) clamp(20px, 4vw, 48px);display:flex;flex-direction:column;}
+.pg .mnav a:not(.lp-btn){display:flex;align-items:center;justify-content:space-between;padding:var(--sp-7) 0;border-bottom:1px solid var(--hair);font:var(--fw-medium) var(--fs-md)/1.2 var(--font-ui);color:var(--ink);}
+.pg .mnav a .arr{color:var(--ink-3);font-size:var(--fs-sm);}
+.pg .mnav .lp-btn{margin-top:var(--sp-9);}
+.pg--m .lv{grid-template-columns:minmax(0,1fr);gap:var(--sp-7);}
+.pg--m .lv-list{flex-direction:row;flex-wrap:wrap;gap:var(--sp-3);}
+.pg--m .lv-item{width:auto;padding:var(--sp-3) var(--sp-5);border-color:var(--hair);border-radius:var(--r-pill);font-size:var(--fs-meta);}
+.pg--m .lv-item orr-icon,.pg--m .lv-item .o-badge{display:none;}
+.pg--m .lv-detail{padding:var(--sp-8);}
+.pg--m .lv-row,.pg--m .way-body{grid-template-columns:minmax(0,1fr);gap:var(--sp-7);}
+.pg--m .way-body{padding:var(--sp-8);}
+.pg--m .ways .o-tabs{padding:0 var(--sp-3);}
+.pg--m .code .ln{white-space:pre-wrap;word-break:break-all;}
+.pg .g4{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));}
+.pg .mt{margin-top:var(--sp-11);}
+.pg .more{display:inline-flex;align-items:center;gap:var(--sp-3);margin-top:var(--sp-9);font-size:var(--fs-xs);}
+
+/* hero */
+.pg .hero{padding-top:calc(var(--sp-11) * 2.5);}
+.pg .hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:calc(var(--sp-11) * 1.5);align-items:center;}
+.pg .hero h1{font-size:58px;line-height:1.02;letter-spacing:-.03em;max-width:16ch;}
+.pg .hero h1 em{font-style:normal;color:var(--ui-ink);}
+.pg .hero .lead{font-size:var(--fs-md);}
+.pg .eyebrow-pill{display:inline-flex;align-items:center;gap:var(--sp-4);font:var(--fs-badge)/1 var(--font-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);
+  padding:var(--sp-4) var(--sp-6);border:1px solid var(--hair-2);border-radius:var(--r-pill);background:var(--panel);margin-bottom:var(--sp-9);}
+
+/* install */
+.pg .install{margin-top:var(--sp-10);border:1px solid var(--hair);border-radius:var(--r-lg);background:var(--panel);overflow:hidden;}
+.pg .install .o-tabs{padding:0 var(--sp-6);border-bottom:1px solid var(--hair);}
+.pg .cmd{display:flex;align-items:center;gap:var(--sp-6);padding:var(--sp-6) var(--sp-6) var(--sp-6) var(--sp-8);background:var(--well);}
+.pg .cmd code{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink);font-size:var(--fs-xs);background:none;border:0;padding:0;}
+.pg .cmd code::before{content:"$ ";color:var(--ink-4);}
+.pg .cmd.ps code::before{content:"> ";}
+.pg .cmd .ade-txt{flex:1;min-width:0;color:var(--ink-2);font-size:var(--fs-meta);}
+.pg .install .foot{padding:var(--sp-5) var(--sp-8);color:var(--ink-3);font-size:var(--fs-meta);border-top:1px solid var(--hair);}
+.pg .ctas{display:flex;flex-wrap:wrap;gap:var(--sp-6);margin-top:var(--sp-9);align-items:center;}
+.pg .meta-line{font:var(--fs-meta)/1.4 var(--font-mono);color:var(--ink-3);}
+
+/* TUI mock */
+.pg .tui{border:1px solid var(--hair-2);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--shadow);background:var(--term-bg);}
+.pg .tui-bar{display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-4) var(--sp-6);border-bottom:1px solid var(--hair);background:var(--panel);font:var(--fs-badge)/1 var(--font-mono);color:var(--ink-3);}
+.pg .tui-bar .dots{display:flex;gap:6px;margin-right:var(--sp-4);}
+.pg .tui-bar .dots i{width:10px;height:10px;border-radius:50%;background:var(--panel-3);border:1px solid var(--hair-2);}
+.pg .tui pre{margin:0;padding:var(--sp-7) var(--sp-8);font:var(--fs-code)/var(--lh-code) var(--font-mono);color:var(--term-body);white-space:pre;overflow:hidden;background:none;border:0;}
+.pg pre .ln{display:block;white-space:pre;min-height:1lh;}
+.pg--m .lvl pre .ln,.pg--m .way pre .ln{white-space:pre-wrap;}
+.pg .t-ink{color:var(--ink);} .pg .t-dim{color:var(--ink-3);} .pg .t-faint{color:var(--ink-4);}
+.pg .t-ok{color:var(--sem-add);} .pg .t-attn{color:var(--sem-attn);} .pg .t-acc{color:var(--ui-ink);} .pg .t-del{color:var(--sem-del);}
+.pg .t-b{font-weight:var(--fw-strong);color:var(--ink);}
+.pg .t-sel{background:var(--ui-sel);color:var(--ink);}
+
+/* levels */
+.pg .levels{margin-top:var(--sp-11);}
+.pg .lvl{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-8);display:flex;flex-direction:column;gap:var(--sp-5);}
+.pg--d .lvl.loop{grid-column:span 2;}
+.pg .lvl.loop{border-color:var(--ui-line);background:var(--ui-sel);}
+.pg .lvl h3{font:var(--fw-medium) var(--fs-sm)/1.3 var(--font-ui);letter-spacing:0;display:flex;align-items:center;gap:var(--sp-4);}
+.pg .lvl .what{color:var(--ink-3);font-size:var(--fs-meta);line-height:1.5;}
+.pg .lvl pre{margin:0;padding:var(--sp-5) var(--sp-6);background:var(--well);border:1px solid var(--hair);border-radius:var(--r-md);font:var(--fs-badge)/1.6 var(--font-mono);color:var(--ink-2);white-space:pre;overflow:hidden;}
+.pg .lvl pre .k{color:var(--ui-ink);} .pg .lvl pre .c{color:var(--ink-4);}
+.pg .lvl .cmds{display:flex;flex-wrap:wrap;gap:var(--sp-3);align-items:center;font-size:var(--fs-meta);color:var(--ink-3);}
+.pg .lvl .cmds code{color:var(--ink);background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-sm);padding:1px var(--sp-3);font-size:var(--fs-badge);}
+
+/* extensions */
+.pg .tiers{display:flex;flex-wrap:wrap;gap:var(--sp-6);margin-top:var(--sp-9);}
+.pg .tier{display:flex;gap:var(--sp-5);align-items:flex-start;max-width:520px;color:var(--ink-2);font-size:var(--fs-meta);line-height:1.5;}
+.pg .ext{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-8);display:flex;flex-direction:column;gap:var(--sp-5);}
+.pg .ext-head{display:flex;align-items:center;gap:var(--sp-4);}
+.pg .ext-name{font:var(--fw-strong) var(--fs-sm)/1.2 var(--font-mono);color:var(--ink);}
+.pg .ext p{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.5;}
+.pg .grants{display:flex;flex-wrap:wrap;gap:var(--sp-3);}
+.pg .grants code{font-size:var(--fs-micro);color:var(--ink-2);background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-sm);padding:1px var(--sp-3);}
+.pg .grants .lbl{font-size:var(--fs-micro);color:var(--ink-3);text-transform:uppercase;letter-spacing:.08em;font-family:var(--font-mono);align-self:center;}
+.pg .ext .inst{margin-top:auto;padding-top:var(--sp-5);border-top:1px solid var(--hair);display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);font:var(--fs-badge)/1 var(--font-mono);color:var(--ink-3);}
+.pg .ext .inst code{color:var(--ink);white-space:nowrap;background:none;border:0;padding:0;}
+.pg .ext .inst span{white-space:nowrap;}
+.pg .ext .inst b{color:var(--ink-2);font-weight:var(--fw-medium);}
+.pg .ext .sample{color:var(--ink-3);font-style:italic;}
+.pg .ext .unp{display:inline-flex;align-items:center;gap:var(--sp-2);font:var(--fs-micro)/1 var(--font-mono);color:var(--sem-attn);}
+.pg .ext .inst{flex-wrap:wrap;row-gap:var(--sp-3);}
+.pg--m .ext .inst code{white-space:normal;word-break:break-all;}
+.pg .tier .o-badge{flex:none;}
+
+/* figures */
+.pg figure{margin:0;}
+.pg .frame{border:1px solid var(--hair-2);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--shadow);background:var(--panel);}
+.pg .frame img{display:block;width:100%;height:auto;}
+.pg figcaption{color:var(--ink-3);font-size:var(--fs-meta);margin-top:var(--sp-5);display:flex;align-items:center;gap:var(--sp-4);}
+.pg .feature{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:calc(var(--sp-11) * 1.5);align-items:center;margin-top:calc(var(--sp-11) * 1.5);}
+.pg .feature.flip{grid-template-columns:minmax(0,8fr) minmax(0,4fr);}
+.pg .feature.flip .copy-col{order:2;}
+.pg .feature h3{font-size:var(--fs-xl);margin-bottom:var(--sp-6);}
+.pg .feature p{color:var(--ink-2);}
+.pg .feature ul{margin:var(--sp-6) 0 0;padding-left:var(--sp-9);color:var(--ink-2);}
+.pg .feature li{margin-top:var(--sp-3);}
+.pg .phones{display:flex;gap:var(--sp-7);justify-content:center;}
+.pg .phones .frame{width:min(240px,46%);border-radius:var(--r-xl);}
+
+/* ways */
+.pg .way{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-8);display:flex;flex-direction:column;gap:var(--sp-5);}
+.pg .way h3{font:var(--fw-medium) var(--fs-sm)/1.3 var(--font-ui);letter-spacing:0;}
+.pg .way p{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.5;}
+.pg .way pre{margin:auto 0 0;padding:var(--sp-5) var(--sp-6);background:var(--well);border:1px solid var(--hair);border-radius:var(--r-md);font:var(--fs-badge)/1.6 var(--font-mono);color:var(--ink);white-space:pre;overflow:hidden;}
+.pg .way pre .c{color:var(--ink-4);}
+.pg .way .who{font:var(--fs-micro)/1 var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);}
+
+/* safety */
+.pg .safe{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:calc(var(--sp-11) * 1.5);margin-top:var(--sp-11);align-items:start;}
+.pg .safe-list{display:grid;gap:var(--sp-9);}
+.pg .safe-item{display:grid;grid-template-columns:28px 1fr;gap:var(--sp-6);}
+.pg .safe-item .ico{width:28px;height:28px;border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--hair);display:grid;place-items:center;color:var(--ui-ink);}
+.pg .safe-item h3{font:var(--fw-medium) var(--fs-sm)/1.3 var(--font-ui);letter-spacing:0;}
+.pg .safe-item p{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.55;margin-top:var(--sp-3);}
+
+/* band */
+.pg .band{display:flex;align-items:center;gap:var(--sp-11);padding:var(--sp-11);border:1px solid var(--ui-line);border-radius:var(--r-xl);background:var(--panel);}
+.pg .band .txt{flex:1;}
+.pg .band h2{font-size:var(--fs-2xl);}
+.pg .band p{color:var(--ink-2);margin-top:var(--sp-5);max-width:60ch;}
+.pg .band .screens{display:flex;gap:var(--sp-4);flex-wrap:wrap;margin-top:var(--sp-7);}
+
+/* involved */
+.pg .inv{display:block;background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-8);color:var(--ink);}
+.pg .inv h3{font:var(--fw-medium) var(--fs-sm)/1.3 var(--font-ui);letter-spacing:0;display:flex;align-items:center;gap:var(--sp-4);}
+.pg .inv p{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.5;margin-top:var(--sp-4);}
+.pg .inv code{font-size:var(--fs-badge);}
+
+/* cloud page */
+.pg .map{margin-top:var(--sp-11);background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-9);}
+.pg .map svg{display:block;width:100%;height:auto;}
+.pg .map .narrow{display:none;max-width:400px;margin:0 auto;}
+.pg .map .box{fill:var(--panel-2);stroke:var(--hair-2);stroke-width:1;}
+.pg .map .box.hot{fill:var(--ui-sel);stroke:var(--ui-line);}
+.pg .map .grp{fill:none;stroke:var(--hair-2);stroke-dasharray:3 4;}
+.pg .map .t{fill:var(--ink);font:var(--fw-medium) 14px var(--font-ui);}
+.pg .map .s{fill:var(--ink-3);font:11.5px var(--font-ui);}
+.pg .map .g{fill:var(--ink-3);font:var(--fw-strong) 10.5px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;}
+.pg .map .e{stroke:var(--ink-3);stroke-width:1.3;fill:none;}
+.pg .map .e.acc{stroke:var(--accent);stroke-width:1.6;}
+.pg .map .e.dash{stroke-dasharray:5 4;}
+.pg .map .lbl{fill:var(--ink-2);font:11px var(--font-mono);}
+.pg .map .arrow{fill:var(--ink-3);} .pg .map .arrow.acc{fill:var(--accent);}
+.pg .steps{margin:var(--sp-11) 0 0;padding:0;counter-reset:s;}
+.pg .steps li{list-style:none;position:relative;padding-left:var(--sp-11);color:var(--ink-2);}
+.pg .steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:0;width:22px;height:22px;border-radius:50%;background:var(--panel-3);border:1px solid var(--hair-2);color:var(--ink);font:var(--fw-strong) var(--fs-badge)/20px var(--font-mono);text-align:center;}
+.pg .steps strong{color:var(--ink);font-weight:var(--fw-medium);}
+.pg .screen{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);overflow:hidden;display:flex;flex-direction:column;}
+.pg .screen .shot{height:220px;overflow:hidden;border-bottom:1px solid var(--hair);background:var(--panel-2);display:flex;justify-content:center;}
+.pg .screen .shot img{display:block;width:100%;height:auto;}
+.pg .screen .shot.ph img{width:56%;}
+.pg .screen .shot pre{margin:0;width:100%;padding:var(--sp-6);font:var(--fs-micro)/1.55 var(--font-mono);color:var(--term-body);background:var(--term-bg);white-space:pre;overflow:hidden;border:0;}
+.pg .screen .body{padding:var(--sp-7) var(--sp-8);}
+.pg .screen h3{font:var(--fw-medium) var(--fs-sm)/1.3 var(--font-ui);letter-spacing:0;}
+.pg .screen p{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.5;margin-top:var(--sp-3);}
+.pg .price-card{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-9);}
+.pg .price-card h3{font:var(--fw-medium) var(--fs-lg)/1.2 var(--font-ui);letter-spacing:0;}
+.pg .price{font:var(--fw-medium) var(--fs-xl)/1.1 var(--font-mono);color:var(--ink);margin:var(--sp-6) 0 var(--sp-3);}
+.pg .price small{font-size:var(--fs-xs);color:var(--ink-3);font-weight:var(--fw-normal);}
+.pg .specs{color:var(--ink-3);font:var(--fs-meta)/1.5 var(--font-mono);}
+.pg .incl{margin:var(--sp-9) 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-4) var(--sp-11);}
+.pg .incl li{list-style:none;display:flex;gap:var(--sp-4);color:var(--ink-2);font-size:var(--fs-meta);}
+.pg .incl li orr-icon{color:var(--sem-add);flex:none;margin-top:3px;}
+.pg .incl li.no orr-icon{color:var(--ink-3);}
+.pg .tbl-wrap{margin-top:var(--sp-9);}
+.pg .o-table th[scope=row]{color:var(--ink);font-weight:var(--fw-medium);width:20%;}
+.pg .o-table td{color:var(--ink-2);}
+
+/* footer */
+.pg footer{margin-top:calc(var(--sp-11) * 3);border-top:1px solid var(--hair);padding:var(--sp-11) 0;color:var(--ink-3);font-size:var(--fs-meta);}
+.pg footer .wrap{display:flex;flex-wrap:wrap;gap:var(--sp-11);justify-content:space-between;align-items:flex-start;}
+.pg footer .cols{display:flex;flex-wrap:wrap;gap:var(--sp-6) calc(var(--sp-11) * 1.5);}
+.pg footer .cols div{display:grid;gap:var(--sp-4);align-content:start;}
+.pg footer b{color:var(--ink-2);font-weight:var(--fw-medium);}
+.pg footer a{color:var(--ink-3);}
+.pg footer .legal{width:100%;display:flex;justify-content:space-between;flex-wrap:wrap;gap:var(--sp-5);padding-top:var(--sp-9);border-top:1px solid var(--hair);font-family:var(--font-mono);font-size:var(--fs-badge);color:var(--ink-3);}
+
+/* ---------- phone (390) ---------- */
+.pg--m .nav .wrap{height:56px;gap:var(--sp-5);}
+.pg--m .nav-links,.pg--m .nav-r .gh{display:none;}
+.pg--m .menu-btn{display:inline-flex;}
+.pg--m section{padding-top:calc(var(--sp-11) * 2);}
+.pg--m .h2{font-size:var(--fs-xl);}
+.pg--m .lead{font-size:var(--fs-sm);}
+.pg--m .hero{padding-top:calc(var(--sp-11) * 1.5);}
+.pg--m .hero .wrap{grid-template-columns:minmax(0,1fr);gap:var(--sp-11);}
+.pg--m .hero h1{font-size:38px;}
+.pg--m .hero .lead{font-size:var(--fs-sm);}
+.pg--m .install .o-tabs{padding:0 var(--sp-3);}
+.pg--m .cmd{padding-left:var(--sp-6);}
+.pg--m .cmd code{font-size:var(--fs-badge);white-space:normal;word-break:break-all;}
+.pg--m .tui pre{font-size:10.5px;line-height:15px;padding:var(--sp-6);}
+.pg--m .g2,.pg--m .g3,.pg--m .g4{grid-template-columns:minmax(0,1fr);}
+.pg--m .feature,.pg--m .feature.flip{grid-template-columns:1fr;gap:var(--sp-8);margin-top:calc(var(--sp-11) * 1.2);}
+.pg--m .feature.flip .copy-col{order:0;}
+.pg--m .feature h3{font-size:var(--fs-lg);}
+.pg--m .safe{grid-template-columns:1fr;gap:var(--sp-11);}
+.pg--m .band{flex-direction:column;align-items:flex-start;gap:var(--sp-8);padding:var(--sp-9);}
+.pg--m .band h2{font-size:var(--fs-xl);}
+.pg--m .map{padding:var(--sp-6);}
+.pg--m .map .wide{display:none;}
+.pg--m .map .narrow{display:block;}
+.pg--m .incl{grid-template-columns:1fr;}
+.pg--m .o-table thead{display:none;}
+.pg--m .o-table,.pg--m .o-table tbody{display:block;}
+.pg--m .o-table tr{display:block;border-bottom:1px solid var(--hair);padding:var(--sp-6) 0;}
+.pg--m .o-table th,.pg--m .o-table td{display:block;border:0;padding:var(--sp-2) 0;width:auto;}
+.pg--m .o-table td::before{content:attr(data-h) " · ";color:var(--ink-3);}
+.pg--m .tiers{flex-direction:column;}
+.pg--m .o-badge{white-space:normal;}
+.pg--m footer .cols{gap:var(--sp-9) var(--sp-11);}
+.pg--m .lvl pre,.pg--m .way pre{white-space:pre-wrap;word-break:break-all;}
+
+</style>
+</helmet>
+<div class="lp pg pg--m" data-theme="graphite" data-preset="nebula" style="width: 100%;">
+<div class="lp-glow"></div>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="Landing-01b-Home-phone.dc.html"><orr-mark size="24"></orr-mark>Orrery</a>
+    <nav class="nav-links" aria-label="Site">
+      <a href="Landing-01b-Home-phone.dc.html#harness">Harness</a>
+      <a href="Landing-01b-Home-phone.dc.html#ade">ADE</a>
+      <a href="Landing-02b-Docs-phone.dc.html">Docs</a>
+      <a href="Landing-03b-Extensions-phone.dc.html">Extensions</a>
+      <a href="Landing-05-Changelog.dc.html">Changelog</a>
+      <a href="CloudLanding-02-Home-phone.dc.html">Cloud<span class="arr">↗</span></a>
+    </nav>
+    <div class="nav-r">
+      <a class="gh" href="https://github.com/kouji-dev/orrery"><orr-icon name="external" size="sm"></orr-icon>GitHub</a>
+      <a class="lp-btn lp-btn--fill lp-btn--sm" href="Landing-01b-Home-phone.dc.html#install">Install</a>
+      <button class="o-btn o-btn--ghost o-btn--icon menu-btn" type="button" aria-label="Menu" aria-expanded="{{menuOpen}}" onClick="{{toggleMenu}}"><orr-icon name="{{menuIcon}}"></orr-icon></button>
+    </div>
+  </div>
+</header>
+<sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+<nav class="mnav" aria-label="Menu">
+  <a href="Landing-01b-Home-phone.dc.html#harness">Harness<span class="arr">→</span></a>
+  <a href="Landing-01b-Home-phone.dc.html#ade">ADE<span class="arr">→</span></a>
+  <a href="Landing-02b-Docs-phone.dc.html">Docs<span class="arr">→</span></a>
+  <a href="Landing-03b-Extensions-phone.dc.html">Extensions<span class="arr">→</span></a>
+  <a href="Landing-05-Changelog.dc.html">Changelog<span class="arr">→</span></a>
+  <a href="CloudLanding-02-Home-phone.dc.html">Orrery Cloud<span class="arr">↗</span></a>
+  <a href="https://github.com/kouji-dev/orrery">GitHub<span class="arr">↗</span></a>
+  <a class="lp-btn lp-btn--fill" href="Landing-01b-Home-phone.dc.html#install" onClick="{{closeMenu}}">Install</a>
+</nav>
+</sc-if>
+<main>
+<section class="hero" id="harness">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow-pill"><orr-dot state="running" size="sm"></orr-dot>The harness creator · open source</span>
+      <h1>The agent harness you shape at <em>every level</em>.</h1>
+      <p class="lead">Providers, tools, context, memory, permissions, commands, the UI, orchestration, and the flow of the loop itself. Orrery's own harness is only the default assembly, built from the same parts you get. Yours runs in the <code>orrery</code> CLI the same way.</p>
+      <div class="install" id="install">
+        <div class="o-tabs" role="tablist" aria-label="Install">
+          <button class="o-tab" type="button" role="tab" aria-selected="{{osUnix}}" onClick="{{pickUnix}}">macOS · Linux</button>
+          <button class="o-tab" type="button" role="tab" aria-selected="{{osWin}}" onClick="{{pickWin}}">Windows</button>
+          <button class="o-tab" type="button" role="tab" aria-selected="{{osAde}}" onClick="{{pickAde}}">ADE for Windows</button>
+        </div>
+        <sc-if value="{{osUnix}}" hint-placeholder-val="{{ true }}">
+        <div class="cmd"><code>curl -fsSL https://orrery.kouji.dev/install.sh | sh</code><button class="o-btn o-btn--outline o-btn--sm" type="button" onClick="{{copyInstall}}"><orr-icon name="{{copyIcon}}" size="sm"></orr-icon>{{copyLabel}}</button></div>
+        <p class="foot">Checks the release's sha256 before it writes anything. Read it first: <a href="https://orrery.kouji.dev/install.sh">install.sh</a></p>
+        </sc-if>
+        <sc-if value="{{osWin}}" hint-placeholder-val="{{ false }}">
+        <div class="cmd ps"><code>irm https://orrery.kouji.dev/install.ps1 | iex</code><button class="o-btn o-btn--outline o-btn--sm" type="button" onClick="{{copyInstall}}"><orr-icon name="{{copyIcon}}" size="sm"></orr-icon>{{copyLabel}}</button></div>
+        <p class="foot">In PowerShell. Checks the release's sha256 before it writes anything. Read it first: <a href="https://orrery.kouji.dev/install.ps1">install.ps1</a></p>
+        </sc-if>
+        <sc-if value="{{osAde}}" hint-placeholder-val="{{ false }}">
+        <div class="cmd ade"><span class="ade-txt">The desktop app, with the harness inside. Windows 10/11.</span><a class="lp-btn lp-btn--fill lp-btn--sm" href="https://github.com/kouji-dev/orrery-releases/releases/latest"><orr-icon name="download" size="sm"></orr-icon>Download</a></div>
+        <p class="foot">[version] · macOS later. <a href="#ade">What the ADE does</a></p>
+        </sc-if>
+      </div>
+      <div class="ctas">
+        <a class="lp-btn lp-btn--ghost" href="Landing-02b-Docs-phone.dc.html">Read the docs</a>
+        <span class="meta-line">then run <code>orrery</code> in any folder</span>
+      </div>
+    </div>
+    <figure>
+      <div class="tui">
+        <div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · ~/payments</div>
+        <pre><span class="ln"><span class="t-acc">orrery</span> <span class="t-dim">· default · qwen3:8b</span></span><span class="ln">&nbsp;</span><span class="ln"><span class="t-ink">› Retry Stripe webhooks on a</span></span><span class="ln"><span class="t-ink">  5xx, with backoff. Cap at 5.</span></span><span class="ln">&nbsp;</span><span class="ln"><span class="t-ok">●</span> <span class="t-b">Read</span> <span class="t-dim">src/webhooks/stripe.ts</span></span><span class="ln">  <span class="t-faint">⎿</span> <span class="t-dim">Read 142 lines</span></span><span class="ln"><span class="t-ok">●</span> <span class="t-b">Write</span> <span class="t-dim">src/webhooks/retry.ts</span></span><span class="ln">  <span class="t-faint">⎿</span> <span class="t-dim">Wrote 24 lines</span></span><span class="ln"><span class="t-attn">●</span> <span class="t-b">git.commit</span></span><span class="ln">&nbsp;</span><span class="ln"><span class="t-attn">╭─ Allow git.commit? ───────╮</span></span><span class="ln"><span class="t-attn">│</span> <span class="t-dim">2 files · +27 −1</span>           <span class="t-attn">│</span></span><span class="ln"><span class="t-attn">│</span> <span class="t-sel">❯ y allow once</span>             <span class="t-attn">│</span></span><span class="ln"><span class="t-attn">│</span>   a always  n deny         <span class="t-attn">│</span></span><span class="ln"><span class="t-attn">╰───────────────────────────╯</span></span><span class="ln"><span class="t-acc">⏵⏵ ask</span>  <span class="t-dim">ctx</span> <span class="t-acc">━━</span><span class="t-faint">━━━━</span> <span class="t-dim">31%</span></span></pre>
+      </div>
+      <figcaption>The default harness in a terminal: a local model, a tool waiting on consent. Demo data.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="levels">
+  <div class="wrap">
+    <span class="kicker">Every level is yours</span>
+    <h2 class="h2">One key in config.toml, or one command. Same result.</h2>
+    <p class="lead">Whatever a command or a flow sets up is a key in <code>config.toml</code>, and writing the key by hand does exactly the same thing. No hidden state: copy the file and you have the setup.</p>
+    <div class="lv">
+      <div class="lv-list" role="tablist" aria-label="Levels">
+        <sc-for list="{{levels}}" as="l" hint-placeholder-count="8">
+        <button type="button" role="tab" class="{{l.cls}}" aria-selected="{{l.sel}}" onClick="{{l.pick}}"><orr-icon name="{{l.icon}}" size="sm"></orr-icon><span>{{l.name}}</span><sc-if value="{{l.target}}" hint-placeholder-val="{{ false }}"><span class="o-badge o-badge--accent">target</span></sc-if></button>
+        </sc-for>
+      </div>
+      <div class="{{lvClass}}" role="tabpanel">
+        <h3><orr-icon name="{{lvIcon}}"></orr-icon>{{lvName}}<sc-if value="{{lvTarget}}" hint-placeholder-val="{{ false }}"><span class="o-badge o-badge--accent">target</span></sc-if></h3>
+        <p>{{lvWhat}}</p>
+        <div class="lv-row">
+          <div class="lv-col">
+            <span class="lv-lab">config.toml<button class="o-btn o-btn--ghost o-btn--sm" type="button" onClick="{{copyKey}}"><orr-icon name="{{keyIcon}}" size="sm"></orr-icon>{{keyLabel}}</button></span>
+            <div class="code"><sc-for list="{{lvLines}}" as="ln" hint-placeholder-count="3"><span class="{{ln.cls}}">{{ln.text}}</span></sc-for></div>
+          </div>
+          <div class="lv-col">
+            <span class="lv-lab">or type</span>
+            <div class="lv-cmds"><sc-for list="{{lvCmds}}" as="c" hint-placeholder-count="2"><code>{{c.text}}</code></sc-for></div>
+            <p class="note">{{lvNote}}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="extensions">
+  <div class="wrap">
+    <span class="kicker">Everything is an extension</span>
+    <h2 class="h2">Ours and yours load the same way.</h2>
+    <p class="lead">A provider, a tool, a memory, a client that draws the UI: each is a package with an <code>orrery.toml</code> that says what it offers and what it may touch. The built-in harness is made of these, and a shortcut only ours could take would be a bug.</p>
+    <div class="tiers">
+      <div class="tier"><span class="o-badge o-badge--neutral">listed</span><span>Publish to npm or crates.io with the keyword <code>orrery-extension</code>. It shows up in the gallery overnight and installs by source: <code>orrery install npm:…</code>. Unpinned, and the gallery says so.</span></div>
+      <div class="tier"><span class="o-badge o-badge--add">verified</span><span><code>orrery publish</code> opens a pull request to the signed index. Once merged it takes a bare name: <code>orrery install &lt;name&gt;</code>, checked against its sha256.</span></div>
+    </div>
+    <div class="grid g2 mt">
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">git</a><span class="o-badge o-badge--accent">Built in</span><span class="o-badge o-badge--neutral">tools</span></div>
+  <p>Five read verbs over gitoxide; commit, push and pr through your own git and gh, asked by default.</p>
+  <div class="grants"><span class="lbl">read</span><code>$WORKSPACE/**</code><span class="lbl">write</span><code>$WORKSPACE/.git/**</code><span class="lbl">spawn</span><code>git, gh</code></div>
+  <div class="inst"><span><b>Ships with orrery</b> · nothing to install</span></div>
+</article>
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">anthropic</a><span class="o-badge o-badge--accent">Built in</span><span class="o-badge o-badge--neutral">providers</span></div>
+  <p>Claude on Anthropic's own wire, with an API key or a sign-in.</p>
+  <div class="grants"><span class="lbl">net</span><code>api.anthropic.com</code><span class="lbl">creds</span><code>anthropic</code></div>
+  <div class="inst"><span><b>Ships with orrery</b> · nothing to install</span></div>
+</article>
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">ollama</a><span class="o-badge o-badge--accent">Built in</span><span class="o-badge o-badge--neutral">providers</span></div>
+  <p>Models on your own machine. One port, no key.</p>
+  <div class="grants"><span class="lbl">net</span><code>localhost:11434</code></div>
+  <div class="inst"><span><b>Ships with orrery</b> · nothing to install</span></div>
+</article>
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">subagents</a><span class="o-badge o-badge--accent">Built in</span><span class="o-badge o-badge--neutral">tools</span></div>
+  <p>spawn_agents: hand a brief to child agents, bounded by the run's tree.</p>
+  <div class="grants"><span class="lbl">asks for</span><code>nothing</code></div>
+  <div class="inst"><span><b>Ships with orrery</b> · nothing to install</span></div>
+</article>
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">buildgraph</a><span class="o-badge o-badge--add">Verified</span><span class="o-badge o-badge--neutral">tools</span></div>
+  <p><span class="sample">Sample listing.</span> Which modules a change touches, from your build graph.</p>
+  <div class="grants"><span class="lbl">asks for</span><code>read</code><code>spawn</code><code>net</code></div>
+  <div class="inst"><code>orrery install buildgraph</code><span>example · [N]/mo</span></div>
+</article>
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">@example/orrery-ext-jira</a><span class="o-badge o-badge--neutral">Listed</span><span class="o-badge o-badge--neutral">mcp</span></div>
+  <p><span class="sample">Sample listing.</span> Jira issues as tools through a bundled MCP server.</p>
+  <div class="grants"><span class="lbl">asks for</span><code>net</code><code>creds</code><code>spawn</code><span class="unp"><orr-icon name="alert" size="xs"></orr-icon>unpinned</span></div>
+  <div class="inst"><code>orrery install npm:@example/orrery-ext-jira</code><span>example · [N]/mo</span></div>
+</article>
+    </div>
+    <a class="more" href="Landing-03b-Extensions-phone.dc.html">Browse extensions →</a>
+  </div>
+</section>
+
+<section id="ade">
+  <div class="wrap">
+    <span class="kicker">Orrery ADE</span>
+    <h2 class="h2">The desktop app for many agents at once.</h2>
+    <p class="lead">Harness sessions get a chat; Claude Code, Codex and pi keep their terminals. Each agent works on its own worktree and branch, and everything waiting on you sits in one list.</p>
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Agent mode</h3>
+        <p>The harness's chat on any session, local or on another machine: the plan, live changes and agents beside the conversation. A consent prompt sits in the stream with its keys.</p>
+      </div>
+      <figure>
+        <div class="frame"><img src="landing-platform/ade-agent-graphite.png" alt="The ADE in Agent mode: a harness session asking to allow a shell command, with the plan and live changes beside it." width="1440" height="900"></div>
+        <figcaption>Agent mode. Demo data.</figcaption>
+      </figure>
+    </div>
+    <div class="feature flip">
+      <div class="copy-col">
+        <h3>IDE mode</h3>
+        <p>Every agent in a sidebar, grouped Running and Not running. Open one to see its terminal, its files and its diff against the index; review and commit without leaving the app.</p>
+        <div class="ctas">
+          <a class="lp-btn lp-btn--fill" href="https://github.com/kouji-dev/orrery-releases/releases/latest"><orr-icon name="download" size="sm"></orr-icon>Download for Windows</a>
+          <span class="meta-line">[version] · Windows 10/11 · macOS later</span>
+        </div>
+      </div>
+      <figure>
+        <div class="frame"><img src="landing-platform/ade-ide-graphite.png" alt="The ADE in IDE mode: the agents sidebar, a Claude Code terminal and the file tree of its worktree." width="1440" height="900"></div>
+        <figcaption>IDE mode. Demo data.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="run">
+  <div class="wrap">
+    <span class="kicker">Four ways to run it</span>
+    <h2 class="h2">One kernel. A person, a script or another app.</h2>
+    <div class="ways">
+      <div class="o-tabs" role="tablist" aria-label="Ways to run">
+        <sc-for list="{{ways}}" as="w" hint-placeholder-count="4">
+        <button class="o-tab" type="button" role="tab" aria-selected="{{w.sel}}" onClick="{{w.pick}}">{{w.tab}}</button>
+        </sc-for>
+      </div>
+      <div class="way-body" role="tabpanel">
+        <div>
+          <span class="who">{{wayWho}}</span>
+          <h3>{{wayTitle}}</h3>
+          <p>{{wayText}}</p>
+        </div>
+        <div class="lv-col">
+          <span class="lv-lab">{{wayLab}}<button class="o-btn o-btn--ghost o-btn--sm" type="button" onClick="{{copyWay}}"><orr-icon name="{{wayIcon}}" size="sm"></orr-icon>{{wayLabel}}</button></span>
+          <div class="code"><sc-for list="{{wayLines}}" as="ln" hint-placeholder-count="2"><span class="{{ln.cls}}">{{ln.text}}</span></sc-for></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="safety">
+  <div class="wrap">
+    <span class="kicker">Work safely</span>
+    <h2 class="h2">Customizable is not the same as unsafe.</h2>
+    <p class="lead">What a harness does is yours. What it may touch is decided by the kernel's policy, for every harness alike.</p>
+    <div class="safe">
+      <div class="safe-list">
+        <div class="safe-item"><span class="ico"><orr-icon name="folder" size="sm"></orr-icon></span><div><h3>Trust a folder first</h3><p>A new workspace asks before its config or extensions run anything.</p></div></div>
+        <div class="safe-item"><span class="ico"><orr-icon name="lock" size="sm"></orr-icon></span><div><h3>Grants, declared and enforced</h3><p>An extension has no capability except through the kernel. Its manifest lists what it asks for; you see the grants on install and the diff on every upgrade.</p></div></div>
+        <div class="safe-item"><span class="ico"><orr-icon name="shield" size="sm"></orr-icon></span><div><h3>Consent, asked once</h3><p>Allow once, always, or deny, by rule. Every attached screen sees the same prompt; the first answer settles it everywhere.</p></div></div>
+        <div class="safe-item"><span class="ico"><orr-icon name="check-circle" size="sm"></orr-icon></span><div><h3>A signed registry</h3><p>Verified extensions resolve through a signed index: the hash is checked again in CI and the grants diffed before a maintainer merges. A revoked version is refused on the next fetch, with the reason.</p></div></div>
+      </div>
+      <figure>
+        <div class="o-consent">
+          <div class="o-consent__head"><orr-icon name="shield" size="sm"></orr-icon><span>Allow git.push?</span><span class="o-consent__age">4s</span></div>
+          <div class="o-consent__cmd">git push origin agent/stripe-retry</div>
+          <div class="o-consent__rule">rule <code>tool(git.push)</code> · asked on every attached screen</div>
+          <div class="o-consent__actions">
+            <button class="o-btn o-btn--default o-btn--sm" type="button">Allow once <span class="o-kbd o-kbd--inline"><kbd>y</kbd></span></button>
+            <button class="o-btn o-btn--outline o-btn--sm" type="button">Always <span class="o-kbd o-kbd--inline"><kbd>a</kbd></span></button>
+            <button class="o-btn o-btn--ghost o-btn--sm" type="button">Deny <span class="o-kbd o-kbd--inline"><kbd>n</kbd></span></button>
+          </div>
+        </div>
+        <figcaption>The same prompt in the TUI, the ADE and the browser. Demo data.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+
+<section id="cloud">
+  <div class="wrap">
+    <div class="band">
+      <div class="txt">
+        <span class="kicker">Orrery Cloud</span>
+        <h2>Run it on every machine.</h2>
+        <p>Your computers and cloud instances on one list, every session followed and answered from the browser, your phone, the ADE or a terminal. Your machines dial out; nothing opens a port.</p>
+        <div class="screens"><span class="o-chip">Web</span><span class="o-chip">Phone</span><span class="o-chip">ADE</span><span class="o-chip">TUI</span></div>
+      </div>
+      <a class="lp-btn lp-btn--ghost" href="CloudLanding-02-Home-phone.dc.html">Orrery Cloud →</a>
+    </div>
+  </div>
+</section>
+
+<section id="involved">
+  <div class="wrap">
+    <span class="kicker">Get involved</span>
+    <h2 class="h2">Build an extension. Bring your harness.</h2>
+    <div class="grid g2 mt">
+      <a class="inv" href="https://github.com/kouji-dev/orrery"><h3><orr-icon name="git-branch" size="sm"></orr-icon>The code</h3><p>Harness, ADE and Cloud in one repository. Issues and pull requests welcome.</p></a>
+      <a class="inv" href="Landing-02b-Docs-phone.dc.html"><h3><orr-icon name="layers" size="sm"></orr-icon>Write an extension</h3><p>Rust, TypeScript or WASM. A worked example and a conformance fixture for every kind.</p></a>
+      <a class="inv" href="Landing-02b-Docs-phone.dc.html"><h3><orr-icon name="upload" size="sm"></orr-icon>Publish it</h3><p><code>orrery publish</code> checks the manifest, runs <code>orrery ext test</code> and opens the pull request.</p></a>
+      <a class="inv" href="Landing-05-Changelog.dc.html"><h3><orr-icon name="clock" size="sm"></orr-icon>Follow along</h3><p>Every release, straight from the commit history.</p></a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <a class="brand" href="Landing-01b-Home-phone.dc.html"><orr-mark size="22"></orr-mark>Orrery</a>
+      <p style="margin-top: var(--sp-4); max-width: 30ch">The agent harness you shape at every level.</p>
+    </div>
+    <nav class="cols" aria-label="Footer">
+      <div><b>Product</b><a href="Landing-01b-Home-phone.dc.html#harness">Harness</a><a href="Landing-01b-Home-phone.dc.html#ade">ADE</a><a href="Landing-03b-Extensions-phone.dc.html">Extensions</a><a href="CloudLanding-02-Home-phone.dc.html">Orrery Cloud</a></div>
+      <div><b>Docs</b><a href="Landing-02b-Docs-phone.dc.html">Start</a><a href="Landing-02b-Docs-phone.dc.html">Use</a><a href="Landing-02b-Docs-phone.dc.html">Extend</a><a href="Landing-02b-Docs-phone.dc.html">Automate</a><a href="Landing-02b-Docs-phone.dc.html">Work safely</a></div>
+      <div><b>Project</b><a href="https://github.com/kouji-dev/orrery">GitHub</a><a href="https://github.com/kouji-dev/orrery-releases/releases">Releases</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="https://orrery.kouji.dev/llms.txt">llms.txt</a></div>
+    </nav>
+    <div class="legal"><span>© 2026 Orrery · <a href="https://kouji.dev">Kouji.dev</a></span><span>[version]</span></div>
+  </div>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":8099}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { os: 'unix', level: 0, way: 0, menu: false, cInstall: false, cKey: false, cWay: false };
+  }
+  componentWillUnmount() { clearTimeout(this.tcInstall); clearTimeout(this.tcKey); clearTimeout(this.tcWay); }
+  copy(text, key) {
+    try { navigator.clipboard && navigator.clipboard.writeText(text).catch(function () {}); } catch (e) {}
+    this.setState({ [key]: true });
+    clearTimeout(this['t' + key]);
+    this['t' + key] = setTimeout(() => this.setState({ [key]: false }), 1500);
+  }
+  renderVals() {
+    const s = this.state;
+    const LEVELS = [{"icon": "cpu", "name": "Providers", "what": "Any vendor on its own wire, as many named setups as you like.", "lines": [{"cls": "ln k", "text": "[providers]"}, {"cls": "ln", "text": "default = \"ollama\""}, {"cls": "ln", "text": " "}, {"cls": "ln k", "text": "[providers.ollama]"}, {"cls": "ln", "text": "model = \"qwen3:8b\""}], "cmds": [{"text": "/providers"}, {"text": "/model"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "terminal", "name": "Tools", "what": "Which tools exist, and which ones each agent sees.", "lines": [{"cls": "ln k", "text": "[agents.reviewer]"}, {"cls": "ln", "text": "tools = [\"git.*\", \"lsp.*\"]"}], "cmds": [{"text": "/mcp"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "layers", "name": "Context · memory", "what": "What each agent is told, and the skills it can pull into context.", "lines": [{"cls": "ln k", "text": "[agents.reviewer]"}, {"cls": "ln", "text": "prompt = \"Review the diff. Do not edit.\""}], "cmds": [{"text": "/skills"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "shield", "name": "Permissions", "what": "Allow, ask or deny, by pattern. A managed layer can only narrow it.", "lines": [{"cls": "ln k", "text": "[permissions]"}, {"cls": "ln", "text": "allow = [\"tool(git.commit)\", \"read(./**)\"]"}, {"cls": "ln", "text": "ask   = [\"write(./**)\"]"}], "cmds": [{"text": "orrery permissions explain"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "menu", "name": "Commands", "what": "Slash commands come from your harness and its extensions: declare one and its commands appear.", "lines": [{"cls": "ln k", "text": "[extensions.agents]"}, {"cls": "ln", "text": "dirs = [\"~/team-agents\"]"}], "cmds": [{"text": "/help"}, {"text": "/agents"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "columns", "name": "UI", "what": "The host declares the whole screen; you pick the client that draws it.", "lines": [{"cls": "ln k", "text": "[ui]"}, {"cls": "ln", "text": "default = \"ratatui\""}], "cmds": [{"text": "/theme"}, {"text": "--ui"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "bot", "name": "Orchestration", "what": "Sub-agents, their depth and fan-out, their models and budgets.", "lines": [{"cls": "ln k", "text": "[extensions.subagents]"}, {"cls": "ln", "text": "max_children = 3"}, {"cls": "ln", "text": "max_depth = 2"}], "cmds": [{"text": "/agents"}, {"text": "/tasks"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "refresh", "name": "The loop itself", "what": "Plan, act, verify, or never call a tool. The flow is yours; the boundary stays.", "lines": [{"cls": "ln k", "text": "[harness]"}, {"cls": "ln c", "text": "# the flow you run — being designed"}], "cmds": [{"text": "/harness"}, {"text": "--harness"}], "target": true, "note": "The target of decision 0001. Today the kernel's shape is fixed and you set what runs at each phase; selecting a harness is being designed."}];
+    const WAYS = [{"tab": "TUI", "who": "for a person", "title": "The TUI", "lab": "in any folder", "text": "Bare orrery opens the terminal UI. It always opens, even before a provider is set up, and walks you through one.", "code": ["orrery"], "lines": [{"cls": "ln", "text": "orrery"}], "copy": "orrery"}, {"tab": "run -p", "who": "for a script or CI", "title": "One prompt, no TUI", "lab": "one turn, then exit", "text": "Runs a prompt to the end and prints the answer, or every event as JSON lines with --json.", "code": ["orrery run --json -p \"summarise README.md\""], "lines": [{"cls": "ln", "text": "orrery run --json -p \"summarise README.md\""}], "copy": "orrery run --json -p \"summarise README.md\""}, {"tab": "node · attach", "who": "for a long-running machine", "title": "Node and attach", "lab": "one kernel, many sessions", "text": "One kernel per machine holds many sessions. Attach from another terminal or the ADE; machine/session reaches another machine through Orrery Cloud.", "code": ["orrery node up", "orrery attach"], "lines": [{"cls": "ln", "text": "orrery node up"}, {"cls": "ln", "text": "orrery attach"}], "copy": "orrery node up\norrery attach"}, {"tab": "SDK", "who": "for your own client", "title": "The SDK", "lab": "TypeScript", "text": "An AG-UI session over HTTP and SSE, in TypeScript and Rust. Pure data; you draw. Not published yet.", "code": ["import { AguiSession } from \"@orrery/client\";"], "lines": [{"cls": "ln", "text": "import { AguiSession } from \"@orrery/client\";"}], "copy": "import { AguiSession } from \"@orrery/client\";"}];
+    const INSTALL = { unix: 'curl -fsSL https://orrery.kouji.dev/install.sh | sh', win: 'irm https://orrery.kouji.dev/install.ps1 | iex' };
+    const lv = LEVELS[s.level];
+    const way = WAYS[s.way];
+    const label = (on) => on ? 'Copied' : 'Copy';
+    const icon = (on) => on ? 'check' : 'copy';
+    return {
+      osUnix: s.os === 'unix', osWin: s.os === 'win', osAde: s.os === 'ade',
+      pickUnix: () => this.setState({ os: 'unix' }),
+      pickWin: () => this.setState({ os: 'win' }),
+      pickAde: () => this.setState({ os: 'ade' }),
+      copyInstall: () => this.copy(INSTALL[s.os] || '', 'cInstall'),
+      copyLabel: label(s.cInstall), copyIcon: icon(s.cInstall),
+      levels: LEVELS.map((l, i) => ({
+        icon: l.icon, name: l.name, target: l.target, sel: i === s.level,
+        cls: 'lv-item' + (i === s.level ? ' on' : ''),
+        pick: () => this.setState({ level: i, cKey: false })
+      })),
+      lvClass: 'lv-detail' + (lv.target ? ' loop' : ''),
+      lvIcon: lv.icon, lvName: lv.name, lvWhat: lv.what, lvTarget: lv.target, lvNote: lv.note,
+      lvLines: lv.lines, lvCmds: lv.cmds,
+      copyKey: () => this.copy(lv.lines.map((l) => l.text.replace(/ /g, '')).join('\n'), 'cKey'),
+      keyLabel: label(s.cKey), keyIcon: icon(s.cKey),
+      ways: WAYS.map((w, i) => ({ tab: w.tab, sel: i === s.way, pick: () => this.setState({ way: i, cWay: false }) })),
+      wayWho: way.who, wayTitle: way.title, wayText: way.text, wayLab: way.lab, wayLines: way.lines,
+      copyWay: () => this.copy(way.copy, 'cWay'),
+      wayLabel: label(s.cWay), wayIcon: icon(s.cWay),
+      menuOpen: s.menu, menuIcon: s.menu ? 'x' : 'menu',
+      toggleMenu: () => this.setState({ menu: !s.menu }),
+      closeMenu: () => this.setState({ menu: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

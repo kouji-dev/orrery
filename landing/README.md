@@ -16,10 +16,33 @@ copying the shared design system into `css/` (see "Design system").
 | `404.html` | Branded not-found page listing every URL the site publishes, plus the same links as a markdown block for agents. Render static sites have no custom-404 hook, so this only takes effect if the host ever honours a root `404.html` — see "Agent readiness" below. |
 | `llms.txt` | [llmstxt.org](https://llmstxt.org/) file: what Orrery is, **when an agent should reach for it**, and links to the other machine-readable files. |
 | `robots.txt` | Crawl permissions (wildcard + explicit AI-crawler groups) and the `Sitemap:` pointer. |
-| `sitemap.xml` | Generated — `node scripts/landing/gen-sitemap.mjs`. Lists every page except `404.html`, with `lastmod` from git. |
+| `sitemap.xml` | Generated — `node scripts/landing/gen-sitemap.mjs`. Lists every page except `404.html`, and every docs page (read from `docs-site/`, so no build is needed first), with `lastmod` from git. |
 | `install.sh` | The harness installer (`curl -fsSL https://orrery.kouji.dev/install.sh \| sh`): POSIX sh, reads `harness-latest.json` from `kouji-dev/orrery-releases`, verifies the sha256, installs `orrery`; `ORRERY_JOIN_ENV` / `ORRERY_RELAY` also join a relay. Cloud-init on Orrery Cloud instances fetches it (`CLOUD_INSTALL_URL`). Not a page: the sitemap generator only lists `.html`. Tested by `harness/install/test/fake-release.sh`. |
 | `install.ps1` | The same for Windows (`irm https://orrery.kouji.dev/install.ps1 \| iex`), into `~\.orrery\bin`. Tested by `harness/install/test/fake-release.ps1`. |
 | `og.png` | Generated — `node scripts/landing/gen-og.mjs`. 1200x630 Open Graph card, same tokens and epicycle mark as the site. |
+| `docs/` | Generated — the user docs, rendered from `docs-site/` by `scripts/site/build-docs.mjs` (see "Docs"). Git-ignored except `docs/docs.css`, the docs' layout stylesheet. |
+
+## Docs
+
+The user docs (`/docs/`, platform decision 0020 §4) are Markdown in `docs-site/<section>/<page>.md`, each
+with front matter (`title`, `section`, `order`). One script renders them, with `marked`, the root package's
+only dependency:
+
+```bash
+pnpm install                          # once, for marked
+node scripts/site/build-docs.mjs      # docs-site/ -> landing/docs/
+node --test scripts/site/build-docs.test.mjs
+```
+
+It writes `docs/<section>/<page>/index.html` (sidebar, content, table of contents, previous / next,
+"Edit on GitHub"), `docs/index.html` and `docs/search.json`, the client-side search index (title, section,
+headings, text). The build fails, writing nothing, on a broken internal link or anchor, and on a page the
+sidebar does not hold: a folder that is not one of the sections in `SECTIONS`, or front matter that is
+missing or names another section. Link between pages with relative `.md` paths
+(`../use/providers.md#pick-a-model`); the script turns them into `/docs/...` URLs.
+
+Layout CSS lives in `docs/docs.css` only; colours, type and components come from `css/*.css`. The visual
+skin follows the `Landing-02-Docs` mockup (`design/`, `pnpm design`) once it is approved.
 
 ## Design system
 
@@ -41,7 +64,8 @@ cyan `#22d3ee` tokens. The mark is the epicycle (rosette) shared with the app sp
 ```bash
 # from the repo root
 node scripts/landing-styles.mjs   # css/ is generated, not committed
-npx serve landing      # or: python -m http.server -d landing 8080
+node scripts/site/build-docs.mjs  # docs/ likewise
+pnpm dlx serve landing  # or: python -m http.server -d landing 8080
 ```
 
 ## Updating the changelog
@@ -56,11 +80,13 @@ Unchanged from the original setup — see `render.yaml` (repo root) and
 `.github/workflows/deploy-landing.yml`:
 
 - `render.yaml` defines the `orrery-landing` **static site** serving this
-  folder. `autoDeploy` is off; `buildFilter` is scoped to `landing/**`. It's a
-  multi-page site (no SPA rewrite), so `/` serves `index.html` and
+  folder. `autoDeploy` is off; `buildFilter` is scoped to `landing/**`, `ui/styles/**`,
+  `docs-site/**` and the scripts that build them. Its build command installs the root package
+  (`pnpm install --frozen-lockfile --filter orrery-root`, i.e. `marked`), then writes `css/` and
+  `docs/`. It's a multi-page site (no SPA rewrite), so `/` serves `index.html` and
   `/changelog.html` serves the changelog directly.
 - The GitHub workflow fires Render API deploys via the `RENDER_API_KEY` secret,
-  **only** when files under `landing/` change.
+  **only** when those same paths change.
 
 ## Agent readiness
 

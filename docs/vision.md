@@ -54,12 +54,16 @@ What every part keeps. Changing one takes a decision that names it.
    (Reworded by [decision 0007](decisions/0007-providers-configured-centrally.md), then
    [0012](decisions/0012-config-syncs-both-ways.md).)
 3. **Consent is answered by a person, once.** A prompt reaches every client attached to the session.
-   The first valid answer wins, and every client sees it settled (harness decision 0041).
+   The first valid answer from a client holding the grant wins, and every client sees it settled
+   (harness decisions 0041, 0058). A flow's question is answered by the client that asked it.
+   (Reworded by [decision 0016](decisions/0016-the-requester-answers.md).)
 4. **Paying never changes the runtime.** An instance is priced, not a feature ([decision 0005](decisions/0005-instances-and-pricing.md)).
    Every machine, bought or owned, runs the same `orrery node`.
 5. **The wire is AG-UI, and it is all the relay carries.** Between node and client, frames are the
-   harness's own, unchanged. The relay moves a session's stream and nothing else: no configuration,
-   no keys, no files ([decision 0007](decisions/0007-providers-configured-centrally.md) §3).
+   harness's own, unchanged. The relay moves a session's live stream and nothing else: no configuration,
+   no keys, no files ([decision 0007](decisions/0007-providers-configured-centrally.md) §3). A joined
+   node replicates the stored session to the control plane over its own channel
+   ([decision 0013](decisions/0013-cloud-keeps-every-session.md)).
 
 ## 5 · Decisions
 
@@ -77,6 +81,15 @@ What every part keeps. Changing one takes a decision that names it.
 | [0010](decisions/0010-one-design-system-library.md) | One design system, shipped as `@orrery/styles` + `@orrery/ui`, used by every front end | accepted |
 | [0011](decisions/0011-agent-mode-is-the-harness.md) | Agent mode is the Orrery Harness (chat, any machine); IDE mode is any CLI on a worktree; both call their items sessions | accepted |
 | [0012](decisions/0012-config-syncs-both-ways.md) | A joined machine's configuration syncs with Cloud both ways; conflicts asked per key | accepted |
+| [0013](decisions/0013-cloud-keeps-every-session.md) | In Cloud mode Cloud keeps every session in full: a Cloud-held lease with an epoch, a local-first outbox, a fork when the lease is lost, cursor `(epoch, entry_seq, frame_seq)`, server-side encryption per account; standalone stays local | accepted |
+| [0014](decisions/0014-a-session-moves-between-machines.md) | A session moves between machines: a Cloud state machine, an encrypted workspace bundle (ref push opt-in), secret/size refusals, the handoff grant, never at mid-turn | accepted |
+| [0015](decisions/0015-a-pooled-cluster-later.md) | A pooled cluster tier later: a warm pool, one fresh pod per session, state outside the pod; supersedes parts of 0005 and 0009 when it ships | accepted (later) |
+| [0016](decisions/0016-the-requester-answers.md) | A flow's question is answered by its asker; consent by a client with the grant; every request names its sender | accepted |
+| [0018](decisions/0018-replay-from-the-writer-cloud-when-it-is-gone.md) | A client replays from the session's writer; Cloud's log is the source only when no writer is reachable (read-only); no entry-level merge | accepted |
+| [0019](decisions/0019-cloud-store-postgres-or-sqlite.md) | Cloud's store: SQLite for one replica, Postgres (`DATABASE_URL`) for many; each call one serializable transaction with retry; jobs as leased rows with reconcile; per-replica rate limits | accepted |
+| [0020](decisions/0020-two-products-two-sites.md) | Two products, two sites: Orrery (harness + ADE, docs, extensions) at orrery.kouji.dev; Orrery Cloud at orrery.kouji.dev/cloud; docs in Markdown, one small build script; "Extensions" | accepted |
+| [0021](decisions/0021-the-cloud-landing-is-the-landing-draft.md) | The Cloud landing is the existing LandingDraft design (Site-05 dropped); every site page is fluid (100% width) and its links navigate between artboards | accepted |
+| [0017](decisions/0017-profiles-sync.md) | Profiles, MCP servers and skills join the synced configuration; a profile's `env` syncs as references only | accepted |
 
 ## 6 · Open questions
 

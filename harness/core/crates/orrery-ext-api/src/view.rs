@@ -404,6 +404,7 @@ pub fn floor() -> Vec<ViewBinding> {
         ViewBinding::new(EventKind::ASSISTANT_TEXT, |event| match event {
             LoopEvent::AssistantText { text, complete } => Surface {
                 id: None,
+                requester: None,
                 status: Some(if *complete {
                     Status::Done
                 } else {

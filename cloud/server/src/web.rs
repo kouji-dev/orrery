@@ -15,6 +15,8 @@
 //! | request body, any `/api` route | `CLOUD_MAX_BODY` | 1 MiB |
 //! | body of `PUT /config`, `PUT /machines/:id/config` | `CLOUD_MAX_CONFIG_BODY` | 4 MiB |
 //! | body of `POST /node/commands/:id/ack` (logs ingest) | `CLOUD_MAX_LOGS_BODY` | 8 MiB |
+//! | body of a `/node/sessions/…` push (entries, blobs) | `CLOUD_MAX_SESSION_BODY` | 32 MiB |
+//! | body of `PUT /node/handoffs/:id/bundle` (a handoff's workspace), a snapshot, a session blob (a row too big for a push) | `CLOUD_MAX_BUNDLE_BODY` | 256 MiB |
 //! | sign-in, pairing codes, node auth, joins, per address | `CLOUD_RATE_LIMIT` | 20 a minute |
 //! | `POST /pair/poll`, `POST /relay/ticket`, per address | `CLOUD_POLL_RATE_LIMIT` | 60 a minute |
 //! | writes (`POST`/`PUT`/`PATCH`/`DELETE` under `/api`), per address | `CLOUD_WRITE_RATE_LIMIT_IP` | 600 a minute |
@@ -786,8 +788,19 @@ fn body_limit(limits: &WebLimits, method: &Method, path: &str) -> (usize, &'stat
     let logs = *method == Method::POST
         && path.starts_with("/api/v1/node/commands/")
         && path.ends_with("/ack");
-    if config_put {
+    // A session's entries and blobs (decision 0013): one turn holds its
+    // attachments inline, up to 10 MiB decoded (`attach::MAX_MESSAGE_BYTES`).
+    let session = path.starts_with("/api/v1/node/sessions/");
+    let bundle = *method == Method::PUT
+        && ((path.starts_with("/api/v1/node/handoffs/") && path.ends_with("/bundle"))
+            || (path.starts_with("/api/v1/node/sessions/")
+                && (path.ends_with("/snapshot") || path.contains("/blobs/"))));
+    if bundle {
+        (limits.max_bundle_body, "CLOUD_MAX_BUNDLE_BODY")
+    } else if config_put {
         (limits.max_config_body, "CLOUD_MAX_CONFIG_BODY")
+    } else if session {
+        (limits.max_session_body, "CLOUD_MAX_SESSION_BODY")
     } else if logs {
         (limits.max_logs_body, "CLOUD_MAX_LOGS_BODY")
     } else {
@@ -874,6 +887,12 @@ pub struct WebLimits {
     pub max_config_body: usize,
     /// On `POST /node/commands/:id/ack`, which carries logs (`CLOUD_MAX_LOGS_BODY`).
     pub max_logs_body: usize,
+    /// On a `/node/sessions/…` push (`CLOUD_MAX_SESSION_BODY`): a turn with
+    /// 10 MiB of attachments is about 13.4 MiB as base64, and must pass, or
+    /// every row after it waits behind it.
+    pub max_session_body: usize,
+    /// On `PUT /node/handoffs/:id/bundle`, a moved session's workspace (`CLOUD_MAX_BUNDLE_BODY`).
+    pub max_bundle_body: usize,
     /// `POST /pair/poll` and `POST /relay/ticket` a minute per address (`CLOUD_POLL_RATE_LIMIT`).
     pub polls_per_minute: u32,
     /// Writes a minute per address (`CLOUD_WRITE_RATE_LIMIT_IP`).
@@ -896,6 +915,8 @@ impl Default for WebLimits {
             max_body: 1 << 20,
             max_config_body: 4 << 20,
             max_logs_body: 8 << 20,
+            max_session_body: 32 << 20,
+            max_bundle_body: 256 << 20,
             polls_per_minute: 60,
             writes_per_ip: 600,
             writes_per_token: 300,
@@ -937,6 +958,8 @@ impl WebLimits {
             max_body: env_size("CLOUD_MAX_BODY", d.max_body)?,
             max_config_body: env_size("CLOUD_MAX_CONFIG_BODY", d.max_config_body)?,
             max_logs_body: env_size("CLOUD_MAX_LOGS_BODY", d.max_logs_body)?,
+            max_session_body: env_size("CLOUD_MAX_SESSION_BODY", d.max_session_body)?,
+            max_bundle_body: env_size("CLOUD_MAX_BUNDLE_BODY", d.max_bundle_body)?,
             polls_per_minute: env_num("CLOUD_POLL_RATE_LIMIT", d.polls_per_minute)?,
             writes_per_ip: env_num("CLOUD_WRITE_RATE_LIMIT_IP", d.writes_per_ip)?,
             writes_per_token: env_num("CLOUD_WRITE_RATE_LIMIT_TOKEN", d.writes_per_token)?,

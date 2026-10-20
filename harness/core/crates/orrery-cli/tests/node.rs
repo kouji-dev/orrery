@@ -660,3 +660,124 @@ fn windows_logon_task_brings_the_node_back() {
     );
     assert_eq!(status(dir.path(), home.path())["running"], false);
 }
+
+/// Decision 0058 §5, through the real binary: two clients on one session,
+/// one opens `/mcp add`; its form names it as the requester, the other's
+/// answer is refused `not_requester` (naming who is choosing), and the
+/// requester hanging up cancels the flow for everyone.
+#[tokio::test(flavor = "multi_thread")]
+async fn node_a_question_is_answered_only_by_the_client_that_asked() {
+    let (dir, home) = (workspace(), home_with(""));
+    let node = node(dir.path(), home.path(), &["text-turn.jsonl"]);
+    let name = node.pipe.trim_start_matches("pipe:").to_owned();
+    let declared = |client: &str| Hello {
+        client: Some(client.into()),
+        draws: Some(TO_RUN.iter().map(|s| (*s).to_owned()).collect()),
+        ..Hello::default()
+    };
+    let asker = pipe::connect(&name, declared("tui-a")).await.expect("a");
+    let mut other = pipe::connect(&name, declared("tui-b")).await.expect("b");
+    let (a, b) = (
+        asker.ack().conn.expect("a number"),
+        other.ack().conn.expect("a number"),
+    );
+    assert_ne!(a, b, "each connection is its own");
+    let session: orrery_proto::SessionId = asker.ack().session.as_deref().unwrap().parse().unwrap();
+    // A client reads what it is sent: one that does not stalls its own pipe.
+    let (mut frames, mut asker) = asker.into_split();
+    let reading = tokio::spawn(async move { while frames.next_frame().await.is_some() {} });
+
+    asker
+        .send(&orrery_proto::Request::Command {
+            id: orrery_proto::ReqId::new(),
+            session,
+            name: "mcp".into(),
+            args: Some(serde_json::json!("add")),
+        })
+        .await
+        .expect("command");
+    let mut seen = String::new();
+    let surface = loop {
+        let frame = tokio::time::timeout(Duration::from_secs(30), other.next_frame())
+            .await
+            .unwrap_or_else(|_| panic!("the form in time: {seen}"))
+            .expect("open");
+        let value = serde_json::to_value(&frame).unwrap();
+        if let Some(asked) = asked_by(&value) {
+            assert_eq!(asked["requester"]["conn"], a.0, "{asked}");
+            assert_eq!(asked["requester"]["client"], "tui-a", "{asked}");
+            break asked["id"].as_str().expect("an id").to_owned();
+        }
+        seen.push_str(&value.to_string());
+        seen.push('\n');
+    };
+
+    // Neither an answer nor Esc (a `turn.cancel` for "the live run") from the
+    // other screen closes it: both are refused, naming who is choosing.
+    for request in [
+        orrery_proto::Request::Intent {
+            id: orrery_proto::ReqId::new(),
+            session,
+            surface: surface.parse().unwrap(),
+            value: serde_json::json!({ "name": "x", "command": "y" }),
+        },
+        orrery_proto::Request::TurnCancel {
+            id: orrery_proto::ReqId::new(),
+            session,
+            turn: orrery_proto::TurnId::new(),
+        },
+    ] {
+        other.send(&request).await.expect("send");
+        let reply = loop {
+            match tokio::time::timeout(Duration::from_secs(30), other.next_message())
+                .await
+                .expect("a reply in time")
+                .expect("open")
+            {
+                orrery_transport::reply::Inbound::Reply(r) => break r,
+                orrery_transport::reply::Inbound::Frame(_) => {}
+            }
+        };
+        assert!(!reply.ok, "{reply:?}");
+        assert_eq!(reply.code.as_deref(), Some("not_requester"), "{reply:?}");
+        assert!(
+            reply
+                .error
+                .as_deref()
+                .is_some_and(|e| e.contains("tui-a is choosing")),
+            "names who is choosing: {reply:?}"
+        );
+    }
+
+    // The asker leaves: its flow is over for everyone.
+    reading.abort();
+    let _ = reading.await;
+    drop(asker);
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(30), other.next_frame())
+            .await
+            .expect("the flow ends in time")
+            .expect("open");
+        if matches!(frame.event, orrery_agui::AguiEvent::RunFinished { .. }) {
+            break;
+        }
+    }
+    assert!(
+        !std::fs::read_to_string(home.path().join(".orrery/config.toml"))
+            .unwrap_or_default()
+            .contains("[mcp_servers.x]"),
+        "nothing was added"
+    );
+}
+
+/// The object in a frame that carries a `requester`: a flow's question.
+fn asked_by(value: &serde_json::Value) -> Option<&serde_json::Value> {
+    match value {
+        serde_json::Value::Object(o) if o.contains_key("requester") && o.contains_key("id") => {
+            Some(value)
+        }
+        serde_json::Value::Object(o) => o.values().find_map(asked_by),
+        serde_json::Value::Array(a) => a.iter().find_map(asked_by),
+        _ => None,
+    }
+}

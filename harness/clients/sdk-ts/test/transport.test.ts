@@ -40,9 +40,13 @@ interface Fake {
 /** Frames the fake replays on connect: everything after `since`. */
 const RING = [frame(1), frame(2), frame(3)];
 
+/** The `x-orrery-conn` each `POST /control` carried, in order (decision 0058). */
+const controlConns: Array<string | undefined> = [];
+
 async function fakeHttp(refuse?: string): Promise<Fake> {
   const hellos: Record<string, unknown>[] = [];
   const requests: Record<string, unknown>[] = [];
+  controlConns.length = 0;
   const streams = new Set<ServerResponse>();
   const server: Server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://x");
@@ -52,7 +56,7 @@ async function fakeHttp(refuse?: string): Promise<Fake> {
         return;
       }
       hellos.push(Object.fromEntries(url.searchParams));
-      res.writeHead(200, { "content-type": "text/event-stream" });
+      res.writeHead(200, { "content-type": "text/event-stream", "x-orrery-conn": "7" });
       res.flushHeaders();
       const since = Number(url.searchParams.get("since") ?? 0);
       for (const f of RING.filter((f) => f.seq > since)) res.write(`data: ${JSON.stringify(f)}\n\n`);
@@ -65,6 +69,7 @@ async function fakeHttp(refuse?: string): Promise<Fake> {
     req.on("end", () => {
       const r = JSON.parse(body) as Record<string, unknown>;
       requests.push(r);
+      controlConns.push(req.headers["x-orrery-conn"] as string | undefined);
       res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(r["t"] === "turn.submit" ? { turn: "turn-1" } : {}));
     });
   });
@@ -104,7 +109,7 @@ async function fakeWs(refuse?: string): Promise<Fake> {
           socket.close(1000);
           return;
         }
-        socket.send(JSON.stringify({ format: "json", protocol: "1.0", last_seq: 3 }));
+        socket.send(JSON.stringify({ format: "json", protocol: "1.0", last_seq: 3, conn: 7 }));
         const since = typeof value["since"] === "number" ? value["since"] : 0;
         for (const f of RING.filter((f) => f.seq > since)) socket.send(JSON.stringify(f));
         return;
@@ -193,6 +198,11 @@ describe.each(kinds)("Transport contract: $name", ({ fake: start, make }) => {
     fake.push(frame(4), frame(5));
     const rest = await take(transport, 2);
     expect(rest.map((f) => f.seq)).toEqual([4, 5]);
+  });
+
+  it("acks with this connection's number (decision 0058)", async () => {
+    const { transport } = await open();
+    expect((await transport.connect({ format: "json", protocol: "1.0" })).conn).toBe(7);
   });
 
   it("carries the client's declaration in the hello", async () => {
@@ -298,6 +308,20 @@ describe("AguiSession over a WebSocket", () => {
     await until(() => fake.requests.some((r) => r["id"] === "r3"));
     fake.hangUp();
     await settled;
+  });
+
+  it("over HTTP sends the subscription's x-orrery-conn on every control, and knows its own conn", async () => {
+    const fake = await fakeHttp();
+    const session = AguiSession.connect(fake.url);
+    live.push({ fake, transport: session.transport });
+    expect(session.conn).toBe(0);
+    await session.attach("s1"); // before any GET /events: anonymous
+    const stream = session.events();
+    await stream.next();
+    expect(session.conn).toBe(7);
+    await session.submit("hello");
+    await session.intent("q-1", "a");
+    expect(controlConns).toEqual([undefined, "7", "7"]);
   });
 
   it("over HTTP keeps the turn id the control answer carries", async () => {

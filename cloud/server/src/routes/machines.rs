@@ -4,10 +4,11 @@
 //! the person). A machine is online when its node heartbeated in the last
 //! [`HEARTBEAT_STALE`] seconds, unless the relay reported it offline since.
 
+use crate::sql::Connection;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -55,7 +56,7 @@ const MACHINE_COLS: &str = "m.id, m.name, m.kind, m.os, m.size, m.node_version, 
            AND k.layer = 'user' AND k.key = 'providers.default'))
     END";
 
-fn machine_json(r: &rusqlite::Row<'_>, now: i64) -> rusqlite::Result<Value> {
+fn machine_json(r: &crate::sql::Row<'_>, now: i64) -> rusqlite::Result<Value> {
     let repos: String = r.get(6)?;
     let last_seen: Option<i64> = r.get(7)?;
     let relay_online: Option<bool> = r.get(8)?;
@@ -135,7 +136,8 @@ fn sessions_of(
 ) -> rusqlite::Result<Vec<Value>> {
     let mut st = conn.prepare(
         "SELECT s.machine_id, s.session_id, s.title, s.repo, s.agent, s.state, s.needs_you, s.updated_at,
-           s.branch, s.model, s.tokens_in, s.tokens_out, s.cost_usd, s.open_in, s.metrics, s.ctx_pct
+           s.branch, s.model, s.tokens_in, s.tokens_out, s.cost_usd, s.open_in, s.metrics, s.ctx_pct,
+           s.unsynced
          FROM machine_sessions s JOIN machines m ON m.id = s.machine_id
          WHERE m.account_id = ?1 AND (?2 IS NULL OR s.machine_id = ?2)
          ORDER BY s.updated_at DESC",
@@ -170,6 +172,7 @@ fn sessions_of(
             "tokens": { "input": r.get::<_, Option<i64>>(10)?, "output": r.get::<_, Option<i64>>(11)? },
             "cost_usd": r.get::<_, Option<f64>>(12)?,
             "ctx_pct": r.get::<_, Option<i64>>(15)?,
+            "unsynced": r.get::<_, Option<i64>>(16)?,
             "open_in": serde_json::from_str::<Value>(&open_in).unwrap_or(json!([])),
             "metrics": metrics,
         }))
@@ -423,6 +426,8 @@ pub struct SessionReport {
     /// Turns, times, the container's CPU and memory, the last error
     /// ([`super::observe::SessionMetrics`]); absent keeps the last report's.
     metrics: Option<super::observe::SessionMetrics>,
+    /// Entries the node's outbox has not pushed to Cloud yet (decision 0013).
+    unsynced: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -553,21 +558,22 @@ pub async fn heartbeat(
                 let metrics = s.metrics.clone().map(super::observe::SessionMetrics::stored);
                 tx.execute(
                     "INSERT INTO machine_sessions (machine_id, session_id, title, repo, agent, state, needs_you, updated_at,
-                       branch, model, tokens_in, tokens_out, cost_usd, open_in, metrics, ctx_pct)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                       branch, model, tokens_in, tokens_out, cost_usd, open_in, metrics, ctx_pct, unsynced)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
                      ON CONFLICT (machine_id, session_id) DO UPDATE SET
-                       title = COALESCE(excluded.title, title), repo = COALESCE(excluded.repo, repo),
-                       agent = COALESCE(excluded.agent, agent), state = excluded.state,
+                       title = COALESCE(excluded.title, machine_sessions.title), repo = COALESCE(excluded.repo, machine_sessions.repo),
+                       agent = COALESCE(excluded.agent, machine_sessions.agent), state = excluded.state,
                        needs_you = excluded.needs_you, updated_at = excluded.updated_at,
-                       branch = COALESCE(excluded.branch, branch), model = COALESCE(excluded.model, model),
-                       tokens_in = COALESCE(excluded.tokens_in, tokens_in),
-                       tokens_out = COALESCE(excluded.tokens_out, tokens_out),
-                       cost_usd = COALESCE(excluded.cost_usd, cost_usd), open_in = excluded.open_in,
-                       metrics = COALESCE(excluded.metrics, metrics),
-                       ctx_pct = COALESCE(excluded.ctx_pct, ctx_pct)",
+                       branch = COALESCE(excluded.branch, machine_sessions.branch), model = COALESCE(excluded.model, machine_sessions.model),
+                       tokens_in = COALESCE(excluded.tokens_in, machine_sessions.tokens_in),
+                       tokens_out = COALESCE(excluded.tokens_out, machine_sessions.tokens_out),
+                       cost_usd = COALESCE(excluded.cost_usd, machine_sessions.cost_usd), open_in = excluded.open_in,
+                       metrics = COALESCE(excluded.metrics, machine_sessions.metrics),
+                       ctx_pct = COALESCE(excluded.ctx_pct, machine_sessions.ctx_pct),
+                       unsynced = COALESCE(excluded.unsynced, machine_sessions.unsynced)",
                     params![node.machine_id, s.id, s.title, s.repo, s.agent, s.state, s.needs_you, now,
                             s.branch, s.model, s.tokens.input, s.tokens.output, s.cost_usd, open_in, metrics,
-                            s.ctx_pct],
+                            s.ctx_pct, s.unsynced],
                 )?;
             }
             let pending: i64 = tx.query_row(
@@ -596,7 +602,7 @@ pub async fn heartbeat(
             Ok((
                 Json(json!({ "presence": presence, "next_heartbeat_in": HEARTBEAT_STALE / 3,
                              "pending_commands": pending })),
-                answered.then_some((node.account_id, node.machine_id)),
+                answered.then(|| (node.account_id.clone(), node.machine_id.clone())),
             ))
         })
         .await?;
@@ -685,7 +691,7 @@ pub async fn node_auth(
         .call(move |c| {
             Ok(c.query_row(
                 "SELECT account_id, public_key FROM machines WHERE id = ?1",
-                [mid],
+                [&mid],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
             .optional()?)
@@ -734,7 +740,7 @@ pub async fn node_auth(
                 }
                 None => {
                     tx.execute(
-                        "INSERT OR IGNORE INTO node_auth_seen (signature_hash, expires_at) VALUES (?1, ?2)",
+                        "INSERT INTO node_auth_seen (signature_hash, expires_at) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
                         params![sig_hash, now + 2 * NODE_AUTH_SKEW],
                     )? == 1
                 }

@@ -57,7 +57,14 @@ fn an_image_goes_where_the_model_reads_images_and_a_binary_file_is_refused_by_na
     std::fs::write(&shot, [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]).unwrap();
     let out = orrery(&args(
         &base(dir.path(), &["text-turn.jsonl"]),
-        &["--json", "run", "-p", "what is this", "--attach", shot.to_str().unwrap()],
+        &[
+            "--json",
+            "run",
+            "-p",
+            "what is this",
+            "--attach",
+            shot.to_str().unwrap(),
+        ],
     ));
     assert!(
         out.status.success(),
@@ -70,7 +77,14 @@ fn an_image_goes_where_the_model_reads_images_and_a_binary_file_is_refused_by_na
     std::fs::write(&blob, [0u8, 1, 2, 0xff, 0xfe, 0]).unwrap();
     let out = orrery(&args(
         &base(dir.path(), &["text-turn.jsonl"]),
-        &["--json", "run", "-p", "what is this", "--attach", blob.to_str().unwrap()],
+        &[
+            "--json",
+            "run",
+            "-p",
+            "what is this",
+            "--attach",
+            blob.to_str().unwrap(),
+        ],
     ));
     assert!(!out.status.success(), "a refused file is not a success");
     let all = format!(

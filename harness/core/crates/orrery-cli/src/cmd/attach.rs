@@ -255,12 +255,9 @@ pub fn dispatch(
                 // A relay's route wants the client token `orrery login` stored;
                 // a node's listener wants its own (or none on loopback).
                 let relayed = url.contains("/client/");
-                let token = in_url.or(token).or_else(|| {
-                    relayed
-                        .then(crate::cmd::cloud::client_login)
-                        .flatten()
-                        .map(|l| l.token)
-                });
+                let token = in_url
+                    .or(token)
+                    .or_else(|| relayed.then(stored_client_token).flatten());
                 let route = WsRoute {
                     url,
                     token,
@@ -270,7 +267,7 @@ pub fn dispatch(
                 (Conn::Ws(route), None, None)
             }
             Target::Remote { machine, session } => (
-                Conn::Ws(relay_route(&machine, session.as_deref())),
+                Conn::Ws(relay_route(cli, &machine, session.as_deref())),
                 session,
                 None,
             ),
@@ -335,6 +332,7 @@ pub fn dispatch(
     let mut renderer = match factory.open(RenderCtx {
         tty: ui::stdout_is_tty(),
         interactive: false,
+        conn: orrery_proto::ConnId::LOCAL,
     }) {
         Ok(renderer) => renderer,
         Err(e) => fail(Exit::Kernel, format!("could not start the renderer: {e}")),
@@ -412,9 +410,12 @@ impl Frames for Attached {
 async fn pipe_watch(name: &str, hello: Hello, submit: Option<&str>) -> (Source, u64) {
     let mut client = pipe_connect(name, hello).await;
     let history = client.ack().last_seq.unwrap_or(0);
+    let mut sent = None;
     if let Some(prompt) = submit {
+        let id = ReqId::new();
+        sent = Some(id.to_string());
         let request = Request::TurnSubmit {
-            id: ReqId::new(),
+            id,
             // The session this connection is on; a pipe connection's
             // requests go to it whichever id they name.
             session: ack_session(client.ack()),
@@ -424,7 +425,7 @@ async fn pipe_watch(name: &str, hello: Hello, submit: Option<&str>) -> (Source, 
             fail(Exit::Kernel, format!("could not submit the turn: {e}"));
         }
     }
-    (Source::Pipe(Box::new(client)), history)
+    (Source::Pipe(Box::new(client), sent), history)
 }
 
 /// Connect over a pipe, or exit saying why not: refused (no token, a bad
@@ -483,22 +484,28 @@ fn interactive(
         draws: Some(draws),
         ..Hello::default()
     };
-    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Request>();
+    // Shared, so a re-attach after a move (decision 0014) forwards from the
+    // same queue down the new connection.
+    let rx = Arc::new(tokio::sync::Mutex::new(rx));
+    let template = hello.clone();
     // Connected before the renderer takes the terminal, so a refusal is
     // said on a terminal that still works.
-    let (session, frames) = match conn {
+    let (session, own, frames, forward) = match conn {
         Conn::Pipe(name) => {
             let client = runtime.block_on(pipe_connect(name, hello));
             let session = ack_session(client.ack());
+            let own = client.ack().conn;
             let (frames, mut requests) = client.into_split();
-            runtime.spawn(async move {
-                while let Some(request) = rx.recv().await {
+            let rx = Arc::clone(&rx);
+            let forward = runtime.spawn(async move {
+                while let Some(request) = rx.lock().await.recv().await {
                     if requests.send(&request).await.is_err() {
                         return;
                     }
                 }
             });
-            (session, LiveFrames::Pipe(frames))
+            (session, own, LiveFrames::Pipe(frames), forward)
         }
         Conn::Ws(route) => {
             let client = runtime.block_on(ws_connect(route, hello.clone()));
@@ -527,14 +534,13 @@ fn interactive(
                 (frames, requests) = client.into_split();
             }
             let session = ack_session(&ack);
-            runtime.spawn(async move {
-                while let Some(request) = rx.recv().await {
-                    if requests.send(&request).is_err() {
-                        return;
-                    }
-                }
-            });
-            (session, LiveFrames::Ws(frames))
+            let forward = forward_ws(Arc::clone(&rx), requests);
+            (
+                session,
+                ack.conn,
+                LiveFrames::Ws(frames),
+                runtime.spawn(forward),
+            )
         }
     };
     let run = Arc::new(std::sync::Mutex::new(None));
@@ -547,6 +553,8 @@ fn interactive(
     let ctx = RenderCtx {
         tty: true,
         interactive: true,
+        // The number the node gave this connection: its questions are ours.
+        conn: own.unwrap_or_default(),
     };
     // The renderer owns the terminal from here.
     crate::logging::divert();
@@ -555,7 +563,20 @@ fn interactive(
         Err(e) => fail(Exit::Kernel, format!("could not start the renderer: {e}")),
     };
     let outcome = runtime.block_on(async move {
-        let frames = Live { frames, run };
+        let frames = Live {
+            frames,
+            run,
+            moved: Some(Reattach {
+                hello: template,
+                rx,
+                forward,
+            }),
+            drawn: 0,
+            own: own.unwrap_or_default(),
+            renumber: None,
+            open: OpenRun::default(),
+            queued: None,
+        };
         let control = remote as Arc<dyn Control>;
         let opts = orrery_client_host::wire::ServeOpts::linked()
             .with_anims(orrery_client_host::anim::builtin().to_vec());
@@ -626,9 +647,25 @@ pub struct WsRoute {
     pub relayed: bool,
 }
 
+/// The client token `orrery login` stored, when there is one.
+fn stored_client_token() -> Option<String> {
+    #[cfg(feature = "cloud")]
+    return crate::cmd::cloud::client_login().map(|l| l.token);
+    #[cfg(not(feature = "cloud"))]
+    None
+}
+
+/// `<machine>/<session>` needs Orrery Cloud: not in this build.
+#[cfg(not(feature = "cloud"))]
+fn relay_route(_: &Cli, _: &str, _: Option<&str>) -> WsRoute {
+    crate::cmd::no_cloud("orrery attach <machine>/<session>")
+}
+
 /// Resolve `<machine>/<session>` through Orrery Cloud, or exit saying how to
-/// sign in or which machines there are.
-fn relay_route(machine: &str, session: Option<&str>) -> WsRoute {
+/// sign in or which machines there are. A session on a machine that is
+/// offline is read from Cloud instead, read-only (`cmd/kept.rs`).
+#[cfg(feature = "cloud")]
+fn relay_route(cli: &Cli, machine: &str, session: Option<&str>) -> WsRoute {
     let Some(login) = crate::cmd::cloud::client_login() else {
         fail_with(
             Exit::Usage,
@@ -657,6 +694,19 @@ fn relay_route(machine: &str, session: Option<&str>) -> WsRoute {
     let found = crate::cmd::cloud::pick_machine(&machines, machine)
         .unwrap_or_else(|e| fail(Exit::Usage, e));
     let id = found["id"].as_str().unwrap_or(machine).to_owned();
+    if found["presence"].as_str() == Some("offline")
+        && let Some(s) = session.filter(|s| *s != orrery_transport::node::NEW)
+    {
+        crate::cmd::kept::read(
+            cli,
+            &crate::cmd::kept::Offline {
+                login: &login,
+                machine_id: &id,
+                machine,
+                session: s,
+            },
+        );
+    }
     if found["presence"].as_str() == Some("offline") {
         Report::warning(format!(
             "`{machine}` looks offline; trying the relay anyway"
@@ -848,16 +898,252 @@ fn pick(
     }
 }
 
-/// A node session's frames, noting the run in flight so Esc can name it.
+/// Forward the person's requests down a WebSocket until it closes.
+async fn forward_ws(
+    rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<Request>>>,
+    requests: ws::WsRequests,
+) {
+    while let Some(request) = rx.lock().await.recv().await {
+        if requests.send(&request).is_err() {
+            return;
+        }
+    }
+}
+
+/// What the TUI needs to follow its session to another machine: the
+/// `Hello` it attached with, the queue its keys go to, and the task that
+/// forwards that queue down the connection now.
+struct Reattach {
+    hello: Hello,
+    rx: Arc<tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<Request>>>,
+    forward: tokio::task::JoinHandle<()>,
+}
+
+/// The relay's route to `session` on `machine` (an id on the account), with
+/// this terminal's sign-in; `None` when it has none.
+fn moved_route(machine: &str, session: &str) -> Option<WsRoute> {
+    #[cfg(feature = "cloud")]
+    {
+        let login = crate::cmd::cloud::client_login()?;
+        Some(WsRoute {
+            url: format!(
+                "{}/client/{machine}/{session}",
+                orrery_relay::cloud::ws_url(&login.relay_url)
+            ),
+            token: Some(login.token),
+            label: machine.to_owned(),
+            relayed: true,
+        })
+    }
+    #[cfg(not(feature = "cloud"))]
+    {
+        let _ = (machine, session);
+        None
+    }
+}
+
+/// `frame` with every `requester` numbered `from` numbered `to`: the screen
+/// keeps the number it opened with, whatever the machine it follows to gave.
+///
+/// shortcut: a JSON Patch that replaces only `/…/requester/conn` is not
+/// seen; flows add their surfaces whole today. Upgrade: tell the renderer
+/// its new number (a `RenderCtx` it can update) if that changes.
+fn renumbered(frame: Frame, from: orrery_proto::ConnId, to: orrery_proto::ConnId) -> Frame {
+    fn walk(v: &mut serde_json::Value, from: u64, to: u64) -> bool {
+        match v {
+            serde_json::Value::Object(o) => {
+                let mut changed = false;
+                if let Some(conn) = o.get_mut("requester").and_then(|r| r.get_mut("conn"))
+                    && conn.as_u64() == Some(from)
+                {
+                    *conn = to.into();
+                    changed = true;
+                }
+                o.values_mut().fold(changed, |c, v| walk(v, from, to) | c)
+            }
+            serde_json::Value::Array(a) => a.iter_mut().fold(false, |c, v| walk(v, from, to) | c),
+            _ => false,
+        }
+    }
+    let Ok(mut value) = serde_json::to_value(&frame.event) else {
+        return frame;
+    };
+    if !walk(&mut value, from.0, to.0) {
+        return frame;
+    }
+    match serde_json::from_value(value) {
+        Ok(event) => Frame { event, ..frame },
+        Err(_) => frame,
+    }
+}
+
+/// What a screen that followed its session says: the source's banner
+/// (decision 0014 §6), which this one line replaces on screen, then where it is now.
+fn followed_line(moved: &serde_json::Value, name: &str) -> String {
+    #[cfg(feature = "cloud")]
+    if let (Some(by), Some(at)) = (moved["by"].as_str(), moved["at"].as_i64()) {
+        return format!(
+            "{} · attached on {name}",
+            crate::cmd::handoff::banner(name, by, at)
+        );
+    }
+    let _ = moved;
+    format!("attached on {name}")
+}
+
+/// A line on the screen, as the node's own diagnosis lines are drawn.
+fn said_line(text: &str, level: &str) -> Frame {
+    Frame {
+        seq: 0,
+        merged_from: None,
+        event: AguiEvent::Custom {
+            name: "orrery.session.setup".to_owned(),
+            value: serde_json::json!({ "phase": "diagnosis", "cause": "handoff", "level": level, "text": text }),
+        },
+    }
+}
+
+/// A node session's frames, noting the run in flight so Esc can name it,
+/// and following the session when it moves (`orrery.moved`, decision 0014).
 struct Live {
     frames: LiveFrames,
     run: Arc<std::sync::Mutex<Option<TurnId>>>,
+    moved: Option<Reattach>,
+    /// After following a move: the replayed frames up to this `seq` are the
+    /// transcript already on screen, and are skipped (the screen's state is not).
+    drawn: u64,
+    /// The number this screen was given when it opened: what it reads as
+    /// "mine" on a question's `requester` (decision 0058 §5).
+    own: orrery_proto::ConnId,
+    /// After following a move: the number the new machine gave this
+    /// connection, read back as [`Live::own`] so the screen still answers
+    /// its own questions and draws the others' read-only.
+    renumber: Option<orrery_proto::ConnId>,
+    /// The run this screen saw start and not end.
+    open: OpenRun,
+    /// A frame to hand out before reading the next one.
+    queued: Option<Frame>,
+}
+
+/// The run a screen saw start and not end. A move ends it on this screen:
+/// a move starts at a turn boundary (decision 0014 §5), so the run in flight
+/// is the `/handoff` flow itself, whose end the old machine never sends once
+/// it has said `moved`. Left open, the screen reads "Turn running" on the new
+/// machine and queues every prompt.
+#[derive(Default)]
+struct OpenRun(Option<(String, String)>);
+
+impl OpenRun {
+    fn see(&mut self, event: &AguiEvent) {
+        match event {
+            AguiEvent::RunStarted { thread_id, run_id } => {
+                self.0 = Some((thread_id.clone(), run_id.clone()));
+            }
+            AguiEvent::RunFinished { .. } | AguiEvent::RunError { .. } => self.0 = None,
+            _ => {}
+        }
+    }
+
+    /// The end of the open run, said here, once.
+    fn end(&mut self) -> Option<Frame> {
+        let (thread_id, run_id) = self.0.take()?;
+        Some(Frame {
+            seq: 0,
+            merged_from: None,
+            event: AguiEvent::RunFinished {
+                thread_id,
+                run_id,
+                result: None,
+            },
+        })
+    }
+}
+
+/// Whether a frame replayed after a move is something this screen has
+/// already drawn: everything but the declared state, which the new machine
+/// says again.
+fn already_drawn(frame: &Frame, drawn: u64) -> bool {
+    frame.seq != 0
+        && frame.seq <= drawn
+        && !matches!(
+            frame.event,
+            AguiEvent::StateSnapshot { .. } | AguiEvent::StateDelta { .. }
+        )
+}
+
+impl Live {
+    /// The session moved to `machine`: attach there, by its id, through the
+    /// relay; the keys follow. A line says so, or says how to do it by hand.
+    async fn follow(&mut self, value: &serde_json::Value) -> Option<Frame> {
+        let machine = value["machine"].as_str()?;
+        let name = value["machine_name"].as_str().unwrap_or(machine);
+        let again = self.moved.as_ref()?;
+        let session = again
+            .hello
+            .session
+            .clone()
+            .or_else(|| value["session"].as_str().map(str::to_owned))?;
+        let by_hand = format!("`orrery attach {name}/{session}`");
+        let Some(route) = moved_route(machine, &session) else {
+            return Some(said_line(
+                &format!("moved to {name}: sign in (`orrery login <relay>`), then {by_hand}"),
+                "warn",
+            ));
+        };
+        let hello = Hello {
+            session: Some(session.clone()),
+            since: None,
+            ..again.hello.clone()
+        };
+        match ws::connect(&route.url, hello, route.token.as_deref()).await {
+            Ok(client) => {
+                // What the new machine replays up to its `last_seq` is the
+                // history this screen already drew: not drawn twice.
+                self.drawn = client.ack().last_seq.unwrap_or(0);
+                self.renumber = client.ack().conn.filter(|c| *c != self.own);
+                let (frames, requests) = client.into_split();
+                let again = self.moved.as_mut()?;
+                again.forward.abort();
+                again.forward = tokio::spawn(forward_ws(Arc::clone(&again.rx), requests));
+                self.frames = LiveFrames::Ws(frames);
+                let attached = said_line(&followed_line(value, name), "warn");
+                *self.run.lock().expect("run") = None;
+                match self.open.end() {
+                    Some(ended) => {
+                        self.queued = Some(attached);
+                        Some(ended)
+                    }
+                    None => Some(attached),
+                }
+            }
+            Err(e) => Some(said_line(
+                &format!("could not attach on {name} ({e}): {by_hand}"),
+                "error",
+            )),
+        }
+    }
 }
 
 #[async_trait]
 impl Frames for Live {
     async fn next_frame(&mut self) -> Option<Frame> {
-        let frame = self.frames.next_frame().await?;
+        if let Some(queued) = self.queued.take() {
+            return Some(queued);
+        }
+        let mut frame = self.frames.next_frame().await?;
+        while already_drawn(&frame, self.drawn) {
+            frame = self.frames.next_frame().await?;
+        }
+        if let AguiEvent::Custom { name, value } = &frame.event
+            && name == "orrery.moved"
+        {
+            let value = value.clone();
+            return self.follow(&value).await.or(Some(frame));
+        }
+        if let Some(new) = self.renumber {
+            frame = renumbered(frame, new, self.own);
+        }
+        self.open.see(&frame.event);
         match &frame.event {
             AguiEvent::RunStarted { run_id, .. } => {
                 *self.run.lock().expect("run") = run_id.parse().ok();
@@ -983,8 +1269,12 @@ impl Watched {
 
 /// A connected renderer's frames, whichever transport carried them.
 enum Source {
-    /// A named pipe or UDS.
-    Pipe(Box<PipeClient<interprocess::local_socket::tokio::Stream>>),
+    /// A named pipe or UDS, and the id of the turn submitted down it: its
+    /// refusal (a session moving away, say) ends the watch saying why.
+    Pipe(
+        Box<PipeClient<interprocess::local_socket::tokio::Stream>>,
+        Option<String>,
+    ),
     /// A WebSocket: a node's `/ws`, or through the relay. Its requests half
     /// is held so the socket stays open.
     Ws(ws::WsFrames, #[allow(dead_code)] ws::WsRequests),
@@ -994,7 +1284,23 @@ impl Source {
     /// The next frame, or `None` when the stream ends.
     async fn next(&mut self) -> Option<Frame> {
         match self {
-            Source::Pipe(client) => client.next_frame().await,
+            Source::Pipe(client, sent) => loop {
+                match client.next_message().await? {
+                    orrery_transport::reply::Inbound::Frame(frame) => return Some(frame),
+                    orrery_transport::reply::Inbound::Reply(r)
+                        if !r.ok && r.req_id.is_some() && r.req_id == *sent =>
+                    {
+                        fail(
+                            Exit::Kernel,
+                            format!(
+                                "could not submit the turn: {}",
+                                r.error.unwrap_or_else(|| "refused".to_owned())
+                            ),
+                        )
+                    }
+                    orrery_transport::reply::Inbound::Reply(_) => {}
+                }
+            },
             Source::Ws(frames, _) => frames.next_frame().await,
         }
     }
@@ -1003,6 +1309,110 @@ impl Source {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// After a move the new machine replays the whole session: what the
+    /// screen drew is skipped, the declared screen and what is new are not.
+    #[test]
+    fn a_followed_move_draws_the_history_once() {
+        let text = |seq| {
+            Frame::new(
+                seq,
+                AguiEvent::TextMessageContent {
+                    message_id: "m".into(),
+                    delta: "hi".into(),
+                },
+            )
+        };
+        let ui = Frame::new(
+            3,
+            AguiEvent::StateSnapshot {
+                snapshot: serde_json::json!({}),
+            },
+        );
+        assert!(already_drawn(&text(2), 5));
+        assert!(!already_drawn(&text(6), 5), "new on the other machine");
+        assert!(!already_drawn(&ui, 5), "the screen is declared again");
+        assert!(
+            !already_drawn(&text(2), 0),
+            "before any move, nothing is skipped"
+        );
+    }
+
+    /// The `/handoff` flow's run is open when the session moves: following
+    /// the move ends it on this screen, once, so the next prompt is sent and
+    /// not queued behind a run that ended on the old machine.
+    #[test]
+    fn a_followed_move_ends_the_run_the_old_machine_left_open() {
+        let mut open = OpenRun::default();
+        assert!(open.end().is_none(), "nothing open, nothing ended");
+        open.see(&AguiEvent::RunStarted {
+            thread_id: "s".into(),
+            run_id: "flow".into(),
+        });
+        let ended = open.end().expect("the open run ends");
+        assert!(
+            matches!(&ended.event, AguiEvent::RunFinished { thread_id, run_id, .. } if thread_id == "s" && run_id == "flow"),
+            "{ended:?}"
+        );
+        assert!(open.end().is_none(), "once");
+        open.see(&AguiEvent::RunStarted {
+            thread_id: "s".into(),
+            run_id: "turn".into(),
+        });
+        open.see(&AguiEvent::RunFinished {
+            thread_id: "s".into(),
+            run_id: "turn".into(),
+            result: None,
+        });
+        assert!(open.end().is_none(), "a run that ended stays ended");
+    }
+
+    /// After a move the new machine numbers this connection afresh: a
+    /// question this screen asked there is still drawn as its own, and one
+    /// another screen asked stays read-only.
+    #[test]
+    fn a_followed_screen_keeps_its_own_number_on_questions() {
+        use orrery_proto::ConnId;
+        let asked = |conn: u64| {
+            Frame::new(
+                7,
+                AguiEvent::StateSnapshot {
+                    snapshot: serde_json::json!({ "surfaces": [{ "id": "q", "props": { "requester": { "conn": conn, "client": "ratatui" } } }] }),
+                },
+            )
+        };
+        let conn = |f: &Frame| match &f.event {
+            AguiEvent::StateSnapshot { snapshot } => {
+                snapshot["surfaces"][0]["props"]["requester"]["conn"].clone()
+            }
+            _ => serde_json::Value::Null,
+        };
+        let mine = renumbered(asked(9), ConnId(9), ConnId(3));
+        assert_eq!(
+            conn(&mine),
+            3,
+            "asked here, after the move: still this screen's"
+        );
+        assert_eq!(mine.seq, 7);
+        let theirs = renumbered(asked(4), ConnId(9), ConnId(3));
+        assert_eq!(conn(&theirs), 4, "another screen's question is left alone");
+    }
+
+    /// The source's banner is the line a followed screen keeps: it says who
+    /// moved it and when, then where it is attached now.
+    #[cfg(feature = "cloud")]
+    #[test]
+    fn a_followed_move_keeps_the_banner() {
+        let moved = serde_json::json!({ "machine": "m-b", "machine_name": "beta", "by": "ratatui", "at": 50_400 });
+        assert_eq!(
+            followed_line(&moved, "beta"),
+            "Moved to beta by ratatui at 14:00 UTC · attached on beta"
+        );
+        assert_eq!(
+            followed_line(&serde_json::json!({}), "beta"),
+            "attached on beta"
+        );
+    }
 
     #[test]
     fn the_run_watched_is_past_the_history() {

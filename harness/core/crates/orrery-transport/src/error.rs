@@ -16,6 +16,17 @@ pub enum ReplayError {
     },
 }
 
+impl TransportError {
+    /// A refusal with a stable code.
+    #[must_use]
+    pub fn denied(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::Denied {
+            code: code.into(),
+            message: message.into(),
+        }
+    }
+}
+
 /// What can go wrong on a listener.
 #[non_exhaustive]
 #[derive(Debug, thiserror::Error)]
@@ -57,6 +68,17 @@ pub enum TransportError {
     /// says what to do.
     #[error("{0}")]
     Refused(String),
+
+    /// The request was refused with a stable code a client can branch on
+    /// (`consent_not_granted`, `not_requester`: decision 0058). The reply
+    /// carries `code`; over HTTP it is a `403` with `x-orrery-code`.
+    #[error("{message}")]
+    Denied {
+        /// The stable code.
+        code: String,
+        /// What to do, in words.
+        message: String,
+    },
 
     /// The replay could not be served.
     #[error(transparent)]

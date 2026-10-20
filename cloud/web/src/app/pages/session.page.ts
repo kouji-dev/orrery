@@ -1,11 +1,15 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from "@angular/core";
-import { KjSheetRef, KjSheetService } from "@kouji-ui/components";
-import { type ChatConnection, type ChatState, OrreryChatComponent, OrrerySessionRailComponent } from "@orrery/chat";
+import { KjButtonComponent, KjSheetRef, KjSheetService } from "@kouji-ui/components";
+import { Router } from "@angular/router";
+import { type ChatConnection, type ChatState, OrreryChatComponent, OrreryKeptSessionComponent, OrrerySessionRailComponent } from "@orrery/chat";
+import { type KeptEntry, type SessionCursor, readKept, resumeFrom } from "@orrery/client";
 import { type ChangesState, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent, type ReviewFile, fileLines, sameReviewFiles } from "@orrery/ui";
 
+import { CloudApi, errorText } from "../api/cloud-api";
 import { DEFAULT_AGENT } from "../lib/catalog";
 import { CommandsSheetComponent, type CommandsSheetData, ConsentSheetComponent, type ConsentItem, InfoSheetComponent } from "../shell/sheets";
 import { CloudStore } from "../state/cloud.store";
+import { Toasts } from "../state/toasts";
 import { LayoutService } from "../state/layout";
 import { RelayConnection, SESSION_STREAMS } from "../state/session-streams";
 import { RAIL_WIDTH, UiStore } from "../state/ui.store";
@@ -22,13 +26,35 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
 @Component({
   selector: "cw-session-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrreryChatComponent, OrrerySessionRailComponent, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent, SessionActivityComponent],
+  imports: [KjButtonComponent, OrreryChatComponent, OrreryKeptSessionComponent, OrrerySessionRailComponent, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent, SessionActivityComponent],
   host: { class: "page session-page" },
   template: `
     @if (status(); as st) {
       <div class="session-status" role="status"><orr-dot state="running" pulse />{{ st }}</div>
     }
-    @if (connection(); as c) {
+    @if (moveAsk(); as ask) {
+      <!-- [handoff] untracked = "ask" (platform decision 0014 §4): the files, then the person's answer. -->
+      <div class="session-status" role="alert">
+        {{ ask.files.length }} untracked file{{ ask.files.length === 1 ? "" : "s" }} on {{ machineName() }}: {{ ask.files.join(", ") }}
+        <kj-button kjVariant="outline" kjSize="sm" (click)="moveTo(ask.to, 'include')">Move them too</kj-button>
+        <kj-button kjVariant="ghost" kjSize="sm" (click)="moveTo(ask.to, 'skip')">Leave them here</kj-button>
+      </div>
+    }
+    @if (offline()) {
+      <!-- Its machine is offline: the session as Cloud keeps it, read-only (platform decision 0013 §7). -->
+      <orrery-kept-session
+        class="cw-chat"
+        [entries]="keptEntries()"
+        [machine]="machineName()"
+        [offlineSince]="kept()?.offline_since ?? machineSeen()"
+        [unsynced]="kept()?.unsynced ?? summary()?.unsynced ?? null"
+        [loading]="keptLoading()"
+        [error]="keptError()"
+        [you]="store.youName()"
+        [variant]="layout.phone() ? 'phone' : 'session'"
+        (handoff)="moveToCloud()"
+      />
+    } @else if (connection(); as c) {
       <orrery-chat
         class="cw-chat"
         [connection]="c"
@@ -38,6 +64,8 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
         [changesView]="!layout.phone()"
         [alsoIn]="machineName()"
         [you]="store.youName()"
+        [moveTargets]="moveTargets()"
+        (moveTo)="moveTo($event)"
         (ready)="chat.set($event)"
         (openChanges)="openChanges($event)"
         (commandsRequest)="openCommands($event)"
@@ -82,7 +110,18 @@ export class SessionPage {
   protected readonly layout = inject(LayoutService);
   protected readonly railDefault = RAIL_WIDTH;
   private readonly streams = inject(SESSION_STREAMS);
+  private readonly api = inject(CloudApi);
+  private readonly toasts = inject(Toasts);
   private readonly sheets = inject(KjSheetService);
+  private readonly router = inject(Router);
+  /** The account's other machines, for the header's "Move to…" (platform decision 0014 §9). */
+  protected readonly moveTargets = computed(() =>
+    this.store.machinesRaw()
+      .filter((m) => m.id !== this.machine())
+      .map((m) => ({ id: m.id, name: m.name, presence: m.presence })),
+  );
+  /** The source asked about its untracked files: which, and where to. */
+  protected readonly moveAsk = signal<{ to: string; files: string[] } | null>(null);
 
   protected readonly chat = signal<ChatState | null>(null);
   /** The changes view beside the chat: collapsed (the rail shows), the file list, or list + diff. */
@@ -137,10 +176,27 @@ export class SessionPage {
   });
   /** Running or waiting: the activity refreshes every few seconds. */
   protected readonly live = computed(() => {
-    const st = this.summary()?.state;
+    const st = this.summaryView()?.state;
     return st === "running" || st === "waiting";
   });
-  private readonly summary = computed(() => this.store.sessions().find((x) => x.id === this.session() && x.machine === this.machine()) ?? null);
+  private readonly summaryView = computed(() => this.store.sessions().find((x) => x.id === this.session() && x.machine === this.machine()) ?? null);
+  protected readonly summary = computed(() => this.store.sessionsRaw().find((x) => x.id === this.session() && x.machine_id === this.machine()) ?? null);
+
+  /** The session as Cloud keeps it (`GET /sessions/kept`), when it does. */
+  protected readonly kept = computed(() => this.store.kept().find((k) => k.id === this.session()) ?? null);
+  /** Its machine is offline: the session is read from Cloud, not through the relay. */
+  protected readonly offline = computed(() => this.store.machinesRaw().find((x) => x.id === this.machine())?.presence === "offline");
+  protected readonly machineSeen = computed(() => this.store.machinesRaw().find((x) => x.id === this.machine())?.last_seen_at ?? null);
+  /** The kept log read so far, deduplicated on `(epoch, seq)`. */
+  protected readonly keptEntries = signal<KeptEntry[]>([]);
+  protected readonly keptLoading = signal(false);
+  protected readonly keptError = signal<string | null>(null);
+  /** Which session the cursor is for. */
+  private held: string | null = null;
+  /** This page's cursor (platform decision 0013 §6): the epoch the live frames are under, the last kept entry read. */
+  private cursor: SessionCursor = {};
+  private keptAt: SessionCursor = {};
+  private seen = new Set<string>();
 
   /** The first consent waiting in the transcript. */
   private readonly pendingConsent = computed<ConsentItem | null>(() => {
@@ -155,22 +211,78 @@ export class SessionPage {
     effect(() => {
       const m = this.machine();
       const s = this.session();
+      const offline = this.offline();
+      // Whether the machine is online is known once the lists loaded: no relay attach before.
+      const known = this.store.load() === "ready" || this.store.stale();
+      // The lease epoch Cloud holds: when it moves (a handoff, a node restarted or
+      // replaced), the frames held are partial and the session is read again.
+      const epoch = this.kept()?.epoch;
       untracked(() => {
+        const key = `${m}/${s}`;
+        const same = key === this.held;
+        const live = same && !offline && this.connection() !== null;
+        if (!known && same) return;
+        if (live && !resumeFrom(this.cursor, epoch).replay) {
+          this.cursor = { ...this.cursor, epoch };
+          return;
+        }
+        if (!same) {
+          this.held = key;
+          this.keptAt = {};
+          this.seen = new Set();
+          this.keptEntries.set([]);
+        }
+        this.cursor = { epoch };
         this.closeSheet();
         this.shownFor = new Set();
         this.chat.set(null);
         this.changes.set("collapsed");
         this.changePath.set(null);
-        this.status.set(null);
-        this.connection.set(m && s ? this.streams.open(m, s, (st) => this.status.set(st)) : null);
+        this.status.set(live ? "The session moved to another epoch; reading it again…" : null);
+        this.connection.set(m && s && known && !offline ? this.streams.open(m, s, (st) => this.status.set(st)) : null);
+      });
+    });
+    // Moved (platform decision 0014), from here or from any screen: the page
+    // follows the lease to the machine that holds the session now.
+    effect(() => {
+      const k = this.kept();
+      const m = this.machine();
+      const s = this.session();
+      if (!k || !m || !s || k.lease !== "held" || k.machine_id === m) return;
+      untracked(() => void this.router.navigate(["/sessions", k.machine_id, s]));
+    });
+    // Offline: read the kept log, and again every few seconds for what is new.
+    effect((onCleanup) => {
+      const s = this.session();
+      if (!this.offline() || !s) return;
+      let stop = false;
+      const read = async () => {
+        this.keptLoading.set(this.keptEntries().length === 0);
+        try {
+          const got = await readKept((after) => this.api.sessionLog(s, after), this.keptAt, this.seen);
+          if (stop) return;
+          this.keptAt = got.cursor;
+          if (got.entries.length) this.keptEntries.update((e) => [...e, ...got.entries]);
+          this.keptError.set(null);
+        } catch (e) {
+          if (!stop) this.keptError.set(`Could not read the session from Orrery Cloud: ${errorText(e)}`);
+        } finally {
+          if (!stop) this.keptLoading.set(false);
+        }
+      };
+      untracked(() => void read());
+      const t = setInterval(() => void read(), KEPT_POLL_MS);
+      onCleanup(() => {
+        stop = true;
+        clearInterval(t);
       });
     });
     effect(() => {
       const s = this.session();
-      const repo = this.summary()?.repo;
+      const repo = this.summaryView()?.repo;
       this.ui.crumbs.set(s ? [repo && repo !== "—" ? repo.split("/").pop()! : "Sessions", s] : ["Sessions"]);
       this.ui.phoneSession.set(
-        s ? { id: s, sub: `${this.machineName() ?? ""} · ${this.summary()?.agent ?? DEFAULT_AGENT}`, state: this.summary()?.state ?? "running", label: this.summary()?.label ?? "" } : null,
+        s ? { id: s, sub: `${this.machineName() ?? ""} · ${this.summaryView()?.agent ?? DEFAULT_AGENT}`, state: this.summaryView()?.state ?? "running", label: this.summaryView()?.label ?? "" } : null,
       );
     });
     // The files on screen: both sides read on their node, once per change.
@@ -217,6 +329,51 @@ export class SessionPage {
     });
   }
 
+  /** "Move to cloud" on an offline machine's session: to the account's cloud machine. */
+  protected moveToCloud(): void {
+    const to = this.store.machinesRaw().find((m) => m.id !== this.machine() && m.kind === "instance" && m.presence !== "offline");
+    if (!to) {
+      this.toasts.error("No cloud machine is online to move it to: add one (Add machine → In the cloud), then move it.");
+      return;
+    }
+    void this.moveTo(to.id);
+  }
+
+  /**
+   * Move the session (platform decision 0014): Cloud's job, followed step by
+   * step in the status line until the other machine holds it, then the page
+   * follows it there. A refusal says why, with the files it names.
+   */
+  protected async moveTo(to: string, untracked?: "include" | "skip"): Promise<void> {
+    const s = this.session();
+    if (!s) return;
+    this.moveAsk.set(null);
+    try {
+      let job = await this.api.handoff(s, to, untracked);
+      while (job.state !== "done") {
+        if (job.state === "failed") {
+          this.status.set(null);
+          const files = job.detail?.files ?? [];
+          if (job.code === "untracked_ask" && files.length) {
+            this.moveAsk.set({ to, files });
+            return;
+          }
+          this.toasts.error(`Not moved: ${job.error ?? "the move failed"}${files.length ? ` (${files.join(", ")})` : ""}`);
+          return;
+        }
+        this.status.set(`Moving to ${job.target.name}${job.step ? ` · ${job.step}` : "…"}`);
+        await new Promise((r) => setTimeout(r, 1000));
+        job = await this.api.handoffStatus(s);
+      }
+      this.status.set(null);
+      this.toasts.ok(`Moved to ${job.target.name}`);
+      await this.router.navigate(["/sessions", job.target.machine_id, s]);
+    } catch (e) {
+      this.status.set(null);
+      this.toasts.error(`Not moved: ${errorText(e)}`);
+    }
+  }
+
   /** "open changes →" (null: every file) or a file (its diff beside the list). */
   protected openChanges(path: string | null): void {
     if (path) {
@@ -240,7 +397,7 @@ export class SessionPage {
       ariaLabel: "Permission request",
       data: {
         item,
-        where: `${this.machineName() ?? ""} · agent ${this.summary()?.agent ?? DEFAULT_AGENT}`,
+        where: `${this.machineName() ?? ""} · agent ${this.summaryView()?.agent ?? DEFAULT_AGENT}`,
         answer: (prompt: string, answer: Parameters<ChatState["answer"]>[1]) => void chat?.answer(prompt, answer),
       },
     });
@@ -250,7 +407,7 @@ export class SessionPage {
     this.closeSheet();
     this.sheet = this.sheets.open(InfoSheetComponent, {
       ariaLabel: "Session details",
-      data: { state: this.chat(), openIn: this.openIn(), machine: this.machine(), session: this.session(), live: this.live(), id: this.session(), dot: this.summary()?.state },
+      data: { state: this.chat(), openIn: this.openIn(), machine: this.machine(), session: this.session(), live: this.live(), id: this.session(), dot: this.summaryView()?.state },
     });
     this.sheet.afterClosed$.subscribe(() => this.ui.sessionInfo.set(false));
   }
@@ -260,6 +417,9 @@ export class SessionPage {
     this.sheet = null;
   }
 }
+
+/** How often an offline session's kept log is read again. */
+export const KEPT_POLL_MS = 15_000;
 
 /** A file's read is kept per path and counts: a new edit reads it again. */
 function readKey(f: { path: string; add?: number; del?: number }): string {

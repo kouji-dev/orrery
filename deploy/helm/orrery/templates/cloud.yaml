@@ -1,0 +1,137 @@
+{{- $c := dict "root" . "component" "cloud" -}}
+{{- if and (not .Values.secrets.existingSecret) .Values.secrets.values }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "orrery.secretName" . }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+type: Opaque
+stringData:
+  {{- range $k, $v := .Values.secrets.values }}
+  {{ $k }}: {{ $v | quote }}
+  {{- end }}
+---
+{{- end }}
+{{- $pg := include "orrery.cloudPostgres" . }}
+{{- if not $pg }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "orrery.name" $c }}-data
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.cloud.storage.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.cloud.storage.size }}
+---
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "orrery.name" $c }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+    app.kubernetes.io/component: cloud
+spec:
+  {{- if $pg }}
+  # Postgres: the replicas share the store, its jobs and their leases.
+  replicas: {{ .Values.cloud.replicas }}
+  {{- else }}
+  # SQLite has one writer: one replica, and the old pod stops before the new
+  # one opens the file.
+  replicas: 1
+  strategy: { type: Recreate }
+  {{- end }}
+  selector:
+    matchLabels: {{- include "orrery.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "orrery.selector" $c | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: cloud
+          image: {{ include "orrery.image" .Values.cloud.image }}
+          imagePullPolicy: {{ .Values.cloud.image.pullPolicy }}
+          args: [serve]
+          ports:
+            - { name: http, containerPort: 8787, protocol: TCP }
+          env:
+            - { name: CLOUD_BIND, value: "0.0.0.0:8787" }
+            {{- if .Values.cloud.databaseUrlSecret.name }}
+            - name: CLOUD_DATABASE_URL
+              valueFrom:
+                secretKeyRef: { name: {{ .Values.cloud.databaseUrlSecret.name }}, key: {{ .Values.cloud.databaseUrlSecret.key }} }
+            {{- else if .Values.postgres.enabled }}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ .Release.Name }}-postgres, key: password }
+            - name: CLOUD_DATABASE_URL
+              value: "postgres://{{ .Values.postgres.user }}:$(POSTGRES_PASSWORD)@{{ .Release.Name }}-postgres:5432/{{ .Values.postgres.database }}"
+            {{- else }}
+            - { name: CLOUD_DATABASE_URL, value: {{ .Values.cloud.databaseUrl | quote }} }
+            {{- end }}
+            - { name: CLOUD_BASE_URL, value: "https://{{ .Values.domain }}" }
+            - { name: CLOUD_RELAY_URL, value: "wss://{{ .Values.relayDomain }}" }
+            - { name: CLOUD_RELAY_HTTP_URL, value: "http://{{ .Release.Name }}-relay:8790" }
+            - { name: CLOUD_TRUST_PROXY, value: "1" }
+            - { name: CLOUD_LOG_FORMAT, value: json }
+            {{- range $k, $v := .Values.cloud.env }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+          envFrom:
+            - secretRef: { name: {{ include "orrery.secretName" . }} }
+          # /readyz answers 503 while draining, so a rollout stops sending
+          # new requests first; /healthz is the process alone.
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 5
+            failureThreshold: 2
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            failureThreshold: 3
+          resources: {{- toYaml .Values.cloud.resources | nindent 12 }}
+          securityContext: {{- include "orrery.securityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        {{- if not $pg }}
+        - name: data
+          persistentVolumeClaim: { claimName: {{ include "orrery.name" $c }}-data }
+        {{- else }}
+        - { name: data, emptyDir: {} }
+        {{- end }}
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "orrery.name" $c }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "orrery.selector" $c | nindent 4 }}
+  ports:
+    - { name: http, port: 8787, targetPort: http }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "orrery.name" $c }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.cloud.pdb.maxUnavailable }}
+  selector:
+    matchLabels: {{- include "orrery.selector" $c | nindent 6 }}

@@ -56,7 +56,10 @@ fn text(dir: &Path, name: &str, text: &str) -> FixtureProvider {
         name,
         &[
             r#"{"t":"started","id":"msg"}"#.to_owned(),
-            format!(r#"{{"t":"text-delta","text":{}}}"#, serde_json::to_string(text).unwrap()),
+            format!(
+                r#"{{"t":"text-delta","text":{}}}"#,
+                serde_json::to_string(text).unwrap()
+            ),
             r#"{"t":"done","stop":"end-turn"}"#.to_owned(),
         ],
     )
@@ -79,7 +82,12 @@ fn last_user(messages: &[Message]) -> String {
     messages
         .iter()
         .rev()
-        .find(|m| m.role == MessageRole::User && m.content.iter().any(|b| matches!(b, ContentBlock::Text { .. })))
+        .find(|m| {
+            m.role == MessageRole::User
+                && m.content
+                    .iter()
+                    .any(|b| matches!(b, ContentBlock::Text { .. }))
+        })
         .map(|m| texts(std::slice::from_ref(m)))
         .unwrap_or_default()
 }
@@ -113,7 +121,10 @@ impl orrery_provider::Provider for Replay {
         &self,
         req: orrery_provider::ModelRequest,
         cancel: CancellationToken,
-    ) -> futures_util::stream::BoxStream<'static, Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>> {
+    ) -> futures_util::stream::BoxStream<
+        'static,
+        Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>,
+    > {
         let seen = texts(&req.messages);
         // The brief is the one call made without tools.
         if req.tools.is_empty() {
@@ -155,7 +166,10 @@ impl orrery_provider::Provider for Replay {
     }
 }
 
-type Events = futures_util::stream::BoxStream<'static, Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>>;
+type Events = futures_util::stream::BoxStream<
+    'static,
+    Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>,
+>;
 
 /// `inner`, once `gate` lets one through.
 fn gated(gate: Arc<Semaphore>, inner: Events) -> Events {
@@ -180,12 +194,21 @@ fn setup(main_gated: bool) -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let d = dir.path();
     let provider = Arc::new(Replay {
-        spawn: tool_call(d, "spawn.jsonl", "spawn_agents", &serde_json::json!({ "tasks": ["Find the top 3 directories here."] })),
+        spawn: tool_call(
+            d,
+            "spawn.jsonl",
+            "spawn_agents",
+            &serde_json::json!({ "tasks": ["Find the top 3 directories here."] }),
+        ),
         started: text(d, "started.jsonl", STARTED),
         busy: text(d, "busy.jsonl", BUSY),
         hello: text(d, "hello.jsonl", HELLO),
         answer: text(d, "answer.jsonl", ANSWER),
-        brief: text(d, "brief.jsonl", "Find the top 3 directories here. Read only. Report names and sizes."),
+        brief: text(
+            d,
+            "brief.jsonl",
+            "Find the top 3 directories here. Read only. Report names and sizes.",
+        ),
         child: text(d, "child.jsonl", FOUND),
         child_gate: Arc::new(Semaphore::new(0)),
         main_gate: main_gated.then(|| Arc::new(Semaphore::new(0))),
@@ -196,7 +219,8 @@ fn setup(main_gated: bool) -> Setup {
     config.provider = orrery_harness::ProviderChoice::Custom(provider.clone());
     let h = Arc::new(Harness::build(config).expect("builds"));
     let (tx, wakes) = tokio::sync::mpsc::unbounded_channel();
-    h.agents().set_main_waker(Arc::new(move |w: &Wake| tx.send(w.clone()).is_ok()));
+    h.agents()
+        .set_main_waker(Arc::new(move |w: &Wake| tx.send(w.clone()).is_ok()));
     Setup {
         _dir: dir,
         h,
@@ -207,7 +231,11 @@ fn setup(main_gated: bool) -> Setup {
 
 fn run(h: &Arc<Harness>, input: &str) -> RunStop {
     h.block_on(async {
-        tokio::time::timeout(Duration::from_secs(30), h.run(UserInput::text(input), CancellationToken::new())).await
+        tokio::time::timeout(
+            Duration::from_secs(30),
+            h.run(UserInput::text(input), CancellationToken::new()),
+        )
+        .await
     })
     .expect("the run ends")
     .expect("a stop")
@@ -235,7 +263,10 @@ fn main_rows(h: &Harness) -> Vec<TurnKind> {
 fn main_does_not_wait_and_the_report_wakes_it() {
     let mut s = setup(false);
     let first = run(&s.h, "In a sub-agent, get the top 3 directories.");
-    assert!(matches!(&first, RunStop::Completed { text, .. } if text == STARTED), "{first:?}");
+    assert!(
+        matches!(&first, RunStop::Completed { text, .. } if text == STARTED),
+        "{first:?}"
+    );
     assert!(
         matches!(status(&s.h, "sub-1"), Some(AgentStatus::Busy { .. })),
         "main's run ended while sub-1 works: {:?}",
@@ -246,19 +277,28 @@ fn main_does_not_wait_and_the_report_wakes_it() {
 
     // The person talks to main while the sub-agent works.
     let hello = run(&s.h, "hello");
-    assert!(matches!(&hello, RunStop::Completed { text, .. } if text == HELLO), "{hello:?}");
-    assert!(matches!(status(&s.h, "sub-1"), Some(AgentStatus::Busy { .. })));
+    assert!(
+        matches!(&hello, RunStop::Completed { text, .. } if text == HELLO),
+        "{hello:?}"
+    );
+    assert!(matches!(
+        status(&s.h, "sub-1"),
+        Some(AgentStatus::Busy { .. })
+    ));
 
     // The sub-agent finishes: its report wakes main.
     s.provider.child_gate.add_permits(1);
-    let wake = s
-        .h
-        .block_on(async { tokio::time::timeout(Duration::from_secs(20), s.wakes.recv()).await })
-        .expect("a report wakes main")
-        .expect("a wake");
+    let wake =
+        s.h.block_on(async { tokio::time::timeout(Duration::from_secs(20), s.wakes.recv()).await })
+            .expect("a report wakes main")
+            .expect("a wake");
     assert_eq!(wake.from, "sub-1");
     assert_eq!(wake.headline, "sub-1 finished · completed");
-    assert!(wake.text.starts_with("[sub-1 finished · completed]") && wake.text.contains(FOUND), "{}", wake.text);
+    assert!(
+        wake.text.starts_with("[sub-1 finished · completed]") && wake.text.contains(FOUND),
+        "{}",
+        wake.text
+    );
     let woke = s.h.agents().log().into_iter().any(|e| {
         matches!(e, AgentEvent::Reported { ref from, ref to, woke: true, .. } if from == "sub-1" && to == "main")
     });
@@ -266,14 +306,22 @@ fn main_does_not_wait_and_the_report_wakes_it() {
 
     // The host starts main's next run with it; main relays the answer.
     let relay = run(&s.h, &wake.text);
-    assert!(matches!(&relay, RunStop::Completed { text, .. } if text == ANSWER), "{relay:?}");
-    assert!(!s.h.agents().has_background(), "every child reported and main answered");
+    assert!(
+        matches!(&relay, RunStop::Completed { text, .. } if text == ANSWER),
+        "{relay:?}"
+    );
+    assert!(
+        !s.h.agents().has_background(),
+        "every child reported and main answered"
+    );
     assert!(!s.h.agents().in_run(), "the tree ended with them");
 
     // Main never waited, and read the report once.
     let rows = main_rows(&s.h);
     assert!(
-        !rows.iter().any(|k| matches!(k, TurnKind::ToolResult { r#ref, .. } if r#ref.name == "wait_for")),
+        !rows
+            .iter()
+            .any(|k| matches!(k, TurnKind::ToolResult { r#ref, .. } if r#ref.name == "wait_for")),
         "no wait_for"
     );
     let reports = rows
@@ -296,23 +344,38 @@ fn a_busy_main_gets_the_report_in_its_run() {
     // Main is in its second pass (held at its gate) when sub-1 finishes.
     let started = std::time::Instant::now();
     while status(&h, "sub-1").is_none() {
-        assert!(started.elapsed() < Duration::from_secs(20), "sub-1 never spawned");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "sub-1 never spawned"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     s.provider.child_gate.add_permits(1);
     while !matches!(status(&h, "sub-1"), Some(AgentStatus::Idle)) {
-        assert!(started.elapsed() < Duration::from_secs(20), "sub-1 never finished");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "sub-1 never finished"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
     s.provider.main_gate.as_ref().unwrap().add_permits(1);
     let stop = running.join().unwrap();
-    assert!(matches!(&stop, RunStop::Completed { text, .. } if text == ANSWER), "{stop:?}");
-    assert!(s.wakes.try_recv().is_err(), "main was busy: nothing woke it");
-    let joined = h.agents().log().into_iter().any(|e| {
-        matches!(e, AgentEvent::Reported { ref from, woke: false, .. } if from == "sub-1")
-    });
+    assert!(
+        matches!(&stop, RunStop::Completed { text, .. } if text == ANSWER),
+        "{stop:?}"
+    );
+    assert!(
+        s.wakes.try_recv().is_err(),
+        "main was busy: nothing woke it"
+    );
+    let joined = h.agents().log().into_iter().any(
+        |e| matches!(e, AgentEvent::Reported { ref from, woke: false, .. } if from == "sub-1"),
+    );
     assert!(joined, "recorded as joining main's run");
     assert!(!h.agents().in_run(), "the tree ended with main's run");
     let saw = s.provider.main_saw.lock().clone();
-    assert!(saw.last().is_some_and(|t| t.contains(FOUND)), "main read the report: {saw:?}");
+    assert!(
+        saw.last().is_some_and(|t| t.contains(FOUND)),
+        "main read the report: {saw:?}"
+    );
 }

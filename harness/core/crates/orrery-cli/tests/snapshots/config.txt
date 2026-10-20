@@ -4,6 +4,8 @@ Usage: orrery config [OPTIONS] <COMMAND>
 
 Commands:
   explain  Explain where a key's value came from, naming the winning layer
+  set      Write one key to `config.toml`, keeping the rest of the file as it is
+  unset    Remove one key from `config.toml`
   help     Print this message or the help of the given subcommand(s)
 
 Options:

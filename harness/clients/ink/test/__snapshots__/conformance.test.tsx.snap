@@ -61,6 +61,12 @@ exports[`the conformance fixtures > progress-surface: the store agrees at every 
 "
 `;
 
+exports[`the conformance fixtures > question-foreign-requester: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-5
+✓ ✓ Which model? model-b
+"
+`;
+
 exports[`the conformance fixtures > question-surface: the store agrees at every checkpoint, then draws 1`] = `
 "── turn-5
 ✓ Which crate?

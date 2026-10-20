@@ -88,9 +88,12 @@ pub async fn choose(
     workspace: &str,
     profile: &str,
 ) -> Result<(SessionId, bool), SessionError> {
-    let existing = |all: Vec<orrery_session::SessionSummary>| -> Vec<orrery_session::SessionSummary> {
-        all.into_iter().filter(|s| s.workspace == workspace).collect()
-    };
+    let existing =
+        |all: Vec<orrery_session::SessionSummary>| -> Vec<orrery_session::SessionSummary> {
+            all.into_iter()
+                .filter(|s| s.workspace == workspace)
+                .collect()
+        };
     match choice {
         SessionChoice::New => Ok((store.create(workspace, profile).await?, false)),
         SessionChoice::Continue => {
@@ -144,7 +147,9 @@ enum Write {
 /// without the log has only turns to go by.
 async fn ran_in(store: &Arc<dyn SessionStore>, session: SessionId) -> Result<bool, SessionError> {
     match store.entries(session, None).await {
-        Ok(entries) => Ok(entries.iter().any(|e| matches!(e.kind, EntryKind::RunStart { .. }))),
+        Ok(entries) => Ok(entries
+            .iter()
+            .any(|e| matches!(e.kind, EntryKind::RunStart { .. }))),
         Err(SessionError::Unsupported { .. }) => Ok(false),
         Err(e) => Err(e),
     }
@@ -172,7 +177,11 @@ impl std::fmt::Debug for Recorder {
 impl Recorder {
     /// A recorder writing to `store` on `handle`, for `session`.
     #[must_use]
-    pub fn spawn(store: Arc<dyn SessionStore>, session: SessionId, handle: &tokio::runtime::Handle) -> Self {
+    pub fn spawn(
+        store: Arc<dyn SessionStore>,
+        session: SessionId,
+        handle: &tokio::runtime::Handle,
+    ) -> Self {
         let (tx, mut rx) = mpsc::unbounded_channel::<Write>();
         handle.spawn(async move {
             let mut warned = false;
@@ -466,7 +475,13 @@ fn entry_of_agent_event(event: &orrery_agents::AgentEvent) -> Option<EntryKind> 
             system_prompt: system_prompt.clone(),
             brief: brief.clone(),
         },
-        AgentEvent::Briefed { id, brief, budget, note, .. } => EntryKind::AgentBriefed {
+        AgentEvent::Briefed {
+            id,
+            brief,
+            budget,
+            note,
+            ..
+        } => EntryKind::AgentBriefed {
             id: id.clone(),
             brief: brief.clone(),
             budget: Some(*budget),
@@ -547,7 +562,9 @@ pub async fn plan(
         .rposition(|e| matches!(e.kind, EntryKind::RunStart { .. }));
     let mut cut: Option<(usize, usize, bool)> = None;
     if let Some(i) = last_start {
-        let EntryKind::RunStart { run: id, .. } = &live[i].kind else { unreachable!() };
+        let EntryKind::RunStart { run: id, .. } = &live[i].kind else {
+            unreachable!()
+        };
         // The first stop after the start is main's, whichever run it names
         // (as before); a later `closed` one of the same run is the tree's.
         let tree_closed = |after: usize| {
@@ -576,7 +593,9 @@ pub async fn plan(
                 // No quit ran (a crash, `run -p` killed while it waited for
                 // its agents): the log ends with them still working.
                 EntryKind::RunStop { stop, .. } => tree_closed(end)
-                    .or_else(|| (stop == "completed" && !working(&live).is_empty()).then_some(live.len()))
+                    .or_else(|| {
+                        (stop == "completed" && !working(&live).is_empty()).then_some(live.len())
+                    })
                     .map(|n| (i, n, false)),
                 _ => None,
             },
@@ -608,7 +627,9 @@ pub async fn plan(
         let mut status: HashMap<String, (String, String, Option<String>)> = HashMap::new();
         for e in run {
             match &e.kind {
-                EntryKind::InboxSent { agent, id, text, .. } => {
+                EntryKind::InboxSent {
+                    agent, id, text, ..
+                } => {
                     let items = sent.entry(agent.clone()).or_default();
                     // An id seen already: a new inbox (a later run of the
                     // agent) numbering from the start again.
@@ -616,7 +637,9 @@ pub async fn plan(
                         items.clear();
                         claimed.remove(agent);
                     }
-                    sent.entry(agent.clone()).or_default().push((*id, text.clone()));
+                    sent.entry(agent.clone())
+                        .or_default()
+                        .push((*id, text.clone()));
                 }
                 EntryKind::InboxClaimed { agent, ids } => {
                     claimed.entry(agent.clone()).or_default().extend(ids);
@@ -627,7 +650,10 @@ pub async fn plan(
                     availability,
                     reason,
                 } => {
-                    status.insert(id.clone(), (s.clone(), availability.clone(), reason.clone()));
+                    status.insert(
+                        id.clone(),
+                        (s.clone(), availability.clone(), reason.clone()),
+                    );
                 }
                 _ => {}
             }
@@ -649,9 +675,13 @@ pub async fn plan(
             out.main_pending = pending(orrery_agents::MAIN);
         }
         // Briefs written after their agent was recorded (decision 0034 §1).
-        let mut briefed: HashMap<String, (Option<String>, Option<orrery_proto::Budget>)> = HashMap::new();
+        let mut briefed: HashMap<String, (Option<String>, Option<orrery_proto::Budget>)> =
+            HashMap::new();
         for e in run {
-            if let EntryKind::AgentBriefed { id, brief, budget, .. } = &e.kind {
+            if let EntryKind::AgentBriefed {
+                id, brief, budget, ..
+            } = &e.kind
+            {
                 briefed.insert(id.clone(), (brief.clone(), *budget));
             }
         }
@@ -793,7 +823,10 @@ fn at_work(working: &mut std::collections::HashSet<String>, e: &orrery_session::
 /// # Errors
 ///
 /// [`SessionError`] when the store fails.
-pub async fn repair(store: &Arc<dyn SessionStore>, branch: BranchId) -> Result<usize, SessionError> {
+pub async fn repair(
+    store: &Arc<dyn SessionStore>,
+    branch: BranchId,
+) -> Result<usize, SessionError> {
     let rows = store.turns(branch).await?;
     let mut open: Vec<(orrery_proto::CallId, String)> = Vec::new();
     for row in &rows {
@@ -814,12 +847,10 @@ pub async fn repair(store: &Arc<dyn SessionStore>, branch: BranchId) -> Result<u
     }
     let lease = store.lease(branch).await?;
     for (call, name) in &open {
-        let r#ref = name
-            .parse::<ToolRef>()
-            .unwrap_or_else(|_| ToolRef {
-                ext: ExtId::new("unknown").expect("a literal ext id"),
-                name: name.clone(),
-            });
+        let r#ref = name.parse::<ToolRef>().unwrap_or_else(|_| ToolRef {
+            ext: ExtId::new("unknown").expect("a literal ext id"),
+            name: name.clone(),
+        });
         store
             .append(
                 &lease,

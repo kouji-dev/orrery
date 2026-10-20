@@ -1,0 +1,21 @@
+{
+  "objects": [
+    {
+      "package": {
+        "name": "orrery-ext-hello",
+        "version": "0.1.0",
+        "description": "Say hello.",
+        "date": "2026-10-01T00:00:00.000Z",
+        "publisher": { "username": "someone" }
+      },
+      "downloads": { "monthly": 12 }
+    },
+    {
+      "package": { "name": "orrery-ext-broken", "version": "1.0.0", "description": "Bad manifest." },
+      "downloads": { "monthly": 999 }
+    },
+    {
+      "package": { "name": "orrery-ext-empty", "version": "1.0.0", "description": "No manifest." }
+    }
+  ]
+}

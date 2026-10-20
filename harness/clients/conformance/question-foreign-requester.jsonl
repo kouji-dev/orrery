@@ -1,0 +1,14 @@
+# question-foreign-requester - a flow's question asked on another connection
+# (harness decision 0058 §5). The surface carries `requester`: the connection
+# that sent the `command`, and what that client calls itself. The store keeps
+# it beside `kind`; a client whose own connection (HelloAck `conn`, HTTP
+# `x-orrery-conn`, 0 in-process) is another draws the question read-only,
+# with the line "ink is choosing…", and sends no intent for it (the kernel
+# would refuse it `not_requester`). Derived from streams/text-turn.jsonl.
+{"ev":{"seq":1,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-5"}}
+{"ev":{"seq":2,"type":"STATE_DELTA","delta":[{"op":"replace","path":"/surfaces/q-1","value":{"id":"q-1","status":"pending","kind":{"t":"question","prompt":"Which model?","multi":false,"free":false,"choices":[{"value":"a","label":"model-a"},{"value":"b","label":"model-b"}]},"requester":{"conn":7,"client":"ink"}}}]}}
+{"expect":{"last_seq":2,"live":"turn-5","gaps":[],"turns":[{"id":"turn-5","settled":false,"cancelled":false,"error":null,"surfaces":[{"id":"q-1","status":"pending","kind":{"t":"question","prompt":"Which model?","multi":false,"free":false,"choices":[{"value":"a","label":"model-a"},{"value":"b","label":"model-b"}]},"requester":{"conn":7,"client":"ink"}}],"prompts":[]}]}}
+# Answered on its own screen: the question closes to one line, which carries no requester.
+{"ev":{"seq":3,"type":"STATE_DELTA","delta":[{"op":"replace","path":"/surfaces/q-1","value":{"id":"q-1","status":"done","kind":{"t":"text","value":"✓ Which model? model-b","style":"muted"}}}]}}
+{"ev":{"seq":4,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-5","result":null}}
+{"expect":{"last_seq":4,"live":null,"gaps":[],"turns":[{"id":"turn-5","settled":true,"cancelled":false,"error":null,"surfaces":[{"id":"q-1","status":"done","kind":{"t":"text","value":"✓ Which model? model-b","style":"muted"}}],"prompts":[]}]}}

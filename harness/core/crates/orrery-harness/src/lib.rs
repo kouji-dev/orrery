@@ -36,9 +36,9 @@ pub mod config;
 pub mod creds;
 mod events;
 pub mod features;
-pub mod instance;
 #[cfg(feature = "fixture-provider")]
 pub mod fixture;
+pub mod instance;
 pub mod mcp;
 pub mod memory;
 pub mod models;
@@ -50,7 +50,6 @@ pub mod surfaces;
 pub mod tasks;
 pub mod workspace;
 
-
 use std::sync::Arc;
 
 use orrery_ext_api::Ledger;
@@ -60,14 +59,18 @@ use orrery_proto::{AgentScope, BranchId, InputSource, RunStop, SendTarget, Sessi
 use orrery_session::SessionStore;
 use tokio_util::sync::CancellationToken;
 
+/// The local session store and its Cloud outbox, for the node's replication
+/// (platform decision 0013): `orrery-cli` reaches them through this facade
+/// (`cargo xtask deps-check` rule 1), by a name that is not the vendor's.
+pub use features::session_store;
 pub use broker::{CallOrigins, LedgerRevoker, PolicyBroker};
 pub use build::{
     BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, ResolvedConfig, StoreChoice,
     default_tool_budget, extension_sources, provider_for,
 };
 pub use config::{
-    agent_timing, configured_providers, extension_params, with_agent_files, kernel_config, price_table, saved_models,
-    tree_limits,
+    agent_timing, configured_providers, extension_params, kernel_config, price_table, saved_models,
+    tree_limits, with_agent_files,
 };
 pub use creds::{FileGrants, UserGrants};
 pub use memory::KernelMemory;
@@ -102,7 +105,8 @@ pub struct ToolCommand {
 pub struct Harness {
     runtime: tokio::runtime::Runtime,
     kernel: Arc<Kernel>,
-    registry: Arc<orrery_tools::Registry>,
+    /// What the tool registry is built from, for [`Harness::reload_tools`].
+    tools: Arc<tokio::sync::Mutex<build::Tools>>,
     router: orrery_router::Router,
     surfaces: surfaces::KernelSurfaces,
     store: Arc<dyn SessionStore>,
@@ -179,7 +183,7 @@ impl Harness {
             }),
             runtime,
             kernel: assembled.kernel,
-            registry: assembled.registry,
+            tools: Arc::new(tokio::sync::Mutex::new(assembled.tools)),
             router: assembled.router,
             surfaces: assembled.surfaces,
             store: assembled.store,
@@ -278,14 +282,38 @@ impl Harness {
     /// a workflow's `tool` step does, and it makes no model call to do it.
     #[must_use]
     pub fn registry(&self) -> Arc<orrery_tools::Registry> {
-        self.registry.clone()
+        self.kernel.registry()
+    }
+
+    /// Apply a changed extension set without a restart (decision 0060 §5):
+    /// an extension no longer in `extensions` is unloaded through the host's
+    /// disposer, a new one is loaded, and the tool registry is built again
+    /// over `mcp_servers`. The next call resolves against it; a call already
+    /// resolved finishes where it was. The same set as last time changes
+    /// nothing; the answer is whether anything changed.
+    pub async fn reload_tools(
+        &self,
+        extensions: Vec<ExtensionSource>,
+        mcp_servers: Vec<orrery_mcp::ServerSpec>,
+    ) -> bool {
+        let (tools, kernel) = (self.tools.clone(), self.kernel.clone());
+        // On the harness's own runtime: the servers' and extensions' tasks
+        // live as long as the session, whoever asked.
+        let rebuilt = self.runtime.spawn(async move {
+            let registry = tools.lock().await.reload(&extensions, &mcp_servers).await;
+            registry.map(|r| kernel.set_registry(Arc::new(r))).is_some()
+        });
+        rebuilt.await.unwrap_or_else(|e| {
+            tracing::warn!(error = %e, "the tool registry could not be rebuilt; the old one stays");
+            false
+        })
     }
 
     /// Every tool that carries a command (decision 0020), from every source
     /// — a manifest's tools and those registered at runtime.
     #[must_use]
     pub fn tool_commands(&self) -> Vec<ToolCommand> {
-        self.registry
+        self.registry()
             .entries()
             .filter(|e| e.state == orrery_tools::ExtState::Live)
             .filter_map(|e| {
@@ -321,7 +349,7 @@ impl Harness {
         steps::KernelSteps::new(
             self.kernel.clone(),
             self.store.clone(),
-            self.registry.clone(),
+            self.registry(),
             self.session(),
             self.branch(),
             self.scope.clone(),
@@ -414,7 +442,10 @@ impl Harness {
     ///
     /// [`SessionError`](orrery_session::SessionError) when the store will not
     /// take the claim.
-    pub async fn advertise(&self, endpoint: Option<String>) -> Result<(), orrery_session::SessionError> {
+    pub async fn advertise(
+        &self,
+        endpoint: Option<String>,
+    ) -> Result<(), orrery_session::SessionError> {
         let holder = {
             let mut holder = self.holder.lock();
             holder.endpoint = endpoint;
@@ -526,7 +557,10 @@ impl Harness {
     /// closed, if one was: a caller continues it (decision 0011 section 4).
     #[must_use]
     pub fn interrupted(&self) -> Option<String> {
-        self.resume.lock().as_ref().and_then(|p| p.interrupted.clone())
+        self.resume
+            .lock()
+            .as_ref()
+            .and_then(|p| p.interrupted.clone())
     }
 
     /// How many tool calls were closed as interrupted when this session was
@@ -621,7 +655,11 @@ impl Harness {
             return Vec::new();
         }
         let mut changes = self.agents.changes();
-        let all_done = |waiting: &[String]| waiting.iter().all(|o| self.agents.working_owned_by(o).is_empty());
+        let all_done = |waiting: &[String]| {
+            waiting
+                .iter()
+                .all(|o| self.agents.working_owned_by(o).is_empty())
+        };
         let _ = tokio::time::timeout(grace, async {
             loop {
                 if all_done(&waiting) {
@@ -660,17 +698,25 @@ impl Harness {
         &self,
         session: SessionId,
         agents: Vec<orrery_agents::RestoredAgent>,
-    ) -> (Vec<orrery_agents::RestoredAgent>, Option<(String, Vec<String>)>) {
-        let working = |a: &orrery_agents::RestoredAgent| matches!(a.status.as_str(), "busy" | "waiting");
-        let mut by_owner: std::collections::BTreeMap<String, Vec<orrery_ext_api::lifecycle::InterruptedAgent>> =
-            std::collections::BTreeMap::new();
+    ) -> (
+        Vec<orrery_agents::RestoredAgent>,
+        Option<(String, Vec<String>)>,
+    ) {
+        let working =
+            |a: &orrery_agents::RestoredAgent| matches!(a.status.as_str(), "busy" | "waiting");
+        let mut by_owner: std::collections::BTreeMap<
+            String,
+            Vec<orrery_ext_api::lifecycle::InterruptedAgent>,
+        > = std::collections::BTreeMap::new();
         for a in agents.iter().filter(|a| working(a)) {
             if let Some(owner) = &a.owner {
-                by_owner.entry(owner.clone()).or_default().push(orrery_ext_api::lifecycle::InterruptedAgent {
-                    id: a.id.clone(),
-                    creator: a.parent.clone(),
-                    status: a.status.clone(),
-                });
+                by_owner.entry(owner.clone()).or_default().push(
+                    orrery_ext_api::lifecycle::InterruptedAgent {
+                        id: a.id.clone(),
+                        creator: a.parent.clone(),
+                        status: a.status.clone(),
+                    },
+                );
             }
         }
         let mut back = std::collections::HashSet::new();
@@ -685,7 +731,11 @@ impl Harness {
                 })
                 .await;
             // An extension brings back only its own.
-            back.extend(asked.into_iter().filter(|id| mine.iter().any(|a| &a.id == id)));
+            back.extend(
+                asked
+                    .into_iter()
+                    .filter(|id| mine.iter().any(|a| &a.id == id)),
+            );
         }
         let mut left = Vec::new();
         let mut ids = Vec::new();
@@ -699,12 +749,13 @@ impl Harness {
                     a.reason = Some("interrupted".to_owned());
                     a.pending.clear();
                     // Recorded: a later resume must not read it as working.
-                    self.recorder.record(orrery_session::EntryKind::AgentStatus {
-                        id: a.id.clone(),
-                        status: a.status.clone(),
-                        availability: "open".to_owned(),
-                        reason: a.reason.clone(),
-                    });
+                    self.recorder
+                        .record(orrery_session::EntryKind::AgentStatus {
+                            id: a.id.clone(),
+                            status: a.status.clone(),
+                            availability: "open".to_owned(),
+                            reason: a.reason.clone(),
+                        });
                 }
                 a
             })
@@ -761,7 +812,10 @@ impl Harness {
     pub async fn continue_agents(&self, wake: impl Fn(&orrery_agents::Wake) -> bool) -> bool {
         let plan = {
             let mut slot = self.resume.lock();
-            if !slot.as_ref().is_some_and(|p| p.outlived && !p.agents.is_empty()) {
+            if !slot
+                .as_ref()
+                .is_some_and(|p| p.outlived && !p.agents.is_empty())
+            {
                 return false;
             }
             slot.take()
@@ -771,16 +825,23 @@ impl Harness {
         // The tree is rebuilt around an idle main: a run's worth of state
         // with no run in it.
         let inbox = Arc::new(Inbox::new());
-        self.agents
-            .begin_run(session, self.scope.clone(), Arc::clone(&inbox), CancellationToken::new());
+        self.agents.begin_run(
+            session,
+            self.scope.clone(),
+            Arc::clone(&inbox),
+            CancellationToken::new(),
+        );
         let (agents, note) = self.resume_agents(session, plan.agents).await;
         self.agents.restore(agents, resume::CONTINUE_NOTE);
         self.agents.end_main_run(&inbox);
         if let Some((note, ids)) = note {
             self.offers.bus().publish(
-                orrery_ext_api::events::BusEvent::new(orrery_ext_api::events::EventKind::Run, "resumed")
-                    .agent(orrery_agents::MAIN)
-                    .detail(serde_json::json!({ "note": note })),
+                orrery_ext_api::events::BusEvent::new(
+                    orrery_ext_api::events::EventKind::Run,
+                    "resumed",
+                )
+                .agent(orrery_agents::MAIN)
+                .detail(serde_json::json!({ "note": note })),
             );
             let told = wake(&orrery_agents::Wake {
                 from: orrery_agents::MAIN.to_owned(),
@@ -873,12 +934,19 @@ impl Harness {
                 return Err(e.into());
             }
         };
-        self.agents
-            .begin_run(session, self.scope.clone(), Arc::clone(&inbox), cancel.clone());
+        self.agents.begin_run(
+            session,
+            self.scope.clone(),
+            Arc::clone(&inbox),
+            cancel.clone(),
+        );
         self.offers.bus().publish(
-            orrery_ext_api::events::BusEvent::new(orrery_ext_api::events::EventKind::Run, "started")
-                .agent(orrery_agents::MAIN)
-                .detail(serde_json::json!({ "run": run, "input": input.text })),
+            orrery_ext_api::events::BusEvent::new(
+                orrery_ext_api::events::EventKind::Run,
+                "started",
+            )
+            .agent(orrery_agents::MAIN)
+            .detail(serde_json::json!({ "run": run, "input": input.text })),
         );
         // The first run of a continued session puts back what was cut off:
         // the lineage as it was, and — decision 0014 §7 — only the agents
@@ -891,14 +959,25 @@ impl Harness {
                 // On the bus too, so a host can show the person (decision
                 // 0014 §7); the model gets it as input.
                 self.offers.bus().publish(
-                    orrery_ext_api::events::BusEvent::new(orrery_ext_api::events::EventKind::Run, "resumed")
-                        .agent(orrery_agents::MAIN)
-                        .detail(serde_json::json!({ "note": note })),
+                    orrery_ext_api::events::BusEvent::new(
+                        orrery_ext_api::events::EventKind::Run,
+                        "resumed",
+                    )
+                    .agent(orrery_agents::MAIN)
+                    .detail(serde_json::json!({ "note": note })),
                 );
-                inbox.send(UserInput::text(note), InputSource::Person, SendTarget::Queue);
+                inbox.send(
+                    UserInput::text(note),
+                    InputSource::Person,
+                    SendTarget::Queue,
+                );
             }
             for pending in plan.main_pending {
-                inbox.send(UserInput::text(pending), InputSource::Person, SendTarget::Queue);
+                inbox.send(
+                    UserInput::text(pending),
+                    InputSource::Person,
+                    SendTarget::Queue,
+                );
             }
         }
         let stop = self
@@ -955,8 +1034,16 @@ mod window_tests {
 
     #[test]
     fn the_runtime_report_wins_the_catalog_follows_and_unknown_stays_unknown() {
-        assert_eq!(window_of(Some(16_384), Some(1_000_000), 200_000), Some(16_384), "reported wins");
-        assert_eq!(window_of(None, Some(128_000), 200_000), Some(128_000), "the catalog");
+        assert_eq!(
+            window_of(Some(16_384), Some(1_000_000), 200_000),
+            Some(16_384),
+            "reported wins"
+        );
+        assert_eq!(
+            window_of(None, Some(128_000), 200_000),
+            Some(128_000),
+            "the catalog"
+        );
         assert_eq!(
             window_of(None, Some(1_000_000), 200_000),
             Some(200_000),
@@ -969,13 +1056,22 @@ mod window_tests {
     #[cfg(feature = "fixture-provider")]
     #[test]
     fn the_catalog_is_the_chosen_providers_own() {
-        let fixture = crate::features::provider_windows(&crate::ProviderChoice::Fixture { passes: Vec::new() });
-        assert_eq!(fixture.window("fixture"), Some(orrery_ext_provider_fixture::WINDOW));
+        let fixture = crate::features::provider_windows(&crate::ProviderChoice::Fixture {
+            passes: Vec::new(),
+        });
+        assert_eq!(
+            fixture.window("fixture"),
+            Some(orrery_ext_provider_fixture::WINDOW)
+        );
         assert_eq!(fixture.window("anything-else"), None);
         let named = crate::features::provider_windows(&crate::ProviderChoice::Named {
             id: "nobody-registered-this".into(),
             settings: orrery_ext_api::def::ProviderSettings::new(),
         });
-        assert_eq!(named, orrery_ext_api::def::WindowSheet::default(), "no extension, no catalog");
+        assert_eq!(
+            named,
+            orrery_ext_api::def::WindowSheet::default(),
+            "no extension, no catalog"
+        );
     }
 }

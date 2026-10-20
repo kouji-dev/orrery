@@ -12,7 +12,8 @@ cargo test -p orrery-cloud --test api pairing    # one area; never the whole wor
 
 | Variable | Default | What |
 |---|---|---|
-| `CLOUD_DATABASE_URL` | `sqlite://orrery-cloud.db` | SQLite file (`sqlite://path`, a path, or `:memory:`) |
+| `CLOUD_DATABASE_URL` | `sqlite://orrery-cloud.db` | The store: a SQLite file (`sqlite://path`, a path, or `:memory:`), or Postgres (`postgres://user:pw@host:5432/db`, optional `?schema=name`) for more than one replica ("Storage") |
+| `CLOUD_DB_POOL` | `10` | Postgres only: connections (calls at once) per replica |
 | `CLOUD_BASE_URL` | `http://localhost:8787` | Public URL: links, redirects, `Secure` cookies when `https` |
 | `CLOUD_BIND` | `127.0.0.1:8787` | Listen address |
 | `CLOUD_MASTER_KEY` | required | base64 of 32 random bytes (`openssl rand -base64 32`); wraps every account's data key |
@@ -41,13 +42,18 @@ Breaking one is a JSON error naming the variable: `413 too_large`, or `429 rate_
 `Retry-After` (seconds). A value that is not a number stops the server at start. Buckets refill
 evenly and hold a minute's worth; `0` turns a rate off. In memory, per process
 (`cloud/server/src/web.rs`, `WebLimits`); refusals are counted in `/metrics` as
-`orrery_cloud_limited_total{reason,limit}`.
+`orrery_cloud_limited_total{reason,limit}`. With several replicas each counts alone, so an address
+gets up to `replicas ×` a limit: set the limits per replica (or rate-limit at the ingress). That is
+accepted on purpose: they are abuse brakes, not quotas, and a shared bucket would put a database
+write on every request. `/metrics` is per replica too; sum it across pods.
 
 | Variable | Default | What |
 |---|---|---|
 | `CLOUD_MAX_BODY` | `1048576` (1 MiB) | Largest request body on any `/api` route |
 | `CLOUD_MAX_CONFIG_BODY` | `4194304` (4 MiB) | On `PUT /config` and `PUT /machines/:id/config` |
 | `CLOUD_MAX_LOGS_BODY` | `8388608` (8 MiB) | On `POST /node/commands/:id/ack` (a `logs` answer: 500 lines of up to 2000 characters) |
+| `CLOUD_MAX_SESSION_BODY` | `33554432` (32 MiB) | On every `/node/sessions/…` push (entries, blobs). A turn holds its attachments inline (up to 10 MiB decoded, about 13.4 MiB as base64); a row over this blocks the rows after it, and the node warns once |
+| `CLOUD_MAX_BUNDLE_BODY` | `268435456` (256 MiB) | On `PUT /node/handoffs/:id/bundle` (a moved session's workspace, decision 0014) and `PUT /node/sessions/:id/snapshot` (a hibernated one's, plan 13) |
 | `CLOUD_RATE_LIMIT` | `20`/min per address | Sign-in (magic link start + verify, GitHub), pairing codes (start, approve, deny, show), `/node/auth`, `/instances/join` |
 | `CLOUD_POLL_RATE_LIMIT` | `60`/min per address | `POST /pair/poll` (polled every 5 s) and `POST /relay/ticket` |
 | `CLOUD_WRITE_RATE_LIMIT_IP` | `600`/min per address | Every `POST`/`PUT`/`PATCH`/`DELETE` under `/api` |
@@ -98,6 +104,27 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET | `/machines`, `/machines/:id` | person | presence `online`/`offline`/`needs`, OS, size, repos, sessions, instance price, `provider` (its `providers.default` in effect, or null) |
 | DELETE | `/machines/:id` | person | remove + revoke its tokens + close its relay sockets (`/revoke {machine_id}`); an instance → 409 `is_instance` (destroy it instead) |
 | GET | `/sessions` | person | session summaries across machines, each with `metrics` |
+| POST | `/node/sessions/:id/lease` `{epoch: int\|null, restart?, ttl_secs: 10-600, title?}` | node | the session's one writer, by compare-and-swap on Cloud's clock → `{session_id, machine_id, epoch, expires_at, next_seq}`; 409 `stale_epoch {epoch, machine_id}` (another machine took it), 409 `lease_held {machine_id, expires_at}`, 410 `session_deleted` (decision 0013; see "Sessions kept in Cloud") |
+| POST | `/node/sessions/:id/entries` `{epoch, fork?, entries: [{seq, kind, key, hash, body, blobs?}]}` | node | strict order, idempotent replay → `{stored, next_seq, fork}`; 409 `gap {expected}`, `stale_epoch`, `hash_mismatch {seq}`, `missing_blob {hash}`, `no_lease`; 410 `session_deleted` |
+| PUT | `/node/sessions/:id/blobs/:hash` (raw bytes) | node | 204; the path is the SHA-256 hex of the body (else 400 `hash_mismatch`); before the entry naming it |
+| GET | `/sessions/kept` | person | every kept session, its machine's `presence` (offline ones too, with `offline_since`), lease, `last {epoch, seq}`, `unsynced` (the node's last reported backlog) and `forks` ("unsynced work from <machine>") |
+| GET | `/sessions/:id/log?after=<epoch>,<seq>&limit=1-1000&fork=<machine>,<epoch>` | person | the log (or one fork), decrypted, a page at a time; `next` is the cursor while more remain |
+| GET | `/sessions/:id/blobs/:hash` | person | the blob's bytes |
+| DELETE | `/sessions/:id` | person | 204; deletes its rows and tombstones it (its node gets 410) |
+| POST | `/sessions/:id/handoff` `{to, untracked?: "include"\|"skip", client?}` | person | move a kept session to another machine of the account (decision 0014; see "Handoffs") → 201 the job; 404 `not_kept`, `no_machine`; 409 `same_machine`, `handoff_open`, `source_offline {expires_at}` (offline, its lease still running), `ambiguous_machine` |
+| GET | `/sessions/:id/handoff` | person | the session's latest move: `state` (`asked` → `ready` → `claimed` → `done`, or `failed`), `step` (the line to show), `code`, `error`, `detail.files` |
+| GET | `/node/machines` | node | the account's machines (`id`, `name`, `presence`, `this`), for a node's `/handoff` picker |
+| POST | `/node/sessions/:id/handoff` `{to, untracked?, by?}` | node | the lease holder moves a session one of its clients asked to move (`session.handoff`, `/handoff`) → 201 the job; 409 `not_holder` |
+| GET | `/node/handoffs` | node | what this machine has to do: jobs it is the source of in `asked`, the target of in `ready` |
+| GET | `/node/handoffs/:id` | node | one job, for its source or target |
+| POST | `/node/handoffs/:id/progress` `{step}` | node | 204; the step a person reads |
+| PUT/GET | `/node/handoffs/:id/bundle` | node | the source stores its `git bundle` (sealed with the session key; 400 `not_a_bundle`); the target reads it once it claimed |
+| POST | `/node/handoffs/:id/ready` `{via: "bundle"\|"ref", last_seq, meta}` | node | the source agreed: 409 `not_synced {expected}` until Cloud holds its whole log, `no_bundle` |
+| POST | `/node/handoffs/:id/refuse` · `/fail` `{code, message, detail?}` | node | the source refuses, or the target fails its claim; a claimed job's lease goes back to the source |
+| POST | `/node/handoffs/:id/claim` | node | the target claims: the bundle must open, then the lease moves `(src, e)` → `(tgt, e+1)` → the job with `epoch`, `next_seq` |
+| POST | `/node/handoffs/:id/done` | node | the target holds the session; the bundle is deleted |
+| PUT/GET | `/node/sessions/:id/snapshot` (`?meta=<json>` on PUT) | node | a hibernated session's workspace bundle (plan 13): the lease holder keeps it (sealed with the session key; the latest replaces the one before; 400 `not_a_bundle`, `bad_meta` without its `snapshot` commit; 409 `not_holder`), any machine of the account reads it; deleted with the session |
+| GET | `/node/sessions/:id/log?after=&limit=` | node | the kept log, for the machine holding the lease (a target, after its claim) |
 | GET | `/sessions/:machine/:session/metrics` | person | turns, tokens, cost, `duration_s`, `idle_s`, the container's CPU and memory, `last_error` (from the heartbeat) |
 | GET | `/sessions/:machine/:session/logs?since=<seq>` | person | the stored log tail (500 lines) after `since`; asks the node for newer lines with a `logs` command (see below) |
 | POST | `/machines/:id/extensions/install` `{source}` | person | "Install from a source": 202 `{id, state: "pending", woken}`; the node runs `orrery install <source>` (no `--yes`: capability requests are denied by default). 409 `machine_offline`; 400 `bad_source` (empty, too long, starts with `-`) or `source_has_credentials` (`https://user:token@…`) |
@@ -105,7 +132,7 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET | `/node/commands` | node | pending commands: `start_session` (with `prompt`), `stop_session`, `restart`, `logs {since}`, `install_extension {source}` |
 | POST | `/node/commands/:id/progress` `{lines}` | node | the command started (`running`, no longer handed out) and its next lines of output |
 | POST | `/node/commands/:id/ack` `{ok, error?, logs?, extensions?}` | node | done or why not; a `logs` ack carries `{lines: [{seq, at, level, source, text}]}`; an install's ack carries the node's inventory after it, stored as the machine's `extensions` |
-| GET / PUT | `/config` `{key, value, secret?}` | person | user layer; secrets masked (`••••wxyz`), never returned; saving a provider while `providers.default` is unset sets it to that provider (decision 0012 §6) |
+| GET / PUT | `/config` `{key, value, secret?}` | person | user layer; secrets masked (`••••wxyz`), never returned; saving a provider while `providers.default` is unset sets it to that provider (decision 0012 §6); of `cloud.*` only `cloud.retention.days` (whole days, 1–3650; user layer only, else 400 `user_layer_only`), of `profiles.*` only `profiles.default` (a profile name) |
 | DELETE | `/config/keys/:key` | person | |
 | GET / PUT | `/machines/:id/config` | person | machine layer + `merged_toml` (masked) |
 | DELETE | `/machines/:id/config/keys/:key` | person | |
@@ -117,8 +144,9 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | DELETE | `/instances/:id` | person | delete server, remove machine, revoke node tokens and close its relay sockets (`/revoke {machine_id}`), end billing |
 | POST | `/instances/join` `{join_token, public_key, os?, node_version?}` | one-time token | node token for the instance's node |
 | GET | `/billing` | person | live line items, `total_cents`, `next_invoice_date` (1st of next month, UTC) |
-| POST | `/relay/presence` `{machine_id, online}` | relay | presence change |
-| POST | `/relay/verify` `{token}` | relay | `{account_id, scope, machine_id, public_key}` of a node or client token (`public_key`: a node's paired key, for the relay's challenge) |
+| POST | `/relay/presence` `{machine_id, online, at?, relay_id?, internal_url?}` | relay | presence change; a pooled replica names itself (plan 13): the latest to say online holds the machine, an offline from another or an older `at` (unix ms) from the same is ignored; `{presence, replaced}` (`replaced`: the internal URL of the replica that held it before) |
+| POST | `/relay/locate` `{machine_id}` | relay | `{account_id, online, relay_id, internal_url}`: which replica holds the machine; `404` none such. Hints go to that replica first, revokes of a token or account to every replica holding a machine and the Service |
+| POST | `/relay/verify` `{token}` | relay | `{account_id, user_id, scope, machine_id, public_key}` of a node or client token (`public_key`: a node's paired key, for the relay's challenge; `user_id`: the person, stamped as `user` on a relayed `Hello`, absent for a node) |
 | POST | `/relay/notify` `{machine_id, session_id, kind?}` | relay | push, for when nobody is watching |
 | POST | `/relay/ticket` `{machine_id, session_id?}` | person | a client token for the relay, 60 s, that opens that machine (and session) only and reaches no API route: `{ticket, expires_in, attach_ws_url}` |
 | GET / POST | `/push/subscriptions` `{endpoint, keys:{p256dh, auth}}` | person | Web Push subscriptions |
@@ -148,11 +176,45 @@ the session's row. A node too old to know `logs` refuses it, and `note` says so.
 heartbeat). Provider error or no start within `provision_max_polls` → `failed`: the server is deleted
 and billing stops. `DELETE` → `destroyed` from any state.
 
+Provisioning is a job (`jobs`, below): `POST /instances` starts it at once on the replica that took
+the request, and if that process dies, another replica (or the same one restarted) claims it when
+its lease runs out and resumes. Every provider resource carries `orrery-instance=<id>` and
+`orrery-cloud=<host of CLOUD_BASE_URL>`; a resumed run adopts the firewall and server an earlier run
+made but never recorded (no second server), and makes a fresh join token only for a server it makes
+itself. A provision claimed more than five times fails the instance.
+
 cloud-init: `ufw` denies all inbound (decision 0008), writes `/etc/orrery/join.env` (root, 0600) and
 `/root/.orrery/config.toml` (`[node] sessions = "container"`, `image = <CLOUD_IMAGE>`), `docker pull`s
 the image, then `curl -fsSL $CLOUD_INSTALL_URL | ORRERY_JOIN_ENV=/etc/orrery/join.env sh`: the script
 installs `orrery`, runs `orrery node join --env-file`, shreds the file and starts the node as a system
 unit (`HOME=/root` exported first: `runcmd` has none).
+
+### Sessions kept in Cloud (decision 0013)
+
+A joined node replicates each host session's log (its `turns`, `entries` and `events`, one Cloud
+entry per local row) over its own channel; the relay is not involved. The contract, with the node's
+outbox and the read cursor, is in [`docs/plans/12`](../../docs/plans/12-sessions-in-cloud-and-handoff.md#wire).
+Content is sealed under the account's **session key** (AES-256-GCM, its own random key wrapped by
+`CLOUD_MASTER_KEY`, separate from the vault's and re-wrapped by `rotate-key`); titles, ids, seqs
+and the lease stay plaintext. Closing the account deletes the key with every row. A session untouched
+for longer than the account's `cloud.retention.days` (user layer; unset keeps it) is deleted by an
+hourly sweep.
+
+### Handoffs (decision 0014)
+
+A move is a durable job in `handoffs` (migration `0014_handoffs`): `asked` (the source agrees: it
+finishes the turn, refuses secrets / files over 100 MB / dirty submodules / LFS, pushes its whole
+log, stores its workspace as a `git bundle base..snapshot`) → `ready` → `claimed` (Cloud checked the
+bundle opens and moved the lease to the target at `epoch + 1`; the source never releases it) →
+`done`. Every route, and a 15 s loop, fails a job past its deadline (`asked` 600 s, `ready` 300 s,
+`claimed` 300 s); a claimed one's lease goes back to the source at `epoch + 2`, so nothing the
+target sent is taken for the source's. The source's lease renewal is answered `409 handing_off`
+while the target claims and `409 handed_off` once it is done (stop, not fork). Only the account's
+person asks (a web session or a client token); an offline source is taken over only once its lease
+ran out, and then the log moves without the workspace (`via = "none"`), or with the snapshot Cloud
+keeps of a hibernated session (`via = "snapshot"`, table `session_snapshots`, migration `0018`). Each move is an audit line
+(`target: "audit"`) and a `handoff` entry in the session's log. The bundle is sealed with the
+session key and deleted once the move is done.
 
 ## Config sync and the vault (decision 0007)
 
@@ -169,10 +231,61 @@ sealed with the data key, the account, layer and key name bound as associated da
 
 ## Storage
 
-SQLite through the workspace's `rusqlite` pin (WAL), migrations in `migrations/` applied at start
-and recorded in `_migrations`. `0004_node_auth` adds the sign-in challenges and revokes duplicate
-node tokens (each machine keeps the one it used last). `sqlx` cannot join this workspace: its `libsqlite3-sys` range
-conflicts with `rusqlite` 0.40's (`links = "sqlite3"`).
+SQLite (one node, self-host, dev, tests) or Postgres (a control plane of several replicas, plan
+13), by `CLOUD_DATABASE_URL`. Migrations are applied at start and recorded in `_migrations`:
+`migrations/*.sql` for SQLite, `migrations/postgres/*.sql` for Postgres (the same schema: BIGINT,
+BYTEA, and CHECKs widened in place where SQLite rebuilds a table; replicas take an advisory lock to
+migrate one at a time). `0004_node_auth` adds the sign-in challenges and revokes duplicate node
+tokens (each machine keeps the one it used last).
+
+One query layer for both (`src/sql.rs`): the routes keep rusqlite's API (`params!`, `?N`,
+`query_row`, `rusqlite::Error`), and on Postgres each statement is translated (`?N` → `$N`,
+`json_each`/`json_extract` → `json_array_elements_text`/`#>>`), prepared once per connection, and a
+parameter Postgres cannot type from the query alone is typed from its value. Why not `sqlx` for
+both: it cannot join this workspace (its `libsqlite3-sys` range conflicts with `rusqlite` 0.40's,
+`links = "sqlite3"`), and rewriting ~350 queries for a second API buys nothing; `tokio-postgres`
+under the same API keeps every query written once. Queries are written in the dialect both take
+(`ON CONFLICT … DO NOTHING`, not `INSERT OR IGNORE`; a column in an upsert's `SET` named with its
+table).
+
+**Concurrency.** On SQLite one connection sits behind a mutex: every `Db::call` runs alone. On
+Postgres every `Db::call` is one `SERIALIZABLE` transaction, run again on a serialization failure
+(the closure only touches the database), and `conn.transaction()` inside it is a savepoint. So the
+calls behave as if they ran one at a time across replicas, which is what the session lease CAS
+(`UPDATE … WHERE epoch = ?`), the handoff state machine, the outbox upserts and relay presence
+(latest wins) were written against. A call whose statement failed while the closure carried on
+returns `500` rather than report a write Postgres threw away. The connection has no TLS of its own:
+Postgres sits in the cluster or on a private network.
+
+**Jobs** (`src/jobs.rs`, migration `0017_jobs`): background work is a row named by `kind` and
+`label` — `provision`/<instance id>, and the periodic `sweep.handoffs` (15 s), `sweep.retention`
+(hourly) and `reconcile` (5 min). A runner claims a due job (`owner`, `lease_until`, 60 s, renewed
+while it runs; on Postgres `FOR UPDATE SKIP LOCKED`, on SQLite the one process, which takes back
+the leases of the process before it at start). A lease that ran out is claimed again: the work
+resumes elsewhere. `reconcile` gives a provision stuck in `creating` its job back, and deletes a
+labelled server or firewall that no instance owns (the row is gone, `destroyed` or `failed`, or
+records another id); a `creating` instance's resources are its provision's to adopt.
+
+**Moving to Postgres** (once, the server stopped):
+
+```bash
+orrery-cloud migrate-to-postgres --from /data/orrery-cloud.db --to postgres://orrery:pw@db:5432/orrery
+```
+
+brings both stores to the latest migration, copies every table parents first in one Postgres
+transaction, checks each table's row count on both sides, and refuses a target that already has
+rows. Then set `CLOUD_DATABASE_URL` to the Postgres URL.
+
+**Tests on Postgres:** the suites run on SQLite by default. With
+`CLOUD_TEST_DATABASE_URL=postgres://postgres:pw@127.0.0.1:55432/postgres` every `TestApp` takes a
+fresh schema of that Postgres instead, and `tests/postgres.rs` (two replicas losing no update, one
+claim winning, the export) runs; without it, it skips.
+
+```bash
+docker run -d --rm -p 55432:5432 -e POSTGRES_PASSWORD=pw postgres:16
+CLOUD_TEST_DATABASE_URL=postgres://postgres:pw@127.0.0.1:55432/postgres \
+  cargo test -p orrery-cloud --test api --test sessions_sync --test handoffs --test jobs --test postgres
+```
 
 ## Outside services
 

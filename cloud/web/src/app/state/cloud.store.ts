@@ -2,7 +2,7 @@ import { DestroyRef, Injectable, Injector, computed, inject, signal } from "@ang
 import { Router } from "@angular/router";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
-import type { Billing, ConfigLayer, Instance, InstanceSize, LocalChange, Machine, Me, SessionSummary, Sizes, SshKey, Token } from "../api/types";
+import type { Billing, ConfigLayer, Instance, InstanceSize, KeptSession, LocalChange, Machine, Me, SessionSummary, Sizes, SshKey, Token } from "../api/types";
 import { byRepo, instancesLabel, machineView, newestNode, onlineLabel, sessionView } from "../lib/views";
 import { RelayToken } from "./relay-token";
 
@@ -40,6 +40,8 @@ export class CloudStore {
   readonly userConfig = signal<ConfigLayer | null>(null);
   readonly machineConfigs = signal<Record<string, ConfigLayer>>({});
   readonly sshKeys = signal<SshKey[]>([]);
+  /** The sessions Cloud keeps in full, offline machines' too (platform decision 0013); none from an older server. */
+  readonly kept = signal<KeptSession[]>([]);
   /** Each machine's local changes awaiting an answer (platform decision 0012); none for a server without the route. */
   readonly changes = signal<Record<string, LocalChange[]>>({});
 
@@ -143,6 +145,12 @@ export class CloudStore {
       this.keep();
       void this.loadMachineConfigs(machines);
       void this.loadChanges(machines);
+      void Promise.resolve()
+        .then(() => this.api.keptSessions())
+        .then(
+          (k) => this.kept.set(k),
+          () => undefined,
+        );
     } catch (e) {
       if (this.signedOutBy(e)) return;
       this.error.set(errorText(e));

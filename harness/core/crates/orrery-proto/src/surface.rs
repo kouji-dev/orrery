@@ -365,6 +365,10 @@ pub struct Surface {
     pub status: Option<Status>,
     /// What it is.
     pub kind: SurfaceKind,
+    /// Who a flow's question belongs to (decision 0058 §5): a client on
+    /// another connection draws it read-only. Absent: anyone answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requester: Option<crate::sender::Requester>,
 }
 
 impl Surface {
@@ -375,6 +379,7 @@ impl Surface {
             id: None,
             status: None,
             kind,
+            requester: None,
         }
     }
 

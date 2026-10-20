@@ -124,6 +124,7 @@ pub fn entry_for(
         sha256: tree_sha256(dir).expect("a readable tree"),
         sig: String::new(),
         requires: requires.iter().map(|s| (*s).to_owned()).collect(),
+        author: None,
     };
     entry.sig = signer.sign(&entry.signed_bytes());
     entry
@@ -137,6 +138,7 @@ pub fn index_of(entries: Vec<Entry>) -> Index {
         issued: "2026-09-18T00:00:00Z".to_owned(),
         expires: "2026-12-18T00:00:00Z".to_owned(),
         extensions: entries,
+        revoked: Vec::new(),
     }
 }
 
@@ -278,7 +280,13 @@ impl Fixture {
     }
 
     /// Author a package, mirror it, and pin it in the index.
-    pub fn publish(&mut self, id: &str, version: &str, requires: &str, indexed: &[&str]) -> PathBuf {
+    pub fn publish(
+        &mut self,
+        id: &str,
+        version: &str,
+        requires: &str,
+        indexed: &[&str],
+    ) -> PathBuf {
         let dir = write_package(&self.packages().join(version), id, version, requires);
         mirror(&self.mirror_root(), id, &dir);
         let entry = entry_for(&self.signer, &dir, id, version, indexed);
@@ -291,9 +299,7 @@ impl Fixture {
         let file = self.tmp.path().join("managed.toml");
         std::fs::write(
             &file,
-            format!(
-                "[registry]\nindex = \"{INDEX_URL}\"\nunpinned = \"{unpinned}\"\n"
-            ),
+            format!("[registry]\nindex = \"{INDEX_URL}\"\nunpinned = \"{unpinned}\"\n"),
         )
         .expect("a tempdir");
         self.managed = orrery_registry::ManagedRegistry::read(&file).expect("valid managed toml");

@@ -34,6 +34,10 @@ rustls = { workspace = true }
 # SQLite through the workspace's rusqlite pin. sqlx cannot join this workspace:
 # its libsqlite3-sys range (<0.38) conflicts with rusqlite 0.40's (links = "sqlite3").
 rusqlite = { workspace = true }
+# Postgres for a control plane of several replicas (plan 13). rusqlite's API
+# is kept over both (`sql.rs`), so the queries are written once.
+tokio-postgres = "0.7"
+bytes = { workspace = true }
 # Local pins: not in [workspace.dependencies].
 aes-gcm = "0.10"
 hkdf = "0.12"

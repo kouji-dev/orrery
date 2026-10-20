@@ -573,6 +573,29 @@ impl View {
         }
     }
 
+    /// The commands the input offers, everything else about it kept.
+    pub fn commands(&mut self, commands: Vec<CommandSpec>) -> Vec<UiOp> {
+        match self.kind(INPUT) {
+            Some(NodeKind::Input {
+                placeholder,
+                mode,
+                label,
+                hint,
+                ..
+            }) => self.set(
+                INPUT,
+                NodeKind::Input {
+                    placeholder,
+                    mode,
+                    commands,
+                    label,
+                    hint,
+                },
+            ),
+            _ => Vec::new(),
+        }
+    }
+
     /// Put a node in the thread, after what is there: the node, then its id
     /// among the thread's children. A node already there is swapped in place.
     pub fn notice(&mut self, node: &str, value: Node) -> Vec<UiOp> {
@@ -728,20 +751,29 @@ mod tests {
             NodeKind::Footer { context, .. } => *context,
             _ => unreachable!(),
         };
-        assert!(v.context(Some(812), None).is_empty(), "no window: no meter, nothing sent");
+        assert!(
+            v.context(Some(812), None).is_empty(),
+            "no window: no meter, nothing sent"
+        );
         assert_eq!(context(&v), None);
         let ops = v.context(Some(50_000), Some(200_000));
         let wire = client_copy(&v, &ops, wire);
         assert_eq!(
             context(&v),
-            Some(orrery_proto::ContextUse { used: 50_000, limit: 200_000 })
+            Some(orrery_proto::ContextUse {
+                used: 50_000,
+                limit: 200_000
+            })
         );
         // A turn with no pass keeps the reading; a new model's window moves it.
         let ops = v.context(None, Some(100_000));
         client_copy(&v, &ops, wire);
         assert_eq!(
             context(&v),
-            Some(orrery_proto::ContextUse { used: 50_000, limit: 100_000 })
+            Some(orrery_proto::ContextUse {
+                used: 50_000,
+                limit: 100_000
+            })
         );
         // A model nothing lists drops the meter rather than keep a stale limit.
         v.context(Some(1), None);

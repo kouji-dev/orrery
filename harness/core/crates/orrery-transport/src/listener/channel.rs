@@ -98,6 +98,7 @@ pub fn refusal(why: impl Into<String>) -> String {
         replay_too_old: None,
         session: None,
         machine: None,
+        conn: None,
         refused: Some(why.into()),
     };
     serde_json::to_string(&ack).unwrap_or_default()
@@ -136,6 +137,10 @@ where
             return Ok(());
         }
     };
+    if sessions.bridge_only() && !sessions.is_bridge(hello.bridge.as_deref()) {
+        let _ = out.send(refusal(crate::node::Sessions::BRIDGE_ONLY.to_owned())).await;
+        return Ok(());
+    }
     let local = opts.admission == Admission::Local;
     if opts.admission != Admission::Relayed {
         let token = hello.token.as_deref().or(opts.token.as_deref());
@@ -162,11 +167,12 @@ where
         }
     };
     // On the consent board while connected (decision 0041 section 2).
+    let declared = Declared {
+        client: hello.client.clone(),
+        draws: hello.draws.clone(),
+    };
     let attached = match &session.gate {
-        Some(gate) => match gate.attach(&Declared {
-            client: hello.client.clone(),
-            draws: hello.draws.clone(),
-        }) {
+        Some(gate) => match gate.attach(&declared) {
             Ok(guard) => Some(guard),
             Err(why) => {
                 let _ = out.send(refusal(why)).await;
@@ -175,6 +181,16 @@ where
         },
         None => None,
     };
+    // Who every request on this connection is from (decision 0058). The
+    // relay's word on the account is taken only from the relay.
+    let mut sender = crate::listener::sender_of(sessions.next_conn(), &declared, session.gate.as_ref());
+    if opts.admission == Admission::Relayed {
+        sender.user.clone_from(&hello.user);
+        sender.account.clone_from(&hello.account);
+    }
+    let conn = sender.conn;
+    let bridge = sessions.is_bridge(hello.bridge.as_deref());
+    let connected = sessions.connected(sender, &session, false);
 
     // Subscribe before joining; the overlap is dropped below by number.
     let mut stream = session.hub.subscribe(opts.tick);
@@ -196,6 +212,7 @@ where
         replay_too_old,
         session: Some(session.id.clone()).filter(|id| !id.is_empty()),
         machine: sessions.machine(),
+        conn: Some(conn),
         refused: None,
     };
     out.send(json(&ack)?)
@@ -212,10 +229,11 @@ where
     let replies = out.clone();
     let table = Arc::clone(&sessions);
     let mine = session.clone();
+    let from = connected.sender().clone();
     let mut reader = tokio::spawn(async move {
         while let Some(text) = inbound.next().await {
             let reply = match serde_json::from_str::<serde_json::Value>(&text) {
-                Ok(raw) => answer(&table, &mine, raw, local).await,
+                Ok(raw) => answer(&table, &mine, raw, local, bridge, &from).await,
                 Err(e) => Reply::err(None, format!("not JSON: {e}")),
             };
             let Ok(text) = serde_json::to_string(&reply) else {
@@ -246,6 +264,7 @@ where
     };
     reader.abort();
     drop(attached);
+    drop(connected);
     result
 }
 
@@ -267,6 +286,7 @@ where
         replay_too_old: None,
         session: None,
         machine: sessions.machine(),
+        conn: None,
         refused: None,
     };
     let Ok(text) = json(&ack) else {

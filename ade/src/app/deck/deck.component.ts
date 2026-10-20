@@ -1,6 +1,8 @@
 import { OrrBadgeComponent, OrrDotComponent, OrrEmptyActionDirective, OrrEmptyComponent, OrrIconComponent } from "@orrery/ui";
 import { ChangeDetectionStrategy, Component, computed, effect, ElementRef, inject, viewChild } from "@angular/core";
-import { KjSkeletonComponent } from "@kouji-ui/components";
+import { KjOptionComponent, KjSelectComponent, KjSkeletonComponent } from "@kouji-ui/components";
+
+import { CloudService } from "../cloud/cloud.service";
 
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { HarnessChatPanelComponent } from "../harness-chat/harness-chat-panel.component";
@@ -35,6 +37,8 @@ import { HarnessFleetService } from "./harness-fleet.service";
     OrrEmptyComponent,
     OrrEmptyActionDirective,
     KjSkeletonComponent,
+    KjOptionComponent,
+    KjSelectComponent,
     HarnessChatPanelComponent,
     HarnessInstallComponent,
     HarnessVersionBannerComponent,
@@ -125,6 +129,14 @@ import { HarnessFleetService } from "./harness-fleet.service";
         </header>
         <div class="deck-tools" role="toolbar" aria-label="Session actions">
           <span class="deck-fill"></span>
+          @if (deck.chatLive()?.move && moveTargets(c).length) {
+            <!-- "Move to…" (platform decision 0014 §9): the session's /handoff; its steps show in the transcript. -->
+            <kj-select class="deck-move" data-testid="deck-move" aria-label="Move this session to another machine" placeholder="Move to…" [value]="null" (valueChange)="moveTo($any($event))">
+              @for (m of moveTargets(c); track m.id) {
+                <kj-option [value]="m.id" [kjLabel]="m.name">{{ m.name }} · {{ m.presence }}</kj-option>
+              }
+            </kj-select>
+          }
           @let files = fileCount(c);
           <button type="button" class="o-btn o-btn--outline o-btn--sm deck-tool" data-testid="deck-open-file" [disabled]="!canWork(c)" (click)="dialogs.openFiles(c)">
             <orr-icon name="file" [size]="11" />Open file
@@ -186,6 +198,7 @@ import { HarnessFleetService } from "./harness-fleet.service";
       .deck-spawn { width: 100%; height: round(calc(29px * var(--density)), 1px); }
       .deck-empty { padding: var(--sp-9) var(--sp-6); }
       .deck-detail { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+      .deck-move { min-width: round(calc(120px * var(--density)), 1px); }
       .deck-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-5); padding: var(--sp-2) var(--sp-6); background: var(--bg); border-bottom: 1px solid var(--hair); color: var(--ink-3); font-size: var(--fs-badge); flex: none; min-width: 0; }
       .deck-state { color: var(--ink-2); font-weight: var(--fw-medium); }
       .deck-mono { font-family: var(--font-mono); }
@@ -220,6 +233,7 @@ export class DeckComponent {
   readonly missing = inject(HarnessMissingService);
   private readonly runtime = inject(AgentRuntimeService);
   private readonly fleet = inject(HarnessFleetService);
+  private readonly cloud = inject(CloudService);
   /**
    * Each card's cost and context, by card id, off the fleet's rows. Rebuilt only when a row moved:
    * the fleet holds its sessions while equal, so an unchanged poll redraws no row.
@@ -235,6 +249,19 @@ export class DeckComponent {
   private readonly rail = viewChild<ElementRef<HTMLElement>>("rail");
 
   readonly label = STATUS_LABEL;
+
+  /** The account's machines a session can move to: every one but where it runs. */
+  protected moveTargets(c: DeckCard): { id: string; name: string; presence: string }[] {
+    return this.cloud
+      .machines()
+      .filter((m) => m.id !== c.machine && m.name !== c.machine)
+      .map((m) => ({ id: m.id, name: m.name, presence: m.presence }));
+  }
+
+  /** "Move to…" picked a machine: the session's `/handoff` there. */
+  protected moveTo(to: string): void {
+    void this.deck.chatLive()?.move?.(to);
+  }
 
   constructor() {
     // Agent mode is the harness: its node comes up when Agent mode shows.

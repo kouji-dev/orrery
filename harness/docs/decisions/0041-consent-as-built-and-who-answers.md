@@ -1,6 +1,6 @@
 # 0041 · Consent as built, and which client answers
 
-**Status.** accepted — settled with the user on 2026-09-30; §3 narrowed by [0042](0042-required-elements-no-fallback.md) (a client without consent is refused, so only headless has nobody to answer)
+**Status.** accepted — settled with the user on 2026-09-30; §3 narrowed by [0042](0042-required-elements-no-fallback.md) (a client without consent is refused, so only headless has nobody to answer); §2 enforced on every control path by [0058](0058-requests-carry-who-sent-them.md)
 **Date.** 2026-09-30
 **Amends.** decision [0037](0037-a-client-is-an-extension.md) §5 and its open question (attach does not refuse); `architecture.md` §4.8, §5.2 (as built)
 

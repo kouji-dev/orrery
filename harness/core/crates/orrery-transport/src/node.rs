@@ -81,9 +81,28 @@ pub struct NodeSession {
     pub status: Option<Arc<dyn Fn() -> Option<&'static str> + Send + Sync>>,
     /// The directory it works in, on this node's disk: what `workspace.read`,
     /// `workspace.commit` and `workspace.push` act on (harness decision
-    /// 0051). `None`: those are refused with `no_workspace`.
+    /// 0051). `None`: those are refused with `no_workspace`, unless
+    /// [`NodeSession::workspace_via`] answers them.
     pub workspace: Option<std::path::PathBuf>,
+    /// Where those go when the workspace is not on this node's disk: a pod's
+    /// `/work`, answered by its own `serve` over the node's bridge (decision
+    /// 0011: the person's actions run where the session's workspace is).
+    pub workspace_via: Option<WorkspaceVia>,
 }
+
+/// Answers a workspace request (the raw `workspace.*` request) elsewhere.
+pub type WorkspaceVia = Arc<
+    dyn Fn(
+            serde_json::Value,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<
+                        Output = Result<serde_json::Value, orrery_proto::WorkspaceFailure>,
+                    > + Send,
+            >,
+        > + Send
+        + Sync,
+>;
 
 /// The repository a session was started on.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -122,6 +141,7 @@ impl NodeSession {
             on_end: None,
             status: None,
             workspace: None,
+            workspace_via: None,
         }
     }
 
@@ -278,6 +298,67 @@ pub struct Sessions {
     allowed_origins: Vec<String>,
     /// What answers `workspace.*`, when anything does.
     workspace: Option<Arc<dyn WorkspaceOps>>,
+    /// The connections on the node, numbered as they are let in.
+    conns: Arc<Conns>,
+    /// The secret a bridge's `Hello` presents ([`BRIDGE_ENV`]), when this
+    /// table is a container's `serve`.
+    bridge: Option<String>,
+    /// What answers the bridge's own requests ([`BRIDGE_PREFIX`]).
+    bridge_ops: Option<Arc<dyn BridgeOps>>,
+}
+
+/// The tag prefix of the requests only the node's bridge may send to a
+/// container's `serve` (harness decision 0064): `bridge.outbox`,
+/// `bridge.extensions`.
+pub const BRIDGE_PREFIX: &str = "bridge.";
+
+/// Answers the node's bridge's own requests ([`BRIDGE_PREFIX`]) in a
+/// container's `serve`: the composition root supplies it
+/// ([`Sessions::with_bridge_ops`]). Called on a blocking thread.
+pub trait BridgeOps: Send + Sync {
+    /// The answer to `raw` (its `t` starts with [`BRIDGE_PREFIX`]), or why not.
+    ///
+    /// # Errors
+    ///
+    /// What the request could not do, said for the node's log.
+    fn answer(&self, raw: &serde_json::Value) -> Result<serde_json::Value, String>;
+}
+
+/// The variable a node starts a container's `serve` with: the secret its
+/// bridge connection presents in `Hello.bridge`, so that connection alone may
+/// forward its clients' senders (decision 0058 §3).
+pub const BRIDGE_ENV: &str = "ORRERY_BRIDGE_SECRET";
+
+/// A fresh bridge secret: 32 random bytes, hex.
+#[must_use]
+pub fn bridge_secret() -> String {
+    use ring::rand::SecureRandom as _;
+    let mut bytes = [0u8; 32];
+    ring::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .expect("the system's random source");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The connections a node has let in (decision 0058): each one's number, and
+/// who the open `GET /events` subscriptions are, by number.
+#[derive(Debug, Default)]
+pub struct Conns {
+    issued: std::sync::atomic::AtomicU64,
+    open: Mutex<std::collections::HashMap<orrery_proto::ConnId, orrery_proto::Sender>>,
+}
+
+impl Conns {
+    fn next(&self) -> orrery_proto::ConnId {
+        let n = self
+            .issued
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        orrery_proto::ConnId(orrery_proto::ConnId::FIRST + n)
+    }
+
+    pub(crate) fn remove(&self, conn: orrery_proto::ConnId) {
+        self.open.lock().expect("conns").remove(&conn);
+    }
 }
 
 impl std::fmt::Debug for Sessions {
@@ -312,6 +393,77 @@ impl Sessions {
     pub fn with_factory(mut self, factory: Arc<dyn SessionFactory>) -> Self {
         self.factory = Some(factory);
         self
+    }
+
+    /// Take `from` on requests only from a connection whose `Hello.bridge`
+    /// is `secret` (the node's bridge into a container).
+    #[must_use]
+    pub fn with_bridge(mut self, secret: Option<String>) -> Self {
+        self.bridge = secret.filter(|s| !s.is_empty());
+        self
+    }
+
+    /// Answer the bridge's own requests with `ops` (harness decision 0064).
+    #[must_use]
+    pub fn with_bridge_ops(mut self, ops: Arc<dyn BridgeOps>) -> Self {
+        self.bridge_ops = Some(ops);
+        self
+    }
+
+    /// Answer a [`BRIDGE_PREFIX`] request, or `None` when `raw` is not one.
+    /// Only the node's bridge (`bridge`) is answered; anyone else is refused.
+    pub async fn bridge_request(
+        &self,
+        raw: &serde_json::Value,
+        bridge: bool,
+    ) -> Option<crate::reply::Reply> {
+        use crate::reply::Reply;
+        let t = raw.get("t").and_then(serde_json::Value::as_str)?;
+        if !t.starts_with(BRIDGE_PREFIX) {
+            return None;
+        }
+        let req_id = raw.get("id").and_then(serde_json::Value::as_str).map(str::to_owned);
+        let ops = match (&self.bridge_ops, bridge) {
+            (Some(ops), true) => Arc::clone(ops),
+            (_, false) => {
+                return Some(Reply::err(req_id, format!("`{t}` comes from the node's bridge only")));
+            }
+            (None, true) => {
+                return Some(Reply::err(req_id, format!("this `serve` does not answer `{t}`")));
+            }
+        };
+        let raw = raw.clone();
+        Some(
+            match tokio::task::spawn_blocking(move || ops.answer(&raw)).await {
+                Ok(Ok(value)) => Reply::ok(req_id, value),
+                Ok(Err(why)) => Reply::err(req_id, why),
+                Err(e) => Reply::err(req_id, format!("stopped before it finished: {e}")),
+            },
+        )
+    }
+
+    /// Whether this is a container's or a pod's `serve` (a bridge secret is
+    /// set): then only its node's bridge connects, whoever reaches the port.
+    #[must_use]
+    pub fn bridge_only(&self) -> bool {
+        self.bridge.is_some()
+    }
+
+    /// Why a connection that is not the node's bridge is refused here.
+    pub const BRIDGE_ONLY: &'static str = "refused: this `orrery serve` runs a node's session, and only that node's bridge connects to it; attach through the node (`orrery attach <machine>/<session>`)";
+
+    /// Whether a `Hello` presenting `presented` is the node's bridge.
+    #[must_use]
+    pub fn is_bridge(&self, presented: Option<&str>) -> bool {
+        match (self.bridge.as_deref(), presented) {
+            // Every byte compared, so the time says nothing about the secret.
+            (Some(want), Some(got)) if want.len() == got.len() => want
+                .bytes()
+                .zip(got.bytes())
+                .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                == 0,
+            _ => false,
+        }
     }
 
     /// Check tokens with `auth` (see [`crate::auth`]).
@@ -508,6 +660,12 @@ impl Sessions {
         Ok(session)
     }
 
+    /// Take a session off the table **without** its `on_end`: it moved to
+    /// another machine (platform decision 0014), and what it made here stays.
+    pub fn take(&self, id: &str) -> Option<NodeSession> {
+        self.table.lock().expect("sessions").shift_remove(id)
+    }
+
     /// End a session: out of the table, and whatever its `on_end` does.
     ///
     /// # Errors
@@ -620,6 +778,9 @@ impl Sessions {
                 )
             })?;
         let Some(workspace) = session.workspace.clone() else {
+            if let Some(via) = session.workspace_via.clone() {
+                return via(raw.clone()).await;
+            }
             return Err(Failure::new(
                 Code::NoWorkspace,
                 format!("session `{named}` has no workspace on this node to act on"),
@@ -652,6 +813,42 @@ impl Sessions {
         })
     }
 
+    /// A number for a connection being let in.
+    #[must_use]
+    pub fn next_conn(&self) -> orrery_proto::ConnId {
+        self.conns.next()
+    }
+
+    /// A connection on `session` from now until the guard drops, when the
+    /// session's control is told it left. `listed`: it can be named by
+    /// [`Self::sender`] meanwhile (a `GET /events` subscription).
+    #[must_use]
+    pub fn connected(
+        &self,
+        sender: orrery_proto::Sender,
+        session: &NodeSession,
+        listed: bool,
+    ) -> crate::listener::Connected {
+        if listed {
+            self.conns
+                .open
+                .lock()
+                .expect("conns")
+                .insert(sender.conn, sender.clone());
+        }
+        crate::listener::Connected::new(
+            sender,
+            Arc::clone(&session.control),
+            listed.then(|| Arc::clone(&self.conns)),
+        )
+    }
+
+    /// Who the open subscription numbered `conn` is.
+    #[must_use]
+    pub fn sender(&self, conn: orrery_proto::ConnId) -> Option<orrery_proto::Sender> {
+        self.conns.open.lock().expect("conns").get(&conn).cloned()
+    }
+
     /// The session a control request is about: the id it names, or for a
     /// consent answer (which names only its prompt) the session that asked.
     ///
@@ -681,6 +878,19 @@ impl Sessions {
     /// The session's own error, or [`TransportError::Refused`] when the
     /// request names no session this node has.
     pub fn control(&self, request: Request) -> Result<serde_json::Value, TransportError> {
+        self.control_from(&orrery_proto::Sender::anonymous(), request)
+    }
+
+    /// [`Self::control`], from `sender` (decision 0058).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::control`].
+    pub fn control_from(
+        &self,
+        sender: &orrery_proto::Sender,
+        request: Request,
+    ) -> Result<serde_json::Value, TransportError> {
         if let Request::Query {
             of: QueryOf::Sessions {},
             ..
@@ -690,7 +900,7 @@ impl Sessions {
             return Ok(self.list_value());
         }
         let session = self.route(&request).map_err(TransportError::Refused)?;
-        session.control.control(request)
+        session.control.control_from(sender, request)
     }
 
     /// `{"sessions": [...]}`: the answer to `sessions.list`.
@@ -721,7 +931,8 @@ pub fn session_of(request: &Request) -> Option<String> {
         | Request::TurnCancel { session, .. }
         | Request::Intent { session, .. }
         | Request::UiIntent { session, .. }
-        | Request::Command { session, .. } => Some(session.to_string()),
+        | Request::Command { session, .. }
+        | Request::SessionHandoff { session, .. } => Some(session.to_string()),
         _ => None,
     }
 }

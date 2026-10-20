@@ -468,6 +468,28 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         args: Option<serde_json::Value>,
     },
+    /// Move the session to another machine of the account (platform
+    /// decision 0014 §8). Needs the `handoff` client grant. The move runs as
+    /// the session's `/handoff` flow, so every client sees its progress; the
+    /// old node then closes its clients with an `orrery.moved` event
+    /// (`{ machine, epoch, by, at }`) and they re-attach to the session id.
+    #[serde(rename = "session.handoff")]
+    SessionHandoff {
+        /// The request id.
+        id: ReqId,
+        /// Which session.
+        session: SessionId,
+        /// The machine to move to: its id or its name on the account.
+        to: String,
+        /// The untracked files: `include` or `skip`. Absent: `[handoff]
+        /// untracked` decides (`ask` asks the requester).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        untracked: Option<String>,
+        /// A turn is running: `wait` for it, or `cancel` it. Absent: refused
+        /// with `turn_running`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn: Option<String>,
+    },
     /// Ask about state.
     #[serde(rename = "query")]
     Query {
@@ -494,6 +516,7 @@ impl Request {
             | Request::UiIntent { id, .. }
             | Request::ConsentAnswer { id, .. }
             | Request::Command { id, .. }
+            | Request::SessionHandoff { id, .. }
             | Request::Query { id, .. } => *id,
         }
     }

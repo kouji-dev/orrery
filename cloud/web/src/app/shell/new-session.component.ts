@@ -25,7 +25,7 @@ import { OrrChoiceComponent, OrrChoicesComponent, OrrDialogFootDirective, OrrDia
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import { DEFAULT_AGENT } from "../lib/catalog";
-import { agents, keyMap, machineHasProvider } from "../lib/config";
+import { DEFAULT_PROFILE, agents, keyMap, machineHasProvider, profiles } from "../lib/config";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
 import { Toasts } from "../state/toasts";
@@ -43,8 +43,8 @@ export interface RunOnChoice {
 /**
  * New session (design/CloudApp-15): the repo first, then where it runs — the
  * online machines, a dot where the repo is already checked out, the cloud
- * glyph on an instance — the environment note, the agent and the first
- * message. Ctrl Enter starts it.
+ * glyph on an instance — the environment note, the agent, the profile
+ * (platform decision 0017 §3) and the first message. Ctrl Enter starts it.
  */
 @Component({
   selector: "cw-new-session-dialog",
@@ -122,6 +122,10 @@ export interface RunOnChoice {
           <span class="o-label">Agent</span>
           <orr-seg class="ns-seg" label="Agent" [options]="agentOptions()" [value]="agent()" (valueChange)="agent.set($event)" />
         </div>
+        <div class="o-field">
+          <span class="o-label">Profile</span>
+          <orr-seg class="ns-seg" label="Profile" [options]="profileOptions()" [value]="profile()" (valueChange)="profile.set($event)" />
+        </div>
         <ng-container [ngTemplateOutlet]="message" />
         <button orrDialogFoot type="button" class="o-btn o-btn--default o-btn--tap o-btn--block" [disabled]="!canStart()" [attr.aria-busy]="busy() || null" (click)="start()">Start session</button>
       </orr-sheet-shell>
@@ -180,9 +184,19 @@ export interface RunOnChoice {
           }
         </div>
 
-        <div class="o-field">
-          <label class="o-label" for="ns-branch">Branch <span class="faint">· optional</span></label>
-          <input kjInput id="ns-branch" class="o-input o-input--mono" autocomplete="off" spellcheck="false" placeholder="the repo's default" [value]="branch()" (input)="branch.set($any($event.target).value)" />
+        <div class="ns-grid">
+          <div class="o-field">
+            <label class="o-label" for="ns-branch">Branch <span class="faint">· optional</span></label>
+            <input kjInput id="ns-branch" class="o-input o-input--mono" autocomplete="off" spellcheck="false" placeholder="the repo's default" [value]="branch()" (input)="branch.set($any($event.target).value)" />
+          </div>
+          <div class="o-field">
+            <label class="o-label" id="ns-profile-l">Profile</label>
+            <kj-select aria-labelledby="ns-profile-l" [value]="profile()" (valueChange)="profile.set($any($event))">
+              @for (p of profileChoices(); track p) {
+                <kj-option [value]="p" [kjLabel]="p">{{ p }}</kj-option>
+              }
+            </kj-select>
+          </div>
         </div>
         <ng-container [ngTemplateOutlet]="message" />
 
@@ -214,6 +228,7 @@ export class NewSessionDialogComponent {
   protected readonly repo = signal<string>(this.seed.repo ?? "");
   protected readonly where = signal<string>(this.seed.machine ?? "");
   protected readonly agent = signal<string>(DEFAULT_AGENT);
+  protected readonly profile = signal<string>(DEFAULT_PROFILE);
   protected readonly prompt = signal<string>("");
   protected readonly branch = signal<string>("");
   protected readonly busy = signal(false);
@@ -221,6 +236,8 @@ export class NewSessionDialogComponent {
 
   protected readonly agentChoices = computed(() => agents(keyMap(this.store.userConfig())).map((a) => a.name));
   protected readonly agentOptions = computed(() => this.agentChoices().map((a) => ({ value: a, label: a })));
+  protected readonly profileChoices = computed(() => profiles(keyMap(this.store.userConfig())));
+  protected readonly profileOptions = computed(() => this.profileChoices().map((p) => ({ value: p, label: p })));
 
   protected readonly whereChoices = computed<RunOnChoice[]>(() =>
     runOnChoices(
@@ -296,12 +313,14 @@ export class NewSessionDialogComponent {
     const machine = this.where();
     try {
       const branch = this.branch().trim();
+      const profile = this.profile();
       const started = await this.api.startSession({
         machine_id: machine,
         repo: this.repo().trim(),
         agent: this.agent(),
         prompt: this.prompt().trim(),
         ...(branch ? { branch } : {}),
+        ...(profile !== DEFAULT_PROFILE ? { profile } : {}),
       });
       const name = this.store.machines().find((m) => m.id === machine)?.name ?? machine;
       this.close();

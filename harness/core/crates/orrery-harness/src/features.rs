@@ -274,7 +274,9 @@ pub fn provider(id: &str) -> Option<ProviderDef> {
 #[must_use]
 pub fn provider_prices(choice: &crate::ProviderChoice) -> orrery_kernel::PriceTable {
     let kind = match choice {
-        crate::ProviderChoice::Named { id, settings } => crate::instance::Instance::split(id, settings).kind,
+        crate::ProviderChoice::Named { id, settings } => {
+            crate::instance::Instance::split(id, settings).kind
+        }
         crate::ProviderChoice::Fixture { .. } => "fixture".to_owned(),
         crate::ProviderChoice::Custom(_) => return orrery_kernel::PriceTable::empty(),
     };
@@ -295,7 +297,9 @@ pub fn provider_prices(choice: &crate::ProviderChoice) -> orrery_kernel::PriceTa
 #[must_use]
 pub fn provider_windows(choice: &crate::ProviderChoice) -> orrery_ext_api::def::WindowSheet {
     let kind = match choice {
-        crate::ProviderChoice::Named { id, settings } => crate::instance::Instance::split(id, settings).kind,
+        crate::ProviderChoice::Named { id, settings } => {
+            crate::instance::Instance::split(id, settings).kind
+        }
         crate::ProviderChoice::Fixture { .. } => "fixture".to_owned(),
         crate::ProviderChoice::Custom(_) => return orrery_ext_api::def::WindowSheet::default(),
     };
@@ -616,4 +620,13 @@ pub fn graders(
         .into_iter()
         .filter_map(|def| (def.build)(&ctx))
         .collect()
+}
+
+/// The local session store the default build links, and its Cloud outbox
+/// (platform decision 0013), under a neutral name for `orrery-cli`.
+pub mod session_store {
+    #[cfg(feature = "sqlite")]
+    pub use orrery_ext_session_sqlite::SqliteSessionStore as LocalStore;
+    #[cfg(feature = "sqlite")]
+    pub use orrery_ext_session_sqlite::outbox;
 }

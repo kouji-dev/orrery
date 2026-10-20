@@ -299,14 +299,26 @@ impl orrery_kernel::Driver for Forever {
 #[tokio::test]
 async fn a_driver_decides_what_comes_next() {
     let rig = Rig::open().await;
-    let k = kernel(&rig, Passes::repeating(fixture("text-turn.jsonl")), KernelConfig::default());
+    let k = kernel(
+        &rig,
+        Passes::repeating(fixture("text-turn.jsonl")),
+        KernelConfig::default(),
+    );
     k.set_driver(Some(Arc::new(VerifyOnce)));
     let stop = k
-        .run(rig.lease().await, first(&rig, "fix it"), Arc::new(Inbox::new()), CancellationToken::new())
+        .run(
+            rig.lease().await,
+            first(&rig, "fix it"),
+            Arc::new(Inbox::new()),
+            CancellationToken::new(),
+        )
         .await
         .unwrap();
     assert!(matches!(stop, RunStop::Completed { .. }), "{stop:?}");
-    assert_eq!(rig.transcript().await, ["user", "assistant", "user", "assistant"]);
+    assert_eq!(
+        rig.transcript().await,
+        ["user", "assistant", "user", "assistant"]
+    );
     assert!(rig.materialised().await.contains("now verify what you did"));
 }
 
@@ -326,7 +338,12 @@ async fn a_driver_that_never_stops_stops_at_the_budget() {
     let k = kernel(&rig, Passes::repeating(fixture("text-turn.jsonl")), config);
     k.set_driver(Some(Arc::new(Forever)));
     let stop = k
-        .run(rig.lease().await, first(&rig, "go"), Arc::new(Inbox::new()), CancellationToken::new())
+        .run(
+            rig.lease().await,
+            first(&rig, "go"),
+            Arc::new(Inbox::new()),
+            CancellationToken::new(),
+        )
         .await
         .unwrap();
     assert!(matches!(stop, RunStop::BudgetExhausted { .. }), "{stop:?}");

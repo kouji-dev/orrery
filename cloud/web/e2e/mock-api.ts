@@ -51,6 +51,8 @@ export interface MockState {
   scenario: string;
   /** Or these frames as they are (a scripted session), instead of the scenario's. */
   streamFrames: unknown[] | null;
+  /** What `workspace.read` answers, by path: the staged (`base`) and the working side. */
+  workspaceFiles: Record<string, { base: string; now: string }>;
   /** Machines `POST /sessions` answers 409 `machine_offline` for (gone offline since the list loaded). */
   offlineOnStart: string[];
   /** Hellos the relay mock received (the token rides in them). */
@@ -67,6 +69,10 @@ export interface MockState {
   pairOnlineAfter: number;
   /** Each machine's local changes awaiting an answer; `null` answers 404 (a server without the route). */
   changes: Record<string, Change[]> | null;
+  /** `GET /sessions/kept` (platform decision 0013): sessions Cloud keeps in full. */
+  kept: Record<string, unknown>[];
+  /** Each kept session's log, every entry; `GET /sessions/:id/log` pages it after `after`. */
+  keptLog: Record<string, { epoch: number; seq: number; kind: string; key: string; hash: string; at: number; body: unknown }[]>;
 }
 
 const NOW = () => Math.floor(Date.now() / 1000);
@@ -100,6 +106,7 @@ export function defaultState(): MockState {
     provisionPolls: 1,
     scenario: "ui-consent",
     streamFrames: null,
+    workspaceFiles: {},
     offlineOnStart: [],
     hellos: [],
     csrfRefused: 0,
@@ -108,6 +115,8 @@ export function defaultState(): MockState {
     installs: {},
     pairOnlineAfter: 0,
     changes: {},
+    kept: [],
+    keptLog: {},
   };
 }
 
@@ -257,6 +266,19 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
       if (paired && paired["presence"] === "offline" && --st.pairOnlineAfter <= 0) paired["presence"] = "online";
       return json(200, { machines: st.machines });
     }
+    if (path === "/sessions/kept" && method === "GET") return json(200, { sessions: st.kept });
+    const keptLog = /^\/sessions\/([^/]+)\/log$/.exec(path);
+    if (keptLog && method === "GET") {
+      const id = decodeURIComponent(keptLog[1]!);
+      const all = st.keptLog[id];
+      if (!all) return err(404, "not_found", "session not found");
+      const [ae, as] = (url.searchParams.get("after") ?? "0,0").split(",").map(Number);
+      const after = all.filter((e) => e.epoch > ae! || (e.epoch === ae && e.seq > as!));
+      const limit = Number(url.searchParams.get("limit") ?? 200);
+      const entries = after.slice(0, limit);
+      const last = entries[entries.length - 1];
+      return json(200, { session_id: id, machine_id: "m", epoch: 1, lease: "expired", fork: null, entries, next: after.length > limit && last ? { epoch: last.epoch, seq: last.seq } : null });
+    }
     if (path === "/sessions" && method === "GET") return json(200, { sessions: st.sessions.map((x) => ({ attach_url: `/relay/attach/${String(x["machine_id"])}/${String(x["id"])}`, ...x })) });
     if (path === "/sessions" && method === "POST") {
       const mid = String(body!["machine_id"]);
@@ -400,7 +422,17 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
   await page.routeWebSocket(/\/relay\/attach/, (ws) => {
     let acked = false;
     ws.onMessage((msg) => {
-      if (acked) return;
+      if (acked) {
+        // `workspace.read` (the changes view): a file in `workspaceFiles` is answered, any other refused,
+        // as a node that cannot read it does, so the view keeps the transcript's diff. Other requests: no reply.
+        const req = JSON.parse(String(msg)) as { t?: string; id?: string; path?: string; base?: boolean };
+        if (req.t !== "workspace.read" || !req.id) return;
+        const file = st.workspaceFiles[req.path ?? ""];
+        ws.send(JSON.stringify(file
+          ? { t: "reply", reqId: req.id, ok: true, value: { path: req.path, text: req.base ? file.base : file.now, base: !!req.base } }
+          : { t: "reply", reqId: req.id, ok: false, error: `${req.path}: not in this mock workspace`, code: "unsupported" }));
+        return;
+      }
       acked = true;
       const hello = JSON.parse(String(msg)) as Record<string, unknown>;
       st.hellos.push(hello);

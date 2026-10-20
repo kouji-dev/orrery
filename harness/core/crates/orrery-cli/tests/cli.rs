@@ -74,6 +74,7 @@ fn help_snapshot() {
         ("session-rm", &["session", "rm", "--help"]),
         ("install", &["install", "--help"]),
         ("remove", &["remove", "--help"]),
+        ("publish", &["publish", "--help"]),
         ("ext", &["ext", "--help"]),
         ("ext-list", &["ext", "list", "--help"]),
         ("ext-test", &["ext", "test", "--help"]),

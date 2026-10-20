@@ -82,11 +82,21 @@ pub fn managed_registry() -> Option<orrery_registry::ManagedRegistry> {
 /// the words the ledger and `ext list` both use.
 #[must_use]
 pub fn skip_for(
-    runtime: &RuntimeKind,
+    manifest: &orrery_ext_api::ExtensionManifest,
     root: &Path,
     managed: Option<&orrery_registry::ManagedRegistry>,
 ) -> Option<Skip> {
-    if let Some(why) = no_host_reason(runtime) {
+    // A version the last fetched index revoked (decision 0065 §5), first:
+    // it is the stronger statement, whatever else would also skip it.
+    if let Some(why) =
+        orrery_registry::revoked_refusal(root, manifest.name.as_str(), &manifest.version)
+    {
+        return Some(Skip {
+            reason: SkipReason::PolicyDenied,
+            why,
+        });
+    }
+    if let Some(why) = no_host_reason(&manifest.runtime) {
         return Some(Skip {
             reason: SkipReason::Unsupported,
             why,

@@ -137,13 +137,17 @@ impl Instance {
     /// own table only — the variables it declares.
     #[must_use]
     pub fn store(&self, def: &ProviderDef, state_dir: &Path) -> Arc<dyn CredStore> {
-        let grants: Arc<dyn CredStore> = Arc::new(crate::creds::UserGrants::for_state_dir(state_dir));
+        let grants: Arc<dyn CredStore> =
+            Arc::new(crate::creds::UserGrants::for_state_dir(state_dir));
         let below: Arc<dyn CredStore> = if self.is_default() {
             let mut env = orrery_ext_api::creds::EnvCredStore::derived();
             if !def.vars.is_empty() {
                 env = env.with(def.grant.clone(), def.vars.iter().copied());
             }
-            Arc::new(orrery_ext_api::creds::LayeredCredStore::new(grants, Arc::new(env)))
+            Arc::new(orrery_ext_api::creds::LayeredCredStore::new(
+                grants,
+                Arc::new(env),
+            ))
         } else {
             Arc::new(Renamed {
                 from: def.grant.clone(),
@@ -280,7 +284,11 @@ mod tests {
         assert_eq!(own.kind, "vendorco");
         assert!(own.is_default());
         assert_eq!(own.key, Some(KeyRef::Literal("k".into())));
-        assert_eq!(own.settings.get("api_key"), None, "the provider never sees the key");
+        assert_eq!(
+            own.settings.get("api_key"),
+            None,
+            "the provider never sees the key"
+        );
         assert_eq!(own.settings.model(), Some("m"));
 
         let named = Instance::split("team-gateway", &settings(&[("kind", "generic")]));
@@ -292,9 +300,15 @@ mod tests {
     #[test]
     fn a_dollar_is_a_variable_and_never_printed_as_a_value() {
         assert_eq!(KeyRef::parse("$MY_KEY"), Some(KeyRef::Var("MY_KEY".into())));
-        assert_eq!(KeyRef::parse("${MY_KEY}"), Some(KeyRef::Var("MY_KEY".into())));
+        assert_eq!(
+            KeyRef::parse("${MY_KEY}"),
+            Some(KeyRef::Var("MY_KEY".into()))
+        );
         assert_eq!(KeyRef::parse("  "), None);
-        assert_eq!(format!("{:?}", KeyRef::parse("sk-secret").unwrap()), "Literal(••••)");
+        assert_eq!(
+            format!("{:?}", KeyRef::parse("sk-secret").unwrap()),
+            "Literal(••••)"
+        );
         assert_eq!(
             KeyRef::Var("ORRERY_TEST_SURELY_UNSET_VAR".into()).resolve(),
             None,
@@ -313,7 +327,10 @@ mod tests {
             to: "team-gateway".into(),
             inner: stored.clone(),
         });
-        assert_eq!(renamed.get("generic").await.unwrap().as_deref(), Some("from-login"));
+        assert_eq!(
+            renamed.get("generic").await.unwrap().as_deref(),
+            Some("from-login")
+        );
 
         let configured = ConfiguredKey {
             grant: "generic".into(),

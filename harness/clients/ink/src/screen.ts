@@ -13,7 +13,7 @@
  * so the screen is tested without a terminal as well as through one.
  */
 
-import { DETACHED_TURN, type PromptView, type SurfaceStore, type SurfaceView, type TurnView } from "@orrery/client";
+import { DETACHED_TURN, choosingLine, type PromptView, type SurfaceStore, type SurfaceView, type TurnView } from "@orrery/client";
 import {
   type Item,
   type Line,
@@ -166,6 +166,11 @@ function askedIn(s: Surface): Surface | null {
   return null;
 }
 
+/** A node's props, or none: a picker's `requester` rides there (decision 0058). */
+function propsOf(n: Node | undefined): Record<string, unknown> {
+  return ((n as { props?: Record<string, unknown> } | undefined)?.props ?? {}) as Record<string, unknown>;
+}
+
 function asSurface(v: SurfaceView): Surface {
   return { id: v.id, status: v.status, kind: v.kind };
 }
@@ -272,6 +277,11 @@ export class Screen {
   setup: session.SetupView = session.emptySetup();
   /** The machine the session runs on, when known: `streaming from …`. */
   machine: string | null = null;
+  /**
+   * This client's connection (decision 0058): a question or picker whose
+   * `requester.conn` is another is drawn read-only, `<client> is choosing…`.
+   */
+  conn = 0;
 
   constructor(
     readonly store: SurfaceStore,
@@ -344,14 +354,28 @@ export class Screen {
 
   /** The question or form the live run is waiting on: the id put up, and what asks. */
   asking(): [string, Surface] | null {
+    const a = this.openQuestion();
+    return a && choosingLine(a[0].requester, this.conn) === null ? [a[0].id, a[1]] : null;
+  }
+
+  /** The live run's open question or form, whoever asked it. */
+  private openQuestion(): [SurfaceView, Surface] | null {
     const live = this.store.live();
     if (!live) return null;
     for (const v of live.surfaces) {
       if (v.status === "done" || v.status === "failed" || v.status === "cancelled") continue;
       const a = askedIn(asSurface(v));
-      if (a) return [v.id, a];
+      if (a) return [v, a];
     }
     return null;
+  }
+
+  /** A node's rows, and under them who is choosing when another connection asked (decision 0058). */
+  private nodeRows(doc: UiDoc, id: string, cursor: string | null, w: number, m: boolean): Line[] {
+    const rows = from.node(doc, id, cursor, w, m);
+    const line = choosingLine(propsOf(doc.nodes[id])["requester"], this.conn);
+    if (line !== null && rows.length > 0) rows.push([sp(2), t(line, "d")]);
+    return rows;
   }
 
   private askingView(): SurfaceView | null {
@@ -603,6 +627,8 @@ export class Screen {
     for (const [id, live] of order) {
       const n = doc.nodes[id];
       if (!n) continue;
+      // Another connection's picker takes no keys here (decision 0058).
+      if (choosingLine(propsOf(n)["requester"], this.conn) !== null) continue;
       if ((n.type === "list" && n.action) || n.type === "button") return [id, n];
       if (n.type === "element" && live && (from.options(n.el, n.props ?? {}) ?? 0) > 0) return [id, n];
     }
@@ -1676,6 +1702,16 @@ export class Screen {
       if (extra.length > 0 && rows.length > 0) rows.splice(1, 0, ...extra);
       return [rows, view.id, null];
     }
+    // Asked on another connection: drawn, locked, with who is choosing (decision 0058).
+    const theirs = this.openQuestion();
+    const line = theirs ? choosingLine(theirs[0].requester, this.conn) : null;
+    if (theirs && line !== null) {
+      const [v, a] = theirs;
+      const title = (v.kind.t === "stack" ? v.kind.title : null) ?? (a.kind.t === "question" ? a.kind.prompt : "");
+      const prompt = a.kind.t === "question" && title !== a.kind.prompt ? a.kind.prompt : "";
+      const dv: el.chrome.DockView = { title, state: "locked", prompt, note: line };
+      return [linesOf(soft(() => el.chrome.dock(dv, w, m))), v.id, null];
+    }
     const ids = [...this.dockChildren(doc)];
     const overlaid = nodeOf(doc, "overlay")?.children ?? [];
     // The node the host waits on comes into the dock, unless the overlay draws it.
@@ -1684,7 +1720,7 @@ export class Screen {
     if (active !== null && !ids.includes(active)) ids.push(active);
     const rows: Line[] = [];
     for (const id of ids) {
-      const body = from.node(doc, id, this.listCursor(doc, id), w, m);
+      const body = this.nodeRows(doc, id, this.listCursor(doc, id), w, m);
       const isElement = doc.nodes[id]?.type === "element";
       if (!isElement && rows.length === 0) rows.push(rule(w, null, null, "ac", "─"));
       rows.push(...body);
@@ -1901,7 +1937,7 @@ export class Screen {
         const n = doc.nodes[id];
         return !(n?.type === "element" && n.el === "agentview");
       })
-      .flatMap((id) => from.node(doc, id, this.nodeCursor.get(id) ?? null, w, m));
+      .flatMap((id) => this.nodeRows(doc, id, this.nodeCursor.get(id) ?? null, w, m));
   }
 
   /** `/cost` from what the host counted per turn. */
@@ -1977,7 +2013,8 @@ export class Screen {
     const [dock, hidden, dockedNode] = this.dockRows(doc, w);
     // Keys go to the dock only when it asks something: a question, or the node
     // the host waits on. The tasks list takes its own keys (decision 0027).
-    const docked = hidden !== null || dockedNode !== null;
+    // Another connection's question is in the dock, but the keys are not.
+    const docked = (hidden !== null && this.asking() !== null) || dockedNode !== null;
     const consentRows = this.consentRows(w);
     // Toasts: right-aligned on the rows above the input, three seconds, two at most.
     for (const [text, kind] of this.toasts.filter(([, , at]) => now - at < 3000).slice(-2)) {

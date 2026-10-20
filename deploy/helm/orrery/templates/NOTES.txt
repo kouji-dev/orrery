@@ -1,0 +1,19 @@
+Orrery is installed in {{ .Release.Namespace }}; sessions run in {{ .Values.sessions.namespace }}.
+
+  Web app and API:  https://{{ .Values.domain }}   (probes: /readyz, /healthz)
+  Relay:            wss://{{ .Values.relayDomain }}
+{{- if .Values.node.enabled }}
+
+The node needs enrolling once (its key stays on its volume):
+
+  kubectl -n {{ .Release.Namespace }} exec deploy/{{ .Release.Name }}-node -- orrery node join wss://{{ .Values.relayDomain }}
+
+Check what it may do in the sessions namespace:
+
+  kubectl auth can-i create pods -n {{ .Values.sessions.namespace }} --as system:serviceaccount:{{ .Release.Namespace }}:{{ .Release.Name }}-node
+{{- end }}
+{{- if and .Values.sessions.runtimeClass (not .Values.sessions.createRuntimeClass) }}
+
+Session pods ask for RuntimeClass `{{ .Values.sessions.runtimeClass }}`: it must exist
+(`kubectl get runtimeclass`), or set sessions.runtimeClass="" (deploy/README.md, "gVisor").
+{{- end }}

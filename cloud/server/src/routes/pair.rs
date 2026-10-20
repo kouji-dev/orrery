@@ -90,17 +90,14 @@ pub async fn start(
             c.execute("DELETE FROM pairings WHERE expires_at <= ?1 AND status != 'approved'", [now - PAIR_TTL])?;
             for _ in 0..8 {
                 let code = user_code();
-                let r = c.execute(
+                // A taken code inserts nothing (and leaves a Postgres transaction usable).
+                let n = c.execute(
                     "INSERT INTO pairings (id, device_hash, user_code, kind, name, os, public_key, status, created_at, expires_at, source_ip)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, ?10)",
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, ?10) ON CONFLICT DO NOTHING",
                     params![new_id(), hash, code, kind, name, os, public_key, now, now + PAIR_TTL, source],
-                );
-                match r {
-                    Ok(_) => return Ok(code),
-                    Err(rusqlite::Error::SqliteFailure(e, _)) if e.code == rusqlite::ErrorCode::ConstraintViolation => {
-                        continue;
-                    }
-                    Err(e) => return Err(e.into()),
+                )?;
+                if n == 1 {
+                    return Ok(code);
                 }
             }
             Err(ApiError::internal("could not allocate a unique user code"))

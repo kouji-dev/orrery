@@ -14,9 +14,10 @@
 //! serve` inside a container). The control plane keeps the last [`LOG_TAIL`]
 //! lines per session, and drops them with the session's row.
 
+use crate::sql::Connection;
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -333,8 +334,10 @@ pub fn store_logs(
             text.push('…');
         }
         n += conn.execute(
-            "INSERT OR REPLACE INTO session_logs (machine_id, session_id, seq, at, level, source, text)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            "INSERT INTO session_logs (machine_id, session_id, seq, at, level, source, text)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT (machine_id, session_id, seq) DO UPDATE SET
+               at = excluded.at, level = excluded.level, source = excluded.source, text = excluded.text",
             params![machine_id, session_id, l.seq, l.at, level, source, text],
         )?;
     }

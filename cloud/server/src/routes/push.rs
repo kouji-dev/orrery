@@ -63,7 +63,7 @@ pub fn parse_hhmm(s: &str) -> Option<u32> {
 }
 
 impl NotifyPrefs {
-    pub fn load(conn: &rusqlite::Connection, account_id: &str) -> rusqlite::Result<Self> {
+    pub fn load(conn: &crate::sql::Connection, account_id: &str) -> rusqlite::Result<Self> {
         let mut p = Self::default();
         let mut st = conn.prepare(
             "SELECT key, value FROM config_keys WHERE account_id = ?1 AND layer = 'user' AND key LIKE 'notify.%'",
@@ -344,7 +344,7 @@ pub async fn relay_notify(
             use rusqlite::OptionalExtension;
             c.query_row(
                 "SELECT account_id FROM machines WHERE id = ?1",
-                [mid],
+                [&mid],
                 |r| r.get(0),
             )
             .optional()?

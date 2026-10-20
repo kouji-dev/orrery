@@ -109,10 +109,18 @@ pub struct AgentDef {
     pub budget: Option<Budget>,
 }
 
+/// The profile a run without `--profile` uses (decision 0060 §3): empty
+/// unless `[profile.default]` gives it content.
+pub const DEFAULT_PROFILE: &str = "default";
+
+/// `[profiles] default = "<name>"`: the profile a run without `--profile`
+/// uses (decision 0061). `/profile use` writes it in the user layer.
+pub const PROFILES_DEFAULT_KEY: &str = "profiles.default";
+
 /// A named composition of everything the runtime assembles.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Profile {
-    /// Its name. Empty when no profile was asked for.
+    /// Its name: [`DEFAULT_PROFILE`] when none was asked for.
     pub name: String,
     /// The model it runs.
     pub model: Option<String>,
@@ -130,6 +138,9 @@ pub struct Profile {
     pub consent: ConsentMode,
     /// Where the audit stream goes.
     pub audit_sink: Option<String>,
+    /// `env = { NAME = "$VAR" }` (decision 0060 §1), as written: a `$VAR`
+    /// reference, or a literal from the user layer.
+    pub env: BTreeMap<String, String>,
     /// Every agent binding, which is session-wide rather than per profile.
     pub agents: BTreeMap<String, AgentDef>,
     /// Every role binding.
@@ -165,18 +176,24 @@ pub struct Assembled {
 /// to name — or when a permission shorthand is not one of the five, which does
 /// name the file and the line it was written on.
 pub fn select(values: &Provenanced, name: Option<&str>) -> Result<Profile, ConfigError> {
+    check_env(values)?;
+    // `--profile`, then `[profiles] default`, then `default` (decision 0061).
+    let name = name
+        .or_else(|| values.str(PROFILES_DEFAULT_KEY))
+        .unwrap_or(DEFAULT_PROFILE);
     let mut profile = Profile {
+        name: name.to_owned(),
         agents: agents(values),
         roles: roles(values),
         ..Profile::default()
     };
-    let Some(name) = name else {
-        return Ok(profile);
-    };
-    profile.name = name.to_owned();
 
     let prefix = format!("profile.{name}");
     if values.keys_under(&prefix).is_empty() {
+        // `default` exists whether or not a layer writes it.
+        if name == DEFAULT_PROFILE {
+            return Ok(profile);
+        }
         return Err(ConfigError::NoSuchProfile {
             name: name.to_owned(),
             advice: advice_for(values, name),
@@ -192,6 +209,12 @@ pub fn select(values: &Provenanced, name: Option<&str>) -> Result<Profile, Confi
         .str(&format!("{prefix}.audit.sink"))
         .map(str::to_owned);
     profile.consent = consent_of(values, Some(name)).unwrap_or_default();
+    let env = format!("{prefix}.env");
+    for key in values.keys_under(&env) {
+        if let (Some(var), Some(value)) = (key.strip_prefix(&format!("{env}.")), values.str(key)) {
+            profile.env.insert(var.to_owned(), value.to_owned());
+        }
+    }
 
     let perms = format!("{prefix}.permissions");
     for key in values.keys_under(&perms) {
@@ -228,6 +251,98 @@ pub fn select(values: &Provenanced, name: Option<&str>) -> Result<Profile, Confi
     }
 
     Ok(profile)
+}
+
+impl Profile {
+    /// The variables its `env` sets, resolved against `lookup` (the process
+    /// environment): the process wins, a `$VAR` takes `VAR`'s value, and a
+    /// reference to an unset variable sets nothing.
+    #[must_use]
+    pub fn env_vars(&self, lookup: impl Fn(&str) -> Option<String>) -> Vec<(String, String)> {
+        self.env
+            .iter()
+            .filter(|(name, _)| lookup(name).is_none())
+            .filter_map(|(name, written)| {
+                let value = match reference(written) {
+                    Some(var) => lookup(var)?,
+                    None => written.clone(),
+                };
+                Some((name.clone(), value))
+            })
+            .collect()
+    }
+
+    /// Whether the MCP server `name` runs under it (decision 0060 §2): a
+    /// profile naming no `mcp.*` extension runs every declared server; one
+    /// naming any runs only those.
+    #[must_use]
+    pub fn admits_mcp(&self, name: &str) -> bool {
+        let named: Vec<&str> = self
+            .extensions
+            .iter()
+            .filter_map(|e| e.strip_prefix("mcp."))
+            .collect();
+        named.is_empty() || named.contains(&name)
+    }
+}
+
+/// `VAR` when `written` is a `$VAR` (or `${VAR}`) reference.
+#[must_use]
+pub fn reference(written: &str) -> Option<&str> {
+    written
+        .trim()
+        .strip_prefix('$')
+        .map(|v| v.trim_matches(|c| c == '{' || c == '}'))
+}
+
+/// The profiles the layers define, `default` first whether or not one does.
+#[must_use]
+pub fn names(values: &Provenanced) -> Vec<String> {
+    let mut out = vec![DEFAULT_PROFILE.to_owned()];
+    for key in values.keys_under("profile") {
+        if let Some(name) = key.split('.').nth(1)
+            && !out.iter().any(|n| n == name)
+        {
+            out.push(name.to_owned());
+        }
+    }
+    out
+}
+
+/// `profile.<name>.env.<VAR>`: a value that may be a secret.
+#[must_use]
+pub fn is_env_key(key: &str) -> bool {
+    let parts: Vec<&str> = key.split('.').collect();
+    parts.len() == 4 && parts[0] == "profile" && parts[2] == "env"
+}
+
+/// A literal `env` value outside the user layer (decisions 0003, 0060 §1):
+/// any other layer is a file somebody else reads or commits.
+///
+/// # Errors
+///
+/// [`ConfigError::Invalid`] naming the file and the line.
+pub fn check_env(values: &Provenanced) -> Result<(), ConfigError> {
+    for key in values.keys_under("profile") {
+        if !is_env_key(key) {
+            continue;
+        }
+        for slot in values.all(key) {
+            let literal = slot.value.as_str().is_some_and(|v| reference(v).is_none());
+            if literal && slot.origin.layer != Layer::User {
+                return Err(ConfigError::invalid(
+                    &slot.origin.file,
+                    slot.origin.line,
+                    format!(
+                        "`{key}` holds a value in the {} layer: write the name of a variable \
+                         (`\"$VAR\"`), or move the value to your user config (~/.orrery/config.toml)",
+                        format!("{:?}", slot.origin.layer).to_lowercase()
+                    ),
+                ));
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Build the kernel's inputs from a profile and the layers in force.

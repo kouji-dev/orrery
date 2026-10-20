@@ -10,7 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use common::{Passes, Rig, TestHost, fixture, registry};
-use orrery_agents::{AgentEvent, AgentLimits, AgentTools, Agents, MAIN, SpawnSpec, Timing, WithAgentTools};
+use orrery_agents::{
+    AgentEvent, AgentLimits, AgentTools, Agents, MAIN, SpawnSpec, Timing, WithAgentTools,
+};
 use orrery_ext_api::events::{EventKind, Received};
 use orrery_ext_api::lifecycle::{AgentLifecycle, Close};
 use orrery_ext_api::offer::{ExtCtx, SpawnRequest};
@@ -32,7 +34,12 @@ async fn tree(stream: &str, timing: Timing) -> Tree {
     {
         let lease = rig.lease().await;
         rig.store
-            .append(&lease, NewTurn::new(TurnKind::User { input: UserInput::text("start") }))
+            .append(
+                &lease,
+                NewTurn::new(TurnKind::User {
+                    input: UserInput::text("start"),
+                }),
+            )
             .await
             .unwrap();
     }
@@ -54,7 +61,12 @@ async fn tree(stream: &str, timing: Timing) -> Tree {
     let inbox = Arc::new(Inbox::new());
     let cancel = CancellationToken::new();
     agents.begin_run(rig.session, rig.scope(), inbox.clone(), cancel.clone());
-    Tree { rig, agents, inbox, cancel }
+    Tree {
+        rig,
+        agents,
+        inbox,
+        cancel,
+    }
 }
 
 fn spec(task: &str) -> SpawnSpec {
@@ -69,13 +81,24 @@ fn spec(task: &str) -> SpawnSpec {
 #[tokio::test]
 async fn joining_an_agent_takes_its_report_instead_of_its_creator() {
     let t = tree("text-turn.jsonl", Timing::default()).await;
-    let id = t.agents.spawn(MAIN, spec("count the crates")).await.unwrap();
+    let id = t
+        .agents
+        .spawn(MAIN, spec("count the crates"))
+        .await
+        .unwrap();
     let report = tokio::time::timeout(Duration::from_secs(10), t.agents.join(&id))
         .await
         .expect("it ends")
         .expect("a report");
-    assert!(report.starts_with("[sub-1 finished · completed]"), "{report}");
-    assert_eq!(t.inbox.pending(), (0, 0), "nothing was queued to the creator");
+    assert!(
+        report.starts_with("[sub-1 finished · completed]"),
+        "{report}"
+    );
+    assert_eq!(
+        t.inbox.pending(),
+        (0, 0),
+        "nothing was queued to the creator"
+    );
     assert!(t.agents.join("nobody").await.is_err(), "no such agent");
     drop(t.rig);
 }
@@ -89,12 +112,23 @@ async fn a_run_where_nothing_can_make_progress_is_stopped_naming_the_waits() {
         ..Timing::default()
     };
     let t = tree("text-turn.jsonl", timing).await;
-    let helper = t.agents.spawn(MAIN, spec("count the crates")).await.unwrap();
+    let helper = t
+        .agents
+        .spawn(MAIN, spec("count the crates"))
+        .await
+        .unwrap();
     // It finishes without ever answering: the main agent's ask can only end
     // by its own ten-minute timeout — or the watchdog.
     let waited = std::time::Instant::now();
-    while !matches!(t.agents.get(&helper).map(|a| a.status), Some(AgentStatus::Idle)) {
-        assert!(waited.elapsed() < Duration::from_secs(10), "{:?}", t.agents.get(&helper));
+    while !matches!(
+        t.agents.get(&helper).map(|a| a.status),
+        Some(AgentStatus::Idle)
+    ) {
+        assert!(
+            waited.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            t.agents.get(&helper)
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let asked = {
@@ -110,12 +144,18 @@ async fn a_run_where_nothing_can_make_progress_is_stopped_naming_the_waits() {
         _ => None,
     });
     let waits = waits.expect("the stop is logged");
-    assert!(waits.iter().any(|w| w.contains("main waits on sub-1")), "{waits:?}");
+    assert!(
+        waits.iter().any(|w| w.contains("main waits on sub-1")),
+        "{waits:?}"
+    );
     let asked = tokio::time::timeout(Duration::from_secs(5), asked)
         .await
         .expect("a stopped run ends its waits")
         .unwrap();
-    assert!(matches!(asked, Err(orrery_agents::WaitError::Stopped)), "{asked:?}");
+    assert!(
+        matches!(asked, Err(orrery_agents::WaitError::Stopped)),
+        "{asked:?}"
+    );
 }
 
 /// …and a run that is merely busy is left alone.
@@ -131,7 +171,9 @@ async fn a_busy_run_is_left_alone() {
 }
 
 fn stream(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../clients/conformance/streams").join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../clients/conformance/streams")
+        .join(name)
 }
 
 /// A harness whose model never finishes, so agents stay busy until stopped.
@@ -180,7 +222,13 @@ fn with_working_agent(h: &Arc<Harness>, ext: &str) -> Working {
         ctx.agents_handle()
             .get()
             .expect("a tree")
-            .spawn(MAIN, SpawnRequest { task: "work".into(), ..SpawnRequest::default() })
+            .spawn(
+                MAIN,
+                SpawnRequest {
+                    task: "work".into(),
+                    ..SpawnRequest::default()
+                },
+            )
             .await
             .expect("spawned")
     });
@@ -209,16 +257,25 @@ fn an_extension_that_lingers_is_forced_at_the_grace() {
     let h = busy_harness(dir.path(), Duration::from_millis(200));
     let forced = Arc::new(AtomicBool::new(false));
     ExtCtx::new(h.offers().clone(), "lingers", serde_json::json!({}))
-        .lifecycle(Arc::new(Lingers { forced: forced.clone() }))
+        .lifecycle(Arc::new(Lingers {
+            forced: forced.clone(),
+        }))
         .unwrap()
         .keep();
     let w = with_working_agent(&h, "lingers");
-    assert_eq!(h.agents().owner(&w.id).as_deref(), Some("lingers"), "recorded as the extension's");
+    assert_eq!(
+        h.agents().owner(&w.id).as_deref(),
+        Some("lingers"),
+        "recorded as the extension's"
+    );
     assert_eq!(h.agents_working(), 1);
     let started = std::time::Instant::now();
     let out = h.block_on(h.close_agents("cancelled", CancellationToken::new()));
     assert_eq!(out, ["lingers"]);
-    assert!(started.elapsed() >= Duration::from_millis(180), "it had its grace");
+    assert!(
+        started.elapsed() >= Duration::from_millis(180),
+        "it had its grace"
+    );
     assert!(forced.load(Ordering::SeqCst), "told on_force_close");
     h.block_on(async {
         for _ in 0..200 {
@@ -238,7 +295,9 @@ fn forcing_does_not_wait_for_the_grace() {
     let dir = tempfile::tempdir().unwrap();
     let h = busy_harness(dir.path(), Duration::from_secs(30));
     ExtCtx::new(h.offers().clone(), "lingers", serde_json::json!({}))
-        .lifecycle(Arc::new(Lingers { forced: Arc::default() }))
+        .lifecycle(Arc::new(Lingers {
+            forced: Arc::default(),
+        }))
         .unwrap()
         .keep();
     let w = with_working_agent(&h, "lingers");
@@ -316,7 +375,10 @@ async fn a_cycle_across_asks_and_a_lock_is_refused_naming_it() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     // two now waits for three's lock, held by main, who waits on one, who
     // waits on two: a cycle.
-    let got = t.agents.lock(&two, &three, Some(Duration::from_secs(5))).await;
+    let got = t
+        .agents
+        .lock(&two, &three, Some(Duration::from_secs(5)))
+        .await;
     match got {
         Err(orrery_agents::WaitError::Deadlock(cycle)) => {
             for who in [MAIN, one.as_str(), two.as_str()] {

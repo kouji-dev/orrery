@@ -165,6 +165,9 @@ pub fn dispatch(cli: &Cli, command: &NodeCommand) -> ! {
         NodeCommand::Status => status(cli),
         NodeCommand::Token { name } => token(name),
         NodeCommand::Run { listen } => run(cli, listen.as_deref()),
+        #[cfg(not(feature = "cloud"))]
+        NodeCommand::Join { .. } => crate::cmd::no_cloud("orrery node join"),
+        #[cfg(feature = "cloud")]
         NodeCommand::Join {
             relay,
             cloud,
@@ -247,7 +250,27 @@ pub fn read_node_file(dir: &Path) -> Option<NodeFile> {
 /// The node running on this machine, if one is.
 #[must_use]
 pub fn running(dir: &Path) -> Option<NodeFile> {
-    read_node_file(dir).filter(|f| alive(f.pid))
+    read_node_file(dir).filter(is_node)
+}
+
+/// Whether `f`'s process is still that node: alive, and started before the
+/// record was written. Windows hands a dead node's pid to the next process
+/// (found 2026-10-20: `msrdc.exe` held it, and `node up` said "already
+/// running" and started nothing), which always started after.
+fn is_node(f: &NodeFile) -> bool {
+    use sysinfo::{Pid, ProcessesToUpdate, System};
+    let mut system = System::new();
+    let pid = Pid::from_u32(f.pid);
+    system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
+    system
+        .process(pid)
+        .is_some_and(|p| started_before(p.start_time(), f.started_ms))
+}
+
+/// A process started at `start_secs` (Unix seconds, whole) could have written
+/// a record stamped `written_ms`.
+fn started_before(start_secs: u64, written_ms: u64) -> bool {
+    start_secs.saturating_mul(1000) <= written_ms.saturating_add(1000)
 }
 
 /// Whether a process with this id exists.
@@ -366,20 +389,40 @@ impl Hosting {
     /// provider, its model and the kernel's limits. The node's own (read at
     /// start) stay when the layers do not resolve; a node keeps running on a
     /// bad file and says why.
-    pub(crate) fn refresh(&self, setup: &mut Setup, workspace: &Path) {
+    ///
+    /// `profile` is the one the session names (`sessions.new { agent }`,
+    /// decision 0061 §4), which wins over the node's `--profile`; its MCP
+    /// servers (with its `env`) are the session's.
+    ///
+    /// # Errors
+    ///
+    /// Only when that named profile does not resolve (`NoSuchProfile`'s
+    /// advice): the session must not start on another one.
+    pub(crate) fn refresh(
+        &self,
+        setup: &mut Setup,
+        workspace: &Path,
+        profile: Option<&str>,
+    ) -> Result<(), String> {
+        let profile = profile.filter(|p| !p.trim().is_empty());
         let mut ctx =
             orrery_config::StartupCtx::new(orrery_config::ConfigPaths::for_workspace(workspace));
-        if let Some(p) = &self.profile {
-            ctx = ctx.with_profile(p.clone());
+        if let Some(p) = profile.or(self.profile.as_deref()) {
+            ctx = ctx.with_profile(p.to_owned());
         }
         let resolved = match orrery_config::resolve(&ctx) {
             Ok(r) => r,
+            Err(why) if profile.is_some() => return Err(why.to_string()),
             Err(why) => {
                 tracing::warn!(%why, "the configuration does not resolve; the new session keeps the node's setup");
-                return;
+                return Ok(());
             }
         };
-        let rules = if self.profile.is_some() {
+        if profile.is_some() {
+            setup.profile.clone_from(&resolved.profile.name);
+            setup.mcp_servers = super::mcp::declared_in(&resolved);
+        }
+        let rules = if profile.or(self.profile.as_deref()).is_some() {
             resolved.rules_in_force()
         } else {
             resolved.policy()
@@ -391,11 +434,12 @@ impl Hosting {
             }
         }
         if self.provider_flagged {
-            return;
+            return Ok(());
         }
         let (provider, kernel) = super::layered_provider(&resolved, self.flag_budget);
         setup.provider = provider;
         setup.kernel = kernel;
+        Ok(())
     }
 
     /// The setup a session is built from.
@@ -417,6 +461,51 @@ impl Hosting {
             .lock()
             .expect("watches")
             .retain(|(w, _)| w != id);
+    }
+
+    /// Let go of the kernel `kernel` (a session that moved away, decision
+    /// 0014): out of [`Hosting::kept`], and its runtime dropped on a thread
+    /// of its own once nothing else holds it, never on a runtime's thread.
+    /// Still held after ten minutes, it is kept, as before this existed.
+    #[cfg(feature = "cloud")]
+    fn evict(&self, kernel: &str) {
+        let gone: Vec<(Session, Arc<KernelControl>)> = {
+            let mut kept = self.kept.lock().expect("kept sessions");
+            let (gone, stay) = std::mem::take(&mut *kept)
+                .into_iter()
+                .partition(|(s, _)| s.id().to_string() == kernel);
+            *kept = stay;
+            gone
+        };
+        if gone.is_empty() {
+            return;
+        }
+        let kernel = kernel.to_owned();
+        let _ = std::thread::Builder::new()
+            .name("orrery-node-evict".to_owned())
+            .spawn(move || {
+                let until = Instant::now() + Duration::from_secs(600);
+                let held = |n: usize| n > 1 && Instant::now() < until;
+                for (session, control) in gone {
+                    // The clients that followed the move let go of it first.
+                    while held(Arc::strong_count(&control)) {
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                    drop(control);
+                    let harness = session.harness();
+                    drop(session);
+                    while held(Arc::strong_count(&harness)) {
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                    if Arc::strong_count(&harness) == 1 {
+                        drop(harness);
+                        tracing::info!(%kernel, "evicted the moved session's kernel");
+                    } else {
+                        tracing::warn!(%kernel, "the moved session's kernel is still held; kept in memory");
+                        std::mem::forget(harness);
+                    }
+                }
+            });
     }
 
     /// Put a built session on the node: its control surface, its declared
@@ -555,7 +644,11 @@ impl Hosting {
         setup.workspace.clone_from(&record.prepared.workspace);
         setup.state_dir.clone_from(&record.store);
         setup.profile.clone_from(&record.agent);
-        self.refresh(&mut setup, &record.prepared.workspace);
+        // A profile removed since keeps the node's setup: the history must stay reachable.
+        if let Err(why) = self.refresh(&mut setup, &record.prepared.workspace, Some(&record.agent))
+        {
+            tracing::warn!(session = %record.id, %why, "its profile does not resolve; resumed on the node's setup");
+        }
         let session = Session::open_on(&setup, hub.clone()).map_err(|e| {
             format!(
                 "session `{}` could not be resumed from its store ({}): {e}",
@@ -655,7 +748,13 @@ impl Hosting {
                 .expect("watches")
                 .push((session.id().to_string(), watch));
         }
-        let control = KernelControl::with_flows(&session, self.config.clone());
+        // Its flows resolve the profile it runs, so an extension set picked
+        // up mid-session keeps that profile's MCP servers (decision 0060 §5).
+        let mut config = self.config.clone();
+        if session.profile() != self.setup.profile {
+            config.profile = Some(session.profile().to_owned());
+        }
+        let control = KernelControl::with_flows(&session, config);
         // Flows and a declared screen, so a client that attaches gets the
         // same commands and the same screen a local one does (decision 0002).
         // No onboarding: nobody is attached yet to be asked anything.
@@ -785,6 +884,26 @@ impl ControlHandler for SleepingControl {
             .map_err(orrery_transport::TransportError::Refused)?;
         node.control.control(request)
     }
+
+    fn control_from(
+        &self,
+        sender: &orrery_proto::Sender,
+        request: orrery_proto::Request,
+    ) -> Result<serde_json::Value, orrery_transport::TransportError> {
+        let node = self
+            .0
+            .wake()
+            .map_err(orrery_transport::TransportError::Refused)?;
+        node.control.control_from(sender, request)
+    }
+
+    fn detached(&self, sender: &orrery_proto::Sender) {
+        // Never woken for a client leaving.
+        let woken = self.0.woken.lock().expect("woken").clone();
+        if let Some(node) = woken {
+            node.control.detached(sender);
+        }
+    }
 }
 
 /// A hibernated host session's gate: the first attach resumes it, then the
@@ -807,7 +926,126 @@ impl http::AttachGate for SleepingGate {
             None => Err("the resumed session has no gate to attach through".to_owned()),
         }
     }
+
+    fn grants(&self, declared: &http::Declared) -> Vec<String> {
+        // Asked after `attach`, which woke it.
+        match self.0.wake().ok().and_then(|n| n.gate) {
+            Some(gate) => gate.grants(declared),
+            None => orrery_transport::listener::declared_grants(declared),
+        }
+    }
 }
+
+/// What a host node does with a session that moves (platform decision
+/// 0014): one that arrives is held hibernated, like one a restart brought
+/// back; one that left goes off the table and the ledger, its worktree kept.
+#[cfg(feature = "cloud")]
+struct MovedSessions(Weak<Hosting>);
+
+#[cfg(feature = "cloud")]
+impl crate::cmd::handoff::Host for MovedSessions {
+    fn root(&self) -> PathBuf {
+        self.0
+            .upgrade()
+            .map_or_else(|| node_dir().join("workspaces"), |h| h.workspaces_root())
+    }
+
+    fn adopt(&self, record: HostRecord, line: String) {
+        let Some(h) = self.0.upgrade() else { return };
+        let (Some(ledger), Some(table)) = (h.ledger.get(), h.table.get().and_then(Weak::upgrade))
+        else {
+            return;
+        };
+        ledger.put(record.clone());
+        let node = h.sleeping(record);
+        node.hub.publish_agui(
+            line.lines()
+                .map(|text| orrery_agui::AguiEvent::Custom {
+                    name: crate::cmd::node_sessions::SETUP_EVENT.to_owned(),
+                    value: serde_json::json!({ "phase": "diagnosis", "cause": "handoff", "level": "warn", "text": text }),
+                })
+                .collect(),
+        );
+        table.insert(node);
+    }
+
+    fn release(&self, id: &str, moved: serde_json::Value) {
+        let Some(h) = self.0.upgrade() else { return };
+        if let Some(ledger) = h.ledger.get() {
+            if let Some(row) = ledger.rows().into_iter().find(|r| r.id == id) {
+                h.unwatch(&row.kernel);
+                h.evict(&row.kernel);
+            }
+            ledger.forget(id);
+        }
+        if let Some(table) = h.table.get().and_then(Weak::upgrade) {
+            let was = table.get(id);
+            table.insert(moved_stub(id, was.as_ref(), &moved));
+        }
+    }
+
+    fn retain_days(&self) -> u64 {
+        self.0
+            .upgrade()
+            .map_or(orrery_config::node::DEFAULT_RETAIN_DAYS, |h| {
+                h.node.retain_days
+            })
+    }
+}
+
+/// What stays on the table of a node a session left (decision 0014 §8):
+/// no kernel, a hub whose replay is the move, so a client attaching late
+/// follows it too, and a control that refuses everything with `moved`.
+/// Listed `moved` (the heartbeat leaves it out); ending it removes the
+/// worktree kept for the move back. Gone with the process.
+#[cfg(feature = "cloud")]
+pub(crate) fn moved_stub(
+    id: &str,
+    was: Option<&NodeSession>,
+    moved: &serde_json::Value,
+) -> NodeSession {
+    let name = moved["machine_name"]
+        .as_str()
+        .unwrap_or("another machine")
+        .to_owned();
+    let hub = orrery_transport::Hub::new(id);
+    let line = crate::cmd::handoff::banner(
+        &name,
+        moved["by"].as_str().unwrap_or("orrery"),
+        moved["at"].as_i64().unwrap_or_default(),
+    );
+    hub.publish_agui(vec![
+        orrery_agui::AguiEvent::Custom {
+            name: crate::cmd::node_sessions::SETUP_EVENT.to_owned(),
+            value: serde_json::json!({ "phase": "diagnosis", "cause": "handoff", "level": "warn", "text": line }),
+        },
+        orrery_agui::AguiEvent::Custom {
+            name: crate::cmd::handoff::MOVED_EVENT.to_owned(),
+            value: moved.clone(),
+        },
+    ]);
+    let why = format!("this session moved to {name}: attach there (`orrery attach {name}/{id}`)");
+    let control = move |_: orrery_proto::Request| -> Result<serde_json::Value, orrery_transport::TransportError> {
+        Err(orrery_transport::TransportError::denied(crate::cmd::handoff::MOVED, why.clone()))
+    };
+    let mut stub = NodeSession::new(id, hub, Arc::new(control) as Arc<dyn ControlHandler>);
+    if let Some(was) = was {
+        stub.label.clone_from(&was.label);
+        stub.repo.clone_from(&was.repo);
+        stub.started_ms = was.started_ms;
+    }
+    stub.status = Some(Arc::new(|| Some(MOVED_STATE)));
+    let session = id.to_owned();
+    stub.on_end = Some(Arc::new(move || {
+        if let Some(node) = crate::cmd::handoff::node() {
+            node.forget_left(&session);
+        }
+    }));
+    stub
+}
+
+/// What `sessions.list` says of a session that moved away.
+pub(crate) const MOVED_STATE: &str = "moved";
 
 /// The model a node's sessions talk to, as the node named it, for a ledger
 /// row: `fixture`, `<provider>:<model>`, or the provider alone.
@@ -864,9 +1102,13 @@ impl SessionFactory for NewSessions {
         let mut setup = self.0.setup.clone();
         setup.session = orrery_harness::resume::SessionChoice::New;
         setup.workspace.clone_from(&prepared.workspace);
-        self.0.refresh(&mut setup, &prepared.workspace);
-        if let Some(agent) = spec.agent.as_deref().filter(|a| !a.trim().is_empty()) {
-            setup.profile = agent.to_owned();
+        // The profile the session names, resolved for it (decision 0061 §4).
+        if let Err(why) = self
+            .0
+            .refresh(&mut setup, &prepared.workspace, spec.agent.as_deref())
+        {
+            prepared.remove();
+            return Err(why);
         }
         let session = match Session::open(&setup) {
             Ok(s) => s,
@@ -880,7 +1122,9 @@ impl SessionFactory for NewSessions {
         let kernel_id = session.id().to_string();
         let id = chosen.unwrap_or_else(|| kernel_id.clone());
         prepared.rename(&tag, &id);
-        let mut node = self.0.host_in(session, &prepared.workspace, prepared.repo.as_ref());
+        let mut node = self
+            .0
+            .host_in(session, &prepared.workspace, prepared.repo.as_ref());
         node.id.clone_from(&id);
         node.repo.clone_from(&prepared.repo);
         crate::cmd::node_sessions::activity().track(&id, &node.hub, "started on a repository");
@@ -1027,7 +1271,9 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
             &Report::failure(why.clone()).step("see the keys", "orrery config get node"),
         );
     }
-    let containerised = hosting.node.sessions == orrery_config::node::SessionsWhere::Container;
+    // Docker or a cluster: never the host when either was asked for (a
+    // runner that cannot start stops the node, saying why).
+    let containerised = hosting.node.sessions != orrery_config::node::SessionsWhere::Host;
     let stop = Arc::new(tokio::sync::Notify::new());
     let table = Arc::new(
         Sessions::new()
@@ -1071,6 +1317,11 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
             table.insert(restored);
         }
         containers.set_table(&table);
+        // A session that moves in or out (platform decision 0014).
+        #[cfg(feature = "cloud")]
+        crate::cmd::handoff::set_host(Arc::new(crate::cmd::node_sessions::ContainerMoves(
+            Arc::downgrade(&containers),
+        )));
         let _ = hosting.containers.set(containers);
         NodeRt::Own(
             tokio::runtime::Builder::new_multi_thread()
@@ -1090,6 +1341,9 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
         let restored = ledger.restore(now_secs());
         let _ = hosting.ledger.set(Arc::clone(&ledger));
         let _ = hosting.table.set(Arc::downgrade(&table));
+        // A session that moves in or out (platform decision 0014).
+        #[cfg(feature = "cloud")]
+        crate::cmd::handoff::set_host(Arc::new(MovedSessions(Arc::downgrade(&hosting))));
         let mut first = hosting.host(first);
         // Where a bare `attach` lands; a client listing what people started leaves it out until it runs.
         first.default = true;
@@ -1148,7 +1402,9 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
 
     // Joined to Orrery Cloud (`orrery node join`): dial the relay, heartbeat,
     // keep the configuration fresh. Lives as long as the node.
+    #[cfg(feature = "cloud")]
     let inventory = crate::cmd::ext::inventory(cli);
+    #[cfg(feature = "cloud")]
     let joined = rt.block_on(async {
         crate::cmd::cloud::start(
             &dir,
@@ -1158,16 +1414,20 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
             crate::cmd::cloud::NodeInstall::of(cli),
         )
     });
+    #[cfg(feature = "cloud")]
     let relayed = joined
         .as_ref()
         .and_then(|_| crate::cmd::cloud::node_cloud(&dir))
         .map(|c| (c.relay_url, c.machine_id));
+    // A standalone build has no relay link.
+    #[cfg(not(feature = "cloud"))]
+    let relayed: Option<(String, String)> = None;
     // What `sessions.new` answers `machine` with: the id on the account once
     // joined, this machine's name before.
     table.set_machine(
         relayed
             .as_ref()
-            .map_or_else(crate::cmd::cloud::host_name, |(_, m)| m.clone()),
+            .map_or_else(crate::cmd::host_name, |(_, m)| m.clone()),
     );
 
     let file = NodeFile {
@@ -1222,6 +1482,7 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
     if let Some(containers) = hosting.containers.get() {
         containers.leave();
     }
+    #[cfg(feature = "cloud")]
     drop(joined);
     // Only our own record: another node may have been started since.
     if read_node_file(&dir).is_some_and(|f| f.pid == std::process::id()) {
@@ -1678,7 +1939,7 @@ fn down(uninstall: bool) -> ! {
         said(Report::success("no node is running on this machine"));
         Exit::Ok.exit()
     };
-    if !alive(file.pid) {
+    if !is_node(&file) {
         let _ = std::fs::remove_file(node_file(&dir));
         let _ = std::fs::remove_file(pid_file(&dir));
         said(Report::success(
@@ -2219,6 +2480,27 @@ fn uninstall_service(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_reused_pid_is_not_the_node() {
+        use super::{NodeFile, is_node, started_before};
+        let now_ms = super::unix_ms();
+        // This process, recorded as it starts: it is the node.
+        let me = NodeFile {
+            pid: std::process::id(),
+            pipe: String::new(),
+            http: String::new(),
+            fingerprint: String::new(),
+            started_ms: now_ms,
+            version: String::new(),
+            workspace: String::new(),
+        };
+        assert!(is_node(&me));
+        // The same pid named by a record written before it started: reused.
+        assert!(!is_node(&NodeFile { started_ms: 1_000, ..me }));
+        assert!(started_before(100, 100_500), "same second");
+        assert!(!started_before(200, 100_000), "started after the record");
+    }
+
     use super::*;
 
     fn s(v: &[&str]) -> Vec<String> {

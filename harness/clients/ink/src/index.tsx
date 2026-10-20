@@ -160,6 +160,9 @@ export function sessionConnection(session: AguiSession): ProcessConnection & { r
     uiIntent: (node, action, value) => session.uiIntent(node, action, value),
     command: (name, args) => session.command(name, args),
     watch: (ext, key, onChange) => session.watch(ext, key, onChange),
+    get conn() {
+      return session.conn;
+    },
   };
 }
 

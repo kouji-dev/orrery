@@ -1,8 +1,10 @@
+import type { KeptPage } from "@orrery/client";
 import { Injectable, computed, inject, signal } from "@angular/core";
 
 import {
   type CloudAccount,
   type CloudError,
+  type CloudHandoff,
   type CloudMachine,
   type CloudSession,
   type CloudStatus,
@@ -67,6 +69,24 @@ export class CloudService {
     return a?.name?.trim() || a?.github_login?.trim() || a?.email?.trim() || this.osUser()?.trim() || null;
   });
   private osUserRead = false;
+
+  /** One page of a kept session's log, for an offline machine's session (platform decision 0013). */
+  sessionLog(session: string, after?: string): Promise<KeptPage> {
+    if (!this.backend.cloudSessionLog) return Promise.reject(new Error("this ADE cannot read sessions from Orrery Cloud yet"));
+    return this.backend.cloudSessionLog(session, after);
+  }
+
+  /** Ask Orrery Cloud to move a session to another machine (platform decision 0014). */
+  handoff(session: string, to: string): Promise<CloudHandoff> {
+    if (!this.backend.cloudHandoff) return Promise.reject(new Error("this ADE cannot move sessions through Orrery Cloud yet"));
+    return this.backend.cloudHandoff(session, to);
+  }
+
+  /** Where that move stands. */
+  handoffStatus(session: string): Promise<CloudHandoff> {
+    if (!this.backend.cloudHandoffStatus) return Promise.reject(new Error("this ADE cannot move sessions through Orrery Cloud yet"));
+    return this.backend.cloudHandoffStatus(session);
+  }
 
   /** Machines by id, for naming a session's machine. */
   readonly machineById = computed(() => new Map(this.machines().map((m) => [m.id, m])));

@@ -1,6 +1,6 @@
 # 0009 · Session limits, automatic diagnosis and isolation on an instance
 
-**Status.** accepted
+**Status.** accepted; §3 and §6 superseded by [0015](0015-a-pooled-cluster-later.md) for the pooled tier, once it ships
 **Date.** 2026-10-13
 **Amends.** answers the open question of [0006](0006-sessions-in-containers.md) (limits, diagnosis,
 isolation level) and §6.6 of `vision.md` except governance; replaces the placeholder limits of

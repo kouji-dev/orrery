@@ -69,7 +69,7 @@ pub use error::HostError;
 pub use instance::{Generation, InstanceState};
 pub use ledger::Ledger;
 pub use manifest::{
-    ApiVersion, ClientDecl, ClientGrant, ClientRole, ElementDecl, ExtensionManifest, Grants,
+    ApiVersion, ClientDecl, ClientGrant, ClientRole, ElementDecl, ExtensionManifest, ExtensionListing, Grants,
     ManifestError, ProcessSpec, Provides, Requirement, RuntimeKind,
     SUPPORTED_API_MAJOR, SingletonSlot,
 };

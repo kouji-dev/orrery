@@ -81,7 +81,12 @@ async fn run(budget: Budget, brief: &[&str], rest: &str) -> Run {
     {
         let lease = rig.lease().await;
         rig.store
-            .append(&lease, NewTurn::new(TurnKind::User { input: UserInput::text("find the big folders") }))
+            .append(
+                &lease,
+                NewTurn::new(TurnKind::User {
+                    input: UserInput::text("find the big folders"),
+                }),
+            )
             .await
             .unwrap();
     }
@@ -95,12 +100,26 @@ async fn run(budget: Budget, brief: &[&str], rest: &str) -> Run {
         rig.store.clone(),
         model.clone(),
         Arc::new(registry(TestHost::echoing())),
-        KernelConfig { budget, ..KernelConfig::default() },
+        KernelConfig {
+            budget,
+            ..KernelConfig::default()
+        },
     ));
     let agents = Agents::new(kernel, rig.store.clone(), AgentLimits::default());
     let inbox = Arc::new(Inbox::new());
-    agents.begin_run(rig.session, rig.scope(), inbox.clone(), CancellationToken::new());
-    Run { _rig: rig, _dir: dir, agents, model, inbox }
+    agents.begin_run(
+        rig.session,
+        rig.scope(),
+        inbox.clone(),
+        CancellationToken::new(),
+    );
+    Run {
+        _rig: rig,
+        _dir: dir,
+        agents,
+        model,
+        inbox,
+    }
 }
 
 /// A brief whose last line states a budget.
@@ -123,7 +142,10 @@ async fn ended(agents: &Agents, id: &str) -> AgentStatus {
         if let Some(s @ (AgentStatus::Idle | AgentStatus::Stopped { .. })) = status {
             return s;
         }
-        assert!(started.elapsed() < Duration::from_secs(20), "{id} never ended");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{id} never ended"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -137,13 +159,20 @@ async fn briefed_and_started(agents: &orrery_agents::Agents, id: &str) {
         .iter()
         .any(|e| matches!(e, orrery_agents::AgentEvent::Briefed { id: of, .. } if of == id))
     {
-        assert!(started.elapsed() < Duration::from_secs(20), "{id} never started");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{id} never started"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
 
 fn spec(task: &str) -> SpawnSpec {
-    SpawnSpec { task: task.into(), fresh: true, ..SpawnSpec::default() }
+    SpawnSpec {
+        task: task.into(),
+        fresh: true,
+        ..SpawnSpec::default()
+    }
 }
 
 /// Decision 0029 §2: no level says, so a sub-agent stops at core's 16 turns
@@ -151,13 +180,21 @@ fn spec(task: &str) -> SpawnSpec {
 /// that has no cap at all.
 #[tokio::test]
 async fn a_sub_agent_stops_at_16_turns_by_default() {
-    let r = run(Budget::default(), &brief_saying(NO_BUDGET_LINE), "tool-call.jsonl").await;
+    let r = run(
+        Budget::default(),
+        &brief_saying(NO_BUDGET_LINE),
+        "tool-call.jsonl",
+    )
+    .await;
     let _hold = r.inbox.hold("keep the run");
     let id = r.agents.spawn(MAIN, spec("loop for ever")).await.unwrap();
     let cap = orrery_agents::cap_of(&r.agents, &id).expect("a sub-agent has a cap");
     assert_eq!((cap.max_turns, cap.turns_from), (16, Level::Default));
     assert_eq!(cap.describe(), "16 turns (sub-agent default)");
-    assert!(matches!(ended(&r.agents, &id).await, AgentStatus::Stopped { .. }));
+    assert!(matches!(
+        ended(&r.agents, &id).await,
+        AgentStatus::Stopped { .. }
+    ));
     assert_eq!(r.model.systems.lock().len(), 16, "exactly 16 passes");
 }
 
@@ -166,7 +203,10 @@ async fn a_sub_agent_stops_at_16_turns_by_default() {
 /// the extension's config.
 #[tokio::test]
 async fn the_call_then_the_brief_then_the_config() {
-    let config = SpawnCap { max_turns: Some(9), max_micro_usd: Some(1_000_000) };
+    let config = SpawnCap {
+        max_turns: Some(9),
+        max_micro_usd: Some(1_000_000),
+    };
 
     let r = run(
         Budget::default(),
@@ -175,31 +215,61 @@ async fn the_call_then_the_brief_then_the_config() {
     )
     .await;
     let _hold = r.inbox.hold("keep the run");
-    let briefed = SpawnSpec { brief_prompt: Some(BRIEF.into()), config_cap: config, ..spec("find them") };
+    let briefed = SpawnSpec {
+        brief_prompt: Some(BRIEF.into()),
+        config_cap: config,
+        ..spec("find them")
+    };
     let id = r.agents.spawn(MAIN, briefed.clone()).await.unwrap();
     briefed_and_started(&r.agents, &id).await;
     let cap = orrery_agents::cap_of(&r.agents, &id).unwrap();
-    assert_eq!((cap.max_turns, cap.turns_from), (5, Level::Brief), "the brief beats the config");
-    assert_eq!((cap.max_micro_usd, cap.usd_from), (Some(1_000_000), Some(Level::Config)));
+    assert_eq!(
+        (cap.max_turns, cap.turns_from),
+        (5, Level::Brief),
+        "the brief beats the config"
+    );
+    assert_eq!(
+        (cap.max_micro_usd, cap.usd_from),
+        (Some(1_000_000), Some(Level::Config))
+    );
     let brief = orrery_agents::brief_of(&r.agents, &id).unwrap();
-    assert!(!brief.contains("budget:"), "the line is a cap, not something it reads: {brief}");
+    assert!(
+        !brief.contains("budget:"),
+        "the line is a cap, not something it reads: {brief}"
+    );
     assert!(brief.contains("three largest folders"), "{brief}");
 
     let called = SpawnSpec {
-        call_cap: SpawnCap { max_turns: Some(3), max_micro_usd: None },
+        call_cap: SpawnCap {
+            max_turns: Some(3),
+            max_micro_usd: None,
+        },
         ..briefed.clone()
     };
     let id = r.agents.spawn(MAIN, called).await.unwrap();
     briefed_and_started(&r.agents, &id).await;
     let cap = orrery_agents::cap_of(&r.agents, &id).unwrap();
-    assert_eq!((cap.max_turns, cap.turns_from), (3, Level::Call), "the call beats the brief");
+    assert_eq!(
+        (cap.max_turns, cap.turns_from),
+        (3, Level::Call),
+        "the call beats the brief"
+    );
 
-    let r = run(Budget::default(), &brief_saying(NO_BUDGET_LINE), "text-turn.jsonl").await;
+    let r = run(
+        Budget::default(),
+        &brief_saying(NO_BUDGET_LINE),
+        "text-turn.jsonl",
+    )
+    .await;
     let _hold = r.inbox.hold("keep the run");
     let id = r.agents.spawn(MAIN, briefed).await.unwrap();
     briefed_and_started(&r.agents, &id).await;
     let cap = orrery_agents::cap_of(&r.agents, &id).unwrap();
-    assert_eq!((cap.max_turns, cap.turns_from), (9, Level::Config), "no line: the config");
+    assert_eq!(
+        (cap.max_turns, cap.turns_from),
+        (9, Level::Config),
+        "no line: the config"
+    );
 }
 
 /// Decision 0011 §1, kept by 0029: a capped parent narrows its children —
@@ -207,22 +277,36 @@ async fn the_call_then_the_brief_then_the_config() {
 /// spawns nothing.
 #[tokio::test]
 async fn a_capped_parent_narrows_its_children() {
-    let main = Budget { max_turns: 4, max_micro_usd: Some(1_000_000), ..Budget::default() };
+    let main = Budget {
+        max_turns: 4,
+        max_micro_usd: Some(1_000_000),
+        ..Budget::default()
+    };
     let r = run(main, &brief_saying(NO_BUDGET_LINE), "text-turn.jsonl").await;
     let _hold = r.inbox.hold("keep the run");
 
     let asked = SpawnSpec {
-        call_cap: SpawnCap { max_turns: Some(10), max_micro_usd: Some(600_000) },
+        call_cap: SpawnCap {
+            max_turns: Some(10),
+            max_micro_usd: Some(600_000),
+        },
         ..spec("a")
     };
     let a = r.agents.spawn(MAIN, asked).await.unwrap();
     let cap = orrery_agents::cap_of(&r.agents, &a).unwrap();
     assert_eq!((cap.max_turns, cap.turns_from), (4, Level::Parent));
-    assert_eq!((cap.max_micro_usd, cap.usd_from), (Some(600_000), Some(Level::Call)));
+    assert_eq!(
+        (cap.max_micro_usd, cap.usd_from),
+        (Some(600_000), Some(Level::Call))
+    );
 
     let b = r.agents.spawn(MAIN, spec("b")).await.unwrap();
     let cap = orrery_agents::cap_of(&r.agents, &b).unwrap();
-    assert_eq!((cap.max_micro_usd, cap.usd_from), (Some(400_000), Some(Level::Parent)), "what is left");
+    assert_eq!(
+        (cap.max_micro_usd, cap.usd_from),
+        (Some(400_000), Some(Level::Parent)),
+        "what is left"
+    );
 
     match r.agents.spawn(MAIN, spec("c")).await {
         Err(SpawnError::LimitExceeded { key, limit: 0, .. }) => assert_eq!(key, "budget.maxUsd"),
@@ -234,9 +318,17 @@ async fn a_capped_parent_narrows_its_children() {
 /// prompt, after the extension's, and never the main agent's.
 #[tokio::test]
 async fn every_sub_agent_is_told_when_to_stop() {
-    let r = run(Budget::default(), &brief_saying(NO_BUDGET_LINE), "text-turn.jsonl").await;
+    let r = run(
+        Budget::default(),
+        &brief_saying(NO_BUDGET_LINE),
+        "text-turn.jsonl",
+    )
+    .await;
     let _hold = r.inbox.hold("keep the run");
-    let own = SpawnSpec { system_prompt: Some("You find folders.".into()), ..spec("find") };
+    let own = SpawnSpec {
+        system_prompt: Some("You find folders.".into()),
+        ..spec("find")
+    };
     let a = r.agents.spawn(MAIN, own).await.unwrap();
     let b = r.agents.spawn(MAIN, spec("plain")).await.unwrap();
     ended(&r.agents, &a).await;
@@ -245,9 +337,14 @@ async fn every_sub_agent_is_told_when_to_stop() {
     let systems = r.model.systems.lock().clone();
     assert_eq!(systems.len(), 2, "{systems:#?}");
     assert!(
-        systems.iter().any(|s| s.contains(&format!("You find folders.\n\n{EXIT_SECTION}"))),
+        systems
+            .iter()
+            .any(|s| s.contains(&format!("You find folders.\n\n{EXIT_SECTION}"))),
         "after the extension's prompt: {systems:#?}"
     );
-    assert!(systems.iter().all(|s| s.contains(EXIT_SECTION)), "{systems:#?}");
+    assert!(
+        systems.iter().all(|s| s.contains(EXIT_SECTION)),
+        "{systems:#?}"
+    );
     assert!(EXIT_SECTION.contains("agent_done") && EXIT_SECTION.contains("agent_fail"));
 }

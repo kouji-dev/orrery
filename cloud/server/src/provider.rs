@@ -51,6 +51,52 @@ pub enum ServerStatus {
     Other(String),
 }
 
+/// A server or firewall the provider holds for an instance: what carries the
+/// `orrery-instance` label (plan 13: the reconcile loop finds orphans by it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Labelled {
+    pub firewall: bool,
+    pub id: String,
+    /// The `orrery-instance` label: the instance's id.
+    pub instance: String,
+    pub ipv4: Option<String>,
+}
+
+/// The label naming the instance a resource belongs to.
+pub const INSTANCE_LABEL: &str = "orrery-instance";
+/// The label naming the Cloud that made it (its host), so one provider
+/// project shared by two Clouds is never reconciled across them.
+pub const CLOUD_LABEL: &str = "orrery-cloud";
+
+/// A label value as Hetzner takes one: up to 63 of `a-z A-Z 0-9 - _ .`,
+/// starting and ending alphanumeric (`cloud.example.com:8787` → `cloud.example.com-8787`).
+pub fn label_value(v: &str) -> String {
+    let v: String = v
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || "-_.".contains(c) {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(63)
+        .collect();
+    v.trim_matches(|c: char| !c.is_ascii_alphanumeric())
+        .to_string()
+}
+
+/// This Cloud's [`CLOUD_LABEL`] value: the host of `CLOUD_BASE_URL`.
+pub fn cloud_label(base_url: &str) -> String {
+    let host = base_url
+        .split_once("://")
+        .map_or(base_url, |(_, r)| r)
+        .split('/')
+        .next()
+        .unwrap_or_default();
+    label_value(host)
+}
+
 #[async_trait]
 pub trait CloudProvider: Send + Sync {
     fn name(&self) -> &'static str;
@@ -66,6 +112,13 @@ pub trait CloudProvider: Send + Sync {
     async fn delete_firewall(&self, id: &str) -> Result<(), String>;
     /// Open (owner SSH) or shut port 22 on an existing firewall.
     async fn set_firewall_ssh(&self, id: &str, allow_ssh: bool) -> Result<(), String>;
+    /// Every server and firewall labelled [`INSTANCE_LABEL`] and
+    /// `CLOUD_LABEL=cloud` (what a resumed provision adopts, and what the
+    /// reconcile loop deletes when no instance owns it).
+    async fn list_labelled(&self, cloud: &str) -> Result<Vec<Labelled>, String> {
+        let _ = cloud;
+        Err(format!("{}: listing servers is not supported", self.name()))
+    }
 }
 
 /// Hetzner firewall rules: none (all inbound refused), or owner SSH only.
@@ -311,6 +364,46 @@ impl CloudProvider for Hetzner {
         }
         Self::check(resp).await.map(|_| ())
     }
+
+    async fn list_labelled(&self, cloud: &str) -> Result<Vec<Labelled>, String> {
+        let selector = format!("{INSTANCE_LABEL},{CLOUD_LABEL}={cloud}");
+        let mut out = Vec::new();
+        for (path, firewall) in [("servers", false), ("firewalls", true)] {
+            let mut page = 1;
+            loop {
+                let resp = self
+                    .http
+                    .get(format!(
+                        "{}/{path}?label_selector={}&per_page=50&page={page}",
+                        self.base,
+                        selector.replace(',', "%2C").replace('=', "%3D")
+                    ))
+                    .bearer_auth(&self.token)
+                    .send()
+                    .await
+                    .map_err(|e| format!("hetzner: {e}"))?;
+                let v = Self::check(resp).await?;
+                for r in v[path].as_array().into_iter().flatten() {
+                    let (Some(id), Some(instance)) =
+                        (r["id"].as_i64(), r["labels"][INSTANCE_LABEL].as_str())
+                    else {
+                        continue;
+                    };
+                    out.push(Labelled {
+                        firewall,
+                        id: id.to_string(),
+                        instance: instance.to_string(),
+                        ipv4: r["public_net"]["ipv4"]["ip"].as_str().map(str::to_string),
+                    });
+                }
+                match v["meta"]["pagination"]["next_page"].as_i64() {
+                    Some(n) if n > page => page = n,
+                    _ => break,
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 // ---------------------------------------------------------------- mock
@@ -413,6 +506,46 @@ impl CloudProvider for MockProvider {
             .unwrap_or_else(|p| p.into_inner())
             .push(id.to_string());
         Ok(())
+    }
+    async fn list_labelled(&self, cloud: &str) -> Result<Vec<Labelled>, String> {
+        let ours = |l: &BTreeMap<String, String>| {
+            l.get(CLOUD_LABEL).map(String::as_str) == Some(cloud) && l.contains_key(INSTANCE_LABEL)
+        };
+        let live = self.servers.lock().unwrap_or_else(|p| p.into_inner());
+        // Server ids are 1000 + the order of creation (`create_server`).
+        let mut out: Vec<Labelled> = self
+            .created
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .enumerate()
+            .map(|(i, r)| ((1000 + i).to_string(), r))
+            .filter(|(id, r)| live.contains_key(id) && ours(&r.labels))
+            .map(|(id, r)| Labelled {
+                firewall: false,
+                id,
+                instance: r.labels[INSTANCE_LABEL].clone(),
+                ipv4: Some("203.0.113.10".into()),
+            })
+            .collect();
+        let gone = self
+            .firewalls_deleted
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        out.extend(
+            self.firewalls
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .iter()
+                .filter(|(id, f)| !gone.contains(id) && ours(&f.labels))
+                .map(|(id, f)| Labelled {
+                    firewall: true,
+                    id: id.clone(),
+                    instance: f.labels[INSTANCE_LABEL].clone(),
+                    ipv4: None,
+                }),
+        );
+        Ok(out)
     }
 }
 
@@ -648,4 +781,20 @@ write_files:
         fw_sh = indented(DOCKER_USER_SH),
         fw_unit = indented(DOCKER_USER_UNIT),
     )
+}
+
+#[cfg(test)]
+mod label_tests {
+    use super::*;
+
+    #[test]
+    fn the_cloud_label_is_the_base_urls_host_as_hetzner_takes_it() {
+        assert_eq!(
+            cloud_label("https://cloud.example.com/"),
+            "cloud.example.com"
+        );
+        assert_eq!(cloud_label("http://localhost:8787"), "localhost-8787");
+        assert_eq!(label_value("-a b-"), "a-b");
+        assert_eq!(label_value(&"x".repeat(80)).len(), 63);
+    }
 }

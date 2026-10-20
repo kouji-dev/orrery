@@ -137,6 +137,10 @@ Relays hold nothing. Machines hold their own sessions (`~/.orrery/`), which are 
   uid 10001). Drilled 2026-10-13 on a wiped volume: account, machine, the terminal's token and
   vault secrets came back, the node never re-joined and got its decrypted config on the next hint.
   Repeat the drill every quarter in a scratch compose project (`-p <name>`, other ports).
+- **After a restore**, the reconcile job never deletes a labelled server or firewall it has no
+  instance row for: it logs `reconcile: a labelled resource has no instance row` (error) and keeps
+  it. Those are instances ordered after the backup. Match each to its Stripe subscription and the
+  account, then restore the row or destroy the server and cancel the subscription by hand.
 - **A host install** (systemd units, no compose) has no `backup` service. The same online backup,
   safe while the server writes, from a timer or cron (paths are examples: the database is
   `CLOUD_DATABASE_URL`; no cloud unit file ships yet, only `cloud/deploy/relay/orrery-relay.service`):

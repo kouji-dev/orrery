@@ -207,10 +207,20 @@ mod tests {
         };
         let offered = row.offered();
         let ids: Vec<&str> = offered.iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(ids, ["a", "b", "new-1"], "listed first, added after, no twice");
-        assert_eq!(offered[0].label, None, "added and listed is just a listed model");
+        assert_eq!(
+            ids,
+            ["a", "b", "new-1"],
+            "listed first, added after, no twice"
+        );
+        assert_eq!(
+            offered[0].label, None,
+            "added and listed is just a listed model"
+        );
         assert!(
-            offered[2].label.as_deref().is_some_and(|l| l.contains("not on the server")),
+            offered[2]
+                .label
+                .as_deref()
+                .is_some_and(|l| l.contains("not on the server")),
             "{offered:?}"
         );
     }

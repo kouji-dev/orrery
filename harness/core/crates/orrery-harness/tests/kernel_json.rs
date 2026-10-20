@@ -10,11 +10,21 @@ fn json_is_registered_by_the_kernel_as_its_machine_output() {
 
     let json = catalog.get("json").expect("json is always there");
     assert_eq!(json.role, Role::Machine);
-    assert!(json.builtin, "it is the kernel's own, not an installed client");
-    assert!(json.factory().is_some(), "linked, so nothing has to be installed");
+    assert!(
+        json.builtin,
+        "it is the kernel's own, not an installed client"
+    );
+    assert!(
+        json.factory().is_some(),
+        "linked, so nothing has to be installed"
+    );
     assert_eq!(catalog.machine_output().expect("kernel output").id, "json");
     assert_eq!(
-        catalog.resolve(None, None, false).expect("a pipe resolves").def.id,
+        catalog
+            .resolve(None, None, false)
+            .expect("a pipe resolves")
+            .def
+            .id,
         "json"
     );
 }

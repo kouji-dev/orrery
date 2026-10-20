@@ -57,6 +57,8 @@ export interface FullscreenProps {
   themeNamed?: boolean;
   /** A container session's setup, as `<App>` folded it (decision 0046 §3). */
   setup?: session.SetupView;
+  /** This client's connection (decision 0058): another's question is drawn read-only. */
+  conn?: number;
 }
 
 /** Ink's key, as the screen reads it. */
@@ -151,6 +153,7 @@ export function Fullscreen({
   extTheme,
   themeNamed = false,
   setup,
+  conn = 0,
 }: FullscreenProps): ReactElement {
   const ref = useRef<Screen | null>(null);
   if (ref.current === null) {
@@ -160,6 +163,7 @@ export function Fullscreen({
   const screen = ref.current;
   screen.setExtTheme(extTheme ?? null);
   if (setup) screen.setup = setup;
+  screen.conn = conn;
   const [, bump] = useState(0);
   const { write } = useStdout();
   useApp();

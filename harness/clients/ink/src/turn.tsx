@@ -9,7 +9,7 @@
 import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 
-import { thoughtMs, type ReasoningView, type TurnView } from "@orrery/client";
+import { choosingLine, thoughtMs, type ReasoningView, type TurnView } from "@orrery/client";
 
 import { askingSurface } from "./focus.js";
 import { SurfaceNode } from "./surfaces/index.js";
@@ -37,6 +37,7 @@ export function Turn({
   active = false,
   hide,
   open = false,
+  conn = 0,
   onIntent,
 }: {
   turn: TurnView;
@@ -46,9 +47,11 @@ export function Turn({
   open?: boolean;
   /** A surface drawn elsewhere - in the dock (decision 0004) - and not here. */
   hide?: string;
+  /** This client's connection (decision 0058): another's question is read-only. */
+  conn?: number;
   onIntent?: (surface: string, value: unknown) => void;
 }): ReactElement {
-  const asking = active ? askingSurface(turn) : null;
+  const asking = active ? askingSurface(turn, conn) : null;
   return (
     <Box flexDirection="column" marginBottom={1}>
       <Text dimColor>
@@ -76,6 +79,9 @@ export function Turn({
               active={asking?.id === surface.id}
               onIntent={onIntent}
             />
+            {choosingLine(surface.requester, conn) !== null && surface.status !== "done" ? (
+              <Text dimColor>{clip(choosingLine(surface.requester, conn)!, Math.max(4, width - 2))}</Text>
+            ) : null}
           </Box>
         </Box>
       ))}

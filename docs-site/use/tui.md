@@ -1,0 +1,66 @@
+---
+title: The TUI and its keys
+section: Use
+order: 6
+---
+
+# The TUI and its keys
+
+Bare `orrery` at a terminal opens the TUI: a banner, the thread, a dock for questions, the input, and a footer with the permission mode, key hints, tokens, cost and model.
+
+The default client is drawn with ratatui. It is an extension like any other client; `--ui <id>` picks another (see [Clients](../extend/clients.md)).
+
+## Commands
+
+Type `/` to list them. Tab completes.
+
+| Command | What it does |
+|---|---|
+| `/model [provider]` | Switch the model, across every provider you set up. The conversation carries on. |
+| `/providers [name]` | Set a provider up, change its key, endpoint or models, or remove it. |
+| `/mcp [add \| remove <name>]` | The MCP servers, and adding or removing one. |
+| `/skills [add]` | The skills the model is given, and adding one. |
+| `/profile [new \| edit <name> \| use <name>]` | The profiles, and writing one. |
+| `/new` | A fresh conversation: same model, no history. |
+| `/handoff [machine]` | Move this session to another machine on your Orrery Cloud account. |
+| `!<command>` | Run a shell command; its output goes with your next message. |
+| `/help` | What you can type. |
+| `/quit` | Leave. |
+
+Extensions add their own. For example, the `agents` extension adds `/agents`, and the `theme` extension adds `/theme` and `/theme toggle`.
+
+Whatever a command asks, a list, a question or a form, is drawn in the **dock**, directly above the input, under a rule with its title. Esc cancels it; nothing is saved until its last step.
+
+## Keys
+
+| Key | Does |
+|---|---|
+| `enter` · `shift+enter` | Send · new line. While a turn runs, `enter` steers it. |
+| `/` | Commands, with a popup: `↑↓` move, `tab` complete, `enter` run. |
+| `?` on an empty input | Every key, filtered as you type. |
+| `ctrl+k` | The palette: commands and settings. |
+| `ctrl+r` | Search what you sent before. |
+| `shift+↑` | Select your last prompt: `c` copy, `r` retry, `e` edit. |
+| `ctrl+o` · a click | Open or fold the last tool call, agent result or reasoning. |
+| `pgup` · `pgdn` · `end` | Scroll the thread · follow again. |
+| `y` · `a` · `n` · `d` · `e` | The consent bar: allow once, always, deny, deny always, show the request. |
+| `esc` | Stop the turn, or close a question. |
+| `ctrl+c` | Stop. Twice on an empty input: quit. |
+| `ctrl+d` | Stop and quit. |
+
+## What you see while it works
+
+Under the newest line, the agent's state: `thinking · 3s`, `running  shell · 5s`, `needs approval`, `needs your answer`. Every tool call is one folded line with its state, name and main argument, for example `● bash git diff --stat`. Its output stays folded until you open it.
+
+Reasoning is streamed and folded by default.
+
+## Look
+
+- `/theme` previews `graphite`, `paper`, `ansi-16` and `mono` when the theme extension is enabled.
+- `ORRERY_THEME=<name>` starts in a palette.
+- `NO_COLOR` (or `TERM=dumb`) draws in mono.
+- `ORRERY_GRAPHICS=kitty|iterm2|sixel|none` overrides how the animated mark is drawn.
+
+## Down a pipe
+
+When stdin or stdout is not a terminal, `orrery` reads one line of stdin at a time and writes events as JSON lines. See [One-shot runs](../automate/run.md).

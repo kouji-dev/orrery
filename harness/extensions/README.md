@@ -75,6 +75,20 @@ The field list is the design rule: **if a subsystem can be replaced, it is a
 field here. If it is not a field, it is ours and it is not replaceable.** The
 loop is not a field.
 
+#### `[listing]` — what the gallery shows (optional)
+
+```toml
+[listing]
+image    = "docs/card.png"              # https:// URL, or a path inside the package
+homepage = "https://example.dev/buildgraph"   # https:// only
+```
+
+Read only by the gallery crawl ([decision 0065](../docs/decisions/0065-extensions-listed-and-verified.md));
+nothing at runtime uses it. The description, author and downloads come from
+npm or crates.io. A `homepage` that is not `https://`, an `image` that is
+absolute or climbs out with `..`, or any other key refuses the manifest, naming
+the fix.
+
 ### 2 · Implement
 
 The extension gets a context object. It cannot import `fs` or `child_process` —
@@ -152,9 +166,32 @@ decides between two extensions that claim the same thing.
 
 ### 5 · Distribute
 
-Publish to crates.io or npm for the community, or to the organisation's signed
-registry for internal use. An enterprise pins the version and the signature, and
-the harness refuses to load anything unpinned when managed config says so
+Two tiers ([decision 0065](../docs/decisions/0065-extensions-listed-and-verified.md)):
+
+- **Listed** — open, no account, no review. Publish to npm or crates.io with the
+  keyword `orrery-extension` and `orrery.toml` at the package root. The nightly
+  crawl (`scripts/site/crawl-extensions.mjs`) puts it in the gallery; it installs
+  as `orrery install npm:<name>` / `crate:<name>`, **unpinned**.
+- **Verified** — a pin in Orrery's signed public index, which is what a bare
+  name resolves to (`orrery install <name>[@version]`):
+
+  ```sh
+  npm publish                    # or: cargo publish — the version must already be out
+  orrery publish --dry-run       # check the manifest, run `orrery ext test`, hash the
+                                 # published version, print the index entry
+  orrery publish                 # …and open a PR to kouji-dev/orrery-registry (needs `gh`)
+  orrery publish --json          # the same, as JSON for a script
+  ```
+
+  The registry's CI re-fetches the artifact, re-checks the hash and the
+  conformance run, and diffs the grants against the previous version; a
+  maintainer merges and the index is re-signed. A bare name belongs to whoever
+  verifies it first. `publish` is a CLI verb only: it is an author's act at a
+  terminal, so the TUI has no flow for it.
+
+An organisation runs its own signed index instead (`orrery registry
+init|add|sign|verify`) and pins it in the managed layer; the harness refuses to
+load anything unpinned when managed config says so
 ([plan 15](../docs/plans/15-registry-supply-chain.md)).
 
 ---
@@ -267,6 +304,27 @@ ledger, and are refused outright under a managed `registry.unpinned = "refuse"`.
 
 The rule in one line: **the registry is how you trust an extension; the other
 sources are how you try one.**
+
+Which index a bare name uses — all keys under `[registry]`:
+
+| Where | Key | Effect |
+|---|---|---|
+| `~/.orrery/config.toml` | `index = "<https URL or path>"` | another index instead of `https://orrery.kouji.dev/registry/index.toml` |
+| `~/.orrery/config.toml` | `key = "<hex>"` | the ed25519 public key that index is signed with |
+| managed layer | `index`, `key` | replaces both; the user's are not consulted |
+| managed layer | `public = false` | forbids the public index; bare names then need `index` |
+| managed layer | `unpinned = "refuse"` | refuses every non-registry source |
+
+A workspace layer cannot set these: a repository you cloned must not redirect
+what a bare name resolves to. `orrery install <name>` fetches the index itself
+(it is your own act, not a session's tool call), checks the signature before
+reading it, caches it by ETag under `~/.orrery/registry/index-cache/`, falls
+back to that verified copy when offline, and records the fetch in the audit
+stream (`orrery ledger`, `person.action registry.fetch`). A version the index
+lists under `[[revoked]]` is refused at install and, once an index carrying the
+revocation has been fetched, at load — with the index's reason. `--index <path>`
+reads a local copy instead. `ORRERY_NPM_REGISTRY` / `ORRERY_CRATES_DOWNLOAD`
+point the package download at a mirror.
 
 ---
 

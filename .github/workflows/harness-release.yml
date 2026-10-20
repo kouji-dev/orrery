@@ -49,8 +49,9 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_PROFILE_RELEASE_STRIP: symbols
   CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
-  # The providers a shipped node needs (decision 0007: configured centrally).
-  FEATURES: orrery-cli/providers
+  # The providers a shipped node needs (decision 0007: configured centrally),
+  # and the cluster runner (`node.sessions = "k8s"`, platform decision 0015).
+  FEATURES: orrery-cli/providers orrery-cli/k8s
 
 jobs:
   prepare:

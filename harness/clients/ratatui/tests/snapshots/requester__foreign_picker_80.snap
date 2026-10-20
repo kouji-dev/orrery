@@ -1,0 +1,28 @@
+---
+source: harness/clients/ratatui/tests/requester.rs
+expression: s
+---
+        ▄▄
+  ▄▄▄  ▀  ▀      orrery  orrery
+  ▀▄▀▀▄▀▀▀       harness v0.1.0 · ratatui
+   ▀▀▀▀▀▀▀▀▀▀▀
+  ▄▀▀▀▀▀▀▀▀▀▀▀   ~/w
+  ▀▄▀▀ ▀▀▀▄      ✓ trusted workspace
+       ▀▄▄▀      model m · local
+                 /help · /model · /providers · ? keys
+
+
+
+
+
+
+╭─ Models ────────────────────────────────── T tools · V vision · R reasoning ─╮
+│ local  on this machine                                                       │
+│   qwen3-coder:30b                          in use                            │
+│   qwen3:8b                                                                   │
+╰──────────────────────────────────────────────────────────────────────────────╯
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›  Type to queue a message                                                   │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ink is choosing…
+default  enter queue                                              — tok · $ —  m

@@ -11,6 +11,22 @@
 //! | `GET /client/<machine>[/<session>]` (WebSocket) | a person's client, with its client token | one session, as a [message channel](orrery_transport::listener::channel) |
 //! | `POST /hint` `{machine_id, what}` | the control plane, `RELAY_TOKEN` | tell a node to fetch (`config`) |
 //! | `POST /revoke` `{token_hash?, machine_id?, account_id?}` | the control plane, `RELAY_TOKEN` | close every open socket that matches, now ([`CLOSE_REVOKED`]); `{closed: n}` |
+//! | `GET /internal/client/<machine>[/<session>]` (WebSocket) | another replica, signed ([`PEER_HEADER`]) | a client that replica admitted, to a node connected here |
+//! | `POST /internal/disconnect` `{machine_id}` | another replica, signed | the node is there now: close the socket this one keeps for it |
+//!
+//! # Pooled relays (plan 13)
+//!
+//! With `internal_url` set (`--internal-url`), a replica tells the control
+//! plane which machines it holds (`/relay/presence` carries its `relay_id`
+//! and `internal_url`; the latest replica to say online holds the machine). A
+//! client that lands on a replica whose machine is held by another is
+//! admitted here as usual (token checked, `Hello` stamped), then carried to
+//! the holder over `/internal/client/…` ([`LOCATE_TTL`]-cached
+//! `/relay/locate`); the holder's close frame comes back to the client. A
+//! replica's requests to another carry `X-Orrery-Peer: <unix s>.<HMAC-SHA256>`
+//! keyed by `peer_secret` (else `relay_token`), within [`PEER_SKEW_SECS`]. A
+//! relay without `internal_url` routes nothing to a peer and refuses
+//! `/internal/*`: one replica, as before.
 //!
 //! # Who gets in
 //!
@@ -41,7 +57,8 @@
 //! # What it carries
 //!
 //! A client's messages, to its node and back, unchanged; the one exception is
-//! the `Hello`'s `token`, which the relay takes out: the node admits a
+//! the `Hello`'s `token`, which the relay takes out (and stamps the
+//! account's `user` and `account` in its place, harness decision 0058): the node admits a
 //! relayed client on the relay's word (`Admission::Relayed`), and a control
 //! plane credential has no business on a machine. No configuration, no keys,
 //! no files (platform decision 0007 section 3). It keeps nothing but routing.
@@ -97,12 +114,25 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use tokio::sync::{mpsc, watch};
 
-use crate::cloud::{Cloud, CloudError, Verified};
+use crate::cloud::{Cloud, CloudError, Located, Verified};
 use crate::protocol::{ToNode, ToRelay};
 use orrery_transport::listener::channel::refusal;
 
 /// How long a token's verification (or refusal) is reused.
 pub const VERIFY_TTL: Duration = Duration::from_secs(60);
+
+/// How long a replica reuses the control plane's answer to "which replica
+/// holds this machine" (module docs, "Pooled relays").
+pub const LOCATE_TTL: Duration = Duration::from_secs(5);
+
+/// The header a replica signs its requests to another with: `<unix s>.<sig>`.
+pub const PEER_HEADER: &str = "x-orrery-peer";
+
+/// The account a carried client was admitted as (signed with it).
+const ACCOUNT_HEADER: &str = "x-orrery-account";
+
+/// How far a peer's signature may be from this replica's clock, in seconds.
+pub const PEER_SKEW_SECS: i64 = 60;
 
 /// How many verifications the cache holds; past it the least recently used goes.
 pub const VERIFY_CACHE_MAX: usize = 10_000;
@@ -379,6 +409,12 @@ impl<K: Eq + Hash + Clone, V> Lru<K, V> {
         self.get_mut(&key).expect("just inserted")
     }
 
+    fn remove(&mut self, key: &K) {
+        if let Some((_, at)) = self.map.remove(key) {
+            self.order.remove(&at);
+        }
+    }
+
     fn retain(&mut self, mut keep: impl FnMut(&K, &V) -> bool) {
         let order = &mut self.order;
         self.map.retain(|k, (v, at)| {
@@ -409,6 +445,11 @@ impl Kick {
             *f = Some(frame);
             true
         })
+    }
+
+    /// The frame it was fired with, if it was.
+    fn frame(&self) -> Option<CloseFrame<'static>> {
+        self.0.borrow().clone()
     }
 
     /// Once fired, the frame to close with.
@@ -485,6 +526,15 @@ pub struct RelayConfig {
     pub ping: Duration,
     /// What each socket is allowed (module docs, "Limits").
     pub limits: Limits,
+    /// This replica's name among pooled relays (`None`: its `internal_url`).
+    pub relay_id: Option<String>,
+    /// Where the other replicas and the control plane reach this one
+    /// (`http://<pod ip>:8790`). `None`: a relay of one, nothing carried to
+    /// a peer (module docs, "Pooled relays").
+    pub internal_url: Option<String>,
+    /// The key replicas sign their requests to each other with (`None`:
+    /// `relay_token`).
+    pub peer_secret: Option<String>,
 }
 
 impl RelayConfig {
@@ -497,6 +547,9 @@ impl RelayConfig {
             relay_token: relay_token.into(),
             ping: Duration::from_secs(25),
             limits: Limits::default(),
+            relay_id: None,
+            internal_url: None,
+            peer_secret: None,
         }
     }
 }
@@ -604,6 +657,11 @@ struct Inner {
     /// Every open node and client socket, for `POST /revoke`.
     sockets: Mutex<HashMap<u64, Open>>,
     next: AtomicU64,
+    /// Which replica holds a machine, as the control plane last said
+    /// (`None`: no such machine), with when it stops being reused.
+    located: Mutex<Lru<String, (Option<Located>, Instant)>>,
+    /// For requests to the other replicas.
+    http: reqwest::Client,
 }
 
 /// One address's socket, counted while it is open.
@@ -650,6 +708,8 @@ impl Relay {
             connects: Mutex::new(Lru::new(MAX_ADDRS)),
             sockets: Mutex::default(),
             next: AtomicU64::new(1),
+            located: Mutex::new(Lru::new(VERIFY_CACHE_MAX)),
+            http: crate::cloud::http_client(),
         }))
     }
 
@@ -681,6 +741,9 @@ impl Relay {
             .route("/client/:machine/:session", get(client_upgrade))
             .route("/hint", post(hint))
             .route("/revoke", post(revoke))
+            .route("/internal/client/:machine", get(internal_default))
+            .route("/internal/client/:machine/:session", get(internal_client))
+            .route("/internal/disconnect", post(internal_disconnect))
             .with_state(self.clone())
     }
 
@@ -738,11 +801,12 @@ impl Relay {
     }
 
     /// Register an open socket for [`revoke`](Self::revoke), and re-check its
-    /// token every `limits.reverify` (not a ticket's: it is spent). The guard
-    /// unregisters it.
+    /// token every `limits.reverify` (not a ticket's: it is spent; nor a
+    /// client carried from another replica, `None`: that one re-checks it).
+    /// The guard unregisters it.
     fn register(
         &self,
-        token: &str,
+        token: Option<&str>,
         who: &Verified,
         machine_id: &str,
         kick: &Arc<Kick>,
@@ -751,14 +815,15 @@ impl Relay {
         self.0.sockets.lock().expect("sockets").insert(
             id,
             Open {
-                token: digest(token),
+                token: digest(token.unwrap_or_default()),
                 account_id: who.account_id.clone(),
                 machine_id: machine_id.to_owned(),
                 kick: Arc::clone(kick),
             },
         );
         let every = self.0.cfg.limits.reverify;
-        let watcher = (!every.is_zero() && !who.is_ticket()).then(|| {
+        let token = token.filter(|_| !every.is_zero() && !who.is_ticket());
+        let watcher = token.map(|token| {
             let relay = self.clone();
             let token = token.to_owned();
             let who = who.clone();
@@ -960,17 +1025,145 @@ impl Relay {
 
     fn presence(&self, machine_id: String, online: bool) {
         let relay = self.clone();
+        let at = unix_ms();
         tokio::spawn(async move {
-            if let Err(e) = relay
+            match relay
                 .0
                 .cloud
-                .presence(&relay.0.cfg.relay_token, &machine_id, online)
+                .presence(&relay.0.cfg.relay_token, &machine_id, online, at, relay.me())
                 .await
             {
-                tracing::warn!(%machine_id, online, error = %e, "presence not reported");
+                Ok(Some(old)) if online => relay.release(&old, &machine_id).await,
+                Ok(_) => {}
+                Err(e) => {
+                    tracing::warn!(%machine_id, online, error = %e, "presence not reported");
+                }
             }
         });
     }
+
+    /// This replica's id and internal URL, when pooled.
+    fn me(&self) -> Option<(&str, &str)> {
+        let url = self.0.cfg.internal_url.as_deref()?;
+        Some((self.0.cfg.relay_id.as_deref().unwrap_or(url), url))
+    }
+
+    /// `<unix s>.<HMAC-SHA256 over parts>`, keyed by the peer secret.
+    fn peer_sign(&self, ts: i64, parts: &[&str]) -> String {
+        let secret = self
+            .0
+            .cfg
+            .peer_secret
+            .as_deref()
+            .unwrap_or(&self.0.cfg.relay_token);
+        let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, secret.as_bytes());
+        let message = format!("orrery-relay-peer:v1:{ts}:{}", parts.join("\n"));
+        let tag = ring::hmac::sign(&key, message.as_bytes());
+        format!(
+            "{ts}.{}",
+            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(tag.as_ref())
+        )
+    }
+
+    /// Whether another replica signed this request over `parts`, recently.
+    /// Never on a relay that is not pooled.
+    fn peer_signed(&self, headers: &HeaderMap, parts: &[&str]) -> bool {
+        let Some(given) = headers.get(PEER_HEADER).and_then(|v| v.to_str().ok()) else {
+            return false;
+        };
+        let Some(ts) = given.split_once('.').and_then(|(ts, _)| ts.parse::<i64>().ok()) else {
+            return false;
+        };
+        self.me().is_some()
+            && (unix_now() - ts).abs() <= PEER_SKEW_SECS
+            && same_secret(given, &self.peer_sign(ts, parts))
+    }
+
+    /// Where a client of `account` reaches `machine`: its node here, the
+    /// replica holding it, or nowhere.
+    async fn route(&self, machine: &str, account: &str) -> Route {
+        let here = self.0.nodes.lock().expect("nodes").get(machine).cloned();
+        if let Some(node) = here {
+            return if node.account_id == account {
+                Route::Here(node)
+            } else {
+                Route::Offline
+            };
+        }
+        let Some((_, me)) = self.me() else {
+            return Route::Offline;
+        };
+        match self.locate(machine).await {
+            Some(at) if at.online && at.account_id == account => match at.internal_url {
+                Some(url) if url != me => Route::Peer(url),
+                _ => Route::Offline,
+            },
+            _ => Route::Offline,
+        }
+    }
+
+    /// Which replica holds `machine`, cached for [`LOCATE_TTL`]. A failure
+    /// to ask is not cached.
+    async fn locate(&self, machine: &str) -> Option<Located> {
+        let key = machine.to_owned();
+        if let Some((at, until)) = self.0.located.lock().expect("located").get_mut(&key)
+            && Instant::now() < *until
+        {
+            return at.clone();
+        }
+        let at = match self.0.cloud.locate(&self.0.cfg.relay_token, machine).await {
+            Ok(at) => Some(at),
+            Err(CloudError::Api { status: 404, .. }) => None,
+            Err(e) => {
+                tracing::warn!(%machine, error = %e, "could not ask which relay holds a machine");
+                return None;
+            }
+        };
+        self.0
+            .located
+            .lock()
+            .expect("located")
+            .insert(key, (at.clone(), Instant::now() + LOCATE_TTL));
+        at
+    }
+
+    /// The node is here now: tell `peer`, which held it, to close its socket.
+    async fn release(&self, peer: &str, machine: &str) {
+        if self.me().is_some_and(|(_, me)| me == peer) {
+            return;
+        }
+        let sent = self
+            .0
+            .http
+            .post(format!("{}/internal/disconnect", peer.trim_end_matches('/')))
+            .header(PEER_HEADER, self.peer_sign(unix_now(), &["disconnect", machine]))
+            .json(&serde_json::json!({ "machine_id": machine }))
+            .send()
+            .await;
+        if let Err(e) = sent {
+            tracing::warn!(%machine, %peer, error = %e, "the replica that held a machine was not told");
+        }
+    }
+}
+
+/// Where a client goes ([`Relay::route`]).
+enum Route {
+    Here(Arc<NodeConn>),
+    /// The internal URL of the replica holding the machine.
+    Peer(String),
+    Offline,
+}
+
+fn unix_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+}
+
+fn offline(machine: &str) -> String {
+    format!(
+        "machine `{machine}` is offline (no node of yours is connected to this relay as it): start it there with `orrery node up`; `orrery machines` lists yours"
+    )
 }
 
 /// A running relay.
@@ -1314,7 +1507,7 @@ async fn node_socket(relay: Relay, socket: WebSocket, node: NodeIn) {
         stop: tokio::sync::Notify::new(),
         closing: Mutex::default(),
     });
-    let _registered = relay.register(&token, &who, &machine_id, &conn.kick);
+    let _registered = relay.register(Some(&token), &who, &machine_id, &conn.kick);
     drop(token);
     let replaced = relay
         .0
@@ -1451,6 +1644,22 @@ struct ClientQuery {
     token: Option<String>,
 }
 
+/// Take the token out of a client's `Hello` and stamp the account's `user`
+/// and `account` on it (harness decision 0058 §2). Whatever the client put
+/// in those two is replaced. `false` when the text can go as it came.
+fn stamp(hello: &mut serde_json::Value, who: &crate::cloud::Verified) -> bool {
+    let Some(o) = hello.as_object_mut() else {
+        return false;
+    };
+    o.remove("token");
+    o.remove("user");
+    o.insert("account".into(), serde_json::json!(who.account_id));
+    if let Some(user) = &who.user_id {
+        o.insert("user".into(), serde_json::json!(user));
+    }
+    true
+}
+
 /// A client that names its token on the upgrade (`Authorization: Bearer`, or
 /// `?token=`) is checked before the WebSocket opens: a refused token or an
 /// offline machine is an HTTP error with what to do, not an open socket
@@ -1487,21 +1696,8 @@ async fn precheck(
     if let Some(why) = who.bound_elsewhere(machine, session) {
         return Some(refuse(StatusCode::FORBIDDEN, why));
     }
-    let online = relay
-        .0
-        .nodes
-        .lock()
-        .expect("nodes")
-        .get(machine)
-        .is_some_and(|n| n.account_id == who.account_id);
-    (!online).then(|| {
-        refuse(
-            StatusCode::SERVICE_UNAVAILABLE,
-            format!(
-                "machine `{machine}` is offline (no node of yours is connected to this relay as it): start it there with `orrery node up`; `orrery machines` lists yours"
-            ),
-        )
-    })
+    let offline = matches!(relay.route(machine, &who.account_id).await, Route::Offline);
+    offline.then(|| refuse(StatusCode::SERVICE_UNAVAILABLE, self::offline(machine)))
 }
 
 async fn client_default(
@@ -1576,16 +1772,12 @@ async fn client_upgrade_to(
         })
 }
 
-async fn client_socket(
-    relay: Relay,
-    socket: WebSocket,
-    machine: String,
-    session: Option<String>,
-    token: Option<String>,
-) {
-    let (mut sink, mut stream) = socket.split();
-    let limits = relay.limits().clone();
-    let first = tokio::time::timeout(limits.hello_timeout, async {
+type ClientStream = futures_util::stream::SplitStream<WebSocket>;
+
+/// The first text a client sends, within `limits.hello_timeout`; `Err` when
+/// it timed out, `Ok(None)` when it went away first.
+async fn first_text(stream: &mut ClientStream, limits: &Limits) -> Result<Option<String>, ()> {
+    tokio::time::timeout(limits.hello_timeout, async {
         while let Some(Ok(message)) = stream.next().await {
             match message {
                 Message::Text(text) => return Some(text),
@@ -1596,11 +1788,23 @@ async fn client_socket(
         }
         None
     })
-    .await;
-    let hello_text = match first {
+    .await
+    .map_err(|_| ())
+}
+
+async fn client_socket(
+    relay: Relay,
+    socket: WebSocket,
+    machine: String,
+    session: Option<String>,
+    token: Option<String>,
+) {
+    let (mut sink, mut stream) = socket.split();
+    let limits = relay.limits().clone();
+    let hello_text = match first_text(&mut stream, &limits).await {
         Ok(Some(text)) => text,
         Ok(None) => return,
-        Err(_) => {
+        Err(()) => {
             let why = format!(
                 "no Hello within {} s (RELAY_HELLO_TIMEOUT_SECS): send it first (harness decision 0045)",
                 limits.hello_timeout.as_secs()
@@ -1655,34 +1859,76 @@ async fn client_socket(
     if let Some(why) = who.bound_elsewhere(&machine, session.as_deref()) {
         return say_no(&mut sink, why).await;
     }
-    let node = relay
-        .0
-        .nodes
-        .lock()
-        .expect("nodes")
-        .get(&machine)
-        .cloned()
-        .filter(|n| n.account_id == who.account_id);
-    let Some(node) = node else {
-        return say_no(&mut sink, format!(
-            "machine `{machine}` is offline (no node of yours is connected to this relay as it): start it there with `orrery node up`; `orrery machines` lists yours"
-        ))
-        .await;
-    };
-    // The one thing the relay changes: a control plane credential does not
-    // travel to the machine (module docs).
-    let body = match hello.as_object_mut().and_then(|o| o.remove("token")) {
-        Some(_) => serde_json::to_string(&hello).unwrap_or(hello_text),
-        None => hello_text,
+    // What the relay changes: a control plane credential does not travel to
+    // the machine (module docs), and who sent it does (harness decision 0058
+    // §2), in place of anything the client said about itself.
+    let body = if stamp(&mut hello, &who) {
+        serde_json::to_string(&hello).unwrap_or(hello_text)
+    } else {
+        hello_text
     };
 
-    let ch = relay.next();
-    let (to_client, mut from_node) = mpsc::channel::<Option<String>>(CLIENT_BACKLOG);
-    let full = {
-        let mut clients = node.clients.lock().expect("clients");
-        let key = session.clone().unwrap_or_default();
-        let full = relay.full(&clients, &machine, &key);
-        if full.is_none() {
+    let kick = Arc::new(Kick::new());
+    match relay.route(&machine, &who.account_id).await {
+        Route::Here(node) => {
+            let (ch, from) = match relay.attach(&node, &machine, session, body) {
+                Ok(attached) => attached,
+                Err(why) => return say_no(&mut sink, why).await,
+            };
+            if who.is_ticket() {
+                relay.spend(&token);
+            }
+            let _registered = relay.register(Some(&token), &who, &machine, &kick);
+            drop(token);
+            carry_here(&relay, (sink, stream), &kick, &machine, &node, ch, from).await;
+        }
+        Route::Peer(url) => {
+            let peer = to_peer(
+                &relay,
+                &url,
+                (&machine, session.as_deref()),
+                &who.account_id,
+                body,
+                Arc::clone(&kick),
+            )
+            .await;
+            let (up, from) = match peer {
+                Ok(peer) => peer,
+                Err(e) => {
+                    tracing::warn!(%machine, %url, error = %e, "the replica holding a machine did not take a client");
+                    relay.0.located.lock().expect("located").remove(&machine);
+                    return say_no(&mut sink, offline(&machine)).await;
+                }
+            };
+            if who.is_ticket() {
+                relay.spend(&token);
+            }
+            let _registered = relay.register(Some(&token), &who, &machine, &kick);
+            drop(token);
+            let send = |text| up.try_send(text).is_ok();
+            carry(&relay, (sink, stream), &kick, &machine, from, send, || {}).await;
+        }
+        Route::Offline => say_no(&mut sink, offline(&machine)).await,
+    }
+}
+
+impl Relay {
+    /// Join a client to `node`: its channel and what the node sends it, or why not.
+    fn attach(
+        &self,
+        node: &NodeConn,
+        machine: &str,
+        session: Option<String>,
+        hello: String,
+    ) -> Result<(u64, mpsc::Receiver<Option<String>>), String> {
+        let ch = self.next();
+        let (to_client, from_node) = mpsc::channel::<Option<String>>(CLIENT_BACKLOG);
+        {
+            let mut clients = node.clients.lock().expect("clients");
+            let key = session.clone().unwrap_or_default();
+            if let Some(why) = self.full(&clients, machine, &key) {
+                return Err(why);
+            }
             clients.insert(
                 ch,
                 Attached {
@@ -1691,26 +1937,47 @@ async fn client_socket(
                 },
             );
         }
-        full
-    };
-    if let Some(why) = full {
-        return say_no(&mut sink, why).await;
+        if !node.send(&ToNode::Open { ch, session }) || !node.send(&ToNode::Data { ch, body: hello }) {
+            node.clients.lock().expect("clients").remove(&ch);
+            return Err(format!(
+                "machine `{machine}` went offline as you connected; try again"
+            ));
+        }
+        Ok((ch, from_node))
     }
-    if !node.send(&ToNode::Open { ch, session }) || !node.send(&ToNode::Data { ch, body }) {
-        node.clients.lock().expect("clients").remove(&ch);
-        return say_no(
-            &mut sink,
-            format!("machine `{machine}` went offline as you connected; try again"),
-        )
-        .await;
-    }
-    if who.is_ticket() {
-        relay.spend(&token);
-    }
-    let kick = Arc::new(Kick::new());
-    let _registered = relay.register(&token, &who, &machine, &kick);
-    drop(token);
+}
 
+/// [`carry`] to a node connected here, on channel `ch`.
+async fn carry_here(
+    relay: &Relay,
+    client: (ClientSink, ClientStream),
+    kick: &Kick,
+    machine: &str,
+    node: &NodeConn,
+    ch: u64,
+    from: mpsc::Receiver<Option<String>>,
+) {
+    let send = |body| node.send(&ToNode::Data { ch, body });
+    let done = || {
+        node.clients.lock().expect("clients").remove(&ch);
+        let _ = node.send(&ToNode::Close { ch });
+    };
+    carry(relay, client, kick, machine, from, send, done).await;
+}
+
+/// Carry an admitted client's messages to `send`, and what `from` brings
+/// back to it, until either side ends or `kick` fires; `done` runs before
+/// the client is told.
+async fn carry(
+    relay: &Relay,
+    (mut sink, mut stream): (ClientSink, ClientStream),
+    kick: &Kick,
+    machine: &str,
+    mut from: mpsc::Receiver<Option<String>>,
+    send: impl Fn(String) -> bool,
+    done: impl FnOnce(),
+) {
+    let limits = relay.limits().clone();
     let mut bucket = Bucket::new(limits.client_rate);
     let mut ping = tokio::time::interval(relay.0.cfg.ping);
     ping.tick().await;
@@ -1739,16 +2006,20 @@ async fn client_socket(
                         ended = Some(rate_close(limits.client_rate, "client", "RELAY_MAX_CLIENT_RATE"));
                         break;
                     }
-                    if !node.send(&ToNode::Data { ch, body: text }) {
+                    if !send(text) {
                         ended = Some(close(1013, format!("machine `{machine}` is not keeping up, or went away; attach again")));
                         break;
                     }
                 }
             },
-            message = from_node.recv() => match message {
+            message = from.recv() => match message {
                 Some(Some(text)) => if sink.send(Message::Text(text)).await.is_err() { break },
-                // The node closed this channel, or went away.
-                Some(None) | None => break,
+                // The node closed this channel, or went away (with the
+                // reason a replica carrying it gave, if it gave one).
+                Some(None) | None => {
+                    ended = kick.frame();
+                    break;
+                }
             },
             frame = kick.fired() => {
                 ended = Some(frame);
@@ -1763,8 +2034,7 @@ async fn client_socket(
             },
         }
     }
-    node.clients.lock().expect("clients").remove(&ch);
-    let _ = node.send(&ToNode::Close { ch });
+    done();
     let reason = ended.is_some();
     let _ = sink.send(Message::Close(ended)).await;
     if reason {
@@ -1772,10 +2042,184 @@ async fn client_socket(
     }
 }
 
+/// Open a client's way to the replica holding its machine (module docs,
+/// "Pooled relays"): the stamped `hello` goes first, then each message both
+/// ways. The replica's close frame fires `kick`, so the client gets its reason.
+async fn to_peer(
+    relay: &Relay,
+    url: &str,
+    (machine, session): (&str, Option<&str>),
+    account: &str,
+    hello: String,
+    kick: Arc<Kick>,
+) -> Result<(mpsc::Sender<String>, mpsc::Receiver<Option<String>>), String> {
+    use tokio_tungstenite::tungstenite::Message as Peer;
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
+    use tokio_tungstenite::tungstenite::protocol::WebSocketConfig;
+    // shortcut: ids go into the path as they are (uuids); percent-encode if ids ever carry `/` or `?`.
+    let path = match session {
+        Some(s) => format!("/internal/client/{machine}/{s}"),
+        None => format!("/internal/client/{machine}"),
+    };
+    let mut req = format!("{}{path}", crate::cloud::ws_url(url))
+        .into_client_request()
+        .map_err(|e| e.to_string())?;
+    let signed = relay.peer_sign(unix_now(), &["client", machine, session.unwrap_or(""), account]);
+    let headers = req.headers_mut();
+    headers.insert(PEER_HEADER, signed.parse().map_err(|_| "unsigned")?);
+    headers.insert(ACCOUNT_HEADER, account.parse().map_err(|_| "bad account id")?);
+    let max = hard_cap(relay.limits());
+    let cfg = WebSocketConfig {
+        max_message_size: Some(max),
+        max_frame_size: Some(max),
+        ..WebSocketConfig::default()
+    };
+    let dial = tokio_tungstenite::connect_async_with_config(req, Some(cfg), false);
+    let (socket, _) = tokio::time::timeout(relay.limits().hello_timeout, dial)
+        .await
+        .map_err(|_| "timed out".to_owned())?
+        .map_err(|e| e.to_string())?;
+    let (mut up, mut down) = socket.split();
+    up.send(Peer::Text(hello)).await.map_err(|e| e.to_string())?;
+    let (to_peer, mut outgoing) = mpsc::channel::<String>(NODE_BACKLOG);
+    let (to_client, from_peer) = mpsc::channel::<Option<String>>(CLIENT_BACKLOG);
+    tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                text = outgoing.recv() => match text {
+                    Some(text) => if up.send(Peer::Text(text)).await.is_err() { break },
+                    None => {
+                        let _ = up.send(Peer::Close(None)).await;
+                        break;
+                    }
+                },
+                message = down.next() => match message {
+                    // Too far behind: dropped, as a client of this replica is.
+                    Some(Ok(Peer::Text(text))) => if to_client.try_send(Some(text)).is_err() { break },
+                    Some(Ok(Peer::Close(frame))) => {
+                        if let Some(f) = frame {
+                            kick.fire(close(u16::from(f.code), f.reason.into_owned()));
+                        }
+                        break;
+                    }
+                    Some(Ok(_)) => {}
+                    _ => break,
+                },
+            }
+        }
+    });
+    Ok((to_peer, from_peer))
+}
+
+/// `GET /internal/client/<machine>`: [`internal_to`].
+async fn internal_default(
+    State(relay): State<Relay>,
+    Path(machine): Path<String>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    internal_to(relay, machine, None, &headers, ws)
+}
+
+/// `GET /internal/client/<machine>/<session>`: [`internal_to`].
+async fn internal_client(
+    State(relay): State<Relay>,
+    Path((machine, session)): Path<(String, String)>,
+    headers: HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let session = Some(session).filter(|s| !s.trim().is_empty());
+    internal_to(relay, machine, session, &headers, ws)
+}
+
+/// A client another replica admitted (its token checked, its `Hello`
+/// stamped), to a node connected here. Signed by that replica over the
+/// machine, the session and the account; not counted by address, not
+/// re-checked here (the replica it came through does both).
+fn internal_to(
+    relay: Relay,
+    machine: String,
+    session: Option<String>,
+    headers: &HeaderMap,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let account = headers
+        .get(ACCOUNT_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let parts = ["client", &machine, session.as_deref().unwrap_or(""), &account];
+    if account.is_empty() || !relay.peer_signed(headers, &parts) {
+        return refuse(
+            StatusCode::UNAUTHORIZED,
+            "`/internal` is for the relay's other replicas, signed with RELAY_PEER_SECRET",
+        );
+    }
+    let node = relay
+        .0
+        .nodes
+        .lock()
+        .expect("nodes")
+        .get(&machine)
+        .cloned()
+        .filter(|n| n.account_id == account);
+    let Some(node) = node else {
+        return refuse(StatusCode::SERVICE_UNAVAILABLE, offline(&machine));
+    };
+    let max = hard_cap(relay.limits());
+    ws.max_message_size(max)
+        .max_frame_size(max)
+        .on_upgrade(move |socket| async move {
+            let (mut sink, mut stream) = socket.split();
+            let Ok(Some(hello)) = first_text(&mut stream, relay.limits()).await else {
+                let _ = sink.send(Message::Close(None)).await;
+                return;
+            };
+            let (ch, from) = match relay.attach(&node, &machine, session, hello) {
+                Ok(attached) => attached,
+                Err(why) => return say_no(&mut sink, why).await,
+            };
+            let who = Verified {
+                account_id: account,
+                user_id: None,
+                scope: "peer".into(),
+                machine_id: None,
+                public_key: None,
+                session_id: None,
+                expires_at: None,
+            };
+            let kick = Arc::new(Kick::new());
+            let _registered = relay.register(None, &who, &machine, &kick);
+            carry_here(&relay, (sink, stream), &kick, &machine, &node, ch, from).await;
+        })
+}
+
+#[derive(Debug, Deserialize)]
+struct Release {
+    machine_id: String,
+}
+
+/// `POST /internal/disconnect`: the node of `machine_id` is on another
+/// replica now; close the socket this one may still think open.
+async fn internal_disconnect(
+    State(relay): State<Relay>,
+    headers: HeaderMap,
+    body: axum::Json<Release>,
+) -> Response {
+    if !relay.peer_signed(&headers, &["disconnect", &body.machine_id]) {
+        return refuse(
+            StatusCode::UNAUTHORIZED,
+            "`/internal` is for the relay's other replicas, signed with RELAY_PEER_SECRET",
+        );
+    }
+    let closed = relay.disconnect(&body.machine_id);
+    axum::Json(serde_json::json!({ "closed": closed })).into_response()
+}
+
 /// After a close with a reason, read until the peer closes too (at most a
 /// second): dropping a socket with bytes unread resets it, and the peer would
 /// see the reset instead of the reason.
-async fn linger(stream: &mut futures_util::stream::SplitStream<WebSocket>) {
+async fn linger(stream: &mut ClientStream) {
     let _ = tokio::time::timeout(Duration::from_secs(1), async {
         while let Some(Ok(message)) = stream.next().await {
             if matches!(message, Message::Close(_)) {
@@ -1905,6 +2349,32 @@ mod tests {
     }
 
     #[test]
+    fn a_forwarded_hello_carries_who_sent_it_and_no_token() {
+        let who = Verified {
+            account_id: "acct-1".into(),
+            scope: "client".into(),
+            machine_id: None,
+            public_key: None,
+            session_id: None,
+            expires_at: None,
+            user_id: Some("user-7".into()),
+        };
+        let mut hello = serde_json::json!({
+            "format": "json", "protocol": "x", "token": "secret",
+            "user": "forged", "account": "forged", "client": "web",
+        });
+        assert!(stamp(&mut hello, &who));
+        assert!(hello.get("token").is_none());
+        assert_eq!(hello["user"], "user-7");
+        assert_eq!(hello["account"], "acct-1");
+        assert_eq!(hello["client"], "web");
+        let unnamed = Verified { user_id: None, ..who };
+        let mut hello = serde_json::json!({ "user": "forged" });
+        stamp(&mut hello, &unnamed);
+        assert!(hello.get("user").is_none(), "a client never names its own user");
+    }
+
+    #[test]
     fn a_cached_answer_ends_with_its_token() {
         let soon = Verified {
             account_id: "a".into(),
@@ -1913,6 +2383,7 @@ mod tests {
             public_key: None,
             session_id: None,
             expires_at: Some(unix_now() + 5),
+            user_id: None,
         };
         let left = cache_for(&Checked::Ok(soon.clone()));
         assert!(left <= Duration::from_secs(5), "{left:?}");

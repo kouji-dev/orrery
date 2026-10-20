@@ -208,3 +208,83 @@ fn a_flag_beats_the_profile_but_not_the_managed_layer() {
         "a managed never is a ceiling a flag cannot lift"
     );
 }
+
+// ------------------------------------------------ decision 0060: env, default
+
+#[test]
+fn a_profile_env_reads_references_and_user_literals_and_the_process_wins() {
+    let fx = Fixture::new();
+    fx.write(
+        "home/.orrery/config.toml",
+        "[profile.work]\nenv = { GITHUB_TOKEN = \"$GH\", REGION = \"eu\", HOME_SET = \"x\" }\n",
+    );
+    let cfg = resolve(&StartupCtx::new(fx.paths()).with_profile("work")).expect("resolve");
+    assert_eq!(cfg.profile.env.get("GITHUB_TOKEN").map(String::as_str), Some("$GH"));
+    let vars = cfg.profile.env_vars(|name| match name {
+        "GH" => Some("gh-secret".to_owned()),
+        "HOME_SET" => Some("from-process".to_owned()),
+        _ => None,
+    });
+    assert!(vars.contains(&("GITHUB_TOKEN".to_owned(), "gh-secret".to_owned())));
+    assert!(vars.contains(&("REGION".to_owned(), "eu".to_owned())), "a user literal");
+    assert!(!vars.iter().any(|(k, _)| k == "HOME_SET"), "the process wins: {vars:?}");
+}
+
+#[test]
+fn a_literal_env_value_outside_the_user_layer_names_its_file_and_line() {
+    let fx = Fixture::new();
+    let managed = fx.write("managed.toml", "[profile.work.env]\nTOKEN = \"sk-literal\"\n");
+    let paths = fx.paths().with_managed(&managed);
+    let err = resolve(&StartupCtx::new(paths.clone())).expect_err("refused");
+    let text = err.to_string();
+    assert!(text.contains("profile.work.env.TOKEN"), "{text}");
+    assert!(text.contains("managed.toml"), "names the file: {text}");
+    assert!(text.contains("$VAR"), "says what to write: {text}");
+    // A reference there is fine.
+    std::fs::write(&managed, "[profile.work.env]\nTOKEN = \"$TOKEN\"\n").unwrap();
+    resolve(&StartupCtx::new(paths)).expect("a reference loads");
+}
+
+#[test]
+fn no_profile_is_default_and_profile_default_gives_it_content() {
+    let fx = Fixture::new();
+    fx.write("home/.orrery/config.toml", "[profile.ci]\nmodel = \"m\"\n");
+    let cfg = resolve(&StartupCtx::new(fx.paths())).expect("resolve");
+    assert_eq!(cfg.profile.name, "default");
+    assert_eq!(cfg.profile.model, None, "default is empty");
+    assert_eq!(orrery_config::profile::names(&cfg.values), vec!["default", "ci"]);
+    // `--profile default` is the same run, defined or not.
+    resolve(&StartupCtx::new(fx.paths()).with_profile("default")).expect("default always exists");
+
+    fx.write(
+        "home/.orrery/config.toml",
+        "[profile.default]\nmodel = \"mine\"\nextensions = [\"mcp.jira\"]\n",
+    );
+    let cfg = resolve(&StartupCtx::new(fx.paths())).expect("resolve");
+    assert_eq!(cfg.profile.model.as_deref(), Some("mine"));
+    assert!(cfg.profile.admits_mcp("jira"));
+    assert!(!cfg.profile.admits_mcp("other"), "naming one mcp.* runs only those");
+}
+
+#[test]
+fn profiles_default_picks_the_profile_and_profile_still_wins() {
+    let fx = Fixture::new();
+    fx.write(
+        "home/.orrery/config.toml",
+        "[profiles]\ndefault = \"ci\"\n\n[profile.ci]\nmodel = \"m\"\n",
+    );
+    let cfg = resolve(&StartupCtx::new(fx.paths())).expect("resolve");
+    assert_eq!(cfg.profile.name, "ci", "decision 0061: the key picks it");
+    assert_eq!(cfg.profile.model.as_deref(), Some("m"));
+    assert_eq!(
+        orrery_config::profile::names(&cfg.values),
+        vec!["default", "ci"],
+        "`[profiles]` is not a profile"
+    );
+    let cfg = resolve(&StartupCtx::new(fx.paths()).with_profile("default")).expect("resolve");
+    assert_eq!(cfg.profile.name, "default", "--profile wins over the key");
+
+    fx.write("home/.orrery/config.toml", "[profiles]\ndefault = \"gone\"\n");
+    let err = resolve(&StartupCtx::new(fx.paths())).expect_err("a missing name fails");
+    assert!(err.to_string().contains("gone"), "{err}");
+}

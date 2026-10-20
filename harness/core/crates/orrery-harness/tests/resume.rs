@@ -158,13 +158,18 @@ fn a_continued_run_respawns_nothing_and_names_what_was_interrupted() {
     assert_eq!(again.session(), session);
     let store = again.store().clone();
     let stop = again
-        .block_on(again.run(UserInput::text("Continue where you left off."), CancellationToken::new()))
+        .block_on(again.run(
+            UserInput::text("Continue where you left off."),
+            CancellationToken::new(),
+        ))
         .unwrap();
     assert!(matches!(stop, RunStop::Completed { .. }), "{stop:?}");
 
     let child = again.block_on(store.turns(sub1)).unwrap();
     assert!(
-        !child.iter().any(|r| matches!(&r.kind, TurnKind::User { input } if input.text.contains(CONTINUE_NOTE))),
+        !child.iter().any(
+            |r| matches!(&r.kind, TurnKind::User { input } if input.text.contains(CONTINUE_NOTE))
+        ),
         "nobody asked for it back: it is not re-run"
     );
     let sub1_now = again.agents().get("sub-1").map(|a| a.status);
@@ -173,7 +178,14 @@ fn a_continued_run_respawns_nothing_and_names_what_was_interrupted() {
         "restored as a record, stopped: {sub1_now:?}"
     );
     let text = again
-        .block_on(store.materialise(main, TokenBudget { max: 1_000_000, reserve: 0 }, &CharsOverFour))
+        .block_on(store.materialise(
+            main,
+            TokenBudget {
+                max: 1_000_000,
+                reserve: 0,
+            },
+            &CharsOverFour,
+        ))
         .unwrap()
         .messages
         .iter()
@@ -184,7 +196,10 @@ fn a_continued_run_respawns_nothing_and_names_what_was_interrupted() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(text.contains("sub-1 (created by main)"), "the creator is told: {text}");
+    assert!(
+        text.contains("sub-1 (created by main)"),
+        "the creator is told: {text}"
+    );
     assert!(text.contains("delegate again"), "{text}");
     assert!(!text.contains("[sub-1 finished"), "it did not run: {text}");
 }
@@ -217,7 +232,9 @@ fn a_run_cut_off_mid_way_continues_whole_when_its_extension_asks() {
     let store = again.store().clone();
     let rows = again.block_on(store.turns(main)).unwrap();
     let closed = rows.iter().find_map(|r| match &r.kind {
-        TurnKind::ToolResult { call: c, outcome, .. } if *c == call => Some(outcome.clone()),
+        TurnKind::ToolResult {
+            call: c, outcome, ..
+        } if *c == call => Some(outcome.clone()),
         _ => None,
     });
     match closed {
@@ -238,7 +255,9 @@ fn a_run_cut_off_mid_way_continues_whole_when_its_extension_asks() {
 
     let child = again.block_on(store.turns(sub1)).unwrap();
     assert!(
-        child.iter().any(|r| matches!(&r.kind, TurnKind::User { input } if input.text.contains(CONTINUE_NOTE))),
+        child.iter().any(
+            |r| matches!(&r.kind, TurnKind::User { input } if input.text.contains(CONTINUE_NOTE))
+        ),
         "the working agent was told it was resumed"
     );
     let text = again
@@ -261,16 +280,28 @@ fn a_run_cut_off_mid_way_continues_whole_when_its_extension_asks() {
         .collect::<Vec<_>>()
         .join("\n");
     assert!(text.contains("[sub-1 finished"), "it reported back: {text}");
-    assert!(text.contains("then update the CHANGELOG"), "waiting input was delivered: {text}");
+    assert!(
+        text.contains("then update the CHANGELOG"),
+        "waiting input was delivered: {text}"
+    );
 
     let agents = again.agents().list();
     let sub2 = agents.iter().find(|a| a.id == "sub-2");
-    assert!(sub2.is_none() || !again.agents().is_busy("sub-2"), "an idle agent stays idle");
+    assert!(
+        sub2.is_none() || !again.agents().is_busy("sub-2"),
+        "an idle agent stays idle"
+    );
 
     // The continued run left its own record.
     let log = again.block_on(store.entries(session, None)).unwrap();
-    assert!(log.iter().any(|e| matches!(&e.kind, EntryKind::SessionStart { resumed: true, .. })));
-    assert!(log.iter().any(|e| matches!(&e.kind, EntryKind::RunStop { stop, .. } if stop == "completed")));
+    assert!(
+        log.iter()
+            .any(|e| matches!(&e.kind, EntryKind::SessionStart { resumed: true, .. }))
+    );
+    assert!(
+        log.iter()
+            .any(|e| matches!(&e.kind, EntryKind::RunStop { stop, .. } if stop == "completed"))
+    );
 }
 
 #[test]
@@ -286,7 +317,10 @@ fn a_session_open_in_a_live_process_is_refused_by_name() {
             .spawn()
             .unwrap()
     } else {
-        std::process::Command::new("sleep").arg("30").spawn().unwrap()
+        std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap()
     };
     first.block_on(store.release(session)).unwrap();
     first
@@ -300,8 +334,11 @@ fn a_session_open_in_a_live_process_is_refused_by_name() {
         ))
         .unwrap();
     drop(first);
-    let err = Harness::build(config(dir.path(), SessionChoice::Resume(session.to_string()[..8].to_owned())))
-        .expect_err("refused while another process has it");
+    let err = Harness::build(config(
+        dir.path(),
+        SessionChoice::Resume(session.to_string()[..8].to_owned()),
+    ))
+    .expect_err("refused while another process has it");
     let text = err.to_string();
     assert!(text.contains(&format!("pid {}", child.id())), "{text}");
     child.kill().unwrap();
@@ -321,7 +358,10 @@ fn a_restored_agent_gets_its_system_prompt_back() {
         .block_on(orrery_harness::resume::plan(&store, session, main))
         .expect("a plan");
     let sub1 = plan.agents.iter().find(|a| a.id == "sub-1").expect("sub-1");
-    assert_eq!(sub1.system_prompt.as_deref(), Some("You are a code reviewer."));
+    assert_eq!(
+        sub1.system_prompt.as_deref(),
+        Some("You are a code reviewer.")
+    );
     assert_eq!(sub1.model.as_deref(), Some("small"));
     let sub2 = plan.agents.iter().find(|a| a.id == "sub-2").expect("sub-2");
     assert_eq!(sub2.system_prompt, None);
@@ -340,7 +380,10 @@ fn a_restored_agent_gets_its_brief_back() {
         .block_on(orrery_harness::resume::plan(&store, session, main))
         .expect("a plan");
     let sub1 = plan.agents.iter().find(|a| a.id == "sub-1").expect("sub-1");
-    assert_eq!(sub1.brief.as_deref(), Some("Review src/lib.rs only; report findings."));
+    assert_eq!(
+        sub1.brief.as_deref(),
+        Some("Review src/lib.rs only; report findings.")
+    );
     let sub2 = plan.agents.iter().find(|a| a.id == "sub-2").expect("sub-2");
     assert_eq!(sub2.brief, None);
 }
@@ -356,7 +399,10 @@ fn busy(dir: &Path, session: SessionChoice) -> std::sync::Arc<Harness> {
 }
 
 /// The main run, going in the background, with one agent working in it.
-fn working(h: &std::sync::Arc<Harness>, cancel: &CancellationToken) -> tokio::task::JoinHandle<RunStop> {
+fn working(
+    h: &std::sync::Arc<Harness>,
+    cancel: &CancellationToken,
+) -> tokio::task::JoinHandle<RunStop> {
     let run = {
         let (cancel, harness) = (cancel.clone(), std::sync::Arc::clone(h));
         h.handle().spawn(async move {
@@ -366,7 +412,8 @@ fn working(h: &std::sync::Arc<Harness>, cancel: &CancellationToken) -> tokio::ta
                 .expect("the run ends on a stop")
         })
     };
-    let ctx = orrery_ext_api::offer::ExtCtx::new(h.offers().clone(), "keeper", serde_json::json!({}));
+    let ctx =
+        orrery_ext_api::offer::ExtCtx::new(h.offers().clone(), "keeper", serde_json::json!({}));
     h.block_on(async {
         for _ in 0..300 {
             if !h.agents().list().is_empty() {
@@ -419,12 +466,23 @@ fn a_closed_run_is_continued_with_its_agents_as_they_were() {
 
     let again = busy(dir.path(), SessionChoice::Continue);
     assert_eq!(again.session(), session);
-    assert_eq!(again.interrupted().as_deref(), Some("split the work"), "cut off, so continued");
+    assert_eq!(
+        again.interrupted().as_deref(),
+        Some("split the work"),
+        "cut off, so continued"
+    );
     let plan = again
-        .block_on(orrery_harness::resume::plan(again.store(), session, again.branch()))
+        .block_on(orrery_harness::resume::plan(
+            again.store(),
+            session,
+            again.branch(),
+        ))
         .unwrap();
     let agent = plan.agents.first().expect("the agent is in the plan");
-    assert_eq!(agent.status, "busy", "as it was when the person left: {agent:?}");
+    assert_eq!(
+        agent.status, "busy",
+        "as it was when the person left: {agent:?}"
+    );
     assert!(
         !plan.main_pending.iter().any(|p| p.contains("finished")),
         "its report of being stopped by the close is not input: {:?}",
@@ -450,7 +508,11 @@ fn a_cancelled_run_is_not_continued() {
 
     let again = busy(dir.path(), SessionChoice::Continue);
     assert!(again.resumed());
-    assert_eq!(again.interrupted(), None, "a stop somebody chose stays stopped");
+    assert_eq!(
+        again.interrupted(),
+        None,
+        "a stop somebody chose stays stopped"
+    );
 }
 
 /// An attached task a person started (`/code-reviewer …`) opens a run of
@@ -487,7 +549,9 @@ fn an_attached_tasks_run_is_recorded_and_a_quit_continues_it() {
     });
     assert!(first.close(), "the attached task's run was going");
     first.block_on(first.recorder().flush());
-    let log = first.block_on(first.store().entries(session, None)).unwrap();
+    let log = first
+        .block_on(first.store().entries(session, None))
+        .unwrap();
     assert!(
         log.iter().any(|e| matches!(&e.kind, EntryKind::RunStart { run, input }
             if run.starts_with(orrery_harness::resume::ATTACHED_RUN) && input == "review the diff")),
@@ -500,7 +564,11 @@ fn an_attached_tasks_run_is_recorded_and_a_quit_continues_it() {
     assert_eq!(again.session(), session, "continue picked it");
     assert_eq!(again.interrupted().as_deref(), Some("review the diff"));
     let plan = again
-        .block_on(orrery_harness::resume::plan(again.store(), session, again.branch()))
+        .block_on(orrery_harness::resume::plan(
+            again.store(),
+            session,
+            again.branch(),
+        ))
         .unwrap();
     assert!(plan.agents.iter().any(|a| a.id == id), "{:?}", plan.agents);
 }
@@ -540,10 +608,17 @@ fn continue_skips_an_empty_session_and_resume_still_opens_it() {
     let empty_id = empty.session();
     drop(empty);
     let again = Harness::build(config(dir.path(), SessionChoice::Continue)).expect("resumes");
-    assert_eq!(again.session(), session, "the one with turns, not the newest");
+    assert_eq!(
+        again.session(),
+        session,
+        "the one with turns, not the newest"
+    );
     drop(again);
-    let named = Harness::build(config(dir.path(), SessionChoice::Resume(empty_id.to_string())))
-        .expect("opens by name");
+    let named = Harness::build(config(
+        dir.path(),
+        SessionChoice::Resume(empty_id.to_string()),
+    ))
+    .expect("opens by name");
     assert_eq!(named.session(), empty_id);
 }
 
@@ -573,7 +648,11 @@ fn continue_picks_a_session_whose_run_started_before_any_turn() {
     let again = Harness::build(config(dir.path(), SessionChoice::Continue)).expect("resumes");
     assert_ne!(again.session(), older, "not the older session with turns");
     assert_eq!(again.session(), started_id, "the one whose run started");
-    assert_eq!(again.interrupted().as_deref(), Some("/code-reviewer check it"), "and its run is continued");
+    assert_eq!(
+        again.interrupted().as_deref(),
+        Some("/code-reviewer check it"),
+        "and its run is continued"
+    );
 }
 
 // ── Decision 0032 with 0028: agents that outlive main's run ────────────────
@@ -617,7 +696,10 @@ impl orrery_provider::Provider for Outlive {
         &self,
         req: orrery_provider::ModelRequest,
         cancel: CancellationToken,
-    ) -> futures_util::stream::BoxStream<'static, Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>> {
+    ) -> futures_util::stream::BoxStream<
+        'static,
+        Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>,
+    > {
         use futures_util::StreamExt as _;
         let seen: String = req
             .messages
@@ -638,7 +720,10 @@ impl orrery_provider::Provider for Outlive {
         if seen.contains("[sub-1 finished") {
             return self.read.stream(req, cancel);
         }
-        let (gate, inner) = (std::sync::Arc::clone(&self.main_gate), self.main.stream(req, cancel));
+        let (gate, inner) = (
+            std::sync::Arc::clone(&self.main_gate),
+            self.main.stream(req, cancel),
+        );
         futures_util::stream::once(async move {
             let _ = gate.acquire().await;
             inner
@@ -660,7 +745,10 @@ fn outlive(
     dir: &Path,
     session: SessionChoice,
     child_hangs: bool,
-) -> (std::sync::Arc<Harness>, std::sync::Arc<tokio::sync::Semaphore>) {
+) -> (
+    std::sync::Arc<Harness>,
+    std::sync::Arc<tokio::sync::Semaphore>,
+) {
     let gate = std::sync::Arc::new(tokio::sync::Semaphore::new(0));
     let provider = std::sync::Arc::new(Outlive {
         child_hangs,
@@ -672,7 +760,10 @@ fn outlive(
     let mut config = ResolvedConfig::fixture(dir, Vec::<PathBuf>::new());
     config.provider = orrery_harness::ProviderChoice::Custom(provider);
     config.session = session;
-    (std::sync::Arc::new(Harness::build(config).expect("builds")), gate)
+    (
+        std::sync::Arc::new(Harness::build(config).expect("builds")),
+        gate,
+    )
 }
 
 /// Main's run ended while its sub-agent worked on (decision 0032), then the
@@ -691,7 +782,8 @@ fn left_working(dir: &Path) -> std::sync::Arc<Harness> {
                 .expect("a stop")
         })
     };
-    let ctx = orrery_ext_api::offer::ExtCtx::new(first.offers().clone(), "keeper", serde_json::json!({}));
+    let ctx =
+        orrery_ext_api::offer::ExtCtx::new(first.offers().clone(), "keeper", serde_json::json!({}));
     first.block_on(async {
         for _ in 0..300 {
             if !first.agents().list().is_empty() {
@@ -714,8 +806,15 @@ fn left_working(dir: &Path) -> std::sync::Arc<Harness> {
     });
     gate.add_permits(8);
     let stop = first.block_on(run).unwrap();
-    assert!(matches!(stop, RunStop::Completed { .. }), "main's run ended: {stop:?}");
-    assert!(first.agents().is_busy("sub-1"), "and its agent works on: {:?}", first.agents().list());
+    assert!(
+        matches!(stop, RunStop::Completed { .. }),
+        "main's run ended: {stop:?}"
+    );
+    assert!(
+        first.agents().is_busy("sub-1"),
+        "and its agent works on: {:?}",
+        first.agents().list()
+    );
     first
 }
 
@@ -726,7 +825,11 @@ fn agents_that_outlived_mains_run_are_continued_and_report_to_main() {
     let session = first.session();
     assert!(first.close(), "a tree was going");
     first.block_on(first.recorder().flush());
-    assert_eq!(stops(&first), ["completed", "closed"], "main's end, then the tree's");
+    assert_eq!(
+        stops(&first),
+        ["completed", "closed"],
+        "main's end, then the tree's"
+    );
     drop(first);
 
     let (again, gate) = outlive(dir.path(), SessionChoice::Continue, false);
@@ -736,17 +839,28 @@ fn agents_that_outlived_mains_run_are_continued_and_report_to_main() {
         .unwrap()
         .keep();
     assert_eq!(again.session(), session);
-    assert_eq!(again.interrupted(), None, "main had finished: it is not re-run");
+    assert_eq!(
+        again.interrupted(),
+        None,
+        "main had finished: it is not re-run"
+    );
     let (wakes_tx, mut wakes) = tokio::sync::mpsc::unbounded_channel();
     again
         .agents()
-        .set_main_waker(std::sync::Arc::new(move |w: &orrery_agents::Wake| wakes_tx.send(w.clone()).is_ok()));
-    assert!(again.block_on(again.continue_agents(|_| false)), "its agents are put back");
+        .set_main_waker(std::sync::Arc::new(move |w: &orrery_agents::Wake| {
+            wakes_tx.send(w.clone()).is_ok()
+        }));
+    assert!(
+        again.block_on(again.continue_agents(|_| false)),
+        "its agents are put back"
+    );
     assert!(!again.block_on(again.continue_agents(|_| false)), "once");
 
     // The report reaches idle main: the host starts main's next run with it.
     let wake = again
-        .block_on(async { tokio::time::timeout(std::time::Duration::from_secs(20), wakes.recv()).await })
+        .block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(20), wakes.recv()).await
+        })
         .expect("the agent reported")
         .expect("a wake");
     assert_eq!(wake.from, "sub-1");
@@ -770,7 +884,9 @@ fn agents_that_outlived_mains_run_are_continued_and_report_to_main() {
         .expect("sub-1 was recorded");
     let child = again.block_on(store.turns(branch)).unwrap();
     assert!(
-        child.iter().any(|r| matches!(&r.kind, TurnKind::User { input } if input.text.contains(CONTINUE_NOTE))),
+        child.iter().any(
+            |r| matches!(&r.kind, TurnKind::User { input } if input.text.contains(CONTINUE_NOTE))
+        ),
         "the agent was told it was resumed"
     );
 }
@@ -791,7 +907,10 @@ fn a_quit_with_nothing_working_closes_nothing() {
     drop(first);
     let (again, _) = outlive(dir.path(), SessionChoice::Continue, false);
     assert_eq!(again.interrupted(), None);
-    assert!(!again.block_on(again.continue_agents(|_| true)), "nothing to continue");
+    assert!(
+        !again.block_on(again.continue_agents(|_| true)),
+        "nothing to continue"
+    );
 }
 
 /// The same, killed rather than quit (`run -p` killed while it waited for
@@ -808,8 +927,18 @@ fn agents_left_working_by_a_crash_are_continued() {
     gate.add_permits(8);
     assert_eq!(again.interrupted(), None);
     let plan = again
-        .block_on(orrery_harness::resume::plan(again.store(), again.session(), again.branch()))
+        .block_on(orrery_harness::resume::plan(
+            again.store(),
+            again.session(),
+            again.branch(),
+        ))
         .unwrap();
     assert!(plan.outlived);
-    assert_eq!(plan.agents.iter().map(|a| (a.id.as_str(), a.status.as_str())).collect::<Vec<_>>(), [("sub-1", "busy")]);
+    assert_eq!(
+        plan.agents
+            .iter()
+            .map(|a| (a.id.as_str(), a.status.as_str()))
+            .collect::<Vec<_>>(),
+        [("sub-1", "busy")]
+    );
 }

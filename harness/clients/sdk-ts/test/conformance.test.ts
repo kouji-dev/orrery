@@ -8,7 +8,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { conformance, SurfaceStore, type Frame } from "../src/node.js";
+import { choosingLine, conformance, SurfaceStore, type Frame } from "../src/node.js";
 
 const scenarios = conformance.loadAll();
 
@@ -92,6 +92,19 @@ describe("the store", () => {
     const turn = store.turn("turn-9")!;
     expect(turn.cancelled).toBe(true);
     expect(turn.surfaces[0]!.status).toBe("cancelled");
+  });
+
+  it("keeps a question's requester and says who is choosing on another connection", () => {
+    const store = new SurfaceStore();
+    const scenario = find("question-foreign-requester");
+    for (const step of scenario.steps.slice(0, 2)) if (step.kind === "event") store.apply(step.frame);
+    const q = store.turn("turn-5")!.surfaces[0]!;
+    expect(q.requester).toEqual({ conn: 7, client: "ink" });
+    expect(choosingLine(q.requester, 3)).toBe("ink is choosing…");
+    expect(choosingLine(q.requester, 7)).toBeNull();
+    expect(choosingLine({ conn: 7 }, 0)).toBe("another client is choosing…");
+    expect(choosingLine(undefined, 0)).toBeNull();
+    expect("requester" in conformance.replay(scenario).turn("turn-5")!.surfaces[0]!).toBe(false);
   });
 
   it("lands replayed surfaces in the detached turn", () => {

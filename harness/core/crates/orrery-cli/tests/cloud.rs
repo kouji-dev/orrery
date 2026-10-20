@@ -7,6 +7,8 @@
 //! this process); the relay is the real one, in this process too; the node is
 //! the real binary with the fixture provider. No network beyond loopback, no
 //! paid API.
+// Cloud mode is the `cloud` feature (harness decision 0059).
+#![cfg(feature = "cloud")]
 
 mod common;
 
@@ -17,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{Path as UrlPath, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -62,6 +64,91 @@ struct Cloud {
     sealed: Vec<String>,
     /// Each `POST /node/config/upload` body.
     uploads: Vec<Value>,
+    /// Sessions kept in full (platform decision 0013): each one's entries by
+    /// `seq`, as the node pushed them.
+    kept: std::collections::BTreeMap<String, std::collections::BTreeMap<i64, Value>>,
+}
+
+// ------------------------------------------------- sessions kept in Cloud
+
+async fn kept_lease(h: HeaderMap, UrlPath(_): UrlPath<String>) -> Response {
+    if bearer(&h).as_deref() != Some(NODE_TOKEN) {
+        return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    Json(json!({ "machine_id": MACHINE, "epoch": 1, "expires_at": 0, "next_seq": 1 }))
+        .into_response()
+}
+
+async fn kept_entries(
+    State(c): State<Shared>,
+    h: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    Json(b): Json<Value>,
+) -> Response {
+    if bearer(&h).as_deref() != Some(NODE_TOKEN) {
+        return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let mut c = c.lock().unwrap();
+    let log = c.kept.entry(id).or_default();
+    for e in b["entries"].as_array().into_iter().flatten() {
+        let body: Value = serde_json::from_str(e["body"].as_str().unwrap_or("null")).unwrap();
+        log.insert(
+            e["seq"].as_i64().unwrap(),
+            json!({
+                "epoch": b["epoch"], "seq": e["seq"], "kind": e["kind"], "key": e["key"],
+                "hash": e["hash"], "at": 1, "body": body,
+            }),
+        );
+    }
+    let next = log.keys().last().map_or(1, |s| s + 1);
+    Json(json!({ "stored": true, "next_seq": next, "fork": false })).into_response()
+}
+
+async fn kept_list(State(c): State<Shared>, h: HeaderMap) -> Response {
+    if bearer(&h).as_deref() != Some(CLIENT_TOKEN) {
+        return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let c = c.lock().unwrap();
+    let beat = c.last_heartbeat.clone().unwrap_or_default();
+    let sessions: Vec<Value> = c.kept.iter().map(|(id, log)| {
+        let unsynced = beat["sessions"].as_array().into_iter().flatten()
+            .find(|s| s["id"] == id.as_str()).and_then(|s| s["unsynced"].as_i64());
+        json!({
+            "id": id, "machine_id": MACHINE, "machine_name": "box",
+            "presence": if c.online { "online" } else { "offline" }, "epoch": 1,
+            "lease": "expired", "title": null, "entries": log.len(),
+            "offline_since": (!c.online).then_some(1_792_281_600), "unsynced": unsynced, "forks": [],
+        })
+    }).collect();
+    Json(json!({ "sessions": sessions })).into_response()
+}
+
+async fn kept_log(
+    State(c): State<Shared>,
+    h: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    Query(q): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    if bearer(&h).as_deref() != Some(CLIENT_TOKEN) {
+        return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let c = c.lock().unwrap();
+    let Some(log) = c.kept.get(&id) else {
+        return api_error(StatusCode::NOT_FOUND, "not_found");
+    };
+    let after: i64 = q
+        .get("after")
+        .and_then(|a| a.split(',').nth(1)?.parse().ok())
+        .unwrap_or(0);
+    // Two a page, so the reader has to follow `next`.
+    let rest: Vec<&Value> = log.range(after + 1..).map(|(_, e)| e).collect();
+    let page: Vec<Value> = rest.iter().take(2).map(|e| (*e).clone()).collect();
+    let next = (rest.len() > 2).then(|| json!({ "epoch": 1, "seq": page[1]["seq"] }));
+    Json(
+        json!({ "session_id": id, "machine_id": MACHINE, "epoch": 1, "lease": "expired",
+        "fork": null, "entries": page, "next": next }),
+    )
+    .into_response()
 }
 
 type Shared = Arc<Mutex<Cloud>>;
@@ -345,6 +432,10 @@ async fn cloud_and_relay() -> (String, String, Shared) {
         .route("/relay/presence", post(presence))
         .route("/machines", get(machines))
         .route("/sessions", get(sessions))
+        .route("/node/sessions/:id/lease", post(kept_lease))
+        .route("/node/sessions/:id/entries", post(kept_entries))
+        .route("/sessions/kept", get(kept_list))
+        .route("/sessions/:id/log", get(kept_log))
         .with_state(Arc::clone(&shared));
     let app = axum::Router::new().nest("/api/v1", api);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -725,7 +816,8 @@ impl Drop for Node {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn attach_runs_a_turn_through_the_relay() {
     let (_cloud, relay, shared) = cloud_and_relay().await;
-    let (dir, home) = (workspace(), home_with(""));
+    // `work`: the profile Cloud's picker names below (decision 0061 §4).
+    let (dir, home) = (workspace(), home_with("[profile.work.env]\nX = \"$X\"\n"));
     let out = orrery(dir.path(), home.path(), &["node", "join", &relay]).await;
     assert!(out.status.success(), "{}", said(&out));
     let out = orrery(dir.path(), home.path(), &["login", &relay]).await;
@@ -834,7 +926,7 @@ async fn attach_runs_a_turn_through_the_relay() {
     let wanted = orrery_proto::SessionId::new().to_string();
     shared.lock().unwrap().commands.push(json!({
         "id": "c-1", "kind": "start_session", "session_id": wanted,
-        "args": { "repo": repo.path().display().to_string(), "agent": null, "branch": null, "model": null },
+        "args": { "repo": repo.path().display().to_string(), "agent": "default", "branch": null, "model": null, "profile": "work" },
         "prompt": "hello from the phone",
     }));
     let hinted = reqwest_post(
@@ -865,6 +957,44 @@ async fn attach_runs_a_turn_through_the_relay() {
         listed.contains(&format!("agent/{wanted}")),
         "on its own branch: {listed}"
     );
+    // The node resolved it with the picked profile, and keeps it for a resume.
+    let kept =
+        std::fs::read_to_string(home.path().join(".orrery/node/host-sessions.json")).unwrap();
+    let kept: Value = serde_json::from_str(&kept).unwrap();
+    let row = kept
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == wanted.as_str())
+        .cloned();
+    assert_eq!(
+        row.as_ref().map(|r| r["agent"].clone()),
+        Some(json!("work")),
+        "{kept}"
+    );
+    // A profile nobody defined is refused, naming the ones there are.
+    shared.lock().unwrap().commands.push(json!({
+        "id": "c-2", "kind": "start_session", "session_id": orrery_proto::SessionId::new().to_string(),
+        "args": { "repo": repo.path().display().to_string(), "profile": "nope" },
+    }));
+    let _ = reqwest_post(
+        &format!("{relay}/hint"),
+        RELAY_TOKEN,
+        &json!({ "machine_id": MACHINE, "what": "commands" }),
+    )
+    .await;
+    let started = Instant::now();
+    while shared.lock().unwrap().acks.len() < 2 {
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "c-2 was never acknowledged"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let (acked, body) = shared.lock().unwrap().acks[1].clone();
+    assert_eq!(acked, "c-2");
+    assert_eq!(body["ok"], false, "{body}");
+    assert!(body.to_string().contains("nope"), "{body}");
 
     // No session named: the node's first. Machine by name, as a person types it.
     let out = orrery(
@@ -1838,4 +1968,311 @@ async fn local_changes_are_reported_and_answered_sync_or_use_clouds() {
         );
         tokio::time::sleep(Duration::from_millis(300)).await;
     }
+}
+
+/// Sessions kept in Cloud, end to end (platform decision 0013, plan 12 step
+/// 2): a joined node replicates a session's turns, the node dies, and the
+/// whole transcript is still read — with the client token from the control
+/// plane's API, and by `orrery attach <machine>/<session> --json`, which says
+/// the node is offline and draws it read-only.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_dead_nodes_session_is_read_from_cloud_by_attach() {
+    let (cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (workspace(), home_with(""));
+    let out = orrery(dir.path(), home.path(), &["node", "join", &relay]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    let out = orrery(dir.path(), home.path(), &["login", &relay]).await;
+    assert!(out.status.success(), "{}", said(&out));
+
+    let mut args = base(dir.path(), &["text-turn.jsonl"]);
+    args.extend(["node".to_owned(), "run".to_owned()]);
+    let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the node runs");
+    let mut first = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut first)
+        .unwrap();
+    let mut err = child.stderr.take().unwrap();
+    std::thread::spawn(move || {
+        let mut sink = String::new();
+        let _ = err.read_to_string(&mut sink);
+    });
+    let node = Node(child);
+    let started = Instant::now();
+    while !shared.lock().unwrap().online {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the node never reached the relay"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // A session started from the web, with its first message.
+    let repo = tempfile::tempdir().unwrap();
+    for args in [
+        &["init", "-q", "-b", "main"][..],
+        &[
+            "-c",
+            "user.name=t",
+            "-c",
+            "user.email=t@e",
+            "commit",
+            "-q",
+            "--allow-empty",
+            "-m",
+            "first",
+        ][..],
+    ] {
+        assert!(
+            Command::new("git")
+                .arg("-C")
+                .arg(repo.path())
+                .args(args)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    let id = orrery_proto::SessionId::new().to_string();
+    shared.lock().unwrap().commands.push(json!({
+        "id": "c-1", "kind": "start_session", "session_id": id,
+        "args": { "repo": repo.path().display().to_string(), "agent": "default" },
+        "prompt": "what is in Cargo.toml?",
+    }));
+    let _ = reqwest_post(
+        &format!("{relay}/hint"),
+        RELAY_TOKEN,
+        &json!({ "machine_id": MACHINE, "what": "commands" }),
+    )
+    .await;
+
+    // Replicated: the person's message and the answer's last words, in Cloud.
+    let started = Instant::now();
+    loop {
+        let log = serde_json::to_string(&shared.lock().unwrap().kept.get(&id).cloned()).unwrap();
+        if log.contains("what is in Cargo.toml?") && log.contains(FINAL_TAIL) {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "the session never reached Cloud: {log}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    // The heartbeat says how much is still only on the node.
+    let started = Instant::now();
+    loop {
+        let beat = shared
+            .lock()
+            .unwrap()
+            .last_heartbeat
+            .clone()
+            .unwrap_or_default();
+        let row = beat["sessions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|s| s["id"] == id.as_str())
+            .cloned();
+        if row.as_ref().is_some_and(|r| r["unsynced"].is_u64()) {
+            break;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "no `unsynced` in the heartbeat: {beat}"
+        );
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+
+    // The node dies.
+    drop(node);
+    let started = Instant::now();
+    while shared.lock().unwrap().online {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the relay never said it went offline"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // The whole transcript, with the client token, page by page.
+    let http = reqwest::Client::new();
+    let (mut after, mut texts) = (0, String::new());
+    loop {
+        let page: Value = http
+            .get(format!("{cloud}/api/v1/sessions/{id}/log?after=1,{after}"))
+            .bearer_auth(CLIENT_TOKEN)
+            .send()
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        for e in page["entries"].as_array().unwrap() {
+            texts.push_str(&e["body"].to_string());
+            after = e["seq"].as_i64().unwrap();
+        }
+        if page["next"].is_null() {
+            break;
+        }
+    }
+    assert!(
+        texts.contains("what is in Cargo.toml?") && texts.contains(FINAL_TAIL),
+        "{texts}"
+    );
+
+    // `attach` reads it from Cloud: the frames, the first saying what Cloud said.
+    let out = orrery(
+        dir.path(),
+        home.path(),
+        &["attach", &format!("box/{id}"), "--json"],
+    )
+    .await;
+    let seen = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}", said(&out));
+    assert!(
+        seen.contains("orrery.kept") && seen.contains("\"read_only\":true"),
+        "{}",
+        said(&out)
+    );
+    assert!(seen.contains("what is in Cargo.toml?"), "{}", said(&out));
+    assert!(seen.contains(FINAL_TAIL), "{}", said(&out));
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        err.contains("Node offline since 2026-10-18 00:00 UTC"),
+        "{}",
+        said(&out)
+    );
+    // A session Cloud does not keep says so, and how to carry on.
+    let out = orrery(dir.path(), home.path(), &["attach", "box/nope", "--json"]).await;
+    assert_eq!(out.status.code(), Some(2), "{}", said(&out));
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("keeps no copy of `nope`"),
+        "{}",
+        said(&out)
+    );
+}
+
+/// Decision 0060 §5 on a node: Cloud's `install_extension` lands while a host
+/// session runs, and that session's next turn calls the new tool — no node
+/// restart, no new session. Needs `node` (the extension is a node one).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_cloud_install_reaches_the_running_sessions_next_turn() {
+    if !Command::new("node")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        eprintln!("skipped: no `node` on PATH");
+        return;
+    }
+    let (_cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (workspace(), home_with(""));
+    for verb in ["node", "login"] {
+        let args: &[&str] = if verb == "node" {
+            &["node", "join", &relay]
+        } else {
+            &["login", &relay]
+        };
+        let out = orrery(dir.path(), home.path(), args).await;
+        assert!(out.status.success(), "{}", said(&out));
+    }
+    // The model calls `greet.hi`, then answers.
+    let call = "0192f3a0-0000-7000-8000-0000000000d1";
+    std::fs::write(
+        dir.path().join("call.jsonl"),
+        format!(
+            "{{\"t\":\"started\",\"id\":\"m1\"}}\n{{\"t\":\"tool-use-start\",\"call\":\"{call}\",\"name\":\"greet.hi\"}}\n\
+             {{\"t\":\"tool-use-delta\",\"call\":\"{call}\",\"json_fragment\":\"{{}}\"}}\n{{\"t\":\"tool-use-end\",\"call\":\"{call}\"}}\n\
+             {{\"t\":\"done\",\"stop\":\"tool-use\"}}\n"
+        ),
+    )
+    .unwrap();
+    let mut args = base(dir.path(), &[]);
+    args.extend([
+        "--provider".to_owned(),
+        format!("fixture:{}", dir.path().join("call.jsonl").display()),
+        "--provider".to_owned(),
+        format!("fixture:{}", stream("text-turn.jsonl").display()),
+        "node".to_owned(),
+        "run".to_owned(),
+    ]);
+    let mut child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(&args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the node runs");
+    let mut first = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut first)
+        .unwrap();
+    let _node = Node(child);
+    let started = Instant::now();
+    while !shared.lock().unwrap().online || shared.lock().unwrap().heartbeats == 0 {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "it never heartbeat"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+
+    // A node extension with one tool, needing no capability.
+    let src = tempfile::tempdir().unwrap();
+    let pkg = src.path().join("greet");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(
+        pkg.join("orrery.toml"),
+        "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n[extension]\nid = \"greet\"\nversion = \"0.1.0\"\n\n[provides]\ntools = [\"hi\"]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        pkg.join("index.mjs"),
+        "import { defineExtension } from \"@orrery/ext\";\nexport default defineExtension({ tools: { hi: { description: \"Say hi.\", input: { type: \"object\", properties: {} }, async run(_i, ctx) { return ctx.ui.text(\"hi from greet\"); } } } });\n",
+    )
+    .unwrap();
+    shared.lock().unwrap().commands.push(json!({
+        "id": "i-1", "kind": "install_extension", "session_id": null,
+        "args": { "source": pkg.display().to_string() },
+    }));
+    let hinted = reqwest_post(
+        &format!("{relay}/hint"),
+        RELAY_TOKEN,
+        &json!({ "machine_id": MACHINE, "what": "commands" }),
+    )
+    .await;
+    assert!(hinted.starts_with("HTTP/1.1 2"), "{hinted}");
+    let started = Instant::now();
+    let body = loop {
+        if let Some((_, body)) = shared.lock().unwrap().acks.iter().find(|(a, _)| a == "i-1") {
+            break body.clone();
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "never acknowledged"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert_eq!(body["ok"], json!(true), "{body}");
+
+    // The node's first session, started before the install: its next turn.
+    let out = orrery(
+        dir.path(),
+        home.path(),
+        &["attach", "box/", "--ui", "json", "-p", "greet me"],
+    )
+    .await;
+    let seen = String::from_utf8_lossy(&out.stdout);
+    assert!(out.status.success(), "{}", said(&out));
+    assert!(
+        seen.contains("hi from greet"),
+        "the running session called it: {seen}"
+    );
+    assert!(!seen.contains("no-such-tool"), "{seen}");
 }

@@ -466,6 +466,7 @@ fn build(arena: &SurfaceArena, index: usize, depth: usize) -> Result<Surface, Ar
 
     Ok(Surface {
         id,
+        requester: None,
         status: node.status,
         kind,
     })

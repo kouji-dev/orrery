@@ -228,6 +228,9 @@ pub struct App {
     /// A container session's setup, folded from its `orrery.session.setup`
     /// events (decision 0046 §3): the store does not keep it.
     setup: orrery_cells::session::SetupView,
+    /// This client's own connection (decision 0058 §5): a question another
+    /// connection asked is drawn read-only.
+    own: orrery_proto::ConnId,
 }
 
 /// The largest paste the input takes (element L1·8).
@@ -341,7 +344,31 @@ impl App {
             tool_clock: HashMap::new(),
             paste_chip: None,
             setup: orrery_cells::session::SetupView::default(),
+            own: orrery_proto::ConnId::LOCAL,
         }
+    }
+
+    /// Say which connection this client is (the HelloAck's `conn`; `0`, the
+    /// default, in-process): a question another one asked is theirs.
+    #[must_use]
+    pub fn with_conn(mut self, conn: orrery_proto::ConnId) -> Self {
+        self.own = conn;
+        self
+    }
+
+    /// What is drawn in place of the keys while the question on screen is
+    /// another connection's (decision 0058 §5): `ink is choosing…`. `None`
+    /// while it is this client's, or nobody's.
+    #[must_use]
+    pub fn choosing_elsewhere(&self) -> Option<String> {
+        let requester = match self.asking_view() {
+            Some(view) => view.requester,
+            None => self.overlay_requester(),
+        }?;
+        (requester.conn != self.own).then(|| {
+            let who = requester.client.as_deref().unwrap_or("another client");
+            format!("{who} is choosing…")
+        })
     }
 
     /// Draw the elements in this palette (decision 0007).
@@ -992,10 +1019,12 @@ impl App {
     pub fn paste(&mut self, text: &str) {
         // A list of choices is answered with the cursor; a paste there would
         // wait in the input box and become the answer to the next question.
-        if matches!(
-            self.asking().map(|(_, s)| s.kind),
-            Some(orrery_proto::SurfaceKind::Question { ref choices, .. }) if !choices.is_empty()
-        ) {
+        if self.choosing_elsewhere().is_none()
+            && matches!(
+                self.asking().map(|(_, s)| s.kind),
+                Some(orrery_proto::SurfaceKind::Question { ref choices, .. }) if !choices.is_empty()
+            )
+        {
             return;
         }
         self.dirty = true;
@@ -1077,6 +1106,8 @@ impl App {
         self.asked.clone_from(&id);
         self.jump.clear();
         let at = match asking.as_ref().map(|(_, s)| &s.kind) {
+            // Somebody else's: no cursor on any choice.
+            _ if self.choosing_elsewhere().is_some() => usize::MAX,
             Some(orrery_proto::SurfaceKind::Question {
                 choices, default, ..
             }) => default
@@ -1608,6 +1639,9 @@ impl App {
         if self.prompt().is_some() {
             return "answer above: y allow once · a always · n deny";
         }
+        if self.choosing_elsewhere().is_some() {
+            return "type to queue a message";
+        }
         match asking.map(|s| &s.kind) {
             Some(orrery_proto::SurfaceKind::Question { choices, .. }) if !choices.is_empty() => {
                 "↑↓ to choose · enter to select · esc to cancel"
@@ -1754,6 +1788,18 @@ impl App {
         {
             return out;
         }
+        // Somebody else's question (decision 0058 §5): no cursor to move, and
+        // no Esc that would close it on their screen. Typing still queues.
+        if self.choosing_elsewhere().is_some()
+            && matches!(
+                key.code,
+                crossterm::event::KeyCode::Esc
+                    | crossterm::event::KeyCode::Up
+                    | crossterm::event::KeyCode::Down
+            )
+        {
+            return Vec::new();
+        }
         if let Some(out) = self.answer_key(key) {
             return out;
         }
@@ -1879,6 +1925,9 @@ impl App {
         if self.prompt().is_some() {
             return false;
         }
+        if self.choosing_elsewhere().is_some() {
+            return true;
+        }
         match self.asking().map(|(_, s)| s.kind) {
             Some(orrery_proto::SurfaceKind::Question { choices, .. }) => choices.is_empty(),
             Some(_) => true,
@@ -1897,6 +1946,10 @@ impl App {
     /// declared them (decision 0004). A form of more than one field that the
     /// host labelled as a whole is labelled with the field being typed.
     fn input_words(&self) -> (Option<String>, Option<String>) {
+        // The host's words are for whoever is choosing; here, who that is.
+        if let Some(line) = self.choosing_elsewhere() {
+            return (None, Some(line));
+        }
         let (label, hint) = self
             .store
             .ui()
@@ -1922,7 +1975,8 @@ impl App {
     /// Whether the composer is taking a secret: the form field being answered
     /// is one, so nothing typed may be drawn.
     fn answering_secret(&self) -> bool {
-        let Some((_, surface)) = self.asking() else {
+        let Some((_, surface)) = self.asking().filter(|_| self.choosing_elsewhere().is_none())
+        else {
             return false;
         };
         let orrery_proto::SurfaceKind::Form { fields, .. } = &surface.kind else {
@@ -1947,6 +2001,9 @@ impl App {
     fn answer_key(&mut self, key: KeyEvent) -> Option<Vec<Outgoing>> {
         use crossterm::event::{KeyCode, KeyModifiers};
         self.sync_asking();
+        if self.choosing_elsewhere().is_some() {
+            return None;
+        }
         let (id, surface) = self.asking()?;
         if key.code == KeyCode::Esc {
             self.composer.take();

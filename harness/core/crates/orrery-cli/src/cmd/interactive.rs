@@ -104,6 +104,7 @@ fn linked(
     let ctx = RenderCtx {
         tty: ui::stdout_is_tty(),
         interactive: true,
+        conn: orrery_proto::ConnId::LOCAL,
     };
     // The renderer owns the terminal from here: a log line on stderr would
     // land in its screen.

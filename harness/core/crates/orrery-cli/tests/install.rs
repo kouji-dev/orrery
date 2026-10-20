@@ -3,8 +3,9 @@
 //! Plan 17 task 7, amended by plan 15's Architecture section. Every test runs
 //! with a **sandboxed home**, so nothing here can reach the developer's own
 //! `~/.orrery`, and nothing here touches the network: the only sources
-//! exercised from the binary are a local path and a bare registry name with no
-//! index configured.
+//! exercised from the binary are a local path and a bare registry name whose
+//! index is on a closed loopback port. The remote index itself is driven in
+//! `tests/publish.rs`, against a local HTTP server.
 
 mod common;
 
@@ -179,18 +180,35 @@ fn remove_across_two_layers_asks_rather_than_guessing() {
     assert!(home.path().join(".orrery/extensions/buildgraph").exists());
 }
 
+/// A user `[registry] index` on a port nothing listens on: a bare name must
+/// fetch an index, and must not reach the network in a test.
+const CLOSED_INDEX: &str = "http://127.0.0.1:1/orrery/index.toml";
+const SOME_KEY: &str = "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c";
+
+fn user_index_on_a_closed_port(home: &Path) {
+    let dir = home.join(".orrery");
+    std::fs::create_dir_all(&dir).expect("the user layer");
+    std::fs::write(
+        dir.join("config.toml"),
+        format!("[registry]\nindex = \"{CLOSED_INDEX}\"\nkey = \"{SOME_KEY}\"\n"),
+    )
+    .expect("config.toml");
+}
+
 #[test]
 fn a_bare_name_names_the_index_and_never_another_host() {
     let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
+    user_index_on_a_closed_port(home.path());
     let out = run(
         home.path(),
         work.path(),
         &args(&quiet(work.path()), &["install", "buildgraph"]),
     );
-    assert_eq!(out.status.code(), Some(2));
+    // The transport failed: 6, naming the index it tried.
+    assert_eq!(out.status.code(), Some(6));
     let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(stderr.contains("index"), "{stderr}");
+    assert!(stderr.contains(CLOSED_INDEX), "{stderr}");
     assert!(
         !stderr.contains("crates.io"),
         "a bare name must not fall through to another host: {stderr}"
@@ -317,8 +335,10 @@ fn managed_remote(home: &Path) {
     std::fs::create_dir_all(&dir).expect("the managed directory");
     std::fs::write(
         dir.join("managed.toml"),
-        "[registry]\nindex = \"https://registry.corp.internal/orrery/index.toml\"\n\
-         unpinned = \"refuse\"\n",
+        format!(
+            "[registry]\nindex = \"https://127.0.0.1:1/orrery/index.toml\"\nkey = \"{SOME_KEY}\"\n\
+             unpinned = \"refuse\"\n"
+        ),
     )
     .expect("managed.toml");
 }
@@ -386,11 +406,11 @@ fn a_refused_install_is_in_the_ledger() {
 }
 
 /// DEFECT: `orrery install <bare-name>` under a managed **remote** index
-/// answered `not in the registry index <url>` instantly, with no fetch, because
-/// fetching a remote index is not implemented. It stated a fact it had not
-/// checked, and read as "I looked and it is not there".
+/// answered `not in the registry index <url>` instantly, with no fetch. It
+/// stated a fact it had not checked. The index is fetched now (decision 0065);
+/// when the fetch fails it says that, never that it looked.
 #[test]
-fn a_remote_index_says_it_cannot_be_fetched_rather_than_that_it_looked() {
+fn a_remote_index_that_cannot_be_fetched_says_so_rather_than_that_it_looked() {
     let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
     managed_remote(home.path());
@@ -406,8 +426,8 @@ fn a_remote_index_says_it_cannot_be_fetched_rather_than_that_it_looked() {
         "it did not look, so it must not say it did: {stderr}"
     );
     assert!(
-        stderr.contains("cannot fetch"),
-        "it says what is actually true of this build: {stderr}"
+        stderr.contains("could not fetch the registry index https://127.0.0.1:1/orrery/index.toml"),
+        "it says what actually happened, naming the index: {stderr}"
     );
     assert!(
         stderr.contains("--index"),

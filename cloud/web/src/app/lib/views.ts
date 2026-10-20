@@ -68,7 +68,7 @@ export interface SessionView {
   repo: string;
   title: string;
   agent: string;
-  state: SessionState;
+  state: SessionViewState;
   label: string;
   needsYou: boolean;
   last: string;
@@ -85,13 +85,17 @@ export interface SessionView {
   metrics: string;
 }
 
-const STATE_LABEL: Record<SessionState, string> = {
+/** A session as drawn: its own state, or `offline` while its machine is (platform decision 0013 §7, design/CloudApp-00). */
+export type SessionViewState = SessionState | "offline";
+
+const STATE_LABEL: Record<SessionViewState, string> = {
   waiting: "waiting for you",
   running: "running",
   done: "done",
   failed: "failed",
   idle: "idle",
   hibernated: "hibernated · the next message resumes it",
+  offline: "node offline · kept in Cloud",
 };
 
 const PRESENCE_LABEL = { online: "online", needs: "needs you", offline: "offline" } as const;
@@ -159,7 +163,7 @@ export function machineView(m: Machine, inp: ViewInputs): MachineView {
 
 export function sessionView(s: SessionSummary, machines: readonly Machine[], now: number = Date.now() / 1000): SessionView {
   const m = machines.find((x) => x.id === s.machine_id);
-  const state: SessionState = s.needs_you ? "waiting" : s.state;
+  const state: SessionViewState = m?.presence === "offline" ? "offline" : s.needs_you ? "waiting" : s.state;
   return {
     key: `${s.machine_id}/${s.id}`,
     id: s.id,

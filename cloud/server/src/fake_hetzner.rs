@@ -44,7 +44,7 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
-use axum::extract::{Path, Request, State};
+use axum::extract::{Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -213,10 +213,10 @@ impl FakeHetzner {
     /// The API: Hetzner's routes, then the fake's own two under `/_fake`.
     pub fn router(self) -> Router {
         let api = Router::new()
-            .route("/servers", post(create_server))
+            .route("/servers", post(create_server).get(list_servers))
             .route("/servers/:id", get(get_server).delete(delete_server))
             .route("/servers/:id/actions/:action", post(server_action))
-            .route("/firewalls", post(create_firewall))
+            .route("/firewalls", post(create_firewall).get(list_firewalls))
             .route("/firewalls/:id", delete(delete_firewall))
             .route("/firewalls/:id/actions/set_rules", post(set_rules))
             .route_layer(middleware::from_fn_with_state(self.clone(), auth));
@@ -483,6 +483,54 @@ async fn servers(State(f): State<FakeHetzner>) -> Json<Value> {
         .map(|fw| json!({ "id": fw.id, "name": fw.name, "rules": fw.rules, "applied_to": fw.applied_to }))
         .collect();
     Json(json!({ "servers": servers, "firewalls": firewalls }))
+}
+
+/// Hetzner's `label_selector`: `key` (has it) and `key=value` terms, comma-separated.
+fn selected(labels: &Value, selector: Option<&String>) -> bool {
+    selector.is_none_or(|sel| {
+        sel.split(',')
+            .filter(|t| !t.is_empty())
+            .all(|t| match t.split_once('=') {
+                Some((k, v)) => labels[k].as_str() == Some(v),
+                None => !labels[t].is_null(),
+            })
+    })
+}
+
+/// One page holds everything here; the client still reads `next_page`.
+fn page(key: &str, items: Vec<Value>) -> Answer {
+    (
+        StatusCode::OK,
+        Json(json!({ key: items, "meta": { "pagination": { "page": 1, "next_page": null } } })),
+    )
+}
+
+async fn list_servers(
+    State(f): State<FakeHetzner>,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Answer {
+    let w = f.lock();
+    let items = w
+        .servers
+        .values()
+        .filter(|s| selected(&s.labels, q.get("label_selector")))
+        .map(|s| f.server_json(s))
+        .collect();
+    page("servers", items)
+}
+
+async fn list_firewalls(
+    State(f): State<FakeHetzner>,
+    Query(q): Query<BTreeMap<String, String>>,
+) -> Answer {
+    let w = f.lock();
+    let items = w
+        .firewalls
+        .values()
+        .filter(|fw| selected(&fw.labels, q.get("label_selector")))
+        .map(|fw| json!({ "id": fw.id, "name": fw.name, "labels": fw.labels, "rules": fw.rules }))
+        .collect();
+    page("firewalls", items)
 }
 
 async fn create_server(State(f): State<FakeHetzner>, Json(b): Json<Value>) -> Answer {

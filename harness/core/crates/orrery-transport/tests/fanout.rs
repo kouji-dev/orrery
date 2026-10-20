@@ -24,6 +24,7 @@ fn open_markdown(seq: u64, id: SurfaceId) -> Event {
             id,
             value: Surface {
                 id: Some(id),
+                requester: None,
                 status: None,
                 kind: SurfaceKind::Markdown {
                     value: String::new(),

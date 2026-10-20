@@ -469,6 +469,68 @@ pub async fn cloud_sessions(app: tauri::AppHandle) -> Result<serde_json::Value, 
     get_json(&format!("{}/sessions", api_base(&s.cloud_url)), &s.token).await
 }
 
+/// One page of a session Orrery Cloud keeps, decrypted (`GET /sessions/:id/log`,
+/// platform decision 0013): an offline machine's session is read from here.
+/// `after` is the client cursor's `<epoch>,<seq>`.
+#[tauri::command]
+pub async fn cloud_session_log(
+    app: tauri::AppHandle,
+    session: String,
+    after: Option<String>,
+) -> Result<serde_json::Value, String> {
+    let id_like = |v: &str, extra: char| !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == extra);
+    if !id_like(&session, '-') {
+        return Err(format!("not a session id: {session}"));
+    }
+    let after = match after.as_deref() {
+        Some(a) if id_like(a, ',') => format!("&after={a}"),
+        Some(a) => return Err(format!("not a cursor (`<epoch>,<seq>`): {a}")),
+        None => String::new(),
+    };
+    let s = signed_in(&app)?;
+    get_json(&format!("{}/sessions/{session}/log?limit=1000{after}", api_base(&s.cloud_url)), &s.token).await
+}
+
+fn is_id(v: &str) -> bool {
+    !v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Ask Orrery Cloud to move a session to another of the account's machines
+/// (`POST /sessions/:id/handoff`, platform decision 0014): "Move to cloud" on an
+/// offline machine's session, whose own node cannot be asked.
+#[tauri::command]
+pub async fn cloud_session_handoff(
+    app: tauri::AppHandle,
+    session: String,
+    to: String,
+) -> Result<serde_json::Value, String> {
+    if !is_id(&session) || !is_id(&to) {
+        return Err(format!("not a session and machine id: {session} → {to}"));
+    }
+    let s = signed_in(&app)?;
+    let url = format!("{}/sessions/{session}/handoff", api_base(&s.cloud_url));
+    let (status, body) = post_bearer(&url, &s.token, &serde_json::json!({ "to": to, "client": "ade" })).await?;
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
+    if (200..300).contains(&status) {
+        Ok(v)
+    } else {
+        Err(v["message"].as_str().map_or_else(|| format!("{url} answered {status}"), str::to_owned))
+    }
+}
+
+/// Where a session's move stands (`GET /sessions/:id/handoff`, platform decision 0014).
+#[tauri::command]
+pub async fn cloud_session_handoff_status(
+    app: tauri::AppHandle,
+    session: String,
+) -> Result<serde_json::Value, String> {
+    if !is_id(&session) {
+        return Err(format!("not a session id: {session}"));
+    }
+    let s = signed_in(&app)?;
+    get_json(&format!("{}/sessions/{session}/handoff", api_base(&s.cloud_url)), &s.token).await
+}
+
 /// Whether Orrery Cloud gives `machine` a default provider: `providers.default`
 /// in the account's user layer or in the machine's own layer (platform decision
 /// 0007). A machine set up by hand may have one Cloud does not know of; the

@@ -132,6 +132,15 @@ test.describe("machine-readable files", () => {
     const expected = pages
       .filter((f) => f !== "404.html")
       .map((f) => (f === "index.html" ? `${ORIGIN}/` : `${ORIGIN}/${f}`));
+    // ...and every docs page, from its Markdown source (landing/docs/ is rendered at deploy)
+    const DOCS = join(LANDING, "..", "docs-site");
+    for (const section of await readdir(DOCS, { withFileTypes: true })) {
+      if (!section.isDirectory()) continue;
+      for (const f of await readdir(join(DOCS, section.name))) {
+        if (f.endsWith(".md")) expected.push(`${ORIGIN}/docs/${section.name}/${f.slice(0, -3)}/`);
+      }
+    }
+    if (expected.some((l) => l.startsWith(`${ORIGIN}/docs/`))) expected.push(`${ORIGIN}/docs/`);
     expect(locs.sort()).toEqual(expected.sort());
     expect(locs).not.toContain(`${ORIGIN}/404.html`);
   });

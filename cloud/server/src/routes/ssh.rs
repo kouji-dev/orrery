@@ -4,11 +4,12 @@
 //! with no key, port 22 stays shut. Later changes reach the instance's node
 //! (`GET /node/ssh-keys`, after a relay hint) and its firewall.
 
+use crate::sql::Connection;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use base64::Engine;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -178,23 +179,18 @@ pub async fn add(
     state
         .db
         .call(move |c| {
-            let r = c.execute(
+            let n = c.execute(
                 "INSERT INTO ssh_keys (id, account_id, name, public_key, fingerprint, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING",
                 params![id, p.account_id, name, parsed.line, parsed.fingerprint, now],
-            );
-            match r {
-                Ok(_) => Ok(()),
-                Err(rusqlite::Error::SqliteFailure(e, _))
-                    if e.code == rusqlite::ErrorCode::ConstraintViolation =>
-                {
-                    Err(ApiError::conflict(
-                        "duplicate_key",
-                        "you already added this key",
-                    ))
-                }
-                Err(e) => Err(e.into()),
+            )?;
+            if n == 0 {
+                return Err(ApiError::conflict(
+                    "duplicate_key",
+                    "you already added this key",
+                ));
             }
+            Ok(())
         })
         .await?;
     Ok((StatusCode::CREATED, Json(out)))
@@ -274,7 +270,7 @@ pub async fn set_for_instance(
             tx.execute("DELETE FROM instance_ssh_keys WHERE instance_id = ?1", [&iid2])?;
             for k in &b.key_ids {
                 tx.execute(
-                    "INSERT OR IGNORE INTO instance_ssh_keys (instance_id, key_id) VALUES (?1, ?2)",
+                    "INSERT INTO instance_ssh_keys (instance_id, key_id) VALUES (?1, ?2) ON CONFLICT DO NOTHING",
                     params![iid2, k],
                 )?;
             }
@@ -289,7 +285,7 @@ pub async fn set_for_instance(
             .call(move |c| {
                 Ok(c.query_row(
                     "SELECT EXISTS(SELECT 1 FROM instance_ssh_keys WHERE instance_id = ?1)",
-                    [iid],
+                    [&iid],
                     |r| r.get::<_, bool>(0),
                 )?)
             })

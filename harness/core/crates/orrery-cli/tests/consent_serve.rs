@@ -27,10 +27,15 @@ impl Drop for Served {
 const RULES: &str = "[permissions]\nallow = [\"tool(*)\", \"read(./**)\", \"write(./**)\"]\nask = [\"write(./docs/**)\"]\n";
 
 fn serve(dir: &std::path::Path, home: &std::path::Path) -> Served {
+    serve_with(dir, home, &[])
+}
+
+fn serve_with(dir: &std::path::Path, home: &std::path::Path, env: &[(&str, &str)]) -> Served {
     let mut args = base(dir, &["tool-call-write-docs.jsonl", "text-turn.jsonl"]);
     args.push("serve".to_owned());
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
         .args(&args)
+        .envs(env.iter().copied())
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("ProgramData", home.join("ProgramData"))
@@ -161,6 +166,12 @@ fn draws_with(extra: &[&'static str]) -> Vec<&'static str> {
 }
 
 fn post_control(http: &str, body: &serde_json::Value) -> String {
+    post_control_as(http, body, None)
+}
+
+/// `POST /control` as the `GET /events` subscription numbered `conn`
+/// (`x-orrery-conn`, decision 0058), or as nobody.
+fn post_control_as(http: &str, body: &serde_json::Value, conn: Option<&str>) -> String {
     let host = http
         .trim_start_matches("http://")
         .split('/')
@@ -168,9 +179,10 @@ fn post_control(http: &str, body: &serde_json::Value) -> String {
         .unwrap();
     let body = body.to_string();
     let mut socket = std::net::TcpStream::connect(host).expect("HTTP answers");
+    let named = conn.map_or_else(String::new, |c| format!("x-orrery-conn: {c}\r\n"));
     write!(
         socket,
-        "POST /control HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "POST /control HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\n{named}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
     .unwrap();
@@ -206,8 +218,25 @@ fn submit(served: &Served) {
     );
 }
 
-fn answer(served: &Served, prompt: &str, kind: &str) -> String {
-    post_control(
+/// The number `GET /events` gave the subscription (`x-orrery-conn`).
+fn conn_of(seen: &str) -> String {
+    seen.lines()
+        .find_map(|l| {
+            l.to_ascii_lowercase()
+                .strip_prefix("x-orrery-conn:")
+                .map(|n| n.trim().to_owned())
+        })
+        .expect("GET /events names its connection")
+}
+
+/// Answer as the subscription `seen` is the stream of: the client that
+/// declared it draws consent (decision 0058 §4).
+fn answer(served: &Served, seen: &str, prompt: &str, kind: &str) -> String {
+    answer_as(served, Some(&conn_of(seen)), prompt, kind)
+}
+
+fn answer_as(served: &Served, conn: Option<&str>, prompt: &str, kind: &str) -> String {
+    post_control_as(
         &served.http,
         &serde_json::json!({
             "t": "consent.answer",
@@ -216,6 +245,7 @@ fn answer(served: &Served, prompt: &str, kind: &str) -> String {
             "prompt": prompt,
             "answer": kind,
         }),
+        conn,
     )
 }
 
@@ -255,7 +285,7 @@ fn the_prompt_reaches_the_attached_client_and_the_answer_settles_it() {
         "the write waits"
     );
 
-    let reply = answer(&served, &prompt_id(&text), "allow-once");
+    let reply = answer(&served, &text, &prompt_id(&text), "allow-once");
     assert!(reply.contains("true"), "the answer was accepted: {reply}");
     let text = wait_for("run end", &seen, "RUN_FINISHED");
     assert!(
@@ -279,10 +309,148 @@ fn deny_leaves_the_file_unwritten_and_the_run_finishes() {
 
     submit(&served);
     let text = wait_for("consent request", &seen, "orrery.consent.request");
-    answer(&served, &prompt_id(&text), "deny");
+    answer(&served, &text, &prompt_id(&text), "deny");
     wait_for("run end", &seen, "RUN_FINISHED");
     assert!(!dir.path().join("docs/notes.md").exists());
     drop(watcher);
+}
+
+/// Decision 0058 §4: a `consent.answer` from a sender that does not draw
+/// consent (here, a `POST /control` naming no subscription) is refused with
+/// `consent_not_granted`, naming both requirements; the prompt stays open and
+/// the client that may answer still can.
+#[test]
+fn an_answer_from_a_client_without_the_grant_is_refused_and_the_prompt_stays() {
+    let (dir, home) = (workspace(), home_with(RULES));
+    std::fs::create_dir_all(dir.path().join("docs")).unwrap();
+    let served = serve(dir.path(), home.path());
+    let (watcher, seen) = watch_declared(&served.http, "acme", &draws_with(&["consent"]));
+    std::thread::sleep(Duration::from_millis(500));
+
+    submit(&served);
+    let text = wait_for("consent request", &seen, "orrery.consent.request");
+    let prompt = prompt_id(&text);
+    let refused = answer_as(&served, None, &prompt, "allow-once");
+    assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
+    assert!(
+        refused
+            .to_ascii_lowercase()
+            .contains("x-orrery-code: consent_not_granted"),
+        "{refused}"
+    );
+    assert!(
+        refused.contains("`consent` element") && refused.contains("`consent` grant"),
+        "names both requirements: {refused}"
+    );
+    assert!(
+        !seen.lock().unwrap().contains("orrery.consent.resolved"),
+        "the prompt stays open"
+    );
+    let reply = answer(&served, &text, &prompt, "allow-once");
+    assert!(
+        reply.contains("true"),
+        "the client with the grant answers: {reply}"
+    );
+    wait_for("run end", &seen, "RUN_FINISHED");
+    drop(watcher);
+}
+
+/// A container session's consent (decision 0058 §3, G36): the node's bridge
+/// presents the secret and forwards each client's sender; the `serve` inside
+/// checks that sender, so a client without the grant is refused through the
+/// bridge exactly as when attached, and one with it answers.
+#[test]
+fn through_the_bridge_the_forwarded_sender_is_who_answers_consent() {
+    const SECRET: &str = "bridge-s3cret";
+    let (dir, home) = (workspace(), home_with(RULES));
+    std::fs::create_dir_all(dir.path().join("docs")).unwrap();
+    let served = serve_with(
+        dir.path(),
+        home.path(),
+        &[(orrery_transport::node::BRIDGE_ENV, SECRET)],
+    );
+    let host = served.http.trim_start_matches("http://").split('/').next().unwrap().to_owned();
+    // A container's serve takes nobody but its node's bridge (G80).
+    let refused = post_control(&served.http, &serde_json::json!({ "t": "sessions.list" }));
+    assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
+
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let draws: Vec<String> = draws_with(&["consent"]).iter().map(|s| (*s).to_owned()).collect();
+    let (mut frames, bridge) = rt.block_on(async {
+        orrery_transport::listener::ws::connect(
+            &format!("ws://{host}{}", orrery_transport::listener::ws::PATH),
+            orrery_transport::frame::Hello {
+                session: Some(served.session.clone()),
+                client: Some("orrery-node".to_owned()),
+                draws: Some(draws.clone()),
+                bridge: Some(SECRET.to_owned()),
+                ..orrery_transport::frame::Hello::default()
+            },
+            None,
+        )
+        .await
+        .expect("the bridge connects")
+        .into_split()
+    });
+    // What the bridge sees, one event per line, as the HTTP watcher read it.
+    let seen = Arc::new(Mutex::new(String::new()));
+    let sink = Arc::clone(&seen);
+    rt.spawn(async move {
+        while let Some(f) = frames.next_frame().await {
+            let line = serde_json::to_string(&f.event).unwrap_or_default();
+            let mut s = sink.lock().unwrap();
+            s.push_str(&line);
+            s.push('\n');
+        }
+    });
+    let phone = orrery_proto::Sender {
+        conn: orrery_proto::ConnId(4242),
+        client: Some("phone".to_owned()),
+        draws: draws.clone(),
+        grants: vec![],
+        user: None,
+        account: None,
+    };
+    let ade = orrery_proto::Sender {
+        client: Some("ade".to_owned()),
+        grants: vec!["draw".to_owned(), "consent".to_owned()],
+        ..phone.clone()
+    };
+    let submit: orrery_proto::Request = serde_json::from_value(serde_json::json!({
+        "t": "turn.submit",
+        "id": orrery_proto::ReqId::new().to_string(),
+        "session": served.session,
+        "input": { "text": "write it" },
+    }))
+    .unwrap();
+    rt.block_on(bridge.request_from(&submit, &ade)).expect("the turn starts");
+    let text = wait_for("consent request", &seen, "orrery.consent.request");
+    let prompt = prompt_id(&text);
+
+    let answer: orrery_proto::Request = serde_json::from_value(serde_json::json!({
+        "t": "consent.answer",
+        "id": orrery_proto::ReqId::new().to_string(),
+        "session": served.session,
+        "prompt": prompt,
+        "answer": "allow-once",
+    }))
+    .unwrap();
+    let refused = rt
+        .block_on(bridge.request_from(&answer, &phone))
+        .expect_err("a forwarded sender without the grant is refused");
+    assert!(
+        format!("{refused:?}").contains("consent_not_granted"),
+        "{refused:?}"
+    );
+    assert!(
+        !seen.lock().unwrap().contains("orrery.consent.resolved"),
+        "the prompt stays open"
+    );
+    let ok = rt
+        .block_on(bridge.request_from(&answer, &ade))
+        .expect("a forwarded sender with the grant answers");
+    assert_eq!(ok["accepted"], true, "{ok}");
+    wait_for("run end", &seen, "RUN_FINISHED");
 }
 
 /// Found in the real-app run: `turn.cancel` while the prompt was open left

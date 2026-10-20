@@ -285,9 +285,15 @@ pub(crate) fn declared_in(resolved: &orrery_config::ResolvedConfig) -> Vec<Serve
         let mut stdio = StdioSpec::new(command);
         stdio.args = args;
         stdio.cwd = Some(resolved.root.clone());
+        // The profile's `env` (decision 0060 §1); what the process has wins.
+        stdio
+            .env
+            .extend(resolved.profile.env_vars(|n| std::env::var(n).ok()));
         out.push(ServerSpec::stdio(name, stdio, layer));
         seen.insert(name.to_owned(), ());
     }
+    // A profile naming `mcp.<name>` extensions runs only those (decision 0060 §2).
+    out.retain(|s| resolved.profile.admits_mcp(&s.name));
     out
 }
 

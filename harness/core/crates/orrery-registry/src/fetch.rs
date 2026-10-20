@@ -47,6 +47,23 @@ pub trait PackageFetcher: Send + Sync {
     ///
     /// [`RegistryError::Fetch`] with whatever went wrong, named by source.
     fn stage(&self, id: &str, source: &EntrySource, into: &Path) -> Result<(), RegistryError>;
+
+    /// The same, knowing which version is pinned: a fetcher that downloads
+    /// from npm or crates.io needs it. The default ignores it.
+    ///
+    /// # Errors
+    ///
+    /// As [`PackageFetcher::stage`].
+    fn stage_version(
+        &self,
+        id: &str,
+        source: &EntrySource,
+        version: &semver::Version,
+        into: &Path,
+    ) -> Result<(), RegistryError> {
+        let _ = version;
+        self.stage(id, source, into)
+    }
 }
 
 /// A fetcher that copies from a directory on this machine.
@@ -198,7 +215,7 @@ pub fn fetch_and_verify(
     quarantine: &Path,
 ) -> Result<Verified, RegistryError> {
     std::fs::create_dir_all(quarantine).map_err(|e| RegistryError::io(quarantine, &e))?;
-    fetcher.stage(&entry.id, &entry.source, quarantine)?;
+    fetcher.stage_version(&entry.id, &entry.source, &entry.version, quarantine)?;
 
     let actual = tree_sha256(quarantine)?;
     if actual != entry.sha256.to_ascii_lowercase() {

@@ -80,6 +80,8 @@ pub struct ManagedRegistry {
     pub key: Option<String>,
     /// What to do about everything the index does not cover.
     pub unpinned: Unpinned,
+    /// `public = false` forbids Orrery's public index (decision 0065 §4).
+    pub public: bool,
     /// The file that said so, so a refusal can name it.
     pub file: PathBuf,
 }
@@ -121,10 +123,15 @@ impl ManagedRegistry {
                 ),
             })?,
         };
+        let public = table
+            .get("public")
+            .and_then(toml::Value::as_bool)
+            .unwrap_or(true);
         Ok(Some(Self {
             index,
             key,
             unpinned,
+            public,
             file,
         }))
     }
@@ -305,6 +312,16 @@ pub fn resolve_entry<'i>(
             index: index_url.to_owned(),
         });
     };
+    if let Some(want) = version
+        && let Some(revoked) = index.revoked(name, want)
+    {
+        return Err(RegistryError::Revoked {
+            id: name.clone(),
+            version: want.to_string(),
+            reason: revoked.reason.clone(),
+            index: index_url.to_owned(),
+        });
+    }
     let available = index.versions_of(name);
     if available.is_empty() {
         return Err(RegistryError::NotInIndex {

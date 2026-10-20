@@ -111,6 +111,9 @@ __pycache__/
 
 # Landing: generated at deploy by scripts/landing-styles.mjs
 landing/css/
+# Docs: rendered at deploy by scripts/site/build-docs.mjs from docs-site/; only the layout CSS is source
+landing/docs/*
+!landing/docs/docs.css
 
 # Dev ADE: isolated harness home
 .dev/

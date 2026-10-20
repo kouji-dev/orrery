@@ -28,6 +28,7 @@ pub fn frames_of(scenario: &Scenario) -> Vec<Frame> {
 pub fn as_surface(view: &SurfaceView) -> Surface {
     Surface {
         id: None,
+        requester: view.requester.clone(),
         status: view.status,
         kind: view.kind.clone(),
     }

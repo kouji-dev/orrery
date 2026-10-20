@@ -120,6 +120,8 @@ pub async fn answer(
     session: &crate::node::NodeSession,
     raw: serde_json::Value,
     local: bool,
+    bridge: bool,
+    sender: &orrery_proto::Sender,
 ) -> Reply {
     use crate::listener::http::NODE_STOP;
     let req_id = raw
@@ -127,6 +129,9 @@ pub async fn answer(
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
     if let Some(reply) = sessions.node_request(&raw).await {
+        return reply;
+    }
+    if let Some(reply) = sessions.bridge_request(&raw, bridge).await {
         return reply;
     }
     match raw.get("t").and_then(serde_json::Value::as_str) {
@@ -145,19 +150,47 @@ pub async fn answer(
         }
         _ => {}
     }
+    let sender = forwarded(sender, &raw, bridge);
     let request: orrery_proto::Request = match serde_json::from_value(raw) {
         Ok(request) => request,
         Err(e) => return Reply::err(req_id, format!("not a control request: {e}")),
     };
-    answer_request(session, request)
+    answer_request(session, request, &sender)
 }
 
-/// Answer one decoded control request on a session.
+/// The field a forwarding connection (the node's bridge to a container's
+/// `serve`, decision 0058 §3) names the request's own sender in.
+pub const FROM: &str = "from";
+
+/// Who a request is from: the connection's sender, or — when the connection
+/// is the node's `bridge` and the request names one in [`FROM`] — that one,
+/// held to what the connection itself may ([`orrery_proto::Sender::forwarded`]).
+/// Any other connection's `from` is ignored: it cannot claim another's number.
 #[must_use]
-pub fn answer_request(session: &crate::node::NodeSession, request: orrery_proto::Request) -> Reply {
+pub fn forwarded(
+    sender: &orrery_proto::Sender,
+    raw: &serde_json::Value,
+    bridge: bool,
+) -> orrery_proto::Sender {
+    raw.get(FROM)
+        .filter(|_| bridge)
+        .and_then(|from| serde_json::from_value::<orrery_proto::Sender>(from.clone()).ok())
+        .map_or_else(|| sender.clone(), |named| sender.forwarded(named))
+}
+
+/// Answer one decoded control request on a session, from `sender`.
+#[must_use]
+pub fn answer_request(
+    session: &crate::node::NodeSession,
+    request: orrery_proto::Request,
+    sender: &orrery_proto::Sender,
+) -> Reply {
     let req_id = Some(request.id().to_string());
-    match session.control.control(request) {
+    match session.control.control_from(sender, request) {
         Ok(value) => Reply::ok(req_id, value),
+        Err(crate::TransportError::Denied { code, message }) => {
+            Reply::failed(req_id, code, message)
+        }
         Err(e) => Reply::err(req_id, e.to_string()),
     }
 }
@@ -165,6 +198,25 @@ pub fn answer_request(session: &crate::node::NodeSession, request: orrery_proto:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_nodes_bridge_names_a_sender() {
+        let carrier = orrery_proto::Sender {
+            conn: orrery_proto::ConnId(5),
+            draws: vec!["consent".into()],
+            grants: vec!["consent".into()],
+            ..orrery_proto::Sender::default()
+        };
+        let raw = serde_json::json!({ "t": "turn.submit", FROM: { "conn": 2, "client": "web" } });
+        assert_eq!(forwarded(&carrier, &raw, false), carrier, "a client's `from` is ignored");
+        let named = forwarded(&carrier, &raw, true);
+        assert_eq!((named.conn, named.client.as_deref()), (orrery_proto::ConnId(2), Some("web")));
+
+        let table = crate::node::Sessions::new().with_bridge(Some("s3cret".into()));
+        assert!(table.is_bridge(Some("s3cret")));
+        assert!(!table.is_bridge(Some("s3creT")) && !table.is_bridge(None));
+        assert!(!crate::node::Sessions::new().is_bridge(Some("")), "no secret, no bridge");
+    }
 
     #[test]
     fn a_reply_and_a_frame_tell_themselves_apart() {

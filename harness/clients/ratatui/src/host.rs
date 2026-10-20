@@ -80,6 +80,7 @@ impl RendererFactory for Factory {
                 let width = terminal.size().map_or(HEADLESS_WIDTH, |s| s.width);
                 let app = if ctx.interactive {
                     App::new(width)
+                        .with_conn(ctx.conn)
                         .with_theme_kind(detect_theme())
                         .with_theme_named(
                             std::env::var("ORRERY_THEME").is_ok_and(|v| !v.is_empty()),
@@ -557,7 +558,8 @@ mod tests {
             factory()
                 .open(RenderCtx {
                     tty: false,
-                    interactive: false
+                    interactive: false,
+                    conn: orrery_proto::ConnId::LOCAL,
                 })
                 .is_ok()
         );
@@ -571,6 +573,7 @@ mod tests {
             .open(RenderCtx {
                 tty: false,
                 interactive: false,
+                conn: orrery_proto::ConnId::LOCAL,
             })
             .expect("a headless renderer always opens");
         let mut frames = Vecs(std::collections::VecDeque::new());

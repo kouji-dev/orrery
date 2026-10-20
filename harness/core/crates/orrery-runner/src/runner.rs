@@ -90,7 +90,16 @@ pub struct RunnerConfig {
     pub publish: Vec<u16>,
     /// More environment for every session container (`KEY=value`).
     pub env: Vec<String>,
+    /// A host directory each session container gets its own subdirectory
+    /// of (`<root>/<session>`), read-write at [`SESSION_STATE`]: where its
+    /// `orrery serve` keeps the session store, so the node can replicate it
+    /// (platform decision 0013). `None` mounts nothing.
+    pub session_state: Option<PathBuf>,
 }
+
+/// Where a session container's own state directory is mounted
+/// ([`RunnerConfig::session_state`]).
+pub const SESSION_STATE: &str = "/orrery-state";
 
 /// One more bind mount on a session container.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -117,6 +126,7 @@ impl Default for RunnerConfig {
             mounts: Vec::new(),
             publish: Vec::new(),
             env: Vec::new(),
+            session_state: None,
         }
     }
 }
@@ -304,6 +314,23 @@ pub enum RunnerError {
     /// the key and the fix.
     #[error("{0}")]
     Limits(String),
+    /// The Kubernetes API refused a call or could not be reached.
+    #[cfg(feature = "k8s")]
+    #[error(
+        "kubernetes: {context}: {source}
+  fix: is the cluster reachable, and does the node's ServiceAccount hold the chart's Role? `kubectl auth can-i create pods -n <node.k8s.namespace>` must say yes"
+    )]
+    Kube {
+        /// What the runner was doing.
+        context: String,
+        /// The API's error.
+        source: Box<kube::Error>,
+    },
+    /// A session's pod did not come up or went away; the message says why
+    /// and what to do.
+    #[cfg(feature = "k8s")]
+    #[error("{0}")]
+    Pod(String),
 }
 
 pub(crate) type Result<T, E = RunnerError> = std::result::Result<T, E>;
@@ -617,6 +644,21 @@ impl Runner {
             read_only: Some(false),
             ..Default::default()
         }];
+        if let Some(root) = &self.cfg.session_state {
+            let dir = root.join(session_id);
+            let _ = std::fs::create_dir_all(&dir);
+            // The session user writes it; a node that is not root cannot
+            // hand it over, and the serve then keeps its state in its home.
+            #[cfg(unix)]
+            let _ = std::os::unix::fs::chown(&dir, Some(1000), Some(1000));
+            mounts.push(Mount {
+                target: Some(SESSION_STATE.to_owned()),
+                source: Some(host_path(&dir)),
+                typ: Some(MountTypeEnum::BIND),
+                read_only: Some(false),
+                ..Default::default()
+            });
+        }
         for c in CACHES {
             let dir = self.cfg.cache_root.join(c);
             let _ = std::fs::create_dir_all(&dir);
@@ -905,20 +947,8 @@ impl Runner {
         let mut steps = Vec::new();
         let mut silent = |_: OutputLine| {};
         let has_mise = self.exec(c, "command -v mise", None, &mut silent).await? == 0;
-        let mut plan: Vec<(String, String)> = Vec::new();
-        if has_mise {
-            for t in &manifest.toolchains {
-                plan.push((
-                    t.dir.clone(),
-                    format!("mise install {}@{}", t.tool, t.version),
-                ));
-            }
-        }
-        for i in &manifest.installs {
-            plan.push((i.dir.clone(), i.cmd.clone()));
-        }
         let mut ok = true;
-        for (dir, cmd) in plan {
+        for (dir, cmd) in setup_plan(manifest, has_mise) {
             let code = self.exec(c, &cmd, Some(&dir), on_line).await?;
             steps.push(Step {
                 dir,
@@ -1243,6 +1273,24 @@ impl Runner {
     }
 }
 
+/// Setup's steps, `(dir, command)` in order: the toolchains through `mise`
+/// (when the image has it), then every install.
+pub(crate) fn setup_plan(manifest: &EnvironmentManifest, has_mise: bool) -> Vec<(String, String)> {
+    let mut plan: Vec<(String, String)> = Vec::new();
+    if has_mise {
+        for t in &manifest.toolchains {
+            plan.push((
+                t.dir.clone(),
+                format!("mise install {}@{}", t.tool, t.version),
+            ));
+        }
+    }
+    for i in &manifest.installs {
+        plan.push((i.dir.clone(), i.cmd.clone()));
+    }
+    plan
+}
+
 /// `repo:tag` → (`repo`, `tag`); no tag → `latest`. A registry port
 /// (`host:5000/x`) is not a tag.
 fn split_ref(image: &str) -> (&str, &str) {
@@ -1264,10 +1312,15 @@ fn host_path(p: &Path) -> String {
 }
 
 #[derive(Default)]
-struct LineBuf(Vec<u8>);
+pub(crate) struct LineBuf(Vec<u8>);
 
 impl LineBuf {
-    fn push(&mut self, bytes: &[u8], stream: Stream, on_line: &mut (dyn FnMut(OutputLine) + Send)) {
+    pub(crate) fn push(
+        &mut self,
+        bytes: &[u8],
+        stream: Stream,
+        on_line: &mut (dyn FnMut(OutputLine) + Send),
+    ) {
         self.0.extend_from_slice(bytes);
         while let Some(i) = self.0.iter().position(|b| *b == b'\n') {
             let line: Vec<u8> = self.0.drain(..=i).collect();
@@ -1277,7 +1330,7 @@ impl LineBuf {
             on_line(OutputLine { stream, text });
         }
     }
-    fn finish(&mut self, stream: Stream, on_line: &mut (dyn FnMut(OutputLine) + Send)) {
+    pub(crate) fn finish(&mut self, stream: Stream, on_line: &mut (dyn FnMut(OutputLine) + Send)) {
         if !self.0.is_empty() {
             let text = String::from_utf8_lossy(&self.0).into_owned();
             self.0.clear();

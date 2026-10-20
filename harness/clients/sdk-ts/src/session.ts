@@ -84,6 +84,40 @@ function reqId(): string {
 /** The CUSTOM frame a watched key's change arrives as (decision 0016). */
 export const STATE_CHANGED = "orrery.state.changed";
 
+/**
+ * The CUSTOM frame a node closes its clients with when their session moved
+ * to another machine (platform decision 0014 §8). Re-attach to `session` on
+ * `machine`; the epoch is the new one (decision 0013 §6).
+ */
+export const MOVED = "orrery.moved";
+
+/** What an `orrery.moved` frame says. */
+export interface Moved {
+  session: string;
+  /** The machine it moved to: its id on the account. */
+  machine: string;
+  /** Its name, for a line. */
+  machine_name?: string;
+  epoch?: number;
+  /** The client that asked. */
+  by?: string;
+  /** Unix seconds. */
+  at?: number;
+}
+
+/** The move a frame announces, or `null` when it is not `orrery.moved`. */
+export function movedOf(frame: Frame): Moved | null {
+  const f = frame as { type?: string; name?: string; value?: Partial<Moved> };
+  if (f.type !== "CUSTOM" || f.name !== MOVED || typeof f.value?.machine !== "string" || typeof f.value?.session !== "string") return null;
+  return f.value as Moved;
+}
+
+/** `session.handoff`'s options: the untracked files, and a running turn. */
+export interface HandoffOptions {
+  untracked?: "include" | "skip";
+  turn?: "wait" | "cancel";
+}
+
 /** Options for [`AguiSession.connect`] beyond the endpoint. */
 export interface SessionConnectOptions {
   /** The `WebSocket` implementation for a `ws://` endpoint (the global one when absent). */
@@ -104,6 +138,7 @@ export class AguiSession {
   private lastSeq: number | null = null;
   private declared: { client: string; draws: string[] } | null = null;
   private machine: string | null = null;
+  private ownConn = 0;
   /** Watch id → callback, for `orrery.state.changed` frames (decision 0016). */
   private readonly watchers = new Map<number, (value: unknown) => void>();
 
@@ -144,6 +179,15 @@ export class AguiSession {
     const auth = t.headers()["Authorization"];
     this.agent ??= new HttpAgent({ url: `${t.url}/run`, headers: auth ? { Authorization: auth } : {} });
     return this.agent;
+  }
+
+  /**
+   * This client's connection (harness decision 0058), from the last `events()`
+   * ack: a surface whose `requester.conn` is another is somebody else's
+   * question ([`choosingLine`]). `0` until then, and for a server too old to say.
+   */
+  get conn(): number {
+    return this.ownConn;
   }
 
   /** The last `seq` this session has seen. */
@@ -293,6 +337,23 @@ export class AguiSession {
     this.watchers.get(f.value.watch)?.(f.value.value);
   }
 
+  /**
+   * Move this session to another machine of the account (platform decision
+   * 0014): `to` is its name or id. The move runs as the session's `/handoff`
+   * flow, so its steps arrive as frames; the node then sends `orrery.moved`
+   * ([`movedOf`]). Needs the `handoff` client grant.
+   */
+  async handoff(to: string, options: HandoffOptions = {}): Promise<unknown> {
+    return this.control({
+      t: "session.handoff",
+      id: reqId(),
+      session: this.requireSession(),
+      to,
+      ...(options.untracked ? { untracked: options.untracked } : {}),
+      ...(options.turn ? { turn: options.turn } : {}),
+    });
+  }
+
   /** Run a command the host owns: `/model`, `/providers`, `/help`. */
   async command(name: string, args?: unknown): Promise<void> {
     await this.control({
@@ -324,7 +385,7 @@ export class AguiSession {
       hello.client = this.declared.client;
       hello.draws = this.declared.draws;
     }
-    await this.transport.connect(hello);
+    this.ownConn = (await this.transport.connect(hello)).conn ?? 0;
     for await (const frame of framesOf(this.transport)) {
       this.seen(frame);
       yield frame;

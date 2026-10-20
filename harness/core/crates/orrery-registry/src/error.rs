@@ -23,7 +23,7 @@ pub enum RegistryError {
     ///
     /// Refused rather than best-effort parsed: an index from the future may
     /// carry a field whose *absence* is what a check depends on.
-    #[error("{file}: index schema {found} is not understood (this build reads schema {supported})")]
+    #[error("{file}: index schema {found} is not understood (this build reads schemas 1 to {supported})")]
     UnknownSchema {
         /// Where it came from.
         file: String,
@@ -132,22 +132,72 @@ pub enum RegistryError {
         extra: String,
     },
 
-    /// A remote index was named, and this build cannot fetch one.
+    /// A remote index was named and the caller handed the installer no
+    /// document for it.
     ///
     /// **Not** [`RegistryError::NotInIndex`]: nothing was consulted, so nothing
     /// may be reported about what the index holds. Saying "not in the registry
     /// index <url>" for an index that was never opened reads as "I looked and
     /// it is not there", which is the one thing that did not happen.
     #[error(
-        "{id}: this build cannot fetch a remote registry index, so {index} was never consulted \
-         - fetching one is a `net` call, and a `net` call needs a session. \
-         Pass `--index <path>` with a local copy of the index file, or set `registry.index` \
-         in the managed layer to a path on this machine."
+        "{id}: the registry index {index} was not fetched, so it was never consulted.          Fetch it with `orrery install` (it does so itself), or pass `--index <path>` with a          local copy."
     )]
     RemoteIndex {
         /// What was asked for.
         id: String,
         /// The index that was named and not fetched.
+        index: String,
+    },
+
+    /// Fetching the index (or its signature) over the network failed.
+    #[error(
+        "could not fetch the registry index {index}: {message}. Check the network, or pass          `--index <path>` with a local copy"
+    )]
+    IndexFetch {
+        /// The URL.
+        index: String,
+        /// What went wrong.
+        message: String,
+    },
+
+    /// An index URL that is neither `https://` nor `http://` on this machine.
+    #[error(
+        "{index}: a registry index is fetched over https:// only (http:// is accepted for          127.0.0.1 and localhost); fix `[registry] index`"
+    )]
+    InsecureIndex {
+        /// The URL.
+        index: String,
+    },
+
+    /// The managed layer forbids the public index and names no other.
+    #[error(
+        "{file} sets `registry.public = false` and names no `registry.index`, so bare names          have no index to resolve against; install by source (`npm:`, `crate:`, a path) or ask          the administrator for the organisation's index"
+    )]
+    PublicIndexForbidden {
+        /// The managed file.
+        file: String,
+    },
+
+    /// There is no key to check an index's signature with, so it is not
+    /// fetched at all: an unverifiable index is never read.
+    #[error(
+        "no key to verify the registry index {index}: set `[registry] key = \"<hex>\"` beside          `[registry] index` in ~/.orrery/config.toml (or the managed layer)"
+    )]
+    NoIndexKey {
+        /// The URL.
+        index: String,
+    },
+
+    /// The version was revoked from the index (decision 0065 §5).
+    #[error("{id}@{version} was revoked from the registry index {index}: {reason}")]
+    Revoked {
+        /// Which extension.
+        id: String,
+        /// Which version.
+        version: String,
+        /// Why, as the index says.
+        reason: String,
+        /// Which index said so.
         index: String,
     },
 

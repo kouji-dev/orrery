@@ -16,8 +16,9 @@ services:
   - type: web
     name: orrery-landing
     runtime: static
-    # Copies the shared design system (ui/styles) into landing/css; that folder is not committed.
-    buildCommand: "node scripts/landing-styles.mjs"
+    # Copies the shared design system (ui/styles) into landing/css, then renders docs-site/ into
+    # landing/docs (marked, the root package's only dependency). Neither output is committed.
+    buildCommand: "pnpm install --frozen-lockfile --filter orrery-root && node scripts/landing-styles.mjs && node scripts/site/build-docs.mjs"
     staticPublishPath: ./landing
     autoDeploy: false
     pullRequestPreviewsEnabled: false
@@ -28,6 +29,8 @@ services:
         - landing/**
         - ui/styles/**
         - scripts/landing-styles.mjs
+        - docs-site/**
+        - scripts/site/**
       ignoredPaths:
         - landing/README.md
 

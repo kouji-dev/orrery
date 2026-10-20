@@ -100,7 +100,7 @@ export class DeckService {
         name: s.name,
         group: s.group,
         groupKey: s.groupKey,
-        status: harnessStatus({ prompts: s.prompts.length, running: s.running, finished: s.finished, cloudState: s.cloudState, needsYou: s.needsYou }),
+        status: harnessStatus({ prompts: s.prompts.length, running: s.running, finished: s.finished, cloudState: s.cloudState, needsYou: s.needsYou, offline: s.offline }),
         tool: "orrery",
         model: s.lastTool ? `tool · ${s.lastTool}` : "harness",
         machine: s.machine,
@@ -259,7 +259,13 @@ export class DeckService {
    * worktree diff, when the session is on this machine), and a review sent to
    * it goes in as one turn.
    */
-  readonly chatLive = signal<{ address: string; state: ChatState; readDiff: ((path: string) => Promise<{ old: string; new: string }>) | null } | null>(null);
+  readonly chatLive = signal<{
+    address: string;
+    state: ChatState;
+    readDiff: ((path: string) => Promise<{ old: string; new: string }>) | null;
+    /** "Move to…" (platform decision 0014): `session.handoff` on this session; its steps arrive in the transcript. */
+    move?: (to: string) => Promise<unknown>;
+  } | null>(null);
 
   /**
    * Agent mode's changes column beside the conversation (T00): collapsed (the

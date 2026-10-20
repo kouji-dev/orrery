@@ -540,12 +540,18 @@ fn record(
 /// How long a holder may be silent before its claim is taken over.
 const STALE_MS: i64 = 30_000;
 
-fn alive(pid: u32) -> bool {
+/// Whether the process that claimed at `claimed_ms` still runs: a process with
+/// that pid, started before the claim. A container's store outlives its pid
+/// namespace (decision 0064), so a pid alone may name a newer process.
+fn alive(pid: u32, claimed_ms: i64) -> bool {
     use sysinfo::{Pid, ProcessesToUpdate, System};
     let mut system = System::new();
     let pid = Pid::from_u32(pid);
     system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
-    system.process(pid).is_some()
+    // `start_time` is whole seconds: a second's slack for the rounding.
+    system.process(pid).is_some_and(|p| {
+        i64::try_from(p.start_time()).is_ok_and(|s| s * 1000 <= claimed_ms + 1000)
+    })
 }
 
 /// Take a session's writer row: free, ours, stale, or held by a dead process.
@@ -556,17 +562,17 @@ fn claim(
     holder: &orrery_session::Holder,
 ) -> Result<(), SessionError> {
     let tx = conn.transaction().map_err(map_err)?;
-    let held: Option<(i64, String, i64)> = tx
+    let held: Option<(i64, String, i64, i64)> = tx
         .query_row(
-            "SELECT pid, kind, heartbeat_at FROM writers WHERE session = ?1",
+            "SELECT pid, kind, heartbeat_at, started_at FROM writers WHERE session = ?1",
             [session.to_string()],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
         )
         .ok();
-    if let Some((pid, kind, beat)) = held {
+    if let Some((pid, kind, beat, claimed)) = held {
         let pid = u32::try_from(pid).unwrap_or(0);
         let stale = now_ms() - beat > STALE_MS;
-        if pid != holder.pid && !stale && alive(pid) {
+        if pid != holder.pid && !stale && alive(pid, claimed) {
             return Err(SessionError::WriterHeld { session, pid, kind });
         }
     }
@@ -583,4 +589,19 @@ fn claim(
     )
     .map_err(map_err)?;
     tx.commit().map_err(map_err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::alive;
+
+    #[test]
+    fn a_pid_started_after_the_claim_is_not_the_holder() {
+        let me = std::process::id();
+        // This process runs, and started before now: it can be the holder.
+        assert!(alive(me, super::now_ms()));
+        // A claim from before this process started was some other process's
+        // with the same pid (a container's restarted pid namespace).
+        assert!(!alive(me, 0));
+    }
 }

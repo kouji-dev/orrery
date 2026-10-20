@@ -72,7 +72,9 @@ impl CommandRegistry {
         registry.register(Arc::new(Providers));
         registry.register(Arc::new(Mcp));
         registry.register(Arc::new(Skills));
+        registry.register(Arc::new(Profile));
         registry.register(Arc::new(Shell));
+        registry.register(Arc::new(Handoff));
         registry.register(Arc::new(Help));
         registry.register(Arc::new(Quit));
         registry
@@ -227,6 +229,23 @@ impl Command for Skills {
     }
 }
 
+struct Profile;
+#[async_trait]
+impl Command for Profile {
+    fn name(&self) -> &'static str {
+        "/profile"
+    }
+    fn args(&self) -> &'static str {
+        "[new | edit <name> | use <name>]"
+    }
+    fn summary(&self) -> &'static str {
+        "the profiles, and writing one"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.profile(arg).await
+    }
+}
+
 struct Shell;
 #[async_trait]
 impl Command for Shell {
@@ -241,6 +260,23 @@ impl Command for Shell {
     }
     async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
         flows.shell(arg).await
+    }
+}
+
+struct Handoff;
+#[async_trait]
+impl Command for Handoff {
+    fn name(&self) -> &'static str {
+        "/handoff"
+    }
+    fn args(&self) -> &'static str {
+        "[machine] [include | skip]"
+    }
+    fn summary(&self) -> &'static str {
+        "move this session to another machine, with its uncommitted work"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.handoff(arg).await
     }
 }
 

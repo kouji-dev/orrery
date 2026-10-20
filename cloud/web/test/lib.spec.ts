@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ConfigLayer, Machine, SessionSummary } from "../src/app/api/types";
-import { agents, extensionStates, keyMap, merged, mergedInventory, permission, providerStatus, providersLine, configuredProviders } from "../src/app/lib/config";
+import { agents, extensionStates, keyMap, merged, mergedInventory, permission, profiles, providerStatus, providersLine, configuredProviders } from "../src/app/lib/config";
 import { ago, money, monthly, shortDate } from "../src/app/lib/format";
 import { filterPalette, moveActive, paletteItems } from "../src/app/lib/palette";
 import { defaultsDiff, defaultsWrites, extensionKeyLine, pendingChanges, pendingDiff, pendingLabel, pendingWrites } from "../src/app/lib/pending";
@@ -191,6 +191,13 @@ describe("view models", () => {
     expect(splitSessions([h]).active.map((x) => x.id)).toEqual(["h"]);
   });
 
+  it("shows an offline machine's session as offline and kept, whatever its last state (decision 0013 §7)", () => {
+    const off = [machine({ id: "m9", name: "build-box", presence: "offline" })];
+    const d = sessionView({ machine_id: "m9", id: "d", title: null, repo: "kouji-dev/orrery", agent: "main", state: "done", needs_you: false, updated_at: 0 }, off, 40);
+    expect(d).toMatchObject({ state: "offline", label: "node offline · kept in Cloud" });
+    expect(orrDot(d.state)).toBe("offline");
+  });
+
   it("offers online machines to run on, with the repo dot", () => {
     const online = views.filter((m) => m.presence !== "offline").map((m) => ({ ...m, repos: m.id === "m1" ? ["kouji-dev/orrery"] : [] }));
     const c = runOnChoices(online, "kouji-dev/orrery");
@@ -269,5 +276,19 @@ describe("connect a computer", () => {
     expect(isOnline({ presence: "needs" })).toBe(true);
     expect(isOnline({ presence: "offline" })).toBe(false);
     expect(isOnline(undefined)).toBe(false);
+  });
+});
+
+describe("profiles (harness decision 0060 §3)", () => {
+  it("lists default first, always, then each [profile.<name>] once", () => {
+    const layer = { keys: [
+      { key: "profile.work.model", value: "m", secret: false, masked: null, updated_at: 0 },
+      { key: "profile.work.env.GH", value: "$GH", secret: false, masked: null, updated_at: 0 },
+      { key: "profile.default.model", value: "x", secret: false, masked: null, updated_at: 0 },
+      { key: "profile.ci.extensions", value: ["git"], secret: false, masked: null, updated_at: 0 },
+      { key: "providers.anthropic.model", value: "y", secret: false, masked: null, updated_at: 0 },
+    ] } as unknown as ConfigLayer;
+    expect(profiles(keyMap(layer))).toEqual(["default", "ci", "work"]);
+    expect(profiles(keyMap(null))).toEqual(["default"]);
   });
 });

@@ -24,8 +24,13 @@ use futures_util::stream::BoxStream;
 use orrery_agents::{AgentEvent, Wake};
 use orrery_ext_provider_fixture::FixtureProvider;
 use orrery_harness::{Harness, ResolvedConfig};
-use orrery_proto::{AgentStatus, ContentBlock, Message, MessageRole, Outcome, RunStop, TaskKind, TaskState, UserInput};
-use orrery_provider::{Capabilities, ModelEvent, ModelRequest, Provider, ProviderAuth, ProviderError, TokenCounter};
+use orrery_proto::{
+    AgentStatus, ContentBlock, Message, MessageRole, Outcome, RunStop, TaskKind, TaskState,
+    UserInput,
+};
+use orrery_provider::{
+    Capabilities, ModelEvent, ModelRequest, Provider, ProviderAuth, ProviderError, TokenCounter,
+};
 use orrery_session::TurnKind;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
@@ -136,12 +141,19 @@ fn block_text(b: &ContentBlock) -> Option<String> {
 }
 
 fn message_text(m: &Message) -> String {
-    m.content.iter().filter_map(block_text).collect::<Vec<_>>().join("\n")
+    m.content
+        .iter()
+        .filter_map(block_text)
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 fn outcome_text(o: &Outcome) -> String {
     match o {
-        Outcome::Ok { value: Some(Value::String(s)), .. } => s.clone(),
+        Outcome::Ok {
+            value: Some(Value::String(s)),
+            ..
+        } => s.clone(),
         other => serde_json::to_string(other).unwrap_or_default(),
     }
 }
@@ -155,11 +167,19 @@ impl Provider for Script {
         self.shape.capabilities()
     }
 
-    fn stream(&self, req: ModelRequest, cancel: CancellationToken) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
+    fn stream(
+        &self,
+        req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
         let messages: &[Message] = &req.messages;
         let who = if req.tools.is_empty() {
             Who::Brief(messages.last().map(message_text).unwrap_or_default())
-        } else if req.system.as_deref().is_some_and(|s| s.contains(orrery_agents::budget::EXIT_SECTION)) {
+        } else if req
+            .system
+            .as_deref()
+            .is_some_and(|s| s.contains(orrery_agents::budget::EXIT_SECTION))
+        {
             Who::Child(messages.first().map(message_text).unwrap_or_default())
         } else {
             Who::Main
@@ -170,10 +190,17 @@ impl Provider for Script {
             let ask = Ask {
                 nth: asks.iter().filter(|a| a.who == who).count(),
                 who,
-                seen: messages.iter().map(message_text).collect::<Vec<_>>().join("\n"),
+                seen: messages
+                    .iter()
+                    .map(message_text)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
                 last: last.map(message_text).unwrap_or_default(),
                 after_tool: last.is_some_and(|m| {
-                    m.role == MessageRole::User && m.content.iter().any(|b| matches!(b, ContentBlock::ToolResult { .. }))
+                    m.role == MessageRole::User
+                        && m.content
+                            .iter()
+                            .any(|b| matches!(b, ContentBlock::ToolResult { .. }))
                 }),
             };
             asks.push(ask.clone());
@@ -219,15 +246,21 @@ fn events(say: Say, n: usize) -> Vec<Result<ModelEvent, ProviderError>> {
             vec![
                 started,
                 ev(json!({ "t": "tool-use-start", "call": id, "name": tool })),
-                ev(json!({ "t": "tool-use-delta", "call": id, "json_fragment": input.to_string() })),
+                ev(
+                    json!({ "t": "tool-use-delta", "call": id, "json_fragment": input.to_string() }),
+                ),
                 ev(json!({ "t": "tool-use-end", "call": id })),
                 ev(json!({ "t": "done", "stop": "tool-use" })),
             ]
         }
         Say::Empty => vec![
             started,
-            ev(json!({ "t": "thinking-delta", "text": "The brief should say what done looks like." })),
-            ev(json!({ "t": "usage", "usage": { "input_tokens": 900, "output_tokens": 1292, "cache_hits": 0 } })),
+            ev(
+                json!({ "t": "thinking-delta", "text": "The brief should say what done looks like." }),
+            ),
+            ev(
+                json!({ "t": "usage", "usage": { "input_tokens": 900, "output_tokens": 1292, "cache_hits": 0 } }),
+            ),
             ev(json!({ "t": "done", "stop": "end-turn" })),
         ],
         Say::Fail(why) => vec![Err(ProviderError::BadRequest(why.to_owned()))],
@@ -243,7 +276,10 @@ struct Scene {
     wakes: tokio::sync::mpsc::UnboundedReceiver<Wake>,
 }
 
-fn scene(route: impl Fn(&Ask) -> Reply + Send + Sync + 'static, tweak: impl FnOnce(&mut ResolvedConfig)) -> Scene {
+fn scene(
+    route: impl Fn(&Ask) -> Reply + Send + Sync + 'static,
+    tweak: impl FnOnce(&mut ResolvedConfig),
+) -> Scene {
     let dir = tempfile::tempdir().unwrap();
     let script = Arc::new(Script {
         route: Box::new(route),
@@ -257,14 +293,24 @@ fn scene(route: impl Fn(&Ask) -> Reply + Send + Sync + 'static, tweak: impl FnOn
     tweak(&mut config);
     let h = Arc::new(Harness::build(config).expect("builds"));
     let (tx, wakes) = tokio::sync::mpsc::unbounded_channel();
-    h.agents().set_main_waker(Arc::new(move |w: &Wake| tx.send(w.clone()).is_ok()));
-    Scene { _dir: dir, h, script, wakes }
+    h.agents()
+        .set_main_waker(Arc::new(move |w: &Wake| tx.send(w.clone()).is_ok()));
+    Scene {
+        _dir: dir,
+        h,
+        script,
+        wakes,
+    }
 }
 
 /// A main run, which must end within `secs`.
 fn run_within(h: &Arc<Harness>, input: &str, secs: u64, why: &str) -> RunStop {
     h.block_on(async {
-        tokio::time::timeout(Duration::from_secs(secs), h.run(UserInput::text(input), CancellationToken::new())).await
+        tokio::time::timeout(
+            Duration::from_secs(secs),
+            h.run(UserInput::text(input), CancellationToken::new()),
+        )
+        .await
     })
     .unwrap_or_else(|_| panic!("main's run did not end within {secs}s: {why}"))
     .expect("a stop")
@@ -285,7 +331,10 @@ fn completed(stop: &RunStop) -> &str {
 fn until(what: &str, mut ok: impl FnMut() -> bool) {
     let started = Instant::now();
     while !ok() {
-        assert!(started.elapsed() < Duration::from_secs(20), "timed out waiting for: {what}");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "timed out waiting for: {what}"
+        );
         std::thread::sleep(Duration::from_millis(10));
     }
 }
@@ -297,8 +346,13 @@ fn settle(s: &mut Scene) -> Vec<String> {
     let mut said = Vec::new();
     let started = Instant::now();
     while s.h.agents().has_background() {
-        assert!(started.elapsed() < Duration::from_secs(30), "the sub-agents never all reported");
-        let wake = s.h.block_on(async { tokio::time::timeout(Duration::from_millis(200), s.wakes.recv()).await });
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the sub-agents never all reported"
+        );
+        let wake = s.h.block_on(async {
+            tokio::time::timeout(Duration::from_millis(200), s.wakes.recv()).await
+        });
         if let Ok(Some(wake)) = wake {
             said.push(completed(&run(&s.h, &wake.text)).to_owned());
         }
@@ -323,9 +377,10 @@ fn result_of(h: &Harness, tool: &str) -> (bool, String) {
         .into_iter()
         .rev()
         .find_map(|k| match k {
-            TurnKind::ToolResult { r#ref, outcome, .. } if r#ref.name == tool => {
-                Some((matches!(outcome, Outcome::Ok { .. }), outcome_text(&outcome)))
-            }
+            TurnKind::ToolResult { r#ref, outcome, .. } if r#ref.name == tool => Some((
+                matches!(outcome, Outcome::Ok { .. }),
+                outcome_text(&outcome),
+            )),
             _ => None,
         })
         .unwrap_or_else(|| panic!("main never got a `{tool}` result"))
@@ -367,12 +422,17 @@ fn first_input(h: &Harness, id: &str) -> String {
 /// The result an agent's own `tool` call got, from its branch.
 fn result_on(h: &Harness, id: &str, tool: &str) -> Option<(bool, String)> {
     let (_, branch) = spawned(h, id)?;
-    h.block_on(h.store().turns(branch)).ok()?.into_iter().rev().find_map(|r| match r.kind {
-        TurnKind::ToolResult { r#ref, outcome, .. } if r#ref.name == tool => {
-            Some((matches!(outcome, Outcome::Ok { .. }), outcome_text(&outcome)))
-        }
-        _ => None,
-    })
+    h.block_on(h.store().turns(branch))
+        .ok()?
+        .into_iter()
+        .rev()
+        .find_map(|r| match r.kind {
+            TurnKind::ToolResult { r#ref, outcome, .. } if r#ref.name == tool => Some((
+                matches!(outcome, Outcome::Ok { .. }),
+                outcome_text(&outcome),
+            )),
+            _ => None,
+        })
 }
 
 // --- the three tasks of session 01a0e974 ---------------------------------------
@@ -389,7 +449,10 @@ const STARTED: &str = "Started three sub-agents; they report back on their own."
 const RELAY: &str = "Here is what came back.";
 
 fn found_for(first: &str) -> &'static str {
-    MARKERS.iter().position(|m| first.contains(m)).map_or("done", |i| FOUND[i])
+    MARKERS
+        .iter()
+        .position(|m| first.contains(m))
+        .map_or("done", |i| FOUND[i])
 }
 
 /// Main spawns `tasks` when the person asks, answers `STARTED` to the spawn
@@ -418,25 +481,40 @@ fn several_tasks_in_one_call_start_at_once_and_each_reports() {
     let mut s = scene(
         move |a| match &a.who {
             Who::Main => main_spawning(a, &TASKS),
-            Who::Brief(task) => text(&format!("Brief: {task}. Report the answer in one line.")).at(&gate),
+            Who::Brief(task) => {
+                text(&format!("Brief: {task}. Report the answer in one line.")).at(&gate)
+            }
             Who::Child(first) => text(found_for(first)),
         },
         |_| {},
     );
 
-    let first = run_within(&s.h, PROMPT, 10, "the spawn waited for the briefs (decision 0034 §1)");
+    let first = run_within(
+        &s.h,
+        PROMPT,
+        10,
+        "the spawn waited for the briefs (decision 0034 §1)",
+    );
     assert_eq!(completed(&first), STARTED);
     let (ok, said) = result_of(&s.h, "spawn_agents");
     assert!(ok, "{said}");
     for id in ["sub-1", "sub-2", "sub-3"] {
-        assert!(said.contains(id), "one entry per task, `{id}` among them: {said}");
+        assert!(
+            said.contains(id),
+            "one entry per task, `{id}` among them: {said}"
+        );
         assert!(s.h.agents().get(id).is_some(), "{id} is in the tree");
     }
-    assert!(said.contains("started"), "each entry says it started: {said}");
+    assert!(
+        said.contains("started"),
+        "each entry says it started: {said}"
+    );
 
     // All three briefs are in flight together, and until its brief is
     // written each agent says so.
-    until("three briefs asked for at once", || s.script.asked(|w| matches!(w, Who::Brief(_))).len() == 3);
+    until("three briefs asked for at once", || {
+        s.script.asked(|w| matches!(w, Who::Brief(_))).len() == 3
+    });
     for id in ["sub-1", "sub-2", "sub-3"] {
         let state = s.h.agents().get(id).map(|a| a.status);
         assert!(
@@ -444,11 +522,17 @@ fn several_tasks_in_one_call_start_at_once_and_each_reports() {
             "{id} is `writing its brief`: {state:?}"
         );
     }
-    assert!(s.script.asked(|w| matches!(w, Who::Child(_))).is_empty(), "no agent runs before its brief");
+    assert!(
+        s.script.asked(|w| matches!(w, Who::Child(_))).is_empty(),
+        "no agent runs before its brief"
+    );
 
     briefs.add_permits(3);
     let relayed = settle(&mut s);
-    assert!(!relayed.is_empty() && relayed.iter().all(|r| r == RELAY), "{relayed:?}");
+    assert!(
+        !relayed.is_empty() && relayed.iter().all(|r| r == RELAY),
+        "{relayed:?}"
+    );
     let inputs = main_inputs(&s.h).join("\n");
     for id in ["sub-1", "sub-2", "sub-3"] {
         let reports = inputs.matches(&format!("[{id} finished")).count();
@@ -477,8 +561,14 @@ fn a_partial_refusal_is_ok_and_lists_each_task() {
     let (ok, said) = result_of(&s.h, "spawn_agents");
     assert!(ok, "a partial spawn is a result, not a failure: {said}");
     assert!(said.contains("sub-1") && said.contains("sub-2"), "{said}");
-    assert!(said.contains("refused") && said.contains("tree.maxChildren"), "the refused task says why: {said}");
-    assert!(!said.contains("sub-3") && s.h.agents().get("sub-3").is_none(), "an id only for a started agent: {said}");
+    assert!(
+        said.contains("refused") && said.contains("tree.maxChildren"),
+        "the refused task says why: {said}"
+    );
+    assert!(
+        !said.contains("sub-3") && s.h.agents().get("sub-3").is_none(),
+        "an id only for a started agent: {said}"
+    );
     settle(&mut s);
 }
 
@@ -498,7 +588,10 @@ fn max_agents_counts_the_whole_run() {
     let (ok, said) = result_of(&s.h, "spawn_agents");
     assert!(ok, "{said}");
     assert!(said.contains("sub-1") && said.contains("sub-2"), "{said}");
-    assert!(said.contains("tree.maxAgents"), "the third is refused naming the key: {said}");
+    assert!(
+        said.contains("tree.maxAgents"),
+        "the third is refused naming the key: {said}"
+    );
     assert!(s.h.agents().get("sub-3").is_none());
     settle(&mut s);
 }
@@ -523,7 +616,9 @@ fn max_concurrent_queues_the_rest() {
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(children(&s), 1, "the others wait for the slot");
     slots.add_permits(1);
-    until("the next one runs when the slot frees", || children(&s) == 2);
+    until("the next one runs when the slot frees", || {
+        children(&s) == 2
+    });
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(children(&s), 2);
     slots.add_permits(2);
@@ -560,8 +655,15 @@ fn a_sub_agent_spawns_its_own_and_reports_for_its_subtree() {
     assert_eq!((inner.parent.as_deref(), inner.depth), (Some("sub-1"), 2));
     let inputs = main_inputs(&s.h).join("\n");
     assert!(inputs.contains(OUTER_FOUND), "{inputs}");
-    assert_eq!(inputs.matches("[sub-1 finished").count(), 1, "the outer agent reports once, for both: {inputs}");
-    assert!(!inputs.contains("[sub-2 finished"), "the inner report went to its producer, not main: {inputs}");
+    assert_eq!(
+        inputs.matches("[sub-1 finished").count(),
+        1,
+        "the outer agent reports once, for both: {inputs}"
+    );
+    assert!(
+        !inputs.contains("[sub-2 finished"),
+        "the inner report went to its producer, not main: {inputs}"
+    );
 }
 
 /// Past `[extensions.subagents] max_depth` (default 2) a spawn is refused
@@ -573,10 +675,14 @@ fn too_deep() -> Scene {
             Who::Main => main_spawning(a, &["Level one: spawn a helper."]),
             Who::Brief(task) => text(&format!("Brief: {task}")),
             Who::Child(_) if a.after_tool => text("Waiting."),
-            Who::Child(first) if first.contains("Level one") => {
-                call("spawn_agents", json!({ "tasks": ["Level two: spawn a helper."] }))
-            }
-            Who::Child(_) => call("spawn_agents", json!({ "tasks": ["Level three: never runs."] })),
+            Who::Child(first) if first.contains("Level one") => call(
+                "spawn_agents",
+                json!({ "tasks": ["Level two: spawn a helper."] }),
+            ),
+            Who::Child(_) => call(
+                "spawn_agents",
+                json!({ "tasks": ["Level three: never runs."] }),
+            ),
         },
         |_| {},
     )
@@ -589,14 +695,25 @@ fn nesting_past_max_depth_is_refused_naming_the_key() {
     until("the tree stops", || !s.h.agents().in_run());
     let refused = result_on(&s.h, "sub-2", "spawn_agents");
     assert!(
-        refused.as_ref().is_some_and(|(ok, why)| !ok && why.contains("extensions.subagents.max_depth")),
+        refused
+            .as_ref()
+            .is_some_and(|(ok, why)| !ok && why.contains("extensions.subagents.max_depth")),
         "the refusal names the key: {refused:?}"
     );
-    assert!(s.script.asked(|w| w.is_child_for("Level three")).is_empty(), "nothing past the limit ran");
-    assert!(s.h.agents().get("sub-3").is_none(), "no id for a refused spawn");
+    assert!(
+        s.script.asked(|w| w.is_child_for("Level three")).is_empty(),
+        "nothing past the limit ran"
+    );
+    assert!(
+        s.h.agents().get("sub-3").is_none(),
+        "no id for a refused spawn"
+    );
     for id in ["sub-1", "sub-2"] {
         assert!(
-            matches!(s.h.agents().get(id).map(|a| a.status), None | Some(AgentStatus::Stopped { .. } | AgentStatus::Idle)),
+            matches!(
+                s.h.agents().get(id).map(|a| a.status),
+                None | Some(AgentStatus::Stopped { .. } | AgentStatus::Idle)
+            ),
             "{id} ended with the run"
         );
     }
@@ -612,9 +729,12 @@ fn a_cap_that_stops_the_tree_while_main_is_idle_tells_main() {
     let mut s = too_deep();
     completed(&run(&s.h, "Go deep."));
     until("the tree stops", || !s.h.agents().in_run());
-    let wake = s.h.block_on(async { tokio::time::timeout(Duration::from_secs(5), s.wakes.recv()).await });
+    let wake =
+        s.h.block_on(async { tokio::time::timeout(Duration::from_secs(5), s.wakes.recv()).await });
     let told = matches!(&wake, Ok(Some(w)) if w.text.contains("extensions.subagents.max_depth"))
-        || main_inputs(&s.h).iter().any(|i| i.contains("extensions.subagents.max_depth"));
+        || main_inputs(&s.h)
+            .iter()
+            .any(|i| i.contains("extensions.subagents.max_depth"));
     assert!(told, "main hears why its agents stopped: {wake:?}");
 }
 
@@ -639,13 +759,30 @@ fn the_brief_is_written_from_the_producers_conversation() {
     );
     assert_eq!(completed(&run(&s.h, REMEMBER)), NOTED);
     completed(&run(&s.h, "Pick a colour for the button in a sub-agent."));
-    until("the brief is asked for", || !s.script.asked(|w| w.is_brief_for("colour")).is_empty());
+    until("the brief is asked for", || {
+        !s.script.asked(|w| w.is_brief_for("colour")).is_empty()
+    });
     let brief = s.script.asked(|w| w.is_brief_for("colour")).remove(0);
-    assert!(brief.seen.contains(REMEMBER), "the person's earlier line reaches the brief: {}", brief.seen);
-    assert!(brief.seen.contains(NOTED), "main's own answer reaches the brief: {}", brief.seen);
-    assert!(brief.seen.contains("Pick a colour for the button"), "and the request that spawned: {}", brief.seen);
+    assert!(
+        brief.seen.contains(REMEMBER),
+        "the person's earlier line reaches the brief: {}",
+        brief.seen
+    );
+    assert!(
+        brief.seen.contains(NOTED),
+        "main's own answer reaches the brief: {}",
+        brief.seen
+    );
+    assert!(
+        brief.seen.contains("Pick a colour for the button"),
+        "and the request that spawned: {}",
+        brief.seen
+    );
     settle(&mut s);
-    assert!(first_input(&s.h, "sub-1").contains("fits Solarized"), "the agent starts from the brief");
+    assert!(
+        first_input(&s.h, "sub-1").contains("fits Solarized"),
+        "the agent starts from the brief"
+    );
 }
 
 /// Decision 0034 §2, a failed brief *call*: empty, then the provider
@@ -658,7 +795,9 @@ fn a_brief_call_that_fails_on_the_retry_falls_back_to_the_plain_task() {
         |a| match &a.who {
             Who::Main => main_spawning(a, &TASKS),
             Who::Brief(task) if task.contains("Fibonacci") && a.nth == 0 => say(Say::Empty),
-            Who::Brief(task) if task.contains("Fibonacci") => say(Say::Fail("the request was malformed")),
+            Who::Brief(task) if task.contains("Fibonacci") => {
+                say(Say::Fail("the request was malformed"))
+            }
             Who::Brief(task) => text(&format!("Brief: {task}")),
             Who::Child(first) => text(found_for(first)),
         },
@@ -668,18 +807,29 @@ fn a_brief_call_that_fails_on_the_retry_falls_back_to_the_plain_task() {
     let (ok, said) = result_of(&s.h, "spawn_agents");
     assert!(ok && said.contains("sub-3"), "every task started: {said}");
     settle(&mut s);
-    assert_eq!(s.script.asked(|w| w.is_brief_for("Fibonacci")).len(), 2, "retried once, not more");
+    assert_eq!(
+        s.script.asked(|w| w.is_brief_for("Fibonacci")).len(),
+        2,
+        "retried once, not more"
+    );
     let fib = ["sub-1", "sub-2", "sub-3"]
         .into_iter()
         .find(|id| first_input(&s.h, id).contains("Fibonacci"))
         .expect("the Fibonacci agent ran");
-    assert_eq!(first_input(&s.h, fib).trim(), TASKS[2], "it starts from its plain task");
+    assert_eq!(
+        first_input(&s.h, fib).trim(),
+        TASKS[2],
+        "it starts from its plain task"
+    );
     let inputs = main_inputs(&s.h).join("\n");
     let report = inputs
         .split("\n[")
         .find(|r| r.contains(&format!("{fib} finished")))
         .unwrap_or_else(|| panic!("{fib} reported: {inputs}"));
-    assert!(report.contains("no brief"), "its report says it had no brief, and why: {report}");
+    assert!(
+        report.contains("no brief"),
+        "its report says it had no brief, and why: {report}"
+    );
     assert!(inputs.contains(FOUND[2]), "and what it found: {inputs}");
 }
 
@@ -713,15 +863,29 @@ fn wait_for_from_the_model_hands_each_report_over_once() {
     let stop = run(&s.h, "I need the colour and the time before I go on.");
     assert_eq!(completed(&stop), "Both are back: teal, and 14:02.");
     let (ok, waited) = result_of(&s.h, "wait_for");
-    assert!(ok && waited.contains(FOUND[0]) && waited.contains(FOUND[1]), "{waited}");
+    assert!(
+        ok && waited.contains(FOUND[0]) && waited.contains(FOUND[1]),
+        "{waited}"
+    );
     std::thread::sleep(Duration::from_millis(300));
-    assert!(s.wakes.try_recv().is_err(), "nothing wakes main after the wait handed the reports over");
+    assert!(
+        s.wakes.try_recv().is_err(),
+        "nothing wakes main after the wait handed the reports over"
+    );
     assert!(!s.h.agents().has_background());
     let inputs = main_inputs(&s.h).join("\n");
-    assert!(!inputs.contains(" finished"), "no report reached main again as input: {inputs}");
+    assert!(
+        !inputs.contains(" finished"),
+        "no report reached main again as input: {inputs}"
+    );
     let mains = s.script.asked(|w| *w == Who::Main);
     let last = mains.last().expect("main asked");
-    assert_eq!(last.seen.matches(FOUND[0]).count(), 1, "main read each report once: {}", last.seen);
+    assert_eq!(
+        last.seen.matches(FOUND[0]).count(),
+        1,
+        "main read each report once: {}",
+        last.seen
+    );
 }
 
 // --- Talking -------------------------------------------------------------------
@@ -744,7 +908,10 @@ fn a_steer_reaches_a_working_sub_agent_at_its_next_step() {
                 text(STARTED)
             }
             Who::Main if a.last.contains(" finished") => text(RELAY),
-            Who::Main => call("spawn_agents", json!({ "tasks": ["Set up the test runner."] })),
+            Who::Main => call(
+                "spawn_agents",
+                json!({ "tasks": ["Set up the test runner."] }),
+            ),
             Who::Brief(task) => text(&format!("Brief: {task}")),
             Who::Child(_) if a.seen.contains("vitest") && a.nth > 0 => text("Set up vitest."),
             Who::Child(_) => text("Looking at package.json.").at(&gate),
@@ -756,9 +923,19 @@ fn a_steer_reaches_a_working_sub_agent_at_its_next_step() {
     assert!(ok, "{sent}");
     settle(&mut s);
     let child_asks = s.script.asked(|w| matches!(w, Who::Child(_)));
-    assert!(child_asks.len() >= 2, "the steer gave it a next step: {child_asks:?}");
-    assert!(child_asks.last().is_some_and(|a| a.seen.contains("Use vitest, not jest.")));
-    assert!(main_inputs(&s.h).join("\n").contains("Set up vitest."), "its report follows the steer");
+    assert!(
+        child_asks.len() >= 2,
+        "the steer gave it a next step: {child_asks:?}"
+    );
+    assert!(
+        child_asks
+            .last()
+            .is_some_and(|a| a.seen.contains("Use vitest, not jest."))
+    );
+    assert!(
+        main_inputs(&s.h).join("\n").contains("Set up vitest."),
+        "its report follows the steer"
+    );
 }
 
 // --- Leftovers -----------------------------------------------------------------
@@ -781,9 +958,10 @@ fn a_process_left_running_is_in_the_report() {
         |a| match &a.who {
             Who::Main => main_spawning(a, &["Start the file watcher."]),
             Who::Brief(task) => text(&format!("Brief: {task}")),
-            Who::Child(_) if a.last.contains("started t") => {
-                call("agent_done", json!({ "summary": "The watcher is running." }))
-            }
+            Who::Child(_) if a.last.contains("started t") => call(
+                "agent_done",
+                json!({ "summary": "The watcher is running." }),
+            ),
             Who::Child(_) if a.after_tool => text("Done."),
             Who::Child(_) => call("tasks.start", json!({ "command": ticking() })),
         },
@@ -791,23 +969,31 @@ fn a_process_left_running_is_in_the_report() {
     );
     completed(&run(&s.h, "Start the watcher in a sub-agent."));
     settle(&mut s);
-    let task = s
-        .h
-        .tasks()
-        .list()
-        .into_iter()
-        .find(|t| t.kind == TaskKind::Process)
-        .expect("the sub-agent started a process");
-    assert_eq!(task.state, TaskState::Running, "it keeps running after the agent ended");
+    let task =
+        s.h.tasks()
+            .list()
+            .into_iter()
+            .find(|t| t.kind == TaskKind::Process)
+            .expect("the sub-agent started a process");
+    assert_eq!(
+        task.state,
+        TaskState::Running,
+        "it keeps running after the agent ended"
+    );
     let inputs = main_inputs(&s.h).join("\n");
     assert!(inputs.contains("The watcher is running."), "{inputs}");
-    assert!(inputs.contains("still running"), "the report lists what runs on: {inputs}");
+    assert!(
+        inputs.contains("still running"),
+        "the report lists what runs on: {inputs}"
+    );
     assert!(inputs.contains(&task.id), "by its id: {inputs}");
     if let Some(log) = &task.log {
         assert!(inputs.contains(log.as_str()), "and its log: {inputs}");
     }
     s.h.close();
     until("the process dies with the session", || {
-        s.h.tasks().get(&task.id).is_some_and(|t| t.state != TaskState::Running)
+        s.h.tasks()
+            .get(&task.id)
+            .is_some_and(|t| t.state != TaskState::Running)
     });
 }

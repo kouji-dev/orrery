@@ -1,0 +1,83 @@
+// node --test scripts/site/build-docs.test.mjs
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { build, SECTIONS } from './build-docs.mjs';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const src = path.join(repo, 'docs-site');
+const tmp = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `orrery-docs-${name}-`));
+const sources = SECTIONS.flatMap((s) =>
+  fs.existsSync(path.join(src, s.slug)) ? fs.readdirSync(path.join(src, s.slug)).filter((f) => f.endsWith('.md')).map((f) => `${s.slug}/${f}`) : []);
+
+test('every page renders, every internal link resolves, search has every page', () => {
+  const out = tmp('ok');
+  const pages = build({ src, out });
+  assert.equal(pages.length, sources.length);
+  assert.ok(sources.length >= 28, `expected the full doc set, found ${sources.length}`);
+
+  for (const rel of sources) {
+    const file = path.join(out, rel.replace(/\.md$/, ''), 'index.html');
+    assert.ok(fs.existsSync(file), `${rel} rendered`);
+  }
+  assert.ok(fs.existsSync(path.join(out, 'index.html')));
+
+  const html = (url) => fs.readFileSync(path.join(out, url.replace(/^\/docs\//, ''), 'index.html'), 'utf8');
+  for (const page of [{ url: '/docs/' }, ...pages]) {
+    const body = html(page.url);
+    assert.match(body, /href="https:\/\/github\.com\/kouji-dev\/orrery\/edit\/main\/docs-site\/|<h1>Orrery docs<\/h1>/);
+    for (const [, href] of body.matchAll(/href="(\/docs\/[^"]*)"/g)) {
+      if (href === '/docs/docs.css') continue;
+      const [url, anchor] = href.split('#');
+      const target = path.join(out, url.replace(/^\/docs\//, ''), 'index.html');
+      assert.ok(fs.existsSync(target), `${page.url} links to ${href}`);
+      if (anchor) assert.match(fs.readFileSync(target, 'utf8'), new RegExp(`id="${anchor}"`), `${page.url} -> ${href}`);
+    }
+    assert.doesNotMatch(body, /href="(?!https?:)[^"]*\.md(#[^"]*)?"/,`${page.url} keeps no raw .md link`);
+  }
+
+  const search = JSON.parse(fs.readFileSync(path.join(out, 'search.json'), 'utf8'));
+  assert.deepEqual(search.map((e) => e.url).sort(), pages.map((p) => p.url).sort());
+  for (const e of search) assert.ok(e.title && e.section && e.text && Array.isArray(e.headings), e.url);
+});
+
+test('code blocks are escaped', () => {
+  const dir = tmp('code');
+  fs.mkdirSync(path.join(dir, 'start'));
+  fs.writeFileSync(path.join(dir, 'start', 'a.md'), '---\ntitle: A\nsection: Start\norder: 1\n---\n\n# A\n\n```html\n<script>x()</script>\n```\n');
+  const out = tmp('code-out');
+  build({ src: dir, out });
+  const body = fs.readFileSync(path.join(out, 'start', 'a', 'index.html'), 'utf8');
+  assert.match(body, /&lt;script&gt;x\(\)&lt;\/script&gt;/);
+  assert.doesNotMatch(body, /<script>x\(\)/);
+});
+
+function brokenSite(md, dirName = 'start') {
+  const dir = tmp('broken');
+  fs.mkdirSync(path.join(dir, 'start'));
+  fs.writeFileSync(path.join(dir, 'start', 'a.md'), '---\ntitle: A\nsection: Start\norder: 1\n---\n\n# A\n\n## Here\n');
+  fs.mkdirSync(path.join(dir, dirName), { recursive: true });
+  fs.writeFileSync(path.join(dir, dirName, 'b.md'), md);
+  return dir;
+}
+const page = (body, section = 'Start') => `---\ntitle: B\nsection: ${section}\norder: 2\n---\n\n# B\n\n${body}\n`;
+
+test('a broken link fails the build and writes nothing', () => {
+  const out = tmp('broken-out');
+  assert.throws(() => build({ src: brokenSite(page('[gone](missing.md)')), out }), /broken link `missing\.md`/);
+  assert.deepEqual(fs.readdirSync(out), []);
+});
+
+test('a broken anchor fails the build', () => {
+  assert.throws(() => build({ src: brokenSite(page('[a](a.md#nowhere)')), out: tmp('o') }), /has no heading #nowhere/);
+  assert.doesNotThrow(() => build({ src: brokenSite(page('[a](a.md#here)')), out: tmp('o') }));
+});
+
+test('a page missing from the sidebar fails the build', () => {
+  assert.throws(() => build({ src: brokenSite(page('x'), 'misc'), out: tmp('o') }), /`misc\/` is not a sidebar section/);
+  assert.throws(() => build({ src: brokenSite(page('x', 'Use')), out: tmp('o') }), /says `section: Use`/);
+  assert.throws(() => build({ src: brokenSite('# no front matter'), out: tmp('o') }), /no front matter/);
+});

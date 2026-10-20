@@ -712,3 +712,55 @@ async fn node_late_join_past_the_ring_falls_back_to_the_store() {
     );
     server.shutdown();
 }
+
+/// A container's or pod's `serve` (a bridge secret set) lets in only its
+/// node's bridge, whoever reaches the port (G80): a `/ws` Hello without the
+/// secret, or with a wrong one, is refused; HTTP is refused outright; the
+/// bridge connects.
+#[tokio::test]
+async fn a_containers_serve_admits_only_its_nodes_bridge() {
+    let asked = Arc::new(AtomicUsize::new(0));
+    let table = Arc::new(Sessions::new().with_bridge(Some("s3cret".to_owned())));
+    table.insert(session(&asked));
+    let server = http::serve_node(
+        "127.0.0.1:0".parse().unwrap(),
+        Arc::clone(&table),
+        HttpConfig::default(),
+    )
+    .await
+    .expect("bind");
+    let ws = format!(
+        "{}{}",
+        server.base_url().replacen("http", "ws", 1),
+        orrery_transport::listener::ws::PATH
+    );
+    for presented in [None, Some("wrong!")] {
+        let hello = Hello {
+            bridge: presented.map(str::to_owned),
+            ..Hello::default()
+        };
+        let refused = orrery_transport::listener::ws::connect(&ws, hello, None)
+            .await
+            .err()
+            .unwrap_or_else(|| panic!("{presented:?} got in"));
+        assert!(
+            refused.to_string().contains("only that node's bridge"),
+            "{refused}"
+        );
+    }
+    let page = http_client()
+        .post(format!("{}/control", server.base_url()))
+        .json(&serde_json::json!({ "t": "sessions.list" }))
+        .send()
+        .await
+        .expect("answered");
+    assert_eq!(page.status(), 403);
+    let bridge = Hello {
+        bridge: Some("s3cret".to_owned()),
+        ..Hello::default()
+    };
+    orrery_transport::listener::ws::connect(&ws, bridge, None)
+        .await
+        .expect("the bridge connects");
+    server.shutdown();
+}

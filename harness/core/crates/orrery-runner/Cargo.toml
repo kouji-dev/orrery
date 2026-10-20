@@ -26,10 +26,19 @@ gix = { workspace = true }
 tokio = { workspace = true, features = ["signal"] }
 futures-util = { workspace = true }
 clap = { workspace = true }
+async-trait = { workspace = true }
+# The cluster runner (platform plan 13), only with `--features k8s`.
+kube = { workspace = true, optional = true }
+k8s-openapi = { workspace = true, optional = true }
+http = { version = "1", optional = true }
 # Local pins: only this crate talks to Docker. `notify` is the version the ADE
 # already resolves, so the tree links one copy.
 bollard = "0.19"
 notify = "6.1.1"
+
+[features]
+# One pod per session on Kubernetes, and the warm pool (decision 0015).
+k8s = ["dep:kube", "dep:k8s-openapi", "dep:http"]
 
 [target.'cfg(unix)'.dependencies]
 # `O_NOFOLLOW | O_NONBLOCK` for the watcher's reads (security review M6).
@@ -38,4 +47,8 @@ libc = { workspace = true }
 [dev-dependencies]
 tempfile = { workspace = true }
 orrery-agui = { path = "../orrery-agui" }
+# The k8s runner's tests answer as a fake API server, in process.
+http = "1"
+tower = { workspace = true, features = ["util"] }
+insta = { workspace = true }
 

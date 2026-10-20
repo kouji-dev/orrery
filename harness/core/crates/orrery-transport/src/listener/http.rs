@@ -83,6 +83,13 @@ pub trait AttachGate: Send + Sync + std::fmt::Debug {
     /// The sentence naming why not (a required element missing); it is the
     /// body of the `403`.
     fn attach(&self, declared: &Declared) -> Result<AttachGuard, String>;
+
+    /// The client grants a declared client holds while attached (decision
+    /// 0058): by default [`crate::listener::declared_grants`]; a gate that
+    /// knows a managed layer's refusals takes them out.
+    fn grants(&self, declared: &Declared) -> Vec<String> {
+        crate::listener::declared_grants(declared)
+    }
 }
 
 /// One message on an AG-UI `RunAgentInput`.
@@ -336,6 +343,12 @@ fn admitted(
     headers: &HeaderMap,
     peer: SocketAddr,
 ) -> Result<crate::auth::Peer, Box<Response>> {
+    // A container's `serve`: the node's bridge speaks WebSocket, nobody HTTP.
+    if state.sessions.bridge_only() {
+        return Err(Box::new(
+            (StatusCode::FORBIDDEN, crate::node::Sessions::BRIDGE_ONLY).into_response(),
+        ));
+    }
     let peer =
         crate::auth::Peer::classify(peer, headers, state.bound, state.sessions.allowed_origins())
             .map_err(|why| Box::new((StatusCode::FORBIDDEN, why).into_response()))?;
@@ -460,13 +473,22 @@ async fn events(
         Ok(session) => session,
         Err(why) => return (StatusCode::NOT_FOUND, why).into_response(),
     };
+    let declared = query.declared();
     let guard = match &session.gate {
-        Some(gate) => match gate.attach(&query.declared()) {
+        Some(gate) => match gate.attach(&declared) {
             Ok(guard) => Some(guard),
             Err(why) => return (StatusCode::FORBIDDEN, why).into_response(),
         },
         None => None,
     };
+    // The subscription is a connection (decision 0058): its number goes back
+    // in `x-orrery-conn`, and a `POST /control` naming it is from it.
+    let connected = state.sessions.connected(
+        crate::listener::sender_of(state.sessions.next_conn(), &declared, session.gate.as_ref()),
+        &session,
+        true,
+    );
+    let conn = connected.sender().conn;
     let client = session.hub.subscribe(state.config.tick);
     let join = session.hub.join(query.since);
     let mut replay = match join.replay {
@@ -493,10 +515,25 @@ async fn events(
         .chain(live)
         // The guard rides the stream: the client leaves when the stream drops.
         .map(move |frame| {
-            let _attached = &guard;
+            let _attached = (&guard, &connected);
             Ok::<_, std::convert::Infallible>(sse_frame(&frame))
         });
-    Sse::new(stream).into_response()
+    let mut response = Sse::new(stream).into_response();
+    if let Ok(value) = axum::http::HeaderValue::from_str(&conn.to_string()) {
+        response.headers_mut().insert(CONN_HEADER, value);
+    }
+    response
+}
+
+/// Who a `POST /control` is from: the subscription its `x-orrery-conn`
+/// names, else [`orrery_proto::Sender::anonymous`] (it draws nothing).
+fn sender_of_request(sessions: &Sessions, headers: &HeaderMap) -> orrery_proto::Sender {
+    headers
+        .get(CONN_HEADER)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .and_then(|n| sessions.sender(orrery_proto::ConnId(n)))
+        .unwrap_or_else(orrery_proto::Sender::anonymous)
 }
 
 /// `POST /control` — everything AG-UI has no vocabulary for.
@@ -558,9 +595,17 @@ async fn control_rpc(
         Ok(request) => request,
         Err(e) => return (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()).into_response(),
     };
-    match state.sessions.control(request) {
+    let sender = sender_of_request(&state.sessions, &headers);
+    match state.sessions.control_from(&sender, request) {
         Ok(value) => axum::Json(value).into_response(),
         Err(TransportError::Refused(why)) => (StatusCode::NOT_FOUND, why).into_response(),
+        Err(TransportError::Denied { code, message }) => {
+            let mut refused = (StatusCode::FORBIDDEN, message).into_response();
+            if let Ok(code) = axum::http::HeaderValue::from_str(&code) {
+                refused.headers_mut().insert(CODE_HEADER, code);
+            }
+            refused
+        }
         Err(err) => (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response(),
     }
 }
@@ -574,3 +619,7 @@ pub const NODE_STOP: &str = "node.stop";
 /// request has one (`workspace.*`, harness decision 0051). The body stays the
 /// words.
 pub const CODE_HEADER: &str = "x-orrery-code";
+
+/// The header a `GET /events` answer carries its connection's number in, and
+/// a `POST /control` names the subscription it is from with (decision 0058).
+pub const CONN_HEADER: &str = "x-orrery-conn";

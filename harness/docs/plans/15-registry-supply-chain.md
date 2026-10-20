@@ -8,6 +8,8 @@
 
 **Depends on.** [`06`](06-extension-host.md) (manifests and the ledger), [`07`](07-policy-broker-audit.md) (the grant diff), [`10`](10-config-layers.md) (the managed and org layers).
 
+**Amended by decision [0065](../decisions/0065-extensions-listed-and-verified.md)** (2026-10-19): a public signed index at `https://orrery.kouji.dev/registry/index.toml`, the install fetching it over HTTPS itself, `orrery publish`, a `revoked` list, and the open "listed" tier crawled from npm/crates.io.
+
 ---
 
 ## Constraints
@@ -90,6 +92,17 @@ path. Distributing the index and the mirror is the organisation's own job
 (a share, a checkout, an image layer). Fetching an index over the network
 remains out of this build, for the reason `cmd/install.rs` gives: a `net` call
 goes through the broker, which means a session.
+
+**Amended 2026-10-19 by decision 0065 (Task 11): the index is fetched, and
+there is a public one.** An install is the person's own act at their terminal,
+not a session's tool call, so it fetches without the broker (the reasoning of
+decision 0051) and records the fetch in the audit stream instead.
+`orrery install <bare-name>` resolves `--index <path>`, else the managed
+`[registry] index`, else the user's (`~/.orrery/config.toml`), else
+`https://orrery.kouji.dev/registry/index.toml` — refused when managed sets
+`public = false`. `orrery publish` is the author's side: it produces the entry
+a PR to `kouji-dev/orrery-registry` adds (`deploy/registry/` holds that
+repository's files until it exists).
 
 ### The security consequence, stated rather than discovered later
 
@@ -286,6 +299,59 @@ This is the task that keeps the ergonomics honest.
 - [x] `pin::link_is_always_unpinned` — `--link` cannot be pinned even under `allow`.
 - [x] Implement.
 
+### Task 11 · Public index, remote fetch, revocation, `orrery publish` (decision 0065)
+
+Files: `src/{remote,artifact}.rs`, `src/index.rs` (schema 2),
+`orrery-cli/src/cmd/{install,publish}.rs`, `orrery-ext-api` (`[listing]`),
+`orrery-harness/src/plan.rs` (load-time revocation), `deploy/registry/`,
+`scripts/site/crawl-extensions.mjs`.
+
+- [x] **Schema 2**: an entry's optional `author` and a `[[revoked]]` list
+  (`id`, `version`, `reason`); schema 1 still reads, and a schema-1 document
+  renders byte-identically, so its signatures hold (`index::schema_two_carries_author_and_revoked_and_one_still_reads`,
+  `golden`).
+- [x] **Fetch over HTTPS, verified before it is read.** `remote::fetch_index`
+  over an `Http` trait (this crate links no TLS; `orrery-cli` implements it on
+  the Cloud client): `https://`, or `http://` to loopback only; no key → refused
+  before any request; the detached signature over the raw bytes, then parse,
+  then `expires`; only a verified copy is cached, by ETag; offline → the cached
+  copy, re-verified (`remote::*`, 5 tests, fake transport).
+- [x] **Which index**: `remote::choose_index` — managed replaces, user layer
+  next, else public; managed `public = false` forbids the public one. Never a
+  workspace layer.
+- [x] **Recorded**: `person.action` `registry.fetch` in
+  `<state>/audit/install.jsonl`, with a digest of the bytes received.
+- [x] **Revoked refused** at install (`RegistryError::Revoked`, exit 4) and at
+  load: the fetch writes `<layer>/registry/revoked.toml`, and
+  `plan::skip_for` refuses that exact version first, with the reason.
+- [x] **The package bytes too**: `artifact::HttpFetcher` stages from the mirror
+  when it holds the package, else downloads the npm / crates.io archive and
+  unpacks it (no scripts run; regular files only; `..` refuses). The pinned hash
+  is the unpacked tree's `tree_sha256`, the same for `publish`, the registry CI
+  and `install`.
+- [x] **`orrery publish [<path>] [--dry-run] [--json]`**: manifest, `orrery ext
+  test` (the same binary), the version already published (npm for `node` or a
+  bare `package.json`, else `Cargo.toml`; versions must agree), the entry from
+  the **published** manifest; `--dry-run` prints it, otherwise `gh` forks,
+  pushes `entries/<id>/<version>.toml` and opens the PR. No `gh` / not logged in
+  → refused before any work, naming `cli.github.com`, `gh auth login` and
+  `--dry-run`. CLI only: there is no TUI flow, by design.
+- [x] **Through the binary** (`orrery-cli/tests/publish.rs`, a local HTTP
+  server, no network): bare name installs through the fetched index and its npm
+  artifact; tampered signature → exit 4, nothing installed; revoked → refused at
+  install and in `ext list`; the fetch is in the audit stream; `publish
+  --dry-run --json` on the node example; `gh` missing; failing `ext test`.
+- [x] `deploy/registry/`: README (publish, verify, report, revoke, keys), CI
+  (`check.yml` re-fetch + hash + conformance + author + grant diff,
+  `comment.yml`, `sign.yml` signs on merge and weekly), report issue template.
+- [x] The gallery crawl writes `landing/extensions/extensions.json`
+  (`node --test scripts/site/crawl-extensions.test.mjs`, fixtures, offline).
+- [ ] **The Orrery signing key.** `remote::ORRERY_KEYS` is empty until the
+  registry repository's key is made; until then the public index refuses with
+  "no key to verify", and `[registry] key` stands in.
+- [ ] **Serving.** Copying `index.toml(.sig)` to `orrery.kouji.dev/registry/`
+  and running the crawl nightly are site wiring (`render.yaml`), not done here.
+
 ---
 
 ## Done when
@@ -368,6 +434,9 @@ This is the task that keeps the ergonomics honest.
   `--index <path>`, which works. `cmd::install::local_index` and the installer
   decide "is this remote" through one function, `orrery_registry::is_remote`.
   (`install::a_remote_index_says_it_cannot_be_fetched_rather_than_that_it_looked`.)
+  **Amended 2026-10-19 (Task 11):** the index is fetched now; a fetch
+  that fails says "could not fetch the registry index <url>", never that it
+  looked (`install::a_remote_index_that_cannot_be_fetched_says_so_rather_than_that_it_looked`).
 - [x] `orrery install x` with no flag lands in `~/.orrery/extensions/x/`.
   *(`install::defaults_to_the_user_layer`, which then finds it with
   `orrery_config::discover` from a **different** workspace.)*
@@ -421,6 +490,8 @@ Five things decided while implementing that are not in the tasks above:
   which an install command does not have. Everything downstream of "here is the
   index text" is complete and tested, so this is one function and a decision
   about where an install gets a broker, not a redesign.
+  **Superseded 2026-10-19 (decision 0065, Task 11):** the install fetches the
+  index itself, without the broker, and audits the fetch.
 
 ## Open questions
 

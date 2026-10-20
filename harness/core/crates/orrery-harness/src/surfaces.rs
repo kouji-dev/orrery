@@ -221,16 +221,26 @@ mod tests {
         assert_eq!(surfaces.for_call(CallId::new()).emit(first).id, Some(id));
         assert_eq!(surfaces.for_call(CallId::new()).emit(second).id, Some(id));
         let patches = std::mem::take(&mut *sink.0.lock());
-        assert!(patches.iter().all(|(on, _)| *on == id), "one block: {patches:?}");
-        assert!(matches!(patches[0].1, SurfacePatch::Replace { .. }), "drawn first: {patches:?}");
         assert!(
-            patches[1..].iter().all(|(_, p)| !matches!(p, SurfacePatch::Replace { .. })),
+            patches.iter().all(|(on, _)| *on == id),
+            "one block: {patches:?}"
+        );
+        assert!(
+            matches!(patches[0].1, SurfacePatch::Replace { .. }),
+            "drawn first: {patches:?}"
+        );
+        assert!(
+            patches[1..]
+                .iter()
+                .all(|(_, p)| !matches!(p, SurfacePatch::Replace { .. })),
             "then changed in place, not drawn again: {patches:?}"
         );
         let turn = *surfaces.inner.turn.lock();
         let held = surfaces.of_turn(turn);
         assert_eq!(held.len(), 1, "one surface in the turn");
-        assert!(matches!(&held[0].1.kind, SurfaceKind::Custom { payload, .. } if payload["state"] == "done"));
+        assert!(
+            matches!(&held[0].1.kind, SurfaceKind::Custom { payload, .. } if payload["state"] == "done")
+        );
 
         // No id: each call's surface is its own, drawn once.
         let a = surfaces.for_call(CallId::new()).emit(block("done")).id;

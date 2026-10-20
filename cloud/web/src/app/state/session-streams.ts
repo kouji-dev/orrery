@@ -241,30 +241,35 @@ export class RelayConnection implements ChatConnection {
     }
   }
 
-  private async conn(): Promise<ChatConnection> {
+  private async attached(): Promise<ChatConnection> {
     return this.current ?? (await this.ready!);
   }
 
+  /** This client's connection id on the live attach (harness decision 0058). */
+  conn(): number {
+    return this.current?.conn?.() ?? 0;
+  }
+
   async submit(text: string, parts?: readonly ContentPart[]): Promise<unknown> {
-    const conn = await this.conn();
+    const conn = await this.attached();
     return parts && parts.length > 0 ? conn.submit(text, parts) : conn.submit(text);
   }
   async cancel(turn: string): Promise<void> {
-    return (await this.conn()).cancel(turn);
+    return (await this.attached()).cancel(turn);
   }
   async answer(prompt: string, answer: ConsentAnswer): Promise<void> {
-    return (await this.conn()).answer(prompt, answer);
+    return (await this.attached()).answer(prompt, answer);
   }
   async intent(surface: string, value: unknown): Promise<void> {
-    return (await this.conn()).intent(surface, value);
+    return (await this.attached()).intent(surface, value);
   }
   async uiIntent(node: string, action: string, value: unknown): Promise<void> {
-    return (await this.conn()).uiIntent(node, action, value);
+    return (await this.attached()).uiIntent(node, action, value);
   }
 
   /** A changed file, both sides, read on its node (`workspace.read`, harness decisions 0051, 0056); a side git or the disk lacks is empty. */
   async readDiff(path: string): Promise<{ old: string; new: string }> {
-    await this.conn();
+    await this.attached();
     const side = (base: boolean) =>
       workspaceRead(this.transport!, { session: this.session, path, base }).then(
         (f) => sideText(f, base),

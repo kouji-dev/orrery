@@ -58,6 +58,7 @@ use tokio_util::sync::CancellationToken;
 use crate::session::{Publisher, Switcher};
 
 mod commands;
+mod handoff;
 mod manage;
 mod setup;
 
@@ -70,6 +71,10 @@ pub const SESSION: &str = "orrery.session";
 const ADD_PROVIDER: &str = "\u{0}providers";
 /// The choice that adds a model id to a provider and saves it.
 const ADD_MODEL: &str = "\u{0}add ";
+
+/// How often a session looks for an extension set another process changed.
+// shortcut: a config resolve per session every 2 s; a filesystem watch if many sessions make that cost.
+const TOOLS_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Why a flow stopped before it finished.
 #[derive(Debug, thiserror::Error)]
@@ -159,12 +164,21 @@ pub struct Flows {
     /// What extensions registered at runtime: their commands run here too
     /// (decision 0010).
     offers: std::sync::OnceLock<Arc<orrery_ext_api::offer::ExtRegistry>>,
-    /// Every tool that carries a command (decision 0020).
-    tool_commands: std::sync::OnceLock<Vec<orrery_harness::ToolCommand>>,
+    /// Every tool that carries a command (decision 0020), as of the last
+    /// time the tool registry was built.
+    tool_commands: std::sync::RwLock<Vec<orrery_harness::ToolCommand>>,
     /// Where the session works, when that is not the configuration's
     /// workspace: a node's session on a repository (decision 0046 §2).
     place: std::sync::OnceLock<Place>,
+    /// Who the flow in flight asks: the connection that sent its `command`
+    /// (decision 0058 §5). `None`: anyone answers (onboarding, a tool's
+    /// question, the picker a prompt opens).
+    requester: std::sync::Mutex<Option<orrery_proto::Requester>>,
 }
+
+/// The code an answer to another connection's question is refused with
+/// (decision 0058 §5).
+pub const NOT_REQUESTER: &str = "not_requester";
 
 /// What the banner says a session works on: the repository the person named
 /// and the session's own branch, and the directory it really runs in.
@@ -210,7 +224,7 @@ impl Flows {
                 names
             })
             .unwrap_or_default();
-        Arc::new(Self {
+        let flows = Arc::new(Self {
             publisher,
             switcher,
             config,
@@ -224,9 +238,49 @@ impl Flows {
             mcp_at_start,
             commands: CommandRegistry::builtin(),
             offers: std::sync::OnceLock::new(),
-            tool_commands: std::sync::OnceLock::new(),
+            tool_commands: std::sync::RwLock::new(Vec::new()),
             place: std::sync::OnceLock::new(),
-        })
+            requester: std::sync::Mutex::new(None),
+        });
+        // Between turns too, so a slash command an install just added is
+        // typeable before the next message (a turn checks again itself).
+        let weak = Arc::downgrade(&flows);
+        flows.handle.spawn(async move {
+            let mut tick = tokio::time::interval(TOOLS_POLL);
+            tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tick.tick().await;
+                let Some(flows) = weak.upgrade() else { return };
+                flows.pick_up_tools().await;
+            }
+        });
+        flows
+    }
+
+    /// Build the tool registry again when the extensions or MCP servers the
+    /// layers declare are not the ones it was built from — another process
+    /// installed or removed one (decision 0060 §5). The next call, and the
+    /// commands a person can type, follow it.
+    pub async fn pick_up_tools(&self) {
+        if let Err(e) = self.apply_tools().await {
+            tracing::warn!(error = %e, "the extension set could not be read again; the tools stay");
+        }
+    }
+
+    /// [`Self::pick_up_tools`], saying why it could not.
+    async fn apply_tools(&self) -> Result<(), FlowError> {
+        let resolved = self.config.resolve()?;
+        if self
+            .switcher
+            .reload_tools(
+                orrery_harness::extension_sources(&resolved),
+                crate::cmd::mcp::declared_in(&resolved),
+            )
+            .await
+        {
+            self.set_tool_commands(self.switcher.tool_commands());
+        }
+        Ok(())
     }
 
     /// The session works somewhere else than the configuration's workspace
@@ -244,6 +298,12 @@ impl Flows {
         tool_commands: Vec<orrery_harness::ToolCommand>,
     ) {
         let _ = self.offers.set(offers);
+        self.set_tool_commands(tool_commands);
+    }
+
+    /// The tools that carry a command now; a declared screen's input lists
+    /// them at once.
+    fn set_tool_commands(&self, tool_commands: Vec<orrery_harness::ToolCommand>) {
         // A built-in command wins: a tool asking for its name is not
         // typeable by it.
         let tool_commands = tool_commands
@@ -253,7 +313,25 @@ impl Flows {
                 self.commands.find(first).is_none()
             })
             .collect();
-        let _ = self.tool_commands.set(tool_commands);
+        *self.tool_commands.write().expect("tool commands") = tool_commands;
+        self.publisher.ui_commands(self.command_specs());
+    }
+
+    /// Every command the input offers: the built-in ones, then the tools'.
+    fn command_specs(&self) -> Vec<orrery_proto::CommandSpec> {
+        let mut commands = self.commands.specs();
+        commands.extend(
+            self.tool_commands
+                .read()
+                .expect("tool commands")
+                .iter()
+                .map(|c| orrery_proto::CommandSpec {
+                    name: format!("/{}", c.command),
+                    args: String::new(),
+                    summary: c.description.clone(),
+                }),
+        );
+        commands
     }
 
     /// The tool a typed command calls — the longest command leading the
@@ -263,7 +341,7 @@ impl Flows {
         name: &str,
         arg: Option<&str>,
     ) -> Option<(orrery_harness::ToolCommand, String)> {
-        let all = self.tool_commands.get()?;
+        let all = self.tool_commands.read().expect("tool commands");
         let line = match arg {
             Some(a) => format!("{} {a}", name.trim_start_matches('/')),
             None => name.trim_start_matches('/').to_owned(),
@@ -307,9 +385,9 @@ impl Flows {
             let first = command.command.split(' ').next().unwrap_or_default();
             let mut siblings: Vec<String> = self
                 .tool_commands
-                .get()
-                .into_iter()
-                .flatten()
+                .read()
+                .expect("tool commands")
+                .iter()
                 .filter(|c| c.command.split(' ').next() == Some(first))
                 .map(|c| format!("/{}", c.command))
                 .collect();
@@ -415,8 +493,15 @@ impl Flows {
         known.then(|| (name.to_owned(), arg.map(str::to_owned)))
     }
 
-    /// Start a command. Returns at once; the flow runs on the kernel's runtime.
-    pub fn command(self: &Arc<Self>, name: &str, args: Option<serde_json::Value>) {
+    /// Start a command `requester` sent: the flow's questions are its alone
+    /// (decision 0058 §5). Returns at once; the flow runs on the kernel's
+    /// runtime.
+    pub fn command_from(
+        self: &Arc<Self>,
+        name: &str,
+        args: Option<serde_json::Value>,
+        requester: Option<orrery_proto::Requester>,
+    ) {
         let name = name.trim_start_matches('/').to_owned();
         let arg = args.as_ref().and_then(|a| {
             a.as_str().map(str::to_owned).or_else(|| {
@@ -427,8 +512,13 @@ impl Flows {
         });
         let this = Arc::clone(self);
         self.handle.spawn(async move {
-            this.run(&name, arg.as_deref().filter(|a| !a.is_empty()), true)
-                .await;
+            this.run(
+                &name,
+                arg.as_deref().filter(|a| !a.is_empty()),
+                true,
+                requester,
+            )
+            .await;
         });
     }
 
@@ -438,30 +528,91 @@ impl Flows {
         let name = name.to_owned();
         let this = Arc::clone(self);
         self.handle.spawn(async move {
-            this.run(&name, None, false).await;
+            this.run(&name, None, false, None).await;
         });
     }
 
-    /// An answer to a surface a flow put up. False when nothing was waiting on
-    /// it — a stale click, or a surface that was never a flow's.
-    pub fn intent(&self, surface: SurfaceId, value: serde_json::Value) -> bool {
-        let sender = self
+    /// An answer to a surface a flow put up, from `from`. `Ok(false)` when
+    /// nothing was waiting on it — a stale click, or a surface that was
+    /// never a flow's.
+    ///
+    /// # Errors
+    ///
+    /// The flow asks another connection ([`NOT_REQUESTER`]): the sentence
+    /// names who. The question stays open for them.
+    pub fn intent_from(
+        &self,
+        surface: SurfaceId,
+        value: serde_json::Value,
+        from: &orrery_proto::Sender,
+    ) -> Result<bool, String> {
+        let mut waiting = self
             .waiting
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&surface);
-        sender.is_some_and(|tx| tx.send(value).is_ok())
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !waiting.contains_key(&surface) {
+            return Ok(false);
+        }
+        self.held_by_other(from)?;
+        Ok(waiting
+            .remove(&surface)
+            .is_some_and(|tx| tx.send(value).is_ok()))
     }
 
-    /// An action on a node a flow put up (decision 0002). False when nothing
-    /// was waiting on it — a stale key, or a node that was never a flow's.
-    pub fn ui_intent(&self, node: &str, action: &str, value: serde_json::Value) -> bool {
-        let sender = self
+    /// An action on a node a flow put up (decision 0002), from `from`.
+    /// `Ok(false)` when nothing was waiting on it — a stale key, or a node
+    /// that was never a flow's.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::intent_from`].
+    pub fn ui_intent_from(
+        &self,
+        node: &str,
+        action: &str,
+        value: serde_json::Value,
+        from: &orrery_proto::Sender,
+    ) -> Result<bool, String> {
+        let mut waiting = self
             .waiting_nodes
             .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !waiting.contains_key(node) {
+            return Ok(false);
+        }
+        self.held_by_other(from)?;
+        Ok(waiting
+            .remove(node)
+            .is_some_and(|tx| tx.send((action.to_owned(), value)).is_ok()))
+    }
+
+    /// Who the flow in flight asks, if only one connection may answer.
+    #[must_use]
+    pub fn requester(&self) -> Option<orrery_proto::Requester> {
+        self.requester
+            .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(node);
-        sender.is_some_and(|tx| tx.send((action.to_owned(), value)).is_ok())
+            .clone()
+    }
+
+    /// `Err` with the sentence to say when the flow in flight asks a
+    /// connection other than `from`'s.
+    pub fn held_by_other(&self, from: &orrery_proto::Sender) -> Result<(), String> {
+        match self.requester() {
+            Some(r) if r.conn != from.conn => Err(format!(
+                "{} is choosing: this question was asked on that screen, and only it answers. Wait for it, or Esc there",
+                r.client.as_deref().unwrap_or("another client")
+            )),
+            _ => Ok(()),
+        }
+    }
+
+    /// The connection `conn` closed: the flow it asked for is cancelled, as
+    /// nobody else may answer it (decision 0058 §5).
+    pub fn detached(&self, conn: orrery_proto::ConnId) {
+        if self.busy() && self.requester().is_some_and(|r| r.conn == conn) {
+            self.cancel();
+        }
     }
 
     /// Put a node in the thread and wait for an action on it, or for Esc.
@@ -547,6 +698,10 @@ impl Flows {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(id.to_owned(), tx);
+        let mut props = props;
+        if let (Some(o), Some(r)) = (props.as_object_mut(), self.requester()) {
+            o.insert("requester".into(), serde_json::json!(r));
+        }
         self.publisher.ui_put(
             crate::view::OVERLAY,
             id,
@@ -646,7 +801,7 @@ impl Flows {
                 }
             };
             if let Some(name) = next {
-                this.run(name, None, false).await;
+                this.run(name, None, false, None).await;
             }
         });
     }
@@ -660,14 +815,7 @@ impl Flows {
     /// [`Self::declare`]; `welcome` false leaves the first-run welcome
     /// (`firstrun`) out: a resumed conversation is not a first run.
     pub fn declare_screen(&self, version: &str, trusted: bool, welcome: bool) {
-        let mut commands = self.commands.specs();
-        if let Some(tool_commands) = self.tool_commands.get() {
-            commands.extend(tool_commands.iter().map(|c| orrery_proto::CommandSpec {
-                name: format!("/{}", c.command),
-                args: String::new(),
-                summary: c.description.clone(),
-            }));
-        }
+        let commands = self.command_specs();
         let (workspace, branch, dir) = self.place.get().map_or_else(
             || {
                 (
@@ -714,7 +862,13 @@ impl Flows {
 
     /// One flow, in its run envelope, to its end. `echo` when the person typed
     /// it: the line goes above the run, as a message's does.
-    async fn run(self: &Arc<Self>, name: &str, arg: Option<&str>, echo: bool) {
+    async fn run(
+        self: &Arc<Self>,
+        name: &str,
+        arg: Option<&str>,
+        echo: bool,
+        requester: Option<orrery_proto::Requester>,
+    ) {
         let turn = TurnId::new();
         if self.turns.load(Ordering::SeqCst) > 0 {
             self.publisher.turn_started(turn);
@@ -743,6 +897,10 @@ impl Flows {
             .cancel
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = CancellationToken::new();
+        *self
+            .requester
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = requester;
 
         self.publisher.turn_started(turn);
         if echo {
@@ -792,6 +950,10 @@ impl Flows {
         // An agent's view on screen shows how it ended before the run does.
         self.publisher.flush_view().await;
         self.publisher.turn_settled(turn, Usage::default());
+        self.requester
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         self.running.store(false, Ordering::SeqCst);
     }
 
@@ -811,6 +973,7 @@ impl Flows {
         let id = SurfaceId::new();
         surface.id = Some(id);
         surface.status = Some(Status::Pending);
+        surface.requester = self.requester();
         let (tx, rx) = oneshot::channel();
         self.waiting
             .lock()

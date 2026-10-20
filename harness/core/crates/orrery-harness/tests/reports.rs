@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use common::{Passes, Rig, TestHost, fixture, registry, write_stream};
 use orrery_agents::{
-    AgentLimits, AgentOutcome, AgentTools, Agents, MAIN, OutcomeKind, SpawnSpec, WithAgentTools, Woke,
+    AgentLimits, AgentOutcome, AgentTools, Agents, MAIN, OutcomeKind, SpawnSpec, WithAgentTools,
+    Woke,
 };
 use orrery_ext_api::offer::SpawnCap;
 use orrery_kernel::{Inbox, Kernel, KernelConfig};
@@ -76,15 +77,24 @@ fn spec(task: &str) -> SpawnSpec {
 }
 
 /// A pass that calls one internal tool with `input`, then waits for more.
-fn calling(dir: &std::path::Path, name: &str, tool: &str, input: &serde_json::Value) -> orrery_ext_provider_fixture::FixtureProvider {
+fn calling(
+    dir: &std::path::Path,
+    name: &str,
+    tool: &str,
+    input: &serde_json::Value,
+) -> orrery_ext_provider_fixture::FixtureProvider {
     let fragment = serde_json::to_string(&input.to_string()).unwrap();
     write_stream(
         dir,
         name,
         &[
             r#"{"t":"started","id":"msg_call"}"#,
-            &format!(r#"{{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-0000000000c1","name":"{tool}"}}"#),
-            &format!(r#"{{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-0000000000c1","json_fragment":{fragment}}}"#),
+            &format!(
+                r#"{{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-0000000000c1","name":"{tool}"}}"#
+            ),
+            &format!(
+                r#"{{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-0000000000c1","json_fragment":{fragment}}}"#
+            ),
             r#"{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-0000000000c1"}"#,
             r#"{"t":"done","stop":"tool-use"}"#,
         ],
@@ -97,7 +107,10 @@ async fn until_done(agents: &Agents, id: &str) {
         agents.get(id).map(|a| a.status),
         Some(AgentStatus::Idle | AgentStatus::Stopped { .. })
     ) {
-        assert!(started.elapsed() < Duration::from_secs(20), "{id} never finished");
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{id} never finished"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
@@ -105,7 +118,13 @@ async fn until_done(agents: &Agents, id: &str) {
 async fn wait_one(t: &Tree, id: &str, check_in: Option<Duration>) -> (Woke, AgentOutcome) {
     let report = tokio::time::timeout(
         Duration::from_secs(20),
-        t.agents.wait_for(MAIN, &[id.to_owned()], true, Some(Duration::from_secs(20)), check_in),
+        t.agents.wait_for(
+            MAIN,
+            &[id.to_owned()],
+            true,
+            Some(Duration::from_secs(20)),
+            check_in,
+        ),
     )
     .await
     .expect("the wait ends")
@@ -119,20 +138,37 @@ async fn wait_one(t: &Tree, id: &str, check_in: Option<Duration>) -> (Woke, Agen
 #[tokio::test]
 async fn a_report_reaches_the_wait_once_and_leaves_the_queue() {
     let dir = tempfile::tempdir().unwrap();
-    let done = calling(dir.path(), "done.jsonl", "agent_done", &serde_json::json!({ "summary": "AppData, .cargo, scoop" }));
+    let done = calling(
+        dir.path(),
+        "done.jsonl",
+        "agent_done",
+        &serde_json::json!({ "summary": "AppData, .cargo, scoop" }),
+    );
     let t = tree(Passes::of(vec![done, fixture("text-turn.jsonl")])).await;
     let _hold = t.inbox.hold("the test is main");
-    let id = t.agents.spawn(MAIN, spec("find the top 3 dirs")).await.unwrap();
+    let id = t
+        .agents
+        .spawn(MAIN, spec("find the top 3 dirs"))
+        .await
+        .unwrap();
     until_done(&t.agents, &id).await;
     // Main is busy (the test holds its run): the report joins it, at its
     // next step (decision 0032 §1).
-    assert_eq!(t.inbox.pending(), (1, 0), "the report was sent to main's run first");
+    assert_eq!(
+        t.inbox.pending(),
+        (1, 0),
+        "the report was sent to main's run first"
+    );
 
     let (woke, o) = wait_one(&t, &id, None).await;
     assert_eq!(woke, Woke::Done);
     assert_eq!(o.outcome, OutcomeKind::Report, "{o:?}");
     assert_eq!(o.report.as_deref(), Some("AppData, .cargo, scoop"));
-    assert_eq!(t.inbox.pending(), (0, 0), "handed over by the wait: not delivered again");
+    assert_eq!(
+        t.inbox.pending(),
+        (0, 0),
+        "handed over by the wait: not delivered again"
+    );
 
     // A second wait gets the same outcome, and still nothing is queued.
     let (_, again) = wait_one(&t, &id, None).await;
@@ -145,7 +181,12 @@ async fn a_report_reaches_the_wait_once_and_leaves_the_queue() {
 #[tokio::test]
 async fn a_report_during_the_wait_is_not_queued_after_it() {
     let dir = tempfile::tempdir().unwrap();
-    let done = calling(dir.path(), "done.jsonl", "agent_done", &serde_json::json!({ "summary": "done" }));
+    let done = calling(
+        dir.path(),
+        "done.jsonl",
+        "agent_done",
+        &serde_json::json!({ "summary": "done" }),
+    );
     let t = tree(Passes::of(vec![done, fixture("text-turn.jsonl")])).await;
     let _hold = t.inbox.hold("the test is main");
     let id = t.agents.spawn(MAIN, spec("go")).await.unwrap();
@@ -158,14 +199,22 @@ async fn a_report_during_the_wait_is_not_queued_after_it() {
 #[tokio::test]
 async fn a_failure_says_why_and_what_it_found() {
     let dir = tempfile::tempdir().unwrap();
-    let fail = calling(dir.path(), "fail.jsonl", "agent_fail", &serde_json::json!({ "reason": "du is not on Windows" }));
+    let fail = calling(
+        dir.path(),
+        "fail.jsonl",
+        "agent_fail",
+        &serde_json::json!({ "reason": "du is not on Windows" }),
+    );
     let t = tree(Passes::of(vec![fail, fixture("text-turn.jsonl")])).await;
     let _hold = t.inbox.hold("the test is main");
     let id = t.agents.spawn(MAIN, spec("go")).await.unwrap();
     let (_, o) = wait_one(&t, &id, None).await;
     assert_eq!(o.outcome, OutcomeKind::Failed, "{o:?}");
     assert_eq!(o.why.as_deref(), Some("du is not on Windows"));
-    assert!(o.steps.as_deref().is_some_and(|s| s.contains("agent_fail")), "{o:?}");
+    assert!(
+        o.steps.as_deref().is_some_and(|s| s.contains("agent_fail")),
+        "{o:?}"
+    );
 }
 
 /// A budget stop: which budget, and what it found so far — its last
@@ -191,11 +240,23 @@ async fn a_budget_stop_carries_what_it_found_so_far() {
     let (woke, o) = wait_one(&t, &id, None).await;
     assert_eq!(woke, Woke::Done);
     assert_eq!(o.outcome, OutcomeKind::BudgetStop, "{o:?}");
-    assert_eq!(o.why.as_deref(), Some("2 turns (set by the spawn call)"), "names the level (decision 0029)");
-    assert_eq!(o.found_so_far.as_deref(), Some("Let me look at the manifest."));
+    assert_eq!(
+        o.why.as_deref(),
+        Some("2 turns (set by the spawn call)"),
+        "names the level (decision 0029)"
+    );
+    assert_eq!(
+        o.found_so_far.as_deref(),
+        Some("Let me look at the manifest.")
+    );
     let steps = o.steps.clone().unwrap();
     assert!(steps.starts_with("2 turns · builtin.read ×"), "{steps}");
-    assert!(o.body().contains("found so far: Let me look at the manifest."), "{}", o.body());
+    assert!(
+        o.body()
+            .contains("found so far: Let me look at the manifest."),
+        "{}",
+        o.body()
+    );
     assert_eq!(t.inbox.pending(), (0, 0), "not queued after the wait");
 }
 
@@ -232,7 +293,10 @@ async fn a_check_in_wakes_the_producer_with_a_digest() {
         .unwrap();
     let started = std::time::Instant::now();
     let (woke, o) = wait_one(&t, &id, None).await;
-    assert!(started.elapsed() < Duration::from_secs(5), "the spawn's check-in, not the default 300 s");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the spawn's check-in, not the default 300 s"
+    );
     assert_eq!(woke, Woke::CheckIn);
     assert_eq!(o.outcome, OutcomeKind::Running, "{o:?}");
     assert!(o.steps.is_some() && o.since_secs.is_some(), "{o:?}");
@@ -255,7 +319,12 @@ async fn a_blocked_child_says_on_what() {
     let _held = t.agents.try_lock("person", MAIN).expect("free");
     let waiter = {
         let (agents, id) = (Arc::clone(&t.agents), id.clone());
-        tokio::spawn(async move { agents.lock(&id, MAIN, Some(Duration::from_secs(20))).await.map(drop) })
+        tokio::spawn(async move {
+            agents
+                .lock(&id, MAIN, Some(Duration::from_secs(20)))
+                .await
+                .map(drop)
+        })
     };
     tokio::time::sleep(Duration::from_millis(100)).await;
     let (woke, o) = wait_one(&t, &id, Some(Duration::from_millis(200))).await;
@@ -295,6 +364,15 @@ async fn inspect_shows_where_an_agent_is_and_its_thread() {
     let i = t.agents.inspect(&id, true).await.unwrap();
     let thread = i.thread.unwrap();
     assert!(thread.contains("user: look at the manifest"), "{thread}");
-    assert!(thread.contains("assistant: Let me look at the manifest."), "{thread}");
-    assert!(t.agents.inspect("nobody", false).await.unwrap_err().contains("there are: main"));
+    assert!(
+        thread.contains("assistant: Let me look at the manifest."),
+        "{thread}"
+    );
+    assert!(
+        t.agents
+            .inspect("nobody", false)
+            .await
+            .unwrap_err()
+            .contains("there are: main")
+    );
 }

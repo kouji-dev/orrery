@@ -26,6 +26,11 @@ impl TestApp {
     /// Change the config, then any service (a real SMTP mailer on a recording
     /// transport, Stripe against a mock server, …) before the state is built.
     pub fn with(cfg: impl FnOnce(&mut Config), svc: impl FnOnce(&mut Services)) -> Self {
+        // Warnings and internal errors in the test's output (shown when it fails).
+        let _ = tracing_subscriber::fmt()
+            .with_test_writer()
+            .with_env_filter("orrery_cloud=warn")
+            .try_init();
         let github = Arc::new(MockGitHub::default());
         let mailer = Arc::new(MemoryMailer::default());
         let push = Arc::new(MemoryPush::default());

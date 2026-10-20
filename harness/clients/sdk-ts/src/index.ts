@@ -40,4 +40,5 @@ export {
 } from "./transport-ws.js";
 export * from "./session.js";
 export * from "./workspace.js";
+export * from "./kept.js";
 export * as conformance from "./conformance.js";

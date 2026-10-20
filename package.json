@@ -16,6 +16,10 @@
     "ext:build:runtimes": "pnpm -C ade ext:build:runtimes",
     "ext:build:servers": "pnpm -C ade ext:build:servers",
     "ext:index": "pnpm -C ade ext:index",
-    "ext:build:all": "pnpm -C ade ext:build:all"
+    "ext:build:all": "pnpm -C ade ext:build:all",
+    "design": "node scripts/design/serve.mjs"
+  },
+  "devDependencies": {
+    "marked": "18.0.12"
   }
 }

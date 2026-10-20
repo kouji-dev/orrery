@@ -94,6 +94,8 @@ export interface SegOption {
         @for (o of options(); track o.value) {
           <kj-tab [value]="o.value" [disabled]="!!o.disabled" [attr.title]="o.title || null">
             @if (o.icon) { <orr-icon [name]="o.icon" size="sm" [color]="o.value === value() ? 'var(--ui-ink)' : null" /> }{{ o.label }}
+            <!-- An icon-only option is named by its title: the tab itself, not only its tooltip wrapper. -->
+            @if (!o.label && o.title) { <span class="sr-only">{{ o.title }}</span> }
           </kj-tab>
         }
       </kj-tab-list>

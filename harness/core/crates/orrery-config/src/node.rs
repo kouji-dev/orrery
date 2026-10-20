@@ -8,13 +8,25 @@
 //! idle_minutes = 15        # a container session idle this long hibernates
 //! max_sessions = 3         # running at once; unset: from the machine's memory
 //! reserve_memory = "1.5g"  # kept for the host; unset: from the machine's memory
-//! retain_days = 14         # a hibernated session is removed after this long
+//! retain_days = 14         # a hibernated session is removed after this long, and so is
+//!                          # the worktree a session that moved away left (decision 0014)
 //! keep_workspace = false   # `sessions.end` keeps the session's worktree
 //! image = "ghcr.io/kouji-dev/orrery-universal:2026.10"
 //! orrery_binary = "/usr/local/bin/orrery"   # the Linux binary mounted at /opt/orrery
 //! workspaces = "~/.orrery/node/workspaces"  # where repositories and worktrees go
 //! allowed_origins = []     # browser origins let past the listener's Origin
 //!                          # check; they still need a token (default: none)
+//!
+//! [node.k8s]               # with sessions = "k8s" (platform decision 0015)
+//! namespace = "orrery-sessions"  # where session pods, volumes and Secrets go
+//! runtime_class = "gvisor" # the pods' RuntimeClass; unset: the cluster's default
+//! pool_size = 2            # warm pods waiting for a session; 0: none
+//! hibernate_hours = 72     # a hibernated session's volume is kept this long
+//! storage_class = "hcloud-volumes"  # its StorageClass; unset: the default
+//! orrery_image = "ghcr.io/kouji-dev/orrery:latest"  # `orrery` copied into each pod
+//! package_cache = "orrery-caches"   # a volume of package caches, read-only
+//! extension_cache = "orrery-ext"    # a volume of extensions by profile hash
+//! extension_cache_dir = "/var/lib/orrery/ext"  # where the node fills it
 //! ```
 //!
 //! Cloud-init sets `sessions = "container"` on an instance; a computer keeps
@@ -34,6 +46,111 @@ pub enum SessionsWhere {
     Host,
     /// One Docker container per session (platform decision 0006).
     Container,
+    /// One pod per session on a Kubernetes cluster (platform decision 0015).
+    K8s,
+}
+
+/// `[node.k8s]`: the cluster a `sessions = "k8s"` node runs its sessions on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct K8sSettings {
+    /// `node.k8s.namespace`: where session pods, volumes and Secrets go.
+    pub namespace: String,
+    /// `node.k8s.runtime_class`: the pods' RuntimeClass (gVisor's `gvisor`).
+    /// `None`: the cluster's default runtime.
+    pub runtime_class: Option<String>,
+    /// `node.k8s.pool_size`: warm pods waiting, unclaimed. 0: no pool.
+    pub pool_size: u32,
+    /// `node.k8s.hibernate_hours`: a hibernated session's volume is kept
+    /// this long, then saved as a handoff bundle and removed.
+    pub hibernate_hours: u64,
+    /// `node.k8s.storage_class`: the workspace volumes' StorageClass.
+    /// `None`: the cluster's default.
+    pub storage_class: Option<String>,
+    /// `node.k8s.orrery_image`: an image with `/usr/local/bin/orrery` and
+    /// `cp`, copied into each pod (the node's own). `None`: the published one.
+    pub orrery_image: Option<String>,
+    /// `node.k8s.package_cache`: a volume (claim name) holding `pnpm`,
+    /// `cargo-registry`, `m2` and `pip`, mounted read-only at `/caches/*`.
+    pub package_cache: Option<String>,
+    /// `node.k8s.extension_cache`: a volume (claim name) of extensions by
+    /// profile hash, mounted read-only at `/opt/orrery-ext`.
+    pub extension_cache: Option<String>,
+    /// `node.k8s.extension_cache_dir`: where that volume is mounted in the
+    /// node, which fills `<dir>/<hash>/extensions` before a session starts.
+    /// `None`: the node fills nothing.
+    pub extension_cache_dir: Option<PathBuf>,
+}
+
+/// `node.k8s.namespace` when unset.
+pub const DEFAULT_K8S_NAMESPACE: &str = "orrery-sessions";
+/// `node.k8s.pool_size` when unset.
+pub const DEFAULT_POOL_SIZE: u32 = 2;
+/// `node.k8s.hibernate_hours` when unset (three days).
+pub const DEFAULT_HIBERNATE_HOURS: u64 = 72;
+
+impl Default for K8sSettings {
+    fn default() -> Self {
+        Self {
+            namespace: DEFAULT_K8S_NAMESPACE.to_owned(),
+            runtime_class: None,
+            pool_size: DEFAULT_POOL_SIZE,
+            hibernate_hours: DEFAULT_HIBERNATE_HOURS,
+            storage_class: None,
+            orrery_image: None,
+            package_cache: None,
+            extension_cache: None,
+            extension_cache_dir: None,
+        }
+    }
+}
+
+impl K8sSettings {
+    fn from_table(t: &toml::Value) -> Result<Self, String> {
+        let mut out = Self::default();
+        let Some(t) = t.as_table() else {
+            return Err("`node.k8s` must be a table: `[node.k8s]`".to_owned());
+        };
+        let name = |key: &str, example: &str| -> Result<Option<String>, String> {
+            t.get(key)
+                .map(|v| {
+                    v.as_str()
+                        .filter(|s| !s.trim().is_empty())
+                        .map(str::to_owned)
+                        .ok_or_else(|| {
+                            format!("`node.k8s.{key} = {v}`: write a name, e.g. \"{example}\"")
+                        })
+                })
+                .transpose()
+        };
+        if let Some(ns) = name("namespace", DEFAULT_K8S_NAMESPACE)? {
+            out.namespace = ns;
+        }
+        out.runtime_class = name("runtime_class", "gvisor")?;
+        out.storage_class = name("storage_class", "hcloud-volumes")?;
+        out.orrery_image = name("orrery_image", "ghcr.io/kouji-dev/orrery:latest")?;
+        out.package_cache = name("package_cache", "orrery-caches")?;
+        out.extension_cache = name("extension_cache", "orrery-ext")?;
+        out.extension_cache_dir =
+            name("extension_cache_dir", "/var/lib/orrery/ext")?.map(PathBuf::from);
+        if let Some(v) = t.get("pool_size") {
+            out.pool_size = v
+                .as_integer()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| {
+                    format!("`node.k8s.pool_size = {v}`: write a whole number of warm pods, 0 for none, e.g. 2")
+                })?;
+        }
+        if let Some(v) = t.get("hibernate_hours") {
+            out.hibernate_hours = v
+                .as_integer()
+                .and_then(|n| u64::try_from(n).ok())
+                .filter(|n| *n > 0)
+                .ok_or_else(|| {
+                    format!("`node.k8s.hibernate_hours = {v}`: write a whole number of hours above 0, e.g. 72")
+                })?;
+        }
+        Ok(out)
+    }
 }
 
 /// The `[node]` table, with its defaults.
@@ -59,12 +176,16 @@ pub struct NodeSettings {
     /// machine's memory.
     pub reserve_memory: Option<u64>,
     /// `node.retain_days`: a hibernated session is removed after this long
-    /// (never one with unpushed commits).
+    /// (never one with unpushed commits), and so is the worktree a session
+    /// that moved to another machine left for the move back (never one
+    /// changed since it left).
     pub retain_days: u64,
     /// `node.allowed_origins`: browser origins (`https://app.example`) the
     /// node's HTTP/WebSocket listener lets past its `Origin` check. They are
     /// held to a token all the same. Default: none (security review H1).
     pub allowed_origins: Vec<String>,
+    /// `[node.k8s]`: the cluster, used when `node.sessions = "k8s"`.
+    pub k8s: K8sSettings,
 }
 
 /// How long an idle container session waits before it hibernates.
@@ -137,6 +258,7 @@ impl Default for NodeSettings {
             reserve_memory: None,
             retain_days: DEFAULT_RETAIN_DAYS,
             allowed_origins: Vec::new(),
+            k8s: K8sSettings::default(),
         }
     }
 }
@@ -159,12 +281,16 @@ impl NodeSettings {
             out.sessions = match v.as_str() {
                 Some("host") => SessionsWhere::Host,
                 Some("container") => SessionsWhere::Container,
+                Some("k8s") => SessionsWhere::K8s,
                 _ => {
                     return Err(format!(
-                        "`node.sessions = {v}` is not a choice: write \"host\" (sessions on this machine) or \"container\" (one Docker container per session)"
+                        "`node.sessions = {v}` is not a choice: write \"host\" (sessions on this machine), \"container\" (one Docker container per session) or \"k8s\" (one pod per session, `[node.k8s]`)"
                     ));
                 }
             };
+        }
+        if let Some(v) = node.get("k8s") {
+            out.k8s = K8sSettings::from_table(v)?;
         }
         if let Some(v) = node.get("idle_minutes") {
             out.idle_minutes = v
@@ -302,6 +428,60 @@ mod tests {
         );
         let why = read("[node]\nidle_minutes = 0\n").unwrap_err();
         assert!(why.contains("node.idle_minutes"), "{why}");
+    }
+
+    #[test]
+    fn a_cluster_node_reads_node_k8s() {
+        let s = read("[node]\nsessions = \"k8s\"\n").unwrap();
+        assert_eq!(s.sessions, SessionsWhere::K8s);
+        assert_eq!(s.k8s, K8sSettings::default());
+        assert_eq!(
+            (
+                s.k8s.namespace.as_str(),
+                s.k8s.pool_size,
+                s.k8s.hibernate_hours
+            ),
+            ("orrery-sessions", 2, 72)
+        );
+        let s = read("[node]\nsessions = \"k8s\"\n[node.k8s]\nnamespace = \"tenants\"\nruntime_class = \"gvisor\"\npool_size = 0\nhibernate_hours = 24\nstorage_class = \"hcloud-volumes\"\n").unwrap();
+        assert_eq!(
+            s.k8s,
+            K8sSettings {
+                namespace: "tenants".into(),
+                runtime_class: Some("gvisor".into()),
+                pool_size: 0,
+                hibernate_hours: 24,
+                storage_class: Some("hcloud-volumes".into()),
+                ..K8sSettings::default()
+            }
+        );
+        let s = read("[node.k8s]\norrery_image = \"o:1\"\npackage_cache = \"c\"\nextension_cache = \"e\"\nextension_cache_dir = \"/x\"\n").unwrap();
+        assert_eq!(
+            (
+                s.k8s.orrery_image.as_deref(),
+                s.k8s.package_cache.as_deref(),
+                s.k8s.extension_cache.as_deref(),
+                s.k8s.extension_cache_dir
+            ),
+            (Some("o:1"), Some("c"), Some("e"), Some(PathBuf::from("/x")))
+        );
+        for (text, key) in [
+            ("namespace = 3", "node.k8s.namespace"),
+            ("runtime_class = \"\"", "node.k8s.runtime_class"),
+            ("pool_size = -1", "node.k8s.pool_size"),
+            ("hibernate_hours = 0", "node.k8s.hibernate_hours"),
+            ("package_cache = 1", "node.k8s.package_cache"),
+        ] {
+            let why = read(&format!("[node.k8s]\n{text}\n")).unwrap_err();
+            assert!(why.contains(key) && why.contains("e.g."), "{text}: {why}");
+        }
+        assert!(
+            read("[node]\nk8s = 1\n")
+                .unwrap_err()
+                .contains("[node.k8s]")
+        );
+        let why = read("[node]\nsessions = \"vm\"\n").unwrap_err();
+        assert!(why.contains("\"k8s\""), "{why}");
     }
 
     #[test]

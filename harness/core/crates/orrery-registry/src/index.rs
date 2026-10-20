@@ -19,8 +19,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::RegistryError;
 
-/// The schema this build reads. An index that says anything else is refused.
-pub const SCHEMA: u32 = 1;
+/// The schema this build writes, and the newest it reads.
+///
+/// Schema 2 (decision 0065) adds an entry's `author` and the `[[revoked]]`
+/// list. Schema 1 is still read: it is schema 2 with neither.
+pub const SCHEMA: u32 = 2;
+
+/// The oldest schema this build still reads.
+pub const OLDEST_SCHEMA: u32 = 1;
 
 /// An RFC 3339 instant in UTC, as `YYYYMMDDHHMMSS`.
 ///
@@ -283,6 +289,23 @@ pub struct Entry {
     /// hard failure — see [`crate::verify::check_requires`].
     #[serde(default)]
     pub requires: Vec<String>,
+    /// Who verified the name first (schema 2). A bare name's later versions
+    /// must come from the same author; the index repository's CI checks it.
+    /// Covered by the document signature, not the entry one, so schema-1
+    /// entry signatures still verify.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
+}
+
+/// A version taken out of the index, and why (schema 2, decision 0065 §5).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Revoked {
+    /// The extension.
+    pub id: String,
+    /// The exact version revoked.
+    pub version: semver::Version,
+    /// Why, in the words a refusal prints.
+    pub reason: String,
 }
 
 impl Entry {
@@ -323,6 +346,10 @@ pub struct Index {
     /// The pins, in the order the document lists them.
     #[serde(default, rename = "extension")]
     pub extensions: Vec<Entry>,
+    /// Versions removed from the index, which clients refuse to install or
+    /// load. Empty, and not written, for a schema-1 document.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub revoked: Vec<Revoked>,
 }
 
 impl Index {
@@ -342,7 +369,7 @@ impl Index {
             file: file.clone(),
             message: e.message().to_owned(),
         })?;
-        if index.schema != SCHEMA {
+        if !(OLDEST_SCHEMA..=SCHEMA).contains(&index.schema) {
             return Err(RegistryError::UnknownSchema {
                 file,
                 found: index.schema,
@@ -415,6 +442,14 @@ impl Index {
         let mut found: Vec<&Entry> = self.extensions.iter().filter(|e| e.id == id).collect();
         found.sort_by(|a, b| a.version.cmp(&b.version));
         found
+    }
+
+    /// Whether this exact version was revoked, and why.
+    #[must_use]
+    pub fn revoked(&self, id: &str, version: &semver::Version) -> Option<&Revoked> {
+        self.revoked
+            .iter()
+            .find(|r| r.id == id && &r.version == version)
     }
 
     /// One exact pin.

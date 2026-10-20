@@ -1,12 +1,12 @@
 //! The commands that manage a session's surroundings rather than its model:
-//! `/new`, `/mcp`, `/skills` and `!command`. `/providers` has a module of its
+//! `/new`, `/mcp`, `/skills`, `/profile` and `!command`. `/providers` has a module of its
 //! own, `setup`.
 //!
 //! Same rules as the rest of [`super`]: each runs in the host as a run of its
 //! own, asks with surfaces, and writes only the user layer. What each can and
 //! cannot do *live* is said in its answer rather than left to be discovered:
-//! a skill reaches the next message; an MCP server connects when a session
-//! starts, so adding one says to restart.
+//! a skill reaches the next message, and so does an MCP server added or
+//! removed (decision 0060 §5: the tool registry is built again).
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -93,12 +93,12 @@ impl Flows {
                     .values
                     .str(&format!("mcp_servers.{name}.url"))
                     .is_some();
-                let live = self.mcp_at_start.contains(name);
+                let live = self.switcher.mcp_live(name);
                 serde_json::json!({
                     "name": name,
                     "transport": if http { "http" } else { "stdio" },
                     "state": if live { "ok" } else { "off" },
-                    "detail": if live { "connected" } else { "restart to connect" },
+                    "detail": if live { "connected" } else { "not connected: `orrery mcp tools` says why" },
                 })
             })
             .collect();
@@ -177,11 +177,23 @@ impl Flows {
         let mut user = self.config.user_config()?;
         user.set_mcp_server(&name, &command, &words);
         user.save()?;
+        self.reload_tools().await?;
+        let now = if self.switcher.mcp_live(&name) {
+            "Its tools reach the next message.".to_owned()
+        } else {
+            format!("It did not connect: `orrery mcp tools {name}` says why.")
+        };
         Ok(format!(
-            "Added MCP server **{name}** (`{command} {}`) to `{}`. Servers connect when a session starts: restart `orrery` to use its tools.\n",
+            "Added MCP server **{name}** (`{command} {}`) to `{}`. {now}\n",
             words.join(" "),
             user.path().display()
         ))
+    }
+
+    /// Build the tool registry again from what the layers declare now
+    /// (decision 0060 §5): the next message sees the change.
+    async fn reload_tools(&self) -> Result<(), FlowError> {
+        self.apply_tools().await
     }
 
     async fn mcp_remove(&self, only: Option<&str>) -> Result<String, FlowError> {
@@ -212,8 +224,9 @@ impl Flows {
             )));
         }
         user.save()?;
+        self.reload_tools().await?;
         Ok(format!(
-            "Removed MCP server **{name}**. This session keeps what it connected until it ends.\n"
+            "Removed MCP server **{name}**. Its tools are gone from the next message.\n"
         ))
     }
 
@@ -343,6 +356,155 @@ impl Flows {
         Ok(out)
     }
 
+    /// `/profile [new | edit <name> | use <name>]` (decision 0060 §4): the
+    /// profiles, and writing one. Writes `[profile.<name>]` keys in the user
+    /// layer and nothing else, so a hand edit of the same keys is the same.
+    pub(super) async fn profile(&self, arg: Option<&str>) -> Result<String, FlowError> {
+        let words: Vec<&str> = arg.unwrap_or_default().split_whitespace().collect();
+        let resolved = self.config.resolve()?;
+        let names = orrery_config::profile::names(&resolved.values);
+        let action = match words.first() {
+            Some(a) => (*a).to_owned(),
+            None => {
+                let current = resolved.profile.name.as_str();
+                let listing: Vec<String> = names
+                    .iter()
+                    .map(|n| {
+                        if n == current {
+                            format!("{n} (in use)")
+                        } else {
+                            n.clone()
+                        }
+                    })
+                    .collect();
+                self.say(
+                    &format!("Profiles: {}", listing.join(", ")),
+                    TextStyle::Muted,
+                );
+                self.choose(
+                    "Profiles",
+                    vec![
+                        choice("new", "+ new profile"),
+                        choice("edit", "edit a profile"),
+                        choice("use", "use a profile"),
+                        choice("done", "done"),
+                    ],
+                    Some("done".to_owned()),
+                )
+                .await?
+            }
+        };
+        let named = match (action.as_str(), words.get(1)) {
+            ("edit" | "use", Some(n)) => Some((*n).to_owned()),
+            ("edit" | "use", None) => {
+                let choices = names.iter().map(|n| choice(n, n)).collect();
+                Some(self.choose("Which profile?", choices, None).await?)
+            }
+            _ => None,
+        };
+        match (action.as_str(), named) {
+            ("new", _) => self.profile_form(None).await,
+            ("edit", Some(name)) => self.profile_form(Some(&name)).await,
+            ("use", Some(name)) => {
+                if !names.contains(&name) {
+                    return Err(FlowError::Said(format!(
+                        "there is no profile `{name}`: `/profile new` writes one"
+                    )));
+                }
+                // Decision 0061: the key is the choice, so a hand edit is the same.
+                let mut user = self.config.user_config()?;
+                user.set_key(
+                    orrery_config::profile::PROFILES_DEFAULT_KEY,
+                    &toml::Value::String(name.clone()).to_string(),
+                )?;
+                user.save()?;
+                Ok(format!(
+                    "New sessions run **{name}** (`[profiles] default` in `{}`). This session keeps the profile it started with; `orrery --profile <name>` overrides it for one run.\n",
+                    user.path().display()
+                ))
+            }
+            ("done", _) => Ok(String::new()),
+            (other, _) => Err(FlowError::Said(format!(
+                "`/profile {other}`: use `/profile new`, `/profile edit <name>` or `/profile use <name>`"
+            ))),
+        }
+    }
+
+    /// The new/edit form, saved as `[profile.<name>]` keys.
+    async fn profile_form(&self, editing: Option<&str>) -> Result<String, FlowError> {
+        let resolved = self.config.resolve()?;
+        let names = orrery_config::profile::names(&resolved.values);
+        let now = editing
+            .map(|n| orrery_config::profile::select(&resolved.values, Some(n)))
+            .transpose()?;
+        let with = |mut f: Field, default: String| {
+            f.default = (!default.is_empty()).then_some(default);
+            f
+        };
+        let mut fields = Vec::new();
+        if editing.is_none() {
+            fields.push(text_field("name", "Name (letters, digits, - and _)", true));
+        }
+        let now_ref = now.as_ref();
+        fields.push(with(
+            text_field("model", "Model (optional)", false),
+            now_ref.and_then(|p| p.model.clone()).unwrap_or_default(),
+        ));
+        fields.push(with(
+            text_field(
+                "extensions",
+                "Extensions, comma-separated (an MCP server is mcp.<name>)",
+                false,
+            ),
+            now_ref.map(|p| p.extensions.join(", ")).unwrap_or_default(),
+        ));
+        fields.push(with(
+            text_field("skills", "Skills, comma-separated", false),
+            now_ref.map(|p| p.skills.join(", ")).unwrap_or_default(),
+        ));
+        fields.push(with(
+            text_field("env", "Environment, comma-separated NAME=$VAR", false),
+            now_ref
+                .map(|p| {
+                    p.env
+                        .iter()
+                        .map(|(k, v)| format!("{k}={v}"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
+                .unwrap_or_default(),
+        ));
+        let answer = self
+            .ask(Surface::new(SurfaceKind::Form {
+                fields,
+                submit: "Save".to_owned(),
+            }))
+            .await?;
+        let name = editing.map_or_else(|| field(&answer, "name"), str::to_owned);
+        if editing.is_none()
+            && names.contains(&name)
+            && name != orrery_config::profile::DEFAULT_PROFILE
+        {
+            return Err(FlowError::Said(format!(
+                "a profile named `{name}` exists: `/profile edit {name}` changes it"
+            )));
+        }
+        let mut user = self.config.user_config()?;
+        for (key, raw) in profile_keys(&name, &answer)? {
+            match raw {
+                Some(raw) => user.set_key(&key, &raw)?,
+                None => {
+                    user.unset_key(&key)?;
+                }
+            }
+        }
+        user.save()?;
+        Ok(format!(
+            "Saved profile **{name}** to `{}` (`[profile.{name}]`). `orrery --profile {name}` starts a session on it; `orrery profile show {name}` prints it.\n",
+            user.path().display()
+        ))
+    }
+
     /// `!command`: run it in the workspace, show what it printed, and hand the
     /// output to the model with the next message.
     pub(super) async fn shell(&self, line: Option<&str>) -> Result<String, FlowError> {
@@ -439,6 +601,65 @@ fn field(answer: &serde_json::Value, name: &str) -> String {
         .to_owned()
 }
 
+/// The keys `/profile new | edit` writes for `name` from its form: `Some`
+/// sets one (TOML text), `None` removes one. The whole of what the flow does,
+/// so a hand edit of the same keys is the same profile (decision 0003).
+fn profile_keys(
+    name: &str,
+    answer: &serde_json::Value,
+) -> Result<Vec<(String, Option<String>)>, FlowError> {
+    if name.is_empty()
+        || !name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(FlowError::Said(format!(
+            "`{name}` is not a profile name: letters, digits, `-` and `_`"
+        )));
+    }
+    let at = |k: &str| format!("profile.{name}.{k}");
+    let quoted = |v: &str| toml::Value::String(v.to_owned()).to_string();
+    let list = |k: &str| {
+        let items: Vec<String> = field(answer, k)
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(quoted)
+            .collect();
+        (
+            at(k),
+            (!items.is_empty()).then(|| format!("[{}]", items.join(", "))),
+        )
+    };
+    let model = field(answer, "model");
+    let mut keys = vec![
+        (at("model"), (!model.is_empty()).then(|| quoted(&model))),
+        list("extensions"),
+        list("skills"),
+        // The env is replaced whole: what the form leaves out goes.
+        (at("env"), None),
+    ];
+    for pair in field(answer, "env")
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+    {
+        let Some((var, value)) = pair.split_once('=') else {
+            return Err(FlowError::Said(format!(
+                "`{pair}` is not NAME=$VAR: write the variable's name, e.g. GITHUB_TOKEN=$GITHUB_TOKEN"
+            )));
+        };
+        let var = var.trim();
+        if var.is_empty() || !var.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+            return Err(FlowError::Said(format!(
+                "`{var}` is not a variable name: letters, digits and `_`"
+            )));
+        }
+        keys.push((at(&format!("env.{var}")), Some(quoted(value.trim()))));
+    }
+    Ok(keys)
+}
+
 /// A command line as words: whitespace splits, double quotes group.
 fn split_command(line: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -471,7 +692,38 @@ fn split_command(line: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::split_command;
+    use super::{profile_keys, split_command};
+
+    /// The flow's keys, written by hand, are the same profile (decision 0003).
+    #[test]
+    fn the_profile_form_writes_keys_a_hand_edit_reproduces() {
+        let answer = serde_json::json!({
+            "model": "m1",
+            "extensions": "git, mcp.jira",
+            "skills": "",
+            "env": "GITHUB_TOKEN=$GITHUB_TOKEN, REGION=eu",
+        });
+        let keys = profile_keys("work", &answer).expect("keys");
+        let dir = tempfile::tempdir().unwrap();
+        let mut user =
+            orrery_config::edit::UserConfig::open(dir.path().join("config.toml")).unwrap();
+        for (k, v) in &keys {
+            match v {
+                Some(v) => user.set_key(k, v).unwrap(),
+                None => {
+                    user.unset_key(k).unwrap();
+                }
+            }
+        }
+        let flowed = user.render();
+        let by_hand = "[profile.work]\nmodel = \"m1\"\nextensions = [\"git\", \"mcp.jira\"]\n\
+                       [profile.work.env]\nGITHUB_TOKEN = \"$GITHUB_TOKEN\"\nREGION = \"eu\"\n";
+        let a: toml::Table = toml::from_str(&flowed).unwrap();
+        let b: toml::Table = toml::from_str(by_hand).unwrap();
+        assert_eq!(a, b, "{flowed}");
+        assert!(profile_keys("no spaces", &answer).is_err());
+        assert!(profile_keys("w", &serde_json::json!({ "env": "NOEQUALS" })).is_err());
+    }
 
     #[test]
     fn a_command_line_splits_on_spaces_and_keeps_quoted_words() {

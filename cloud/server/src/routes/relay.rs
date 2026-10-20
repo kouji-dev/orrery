@@ -16,8 +16,23 @@ use crate::error::{ApiError, ApiResult};
 pub struct Presence {
     machine_id: String,
     online: bool,
+    /// The relay replica that reports (plan 13): its id, and the address its
+    /// peers and this server reach it at. Absent: a relay of one, as before.
+    #[serde(default)]
+    relay_id: Option<String>,
+    #[serde(default)]
+    internal_url: Option<String>,
+    /// The relay's clock (unix ms) when it saw the change: of two reports from
+    /// one relay, the later wins whatever order they arrive in.
+    #[serde(default)]
+    at: Option<i64>,
 }
 
+/// `POST /relay/presence`: a node came to, or left, a relay. With several
+/// relay replicas the machine is held by the latest to say it is online; an
+/// offline report from a replica that no longer holds it changes nothing.
+/// `replaced` names the replica that held it before, so the new one tells it
+/// to let go of a socket it may still think open.
 pub async fn presence(
     State(state): State<AppState>,
     _r: RelayAuth,
@@ -27,19 +42,31 @@ pub async fn presence(
     state
         .db
         .call(move |c| {
-            let n = if b.online {
+            let (held_by, held_url, seq): (Option<String>, Option<String>, Option<i64>) = c
+                .query_row(
+                    "SELECT relay_id, relay_url, relay_seq FROM machines WHERE id = ?1",
+                    [&b.machine_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                )
+                .optional()?
+                .ok_or_else(|| ApiError::not_found("machine"))?;
+            let same = held_by.is_none() || b.relay_id.is_none() || held_by == b.relay_id;
+            let stale = same && matches!((seq, b.at), (Some(s), Some(a)) if a < s);
+            let mut replaced = None;
+            if !stale && b.online {
+                if !same {
+                    replaced = held_url;
+                }
                 c.execute(
-                    "UPDATE machines SET relay_online = 1, relay_at = ?1, last_seen_at = ?1 WHERE id = ?2",
-                    params![now, b.machine_id],
-                )?
-            } else {
+                    "UPDATE machines SET relay_online = 1, relay_at = ?1, last_seen_at = ?1,
+                       relay_id = ?3, relay_url = ?4, relay_seq = ?5 WHERE id = ?2",
+                    params![now, b.machine_id, b.relay_id, b.internal_url, b.at],
+                )?;
+            } else if !stale && same {
                 c.execute(
-                    "UPDATE machines SET relay_online = 0, relay_at = ?1 WHERE id = ?2",
-                    params![now, b.machine_id],
-                )?
-            };
-            if n == 0 {
-                return Err(ApiError::not_found("machine"));
+                    "UPDATE machines SET relay_online = 0, relay_at = ?1, relay_seq = ?3 WHERE id = ?2",
+                    params![now, b.machine_id, b.at],
+                )?;
             }
             let (last, ro, at, needs): (Option<i64>, Option<bool>, Option<i64>, i64) = c.query_row(
                 "SELECT last_seen_at, relay_online, relay_at,
@@ -48,7 +75,45 @@ pub async fn presence(
                 [&b.machine_id],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
             )?;
-            Ok(Json(json!({ "presence": super::machines::presence(now, last, ro, at, needs > 0) })))
+            Ok(Json(json!({
+                "presence": super::machines::presence(now, last, ro, at, needs > 0),
+                "replaced": replaced,
+            })))
+        })
+        .await
+}
+
+#[derive(Deserialize)]
+pub struct Locate {
+    machine_id: String,
+}
+
+/// `POST /relay/locate {machine_id}`: which relay replica holds the machine's
+/// node (plan 13), so a replica a client landed on carries it there. `404`:
+/// no such machine.
+pub async fn locate(
+    State(state): State<AppState>,
+    _r: RelayAuth,
+    Json(b): Json<Locate>,
+) -> ApiResult<Json<Value>> {
+    state
+        .db
+        .call(move |c| {
+            let (account_id, online, relay_id, url): (String, Option<bool>, Option<String>, Option<String>) = c
+                .query_row(
+                    "SELECT account_id, relay_online, relay_id, relay_url FROM machines WHERE id = ?1",
+                    [&b.machine_id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
+                .optional()?
+                .ok_or_else(|| ApiError::not_found("machine"))?;
+            Ok(Json(json!({
+                "machine_id": b.machine_id,
+                "account_id": account_id,
+                "online": online == Some(true),
+                "relay_id": relay_id,
+                "internal_url": url,
+            })))
         })
         .await
 }
@@ -117,6 +182,10 @@ pub async fn verify(
         .ok_or_else(|| ApiError::unauthorized("unknown, revoked, expired or spent token"))?;
     Ok(Json(json!({
         "account_id": p.account_id,
+        // The person the relay stamps as `user` on a client's `Hello` (harness
+        // decision 0058 §2). shortcut: an account is one person today, so its
+        // id is the user's; teams (`vision.md` §6.5) give tokens their own user.
+        "user_id": (p.scope != Scope::Node).then(|| p.account_id.clone()),
         "scope": p.scope.as_str(),
         "machine_id": p.machine_id,
         "public_key": public_key,
@@ -166,7 +235,7 @@ pub async fn ticket(
             if !mine {
                 return Err(ApiError::not_found("machine"));
             }
-            let label = format!("{TICKET_LABEL}{}", sid.unwrap_or_default());
+            let label = format!("{TICKET_LABEL}{}", sid.as_deref().unwrap_or_default());
             Ok(crate::auth::issue_token(
                 c,
                 now,

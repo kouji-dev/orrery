@@ -133,6 +133,7 @@ pub fn through_as(
         .open(RenderCtx {
             tty: crate::ui::stdout_is_tty(),
             interactive: true,
+            conn: orrery_proto::ConnId::LOCAL,
         })
         .map_err(|e| Unanswered::NoRenderer(e.to_string()))?;
 

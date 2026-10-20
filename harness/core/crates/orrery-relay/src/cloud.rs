@@ -3,7 +3,7 @@
 //!
 //! | Caller | Routes |
 //! |---|---|
-//! | relay (`RELAY_TOKEN`) | `/relay/verify`, `/relay/presence` |
+//! | relay (`RELAY_TOKEN`) | `/relay/verify`, `/relay/presence`, `/relay/locate` |
 //! | a node pairing or joining | `/pair/start`, `/pair/poll`, `/instances/join` |
 //! | a node (node token) | `/node/heartbeat`, `/node/config`, `/node/auth` |
 //! | a person (client token) | `/machines`, `/sessions` |
@@ -68,6 +68,10 @@ pub struct Cloud {
 pub struct Verified {
     /// The account.
     pub account_id: String,
+    /// The account's user the token was issued to, when the control plane
+    /// says (stamped on a relayed `Hello`, harness decision 0058).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
     /// `web`, `client` or `node`.
     pub scope: String,
     /// For a node token: its machine. For a client token, a relay ticket
@@ -120,6 +124,22 @@ impl Verified {
             _ => None,
         }
     }
+}
+
+/// Where a machine's node is connected (`POST /relay/locate`, plan 13).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Located {
+    /// The machine's account.
+    pub account_id: String,
+    /// Whether a relay says its node is connected.
+    #[serde(default)]
+    pub online: bool,
+    /// The replica holding it.
+    #[serde(default)]
+    pub relay_id: Option<String>,
+    /// Where that replica's peers reach it.
+    #[serde(default)]
+    pub internal_url: Option<String>,
 }
 
 /// The start of a device-code pairing (`POST /pair/start`).
@@ -204,6 +224,11 @@ pub struct SessionReport {
     /// Turns, times, the container's CPU and memory, the last error.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<SessionMetrics>,
+    /// Entries written on the node that Cloud has not confirmed yet: its
+    /// outbox's backlog (platform decision 0013). Clients show "n not synced"
+    /// while the machine is offline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsynced: Option<u64>,
 }
 
 /// Tokens in and out, in a heartbeat.
@@ -408,7 +433,10 @@ impl Cloud {
         .await
     }
 
-    /// Tell the control plane a node came or went.
+    /// Tell the control plane a node came or went. `me`: this replica's id
+    /// and internal URL when relays are pooled (plan 13); `at`: the relay's
+    /// clock, unix ms. The answer: the internal URL of the replica that held
+    /// the machine before, when another did.
     ///
     /// # Errors
     ///
@@ -418,15 +446,32 @@ impl Cloud {
         relay_token: &str,
         machine_id: &str,
         online: bool,
-    ) -> Result<(), CloudError> {
-        let _: Value = self
-            .post(
-                "/relay/presence",
-                Some(relay_token),
-                &json!({ "machine_id": machine_id, "online": online }),
-            )
+        at: i64,
+        me: Option<(&str, &str)>,
+    ) -> Result<Option<String>, CloudError> {
+        let mut body = json!({ "machine_id": machine_id, "online": online, "at": at });
+        if let Some((id, url)) = me {
+            body["relay_id"] = json!(id);
+            body["internal_url"] = json!(url);
+        }
+        let answer: Value = self
+            .post("/relay/presence", Some(relay_token), &body)
             .await?;
-        Ok(())
+        Ok(answer["replaced"].as_str().map(str::to_owned))
+    }
+
+    /// Which relay replica holds `machine_id`'s node (`POST /relay/locate`).
+    ///
+    /// # Errors
+    ///
+    /// As any call; `404` when there is no such machine.
+    pub async fn locate(&self, relay_token: &str, machine_id: &str) -> Result<Located, CloudError> {
+        self.post(
+            "/relay/locate",
+            Some(relay_token),
+            &json!({ "machine_id": machine_id }),
+        )
+        .await
     }
 
     // ------------------------------------------------------------ pairing
@@ -768,6 +813,40 @@ impl Cloud {
     /// As any call.
     pub async fn sessions(&self, token: &str) -> Result<Value, CloudError> {
         self.get("/sessions", token)
+            .await?
+            .json()
+            .await
+            .map_err(|e| CloudError::Decode(e.to_string()))
+    }
+
+    /// `GET /sessions/kept`: every session Cloud keeps in full, an offline
+    /// machine's too (platform decision 0013).
+    ///
+    /// # Errors
+    ///
+    /// As any call.
+    pub async fn kept_sessions(&self, token: &str) -> Result<Value, CloudError> {
+        self.get("/sessions/kept", token)
+            .await?
+            .json()
+            .await
+            .map_err(|e| CloudError::Decode(e.to_string()))
+    }
+
+    /// `GET /sessions/:id/log?after=<epoch>,<seq>`: one page of a kept
+    /// session's log, decrypted (plan 12, "Wire").
+    ///
+    /// # Errors
+    ///
+    /// As any call; `404` for a session not on the account.
+    pub async fn session_log(
+        &self,
+        token: &str,
+        session: &str,
+        after: Option<(i64, i64)>,
+    ) -> Result<Value, CloudError> {
+        let after = after.map_or_else(String::new, |(e, s)| format!("&after={e},{s}"));
+        self.get(&format!("/sessions/{session}/log?limit=1000{after}"), token)
             .await?
             .json()
             .await

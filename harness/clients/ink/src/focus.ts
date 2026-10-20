@@ -7,7 +7,7 @@
  * reputation for eating input.
  */
 
-import type { PromptView, StoreState, SurfaceView, TurnView } from "@orrery/client";
+import { choosingLine, type PromptView, type StoreState, type SurfaceView, type TurnView } from "@orrery/client";
 
 /** What has the keyboard. */
 export type Focus = "consent" | "surface" | "composer";
@@ -33,18 +33,19 @@ function asks(kind: SurfaceView["kind"]): boolean {
 /** The surface in a turn that is waiting for an answer, if any. The answer is
  * addressed to it, the surface that was put up, even when the question sits
  * inside a stack. */
-export function askingSurface(turn: TurnView | null): SurfaceView | null {
+export function askingSurface(turn: TurnView | null, conn = 0): SurfaceView | null {
   if (!turn) return null;
   for (const surface of turn.surfaces) {
     const open = surface.status !== "done" && surface.status !== "cancelled" && surface.status !== "failed";
-    if (open && asks(surface.kind)) return surface;
+    // Another connection's question is theirs to answer (decision 0058).
+    if (open && asks(surface.kind) && choosingLine(surface.requester, conn) === null) return surface;
   }
   return null;
 }
 
 /** Who gets the next keypress. */
-export function focusOf(prompt: PromptView | null, live: TurnView | null): Focus {
+export function focusOf(prompt: PromptView | null, live: TurnView | null, conn = 0): Focus {
   if (prompt) return "consent";
-  if (askingSurface(live)) return "surface";
+  if (askingSurface(live, conn)) return "surface";
   return "composer";
 }
