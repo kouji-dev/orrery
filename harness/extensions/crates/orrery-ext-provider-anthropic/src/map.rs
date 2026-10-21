@@ -95,6 +95,8 @@ pub struct EventMapper {
     thinking: String,
     /// Where the reasoning is remembered when the response ends.
     memory: Option<Arc<ReasoningMemory>>,
+    /// Wire tool name → the harness's own (`builtin_read` → `builtin.read`).
+    tool_names: HashMap<String, String>,
 }
 
 impl EventMapper {
@@ -112,6 +114,17 @@ impl EventMapper {
             memory: Some(memory),
             ..Self::default()
         }
+    }
+
+    /// Maps the tool names the model calls back to the ones the request
+    /// offered, undoing [`wire_tool_name`](crate::request::wire_tool_name).
+    #[must_use]
+    pub fn with_tool_names<'a>(mut self, names: impl IntoIterator<Item = &'a str>) -> Self {
+        self.tool_names = names
+            .into_iter()
+            .map(|n| (crate::request::wire_tool_name(n), n.to_owned()))
+            .collect();
+        self
     }
 
     /// The reasoning blocks closed so far, signatures and redacted data kept.
@@ -192,9 +205,11 @@ impl EventMapper {
                         let call = CallId::new();
                         self.first_call.get_or_insert(call);
                         self.blocks.insert(index, Block::ToolUse(call));
+                        let name = block["name"].as_str().unwrap_or_default();
+                        let name = self.tool_names.get(name).map_or(name, String::as_str);
                         Ok(vec![ModelEvent::ToolUseStart {
                             call,
-                            name: block["name"].as_str().unwrap_or_default().to_owned(),
+                            name: name.to_owned(),
                         }])
                     }
                     other => Err(ProviderError::BadRequest(format!(

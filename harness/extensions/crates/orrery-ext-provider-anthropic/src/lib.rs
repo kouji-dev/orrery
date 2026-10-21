@@ -209,7 +209,8 @@ impl Provider for AnthropicProvider {
         let url = format!("{}/v1/messages", self.base_url);
         let has_tools = body.get("tools").is_some();
         let options = self.options;
-        let memory = Arc::clone(&self.memory);
+        let mapper = EventMapper::with_memory(Arc::clone(&self.memory))
+            .with_tool_names(req.tools.iter().map(|t| t.name.as_str()));
 
         // The credential is fetched **inside** the task, not before it:
         // reading one is a broker call (and may renew an OAuth token), so it
@@ -228,7 +229,7 @@ impl Provider for AnthropicProvider {
                 credential,
                 betas: betas.join(","),
             };
-            pump(client, url, signed, body, memory, child, tx).await;
+            pump(client, url, signed, body, mapper, child, tx).await;
         });
 
         Box::pin(futures_util::stream::unfold(
@@ -335,7 +336,7 @@ async fn pump(
     url: String,
     signed: Signed,
     body: serde_json::Value,
-    memory: Arc<ReasoningMemory>,
+    mut mapper: EventMapper,
     cancel: CancellationToken,
     tx: mpsc::Sender<Result<ModelEvent, ProviderError>>,
 ) {
@@ -376,7 +377,6 @@ async fn pump(
     }
 
     let mut parser = SseParser::new();
-    let mut mapper = EventMapper::with_memory(memory);
     let mut chunks = response.bytes_stream();
 
     loop {

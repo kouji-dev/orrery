@@ -52,7 +52,7 @@ fn replay(name: &str, memory: &Arc<ReasoningMemory>) -> (Vec<ModelEvent>, Vec<Re
     )
     .expect("the fixture");
     let mut parser = SseParser::new();
-    let mut mapper = EventMapper::with_memory(Arc::clone(memory));
+    let mut mapper = EventMapper::with_memory(Arc::clone(memory)).with_tool_names(["builtin.read"]);
     let mut events = Vec::new();
     for chunk in raw.chunks(13) {
         for frame in parser.push(chunk).expect("well-formed") {

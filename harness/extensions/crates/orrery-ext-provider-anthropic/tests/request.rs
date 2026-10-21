@@ -187,3 +187,24 @@ fn optional_knobs_are_absent_when_unset() {
     assert!(set["temperature"].as_f64().expect("number") > 0.19);
     assert_eq!(set["stop_sequences"][0], "\n\nHuman:");
 }
+
+#[test]
+fn tool_names_go_out_in_the_apis_alphabet() {
+    let mut req = ModelRequest::new(
+        "claude-sonnet-4-5",
+        Arc::from([Message {
+            role: MessageRole::Assistant,
+            content: vec![ContentBlock::ToolUse {
+                call: orrery_proto::CallId::new(),
+                name: "builtin.read".to_owned(),
+                input: serde_json::json!({}),
+            }],
+        }]),
+        1024,
+    );
+    req.tools = Arc::from([tool()]);
+    let body = build_body(&req, &caps(true, true, true)).expect("builds");
+    // The API refuses anything outside `^[a-zA-Z0-9_-]{1,128}$`.
+    assert_eq!(body["tools"][0]["name"], "builtin_read");
+    assert_eq!(body["messages"][0]["content"][0]["name"], "builtin_read");
+}

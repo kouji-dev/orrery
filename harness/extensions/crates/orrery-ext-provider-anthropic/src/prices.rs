@@ -46,7 +46,10 @@ pub fn sheet() -> PriceSheet {
         };
         sheet = sheet.with(price.clone());
         // A dated snapshot (`<model>-2025…`) costs what its model does.
-        sheet = sheet.with(ModelPrice { model: format!("{model}-20*"), ..price });
+        sheet = sheet.with(ModelPrice {
+            model: format!("{model}-20*"),
+            ..price
+        });
     }
     sheet
 }

@@ -142,7 +142,19 @@ pub fn betas(opts: &Options, has_tools: bool, oauth: bool) -> Vec<&'static str> 
 /// A tool id the API accepts: `[A-Za-z0-9_-]`, at most 64 characters.
 #[must_use]
 pub fn sanitize_tool_id(id: &str) -> String {
-    id.chars()
+    sanitize(id, 64)
+}
+
+/// A tool name the API accepts: `[A-Za-z0-9_-]`, at most 128 characters, so
+/// `builtin.read` goes out as `builtin_read`. The stream maps it back through
+/// the request's own tool list.
+#[must_use]
+pub fn wire_tool_name(name: &str) -> String {
+    sanitize(name, 128)
+}
+
+fn sanitize(s: &str, max: usize) -> String {
+    s.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
                 c
@@ -150,7 +162,7 @@ pub fn sanitize_tool_id(id: &str) -> String {
                 '_'
             }
         })
-        .take(64)
+        .take(max)
         .collect()
 }
 
@@ -255,7 +267,7 @@ pub fn build_body_with(
                     .iter()
                     .map(|t| {
                         json!({
-                            "name": t.name,
+                            "name": wire_tool_name(&t.name),
                             "description": t.description,
                             "input_schema": t.input_schema,
                         })
@@ -336,7 +348,7 @@ fn block(b: &ContentBlock, caps: &Capabilities) -> Result<Option<Value>, Provide
         ContentBlock::ToolUse { call, name, input } => Some(json!({
             "type": "tool_use",
             "id": sanitize_tool_id(&call.to_string()),
-            "name": name,
+            "name": wire_tool_name(name),
             "input": input,
         })),
         ContentBlock::ToolResult { call, outcome } => {

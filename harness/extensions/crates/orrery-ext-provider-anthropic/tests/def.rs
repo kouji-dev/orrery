@@ -111,5 +111,8 @@ fn reasoning_is_the_thinking_budget_and_wins_over_its_older_name() {
         .err()
         .expect("refused")
         .to_string();
-    assert!(err.contains("reasoning") && err.contains("off, low, medium, high"), "{err}");
+    assert!(
+        err.contains("reasoning") && err.contains("off, low, medium, high"),
+        "{err}"
+    );
 }

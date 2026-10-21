@@ -14,7 +14,7 @@ fn replay(name: &str) -> Vec<Result<ModelEvent, ProviderError>> {
     )
     .unwrap_or_else(|e| panic!("{name}: {e}"));
     let mut parser = SseParser::new();
-    let mut mapper = EventMapper::new();
+    let mut mapper = EventMapper::new().with_tool_names(["builtin.read"]);
     let mut out = Vec::new();
     // Seven-byte chunks on purpose: mapping must not depend on framing.
     for chunk in raw.chunks(7) {

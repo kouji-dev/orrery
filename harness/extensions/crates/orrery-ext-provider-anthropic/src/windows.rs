@@ -39,11 +39,14 @@ const TABLE: &[(&str, u64)] = &[
 /// The sheet this provider declares.
 #[must_use]
 pub fn sheet() -> WindowSheet {
-    TABLE
-        .iter()
-        .fold(WindowSheet::from(SOURCE, AS_OF), |sheet, &(model, tokens)| {
-            sheet.with(model, tokens).with(format!("{model}-20*"), tokens)
-        })
+    TABLE.iter().fold(
+        WindowSheet::from(SOURCE, AS_OF),
+        |sheet, &(model, tokens)| {
+            sheet
+                .with(model, tokens)
+                .with(format!("{model}-20*"), tokens)
+        },
+    )
 }
 
 #[cfg(test)]
