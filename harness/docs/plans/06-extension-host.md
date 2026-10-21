@@ -2,6 +2,12 @@
 
 > **Amended by [decision 0010](../decisions/0010-extensions-register-at-runtime.md):** `[provides]` is no longer the contract. An extension is declared by an `[extensions.<id>]` table in `config.toml` and registers what it offers at runtime, each registration returning a disposer; `[requires]` stays in the manifest pending 0010's open question 1.
 
+> **Amended by [decision 0066](../decisions/0066-every-extension-is-a-process.md):** every
+> extension runs in its own process, and a supervisor is the only way to reach one. The process
+> runtime's channel is a per-spawn pipe with a token. Its environment is an allowlist. Its
+> configuration arrives in `ext/load`. `native` is retired. The build is
+> [plan 39](39-every-extension-a-process.md).
+
 **Goal.** The contract that cannot be changed later without breaking every extension written against it. A manifest, four runtimes (one of which is "compiled in"), a load ledger that reports what loaded, degraded, failed or was skipped, live unload that does not kill the session, and a first-party tool bundle that proves the API carries real work. When this is done, two extensions claiming `search` both work and killing one leaves the session alive.
 
 **Covers.** §4.7 in full · §4.13's manifest half (wasm is plan 14) · the `native` runtime (translation #14).

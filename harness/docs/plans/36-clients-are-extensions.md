@@ -453,6 +453,9 @@ fallbacks, safe defaults, the capability tier, the attach line or
 - Unix `tty` clients: containment puts the child in its own process group, so
   a foreground terminal hand-off (`tcsetpgrp`) is not done; Windows verified.
 - The channel is a loopback TCP socket, not a named pipe / unix socket.
+  *Amended by [decision 0066](../decisions/0066-every-extension-is-a-process.md) §4: it becomes
+  a per-spawn named pipe or Unix socket, still checked by `ORRERY_TOKEN`
+  ([plan 39](39-every-extension-a-process.md) T1.4).*
 - `RemoteControl::watch` blocks its thread up to 5 s (Control is sync).
 - The `client/attach` capability check is done (task 7); `since` in attach is
   forwarded as `reattach`, not a replay.

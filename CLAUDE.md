@@ -116,6 +116,36 @@ If a feature only makes sense in one mode, say so in the impact check and show
 what the other mode does instead (a clear refusal or a fallback, never a hang
 or a silent no-op). Use the fixture provider or a local model — no paid API.
 
+# Working on plan 39 — every extension a process
+
+Rules for implementing [plan 39](harness/docs/plans/39-every-extension-a-process.md)
+([decision 0066](harness/docs/decisions/0066-every-extension-is-a-process.md)). They
+apply to the main agent and to every subagent it starts.
+
+- **Pick the model by difficulty.**
+  - Default to **Haiku 5.5** (`model: haiku`): `effort: medium` for a simple,
+    mechanical task, `effort: high` for anything with real logic.
+  - Use **Opus 5.5 at `effort: medium`** (`model: opus`) only for a task that is
+    really hard: concurrency, protocol or transport design, the supervisor, or
+    cross-language work.
+- **At most 5 subagents at once**, counting every level. A subagent never
+  starts its own subagents.
+- **Split work so files don't overlap.** Each subagent owns its files; two
+  subagents never edit the same file in one wave.
+- **No test runs while implementing.**
+  - Subagents write the tests their task needs. They may compile them
+    (`cargo check -p <crate> --tests -j 6`, `pnpm exec tsc`) but never run
+    them.
+  - Running tests is the **last step of a wave**, done by the main agent alone,
+    one runner at a time. Run only the specs written or touched; fix; rerun;
+    repeat until they pass.
+  - Never run two test runners at once, and never run tests from parallel
+    subagents. E2E and ConPTY runs count as tests.
+- **Before any cargo command,** a subagent runs
+  `node ~/.claude/scripts/cargo-shared-target.mjs --check` and stops if it
+  fails.
+- **No commits** — not even a WIP commit. The user reviews the working tree.
+
 <!-- rtk-instructions v2 -->
 # RTK (Rust Token Killer) - Token-Optimized Commands
 

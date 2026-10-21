@@ -2,6 +2,12 @@
 
 **Goal.** Every contribution kind reaches the kernel **over the extension protocol**, so a first-party extension can ship as an ordinary installed one. When this is done `register_native` is deleted, `runtime = "native"` is a performance choice rather than the only route, and a provider somebody wrote this morning is installed, pinned, removed and superseded exactly like ours.
 
+*Amended by [decision 0066](../decisions/0066-every-extension-is-a-process.md): every extension
+runs in its own process behind a supervisor. T1–T6 continue in
+[plan 39](39-every-extension-a-process.md). T4's answer: the session store stays as it is for
+now. Open question 1 is measured there. Open question 3: ratatui is a process. Open question 4 is
+re-asked there.*
+
 **Covers.** The extensibility objective at the *distribution* layer. [`19`](19-extension-seams.md) made a contribution declarable and readable **in process**; this makes it readable **across one**.
 
 **Crates.** `orrery-host-rpc` (the wire), `orrery-ext-api` (what a guest implements), `orrery-harness` (loses `register_native`), and every `extensions/crates/*` that stops being `native`.

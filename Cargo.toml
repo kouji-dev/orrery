@@ -135,3 +135,15 @@ orrery-policy = { version = "0.1.0", path = "harness/core/crates/orrery-policy" 
 orrery-broker = { version = "0.1.0", path = "harness/core/crates/orrery-broker" }
 orrery-tools = { version = "0.1.0", path = "harness/core/crates/orrery-tools" }
 resvg = { version = "0.48.1", default-features = false }
+
+# Dev builds: small debuginfo (faster links, smaller shared target), deps
+# optimised once and then cached, build scripts and proc-macros fast to run.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 1
+debug = false
+
+[profile.dev.build-override]
+opt-level = 3
