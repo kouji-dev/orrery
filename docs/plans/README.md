@@ -25,6 +25,7 @@ same sections:
 | [11](11-config-sync.md) | Configuration syncs with Cloud both ways (decision 0012) | not started |
 | [12](12-sessions-in-cloud-and-handoff.md) | Sessions kept in Cloud, handoff, asker-answered questions, profiles (decisions 0013, 0014, 0016–0018) | built, verified locally (2026-10-18) |
 | [13](13-pooled-cluster.md) | Pooled cluster tier: fresh pod per session (decisions 0015, 0019) | built, verified on kind (2026-10-18); not deployed |
+| [14](14-machines-sessions-live.md) | Machines come back, sessions continue, every screen in step (decisions 0022–0024) | not started |
 
 Release readiness and the log of decisions taken during the build: [`../release-readiness.md`](../release-readiness.md).
 

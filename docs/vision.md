@@ -50,9 +50,10 @@ What every part keeps. Changing one takes a decision that names it.
 
 1. **Nodes dial out.** A machine never opens an inbound port to be reachable.
 2. **Secrets are never readable by the relay.** The control plane stores them encrypted and hands them
-   only to the user's own nodes. A key leaves a machine only when the person confirms it.
+   only to the user's own nodes. A key leaves a machine only for a Cloud the person joined that
+   machine to; joining is the consent.
    (Reworded by [decision 0007](decisions/0007-providers-configured-centrally.md), then
-   [0012](decisions/0012-config-syncs-both-ways.md).)
+   [0012](decisions/0012-config-syncs-both-ways.md), then [0022](decisions/0022-config-syncs-automatically.md).)
 3. **Consent is answered by a person, once.** A prompt reaches every client attached to the session.
    The first valid answer from a client holding the grant wins, and every client sees it settled
    (harness decisions 0041, 0058). A flow's question is answered by the client that asked it.
@@ -80,7 +81,7 @@ What every part keeps. Changing one takes a decision that names it.
 | [0009](decisions/0009-session-limits.md) | Session limits, automatic diagnosis and isolation on an instance | accepted |
 | [0010](decisions/0010-one-design-system-library.md) | One design system, shipped as `@orrery/styles` + `@orrery/ui`, used by every front end | accepted |
 | [0011](decisions/0011-agent-mode-is-the-harness.md) | Agent mode is the Orrery Harness (chat, any machine); IDE mode is any CLI on a worktree; both call their items sessions | accepted |
-| [0012](decisions/0012-config-syncs-both-ways.md) | A joined machine's configuration syncs with Cloud both ways; conflicts asked per key | accepted |
+| [0012](decisions/0012-config-syncs-both-ways.md) | A joined machine's configuration syncs with Cloud both ways; conflicts asked per key | accepted; §2, §4 superseded by 0022 |
 | [0013](decisions/0013-cloud-keeps-every-session.md) | In Cloud mode Cloud keeps every session in full: a Cloud-held lease with an epoch, a local-first outbox, a fork when the lease is lost, cursor `(epoch, entry_seq, frame_seq)`, server-side encryption per account; standalone stays local | accepted |
 | [0014](decisions/0014-a-session-moves-between-machines.md) | A session moves between machines: a Cloud state machine, an encrypted workspace bundle (ref push opt-in), secret/size refusals, the handoff grant, never at mid-turn | accepted |
 | [0015](decisions/0015-a-pooled-cluster-later.md) | A pooled cluster tier later: a warm pool, one fresh pod per session, state outside the pod; supersedes parts of 0005 and 0009 when it ships | accepted (later) |
@@ -90,6 +91,11 @@ What every part keeps. Changing one takes a decision that names it.
 | [0020](decisions/0020-two-products-two-sites.md) | Two products, two sites: Orrery (harness + ADE, docs, extensions) at orrery.kouji.dev; Orrery Cloud at orrery.kouji.dev/cloud; docs in Markdown, one small build script; "Extensions" | accepted |
 | [0021](decisions/0021-the-cloud-landing-is-the-landing-draft.md) | The Cloud landing is the existing LandingDraft design (Site-05 dropped); every site page is fluid (100% width) and its links navigate between artboards | accepted |
 | [0017](decisions/0017-profiles-sync.md) | Profiles, MCP servers and skills join the synced configuration; a profile's `env` syncs as references only | accepted |
+| [0022](decisions/0022-config-syncs-automatically.md) | A joined machine's configuration syncs automatically, last write wins, with history and Restore; joining is the confirm (supersedes 0012 §2, §4) | accepted |
+| [0023](decisions/0023-the-ade-joins-its-computer.md) | The ADE joins its computer with a Cloud-issued token; a machine is joined once (keyed by node key); autostart at join; Start & continue, Move to any machine | accepted |
+| [0024](decisions/0024-cloud-pushes-state.md) | Cloud pushes machine, session, lease and config changes over SSE (`GET /events`); the node heartbeats at once on a change; polling is the fallback | accepted |
+| [0025](decisions/0025-a-machine-has-one-identity.md) | A machine has one identity: Cloud id, proven by the node key, checked by a host fingerprint; one machine per node home; reinstall takes over, a copied key is refused; an instance keeps its machine across rebuilds | accepted |
+| [0026](decisions/0026-hosts-machines-sessions.md) | Host → machines → sessions: a host (own computer or booked instance) runs one or more machines (node homes); power and billing per host; an instance's limits shared, optional cap per machine | accepted |
 
 ## 6 · Open questions
 
