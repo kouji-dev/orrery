@@ -373,3 +373,22 @@ fn a_refusal_with_no_index_does_not_name_an_empty_one() {
         "it says there is none: {why}"
     );
 }
+
+/// Plan 39 T4.4, decision 0069 §5: one of ours has no receipt and still
+/// loads under managed `refuse`. The same package not trusted as ours, with
+/// no receipt, is refused.
+#[test]
+fn managed_refuse_accepts_ours_and_refuses_an_unreceipted_install() {
+    let m = managed("refuse");
+    let dir = tempfile::tempdir().unwrap();
+    let from_user = dir.path().join("home/.orrery/extensions/tool");
+    std::fs::create_dir_all(&from_user).unwrap();
+
+    assert_eq!(
+        orrery_registry::load_refusal_at(Some(&m), &from_user, true),
+        None
+    );
+    let why = orrery_registry::load_refusal_at(Some(&m), &from_user, false)
+        .expect("an install with no receipt is refused");
+    assert!(why.contains("receipt"), "{why}");
+}

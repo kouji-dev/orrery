@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "views-default"
@@ -10,3 +10,9 @@ views = ["assistant.text", "tool.started", "tool.settled", "consent.request", "a
 
 # Pure rendering data. It touches nothing.
 [requires]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-views-default"
+channel = "pipe"

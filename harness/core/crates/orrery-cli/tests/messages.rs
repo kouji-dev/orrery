@@ -31,6 +31,7 @@ fn verbs(path: &[&str]) -> BTreeSet<String> {
     let mut args: Vec<String> = path.iter().map(|s| (*s).to_owned()).collect();
     args.push("--help".to_owned());
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&args)
         .env("COLUMNS", "200")
         .stdin(std::process::Stdio::null())

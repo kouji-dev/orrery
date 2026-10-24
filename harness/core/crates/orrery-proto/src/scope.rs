@@ -57,6 +57,10 @@ pub enum Role {
 )]
 #[serde(rename_all = "kebab-case")]
 pub enum Layer {
+    /// The test-only extra extensions folder, `ORRERY_SHIPPED_DIR` (decision
+    /// 0069). Further away than every other layer: an installed extension of
+    /// the same id shadows it (plan 20 T6).
+    Shipped,
     /// Shipped by whoever administers the install. Furthest away, and the only
     /// layer whose denials are final.
     Managed,

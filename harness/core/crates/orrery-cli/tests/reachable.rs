@@ -15,8 +15,14 @@
 
 use std::process::{Command, Output};
 
+/// The shipped extensions folder, next to this test binary (`orrery` finds none beside itself).
+fn shipped() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_BIN_EXE_orrery")).with_file_name("extensions")
+}
+
 fn orrery(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", shipped())
         .args(args)
         .env("COLUMNS", "100")
         .output()
@@ -108,49 +114,59 @@ fn a_bundle_that_asks_for_nothing_unusual_loads_clean() {
     }
 }
 
-/// The git bundle's five verbs are reachable, named, and it is the read-only
-/// set — `commit` and `branch` were declared by a scaffold that had neither.
+/// The git bundle's verbs are reachable and named: the five read verbs and the
+/// three write verbs (`commit`, `push`, `pr`), which ask consent by default. No
+/// verb nothing implements — `branch` was declared by a scaffold that had none.
 #[test]
-fn the_git_bundle_offers_the_read_only_verbs() {
-    let listed = stdout(&["ext", "list"]);
-    let line = listed
-        .lines()
-        .find(|l| l.starts_with("git  "))
-        .unwrap_or_else(|| panic!("no git line:\n{listed}"));
-    for verb in ["status", "log", "show", "diff", "blame"] {
-        assert!(line.contains(verb), "`{verb}` missing from: {line}");
+fn the_git_bundle_offers_its_verbs() {
+    let shown = stdout(&["ext", "show", "git"]);
+    for verb in [
+        "status", "log", "show", "diff", "blame", "commit", "push", "pr",
+    ] {
+        assert!(
+            shown.lines().any(|l| l.starts_with(&format!("  {verb}  "))),
+            "`{verb}` missing from:\n{shown}"
+        );
     }
     assert!(
-        !line.contains("commit"),
-        "a verb nothing implements: {line}"
+        !shown.lines().any(|l| l.starts_with("  branch  ")),
+        "a verb nothing implements:\n{shown}"
     );
 }
 
 /// The language-server bundle's four verbs are reachable and named.
 #[test]
 fn the_lsp_bundle_offers_its_four_verbs() {
-    let listed = stdout(&["ext", "list"]);
-    let line = listed
-        .lines()
-        .find(|l| l.starts_with("lsp  "))
-        .unwrap_or_else(|| panic!("no lsp line:\n{listed}"));
+    let shown = stdout(&["ext", "show", "lsp"]);
     for verb in ["hover", "definition", "references", "diagnostics"] {
-        assert!(line.contains(verb), "`{verb}` missing from: {line}");
+        assert!(
+            shown.lines().any(|l| l.starts_with(&format!("  {verb}  "))),
+            "`{verb}` missing from:\n{shown}"
+        );
     }
     // `symbols` was declared while the crate was a scaffold and never existed.
     assert!(
-        !line.contains("symbols"),
-        "a verb nothing implements: {line}"
+        !shown.lines().any(|l| l.starts_with("  symbols  ")),
+        "a verb nothing implements:\n{shown}"
     );
 }
 
-/// `ext test` runs a first-party manifest through the same load a session uses,
-/// with no model and no network — and says so.
+/// `ext test` runs a first-party package through the same load a session uses,
+/// with no model and no network — and says so. It runs the package staged in
+/// the shipped folder beside the binary: the source manifest is `native` and
+/// has no host to load from disk.
 #[test]
 fn ext_test_runs_a_first_party_manifest_with_no_model_and_no_network() {
-    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../extensions/crates/orrery-ext-git/orrery.toml");
-    let out = orrery(&["ext", "test", &manifest.display().to_string()]);
+    let package = std::path::Path::new(env!("CARGO_BIN_EXE_orrery"))
+        .parent()
+        .expect("the binary has a directory")
+        .join("extensions/git");
+    assert!(
+        package.join("orrery.toml").is_file(),
+        "git is not staged at {}: run `cargo xtask dev-extensions --shipped` first",
+        package.display()
+    );
+    let out = orrery(&["ext", "test", &package.display().to_string()]);
     let text = String::from_utf8_lossy(&out.stdout);
     assert!(
         out.status.success(),
@@ -164,16 +180,16 @@ fn ext_test_runs_a_first_party_manifest_with_no_model_and_no_network() {
 /// The floor the binary ships includes a renderer for the provider's auth
 /// state — the one §6.7 event that had a rich typed variant and no binding.
 ///
-/// Driven through `ext list` rather than the library, because "the binding
-/// exists" and "the binding is in the product" were different claims for every
-/// other item in this file.
+/// Read through `ext test`, which names each bundle's contributions (views
+/// included) after loading it. `ext show` names tools, clients and state only,
+/// so it cannot say what the floor draws.
 #[test]
 fn the_shipped_floor_can_draw_a_login_prompt() {
-    let listed = stdout(&["ext", "list"]);
-    let line = listed
+    let tested = stdout(&["ext", "test", "views-default"]);
+    let line = tested
         .lines()
         .find(|l| l.starts_with("views-default  "))
-        .expect("the floor is a compiled-in bundle");
+        .expect("the floor is a shipped bundle");
     for view in [
         "assistant.text",
         "tool.started",
@@ -186,19 +202,11 @@ fn the_shipped_floor_can_draw_a_login_prompt() {
     }
 }
 
-/// The two crates a default build deliberately leaves out have a feature that
-/// puts them in, and the binary is where it can be set.
-///
-/// `orrery-ext-provider-anthropic` and `orrery-ext-provider-openai-compat` are
-/// absent from `cargo tree -p orrery-cli` **on purpose**: each links reqwest
-/// and rustls through its `http` feature, and the default build must pull no
-/// TLS stack and reach no network. That is only a decision, rather than a dead
-/// end, if something can reverse it — and until this crate declared the two
-/// passthroughs, nothing could: `--provider anthropic:…` could only ever answer
-/// "this build has no `anthropic` provider", naming a feature no `cargo build`
-/// of this package could set.
+/// No provider is a cargo feature of the binary (plan 39 P9, decision 0066
+/// §1): each is a process in `extensions/` beside it, so no `--features` line
+/// can add or remove one, and none is left to name in a hint.
 #[test]
-fn the_providers_left_out_can_be_turned_on() {
+fn no_provider_is_a_feature_of_the_binary() {
     let manifest = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"))
         .expect("this crate's own manifest");
     let features = manifest
@@ -206,18 +214,12 @@ fn the_providers_left_out_can_be_turned_on() {
         .nth(1)
         .and_then(|rest| rest.split("\n[").next())
         .expect("a `[features]` table");
-    assert!(
-        features.contains("anthropic = [\"orrery-harness/anthropic\"]"),
-        "{features}"
-    );
-    assert!(
-        features.contains("openai-compat = [\"orrery-harness/openai-compat\"]"),
-        "{features}"
-    );
-    assert!(
-        features.contains("default = []"),
-        "and neither is on by default: {features}"
-    );
+    for flag in ["anthropic", "openai", "openai-compat", "providers", "example-extensions"] {
+        assert!(
+            !features.lines().any(|l| l.starts_with(&format!("{flag} ="))),
+            "`{flag}` is a provider feature again: {features}"
+        );
+    }
 }
 
 /// **A surface the kernel produced reaches an attached client.**
@@ -246,6 +248,7 @@ fn a_surface_the_kernel_produced_reaches_the_client() {
         .join("../../../clients/conformance/streams");
 
     let out = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", shipped())
         .args([
             "--workspace",
             &dir.path().display().to_string(),

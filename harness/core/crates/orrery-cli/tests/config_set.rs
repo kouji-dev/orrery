@@ -24,6 +24,7 @@ fn user_config(home: &Path) -> String {
 
 fn with_stdin(home: &Path, argv: &[String], stdin: &str) -> Output {
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(argv)
         .env("COLUMNS", "100")
         .env("HOME", home)

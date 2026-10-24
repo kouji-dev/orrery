@@ -71,6 +71,7 @@ fn profile_new_in_a_session_writes_the_keys_profile_show_reads() {
     let ws = workspace();
     let home = home_with("");
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(quiet(ws.path()))
         .arg("--json")
         .env("HOME", home.path())
@@ -157,6 +158,7 @@ fn profile_use_and_a_hand_written_profiles_default_mark_the_same_profile() {
     let home = home_with("[profile.work]\nmodel = \"m\"\n");
     assert_eq!(in_use(home.path(), ws.path()), ["default"]);
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(quiet(ws.path()))
         .arg("--json")
         .env("HOME", home.path())

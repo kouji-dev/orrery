@@ -56,9 +56,9 @@ pub use contain::MemoryEnforcement;
 pub use creds::{CredStore, CredUse, FileCredStore, MemoryCredStore, RequestSlot};
 pub use error::BrokerError;
 pub use fs::WriteHandle;
-pub use gate::{EngineGate, grant_for};
+pub use gate::{EngineGate, grant_for, grant_for_shipped, shipped_grants};
 pub use limit::{LimitedReader, PullCounter};
-pub use net::{NetRequest, NetResponse, NetTransport, NoTransport};
+pub use net::{NetRequest, NetResponse, NetStream, NetTransport, NoTransport};
 pub use proc::{Child, Output, SpawnSpec, shell_program};
 
 /// Everything that reaches outside the process.
@@ -178,6 +178,50 @@ impl LocalBroker {
     #[must_use]
     pub fn creds_store(&self) -> &Arc<dyn CredStore> {
         &self.creds
+    }
+
+    /// Send a request and stream its body, under a `net` token for its host.
+    ///
+    /// Not on [`Broker`]: a streamed body is a different shape from
+    /// [`Broker::net`]'s bounded one, and adding a trait method would break
+    /// every other implementor for one caller. No output ceiling applies: the
+    /// body is never held whole, and the caller drops the stream to stop it.
+    ///
+    /// # Errors
+    ///
+    /// When the token is not good or not for this host, or the transport
+    /// refused before the status line ([`BrokerError::NoTransport`] by default).
+    pub async fn net_stream(&self, t: CapabilityToken, req: NetRequest) -> Result<NetStream, BrokerError> {
+        self.redeem(&t, Aspect::Net, &req.host())?;
+        let (method, url, headers, body) = req.parts();
+        let out = self.transport.stream(&method, &url, &headers, &body).await;
+        self.record(
+            &t,
+            "broker.net",
+            if out.is_ok() { CallOutcome::Ok } else { CallOutcome::Failed },
+        );
+        out
+    }
+
+    /// [`Broker::creds`] for a value the caller resolved from a store this
+    /// broker cannot reach (the harness's grants are async; [`CredStore`] is
+    /// not). The same token check and the same audit record: the name, never
+    /// the value. The value goes into the request and nowhere else.
+    ///
+    /// # Errors
+    ///
+    /// When the token is not good, or is not for `name`.
+    pub fn creds_resolved(
+        &self,
+        t: CapabilityToken,
+        name: &str,
+        use_it: &CredUse,
+        value: &str,
+    ) -> Result<(), BrokerError> {
+        self.redeem(&t, Aspect::Creds, name)?;
+        creds::apply_to(use_it, value);
+        self.record(&t, "broker.creds", CallOutcome::Ok);
+        Ok(())
     }
 
     /// Redeem a token and check it is for this call.

@@ -59,7 +59,7 @@ pub fn dispatch(cli: &Cli, session: &str) -> ! {
         .block_on(store.turns(handle.root))
         .unwrap_or_else(|e| fail(Exit::Kernel, e));
 
-    let catalog = crate::cmd::layers::clients_for_a_person(cli);
+    let catalog = crate::cmd::layers::clients(cli);
     let def = ui::resolve(
         cli.ui.as_deref(),
         crate::cmd::layers::ui_default(cli).as_deref(),
@@ -69,18 +69,26 @@ pub fn dispatch(cli: &Cli, session: &str) -> ! {
     )
     .unwrap_or_else(|e| fail(Exit::Usage, e));
 
-    // A described client attaches to a running kernel over an endpoint; there
-    // is none here, and pretending otherwise would spawn a client that waits
-    // forever. That is true of every spawned client, not of one we happened to
-    // name in an enum.
+    let mut frames = crate::render::VecFrames::new(encode(&handle.profile, &rows));
+    // A package's client is started as a process and served the replay
+    // (plan 39 P6).
+    // shortcut: the linked renderer runs only while ratatui's `process` package
+    // is not installed; drop that branch when P9 unlinks it.
     let Some(factory) = def.factory().cloned() else {
-        fail(
-            Exit::Usage,
-            format!(
-                "`--ui {}` attaches to a running kernel; `replay` has none. \n                 Use `--json`, or a renderer this build has linked in.",
-                def.id
-            ),
-        );
+        let admitted = ui::admit(&def, &catalog).unwrap_or_else(|e| fail(Exit::Usage, e));
+        let (Some(declared), Some(admitted)) = (def.declared(), admitted) else {
+            fail(Exit::Usage, format!("`{}` has no renderer to draw with", def.label()));
+        };
+        let opts = admitted.opts(orrery_client_host::Answerers::new());
+        crate::cmd::interactive::exit_with(rt.block_on(crate::cmd::interactive::spawned(
+            &def.id,
+            declared,
+            opts,
+            &session.to_string(),
+            false,
+            Box::new(frames),
+            std::sync::Arc::new(NoControl),
+        )));
     };
     let mut renderer = match factory.open(RenderCtx {
         tty: ui::stdout_is_tty(),
@@ -91,7 +99,6 @@ pub fn dispatch(cli: &Cli, session: &str) -> ! {
         Err(e) => fail(Exit::Kernel, format!("could not start the renderer: {e}")),
     };
 
-    let mut frames = crate::render::VecFrames::new(encode(&handle.profile, &rows));
     if let Err(e) = rt.block_on(renderer.render(&mut frames, &NoControl)) {
         fail(Exit::Kernel, e);
     }

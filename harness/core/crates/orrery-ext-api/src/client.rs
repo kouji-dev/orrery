@@ -46,6 +46,9 @@ pub mod method {
     pub const WATCH: &str = "state/watch";
     /// Request: stop a watch.
     pub const UNWATCH: &str = "state/unwatch";
+    /// Request: every extension's process, state and cost, and the kernel's
+    /// (decision 0066 §9).
+    pub const EXTENSIONS_STATUS: &str = "extensions/status";
 }
 
 /// The grant a method needs, or `None` when the method is not one a client
@@ -63,7 +66,8 @@ pub fn required_grant(method: &str) -> Option<ClientGrant> {
         | method::COMMAND
         | method::REATTACH
         | method::WATCH
-        | method::UNWATCH => Some(ClientGrant::Draw),
+        | method::UNWATCH
+        | method::EXTENSIONS_STATUS => Some(ClientGrant::Draw),
         _ => None,
     }
 }

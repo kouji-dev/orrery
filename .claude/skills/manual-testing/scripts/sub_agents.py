@@ -16,7 +16,7 @@ paid call.
     python .claude/skills/manual-testing/scripts/sub_agents.py --ui ink --cols 40 --mono
 
 Options: `--bin <orrery.exe>` (default: `$CARGO_TARGET_DIR\\debug\\orrery.exe`,
-else `target\\debug\\orrery.exe`), `--ui rat|ink|both`, `--cols N`, `--mono`
+else the repo's shared target folder, never `<worktree>\\target`), `--ui rat|ink|both`, `--cols N`, `--mono`
 (`ORRERY_THEME=mono`), `--red-only` (only the failed-agent scenario),
 `--out <dir>` (default: a temp dir, printed).
 
@@ -50,6 +50,8 @@ from winpty import PtyProcess
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".."))
 INK = os.path.join(REPO, "harness", "clients", "ink")
+# The one target folder every worktree of this repo builds into (CLAUDE.md).
+SHARED_TARGET = r"C:\Users\narut\AppData\Roaming\com.kouji.orrery\worktrees\.cache\cargo\orrery-838ed4c6\target"
 PASS_MS = 15000
 FAIL_MS = 8000
 SAID = "Noted, carrying on."
@@ -60,7 +62,7 @@ KEYS = {"enter": "\r", "esc": "\x1b", "up": "\x1b[A", "down": "\x1b[B", "left": 
 
 
 def default_bin():
-    target = os.environ.get("CARGO_TARGET_DIR") or os.path.join(REPO, "target")
+    target = os.environ.get("CARGO_TARGET_DIR") or SHARED_TARGET
     return os.path.join(target, "debug", "orrery.exe")
 
 
@@ -121,6 +123,7 @@ def setup(out, binary, passes):
     os.makedirs(os.path.join(home, ".orrery"))
     os.makedirs(os.path.join(home, "ProgramData"))
     os.makedirs(ws)
+    shutil.copytree(os.path.join(os.path.dirname(binary), "extensions"), os.path.join(home, ".orrery", "extensions"))  # ours live in the home's .orrery/extensions (decision 0069)
     with open(os.path.join(ws, "notes.txt"), "w") as f:
         f.write("hello\n")
     # Both clients are packages (plan 36 task 6): ratatui is the shipped one,
@@ -128,7 +131,7 @@ def setup(out, binary, passes):
     # No `[ui.ink]` table.
     open(os.path.join(home, ".orrery", "config.toml"), "w").close()
     env0 = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"))
-    for source in (["ratatui"], [os.path.join(INK, "pkg")]):
+    for source in ([os.path.join(INK, "pkg")],):
         r = subprocess.run([exe, "install", *source], env=env0, capture_output=True, text=True, check=False)
         if r.returncode != 0:
             sys.exit(f"orrery install {source[0]} failed: {r.stderr or r.stdout}")
@@ -164,6 +167,10 @@ class Tui:
                 time.sleep(0.05)
                 continue
             if data:
+                # Answer ConPTY's device-attributes query as a real terminal
+                # does; unanswered, ConPTY holds all output for ~3 s.
+                if "\x1b[c" in (data if isinstance(data, str) else data.decode("utf-8", "replace")):
+                    self.proc.write("\x1b[?61;1c")
                 self.raw.append(data)
                 self.chunks.put(data)
 

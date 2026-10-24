@@ -38,6 +38,7 @@ def scenario(out, exe, key, cols, fails):
     home, ws = os.path.join(d, "home"), os.path.join(d, "ws")
     for p in (os.path.join(home, ".orrery"), os.path.join(home, "ProgramData"), ws):
         os.makedirs(p)
+    shutil.copytree(os.path.join(out, "extensions"), os.path.join(home, ".orrery", "extensions"))  # ours live in the home's .orrery/extensions (decision 0069)
     with open(os.path.join(home, ".orrery", "config.toml"), "w") as f:
         f.write(RULES)
     git(ws, "init", "-q", "-b", "main")
@@ -61,7 +62,6 @@ def scenario(out, exe, key, cols, fails):
     with open(stream, "w") as f:
         f.write("".join(json.dumps(l) + "\n" for l in lines))
     env = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"), COLUMNS=str(cols))
-    subprocess.run([exe, "install", "ratatui"], env=env, capture_output=True, check=False)
     subprocess.run([exe, "trust", "grant", ws], env=env, capture_output=True, check=False)
     args = [exe, "--workspace", ws, "--state-dir", os.path.join(d, "state"),
             "--provider", "fixture:" + stream,
@@ -109,6 +109,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     exe = os.path.join(out, "orrery-gitconsent.exe")
     shutil.copy2(a.bin, exe)
+    shutil.copytree(os.path.join(os.path.dirname(a.bin), "extensions"), os.path.join(out, "extensions"), dirs_exist_ok=True)  # staged once; each scenario copies them into its home
     fails = []
     for key in ("allow", "deny"):
         scenario(out, exe, key, a.cols, fails)

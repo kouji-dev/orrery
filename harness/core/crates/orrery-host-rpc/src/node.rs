@@ -13,16 +13,17 @@
 //! is the one with a real boundary.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use orrery_ext_api::manifest::Channel;
 use orrery_ext_api::runtime::{LaunchCtx, RuntimeDef};
 use orrery_ext_api::{
     BrokerFacade, CallCtx, DeniesEverything, ExtensionManifest, HostError, RuntimeKind, ToolDef,
 };
-use orrery_host::ExtensionHost;
+use orrery_host::{ExtStatus, ExtensionHost, Health};
 use orrery_jsonrpc::{Framing, RpcError};
 use orrery_proto::{CancelReason, ContributionKind, ExtId, Grant, LoadOutcome, LoadStage, Outcome};
 use parking_lot::RwLock;
@@ -32,6 +33,10 @@ use tokio::process::Command;
 use crate::broker_bridge::BrokerBridge;
 use crate::protocol;
 use crate::spawn::Guest;
+use crate::supervisor::{
+    CallError, Running, Start, StartFailed, Supervisor, SupervisorConfig, SupervisorState,
+    SupervisorStatus,
+};
 
 /// How long a guest gets to answer `ext/load` before it is written off.
 ///
@@ -41,11 +46,28 @@ use crate::spawn::Guest;
 /// antivirus in the way, and short enough that a session still starts.
 pub const LOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// How long past its wall clock a call's guest has to answer: the tool's own
+/// timeout fires first and reports what ran; this only ends a guest that hangs.
+pub const CALL_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// What one loaded guest is, from the host's side.
 struct Loaded {
-    guest: Arc<Guest>,
+    /// The only way to its process (decision 0066 §2). Shared with its
+    /// workflow engine and graders, which call through it too.
+    sup: Arc<Supervisor>,
+    /// What it offered at its first start, kept while it is parked.
     tools: Vec<ToolDef>,
+    /// It serves a workflow engine; its runs in flight (plan 39 P8).
+    workflow_engine: bool,
+    runs: crate::workflow::WorkflowRuns,
+    /// The graders it serves, and their gradings in flight (plan 39 P8).
+    graders: Vec<protocol::GraderWire>,
+    gradings: crate::grader::Gradings,
+    /// The providers it serves (plan 39 P7).
+    providers: Vec<protocol::ProviderWire>,
     disabled: Vec<String>,
+    /// Its `[process] repeatable` tools: retried once after a crash.
+    repeatable: Vec<String>,
 }
 
 /// The host for child-process extensions.
@@ -58,10 +80,28 @@ pub struct RpcHost {
     def: Arc<RuntimeDef>,
     framing: Framing,
     roots: RwLock<HashMap<ExtId, PathBuf>>,
-    broker: RwLock<Arc<dyn BrokerFacade>>,
+    /// Shared with every start, so a later `set_broker` reaches a restart.
+    broker: Arc<RwLock<Arc<dyn BrokerFacade>>>,
     loaded: RwLock<HashMap<ExtId, Arc<Loaded>>>,
     /// Where guests register state, actions and commands (decision 0010).
-    offers: RwLock<Option<Arc<orrery_ext_api::offer::ExtRegistry>>>,
+    offers: Arc<RwLock<Option<Arc<orrery_ext_api::offer::ExtRegistry>>>>,
+    /// How each extension's supervisor behaves.
+    supervision: SupervisorConfig,
+    /// Where each guest keeps its own files: `<root>/<ext id>/` (decision 0066 §6).
+    data_root: Option<PathBuf>,
+    /// Where each guest's `ext/load` answer is kept by executable hash
+    /// (decision 0066 §8). `None`: nothing is cached and every load starts it.
+    offers_cache: Option<PathBuf>,
+    /// The `tool/call`s in flight, so a guest's requests during one reach
+    /// that call's broker and surface sink.
+    calls: crate::broker_bridge::ActiveCalls,
+    /// The provider streams in flight on every guest, fed by their
+    /// `provider/event`s (plan 39 P7).
+    provider_streams: crate::provider::ProviderStreams,
+    /// Whether the extension at a root, of an id, is one of ours: it is
+    /// granted the `net` and `creds` its manifest declares (decisions 0068
+    /// §2, 0069 §5).
+    ours: fn(&Path, &str) -> bool,
 }
 
 impl std::fmt::Debug for RpcHost {
@@ -84,9 +124,58 @@ impl RpcHost {
             def,
             framing: Framing::ContentLength,
             roots: RwLock::new(HashMap::new()),
-            broker: RwLock::new(Arc::new(DeniesEverything)),
+            broker: Arc::new(RwLock::new(Arc::new(DeniesEverything))),
             loaded: RwLock::new(HashMap::new()),
-            offers: RwLock::new(None),
+            offers: Arc::new(RwLock::new(None)),
+            supervision: SupervisorConfig::default(),
+            data_root: None,
+            offers_cache: None,
+            calls: crate::broker_bridge::ActiveCalls::default(),
+            provider_streams: crate::provider::ProviderStreams::new(),
+            ours: |_, _| false,
+        }
+    }
+
+    /// Which extensions are ours (`orrery_config::layer::trusted_at`): their
+    /// declared `net` and `creds` are granted unless a rule denies them
+    /// (decisions 0068 §2, 0069 §5).
+    #[must_use]
+    pub fn with_ours(mut self, ours: fn(&Path, &str) -> bool) -> Self {
+        self.ours = ours;
+        self
+    }
+
+    /// Give each guest a data folder of its own under `root`, made on load and
+    /// named in `ext/load`. Unless [`with_offers_cache`](Self::with_offers_cache)
+    /// said otherwise, what guests offer is cached beside it: `root` is
+    /// `~/.orrery/data`, the cache `~/.orrery/cache/offers`.
+    #[must_use]
+    pub fn with_data_root(mut self, root: PathBuf) -> Self {
+        if self.offers_cache.is_none() {
+            self.offers_cache = root.parent().map(|home| home.join("cache").join("offers"));
+        }
+        self.data_root = Some(root);
+        self
+    }
+
+    /// Keep each guest's `ext/load` answer in `dir`, keyed by its executable's
+    /// hash, so a later load registers from it without starting the guest
+    /// (decision 0066 §8).
+    #[must_use]
+    pub fn with_offers_cache(mut self, dir: PathBuf) -> Self {
+        self.offers_cache = Some(dir);
+        self
+    }
+
+    /// Tell a loaded guest its configuration changed (`config/changed`). A guest
+    /// that is not loaded gets its configuration at its next load instead.
+    pub fn notify_config(&self, ext: &ExtId, config: Value) {
+        let loaded = self.loaded.read().get(ext).cloned();
+        if let Some(loaded) = loaded {
+            loaded.sup.notify(
+                protocol::CONFIG_CHANGED,
+                serde_json::json!({ "config": config }),
+            );
         }
     }
 
@@ -100,9 +189,9 @@ impl RpcHost {
     ///
     /// A thin shim over [`first_party::node`](crate::first_party::node), so
     /// `runtime = "node"` resolves through the same path a stranger's runtime
-    /// does. It launches `node <root>/index.mjs` and vendors nothing: the SDK
-    /// lives in `orrery-ext-runtime-node`, whose def a build registers when it
-    /// wants `@orrery/ext` written beside an extension.
+    /// does. It launches `node <root>/index.mjs` and vendors nothing:
+    /// [`first_party::node_sdk`](crate::first_party::node_sdk) is the def that
+    /// writes `@orrery/ext` beside an extension.
     #[must_use]
     pub fn node() -> Self {
         Self::with(Arc::new(crate::first_party::node()))
@@ -187,13 +276,39 @@ impl RpcHost {
     /// What a guest last complained about, for a report a person will read.
     #[must_use]
     pub fn stderr_tail(&self, ext: &ExtId) -> Option<String> {
-        self.loaded.read().get(ext).map(|l| l.guest.stderr_tail())
+        self.loaded.read().get(ext).and_then(|l| l.sup.stderr_tail())
     }
 
-    /// The command that starts this extension.
-    fn argv(&self, manifest: &ExtensionManifest) -> Result<Command, String> {
-        let root = self
-            .roots
+    /// Supervise each extension this way: idle parking, heartbeat, crash
+    /// limits (decision 0066 §2).
+    #[must_use]
+    pub fn with_supervision(mut self, config: SupervisorConfig) -> Self {
+        self.supervision = config;
+        self
+    }
+
+    /// Every loaded extension's process: state, pid, uptime, restarts.
+    #[must_use]
+    pub fn status(&self) -> Vec<SupervisorStatus> {
+        self.loaded.read().values().map(|l| l.sup.status()).collect()
+    }
+
+    /// Stop an extension's process and forget its crashes, so a broken one is
+    /// reachable again; the next call starts it. `false` when it is not loaded.
+    pub async fn restart(&self, ext: &ExtId) -> bool {
+        let loaded = self.loaded.read().get(ext).cloned();
+        match loaded {
+            Some(loaded) => {
+                loaded.sup.restart().await;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Where an extension's files are.
+    fn root(&self, manifest: &ExtensionManifest) -> Result<PathBuf, String> {
+        self.roots
             .read()
             .get(&manifest.name)
             .cloned()
@@ -203,8 +318,14 @@ impl RpcHost {
                      files are — call `RpcHost::install` first",
                     manifest.name, manifest.runtime
                 )
-            })?;
+            })
+    }
+}
 
+/// The command that starts this extension, made afresh for every start.
+fn argv(def: &RuntimeDef, root: &Path, manifest: &ExtensionManifest) -> Result<Command, String> {
+    {
+        let root = root.to_path_buf();
         let command = match &manifest.process {
             Some(spec) => {
                 let program = if spec.command.starts_with("./") || spec.command.starts_with(".\\") {
@@ -213,6 +334,7 @@ impl RpcHost {
                     spec.command.clone()
                 };
                 let mut command = orrery_ext_api::proc::tokio_command(program);
+                orrery_ext_api::proc::guest_env(&mut command, false);
                 command.args(&spec.args);
                 for (key, value) in &spec.env {
                     command.env(key, value);
@@ -224,11 +346,11 @@ impl RpcHost {
             // that is came from a registry, so there is no arm here to be
             // missing one.
             None => {
-                let launch = self
-                    .def
+                let launch = def
                     .launch
                     .launch(LaunchCtx::new(&manifest.name, &root, manifest))?;
                 let mut command = orrery_ext_api::proc::tokio_command(&launch.program);
+                orrery_ext_api::proc::guest_env(&mut command, false);
                 command.args(&launch.args);
                 for (key, value) in &launch.env {
                     command.env(key, value);
@@ -238,6 +360,131 @@ impl RpcHost {
             }
         };
         Ok(command)
+    }
+}
+
+impl RpcHost {
+    /// The folder a guest keeps its own files in, created now. `None` when this
+    /// host has no data root or the folder cannot be made: the guest is then
+    /// told there is none, and says so if it needs one.
+    fn data_dir_for(&self, ext: &ExtId) -> Option<String> {
+        let dir = self.data_root.as_ref()?.join(ext.as_str());
+        match std::fs::create_dir_all(&dir) {
+            Ok(()) => Some(dir.to_string_lossy().into_owned()),
+            Err(e) => {
+                tracing::warn!(
+                    target: "orrery.host.rpc",
+                    ext = %ext,
+                    dir = %dir.display(),
+                    error = %e,
+                    "could not create the extension's data folder"
+                );
+                None
+            }
+        }
+    }
+
+    /// How the supervisor starts this extension, every time: spawn, connect,
+    /// `ext/load` with its configuration as it is now.
+    fn starter(
+        &self,
+        manifest: Arc<ExtensionManifest>,
+        root: PathBuf,
+        data_dir: Option<String>,
+        runs: crate::workflow::WorkflowRuns,
+        gradings: crate::grader::Gradings,
+        door: crate::runtime::Door,
+    ) -> Start {
+        let (def, framing, broker, offers, calls) = (
+            self.def.clone(),
+            self.framing,
+            self.broker.clone(),
+            self.offers.clone(),
+            self.calls.clone(),
+        );
+        // A `[process]` table owns its argv and says its channel (absent:
+        // stdio); without one the runtime that starts it does.
+        let channel = manifest
+            .process
+            .as_ref()
+            .map_or(def.channel, |spec| spec.channel);
+        let streams = self.provider_streams.clone();
+        let shipped = (self.ours)(&root, manifest.name.as_str());
+        Arc::new(move |activity| {
+            let streams = streams.clone();
+            let (def, manifest, root, data_dir, broker, offers, calls) = (
+                def.clone(),
+                manifest.clone(),
+                root.clone(),
+                data_dir.clone(),
+                broker.clone(),
+                offers.clone(),
+                calls.clone(),
+            );
+            let (runs, gradings, door) = (runs.clone(), gradings.clone(), door.clone());
+            Box::pin(async move {
+                let ext = manifest.name.clone();
+                let command = argv(&def, &root, &manifest).map_err(|message| StartFailed {
+                    stage: LoadStage::Resolve,
+                    message,
+                })?;
+                let offers = offers.read().clone();
+                // What this run registers after `ext/load`, disposed when it ends.
+                let registrations = crate::runtime::Registrations::new();
+                let bridge = Arc::new(
+                    BrokerBridge::new(ext.clone(), broker.read().clone())
+                        .with_manifest(manifest.clone())
+                        .with_offers(offers.clone())
+                        .with_calls(calls)
+                        .with_workflow_runs(runs)
+                        .with_gradings(gradings)
+                        .with_provider_streams(streams)
+                        .with_shipped(shipped)
+                        .with_runtime(door, registrations.clone()),
+                );
+                let handler = activity.wrap(bridge.clone());
+                let spawned = match channel {
+                    Channel::Stdio => Guest::start(command, framing, handler),
+                    Channel::Pipe => Guest::start_pipe(command, framing, handler, LOAD_TIMEOUT).await,
+                };
+                let guest = Arc::new(spawned.map_err(|e| StartFailed {
+                    stage: LoadStage::Link,
+                    message: e.to_string(),
+                })?);
+                activity.set_stderr(guest.stderr.clone());
+                bridge.set_peer(guest.peer.clone());
+
+                // The guest tells us what it actually has. The manifest said
+                // what it promised; the difference is the ledger's business.
+                let params = protocol::LoadParams {
+                    config: offers
+                        .as_ref()
+                        .map_or_else(|| serde_json::json!({}), |o| o.config_of(ext.as_str())),
+                    data_dir,
+                    declared: offers.as_ref().is_none_or(|o| o.is_declared(ext.as_str())),
+                };
+                let params = serde_json::to_value(params).expect("LoadParams is plain JSON");
+                let cancel = tokio_util::sync::CancellationToken::new();
+                let load = guest
+                    .peer
+                    .call(protocol::LOAD, params, &cancel)
+                    .await
+                    .map_err(|e| StartFailed {
+                        stage: LoadStage::Activate,
+                        message: format!("{e}; stderr: {}", guest.stderr_tail()),
+                    })?;
+                let watching = Arc::downgrade(&bridge);
+                Ok(Running {
+                    conn: Arc::new(guest.peer.clone()),
+                    guest: Some(guest),
+                    load,
+                    holds: Some(Arc::new(move || {
+                        watching.upgrade().is_some_and(|b| b.holds_open())
+                    })),
+                    ended: Some(Box::new(move || registrations.clear())),
+                })
+            })
+        })
     }
 }
 
@@ -251,8 +498,8 @@ impl ExtensionHost for RpcHost {
         let started = Instant::now();
         let ext = manifest.name.clone();
 
-        let command = match self.argv(&manifest) {
-            Ok(command) => command,
+        let root = match self.root(&manifest) {
+            Ok(root) => root,
             Err(message) => {
                 return LoadOutcome::Failed {
                     ext,
@@ -261,74 +508,77 @@ impl ExtensionHost for RpcHost {
                 };
             }
         };
-
-        let bridge = Arc::new(
-            BrokerBridge::new(ext.clone(), self.broker.read().clone())
-                .with_offers(self.offers.read().clone()),
-        );
-        let handler: Arc<dyn orrery_jsonrpc::Handler> = bridge.clone();
-        let guest = match Guest::start(command, self.framing, handler) {
-            Ok(guest) => Arc::new(guest),
-            Err(e) => {
-                return LoadOutcome::Failed {
-                    ext,
-                    stage: LoadStage::Link,
-                    message: e.to_string(),
-                };
-            }
+        let data_dir = self.data_dir_for(&ext);
+        // What `ext/load` is handed, as the starter sends it: the answer depends on it.
+        let offers = self.offers.read().clone();
+        let config = offers
+            .as_ref()
+            .map_or_else(|| serde_json::json!({}), |o| o.config_of(ext.as_str()));
+        let declared = offers.as_ref().is_none_or(|o| o.is_declared(ext.as_str()));
+        // What starts it, hashed: the key its cached `ext/load` answer is under.
+        let cache = self
+            .offers_cache
+            .as_ref()
+            .filter(|_| manifest.process.as_ref().is_none_or(|p| p.cache_offers))
+            .and_then(|dir| {
+                argv(&self.def, &root, &manifest).ok().map(|command| {
+                    let hash =
+                        crate::offers_cache::fingerprint(&command, &root, dir, &config, declared);
+                    (dir.clone(), hash)
+                })
+            });
+        let (runs, gradings) = (crate::workflow::WorkflowRuns::new(), crate::grader::Gradings::new());
+        let door = crate::runtime::Door::new();
+        let sup = Arc::new(Supervisor::spawn(
+            ext.clone(),
+            self.starter(manifest.clone(), root, data_dir, runs.clone(), gradings.clone(), door.clone()),
+            self.supervision.clone(),
+        ));
+        door.open(&(sup.clone() as Arc<dyn crate::workflow::GuestCalls>));
+        // Known already: register from the cache and leave the start to the
+        // first call. Unknown or stale: start it once and keep what it said.
+        let cached = cache
+            .as_ref()
+            .filter(|_| self.supervision.lazy)
+            .and_then(|(dir, hash)| crate::offers_cache::read(dir, &ext, hash));
+        let fresh = cached.is_none();
+        let raw = match cached {
+            Some(reply) => reply,
+            None => match sup.start().await {
+                Ok(reply) => reply,
+                Err(StartFailed { stage, message }) => {
+                    sup.shutdown().await;
+                    return LoadOutcome::Failed {
+                        ext,
+                        stage,
+                        message,
+                    };
+                }
+            },
         };
-
-        bridge.set_peer(guest.peer.clone());
-        drop(bridge);
-        // The guest tells us what it actually has. The manifest said what it
-        // promised; the difference is the ledger's business.
-        let cancel = tokio_util::sync::CancellationToken::new();
-        let reply = match tokio::time::timeout(
-            LOAD_TIMEOUT,
-            guest
-                .peer
-                .call(protocol::LOAD, serde_json::json!({}), &cancel),
-        )
-        .await
-        {
-            Ok(reply) => reply,
-            Err(_) => {
+        let reply: protocol::LoadReply = match serde_json::from_value(raw.clone()) {
+            Ok(reply) => {
+                if fresh && let Some((dir, hash)) = &cache {
+                    crate::offers_cache::write(dir, &ext, hash, &raw);
+                }
+                reply
+            }
+            Err(e) => {
+                sup.shutdown().await;
                 return LoadOutcome::Failed {
                     ext,
                     stage: LoadStage::Activate,
                     message: format!(
-                        "the guest did not answer `{load}` within {secs}s; stderr: {tail}",
-                        load = protocol::LOAD,
-                        secs = LOAD_TIMEOUT.as_secs(),
-                        tail = guest.stderr_tail()
+                        "the guest answered `{LOAD}` with something unusable: {e}",
+                        LOAD = protocol::LOAD
                     ),
-                };
-            }
-        };
-        let reply: protocol::LoadReply = match reply {
-            Ok(value) => match serde_json::from_value(value) {
-                Ok(reply) => reply,
-                Err(e) => {
-                    return LoadOutcome::Failed {
-                        ext,
-                        stage: LoadStage::Activate,
-                        message: format!(
-                            "the guest answered `{LOAD}` with something unusable: {e}",
-                            LOAD = protocol::LOAD
-                        ),
-                    };
-                }
-            },
-            Err(e) => {
-                return LoadOutcome::Failed {
-                    ext,
-                    stage: LoadStage::Activate,
-                    message: format!("{e}; stderr: {}", guest.stderr_tail()),
                 };
             }
         };
 
         let offered = reply.offers;
+        let (workflow_engine, graders) = (reply.workflow_engine, reply.graders);
+        let providers = reply.providers;
         let mut tools: Vec<ToolDef> = reply
             .tools
             .into_iter()
@@ -344,7 +594,7 @@ impl ExtensionHost for RpcHost {
             }
         }
         if let Some(offers) = self.offers.read().clone() {
-            problems.extend(register_offers(&offers, &ext, offered));
+            problems.extend(register_offers(&offers, &ext, offered, &door));
         }
 
         for promised in &manifest.provides.tools {
@@ -373,9 +623,19 @@ impl ExtensionHost for RpcHost {
         self.loaded.write().insert(
             ext.clone(),
             Arc::new(Loaded {
-                guest,
+                sup,
                 tools,
+                workflow_engine,
+                runs,
+                graders,
+                gradings,
+                providers,
                 disabled,
+                repeatable: manifest
+                    .process
+                    .as_ref()
+                    .map(|p| p.repeatable.clone())
+                    .unwrap_or_default(),
             }),
         );
 
@@ -424,6 +684,15 @@ impl ExtensionHost for RpcHost {
             return Err(HostError::NotLoaded { ext: ext.clone() });
         };
 
+        // The call's own ceiling, enforced here: a guest that neither answers
+        // nor dies must not hold a turn open forever. It covers a start, too.
+        // A `timeout_ms` input lengthens it as it lengthens the tool's own
+        // wall clock (decision 0032 §3), and the guest gets a grace to answer
+        // once that clock has cut its child: the deadline is a backstop, never
+        // the first to fire.
+        let asked = input.get("timeout_ms").and_then(Value::as_u64).unwrap_or(0);
+        let deadline = std::time::Duration::from_millis(ctx.budget.wall_clock_ms.max(asked).max(1))
+            + CALL_GRACE;
         let params = protocol::CallParams {
             call: ctx.call.to_string(),
             tool: tool.to_owned(),
@@ -440,20 +709,25 @@ impl ExtensionHost for RpcHost {
             message: e.to_string(),
         })?;
 
-        // The call's own ceiling, enforced here: a guest that neither answers
-        // nor dies must not hold a turn open forever.
-        let deadline = std::time::Duration::from_millis(ctx.budget.wall_clock_ms.max(1));
-        let answered =
-            match tokio::time::timeout(deadline, loaded.peer_call(protocol::CALL, params, &ctx))
-                .await
-            {
-                Ok(answered) => answered,
-                Err(_) => {
-                    return Ok(Outcome::Cancelled {
-                        reason: CancelReason::Timeout,
-                    });
+        let repeatable = loaded.repeatable.iter().any(|t| t == tool);
+        let entered = self.calls.enter(ext, &ctx);
+        let answered = tokio::time::timeout(deadline, async {
+            let first = loaded.sup.call(protocol::CALL, params.clone(), &ctx.cancel).await;
+            match first {
+                // Cut short by a crash, and safe to make again: once, on the
+                // restarted process (decision 0066 §2).
+                Err(CallError::Rpc(RpcError::Closed)) if repeatable => {
+                    loaded.sup.call(protocol::CALL, params, &ctx.cancel).await
                 }
-            };
+                other => other,
+            }
+        })
+        .await;
+        let Ok(answered) = answered else {
+            return Ok(Outcome::Cancelled {
+                reason: CancelReason::Timeout,
+            });
+        };
 
         match answered {
             Ok(value) => {
@@ -462,22 +736,32 @@ impl ExtensionHost for RpcHost {
                         ext: ext.clone(),
                         message: format!("its answer is not an outcome: {e}"),
                     })?;
-                Ok(reply.outcome)
+                let mut outcome = reply.outcome;
+                // The result names the surface the call drew while it ran, so
+                // a client draws the two as one, as `SurfaceSink::emit` makes
+                // an in-process tool's do.
+                if let Outcome::Ok { surface: Some(surface), .. } = &mut outcome
+                    && surface.id.is_none()
+                {
+                    surface.id = entered.shown();
+                }
+                Ok(outcome)
             }
             // One call cancelled. The connection, and everything else on it,
             // carries on.
-            Err(RpcError::Cancelled) => Ok(Outcome::Cancelled {
+            Err(CallError::Rpc(RpcError::Cancelled)) => Ok(Outcome::Cancelled {
                 reason: CancelReason::User,
             }),
             // The child is gone. `Transport` is the shape the table turns into
-            // "the extension degrades and the session lives".
-            Err(RpcError::Closed) => Err(HostError::Transport {
+            // a failed call; the supervisor restarts it on the next one.
+            Err(CallError::Rpc(RpcError::Closed)) => Err(HostError::Transport {
                 ext: ext.clone(),
                 message: format!(
                     "the extension's process exited during the call; stderr: {}",
-                    loaded.guest.stderr_tail()
+                    loaded.sup.stderr_tail().unwrap_or_default()
                 ),
             }),
+            // Not started, timed out starting, or broken: named in the message.
             Err(e) => Err(HostError::Transport {
                 ext: ext.clone(),
                 message: e.to_string(),
@@ -490,82 +774,165 @@ impl ExtensionHost for RpcHost {
             offers.unload(ext.as_str());
         }
         let loaded = self.loaded.write().remove(ext);
-        let Some(loaded) = loaded else {
-            return Ok(());
-        };
-
-        // Ask nicely, briefly. A guest that will not go is killed with its whole
-        // tree when the containment drops with the `Arc`.
-        if loaded.guest.is_alive() {
-            let cancel = tokio_util::sync::CancellationToken::new();
-            let asked = tokio::time::timeout(
-                std::time::Duration::from_millis(500),
-                loaded
-                    .guest
-                    .peer
-                    .call(protocol::SHUTDOWN, serde_json::json!({}), &cancel),
-            )
-            .await;
-            if asked.is_err() {
-                tracing::debug!(
-                    target: "orrery.host.rpc",
-                    %ext,
-                    "the guest did not answer ext/shutdown; killing its tree"
-                );
-            }
+        if let Some(loaded) = loaded {
+            // Asked nicely, briefly; a guest that will not go is killed with
+            // its whole tree.
+            loaded.sup.shutdown().await;
         }
         Ok(())
     }
-}
 
-impl Loaded {
-    /// Make one call, with this call's cancel token.
-    async fn peer_call(
+    fn health(&self, ext: &ExtId) -> Option<Health> {
+        let loaded = self.loaded.read().get(ext).cloned()?;
+        let status = loaded.sup.status();
+        let why = status.last_exit.unwrap_or_default();
+        Some(match status.state {
+            SupervisorState::Crashed => Health::Crashed { why },
+            SupervisorState::Broken => Health::Broken {
+                why: format!("{why}; see `orrery ext show {ext}`, or restart it"),
+            },
+            _ => Health::Healthy,
+        })
+    }
+
+    fn status(&self) -> Vec<ExtStatus> {
+        let mut statuses = RpcHost::status(self);
+        let pids: Vec<u32> = statuses.iter().filter_map(|s| s.pid).collect();
+        crate::stats::fill(&mut statuses, &crate::stats::sample(&pids));
+        let runtime = self.def.id.to_string();
+        statuses
+            .into_iter()
+            .map(|s| ExtStatus {
+                pid: s.pid,
+                memory_bytes: s.memory_bytes,
+                cpu_percent: s.cpu_percent,
+                uptime_secs: s.uptime.map(|u| u.as_secs()),
+                restarts: Some(s.restarts),
+                ..ExtStatus::new(s.ext, runtime.clone(), state_word(s.state))
+            })
+            .collect()
+    }
+
+    /// The engine a guest's `ext/load` said it serves, cached answer or not:
+    /// a parked guest starts on its first `check` or `run`.
+    fn workflow_engine(
         &self,
-        method: &str,
-        params: Value,
-        ctx: &CallCtx,
-    ) -> Result<Value, RpcError> {
-        self.guest.peer.call(method, params, &ctx.cancel).await
+        ext: &ExtId,
+    ) -> Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>> {
+        let loaded = self.loaded.read().get(ext).cloned()?;
+        loaded.workflow_engine.then(|| {
+            Arc::new(crate::workflow::RpcWorkflowEngine::new(
+                loaded.sup.clone(),
+                loaded.runs.clone(),
+            )) as Arc<dyn orrery_ext_api::workflow::WorkflowEngine>
+        })
+    }
+
+    fn graders(&self, ext: &ExtId) -> Vec<orrery_ext_api::def::GraderDef> {
+        self.loaded.read().get(ext).map_or_else(Vec::new, |l| {
+            crate::grader::grader_defs(l.sup.clone(), l.gradings.clone(), &l.graders)
+        })
+    }
+
+    /// Each provider a guest's `ext/load` listed, over its supervisor: a
+    /// parked guest starts on its first stream.
+    fn providers(&self, ext: &ExtId) -> Vec<orrery_ext_api::def::ProviderDef> {
+        self.loaded.read().get(ext).map_or_else(Vec::new, |l| {
+            crate::provider::provider_defs(ext, l.sup.clone(), self.provider_streams.clone(), &l.providers)
+        })
     }
 }
 
-/// Register what a guest's `ext/load` reply offers; what does not fit is a
-/// problem that degrades the extension rather than failing it.
+/// The word `orrery ext list` shows for a supervisor state.
+fn state_word(state: SupervisorState) -> &'static str {
+    match state {
+        SupervisorState::NotStarted => "stopped",
+        SupervisorState::Starting => "starting",
+        SupervisorState::Ready => "running",
+        SupervisorState::Parked => "parked",
+        SupervisorState::Crashed => "crashed",
+        SupervisorState::Broken => "broken",
+    }
+}
+
+/// Register what a guest's `ext/load` reply offers, for as long as it is
+/// loaded (parked or not); what does not fit is a problem that degrades the
+/// extension rather than failing it. Its hooks call through `door`.
 fn register_offers(
     offers: &Arc<orrery_ext_api::offer::ExtRegistry>,
     ext: &ExtId,
     offered: protocol::OffersWire,
+    door: &crate::runtime::Door,
 ) -> Vec<String> {
-    use orrery_ext_api::offer::{ExtCtx, Visibility};
-    let mut problems = Vec::new();
-    if offered.state.is_empty() && offered.agents.is_empty() {
-        return problems;
+    crate::runtime::register(offers, ext, door, Vec::new(), offered, |_, _, d| d.keep())
+}
+
+#[cfg(test)]
+mod tests {
+    use orrery_ext_api::offer::ExtRegistry;
+    use orrery_ext_api::view::ViewDecl;
+    use orrery_proto::ExtId;
+
+    use super::{protocol, register_offers};
+
+    #[test]
+    fn prompt_sections_and_views_from_the_wire_are_registered() {
+        let offers = ExtRegistry::new();
+        let ext = ExtId::new("theme").unwrap();
+        let problems = register_offers(
+            &offers,
+            &ext,
+            protocol::OffersWire {
+                prompt_sections: vec![protocol::PromptSectionWire {
+                    name: "theme".into(),
+                    text: "It is dark.".into(),
+                }],
+                views: vec![ViewDecl::floor("error"), ViewDecl::floor("router.decided")],
+                ..protocol::OffersWire::default()
+            },
+            &crate::runtime::Door::new(),
+        );
+        assert_eq!(
+            offers.prompt_sections(),
+            vec![("theme".to_owned(), "theme".to_owned(), "It is dark.".to_owned())]
+        );
+        let views = offers.views();
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].1, ViewDecl::floor("error"));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].contains("router.decided"), "{problems:?}");
     }
-    let ctx = ExtCtx::new(offers.clone(), ext.as_str(), offers.config_of(ext.as_str()));
-    for s in offered.state {
-        let visibility = match s.visibility.as_str() {
-            "public" => Visibility::Public,
-            "run" => Visibility::Run,
-            "private" => Visibility::Private,
-            other => {
-                problems.push(format!(
-                    "state `{}`: visibility `{other}` is not private, run or public",
-                    s.key
-                ));
-                continue;
-            }
+
+    /// Decision 0066 open question 3: a policy from the wire is evaluated by
+    /// the host, with no call to the guest.
+    #[test]
+    fn a_command_allowlist_from_the_wire_is_a_host_policy() {
+        let offers = ExtRegistry::new();
+        let ext = ExtId::new("agents").unwrap();
+        let problems = register_offers(
+            &offers,
+            &ext,
+            protocol::OffersWire {
+                policies: vec![protocol::PolicyWire {
+                    name: "allowlist:code-reviewer:builtin.bash".into(),
+                    allowlist: orrery_ext_api::allowlist::CommandAllowlist {
+                        agent: "code-reviewer".into(),
+                        tool: "builtin.bash".into(),
+                        patterns: vec!["ls *".into()],
+                        written: "readonly".into(),
+                    },
+                }],
+                ..protocol::OffersWire::default()
+            },
+            &crate::runtime::Door::new(),
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        let policies = offers.policies();
+        assert_eq!(policies.len(), 1);
+        let bash = |cmd: &str| {
+            policies[0].1.deny_for("code-reviewer-1", "agent", "builtin.bash", &serde_json::json!({ "command": cmd }))
         };
-        match ctx.state_shared(&s.key, s.initial, visibility) {
-            Ok(d) => d.keep(),
-            Err(e) => problems.push(e.to_string()),
-        }
+        assert_eq!(bash("ls -la"), None);
+        assert!(bash("rm -rf .").is_some());
     }
-    for a in offered.agents {
-        match ctx.agent(a) {
-            Ok(d) => d.keep(),
-            Err(e) => problems.push(e.to_string()),
-        }
-    }
-    problems
 }

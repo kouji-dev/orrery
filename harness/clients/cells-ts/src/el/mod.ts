@@ -12,6 +12,7 @@ import * as agent from "./agent";
 import { type Block, blocks } from "./block";
 import * as chrome from "./chrome";
 import * as content from "./content";
+import * as extensions from "./extensions";
 import * as context from "./context";
 import * as feedback from "./feedback";
 import { out } from "./helpers";
@@ -118,6 +119,8 @@ const REGISTRY: Record<string, El> = {
   tasks: agent.tasks,
   // A view per agent (decision 0031 §4): an agent's thread, or a process's log, over the whole thread area.
   agentview: agent.agentView,
+  // `/extensions` (plan 39 T3.5): the extensions and their processes, live.
+  extensions: extensions.extensions,
   blocks: (p: { blocks: Block[] }, w, m) => out(blocks(p.blocks, w, m)),
 };
 

@@ -19,6 +19,7 @@ use common::{args, base, sandbox_home, workspace};
 fn context_line(ws: &std::path::Path, stream: &str) -> String {
     let home = sandbox_home();
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args(&base(ws, &[stream]), &["run", "-p", "hello"]))
         .env("COLUMNS", "200")
         .env("HOME", home)

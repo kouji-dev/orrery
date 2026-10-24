@@ -292,6 +292,7 @@ fn a_persons_bang_line_reaches_the_shell_as_typed() {
     let dir = common::workspace();
     let home = common::sandbox_home();
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(base(dir.path(), &[]))
         .env("HOME", home)
         .env("USERPROFILE", home)

@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "git"
@@ -20,3 +20,9 @@ tools = ["status", "log", "show", "diff", "blame", "commit", "push", "pr"]
 read = ["$WORKSPACE/**"]
 write = ["$WORKSPACE/.git/**"]
 spawn = ["git", "gh"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-git"
+channel = "pipe"

@@ -32,10 +32,11 @@ out = tempfile.mkdtemp(prefix=f"orrery-pick{COLS}-")
 exe = os.path.join(out, "orrery-pickcheck.exe"); shutil.copy2(BIN, exe)
 home, ws = os.path.join(out, "home"), os.path.join(out, "ws")
 for d in (os.path.join(home, ".orrery"), os.path.join(home, "ProgramData"), ws): os.makedirs(d, exist_ok=True)
+shutil.copytree(os.path.join(os.path.dirname(BIN), "extensions"), os.path.join(home, ".orrery", "extensions"), dirs_exist_ok=True)  # ours live in the home's .orrery/extensions (decision 0069)
 env = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"), COMPUTERNAME="pick-check", COLUMNS=str(COLS))
 for k in ("ORRERY_ENDPOINT", "ORRERY_NODE_TOKEN"): env.pop(k, None)
 run = lambda *a: subprocess.run([exe, "--workspace", ws, *a], env=env, capture_output=True, text=True, check=False)
-run("install", "ratatui"); run("trust", "grant", ws)
+run("trust", "grant", ws)
 fails = []
 def check(label, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {label}" + (f"\n    {detail}" if not ok and detail else "")); 

@@ -77,6 +77,14 @@ fn the_model_starts_lists_and_stops_a_process() {
         "tasks.start",
         &serde_json::json!({ "command": ticking(), "port": 5173 }),
     );
+    // A real second between start and stop, so the child has said `tick`:
+    // the fixture turns are faster than a shell starts.
+    let wait = calling(
+        dir.path(),
+        4,
+        "builtin.bash",
+        &serde_json::json!({ "command": if cfg!(windows) { "ping -n 2 127.0.0.1" } else { "sleep 1" } }),
+    );
     let list = calling(dir.path(), 2, "tasks.list", &serde_json::json!({}));
     let stop = calling(
         dir.path(),
@@ -84,7 +92,10 @@ fn the_model_starts_lists_and_stops_a_process() {
         "tasks.stop",
         &serde_json::json!({ "id": "t1" }),
     );
-    let base = base(dir.path(), &[&start, &list, &stop, "text-turn.jsonl"]);
+    let base = base(
+        dir.path(),
+        &[&start, &wait, &list, &stop, "text-turn.jsonl"],
+    );
     let out = orrery(&args(
         &base,
         &["run", "-p", "start the dev server", "--json"],
@@ -108,12 +119,12 @@ fn the_model_starts_lists_and_stops_a_process() {
     let results = results(&out.stdout);
     assert!(results[0].contains("started t1"), "{results:?}");
     assert!(
-        results[1].contains("t1")
-            && results[1].contains("running")
-            && results[1].contains("port 5173"),
+        results[2].contains("t1")
+            && results[2].contains("running")
+            && results[2].contains("port 5173"),
         "{results:?}"
     );
-    assert!(results[2].contains("stopped t1"), "{results:?}");
+    assert!(results[3].contains("stopped t1"), "{results:?}");
     let log = events[0]["log"].as_str().expect("a log").to_owned();
     assert!(
         std::fs::read_to_string(&log).is_ok_and(|l| l.contains("tick")),
@@ -133,7 +144,18 @@ fn a_process_left_running_dies_when_run_exits() {
         "tasks.start",
         &serde_json::json!({ "command": ticking() }),
     );
-    let base = base(dir.path(), &[&start, "text-turn.jsonl"]);
+    // The answer waits a moment, so the watcher has printed before the run
+    // ends and takes it down: a fast run would otherwise beat `cmd` starting.
+    let slow = dir.path().join("slow-text.jsonl");
+    std::fs::write(
+        &slow,
+        "{\"t\":\"started\",\"id\":\"msg_slow\",\"delay_ms\":1500}
+         {\"t\":\"text-delta\",\"text\":\"Started.\"}
+         {\"t\":\"done\",\"stop\":\"end-turn\"}
+",
+    )
+    .unwrap();
+    let base = base(dir.path(), &[&start, &slow.display().to_string()]);
     let out = orrery(&args(&base, &["run", "-p", "start the watcher", "--json"]));
     assert!(
         out.status.success(),
@@ -149,7 +171,8 @@ fn a_process_left_running_dies_when_run_exits() {
     let log = events[0]["log"].as_str().expect("a log").to_owned();
     assert!(
         std::fs::read_to_string(&log).is_ok_and(|l| l.contains("tick")),
-        "it ran"
+        "it ran: {log} holds {:?}; events {events:?}",
+        std::fs::read_to_string(&log)
     );
     assert_gone(&log);
 }

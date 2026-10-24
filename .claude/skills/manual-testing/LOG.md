@@ -3,6 +3,22 @@
 Newest first. One entry per session: date, commit, what was tested, and each
 failure as `area/step: what happened`.
 
+## 2026-10-22 · feat/harness_claude-0917 (uncommitted plan 39) · every extension a process, by Claude via ConPTY
+
+- Fixture provider; debug binary; extensions staged with `cargo xtask dev-extensions --shipped`
+  (ratatui, builtin, git, lsp, theme, views-default, agents, agents-default, subagents,
+  workflows, graders, fixture as processes).
+- `consent.py --ui rat`: 24/24 at 100 columns. Ink and 40-column/mono not rerun.
+- Found and fixed on the way:
+  - clients-ratatui/startup: the TUI never drew. A `tty` client was spawned with
+    `CREATE_NO_WINDOW` and had no console (`orrery-host-rpc/src/client.rs`).
+  - scripts: drivers still ran `orrery install ratatui`. They now copy the shipped
+    `extensions/` beside the copied binary.
+  - scripts: the `Tui` driver answers ConPTY's `ESC[c` query. Unanswered, ConPTY holds output
+    for ~3 s, which looked like a slow start. First draw is 0.3 s warm and 0.5 s cold.
+  - scripts: `consent.py` waits for the prompt instead of a fixed 5 s. Freshly copied debug
+    exes took 14 s to first draw because of the antivirus scan on first start.
+
 ## 2026-09-30 · feat/harness_claude-0917 (uncommitted plan 36 tasks 11-12) · clients as extensions, by Claude via ConPTY
 
 - Fixture provider; debug binary; ratatui and Ink both installed as packages.

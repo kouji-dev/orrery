@@ -54,5 +54,5 @@ pub use think::{InlineThinking, split_inline_thinking};
 pub use turn::{
     CallRevoker, Kernel, KernelConfig, NoRevoker, PassId, PassResult, PendingCall, charge_call,
     current_agent, DEFAULT_TOOL_TIMEOUT_MS,
-    ResolvedManifest, ToolInput, TurnCancel, TurnInput, TurnOutcome, TurnSummary,
+    ResolvedManifest, ToolInput, TurnCancel, TurnInput, TurnOutcome, TurnSummary, WindowOf,
 };

@@ -12,6 +12,7 @@ publish = false
 # publishable, `path` makes it build in-tree. At split time the path goes and
 # nothing else changes. See harness/extensions/README.md.
 [dependencies]
+orrery-ext-sdk = { workspace = true }
 orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
 orrery-proto = { workspace = true }
 async-trait = { workspace = true }

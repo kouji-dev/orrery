@@ -86,11 +86,23 @@ fn list_shows_the_ledger() {
     let out = orrery(&["ext".to_owned(), "list".to_owned()]);
     assert_eq!(out.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert!(stdout.contains("builtin"), "the builtin bundle: {stdout}");
+    let head = stdout.lines().next().unwrap_or_default();
+    assert!(
+        head.contains("ID") && head.contains("STATE"),
+        "the header names the columns: {head}"
+    );
+    let row = stdout
+        .lines()
+        .find(|l| l.starts_with("builtin "))
+        .unwrap_or_else(|| panic!("the builtin bundle is not listed: {stdout}"));
+    assert!(row.contains("stopped"), "not started, so stopped: {row}");
+    // What a bundle contributes is not a `ext list` column; `ext show` lists its tools.
+    let show = orrery(&["ext".to_owned(), "show".to_owned(), "builtin".to_owned()]);
+    let shown = String::from_utf8_lossy(&show.stdout);
+    assert_eq!(show.status.code(), Some(0), "{shown}");
     for tool in ["read", "write", "edit", "bash", "grep", "glob"] {
-        assert!(stdout.contains(tool), "`{tool}` is missing: {stdout}");
+        assert!(shown.contains(tool), "`{tool}` is missing: {shown}");
     }
-    assert!(stdout.contains("ok"), "and it says how it loaded: {stdout}");
 }
 
 /// Round 5, item 4: `ext test <name>` works on a name, not only a path.
@@ -156,6 +168,7 @@ fn list_shows_an_installed_extension() {
         std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
             .args(argv)
             .current_dir(work.path())
+            .env("ORRERY_SHIPPED_DIR", common::shipped())
             .env("COLUMNS", "100")
             .env("HOME", home.path())
             .env("USERPROFILE", home.path())
@@ -190,17 +203,15 @@ fn list_shows_an_installed_extension() {
         stdout.contains("buildgraph"),
         "the installed extension is listed: {stdout}"
     );
-    assert!(
-        stdout.contains("graph"),
-        "…with what it contributes: {stdout}"
-    );
+    // A native package on disk is skipped in this build (see the test below).
+    let line = stdout
+        .lines()
+        .find(|l| l.starts_with("buildgraph "))
+        .unwrap_or_else(|| panic!("the installed extension is not listed: {stdout}"));
+    assert!(line.contains("skipped"), "no host loads it: {line}");
     assert!(
         stdout.contains("builtin"),
         "…and the compiled-in set is still there: {stdout}"
-    );
-    assert!(
-        stdout.contains("user"),
-        "…and which layer it came from: {stdout}"
     );
 }
 
@@ -255,6 +266,7 @@ fn sandboxed(
     std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
         .args(argv)
         .current_dir(work)
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .env("COLUMNS", "100")
         .env("HOME", home)
         .env("USERPROFILE", home)
@@ -530,13 +542,15 @@ fn list_does_not_claim_a_guest_it_never_started() {
         .lines()
         .find(|l| l.starts_with("degrade  "))
         .unwrap_or_else(|| panic!("the extension is not listed: {listing}"));
+    let state = line.split_whitespace().nth(3).unwrap_or_default();
     assert!(
-        line.contains("guest not started"),
-        "the listing says what it did not check: {listing}"
+        matches!(state, "stopped" | "degraded"),
+        "a guest never started is not running: {line}"
     );
-    assert!(
-        listing.contains("orrery ext test degrade"),
-        "…and how to check it: {listing}"
+    assert_eq!(
+        line.split_whitespace().nth(4),
+        Some("—"),
+        "no PID for a guest that never started: {line}"
     );
 }
 
@@ -548,11 +562,12 @@ fn a_compiled_in_bundle_is_not_hedged() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     let line = stdout
         .lines()
-        .find(|l| l.starts_with("builtin  "))
+        .find(|l| l.starts_with("builtin "))
         .unwrap_or_else(|| panic!("the builtin bundle is not listed: {stdout}"));
-    assert!(
-        !line.contains("guest not started"),
-        "there is nothing to start: {line}"
+    assert_eq!(
+        line.split_whitespace().nth(3),
+        Some("stopped"),
+        "there is nothing to start, so no hedge word: {line}"
     );
 }
 
@@ -580,6 +595,9 @@ fn a_name_is_not_shadowed_by_a_directory_of_the_same_name() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
         .args(["ext", "test", "builtin"])
         .current_dir(work.path())
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
+        .env("HOME", work.path())
+        .env("USERPROFILE", work.path())
         .stdin(std::process::Stdio::null())
         .output()
         .expect("the orrery binary runs");
@@ -651,6 +669,9 @@ fn an_unresolved_name_beside_a_directory_of_that_name_says_how_to_mean_the_direc
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
         .args(["ext", "test", "buildgraph"])
         .current_dir(work.path())
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
+        .env("HOME", work.path())
+        .env("USERPROFILE", work.path())
         .stdin(std::process::Stdio::null())
         .output()
         .expect("the orrery binary runs");
@@ -672,6 +693,9 @@ fn an_explicit_relative_path_is_still_a_path() {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
         .args(["ext", "test", "./buildgraph"])
         .current_dir(work.path())
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
+        .env("HOME", work.path())
+        .env("USERPROFILE", work.path())
         .stdin(std::process::Stdio::null())
         .output()
         .expect("the orrery binary runs");
@@ -709,10 +733,440 @@ fn an_unchecked_extension_does_not_scan_as_ok() {
         .unwrap_or_else(|| panic!("the extension is not listed: {listing}"));
     let status = line
         .split_whitespace()
-        .nth(2)
+        .nth(3)
         .unwrap_or_else(|| panic!("no status word in `{line}`"));
+    assert!(
+        matches!(status, "stopped" | "degraded"),
+        "a listing never scans an unstarted extension as `ok`: {line}"
+    );
+}
+
+/// `orrery ext list` with no node running: every extension is listed with a
+/// state word, its live cells are dashes, and the totals say nothing runs.
+#[test]
+fn list_static_shows_the_columns_and_dashes() {
+    let out = orrery(&["ext".to_owned(), "list".to_owned()]);
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let head = stdout.lines().next().unwrap_or_default();
+    for col in [
+        "ID", "RUNTIME", "STATE", "PID", "MEM", "CPU", "UP", "RESTARTS",
+    ] {
+        assert!(head.contains(col), "`{col}` is a column: {head}");
+    }
+    let builtin = stdout
+        .lines()
+        .find(|l| l.starts_with("builtin "))
+        .unwrap_or_else(|| panic!("the builtin bundle is not listed: {stdout}"));
+    assert!(
+        builtin.contains("stopped"),
+        "not started, so stopped: {builtin}"
+    );
+    assert!(
+        builtin.contains('—'),
+        "its live cells are dashes: {builtin}"
+    );
+    assert!(
+        stdout.contains("extensions · — running · —"),
+        "the totals say nothing is live: {stdout}"
+    );
+    assert!(
+        stdout.contains("orrery node up"),
+        "and where live numbers come from: {stdout}"
+    );
+}
+
+/// `orrery ext list --json` is one object. `live` says whether a node answered,
+/// and each row has the fields a script reads.
+#[test]
+fn list_json_is_one_object_that_says_it_is_not_live() {
+    let out = orrery(&["ext".to_owned(), "list".to_owned(), "--json".to_owned()]);
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("one JSON object");
+    assert_eq!(v["live"], false, "{v}");
+    assert!(v["totals"]["running"].is_null(), "{v}");
+    let row = &v["extensions"][0];
+    for key in [
+        "id",
+        "runtime",
+        "state",
+        "pid",
+        "memory_bytes",
+        "cpu_percent",
+        "uptime_secs",
+        "restarts",
+    ] {
+        assert!(row.get(key).is_some(), "`{key}` is missing: {row}");
+    }
+}
+
+/// `--watch` at a pipe writes one frame and exits, so a script never hangs.
+#[test]
+fn list_watch_at_a_pipe_writes_one_frame() {
+    let out = orrery(&["ext".to_owned(), "list".to_owned(), "--watch".to_owned()]);
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(stdout.matches("extensions ·").count(), 1, "{stdout}");
+}
+
+/// `orrery ext ps` with no node running: no processes are known, and the
+/// output says where live numbers come from.
+#[test]
+fn ps_without_a_node_names_where_live_numbers_come_from() {
+    let out = orrery(&["ext".to_owned(), "ps".to_owned()]);
+    assert_eq!(out.status.code(), Some(0));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("orrery node up"),
+        "the hint names the node: {stdout}"
+    );
+    assert!(stdout.contains("/extensions"), "and the session: {stdout}");
+}
+
+/// `orrery ext ps --json` is one object with no processes when no node runs.
+#[test]
+fn ps_json_is_one_object_with_no_processes_without_a_node() {
+    let out = orrery(&["ext".to_owned(), "ps".to_owned(), "--json".to_owned()]);
+    assert_eq!(out.status.code(), Some(0));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("one JSON object");
+    assert_eq!(v["live"], false, "{v}");
+    assert_eq!(v["processes"], serde_json::json!([]), "{v}");
+}
+
+/// Plan 39 T4.4: a package staged in the shipped folder (`extensions/` beside
+/// the binary, `ORRERY_SHIPPED_DIR` here) is listed by `ext list` and loaded by
+/// `run -p`, and managed `unpinned = "refuse"` lets it through — it came with
+/// the binary — while an unreceipted package dropped into the user layer is
+/// still refused.
+#[test]
+fn a_shipped_extension_is_listed_and_loaded_under_managed_refuse() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    let shipped = home.path().join("bin").join("extensions");
+    package(&shipped, "shipped-tool", "node");
+    package(
+        &home.path().join(".orrery").join("extensions"),
+        "dropped",
+        "node",
+    );
+    // `orrery` links no provider (plan 39 P9): the run below needs the shipped
+    // `fixture` process beside the one under test.
+    let fixture = shipped.join("fixture");
+    std::fs::create_dir_all(&fixture).expect("the fixture folder");
+    for entry in std::fs::read_dir(common::shipped().join("fixture")).expect("the staged fixture") {
+        let from = entry.expect("a directory entry").path();
+        std::fs::copy(&from, fixture.join(from.file_name().expect("a file name")))
+            .expect("the fixture is copied");
+    }
+
+    let managed = home.path().join("ProgramData").join("Orrery");
+    std::fs::create_dir_all(&managed).expect("the managed directory");
+    std::fs::write(
+        managed.join("managed.toml"),
+        "[registry]\nindex = \"https://registry.corp.internal/orrery/index.toml\"\n\
+         unpinned = \"refuse\"\n",
+    )
+    .expect("managed.toml");
+
+    let run = |argv: &[&str]| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+            .args(argv)
+            .current_dir(work.path())
+            .env("COLUMNS", "100")
+            .env("HOME", home.path())
+            .env("USERPROFILE", home.path())
+            .env("ProgramData", home.path().join("ProgramData"))
+            .env("ORRERY_SHIPPED_DIR", &shipped)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("the orrery binary runs")
+    };
+
+    let out = run(&["ext", "list"]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    let row = |id: &str| {
+        stdout
+            .lines()
+            .find(|l| l.starts_with(id))
+            .unwrap_or_else(|| panic!("{id} is not listed at all: {stdout}"))
+            .to_owned()
+    };
+    assert!(
+        !row("shipped-tool").contains("skipped"),
+        "a shipped extension counts as pinned: {stdout}"
+    );
+    assert!(
+        row("dropped").contains("skipped"),
+        "an unreceipted user one is still refused: {stdout}"
+    );
+
+    // The run path discovers the same set, through the same gate.
+    let state = work.path().join(".orrery");
+    let provider = format!("fixture:{}", common::stream("text-turn.jsonl").display());
+    let out = run(&[
+        "--state-dir",
+        &state.display().to_string(),
+        "--provider",
+        &provider,
+        "run",
+        "-p",
+        "say something",
+    ]);
+    assert!(
+        out.status.success(),
+        "the turn runs: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let mut stream = String::new();
+    for entry in std::fs::read_dir(state.join("audit")).expect("the run wrote an audit directory") {
+        let path = entry.expect("a directory entry").path();
+        stream.push_str(&std::fs::read_to_string(&path).expect("an audit stream"));
+    }
+    let shipped_load = stream
+        .lines()
+        .find(|l| l.contains("\"ext\":\"shipped-tool\""))
+        .unwrap_or_else(|| panic!("run -p tried to load the shipped extension: {stream}"));
+    assert!(
+        !shipped_load.contains("managed.toml"),
+        "…and the managed gate let it through: {shipped_load}"
+    );
+    let dropped = stream
+        .lines()
+        .find(|l| l.contains("\"ext\":\"dropped\""))
+        .unwrap_or_else(|| panic!("the refusal is in the stream: {stream}"));
+    assert!(dropped.contains("\"status\":\"skipped\""), "{dropped}");
+}
+
+/// A node package with a manifest and nothing else, staged at `dir`.
+fn staged(dir: &std::path::Path, id: &str) {
+    std::fs::create_dir_all(dir).expect("the package folder");
+    std::fs::write(
+        dir.join("orrery.toml"),
+        format!(
+            "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n\
+             [extension]\nid = \"{id}\"\nversion = \"1.0.0\"\n\n\
+             [provides]\ntools = [\"graph\"]\n\n[requires]\nread = [\"./**\"]\n"
+        ),
+    )
+    .expect("the manifest");
+}
+
+/// `orrery` with a sandboxed home and `shipped` as its shipped folder.
+fn with_shipped(
+    home: &std::path::Path,
+    work: &std::path::Path,
+    shipped: &std::path::Path,
+    argv: &[&str],
+) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .args(argv)
+        .current_dir(work)
+        .env("COLUMNS", "100")
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("ProgramData", home.join("ProgramData"))
+        .env("ORRERY_SHIPPED_DIR", shipped)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("the orrery binary runs")
+}
+
+/// The rows of `ext list --json`.
+fn json_rows(out: &std::process::Output) -> Vec<serde_json::Value> {
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("one JSON object");
+    v["extensions"].as_array().expect("a list of rows").clone()
+}
+
+/// Plan 39 T4.4: a shipped extension is listed with the layer it comes from.
+#[test]
+fn a_shipped_extension_is_listed_with_its_layer() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    let shipped = home.path().join("bin").join("extensions");
+    staged(&shipped.join("shipped-tool"), "shipped-tool");
+
+    let out = with_shipped(
+        home.path(),
+        work.path(),
+        &shipped,
+        &["ext", "list", "--json"],
+    );
     assert_eq!(
-        status, "unchecked",
-        "the column leads with what was checked, not with `ok`: {line}"
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let rows = json_rows(&out);
+    let row = rows
+        .iter()
+        .find(|r| r["id"] == "shipped-tool")
+        .unwrap_or_else(|| panic!("not listed: {rows:?}"));
+    assert_eq!(row["from"], "shipped", "{row}");
+    assert_ne!(row["state"], "disabled", "{row}");
+}
+
+/// Plan 39 T4.4: an install of the same id shadows the shipped copy, so the
+/// listing shows one row, and it is the install's.
+#[test]
+fn an_install_of_the_same_id_shadows_the_shipped_copy() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    let shipped = home.path().join("bin").join("extensions");
+    staged(&shipped.join("shipped-tool"), "shipped-tool");
+    staged(
+        &home
+            .path()
+            .join(".orrery")
+            .join("extensions")
+            .join("shipped-tool"),
+        "shipped-tool",
+    );
+
+    let out = with_shipped(
+        home.path(),
+        work.path(),
+        &shipped,
+        &["ext", "list", "--json"],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let rows = json_rows(&out);
+    let matching: Vec<&serde_json::Value> =
+        rows.iter().filter(|r| r["id"] == "shipped-tool").collect();
+    assert_eq!(matching.len(), 2, "the copy in use, then the one it hides: {rows:?}");
+    assert_eq!(matching[0]["from"], "user", "{rows:?}");
+    assert!(matching[0].get("shadowed").is_none(), "{rows:?}");
+    assert_eq!(matching[1]["from"], "shipped", "{rows:?}");
+    assert_eq!(matching[1]["state"], "shadowed", "{rows:?}");
+    assert_eq!(matching[1]["shadowed"], true, "{rows:?}");
+}
+
+/// `orrery` at `cols` columns, with the same sandbox as `with_shipped`.
+fn run_at(
+    home: &std::path::Path,
+    work: &std::path::Path,
+    shipped: &std::path::Path,
+    cols: &str,
+    argv: &[&str],
+) -> std::process::Output {
+    std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .args(argv)
+        .current_dir(work)
+        .env("COLUMNS", cols)
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("ProgramData", home.join("ProgramData"))
+        .env("ORRERY_SHIPPED_DIR", shipped)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("the orrery binary runs")
+}
+
+/// Decision 0069 §2: the user copy is in use and the shipped one is hidden
+/// under it. The table keeps the copy's row at every width; FROM and the
+/// columns follow the width (100 all, 80 without CPU and UP, 40 ID STATE MEM).
+#[test]
+fn the_listing_keeps_a_hidden_copy_under_its_row_at_every_width() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    let shipped = home.path().join("bin").join("extensions");
+    staged(&shipped.join("shipped-tool"), "shipped-tool");
+    staged(
+        &home.path().join(".orrery").join("extensions").join("shipped-tool"),
+        "shipped-tool",
+    );
+    for (cols, has, lacks) in [
+        ("100", &["FROM", "CPU", "UP", "RESTARTS"][..], &[][..]),
+        ("80", &["FROM", "RESTARTS"][..], &["CPU", "UP"][..]),
+        ("40", &["ID", "STATE", "MEM"][..], &["FROM", "RESTARTS"][..]),
+    ] {
+        let out = run_at(home.path(), work.path(), &shipped, cols, &["ext", "list"]);
+        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+        let lines: Vec<&str> = stdout.lines().collect();
+        for word in has {
+            assert!(lines[0].contains(word), "{cols} columns: `{word}` in {}", lines[0]);
+        }
+        for word in lacks {
+            assert!(!lines[0].contains(word), "{cols} columns: no `{word}` in {}", lines[0]);
+        }
+        let row = lines
+            .iter()
+            .position(|l| l.starts_with("shipped-tool"))
+            .unwrap_or_else(|| panic!("listed: {stdout}"));
+        let copy = lines[row + 1];
+        assert!(copy.contains("shadowed"), "{cols} columns: the copy row: {copy}");
+        // The second cell is FROM where it shows, else the STATE the copy reads.
+        let second = copy.split_whitespace().nth(1);
+        let want = if has.contains(&"FROM") { "shipped" } else { "shadowed" };
+        assert_eq!(second, Some(want), "{cols} columns: {copy}");
+        assert!(stdout.contains(" · 1 shadowed · "), "{cols} columns: {stdout}");
+    }
+}
+
+/// Plan 39 T4.4, decision 0003: `enabled = false` written by hand turns a
+/// shipped extension off, and `ext list` and `ext show` say so.
+#[test]
+fn a_hand_written_enabled_false_turns_a_shipped_extension_off() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    let shipped = home.path().join("bin").join("extensions");
+    staged(&shipped.join("shipped-tool"), "shipped-tool");
+    let user = home.path().join(".orrery");
+    std::fs::create_dir_all(&user).expect("the user layer");
+    std::fs::write(
+        user.join("config.toml"),
+        "[extensions.shipped-tool]\nenabled = false\n",
+    )
+    .expect("the config");
+
+    let out = with_shipped(
+        home.path(),
+        work.path(),
+        &shipped,
+        &["ext", "list", "--json"],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let rows = json_rows(&out);
+    let row = rows
+        .iter()
+        .find(|r| r["id"] == "shipped-tool")
+        .unwrap_or_else(|| panic!("not listed: {rows:?}"));
+    assert_eq!(row["state"], "disabled", "{row}");
+    assert_eq!(row["from"], "shipped", "{row}");
+    assert!(
+        row["reason"]
+            .as_str()
+            .is_some_and(|r| r.contains("enabled = false")),
+        "the reason names the key: {row}"
+    );
+
+    let out = with_shipped(
+        home.path(),
+        work.path(),
+        &shipped,
+        &["ext", "show", "shipped-tool"],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("shipped layer") && stdout.contains("turned off"),
+        "{stdout}"
     );
 }

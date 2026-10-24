@@ -116,7 +116,7 @@ pub struct ConfigSource {
 impl ConfigSource {
     /// Resolve the layers again. Trust was decided when the session opened
     /// and is read back from the store; nothing here asks.
-    fn resolve(&self) -> Result<ResolvedConfig, FlowError> {
+    pub(crate) fn resolve(&self) -> Result<ResolvedConfig, FlowError> {
         let mut paths = ConfigPaths::for_workspace(&self.workspace);
         paths.user_dir.clone_from(&self.user_dir);
         let mut ctx = StartupCtx::new(paths);
@@ -124,6 +124,40 @@ impl ConfigSource {
             ctx = ctx.with_profile(profile.clone());
         }
         Ok(orrery_config::resolve(&ctx)?)
+    }
+
+    /// Where each extension the layers hold comes from, the copies a closer
+    /// layer hides included (decision 0069 §2): what `/extensions` shows as
+    /// FROM and `shadowed`. Empty when the layers will not resolve.
+    fn placements(&self) -> Vec<crate::ext_view::Placement> {
+        let Ok(resolved) = self.resolve() else { return Vec::new() };
+        let place = |found: &orrery_config::discover::Discovered, shadowed: bool| {
+            let file = if found.source.is_dir() { found.source.join("orrery.toml") } else { found.source.clone() };
+            let runtime = std::fs::read_to_string(&file)
+                .ok()
+                .and_then(|src| orrery_ext_api::ExtensionManifest::from_toml_str(&src, file.display().to_string()).ok())
+                .map_or_else(|| "—".to_owned(), |m| m.runtime.to_string());
+            crate::ext_view::Placement {
+                id: found.name.clone(),
+                runtime,
+                from: format!("{:?}", found.layer).to_lowercase(),
+                path: found.source.display().to_string(),
+                shadowed,
+            }
+        };
+        // Compiled into `orrery` (the session store): no folder, as `ext list` says.
+        let built_in = orrery_harness::features::linked_manifests().into_iter().map(|m| crate::ext_view::Placement {
+            id: m.name.to_string(),
+            runtime: m.runtime.to_string(),
+            from: "built-in".to_owned(),
+            path: "inside orrery".to_owned(),
+            shadowed: false,
+        });
+        let manifest = &resolved.manifest;
+        built_in
+            .chain(manifest.extensions.iter().map(|f| place(f, false)))
+            .chain(manifest.shadowed.iter().map(|f| place(f, true)))
+            .collect()
     }
 
     fn user_config(&self) -> Result<UserConfig, FlowError> {
@@ -201,6 +235,11 @@ impl std::fmt::Debug for Flows {
 }
 
 impl Flows {
+    /// Where each extension comes from, for `/extensions` (decision 0069 §2).
+    pub(crate) fn placements(&self) -> Vec<crate::ext_view::Placement> {
+        self.config.placements()
+    }
+
     /// The flows for one session.
     #[must_use]
     pub fn new(

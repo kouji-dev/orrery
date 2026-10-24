@@ -144,7 +144,7 @@ impl OpenAiProvider {
     pub fn over_http(base_url: impl Into<String>, store: Arc<dyn CredStore>) -> Self {
         Self::new(
             base_url,
-            Arc::new(transport::ReqwestTransport::new()),
+            Arc::new(transport::ReqwestTransport::new().with_creds(Arc::clone(&store))),
             store,
         )
     }
@@ -191,18 +191,17 @@ impl OpenAiProvider {
         request::build_body(req, &self.capabilities, self.effort, &self.replay)
     }
 
+    /// The request, unsigned: the pump names the grant and the transport
+    /// signs it.
     fn http_request(&self, body: &serde_json::Value) -> HttpRequest {
-        let mut headers = vec![
-            ("content-type".to_owned(), "application/json".to_owned()),
-            ("accept".to_owned(), "text/event-stream".to_owned()),
-        ];
-        if let Some(key) = self.auth.key_if_present() {
-            headers.push(("authorization".to_owned(), format!("Bearer {key}")));
-        }
         HttpRequest {
             url: self.endpoint(),
-            headers,
+            headers: vec![
+                ("content-type".to_owned(), "application/json".to_owned()),
+                ("accept".to_owned(), "text/event-stream".to_owned()),
+            ],
             body: body.to_string().into_bytes(),
+            cred: None,
         }
     }
 }
@@ -231,10 +230,19 @@ impl Provider for OpenAiProvider {
         let child = cancel.child_token();
         let guard = child.clone().drop_guard();
         let transport = Arc::clone(&self.transport);
-        let http = self.http_request(&body);
+        let mut http = self.http_request(&body);
         let mapper = EventMapper::new(req.model.clone(), Arc::clone(&self.replay));
+        let auth = Arc::clone(&self.auth);
 
         tokio::spawn(async move {
+            // Asked inside the task: whether a key is held is a broker call.
+            match auth.bearer().await {
+                Ok(cred) => http.cred = cred,
+                Err(e) => {
+                    let _ = tx.send(Err(e)).await;
+                    return;
+                }
+            }
             pump(transport, http, mapper, child, tx).await;
         });
 
@@ -257,16 +265,11 @@ impl Provider for OpenAiProvider {
         let auth = Arc::clone(&self.auth);
         let transport = Arc::clone(&self.transport);
         Box::pin(async move {
-            // Read the key now: listing happens outside a turn, before the
-            // kernel has filled the cache.
-            let mut headers = vec![("accept".to_owned(), "application/json".to_owned())];
-            if let Some(key) = auth.resolve().await? {
-                headers.push(("authorization".to_owned(), format!("Bearer {key}")));
-            }
             let req = HttpRequest {
                 url,
-                headers,
+                headers: vec![("accept".to_owned(), "application/json".to_owned())],
                 body: Vec::new(),
+                cred: auth.bearer().await?,
             };
             let (status, body) = read_whole(transport.get(req, CancellationToken::new())).await?;
             let text = String::from_utf8_lossy(&body);
@@ -470,26 +473,17 @@ async fn emit(
     true
 }
 
-/// Dial `base_url`, or say which feature was compiled out.
+/// Dial `base_url` through the host's broker in its own process, or the
+/// network linked in ([`orrery_openai_wire::transport_for`]).
 ///
 /// # Errors
 ///
-/// [`ProviderError::BadRequest`] when built without the `http` feature.
-#[cfg(feature = "http")]
-pub fn connect(base_url: &str, store: Arc<dyn CredStore>) -> Result<OpenAiProvider, ProviderError> {
-    Ok(OpenAiProvider::over_http(base_url, store))
-}
-
-#[cfg(not(feature = "http"))]
-#[allow(clippy::missing_errors_doc)]
-pub fn connect(
-    _base_url: &str,
-    _store: Arc<dyn CredStore>,
-) -> Result<OpenAiProvider, ProviderError> {
-    Err(ProviderError::BadRequest(
-        "this build of `orrery-ext-provider-openai` has no transport: it was compiled \
-         without the `http` feature"
-            .to_owned(),
+/// [`ProviderError::BadRequest`] linked in without the `http` feature.
+pub fn connect(base_url: &str, ctx: &ProviderCtx) -> Result<OpenAiProvider, ProviderError> {
+    Ok(OpenAiProvider::new(
+        base_url,
+        orrery_openai_wire::transport_for(ctx)?,
+        ctx.creds(),
     ))
 }
 
@@ -542,7 +536,7 @@ pub fn def() -> ProviderDef {
         Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
             let effort = effort_of(settings)?;
             let base_url = settings.base_url().unwrap_or(BASE_URL);
-            Ok(Arc::new(connect(base_url, ctx.creds())?.with_effort(effort)) as Arc<dyn Provider>)
+            Ok(Arc::new(connect(base_url, ctx)?.with_effort(effort)) as Arc<dyn Provider>)
         }),
     )
     .with_vars(auth::OPENAI_VARS)

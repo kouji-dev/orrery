@@ -1135,6 +1135,20 @@ fn docker_runner(
         std::fs::copy(&binary, &mounted)
             .map_err(|e| format!("could not stage {}: {e}", binary.display()))?;
     }
+    // Our Linux extensions, beside `node.orrery_binary` (the release archive's
+    // `extensions/`, or `dev-extensions --shipped --no-install`), mounted at
+    // `/opt/orrery/extensions`; the serve line names them by
+    // `ORRERY_SHIPPED_DIR` (decision 0069). The mount point is made here, as
+    // the read-only `bin` mount cannot take it.
+    let shipped = binary.parent().unwrap_or(Path::new(".")).join("extensions");
+    if !shipped.is_dir() {
+        return Err(format!(
+            "`node.orrery_binary` = {} has no `extensions/` folder beside it: a container session needs the shipped extensions; build them with `cargo xtask dev-extensions --shipped --profile release --target <linux triple>`, or unpack the release archive there",
+            binary.display()
+        ));
+    }
+    let point = bin_dir.join("extensions");
+    std::fs::create_dir_all(&point).map_err(|e| format!("{}: {e}", point.display()))?;
     let ext_cache = node_dir.join(EXTENSION_CACHE);
     std::fs::create_dir_all(&ext_cache).map_err(|e| format!("{}: {e}", ext_cache.display()))?;
     let mut mounts = vec![
@@ -1150,6 +1164,11 @@ fn docker_runner(
             read_only: true,
         },
     ];
+    mounts.push(ExtraMount {
+        source: shipped,
+        target: format!("{BINARY_DIR}/extensions"),
+        read_only: true,
+    });
     mounts.extend(fixtures);
     let mut cfg = RunnerConfig {
         cache_root: node_dir.join("caches"),
@@ -2947,10 +2966,11 @@ fn state_replicated(state: &Path, id: &str, inner: Option<&str>) -> bool {
 /// the bridge (a pod's workspace, which the node cannot see); otherwise
 /// the node watches the workspace from the host (`ORRERY_NO_WATCH`). The
 /// extensions of the cache volume, by [`EXTENSION_HASH_ENV`], are linked
-/// in as the session's own.
+/// in as the session's own; ours, mounted (Docker) or copied (a pod) at
+/// `/opt/orrery/extensions`, are named by `ORRERY_SHIPPED_DIR` (decision 0069).
 fn serve_line(serve_args: &[String], inner: Option<&str>, watch: bool) -> String {
     let mut line = format!(
-        "umask 077; S={state}; [ -w \"$S\" ] || S=\"$HOME/.orrery/state\"; mkdir -p \"$S\" \"$HOME/.orrery\"; printf '%s' \"${SESSION_CONFIG_ENV}\" > \"$HOME/.orrery/config.toml\"; unset {SESSION_CONFIG_ENV}; umask 022; X=\"{ext}/${EXTENSION_HASH_ENV}/extensions\"; [ -n \"${EXTENSION_HASH_ENV}\" ] && [ -d \"$X\" ] && ln -sfn \"$X\" \"$HOME/.orrery/extensions\"; git config --global --add safe.directory '*' 2>/dev/null; {nowatch}exec {BINARY_DIR}/orrery --state-dir \"$S\"",
+        "umask 077; S={state}; [ -w \"$S\" ] || S=\"$HOME/.orrery/state\"; mkdir -p \"$S\" \"$HOME/.orrery\"; printf '%s' \"${SESSION_CONFIG_ENV}\" > \"$HOME/.orrery/config.toml\"; unset {SESSION_CONFIG_ENV}; umask 022; X=\"{ext}/${EXTENSION_HASH_ENV}/extensions\"; [ -n \"${EXTENSION_HASH_ENV}\" ] && [ -d \"$X\" ] && ln -sfn \"$X\" \"$HOME/.orrery/extensions\"; git config --global --add safe.directory '*' 2>/dev/null; [ -d {BINARY_DIR}/extensions ] && export ORRERY_SHIPPED_DIR={BINARY_DIR}/extensions; {nowatch}exec {BINARY_DIR}/orrery --state-dir \"$S\"",
         state = orrery_runner::runner::SESSION_STATE,
         ext = EXTENSION_CACHE_DIR,
         nowatch = if watch { "" } else { "ORRERY_NO_WATCH=1 " },

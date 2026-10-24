@@ -101,6 +101,7 @@ struct Live {
 impl Live {
     fn start(home: &std::path::Path, args: &[String]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+            .env("ORRERY_SHIPPED_DIR", common::shipped())
             .args(args)
             .env("COLUMNS", "100")
             .env("HOME", home)
@@ -294,6 +295,7 @@ fn a_cancelled_run_is_not_carried_on() {
         &["serve", "--listen", "127.0.0.1:0"],
     );
     let mut serve = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&serve_args)
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
@@ -366,7 +368,9 @@ fn a_cancelled_run_is_not_carried_on() {
         again.seen
     );
     again.say("/quit");
-    assert!(again.exits().success());
+    // It leaves promptly. Down a pipe having drawn nothing, that is the usage
+    // exit, never 0 (decision 0040 §2.3).
+    assert_eq!(again.exits().code(), Some(2));
 }
 
 /// `--continue` skips a session with no turn — a bare `orrery` opened and
@@ -381,10 +385,13 @@ fn continue_skips_an_empty_session() {
         "{}",
         String::from_utf8_lossy(&first.stderr)
     );
-    // Opened and left: stdin is closed at once.
+    // Opened and left: stdin is closed at once. Down a pipe with nothing to
+    // read that is a usage error (decision 0040 §2.3), but the session it
+    // opened is still made.
     let empty = orrery(&run);
-    assert!(
-        empty.status.success(),
+    assert_eq!(
+        empty.status.code(),
+        Some(2),
         "{}",
         String::from_utf8_lossy(&empty.stderr)
     );

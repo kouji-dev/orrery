@@ -100,8 +100,9 @@ describe("channelConnection", () => {
 });
 
 describe("endpointKind", () => {
-  it("sends tcp:// and stdio to the client channel, http to serve's listener", () => {
+  it("sends pipe:, tcp:// and stdio to the client channel, http to serve's listener", () => {
     expect(endpointKind("tcp://127.0.0.1:9")).toBe("channel");
+    expect(endpointKind("pipe:orrery-client-1-ab")).toBe("channel");
     expect(endpointKind("stdio")).toBe("channel");
     expect(endpointKind("http://127.0.0.1:9")).toBe("http");
     expect(endpointKind("https://x@host")).toBe("http");

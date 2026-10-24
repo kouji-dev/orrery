@@ -136,7 +136,7 @@ impl OpenAiCompatProvider {
     pub fn over_http(base_url: impl Into<String>, store: Arc<dyn CredStore>) -> Self {
         Self::new(
             base_url,
-            Arc::new(transport::ReqwestTransport::new()),
+            Arc::new(transport::ReqwestTransport::new().with_creds(Arc::clone(&store))),
             store,
         )
     }
@@ -210,20 +210,17 @@ impl OpenAiCompatProvider {
         format!("{}/models", self.base_url)
     }
 
+    /// The request, unsigned: the pump names the grant, when it holds a key,
+    /// and the transport signs it.
     fn http_request(&self, body: &serde_json::Value) -> HttpRequest {
-        let mut headers = vec![
-            ("content-type".to_owned(), "application/json".to_owned()),
-            ("accept".to_owned(), "text/event-stream".to_owned()),
-        ];
-        // A local server wants no key, and sending an empty bearer is how you
-        // get a 401 from one that would otherwise have answered.
-        if let Some(key) = self.auth.key_if_present() {
-            headers.push(("authorization".to_owned(), format!("Bearer {key}")));
-        }
         HttpRequest {
             url: self.endpoint(),
-            headers,
+            headers: vec![
+                ("content-type".to_owned(), "application/json".to_owned()),
+                ("accept".to_owned(), "text/event-stream".to_owned()),
+            ],
             body: body.to_string().into_bytes(),
+            cred: None,
         }
     }
 }
@@ -261,9 +258,18 @@ impl Provider for OpenAiCompatProvider {
         let child = cancel.child_token();
         let guard = child.clone().drop_guard();
         let transport = Arc::clone(&self.transport);
-        let http = self.http_request(&body);
+        let mut http = self.http_request(&body);
+        let auth = Arc::clone(&self.auth);
 
         tokio::spawn(async move {
+            // Asked inside the task: whether a key is held is a broker call.
+            match auth.bearer().await {
+                Ok(cred) => http.cred = cred,
+                Err(e) => {
+                    let _ = tx.send(Err(e)).await;
+                    return;
+                }
+            }
             pump(transport, http, child, tx).await;
         });
 
@@ -287,18 +293,13 @@ impl Provider for OpenAiCompatProvider {
         let transport = Arc::clone(&self.transport);
         let prefix = self.model_prefix.clone();
         Box::pin(async move {
-            // Read the key now. The cache `key_if_present` answers from is
-            // filled when the kernel checks auth before a turn, and listing
-            // models happens outside any turn: going by the cache sent hosted
-            // endpoints an unsigned request, which Gemini answers with a 404.
-            let mut headers = vec![("accept".to_owned(), "application/json".to_owned())];
-            if let Some(key) = auth.resolve().await? {
-                headers.push(("authorization".to_owned(), format!("Bearer {key}")));
-            }
+            // Signed whenever a key is held: an unsigned list from a hosted
+            // endpoint is a 404 from Gemini, not an empty list.
             let req = HttpRequest {
                 url,
-                headers,
+                headers: vec![("accept".to_owned(), "application/json".to_owned())],
                 body: Vec::new(),
+                cred: auth.bearer().await?,
             };
             let (status, body) = read_whole(transport.get(req, CancellationToken::new())).await?;
             let text = String::from_utf8_lossy(&body);
@@ -357,36 +358,54 @@ pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, ProviderError> {
     Ok(models)
 }
 
-/// Dial `base_url`, or say which feature was compiled out.
+/// Dial `base_url` the way this provider was built to.
 ///
 /// Every provider extension over this wire builds through here rather than
-/// calling [`OpenAiCompatProvider::over_http`] itself, so "this build has no
-/// transport" is one sentence written once instead of a `#[cfg]` pair in four
-/// crates.
+/// picking a transport itself, so the choice is written once:
+///
+/// - in its own process (`ctx` carries the host's broker), through
+///   [`BrokerTransport`](transport::BrokerTransport): the host dials and
+///   signs, and the provider holds no socket and no secret (decision 0066);
+/// - linked into the host, through `ReqwestTransport`, signing from `ctx`'s
+///   store — until plan 39 P9 moves the last of them out.
 ///
 /// # Errors
 ///
-/// [`ProviderError::BadRequest`] when the crate was built without the `http`
-/// feature, which leaves it the parser, the mapper and `RecordedTransport`.
-#[cfg(feature = "http")]
+/// [`ProviderError::BadRequest`] linked in without the `http` feature, which
+/// leaves the crate the parser, the mapper and `RecordedTransport`.
 pub fn connect(
     base_url: &str,
-    store: Arc<dyn CredStore>,
+    ctx: &orrery_ext_api::def::ProviderCtx,
 ) -> Result<OpenAiCompatProvider, ProviderError> {
-    Ok(OpenAiCompatProvider::over_http(base_url, store))
+    Ok(OpenAiCompatProvider::new(base_url, transport_for(ctx)?, ctx.creds()))
 }
 
-/// Without the `http` feature there is no transport to connect with.
-#[cfg(not(feature = "http"))]
-#[allow(clippy::missing_errors_doc)]
-pub fn connect(
-    _base_url: &str,
-    _store: Arc<dyn CredStore>,
-) -> Result<OpenAiCompatProvider, ProviderError> {
-    Err(ProviderError::BadRequest(
-        "this build of `orrery-openai-wire` has no transport: it was compiled          without the `http` feature"
-            .to_owned(),
-    ))
+/// The transport a provider built with `ctx` dials through: the broker when
+/// it has one, else the network directly.
+///
+/// # Errors
+///
+/// As [`connect`].
+pub fn transport_for(
+    ctx: &orrery_ext_api::def::ProviderCtx,
+) -> Result<Arc<dyn ChatTransport>, ProviderError> {
+    if let Some(broker) = ctx.broker() {
+        return Ok(Arc::new(transport::BrokerTransport::new(broker)));
+    }
+    #[cfg(feature = "http")]
+    {
+        Ok(Arc::new(
+            transport::ReqwestTransport::new().with_creds(ctx.creds()),
+        ))
+    }
+    #[cfg(not(feature = "http"))]
+    {
+        Err(ProviderError::BadRequest(
+            "this build of `orrery-openai-wire` has no transport: it was compiled \
+             without the `http` feature and given no broker"
+                .to_owned(),
+        ))
+    }
 }
 
 fn once_err(e: ProviderError) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {

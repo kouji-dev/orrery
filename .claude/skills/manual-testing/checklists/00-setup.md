@@ -2,20 +2,23 @@
 
 ## 1 · Build
 
-From the repo root (cargo's target dir is shared: `$env:CARGO_TARGET_DIR`).
+From the repo root. Builds go to the repo's shared target dir; your own
+terminal does not have it set (only Claude's tools do), so set it first or
+cargo fills `<worktree>\target`:
 
 ```powershell
-cargo build -p orrery-cli --features openai-compat   # + gemini, ollama, vllm, openai-compat
+$env:CARGO_TARGET_DIR = node ~/.claude/scripts/cargo-shared-target.mjs
+$env:HOME = "$env:TEMP\orrery-home"; mkdir $env:HOME -Force   # sandbox: keeps the installed Orrery's extensions apart
+cargo xtask dev-extensions --shipped                 # orrery + every extension copied into $env:HOME\.orrery\extensions
 pnpm -C harness/clients/ink run package              # Ink bundle + package → harness/clients/ink/pkg/
 ```
 
-Add `anthropic` / `openai` / `providers` to `--features` for those providers.
-A `cargo test -p orrery-cli` rebuilds the binary **without** features: rebuild
-after it.
+Providers are not cargo features: each is an extension in
+`$env:HOME\.orrery\extensions` (decision 0069). Run every `orrery` command of
+the session with the same `HOME`.
 
 ```powershell
-$orrery = if ($env:CARGO_TARGET_DIR) { "$env:CARGO_TARGET_DIR\debug\orrery.exe" } else { ".\target\debug\orrery.exe" }
-& $orrery --version        # the features line must list openai-compat
+$orrery = "$env:CARGO_TARGET_DIR\debug\orrery.exe"
 & $orrery providers        # gemini, ollama, … must be listed
 ```
 

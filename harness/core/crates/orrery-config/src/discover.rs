@@ -101,6 +101,13 @@ pub struct DiscoveryManifest {
     /// What a person should be told about how things were declared: an old
     /// spelling that still works, with the one to write instead.
     pub notes: Vec<String>,
+    /// Extensions turned off by `[extensions.<id>] enabled = false` (decision
+    /// 0003), from any layer. Listed so `ext list` can say so; never loaded.
+    pub disabled: Vec<Discovered>,
+    /// Extension folders hidden by a closer copy of the same id (decision
+    /// 0069 §2): the user's copy under a workspace's, a shipped one under
+    /// either. Listed so `ext list` can show both; never loaded.
+    pub shadowed: Vec<Discovered>,
 }
 
 impl DiscoveryManifest {
@@ -267,7 +274,9 @@ impl LoadLedger {
 pub struct LayerRoot {
     /// Which layer.
     pub layer: Layer,
-    /// The directory — `~/.orrery`, `<workspace>/.orrery`, and so on.
+    /// The directory — `~/.orrery`, `<workspace>/.orrery`, and so on. For
+    /// [`Layer::Shipped`] it is the `ORRERY_SHIPPED_DIR` folder itself, and holds
+    /// extensions only.
     pub dir: PathBuf,
 }
 
@@ -282,6 +291,20 @@ pub fn discover(roots: &[LayerRoot], values: &Provenanced, walk: &dyn Walk) -> D
     let mut manifest = DiscoveryManifest::default();
 
     for root in roots {
+        if root.layer == Layer::Shipped {
+            // A package is a folder; a loose file beside them is not one.
+            for entry in walk.read_dir(&root.dir).into_iter().filter(|e| e.is_dir()) {
+                if let Some(name) = item_name(&entry) {
+                    manifest.push(Discovered {
+                        kind: ItemKind::Extension,
+                        name,
+                        layer: root.layer,
+                        source: entry,
+                    });
+                }
+            }
+            continue;
+        }
         // One read of the layer directory, then one read per item directory
         // that it actually has. Nothing is read twice, and nothing is read
         // that does not exist.
@@ -297,12 +320,35 @@ pub fn discover(roots: &[LayerRoot], values: &Provenanced, walk: &dyn Walk) -> D
                     continue;
                 }
                 if let Some(name) = item_name(&entry) {
-                    manifest.push(Discovered {
+                    let item = Discovered {
                         kind,
                         name,
                         layer: root.layer,
                         source: entry,
-                    });
+                    };
+                    // Plan 20 T6, decision 0069 §2: a closer extension
+                    // folder shadows a further one of the same id, which is
+                    // kept in `shadowed`. Only a folder does — a config table
+                    // names an extension, it does not replace it.
+                    match manifest.extensions.iter_mut().find(|d| {
+                        kind == ItemKind::Extension && d.name == item.name
+                    }) {
+                        // An older first run wrote `runtime = "native"`, which
+                        // nothing runs any more (decision 0066 §1): it must not
+                        // hide the package that replaced it.
+                        Some(held) if is_native(&item.source) => {
+                            manifest.notes.push(format!(
+                                "{} is a stale native package hiding `{}` at {}; `orrery remove {}` clears it",
+                                item.source.display(),
+                                item.name,
+                                held.source.display(),
+                                item.name
+                            ));
+                            manifest.shadowed.push(item);
+                        }
+                        Some(held) => manifest.shadowed.push(std::mem::replace(held, item)),
+                        None => manifest.push(item),
+                    }
                 }
             }
         }
@@ -356,7 +402,8 @@ pub fn discover(roots: &[LayerRoot], values: &Provenanced, walk: &dyn Walk) -> D
             }
             let listed = values.strings(key);
             if !listed.is_empty() {
-                let tables: Vec<String> = listed.iter().map(|n| format!("[extensions.{n}]")).collect();
+                let tables: Vec<String> =
+                    listed.iter().map(|n| format!("[extensions.{n}]")).collect();
                 manifest.notes.push(format!(
                     "`extensions = [...]` still works this release; write {} instead",
                     tables.join(" ")
@@ -375,7 +422,43 @@ pub fn discover(roots: &[LayerRoot], values: &Provenanced, walk: &dyn Walk) -> D
         }
     }
 
+    // `enabled = false` turns an id off in every layer, the shipped copy and an
+    // install alike (decision 0003: the key is the setup). A config table that
+    // names it is not a package, so only a folder is kept as disabled.
+    for d in &manifest.extensions {
+        let key = format!("extensions.{}.enabled", d.name);
+        let note = format!(
+            "`[extensions.{}] enabled` must be `true` or `false`; the extension stays on",
+            d.name
+        );
+        if values.winner(&key).is_some()
+            && values.bool(&key).is_none()
+            && !manifest.notes.contains(&note)
+        {
+            manifest.notes.push(note);
+        }
+    }
+    let (off, on): (Vec<Discovered>, Vec<Discovered>) = std::mem::take(&mut manifest.extensions)
+        .into_iter()
+        .partition(|d| values.bool(&format!("extensions.{}.enabled", d.name)) == Some(false));
+    manifest.extensions = on;
+    manifest.disabled = off.into_iter().filter(|d| d.source.is_dir()).collect();
+
     manifest
+}
+
+/// Whether a package folder's `orrery.toml` says `runtime = "native"`.
+fn is_native(dir: &Path) -> bool {
+    std::fs::read_to_string(dir.join("orrery.toml"))
+        .ok()
+        .and_then(|text| text.parse::<toml::Table>().ok())
+        .and_then(|t| {
+            t.get("extension")?
+                .get("runtime")?
+                .as_str()
+                .map(|r| r == "native")
+        })
+        .unwrap_or(false)
 }
 
 /// A directory's name, or a file's stem.
@@ -420,7 +503,11 @@ mod tests {
             std::fs::create_dir_all(root.join(sub).join(name)).unwrap();
         }
         std::fs::create_dir_all(root.join("agents")).unwrap();
-        std::fs::write(root.join("agents/code-reviewer.md"), "---\nname: code-reviewer\n---\n").unwrap();
+        std::fs::write(
+            root.join("agents/code-reviewer.md"),
+            "---\nname: code-reviewer\n---\n",
+        )
+        .unwrap();
         std::fs::write(root.join("agents/notes.txt"), "not a persona").unwrap();
         // A directory discovery must not wander into.
         std::fs::create_dir_all(root.join("extensions/git/src")).unwrap();
@@ -451,7 +538,12 @@ mod tests {
         assert!(manifest.has(ItemKind::Prompt, "triage"));
         assert!(manifest.has(ItemKind::McpServer, "ripgrep"));
         assert!(manifest.has(ItemKind::Agent, "code-reviewer"));
-        assert_eq!(manifest.agents.len(), 1, "only Markdown files: {:?}", manifest.agents);
+        assert_eq!(
+            manifest.agents.len(),
+            1,
+            "only Markdown files: {:?}",
+            manifest.agents
+        );
 
         let seen = walk.seen.borrow().clone();
         let mut unique = seen.clone();
@@ -511,8 +603,14 @@ mod tests {
             std::fs::write(root.join("agents/reviewer.md"), "x").unwrap();
         }
         let roots = vec![
-            LayerRoot { layer: Layer::User, dir: user },
-            LayerRoot { layer: Layer::Workspace, dir: ws.clone() },
+            LayerRoot {
+                layer: Layer::User,
+                dir: user,
+            },
+            LayerRoot {
+                layer: Layer::Workspace,
+                dir: ws.clone(),
+            },
         ];
         let manifest = discover(&roots, &Provenanced::new(), &FsWalk);
         assert_eq!(manifest.agents.len(), 1);
@@ -520,4 +618,185 @@ mod tests {
         assert_eq!(manifest.agents[0].source, ws.join("agents/reviewer.md"));
     }
 
+    /// Decision 0066 open question 2, plan 20 T6: shipped extensions come
+    /// first in layer order, and an installed one of the same id — user or
+    /// workspace — takes its place. Only extensions are read from there.
+    #[test]
+    fn an_installed_extension_shadows_a_shipped_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(dir.path()).unwrap();
+        let shipped = base.join("bin/extensions");
+        let (user, ws) = (base.join("home/.orrery"), base.join("ws/.orrery"));
+        for id in ["git", "lsp", "theme"] {
+            std::fs::create_dir_all(shipped.join(id)).unwrap();
+        }
+        std::fs::create_dir_all(user.join("extensions/lsp")).unwrap();
+        std::fs::create_dir_all(ws.join("extensions/theme")).unwrap();
+        // A loose file is not a package.
+        std::fs::write(shipped.join("README.md"), "x").unwrap();
+
+        let roots = vec![
+            LayerRoot {
+                layer: Layer::Shipped,
+                dir: shipped.clone(),
+            },
+            LayerRoot {
+                layer: Layer::User,
+                dir: user.clone(),
+            },
+            LayerRoot {
+                layer: Layer::Workspace,
+                dir: ws.clone(),
+            },
+        ];
+        let values = values(
+            "[extensions.git]
+x = 1
+",
+        );
+        let manifest = discover(&roots, &values, &FsWalk);
+
+        let got: Vec<(&str, Layer, &Path)> = manifest
+            .extensions
+            .iter()
+            .map(|d| (d.name.as_str(), d.layer, d.source.as_path()))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                ("git", Layer::Shipped, shipped.join("git").as_path()),
+                ("lsp", Layer::User, user.join("extensions/lsp").as_path()),
+                (
+                    "theme",
+                    Layer::Workspace,
+                    ws.join("extensions/theme").as_path()
+                ),
+            ],
+            "a config table does not shadow; an install does"
+        );
+    }
+
+    /// Decision 0003: `[extensions.<id>] enabled = false` lists a shipped
+    /// extension as disabled, from any layer, and it is not loaded. A later
+    /// layer's `true` turns it back on.
+    #[test]
+    fn a_disabled_extension_is_listed_and_not_loaded() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(dir.path()).unwrap();
+        let shipped = base.join("bin/extensions");
+        let (user, ws) = (base.join("home/.orrery"), base.join("ws/.orrery"));
+        for id in ["git", "lsp"] {
+            std::fs::create_dir_all(shipped.join(id)).unwrap();
+        }
+        let roots = vec![
+            LayerRoot {
+                layer: Layer::Shipped,
+                dir: shipped.clone(),
+            },
+            LayerRoot {
+                layer: Layer::User,
+                dir: user,
+            },
+            LayerRoot {
+                layer: Layer::Workspace,
+                dir: ws,
+            },
+        ];
+        let values = values("[extensions.git]\nenabled = false\n");
+        let manifest = discover(&roots, &values, &FsWalk);
+
+        let loaded: Vec<&str> = manifest
+            .extensions
+            .iter()
+            .map(|d| d.name.as_str())
+            .collect();
+        assert_eq!(loaded, vec!["lsp"], "{manifest:?}");
+        assert_eq!(manifest.disabled.len(), 1, "{manifest:?}");
+        assert_eq!(manifest.disabled[0].name, "git");
+        assert_eq!(manifest.disabled[0].layer, Layer::Shipped);
+        assert!(manifest.notes.is_empty(), "{:?}", manifest.notes);
+    }
+
+    /// Plan 39, decision 0066 §1: a `runtime = "native"` package an older
+    /// first run left in the user layer does not hide the shipped process
+    /// package of the same id, and the person is told how to clear it.
+    #[test]
+    fn a_stale_native_package_does_not_shadow_a_shipped_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(dir.path()).unwrap();
+        let shipped = base.join("bin/extensions");
+        let user = base.join("home/.orrery");
+        let stale = user.join("extensions/ratatui");
+        std::fs::create_dir_all(shipped.join("ratatui")).unwrap();
+        std::fs::write(
+            shipped.join("ratatui/orrery.toml"),
+            "[extension]
+name = \"ratatui\"
+runtime = \"process\"
+",
+        )
+        .unwrap();
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::write(
+            stale.join("orrery.toml"),
+            "[extension]
+name = \"ratatui\"
+runtime = \"native\"
+",
+        )
+        .unwrap();
+
+        let roots = vec![
+            LayerRoot {
+                layer: Layer::Shipped,
+                dir: shipped.clone(),
+            },
+            LayerRoot {
+                layer: Layer::User,
+                dir: user,
+            },
+        ];
+        let manifest = discover(&roots, &Provenanced::new(), &FsWalk);
+
+        assert_eq!(manifest.extensions.len(), 1, "{manifest:?}");
+        assert_eq!(manifest.extensions[0].layer, Layer::Shipped);
+        assert_eq!(manifest.extensions[0].source, shipped.join("ratatui"));
+        assert_eq!(manifest.notes.len(), 1, "{:?}", manifest.notes);
+        let note = &manifest.notes[0];
+        let slashes = |s: &str| s.replace('\\', "/");
+        assert!(
+            slashes(note).contains(&slashes(&stale.display().to_string())),
+            "{note}"
+        );
+        assert!(note.contains("orrery remove ratatui"), "{note}");
+    }
+
+    /// Decision 0069 §2: a workspace copy of an id is used, and the user's
+    /// copy it hides is kept in `shadowed` so a listing can show both.
+    #[test]
+    fn a_workspace_copy_keeps_the_user_copy_as_shadowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = dunce::canonicalize(dir.path()).unwrap();
+        let (user, ws) = (base.join("home/.orrery"), base.join("ws/.orrery"));
+        std::fs::create_dir_all(user.join("extensions/git")).unwrap();
+        std::fs::create_dir_all(ws.join("extensions/git")).unwrap();
+        let roots = vec![
+            LayerRoot {
+                layer: Layer::User,
+                dir: user.clone(),
+            },
+            LayerRoot {
+                layer: Layer::Workspace,
+                dir: ws.clone(),
+            },
+        ];
+        let manifest = discover(&roots, &Provenanced::new(), &FsWalk);
+
+        assert_eq!(manifest.extensions.len(), 1, "{manifest:?}");
+        assert_eq!(manifest.extensions[0].layer, Layer::Workspace);
+        assert_eq!(manifest.extensions[0].source, ws.join("extensions/git"));
+        assert_eq!(manifest.shadowed.len(), 1, "{manifest:?}");
+        assert_eq!(manifest.shadowed[0].layer, Layer::User);
+        assert_eq!(manifest.shadowed[0].source, user.join("extensions/git"));
+    }
 }

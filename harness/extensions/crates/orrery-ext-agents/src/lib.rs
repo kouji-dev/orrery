@@ -30,15 +30,15 @@
 
 pub mod parse;
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_ext_api::offer::{
-    AgentsHandle, CallError, Caller, ExtCtx, PolicyHandler, SpawnCap, SpawnContext, SpawnRequest,
+    AgentsHandle, CallError, Caller, ExtCtx, SpawnCap, SpawnContext, SpawnRequest,
     ToolCtx, ToolHandler, usd_to_micro,
 };
+use orrery_ext_api::allowlist::CommandAllowlist;
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_proto::{ExtId, Outcome};
 use serde_json::Value;
@@ -191,93 +191,6 @@ fn files(config: &Config) -> Vec<(PathBuf, String)> {
         }
     }
     out
-}
-
-/// A command matches a pattern: `*` is anything, the rest is literal.
-fn matches(pattern: &str, command: &str) -> bool {
-    let parts: Vec<&str> = pattern.split('*').collect();
-    if parts.len() == 1 {
-        return pattern == command;
-    }
-    let mut rest = command;
-    for (i, part) in parts.iter().enumerate() {
-        if i == 0 {
-            let Some(r) = rest.strip_prefix(part) else {
-                return false;
-            };
-            rest = r;
-        } else if i + 1 == parts.len() {
-            return rest.ends_with(part);
-        } else {
-            let Some(at) = rest.find(part) else {
-                return false;
-            };
-            rest = &rest[at + part.len()..];
-        }
-    }
-    true
-}
-
-/// What chains, pipes or redirects: never under an allowlist, since `ls; rm`
-/// would otherwise pass as `ls *`.
-fn chains(command: &str) -> bool {
-    ["&&", "||", ";", "|", ">", "<", "`", "$(", "\n"]
-        .iter()
-        .any(|m| command.contains(m))
-}
-
-/// A agent's tool allowlists, as a policy on the agents spawned as it.
-struct Allowlist {
-    agent: String,
-    /// Per tool, the expanded patterns and how they were written.
-    tools: BTreeMap<String, (Vec<String>, String)>,
-}
-
-impl Allowlist {
-    /// Whether `agent` was spawned as this agent: `code-reviewer-2`.
-    fn is_mine(&self, agent: &str) -> bool {
-        agent
-            .strip_prefix(&self.agent)
-            .and_then(|r| r.strip_prefix('-'))
-            .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
-    }
-}
-
-impl PolicyHandler for Allowlist {
-    fn deny(&self, _subject: &str, _tool: &str, _input: &Value) -> Option<String> {
-        None
-    }
-
-    fn deny_for(&self, agent: &str, _subject: &str, tool: &str, input: &Value) -> Option<String> {
-        if !self.is_mine(agent) {
-            return None;
-        }
-        let (patterns, written) = self.tools.get(tool)?;
-        let command = input
-            .get("command")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default();
-        let refuse = || {
-            Some(format!(
-                "`{}` may run `{tool}` only for: {written}",
-                self.agent
-            ))
-        };
-        if chains(command) {
-            return refuse();
-        }
-        if command.starts_with("find ")
-            && (command.contains("-delete") || command.contains("-exec"))
-        {
-            return refuse();
-        }
-        if patterns.iter().any(|p| matches(p, command)) {
-            None
-        } else {
-            refuse()
-        }
-    }
 }
 
 /// What every spawn of this extension shares: the brief prompt and the
@@ -944,30 +857,27 @@ impl NativeExtension for Agents {
         let mut files = Vec::new();
         for (file, from, _) in found {
             let def = file.def.clone();
-            if !file.allow.is_empty() {
-                let tools = file
-                    .allow
+            // As data the host evaluates, so no tool call waits on this
+            // process (decision 0066 open question 3).
+            for (tool, written) in &file.allow {
+                let patterns = written
                     .iter()
-                    .map(|(tool, written)| {
-                        let expanded: Vec<String> = written
-                            .iter()
-                            .flat_map(|p| {
-                                if p == "readonly" {
-                                    READONLY.iter().map(|s| (*s).to_owned()).collect()
-                                } else {
-                                    vec![p.clone()]
-                                }
-                            })
-                            .collect();
-                        (tool.clone(), (expanded, written.join(", ")))
+                    .flat_map(|p| {
+                        if p == "readonly" {
+                            READONLY.iter().map(|s| (*s).to_owned()).collect()
+                        } else {
+                            vec![p.clone()]
+                        }
                     })
                     .collect();
-                ctx.policy(
-                    &format!("allowlist:{}", def.name),
-                    Arc::new(Allowlist {
+                ctx.command_allowlist(
+                    &format!("allowlist:{}:{tool}", def.name),
+                    CommandAllowlist {
                         agent: def.name.clone(),
-                        tools,
-                    }),
+                        tool: tool.clone(),
+                        patterns,
+                        written: written.join(", "),
+                    },
                 )
                 .map_err(bad)?
                 .keep();
@@ -1402,15 +1312,6 @@ mod tests {
         let p = parse(Path::new("examples/code-reviewer.md"), text).unwrap();
         assert_eq!(p.def.name, "code-reviewer");
         assert_eq!(p.allow["builtin.bash"], vec!["readonly"]);
-    }
-
-    #[test]
-    fn patterns_match_as_globs() {
-        assert!(matches("git diff *", "git diff HEAD"));
-        assert!(!matches("git diff *", "git push"));
-        assert!(matches("ls", "ls"));
-        assert!(!matches("ls", "ls -la"));
-        assert!(matches("a*c*e", "abcde"));
     }
 
     #[test]

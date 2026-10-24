@@ -92,7 +92,7 @@ const STEP_LABEL: Record<NewSessionStep, string> = { machine: "Machine", repo: "
             } @else if (f.providersError(); as e) {
               <p class="ns-error" role="alert">{{ e }}</p>
             } @else if (!f.kinds().length) {
-              <p class="ns-error" role="alert" data-testid="ns-no-kinds">This Orrery Harness build has no provider to set up. Point Settings → <code>harness.bin</code> at a release build, or build this one with <code>cargo build -p orrery-cli --features providers</code>.</p>
+              <p class="ns-error" role="alert" data-testid="ns-no-kinds">This Orrery Harness has no provider installed. Point Settings → <code>harness.bin</code> at a release build, or install one with <code>orrery install &lt;source&gt;</code> (from a checkout: <code>cargo xtask dev-extensions --shipped</code>).</p>
             } @else {
               <p class="o-hint">This machine has no provider yet. It is saved to your user config (<code>~/.orrery/config.toml</code>): the same keys <code>orrery providers add</code> writes.</p>
               <span class="o-label">Provider</span>

@@ -92,9 +92,10 @@ These work on every subcommand.
 | Command | Does |
 |---|---|
 | `orrery install <source> [--to user\|workspace] [--user] [--link] [--yes] [--force] [--index <path>]` | Install an extension. |
-| `orrery remove <name> [--from user\|workspace] [--user]` | Remove one. |
-| `orrery ext list` | Loaded, degraded and skipped extensions, with reasons. |
-| `orrery ext show <name>` | What one registered at runtime. |
+| `orrery remove <name> [--from user\|workspace] [--user]` | Remove one. One of Orrery's own (`git`, `builtin`, a provider…) is turned off with `[extensions.<id>] enabled = false` instead, its folder kept; `orrery install <id>` turns it back on. `ratatui` is refused. |
+| `orrery ext list [--watch] [--json]` | Every extension in `~/.orrery/extensions` and the project's `.orrery/extensions`: ID, FROM, RUNTIME, STATE, PID, MEM, CPU, UP, RESTARTS, and a totals line. A copy hidden by the project's is listed as `shadowed` under it. `--watch` redraws every second. |
+| `orrery ext ps [--watch] [--json]` | One row per running process, the kernel first (with `orrery node up`). |
+| `orrery ext show <name>` | Its folder, the copy it shadows, and what it registered. |
 | `orrery ext test [<name\|path>]` | Run an extension's tests against the mock broker. |
 | `orrery publish [<path>] [--dry-run]` | Ask for a verified listing: check, test, hash the published version, open a pull request to the public index. |
 | `orrery mcp list` | Declared MCP servers. Starts nothing. |

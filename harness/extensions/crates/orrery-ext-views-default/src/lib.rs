@@ -25,6 +25,8 @@
 #![forbid(unsafe_code)]
 
 use async_trait::async_trait;
+use orrery_ext_api::offer::ExtCtx;
+use orrery_ext_api::view::floor_decls;
 use orrery_ext_api::{
     CallCtx, HostError, NativeExtension, ToolDef, ViewBinding, ViewRegistry, floor, floor_kinds,
 };
@@ -81,6 +83,21 @@ impl NativeExtension for DefaultViews {
         Vec::new()
     }
 
+    /// The floor, as data: what reaches the host when this runs as its own
+    /// process (plan 39), and the host renders in-process.
+    async fn register(&self, ctx: &ExtCtx) -> Result<(), HostError> {
+        for decl in floor_decls() {
+            ctx.view(decl)
+                .map_err(|e| HostError::Load {
+                    ext: orrery_proto::ExtId::new("views-default").expect("a literal ext id"),
+                    stage: orrery_proto::LoadStage::Activate,
+                    message: e.to_string(),
+                })?
+                .keep();
+        }
+        Ok(())
+    }
+
     async fn call(&self, tool: &str, _input: Value, _ctx: &CallCtx) -> Result<Outcome, HostError> {
         Err(HostError::NoSuchTool {
             ext: orrery_proto::ExtId::new("views-default").expect("a literal ext id"),
@@ -113,5 +130,23 @@ mod tests {
             .map(|b| b.event.to_string())
             .collect();
         assert_eq!(bound, promised);
+    }
+
+    /// `register` offers the floor as data, so a process guest can carry it.
+    #[tokio::test]
+    async fn register_offers_the_floor_as_views() {
+        use orrery_ext_api::NativeExtension as _;
+        use orrery_ext_api::offer::{ExtCtx, ExtRegistry};
+
+        let reg = ExtRegistry::new();
+        DefaultViews
+            .register(&ExtCtx::new(reg.clone(), "views-default", serde_json::json!({})))
+            .await
+            .unwrap();
+        let mut offered: Vec<String> = reg.views().into_iter().map(|(_, v)| v.event.to_string()).collect();
+        let mut promised = DefaultViews::promised();
+        offered.sort();
+        promised.sort();
+        assert_eq!(offered, promised);
     }
 }

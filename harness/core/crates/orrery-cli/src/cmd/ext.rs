@@ -23,11 +23,11 @@
 //! `Failed { stage: Activate }` and the turn answered no-such-tool for both
 //! its tools. So the word is no longer chosen from what happens to be in
 //! scope — [`report`] takes a [`Checked`] saying how far the caller actually
-//! went, and derives the word from it. `ext list` can only pass
-//! [`Checked::ManifestOnly`], which cannot print an unqualified `ok`; only a
-//! caller holding a real [`LoadOutcome`] can.
+//! went, and derives the word from it. `ext list` does not start a guest: its
+//! states are `stopped`, `skipped` or `degraded`, from the manifest and the
+//! rules; live states come from the node. Only `ext test` reads a real
+//! [`LoadOutcome`].
 //!
-//! `ext test` therefore takes a name as well as a path. A compiled-in bundle has
 //! no `orrery.toml` anywhere on disk - its manifest is a value its Rust returns
 //! - so `orrery ext test builtin` cannot be a path, and used to fail with
 //!   `could not read builtin/orrery.toml`.
@@ -72,14 +72,16 @@
 use std::path::{Path, PathBuf};
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use orrery_ext_api::ExtensionManifest;
 use orrery_ext_api::testing::load_for_test;
 use orrery_harness::plan::Skip;
 use orrery_proto::{Capability, Consent, Grant, LoadOutcome};
+use serde::{Deserialize, Serialize};
 
 use crate::args::{Cli, ExtCommand};
-use crate::cmd::layers;
+use crate::cmd::{layers, node};
 use crate::exit::{Exit, fail};
 use crate::style;
 
@@ -102,57 +104,125 @@ const ORIGIN_W: usize = 9;
 /// Dispatch an `ext` subcommand.
 pub fn dispatch(cli: &Cli, command: &ExtCommand) -> ! {
     match command {
-        ExtCommand::List => list(cli),
+        ExtCommand::List { watch } => list(cli, *watch),
+        ExtCommand::Ps { watch } => ps(cli, *watch),
         ExtCommand::Show { name } => show(cli, name),
         ExtCommand::Test { path } => test(cli, path.as_deref()),
     }
 }
 
-/// Every extension this build can see: compiled in, then installed.
-fn list(cli: &Cli) -> ! {
+/// Every installed extension, with its live numbers when a node runs.
+///
+/// The static rows come from the manifests and the rules in force, without
+/// starting anything: a listing does not start processes, so a state word
+/// here says only what the manifest and policy say (`skipped`, `degraded`,
+/// `stopped`). Live states come from the node's supervisor.
+fn list(cli: &Cli, watch: bool) -> ! {
+    let rows = static_rows(cli);
+    if rows.is_empty() {
+        let sep = std::path::MAIN_SEPARATOR;
+        style::Report::warning(format!(
+            "No extensions in ~{sep}.orrery{sep}extensions or .orrery{sep}extensions"
+        ))
+        .step("install one", "orrery install <source>")
+        .eprint();
+        Exit::Ok.exit();
+    }
+    ticks(cli, watch, |live, width| list_frame(&rows, live, width))
+}
+
+/// Every process: the kernel's, then each extension's, with what it hosts.
+fn ps(cli: &Cli, watch: bool) -> ! {
+    ticks(cli, watch, ps_frame)
+}
+
+/// Every extension this build has and the layers in force have installed, as
+/// a listing sees it without starting one.
+fn static_rows(cli: &Cli) -> Vec<ExtRow> {
     // The rules in force, because a load is gated on them. Listing an extension
-    // as `ok` while the run path was about to cut half its tools away is the
+    // as running while the run path was about to cut half its tools away is the
     // defect a driven acceptance run caught: a python extension asking for
     // `spawn` under a `deny = ["spawn(*)"]` was listed `ok`, and this is the
     // command a person runs to find that out.
     let engine = engine(cli);
-    let compiled = compiled_in();
     let managed = orrery_harness::plan::managed_registry();
-    // Gathered before anything is printed, because a header is a promise of
-    // rows and this is the only place that knows whether there are any.
-    let installed = installed(cli);
-    if compiled.is_empty() && installed.is_empty() {
-        style::Report::warning("no extensions")
-            .step("install one", "orrery install <source>")
-            .note("this build has none compiled in, and none is installed")
-            .eprint();
-        Exit::Ok.exit();
+    let mut rows: Vec<ExtRow> = compiled_in()
+        .iter()
+        // A compiled-in bundle has no disk root to gate and no runtime to find
+        // a host for, but policy still decides what it is granted.
+        .map(|m| ExtRow {
+            from: Some("built-in".to_owned()),
+            ..static_row(m, &engine, None, false)
+        })
+        .collect();
+    for found in installed(cli) {
+        // A package of clients alone is not loaded as a guest: it starts when
+        // selected, so a host the guest path would want is no reason to skip it.
+        let skip = (!found.manifest.is_client_only())
+            .then(|| orrery_harness::plan::skip_for(&found.manifest, &found.root, managed.as_ref()))
+            .flatten();
+        let row = match &found.off {
+            // Turned off, so nothing is loaded and the rules do not apply.
+            Some(why) => ExtRow {
+                state: "disabled".to_owned(),
+                reason: Some(why.clone()),
+                ..static_row(
+                    &found.manifest,
+                    &engine,
+                    None,
+                    orrery_config::layer::trusted_as_ours(found.at, found.manifest.name.as_str()),
+                )
+            },
+            None => static_row(
+                &found.manifest,
+                &engine,
+                skip.as_ref(),
+                orrery_config::layer::trusted_as_ours(found.at, found.manifest.name.as_str()),
+            ),
+        };
+        // A copy a closer one hides is not loaded, whatever its manifest says.
+        let row = if found.shadowed {
+            ExtRow { state: "shadowed".to_owned(), reason: None, ..row }
+        } else {
+            row
+        };
+        rows.push(ExtRow {
+            from: Some(found.layer.clone()),
+            shadowed: found.shadowed,
+            ..row
+        });
     }
-    header();
-    for manifest in &compiled {
-        // A compiled-in bundle is registered by `features::register_native`, so
-        // there is no disk root to gate, no runtime to find a host for, and no
-        // guest to start — but it is still an ordinary extension, so policy
-        // still decides what it is granted.
-        report(manifest, "builtin", None, &Checked::CompiledIn, &engine);
-    }
+    rows
+}
 
-    for found in &installed {
-        let skip =
-            orrery_harness::plan::skip_for(&found.manifest, &found.root, managed.as_ref());
-        // A listing does not start processes. Saying so is the whole point:
-        // what this checked is the manifest, the skip test and the policy gate,
-        // and the word it prints may not claim more than that.
-        report(
-            &found.manifest,
-            &found.layer,
-            skip.as_ref(),
-            &Checked::ManifestOnly,
-            &engine,
-        );
+/// One static row: `skipped` when the run path would refuse it, `degraded`
+/// when the rules in force would cut something from it, else `stopped`.
+fn static_row(
+    manifest: &ExtensionManifest,
+    granting: &dyn Granting,
+    skip: Option<&Skip>,
+    shipped: bool,
+) -> ExtRow {
+    let cut = orrery_ext_api::testing::missing(manifest, &granting.granted(manifest, shipped));
+    let state = if skip.is_some() {
+        "skipped"
+    } else if !cut.is_empty() {
+        "degraded"
+    } else {
+        "stopped"
+    };
+    let reason = match skip {
+        Some(skip) => Some(skip.why.clone()),
+        None if !cut.is_empty() => Some(format!("the rules in force cut {}", cut.join(", "))),
+        None => None,
+    };
+    ExtRow {
+        id: manifest.name.to_string(),
+        runtime: manifest.runtime.to_string(),
+        state: state.to_owned(),
+        reason,
+        ..ExtRow::default()
     }
-
-    Exit::Ok.exit()
 }
 
 /// `orrery ext show <name>`: the live registry, as a session built now sees
@@ -165,19 +235,49 @@ fn show(cli: &Cli, name: &str) -> ! {
     // loaded, so no session registers it.
     let packages = installed(cli);
     let mut elements = orrery_ext_api::elements::ElementRegistry::default();
-    for found in &packages {
+    for found in packages.iter().filter(|f| !f.shadowed) {
         if let Err(why) = elements.add(&found.manifest) {
             style::Report::warning(why).eprint();
         }
     }
-    let declared = packages
+    let package = packages
         .iter()
-        .find(|f| f.manifest.name.as_str() == name)
-        .map(|f| declared_rows(&f.manifest, &elements));
-    let session = crate::cmd::open_session(cli);
-    let harness = session.harness();
-    let tools: Vec<String> = harness
-        .registry()
+        .find(|f| !f.shadowed && f.manifest.name.as_str() == name);
+    let hidden = packages
+        .iter()
+        .find(|f| f.shadowed && f.manifest.name.as_str() == name);
+    // Turned off: nothing is started to ask it, so say so and say how to undo it.
+    if let Some(off) = package.and_then(|f| f.off.as_ref()) {
+        println!(
+            "{}  {} layer",
+            style::strong(name),
+            package.map_or("", |f| f.layer.as_str())
+        );
+        println!("{}", style::quiet(off));
+        style::Report::warning(format!("`{name}` is not loaded"))
+            .step("turn it back on", format!("orrery install {name}"))
+            .eprint();
+        Exit::Ok.exit();
+    }
+    let declared = package.map(|f| declared_rows(&f.manifest, &elements));
+    // A process extension is lazy (decision 0066): no session starts it, so it
+    // is loaded alone — from the offers cache, or started once. Anything else
+    // (compiled in) is what a session registers.
+    let (registry, offers, outcome) = match package
+        .filter(|f| !f.manifest.is_client_only())
+        .and_then(|f| load_alone(cli, f))
+    {
+        Some(alone) => alone,
+        None => {
+            let session = crate::cmd::open_session(cli);
+            let harness = session.harness();
+            let outcome = orrery_proto::ExtId::new(name)
+                .ok()
+                .and_then(|id| harness.ledger().of(&id));
+            (harness.registry(), harness.offers().clone(), outcome)
+        }
+    };
+    let tools: Vec<String> = registry
         .entries()
         .filter(|e| e.r#ref.ext.as_str() == name)
         // Each tool, with its command when it has one (decision 0020).
@@ -186,13 +286,30 @@ fn show(cli: &Cli, name: &str) -> ! {
             None => format!("{}  {}", e.r#ref.name, e.spec.description),
         })
         .collect();
-    let offered = harness.offers().show(name);
+    let offered = offers.show(name);
     if tools.is_empty()
         && declared.as_ref().is_none_or(DeclaredRows::is_empty)
         && offered
             .as_ref()
             .is_none_or(|(a, s, c)| a.is_empty() && s.is_empty() && c.is_empty())
     {
+        // A guest that refused its parameters degrades rather than failing
+        // the session; say why, rather than that it offered nothing.
+        let problems = match outcome {
+            Some(LoadOutcome::Degraded { problems, .. }) => problems,
+            Some(LoadOutcome::Failed { message, .. }) => vec![message],
+            _ => Vec::new(),
+        };
+        if !problems.is_empty() {
+            let mut report = style::Report::failure(format!("`{name}` did not load"));
+            for problem in problems {
+                report = report.note(problem);
+            }
+            report
+                .step("see what is loaded", "orrery ext list")
+                .eprint();
+            Exit::TaskFailed.exit();
+        }
         style::Report::warning(format!("`{name}` registered nothing"))
             .step("see what is loaded", "orrery ext list")
             .step(
@@ -202,7 +319,14 @@ fn show(cli: &Cli, name: &str) -> ! {
             .eprint();
         Exit::Ok.exit();
     }
-    println!("{}", style::strong(name));
+    match package {
+        Some(f) => {
+            for line in origin_lines(f, hidden) {
+                println!("{line}");
+            }
+        }
+        None => println!("{}", style::strong(name)),
+    }
     let section = |title: &str, rows: Vec<String>| {
         if !rows.is_empty() {
             println!(
@@ -231,6 +355,20 @@ fn show(cli: &Cli, name: &str) -> ! {
         );
     }
     Exit::Ok.exit()
+}
+
+/// The first lines of `ext show`: where the extension is from, and the copy a
+/// closer layer hides, dim (decision 0069 §2).
+fn origin_lines(found: &Installed, hidden: Option<&Installed>) -> Vec<String> {
+    let mut lines = vec![format!("from      {} · {}", found.layer, found.root.display())];
+    if let Some(h) = hidden {
+        lines.push(style::quiet(&format!(
+            "shadows   {} · {}",
+            h.layer,
+            h.root.display()
+        )));
+    }
+    lines
 }
 
 /// What `ext show` prints for a package's clients, elements and grants.
@@ -291,19 +429,401 @@ fn declared_rows(
     rows
 }
 
-/// The column headers, printed once by the listing.
-///
-/// `ext test` prints none: one extension on its own is not a table, and a
-/// header over a single row is furniture.
-fn header() {
-    println!(
-        "{}  {}  {}  {}  {}",
-        style::strong(&format!("{:<w$}", "EXTENSION", w = NAME_W)),
-        style::strong(&format!("{:<w$}", "VERSION", w = VERSION_W)),
-        style::strong(&format!("{:<w$}", "STATUS", w = STATUS_W)),
-        style::strong(&format!("{:<w$}", "LAYER", w = ORIGIN_W)),
-        style::strong("CONTRIBUTES")
+/// The node's answer to `extensions/status` (decision 0066 §9): every
+/// extension it knows, and the kernel's own process. Absent when no node runs
+/// or none answers, and the listings then show what is installed.
+#[derive(Deserialize)]
+struct Live {
+    #[serde(default)]
+    extensions: Vec<ExtRow>,
+    kernel: Option<ProcRow>,
+}
+
+/// One extension as `ext list` shows it. A live cell is `None` when no node
+/// answered: a listing never invents a number.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct ExtRow {
+    id: String,
+    runtime: String,
+    state: String,
+    pid: Option<u32>,
+    memory_bytes: Option<u64>,
+    cpu_percent: Option<f32>,
+    uptime_secs: Option<u64>,
+    restarts: Option<u32>,
+    /// Why it is skipped, degraded or disabled, said under the table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+    /// Where it comes from: `built-in`, `shipped`, `user` or `workspace`. A live
+    /// row takes it from the listing's copy in use, since the node does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    from: Option<String>,
+    /// A copy a closer layer hides (decision 0069 §2): listed under the one in use.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    shadowed: bool,
+}
+
+/// One OS process: the kernel's, or the one an extension runs in.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct ProcRow {
+    pid: u32,
+    runtime: String,
+    memory_bytes: Option<u64>,
+    cpu_percent: Option<f32>,
+    uptime_secs: Option<u64>,
+    #[serde(default)]
+    extensions: Vec<String>,
+}
+
+/// Where a live number is not known, and how to get it.
+const HINT: &str =
+    "live numbers come from `/extensions` in a session, or from a running node (`orrery node up`)";
+/// What a cell shows when it has no value.
+const NONE: &str = "—";
+/// The longest extension id a narrow table shows; the rest is cut with `…`.
+const ID_W: usize = 16;
+/// The `ext list` columns, the same table `/extensions` draws (decision 0066
+/// §9, decision 0069 §2). Which ones a width keeps is [`list_columns`].
+const LIST_HEAD: [&str; 9] = [
+    "ID", "FROM", "RUNTIME", "STATE", "PID", "MEM", "CPU", "UP", "RESTARTS",
+];
+const LIST_ALL: [usize; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+/// 60 to 89 columns: CPU and UP go.
+const LIST_MID: [usize; 7] = [0, 1, 2, 3, 4, 5, 8];
+/// Under 60 columns: ID, STATE and MEM.
+const LIST_NARROW: [usize; 3] = [0, 3, 5];
+/// The `ext ps` columns, and the ones a terminal under 60 columns keeps.
+const PS_HEAD: [&str; 6] = ["PID", "RUNTIME", "MEM", "CPU", "UP", "EXTENSIONS"];
+const PS_ALL: [usize; 6] = [0, 1, 2, 3, 4, 5];
+const PS_NARROW: [usize; 2] = [0, 2];
+
+/// The `ext list` columns a terminal of `width` keeps.
+fn list_columns(width: usize) -> &'static [usize] {
+    match width {
+        90.. => &LIST_ALL,
+        60..90 => &LIST_MID,
+        _ => &LIST_NARROW,
+    }
+}
+
+/// Prints a frame, and under `--watch` one every second. At a terminal the
+/// frame is redrawn in place, with no scroll. Under `--json` each tick is one
+/// line. A pipe gets one text frame, so `--watch` in a script does not hang.
+fn ticks(
+    cli: &Cli,
+    watch: bool,
+    frame: impl Fn(Option<&Live>, usize) -> (String, serde_json::Value),
+) -> ! {
+    use std::io::{IsTerminal as _, Write as _};
+    let looping = watch && (cli.json || std::io::stdout().is_terminal());
+    loop {
+        let live = live();
+        let (text, json) = frame(live.as_ref(), width());
+        let mut out = std::io::stdout().lock();
+        if cli.json {
+            let _ = writeln!(out, "{json}");
+        } else if looping {
+            // Home the cursor, rewrite each line over what it held, then clear what is left.
+            let _ = write!(out, "\x1b[H");
+            for line in text.lines() {
+                let _ = writeln!(out, "{line}\x1b[K");
+            }
+            let _ = write!(out, "\x1b[J");
+        } else {
+            let _ = write!(out, "{text}");
+        }
+        let _ = out.flush();
+        drop(out);
+        if !looping {
+            Exit::Ok.exit();
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+}
+
+/// The terminal's columns: `COLUMNS` when the shell exports it, else 80.
+fn width() -> usize {
+    std::env::var("COLUMNS")
+        .ok()
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(80)
+}
+
+/// What the node says about its processes, when one runs on this machine and
+/// answers.
+fn live() -> Option<Live> {
+    let file = node::running(&node::node_dir())?;
+    let body = post_status(&file.http, &serde_json::json!({ "t": "extensions/status" })).ok()?;
+    serde_json::from_str(&body).ok()
+}
+
+/// `POST /control` over a plain socket with short timeouts, as `orrery node
+/// status` posts it: the node is local, and a status that hangs is worse than
+/// one that says it could not ask.
+fn post_status(base: &str, body: &serde_json::Value) -> std::io::Result<String> {
+    use std::io::{Read as _, Write as _};
+    let host = base
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap_or_default()
+        .to_owned();
+    let addr: std::net::SocketAddr = host
+        .parse()
+        .map_err(|_| std::io::Error::other(format!("`{base}` is not an address")))?;
+    let mut socket = std::net::TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;
+    socket.set_read_timeout(Some(Duration::from_secs(5)))?;
+    let body = body.to_string();
+    write!(
+        socket,
+        "POST /control HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+    )?;
+    let mut answer = String::new();
+    socket.read_to_string(&mut answer)?;
+    Ok(answer
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body.to_owned())
+        .unwrap_or_default())
+}
+
+/// The processes a node reports: the kernel first, then one row per extension
+/// process. An extension that shares a pid joins the row already there.
+fn processes(live: &Live) -> Vec<ProcRow> {
+    let mut procs: Vec<ProcRow> = live.kernel.iter().cloned().collect();
+    for ext in &live.extensions {
+        let Some(pid) = ext.pid else { continue };
+        if let Some(p) = procs.iter_mut().find(|p| p.pid == pid) {
+            p.extensions.push(ext.id.clone());
+        } else {
+            procs.push(ProcRow {
+                pid,
+                runtime: ext.runtime.clone(),
+                memory_bytes: ext.memory_bytes,
+                cpu_percent: ext.cpu_percent,
+                uptime_secs: ext.uptime_secs,
+                extensions: vec![ext.id.clone()],
+            });
+        }
+    }
+    procs
+}
+
+/// The `ext list` frame: the table, a line for each row that failed, the
+/// totals, and the hint when no live numbers came.
+fn list_frame(known: &[ExtRow], live: Option<&Live>, width: usize) -> (String, serde_json::Value) {
+    // The copy in use per id: a live row, or the listing's own. The node does not
+    // say where a row is from, so a live row takes its layer from the listing.
+    let in_use: Vec<&ExtRow> = known.iter().filter(|k| !k.shadowed).collect();
+    let from = |id: &str| in_use.iter().find(|k| k.id == id).and_then(|k| k.from.clone());
+    let rows: Vec<ExtRow> = match live {
+        Some(l) => l
+            .extensions
+            .iter()
+            .map(|e| ExtRow { from: from(&e.id), ..e.clone() })
+            .chain(
+                in_use
+                    .iter()
+                    .filter(|k| !l.extensions.iter().any(|e| e.id == k.id))
+                    .map(|k| (*k).clone()),
+            )
+            .collect(),
+        None => in_use.iter().map(|k| (*k).clone()).collect(),
+    };
+    // Each hidden copy sits directly under the row in use for its id.
+    let hidden: Vec<ExtRow> = known.iter().filter(|k| k.shadowed).cloned().collect();
+    let mut shown: Vec<ExtRow> = Vec::new();
+    for r in &rows {
+        shown.push(r.clone());
+        shown.extend(hidden.iter().filter(|h| h.id == r.id).cloned());
+    }
+    shown.extend(hidden.iter().filter(|h| !rows.iter().any(|r| r.id == h.id)).cloned());
+    let procs = live.map(processes).unwrap_or_default();
+    let running = live.map(|_| {
+        rows.iter()
+            .filter(|r| r.state == "running" || r.state == "linked")
+            .count()
+    });
+    let memory = live.map(|_| procs.iter().filter_map(|p| p.memory_bytes).sum::<u64>());
+    let cells: Vec<Vec<String>> = shown.iter().map(ext_cells).collect();
+    let quiet: Vec<usize> = (0..shown.len()).filter(|&i| shown[i].shadowed).collect();
+    let keep = list_columns(width);
+    let mut text = vec![table(&LIST_HEAD, &cells, keep, &quiet, width)];
+    for r in shown
+        .iter()
+        .filter(|r| r.state == "crashed" || r.state == "broken")
+    {
+        text.push(format!(
+            "{} is {}: `orrery ext show {}`",
+            r.id, r.state, r.id
+        ));
+    }
+    for r in &shown {
+        if let Some(why) = &r.reason {
+            text.push(format!("{} is {}: {why}", r.id, r.state));
+        }
+    }
+    // Ids in use, then the copies hidden behind them (`· N shadowed` only when some).
+    let noun = if rows.len() == 1 { "extension" } else { "extensions" };
+    let hiding = if hidden.is_empty() {
+        String::new()
+    } else {
+        format!(" · {} shadowed", hidden.len())
+    };
+    text.push(format!(
+        "{} {noun}{hiding} · {} running · {}",
+        rows.len(),
+        dash(running),
+        mem(memory)
+    ));
+    if live.is_none() {
+        text.push(HINT.to_owned());
+    }
+    let json = serde_json::json!({
+        "live": live.is_some(),
+        "extensions": shown,
+        "totals": {
+            "installed": rows.len(),
+            "running": running,
+            "memory_bytes": memory,
+        },
+    });
+    (text.join("\n"), json)
+}
+
+/// The `ext ps` frame: one row per process, or the hint when none is live.
+fn ps_frame(live: Option<&Live>, width: usize) -> (String, serde_json::Value) {
+    let procs = live.map(processes).unwrap_or_default();
+    let text = match live {
+        Some(_) => {
+            let cells: Vec<Vec<String>> = procs.iter().map(proc_cells).collect();
+            let keep = if width >= 60 { &PS_ALL[..] } else { &PS_NARROW[..] };
+            table(&PS_HEAD, &cells, keep, &[], width)
+        }
+        None => HINT.to_owned(),
+    };
+    (
+        text,
+        serde_json::json!({ "live": live.is_some(), "processes": procs }),
+    )
+}
+
+fn ext_cells(r: &ExtRow) -> Vec<String> {
+    vec![
+        r.id.clone(),
+        r.from.clone().unwrap_or_else(|| NONE.to_owned()),
+        r.runtime.clone(),
+        r.state.clone(),
+        dash(r.pid),
+        mem(r.memory_bytes),
+        cpu(r.cpu_percent),
+        up(r.uptime_secs),
+        dash(r.restarts),
+    ]
+}
+
+fn proc_cells(p: &ProcRow) -> Vec<String> {
+    let hosts = if p.extensions.is_empty() {
+        NONE.to_owned()
+    } else {
+        p.extensions.join(", ")
+    };
+    vec![
+        p.pid.to_string(),
+        p.runtime.clone(),
+        mem(p.memory_bytes),
+        cpu(p.cpu_percent),
+        up(p.uptime_secs),
+        hosts,
+    ]
+}
+
+/// A plain table: each column as wide as its widest cell, two spaces apart.
+/// Only the `keep` columns, by index, show; the rows at `dim` are drawn quiet
+/// (a copy a closer layer hides).
+fn table(head: &[&str], rows: &[Vec<String>], keep: &[usize], dim: &[usize], width: usize) -> String {
+    let mut lines: Vec<Vec<String>> = vec![keep.iter().map(|&c| head[c].to_owned()).collect()];
+    // An id is what a person copies into `ext show`: whole wherever the full
+    // table fits, cut only when the narrow one would not.
+    let cell = |c: usize, s: &String| {
+        if width < 60 && c == 0 {
+            clip(s, ID_W)
+        } else {
+            s.clone()
+        }
+    };
+    lines.extend(
+        rows.iter()
+            .map(|r| keep.iter().map(|&c| cell(c, &r[c])).collect()),
     );
+    let widths: Vec<usize> = (0..keep.len())
+        .map(|i| {
+            lines
+                .iter()
+                .map(|l| l[i].chars().count())
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    lines
+        .iter()
+        .enumerate()
+        .map(|(n, cells)| {
+            let line = cells
+                .iter()
+                .zip(&widths)
+                .map(|(c, &w)| format!("{c:<w$}"))
+                .collect::<Vec<_>>()
+                .join("  ");
+            let line = line.trim_end().to_owned();
+            if n == 0 {
+                style::strong(&line)
+            } else if dim.contains(&(n - 1)) {
+                style::quiet(&line)
+            } else {
+                line
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `text`, cut to `max` characters with an ellipsis when it is longer.
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        text.to_owned()
+    } else {
+        text.chars().take(max - 1).chain(['…']).collect()
+    }
+}
+
+fn dash<T: ToString>(value: Option<T>) -> String {
+    value.map_or_else(|| NONE.to_owned(), |v| v.to_string())
+}
+
+fn mem(bytes: Option<u64>) -> String {
+    bytes.map_or_else(
+        || NONE.to_owned(),
+        |b| format!("{:.1} MB", b as f64 / 1_048_576.0),
+    )
+}
+
+fn cpu(percent: Option<f32>) -> String {
+    percent.map_or_else(|| NONE.to_owned(), |p| format!("{p:.1}%"))
+}
+
+/// How long a process has been up, in the largest two units: `45s`, `2m05s`,
+/// `1h02m`, `1d1h`.
+fn up(secs: Option<u64>) -> String {
+    let Some(s) = secs else {
+        return NONE.to_owned();
+    };
+    match s {
+        0..60 => format!("{s}s"),
+        60..3600 => format!("{}m{:02}s", s / 60, s % 60),
+        3600..86_400 => format!("{}h{:02}m", s / 3600, s % 3600 / 60),
+        _ => format!("{}d{}h", s / 86_400, s % 86_400 / 3600),
+    }
 }
 
 /// Run an extension's manifest through the same load a session would.
@@ -423,6 +943,58 @@ fn activate(manifest: &ExtensionManifest, root: &Path) -> Option<LoadOutcome> {
     Some(runtime.block_on(host.load(Arc::new(manifest.clone()), grant)))
 }
 
+/// Load one installed extension on its own, the way a session would — with
+/// its `[extensions.<id>]` parameters and the offers cache — but with the mock
+/// broker and no session, so nothing else (a provider, a store) has to work.
+/// `None` when this build has no host for its runtime.
+type Alone = (
+    Arc<orrery_tools::Registry>,
+    Arc<orrery_ext_api::offer::ExtRegistry>,
+    Option<LoadOutcome>,
+);
+fn load_alone(cli: &Cli, found: &Installed) -> Option<Alone> {
+    let manifest = &found.manifest;
+    let offers = orrery_ext_api::offer::ExtRegistry::new();
+    // The personas discovery found, as a session hands them (decision 0013).
+    let resolved = layers::resolve(cli);
+    let params = orrery_harness::with_agent_files(
+        orrery_harness::extension_params(&resolved.values),
+        &resolved.manifest,
+        &resolved.root,
+    );
+    for (ext, params) in params {
+        offers.set_config(&ext, params);
+    }
+    let broker: Arc<dyn orrery_ext_api::BrokerFacade> = Arc::new(
+        orrery_ext_api::testing::MockBroker::new(manifest.capabilities()),
+    );
+    let host = orrery_harness::features::host_for(
+        &manifest.runtime,
+        &manifest.name,
+        &found.root,
+        broker,
+        Some(offers.clone()),
+    )?;
+    let grant = Grant {
+        capabilities: manifest.capabilities(),
+        consent: Consent::Always,
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap_or_else(|e| {
+            fail(
+                Exit::Kernel,
+                format!("no runtime to start the guest in: {e}"),
+            )
+        });
+    let table = orrery_host::ExtensionTable::new();
+    let outcome = runtime.block_on(table.load(host, Arc::new(manifest.clone()), found.at, grant));
+    let mut registry = orrery_tools::Registry::new();
+    table.register_into(&mut registry, &manifest.name);
+    Some((Arc::new(registry), offers, Some(outcome)))
+}
+
 /// One line for an outcome that is not a load.
 fn describe(outcome: &LoadOutcome) -> String {
     match outcome {
@@ -470,7 +1042,7 @@ fn resolve(cli: &Cli, target: Option<&Path>) -> (ExtensionManifest, Option<Origi
     }
     if let Some(found) = installed(cli)
         .into_iter()
-        .find(|found| found.manifest.name.as_str() == name)
+        .find(|found| !found.shadowed && found.manifest.name.as_str() == name)
     {
         let origin = std::fs::read_to_string(&found.file).ok().map(|src| Origin {
             root: found.root.clone(),
@@ -552,13 +1124,7 @@ fn from_dir(dir: &Path) -> (ExtensionManifest, Option<Origin>) {
 
 /// The first-party bundles this build compiled in.
 fn compiled_in() -> Vec<ExtensionManifest> {
-    let mut native = orrery_host::NativeRegistry::new();
-    orrery_harness::features::register_native(&mut native);
-    orrery_host::NativeHost::new(native)
-        .manifests()
-        .into_iter()
-        .map(|m| (*m).clone())
-        .collect()
+    orrery_harness::features::linked_manifests()
 }
 
 /// Every extension the layers in force have installed, with the layer that
@@ -571,7 +1137,27 @@ fn compiled_in() -> Vec<ExtensionManifest> {
 fn installed(cli: &Cli) -> Vec<Installed> {
     let resolved = layers::resolve(cli);
     let mut out = Vec::new();
-    for found in &resolved.manifest.extensions {
+    let enabled = resolved.manifest.extensions.iter().map(|f| (f, None, false));
+    // Copies a closer layer hides: listed under the one in use, never loaded.
+    let hidden = resolved.manifest.shadowed.iter().map(|f| (f, None, true));
+    let disabled = resolved.manifest.disabled.iter().map(|f| {
+        // Where the `enabled = false` that turns it off is written: the layer
+        // that wins for the key, so `orrery install` can write it back.
+        let key = format!("extensions.{}.enabled", f.name);
+        let file = resolved.values.winner(&key).map_or_else(
+            || "config.toml".to_owned(),
+            |s| s.origin.file.display().to_string(),
+        );
+        (
+            f,
+            Some(format!(
+                "turned off by `[extensions.{}] enabled = false` in {file}",
+                f.name
+            )),
+            false,
+        )
+    });
+    for (found, off, shadowed) in enabled.chain(disabled).chain(hidden) {
         let layer = format!("{:?}", found.layer).to_lowercase();
         let file = if found.source.is_dir() {
             found.source.join("orrery.toml")
@@ -599,9 +1185,12 @@ fn installed(cli: &Cli) -> Vec<Installed> {
         match ExtensionManifest::from_toml_str(&src, file.display().to_string()) {
             Ok(manifest) => out.push(Installed {
                 manifest,
-                layer,
                 file,
                 root,
+                layer,
+                at: found.layer,
+                off,
+                shadowed,
             }),
             Err(e) => style::Report::warning(format!("`{}` did not parse", found.name))
                 .note(e.to_string().lines().next().unwrap_or_default().to_owned())
@@ -615,15 +1204,21 @@ fn installed(cli: &Cli) -> Vec<Installed> {
     out
 }
 
-/// One installed extension: its manifest, the layer that contributed it, and
-/// the file it was read from.
+/// One installed extension: its manifest and the file it was read from.
 struct Installed {
     manifest: ExtensionManifest,
-    layer: String,
     file: PathBuf,
     /// The directory its files live in — what a host would be pointed at, and
     /// what the load gate looks beside for an install receipt.
     root: PathBuf,
+    /// The layer that contributed it: `shipped`, `user`, `workspace`, ...
+    layer: String,
+    /// The same layer, as a load is told it.
+    at: orrery_proto::Layer,
+    /// Why it is off, when `[extensions.<id>] enabled = false` turns it off.
+    off: Option<String>,
+    /// A copy a closer layer hides: listed, never the one `ext show` or `ext test` uses.
+    shadowed: bool,
 }
 
 /// `<dir>/orrery.toml`, or `<dir>` itself when it already names the file.
@@ -659,15 +1254,16 @@ enum Checked {
 /// asks; `ext test` asks the **manifest**, because an author testing their own
 /// extension is not asking about somebody else's deny list.
 trait Granting {
-    /// What this extension gets.
-    fn granted(&self, manifest: &ExtensionManifest) -> Vec<Capability>;
+    /// What this extension gets; a `shipped` one is granted what it declared
+    /// unless a rule says otherwise (plan 39 T4.4).
+    fn granted(&self, manifest: &ExtensionManifest, shipped: bool) -> Vec<Capability>;
 }
 
 /// The manifest's own ask, granted in full. `ext test`.
 struct SelfGranted;
 
 impl Granting for SelfGranted {
-    fn granted(&self, manifest: &ExtensionManifest) -> Vec<Capability> {
+    fn granted(&self, manifest: &ExtensionManifest, _: bool) -> Vec<Capability> {
         manifest.capabilities()
     }
 }
@@ -683,8 +1279,13 @@ struct Policed {
 }
 
 impl Granting for Policed {
-    fn granted(&self, manifest: &ExtensionManifest) -> Vec<Capability> {
-        orrery_broker::grant_for(
+    fn granted(&self, manifest: &ExtensionManifest, shipped: bool) -> Vec<Capability> {
+        let grant = if shipped {
+            orrery_broker::grant_for_shipped
+        } else {
+            orrery_broker::grant_for
+        };
+        grant(
             &self.engine,
             &manifest.name,
             &manifest.capabilities(),
@@ -723,7 +1324,7 @@ fn report(
     checked: &Checked,
     granting: &dyn Granting,
 ) {
-    let grants = granting.granted(manifest);
+    let grants = granting.granted(manifest, false);
     let problems = orrery_ext_api::testing::missing(manifest, &grants);
     // A package of clients alone contributes no tools: it says what it draws
     // with, and it is not a guest a listing could "start" (plan 36 task 6).
@@ -929,4 +1530,272 @@ fn reports(found: &[orrery_config::Discovered]) -> Vec<orrery_relay::cloud::Exte
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MB: u64 = 1_048_576;
+
+    /// A long id is whole in the full table and cut only in the narrow one.
+    #[test]
+    fn a_long_id_is_whole_unless_the_table_is_narrow() {
+        let rows = vec![
+            LIST_HEAD
+                .iter()
+                .enumerate()
+                .map(|(i, _)| {
+                    if i == 0 {
+                        "example-workspace-census".to_owned()
+                    } else {
+                        NONE.to_owned()
+                    }
+                })
+                .collect::<Vec<_>>(),
+        ];
+        assert!(table(&LIST_HEAD, &rows, &LIST_ALL, &[], 100).contains("example-workspace-census"));
+        let narrow = table(&LIST_HEAD, &rows, &LIST_NARROW, &[], 40);
+        assert!(narrow.contains("example-workspa…"), "{narrow}");
+    }
+
+    fn ext(id: &str, state: &str, pid: Option<u32>, mb: Option<u64>) -> ExtRow {
+        ExtRow {
+            id: id.to_owned(),
+            runtime: "node".to_owned(),
+            state: state.to_owned(),
+            pid,
+            memory_bytes: mb.map(|m| m * MB),
+            cpu_percent: pid.map(|_| 0.5),
+            uptime_secs: pid.map(|_| 3725),
+            restarts: Some(0),
+            ..ExtRow::default()
+        }
+    }
+
+    /// One running extension, one crashed one, and the kernel.
+    fn live() -> Live {
+        Live {
+            kernel: Some(ProcRow {
+                pid: 100,
+                runtime: "kernel".to_owned(),
+                memory_bytes: Some(40 * MB),
+                cpu_percent: Some(1.0),
+                uptime_secs: Some(90_000),
+                extensions: Vec::new(),
+            }),
+            extensions: vec![
+                ext("git", "running", Some(201), Some(12)),
+                ext("lsp", "crashed", None, None),
+            ],
+        }
+    }
+
+    fn known() -> Vec<ExtRow> {
+        vec![
+            ext("git", "stopped", None, None),
+            ext("lsp", "skipped", None, None),
+        ]
+    }
+
+    #[test]
+    fn at_80_columns_every_column_fits() {
+        let (text, _) = list_frame(&known(), Some(&live()), 80);
+        for line in text.lines() {
+            assert!(line.chars().count() <= 80, "too wide: {line}");
+        }
+        let head = text.lines().next().expect("a header");
+        for &c in list_columns(80) {
+            assert!(head.contains(LIST_HEAD[c]), "`{}` missing: {head}", LIST_HEAD[c]);
+        }
+        assert!(!head.contains("CPU") && !head.contains("UP "), "{head}");
+        assert!(head.contains("FROM") && head.contains("RESTARTS"), "{head}");
+    }
+
+    #[test]
+    fn at_40_columns_only_id_state_and_mem() {
+        let (text, _) = list_frame(&known(), Some(&live()), 40);
+        let head = text.lines().next().expect("a header");
+        assert!(head.contains("ID") && head.contains("STATE") && head.contains("MEM"));
+        assert!(
+            !head.contains("RUNTIME") && !head.contains("RESTARTS") && !head.contains("FROM"),
+            "{head}"
+        );
+        for line in text.lines() {
+            assert!(line.chars().count() <= 40, "too wide: {line}");
+        }
+    }
+
+    #[test]
+    fn states_are_words_and_a_failed_row_names_its_fix() {
+        let (text, _) = list_frame(&known(), Some(&live()), 80);
+        assert!(
+            text.contains("running") && text.contains("crashed"),
+            "{text}"
+        );
+        assert!(
+            text.contains("lsp is crashed: `orrery ext show lsp`"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn totals_count_running_and_sum_every_process() {
+        let (text, _) = list_frame(&known(), Some(&live()), 80);
+        // The kernel's 40 MB and the extension's 12 MB.
+        assert!(text.contains("2 extensions · 1 running · 52.0 MB"), "{text}");
+    }
+
+    #[test]
+    fn an_installed_extension_the_node_never_met_keeps_its_static_row() {
+        let mut known = known();
+        known.push(ext("theme", "stopped", None, None));
+        let (_, json) = list_frame(&known, Some(&live()), 80);
+        let ids: Vec<&str> = json["extensions"]
+            .as_array()
+            .expect("rows")
+            .iter()
+            .map(|r| r["id"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            ids,
+            ["git", "lsp", "theme"],
+            "live rows first, then the rest"
+        );
+        assert_eq!(json["extensions"][0]["state"], "running");
+    }
+
+    #[test]
+    fn the_harness_answer_parses_as_live() {
+        let answer = orrery_harness::status::aggregate([vec![orrery_host::ExtStatus {
+            pid: Some(std::process::id()),
+            ..orrery_host::ExtStatus::new("builtin".parse().unwrap(), "native", "linked")
+        }]]);
+        let live: Live = serde_json::from_value(serde_json::to_value(&answer).unwrap())
+            .expect("the node's answer is what the listing reads");
+        assert_eq!(live.extensions[0].state, "linked");
+        assert_eq!(
+            live.kernel.as_ref().expect("the kernel row").runtime,
+            "kernel"
+        );
+        // A linked extension shares the kernel's process row.
+        assert_eq!(processes(&live).len(), 1);
+    }
+
+    #[test]
+    fn a_static_listing_says_dash_and_names_the_hint() {
+        let (text, json) = list_frame(&known(), None, 80);
+        assert!(text.contains("2 extensions · — running · —"), "{text}");
+        assert!(text.contains(HINT), "{text}");
+        assert_eq!(json["live"], false);
+        assert!(json["totals"]["running"].is_null());
+    }
+
+    /// A copy a closer layer hides sits directly under the row in use, quiet,
+    /// with its own layer, and the totals count it apart from the ids in use.
+    #[test]
+    fn a_shadowed_copy_sits_under_its_row_and_totals_count_it_apart() {
+        let in_use = ExtRow { from: Some("workspace".into()), ..ext("git", "stopped", None, None) };
+        let hidden = ExtRow {
+            from: Some("user".into()),
+            shadowed: true,
+            state: "shadowed".into(),
+            ..ext("git", "stopped", None, None)
+        };
+        let other = ExtRow { from: Some("user".into()), ..ext("mail", "stopped", None, None) };
+        let (text, json) = list_frame(&[in_use, hidden, other], None, 80);
+        let rows = json["extensions"].as_array().expect("rows");
+        assert_eq!(rows[0]["from"], "workspace", "{json}");
+        assert_eq!(rows[1]["state"], "shadowed", "{json}");
+        assert_eq!(rows[1]["shadowed"], true, "{json}");
+        assert!(rows[0].get("shadowed").is_none(), "only a copy says so: {json}");
+        assert_eq!(rows[2]["id"], "mail", "{json}");
+        assert!(text.contains("2 extensions · 1 shadowed · — running · —"), "{text}");
+        let copy = text.lines().find(|l| l.contains("shadowed") && l.contains("user")).expect("the copy row");
+        assert!(copy.contains("git") && !copy.contains("RESTARTS"), "{copy}");
+    }
+
+    /// `ext show` says where the extension is from, and the copy it hides, dim.
+    #[test]
+    fn show_says_from_and_what_it_shadows() {
+        let src = "api = \"orrery-ext/1\"
+runtime = \"node\"
+
+[extension]
+id = \"git\"
+version = \"1.0.0\"
+
+[provides]
+tools = [\"graph\"]
+
+[requires]
+read = [\"./**\"]
+";
+        let copy = |layer: &str, root: &str, at: orrery_proto::Layer, shadowed: bool| Installed {
+            manifest: ExtensionManifest::from_toml_str(src, "orrery.toml".to_owned()).expect("a manifest"),
+            file: PathBuf::from("orrery.toml"),
+            root: PathBuf::from(root),
+            layer: layer.to_owned(),
+            at,
+            off: None,
+            shadowed,
+        };
+        let user = copy("user", "/home/u/.orrery/extensions/git", orrery_proto::Layer::User, false);
+        let shipped = copy("shipped", "/opt/orrery/extensions/git", orrery_proto::Layer::Shipped, true);
+        let lines = origin_lines(&user, Some(&shipped));
+        assert_eq!(lines[0], "from      user · /home/u/.orrery/extensions/git");
+        assert!(lines[1].contains("shadows   shipped · /opt/orrery/extensions/git"), "{lines:?}");
+        assert_eq!(origin_lines(&user, None).len(), 1);
+    }
+
+    #[test]
+    fn list_json_adds_fields_and_stays_one_line() {
+        let (_, json) = list_frame(&known(), Some(&live()), 80);
+        assert_eq!(json["live"], true);
+        assert_eq!(json["totals"]["installed"], 2);
+        assert_eq!(json["totals"]["running"], 1);
+        assert_eq!(json["totals"]["memory_bytes"], 52 * MB);
+        let row = &json["extensions"][0];
+        for key in [
+            "id",
+            "runtime",
+            "state",
+            "pid",
+            "memory_bytes",
+            "cpu_percent",
+            "uptime_secs",
+            "restarts",
+        ] {
+            assert!(row.get(key).is_some(), "`{key}` missing: {row}");
+        }
+        assert!(!json.to_string().contains('\n'));
+    }
+
+    #[test]
+    fn ps_puts_the_kernel_first_and_groups_by_pid() {
+        let (text, json) = ps_frame(Some(&live()), 80);
+        let lines: Vec<&str> = text.lines().collect();
+        assert!(lines[1].starts_with("100"), "kernel first: {text}");
+        assert!(lines[2].contains("git"), "{text}");
+        assert_eq!(json["processes"][0]["pid"], 100);
+        assert_eq!(json["processes"][1]["extensions"][0], "git");
+        assert_eq!(json["processes"].as_array().map(Vec::len), Some(2));
+    }
+
+    #[test]
+    fn ps_without_a_node_says_so() {
+        let (text, json) = ps_frame(None, 80);
+        assert_eq!(text, HINT);
+        assert_eq!(json["live"], false);
+        assert_eq!(json["processes"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn uptime_reads_as_a_compact_word() {
+        assert_eq!(up(Some(45)), "45s");
+        assert_eq!(up(Some(125)), "2m05s");
+        assert_eq!(up(Some(3725)), "1h02m");
+        assert_eq!(up(Some(90_000)), "1d1h");
+        assert_eq!(up(None), NONE);
+    }
 }

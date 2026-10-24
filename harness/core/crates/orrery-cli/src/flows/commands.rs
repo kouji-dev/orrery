@@ -75,6 +75,7 @@ impl CommandRegistry {
         registry.register(Arc::new(Profile));
         registry.register(Arc::new(Shell));
         registry.register(Arc::new(Handoff));
+        registry.register(Arc::new(Extensions));
         registry.register(Arc::new(Help));
         registry.register(Arc::new(Quit));
         registry
@@ -246,6 +247,23 @@ impl Command for Profile {
     }
 }
 
+struct Extensions;
+#[async_trait]
+impl Command for Extensions {
+    fn name(&self) -> &'static str {
+        "/extensions"
+    }
+    fn summary(&self) -> &'static str {
+        "the extensions and their processes, live: state, memory, CPU, restarts"
+    }
+    /// On a screen the host opens the live list instead (`control`). Down a
+    /// pipe, the same table is one command away.
+    async fn run(&self, _flows: &Flows, _arg: Option<&str>) -> Result<String, FlowError> {
+        Ok("`orrery ext list` prints the extensions; `orrery ext ps` the processes.
+".to_owned())
+    }
+}
+
 struct Shell;
 #[async_trait]
 impl Command for Shell {
@@ -322,6 +340,8 @@ mod tests {
     #[test]
     fn a_name_an_alias_and_the_shell_all_find_their_command() {
         let registry = CommandRegistry::builtin();
+        assert_eq!(registry.find("/extensions").map(|c| c.name()), Some("/extensions"));
+        assert_eq!(registry.find("extensions").map(|c| c.name()), Some("/extensions"));
         assert_eq!(registry.find("/model").map(|c| c.name()), Some("/model"));
         assert_eq!(registry.find("models").map(|c| c.name()), Some("/model"));
         assert_eq!(registry.find("shell").map(|c| c.name()), Some("!"));

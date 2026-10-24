@@ -76,6 +76,7 @@ def setup(d, binary, passes):
     os.makedirs(os.path.join(home, ".orrery"))
     os.makedirs(os.path.join(home, "ProgramData"))
     os.makedirs(os.path.join(ws, "docs"))
+    shutil.copytree(os.path.join(os.path.dirname(binary), "extensions"), os.path.join(home, ".orrery", "extensions"))  # ours live in the home's .orrery/extensions (decision 0069)
     with open(os.path.join(home, ".orrery", "config.toml"), "w") as f:
         f.write(RULES)
     env = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"))
@@ -83,7 +84,7 @@ def setup(d, binary, passes):
     os.makedirs(os.path.join(pkg, "dist"))
     shutil.copy2(os.path.join(INK, "orrery.toml"), pkg)
     shutil.copy2(os.path.join(INK, "dist", "index.js"), os.path.join(pkg, "dist"))
-    for source in (["ratatui"], [pkg]):
+    for source in ([pkg],):
         done = subprocess.run([exe, "install", *source], env=env, capture_output=True, text=True, check=False)
         if done.returncode != 0:
             print("install", source[0], "->", (done.stderr or done.stdout).strip()[:300])
@@ -133,7 +134,9 @@ def scenario(ui, cols, mono, out, binary, key, turns, steps, timeout=15):
         return ok
 
     try:
-        tui.pump(5)
+        # Wait for the prompt, not a fixed time: a freshly copied binary and its
+        # extensions are scanned by the antivirus on their first start.
+        tui.wait_for("Ask anything", 60)
         tui.dump("opened")
         steps(tui, check, ws, timeout)
     finally:

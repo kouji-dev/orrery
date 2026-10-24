@@ -3,7 +3,8 @@ Inspect and manage extensions
 Usage: orrery ext [OPTIONS] <COMMAND>
 
 Commands:
-  list  List loaded extensions, including degraded and skipped ones with reasons
+  list  Every installed extension: its runtime, state, and live memory, CPU, uptime and restarts when a node runs. `--json` for a script
+  ps    Every process: the kernel's and each extension's, with memory, CPU, uptime and the extensions it hosts. `--json` and `--watch` as `list`
   show  What one extension registered at runtime: tools, actions, state, commands (decision 0010)
   test  Run an extension's tests against the mock broker, with no model and no network
   help  Print this message or the help of the given subcommand(s)

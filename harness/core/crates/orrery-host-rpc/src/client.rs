@@ -119,6 +119,11 @@ impl ClientProcess {
                 .stdin(Stdio::inherit())
                 .stdout(Stdio::inherit())
                 .stderr(Stdio::inherit());
+            // The terminal is this client's display: it must share our console.
+            // `tokio_command` sets CREATE_NO_WINDOW, which starts a child with
+            // no console at all, and a console TUI then never draws.
+            #[cfg(windows)]
+            command.creation_flags(0);
         } else {
             command
                 .stdin(Stdio::piped())

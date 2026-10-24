@@ -7,7 +7,7 @@
 //! person wrote by hand works the same way.
 //!
 //! **Nothing here leaves the machine and no key is real.** The model is the
-//! fixture provider, or (with `--features openai-compat`) a loopback stub that
+//! fixture provider, or a shipped provider (`vllm`) pointed at a loopback stub that
 //! answers `GET /v1/models` and streams one reply.
 
 mod common;
@@ -38,6 +38,10 @@ fn here(dir: &Path) -> Vec<String> {
 /// The binary with extra environment.
 fn orrery_env(home: &Path, argv: &[String], env: &[(&str, &str)]) -> Output {
     let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"));
+    command.env("ORRERY_SHIPPED_DIR", common::shipped());
+    for var in common::PROVIDER_KEYS {
+        command.env_remove(var);
+    }
     command
         .args(argv)
         .env("COLUMNS", "100")
@@ -248,7 +252,7 @@ fn the_auth_verb_is_gone() {
     );
 }
 
-#[cfg(feature = "openai-compat")]
+
 mod live {
     use super::*;
     use std::io::{BufRead, BufReader, Read, Write};
@@ -362,6 +366,7 @@ mod live {
         let dir = workspace();
         let home = home_with("");
         let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+            .env("ORRERY_SHIPPED_DIR", common::shipped())
             .args(here(dir.path()))
             .arg("--json")
             .env("HOME", home.path())

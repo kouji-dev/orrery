@@ -187,13 +187,7 @@ impl ToolCtx {
     /// [`CallError::Failed`] when nobody can answer — a non-interactive run —
     /// or the person cancelled. Never a silent default.
     pub async fn ask_person(&self, question: &str, choices: &[String]) -> Result<String, CallError> {
-        let asker = self.registry.asker.read().clone();
-        let Some(asker) = asker else {
-            return Err(CallError::Failed(
-                "nobody can answer a question here: this is a non-interactive run".to_owned(),
-            ));
-        };
-        asker.ask(question, choices).await.map_err(CallError::Failed)
+        self.registry.ask_person(question, choices).await.map_err(CallError::Failed)
     }
 }
 
@@ -572,6 +566,19 @@ pub trait PolicyHandler: Send + Sync {
         let _ = agent;
         self.deny(subject, tool, input)
     }
+
+    /// As [`PolicyHandler::deny_for`], for a policy that has to ask
+    /// somewhere else: a process extension's hook (decision 0067). What the
+    /// host's gate awaits; by default the synchronous answer.
+    fn deny_async<'a>(
+        &'a self,
+        agent: &'a str,
+        subject: &'a str,
+        tool: &'a str,
+        input: &'a Value,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send + 'a>> {
+        Box::pin(std::future::ready(self.deny_for(agent, subject, tool, input)))
+    }
 }
 
 /// A router's answer (decision 0008 section 3).
@@ -683,6 +690,17 @@ impl AgentsHandle {
     pub fn stop(&self, id: &str) -> Result<(), String> {
         let tree = self.mine(id)?;
         tree.stop(&self.caller(), id)
+    }
+
+    /// Wait for one of its agents to end and take its report —
+    /// `agents/join` for a process extension.
+    ///
+    /// # Errors
+    ///
+    /// As [`AgentsHandle::inspect`], or why it stopped without a report.
+    pub async fn join(&self, id: &str) -> Result<String, String> {
+        let tree = self.mine(id)?;
+        tree.join(id).await
     }
 
     fn caller(&self) -> String {
@@ -834,9 +852,14 @@ struct Ext {
     tools: BTreeMap<String, ToolEntry>,
     drivers: BTreeMap<String, Arc<dyn DriverHandler>>,
     policies: BTreeMap<String, Arc<dyn PolicyHandler>>,
+    /// Policies as data (decision 0066 open question 3): reported over the
+    /// wire, evaluated by whoever holds the registry.
+    allowlists: BTreeMap<String, crate::allowlist::CommandAllowlist>,
     routers: BTreeMap<String, Arc<dyn RouterHandler>>,
     sections: BTreeMap<String, String>,
     agents: Vec<orrery_proto::RoleAgentDef>,
+    /// By event: one view per event per extension.
+    views: BTreeMap<String, crate::view::ViewDecl>,
 }
 
 /// Everything every extension registered, in one place.
@@ -894,6 +917,17 @@ impl ExtRegistry {
     /// Let tools ask the person (the host does, when it has one).
     pub fn set_asker(&self, asker: Arc<dyn PersonAsker>) {
         *self.asker.write() = Some(asker);
+    }
+
+    /// Put a question to the person through the asker, as
+    /// [`ToolCtx::ask_person`] does; a process extension's `person/ask`
+    /// arrives here. `Err` is why nothing came back, in words.
+    pub async fn ask_person(&self, question: &str, choices: &[String]) -> Result<String, String> {
+        let asker = self.asker.read().clone();
+        let Some(asker) = asker else {
+            return Err("nobody can answer a question here: this is a non-interactive run".to_owned());
+        };
+        asker.ask(question, choices).await
     }
 
     /// The run's event bus: core publishes on it, anyone subscribes.
@@ -1101,8 +1135,46 @@ impl ExtRegistry {
         self.exts
             .read()
             .iter()
-            .flat_map(|(e, x)| x.policies.values().map(move |p| (e.clone(), p.clone())))
+            .flat_map(|(e, x)| {
+                let data = x
+                    .allowlists
+                    .values()
+                    .map(|a| Arc::new(a.clone()) as Arc<dyn PolicyHandler>);
+                x.policies.values().cloned().chain(data).map(move |p| (e.clone(), p))
+            })
             .collect()
+    }
+
+    /// One of an extension's policy handlers (not an allowlist), by name:
+    /// what a process extension's `policy/check` runs.
+    #[must_use]
+    pub fn policy_named(&self, ext: &str, name: &str) -> Option<Arc<dyn PolicyHandler>> {
+        self.exts.read().get(ext).and_then(|x| x.policies.get(name).cloned())
+    }
+
+    /// The hooks one extension registered as code: `("policy", name)` for
+    /// each policy handler, `("router", name)` for each router. What a
+    /// process extension reports for the host to call (decision 0067).
+    #[must_use]
+    pub fn hooks(&self, ext: &str) -> Vec<(&'static str, String)> {
+        self.exts.read().get(ext).map_or_else(Vec::new, |x| {
+            x.policies
+                .keys()
+                .map(|n| ("policy", n.clone()))
+                .chain(x.routers.keys().map(|n| ("router", n.clone())))
+                .collect()
+        })
+    }
+
+    /// The command allowlists one extension registered, by name: what a
+    /// process extension reports in its `ext/load` reply.
+    #[must_use]
+    pub fn command_allowlists(&self, ext: &str) -> Vec<(String, crate::allowlist::CommandAllowlist)> {
+        self.exts
+            .read()
+            .get(ext)
+            .map(|x| x.allowlists.iter().map(|(n, a)| (n.clone(), a.clone())).collect())
+            .unwrap_or_default()
     }
 
     /// A router by name: `<name>` or `<ext>.<name>`.
@@ -1139,6 +1211,17 @@ impl ExtRegistry {
                     .iter()
                     .map(move |(n, t)| (e.clone(), n.clone(), t.clone()))
             })
+            .collect()
+    }
+
+    /// Every view extensions contributed, in extension then event order:
+    /// `(ext, view)`.
+    #[must_use]
+    pub fn views(&self) -> Vec<(String, crate::view::ViewDecl)> {
+        self.exts
+            .read()
+            .iter()
+            .flat_map(|(e, x)| x.views.values().map(move |v| (e.clone(), v.clone())))
             .collect()
     }
 
@@ -1428,6 +1511,19 @@ pub struct ExtCtx {
     ext: String,
     params: Value,
     declared: bool,
+}
+
+impl Clone for ExtCtx {
+    /// Another handle on the same extension: keep one to register later,
+    /// after `register` returned (decision 0010 §2).
+    fn clone(&self) -> Self {
+        Self {
+            registry: self.registry.clone(),
+            ext: self.ext.clone(),
+            params: self.params.clone(),
+            declared: self.declared,
+        }
+    }
 }
 
 impl std::fmt::Debug for ExtCtx {
@@ -1744,7 +1840,7 @@ impl ExtCtx {
             name,
             "policy",
             move |e| {
-                if e.policies.contains_key(&key) {
+                if e.policies.contains_key(&key) || e.allowlists.contains_key(&key) {
                     return false;
                 }
                 e.policies.insert(key, handler);
@@ -1752,6 +1848,35 @@ impl ExtCtx {
             },
             |e, n| {
                 e.policies.remove(n);
+            },
+        )
+    }
+
+    /// A command allowlist: a policy as data, which a process extension
+    /// reports and the host evaluates in-process (decision 0066 open
+    /// question 3). It shares names with [`ExtCtx::policy`].
+    ///
+    /// # Errors
+    ///
+    /// When the name is taken.
+    pub fn command_allowlist(
+        &self,
+        name: &str,
+        allowlist: crate::allowlist::CommandAllowlist,
+    ) -> Result<Disposer, RegisterError> {
+        let key = name.to_owned();
+        self.insert(
+            name,
+            "policy",
+            move |e| {
+                if e.policies.contains_key(&key) || e.allowlists.contains_key(&key) {
+                    return false;
+                }
+                e.allowlists.insert(key, allowlist);
+                true
+            },
+            |e, n| {
+                e.allowlists.remove(n);
             },
         )
     }
@@ -1799,6 +1924,32 @@ impl ExtCtx {
             },
             |e, n| {
                 e.sections.remove(n);
+            },
+        )
+    }
+
+    /// A view: one event bound to a renderer the host draws in-process.
+    ///
+    /// # Errors
+    ///
+    /// When the event is bound by this extension already, or nothing draws
+    /// the renderer the view names.
+    pub fn view(&self, decl: crate::view::ViewDecl) -> Result<Disposer, RegisterError> {
+        decl.binding().map_err(RegisterError::BadTool)?;
+        let name = decl.event.to_string();
+        let key = name.clone();
+        self.insert(
+            &name,
+            "view",
+            move |e| {
+                if e.views.contains_key(&key) {
+                    return false;
+                }
+                e.views.insert(key, decl);
+                true
+            },
+            |e, n| {
+                e.views.remove(n);
             },
         )
     }
@@ -2080,12 +2231,17 @@ mod tests {
         assert!(reg.router("house.to-parent").is_ok());
         assert_eq!(reg.router("nope").err().unwrap(), vec!["house.to-parent".to_owned()]);
         assert_eq!(reg.prompt_sections()[0].2, "Answer in one line.");
+        ctx.view(crate::view::ViewDecl::floor("error")).unwrap().keep();
+        assert!(ctx.view(crate::view::ViewDecl::floor("error")).is_err(), "taken");
+        assert!(ctx.view(crate::view::ViewDecl::floor("router.decided")).is_err(), "no floor renderer");
+        assert_eq!(reg.views()[0].1.event.as_str(), "error");
         assert_eq!(reg.agent_definitions()[0].name, "reviewer");
         assert!(ctx.agent(orrery_proto::RoleAgentDef::named("reviewer")).is_err(), "taken");
         p.dispose();
         assert!(reg.policies().is_empty());
         reg.unload("house");
         assert!(reg.prompt_sections().is_empty());
+        assert!(reg.views().is_empty());
     }
 
     #[test]

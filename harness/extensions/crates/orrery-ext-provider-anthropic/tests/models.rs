@@ -65,3 +65,29 @@ fn a_model_without_a_display_name_is_still_listed() {
         [ModelInfo::new("m")]
     );
 }
+
+/// Decision 0070: the listing's `max_input_tokens` is the model's live window.
+#[test]
+fn max_input_tokens_is_the_models_window() {
+    let models = parse_models(
+        r#"{"data":[{"id":"claude-haiku-5-5","max_input_tokens":1000000},{"id":"m","max_input_tokens":0}]}"#,
+    )
+    .expect("parsed");
+    assert_eq!(models[0].context_window, Some(1_000_000));
+    assert_eq!(models[1].context_window, None, "zero is not a window");
+}
+
+/// A model with a 200K and a 1M version (Sonnet 4.5: 1M only behind a beta
+/// this provider never sends) stays at the window its requests get, whatever
+/// the listing says it can reach; a model the sheet does not list keeps the
+/// listing's.
+#[test]
+fn a_listing_never_raises_a_window_above_what_requests_get() {
+    let models = parse_models(
+        r#"{"data":[{"id":"claude-sonnet-4-5","max_input_tokens":1000000},{"id":"claude-sonnet-4-5-20250929","max_input_tokens":1000000},{"id":"claude-next","max_input_tokens":2000000}]}"#,
+    )
+    .expect("parsed");
+    assert_eq!(models[0].context_window, Some(200_000));
+    assert_eq!(models[1].context_window, Some(200_000), "a dated snapshot too");
+    assert_eq!(models[2].context_window, Some(2_000_000));
+}

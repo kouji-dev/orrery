@@ -385,6 +385,34 @@ fn ctrl_c_on_an_empty_input_arms_and_a_second_quits() {
     );
 }
 
+#[test]
+fn a_second_ctrl_c_quits_while_a_run_goes_or_with_text_typed() {
+    let mut s = S::new();
+    s.send(serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "r1" }));
+    assert!(
+        !s.chord(KeyCode::Char('c'), KeyModifiers::CONTROL)
+            .contains(&Outgoing::Exit),
+        "the first stops the run"
+    );
+    assert_eq!(
+        s.chord(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        [Outgoing::Cancel, Outgoing::Exit]
+    );
+
+    let mut s = S::new();
+    s.key(KeyCode::Char('h'));
+    s.key(KeyCode::Char('i'));
+    assert!(
+        !s.chord(KeyCode::Char('c'), KeyModifiers::CONTROL)
+            .contains(&Outgoing::Exit),
+        "the first clears the input"
+    );
+    assert_eq!(
+        s.chord(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        [Outgoing::Exit]
+    );
+}
+
 /// A Bash call the policy stops to ask about.
 fn ask_consent(s: &mut S) {
     s.send(serde_json::json!({ "type": "RUN_STARTED", "threadId": "s", "runId": "r" }));

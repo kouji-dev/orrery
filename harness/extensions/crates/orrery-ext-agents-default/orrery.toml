@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "agents-default"
@@ -12,3 +12,9 @@ agents = ["planner", "executor", "verifier", "compactor", "summariser"]
 # What each one asks for is declared on the agent and intersected with the
 # step's grant, which is a narrowing and never a request for more.
 [requires]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-agents-default"
+channel = "pipe"

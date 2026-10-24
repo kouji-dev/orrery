@@ -91,13 +91,12 @@ async fn it_posts_to_v1_responses_with_a_bearer_key() {
     let seen = t.seen.lock();
     let req = seen.first().expect("one request");
     assert_eq!(req.url, "https://api.openai.com/v1/responses");
-    assert!(
-        req.headers
-            .iter()
-            .any(|(k, v)| k == "authorization" && v == "Bearer sk-test-not-a-key"),
-        "{:?}",
-        req.headers
+    // Named for the transport to sign with; the key itself is not here.
+    assert_eq!(
+        req.cred,
+        Some(orrery_ext_api::CredUse::header("openai", "authorization", Some("Bearer")))
     );
+    assert!(!format!("{req:?}").contains("sk-test-not-a-key"), "{req:?}");
     let body: serde_json::Value = serde_json::from_slice(&req.body).expect("json");
     assert_eq!(body["store"], false);
 }
@@ -312,5 +311,8 @@ fn the_manifest_asks_for_one_host_and_one_grant() {
         MANIFEST.contains(r#"net = ["https://api.openai.com/**"]"#),
         "{MANIFEST}"
     );
-    assert!(MANIFEST.contains(r#"creds = ["openai"]"#), "{MANIFEST}");
+    assert!(
+        MANIFEST.contains(r#"creds = [{ name = "openai", domains = ["api.openai.com"] }]"#),
+        "{MANIFEST}"
+    );
 }

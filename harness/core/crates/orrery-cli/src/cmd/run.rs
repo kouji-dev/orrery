@@ -18,7 +18,7 @@ use orrery_proto::{ContentPart, RunStop, TurnId, UserInput};
 use tokio_util::sync::CancellationToken;
 
 use crate::args::Cli;
-use crate::exit::{Exit, fail, fail_with};
+use crate::exit::{Exit, fail};
 use crate::render::HubFrames;
 use crate::session::{Completed, Session};
 use crate::style::Report;
@@ -32,40 +32,42 @@ pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
     let session = crate::cmd::session(cli);
     // `None` means "print the final text": the person did not ask for events,
     // so no renderer is opened at all and `report` below does the talking.
+    let catalog = crate::cmd::layers::clients(cli);
     let streaming = ui::for_run(
         cli.ui.as_deref(),
         crate::cmd::layers::ui_default(cli).as_deref(),
         cli.json,
-        &crate::cmd::layers::clients(cli),
+        &catalog,
     )
     .unwrap_or_else(|e| fail(Exit::Usage, e));
     let json = streaming.is_some();
-    let mut renderer = streaming.map(|def| {
-        let Some(factory) = def.factory() else {
-            // This message printed a literal newline followed by 21 spaces - a
-            // wrapped string literal whose continuation was escaped - so it
-            // came out with a gutter down the middle of it.
-            fail_with(
-                Exit::Usage,
-                &Report::failure(format!(
-                    "`--ui {}` is a program that attaches to a running kernel, and `run` has none",
-                    def.id
-                ))
-                .step("stream the events instead", "orrery run --json -p \"...\"")
-                .step("or start a kernel to attach to", "orrery serve"),
-            );
-        };
-        factory
-            .open(RenderCtx {
-                tty: ui::stdout_is_tty(),
-                interactive: false,
-                conn: orrery_proto::ConnId::LOCAL,
-            })
-            .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start the renderer: {e}")))
+    // A package's machine client is started as a process and served the run
+    // (plan 39 P6); the kernel's json is linked and stays so (decision 0040 §3).
+    let mut renderer = streaming.map(|def| match def.factory() {
+        Some(factory) => Streaming::Linked(
+            factory
+                .open(RenderCtx {
+                    tty: ui::stdout_is_tty(),
+                    interactive: false,
+                    conn: orrery_proto::ConnId::LOCAL,
+                })
+                .unwrap_or_else(|e| {
+                    fail(Exit::Kernel, format!("could not start the renderer: {e}"))
+                }),
+        ),
+        None => {
+            let admitted = ui::admit(&def, &catalog)
+                .unwrap_or_else(|e| fail(Exit::Usage, e))
+                .unwrap_or_else(|| {
+                    fail(Exit::Usage, format!("`{}` has no renderer to draw with", def.label()))
+                });
+            Streaming::Spawned(def, admitted)
+        }
     });
 
     let harness = session.harness();
     let session_id = harness.session().to_string();
+    let client_session = session_id.clone();
     let priced = harness.priced();
     let publisher = session.publisher();
     let hub = session.hub();
@@ -104,7 +106,24 @@ pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
             wakes,
             total_tx,
         ));
-        if let Some(renderer) = &mut renderer {
+        if let Some(Streaming::Spawned(def, admitted)) = &renderer {
+            let declared = def.declared().expect("a spawned client is a package's");
+            let status = crate::cmd::interactive::spawned(
+                &def.id,
+                declared,
+                admitted.opts(Arc::clone(publisher.answerers())),
+                &client_session,
+                false,
+                Box::new(HubFrames::runs(stream, total)),
+                Arc::new(NoControl),
+            )
+            .await;
+            match status {
+                Ok(s) if s.success() => {}
+                Ok(s) => fail(Exit::Kernel, format!("client \"{}\" exited ({s})", def.id)),
+                Err((code, e)) => fail(code, e),
+            }
+        } else if let Some(Streaming::Linked(renderer)) = &mut renderer {
             let mut frames = HubFrames::runs(stream, total);
             if let Err(e) = renderer.render(&mut frames, &NoControl).await {
                 fail(Exit::Kernel, format!("could not write events: {e}"));
@@ -139,6 +158,13 @@ pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
     }
     spent.eprint();
     Exit::from_run(&completed.stop, &completed.tools).exit()
+}
+
+/// What draws `run`'s events: a linked renderer, or a package's client started
+/// as a process.
+enum Streaming {
+    Linked(Box<dyn orrery_client_host::Renderer>),
+    Spawned(Arc<orrery_client_host::ClientDef>, ui::Admitted),
 }
 
 /// The prompt and the files `--attach` named, as AG-UI content parts

@@ -449,6 +449,19 @@ impl ExtensionHost for NativeHost {
             None => Ok(()),
         }
     }
+
+    /// Linked into the kernel: its process is the kernel's.
+    fn status(&self) -> Vec<crate::host::ExtStatus> {
+        let pid = std::process::id();
+        self.loaded
+            .read()
+            .keys()
+            .map(|ext| crate::host::ExtStatus {
+                pid: Some(pid),
+                ..crate::host::ExtStatus::new(ext.clone(), "native", "linked")
+            })
+            .collect()
+    }
 }
 
 /// What this bundle actually handed over, by kind.

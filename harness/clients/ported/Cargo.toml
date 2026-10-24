@@ -16,7 +16,7 @@ publish = false
 [dependencies]
 orrery-proto = { workspace = true }
 orrery-ext-api = { workspace = true }
-orrery-host = { path = "../../core/crates/orrery-host" }
+orrery-host = { path = "../../core/crates/orrery-host", features = ["in-process-extensions"] }
 orrery-tools = { workspace = true }
 orrery-surface = { path = "../../core/crates/orrery-surface" }
 orrery-agui = { path = "../../core/crates/orrery-agui" }

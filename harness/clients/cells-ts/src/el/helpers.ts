@@ -54,7 +54,7 @@ export function arrow(on: boolean): Seg {
 
 /** A dock panel's head: a rule with the title and count, the key on the right. */
 export function panelHead(w: number, title: string, count: Line, key: string | null, focused: boolean, m: boolean): Line {
-  const l: Line = [t(`${title} `, "b"), ...count];
+  const l: Line = [t(count.length ? `${title} ` : title, "b"), ...count];
   const c = focused ? (m ? "i" : "ac") : "dd";
   return rule(w, l, key != null ? [t(key, "d")] : null, c, "─");
 }

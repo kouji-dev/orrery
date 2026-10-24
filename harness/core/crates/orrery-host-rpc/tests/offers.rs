@@ -96,6 +96,8 @@ async fn a_node_guest_registers_and_answers_a_tool_with_a_command() {
     let dir = tempfile::tempdir().unwrap();
     guest(dir.path());
     let offers = ExtRegistry::new();
+    // `[extensions.lamp]`: declared, so it offers its state and persona (decision 0010 §1).
+    offers.set_config("lamp", serde_json::json!({}));
     let host = Arc::new(RpcHost::node());
     let id: ExtId = "lamp".parse().unwrap();
     host.install(&id, dir.path().to_path_buf());

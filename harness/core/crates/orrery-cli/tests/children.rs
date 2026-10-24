@@ -65,6 +65,7 @@ fn a_child_dies_with_the_harness_even_when_it_is_killed() {
     let mut args = base(dir.path(), &[&stream, "text-turn.jsonl"]);
     args.extend(["run".to_owned(), "-p".to_owned(), "go".to_owned()]);
     let mut orrery = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&args)
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
@@ -113,16 +114,49 @@ fn a_child_dies_with_the_harness_even_when_it_is_killed() {
 /// killed.
 #[test]
 fn a_client_dies_with_the_harness_even_when_it_is_killed() {
-    let home = home_with(
-        "[ui.linger]
-command = \"ping\"
-args = [\"-n\", \"600\", \"127.0.0.1\"]
+    if !std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
+        eprintln!("skipped: no node on PATH");
+        return;
+    }
+    // A client is a node package (decision 0037); it starts `ping` and never
+    // leaves, so `ping` is a grandchild of orrery with no job of its own.
+    let home = home_with(ALLOWS_SPAWN);
+    let pkg = home.path().join(".orrery/extensions/linger");
+    std::fs::create_dir_all(&pkg).unwrap();
+    std::fs::write(
+        pkg.join("orrery.toml"),
+        "[extension]
+api = \"orrery-ext/1\"
+name = \"linger\"
+version = \"0.1.0\"
+runtime = \"node\"
+
+[[provides.clients]]
+id = \"linger\"
+role = \"human\"
+entry = \"linger.mjs\"
+draws = [\"layout\", \"banner\", \"thread\", \"message\", \"dock\", \"input\", \"footer\", \"status\", \"fullscreen\", \"overlay\", \"consent\", \"trust\", \"toast\", \"retry\", \"update\", \"exit\", \"notify\", \"mode\"]
+
+[grants]
+client = [\"draw\"]
 ",
-    );
+    )
+    .unwrap();
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/client-pkg/linger.mjs"),
+        pkg.join("linger.mjs"),
+    )
+    .unwrap();
     let dir = common::workspace();
     let mut args = base(dir.path(), &["text-turn.jsonl"]);
     args.extend(["--ui".to_owned(), "linger".to_owned()]);
     let mut orrery = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&args)
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())

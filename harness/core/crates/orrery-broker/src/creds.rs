@@ -181,7 +181,7 @@ pub trait CredStore: Send + Sync + std::fmt::Debug {
     fn has(&self, name: &str) -> bool;
 }
 
-fn apply_to(use_it: &CredUse, value: &str) {
+pub(crate) fn apply_to(use_it: &CredUse, value: &str) {
     match use_it {
         CredUse::Header {
             slot,

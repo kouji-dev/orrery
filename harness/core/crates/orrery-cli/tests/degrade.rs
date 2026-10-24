@@ -48,6 +48,7 @@ fn run(home: &Path, ws: &Path, rest: &[&str]) -> Output {
 /// it had.
 fn offered(home: &Path, ws: &Path) -> String {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args(
             &base(ws, &["text-turn.jsonl"]),
             &["run", "-p", "hello"],

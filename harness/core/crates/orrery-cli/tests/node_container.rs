@@ -275,6 +275,7 @@ async fn body(run: &str, image: &str, bin: &Path) {
     );
     args.extend(["node".to_owned(), "run".to_owned()]);
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&args)
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())

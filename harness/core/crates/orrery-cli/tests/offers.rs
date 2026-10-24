@@ -135,6 +135,7 @@ fn piped_in(home: &std::path::Path, args: &[String], line: &str) -> std::process
     use std::io::Write;
     use std::process::{Command, Stdio};
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args)
         .env("HOME", home)
         .env("USERPROFILE", home)

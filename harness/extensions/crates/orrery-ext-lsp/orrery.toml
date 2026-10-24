@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "lsp"
@@ -19,3 +19,9 @@ read = ["$WORKSPACE/**"]
 # `rust-analyzer`, `pyright-langserver`, whatever a person has installed. Narrow
 # this in policy, where the list is actually known.
 spawn = ["*"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-lsp"
+channel = "pipe"

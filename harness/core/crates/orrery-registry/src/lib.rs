@@ -93,7 +93,7 @@ pub use semver::Version;
 pub use install::{InstallOptions, InstallRecord, Installer, Layout, Target, failed_claims, is_remote, remove};
 pub use pin::{
     ManagedRegistry, PinDecision, RECEIPTS_DIR, SupplyChainLedger, SupplyChainRecord, Unpinned,
-    UnpinnedReason, load_refusal, receipt_beside,
+    UnpinnedReason, load_refusal, load_refusal_at, receipt_beside,
 };
 pub use source::{
     GitRef, GitRunner, HOSTS, ResolverRef, Source, SourceRegistry, SourceResolver, SystemGit,

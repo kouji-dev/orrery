@@ -399,23 +399,15 @@ pub fn register_declared_at(
             ClientRole::Machine => Role::Machine,
             ClientRole::Named => Role::Named,
         };
-        // A `native` package is linked, not spawned (decision 0038 §5): its
-        // `entry` names a renderer this binary has, or it is not a client here.
+        // A `native` client would be linked into this binary (decision 0038
+        // §5), and `orrery` links no renderer (plan 39 P6): every client is a
+        // process, ratatui's `process` package (clients/ratatui/package)
+        // included. P9 retires `runtime = "native"`.
         if manifest.runtime == RuntimeKind::Native {
-            let Some(factory) = orrery_harness::features::native_client(&client.entry) else {
-                eprintln!(
-                    "orrery: client \"{}\" of extension `{}` is native and this build links no `{}`; it is ignored",
-                    client.id, manifest.name, client.entry
-                );
-                continue;
-            };
-            catalog.register(ClientDef::native(
-                client.id.clone(),
-                client.label.clone(),
-                role,
-                declared,
-                factory,
-            ));
+            eprintln!(
+                "orrery: client \"{}\" of extension `{}` is native and this build links no `{}`; it is ignored",
+                client.id, manifest.name, client.entry
+            );
             continue;
         }
         catalog.register(ClientDef::from_extension(
@@ -635,7 +627,7 @@ mod tests {
         let err = resolve(None, None, false, true, &catalog).expect_err("nothing draws");
         assert_eq!(
             err.to_string(),
-            "no client installed — orrery install ratatui, or set [ui] default"
+            "no client installed — ratatui ships beside orrery in extensions/; reinstall orrery, or use --ui json or run -p"
         );
         assert_eq!(
             resolve(None, None, false, false, &catalog).unwrap().id,
@@ -658,12 +650,11 @@ mod tests {
         assert_eq!(acme.role, Role::Named);
     }
 
-    /// A `native` package's client is linked by its entry (plan 36 task 6):
-    /// ratatui is found by the id its manifest gives, with no registration by
-    /// name; an entry this build does not link is not a client.
+    /// Plan 39 P6: `orrery` links no renderer, so a `native` package's client
+    /// is no client here; a package with any other runtime is one, spawned.
     #[test]
-    fn a_native_package_is_linked_by_its_entry() {
-        let native = |name: &str, entry: &str| {
+    fn a_native_package_is_not_linked() {
+        let native = |name: &str| {
             ExtensionManifest::from_toml_str(
                 &format!(
                     "[extension]
@@ -674,7 +665,7 @@ version = \"0.1.0\"
 [[provides.clients]]
 id = \"{name}\"
 role = \"human\"
-                     entry = \"{entry}\"
+                     entry = \"bin/{name}\"
 [grants]
 client = [\"draw\", \"tty\"]
 "
@@ -684,15 +675,12 @@ client = [\"draw\", \"tty\"]
             .expect("parses")
         };
         let mut catalog = ClientCatalog::new();
-        register_declared(&mut catalog, &native("ratatui", "ratatui"));
-        register_declared(&mut catalog, &native("ghost", "no-such-entry"));
-        let def = catalog.get("ratatui").expect("linked by its entry");
-        assert!(def.factory().is_some(), "drawn in this process");
-        assert_eq!(def.declared().expect("still its package's").ext, "ratatui");
-        assert!(
-            catalog.get("ghost").is_none(),
-            "an entry nobody links is no client"
-        );
+        register_declared(&mut catalog, &native("ghost"));
+        register_declared(&mut catalog, &manifest("ratatui", &client("ratatui", "human")));
+        assert!(catalog.get("ghost").is_none(), "nothing links a native client");
+        let def = catalog.get("ratatui").expect("a process client");
+        assert!(def.factory().is_none(), "spawned, not drawn in this process");
+        assert_eq!(def.declared().expect("its package's").ext, "ratatui");
         assert_eq!(catalog.resolve(None, None, true).unwrap().def.id, "ratatui");
     }
 

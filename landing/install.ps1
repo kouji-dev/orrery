@@ -5,7 +5,8 @@
 # Settings (environment variables, all optional):
 #   ORRERY_VERSION=0.2.0       install this version instead of the latest
 #   ORRERY_INSTALL_DIR=DIR     where the binary goes (default: ~\.orrery\bin,
-#                              added to the user PATH)
+#                              added to the user PATH). Extensions go to
+#                              ~\.orrery\extensions whatever this is
 #   ORRERY_WITH_RELAY=1        also install `orrery-relay.exe`
 #   ORRERY_JOIN_ENV=FILE       a join file: `orrery node join --env-file FILE`,
 #                              then `orrery node up --install`; deleted after
@@ -99,6 +100,25 @@ function Install-Orrery {
             }
             Copy-Item -Path (Join-Path $x $bin) -Destination $dest
             Say "installed $dest"
+        }
+        # A leftover extensions\ beside orrery.exe (an older install) goes.
+        $oldExt = Join-Path $dir 'extensions'
+        if (Test-Path $oldExt) { Remove-Item -Recurse -Force $oldExt }
+        # Our extensions go to ~\.orrery\extensions (decision 0069), one folder
+        # per id the archive carries; other folders there are left alone.
+        $shipped = Join-Path $x 'extensions'
+        if (Test-Path $shipped) {
+            # The home orrery reads: HOME, then USERPROFILE (PowerShell's own $HOME
+            # ignores a HOME variable, and would put them where orrery never looks).
+            $orreryHome = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
+            $extRoot = Join-Path $orreryHome '.orrery\extensions'
+            New-Item -ItemType Directory -Force -Path $extRoot | Out-Null
+            foreach ($folder in Get-ChildItem -Path $shipped -Directory) {
+                $extItem = Join-Path $extRoot $folder.Name
+                if (Test-Path $extItem) { Remove-Item -Recurse -Force $extItem }
+                Copy-Item -Recurse -Path $folder.FullName -Destination $extItem
+            }
+            Say "extensions installed to $extRoot"
         }
         Get-ChildItem -Path $dir -Filter '*.old' -ErrorAction SilentlyContinue |
             ForEach-Object { Remove-Item -Force -ErrorAction SilentlyContinue $_.FullName }

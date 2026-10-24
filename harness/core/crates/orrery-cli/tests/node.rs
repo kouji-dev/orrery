@@ -39,6 +39,7 @@ const TO_RUN: &[&str] = &[
 ];
 
 fn sandboxed<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
+    cmd.env("ORRERY_SHIPPED_DIR", common::shipped());
     cmd.env("HOME", home)
         .env("USERPROFILE", home)
         .env("ProgramData", home.join("ProgramData"))

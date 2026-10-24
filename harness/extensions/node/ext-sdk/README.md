@@ -89,10 +89,34 @@ brokered. Nothing in it is a handle — there is no `open`, no `Child`, no socke
 | `ctx.fs.write(path, text, { atomic })` | All-or-nothing by default; reverted if the call is cancelled. |
 | `ctx.proc.run(program, args, { cwd, timeoutMs })` | Contained, under the call's wall clock, output capped. |
 | `ctx.net.fetch(url, { method, headers, body })` | One HTTP request, policy-checked. |
+| `ctx.net.fetchStream({ method, url, headers, body }, { cred, signal })` | `{ status, headers, body }`; `body` is a `ReadableStream` of `Uint8Array`s (`for await` works). The host dials and signs with `cred` — `{ kind: "header", name, header, scheme? }` or `{ kind: "oAuth", name }`, a name, never a value. A break-off errors the body; aborting `signal` or `ctx.signal`, or cancelling the body, stops the host. |
 | `ctx.creds.get(name)` | A named credential. |
 | `ctx.ui.table / .text / .markdown` | **Describes** a surface; never draws one. |
 | `ctx.signal` | An `AbortSignal` that fires on `$/cancel`. One call, not the connection. |
 | `ctx.budget` | `{ wall_clock_ms, output_bytes, memory_bytes }`. |
+| `ctx.config` | The extension's `[extensions.<id>]` table. Live: a change is seen by the next call. |
+| `ctx.callTool("<ext>.<tool>", input)` | Another extension's tool (or its own) through the host, checked as a call by `ext:<id>`; a parked callee is started. Resolves to its value; a refusal throws `BrokerDenied`, anything else `ExtCallError` (`kind`: `no-such` with `hint`, `bad-argument` with `field`, `failed`). `ctx.call` stays this call's id. |
+| `ctx.register(offers)` | Register more while loaded (`ext/register`): resolves to a disposer that unregisters all of it (`ext/unregister`). Lives as long as the process. |
+| `ctx.dataDir` | A folder of its own for bigger files, made by the host; `null` if there is none. |
+
+`defineExtension({ onConfigChanged(config) {} })` runs when the configuration
+changes while the extension is loaded. Nothing else is inherited from the
+host's environment: a secret reaches a guest only through `ctx.creds`.
+
+What an extension offers has one shape, in its definition or in a later
+`register`: `tools`, `state`, `agents`, `promptSections` (`{ name: text }`),
+`views` (`ViewDecl`s), `policies` and `routers`. `onLoad({ register, call })`
+runs once `ext/load` is answered, for registrations that are not a tool's.
+
+Policies and routers (decision 0067). A policy written as data — a command
+allowlist `{ agent, tool, patterns, written }` — is evaluated by the host on
+every call with no round trip; prefer it. A policy written as a function
+`({ agent, subject, tool, input }) => reason | undefined` is asked as
+`policy/check`, and a router `({ from, to, mode, text, agents }) =>
+"deliver" | "queue" | { redirect } | { reject }` as `router/route`. The host
+waits 5 s: a policy that does not answer, throws or crashes **denies**; a
+router that does not answer delivers as asked. Each one starts a parked
+extension and costs a round trip per call, so keep them fast.
 
 A denial comes back as a `BrokerDenied` — `catch` it if the tool has something
 better to do than fail, and let it through otherwise: the SDK turns it into the

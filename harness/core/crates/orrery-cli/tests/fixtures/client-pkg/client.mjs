@@ -7,9 +7,10 @@ import net from 'node:net';
 const endpoint = process.env.ORRERY_ENDPOINT ?? '';
 let input;
 let output;
-if (endpoint.startsWith('tcp://')) {
-  const [host, port] = endpoint.slice('tcp://'.length).split(':');
-  const socket = net.connect(Number(port), host);
+if (endpoint.startsWith('pipe:')) {
+  // A named pipe on Windows, a Unix socket's path elsewhere (decision 0066).
+  const name = endpoint.slice('pipe:'.length);
+  const socket = net.connect(process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : name);
   input = socket;
   output = socket;
 } else {

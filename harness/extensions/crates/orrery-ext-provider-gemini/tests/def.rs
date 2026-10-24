@@ -70,7 +70,8 @@ fn the_manifest_asks_for_one_host_and_one_credential() {
             "https://oauth2.googleapis.com/token",
         ]
     );
-    assert_eq!(asks(Aspect::Creds), ["gemini"]);
+    // The API key and the OAuth record, each bound to the API host alone.
+    assert_eq!(asks(Aspect::Creds), ["gemini", "gemini.oauth"]);
 }
 
 #[test]

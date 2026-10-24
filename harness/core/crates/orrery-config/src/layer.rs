@@ -104,6 +104,9 @@ pub struct ConfigPaths {
     /// The user's own directory, `~/.orrery`. Holds `config.toml` and the trust
     /// store, and is never inside a workspace.
     pub user_dir: Option<PathBuf>,
+    /// A test-only extra extensions folder (`ORRERY_SHIPPED_DIR`); `None`
+    /// otherwise (decision 0069). See [`shipped_dir`].
+    pub shipped: Option<PathBuf>,
     /// The workspace root.
     pub workspace_root: PathBuf,
     /// Where the session was started, which decides which nested projects apply.
@@ -119,6 +122,7 @@ impl ConfigPaths {
             managed: Some(managed_path()),
             org: user_dir().map(|d| d.join("org.toml")),
             user_dir: user_dir(),
+            shipped: shipped_dir(),
             cwd: root.clone(),
             workspace_root: root,
         }
@@ -133,6 +137,7 @@ impl ConfigPaths {
             managed: None,
             org: None,
             user_dir: Some(user_dir.as_ref().to_path_buf()),
+            shipped: None,
             cwd: root.clone(),
             workspace_root: root,
         }
@@ -295,6 +300,59 @@ pub fn user_dir() -> Option<PathBuf> {
     Some(home.join(CONFIG_DIR))
 }
 
+/// The test-only extra extensions folder, `ORRERY_SHIPPED_DIR`, one `<id>/`
+/// folder each. Never set by default: ours live in `~/.orrery/extensions`
+/// and nothing is read from beside the binary (decision 0069).
+#[must_use]
+pub fn shipped_dir() -> Option<PathBuf> {
+    std::env::var_os("ORRERY_SHIPPED_DIR").map(PathBuf::from)
+}
+
+/// The ids of our own extensions, compiled in (decision 0069 §5): one of
+/// these in the user layer is trusted and granted what it declares.
+pub const OURS: &[&str] = &[
+    "agents",
+    "agents-default",
+    "anthropic",
+    "builtin",
+    "fixture",
+    "gemini",
+    "git",
+    "graders",
+    "lsp",
+    "ollama",
+    "openai",
+    "openai-compat",
+    "ratatui",
+    "subagents",
+    "theme",
+    "views-default",
+    "vllm",
+    "workflows",
+];
+
+/// Whether `id` is one of ours ([`OURS`]).
+#[must_use]
+pub fn is_ours(id: &str) -> bool {
+    OURS.contains(&id)
+}
+
+/// Whether an extension with `id` found at `layer` is trusted as ours: the
+/// test-only shipped folder, or one of our ids in the user layer. The same id
+/// in a workspace is a project's code and is not (decision 0069 §5).
+#[must_use]
+pub fn trusted_as_ours(layer: Layer, id: &str) -> bool {
+    layer == Layer::Shipped || (layer == Layer::User && is_ours(id))
+}
+
+/// [`trusted_as_ours`] by where the package is: under [`shipped_dir`], or one
+/// of our ids under `~/.orrery/extensions`.
+#[must_use]
+pub fn trusted_at(root: &Path, id: &str) -> bool {
+    shipped_dir().is_some_and(|dir| encloses(&dir, root))
+        || (is_ours(id) && user_dir().is_some_and(|dir| encloses(&dir.join("extensions"), root)))
+}
+
 /// Whether `root` is `path`, or holds it at any depth.
 ///
 /// Both sides are canonicalised first, so a symlinked home directory or a
@@ -308,4 +366,25 @@ pub fn encloses(root: &Path, path: &Path) -> bool {
 
 fn canonical(path: &Path) -> PathBuf {
     dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_shipped_dir_without_the_env() {
+        // Nothing beside the binary is read any more (decision 0069).
+        if std::env::var_os("ORRERY_SHIPPED_DIR").is_none() {
+            assert_eq!(shipped_dir(), None);
+        }
+    }
+
+    #[test]
+    fn ours_are_trusted_only_in_the_user_layer() {
+        assert!(trusted_as_ours(Layer::User, "anthropic"));
+        assert!(!trusted_as_ours(Layer::Workspace, "anthropic"));
+        assert!(!trusted_as_ours(Layer::User, "someone-else"));
+        assert!(trusted_as_ours(Layer::Shipped, "someone-else"));
+    }
 }

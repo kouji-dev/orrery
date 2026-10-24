@@ -120,23 +120,6 @@ pub fn through_as(
     let (_, _, choices, _) = parts(surface).ok_or(Unanswered::NotAQuestion)?;
     let choices = choices.to_vec();
 
-    // A described client attaches to a running kernel over an endpoint. There
-    // is none here — this is asked *before* a session exists — and spawning one
-    // would be spawning something that waits forever.
-    let Some(factory) = def.factory().cloned() else {
-        return Err(Unanswered::NoRenderer(format!(
-            "`{}` attaches to a running kernel, and this is asked before there is one",
-            def.id
-        )));
-    };
-    let mut renderer = factory
-        .open(RenderCtx {
-            tty: crate::ui::stdout_is_tty(),
-            interactive: true,
-            conn: orrery_proto::ConnId::LOCAL,
-        })
-        .map_err(|e| Unanswered::NoRenderer(e.to_string()))?;
-
     let id = SurfaceId::new();
     let answered = Arc::new(Notify::new());
     let answer: Arc<Mutex<Option<serde_json::Value>>> = Arc::new(Mutex::new(None));
@@ -147,18 +130,58 @@ pub fn through_as(
     };
     let mut frames = AskFrames::new(surface, id, Arc::clone(&answered), element);
 
+    // A package's client is started as a process and served the one question
+    // (plan 39 P6); there is no session yet, so nothing else is on its channel.
+    // shortcut: the linked renderer runs only while ratatui's `process` package
+    // is not installed; drop that branch when P9 unlinks it.
+    let Some(factory) = def.factory().cloned() else {
+        let Some(declared) = def.declared() else {
+            return Err(Unanswered::NoRenderer(format!("`{}` has no renderer", def.id)));
+        };
+        let grants = declared.grants.iter().filter_map(|g| g.parse().ok()).collect();
+        let opts = orrery_client_host::wire::ServeOpts::new(declared.ext.clone(), grants)
+            .with_draws(declared.draws.clone())
+            .with_anims(orrery_client_host::anim::builtin().to_vec());
+        crate::cmd::session::runtime()
+            .block_on(crate::cmd::interactive::spawned(
+                &def.id,
+                declared,
+                opts,
+                "",
+                true,
+                Box::new(frames),
+                Arc::new(control),
+            ))
+            .map_err(|(_, e)| Unanswered::NoRenderer(e))?;
+        return answered_with(&answer, &choices);
+    };
+    let mut renderer = factory
+        .open(RenderCtx {
+            tty: crate::ui::stdout_is_tty(),
+            interactive: true,
+            conn: orrery_proto::ConnId::LOCAL,
+        })
+        .map_err(|e| Unanswered::NoRenderer(e.to_string()))?;
+
     // `render` is a stream that draws until the frames stop, and this is the
     // synchronous side of the binary — the same `block_on` `replay` uses.
     crate::cmd::session::runtime()
         .block_on(renderer.render(&mut frames, &control))
         .map_err(|e| Unanswered::NoRenderer(e.to_string()))?;
+    answered_with(&answer, &choices)
+}
 
+/// The answer the client left, as one of the offered choices.
+fn answered_with(
+    answer: &Mutex<Option<serde_json::Value>>,
+    choices: &[Choice],
+) -> Result<String, Unanswered> {
     let value = answer
         .lock()
         .ok()
         .and_then(|mut held| held.take())
         .ok_or(Unanswered::InputEnded)?;
-    chosen(&value, &choices).ok_or_else(|| Unanswered::NotOffered(value.to_string()))
+    chosen(&value, choices).ok_or_else(|| Unanswered::NotOffered(value.to_string()))
 }
 
 /// What an intent carries, as one of the offered choices.

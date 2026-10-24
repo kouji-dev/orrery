@@ -106,9 +106,9 @@ fn a_body_of_the_wrong_shape_says_so() {
     assert!(err.to_string().contains("`data`"), "{err}");
 }
 
-/// Records the headers of the one GET it is asked for.
+/// Records the one GET it is asked for.
 struct Headers {
-    seen: Mutex<Vec<(String, String)>>,
+    seen: Mutex<Option<HttpRequest>>,
 }
 
 impl ChatTransport for Headers {
@@ -117,30 +117,37 @@ impl ChatTransport for Headers {
         req: HttpRequest,
         cancel: CancellationToken,
     ) -> BoxStream<'static, Result<HttpEvent, ProviderError>> {
-        *self.seen.lock().unwrap() = req.headers.clone();
+        *self.seen.lock().unwrap() = Some(req.clone());
         RecordedTransport::ok(OLLAMA).send(req, cancel)
     }
 }
 
-/// Listing happens outside any turn, so nothing has filled the key cache: the
-/// stored key is read for the request, or a hosted endpoint is asked unsigned.
+/// Listing happens outside any turn: a held key names its grant for the
+/// transport to sign with, or a hosted endpoint is asked unsigned. The value
+/// itself never reaches the request the provider builds.
 #[tokio::test]
 async fn the_list_is_signed_with_the_stored_key() {
     let store: Arc<dyn CredStore> = Arc::new(MemoryCredStore::default());
     store.put("openai-compat", "sk-listed").await.unwrap();
     let seen = Arc::new(Headers {
-        seen: Mutex::new(Vec::new()),
+        seen: Mutex::new(None),
     });
     OpenAiCompatProvider::new("http://h/v1", seen.clone(), store)
         .models()
         .await
         .expect("a list");
-    let headers = seen.seen.lock().unwrap().clone();
+    let req = seen.seen.lock().unwrap().clone().expect("asked");
+    assert_eq!(
+        req.cred,
+        Some(orrery_ext_api::CredUse::header(
+            "openai-compat",
+            "authorization",
+            Some("Bearer")
+        ))
+    );
     assert!(
-        headers
-            .iter()
-            .any(|(k, v)| k == "authorization" && v == "Bearer sk-listed"),
-        "{headers:?}"
+        !format!("{req:?}").contains("sk-listed"),
+        "the key reached the request: {req:?}"
     );
 }
 

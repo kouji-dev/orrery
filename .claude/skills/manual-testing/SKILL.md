@@ -60,6 +60,12 @@ printing `PASS`/`FAIL` per step and keeping every screen:
 ## Conventions
 
 - `$orrery` is the binary from setup; commands are PowerShell.
+- **Builds and binaries live in the shared target folder**,
+  `C:\Users\narut\AppData\Roaming\com.kouji.orrery\worktrees\.cache\cargo\orrery-838ed4c6\target`
+  (`$env:CARGO_TARGET_DIR`, set in setup step 1). Never build into or run
+  from `<worktree>\target`; a script's default binary is
+  `$CARGO_TARGET_DIR\debug\orrery.exe`, else that folder. Extensions are
+  not there: they load from `$HOME\.orrery\extensions` (decision 0069).
 - **Parity:** every step in `clients-ratatui.md` marked `[both]` must also
   pass in Ink. A difference is a bug in one of them (the UI contract, decision
   0007), unless the step says otherwise.

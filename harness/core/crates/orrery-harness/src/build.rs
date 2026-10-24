@@ -25,8 +25,7 @@ use std::sync::Arc;
 use orrery_audit::Audit;
 use orrery_broker::{EngineGate, LocalBroker};
 use orrery_ext_api::ExtensionManifest;
-use orrery_ext_api::def::ProviderSettings;
-use orrery_host::{NativeHost, NativeRegistry};
+use orrery_ext_api::def::{ProviderDef, ProviderSettings};
 use orrery_kernel::{Kernel, KernelConfig};
 use orrery_policy::{PolicyBuilder, PolicyEngine};
 use orrery_proto::{
@@ -477,14 +476,13 @@ pub(crate) struct Assembled {
     pub recorder: crate::resume::Recorder,
     pub plan: Option<crate::resume::ResumePlan>,
     pub workflows: Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>>,
+    /// The graders installed extensions serve in their own processes (plan 39 P8).
+    pub graders: Vec<orrery_ext_api::def::GraderDef>,
 }
 
-/// Everything, in the order the diagram shows.
-pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, BuildError> {
-    // 1 · The rules, and the engine that mints against them. A composition root
-    //     that resolved the configuration layers hands its own compiled set
-    //     over — the same one `permissions explain` prints — and a caller that
-    //     built this by hand gets the workspace default.
+/// The policy engine a config's rules mint against: the composition root's
+/// own compiled set when it handed one over, else the workspace default.
+fn engine_for(config: &ResolvedConfig) -> Result<Arc<PolicyEngine>, BuildError> {
     let rules: Arc<orrery_policy::ResolvedRules> = match &config.policy {
         Some(rules) => Arc::clone(rules),
         None => Arc::new(
@@ -498,11 +496,90 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
                 .build()?,
         ),
     };
-    let engine = Arc::new(
+    Ok(Arc::new(
         PolicyEngine::new(rules)
             .with_audit(config.audit.clone())
             .with_consent(config.consent),
+    ))
+}
+
+/// The providers the installed and shipped extensions serve, read without a
+/// session (plan 39 P7, P9): what `orrery models`, `orrery providers` and
+/// `--provider` list before one is open. The same host, gate and broker a
+/// session loads them through, minus the session. Lazy (decision 0066 §8): an
+/// extension answers from the offers cache, and is started once only when the
+/// cache misses. Only a manifest that provides a provider is read.
+pub(crate) async fn load_providers(config: &ResolvedConfig) -> Result<Vec<ProviderDef>, BuildError> {
+    let engine = engine_for(config)?;
+    let scope = AgentScope {
+        agent: "main".to_owned(),
+        branch: orrery_proto::BranchId::new(),
+        tools: vec!["*".to_owned()],
+        grant: Grant {
+            capabilities: Vec::new(),
+            consent: Consent::Always,
+        },
+    };
+    let mut local = LocalBroker::new(engine.ledger().clone()).with_audit(config.audit.clone());
+    if let Some(transport) = crate::net::HttpTransport::installed() {
+        local = local.with_transport(transport);
+    }
+    let facade = PolicyBroker::new(
+        engine.clone(),
+        Arc::new(local),
+        config.workspace.clone(),
+        Subject::Agent,
+        scope.clone(),
+        config.kernel.tool_budget,
     );
+    facade.set_secrets(crate::features::grant_store_for(&config.state_dir, "", &[]));
+    let table = orrery_host::table::ExtensionTable::with_broker_source(facade.clone());
+    let offers = orrery_ext_api::offer::ExtRegistry::new();
+    for (ext, params) in &config.extension_params {
+        offers.set_config(ext, params.clone());
+    }
+    let managed = crate::plan::managed_registry();
+    let mut out = Vec::new();
+    for source in &config.extensions {
+        let Some(manifest) = std::fs::read_to_string(&source.manifest_path)
+            .ok()
+            .and_then(|text| {
+                ExtensionManifest::from_toml_str(&text, source.manifest_path.display().to_string()).ok()
+            })
+            .filter(|m| !m.provides.providers.is_empty())
+        else {
+            continue;
+        };
+        if crate::plan::skip_for(&manifest, &source.root, managed.as_ref()).is_some() {
+            continue;
+        }
+        let ext = manifest.name.clone();
+        let Some(host) = crate::features::host_for(
+            &manifest.runtime,
+            &ext,
+            &source.root,
+            facade.clone() as Arc<dyn orrery_ext_api::BrokerFacade>,
+            Some(offers.clone()),
+        ) else {
+            continue;
+        };
+        let granted = extension_grant(&engine, &manifest, &scope, source.layer);
+        if let LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } =
+            table.load(host.clone(), Arc::new(manifest), source.layer, granted).await
+        {
+            out.extend(host.providers(&ext));
+        }
+    }
+    Ok(out)
+}
+
+/// Everything, in the order the diagram shows.
+pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, BuildError> {
+    // 1 · The rules, and the engine that mints against them. A composition root
+    //     that resolved the configuration layers hands its own compiled set
+    //     over — the same one `permissions explain` prints — and a caller that
+    //     built this by hand gets the workspace default.
+    let engine = engine_for(config)?;
 
     // 2 · The store, and a session on it. History is the one thing that cannot
     //     be reconstructed, so this is the one failure that is fatal.
@@ -563,8 +640,14 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     };
 
     // 4 · The broker an extension actually reaches, behind the same engine.
-    let broker =
-        Arc::new(LocalBroker::new(engine.ledger().clone()).with_audit(config.audit.clone()));
+    //     The host dials and signs (decision 0066 open question 1, (b)): the
+    //     transport is installed here, and a credential a request names is
+    //     resolved from the stored grants and the declared variables.
+    let mut local = LocalBroker::new(engine.ledger().clone()).with_audit(config.audit.clone());
+    if let Some(transport) = crate::net::HttpTransport::installed() {
+        local = local.with_transport(transport);
+    }
+    let broker = Arc::new(local);
     let facade = PolicyBroker::new(
         engine.clone(),
         broker,
@@ -573,6 +656,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         scope.clone(),
         config.kernel.tool_budget,
     );
+    facade.set_secrets(crate::features::grant_store_for(&config.state_dir, "", &[]));
 
     // 5 · The extension table, the native bundle, and whatever discovery found.
     let table = orrery_host::table::ExtensionTable::with_broker_source(facade.clone());
@@ -593,13 +677,6 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     for (ext, params) in &config.extension_params {
         offers.set_config(ext, params.clone());
     }
-    let mut native = NativeRegistry::new();
-    crate::features::register_native(&mut native);
-    // The workflow engine, by id: an extension's, reached as a third party's
-    // would be (decision 0009).
-    let workflows = native.workflow_engine(crate::features::WORKFLOWS);
-    let host = Arc::new(NativeHost::new(native).with_offers(offers.clone()));
-
     // 5a · The internal agent tools (decision 0008 §4) sit in front of every
     //      other host, registered first and at the closest layer, so no
     //      extension can shadow them; they are offered only where they apply.
@@ -640,47 +717,75 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         scope: scope.clone(),
         managed: crate::plan::managed_registry(),
         installed: Vec::new(),
+        providers: Vec::new(),
+        runtimes: Arc::default(),
         mcp: None,
         inputs: (
             config.extensions.iter().map(|s| s.manifest_path.clone()).collect(),
             config.mcp_servers.clone(),
         ),
     };
-    for manifest in host.manifests() {
-        let ext = manifest.name.clone();
-        // The policy gate, at load. A compiled-in bundle is an ordinary
-        // extension (translation #14), so it is asked the same question a
-        // third-party one is: an operator who denies `spawn` denies it to the
-        // builtin tools as well, and `builtin.bash` is then never offered.
-        let granted = extension_grant(&engine, &manifest, &scope);
-        let outcome = table
-            .load(host.clone(), manifest, Layer::Project, granted)
-            .await;
-        record_load(&config.audit, &outcome);
-        match &outcome {
-            LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } => {}
-            LoadOutcome::Failed { message, .. } => {
-                return Err(BuildError::Extension {
-                    ext: ext.to_string(),
-                    message: message.clone(),
-                });
-            }
-            other => {
-                return Err(BuildError::Extension {
-                    ext: ext.to_string(),
-                    message: format!("{other:?}"),
-                });
+    // The compiled-in bundles: a test seam only, the shipped binary links none
+    // (decision 0066 §1). The workflow engine, by id: an extension's, reached
+    // as a third party's would be (decision 0009).
+    #[cfg(not(feature = "in-process-extensions"))]
+    let workflows: Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>> = None;
+    #[cfg(feature = "in-process-extensions")]
+    let workflows = {
+        let mut native = orrery_host::NativeRegistry::new();
+        crate::features::register_native(&mut native);
+        let workflows = native.workflow_engine(crate::features::WORKFLOWS);
+        let host = Arc::new(orrery_host::NativeHost::new(native).with_offers(offers.clone()));
+        for manifest in host.manifests() {
+            let ext = manifest.name.clone();
+            // The policy gate, at load. A compiled-in bundle is an ordinary
+            // extension (translation #14), so it is asked the same question a
+            // third-party one is: an operator who denies `spawn` denies it to the
+            // builtin tools as well, and `builtin.bash` is then never offered.
+            let granted = extension_grant(&engine, &manifest, &scope, Layer::Project);
+            let outcome = table
+                .load(host.clone(), manifest, Layer::Project, granted)
+                .await;
+            record_load(&config.audit, &outcome);
+            match &outcome {
+                LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } => {}
+                LoadOutcome::Failed { message, .. } => {
+                    return Err(BuildError::Extension {
+                        ext: ext.to_string(),
+                        message: message.clone(),
+                    });
+                }
+                other => {
+                    return Err(BuildError::Extension {
+                        ext: ext.to_string(),
+                        message: format!("{other:?}"),
+                    });
+                }
             }
         }
-    }
+        workflows
+    };
 
     // 5b · The installed set. Same table, same policy gate, same ledger: an
     //      extension a person installed reaches the model through the identical
     //      path a compiled-in one does, and the only difference is which host
     //      runs its code.
-    for source in &config.extensions {
-        tools.load_installed(source).await;
+    tools.load_installed(&config.extensions).await;
+    // What `features::providers` lists from here on: the set this session serves.
+    if !tools.providers.is_empty() {
+        crate::features::serve_providers(tools.providers.clone());
     }
+    // A linked engine first; otherwise the one the `workflows` extension
+    // serves from its process (plan 39 P8). Graders likewise, by every host.
+    let workflows = workflows.or_else(|| {
+        let ext = orrery_proto::ExtId::new(crate::features::WORKFLOWS).ok()?;
+        table.get(&ext)?.host_ref().workflow_engine(&ext)
+    });
+    let graders = table
+        .all()
+        .iter()
+        .flat_map(|i| i.host_ref().graders(i.ext()))
+        .collect();
 
     // 5c · The registry over all of it, with what each declared MCP server
     //      offers behind the same gate ([`Tools::registry`]).
@@ -706,13 +811,20 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     //     found are rendered into section 4 of the system prompt here, which is
     //     the only place that can do it: `KernelConfig` is taken by value and
     //     the kernel is built once.
-    let provider = provider_for(&config.provider, &config.state_dir)?;
+    let provider = match process_provider(&config.provider, &tools.providers, &config.state_dir) {
+        Some(provider) => provider?,
+        None => provider_for(&config.provider, &config.state_dir)?,
+    };
     let registry = Arc::new(registry);
     let mut kernel_config = config.kernel.clone();
     // What tokens cost: the provider's own sheet, with `[prices]` over it
     // (decision 0019).
-    kernel_config.prices =
-        crate::features::provider_prices(&config.provider).overlaid(&config.kernel.prices);
+    kernel_config.prices = served_def(&config.provider, &tools.providers)
+        .map_or_else(
+            || crate::features::provider_prices(&config.provider),
+            crate::features::prices_of,
+        )
+        .overlaid(&config.kernel.prices);
     kernel_config
         .skills
         .extend(crate::skills::render(&config.skills));
@@ -848,6 +960,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     Ok(Assembled {
         provider,
         workflows,
+        graders,
         recorder,
         plan,
         offers,
@@ -882,6 +995,12 @@ pub(crate) struct Tools {
     managed: Option<orrery_registry::ManagedRegistry>,
     /// The installed extensions loaded, by the manifest they came from.
     installed: Vec<(PathBuf, orrery_proto::ExtId)>,
+    /// The providers installed extensions serve from their own processes
+    /// (plan 39 P7), preferred over a linked one of the same id.
+    providers: Vec<ProviderDef>,
+    /// Each installed extension's runtime, by id, whether it loaded or not:
+    /// the ledger does not keep it, and `extensions/status` shows it.
+    runtimes: crate::status::Runtimes,
     /// The MCP servers the registry routes to, and the stop for their watch.
     mcp: Option<(
         Arc<orrery_mcp::Servers>,
@@ -892,15 +1011,95 @@ pub(crate) struct Tools {
     inputs: (Vec<PathBuf>, Vec<orrery_mcp::ServerSpec>),
 }
 
+/// How many installed extensions start at once (decision 0071, measured with
+/// 17 on Windows): four capture a scanned set in 0.4 s where one at a time
+/// took 0.8–1.3 s. Not all of them: an antivirus scanning freshly copied
+/// executables serves them one by one anyway, and seventeen queued behind it
+/// ran past their start timeout.
+const STARTS_AT_ONCE: usize = 4;
+
+/// One installed extension, read and granted, ready for its host to start.
+struct Prepared {
+    host: Arc<dyn orrery_host::ExtensionHost>,
+    manifest: Arc<ExtensionManifest>,
+    layer: Layer,
+    grant: Grant,
+    manifest_path: PathBuf,
+}
+
 impl Tools {
-    /// Load one installed extension into the table: its id when it loaded.
+    /// The providers installed extensions serve from their own processes.
+    pub(crate) fn served(&self) -> Vec<ProviderDef> {
+        self.providers.clone()
+    }
+
+    /// What `extensions/status` reads, kept outside the lock reloads hold.
+    pub(crate) fn status_source(&self) -> crate::status::Source {
+        crate::status::Source::new(self.table.clone(), self.runtimes.clone())
+    }
+
+    /// Load installed extensions into the table.
+    ///
+    /// Every host starts at once, each on a task of its own (decision 0071):
+    /// an extension whose offers are not cached runs once to say what it
+    /// offers, and a cold start then costs the slowest one rather than the
+    /// sum. The table still takes them one at a time, in `sources` order, so
+    /// what wins a singleton and the registry's order never depend on which
+    /// process answered first.
     ///
     /// A third-party failure is **not** a build failure. A first-party bundle
     /// that contributes nothing means this build is wrong; somebody else's
     /// extension that will not start means their extension will not start, and
     /// a harness that refused to open over it would be unusable. It lands in
     /// the ledger, which is what `orrery ext list` reads.
-    async fn load_installed(&mut self, source: &ExtensionSource) -> Option<orrery_proto::ExtId> {
+    async fn load_installed<'a>(&mut self, sources: impl IntoIterator<Item = &'a ExtensionSource>) {
+        let ready: Vec<_> = sources
+            .into_iter()
+            .filter_map(|source| self.prepare(source))
+            .collect();
+        let gate = Arc::new(tokio::sync::Semaphore::new(STARTS_AT_ONCE));
+        let started: Vec<_> = ready
+            .iter()
+            .map(|p| {
+                let (host, manifest, grant) = (p.host.clone(), p.manifest.clone(), p.grant.clone());
+                let gate = gate.clone();
+                tokio::spawn(async move {
+                    let _turn = gate.acquire_owned().await;
+                    host.load(manifest, grant).await
+                })
+            })
+            .collect();
+        for (p, started) in ready.into_iter().zip(started) {
+            let ext = p.manifest.name.clone();
+            let outcome = started.await.unwrap_or_else(|e| LoadOutcome::Failed {
+                ext: ext.clone(),
+                stage: orrery_proto::LoadStage::Activate,
+                message: format!("its load did not finish: {e}"),
+            });
+            let outcome = self
+                .table
+                .admit(p.host.clone(), p.manifest, p.layer, p.grant, outcome);
+            record_load(&self.audit, &outcome);
+            match outcome {
+                LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } => {
+                    self.providers.extend(p.host.providers(&ext));
+                    self.installed.push((p.manifest_path, ext));
+                }
+                other => {
+                    tracing::warn!(
+                        target: "orrery.harness.build",
+                        ext = %ext,
+                        outcome = ?other,
+                        "an installed extension did not load"
+                    );
+                }
+            }
+        }
+    }
+
+    /// What loading one installed extension needs, or `None` when it is not
+    /// loaded at all (unreadable, skipped, a package of clients alone).
+    fn prepare(&self, source: &ExtensionSource) -> Option<Prepared> {
         let Ok(text) = std::fs::read_to_string(&source.manifest_path) else {
             tracing::warn!(
                 target: "orrery.harness.build",
@@ -925,6 +1124,9 @@ impl Tools {
             }
         };
         let ext = manifest.name.clone();
+        self.runtimes
+            .write()
+            .insert(ext.clone(), manifest.runtime.to_string());
 
         // What the run path decides is what `orrery ext list` reports, because
         // both ask `plan::skip_for`. A skip that is only a log line is a skip
@@ -989,25 +1191,14 @@ impl Tools {
             );
             return None;
         };
-        let granted = extension_grant(&self.engine, &manifest, &self.scope);
-        let outcome = self.table.load(host, manifest, source.layer, granted).await;
-        record_load(&self.audit, &outcome);
-        match outcome {
-            LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } => {
-                self.installed
-                    .push((source.manifest_path.clone(), ext.clone()));
-                Some(ext)
-            }
-            other => {
-                tracing::warn!(
-                    target: "orrery.harness.build",
-                    ext = %ext,
-                    outcome = ?other,
-                    "an installed extension did not load"
-                );
-                None
-            }
-        }
+        let grant = extension_grant(&self.engine, &manifest, &self.scope, source.layer);
+        Some(Prepared {
+            host,
+            manifest,
+            layer: source.layer,
+            grant,
+            manifest_path: source.manifest_path.clone(),
+        })
     }
 
     /// A registry over everything the table holds and the MCP servers in
@@ -1032,8 +1223,37 @@ impl Tools {
             );
             (servers, watch)
         });
-        let tool_host: Arc<dyn orrery_tools::ToolHost> = match &mcp {
-            Some((servers, _)) => Arc::new(crate::mcp::RoutingHost::new(
+        let (registry, admitted) = self.stack(mcp.as_ref().map(|(s, _)| s.clone())).await;
+        if let (Some((servers, watch)), Some(admitted)) = (mcp, admitted) {
+            let stop = tokio_util::sync::CancellationToken::new();
+            crate::mcp::watch_for_growth(
+                servers.clone(),
+                watch,
+                self.audit.clone(),
+                admitted,
+                stop.clone(),
+            );
+            self.mcp = Some((servers, stop));
+        }
+        registry
+    }
+
+    /// The registry over what is loaded now, the MCP servers already
+    /// connected kept as they are: what an extension registering or
+    /// disposing a tool after load needs (decision 0010 §2, plan 39 P8).
+    pub(crate) async fn refresh(&self) -> Registry {
+        let servers = self.mcp.as_ref().map(|(s, _)| s.clone());
+        self.stack(servers).await.0
+    }
+
+    /// Everything the registry is, over `servers` when there are some, and
+    /// the MCP tools it admitted.
+    async fn stack(
+        &self,
+        servers: Option<Arc<orrery_mcp::Servers>>,
+    ) -> (Registry, Option<std::collections::BTreeSet<String>>) {
+        let tool_host: Arc<dyn orrery_tools::ToolHost> = match &servers {
+            Some(servers) => Arc::new(crate::mcp::RoutingHost::new(
                 self.table.clone(),
                 Arc::new(orrery_mcp::McpHost::new(servers.clone())),
             )),
@@ -1079,26 +1299,20 @@ impl Tools {
         }
         // What each declared MCP server offers, in the same registry behind
         // the same gate.
-        if let Some((servers, watch)) = mcp {
-            let admitted = crate::mcp::install(
-                &mut registry,
-                &servers,
-                &Subject::Agent,
-                self.gate.as_ref(),
-                &self.audit,
-            )
-            .await;
-            let stop = tokio_util::sync::CancellationToken::new();
-            crate::mcp::watch_for_growth(
-                servers.clone(),
-                watch,
-                self.audit.clone(),
-                admitted,
-                stop.clone(),
-            );
-            self.mcp = Some((servers, stop));
-        }
-        registry
+        let admitted = match &servers {
+            Some(servers) => Some(
+                crate::mcp::install(
+                    &mut registry,
+                    servers,
+                    &Subject::Agent,
+                    self.gate.as_ref(),
+                    &self.audit,
+                )
+                .await,
+            ),
+            None => None,
+        };
+        (registry, admitted)
     }
 
     /// The extension set changed (an install or a remove, decision 0060 §5):
@@ -1131,15 +1345,16 @@ impl Tools {
                 tracing::warn!(target: "orrery.harness.build", %ext, error = %e, "could not unload a removed extension");
             }
         }
-        for source in extensions {
-            if !self
-                .installed
-                .iter()
-                .any(|(path, _)| path == &source.manifest_path)
-            {
-                self.load_installed(source).await;
-            }
-        }
+        let new: Vec<_> = extensions
+            .iter()
+            .filter(|source| {
+                !self
+                    .installed
+                    .iter()
+                    .any(|(path, _)| path == &source.manifest_path)
+            })
+            .collect();
+        self.load_installed(new).await;
         Some(self.registry(mcp_servers).await)
     }
 }
@@ -1154,8 +1369,16 @@ fn extension_grant(
     engine: &PolicyEngine,
     manifest: &ExtensionManifest,
     scope: &AgentScope,
+    layer: Layer,
 ) -> Grant {
-    orrery_broker::grant_for(
+    // One of ours (decision 0069 §5): its declared `net` and `creds` are
+    // granted, a deny still wins (decision 0068 §2).
+    let grant_for = if orrery_config::layer::trusted_as_ours(layer, manifest.name.as_str()) {
+        orrery_broker::grant_for_shipped
+    } else {
+        orrery_broker::grant_for
+    };
+    grant_for(
         engine,
         &manifest.name,
         &manifest.capabilities(),
@@ -1220,6 +1443,150 @@ pub fn provider_for(
             crate::features::named_provider(id, settings, state_dir)?
         }
     })
+}
+
+/// The provider id a choice names, for one served from its own process.
+fn served_kind(choice: &ProviderChoice) -> Option<String> {
+    match choice {
+        ProviderChoice::Named { id, settings } => {
+            Some(crate::instance::Instance::split(id, settings).kind)
+        }
+        ProviderChoice::Fixture { passes } if !passes.is_empty() => Some("fixture".to_owned()),
+        _ => None,
+    }
+}
+
+/// The served def a choice names, when an installed extension serves it from
+/// its own process (plan 39 P7, P9): what prices and windows are read from.
+pub(crate) fn served_def<'a>(
+    choice: &ProviderChoice,
+    served: &'a [ProviderDef],
+) -> Option<&'a ProviderDef> {
+    let kind = served_kind(choice)?;
+    served.iter().find(|d| d.id == kind)
+}
+
+/// The provider a choice names, when an installed extension serves it from its
+/// own process (plan 39 P7). `None`: none does, and the linked one is used.
+///
+/// A `Fixture` choice reaches the shipped `fixture` process: see
+/// [`fixture_passes`].
+pub(crate) fn process_provider(
+    choice: &ProviderChoice,
+    served: &[ProviderDef],
+    state_dir: &std::path::Path,
+) -> Option<Result<Arc<dyn Provider>, BuildError>> {
+    let (id, settings) = match choice {
+        ProviderChoice::Named { id, settings } => (id.as_str(), settings.clone()),
+        ProviderChoice::Fixture { passes } if !passes.is_empty() => {
+            let def = served.iter().find(|d| d.id == "fixture")?;
+            return Some(fixture_passes(def, passes));
+        }
+        _ => return None,
+    };
+    // A setup's name is as good as its kind (decision 0003): `[providers.<name>] kind = …`.
+    let instance = crate::instance::Instance::split(id, &settings);
+    let def = served.iter().find(|d| d.id == instance.kind)?;
+    // The host holds its credentials (its `apiKey`, its grant, its variables)
+    // and signs with them; the process's half reads through the broker.
+    let ctx = orrery_ext_api::def::ProviderCtx::new(instance.store(def, state_dir));
+    let mut settings = instance.settings.clone();
+    // A fixture's `path` in the person's own config is theirs to name, wherever
+    // it is, as on the command line: the host reads it (see `fixture_passes`).
+    if def.id == "fixture"
+        && settings.get("recorded").is_none()
+        && let Some(path) = settings.get("path").map(std::path::PathBuf::from)
+    {
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            Err(e) => {
+                return Some(Err(BuildError::Provider {
+                    message: format!("cannot read fixture `{}`: {e}", path.display()),
+                }));
+            }
+        };
+        let recorded = serde_json::to_string(&[(path.display().to_string(), text)]).unwrap_or_default();
+        settings = settings.with("recorded", recorded);
+    }
+    let built = match (def.build)(&settings, &ctx) {
+        Ok(built) => built,
+        Err(e) => return Some(Err(BuildError::Provider { message: e.to_string() })),
+    };
+    if instance.is_default() {
+        return Some(Ok(built));
+    }
+    // A named setup answers to its own name, as a linked one does.
+    Some(Ok(Arc::new(crate::instance::Named { name: instance.name, inner: built })))
+}
+
+/// The shipped `fixture` process, one served provider per pass, the last
+/// repeating. Each stream the person named is read here, by the host, and
+/// handed over as `recorded`: a file named on the command line is the person's
+/// to read, wherever it is. The sequence is the host's because the guest
+/// rebuilds its provider from the settings on every stream.
+fn fixture_passes(
+    def: &ProviderDef,
+    paths: &[PathBuf],
+) -> Result<Arc<dyn Provider>, BuildError> {
+    let ctx = orrery_ext_api::def::ProviderCtx::new(Arc::new(orrery_ext_api::MemoryCredStore::default()));
+    let mut passes = Vec::with_capacity(paths.len());
+    for path in paths {
+        let text = std::fs::read_to_string(path).map_err(|e| BuildError::Provider {
+            message: format!("cannot read fixture `{}`: {e}", path.display()),
+        })?;
+        let recorded = serde_json::to_string(&[(path.display().to_string(), text)])
+            .unwrap_or_default();
+        let settings = ProviderSettings::new()
+            .with("path", path.display().to_string())
+            .with("recorded", recorded);
+        passes.push((def.build)(&settings, &ctx).map_err(|e| BuildError::Provider {
+            message: e.to_string(),
+        })?);
+    }
+    Ok(Arc::new(Passes {
+        passes,
+        next: std::sync::atomic::AtomicUsize::new(0),
+    }))
+}
+
+/// One provider per pass, the last repeating.
+struct Passes {
+    passes: Vec<Arc<dyn Provider>>,
+    next: std::sync::atomic::AtomicUsize,
+}
+
+impl Provider for Passes {
+    fn id(&self) -> &str {
+        self.passes[0].id()
+    }
+
+    fn capabilities(&self) -> &orrery_provider::Capabilities {
+        self.passes[0].capabilities()
+    }
+
+    fn stream(
+        &self,
+        req: orrery_provider::ModelRequest,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> futures_util::stream::BoxStream<
+        'static,
+        Result<orrery_provider::ModelEvent, orrery_provider::ProviderError>,
+    > {
+        let i = self.next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.passes[i.min(self.passes.len() - 1)].stream(req, cancel)
+    }
+
+    fn counter(&self) -> Arc<dyn orrery_provider::TokenCounter> {
+        self.passes[0].counter()
+    }
+
+    fn auth(&self) -> Arc<dyn orrery_provider::ProviderAuth> {
+        self.passes[0].auth()
+    }
+
+    fn context_window(&self, model: &str) -> Option<u64> {
+        self.passes[0].context_window(model)
+    }
 }
 
 /// The per-call ceiling a profile has not overridden.
@@ -1500,7 +1867,18 @@ impl orrery_tools::PolicyCheck for NarrowingGate {
         }
         let decided =
             orrery_tools::PolicyCheck::check_settled(self.engine.as_ref(), r#ref, input, ctx).await;
-        self.narrowed(decided, r#ref, input, ctx)
+        if !matches!(decided, orrery_tools::PolicyDecision::Allow) {
+            return decided;
+        }
+        // Awaited: a process extension's policy hook is a call to it, with a
+        // deadline, failing closed (decision 0067).
+        let (subject, tool) = (ctx.subject.to_string(), r#ref.to_string());
+        for (ext, policy) in self.offers.policies() {
+            if let Some(reason) = policy.deny_async(&ctx.scope.agent, &subject, &tool, input).await {
+                return Self::refusal(&ext, &reason);
+            }
+        }
+        orrery_tools::PolicyDecision::Allow
     }
 
     fn categorically_denies(
@@ -1528,13 +1906,17 @@ impl NarrowingGate {
         let tool = r#ref.to_string();
         for (ext, policy) in self.offers.policies() {
             if let Some(reason) = policy.deny_for(&ctx.scope.agent, &subject, &tool, input) {
-                return orrery_tools::PolicyDecision::Deny {
-                    rule: orrery_proto::RuleId::new(),
-                    reason: format!("{reason} (policy of the `{ext}` extension)"),
-                };
+                return Self::refusal(&ext, &reason);
             }
         }
         orrery_tools::PolicyDecision::Allow
+    }
+
+    fn refusal(ext: &str, reason: &str) -> orrery_tools::PolicyDecision {
+        orrery_tools::PolicyDecision::Deny {
+            rule: orrery_proto::RuleId::new(),
+            reason: format!("{reason} (policy of the `{ext}` extension)"),
+        }
     }
 }
 

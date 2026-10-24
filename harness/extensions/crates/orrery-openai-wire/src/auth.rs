@@ -20,9 +20,9 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use orrery_ext_api::CredUse;
 use orrery_proto::{Field, FieldKind, Surface, SurfaceKind};
 use orrery_provider::{AuthCtx, AuthMethod, AuthState, AuthVar, ProviderAuth, ProviderError};
-use parking_lot::RwLock;
 
 pub use orrery_ext_api::creds::{
     BrokerCredStore, CredStore, EnvCredStore, LayeredCredStore, MemoryCredStore,
@@ -44,21 +44,12 @@ pub struct OptionalKeyAuth {
     /// would let the kernel start a turn that cannot possibly work, and the
     /// person would read the 401 instead of "you are not signed in".
     required: bool,
-    /// The last value read, so [`key_if_present`](Self::key_if_present) can
-    /// answer a *synchronous* caller.
-    ///
-    /// Reading a credential is a broker call and therefore async, and
-    /// `Provider::stream` is a plain fn — that is what lets the kernel hold
-    /// `Arc<dyn Provider>`. The cache is filled by `state`, `login` and
-    /// `refresh`, all of which the kernel calls before a turn starts. An empty
-    /// cache signs nothing, which for a local server is exactly right.
-    cached: RwLock<Option<String>>,
 }
 
 impl std::fmt::Debug for OptionalKeyAuth {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        // Never the key, and never whether one is cached — that leaks whether
-        // the endpoint is authenticated, which is not this type's to tell.
+        // Never whether a key is held: that leaks whether the endpoint is
+        // authenticated, which is not this type's to tell.
         f.debug_struct("OptionalKeyAuth")
             .field("grant", &self.grant)
             .finish_non_exhaustive()
@@ -72,7 +63,6 @@ impl OptionalKeyAuth {
         Self {
             grant: grant.into(),
             store,
-            cached: RwLock::new(None),
             methods: METHODS,
             required: false,
         }
@@ -111,28 +101,46 @@ impl OptionalKeyAuth {
             .unwrap_or_else(|| orrery_ext_api::creds::EnvCredStore::var(&self.grant))
     }
 
-    /// The key, if one has been read. Never blocks and never errors: a server
-    /// that wants no key must not be held up by a credential lookup.
-    #[must_use]
-    pub fn key_if_present(&self) -> Option<String> {
-        self.cached.read().clone()
-    }
-
-    /// Read the grant and remember what it said.
+    /// Whether the grant holds a key, asked without reading it: the value
+    /// never reaches a provider (decision 0066), only the transport signs.
     ///
     /// # Errors
     ///
     /// [`ProviderError::Auth`] when the store refused — a denial is not "there
     /// is no key", and treating it as one would send an unsigned request to a
     /// server that will answer 401.
-    pub async fn resolve(&self) -> Result<Option<String>, ProviderError> {
-        let held = self
-            .store
-            .get(&self.grant)
+    pub async fn has(&self) -> Result<bool, ProviderError> {
+        self.store
+            .has(&self.grant)
             .await
-            .map_err(|e| ProviderError::Auth(e.to_string()))?;
-        *self.cached.write() = held.clone();
-        Ok(held)
+            .map_err(|e| ProviderError::Auth(e.to_string()))
+    }
+
+    /// The grant in `header`, after `scheme`, when it holds a key; `None`
+    /// when not — a local server wants none, and an empty bearer is how you
+    /// get a 401 from one that would otherwise have answered.
+    ///
+    /// # Errors
+    ///
+    /// As [`has`](Self::has).
+    pub async fn cred(
+        &self,
+        header: &str,
+        scheme: Option<&str>,
+    ) -> Result<Option<CredUse>, ProviderError> {
+        Ok(self
+            .has()
+            .await?
+            .then(|| CredUse::header(self.grant.clone(), header, scheme)))
+    }
+
+    /// [`cred`](Self::cred) as `authorization: Bearer`, the way this wire signs.
+    ///
+    /// # Errors
+    ///
+    /// As [`has`](Self::has).
+    pub async fn bearer(&self) -> Result<Option<CredUse>, ProviderError> {
+        self.cred("authorization", Some("Bearer")).await
     }
 
     /// The form a client draws to collect a key. Declared, not drawn.
@@ -175,8 +183,8 @@ impl ProviderAuth for OptionalKeyAuth {
     }
 
     async fn state(&self) -> Result<AuthState, ProviderError> {
-        Ok(match self.resolve().await? {
-            Some(_) => AuthState::Ready {
+        Ok(match self.has().await? {
+            true => AuthState::Ready {
                 // A key names no account and never expires. Saying so beats a
                 // round trip to `/v1/models` that a cold-started server will
                 // not answer quickly.
@@ -187,7 +195,7 @@ impl ProviderAuth for OptionalKeyAuth {
             // `NeedsLogin`: the kernel refuses a turn that starts there, and a
             // local model needs no sign-in. For a hosted one the reverse
             // holds - a turn without a key is a 401 the person cannot read.
-            None if self.required => AuthState::NeedsLogin {
+            false if self.required => AuthState::NeedsLogin {
                 reason: format!(
                     "no credential for the `{}` grant: run `/providers {}` \
                      (or `orrery providers add {}`), or set {}",
@@ -197,7 +205,7 @@ impl ProviderAuth for OptionalKeyAuth {
                     self.env_hint()
                 ),
             },
-            None => AuthState::Anonymous,
+            false => AuthState::Anonymous,
         })
     }
 
@@ -220,7 +228,6 @@ impl ProviderAuth for OptionalKeyAuth {
             // an error — and it clears any stale one rather than leaving a key
             // behind that the person believes they removed.
             let _ = self.store.clear(&self.grant).await;
-            *self.cached.write() = None;
             return Ok(AuthState::Anonymous);
         }
         self.store
@@ -237,7 +244,6 @@ impl ProviderAuth for OptionalKeyAuth {
     }
 
     async fn logout(&self) -> Result<(), ProviderError> {
-        *self.cached.write() = None;
         self.store
             .clear(&self.grant)
             .await

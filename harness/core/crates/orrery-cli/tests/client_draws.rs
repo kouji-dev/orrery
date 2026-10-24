@@ -297,6 +297,7 @@ fn run_client(draws: &[&str], grants: &[&str], managed: &str, declare: Option<&[
     std::fs::create_dir_all(&program_data).unwrap();
     let out_file = dir.path().join("client-out.json");
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"));
+    cmd.env("ORRERY_SHIPPED_DIR", common::shipped());
     cmd.args(args(
         &base(
             dir.path(),
@@ -452,6 +453,7 @@ fn install_with_failing(
     failing: &str,
 ) -> std::process::Output {
     std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args(
             &quiet(dir),
             &["install", &pkg.display().to_string(), "--yes"],
@@ -611,6 +613,7 @@ fn a_client_exiting_badly_is_named_in_the_message() {
     );
     let out_file = dir.path().join("client-out.json");
     let ran = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args(
             &base(dir.path(), &["text-turn.jsonl"]),
             &["--ui", "acme"],

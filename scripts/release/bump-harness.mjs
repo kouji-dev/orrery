@@ -21,7 +21,9 @@ import { setCargoVersion, setLockVersion } from '../../ade/scripts/release/stamp
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** The crates a harness release ships, stamped together. */
+/** The crates a harness release ships, stamped together. The shipped
+ *  extensions (`extensions/<id>/`, plan 39) are not stamped: each keeps its own
+ *  version in its orrery.toml, which the release does not pin. */
 export const CRATES = [
   { name: 'orrery-cli', toml: 'harness/core/crates/orrery-cli/Cargo.toml' },
   { name: 'orrery-relay', toml: 'harness/core/crates/orrery-relay/Cargo.toml' },

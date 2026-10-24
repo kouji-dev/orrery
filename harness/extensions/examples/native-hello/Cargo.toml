@@ -15,6 +15,7 @@ publish = false
 # copy of this file would say too. `workspace = true` resolves to exactly that
 # pair; see the root `[workspace.dependencies]`.
 [dependencies]
+orrery-ext-sdk = { workspace = true }
 orrery-ext-api = { workspace = true }
 orrery-proto = { workspace = true }
 async-trait = { workspace = true }

@@ -291,3 +291,48 @@ fn ctx_for(ext: &str) -> orrery_tools::CallCtx {
         orrery_tools::ToolBudget::new(30_000, 1 << 20),
     )
 }
+
+/// Loads started at once (decision 0071) are admitted in the order the
+/// caller fixes, not the order their hosts answered: of two at the same layer
+/// claiming one singleton, the first admitted holds it, and the table lists
+/// them in that order.
+#[tokio::test]
+async fn admitted_in_the_callers_order_whichever_answered_first() {
+    let router = |name: &str| {
+        format!(
+            "[extension]\napi = \"orrery-ext/1\"\nname = \"{name}\"\nversion = \"0.1.0\"\nruntime = \"native\"\n\n[provides]\nrouter = \"{name}-router\"\ntools = [\"pick\"]\n"
+        )
+    };
+    let mut registry = NativeRegistry::new();
+    registry.register(Arc::new(TestExt::new(router("first"), vec![tool("pick")])));
+    registry.register(Arc::new(TestExt::new(router("second"), vec![tool("pick")])));
+    let host = Arc::new(NativeHost::new(registry));
+
+    for order in [["first", "second"], ["second", "first"]] {
+        let table = ExtensionTable::new();
+        let manifests: Vec<_> = order
+            .iter()
+            .map(|n| host.manifest_of(&id(n)).unwrap())
+            .collect();
+        // The last one answers first.
+        let mut answers = Vec::new();
+        for m in manifests.iter().rev() {
+            answers.push(orrery_host::ExtensionHost::load(host.as_ref(), m.clone(), grant(vec![])).await);
+        }
+        answers.reverse();
+        for (m, answer) in manifests.into_iter().zip(answers) {
+            let admitted = table.admit(host.clone(), m, Layer::User, grant(vec![]), answer);
+            assert!(
+                matches!(admitted, LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. }),
+                "{admitted:?}"
+            );
+        }
+        assert_eq!(
+            table.singleton_holder(orrery_ext_api::SingletonSlot::router),
+            Some(id(order[0])),
+            "the first admitted holds the slot"
+        );
+        let listed: Vec<_> = table.all().iter().map(|i| i.ext().to_string()).collect();
+        assert_eq!(listed, order, "the table keeps the admitted order");
+    }
+}

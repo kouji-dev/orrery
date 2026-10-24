@@ -182,13 +182,15 @@ pub fn def() -> ProviderDef {
             let thinking = thinking_of(settings)?;
             let base_url = settings.base_url().unwrap_or(BASE_URL);
             Ok(Arc::new(
-                GeminiProvider::new(base_url, connect()?, ctx.creds())
+                GeminiProvider::new(base_url, orrery_openai_wire::transport_for(ctx)?, ctx.creds())
+                    .brokered(ctx.broker().is_some())
                     .with_thinking(thinking)
                     .with_oauth(oauth::auth(ctx.creds(), settings)?, oauth::pinned(settings)?),
             ) as Arc<dyn Provider>)
         }),
     )
     .with_vars(GEMINI_VARS)
+    .with_oauth(oauth::shape().decl())
     .with_auth(auth())
     .with_endpoint(Endpoint::Fixed(BASE_URL.to_owned()))
     .with_key_help(KEY_HELP)
@@ -246,23 +248,6 @@ fn required(store: Arc<dyn CredStore>) -> OptionalKeyAuth {
     OptionalKeyAuth::required(GRANT, store, GEMINI_METHODS)
 }
 
-/// The real transport, or which feature was compiled out.
-#[cfg(feature = "http")]
-fn connect() -> Result<Arc<dyn ChatTransport>, ProviderError> {
-    Ok(Arc::new(
-        orrery_openai_wire::transport::ReqwestTransport::new(),
-    ))
-}
-
-#[cfg(not(feature = "http"))]
-fn connect() -> Result<Arc<dyn ChatTransport>, ProviderError> {
-    Err(ProviderError::BadRequest(
-        "this build of `orrery-ext-provider-gemini` has no transport: it was compiled \
-         without the `http` feature"
-            .to_owned(),
-    ))
-}
-
 /// The Gemini API, over a transport of the caller's choosing.
 #[derive(Clone)]
 pub struct GeminiProvider {
@@ -271,6 +256,8 @@ pub struct GeminiProvider {
     auth: Arc<OptionalKeyAuth>,
     oauth: Arc<orrery_oauth::OAuthAuth>,
     pin_oauth: bool,
+    /// Dialling through the host's broker: the OAuth record is named, not read.
+    brokered: bool,
     capabilities: Capabilities,
     thinking: Thinking,
     memo: Arc<SignatureMemo>,
@@ -312,10 +299,20 @@ impl GeminiProvider {
                 GRANT,
             )),
             pin_oauth: false,
+            brokered: false,
             capabilities: default_capabilities(),
             thinking: Thinking::default(),
             memo: Arc::new(SignatureMemo::new()),
         }
+    }
+
+    /// Whether its transport is the host's broker (a provider in its own
+    /// process): the OAuth record is then named for the host to renew and
+    /// sign with, never read here.
+    #[must_use]
+    pub fn brokered(mut self, brokered: bool) -> Self {
+        self.brokered = brokered;
+        self
     }
 
     /// Ask for this much thinking.
@@ -402,26 +399,28 @@ impl Provider for GeminiProvider {
         let auth = Arc::clone(&self.auth);
         let oauth = Arc::clone(&self.oauth);
         let pin = self.pin_oauth;
+        let brokered = self.brokered;
         let memo = Arc::clone(&self.memo);
         // The key is read inside the task: reading a credential is a broker
         // call, so it is async, and `stream` is not.
         tokio::spawn(async move {
-            let signed = match oauth::header(&auth, &oauth, pin).await {
+            let signed = match oauth::header(&auth, &oauth, pin, brokered).await {
                 Ok(h) => h,
                 Err(e) => {
                     let _ = tx.send(Err(e)).await;
                     return;
                 }
             };
-            let http = HttpRequest {
+            let mut http = HttpRequest {
                 url,
                 headers: vec![
                     ("content-type".to_owned(), "application/json".to_owned()),
                     ("accept".to_owned(), "text/event-stream".to_owned()),
-                    signed,
                 ],
                 body: body.to_string().into_bytes(),
+                cred: None,
             };
+            signed.apply(&mut http);
             pump(transport, http, EventMapper::new(model, memo), child, tx).await;
         });
         Box::pin(futures_util::stream::unfold(
@@ -447,14 +446,17 @@ impl Provider for GeminiProvider {
         let auth = Arc::clone(&self.auth);
         let oauth = Arc::clone(&self.oauth);
         let pin = self.pin_oauth;
+        let brokered = self.brokered;
         let transport = Arc::clone(&self.transport);
         Box::pin(async move {
-            let signed = oauth::header(&auth, &oauth, pin).await?;
-            let req = HttpRequest {
+            let signed = oauth::header(&auth, &oauth, pin, brokered).await?;
+            let mut req = HttpRequest {
                 url,
-                headers: vec![("accept".to_owned(), "application/json".to_owned()), signed],
+                headers: vec![("accept".to_owned(), "application/json".to_owned())],
                 body: Vec::new(),
+                cred: None,
             };
+            signed.apply(&mut req);
             let mut events = transport.get(req, CancellationToken::new());
             let (mut status, mut retry_after, mut body) = (200, None, Vec::new());
             while let Some(event) = events.next().await {
@@ -521,6 +523,7 @@ pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, ProviderError> {
                 .get("displayName")
                 .and_then(Value::as_str)
                 .map(str::to_owned),
+            context_window: None,
         });
     }
     Ok(out)

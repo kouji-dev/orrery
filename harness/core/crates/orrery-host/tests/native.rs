@@ -128,7 +128,7 @@ async fn manifest_is_the_same_shape() {
         .join("../../../extensions/crates/orrery-ext-tools-builtin/orrery.toml");
     let shipped = ExtensionManifest::from_path(&path).expect("the builtin bundle parses");
     assert_eq!(shipped.name.as_str(), "builtin");
-    assert_eq!(shipped.runtime, orrery_ext_api::RuntimeKind::Native);
+    assert_eq!(shipped.runtime, orrery_ext_api::RuntimeKind::Process);
     assert!(shipped.provides.tools.contains(&"read".to_owned()));
 
     // And a native extension carrying that manifest loads through the same

@@ -63,6 +63,7 @@ use orrery_registry::{
 };
 
 use crate::args::{Cli, Layer};
+use crate::cmd::layers;
 use crate::exit::{Exit, fail, fail_with};
 use crate::style::{self, Report};
 
@@ -76,15 +77,23 @@ pub fn install(
     force: bool,
     index: Option<&Path>,
 ) -> ! {
-    // A package `orrery` ships (ratatui) answers to its bare name, before any
-    // registry is asked: it is on disk in this binary, and the first run
-    // installs it the same way (plan 36 task 6).
-    if index.is_none()
-        && let Some(package) = crate::defaults::find(source)
-    {
-        install_shipped(cli, &package, to);
-    }
     let source = Source::from_str(source).unwrap_or_else(|e| fail(Exit::Usage, e));
+    // A bare name that is turned off comes back on by the key `remove` writes,
+    // not by a fetch: an installed or shipped extension is one, not a download.
+    if source.is_registry()
+        && let id = source.provisional_id().to_string()
+        && let Some(file) = turned_off_at(cli, &id)
+    {
+        set_enabled(&file, &id, true);
+        println!(
+            "{} {} {} {}",
+            style::good("turned on"),
+            style::id(&id),
+            style::quiet("in"),
+            style::path(&file.display().to_string())
+        );
+        Exit::Ok.exit();
+    }
     let layout = layout(cli);
     let managed = managed_registry();
     let state = state_dir(cli);
@@ -183,6 +192,12 @@ pub fn install(
     if let Some(sha) = &record.resolved {
         println!("{} {}", style::quiet("resolved commit"), style::id(sha));
     }
+    if let Err(why) = capture_offers(&record.path) {
+        Report::warning(format!("could not learn what {} offers", record.ext))
+            .note(why)
+            .note("the package is installed; its first session starts it to find out")
+            .eprint();
+    }
 
     match &record.outcome {
         LoadOutcome::Degraded { problems, .. } => {
@@ -199,6 +214,46 @@ pub fn install(
         }
         _ => Exit::Ok.exit(),
     }
+}
+
+/// Run the installed extension once, through the host a session uses, so what
+/// it offers is cached by its executable's hash and a session need not start
+/// it to know (decision 0066 §8). A package with nothing to start (a client, or
+/// a runtime this build has no host for) has nothing to capture.
+fn capture_offers(dir: &Path) -> Result<(), String> {
+    let manifest = orrery_ext_api::ExtensionManifest::from_path(
+        dir.join(orrery_registry::install::MANIFEST_FILE),
+    )
+    .map_err(|e| e.to_string())?;
+    if manifest.is_client_only() {
+        return Ok(());
+    }
+    let ext = manifest.name.clone();
+    let broker: std::sync::Arc<dyn orrery_ext_api::BrokerFacade> =
+        std::sync::Arc::new(orrery_ext_api::DeniesEverything);
+    let Some(host) = orrery_harness::features::host_for(&manifest.runtime, &ext, dir, broker, None)
+    else {
+        return Ok(());
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("no runtime to start it in: {e}"))?;
+    runtime.block_on(async {
+        // No cache entry yet for this executable, so the load starts it once
+        // and writes one; the grant only decides which tools are disabled.
+        let outcome = host
+            .load(
+                std::sync::Arc::new(manifest),
+                orrery_proto::Grant::nothing(),
+            )
+            .await;
+        let _ = host.unload(&ext).await;
+        match outcome {
+            LoadOutcome::Failed { stage, message, .. } => Err(format!("{stage:?}: {message}")),
+            _ => Ok(()),
+        }
+    })
 }
 
 /// What an install may run once a package is verified and placed: nothing
@@ -231,35 +286,6 @@ impl PackageHooks for ClientProbe {
     }
 }
 
-/// `orrery install ratatui`: write the shipped package into the layer.
-fn install_shipped(
-    cli: &Cli,
-    package: &orrery_harness::features::DefaultPackage,
-    to: Option<Layer>,
-) -> ! {
-    let layout = layout(cli);
-    let (layer, name) = match to.unwrap_or(Layer::User) {
-        Layer::User => (layout.user_dir.clone(), "user"),
-        Layer::Workspace => (layout.workspace_root.join(".orrery"), "workspace"),
-    };
-    let version = orrery_ext_api::ExtensionManifest::from_toml_str(package.manifest, "orrery.toml")
-        .map_or_else(|_| String::new(), |m| m.version.to_string());
-    match crate::defaults::install_into(&layer, package) {
-        Ok(path) => {
-            println!(
-                "{} {} {} {} {}",
-                style::good("installed"),
-                style::id(package.name),
-                style::strong(&version),
-                style::quiet(&format!("into the {name} layer at")),
-                style::path(&path.display().to_string())
-            );
-            Exit::Ok.exit()
-        }
-        Err(e) => fail(Exit::Usage, e),
-    }
-}
-
 /// Write a refused install into the load stream, where `orrery ledger` reads.
 ///
 /// The same event a refused **load** writes — `ext.load` with
@@ -289,13 +315,30 @@ fn record_refusal(state: &Path, source: &Source, why: &RegistryError) {
     );
 }
 
+/// Extensions the binary cannot run a session without. Removing one is refused,
+/// because the next command would fail with nothing to draw or run with.
+const REQUIRED_SHIPPED: &[&str] = &["ratatui"];
+
 /// `orrery remove <name>`.
+///
+/// One of ours in `~/.orrery/extensions` is not deleted: the installer put it
+/// there and would only put it back. Removing it turns it off instead, by the
+/// same `enabled = false` key a hand edit writes (decisions 0003, 0069 §6).
 pub fn remove(cli: &Cli, name: &str, from: Option<Layer>) -> ! {
     let layout = layout(cli);
     let target = from.map(|l| match l {
         Layer::User => Target::User,
         Layer::Workspace => Target::Workspace,
     });
+    let ours = ours_folder(&layout, name);
+    if ours.is_some()
+        && !layout
+            .installed(name)
+            .iter()
+            .any(|(t, _)| *t != Target::User && target.is_none_or(|w| w == *t))
+    {
+        turn_off_shipped(cli, name, target);
+    }
     let mut removed = orrery_registry::remove(&layout, name, target);
     // On Windows a running session's guest holds the directory (its working
     // directory). Without its manifest it is no extension any more, so every
@@ -324,12 +367,105 @@ pub fn remove(cli: &Cli, name: &str, from: Option<Layer>) -> ! {
                 style::quiet("from"),
                 style::path(&path.display().to_string())
             );
+            // Our copy shows again under the one that shadowed it, unless it
+            // is turned off, which is the one thing that keeps it out.
+            if ours.is_some() {
+                let off = layers::resolve(cli)
+                    .manifest
+                    .disabled
+                    .iter()
+                    .any(|d| d.name == name);
+                println!(
+                    "{} {} {}",
+                    style::quiet("our"),
+                    style::id(name),
+                    style::quiet(if off {
+                        "stays turned off"
+                    } else {
+                        "is in use again"
+                    })
+                );
+            }
             Exit::Ok.exit()
         }
         // Installed at two layers is a question, not a preference: it names
         // both and refuses rather than guessing.
         Err(e) => fail(Exit::Usage, e),
     }
+}
+
+/// `orrery remove <one of ours>` with no other install at that layer: turn it off.
+fn turn_off_shipped(cli: &Cli, name: &str, target: Option<Target>) -> ! {
+    if REQUIRED_SHIPPED.contains(&name) {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!(
+                "`{name}` is not removed: it is the terminal client, and bare `orrery` has nothing to draw with without it"
+            ))
+            .note("to use a replacement, install one with the same id in a workspace: it shadows ours")
+            .step("see what is loaded", "orrery ext list"),
+        );
+    }
+    let path = config_file(cli, target.unwrap_or(Target::User));
+    let changed = set_enabled(&path, name, false);
+    println!(
+        "{} {} {} {}",
+        style::good(if changed { "turned off" } else { "already off" }),
+        style::id(name),
+        style::quiet("in"),
+        style::path(&path.display().to_string())
+    );
+    println!(
+        "{}",
+        style::quiet(&format!(
+            "the folder is not deleted; `orrery install {name}` turns it back on"
+        ))
+    );
+    Exit::Ok.exit()
+}
+
+/// The user-layer folder of one of ours (decision 0069 §5), when it is there.
+fn ours_folder(layout: &Layout, name: &str) -> Option<PathBuf> {
+    Some(layout.dir_for(Target::User, name))
+        .filter(|_| orrery_config::layer::is_ours(name))
+        .filter(|dir| dir.join(orrery_registry::install::MANIFEST_FILE).is_file())
+}
+
+/// The config file a layer writes its keys to.
+fn config_file(cli: &Cli, to: Target) -> PathBuf {
+    layout(cli).layer_root(to).join(orrery_config::CONFIG_FILE)
+}
+
+/// The file holding the `enabled = false` that turns `id` off: the layer that
+/// wins for the key, so turning it back on writes where it is read. `None`
+/// when `id` is not turned off.
+fn turned_off_at(cli: &Cli, id: &str) -> Option<PathBuf> {
+    let resolved = layers::resolve(cli);
+    if !resolved.manifest.disabled.iter().any(|d| d.name == id) {
+        return None;
+    }
+    resolved
+        .values
+        .winner(&format!("extensions.{id}.enabled"))
+        .map(|slot| slot.origin.file.clone())
+}
+
+/// `[extensions.<id>] enabled` in one config file: the key that turns an
+/// extension off or on, whichever flow or hand wrote it (decision 0003). Returns
+/// whether the file changed.
+fn set_enabled(path: &Path, id: &str, on: bool) -> bool {
+    let key = format!("extensions.{id}.enabled");
+    let value = if on { "true" } else { "false" };
+    let mut user = orrery_config::UserConfig::open(path)
+        .unwrap_or_else(|e| fail(Exit::Kernel, e))
+        .tagged(orrery_config::journal::FLOW);
+    if user.get_key(&key).as_deref() == Some(value) {
+        return false;
+    }
+    user.set_key(&key, value)
+        .unwrap_or_else(|e| fail(Exit::Kernel, e));
+    user.save().unwrap_or_else(|e| fail(Exit::Kernel, e));
+    true
 }
 
 /// Print the grant diff the way §4.7 writes it, from the surface itself.
@@ -442,9 +578,7 @@ fn user_registry() -> UserRegistry {
         return UserRegistry::default();
     };
     match std::fs::read_to_string(&file) {
-        Ok(text) => {
-            UserRegistry::from_toml(&text, &file).unwrap_or_else(|e| fail(Exit::Usage, e))
-        }
+        Ok(text) => UserRegistry::from_toml(&text, &file).unwrap_or_else(|e| fail(Exit::Usage, e)),
         Err(_) => UserRegistry::default(),
     }
 }
@@ -458,8 +592,9 @@ fn chosen_index(managed: Option<&ManagedRegistry>, flag: Option<&Path>) -> Chose
             index: path.display().to_string(),
             key: managed.and_then(|m| m.key.clone()).or(user.key),
         },
-        None => orrery_registry::choose_index(managed, &user)
-            .unwrap_or_else(|e| fail(Exit::Usage, e)),
+        None => {
+            orrery_registry::choose_index(managed, &user).unwrap_or_else(|e| fail(Exit::Usage, e))
+        }
     }
 }
 

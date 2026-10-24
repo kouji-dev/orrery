@@ -313,6 +313,27 @@ impl ViewRegistry {
         self.bindings.extend(bindings);
     }
 
+    /// Bind every view extensions registered (decision 0010), in place of a
+    /// binding already here for the same event and placement: the extension's
+    /// view is the one drawn, never both. Call it again after a load or an
+    /// unload, on a registry built afresh, so a view that is gone stays gone.
+    ///
+    /// Returns what did not bind, one sentence each.
+    pub fn bind_offers(&mut self, offers: &crate::offer::ExtRegistry) -> Vec<String> {
+        let mut problems = Vec::new();
+        for (_, decl) in offers.views() {
+            match decl.binding() {
+                Ok(binding) => {
+                    self.bindings
+                        .retain(|b| b.event != binding.event || b.placement != binding.placement);
+                    self.bind(binding);
+                }
+                Err(problem) => problems.push(problem),
+            }
+        }
+        problems
+    }
+
     /// What is bound, in registration order.
     #[must_use]
     pub fn bindings(&self) -> &[ViewBinding] {
@@ -471,6 +492,86 @@ pub fn floor_kinds() -> Vec<EventKind> {
     .into_iter()
     .map(EventKind::new)
     .collect()
+}
+
+/// A view as data: what an extension in its own process declares, and the host
+/// turns into a [`ViewBinding`] it renders in-process (plan 39, decision 0066).
+/// A closure cannot cross the wire, and a round trip per event would put a
+/// process hop in every frame a client draws — so the wire carries names the
+/// host already knows, never code.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ViewDecl {
+    /// Which event.
+    pub event: EventKind,
+    /// Where it goes.
+    #[serde(default)]
+    pub placement: Placement,
+    /// When, if not always.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<PredicateDecl>,
+    /// What it renders as.
+    pub render: RenderDecl,
+}
+
+/// A [`Predicate`] by name.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PredicateDecl {
+    /// [`Predicate::outcome_is_not_ok`].
+    OutcomeIsNotOk,
+}
+
+/// A renderer by name.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum RenderDecl {
+    /// The [`floor`]'s renderer for the view's event.
+    Floor,
+}
+
+impl ViewDecl {
+    /// The floor's own binding for `event`, inline and unconditional.
+    #[must_use]
+    pub fn floor(event: impl Into<EventKind>) -> Self {
+        Self {
+            event: event.into(),
+            placement: Placement::Inline,
+            when: None,
+            render: RenderDecl::Floor,
+        }
+    }
+
+    /// The binding the host renders with.
+    ///
+    /// # Errors
+    ///
+    /// A sentence naming the event, when no renderer of that name draws it.
+    pub fn binding(&self) -> Result<ViewBinding, String> {
+        let RenderDecl::Floor = self.render;
+        let mut binding = floor()
+            .into_iter()
+            .find(|b| b.event == self.event)
+            .ok_or_else(|| {
+                format!(
+                    "view `{}`: render \"floor\" draws only {}",
+                    self.event,
+                    floor_kinds().iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+                )
+            })?
+            .placed(self.placement);
+        if let Some(PredicateDecl::OutcomeIsNotOk) = self.when {
+            binding = binding.when(Predicate::outcome_is_not_ok());
+        }
+        Ok(binding)
+    }
+}
+
+/// The [`floor`], as data: one [`ViewDecl`] per [`floor_kinds`] entry.
+#[must_use]
+pub fn floor_decls() -> Vec<ViewDecl> {
+    floor_kinds().into_iter().map(ViewDecl::floor).collect()
 }
 
 fn styled(value: impl Into<String>, style: TextStyle) -> Surface {
@@ -676,4 +777,54 @@ fn unexpected(event: &LoopEvent) -> Surface {
         format!("{kind}: nothing to show", kind = event.kind()),
         TextStyle::Muted,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{Placement, ViewDecl, ViewRegistry, floor};
+    use crate::offer::{ExtCtx, ExtRegistry};
+
+    /// An extension's registered view reaches the session's registry, and
+    /// unloading the extension takes it back out on the next build.
+    #[test]
+    fn an_extension_view_is_bound_until_its_extension_unloads() {
+        let offers = ExtRegistry::new();
+        let ctx = ExtCtx::new(offers.clone(), "house", json!({}));
+        ctx.view(ViewDecl::floor("error")).unwrap().keep();
+
+        let mut registry = ViewRegistry::new();
+        assert!(registry.bind_offers(&offers).is_empty());
+        assert_eq!(registry.bindings().len(), 1);
+        assert_eq!(registry.bindings()[0].event.as_str(), "error");
+
+        offers.unload("house");
+        let mut after = ViewRegistry::new();
+        assert!(after.bind_offers(&offers).is_empty());
+        assert!(after.bindings().is_empty());
+    }
+
+    /// An extension's view for an event and placement the floor binds replaces
+    /// the floor's, so the event is drawn once.
+    #[test]
+    fn an_extension_view_replaces_the_native_one_for_its_event() {
+        let offers = ExtRegistry::new();
+        let ctx = ExtCtx::new(offers.clone(), "house", json!({}));
+        ctx.view(ViewDecl::floor("error")).unwrap().keep();
+
+        let mut registry = ViewRegistry::new();
+        registry.bind_all(floor());
+        let before = registry.bindings().len();
+        registry.bind_offers(&offers);
+        assert_eq!(registry.bindings().len(), before);
+
+        let mut footer = ViewDecl::floor("error");
+        footer.placement = Placement::Footer;
+        let other = ExtRegistry::new();
+        ExtCtx::new(other.clone(), "house", json!({})).view(footer).unwrap().keep();
+        registry.bind_offers(&other);
+        let errors = registry.bindings().iter().filter(|b| b.event.as_str() == "error").count();
+        assert_eq!(errors, 2, "a footer view is a different place, so it sits beside the inline one");
+    }
 }

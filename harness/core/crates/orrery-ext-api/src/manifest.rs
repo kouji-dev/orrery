@@ -188,9 +188,53 @@ pub struct ProcessSpec {
     /// The protocol it speaks. Only `orrery-ext/<major>` is understood.
     #[serde(default = "ApiVersion::current")]
     pub protocol: ApiVersion,
-    /// Extra environment, on top of whatever the broker allows through.
+    /// Extra environment, added on top of an allowlisted environment; nothing
+    /// else is inherited from the host (decision 0066 §5).
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// How the host and the process talk (decision 0066 §4). Absent is
+    /// [`Channel::Stdio`], so no manifest written before it changes meaning
+    /// (invariant 10).
+    #[serde(default, skip_serializing_if = "Channel::is_stdio")]
+    pub channel: Channel,
+    /// Tools whose call is safe to repeat: a call cut short by a crash is
+    /// made again once the process is back (decision 0066 §2). A write never
+    /// belongs here. Absent: nothing is retried.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repeatable: Vec<String>,
+    /// Whether a load may be answered from the offers cache (decision 0066 §8).
+    /// `false` for one whose offers read files the cache cannot see: every load
+    /// starts it to ask what it offers. Absent: `true`.
+    #[serde(default = "cache_offers_default", skip_serializing_if = "is_true")]
+    pub cache_offers: bool,
+}
+
+fn cache_offers_default() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+/// `[process] channel`: the connection a child extension speaks the protocol on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Channel {
+    /// The child's stdin and stdout. What every manifest meant before channels.
+    #[default]
+    Stdio,
+    /// A per-spawn named pipe (Windows) or Unix socket, proved by a one-time
+    /// token in `ext/hello`. The child's stdout is then its own, for logs.
+    Pipe,
+}
+
+impl Channel {
+    /// Whether this is the default, [`Channel::Stdio`].
+    #[must_use]
+    pub fn is_stdio(&self) -> bool {
+        *self == Channel::Stdio
+    }
 }
 
 /// What a `[requires]` entry may say.
@@ -678,6 +722,11 @@ pub struct ExtensionManifest {
     pub provides: Provides,
     /// What it asks for, by aspect.
     pub requires: BTreeMap<Aspect, Requirement>,
+    /// The domains a credential may sign a request to, by name, as
+    /// `creds = [{ name = "openai", domains = ["api.openai.com"] }]` wrote
+    /// them. A name written as a plain string is not here: it is bound to the
+    /// `net` scope instead ([`ExtensionManifest::cred_refusal`]).
+    pub cred_domains: BTreeMap<String, Vec<String>>,
     /// How to start it, for a child-process runtime.
     pub process: Option<ProcessSpec>,
     /// What it is handed beyond `requires`: `[grants] client`.
@@ -687,6 +736,53 @@ pub struct ExtensionManifest {
 }
 
 impl ExtensionManifest {
+    /// Why credential `name` may not sign a request to `url`, or `None` when
+    /// it may.
+    ///
+    /// A name bound with `domains` signs for those hosts only; a name written
+    /// as a plain string signs for what `[requires] net` asks for. A name the
+    /// manifest does not ask for signs for nothing.
+    #[must_use]
+    pub fn cred_refusal(&self, name: &str, url: &str) -> Option<String> {
+        let (host, bare) = url_host(url);
+        let allowed = if !self.declares_cred(name) {
+            false
+        } else if let Some(domains) = self.cred_domains.get(name) {
+            domains.iter().any(|d| scope_matches(d, bare) || scope_matches(d, host))
+        } else {
+            self.declares_net(url)
+        };
+        (!allowed).then(|| {
+            format!(
+                "`{ext}` may not send credential `{name}` to `{bare}`: its manifest binds                  `{name}` to no such domain (declare it in `[requires] creds` as                  `{{ name = \"{name}\", domains = [\"{bare}\"] }}`)",
+                ext = self.name
+            )
+        })
+    }
+
+    /// Whether `[requires] creds` asks for credential `name`.
+    #[must_use]
+    pub fn declares_cred(&self, name: &str) -> bool {
+        match self.requires.get(&Aspect::Creds) {
+            Some(Requirement::Unqualified(true)) => true,
+            Some(Requirement::Scoped(names)) => names.iter().any(|n| scope_matches(n, name)),
+            _ => false,
+        }
+    }
+
+    /// Whether `[requires] net` asks for `url`.
+    #[must_use]
+    pub fn declares_net(&self, url: &str) -> bool {
+        let (host, bare) = url_host(url);
+        match self.requires.get(&Aspect::Net) {
+            Some(Requirement::Unqualified(true)) => true,
+            Some(Requirement::Scoped(net)) => net
+                .iter()
+                .any(|p| scope_matches(p, url) || scope_matches(p, bare) || scope_matches(p, host)),
+            _ => false,
+        }
+    }
+
     /// Parse a manifest that is already in memory.
     ///
     /// `file` is used only for error messages, and is required for exactly that
@@ -831,13 +927,30 @@ struct RawManifest {
     #[serde(default)]
     provides: Provides,
     #[serde(default)]
-    requires: BTreeMap<Aspect, Requirement>,
+    requires: BTreeMap<Aspect, RawRequirement>,
     #[serde(default)]
     process: Option<ProcessSpec>,
     #[serde(default)]
     grants: RawGrants,
     #[serde(default)]
     listing: ExtensionListing,
+}
+
+/// One `[requires]` entry as written: a [`Requirement`], or a `creds` list
+/// whose entries may each bind a credential to the domains it may sign for.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawRequirement {
+    Plain(Requirement),
+    Bound(Vec<RawScope>),
+}
+
+/// `"openai"`, or `{ name = "openai", domains = ["api.openai.com"] }`.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawScope {
+    Name(String),
+    Bound { name: String, domains: Vec<String> },
 }
 
 /// Strings, so an unknown grant is reported with the ones that exist.
@@ -897,13 +1010,44 @@ impl RawManifest {
         let grants = validate_clients(&file, &name, &self.provides, &self.grants)?;
         validate_listing(&file, &self.listing)?;
 
+        let mut requires = BTreeMap::new();
+        let mut cred_domains = BTreeMap::new();
+        for (aspect, raw) in self.requires {
+            let requirement = match raw {
+                RawRequirement::Plain(r) => r,
+                RawRequirement::Bound(_) if aspect != Aspect::Creds => {
+                    return Err(ManifestError::Invalid {
+                        file,
+                        message: format!(
+                            "`[requires] {}` lists a table; only `creds` entries may be                              `{{ name = \"…\", domains = [\"…\"] }}`",
+                            aspect_name(aspect)
+                        ),
+                    });
+                }
+                RawRequirement::Bound(scopes) => Requirement::Scoped(
+                    scopes
+                        .into_iter()
+                        .map(|s| match s {
+                            RawScope::Name(name) => name,
+                            RawScope::Bound { name, domains } => {
+                                cred_domains.insert(name.clone(), domains);
+                                name
+                            }
+                        })
+                        .collect(),
+                ),
+            };
+            requires.insert(aspect, requirement);
+        }
+
         Ok(ExtensionManifest {
             api,
             name,
             version: self.extension.version,
             runtime,
             provides: self.provides,
-            requires: self.requires,
+            requires,
+            cred_domains,
             process: self.process,
             grants,
             listing: self.listing,
@@ -1067,3 +1211,75 @@ fn validate_clients(
     Ok(grants)
 }
 
+#[cfg(test)]
+mod channel_tests {
+    use super::*;
+
+    const BASE: &str = r#"
+[extension]
+api     = "orrery-ext/1"
+name    = "bg"
+version = "0.1.0"
+runtime = "process"
+
+[process]
+command = "./bg"
+"#;
+
+    /// Invariant 10: a `[process]` table that names no channel keeps stdio.
+    #[test]
+    fn no_channel_is_stdio() {
+        let m = ExtensionManifest::from_toml_str(BASE, "bg/orrery.toml").unwrap();
+        assert_eq!(m.process.unwrap().channel, Channel::Stdio);
+    }
+
+    #[test]
+    fn channel_pipe_and_stdio_parse_and_others_are_refused() {
+        let pipe = format!("{BASE}channel = \"pipe\"\n");
+        let m = ExtensionManifest::from_toml_str(&pipe, "bg/orrery.toml").unwrap();
+        assert_eq!(m.process.unwrap().channel, Channel::Pipe);
+        let stdio = format!("{BASE}channel = \"stdio\"\n");
+        let m = ExtensionManifest::from_toml_str(&stdio, "bg/orrery.toml").unwrap();
+        assert_eq!(m.process.unwrap().channel, Channel::Stdio);
+        let tcp = format!("{BASE}channel = \"tcp\"\n");
+        ExtensionManifest::from_toml_str(&tcp, "bg/orrery.toml").expect_err("only pipe or stdio");
+    }
+}
+
+#[cfg(test)]
+mod cache_offers_tests {
+    use super::*;
+
+    const BASE: &str = r#"
+[extension]
+api     = "orrery-ext/1"
+name    = "bg"
+version = "0.1.0"
+runtime = "process"
+
+[process]
+command = "./bg"
+"#;
+
+    #[test]
+    fn cache_offers_is_on_unless_the_manifest_turns_it_off() {
+        let m = ExtensionManifest::from_toml_str(BASE, "bg/orrery.toml").unwrap();
+        assert!(m.process.unwrap().cache_offers);
+        let off = format!("{BASE}cache_offers = false\n");
+        let m = ExtensionManifest::from_toml_str(&off, "bg/orrery.toml").unwrap();
+        assert!(!m.process.unwrap().cache_offers);
+    }
+}
+
+/// A URL's host with its port, and without.
+fn url_host(url: &str) -> (&str, &str) {
+    let host = url
+        .split_once("://")
+        .map_or(url, |(_, rest)| rest)
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or_default();
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    let bare = host.rsplit_once(':').filter(|(_, p)| p.parse::<u16>().is_ok()).map_or(host, |(h, _)| h);
+    (host, bare)
+}

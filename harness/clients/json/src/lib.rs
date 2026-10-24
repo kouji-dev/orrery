@@ -325,6 +325,10 @@ pub mod host {
             let mut lines = stdin_lines();
             let mut in_flight: usize = 0;
             let mut stdin_closed = false;
+            // Questions and forms put up and not yet answered. With stdin
+            // closed nobody can answer one, so waiting for its run would wait
+            // forever: the session ends instead.
+            let mut asking = std::collections::HashSet::new();
             // One pending read of the frames, kept across iterations: a read
             // dropped because a line arrived first can drop frames with it.
             let mut next = Some(frames.next_frame());
@@ -350,7 +354,11 @@ pub mod host {
                                 in_flight += 1;
                             }
                             // An answer continues a run already counted.
-                            Line::Intent { surface, value } => control.intent(&surface, value),
+                            Line::Intent { surface, value } => {
+                                // Answered: closing stdin now must not end the session.
+                                asking.remove(&surface);
+                                control.intent(&surface, value);
+                            }
                             Line::UiIntent {
                                 node,
                                 action,
@@ -359,7 +367,7 @@ pub mod host {
                         },
                         None => {
                             stdin_closed = true;
-                            if in_flight == 0 {
+                            if in_flight == 0 || !asking.is_empty() {
                                 break;
                             }
                         }
@@ -373,6 +381,10 @@ pub mod host {
                     let Some(frame) = frame else { break };
                     let ended = matches!(frame.event, orrery_agui::AguiEvent::RunFinished { .. });
                     self.inner.emit(&frame)?;
+                    track_asking(&frame.event, &mut asking);
+                    if stdin_closed && !asking.is_empty() {
+                        break;
+                    }
                     if ended {
                         in_flight = in_flight.saturating_sub(1);
                         if stdin_closed && in_flight == 0 {
@@ -383,6 +395,67 @@ pub mod host {
                 }
             }
             Ok(())
+        }
+    }
+
+    /// Keep `asking` to the questions and forms still `pending`: waiting for
+    /// an answer. Any other pending surface is only "not started yet".
+    fn track_asking(event: &orrery_agui::AguiEvent, asking: &mut std::collections::HashSet<String>) {
+        use orrery_agui::PatchOp;
+        fn asks(kind: &serde_json::Value) -> bool {
+            match kind["t"].as_str() {
+                Some("question" | "form") => true,
+                Some("stack") => kind["children"]
+                    .as_array()
+                    .is_some_and(|c| c.iter().any(|c| asks(&c["kind"]))),
+                _ => false,
+            }
+        }
+        let orrery_agui::AguiEvent::StateDelta { delta } = event else { return };
+        for op in delta {
+            let Some(rest) = op.path().strip_prefix("/surfaces/") else { continue };
+            let (id, field) = rest.split_once('/').unwrap_or((rest, ""));
+            let pending = match (op, field) {
+                (PatchOp::Replace { value, .. } | PatchOp::Add { value, .. }, "") => {
+                    value["status"] == "pending" && asks(&value["kind"])
+                }
+                (PatchOp::Replace { value, .. } | PatchOp::Add { value, .. }, "status") if value != "pending" => false,
+                (PatchOp::Remove { .. }, "") => false,
+                _ => continue,
+            };
+            if pending {
+                asking.insert(id.to_owned());
+            } else {
+                asking.remove(id);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod asking {
+        use orrery_agui::{AguiEvent, PatchOp};
+        use serde_json::json;
+
+        fn delta(op: PatchOp) -> AguiEvent {
+            AguiEvent::StateDelta { delta: vec![op] }
+        }
+
+        /// A pending question counts until it is answered; a pending tool
+        /// call (only "not started") never does.
+        #[test]
+        fn only_an_unanswered_question_is_asking() {
+            let mut asking = std::collections::HashSet::new();
+            let add = |id: &str, t: &str| delta(PatchOp::Add {
+                path: format!("/surfaces/{id}"),
+                value: json!({ "status": "pending", "kind": { "t": t } }),
+            });
+            super::track_asking(&add("tool", "tool-call"), &mut asking);
+            assert!(asking.is_empty());
+            super::track_asking(&add("q", "question"), &mut asking);
+            assert!(asking.contains("q"));
+            let answered = delta(PatchOp::Replace { path: "/surfaces/q/status".into(), value: json!("done") });
+            super::track_asking(&answered, &mut asking);
+            assert!(asking.is_empty());
         }
     }
 

@@ -17,6 +17,11 @@ use orrery_registry::verify::signing::SigningKey;
 
 type Routes = Arc<Mutex<HashMap<String, (Vec<u8>, Option<String>)>>>;
 
+/// The shipped extensions folder, next to this test binary (`orrery` finds none beside itself).
+fn shipped() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_BIN_EXE_orrery")).with_file_name("extensions")
+}
+
 /// A one-request-per-connection HTTP/1.1 server. Answers 304 on a matching
 /// `If-None-Match`, 404 for anything it does not hold. Lives as long as the
 /// test process.
@@ -120,6 +125,7 @@ fn tgz_of(dir: &Path) -> Vec<u8> {
 
 fn orrery(home: &Path, work: &Path, npm: &str, argv: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", shipped())
         .args(argv)
         .current_dir(work)
         .env("COLUMNS", "100")
@@ -413,6 +419,7 @@ fn publish_names_the_fix_when_gh_is_missing_or_the_test_fails() {
     let empty = tempfile::tempdir().unwrap();
 
     let out = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", shipped())
         .args(["publish", &pkg.display().to_string()])
         .current_dir(work.path())
         .env("NO_COLOR", "1")

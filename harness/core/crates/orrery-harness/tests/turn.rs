@@ -610,6 +610,65 @@ async fn no_compactor_stops_when_nothing_can_fit() {
     }
 }
 
+/// Decision 0070: the kernel budgets against the window the resolver names
+/// for the model in use, not the provider's one `max_context`, either way.
+#[tokio::test]
+async fn the_models_own_window_beats_max_context() {
+    let caps = |max_context| Capabilities {
+        tools: true,
+        images: false,
+        cache: false,
+        max_context,
+        max_output: 16,
+    };
+    let config = || KernelConfig {
+        context_reserve_tokens: 0,
+        ..KernelConfig::default()
+    };
+
+    // Nothing fits in 8 tokens, everything in the model's 1M.
+    let rig = Rig::open().await;
+    let kernel = Kernel::new(
+        rig.store.clone(),
+        Passes::repeating(fixture("text-turn.jsonl")).with_capabilities(caps(8)),
+        Arc::new(registry(TestHost::echoing())),
+        config(),
+    )
+    .with_compactor(Arc::new(NoCompactor));
+    kernel.set_windows(Arc::new(|model: &str| (model == "fixture").then_some(1_000_000)));
+    match run(&rig, &kernel).await {
+        TurnOutcome::Completed { .. } => {}
+        other => panic!("the model's 1M window holds the turn: {other:?}"),
+    }
+
+    // And a smaller window than `max_context` is the one that elides.
+    let rig = Rig::open().await;
+    let lease = rig.lease().await;
+    rig.store
+        .append(
+            &lease,
+            orrery_session::NewTurn::new(orrery_session::TurnKind::User {
+                input: UserInput::text("x".repeat(4_000)),
+            }),
+        )
+        .await
+        .expect("the history is written");
+    drop(lease);
+    let kernel = Kernel::new(
+        rig.store.clone(),
+        Passes::repeating(fixture("text-turn.jsonl")).with_capabilities(caps(200_000)),
+        Arc::new(registry(TestHost::echoing())),
+        config(),
+    )
+    .with_compactor(Arc::new(NoCompactor));
+    kernel.set_windows(Arc::new(|_: &str| Some(400)));
+    match run(&rig, &kernel).await {
+        TurnOutcome::Completed { .. } => {}
+        other => panic!("the turn goes ahead: {other:?}"),
+    }
+    assert_eq!(kernel.take_elided(), 1, "400 tokens, not 200K, decided what fit");
+}
+
 // ---------------------------------------------------------------- Task 9 ---
 
 /// A provider reporting `NeedsLogin` refuses the turn before any context is

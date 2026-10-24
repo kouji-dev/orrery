@@ -28,14 +28,6 @@ path = "../orrery-mcp/tests/fixtures/server/main.rs"
 test = false
 doc = false
 
-# The two providers that link a TLS stack. **Off by default, and off in CI**:
-# the default build must reach no network. They are passthroughs rather than
-# absent because without them the binary had no way at all to turn either one
-# on - `--provider anthropic:...` could only ever answer "this build has no
-# `anthropic` provider", naming a feature nothing could set.
-#
-#     cargo build -p orrery-cli --features anthropic
-#     cargo build -p orrery-cli --features openai-compat
 [features]
 # `cloud` (harness decision 0059): session replication to Orrery Cloud
 # (platform decision 0013, `cmd/cloud_sync.rs`). On by default, so the shipped
@@ -43,28 +35,12 @@ doc = false
 # A build without it (`--no-default-features`) replicates nothing.
 default = ["cloud"]
 cloud = ["orrery-harness/sqlite", "dep:reqwest", "dep:sha2"]
-anthropic = ["orrery-harness/anthropic"]
 # `node.sessions = "k8s"`: one pod per session on a cluster (platform
 # decision 0015). The release build and the node image carry it; a build
 # without it refuses the key, naming this flag.
 #
 #     cargo build -p orrery-cli --features k8s
 k8s = ["orrery-runner/k8s"]
-# Phase 4's three ported example extensions, compiled in rather than discovered
-# on disk (a `native` extension is linked, not loaded). Off by default: a
-# shipped binary has no business carrying demos.
-#
-#     cargo build -p orrery-cli --features example-extensions
-example-extensions = ["orrery-harness/example-extensions"]
-openai-compat = ["orrery-harness/openai-compat"]
-# OpenAI on its native Responses API.
-#
-#     cargo build -p orrery-cli --features openai
-openai = ["orrery-harness/openai"]
-# Every hosted and local provider this repository ships, in one flag.
-#
-#     cargo build -p orrery-cli --features providers
-providers = ["anthropic", "openai", "openai-compat"]
 
 [dependencies]
 async-trait = { workspace = true }
@@ -89,6 +65,7 @@ orrery-agents = { path = "../orrery-agents" }
 orrery-harness = { path = "../orrery-harness" }
 orrery-host = { path = "../orrery-host" }
 orrery-jsonrpc = { path = "../orrery-jsonrpc" }
+orrery-tools = { path = "../orrery-tools" }
 orrery-transport = { path = "../orrery-transport" }
 # The relay link, and Orrery Cloud's API (platform plans 02 and 03).
 orrery-relay = { path = "../orrery-relay" }

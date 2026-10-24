@@ -99,7 +99,7 @@ expression: "serde_json::to_string_pretty(&session_pod()).unwrap()"
         "command": [
           "sh",
           "-c",
-          "cp /usr/local/bin/orrery /opt/orrery/orrery && mkdir -p /vol/work /vol/state"
+          "cp /usr/local/bin/orrery /opt/orrery/orrery && cp -R /home/orrery/.orrery/extensions /opt/orrery/extensions && mkdir -p /vol/work /vol/state"
         ],
         "image": "ghcr.io/kouji-dev/orrery:latest",
         "imagePullPolicy": "IfNotPresent",

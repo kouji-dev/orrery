@@ -2,7 +2,7 @@
  * `@orrery/client/node` — everything in `@orrery/client`, plus what only runs
  * in Node:
  *
- * - [`connectClient`]: `orrery-client/1` over `ORRERY_ENDPOINT` (a TCP socket
+ * - [`connectClient`]: `orrery-client/1` over `ORRERY_ENDPOINT` (a local pipe
  *   or stdio, through `@orrery/ext`), for a client the host spawned;
  * - `conformance.load` / `loadAll` / `fixturesDir`: the fixtures, from disk.
  */

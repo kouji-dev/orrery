@@ -168,6 +168,10 @@ pub fn kernel_config(values: &Provenanced, profile: &str, base: KernelConfig) ->
     if !prices.is_empty() {
         out.prices = prices;
     }
+    let windows = window_table(values, profile);
+    if !windows.is_empty() {
+        out.windows = windows;
+    }
     out
 }
 
@@ -549,6 +553,38 @@ pub fn price_table(values: &Provenanced, profile: &str) -> PriceTable {
     table
 }
 
+/// Every `[windows."<model>"] tokens` in force, profile overlay included
+/// (decision 0070): `(model or prefix*, tokens)`, read off the key list the
+/// way [`price_table`] is. A bad value never reaches here: `orrery-config`'s
+/// validation refuses it, naming the key.
+#[must_use]
+pub fn window_table(values: &Provenanced, profile: &str) -> Vec<(String, u64)> {
+    let mut roots = Vec::new();
+    if !profile.is_empty() {
+        roots.push(format!("profile.{profile}.windows"));
+    }
+    roots.push("windows".to_owned());
+
+    let mut out: Vec<(String, u64)> = Vec::new();
+    for root in roots {
+        let dotted = format!("{root}.");
+        for key in values.keys_under(&root) {
+            let Some((model, "tokens")) = key.strip_prefix(&dotted).and_then(|r| r.rsplit_once('.'))
+            else {
+                continue;
+            };
+            let model = model.trim_matches('"');
+            let tokens = values.int(key).and_then(|n| u64::try_from(n).ok());
+            if let Some(tokens) = tokens.filter(|t| *t > 0)
+                && !out.iter().any(|(m, _)| m == model)
+            {
+                out.push((model.to_owned(), tokens));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -788,6 +824,25 @@ model = \"own\"
             ..KernelConfig::default()
         };
         assert_eq!(kernel_config(&vals, "", base).model, "override");
+    }
+
+    #[test]
+    fn windows_come_from_the_file_profile_first() {
+        let vals = values(
+            "[windows.\"claude-haiku-5-5\"]
+tokens = 200000
+             [windows.\"claude-*\"]
+tokens = 500000
+             [profile.small.windows.\"claude-haiku-5-5\"]
+tokens = 100000
+",
+        );
+        let plain = kernel_config(&vals, "", KernelConfig::default()).windows;
+        assert!(plain.contains(&("claude-haiku-5-5".to_owned(), 200_000)), "{plain:?}");
+        assert!(plain.contains(&("claude-*".to_owned(), 500_000)), "{plain:?}");
+        let small = window_table(&vals, "small");
+        assert_eq!(small[0], ("claude-haiku-5-5".to_owned(), 100_000), "the profile wins");
+        assert_eq!(small.len(), 2, "{small:?}");
     }
 
     #[test]

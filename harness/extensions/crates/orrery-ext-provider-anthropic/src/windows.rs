@@ -2,6 +2,10 @@
 //! meter is measured against. Data, like [`crate::prices`]: a window that
 //! changed is a one-line edit here. A model not listed has no known window.
 //!
+//! Each window is the one **this provider's requests get**: it sends no
+//! long-context beta, so a model that reaches 1M only behind one (Sonnet 4 and
+//! 4.5) is listed at its standard 200K, and a live listing never raises it.
+//!
 //! Read from the Models API's `max_input_tokens` and the models overview,
 //! <https://platform.claude.com/docs/en/about-claude/models/overview>, on
 //! 2026-10-06.

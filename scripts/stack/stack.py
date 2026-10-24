@@ -443,9 +443,21 @@ class Stack:
                                cwd=REPO, check=False)
             if r.returncode != 0:
                 die("cargo build failed")
+            r = subprocess.run(["cargo", "xtask", "dev-extensions", "--shipped", "--no-install"], cwd=REPO, check=False)
+            if r.returncode != 0:
+                die("cargo xtask dev-extensions failed")
         for src, dst in (("orrery", "orrery-stack"), ("orrery-relay", "orrery-relay-stack"),
                          ("orrery-cloud", "orrery-cloud-stack")):
             shutil.copy2(os.path.join(target, "debug", src + EXE), os.path.join(self.bin, dst + EXE))
+        # Decision 0069: the node's extensions live in its home's .orrery/extensions;
+        # each staged id is replaced, anything else installed there is kept.
+        staged = os.path.join(target, "debug", "extensions")
+        if not os.path.isdir(staged):
+            die(f"no staged extensions at {staged}: run `cargo xtask dev-extensions --shipped --no-install`")
+        installed = os.path.join(self.home, ".orrery", "extensions")
+        for ext in os.listdir(staged):
+            rmtree(os.path.join(installed, ext))
+            shutil.copytree(os.path.join(staged, ext), os.path.join(installed, ext))
 
         cloud_port = free_port(a.cloud_port)
         relay_port = free_port(a.relay_port)
@@ -602,7 +614,7 @@ class Stack:
         r = subprocess.run(["docker", "run", "--rm", "-v", f"{REPO}:/src:ro", "-v", "orrery-stack-cargo:/usr/local/cargo/registry",
                             "-v", "orrery-stack-target:/target", "-v", f"{out}:/out", "-e", "CARGO_TARGET_DIR=/target",
                             "-w", "/src", "rust:1.95-bookworm", "sh", "-c",
-                            "cargo build -p orrery-cli --bin orrery && cp /target/debug/orrery /out/orrery"],
+                            "cargo xtask dev-extensions --shipped --no-install && cp /target/debug/orrery /out/orrery && cp -R /target/debug/extensions /out/"],
                            check=False, env=dict(os.environ, MSYS_NO_PATHCONV="1"))
         if r.returncode != 0:
             die("the Linux build failed")

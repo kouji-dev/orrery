@@ -105,7 +105,7 @@ export class Peer {
         waiting.reject(
           code === DENIED
             ? new BrokerDenied(text, data?.rule)
-            : Object.assign(new Error(text), { code }),
+            : Object.assign(new Error(text), { code, data }),
         );
       } else {
         waiting.resolve(message.result);

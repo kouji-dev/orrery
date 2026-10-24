@@ -137,7 +137,11 @@ pub fn dispatch(cli: &Cli, listen: Option<&str>) -> ! {
         ))))
         .with_workspace(Arc::new(crate::cmd::node::PersonActions::new(
             &hosting.setup().state_dir,
-        )));
+        )))
+        .with_extensions_status({
+            let hosting = Arc::clone(&hosting);
+            Arc::new(move || hosting.extensions_status())
+        });
     if let Some(key) = crate::cmd::node::existing_key() {
         table = table.with_auth(Arc::new(key.verifier()));
     }

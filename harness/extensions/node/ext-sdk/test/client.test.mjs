@@ -4,6 +4,8 @@
 
 import assert from "node:assert/strict";
 import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import test from "node:test";
 
@@ -154,6 +156,27 @@ test("connect reads ORRERY_ENDPOINT, ORRERY_TOKEN and ORRERY_SESSION over a sock
   });
   assert.equal(got.params.token, "t0");
   assert.equal(got.params.session, "s-9");
+  client.close();
+  server.close();
+});
+
+test("connect reaches a pipe:<name> endpoint over a local socket", async () => {
+  const name = `orrery-ext-sdk-test-${process.pid}-${Date.now()}`;
+  const path = process.platform === "win32" ? `\\\\.\\pipe\\${name}` : join(tmpdir(), `${name}.sock`);
+  let got;
+  const server = net.createServer((socket) => {
+    const decoder = new Decoder();
+    socket.on("data", (chunk) => {
+      for (const m of decoder.push(chunk)) {
+        got = m;
+        socket.write(encode({ jsonrpc: "2.0", id: m.id, result: { protocol: "orrery-client/1", grants: ["draw"] } }));
+      }
+    });
+  });
+  await new Promise((r) => server.listen(path, r));
+  const endpoint = process.platform === "win32" ? `pipe:${name}` : `pipe:${path}`;
+  const client = await connect({ env: { ORRERY_ENDPOINT: endpoint, ORRERY_TOKEN: "t1" } });
+  assert.equal(got.params.token, "t1");
   client.close();
   server.close();
 });

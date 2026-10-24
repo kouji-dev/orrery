@@ -94,13 +94,12 @@ impl NativeExtension for Ollama {
 pub const DEFAULT_CONTEXT: u64 = 16_384;
 
 /// The window to run models in: the provider's own `contextLength` setting,
-/// else the `OLLAMA_CONTEXT_LENGTH` the server reads too, else
-/// [`DEFAULT_CONTEXT`].
+/// else [`DEFAULT_CONTEXT`]. Configuration only (decision 0003): the process
+/// is handed no environment (decision 0066 §5), and `OLLAMA_CONTEXT_LENGTH` is
+/// the server's to read, not this provider's.
 fn context_length(settings: &ProviderSettings) -> u64 {
     settings
         .get("context_length")
-        .map(str::to_owned)
-        .or_else(|| std::env::var("OLLAMA_CONTEXT_LENGTH").ok())
         .and_then(|v| v.trim().parse::<u64>().ok())
         .filter(|n| *n >= 512)
         .unwrap_or(DEFAULT_CONTEXT)
@@ -170,7 +169,7 @@ pub fn def() -> ProviderDef {
             Ok(Arc::new(
                 native::OllamaProvider::new(
                     base_url,
-                    Arc::new(orrery_openai_wire::transport::ReqwestTransport::new()),
+                    orrery_openai_wire::transport_for(ctx)?,
                     ctx.creds(),
                     capabilities,
                 )
@@ -185,8 +184,7 @@ pub fn def() -> ProviderDef {
     .with_setting(SettingSpec::new(
         "contextLength",
         "Context length",
-        "The window models are run in, in tokens (options.num_ctx). Default 16384, \
-         or OLLAMA_CONTEXT_LENGTH when set.",
+        "The window models are run in, in tokens (options.num_ctx). Default 16384.",
     ))
     .with_setting(SettingSpec::reasoning(
         "Whether a thinking model thinks before it answers (`think`): off, or on at any \

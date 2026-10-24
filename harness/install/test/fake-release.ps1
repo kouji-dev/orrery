@@ -4,8 +4,10 @@
 #
 #   pwsh harness/install/test/fake-release.ps1 -BinDir "$env:CARGO_TARGET_DIR\release"
 #
-# Checks: clean install (with the relay), reinstall over it, a pinned version
-# that differs is refused, a tampered archive is refused and nothing installed.
+# Checks: clean install (with the relay), its extensions\<id> land in
+# $HOME\.orrery\extensions (HOME is a temp dir) and not beside orrery.exe;
+# reinstall over it, which leaves other folders there alone; a pinned version
+# that differs is refused; a tampered archive is refused and nothing installed.
 # The user PATH is restored afterwards.
 param(
     [Parameter(Mandatory)] [string]$BinDir,
@@ -18,7 +20,8 @@ $target = 'x86_64-pc-windows-msvc'
 $work = Join-Path ([IO.Path]::GetTempPath()) ("orrery-fake-" + [Guid]::NewGuid().ToString('N'))
 $rel = Join-Path $work 'rel'
 $stage = Join-Path $work 'stage'
-New-Item -ItemType Directory -Force -Path $rel, $stage | Out-Null
+$fakeHome = Join-Path $work 'home'
+New-Item -ItemType Directory -Force -Path $rel, $stage, $fakeHome | Out-Null
 $savedUserPath = [Environment]::GetEnvironmentVariable('Path', 'User')
 $server = $null
 
@@ -26,15 +29,20 @@ function Pass($m) { Write-Output "PASS $m" }
 function Fail($m) { throw "FAIL $m" }
 function Invoke-Installer([hashtable]$vars) {
     # A child pwsh, so `throw` in the installer is an exit code here and the
-    # variables do not leak between cases.
+    # variables do not leak between cases. The home is the HOME / USERPROFILE
+    # variables, as orrery and the installer read it; pwsh's own $HOME does not
+    # follow them, so it is never what decides.
     $set = ($vars.GetEnumerator() | ForEach-Object { "`$env:$($_.Key) = '$($_.Value)';" }) -join ' '
     $log = Join-Path $work ("log-" + [Guid]::NewGuid().ToString('N') + '.txt')
-    pwsh -NoProfile -NonInteractive -Command "$set & '$installer'" *> $log
+    pwsh -NoProfile -NonInteractive -Command "`$env:HOME = '$fakeHome'; `$env:USERPROFILE = '$fakeHome'; $set & '$installer'" *> $log
     return @{ code = $LASTEXITCODE; log = (Get-Content -Raw $log) }
 }
 
 try {
     Copy-Item (Join-Path $BinDir 'orrery.exe'), (Join-Path $BinDir 'orrery-relay.exe') $stage
+    $fakeExt = Join-Path $stage 'extensions\fake-ext'
+    New-Item -ItemType Directory -Force -Path $fakeExt | Out-Null
+    Set-Content -Path (Join-Path $fakeExt 'orrery.toml') -Value '[extension]'
     $name = "orrery-$Version-$target.zip"
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath (Join-Path $rel $name)
     $port = Get-Random -Minimum 20000 -Maximum 40000
@@ -55,10 +63,17 @@ try {
     & (Join-Path $dir 'orrery-relay.exe') --version | Out-Null
     if ($LASTEXITCODE -ne 0) { Fail 'orrery-relay.exe does not run' }
     Pass "clean install: $v"
+    if (-not (Test-Path (Join-Path $fakeHome '.orrery\extensions\fake-ext\orrery.toml'))) { Fail 'extension not in ~\.orrery\extensions' }
+    if (Test-Path (Join-Path $dir 'extensions')) { Fail 'extensions left beside orrery.exe' }
+    Pass 'extensions in ~\.orrery\extensions, none beside orrery.exe'
 
+    $keep = Join-Path $fakeHome '.orrery\extensions\user-ext\keep.txt'
+    New-Item -ItemType Directory -Force -Path (Split-Path $keep) | Out-Null
+    Set-Content -Path $keep -Value 'mine'
     $r = Invoke-Installer ($common + @{ ORRERY_INSTALL_DIR = $dir })
     if ($r.code -ne 0) { Write-Output $r.log; Fail 'reinstall' }
-    Pass 'reinstall over the existing binary'
+    if (-not (Test-Path $keep)) { Fail 'reinstall removed another extension folder' }
+    Pass 'reinstall over the existing binary; other extension folders kept'
 
     $r = Invoke-Installer ($common + @{ ORRERY_INSTALL_DIR = (Join-Path $work 'bin2'); ORRERY_VERSION = '9.9.9' })
     if ($r.code -eq 0 -or $r.log -notmatch 'asked for 9.9.9') { Write-Output $r.log; Fail 'pin mismatch' }

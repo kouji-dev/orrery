@@ -53,13 +53,12 @@ async fn a_text_turn_is_posted_natively_and_maps() {
         req.url,
         "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:streamGenerateContent?alt=sse"
     );
-    assert!(
-        req.headers
-            .iter()
-            .any(|(k, v)| k == "x-goog-api-key" && v == KEY),
-        "the key goes in x-goog-api-key: {:?}",
-        req.headers.iter().map(|(k, _)| k).collect::<Vec<_>>()
+    assert_eq!(
+        req.cred,
+        Some(orrery_ext_api::CredUse::header("gemini", "x-goog-api-key", None)),
+        "the key is named for x-goog-api-key, never carried"
     );
+    assert!(!format!("{req:?}").contains(KEY), "the key reached the request");
     assert!(
         !req.headers.iter().any(|(k, _)| k == "authorization"),
         "never a bearer"

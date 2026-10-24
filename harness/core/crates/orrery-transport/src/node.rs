@@ -305,6 +305,8 @@ pub struct Sessions {
     bridge: Option<String>,
     /// What answers the bridge's own requests ([`BRIDGE_PREFIX`]).
     bridge_ops: Option<Arc<dyn BridgeOps>>,
+    /// What answers [`EXTENSIONS_STATUS`], when anything does.
+    extensions: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
 }
 
 /// The tag prefix of the requests only the node's bridge may send to a
@@ -494,6 +496,17 @@ impl Sessions {
     #[must_use]
     pub fn allowed_origins(&self) -> &[String] {
         &self.allowed_origins
+    }
+
+    /// Answer [`EXTENSIONS_STATUS`] with `status` (decision 0066 §9). Called
+    /// on a blocking thread: it samples the OS.
+    #[must_use]
+    pub fn with_extensions_status(
+        mut self,
+        status: Arc<dyn Fn() -> serde_json::Value + Send + Sync>,
+    ) -> Self {
+        self.extensions = Some(status);
+        self
     }
 
     /// Stop the node with `stop` when `node.stop` arrives from its own
@@ -722,6 +735,13 @@ impl Sessions {
                     Err(why) => Reply::err(req_id, why),
                 })
             }
+            EXTENSIONS_STATUS => {
+                let status = self.extensions.clone()?;
+                Some(match tokio::task::spawn_blocking(move || status()).await {
+                    Ok(value) => Reply::ok(req_id, value),
+                    Err(e) => Reply::err(req_id, format!("extensions/status: {e}")),
+                })
+            }
             t if orrery_proto::WorkspaceRequest::is_tag(t) => {
                 Some(match self.workspace_request(raw).await {
                     Ok(value) => Reply::ok(req_id, value),
@@ -912,6 +932,10 @@ impl Sessions {
 
 /// The node-level request that lists its sessions.
 pub const SESSIONS_LIST: &str = "sessions.list";
+
+/// The node-level request for every extension's process, state and cost,
+/// and the kernel's (decision 0066 §9): what `orrery ext list|ps` asks.
+pub const EXTENSIONS_STATUS: &str = "extensions/status";
 
 /// The node-level request that starts a session, on a repository or not.
 pub const SESSIONS_NEW: &str = "sessions.new";
@@ -1132,6 +1156,21 @@ mod tests {
                 .await
                 .is_none()
         );
+    }
+
+    #[tokio::test]
+    async fn extensions_status_is_answered_only_when_something_reports_it() {
+        let ask = serde_json::json!({ "t": EXTENSIONS_STATUS });
+        assert!(
+            Sessions::new().node_request(&ask).await.is_none(),
+            "no reporter: falls through, as before"
+        );
+        let table = Sessions::new().with_extensions_status(Arc::new(|| {
+            serde_json::json!({ "extensions": [], "kernel": { "pid": 7 } })
+        }));
+        let reply = table.node_request(&ask).await.expect("answered");
+        assert!(reply.ok, "{reply:?}");
+        assert_eq!(reply.value.unwrap()["kernel"]["pid"], 7);
     }
 
     /// Answers every workspace request with what it was asked, and where.

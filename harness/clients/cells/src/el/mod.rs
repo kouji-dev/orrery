@@ -20,6 +20,7 @@ pub mod block;
 pub mod chrome;
 pub mod content;
 pub mod context;
+pub mod extensions;
 pub mod feedback;
 pub mod input;
 pub mod markdown;
@@ -143,6 +144,8 @@ pub fn render(id: &str, v: Value, w: usize, m: bool) -> Result<Vec<Item>, BadPro
         // Host chrome from decision 0027, which the design sheet does not
         // draw (so not in [`ELEMENTS`]): the background tasks, `/tasks`.
         "tasks" => el!(agent::tasks),
+        // `/extensions` (plan 39 T3.5): the extensions and their processes, live.
+        "extensions" => el!(extensions::extensions),
         // A view per agent (decision 0031 §4): an agent's thread, or a
         // process's log, over the whole thread area.
         "agentview" => el!(agent::agent_view),
@@ -225,7 +228,7 @@ pub(crate) fn arrow(on: bool) -> crate::Seg {
 
 /// A dock panel's head: a rule with the title and count, the key on the right.
 pub(crate) fn panel_head(w: usize, title: &str, count: Line, key: Option<&str>, focused: bool, m: bool) -> Line {
-    let mut l = vec![crate::t(format!("{title} "), "b")];
+    let mut l = vec![crate::t(if count.is_empty() { title.to_owned() } else { format!("{title} ") }, "b")];
     l.extend(count);
     let c = if focused {
         if m { "i" } else { "ac" }

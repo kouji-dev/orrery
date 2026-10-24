@@ -112,7 +112,7 @@ pub fn def() -> ProviderDef {
                         .to_owned(),
                 ));
             };
-            Ok(Arc::new(orrery_openai_wire::connect(base_url, ctx.creds())?) as Arc<dyn Provider>)
+            Ok(Arc::new(orrery_openai_wire::connect(base_url, ctx)?) as Arc<dyn Provider>)
         }),
     )
     // Always asked: there is no endpoint to guess.

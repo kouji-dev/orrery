@@ -8,12 +8,19 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+[features]
+# Test seam: the shipped binary links none, decision 0066 §1. The `native`
+# runtime (`NativeRegistry`, `NativeHost`) runs an extension in this process;
+# only tests and in-process embedders turn it on.
+in-process-extensions = []
+
 [dependencies]
 orrery-proto = { workspace = true }
 orrery-ext-api = { workspace = true }
 # By path, not `workspace = true`: `orrery-tools` is `publish = false`, so it is
 # not one of the version+path pairs the root declares for the published half.
 orrery-tools = { path = "../orrery-tools" }
+serde = { workspace = true }
 serde_json = { workspace = true }
 async-trait = { workspace = true }
 tokio = { workspace = true }
@@ -23,5 +30,7 @@ indexmap = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# This crate's own suites drive the `native` runtime.
+orrery-host = { path = ".", features = ["in-process-extensions"] }
 orrery-provider = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

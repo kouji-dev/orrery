@@ -10,7 +10,11 @@
 /// Split into two halves on purpose. The retryable half is worth backing off
 /// on; the terminal half is not, and pretending otherwise burns a turn budget
 /// on a request that will never succeed.
-#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq)]
+///
+/// On the wire (a provider in its own process, plan 39 P7) it is
+/// `{"code": "<code>", "detail": …}`, `code` being [`ProviderError::code`].
+#[derive(thiserror::Error, Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "code", content = "detail", rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum ProviderError {
     // ---- retryable -------------------------------------------------------
@@ -23,6 +27,7 @@ pub enum ProviderError {
     },
     /// A 5xx. The request was well-formed; the other end was not well.
     #[error("server error {status}")]
+    #[serde(rename = "server")]
     ServerError {
         /// The HTTP status.
         status: u16,

@@ -17,13 +17,14 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 use crate::cancel;
@@ -44,6 +45,14 @@ pub trait Handler: Send + Sync {
         Err(RpcError::method_not_found(method))
     }
 
+    /// Answer a request from the far side, told the id it arrived under, so a
+    /// later `$/cancel` naming that id can be matched to this one call.
+    /// Defaults to [`Handler::request`].
+    async fn request_with_id(&self, id: &Id, method: &str, params: Value) -> Result<Value, RpcError> {
+        let _ = id;
+        self.request(method, params).await
+    }
+
     /// Take note of a notification. There is no answer, by definition.
     async fn notify(&self, method: &str, params: Value) {
         let _ = (method, params);
@@ -56,6 +65,26 @@ pub struct NoHandler;
 
 #[async_trait]
 impl Handler for NoHandler {}
+
+/// How many inbound notifications wait for the handler before the reader
+/// stops reading.
+///
+/// Past this the reader awaits room, so a flood pushes back through the pipe
+/// onto the sender instead of growing the host: nothing is dropped and the
+/// order holds.
+pub const NOTES_CAPACITY: usize = 1024;
+
+/// How many of the far side's requests run at once.
+///
+/// One more is refused at once with [`RpcError::busy`], never queued: a queue
+/// would be the unbounded growth this exists to stop, and waiting for a slot
+/// would stall the reader (see [`Peer::spawn`]).
+pub const MAX_INBOUND_REQUESTS: usize = 256;
+
+/// The heartbeat (plan 39 T2.4). Every peer answers it with `{}` itself,
+/// before its handler sees anything, so a guest's handler cannot forget it and
+/// a busy one cannot delay it.
+pub const PING: &str = "$/ping";
 
 type Pending = Arc<Mutex<HashMap<Id, oneshot::Sender<Result<Value, RpcError>>>>>;
 
@@ -75,7 +104,11 @@ pub struct Peer {
     /// is gone and a new call would wait for a reply that cannot come. Without
     /// this flag the *second* call to a crashed extension waits out its whole
     /// wall-clock budget instead of failing at once.
-    closed: Arc<AtomicBool>,
+    /// A token rather than a flag so [`Peer::closed`] can wait on it.
+    closed: CancellationToken,
+    /// Set by [`Peer::close`]: stops both pumps. Separate from `closed` so a
+    /// far side that only stopped writing still gets our last frames.
+    hang_up: CancellationToken,
 }
 
 impl std::fmt::Debug for Peer {
@@ -94,26 +127,46 @@ impl Peer {
     /// completes a pending call or spawns the handler. The handler is spawned
     /// rather than awaited inline, so a slow callback cannot stall the replies
     /// to the other calls on the same connection.
+    ///
+    /// The reader never waits on a request: at [`MAX_INBOUND_REQUESTS`] the
+    /// next one is answered `busy` on the spot. A reader that waited for a
+    /// slot could not read the replies to our own calls, and a handler that
+    /// calls back to the far side would then never finish to free the slot.
     pub fn spawn<R, W>(reader: R, writer: W, framing: Framing, handler: Arc<dyn Handler>) -> Self
     where
         R: AsyncRead + Unpin + Send + 'static,
         W: AsyncWrite + Unpin + Send + 'static,
     {
+        // Unbounded on purpose: only this side puts frames here — our calls,
+        // our notifications, our answers, each answer behind a capped handler —
+        // so the far side cannot grow it. Bounding it would make `notify` and
+        // `Drop` (which cannot await) fail or block instead.
         let (outbound, mut rx) = mpsc::unbounded_channel::<Envelope>();
         let pending: Pending = Arc::new(Mutex::new(HashMap::new()));
 
-        let closed = Arc::new(AtomicBool::new(false));
+        let closed = CancellationToken::new();
+        let hang_up = CancellationToken::new();
         let peer = Self {
             outbound: outbound.clone(),
             pending: pending.clone(),
             next_id: Arc::new(AtomicU64::new(1)),
             closed: closed.clone(),
+            hang_up: hang_up.clone(),
         };
 
         // Outbound.
         let mut writer = writer;
+        let hung_up = hang_up.clone();
         tokio::spawn(async move {
-            while let Some(envelope) = rx.recv().await {
+            loop {
+                let envelope = tokio::select! {
+                    next = rx.recv() => match next {
+                        Some(envelope) => envelope,
+                        None => return,
+                    },
+                    // `close`: drop the writer, which is the far side's EOF.
+                    () = hung_up.cancelled() => return,
+                };
                 let body = match serde_json::to_vec(&envelope) {
                     Ok(body) => body,
                     Err(e) => {
@@ -132,7 +185,13 @@ impl Peer {
         // (`client/frames`) is a stream. A handler's `notify` is quick by
         // contract; a slow one delays the notifications behind it, never a
         // request or a reply.
-        let (notes, mut notes_rx) = mpsc::unbounded_channel::<(String, Value)>();
+        //
+        // Bounded: when it is full the reader waits for room, which is
+        // backpressure through the pipe. That wait always ends, because
+        // `notify` is quick by contract and never waits on the reader — a
+        // `notify` that awaited a reply over this connection would deadlock.
+        let (notes, mut notes_rx) = mpsc::channel::<(String, Value)>(NOTES_CAPACITY);
+        let running = Arc::new(Semaphore::new(MAX_INBOUND_REQUESTS));
         let note_handler = handler.clone();
         tokio::spawn(async move {
             while let Some((method, params)) = notes_rx.recv().await {
@@ -145,7 +204,11 @@ impl Peer {
         tokio::spawn(async move {
             let mut reader = BufReader::new(reader);
             loop {
-                match read_frame(&mut reader, framing).await {
+                let frame = tokio::select! {
+                    frame = read_frame(&mut reader, framing) => frame,
+                    () = hang_up.cancelled() => break,
+                };
+                match frame {
                     Ok(Some(body)) => {
                         let envelope: Envelope = match serde_json::from_slice(&body) {
                             Ok(envelope) => envelope,
@@ -159,7 +222,7 @@ impl Peer {
                                 continue;
                             }
                         };
-                        dispatch(envelope, &pending, &replies, &handler, &notes);
+                        dispatch(envelope, &pending, &replies, &handler, &notes, &running).await;
                     }
                     Ok(None) => break,
                     Err(e) => {
@@ -171,7 +234,7 @@ impl Peer {
             // The connection is gone. Every pending call is told, once, rather
             // than waiting on a reply that cannot arrive — and every *future*
             // call is told immediately rather than waiting out its budget.
-            closed.store(true, Ordering::SeqCst);
+            closed.cancel();
             let waiting: Vec<_> = pending.lock().drain().map(|(_, tx)| tx).collect();
             for tx in waiting {
                 let _ = tx.send(Err(RpcError::Closed));
@@ -251,7 +314,43 @@ impl Peer {
     /// not whenever the last handle is dropped.
     #[must_use]
     pub fn is_connected(&self) -> bool {
-        !self.closed.load(Ordering::SeqCst) && !self.outbound.is_closed()
+        !self.closed.is_cancelled() && !self.outbound.is_closed()
+    }
+
+    /// Resolves when the connection ends: the far side hung up, or the read
+    /// failed. At once if it already has.
+    pub async fn closed(&self) {
+        self.closed.cancelled().await;
+    }
+
+    /// End the connection from this side: both pumps stop, the transport is
+    /// dropped (the far side reads EOF), and every pending call gets
+    /// [`RpcError::Closed`]. Frames not yet written are dropped.
+    pub fn close(&self) {
+        self.closed.cancel();
+        self.hang_up.cancel();
+    }
+
+    /// Send `$/ping` and say how long the answer took.
+    ///
+    /// # Errors
+    ///
+    /// [`RpcError::TimedOut`] when no answer came within `timeout` — a far
+    /// side that is alive but no longer reading — or whatever the call itself
+    /// failed with.
+    pub async fn ping(&self, timeout: Duration) -> Result<Duration, RpcError> {
+        let start = Instant::now();
+        let never = CancellationToken::new();
+        match tokio::time::timeout(
+            timeout,
+            self.call(PING, Value::Object(Default::default()), &never),
+        )
+        .await
+        {
+            Ok(Ok(_)) => Ok(start.elapsed()),
+            Ok(Err(e)) => Err(e),
+            Err(_) => Err(RpcError::TimedOut(timeout)),
+        }
     }
 }
 
@@ -273,30 +372,44 @@ impl Drop for CancelOnDrop<'_> {
 }
 
 /// Route one inbound frame.
-fn dispatch(
+async fn dispatch(
     envelope: Envelope,
     pending: &Pending,
     replies: &Peer,
     handler: &Arc<dyn Handler>,
-    notes: &mpsc::UnboundedSender<(String, Value)>,
+    notes: &mpsc::Sender<(String, Value)>,
+    running: &Arc<Semaphore>,
 ) {
     match envelope.classify() {
         Incoming::Result { id, result } => complete(pending, &id, Ok(result)),
         Incoming::Failure { id, error } => complete(pending, &id, Err(error.into())),
+        Incoming::Request { id, method, .. } if method == PING => {
+            // Answered here, never by the handler and never behind a slot.
+            let _ = replies
+                .outbound
+                .send(Envelope::result(id, Value::Object(Default::default())));
+        }
         Incoming::Request { id, method, params } => {
+            // `try_`, never a wait: the reader must stay free (see `Peer::spawn`).
+            let Ok(slot) = running.clone().try_acquire_owned() else {
+                let busy = RpcError::busy(MAX_INBOUND_REQUESTS).to_object();
+                let _ = replies.outbound.send(Envelope::failure(id, busy));
+                return;
+            };
             let handler = handler.clone();
             let replies = replies.clone();
             tokio::spawn(async move {
-                let answer = handler.request(&method, params).await;
+                let answer = handler.request_with_id(&id, &method, params).await;
                 let frame = match answer {
                     Ok(result) => Envelope::result(id, result),
                     Err(e) => Envelope::failure(id, e.to_object()),
                 };
                 let _ = replies.outbound.send(frame);
+                drop(slot);
             });
         }
         Incoming::Notification { method, params } => {
-            let _ = notes.send((method, params));
+            let _ = notes.send((method, params)).await;
         }
         Incoming::Junk { why } => {
             tracing::warn!(target: "orrery.jsonrpc", why, "frame ignored");

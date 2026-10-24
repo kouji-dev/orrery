@@ -23,6 +23,7 @@ use common::{args, base, home_with, orrery_in, quiet, workspace};
 /// built — so the user layer under it is in force.
 fn context_line(home: &std::path::Path, ws: &std::path::Path) -> String {
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args(
             &base(ws, &["text-turn.jsonl"]),
             &["run", "-p", "hello"],

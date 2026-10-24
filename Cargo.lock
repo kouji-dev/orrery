@@ -5437,6 +5437,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "serde_json",
 ]
@@ -6106,6 +6107,8 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "dunce",
+ "futures-core",
+ "futures-util",
  "libc",
  "orrery-audit",
  "orrery-ext-api",
@@ -6167,6 +6170,7 @@ dependencies = [
  "orrery-runner",
  "orrery-session",
  "orrery-skills",
+ "orrery-tools",
  "orrery-transport",
  "reqwest 0.13.4",
  "ring",
@@ -6243,12 +6247,14 @@ dependencies = [
  "async-trait",
  "crossterm",
  "insta",
+ "interprocess",
  "orrery-agui",
  "orrery-anim",
  "orrery-cells",
  "orrery-client",
  "orrery-client-host",
  "orrery-ext-api",
+ "orrery-jsonrpc",
  "orrery-ported",
  "orrery-proto",
  "ratatui",
@@ -6343,6 +6349,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "parking_lot",
  "serde",
@@ -6357,6 +6364,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "serde_json",
 ]
@@ -6366,6 +6374,8 @@ name = "orrery-ext-api"
 version = "0.2.0"
 dependencies = [
  "async-trait",
+ "base64 0.22.1",
+ "futures-core",
  "globset",
  "orrery-grader",
  "orrery-proto",
@@ -6388,7 +6398,9 @@ dependencies = [
  "async-trait",
  "gix",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
+ "orrery-workspace",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
@@ -6404,6 +6416,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-grader",
  "orrery-proto",
  "orrery-provider",
@@ -6421,25 +6434,13 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "parking_lot",
  "serde_json",
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",
-]
-
-[[package]]
-name = "orrery-ext-memory-file"
-version = "0.0.0"
-dependencies = [
- "async-trait",
- "orrery-memory",
- "orrery-proto",
- "serde_json",
- "tempfile",
- "tokio",
- "tracing",
 ]
 
 [[package]]
@@ -6451,6 +6452,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-oauth",
  "orrery-proto",
  "orrery-provider",
@@ -6473,6 +6475,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "orrery-provider",
  "serde",
@@ -6491,6 +6494,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-oauth",
  "orrery-openai-wire",
  "orrery-proto",
@@ -6499,6 +6503,7 @@ dependencies = [
  "serde_json",
  "tokio",
  "tokio-util",
+ "uuid",
 ]
 
 [[package]]
@@ -6509,6 +6514,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-openai-wire",
  "orrery-proto",
  "orrery-provider",
@@ -6525,6 +6531,7 @@ dependencies = [
  "futures-core",
  "futures-util",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-openai-wire",
  "orrery-proto",
  "orrery-provider",
@@ -6540,6 +6547,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-openai-wire",
  "orrery-proto",
  "orrery-provider",
@@ -6553,6 +6561,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-openai-wire",
  "orrery-proto",
  "orrery-provider",
@@ -6561,14 +6570,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "orrery-ext-runtime-node"
-version = "0.0.0"
+name = "orrery-ext-sdk"
+version = "0.1.0"
 dependencies = [
  "async-trait",
+ "futures-core",
+ "futures-util",
+ "interprocess",
  "orrery-ext-api",
+ "orrery-grader",
+ "orrery-host-rpc",
+ "orrery-jsonrpc",
  "orrery-proto",
+ "orrery-provider",
+ "orrery-session",
+ "serde",
  "serde_json",
- "tempfile",
+ "tokio",
+ "tokio-util",
 ]
 
 [[package]]
@@ -6595,6 +6614,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "parking_lot",
  "serde",
@@ -6608,6 +6628,7 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "serde",
  "serde_json",
@@ -6621,6 +6642,7 @@ dependencies = [
  "async-trait",
  "globset",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "serde",
  "serde_json",
@@ -6635,8 +6657,10 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]
@@ -6671,7 +6695,6 @@ dependencies = [
  "orrery-broker",
  "orrery-client-host",
  "orrery-client-json",
- "orrery-client-ratatui",
  "orrery-config",
  "orrery-ext-agents",
  "orrery-ext-agents-default",
@@ -6679,7 +6702,6 @@ dependencies = [
  "orrery-ext-git",
  "orrery-ext-graders",
  "orrery-ext-lsp",
- "orrery-ext-memory-file",
  "orrery-ext-provider-anthropic",
  "orrery-ext-provider-fixture",
  "orrery-ext-provider-gemini",
@@ -6687,19 +6709,22 @@ dependencies = [
  "orrery-ext-provider-openai",
  "orrery-ext-provider-openai-compat",
  "orrery-ext-provider-vllm",
- "orrery-ext-runtime-node",
+ "orrery-ext-sdk",
  "orrery-ext-session-sqlite",
  "orrery-ext-subagents",
  "orrery-ext-theme",
  "orrery-ext-tools-builtin",
  "orrery-ext-views-default",
  "orrery-grader",
+ "orrery-harness",
  "orrery-host",
  "orrery-host-rpc",
  "orrery-host-wasm",
+ "orrery-jsonrpc",
  "orrery-kernel",
  "orrery-mcp",
  "orrery-memory",
+ "orrery-oauth",
  "orrery-openai-wire",
  "orrery-orchestrator",
  "orrery-policy",
@@ -6711,10 +6736,14 @@ dependencies = [
  "orrery-skills",
  "orrery-surface",
  "orrery-tools",
+ "orrery-workspace",
  "parking_lot",
  "patch-review",
  "release-train",
+ "reqwest 0.13.4",
  "rusqlite",
+ "rustls",
+ "serde",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",
@@ -6731,10 +6760,12 @@ dependencies = [
  "async-trait",
  "indexmap 2.14.0",
  "orrery-ext-api",
+ "orrery-host",
  "orrery-proto",
  "orrery-provider",
  "orrery-tools",
  "parking_lot",
+ "serde",
  "serde_json",
  "tokio",
  "tokio-util",
@@ -6747,20 +6778,30 @@ version = "0.0.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
+ "blake3",
+ "futures-util",
+ "interprocess",
  "libc",
  "orrery-ext-api",
+ "orrery-ext-sdk",
+ "orrery-grader",
  "orrery-host",
  "orrery-jsonrpc",
+ "orrery-oauth",
  "orrery-proto",
+ "orrery-provider",
+ "orrery-session",
  "orrery-tools",
  "parking_lot",
  "serde",
  "serde_json",
+ "sysinfo 0.33.1",
  "tempfile",
  "tokio",
  "tokio-util",
  "toml 0.8.2",
  "tracing",
+ "uuid",
  "windows-sys 0.59.0",
 ]
 
@@ -6787,7 +6828,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-jsonrpc"
-version = "0.0.0"
+version = "0.1.0"
 dependencies = [
  "async-trait",
  "parking_lot",
@@ -6904,6 +6945,7 @@ dependencies = [
  "async-trait",
  "futures-util",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "orrery-session",
  "serde",
@@ -7206,6 +7248,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "orrery-workspace"
+version = "0.1.0"
+dependencies = [
+ "orrery-ext-api",
+ "orrery-proto",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "osakit"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7303,6 +7355,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "serde_json",
  "tokio",
@@ -8169,6 +8222,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "serde_json",
  "tokio",
@@ -12535,6 +12589,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-proto",
  "serde_json",
  "tokio",
@@ -12642,6 +12697,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.18",
+ "toml_edit 0.22.27",
 ]
 
 [[package]]

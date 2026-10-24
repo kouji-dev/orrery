@@ -381,7 +381,10 @@ async fn the_model_list_is_a_signed_get_of_generating_models() {
         r.url,
         "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"
     );
-    assert!(r.headers.iter().any(|(k, _)| k == "x-goog-api-key"));
+    assert_eq!(
+        r.cred,
+        Some(orrery_ext_api::CredUse::header("gemini", "x-goog-api-key", None))
+    );
 }
 
 #[tokio::test]

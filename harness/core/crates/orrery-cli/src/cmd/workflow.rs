@@ -42,7 +42,7 @@ pub fn dispatch(cli: &Cli, command: &WorkflowCommand) -> ! {
 /// extensions a session loads, and `check` deliberately loads none. What it
 /// still catches is everything structural — a forward reference, a duplicate
 /// name, a loop with no `until`, a path into a shape that has no such key.
-fn load(file: &Path) -> (String, WorkflowSummary) {
+fn load(cli: &Cli, file: &Path) -> (String, WorkflowSummary) {
     let text = std::fs::read_to_string(file).unwrap_or_else(|e| {
         fail_with(
             Exit::Usage,
@@ -52,21 +52,32 @@ fn load(file: &Path) -> (String, WorkflowSummary) {
             ),
         )
     });
-    // The engine is an extension's (decision 0009), found by id.
-    let engine = orrery_harness::features::workflow_engine().unwrap_or_else(|| {
-        fail(
-            Exit::Usage,
-            "this build has no workflow engine: the `workflows` extension is not compiled in",
-        )
+    // The engine is an extension's (decision 0009), found by id: linked, or
+    // the `workflows` extension's process (plan 39 P8). Its `check` blocks in
+    // place, so it runs on a worker of a multi-thread runtime.
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .unwrap_or_else(|e| fail(Exit::Kernel, format!("no runtime: {e}")));
+    let sources = crate::cmd::setup(cli).extensions;
+    let (name, checked) = (file.display().to_string(), text.clone());
+    let summary = runtime.block_on(async move {
+        let engine = orrery_harness::features::workflow_engine_in(&sources).await?;
+        Some(tokio::spawn(async move { engine.check(&checked, &name) }).await)
     });
-    let summary = engine
-        .check(&text, &file.display().to_string())
-        .unwrap_or_else(|e| fail(Exit::Usage, e));
+    let summary = match summary {
+        None => fail(
+            Exit::Usage,
+            "this build has no workflow engine: the `workflows` extension is not installed or did not start",
+        ),
+        Some(Err(e)) => fail(Exit::Kernel, e.to_string()),
+        Some(Ok(checked)) => checked.unwrap_or_else(|e| fail(Exit::Usage, e)),
+    };
     (text, summary)
 }
 
 fn check(cli: &Cli, file: &Path) -> ! {
-    let (_, workflow) = load(file);
+    let (_, workflow) = load(cli, file);
     if crate::cmd::layers::wants_json(cli) {
         let report = serde_json::json!({
             "workflow": workflow.name,
@@ -92,7 +103,7 @@ fn check(cli: &Cli, file: &Path) -> ! {
 }
 
 fn run(cli: &Cli, file: &Path, max_tokens: Option<u64>) -> ! {
-    let (text, summary) = load(file);
+    let (text, summary) = load(cli, file);
     let session = crate::cmd::session(cli);
     let harness = session.harness();
     let handle = session.handle();

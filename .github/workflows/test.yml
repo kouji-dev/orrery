@@ -46,6 +46,9 @@ jobs:
           cargo fmt $pkgs -- --check
       - run: cargo clippy --workspace --exclude orrery-ade --exclude orrery-updater -- -D warnings
       - run: cargo test -p orrery-proto
+      # Plan 39 P5: the tool extensions load as processes from the shipped
+      # folder beside `orrery`; stage it before the CLI tests run the binary.
+      - run: cargo xtask dev-extensions --shipped --no-install
       - run: cargo test -p orrery-cli
       - run: cargo test -p xtask
       - run: cargo test -p orrery-agui

@@ -26,7 +26,7 @@ pub mod framing;
 pub mod message;
 pub mod server;
 
-pub use client::{Handler, NoHandler, Peer};
+pub use client::{Handler, MAX_INBOUND_REQUESTS, NOTES_CAPACITY, NoHandler, PING, Peer};
 pub use error::RpcError;
 pub use framing::{Framing, StderrRing};
 pub use message::{Envelope, ErrorObject, Id, Incoming};

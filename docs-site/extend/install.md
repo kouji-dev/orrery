@@ -67,12 +67,12 @@ When it is installed at both layers, `remove` asks which instead of guessing.
 ## Inspect
 
 ```bash
-orrery ext list                  # every extension: version, status, layer, what it contributes
-orrery ext show buildgraph       # its tools, commands and state
+orrery ext list                  # every extension: where it comes from (FROM), its process, state and memory
+orrery ext show buildgraph       # its folder, the copy it shadows, its tools, commands and state
 orrery ext test ./my-extension   # run its tests against the mock broker
 ```
 
-`ext list` reads manifests without starting anything, so an extension with its own process reports `unchecked`; `ext test` actually starts one.
+Extensions load from `~/.orrery/extensions` (`FROM` `user`) and the project's `.orrery/extensions` (`workspace`). Both are listed; for one id the workspace copy is used, and the user copy it hides is listed as `shadowed` right under it. `ext list` reads what each offers from the cache filled at install, so listing starts nothing; `ext test` actually starts one.
 
 ## In a session
 

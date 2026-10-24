@@ -1,10 +1,13 @@
-List loaded extensions, including degraded and skipped ones with reasons
+Every installed extension: its runtime, state, and live memory, CPU, uptime and restarts when a node runs. `--json` for a script
 
 Usage: orrery ext list [OPTIONS]
 
 Options:
       --profile <NAME>
           Which profile to resolve
+
+      --watch
+          Redraw in place every second (at a terminal). With `--json`, one JSON line per tick
 
       --workspace <PATH>
           The workspace root. Defaults to the current directory

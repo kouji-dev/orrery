@@ -1,12 +1,12 @@
 [package]
 name = "orrery-jsonrpc"
-version = "0.0.0"
+version = "0.1.0"
 description = "JSON-RPC 2.0 with pluggable framing, async correlation, bidirectional calls and cancellation."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+publish = true
 
 [dependencies]
 serde = { workspace = true }

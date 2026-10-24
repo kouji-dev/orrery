@@ -22,6 +22,7 @@ use orrery_harness::models::{self, Listed, Listing};
 /// List them, or add one.
 pub fn dispatch(cli: &Cli, command: Option<&ModelsCommand>) -> ! {
     let resolved = crate::cmd::layers::resolve(cli);
+    crate::cmd::load_providers(cli, &resolved);
     let profile = resolved.profile.name.clone();
     let configured = orrery_harness::configured_providers(&resolved.values, &profile);
     if let Some(ModelsCommand::Add {

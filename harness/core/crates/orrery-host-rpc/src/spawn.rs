@@ -1,9 +1,12 @@
 //! Starting a guest, and holding on to it.
 
+use std::io::{Error, ErrorKind};
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
+use std::time::Duration;
 
-use orrery_jsonrpc::framing::{StderrRing, pump_stderr};
+use orrery_jsonrpc::framing::{StderrRing, pump_stderr, read_frame, write_frame};
 use orrery_jsonrpc::{Framing, Handler, Peer};
 use parking_lot::Mutex;
 use tokio::process::{Child, Command};
@@ -15,6 +18,20 @@ use crate::contain::Containment;
 /// The end, not the beginning: when a child dies, the reason is the last thing
 /// it said.
 pub const STDERR_RING_BYTES: usize = 16 * 1024;
+
+/// The variable a pipe-channel guest finds its endpoint in: `pipe:<name>`
+/// (Windows) or `pipe:<socket path>` (Unix).
+pub const ENDPOINT_ENV: &str = "ORRERY_EXT_ENDPOINT";
+
+/// The variable holding the one-time secret a pipe-channel guest proves itself
+/// with in its first frame.
+pub const TOKEN_ENV: &str = "ORRERY_EXT_TOKEN";
+
+/// The guest's first request on a pipe channel: `{ "token": "…" }`.
+///
+/// shortcut: defined here, not with the protocol's other method names, until
+/// those settle in `orrery-ext-api`'s wire module; move it there then.
+pub const HELLO: &str = "ext/hello";
 
 /// A running child extension.
 pub struct Guest {
@@ -49,10 +66,11 @@ impl Guest {
     /// refuses to contain it — in which case the child is killed rather than
     /// kept, because an uncontainable child is worse than no child.
     pub fn start(
-        mut command: Command,
+        command: Command,
         framing: Framing,
         handler: Arc<dyn Handler>,
     ) -> std::io::Result<Self> {
+        let mut command = from_run_copy(command);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -84,6 +102,94 @@ impl Guest {
         })
     }
 
+    /// Start a child and speak to it over a per-spawn pipe (decision 0066 §4).
+    ///
+    /// The host listens on a local socket only this spawn knows — a named pipe
+    /// on Windows (first instance, remote clients refused), a Unix socket in a
+    /// private `0700` folder elsewhere — and names it in [`ENDPOINT_ENV`] with a
+    /// one-time secret in [`TOKEN_ENV`]. The child has `timeout` to connect and
+    /// send `ext/hello {token}` as its first frame; a wrong token is refused on
+    /// the wire and fails the start naming it. Its stdout is its own, for logs,
+    /// and lands in the same ring as its stderr. Its stdin is null.
+    ///
+    /// # Errors
+    ///
+    /// [`std::io::Error`] when the socket or the child cannot be made, or the
+    /// child exits, stays silent past `timeout`, or presents the wrong token.
+    /// The child is killed in every one of those cases.
+    pub async fn start_pipe(
+        command: Command,
+        framing: Framing,
+        handler: Arc<dyn Handler>,
+        timeout: Duration,
+    ) -> std::io::Result<Self> {
+        let mut command = from_run_copy(command);
+        let channel = ExtChannel::open()?;
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        command
+            .env(ENDPOINT_ENV, &channel.endpoint)
+            .env(TOKEN_ENV, &token)
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        Containment::configure(&mut command);
+
+        let mut child = command.spawn()?;
+        let containment = match Containment::capture(&child) {
+            Ok(containment) => containment,
+            Err(e) => {
+                let _ = child.start_kill();
+                return Err(e);
+            }
+        };
+
+        let ring = Arc::new(StderrRing::new(STDERR_RING_BYTES));
+        let stdout = child.stdout.take().expect("stdout was piped");
+        let stderr = child.stderr.take().expect("stderr was piped");
+        tokio::spawn(pump_stderr(stdout, ring.clone()));
+        tokio::spawn(pump_stderr(stderr, ring.clone()));
+        let child = Mutex::new(child);
+
+        let shaken = tokio::time::timeout(timeout, async {
+            // The one connection, unless the child dies first.
+            let stream = tokio::select! {
+                stream = channel.accept() => stream?,
+                () = exited(&child) => {
+                    return Err(Error::new(
+                        ErrorKind::ConnectionAborted,
+                        "the guest exited before it connected to its channel",
+                    ));
+                }
+            };
+            hello(stream, framing, &token).await
+        })
+        .await
+        .unwrap_or_else(|_| {
+            Err(Error::new(
+                ErrorKind::TimedOut,
+                format!(
+                    "the guest did not connect to {ENDPOINT_ENV} and send `{HELLO}` within {}s",
+                    timeout.as_secs()
+                ),
+            ))
+        });
+
+        match shaken {
+            Ok((reader, writer)) => Ok(Self {
+                peer: Peer::spawn(reader, writer, framing, handler),
+                stderr: ring,
+                child,
+                containment: Some(containment),
+            }),
+            Err(e) => {
+                containment.kill_tree();
+                let _ = child.lock().start_kill();
+                Err(Error::new(e.kind(), format!("{e}; output: {}", ring.tail())))
+            }
+        }
+    }
+
     /// Whether the child is still running.
     ///
     /// `false` the moment it exits, whether or not anybody was waiting on it —
@@ -92,6 +198,12 @@ impl Guest {
     #[must_use]
     pub fn is_alive(&self) -> bool {
         matches!(self.child.lock().try_wait(), Ok(None))
+    }
+
+    /// How it exited, once it has; `None` while it runs.
+    #[must_use]
+    pub fn exit_status(&self) -> Option<std::process::ExitStatus> {
+        self.child.lock().try_wait().ok().flatten()
     }
 
     /// Its process id, while it has one.
@@ -113,5 +225,226 @@ impl Guest {
             containment.kill_tree();
         }
         let _ = self.child.lock().start_kill();
+    }
+}
+
+type PipeStream = interprocess::local_socket::tokio::Stream;
+type PipeReader = tokio::io::BufReader<tokio::io::ReadHalf<PipeStream>>;
+type PipeWriter = tokio::io::WriteHalf<PipeStream>;
+
+/// Read the guest's first frame, which must be `ext/hello` with `token`, and
+/// answer it: `{}` to let it in, an error naming the problem to refuse it.
+async fn hello(
+    stream: PipeStream,
+    framing: Framing,
+    token: &str,
+) -> std::io::Result<(PipeReader, PipeWriter)> {
+    let (reader, mut writer) = tokio::io::split(stream);
+    let mut reader = tokio::io::BufReader::new(reader);
+    let first: serde_json::Value = match read_frame(&mut reader, framing).await? {
+        Some(body) => serde_json::from_slice(&body).unwrap_or_default(),
+        None => serde_json::Value::Null,
+    };
+    let id = first.get("id").cloned().unwrap_or_default();
+    let refused = if first.get("method").and_then(serde_json::Value::as_str) != Some(HELLO) {
+        Some(format!("the guest's first frame on its channel was not `{HELLO}`"))
+    } else if first.pointer("/params/token").and_then(serde_json::Value::as_str) != Some(token) {
+        Some(format!("refused the guest: its `{HELLO}` carried the wrong {TOKEN_ENV}"))
+    } else {
+        None
+    };
+    let answer = match &refused {
+        None => serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+        Some(why) => serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "error": { "code": -32001, "message": why },
+        }),
+    };
+    let sent = write_frame(&mut writer, framing, answer.to_string().as_bytes()).await;
+    match refused {
+        Some(why) => Err(Error::new(ErrorKind::PermissionDenied, why)),
+        None => sent.map(|()| (reader, writer)),
+    }
+}
+
+/// The folder a copy of a linked guest's executable goes in: `<home>/run`.
+///
+/// shortcut: `$HOME` (or `%USERPROFILE%`) + `.orrery`, the same folder as
+/// `orrery_config::layer::user_dir`; host-rpc does not depend on orrery-config.
+fn run_home() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(|home| PathBuf::from(home).join(".orrery"))
+}
+
+/// The copy of `exe` a guest runs from: `<home>/run/<id>-<hash>.<ext>`, where the
+/// hash is the first 16 hex digits of the exe's blake3, so a rebuilt exe gets a
+/// new name and an unchanged one reuses its copy. Old copies are not pruned.
+///
+/// # Errors
+///
+/// When the exe cannot be read or the copy cannot be written.
+pub fn run_copy(exe: &Path, id: &str, home: &Path) -> std::io::Result<PathBuf> {
+    let hash = blake3::hash(&std::fs::read(exe)?).to_hex();
+    let name = match exe.extension() {
+        Some(ext) => format!("{id}-{}.{}", &hash[..16], ext.to_string_lossy()),
+        None => format!("{id}-{}", &hash[..16]),
+    };
+    let dest = home.join("run").join(name);
+    if !dest.is_file() {
+        std::fs::create_dir_all(home.join("run"))?;
+        // Copied under a partial name and renamed, so a crash mid-copy never
+        // leaves a truncated exe under the name a later start would reuse.
+        let partial = dest.with_extension("partial");
+        std::fs::copy(exe, &partial)?;
+        std::fs::rename(&partial, &dest)?;
+    }
+    Ok(dest)
+}
+
+/// Runs a dev-linked guest from a copy of its executable (plan 39 T4.3).
+///
+/// A `--link` install runs the executable the build relinks, and Windows locks a
+/// running exe, so the next `cargo build` would fail. When the command's program
+/// sits in a symlinked folder (`orrery install --link`), it is copied with
+/// [`run_copy`] and the command is rebuilt around the copy: same args, cwd and
+/// environment. Every start copies again, so a rebuilt exe runs on the next
+/// restart. Anything else, or a copy that fails, runs as it was given.
+fn from_run_copy(command: Command) -> Command {
+    let original = command.as_std();
+    let program = PathBuf::from(original.get_program());
+    let Some(folder) = program.parent().filter(|p| !p.as_os_str().is_empty()) else {
+        return command;
+    };
+    let linked = std::fs::symlink_metadata(folder).is_ok_and(|m| m.file_type().is_symlink());
+    let Some(id) = folder.file_name().and_then(|n| n.to_str()) else {
+        return command;
+    };
+    let Some(home) = run_home().filter(|_| linked) else {
+        return command;
+    };
+    let copy = match run_copy(&program, id, &home) {
+        Ok(copy) => copy,
+        Err(e) => {
+            tracing::warn!(target: "orrery.host.rpc", ext = id, error = %e, "could not copy the linked executable; running it in place");
+            return command;
+        }
+    };
+    let mut fresh = orrery_ext_api::proc::tokio_command(&copy);
+    fresh.args(original.get_args());
+    // argv() clears the environment before setting its own, so the copy does too.
+    fresh.env_clear();
+    for (key, value) in original.get_envs() {
+        if let Some(value) = value {
+            fresh.env(key, value);
+        }
+    }
+    if let Some(dir) = original.get_current_dir() {
+        fresh.current_dir(dir);
+    }
+    fresh
+}
+
+/// Resolves when the child has exited. Polled, because the child sits behind
+/// a lock that `wait` would hold.
+async fn exited(child: &Mutex<Child>) {
+    while matches!(child.lock().try_wait(), Ok(None)) {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+/// One spawn's channel: a named pipe on Windows, a Unix socket in a private
+/// folder elsewhere, good for one connection. The same recipe as a `tty`
+/// client's channel in `orrery-cli`.
+struct ExtChannel {
+    listener: interprocess::local_socket::tokio::Listener,
+    /// `pipe:<name>` (Windows) or `pipe:<socket path>` (Unix).
+    endpoint: String,
+    /// The private folder the Unix socket lives in, removed with the channel.
+    dir: Option<std::path::PathBuf>,
+}
+
+impl ExtChannel {
+    fn open() -> std::io::Result<Self> {
+        let random = uuid::Uuid::new_v4().simple().to_string();
+        // The pid keeps two hosts apart; the random part keeps two spawns apart.
+        let unique = format!("orrery-ext-{}-{}", std::process::id(), &random[..16]);
+        #[cfg(windows)]
+        let (name, dir) = (unique, None);
+        #[cfg(unix)]
+        let (name, dir) = {
+            use std::os::unix::fs::DirBuilderExt;
+            let dir = std::env::temp_dir().join(&unique);
+            std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+            (dir.join("e.sock").to_string_lossy().into_owned(), Some(dir))
+        };
+        let listener = Self::listen(&name).inspect_err(|_| {
+            if let Some(dir) = &dir {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        })?;
+        Ok(Self {
+            listener,
+            endpoint: format!("pipe:{name}"),
+            dir,
+        })
+    }
+
+    /// interprocess's defaults are what a private channel wants: on Windows
+    /// the first instance only (`FILE_FLAG_FIRST_PIPE_INSTANCE`, so a squatter
+    /// on the name fails this) and remote clients refused
+    /// (`PIPE_REJECT_REMOTE_CLIENTS`).
+    fn listen(name: &str) -> std::io::Result<interprocess::local_socket::tokio::Listener> {
+        use interprocess::local_socket::ListenerOptions;
+        #[cfg(windows)]
+        let name = {
+            use interprocess::local_socket::{GenericNamespaced, ToNsName};
+            name.to_ns_name::<GenericNamespaced>()?
+        };
+        #[cfg(unix)]
+        let name = {
+            use interprocess::local_socket::{GenericFilePath, ToFsName};
+            name.to_fs_name::<GenericFilePath>()?
+        };
+        ListenerOptions::new().name(name).create_tokio()
+    }
+
+    /// The one connection. The channel is dropped after it: nothing listens
+    /// any more and the Unix folder is gone.
+    async fn accept(self) -> std::io::Result<PipeStream> {
+        use interprocess::local_socket::traits::tokio::Listener as _;
+        self.listener.accept().await
+    }
+}
+
+impl Drop for ExtChannel {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+#[cfg(test)]
+mod run_copy_tests {
+    use super::run_copy;
+
+    #[test]
+    fn a_changed_exe_gets_a_new_copy_and_an_unchanged_one_reuses_its_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir.path().join("ext.exe");
+        let home = dir.path().join("home");
+        std::fs::write(&exe, b"first build").unwrap();
+
+        let first = run_copy(&exe, "ext", &home).unwrap();
+        assert_eq!(std::fs::read(&first).unwrap(), b"first build");
+        assert_eq!(run_copy(&exe, "ext", &home).unwrap(), first);
+
+        std::fs::write(&exe, b"second build").unwrap();
+        let second = run_copy(&exe, "ext", &home).unwrap();
+        assert_ne!(second, first);
+        assert_eq!(std::fs::read(&second).unwrap(), b"second build");
+        assert_eq!(std::fs::read(&first).unwrap(), b"first build");
     }
 }

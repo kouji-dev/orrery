@@ -45,7 +45,8 @@
 //! `workspace.commit`, `workspace.push`, harness decision 0051). Plain
 //! functions the node reaches through `orrery-harness`, not verbs of this
 //! bundle: no policy token and no consent, because nobody is asking the
-//! person's permission; the node audits each as the person's.
+//! person's permission; the node audits each as the person's. They live in
+//! core's `orrery-workspace` (plan 39 P9) and are re-exported here.
 //!
 //! Implementation plan: `harness/docs/plans/06-extension-host.md`
 
@@ -53,7 +54,7 @@
 #![forbid(unsafe_code)]
 
 pub mod repo;
-pub mod workspace;
+pub use orrery_workspace as workspace;
 
 use std::path::{Path, PathBuf};
 

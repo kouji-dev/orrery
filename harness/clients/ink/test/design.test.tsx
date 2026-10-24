@@ -423,6 +423,19 @@ describe("the design's screen", () => {
     expect(text).toContain("orrery --resume 0192abcd");
   });
 
+  it("quits on a second ctrl+c while a run goes, or with text typed", () => {
+    const run = screenOf([screen(), { type: "RUN_STARTED", threadId: "s", runId: "r1" }]);
+    expect(run.key({ code: "char", ch: "c", ctrl: true })).not.toContainEqual({ t: "exit" });
+    expect(run.key({ code: "char", ch: "c", ctrl: true })).toEqual([{ t: "cancel" }, { t: "exit" }]);
+
+    const typed = screenOf([screen()]);
+    typed.key({ code: "char", ch: "h" });
+    typed.key({ code: "char", ch: "i" });
+    expect(typed.key({ code: "char", ch: "c", ctrl: true })).not.toContainEqual({ t: "exit" });
+    expect(typed.text).toBe("");
+    expect(typed.key({ code: "char", ch: "c", ctrl: true })).toEqual([{ t: "exit" }]);
+  });
+
   it("disarms ctrl+c on any other key", () => {
     const s = screenOf([screen()]);
     expect(s.key({ code: "char", ch: "c", ctrl: true })).toEqual([]);

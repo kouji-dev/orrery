@@ -1573,6 +1573,9 @@ impl App {
             let oh = overlay.len().min(th);
             let oy = area.y + u16::try_from(th - oh).unwrap_or(0);
             for (i, l) in overlay.iter().take(oh).enumerate() {
+                // Padded to the width, as the thread's rows are: a short row
+                // would leave the dimmed thread showing past its end.
+                let l = &pad(l.clone(), usize::from(area.width));
                 self.paint_row(
                     &paint,
                     l,

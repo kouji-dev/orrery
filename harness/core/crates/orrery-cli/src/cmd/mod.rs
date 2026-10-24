@@ -153,6 +153,9 @@ fn provider_choice(cli: &Cli, resolved: &orrery_config::ResolvedConfig) -> Optio
         .into_iter()
         .find(|(name, _)| name == kind)
         .map(|(_, settings)| settings);
+    if configured.is_none() {
+        load_providers(cli, resolved);
+    }
     if configured.is_none() && orrery_harness::features::provider(kind).is_none() {
         fail(
             Exit::Usage,
@@ -380,6 +383,36 @@ pub fn setup(cli: &Cli) -> Setup {
             Some(_) => "run".to_owned(),
         },
     }
+}
+
+/// Read the providers the installed and shipped extensions serve, once, so a
+/// command that lists or checks one before a session is open sees them (plan
+/// 39 P7, P9): from their manifests and the offers cache, each started once
+/// only when the cache misses. A session serves its own.
+pub(crate) fn load_providers(cli: &Cli, resolved: &orrery_config::ResolvedConfig) {
+    let workspace = cli
+        .workspace
+        .clone()
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    let mut config = orrery_harness::ResolvedConfig::fixture(&workspace, Vec::new());
+    config.state_dir = session::state_dir(cli);
+    config.extensions = orrery_harness::extension_sources(resolved);
+    config.policy = Some(std::sync::Arc::new(layers::rules(cli, resolved)));
+    config.extension_params = orrery_harness::with_agent_files(
+        orrery_harness::extension_params(&resolved.values),
+        &resolved.manifest,
+        &resolved.root,
+    );
+    orrery_harness::features::load_served(&config);
+}
+
+/// The provider ids the installed and shipped extensions declare, from their
+/// manifests alone (`--version --json`): nothing is started, nothing asked.
+pub(crate) fn declared_providers() -> Vec<String> {
+    let cli = <Cli as clap::Parser>::parse_from(["orrery"]);
+    orrery_harness::features::declared_providers(&orrery_harness::extension_sources(
+        &layers::resolve_answering(&cli, None, None),
+    ))
 }
 
 /// Build a session for the interactive client, which opens with nothing set up.

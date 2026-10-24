@@ -275,7 +275,13 @@ fn install_and_remove_are_no_longer_under_ext() {
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.contains("list"), "{stdout}");
     assert!(stdout.contains("test"), "{stdout}");
-    assert!(!stdout.contains("install"), "{stdout}");
+    // No `install` subcommand (the word may appear in a description).
+    assert!(
+        !stdout
+            .lines()
+            .any(|l| l.trim_start().starts_with("install ")),
+        "{stdout}"
+    );
 }
 
 /// A path relative to the workspace, forward-slashed, so `./x` is what the
@@ -326,6 +332,58 @@ fn passing_yes_does_not_then_ask_for_yes() {
     assert!(
         !stderr.contains("denied by default"),
         "and nothing was denied by default: {stderr}"
+    );
+}
+
+/// `install` runs the package once, so what it offers is kept under the user's
+/// cache by its executable's hash (decision 0066 §8) and a session need not
+/// start it to know. No `node`, no offer to keep: skipped, as elsewhere.
+#[test]
+fn installing_a_node_package_keeps_what_it_offers() {
+    let node = std::process::Command::new("node")
+        .arg("--version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !node {
+        eprintln!("skipped: no `node` on PATH");
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let pkg = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/examples/node-hello");
+
+    let out = run(
+        home.path(),
+        work.path(),
+        &args(
+            &quiet(work.path()),
+            &[
+                "install",
+                &pkg.display().to_string(),
+                "--to",
+                "user",
+                "--yes",
+            ],
+        ),
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+
+    let offers = home.path().join(".orrery/cache/offers");
+    let kept: Vec<String> = std::fs::read_dir(&offers)
+        .map(|d| {
+            d.flatten()
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .collect()
+        })
+        .unwrap_or_default();
+    assert!(
+        kept.iter()
+            .any(|n| n.starts_with("hello-") && n.ends_with(".json")),
+        "no offer kept under {}: {kept:?}\n{stderr}",
+        offers.display()
     );
 }
 
@@ -476,5 +534,131 @@ fn an_absolute_path_installs() {
         out.status.success(),
         "an absolute path is a path: {}",
         String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+/// One of ours: a node manifest, staged in the extensions folder `under`.
+fn ours_pkg(under: &Path, id: &str) -> std::path::PathBuf {
+    let dir = under.join(id);
+    std::fs::create_dir_all(&dir).expect("the extension folder");
+    std::fs::write(
+        dir.join("orrery.toml"),
+        format!(
+            "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n\
+             [extension]\nid = \"{id}\"\nversion = \"1.0.0\"\n\n\
+             [provides]\ntools = [\"graph\"]\n\n[requires]\nread = [\"./**\"]\n"
+        ),
+    )
+    .expect("the manifest");
+    dir
+}
+
+/// [`run`], for string literals.
+fn run_ours(home: &Path, cwd: &Path, argv: &[&str]) -> std::process::Output {
+    let argv: Vec<String> = argv.iter().map(|a| (*a).to_owned()).collect();
+    run(home, cwd, &argv)
+}
+
+/// Decision 0069 §6: `remove` on one of ours in the user layer turns it off by
+/// the config key and never deletes its folder; `ext list` shows it disabled;
+/// `install` turns it back on by the same key, without a fetch.
+#[test]
+fn remove_turns_one_of_ours_off_and_install_turns_it_back_on() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    let folder = ours_pkg(&home.path().join(".orrery").join("extensions"), "theme");
+    let config = home.path().join(".orrery").join("config.toml");
+
+    let out = run_ours(home.path(), work.path(), &["remove", "theme"],
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("turned off"), "{stdout}");
+    assert!(
+        folder.join("orrery.toml").is_file(),
+        "the folder is not deleted"
+    );
+    let text = std::fs::read_to_string(&config).expect("the user config is written");
+    assert!(text.contains("enabled = false"), "{text}");
+
+    let listed = run_ours(home.path(), work.path(), &["ext", "list", "--json"],
+    );
+    let v: serde_json::Value = serde_json::from_slice(&listed.stdout).expect("JSON");
+    let row = v["extensions"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["id"] == "theme"))
+        .unwrap_or_else(|| panic!("not listed: {v}"));
+    assert_eq!(row["state"], "disabled", "{row}");
+
+    let out = run_ours(home.path(), work.path(), &["install", "theme"],
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("turned on"), "{stdout}");
+    let text = std::fs::read_to_string(&config).expect("the user config");
+    assert!(text.contains("enabled = true"), "{text}");
+
+    let listed = run_ours(home.path(), work.path(), &["ext", "list", "--json"],
+    );
+    let v: serde_json::Value = serde_json::from_slice(&listed.stdout).expect("JSON");
+    let row = v["extensions"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|r| r["id"] == "theme"))
+        .unwrap_or_else(|| panic!("not listed: {v}"));
+    assert_ne!(row["state"], "disabled", "back on: {row}");
+}
+
+/// Removing a workspace copy of one of ours removes that copy only: ours in
+/// the user layer shows again, and the output says it is in use.
+#[test]
+fn removing_a_shadowing_workspace_copy_leaves_ours_in_use() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    let folder = ours_pkg(&home.path().join(".orrery").join("extensions"), "theme");
+    let install = ours_pkg(&work.path().join(".orrery").join("extensions"), "theme");
+
+    let out = run_ours(home.path(), work.path(), &["remove", "theme", "--from", "workspace"],
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(stdout.contains("removed"), "{stdout}");
+    assert!(stdout.contains("is in use again"), "{stdout}");
+    assert!(!install.exists(), "the install is removed");
+    assert!(
+        folder.join("orrery.toml").is_file(),
+        "our folder stays"
+    );
+}
+
+/// The terminal client is refused, naming why, and nothing is written.
+#[test]
+fn the_terminal_client_is_not_removed() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    let folder = ours_pkg(&home.path().join(".orrery").join("extensions"), "ratatui");
+
+    let out = run_ours(home.path(), work.path(), &["remove", "ratatui"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("not removed"), "{stderr}");
+    assert!(folder.join("orrery.toml").is_file(), "the folder stays");
+    assert!(
+        !home.path().join(".orrery").join("config.toml").exists(),
+        "no key is written for a refused removal"
     );
 }

@@ -8,7 +8,7 @@ import { PassThrough } from "node:stream";
 import test from "node:test";
 
 import { Decoder, encode } from "../src/framing.mjs";
-import { defineExtension, outcome, serve } from "../src/index.mjs";
+import { ExtCallError, channel, defineExtension, outcome, pipePath, serve } from "../src/index.mjs";
 import { STRIPPED, resolve } from "../src/loader.mjs";
 
 /** A host on a pair of pipes: sends requests, collects replies. */
@@ -433,6 +433,60 @@ test("ctx.agents lists, inspects, messages and stops the extension's agents", as
   await h.served;
 });
 
+test("ext/load carries config and dataDir; config/changed updates both and calls onConfigChanged", async () => {
+  const seen = [];
+  const ext = defineExtension({
+    serve: false,
+    onConfigChanged(config) {
+      seen.push(config);
+    },
+    tools: {
+      look: {
+        description: "Read the live config",
+        async run(_input, ctx) {
+          return { config: ctx.config, dataDir: ctx.dataDir };
+        },
+      },
+    },
+  });
+  const h = host(ext);
+
+  await h.ask("ext/load", { config: { model: "small" }, data_dir: "/home/u/.orrery/data/x" });
+  const first = await h.ask("tool/call", { call: "c1", tool: "look", input: {}, budget: BUDGET });
+  assert.deepEqual(first.result.outcome.value, {
+    config: { model: "small" },
+    dataDir: "/home/u/.orrery/data/x",
+  });
+
+  h.tell("config/changed", { config: { model: "large" } });
+  const second = await h.ask("tool/call", { call: "c2", tool: "look", input: {}, budget: BUDGET });
+  assert.deepEqual(second.result.outcome.value.config, { model: "large" });
+  assert.deepEqual(seen, [{ model: "large" }]);
+
+  h.close();
+  await h.served;
+});
+
+test("an old host that sends {} to ext/load gives an empty config and no dataDir", async () => {
+  const ext = defineExtension({
+    serve: false,
+    tools: {
+      look: {
+        description: "Read the live config",
+        async run(_input, ctx) {
+          return { config: ctx.config, dataDir: ctx.dataDir };
+        },
+      },
+    },
+  });
+  const h = host(ext);
+  await h.ask("ext/load", {});
+  const reply = await h.ask("tool/call", { call: "c1", tool: "look", input: {}, budget: BUDGET });
+  assert.deepEqual(reply.result.outcome.value, { config: {}, dataDir: null });
+  h.close();
+  await h.served;
+});
+
 test("decision 0013: ext/load offers personas, and one with no description is refused", async () => {
   const ext = defineExtension({
     serve: false,
@@ -462,4 +516,363 @@ test("decision 0013: ext/load offers personas, and one with no description is re
     () => defineExtension({ serve: false, agents: { x: { prompt: "hi" } } }),
     /agent `x` has no `description`/,
   );
+});
+
+test("a pipe: endpoint names a named pipe on Windows and a socket path elsewhere", async () => {
+  assert.equal(pipePath("pipe:orrery-ext-1-ab", "win32"), "\\\\.\\pipe\\orrery-ext-1-ab");
+  assert.equal(pipePath("pipe:/tmp/orrery-ext-1/e.sock", "linux"), "/tmp/orrery-ext-1/e.sock");
+  assert.equal(pipePath("stdio"), undefined);
+  assert.deepEqual(await channel({}), {}, "no endpoint is stdio, as before");
+  await assert.rejects(channel({ ORRERY_EXT_ENDPOINT: "tcp://127.0.0.1:1" }), /pipe:<name>/);
+});
+
+test("on a pipe channel the first frame is ext/hello with the token, and $/ping answers {}", async () => {
+  const toGuest = new PassThrough();
+  const fromGuest = new PassThrough();
+  const decoder = new Decoder();
+  const first = new Promise((resolve) => fromGuest.once("data", (c) => resolve(decoder.push(c)[0])));
+  const served = serve(
+    defineExtension({ serve: false, tools: { t: { run: () => 1 } } }),
+    { input: toGuest, output: fromGuest, token: "s3cret" },
+  );
+  const hello = await first;
+  assert.equal(hello.method, "ext/hello");
+  assert.deepEqual(hello.params, { token: "s3cret" });
+  const pong = new Promise((resolve) => fromGuest.once("data", (c) => resolve(decoder.push(c)[0])));
+  toGuest.write(encode({ jsonrpc: "2.0", id: hello.id, result: {} }));
+  toGuest.write(encode({ jsonrpc: "2.0", id: 7, method: "$/ping", params: {} }));
+  assert.deepEqual((await pong).result, {});
+  toGuest.end();
+  await served;
+});
+
+test("a surface drawn mid-call is a ui/surface request, and the result waits for its reply", async () => {
+  const ext = defineExtension({
+    serve: false,
+    tools: {
+      read: {
+        async run(_input, ctx) {
+          ctx.ui.text("reading");
+          await ctx.fs.read("a.txt");
+          ctx.ui.markdown("done");
+          return "ok";
+        },
+      },
+    },
+  });
+  const h = host(ext);
+  const order = [];
+  h.onGuestRequest(async (method, params) => {
+    if (method === "ui/surface") {
+      // A slow host: the call must not answer before this reply.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      assert.equal(params.call, "c1");
+      order.push(`ui/surface:${params.surface.kind.t}`);
+    }
+    return {};
+  });
+
+  const reply = await h.ask("tool/call", { call: "c1", tool: "read", input: {}, budget: BUDGET });
+  order.push("result");
+  assert.equal(reply.result.outcome.t, "ok");
+  assert.deepEqual(order, ["ui/surface:text", "ui/surface:markdown", "result"]);
+  h.close();
+  await h.served;
+});
+
+test("every broker and state request names its call", async () => {
+  const ext = defineExtension({
+    serve: false,
+    state: { k: { initial: 0, visibility: "private" } },
+    tools: {
+      touch: {
+        async run(_input, ctx) {
+          await ctx.fs.read("a.txt");
+          await ctx.state.get("k");
+          await ctx.state.set("k", 1);
+          return "done";
+        },
+      },
+    },
+  });
+  const h = host(ext);
+  const named = [];
+  h.onGuestRequest(async (method, params) => {
+    named.push([method, params.call]);
+    return {};
+  });
+
+  await h.ask("tool/call", { call: "c7", tool: "touch", input: {}, budget: BUDGET });
+  assert.deepEqual(named, [
+    ["broker/read", "c7"],
+    ["state/get", "c7"],
+    ["state/set", "c7"],
+  ]);
+  h.close();
+  await h.served;
+});
+
+test("ext/load with declared: false offers no state or agents; declared or absent offers them", async () => {
+  const ext = defineExtension({
+    serve: false,
+    state: { k: { initial: 0 } },
+    tools: { say: { description: "Say", async run() { return "hi"; } } },
+  });
+  const h = host(ext);
+
+  const undeclared = await h.ask("ext/load", { declared: false });
+  assert.deepEqual(undeclared.result.offers.state, []);
+  assert.equal(undeclared.result.tools.length, 1, "its tools are still listed, as guest.rs does");
+
+  const declared = await h.ask("ext/load", { declared: true });
+  assert.equal(declared.result.offers.state.length, 1);
+  const absent = await h.ask("ext/load", {});
+  assert.equal(absent.result.offers.state.length, 1);
+  h.close();
+  await h.served;
+});
+
+test("ctx.net.fetchStream: status and headers, then the body as net/chunks until net/end", async () => {
+  const ext = defineExtension({
+    serve: false,
+    tools: {
+      stream: {
+        async run(_input, ctx) {
+          const res = await ctx.net.fetchStream(
+            { method: "POST", url: "https://api.example.com/v1", headers: [["accept", "text/event-stream"]], body: "hi" },
+            { cred: { kind: "header", name: "example", header: "x-api-key" } },
+          );
+          let text = "";
+          for await (const chunk of res.body) text += Buffer.from(chunk).toString();
+          return { status: res.status, headers: res.headers, text };
+        },
+      },
+    },
+  });
+  const h = host(ext);
+  h.onGuestRequest(async (method, params) => {
+    assert.equal(method, "broker/fetchStream");
+    assert.equal(params.call, "c1");
+    assert.deepEqual(params.cred, { kind: "header", name: "example", header: "x-api-key" });
+    assert.deepEqual(params.request, {
+      method: "POST",
+      url: "https://api.example.com/v1",
+      headers: [["accept", "text/event-stream"]],
+      body_b64: Buffer.from("hi").toString("base64"),
+    });
+    const { stream } = params;
+    // A chunk that overtakes the answer still lands in the body.
+    h.tell("net/chunk", { stream, bytes: Buffer.from("he").toString("base64") });
+    setTimeout(() => {
+      h.tell("net/chunk", { stream, bytes: Buffer.from("llo").toString("base64") });
+      h.tell("net/end", { stream });
+    }, 5);
+    return { stream, status: 200, headers: [["content-type", "text/event-stream"]] };
+  });
+
+  const reply = await h.ask("tool/call", { call: "c1", tool: "stream", input: {}, budget: BUDGET });
+  assert.deepEqual(reply.result.outcome.value, {
+    status: 200,
+    headers: [["content-type", "text/event-stream"]],
+    text: "hello",
+  });
+  h.close();
+  await h.served;
+});
+
+test("ctx.net.fetchStream: net/end with an error rejects the body, and an abort sends $/cancel net/<stream>", async () => {
+  const ext = defineExtension({
+    serve: false,
+    tools: {
+      broken: {
+        async run(_input, ctx) {
+          const res = await ctx.net.fetchStream({ url: "https://a.example/broken" });
+          try {
+            for await (const _ of res.body);
+          } catch (e) {
+            return { error: e.message };
+          }
+          return { error: null };
+        },
+      },
+      stopped: {
+        async run(_input, ctx) {
+          const stop = new AbortController();
+          const res = await ctx.net.fetchStream({ url: "https://a.example/slow" }, { signal: stop.signal });
+          stop.abort();
+          try {
+            for await (const _ of res.body);
+          } catch (e) {
+            return { name: e.name };
+          }
+          return { name: null };
+        },
+      },
+    },
+  });
+  const h = host(ext);
+  const streams = {};
+  h.onGuestRequest(async (_method, params) => {
+    streams[params.request.url] = params.stream;
+    if (params.request.url.endsWith("/broken")) {
+      setTimeout(() => h.tell("net/end", { stream: params.stream, error: "connection reset" }), 5);
+    }
+    return { stream: params.stream, status: 200, headers: [] };
+  });
+
+  const broken = await h.ask("tool/call", { call: "c1", tool: "broken", input: {}, budget: BUDGET });
+  assert.deepEqual(broken.result.outcome.value, { error: "connection reset" });
+
+  const stopped = await h.ask("tool/call", { call: "c2", tool: "stopped", input: {}, budget: BUDGET });
+  assert.deepEqual(stopped.result.outcome.value, { name: "AbortError" });
+  const cancel = h.requests.find((m) => m.method === "$/cancel");
+  assert.deepEqual(cancel.params, { id: `net/${streams["https://a.example/slow"]}` });
+  assert.equal(
+    h.requests.filter((m) => m.method === "$/cancel").length,
+    1,
+    "the stream that ended is not cancelled",
+  );
+  h.close();
+  await h.served;
+});
+
+test("decision 0067: ext/load offers hooks and data policies, and the guest answers policy/check and router/route", async () => {
+  const ext = defineExtension({
+    serve: false,
+    promptSections: { style: "Answer briefly." },
+    policies: {
+      "no-rm": ({ tool, input }) => (tool === "builtin.bash" && /rm -rf/.test(input?.command) ? "no rm -rf" : undefined),
+      readonly: { agent: "reviewer", tool: "builtin.bash", patterns: ["git diff*"], written: "readonly" },
+    },
+    routers: {
+      quiet: async ({ to, text }) => (text === "spam" ? { reject: "spam" } : to === "old" ? { redirect: "new" } : "deliver"),
+    },
+  });
+  const h = host(ext);
+  const load = await h.ask("ext/load", {});
+  assert.deepEqual(load.result.offers.prompt_sections, [{ name: "style", text: "Answer briefly." }]);
+  assert.deepEqual(load.result.offers.policies, [
+    { agent: "reviewer", tool: "builtin.bash", patterns: ["git diff*"], written: "readonly", name: "readonly" },
+  ]);
+  assert.deepEqual(load.result.offers.hooks, [
+    { kind: "policy", name: "no-rm" },
+    { kind: "router", name: "quiet" },
+  ]);
+
+  const check = (input) =>
+    h.ask("policy/check", { name: "no-rm", agent: "main", subject: "agent", tool: "builtin.bash", input });
+  assert.deepEqual((await check({ command: "rm -rf /" })).result, { deny: "no rm -rf" });
+  assert.deepEqual((await check({ command: "ls" })).result, {});
+  const unknown = await h.ask("policy/check", { name: "nope", agent: "main", subject: "agent", tool: "x", input: {} });
+  assert.match(unknown.error.message, /no policy `nope`/);
+
+  const routeOf = async (to, text) =>
+    (await h.ask("router/route", { name: "quiet", from: "main", to, mode: "steer", text, agents: [] })).result;
+  assert.deepEqual(await routeOf("a", "hi"), { route: "deliver" });
+  assert.deepEqual(await routeOf("old", "hi"), { route: "redirect", to: "new" });
+  assert.deepEqual(await routeOf("a", "spam"), { route: "reject", reason: "spam" });
+  h.close();
+  await h.served;
+});
+
+test("ctx.register sends ext/register, serves what it registered, and its disposer sends ext/unregister", async () => {
+  let dispose;
+  const ext = defineExtension({
+    serve: false,
+    tools: {
+      setup: {
+        async run(_input, ctx) {
+          dispose = await ctx.register({
+            tools: { late: { description: "Registered late", command: "late", run: async () => "late ran" } },
+            state: { count: { initial: 0 } },
+            policies: { guard: () => "guarded" },
+          });
+          return "registered";
+        },
+      },
+      teardown: {
+        async run() {
+          await dispose();
+          return "disposed";
+        },
+      },
+    },
+  });
+  const h = host(ext);
+  h.onGuestRequest(async () => ({}));
+
+  await h.ask("tool/call", { call: "c1", tool: "setup", input: {}, budget: BUDGET });
+  const registered = h.requests.find((m) => m.method === "ext/register");
+  assert.deepEqual(registered.params.tools, [
+    {
+      name: "late",
+      description: "Registered late",
+      input_schema: { type: "object" },
+      atomic: false,
+      requires: [],
+      ceiling: null,
+      command: "late",
+    },
+  ]);
+  assert.deepEqual(registered.params.offers.state, [{ key: "count", initial: 0, visibility: "private" }]);
+  assert.deepEqual(registered.params.offers.hooks, [{ kind: "policy", name: "guard" }]);
+
+  const late = await h.ask("tool/call", { call: "c2", tool: "late", input: {}, budget: BUDGET });
+  assert.equal(late.result.outcome.value, "late ran");
+  const guard = await h.ask("policy/check", { name: "guard", agent: "main", subject: "agent", tool: "x", input: {} });
+  assert.deepEqual(guard.result, { deny: "guarded" });
+
+  await h.ask("tool/call", { call: "c3", tool: "teardown", input: {}, budget: BUDGET });
+  assert.deepEqual(
+    h.requests.filter((m) => m.method === "ext/unregister").map((m) => m.params),
+    [
+      { kind: "tool", name: "late" },
+      { kind: "state", name: "count" },
+      { kind: "policy", name: "guard" },
+    ],
+  );
+  const gone = await h.ask("tool/call", { call: "c4", tool: "late", input: {}, budget: BUDGET });
+  assert.equal(gone.result.outcome.t, "failed");
+  h.close();
+  await h.served;
+});
+
+test("ctx.callTool is an ext/call: a value, a denial, and a no-such error with its hint", async () => {
+  const ext = defineExtension({
+    serve: false,
+    tools: {
+      relay: {
+        async run({ tool }, ctx) {
+          try {
+            return { value: await ctx.callTool(tool, { q: 1 }) };
+          } catch (e) {
+            // Not `kind`: a returned object with `kind` is a surface.
+            if (e instanceof ExtCallError) return { error: e.kind, hint: e.hint };
+            throw e;
+          }
+        },
+      },
+    },
+  });
+  const h = host(ext);
+  h.onGuestRequest(async (method, params) => {
+    assert.equal(method, "ext/call");
+    assert.deepEqual(params.input, { q: 1 });
+    if (params.tool === "other.ok") return { value: { answer: 42 } };
+    if (params.tool === "other.secret") {
+      throw Object.assign(new Error("policy refused it"), { code: -32011, data: { kind: "denied" } });
+    }
+    throw Object.assign(new Error("no tool"), {
+      code: -32011,
+      data: { kind: "no-such", tool: params.tool, hint: "other.ok" },
+    });
+  });
+
+  const ask = (tool, call) => h.ask("tool/call", { call, tool: "relay", input: { tool }, budget: BUDGET });
+  assert.deepEqual((await ask("other.ok", "c1")).result.outcome.value, { value: { answer: 42 } });
+  const denied = (await ask("other.secret", "c2")).result.outcome;
+  assert.deepEqual([denied.t, denied.code, denied.message], ["failed", "denied", "policy refused it"]);
+  assert.deepEqual((await ask("other.typo", "c3")).result.outcome.value, { error: "no-such", hint: "other.ok" });
+  h.close();
+  await h.served;
 });

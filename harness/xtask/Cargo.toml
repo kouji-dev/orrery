@@ -1,7 +1,7 @@
 [package]
 name = "xtask"
 version = "0.0.0"
-description = "Repo automation: deps-check, publish-check, typegen, wit-check, agui-drift."
+description = "Repo automation: deps-check, publish-check, typegen, wit-check, agui-drift, dev-extensions."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -16,3 +16,4 @@ schemars = { workspace = true }
 orrery-proto = { workspace = true }
 orrery-agui = { version = "0.1.0", path = "../core/crates/orrery-agui" }
 thiserror = { workspace = true }
+toml_edit = { workspace = true }

@@ -109,7 +109,7 @@ impl CaseRef {
 /// the case's own configuration for this grader. Not the runner, not the
 /// provider, not the harness: a grader that could reach those could change what
 /// it is grading.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct GradeInput {
     /// The case's workspace, after the run.
     pub workspace: PathBuf,
@@ -122,6 +122,7 @@ pub struct GradeInput {
     ///
     /// Opaque to the runner, which passes it through without reading it —
     /// otherwise the runner would have to know what an assertion looks like.
+    #[serde(default)]
     pub config: serde_json::Value,
 }
 
@@ -164,11 +165,12 @@ impl GradeInput {
 }
 
 /// What a grader decided.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Score {
     /// The verdict.
     pub outcome: EvalOutcome,
     /// A number, when the grader has one. Higher is better.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<f64>,
     /// Why, in something renderable.
     pub detail: Surface,
@@ -178,6 +180,7 @@ pub struct Score {
     /// run's own cost on purpose: a judge that costs more than the run it
     /// grades should be visible in the report rather than folded into the
     /// number it is grading.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub judge_cost: Option<Usage>,
 }
 
@@ -240,7 +243,8 @@ impl Score {
 /// [`EvalOutcome::Error`], which a report must not count as a regression in the
 /// thing under test.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum GradeError {
     /// The grader needed something it was not given.
     #[error("grader `{grader}` cannot run: {detail}")]

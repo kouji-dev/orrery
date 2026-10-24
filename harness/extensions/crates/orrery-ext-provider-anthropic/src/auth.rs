@@ -18,7 +18,7 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_ext_api::BrokerError;
+use orrery_ext_api::{BrokerError, CredUse};
 use orrery_ext_api::def::ProviderSettings;
 use orrery_oauth::OAuthAuth;
 use orrery_proto::{Field, FieldKind, Surface, SurfaceKind};
@@ -360,6 +360,29 @@ impl Signer {
             return self.oauth.access_token().await.map(Credential::OAuth);
         }
         Err(ProviderError::Auth(missing_reason(&self.grant)))
+    }
+
+    /// Which credential signs the next request, by name and place only: what
+    /// a provider in its own process asks the host to put in (decision 0066
+    /// (b)). The same order as [`Signer::credential`], read with `has`, never
+    /// a value; a host that cannot say gets the API key, which it also
+    /// resolves from `ANTHROPIC_API_KEY`, and names what is missing.
+    pub async fn cred_use(&self) -> CredUse {
+        let key = CredUse::header(self.grant.clone(), "x-api-key", None);
+        let token = CredUse::header(format!("{}.{TOKEN_PART}", self.grant), "authorization", Some("Bearer"));
+        let oauth = CredUse::oauth(format!("{}{}", self.grant, orrery_oauth::GRANT_SUFFIX));
+        match self.pinned {
+            Some(Pinned::ApiKey) => return key,
+            Some(Pinned::Token) => return token,
+            Some(Pinned::OAuth) => return oauth,
+            None => {}
+        }
+        for cred in [&key, &token, &oauth] {
+            if self.key.store.has(cred.name()).await.unwrap_or(false) {
+                return cred.clone();
+            }
+        }
+        key
     }
 }
 

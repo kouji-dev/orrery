@@ -34,9 +34,12 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
 use orrery_broker::{Broker, LocalBroker, SpawnSpec};
+use futures_util::StreamExt as _;
+use orrery_ext_api::creds::CredStore;
 use orrery_ext_api::{
-    BrokerError, BrokerFacade, BrokerResult, BrokerSource, ListEntry, ListRequest, Listing,
-    NetRequest, NetResponse, ReadChunk, ReadRequest, SpawnOutput, SpawnRequest, WriteRequest,
+    BrokerError, BrokerFacade, BrokerResult, BrokerSource, ByteStream, CredUse, FetchStream,
+    ListEntry, ListRequest, Listing, NetRequest, NetResponse, ReadChunk, ReadRequest, SpawnOutput,
+    SpawnRequest, WriteRequest,
 };
 use orrery_kernel::CallRevoker;
 use orrery_policy::{CapabilityToken, Decision, PendingCall, PolicyEngine, TokenLedger, Verdict};
@@ -103,6 +106,15 @@ pub struct PolicyBroker {
     peak_pull: Arc<AtomicU64>,
     /// Who made each recent call, for naming who an ask is for.
     origins: Arc<CallOrigins>,
+    /// Where the host resolves a credential a `fetch_stream` names. The host
+    /// reads it; the extension never does (decision 0066 open question 1, (b)).
+    secrets: Arc<parking_lot::RwLock<Option<Arc<dyn CredStore>>>>,
+    /// One OAuth renewal at a time: two calls renewing at once must not spend
+    /// a refresh token twice.
+    renewing: Arc<tokio::sync::Mutex<()>>,
+    /// What the one request this copy is for is granted outside the rules
+    /// (`BrokerFacade::with_granted`); nothing for every other copy.
+    granted: orrery_ext_api::Granted,
 }
 
 impl std::fmt::Debug for PolicyBroker {
@@ -137,7 +149,73 @@ impl PolicyBroker {
             cancel: None,
             peak_pull: Arc::new(AtomicU64::new(0)),
             origins: Arc::new(CallOrigins::default()),
+            secrets: Arc::default(),
+            renewing: Arc::default(),
+            granted: orrery_ext_api::Granted::default(),
         })
+    }
+
+    /// Resolve the credentials a `fetch_stream` names from `store`. Without
+    /// one, a signed request is refused by name.
+    pub fn set_secrets(&self, store: Arc<dyn CredStore>) {
+        *self.secrets.write() = Some(store);
+    }
+
+    /// A credential's value, for the request it signs and nothing else.
+    ///
+    /// A stored OAuth record (`{access, refresh, expires_ms, issuer}`) signs
+    /// with its `access`, renewed here first when less than five minutes are
+    /// left: at the endpoint and for the client the record names, never one an
+    /// extension names, and under the same `net` grant as any other request.
+    async fn secret(&self, name: &str) -> BrokerResult<String> {
+        let store = self.secrets.read().clone().ok_or_else(|| BrokerError::Io {
+            message: format!("this host holds no credentials, so `{name}` cannot sign a request"),
+        })?;
+        let value = stored(&*store, name).await?;
+        let Ok(record) = serde_json::from_str::<orrery_oauth::TokenRecord>(&value) else {
+            return Ok(value);
+        };
+        if !orrery_oauth::due(&record, now_ms()) {
+            return Ok(record.access);
+        }
+        let _one = self.renewing.lock().await;
+        // Another call may have renewed it while this one waited.
+        let record = serde_json::from_str::<orrery_oauth::TokenRecord>(&stored(&*store, name).await?)
+            .map_err(io)?;
+        let now = now_ms();
+        if !orrery_oauth::due(&record, now) {
+            return Ok(record.access);
+        }
+        let renewal = match orrery_oauth::renewal(&record, name) {
+            Ok(renewal) => renewal,
+            // Not renewable, but not expired yet either.
+            Err(_) if record.expires_ms > now => return Ok(record.access),
+            Err(e) => return Err(io(e)),
+        };
+        let host = orrery_broker::NetRequest::get(renewal.url.clone()).host();
+        let net = self.allow(PendingCall::net(host)).await?;
+        let slot = orrery_broker::RequestSlot::new(renewal.url);
+        slot.set_method("POST");
+        slot.set_header("accept", "application/json");
+        slot.set_header("content-type", renewal.content_type);
+        slot.set_body(renewal.body);
+        let answer = self
+            .broker
+            .net_stream(net, orrery_broker::NetRequest::Prepared(slot))
+            .await
+            .map_err(io)?;
+        let mut body = Vec::new();
+        let mut chunks = answer.body;
+        while let Some(chunk) = chunks.next().await {
+            body.extend_from_slice(&chunk.map_err(io)?);
+            if body.len() > TOKEN_ANSWER_MAX {
+                return Err(io(format!("the token endpoint for `{name}` answered more than a token")));
+            }
+        }
+        let renewed =
+            orrery_oauth::renewed(&record, answer.status, &String::from_utf8_lossy(&body), now_ms()).map_err(io)?;
+        store.put(name, &renewed.to_json().map_err(io)?).await?;
+        Ok(renewed.access)
     }
 
     /// Who made each recent call. The registry's gate fills it.
@@ -169,6 +247,9 @@ impl PolicyBroker {
             cancel: Some(cancel),
             peak_pull: Arc::clone(&self.peak_pull),
             origins: Arc::clone(&self.origins),
+            secrets: Arc::clone(&self.secrets),
+            renewing: Arc::clone(&self.renewing),
+            granted: orrery_ext_api::Granted::default(),
         })
     }
 
@@ -197,11 +278,17 @@ impl PolicyBroker {
             .call
             .and_then(|id| self.origins.of(id))
             .filter(|who| *who != self.subject);
-        match self
-            .engine
-            .check_settled_as(&call, &self.subject, &self.scope, asked_by)
-            .await
-        {
+        let granted = match call.aspect {
+            orrery_proto::Aspect::Net => self.granted.net,
+            orrery_proto::Aspect::Creds => self.granted.creds,
+            _ => false,
+        };
+        let decision = if granted {
+            self.engine.check_granted(&call, &self.subject, &self.scope)
+        } else {
+            self.engine.check(&call, &self.subject, &self.scope)
+        };
+        match self.engine.settle_as(decision, asked_by).await {
             Decision::Allow { token, .. } => Ok(token),
             Decision::Deny { rule, reason } => Err(BrokerError::Denied { rule, reason }),
             // An `ask` that reaches here has nobody to answer it: the kernel
@@ -273,6 +360,23 @@ impl PolicyBroker {
             .as_ref()
             .is_some_and(CancellationToken::is_cancelled)
     }
+}
+
+/// The most a token endpoint's answer may be.
+const TOKEN_ANSWER_MAX: usize = 64 * 1024;
+
+/// A stored credential, or the message that says how to store one.
+async fn stored(store: &dyn CredStore, name: &str) -> BrokerResult<String> {
+    store.get(name).await?.filter(|v| !v.trim().is_empty()).ok_or_else(|| BrokerError::Io {
+        message: format!("no credential is stored under `{name}`: sign in with `/providers`"),
+    })
+}
+
+/// Unix milliseconds.
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
 }
 
 fn io(e: impl std::fmt::Display) -> BrokerError {
@@ -504,19 +608,68 @@ impl BrokerFacade for PolicyBroker {
     }
 
     async fn fetch(&self, req: NetRequest) -> BrokerResult<NetResponse> {
-        // The broker does not dial by default and this facade installs no
-        // transport, so this is a refusal with a reason rather than a silent
-        // failure. Phase 1 ships no first-party tool that needs the network.
-        let host = req
-            .url
-            .split("://")
-            .nth(1)
-            .and_then(|rest| rest.split('/').next())
-            .unwrap_or(&req.url)
-            .to_owned();
-        let _token = self.allow(PendingCall::net(host)).await?;
-        Err(BrokerError::Unsupported {
-            what: "the network: no transport is installed",
+        // The streamed request, collected under the call's output ceiling.
+        let mut answer = self.fetch_stream(req, None).await?;
+        let mut body = Vec::new();
+        while let Some(chunk) = answer.body.next().await {
+            body.extend_from_slice(&chunk?);
+            if body.len() as u64 >= self.budget.output_bytes {
+                body.truncate(usize::try_from(self.budget.output_bytes).unwrap_or(usize::MAX));
+                break;
+            }
+        }
+        Ok(NetResponse {
+            status: answer.status,
+            headers: answer.headers,
+            body,
+        })
+    }
+
+    async fn fetch_stream(&self, req: NetRequest, cred: Option<CredUse>) -> BrokerResult<FetchStream> {
+        let host = orrery_broker::NetRequest::get(req.url.clone()).host();
+        let net = self.allow(PendingCall::net(host)).await?;
+        let slot = orrery_broker::RequestSlot::new(req.url);
+        slot.set_method(req.method);
+        if let Some(body) = req.body {
+            slot.set_body(body);
+        }
+        for (name, value) in req.headers {
+            slot.set_header(name, value);
+        }
+        if let Some(cred) = cred {
+            let name = cred.name().to_owned();
+            let creds = self.allow(PendingCall::creds(name.clone())).await?;
+            let use_it = match cred {
+                CredUse::Header { header, scheme, .. } => orrery_broker::CredUse::Header {
+                    slot: slot.clone(),
+                    header,
+                    scheme,
+                },
+                CredUse::OAuth { .. } => orrery_broker::CredUse::Header {
+                    slot: slot.clone(),
+                    header: "authorization".to_owned(),
+                    scheme: Some("Bearer".to_owned()),
+                },
+                _ => return Err(BrokerError::Unsupported { what: "that use of a credential" }),
+            };
+            let value = self.secret(&name).await?;
+            self.broker.creds_resolved(creds, &name, &use_it, &value).map_err(io)?;
+        }
+        let answer = self
+            .broker
+            .net_stream(net, orrery_broker::NetRequest::Prepared(slot))
+            .await
+            .map_err(io)?;
+        let body = answer.body.map(|chunk| chunk.map_err(io));
+        // The call's stop ends the body, as it ends a spawn's wait.
+        let body: ByteStream = match &self.cancel {
+            Some(cancel) => Box::pin(body.take_until(cancel.clone().cancelled_owned())),
+            None => Box::pin(body),
+        };
+        Ok(FetchStream {
+            status: answer.status,
+            headers: answer.headers.into_iter().collect(),
+            body,
         })
     }
 
@@ -528,6 +681,53 @@ impl BrokerFacade for PolicyBroker {
         Err(BrokerError::Unsupported {
             what: "reading a credential value: the broker uses one, it never returns one",
         })
+    }
+
+    async fn has_credential(&self, name: &str) -> BrokerResult<bool> {
+        // Whether a name is set, under the same grant that would use it: how a
+        // provider in its own process picks a way to sign without a value.
+        let _token = self.allow(PendingCall::creds(name)).await?;
+        let store = self.secrets.read().clone();
+        match store {
+            Some(store) => store.has(name).await,
+            None => Ok(false),
+        }
+    }
+
+    fn with_secrets(&self, secrets: Arc<dyn CredStore>) -> Option<Arc<dyn BrokerFacade>> {
+        Some(Arc::new(Self {
+            engine: self.engine.clone(),
+            broker: self.broker.clone(),
+            workspace: self.workspace.clone(),
+            subject: self.subject.clone(),
+            scope: self.scope.clone(),
+            budget: self.budget,
+            call: self.call,
+            cancel: self.cancel.clone(),
+            peak_pull: Arc::clone(&self.peak_pull),
+            origins: Arc::clone(&self.origins),
+            secrets: Arc::new(parking_lot::RwLock::new(Some(secrets))),
+            renewing: Arc::clone(&self.renewing),
+            granted: self.granted,
+        }))
+    }
+
+    fn with_granted(&self, granted: orrery_ext_api::Granted) -> Option<Arc<dyn BrokerFacade>> {
+        Some(Arc::new(Self {
+            engine: self.engine.clone(),
+            broker: self.broker.clone(),
+            workspace: self.workspace.clone(),
+            subject: self.subject.clone(),
+            scope: self.scope.clone(),
+            budget: self.budget,
+            call: self.call,
+            cancel: self.cancel.clone(),
+            peak_pull: Arc::clone(&self.peak_pull),
+            origins: Arc::clone(&self.origins),
+            secrets: Arc::clone(&self.secrets),
+            renewing: Arc::clone(&self.renewing),
+            granted,
+        }))
     }
 }
 

@@ -19,6 +19,7 @@ orrery-session = { workspace = true }
 orrery-grader = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+base64 = { workspace = true }
 thiserror = { workspace = true }
 async-trait = { workspace = true }
 semver = { workspace = true, features = ["serde"] }
@@ -26,6 +27,8 @@ toml = { workspace = true }
 globset = { workspace = true }
 parking_lot = { workspace = true }
 tokio-util = { workspace = true }
+# `ByteStream`: the body of `BrokerFacade::fetch_stream`.
+futures-core = { workspace = true }
 # The event bus (decision 0014 §5): a broadcast channel, nothing else.
 tokio = { workspace = true, features = ["sync", "process"] }
 

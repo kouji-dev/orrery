@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "example-release-train"
@@ -11,3 +11,9 @@ tools = ["status"]
 # It describes the state it is given. A release train that could push would be
 # asking for `spawn`; this one reports.
 [requires]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./release-train"
+channel = "pipe"

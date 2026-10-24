@@ -204,6 +204,7 @@ fn a_discovered_skill_reaches_the_same_turn() {
     let ws = calling("mcp.fixture.echo", r#"{"text":"with a skill in scope"}"#);
 
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args(&flags(ws.path()), &["--json", "run", "-p", "echo it"]))
         .env("COLUMNS", "100")
         .env("HOME", home.path())
@@ -264,6 +265,7 @@ fn mcp_add_and_remove_mid_session_reach_the_next_turn() {
     let mut flags = flags(ws.path());
     flags.extend(flags[4..].to_vec());
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&flags)
         .arg("--json")
         .env("HOME", home.path())

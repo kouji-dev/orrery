@@ -290,7 +290,7 @@ pub fn dispatch(
             }
         };
 
-    let catalog = crate::cmd::layers::clients_for_a_person(cli);
+    let catalog = crate::cmd::layers::clients(cli);
     let def = ui::resolve(
         cli.ui.as_deref(),
         crate::cmd::layers::ui_default(cli).as_deref(),
@@ -309,34 +309,23 @@ pub fn dispatch(
         interactive(&catalog, &def, &conn, session, token, since);
     }
 
-    // A described client attaches on its own, over the endpoint it is handed in
-    // ORRERY_ENDPOINT. There is nothing for `attach` to do on its behalf, and
-    // that is true of every spawned client rather than of one named here.
-    let Some(factory) = def.factory().cloned() else {
-        // The message here printed a literal newline and 17 spaces, from a
-        // wrapped string literal whose continuation was escaped.
-        fail_with(
-            Exit::Usage,
-            &Report::failure(format!("`{}` attaches on its own", def.label()))
-                .step("start a kernel", "orrery node up")
-                .step(
-                    "then point the client at it",
-                    "ORRERY_ENDPOINT=http://... <client>",
-                ),
-        );
-    };
-
     // Not interactive: `attach` watches a session somebody else is driving, and
     // a renderer that grabbed the keyboard here would take `^C` away from the
     // shell for a session it cannot submit to.
-    let mut renderer = match factory.open(RenderCtx {
-        tty: ui::stdout_is_tty(),
-        interactive: false,
-        conn: orrery_proto::ConnId::LOCAL,
-    }) {
-        Ok(renderer) => renderer,
-        Err(e) => fail(Exit::Kernel, format!("could not start the renderer: {e}")),
-    };
+    // shortcut: the linked renderer runs only while ratatui's `process` package
+    // is not installed; a package's client is started as a process (plan 39
+    // P6). Drop the linked branch when P9 unlinks it.
+    let renderer = def.factory().map(|factory| {
+        match factory.open(RenderCtx {
+            tty: ui::stdout_is_tty(),
+            interactive: false,
+            conn: orrery_proto::ConnId::LOCAL,
+        }) {
+            Ok(renderer) => renderer,
+            Err(e) => fail(Exit::Kernel, format!("could not start the renderer: {e}")),
+        }
+    });
+    let admitted = ui::admit(&def, &catalog).unwrap_or_else(|e| fail(Exit::Usage, e));
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -348,6 +337,7 @@ pub fn dispatch(
 
     let submit = submit.map(str::to_owned);
     let json = cli.json;
+    let session_id = session.clone().unwrap_or_default();
     let code = runtime.block_on(async move {
         let hello = Hello {
             since,
@@ -363,6 +353,24 @@ pub fn dispatch(
             source,
             done: false,
             watch: Watched::new(if submit.is_some() { history } else { 0 }),
+        };
+        let Some(mut renderer) = renderer else {
+            let (Some(declared), Some(admitted)) = (def.declared(), admitted) else {
+                fail(Exit::Usage, format!("`{}` has no renderer to draw with", def.label()));
+            };
+            let opts = admitted.opts(orrery_client_host::Answerers::new());
+            crate::cmd::interactive::exit_with(
+                crate::cmd::interactive::spawned(
+                    &def.id,
+                    declared,
+                    opts,
+                    &session_id,
+                    false,
+                    Box::new(frames),
+                    Arc::new(NoControl),
+                )
+                .await,
+            );
         };
         match renderer.render(&mut frames, &NoControl).await {
             Ok(()) => Exit::Ok,
@@ -456,13 +464,10 @@ fn interactive(
     token: Option<String>,
     since: Option<u64>,
 ) -> ! {
-    let Some(factory) = def.factory().cloned() else {
-        fail_with(
-            Exit::Usage,
-            &Report::failure(format!("`{}` attaches on its own", def.label()))
-                .step("point it at the node", "ORRERY_ENDPOINT=pipe:... <client>"),
-        );
-    };
+    // shortcut: a linked renderer (`factory`) runs only while ratatui's
+    // `process` package is not installed; a package's client is started as a
+    // process below. Drop the linked branch when P9 unlinks it.
+    let factory = def.factory().cloned();
     // What it draws, declared at the handshake (decision 0041 section 2): a
     // package's client says what its manifest says; one this build links
     // draws every element there is (decision 0040).
@@ -558,10 +563,10 @@ fn interactive(
     };
     // The renderer owns the terminal from here.
     crate::logging::divert();
-    let mut renderer = match factory.open(ctx) {
+    let renderer = factory.map(|factory| match factory.open(ctx) {
         Ok(renderer) => renderer,
         Err(e) => fail(Exit::Kernel, format!("could not start the renderer: {e}")),
-    };
+    });
     let outcome = runtime.block_on(async move {
         let frames = Live {
             frames,
@@ -577,7 +582,31 @@ fn interactive(
             open: OpenRun::default(),
             queued: None,
         };
+        let session_id = remote.session.to_string();
         let control = remote as Arc<dyn Control>;
+        let Some(mut renderer) = renderer else {
+            // A package's client: started with the terminal, this session
+            // served to it over its own channel (plan 39 P6).
+            let (Some(declared), Some(admitted)) = (def.declared(), admitted) else {
+                return Err(format!("`{}` has no renderer to draw with", def.label()));
+            };
+            let opts = admitted.opts(orrery_client_host::Answerers::new());
+            return match crate::cmd::interactive::spawned(
+                &def.id,
+                declared,
+                opts,
+                &session_id,
+                true,
+                Box::new(frames),
+                control,
+            )
+            .await
+            {
+                Ok(status) if status.success() => Ok(()),
+                Ok(_) => Exit::TaskFailed.exit(),
+                Err((code, e)) => fail(code, e),
+            };
+        };
         let opts = orrery_client_host::wire::ServeOpts::linked()
             .with_anims(orrery_client_host::anim::builtin().to_vec());
         let (mut frames, linked) = match orrery_client_host::wire::link_as(

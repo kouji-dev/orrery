@@ -634,6 +634,10 @@ export function options(el: string, props: unknown): number | null {
       return arrLen(p, "items");
     case "mcp":
       return arrLen(p, "servers");
+    // `/extensions`: the rows of the table on screen, or none in the details.
+    case "extensions":
+      if (p["detail"] != null) return 0;
+      return p["view"] === "processes" ? arrLen(p, "procs") : arrLen(p, "rows");
     case "rewind":
     case "tree2":
       return arrLen(p, "turns");

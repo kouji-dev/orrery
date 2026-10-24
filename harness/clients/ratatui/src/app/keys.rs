@@ -198,6 +198,33 @@ impl App {
             return None;
         }
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // ctrl+c again within two seconds quits, whatever is going on (a run
+        // is stopped first); the first press still stops, clears, denies or
+        // closes, and arms (element L1·11).
+        if ctrl && key.code == KeyCode::Char('c') {
+            if self
+                .armed_at
+                .is_some_and(|at| self.now_ms.saturating_sub(at) < 2000)
+            {
+                self.running = false;
+                let mut out = Vec::new();
+                if self.busy() {
+                    out.push(Outgoing::Cancel);
+                }
+                out.push(Outgoing::Exit);
+                return Some(out);
+            }
+            self.armed_at = Some(self.now_ms);
+            if !self.busy()
+                && self.composer.text().is_empty()
+                && self.prompt().is_none()
+                && self.overlay.is_none()
+            {
+                return Some(Vec::new());
+            }
+        } else {
+            self.armed_at = None;
+        }
         if self.overlay.is_some() {
             return self.overlay_key(key);
         }
@@ -229,27 +256,6 @@ impl App {
                 self.now_ms,
             ));
             return Some(Vec::new());
-        }
-        // ctrl+c on an empty input, nothing running: armed; again within two
-        // seconds, quit (element L1·11).
-        if ctrl
-            && key.code == KeyCode::Char('c')
-            && !self.busy()
-            && self.composer.text().is_empty()
-            && self.prompt().is_none()
-        {
-            if self
-                .armed_at
-                .is_some_and(|at| self.now_ms.saturating_sub(at) < 2000)
-            {
-                self.running = false;
-                return Some(vec![Outgoing::Exit]);
-            }
-            self.armed_at = Some(self.now_ms);
-            return Some(Vec::new());
-        }
-        if !(ctrl && key.code == KeyCode::Char('c')) {
-            self.armed_at = None;
         }
         // The thread has the keys while scrolled: esc gives them back.
         if self.thread_focus || self.scroll > 0 {

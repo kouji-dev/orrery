@@ -18,6 +18,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 async-trait = { workspace = true }
+# The streamed response body (`NetStream`), and wrapping a one-shot `send` as one.
+futures-core = { workspace = true }
+futures-util = { workspace = true }
 parking_lot = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-util", "macros", "process", "rt-multi-thread", "sync", "time"] }
 tracing = { workspace = true }

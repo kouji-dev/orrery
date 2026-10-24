@@ -16,13 +16,13 @@ test("connect a computer: install per OS, join, approve the code → paired, wai
   await os.getByRole("tab", { name: "Windows" }).click();
   await expect(from.getByRole("tab", { name: "From this checkout" })).toHaveAttribute("aria-selected", "true");
   await expect(install.locator(".cmd-text")).toHaveText(
-    `cargo build -p orrery-cli --features providers; $o = (Resolve-Path "$(if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' })/debug/orrery.exe").Path`,
+    `cargo xtask dev-extensions --shipped; $o = (Resolve-Path "$(if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { 'target' })/debug/orrery.exe").Path`,
   );
   await expect(card.getByTestId("source-hint")).toContainText("no release to download");
   await expect(card.getByTestId("join-command")).toContainText(`& $o node join wss://relay.orrery.test --cloud ${new URL(baseURL!).origin}`);
   await expect(card.getByTestId("up-command").locator(".cmd-text")).toHaveText("& $o node up");
   await os.getByRole("tab", { name: "Linux" }).click();
-  await expect(install.locator(".cmd-text")).toHaveText('cargo build -p orrery-cli --features providers && o="$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/orrery"');
+  await expect(install.locator(".cmd-text")).toHaveText('cargo xtask dev-extensions --shipped && o="$(cd "${CARGO_TARGET_DIR:-target}/debug" && pwd)/orrery"');
   await expect(card.getByTestId("join-command")).toContainText('"$o" node join wss://relay.orrery.test');
   await expect(card.getByTestId("up-command").locator(".cmd-text")).toHaveText('"$o" node up');
 

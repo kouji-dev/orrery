@@ -85,6 +85,7 @@ fn signed_in(home: &Path, cloud: &str) {
 
 async fn orrery(dir: &Path, home: &Path, args: &[&str]) -> Output {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_orrery"));
+    cmd.env("ORRERY_SHIPPED_DIR", common::shipped());
     cmd.env("HOME", home)
         .env("USERPROFILE", home)
         .env_remove("ORRERY_ENDPOINT")

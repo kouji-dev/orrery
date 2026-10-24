@@ -421,6 +421,7 @@ pub const ELEMENTS: &[&str] = &[
     "rewind", "mode", "plan", "todos", "editapprove", "toolcard", "agents", "bg", "steer", "ctxmeter", "context",
     "cost", "models", "compact", "resume", "tree2", "oauth", "mcp", "skills", "trust", "firstrun", "theme", "toast",
     "retry", "update", "git", "statusline", "exit", "notify", "tasks", "agentview",
+    "extensions",
 ];
 
 /// How full the context window is.

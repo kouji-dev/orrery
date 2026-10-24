@@ -99,8 +99,16 @@ pub fn def() -> ProviderDef {
             // that is widened, knowingly.
             let base_url = settings.base_url().unwrap_or(BASE_URL);
             Ok(
-                Arc::new(orrery_openai_wire::connect(base_url, ctx.creds())?.with_id(ID))
-                    as Arc<dyn Provider>,
+                Arc::new(
+                    orrery_openai_wire::connect(base_url, ctx)?
+                        .with_id(ID)
+                        // Its own grant, never `openai-compat`'s: a gateway's
+                        // key is not this server's to send.
+                        .with_auth(Arc::new(orrery_openai_wire::auth::OptionalKeyAuth::new(
+                            ID,
+                            ctx.creds(),
+                        ))),
+                ) as Arc<dyn Provider>,
             )
         }),
     )

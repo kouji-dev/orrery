@@ -146,12 +146,12 @@ def main():
     home, ws = os.path.join(out, "home"), os.path.join(out, "ws")
     for d in (os.path.join(home, ".orrery"), os.path.join(home, "ProgramData"), ws):
         os.makedirs(d, exist_ok=True)
+    shutil.copytree(os.path.join(os.path.dirname(a.bin), "extensions"), os.path.join(home, ".orrery", "extensions"), dirs_exist_ok=True)  # ours live in the home's .orrery/extensions (decision 0069)
     env = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"),
                COMPUTERNAME="relay-check", COLUMNS=str(a.cols))
     for k in ("ORRERY_ENDPOINT", "ORRERY_NODE_TOKEN"):
         env.pop(k, None)
     run = lambda *args: subprocess.run([exe, "--workspace", ws, *args], env=env, capture_output=True, text=True, check=False)  # noqa: E731
-    run("install", "ratatui")
     run("trust", "grant", ws)
 
     fails = []

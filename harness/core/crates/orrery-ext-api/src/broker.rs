@@ -297,6 +297,85 @@ pub struct NetResponse {
     pub body: Vec<u8>,
 }
 
+/// A credential the host puts into a request at the point of use.
+///
+/// The extension names the credential and where it goes; the host resolves
+/// the name, under the `creds` grant, as it sends the request. The value never
+/// reaches the extension, its process or any frame sent to it (invariant 2,
+/// decision 0066 open question 1 answered (b)).
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum CredUse {
+    /// Set a header to the credential, after `scheme` when there is one.
+    Header {
+        /// The credential's name — `anthropic`, `anthropic.oauth`.
+        name: String,
+        /// The header — `x-api-key`, `authorization`.
+        header: String,
+        /// A prefix such as `Bearer`. `None` sends the value alone.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scheme: Option<String>,
+    },
+    /// `Authorization: Bearer <access>` from a stored OAuth record
+    /// (`{access, refresh, expires_ms, ...}`), which the host renews first
+    /// when it is close to expiry, at the token endpoint the record was
+    /// issued by. Neither token reaches the extension.
+    OAuth {
+        /// The record's name — `anthropic.oauth`.
+        name: String,
+    },
+}
+
+impl CredUse {
+    /// The OAuth record `name`, renewed by the host when due.
+    #[must_use]
+    pub fn oauth(name: impl Into<String>) -> Self {
+        CredUse::OAuth { name: name.into() }
+    }
+
+    /// The credential `name` in `header`, after `scheme`.
+    #[must_use]
+    pub fn header(name: impl Into<String>, header: impl Into<String>, scheme: Option<&str>) -> Self {
+        CredUse::Header {
+            name: name.into(),
+            header: header.into(),
+            scheme: scheme.map(str::to_owned),
+        }
+    }
+
+    /// The credential's name, which is what the `creds` grant matches.
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            CredUse::Header { name, .. } | CredUse::OAuth { name } => name,
+        }
+    }
+}
+
+/// A response body as it arrives: exact bytes, chunk by chunk.
+pub type ByteStream =
+    std::pin::Pin<Box<dyn futures_core::Stream<Item = BrokerResult<Vec<u8>>> + Send>>;
+
+/// A response whose body is still arriving. Dropping it stops the request.
+pub struct FetchStream {
+    /// The status code.
+    pub status: u16,
+    /// Headers, in order.
+    pub headers: Vec<(String, String)>,
+    /// The body.
+    pub body: ByteStream,
+}
+
+impl std::fmt::Debug for FetchStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FetchStream")
+            .field("status", &self.status)
+            .field("headers", &self.headers)
+            .finish_non_exhaustive()
+    }
+}
+
 /// List what is under a directory.
 ///
 /// Discovery is a capability like any other. Without this, a tool that walks a
@@ -401,6 +480,19 @@ pub trait BrokerFacade: Send + Sync {
         })
     }
 
+    /// Make one HTTP request and stream the answer, the host signing it with
+    /// `cred` when one is named. Needs a `net` grant for the url's host and,
+    /// with `cred`, a `creds` grant for its name.
+    ///
+    /// Added under `orrery-ext/1` with a default body, which is not a breaking
+    /// change (plan 06, open question 3).
+    async fn fetch_stream(&self, req: NetRequest, cred: Option<CredUse>) -> BrokerResult<FetchStream> {
+        let _ = (req, cred);
+        Err(BrokerError::Unsupported {
+            what: "streaming the network",
+        })
+    }
+
     /// Read a named credential. The value never reaches the transcript.
     ///
     /// A broker that holds no such name answers [`BrokerError::Io`], which
@@ -448,6 +540,37 @@ pub trait BrokerFacade: Send + Sync {
             what: "credentials",
         })
     }
+
+    /// This broker, resolving the credentials it signs with and reports from
+    /// `secrets` — a configured provider instance's store (its `apiKey`, its
+    /// grant) — under the same checks. `None` when it resolves none itself.
+    ///
+    /// The host's, for a provider in its own process: the guest names a
+    /// grant, and only the host knows which instance's key that means.
+    fn with_secrets(&self, secrets: Arc<dyn crate::creds::CredStore>) -> Option<Arc<dyn BrokerFacade>> {
+        let _ = secrets;
+        None
+    }
+
+    /// This broker for **one** request the host has already granted outside
+    /// the rules: a shipped extension's declared `net`/`creds`, or the
+    /// endpoint a provider setup configures (plan 39 P7; provisional, pending
+    /// decision 0066 open question 1). A rule still decides: a deny wins.
+    /// `None` when it grants nothing that way.
+    fn with_granted(&self, granted: Granted) -> Option<Arc<dyn BrokerFacade>> {
+        let _ = granted;
+        None
+    }
+}
+
+/// What one request is granted outside the rules: see
+/// [`BrokerFacade::with_granted`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Granted {
+    /// Its `net`.
+    pub net: bool,
+    /// The credential it names.
+    pub creds: bool,
 }
 
 /// The broker of a host that has not been given one.
@@ -480,6 +603,10 @@ impl BrokerFacade for DeniesEverything {
     }
 
     async fn fetch(&self, req: NetRequest) -> BrokerResult<NetResponse> {
+        Err(BrokerError::denied_aspect(Aspect::Net, req.url))
+    }
+
+    async fn fetch_stream(&self, req: NetRequest, _cred: Option<CredUse>) -> BrokerResult<FetchStream> {
         Err(BrokerError::denied_aspect(Aspect::Net, req.url))
     }
 

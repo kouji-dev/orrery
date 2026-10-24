@@ -34,6 +34,7 @@ fn serve_with(dir: &std::path::Path, home: &std::path::Path, env: &[(&str, &str)
     let mut args = base(dir, &["tool-call-write-docs.jsonl", "text-turn.jsonl"]);
     args.push("serve".to_owned());
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&args)
         .envs(env.iter().copied())
         .env("HOME", home)
@@ -76,6 +77,7 @@ fn serve_with(dir: &std::path::Path, home: &std::path::Path, env: &[(&str, &str)
 /// A watcher whose stdout is collected as it arrives.
 fn watch(dir: &std::path::Path, http: &str, home: &std::path::Path) -> (Child, Arc<Mutex<String>>) {
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args([
             "--workspace",
             &dir.display().to_string(),

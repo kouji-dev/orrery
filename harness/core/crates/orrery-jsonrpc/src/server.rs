@@ -108,6 +108,16 @@ impl Handler for Router {
         implementation.call(params, CancellationToken::new()).await
     }
 
+    async fn request_with_id(&self, id: &Id, method: &str, params: Value) -> Result<Value, RpcError> {
+        let Some(implementation) = self.methods.get(method) else {
+            return Err(RpcError::method_not_found(method));
+        };
+        let token = self.register(id.clone());
+        let answer = implementation.call(params, token).await;
+        self.settle(id);
+        answer
+    }
+
     async fn notify(&self, method: &str, params: Value) {
         if let Some(id) = cancel::requested(method, &params) {
             let found = self.cancel(&id);

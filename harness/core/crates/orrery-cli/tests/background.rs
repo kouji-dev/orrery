@@ -136,6 +136,7 @@ fn serve_carries_the_report_to_main_without_a_client() {
     let mut serve_args = base(dir.path(), &refs);
     serve_args.push("serve".to_owned());
     let mut serve = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&serve_args)
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())

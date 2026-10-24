@@ -146,6 +146,7 @@ fn oauth_record(access: &str, expires_ms: u64) -> String {
         access: access.to_owned(),
         refresh: Some("rt".to_owned()),
         expires_ms,
+        issuer: None,
     }
     .to_json()
     .expect("json")

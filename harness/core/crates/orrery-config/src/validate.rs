@@ -101,6 +101,7 @@ pub fn validate(
     let mut out = Validation::default();
     agents(values)?;
     budget(values)?;
+    windows(values)?;
     secrets(values)?;
     roles(values, manifest)?;
     out.conflicts = singletons(values);
@@ -156,6 +157,40 @@ fn budget(values: &Provenanced) -> Result<(), ConfigError> {
             slot.origin.line,
             format!("`{field}` is not a budget field: expected one of {}", RUN_BUDGET_KEYS.join(", ")),
         ));
+    }
+    Ok(())
+}
+
+/// `[windows."<model>"] tokens = N` (decision 0070), bare or under a
+/// profile: anything else in the table, or a `tokens` that is not a positive
+/// integer, fails with the key, its file and its line.
+fn windows(values: &Provenanced) -> Result<(), ConfigError> {
+    for key in values.keys() {
+        let rest = match key.split_once('.') {
+            Some(("windows", rest)) => rest,
+            Some(("profile", tail)) => match tail.split_once('.') {
+                Some((_, inner)) => match inner.strip_prefix("windows.") {
+                    Some(rest) => rest,
+                    None => continue,
+                },
+                None => continue,
+            },
+            _ => continue,
+        };
+        let Some(slot) = values.winner(key) else {
+            continue;
+        };
+        let ok = rest.rsplit_once('.').is_some_and(|(_, field)| field == "tokens")
+            && slot.value.as_integer().is_some_and(|n| n > 0);
+        if !ok {
+            return Err(ConfigError::invalid(
+                &slot.origin.file,
+                slot.origin.line,
+                format!(
+                    "`{key}`: a window is `[windows.\"<model>\"] tokens = N`, N a positive whole number of tokens"
+                ),
+            ));
+        }
     }
     Ok(())
 }
@@ -362,6 +397,35 @@ paramz = { maxIterations = 2 }
 
         let vals = values(&[LayerFile::new(Layer::User, "config.toml", literal)]);
         assert!(validate(&vals, &DiscoveryManifest::default()).is_ok(), "the user layer may hold it");
+    }
+
+    /// Decision 0070: a bad `[windows]` value fails at load, naming the key.
+    #[test]
+    fn a_bad_window_names_the_key() {
+        for text in [
+            "[windows.\"claude-haiku-5-5\"]
+tokens = \"1M\"
+",
+            "[windows.\"claude-haiku-5-5\"]
+tokens = 0
+",
+            "[windows.\"claude-haiku-5-5\"]
+tokenz = 1000
+",
+            "[profile.p.windows.m]
+tokens = -1
+",
+        ] {
+            let vals = values(&[LayerFile::new(Layer::User, "config.toml", text)]);
+            let err = validate(&vals, &DiscoveryManifest::default()).expect_err(text);
+            assert!(err.to_string().contains("windows."), "{err}");
+            assert_eq!(err.line(), Some(2), "{err}");
+        }
+        let good = "[windows.\"claude-*\"]
+tokens = 200000
+";
+        let vals = values(&[LayerFile::new(Layer::Workspace, "config.toml", good)]);
+        assert!(validate(&vals, &DiscoveryManifest::default()).is_ok());
     }
 
     #[test]

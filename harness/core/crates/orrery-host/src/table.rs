@@ -19,7 +19,7 @@ use parking_lot::RwLock;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::host::{ExtensionHost, budget_of, ceiling_of};
+use crate::host::{ExtensionHost, Health, budget_of, ceiling_of};
 use crate::state::{CallGuard, InFlight, StateCell, call_token};
 
 /// One loaded extension.
@@ -121,6 +121,20 @@ impl ExtensionInstance {
     #[must_use]
     pub fn cancel_token(&self) -> &CancellationToken {
         &self.cancel
+    }
+
+    /// What its supervisor says about its process; `None` when its host has
+    /// none (decision 0066 §2).
+    #[must_use]
+    pub fn health(&self) -> Option<Health> {
+        self.host.health(self.ext())
+    }
+
+    /// Whether its tools work right now: it loaded without problems and,
+    /// when supervised, has not crashed. Parked counts as healthy.
+    #[must_use]
+    pub fn is_healthy(&self) -> bool {
+        self.state() == InstanceState::Live && self.health().is_none_or(|h| h.is_healthy())
     }
 
     /// The runtime this instance is served by.
@@ -255,6 +269,50 @@ impl ExtensionTable {
         self.instances.read().values().cloned().collect()
     }
 
+    /// Every extension this table knows, as `extensions/status` shows it
+    /// (decision 0066 §9): what each host says of what it loaded, then a row
+    /// for each one the ledger has that is not loaded now (`skipped`,
+    /// `failed`, or `stopped` once unloaded). Those rows' runtime is empty:
+    /// the ledger does not keep it.
+    #[must_use]
+    pub fn status(&self) -> Vec<crate::host::ExtStatus> {
+        use crate::host::ExtStatus;
+        let instances = self.all();
+        let mut hosts: Vec<&Arc<dyn ExtensionHost>> = Vec::new();
+        for instance in &instances {
+            if !hosts.iter().any(|h| Arc::ptr_eq(h, &instance.host)) {
+                hosts.push(&instance.host);
+            }
+        }
+        let reported: Vec<ExtStatus> = hosts.iter().flat_map(|h| h.status()).collect();
+        let mut rows = Vec::new();
+        for instance in &instances {
+            match reported.iter().find(|r| &r.id == instance.ext()) {
+                Some(row) => rows.push(row.clone()),
+                // A host with no process to report: loaded, and nothing more known.
+                None => rows.push(ExtStatus::new(
+                    instance.ext().clone(),
+                    instance.host.runtime().to_string(),
+                    "loaded",
+                )),
+            }
+        }
+        for outcome in self.ledger.all() {
+            let ext = outcome.ext();
+            if rows.iter().any(|r| &r.id == ext) {
+                continue;
+            }
+            let Some(last) = self.ledger.of(ext) else { continue };
+            let state = match last {
+                LoadOutcome::Skipped { .. } => "skipped",
+                LoadOutcome::Failed { .. } => "failed",
+                _ => "stopped",
+            };
+            rows.push(ExtStatus::new(ext.clone(), "", state));
+        }
+        rows
+    }
+
     /// Who holds a singleton slot.
     #[must_use]
     pub fn singleton_holder(&self, slot: SingletonSlot) -> Option<ExtId> {
@@ -273,9 +331,24 @@ impl ExtensionTable {
         layer: Layer,
         grant: Grant,
     ) -> LoadOutcome {
-        let ext = manifest.name.clone();
         let outcome = host.load(manifest.clone(), grant.clone()).await;
+        self.admit(host, manifest, layer, grant, outcome)
+    }
 
+    /// Put what `host.load` answered into the table: [`load`](Self::load)'s
+    /// second half. Separate so several hosts can start at once while the
+    /// table still takes them one at a time, in an order the caller fixes:
+    /// which closer layer wins a singleton, and the registry's order, never
+    /// depend on which process answered first.
+    pub fn admit(
+        self: &Arc<Self>,
+        host: Arc<dyn ExtensionHost>,
+        manifest: Arc<ExtensionManifest>,
+        layer: Layer,
+        grant: Grant,
+        outcome: LoadOutcome,
+    ) -> LoadOutcome {
+        let ext = manifest.name.clone();
         let (mut contributions, mut problems, ms) = match &outcome {
             LoadOutcome::Ok {
                 contributions, ms, ..
@@ -425,6 +498,10 @@ impl ExtensionTable {
         let Some(instance) = self.get(ext) else {
             return;
         };
+        // Broken calls fail at once; offering its tools would only spend turns.
+        if matches!(instance.health(), Some(Health::Broken { .. })) {
+            return;
+        }
         for tool in instance.tools() {
             if instance.is_disabled(&tool.name) {
                 continue;
@@ -530,13 +607,18 @@ impl ExtensionTable {
             // `Failed`; the session lives. This is the rule for every runtime,
             // which is why it is here and not in one of them.
             Err(HostError::Transport { ext, message }) => {
-                instance.set_state(InstanceState::Degraded);
+                // A supervised extension reports a crash through its health and
+                // recovers on the next call; only an unsupervised one degrades
+                // for good.
+                if instance.health().is_none() {
+                    instance.set_state(InstanceState::Degraded);
+                }
                 tracing::warn!(
                     target: "orrery.host",
                     %ext,
                     tool = %r#ref,
                     message,
-                    "the extension's runtime failed mid-call; degrading it"
+                    "the extension's runtime failed mid-call"
                 );
                 Ok(Outcome::Failed {
                     code: "extension-unreachable".to_owned(),

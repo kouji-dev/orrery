@@ -109,6 +109,8 @@ pub fn def() -> ProviderDef {
             "The client id of your own OAuth app, for signing in with OAuth. Orrery ships none.",
         ))
         .with_auth(auth())
+        // In its own process the host runs this sign-in and keeps the tokens.
+        .with_oauth(crate::oauth::shape().decl())
 }
 
 /// Make the provider from the settings configuration gave.
@@ -117,7 +119,8 @@ pub fn def() -> ProviderDef {
 /// takes, rather than on the first turn.
 fn build() -> BuildProvider {
     Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
-        let provider = crate::AnthropicProvider::from_settings(ctx.creds(), settings)?;
+        let provider = crate::AnthropicProvider::from_settings(ctx.creds(), settings)?
+            .with_broker(ctx.broker());
         Ok(Arc::new(provider) as Arc<dyn Provider>)
     })
 }

@@ -442,6 +442,20 @@ impl Hosting {
         Ok(())
     }
 
+    /// `extensions/status` (decision 0066 §9): every extension of every
+    /// session this node holds in its own process, and the kernel's process.
+    /// A container's sessions are not in it: their kernels are other processes.
+    pub(crate) fn extensions_status(&self) -> serde_json::Value {
+        let rows: Vec<_> = self
+            .kept
+            .lock()
+            .expect("kept sessions")
+            .iter()
+            .map(|(session, _)| session.harness().extension_rows())
+            .collect();
+        serde_json::to_value(orrery_harness::status::aggregate(rows)).unwrap_or_default()
+    }
+
     /// The setup a session is built from.
     pub(crate) fn setup(&self) -> &Setup {
         &self.setup
@@ -1167,8 +1181,8 @@ pub(crate) const PERSON_AUDIT: &str = "person.jsonl";
 
 /// The person's own actions on a session's workspace (harness decision
 /// 0051): `workspace.read`, `workspace.commit`, `workspace.push`. The work is
-/// `orrery-ext-git`'s, reached through `orrery-harness` (invariant 5); this
-/// records each as the person's (`person.action`), never as a tool call:
+/// core's `orrery-workspace`, reached through `orrery-harness`, while git
+/// *as an extension* runs as a process (plan 39 P5, P9); this records each as the person's (`person.action`), never as a tool call:
 /// no token was minted and no consent asked.
 pub(crate) struct PersonActions {
     audit_dir: PathBuf,
@@ -1281,6 +1295,10 @@ fn run(cli: &Cli, listen: Option<&str>) -> ! {
             .with_workspace(Arc::new(PersonActions::new(&hosting.setup.state_dir)))
             .with_auth(Arc::new(key.verifier()))
             .with_allowed_origins(hosting.node.allowed_origins.clone())
+            .with_extensions_status({
+                let hosting = Arc::clone(&hosting);
+                Arc::new(move || hosting.extensions_status())
+            })
             .with_stop({
                 let stop = Arc::clone(&stop);
                 Arc::new(move || stop.notify_one())

@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "openai"
@@ -17,4 +17,10 @@ providers = ["openai"]
 # reports.
 [requires]
 net = ["https://api.openai.com/**"]
-creds = ["openai"]
+creds = [{ name = "openai", domains = ["api.openai.com"] }]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-provider-openai"
+channel = "pipe"

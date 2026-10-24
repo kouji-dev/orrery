@@ -45,6 +45,19 @@ too (`clients-ink.md`).
 - [ ] [both] Providers set up, none in use → `/model` opens.
 - [ ] [both] A model in use → the prompt, with a caret; footer shows mode,
   key hints, tokens, cost, model.
+- [ ] [both] Context % is the last prompt against the model's own window
+  (decision 0070): a fixture stream reporting `input_tokens: 66000` reads
+  33% with no `[windows]` key, 6% with `[windows."fixture"] tokens =
+  1000000`; `config explain 'windows."fixture".tokens'` names the file. A
+  priced model shows `$`; Claude Haiku 5.5 / Sonnet 5.5 are priced.
+
+- [ ] [both] Opens before extensions are up (decision 0071). ConPTY:
+  `python harness/core/crates/orrery-cli/tests/conpty/startup.py --bin <orrery.exe>`
+  → 0 failure(s) (ratatui and Ink, 80 and 40 columns; `--ui rat|ink`). By hand, right after
+  `cargo xtask dev-extensions --shipped` (fresh executables): the banner is up
+  in ~2 s with `starting extensions… · messages wait` under the input; a
+  message typed then shows `… · 1 waiting` and is answered once they are up;
+  ^D while starting quits at once.
 
 - [ ] [both] The welcome (Try / Tips) goes away on the first line typed —
   a prompt or a command (`/help`).
@@ -88,7 +101,7 @@ too (`clients-ink.md`).
   interrupt`; Enter → `↳ steer: …` in the thread and the agent's next step
   uses it.
 - [ ] [both] `esc` → the turn stops at once (`stopped`), input stays.
-- [ ] [both] `ctrl+c` twice on an empty input → quit; `ctrl+d` → quit at
+- [ ] [both] `ctrl+c` twice within 2 s → quit, also mid-run (the run is stopped first) and with text typed (the first clears it); `ctrl+d` → quit at
   once, busy or not: what runs ends `closed`, not cancelled, and
   `--continue` carries it on (decision 0028).
   The session summary is printed to the normal screen.

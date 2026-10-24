@@ -346,6 +346,13 @@ pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError> {
 /// The directories discovery walks, closest layer last.
 fn layer_roots(ctx: &StartupCtx, trust: TrustState) -> Vec<LayerRoot> {
     let mut roots: Vec<LayerRoot> = Vec::new();
+    // Furthest first: every layer below shadows a shipped extension by id.
+    if let Some(dir) = &ctx.paths.shipped {
+        roots.push(LayerRoot {
+            layer: Layer::Shipped,
+            dir: dir.clone(),
+        });
+    }
     if let Some(dir) = &ctx.paths.user_dir {
         roots.push(LayerRoot {
             layer: Layer::User,

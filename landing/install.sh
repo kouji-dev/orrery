@@ -5,8 +5,11 @@
 #
 # Settings (environment variables, all optional):
 #   ORRERY_VERSION=0.2.0       install this version instead of the latest
-#   ORRERY_INSTALL_DIR=DIR     where the binary goes (default: /usr/local/bin
-#                              when writable or root, else ~/.local/bin)
+#   ORRERY_INSTALL_DIR=DIR     where `orrery` goes (default: /usr/local/bin
+#                              when writable or root, else ~/.local/bin).
+#                              On Unix the binary goes to ../lib/orrery, and
+#                              DIR/orrery links to it. The archive's extensions/
+#                              are copied to ~/.orrery/extensions, not beside it
 #   ORRERY_WITH_RELAY=1        also install `orrery-relay` (self-hosted relay)
 #   ORRERY_JOIN_ENV=FILE       a cloud instance's join file: after installing,
 #                              `orrery node join --env-file FILE`, then make
@@ -213,7 +216,33 @@ main() {
   dir=$(pick_dir)
   mkdir -p "$dir" || die "cannot create $dir (set ORRERY_INSTALL_DIR)"
   [ -w "$dir" ] || die "$dir is not writable: run as root, or set ORRERY_INSTALL_DIR=\$HOME/.local/bin"
-  place "$tmp/x/orrery$exe" "$dir/orrery$exe"
+  # The binary sits in $lib, off PATH; on Unix $dir/orrery links to it
+  # (current_exe resolves the link). Windows keeps it in $dir.
+  case "$target" in
+    *windows*) lib=$dir ;;
+    *) lib=$(dirname "$dir")/lib/orrery ;;
+  esac
+  mkdir -p "$lib" || die "cannot create $lib (set ORRERY_INSTALL_DIR)"
+  [ -w "$lib" ] || die "$lib is not writable: run as root, or set ORRERY_INSTALL_DIR=\$HOME/.local/bin"
+  place "$tmp/x/orrery$exe" "$lib/orrery$exe"
+  # An extensions/ left beside the binary by an older install goes.
+  rm -rf "$lib/extensions"
+  # Our extensions go to ~/.orrery/extensions (decision 0069), one folder per
+  # id the archive carries; other folders there are left alone.
+  if [ -d "$tmp/x/extensions" ]; then
+    ext="$HOME/.orrery/extensions"
+    mkdir -p "$ext" || die "cannot create $ext"
+    for src in "$tmp/x/extensions"/*/; do
+      [ -d "$src" ] || continue
+      id=$(basename "$src")
+      rm -rf "$ext/$id"
+      cp -R "$src" "$ext/$id"
+    done
+    say "extensions installed to $ext"
+  fi
+  if [ "$lib" != "$dir" ]; then
+    ln -sf "$lib/orrery$exe" "$dir/orrery$exe"
+  fi
   say "installed $dir/orrery$exe"
   if [ "${ORRERY_WITH_RELAY:-}" = 1 ]; then
     [ -f "$tmp/x/orrery-relay$exe" ] || die "the archive has no orrery-relay$exe"

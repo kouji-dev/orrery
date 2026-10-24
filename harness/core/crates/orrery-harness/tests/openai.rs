@@ -52,7 +52,6 @@ fn it_asks_for_one_host_and_one_grant() {
 
 #[test]
 fn the_registry_has_it_with_its_declared_setup() {
-    assert!(orrery_harness::features::compiled_providers().contains(&"openai"));
     let def = orrery_harness::features::providers()
         .into_iter()
         .find(|p| p.id == "openai")

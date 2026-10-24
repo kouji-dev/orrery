@@ -1,10 +1,9 @@
 //! The person's own actions on a session's workspace (harness decision 0051):
-//! the door from the node to `orrery-ext-git`'s library half.
+//! the door from the node to core's [`orrery_workspace`].
 //!
-//! The node (`orrery-cli`) may not name an extension crate (invariant 5), so
-//! it calls these, and this crate — the composition root — calls the git
-//! extension's [`workspace`](orrery_ext_git::workspace) functions. A build
-//! without the `git-tools` feature answers `unavailable`, naming the feature.
+//! These actions are core's (decision 0051), not the git extension's: git *as
+//! an extension* runs as a process (plan 39 P5), and the facade names no
+//! extension crate to reach them (plan 39 P9).
 
 use std::path::Path;
 
@@ -51,15 +50,7 @@ pub fn answer(
 ///
 /// The refusal.
 pub fn read(root: &Path, path: &str) -> Result<WorkspaceFile, WorkspaceFailure> {
-    #[cfg(feature = "git-tools")]
-    {
-        orrery_ext_git::workspace::read(root, path).map_err(Into::into)
-    }
-    #[cfg(not(feature = "git-tools"))]
-    {
-        let _ = (root, path);
-        Err(unavailable())
-    }
+    orrery_workspace::read(root, path).map_err(Into::into)
 }
 
 /// `workspace.read` with `base`: the file as git's index holds it.
@@ -68,15 +59,7 @@ pub fn read(root: &Path, path: &str) -> Result<WorkspaceFile, WorkspaceFailure> 
 ///
 /// The refusal.
 pub fn read_base(root: &Path, path: &str) -> Result<WorkspaceFile, WorkspaceFailure> {
-    #[cfg(feature = "git-tools")]
-    {
-        orrery_ext_git::workspace::read_base(root, path).map_err(Into::into)
-    }
-    #[cfg(not(feature = "git-tools"))]
-    {
-        let _ = (root, path);
-        Err(unavailable())
-    }
+    orrery_workspace::read_base(root, path).map_err(Into::into)
 }
 
 /// `workspace.commit`.
@@ -89,15 +72,7 @@ pub fn commit(
     message: &str,
     paths: Option<&[String]>,
 ) -> Result<WorkspaceCommitted, WorkspaceFailure> {
-    #[cfg(feature = "git-tools")]
-    {
-        orrery_ext_git::workspace::commit(root, message, paths).map_err(Into::into)
-    }
-    #[cfg(not(feature = "git-tools"))]
-    {
-        let _ = (root, message, paths);
-        Err(unavailable())
-    }
+    orrery_workspace::commit(root, message, paths).map_err(Into::into)
 }
 
 /// `workspace.push`.
@@ -106,21 +81,5 @@ pub fn commit(
 ///
 /// The refusal.
 pub fn push(root: &Path) -> Result<WorkspacePushed, WorkspaceFailure> {
-    #[cfg(feature = "git-tools")]
-    {
-        orrery_ext_git::workspace::push(root).map_err(Into::into)
-    }
-    #[cfg(not(feature = "git-tools"))]
-    {
-        let _ = root;
-        Err(unavailable())
-    }
-}
-
-#[cfg(not(feature = "git-tools"))]
-fn unavailable() -> WorkspaceFailure {
-    WorkspaceFailure::new(
-        orrery_proto::WorkspaceErrorCode::Unavailable,
-        "this orrery was built without the `git-tools` feature, so it cannot read, commit or push a workspace: install a release build",
-    )
+    orrery_workspace::push(root).map_err(Into::into)
 }

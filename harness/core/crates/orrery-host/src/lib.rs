@@ -18,13 +18,16 @@
 
 pub mod consent;
 pub mod host;
+/// Test seam: the shipped binary links none (decision 0066 §1).
+#[cfg(feature = "in-process-extensions")]
 pub mod native;
 pub mod state;
 pub mod table;
 pub mod unload;
 
 pub use consent::grant_diff;
-pub use host::{ExtensionHost, budget_of, ceiling_of, disabled_by_grant};
+pub use host::{ExtStatus, ExtensionHost, Health, budget_of, ceiling_of, disabled_by_grant};
+#[cfg(feature = "in-process-extensions")]
 pub use native::{NativeHost, NativeRegistry};
 pub use state::{CallGuard, InFlight, StateCell};
 pub use table::{ExtensionInstance, ExtensionTable};

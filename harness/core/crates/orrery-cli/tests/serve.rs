@@ -37,6 +37,7 @@ fn serve_in(dir: &std::path::Path, streams: &[&str], home: Option<&std::path::Pa
     let mut args = base(dir, streams);
     args.push("serve".to_owned());
     let mut command = Command::new(env!("CARGO_BIN_EXE_orrery"));
+    command.env("ORRERY_SHIPPED_DIR", common::shipped());
     if let Some(home) = home {
         command
             .env("HOME", home)
@@ -99,8 +100,15 @@ fn attach(dir: &std::path::Path, extra: &[&str]) -> Child {
         "attach".to_owned(),
     ];
     all.extend(extra.iter().map(|s| (*s).to_owned()));
+    // The sandboxed home: the developer's own `~/.orrery/extensions` (a stale
+    // `ratatui`, say) would otherwise shadow the shipped clients.
+    let home = common::sandbox_home();
     Command::new(env!("CARGO_BIN_EXE_orrery"))
         .args(&all)
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("ProgramData", home.join("ProgramData"))
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -142,7 +150,9 @@ fn two_renderers_one_session() {
     let tui_out = String::from_utf8_lossy(&tui.stdout);
     assert!(
         tui_out.contains("three crates"),
-        "the ratatui renderer drew the same turn: {tui_out}"
+        "the ratatui renderer drew the same turn: {tui_out}
+{}",
+        String::from_utf8_lossy(&tui.stderr)
     );
 }
 
@@ -282,6 +292,7 @@ fn an_unregistered_client_lists_what_is_registered() {
     // `[ui.ink]`, and this build must be asked with nothing registering it.
     let home = common::sandbox_home();
     let out = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&args)
         .env("HOME", home)
         .env("USERPROFILE", home)

@@ -313,6 +313,10 @@ fn user_config_path() -> Option<PathBuf> {
 
 /// `orrery providers [list | add | remove | status]`.
 pub fn dispatch(cli: &Cli, command: Option<&ProvidersCommand>) -> ! {
+    crate::cmd::load_providers(
+        cli,
+        &crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref()),
+    );
     match command {
         None | Some(ProvidersCommand::List) => list(cli),
         Some(ProvidersCommand::Add {
@@ -442,12 +446,9 @@ fn list(cli: &Cli) -> ! {
     }
 
     if defs.is_empty() {
-        Report::failure("this build has no providers at all")
-            .step(
-                "add some",
-                "cargo build -p orrery-cli --features <provider>",
-            )
-            .note("not even the fixture: that is a build with no provider feature on")
+        Report::failure("no provider is installed")
+            .step("add one", "orrery install <source>")
+            .note("providers ship in `extensions/` beside orrery: is that folder there?")
             .eprint();
         Exit::Usage.exit();
     }
@@ -559,8 +560,8 @@ fn kinds_report(report: Report) -> Report {
         .collect();
     if defs.is_empty() {
         return report
-            .note("this build links no provider")
-            .note("a provider is compiled in behind a cargo feature");
+            .note("no provider is installed")
+            .note("providers ship in `extensions/` beside orrery, or `orrery install <source>`");
     }
     defs.iter().fold(report, |report, def| {
         report.step(short_label(def), format!("orrery providers add {}", def.id))

@@ -53,4 +53,5 @@ jobs:
         run: |
           docker run --rm ghcr.io/kouji-dev/orrery:${{ github.sha }} orrery --version
           # What a session pod's init step runs.
-          docker run --rm ghcr.io/kouji-dev/orrery:${{ github.sha }} sh -c 'cp /usr/local/bin/orrery /tmp/o && /tmp/o --version && git --version && tar --version | head -1'
+          # Decision 0069: our extensions live in the image user's ~/.orrery/extensions; the init step copies them beside orrery.
+          docker run --rm ghcr.io/kouji-dev/orrery:${{ github.sha }} sh -c 'mkdir /tmp/opt && cp /usr/local/bin/orrery /tmp/opt/orrery && cp -R /home/orrery/.orrery/extensions /tmp/opt/extensions && /tmp/opt/orrery --version && ls /tmp/opt/extensions | grep -q . && git --version && tar --version | head -1'

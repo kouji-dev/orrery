@@ -97,7 +97,7 @@ impl Flows {
     pub(super) async fn providers(&self, arg: Option<&str>) -> Result<String, FlowError> {
         if kinds().is_empty() && arg.is_none() {
             return Err(FlowError::Said(
-                "this build has no model providers: build it with one (`cargo build -p orrery-cli --features <provider>`)".to_owned(),
+                "no model provider is installed: providers ship in `extensions/` beside orrery, or `orrery install <source>`".to_owned(),
             ));
         }
         let (setups, saved) = self.setups()?;
@@ -658,7 +658,7 @@ impl Flows {
         let offered = row.offered();
         if offered.is_empty() {
             return self
-                .type_titled(title, &format!("{short} model id, as {short} names it"))
+                .type_titled(title, &format!("Model id, as {short} names it"))
                 .await;
         }
         let mut choices: Vec<Choice> = offered
@@ -682,7 +682,7 @@ impl Flows {
             )
             .await?;
         if picked == TYPE_MODEL {
-            self.type_titled(title, &format!("{short} model id, as {short} names it"))
+            self.type_titled(title, &format!("Model id, as {short} names it"))
                 .await
         } else {
             Ok(picked)
@@ -1016,7 +1016,7 @@ impl Flows {
         let model = if picked == TYPE_MODEL {
             self.type_titled(
                 &format!("{title} · models"),
-                &format!("{short} model id, as {short} names it"),
+                &format!("Model id, as {short} names it"),
             )
             .await?
         } else {

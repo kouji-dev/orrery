@@ -529,6 +529,43 @@ impl PolicyEngine {
         decision
     }
 
+    /// [`PolicyEngine::check`] for a call already granted outside the rules:
+    /// what a shipped extension's manifest declares, or the endpoint a provider
+    /// setup configures (plan 39 P7; provisional, pending decision 0066 open
+    /// question 1). Only the closed default turns into an allow: a rule that
+    /// matches — `deny`, `ask` or `allow` — still decides, so a deny always
+    /// wins. The agent's scope ceiling is not asked: the grant is the host's
+    /// for an extension, not the agent's (the main agent's ceiling carries no
+    /// `net` at all).
+    #[must_use]
+    pub fn check_granted(&self, call: &PendingCall, subject: &Subject, scope: &AgentScope) -> Decision {
+        let _ = scope;
+        let rules = self.rules.load();
+        let out = outcome(&rules, call, subject, None);
+        let mut decision = match out.rule {
+            None => Decision::Allow {
+                token: self.minter.mint(call.call, call.aspect, resolved_scope(call, &rules), no_rule()),
+                rule: no_rule(),
+            },
+            Some(_) => self.dress(&rules, call, &out),
+        };
+        if matches!(decision, Decision::Ask { .. }) {
+            match self.consent {
+                ConsentMode::Never => {
+                    if let Decision::Ask { fallback, .. } = decision {
+                        decision = *fallback;
+                    }
+                }
+                ConsentMode::Always => {
+                    decision = self.consent(decision, ConsentAnswer::Answered(ConsentAnswerKind::AllowOnce));
+                }
+                ConsentMode::Ask => {}
+            }
+        }
+        self.record(call, subject, &decision, &rules);
+        decision
+    }
+
     /// [`PolicyEngine::check`], and when the verdict is `ask`, wait for the
     /// person: the prompter puts the question, the answer or the deadline's
     /// fallback settles it, and the answer is audited.

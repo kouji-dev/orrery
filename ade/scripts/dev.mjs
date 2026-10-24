@@ -36,7 +36,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const r = spawnSync(cmd, args, { cwd, env, stdio: "inherit", shell: process.platform === "win32" });
     if (r.status !== 0) process.exit(r.status ?? 1);
   };
-  // The same providers a release carries (harness-release.yml FEATURES), so the dev picker offers them.
-  run("cargo", ["build", "-p", "orrery-cli", "--features", "providers"], REPO);
+  // Builds orrery and stages the shipped extensions (providers included) beside it, as a release
+  // does (plan 39 P9); --no-install leaves the user's ~/.orrery alone.
+  run("cargo", ["xtask", "dev-extensions", "--shipped", "--no-install"], REPO);
   run("pnpm", ["exec", "tauri", "dev", "--config", "src-tauri/tauri.dev.conf.json", ...process.argv.slice(2)], ADE);
 }

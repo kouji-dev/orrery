@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "openai-compat"
@@ -22,4 +22,12 @@ providers = ["openai-compat"]
 # server that wants none is `Anonymous`, not a login prompt.
 [requires]
 net = ["http://localhost/**", "https://**"]
+# A plain name: it signs for whatever `net` allows, since the endpoint is
+# whatever a person configures.
 creds = ["openai-compat"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-provider-openai-compat"
+channel = "pipe"

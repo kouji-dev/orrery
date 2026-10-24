@@ -11,11 +11,14 @@
 //! satisfies and the binary cannot exercise is the defect this round exists to
 //! stop, not an exception to it.
 //!
-//! So the three are compiled in behind `example-extensions` — off by default,
-//! because a shipped binary has no business carrying demos — and these tests
-//! drive the built binary with the feature on.
+//! So the three are processes like every extension (plan 39 P9). They are
+//! demos, so `--shipped` leaves them out: these tests install the staged
+//! packages into a sandboxed home, the way a person installs one, and drive the
+//! built binary.
 //!
-//!     cargo test -p orrery-cli --features example-extensions --test ported
+//!     cargo xtask dev-extensions --shipped
+//!     cargo xtask dev-extensions --no-install --only example-workspace-census,example-patch-review,example-release-train
+//!     cargo test -p orrery-cli --test ported
 //!
 //! # Both clients, one turn
 //!
@@ -26,8 +29,6 @@
 //!
 //! **No network, no key**: the model is a committed-shape `.jsonl` this file
 //! writes into a temporary directory.
-#![cfg(feature = "example-extensions")]
-
 mod common;
 
 use std::io::{BufRead, BufReader};
@@ -73,6 +74,59 @@ fn stream() -> String {
     out
 }
 
+/// The three examples, by id.
+const EXAMPLES: [&str; 3] = [
+    "example-workspace-census",
+    "example-patch-review",
+    "example-release-train",
+];
+
+/// A sandboxed home with the three staged examples installed in
+/// `~/.orrery/extensions`.
+fn home() -> tempfile::TempDir {
+    let stage = Path::new(env!("CARGO_BIN_EXE_orrery"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("the binary is under <target>/<profile>")
+        .join("ext-stage");
+    let home = common::home_with("");
+    std::fs::create_dir_all(home.path().join("ProgramData")).expect("a sandboxed ProgramData");
+    for ext in EXAMPLES {
+        let from = stage.join(ext);
+        assert!(
+            from.join("orrery.toml").is_file(),
+            "`{ext}` is not staged at {}: run `cargo xtask dev-extensions --no-install --only {}` first",
+            from.display(),
+            EXAMPLES.join(",")
+        );
+        copy_dir(&from, &home.path().join(".orrery").join("extensions").join(ext));
+    }
+    home
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("the install folder");
+    for entry in std::fs::read_dir(from).expect("the staged package").flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            copy_dir(&path, &to.join(entry.file_name()));
+        } else {
+            std::fs::copy(&path, to.join(entry.file_name())).expect("a staged file copies");
+        }
+    }
+}
+
+/// `orrery` with its home, user profile and `%ProgramData%` in `home`.
+fn orrery(home: &Path) -> Command {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_orrery"));
+    cmd.env("ORRERY_SHIPPED_DIR", common::shipped())
+        .env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("ProgramData", home.join("ProgramData"))
+        .stdin(Stdio::null());
+    cmd
+}
+
 /// A workspace with the turn's model stream beside it.
 fn workspace() -> tempfile::TempDir {
     let dir = tempfile::tempdir().expect("a temporary workspace");
@@ -108,24 +162,21 @@ impl PathStr for Path {
 
 /// The criterion's first half: the binary can see them at all.
 ///
-/// `orrery ext list` reads `features::register_native` — the same registration
-/// the run path uses — so a build that lists them is a build whose turns can
-/// call them. That is the whole reason they are compiled in rather than
-/// discovered on disk: `features::host_for` answers `None` for `native`, and
-/// that answer is correct.
+/// `orrery ext list` reads the installed manifests the run path loads, so a
+/// build that lists them is a build whose turns can call them.
 #[test]
 fn ext_list_names_the_three() {
     let dir = workspace();
-    let out = common::orrery(&common::args(
-        &["--workspace".to_owned(), dir.path().path_str()],
-        &["ext", "list"],
-    ));
+    let home = home();
+    let out = common::orrery_in(
+        home.path(),
+        &common::args(
+            &["--workspace".to_owned(), dir.path().path_str()],
+            &["ext", "list"],
+        ),
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
-    for ext in [
-        "example-workspace-census",
-        "example-patch-review",
-        "example-release-train",
-    ] {
+    for ext in EXAMPLES {
         assert!(stdout.contains(ext), "`{ext}` is not listed: {stdout}");
     }
 }
@@ -135,10 +186,11 @@ fn ext_list_names_the_three() {
 #[test]
 fn a_real_turn_renders_all_three_in_json() {
     let dir = workspace();
-    let out = common::orrery(&common::args(
-        &base(dir.path()),
-        &["--json", "run", "-p", "show me the three"],
-    ));
+    let home = home();
+    let out = common::orrery_in(
+        home.path(),
+        &common::args(&base(dir.path()), &["--json", "run", "-p", "show me the three"]),
+    );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
         stdout.contains("RUN_FINISHED"),
@@ -170,11 +222,11 @@ fn a_real_turn_renders_all_three_in_json() {
 #[test]
 fn the_same_turn_renders_in_ratatui() {
     let dir = workspace();
+    let home = home();
     let mut args = base(dir.path());
     args.push("serve".to_owned());
-    let mut served = Command::new(env!("CARGO_BIN_EXE_orrery"))
+    let mut served = orrery(home.path())
         .args(&args)
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -185,8 +237,9 @@ fn the_same_turn_renders_in_ratatui() {
     let pipe = pipe.trim().to_owned();
     assert!(pipe.starts_with("pipe:"), "the first endpoint is the pipe");
 
-    let tui = attach(dir.path(), &[&pipe, "--ui", "ratatui"]);
+    let tui = attach(home.path(), dir.path(), &[&pipe, "--ui", "ratatui"]);
     let submitted = attach(
+        home.path(),
         dir.path(),
         &[&pipe, "--ui", "json", "-p", "show me the three"],
     )
@@ -220,16 +273,15 @@ fn the_same_turn_renders_in_ratatui() {
 }
 
 /// Spawn an `orrery attach`, capturing its output.
-fn attach(dir: &Path, extra: &[&str]) -> Child {
+fn attach(home: &Path, dir: &Path, extra: &[&str]) -> Child {
     let mut all = vec![
         "--workspace".to_owned(),
         dir.path_str(),
         "attach".to_owned(),
     ];
     all.extend(extra.iter().map(|s| (*s).to_owned()));
-    Command::new(env!("CARGO_BIN_EXE_orrery"))
+    orrery(home)
         .args(&all)
-        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

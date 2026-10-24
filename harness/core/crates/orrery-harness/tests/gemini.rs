@@ -143,7 +143,7 @@ fn each_manifest_asks_only_for_what_its_own_endpoint_needs() {
                 "https://generativelanguage.googleapis.com/**",
                 "https://oauth2.googleapis.com/token",
             ],
-            &["gemini"],
+            &["gemini", "gemini.oauth"],
         ),
         // The generic id is the only one left that cannot name its endpoint,
         // because it exists for "whatever you are running". It is also the one
@@ -188,7 +188,7 @@ fn a_local_model_grants_neither_the_internet_nor_a_credential() {
                     ext.id
                 );
             }
-            "gemini" => assert_eq!(creds, ["gemini"], "its own grant, and only its own"),
+            "gemini" => assert_eq!(creds, ["gemini", "gemini.oauth"], "its own grants, and only its own"),
             _ => {}
         }
         assert!(

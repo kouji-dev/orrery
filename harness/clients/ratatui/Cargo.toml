@@ -1,7 +1,7 @@
 [package]
 name = "orrery-client-ratatui"
 version = "0.0.0"
-description = "The default Orrery TUI: a ratatui renderer linked into the orrery binary."
+description = "The default Orrery TUI: a ratatui renderer, linked into the orrery binary and run as its own `orrery-ratatui` client process."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -22,6 +22,15 @@ serde = { workspace = true }
 thiserror = { workspace = true }
 async-trait = { workspace = true }
 tokio = { workspace = true }
+# The `orrery-ratatui` executable (plan 39 P6): it dials the host's channel and
+# attaches over `orrery-client/1`.
+orrery-ext-api = { workspace = true }
+orrery-jsonrpc = { workspace = true }
+interprocess = { workspace = true }
+
+[[bin]]
+name = "orrery-ratatui"
+path = "src/bin/orrery-ratatui.rs"
 
 [build-dependencies]
 serde_json = { workspace = true }

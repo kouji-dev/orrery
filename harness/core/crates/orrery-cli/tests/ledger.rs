@@ -356,6 +356,7 @@ fn sandboxed(
     argv: &[&str],
 ) -> std::process::Output {
     std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(argv)
         .current_dir(work)
         .env("COLUMNS", "100")

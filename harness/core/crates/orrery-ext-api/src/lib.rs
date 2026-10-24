@@ -23,6 +23,8 @@
 //! - [`testing`] — the harness `orrery ext test` runs.
 //! - [`offer`] — what an extension registers at runtime: state, actions,
 //!   commands, each with a disposer (decision 0010).
+//! - [`wire`] — the method names and shapes a process extension and its host
+//!   exchange over JSON-RPC.
 //! - [`view`] — binding loop events to surfaces: what an extension contributes
 //!   a *view* with, as [`tool`] is what it contributes a *tool* with.
 //!
@@ -35,6 +37,7 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod allowlist;
 pub mod broker;
 pub mod client;
 pub mod creds;
@@ -54,11 +57,12 @@ pub mod sink;
 pub mod testing;
 pub mod tool;
 pub mod view;
+pub mod wire;
 pub mod workflow;
 
 pub use broker::{
-    BrokerError, BrokerFacade, BrokerResult, BrokerSource, DeniesEverything, ListEntry,
-    ListRequest, Listing, NetRequest, NetResponse, ReadChunk, ReadRequest, SharedBroker,
+    BrokerError, BrokerFacade, BrokerResult, BrokerSource, ByteStream, CredUse, DeniesEverything,
+    FetchStream, Granted, ListEntry, ListRequest, Listing, NetRequest, NetResponse, ReadChunk, ReadRequest, SharedBroker,
     SpawnOutput, SpawnRequest, WriteRequest, shell_program,
 };
 pub use creds::{BrokerCredStore, CredStore, EnvCredStore, MemoryCredStore};

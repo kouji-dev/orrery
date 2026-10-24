@@ -121,8 +121,8 @@ export function isLocalCloud(hostname: string): boolean {
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]" || hostname === "::1" || hostname.endsWith(".localhost");
 }
 
-/** The build of the checkout; its path is kept in `$o` for the next steps. */
-const SOURCE_BUILD = "cargo build -p orrery-cli --features providers";
+/** The build of the checkout, with its providers in `extensions/` beside it; its path is kept in `$o` for the next steps. */
+const SOURCE_BUILD = "cargo xtask dev-extensions --shipped";
 
 /** Installs `orrery` on that machine (the landing site's script; checksums verified), or builds it from the checkout. */
 export function installCommand(os: JoinOs, from: InstallFrom = "release"): string {

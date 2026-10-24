@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "subagents"
@@ -24,3 +24,9 @@ tools = ["spawn_agents"]
 #   checkInSecs = 300       # how often wait_for wakes the producer with a
 #                           # digest while it works (decision 0030); unset: 300
 [requires]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-subagents"
+channel = "pipe"

@@ -3,7 +3,7 @@
 //! # Why not `/v1`
 //!
 //! Measured, not assumed. Through `/v1/chat/completions` Ollama runs every
-//! model in the server's default window — 4,096 tokens unless
+//! model in the server's default window — 4,096 tokens unless the server's
 //! `OLLAMA_CONTEXT_LENGTH` says more — and **ignores** `options.num_ctx`: a
 //! request that asks for 16,384 is served in 4,096, and loading the model at
 //! 16,384 first does not help, because the next `/v1` request loads it back at
@@ -109,13 +109,16 @@ impl OllamaProvider {
     }
 
     fn headers(&self) -> Vec<(String, String)> {
-        let mut headers = vec![("content-type".to_owned(), "application/json".to_owned())];
-        // A local server wants no key; one behind a proxy might.
-        if let Some(key) = self.auth.key_if_present() {
-            headers.push(("authorization".to_owned(), format!("Bearer {key}")));
-        }
-        headers
+        vec![("content-type".to_owned(), "application/json".to_owned())]
     }
+}
+
+/// The grant, named for the transport to sign with, when it holds a key. A
+/// local server wants none; one behind a proxy might. A store that refuses
+/// (this manifest asks for no `creds`) is the local case, not a failure.
+async fn signed(auth: &OptionalKeyAuth, mut req: HttpRequest) -> HttpRequest {
+    req.cred = auth.bearer().await.unwrap_or(None);
+    req
 }
 
 /// The request body. `think` goes on the wire only when it is `Some`.
@@ -460,12 +463,14 @@ impl Provider for OllamaProvider {
             url: self.endpoint(),
             headers: self.headers(),
             body: body.to_string().into_bytes(),
+            cred: None,
         };
         let (tx, rx) = mpsc::channel(64);
         let child = cancel.child_token();
         let guard = child.clone().drop_guard();
         let transport = Arc::clone(&self.transport);
-        tokio::spawn(async move { pump(transport, http, child, tx).await });
+        let auth = Arc::clone(&self.auth);
+        tokio::spawn(async move { pump(transport, signed(&auth, http).await, child, tx).await });
         Box::pin(futures_util::stream::unfold(
             (rx, guard),
             |(mut rx, guard)| async move { rx.recv().await.map(|item| (item, (rx, guard))) },
@@ -486,9 +491,12 @@ impl Provider for OllamaProvider {
             url: format!("{}/api/tags", self.root),
             headers: self.headers(),
             body: Vec::new(),
+            cred: None,
         };
         let transport = Arc::clone(&self.transport);
+        let auth = Arc::clone(&self.auth);
         Box::pin(async move {
+            let req = signed(&auth, req).await;
             let mut events = transport.get(req, CancellationToken::new());
             let (mut status, mut body) = (200, Vec::new());
             while let Some(event) = events.next().await {

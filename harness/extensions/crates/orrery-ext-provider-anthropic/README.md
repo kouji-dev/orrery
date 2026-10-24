@@ -53,9 +53,9 @@ Implementation plan: [`harness/docs/plans/03-provider-layer.md`](../../../docs/p
 | `net = ["https://api.anthropic.com/**", "https://console.anthropic.com/v1/oauth/token"]` | The API, and the one token endpoint OAuth exchanges and refreshes at. A provider that asked for `net = true` could be pointed anywhere by a config change; this one cannot. |
 | `creds = ["anthropic"]` | The key arrives from the broker by name at the moment of the call. It is never read from disk, from config or from this crate's own memory, and it never reaches the transcript. |
 
-**This crate is off by default.** `orrery-harness`'s `anthropic` feature is not in
-the default set: it pulls a TLS stack in, and nothing in this repository's tests
-may reach the network.
+**It is not linked into `orrery`.** It ships as its own executable in
+`extensions/` beside the binary (plan 39 P9). `orrery-harness`'s `anthropic`
+feature only links it in-process for that crate's own tests.
 
 ## Tests
 

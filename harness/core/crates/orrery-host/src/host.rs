@@ -52,6 +52,114 @@ pub trait ExtensionHost: Send + Sync {
 
     /// Take it down. Live: the session does not restart.
     async fn unload(&self, ext: &ExtId) -> Result<(), HostError>;
+
+    /// What this host's supervisor says about an extension's process
+    /// (decision 0066 §2). `None`: this host has no supervisor, and the
+    /// instance state is the whole story.
+    fn health(&self, ext: &ExtId) -> Option<Health> {
+        let _ = ext;
+        None
+    }
+
+    /// Every extension this host has loaded, as `extensions/status` shows it
+    /// (decision 0066 §9). Empty: this host reports nothing.
+    fn status(&self) -> Vec<ExtStatus> {
+        Vec::new()
+    }
+
+    /// The workflow engine `ext` serves, when it serves one (plan 39 P8).
+    /// `None`: this host reaches engines another way, or `ext` has none.
+    fn workflow_engine(
+        &self,
+        ext: &ExtId,
+    ) -> Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>> {
+        let _ = ext;
+        None
+    }
+
+    /// The graders `ext` serves (plan 39 P8). Empty: none, or this host
+    /// reaches graders another way.
+    fn graders(&self, ext: &ExtId) -> Vec<orrery_ext_api::def::GraderDef> {
+        let _ = ext;
+        Vec::new()
+    }
+
+    /// The providers `ext` serves (plan 39 P7). Empty: none, or this host
+    /// reaches providers another way.
+    fn providers(&self, ext: &ExtId) -> Vec<orrery_ext_api::def::ProviderDef> {
+        let _ = ext;
+        Vec::new()
+    }
+}
+
+/// One extension's row in `extensions/status` (decision 0066 §9). The field
+/// names are the wire's: `orrery ext list` reads them as they are.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ExtStatus {
+    /// Which extension.
+    pub id: ExtId,
+    /// Its runtime, as its manifest writes it.
+    pub runtime: String,
+    /// `running`, `parked`, `stopped`, `crashed`, `broken`, `linked` (in the
+    /// kernel's process), `skipped`, `failed`.
+    pub state: String,
+    /// The process it runs in, while it runs.
+    pub pid: Option<u32>,
+    /// Private memory of that process, bytes.
+    pub memory_bytes: Option<u64>,
+    /// CPU of that process since it was last asked, percent of one core.
+    pub cpu_percent: Option<f32>,
+    /// How long that process has been up, seconds.
+    pub uptime_secs: Option<u64>,
+    /// How many times it was started again after a crash.
+    pub restarts: Option<u32>,
+}
+
+impl ExtStatus {
+    /// A row with only the id, the runtime and the state known.
+    #[must_use]
+    pub fn new(id: ExtId, runtime: impl Into<String>, state: impl Into<String>) -> Self {
+        Self {
+            id,
+            runtime: runtime.into(),
+            state: state.into(),
+            pid: None,
+            memory_bytes: None,
+            cpu_percent: None,
+            uptime_secs: None,
+            restarts: None,
+        }
+    }
+}
+
+/// An extension's process as its supervisor sees it.
+///
+/// Apart from [`InstanceState`](orrery_ext_api::InstanceState) on purpose: a
+/// load that came up `Degraded` stays so, while a crash is a moment the next
+/// call recovers from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Health {
+    /// Running, parked or not started yet: the next call reaches it.
+    Healthy,
+    /// It crashed. The next call restarts it, after a backoff.
+    Crashed {
+        /// How it ended: exit code and its last stderr.
+        why: String,
+    },
+    /// It crashed too often. Calls fail at once until the window passes or it
+    /// is restarted.
+    Broken {
+        /// What to do about it, naming `orrery ext show <id>`.
+        why: String,
+    },
+}
+
+impl Health {
+    /// Whether its tools can be offered as working.
+    #[must_use]
+    pub const fn is_healthy(&self) -> bool {
+        matches!(self, Health::Healthy)
+    }
 }
 
 /// The registry's ceiling, as an extension sees it.

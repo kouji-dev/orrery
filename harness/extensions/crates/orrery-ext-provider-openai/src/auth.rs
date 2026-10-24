@@ -1,7 +1,7 @@
 //! A key OpenAI cannot work without.
 //!
-//! The mechanics — read the grant, cache it for the synchronous request path,
-//! store what a person typed — are `orrery-openai-wire`'s
+//! The mechanics — ask whether the grant holds a key, name it for the
+//! transport to sign with, store what a person typed — are `orrery-openai-wire`'s
 //! [`OptionalKeyAuth`], built [`required`](OptionalKeyAuth::required). This
 //! wrapper changes one thing: what a person is told when there is no key. The
 //! wire's message names a command that decision 0003 removed; this one names
@@ -49,19 +49,14 @@ impl KeyAuth {
         }
     }
 
-    /// The key, if one has been read. Never blocks.
-    #[must_use]
-    pub fn key_if_present(&self) -> Option<String> {
-        self.inner.key_if_present()
-    }
-
-    /// Read the grant now and remember what it said.
+    /// The grant as `authorization: Bearer` when it holds a key, for the
+    /// transport to sign with. The value never reaches this provider.
     ///
     /// # Errors
     ///
     /// [`ProviderError::Auth`] when the store refused.
-    pub async fn resolve(&self) -> Result<Option<String>, ProviderError> {
-        self.inner.resolve().await
+    pub async fn bearer(&self) -> Result<Option<orrery_ext_api::CredUse>, ProviderError> {
+        self.inner.bearer().await
     }
 
     fn reword(&self, state: AuthState) -> AuthState {

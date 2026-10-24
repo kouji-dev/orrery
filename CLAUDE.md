@@ -85,6 +85,31 @@ nor the apps (ADE, Cloud web, phone, `@orrery/chat`, `@orrery/ui`) diverge.
 - Say in the reply which mockups and which apps the change touched. When the
   canvas is newer than `design/`, sync it in first, then apply the change.
 
+# Everything is documented in the docs app — always
+
+The docs app is **`docs-site/`**: Markdown pages
+(`docs-site/<section>/<page>.md`) rendered by `scripts/site/build-docs.mjs`
+into `/docs` on orrery.kouji.dev (platform decision 0020 §4). It is the one
+place a person or an extension author learns Orrery.
+
+- **Changed → documented in the same change.** Anything someone can see, type,
+  configure or build against updates `docs-site/` with it: a command, flag,
+  slash command, key, config key, environment variable, extension or manifest
+  field, wire or SDK API, install or upgrade step, where files live, and an
+  error's fix. A feature is not done until its page says how to use it.
+- **No page yet → add one** in the section it belongs to (`start`, `use`,
+  `ade`, `extend`, `automate`, `reference`, `work-safely`, with its `section:`
+  front matter). Every command is in `reference/cli.md`, every key in
+  `reference/config-keys.md`, every variable in `reference/environment.md`.
+- **Removed or renamed → the old text goes too.** Never leave a page
+  describing behaviour that no longer exists.
+- **Check it builds:** `node scripts/site/build-docs.mjs` fails on a broken
+  link or anchor; run it after editing `docs-site/`.
+- `harness/docs/` (vision, decisions, plans, `running-locally.md`) and
+  `docs/` are for building Orrery, not for using it. They link to
+  `docs-site/` instead of repeating it.
+- Say in the reply which `docs-site/` pages the change touched.
+
 # Configuration is the setup — always
 
 Whatever a command, a flow or the UI configures is a key in `config.toml`,
@@ -115,6 +140,30 @@ each with a test written for it and a run of the real binary:
 If a feature only makes sense in one mode, say so in the impact check and show
 what the other mode does instead (a clear refusal or a fallback, never a hang
 or a silent no-op). Use the fixture provider or a local model — no paid API.
+
+# Builds go to the shared target folder — always
+
+Every cargo build, check, clippy and test of this repo, from every worktree,
+writes to **one** folder:
+
+```
+C:\Users\narut\AppData\Roaming\com.kouji.orrery\worktrees\.cache\cargo\orrery-838ed4c6\target
+```
+
+- **Never `<worktree>\target`.** A `target\` folder inside a worktree is a
+  mistake (one took 28 GB); say so and offer to delete it.
+- Claude's tools get it from `CARGO_TARGET_DIR` in
+  `.claude/settings.local.json`. A person's terminal does **not**: every
+  build step written for a person (docs, checklists, READMEs) sets it first —
+  `$env:CARGO_TARGET_DIR = node ~/.claude/scripts/cargo-shared-target.mjs`,
+  which prints this path.
+- `orrery` is run from there: `$env:CARGO_TARGET_DIR\debug\orrery.exe`. Its
+  extensions are not: `cargo xtask dev-extensions --shipped` copies them into
+  `$HOME\.orrery\extensions` (decision 0069). No doc, script or test default
+  falls back to `.\target` — when the variable is unset, use the path above
+  or stop and say it is unset.
+- Before any cargo command, `node ~/.claude/scripts/cargo-shared-target.mjs
+  --check` must pass; if it does not, stop and fix it rather than build.
 
 # Working on plan 39 — every extension a process
 
@@ -296,8 +345,9 @@ Overall average: **60-90% token reduction** on common development operations.
 - `landing/`, `render.yaml`, `.github/` stay at the repo root.
 
 **Cargo runs from the repo root.** The root `Cargo.toml` is a virtual
-workspace (`resolver = "2"`); `target/` is shared and lives at the root, not
-under `ade/src-tauri/`. `default-members = ["ade/src-tauri"]`, so a bare
+workspace (`resolver = "2"`); its build output goes to the shared target
+folder (see "Builds go to the shared target folder"), never under
+`ade/src-tauri/` and never in `<worktree>/target`. `default-members = ["ade/src-tauri"]`, so a bare
 `cargo build` builds only the ADE — name the harness crates explicitly with
 `-p`. Shared version pins live in root `[workspace.dependencies]`; add new
 shared deps there, not per-crate. `clippy.toml` is at the root and applies to

@@ -51,21 +51,29 @@ pub struct Price {
     /// Per million tokens served from the provider's prompt cache; `None`
     /// prices them as input.
     pub cached: Option<u64>,
+    /// The rates for a request whose prompt is longer than `over` tokens:
+    /// `(over, input, output, cached)`.
+    pub long: Option<(u64, u64, u64, Option<u64>)>,
 }
 
 impl Price {
-    /// What this usage cost at this price.
+    /// What this usage cost at this price. `usage` is one request's: a long
+    /// prompt is told by its own `input_tokens`.
     #[must_use]
     pub fn micro_usd(&self, usage: &Usage) -> u64 {
         let cost = |tokens: u64, per_million: u64| {
             u64::try_from(u128::from(tokens) * u128::from(per_million) / 1_000_000).unwrap_or(u64::MAX)
         };
+        let (input, output, cached_rate) = match self.long {
+            Some((over, input, output, cached)) if usage.input_tokens > over => (input, output, cached),
+            _ => (self.input, self.output, self.cached),
+        };
         // Cache hits are already counted in `input_tokens` (the `Usage`
         // contract): the rest is billed at the input price.
         let cached = usage.cache_hits.min(usage.input_tokens);
-        cost(usage.input_tokens - cached, self.input)
-            .saturating_add(cost(cached, self.cached.unwrap_or(self.input)))
-            .saturating_add(cost(usage.output_tokens, self.output))
+        cost(usage.input_tokens - cached, input)
+            .saturating_add(cost(cached, cached_rate.unwrap_or(input)))
+            .saturating_add(cost(usage.output_tokens, output))
     }
 
     fn matches(&self, model: &str) -> Option<usize> {
@@ -91,13 +99,20 @@ impl PriceTable {
 
     /// Price one model (or a `prefix*`), with its cached-input price.
     #[must_use]
-    pub fn with_cached(mut self, pattern: impl Into<String>, input: u64, output: u64, cached: Option<u64>) -> Self {
-        self.entries.push(Price {
+    pub fn with_cached(self, pattern: impl Into<String>, input: u64, output: u64, cached: Option<u64>) -> Self {
+        self.with_price(Price {
             pattern: pattern.into(),
             input,
             output,
             cached,
-        });
+            long: None,
+        })
+    }
+
+    /// Add one price as it is, a long-prompt rate included.
+    #[must_use]
+    pub fn with_price(mut self, price: Price) -> Self {
+        self.entries.push(price);
         self
     }
 
@@ -307,6 +322,25 @@ mod tests {
         assert_eq!(t.micro_usd("gemini-3-flash-preview", &usage), Some(620_000));
         assert_eq!(t.micro_usd("models/gemini-3-flash-preview", &usage), Some(620_000));
         assert_eq!(t.micro_usd("gemini-2.5-pro", &usage), None, "unknown stays unknown");
+    }
+
+    /// Claude Haiku 5.5: $0.10 / $0.50 up to a 100K-token prompt, $0.50 / $2.50
+    /// above it, each request on its own prompt length.
+    #[test]
+    fn a_long_prompt_is_billed_at_the_long_rate() {
+        let t = PriceTable::empty().with_price(super::Price {
+            pattern: "claude-haiku-5-5".into(),
+            input: 100_000,
+            output: 500_000,
+            cached: Some(10_000),
+            long: Some((100_000, 500_000, 2_500_000, Some(50_000))),
+        });
+        let short = Usage { input_tokens: 100_000, output_tokens: 10_000, cache_hits: 0, micro_usd: None };
+        // 100k × 0.10 + 10k × 0.50 = 0.010 + 0.005
+        assert_eq!(t.micro_usd("claude-haiku-5-5", &short), Some(15_000));
+        let long = Usage { input_tokens: 200_000, output_tokens: 10_000, cache_hits: 100_000, micro_usd: None };
+        // 100k × 0.50 + 100k × 0.05 + 10k × 2.50 = 0.05 + 0.005 + 0.025
+        assert_eq!(t.micro_usd("claude-haiku-5-5", &long), Some(80_000));
     }
 
     #[test]

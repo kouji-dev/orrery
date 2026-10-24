@@ -114,7 +114,7 @@ fn draws_nothing() {
 /// could not build is not a port; it is an internal.
 #[test]
 fn they_depend_only_on_what_a_third_party_can_depend_on() {
-    let published = ["orrery-ext-api", "orrery-proto"];
+    let published = ["orrery-ext-api", "orrery-ext-sdk", "orrery-proto"];
     for example in examples() {
         let dir = workspace_root().join(example.source);
         let manifest_path = dir

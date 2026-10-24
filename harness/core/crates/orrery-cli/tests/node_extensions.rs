@@ -48,6 +48,7 @@ fn worked_example() -> PathBuf {
 /// The binary, in a workspace, with a home of this test's own.
 fn orrery(home: &Path, work: &Path, argv: &[String]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(argv)
         .current_dir(work)
         .env("COLUMNS", "100")
@@ -129,10 +130,9 @@ fn the_node_worked_example_installs_and_a_turn_calls_it() {
     );
 
     // The listing must agree with the run path, which is the other half of this
-    // round: an extension that cannot start is not `ok`. `ext list` reads
-    // manifests and never boots a guest, so `unchecked` is the most it may say
-    // (see `ext::an_unchecked_extension_does_not_scan_as_ok`) - and the command
-    // it names is the one that does start it.
+    // round: an extension that cannot start is not `ok`. `ext list` never boots
+    // a guest, so a never-started one is `stopped` with no PID; its tools are
+    // read by `ext show`, which names them from the manifest.
     let listed = orrery(home.path(), work.path(), &own(&["ext", "list"]));
     let listing = String::from_utf8_lossy(&listed.stdout);
     let line = listing
@@ -140,11 +140,18 @@ fn the_node_worked_example_installs_and_a_turn_calls_it() {
         .find(|l| l.starts_with("hello  "))
         .unwrap_or_else(|| panic!("the example is not listed: {listing}"));
     assert_eq!(
-        line.split_whitespace().nth(2),
-        Some("unchecked"),
+        line.split_whitespace().nth(3),
+        Some("stopped"),
         "the listing may not claim a guest it never started: {line}"
     );
-    assert!(line.contains("greet"), "it lost its tools: {line}");
+    assert_eq!(
+        line.split_whitespace().nth(4),
+        Some("—"),
+        "a guest never started has no PID: {line}"
+    );
+    let shown = orrery(home.path(), work.path(), &own(&["ext", "show", "hello"]));
+    let shown_text = String::from_utf8_lossy(&shown.stdout);
+    assert!(shown_text.contains("greet"), "it lost its tools: {shown_text}");
 
     // So this is where "it loads" is actually asked: `ext test` activates the
     // guest before it reports.
@@ -277,9 +284,9 @@ fn two_extensions_claim_search_and_killing_one_leaves_the_session_alive() {
     }
 
     // Both load, and the listing says so rather than merely naming them - but
-    // `ext list` never starts a guest, so it may only say `unchecked` and name
-    // the command that does. `ext test` is that command, and it is what answers
-    // "did it load" for each of them.
+    // `ext list` never starts a guest, so it says `stopped` with no PID. `ext
+    // test` is the command that starts one, and it is what answers "did it
+    // load" for each of them.
     let listed = orrery(home.path(), work.path(), &own(&["ext", "list"]));
     let listing = String::from_utf8_lossy(&listed.stdout);
     for id in ["alpha", "beta"] {
@@ -288,11 +295,21 @@ fn two_extensions_claim_search_and_killing_one_leaves_the_session_alive() {
             .find(|l| l.starts_with(&format!("{id}  ")))
             .unwrap_or_else(|| panic!("`{id}` is not listed: {listing}"));
         assert_eq!(
-            line.split_whitespace().nth(2),
-            Some("unchecked"),
+            line.split_whitespace().nth(3),
+            Some("stopped"),
             "the listing may not claim a guest it never started: {line}"
         );
-        assert!(line.contains("search"), "`{id}` lost its tool: {listing}");
+        assert_eq!(
+            line.split_whitespace().nth(4),
+            Some("—"),
+            "a guest never started has no PID: {line}"
+        );
+        let shown = orrery(home.path(), work.path(), &own(&["ext", "show", id]));
+        let shown_text = String::from_utf8_lossy(&shown.stdout);
+        assert!(
+            shown_text.contains("search"),
+            "`{id}` lost its tool: {shown_text}"
+        );
 
         let tested = orrery(home.path(), work.path(), &own(&["ext", "test", id]));
         let report = String::from_utf8_lossy(&tested.stdout);
@@ -432,6 +449,7 @@ fn an_extension_installed_by_another_process_reaches_the_next_turn() {
     }
     argv.push("--json".to_owned());
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&argv)
         .current_dir(work.path())
         .env("HOME", home.path())

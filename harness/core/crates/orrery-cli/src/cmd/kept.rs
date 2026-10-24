@@ -196,7 +196,7 @@ pub fn read(cli: &Cli, at: &Offline<'_>) -> ! {
             )
         });
 
-    let catalog = crate::cmd::layers::clients_for_a_person(cli);
+    let catalog = crate::cmd::layers::clients(cli);
     let def = ui::resolve(
         cli.ui.as_deref(),
         crate::cmd::layers::ui_default(cli).as_deref(),
@@ -208,18 +208,32 @@ pub fn read(cli: &Cli, at: &Offline<'_>) -> ! {
     let person = !matches!(def.role, orrery_client_host::Role::Machine)
         && ui::stdin_is_tty()
         && ui::stdout_is_tty();
-    let Some(factory) = def.factory().cloned() else {
-        fail(
-            Exit::Usage,
-            format!("`{}` attaches on its own", def.label()),
-        );
-    };
     if !person {
         Report::warning(line.replace("**", "")).eprint();
     }
     let mut frames = Kept {
         frames: frames.into(),
         hold: person,
+    };
+    // A package's client is started as a process and served the kept session,
+    // read-only (plan 39 P6).
+    // shortcut: the linked renderer runs only while ratatui's `process` package
+    // is not installed; drop that branch when P9 unlinks it.
+    let Some(factory) = def.factory().cloned() else {
+        let admitted = ui::admit(&def, &catalog).unwrap_or_else(|e| fail(Exit::Usage, e));
+        let (Some(declared), Some(admitted)) = (def.declared(), admitted) else {
+            fail(Exit::Usage, format!("`{}` has no renderer to draw with", def.label()));
+        };
+        let opts = admitted.opts(orrery_client_host::Answerers::new());
+        crate::cmd::interactive::exit_with(runtime.block_on(crate::cmd::interactive::spawned(
+            &def.id,
+            declared,
+            opts,
+            at.session,
+            person,
+            Box::new(frames),
+            std::sync::Arc::new(NoControl),
+        )));
     };
     let ctx = RenderCtx {
         tty: person || ui::stdout_is_tty(),

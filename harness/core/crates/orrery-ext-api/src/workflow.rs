@@ -11,11 +11,12 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_proto::{Budget, BudgetKind, Usage};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
 /// What one step produced.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct StepResult {
     /// Its value, which later steps refer to.
     pub value: Value,
@@ -43,7 +44,7 @@ pub trait StepCalls: Send + Sync {
 }
 
 /// A workflow file, typechecked.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorkflowSummary {
     /// Its name.
     pub name: String,
@@ -55,7 +56,8 @@ pub struct WorkflowSummary {
 
 /// How a workflow run ended.
 #[non_exhaustive]
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "kebab-case")]
 pub enum WorkflowEnding {
     /// Every step ran.
     Completed,
@@ -88,7 +90,7 @@ pub enum WorkflowEnding {
 }
 
 /// What a workflow run came to.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct WorkflowReport {
     /// How it ended.
     pub ending: WorkflowEnding,

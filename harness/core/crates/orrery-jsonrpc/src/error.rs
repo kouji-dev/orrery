@@ -28,6 +28,10 @@ pub enum RpcError {
     /// not one we can use.
     #[error("{0}")]
     Protocol(String),
+    /// No answer came in time. Only [`Peer::ping`](crate::Peer::ping) gives
+    /// this: an ordinary call's deadline is its cancel token.
+    #[error("no answer within {0:?}")]
+    TimedOut(std::time::Duration),
 }
 
 impl RpcError {
@@ -37,6 +41,10 @@ impl RpcError {
     pub const INVALID_PARAMS: i64 = -32602;
     /// JSON-RPC's own code for "it broke".
     pub const INTERNAL_ERROR: i64 = -32603;
+    /// "Too many of your requests are already running here." In JSON-RPC's
+    /// server range, and stable: a caller may retry on it, which it may not on
+    /// any other refusal. 29 echoes HTTP's 429.
+    pub const BUSY: i64 = -32029;
 
     /// "I do not have that method."
     #[must_use]
@@ -68,6 +76,18 @@ impl RpcError {
         }
     }
 
+    /// "I am already running `cap` of your requests; this one was not started."
+    #[must_use]
+    pub fn busy(cap: usize) -> Self {
+        RpcError::Rpc {
+            code: Self::BUSY,
+            message: format!(
+                "busy: {cap} requests already running, the most this peer runs at once"
+            ),
+            data: None,
+        }
+    }
+
     /// How this goes back over the wire.
     #[must_use]
     pub fn to_object(&self) -> ErrorObject {
@@ -89,6 +109,11 @@ impl RpcError {
             RpcError::Closed => ErrorObject {
                 code: Self::INTERNAL_ERROR,
                 message: "the connection is closed".to_owned(),
+                data: None,
+            },
+            RpcError::TimedOut(after) => ErrorObject {
+                code: Self::INTERNAL_ERROR,
+                message: format!("no answer within {after:?}"),
                 data: None,
             },
             RpcError::Protocol(why) => ErrorObject {

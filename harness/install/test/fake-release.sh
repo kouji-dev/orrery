@@ -12,9 +12,11 @@
 #     sh -c 'apt-get update -qq && apt-get install -y -qq python3 curl nodejs >/dev/null &&
 #            bash harness/install/test/fake-release.sh /bin-in x86_64-unknown-linux-musl'
 #
-# Checks: a clean install runs `orrery --version`; a reinstall over it works;
-# a pinned version that differs is refused; a target the release lacks is
-# refused; a tampered archive is refused and nothing is installed.
+# Checks: a clean install runs `orrery --version`, and its extensions/<id> land
+# in $HOME/.orrery/extensions (HOME is a temp dir) and nowhere beside the binary;
+# a reinstall over it works and leaves other folders there alone; a pinned
+# version that differs is refused; a target the release lacks is refused; a
+# tampered archive is refused and nothing is installed.
 set -euo pipefail
 
 bin=${1:?usage: fake-release.sh <bin-dir> <target> [version]}
@@ -43,12 +45,16 @@ mkdir -p "$work/stage" "$work/rel"
 ext=""
 case "$target" in *windows*) ext=".exe" ;; esac
 cp "$bin/orrery$ext" "$bin/orrery-relay$ext" "$work/stage/"
+mkdir -p "$work/stage/extensions/fake-ext"
+printf '[extension]\n' >"$work/stage/extensions/fake-ext/orrery.toml"
+home="$work/home"
+mkdir -p "$home"
 name="orrery-$version-$target"
 if [ -n "$ext" ]; then
-  (cd "$work/stage" && "$py" -m zipfile -c "$work/rel/$name.zip" "orrery$ext" "orrery-relay$ext")
+  (cd "$work/stage" && "$py" -m zipfile -c "$work/rel/$name.zip" "orrery$ext" "orrery-relay$ext" extensions)
 else
   chmod 755 "$work/stage/"*
-  tar -C "$work/stage" -czf "$work/rel/$name.tar.gz" orrery orrery-relay
+  tar -C "$work/stage" -czf "$work/rel/$name.tar.gz" orrery orrery-relay extensions
 fi
 
 port=$((20000 + RANDOM % 20000))
@@ -67,7 +73,7 @@ done
 run_install() { # run_install DIR [VAR=VALUE ...]
   local dir=$1
   shift
-  env ORRERY_MANIFEST_URL="$base/harness-latest.json" ORRERY_INSTALL_DIR="$dir" \
+  env HOME="$home" ORRERY_MANIFEST_URL="$base/harness-latest.json" ORRERY_INSTALL_DIR="$dir" \
     ORRERY_TARGET="$target" "$@" sh "$root/landing/install.sh"
 }
 
@@ -81,19 +87,25 @@ cat "$work/log"
 "$out/orrery$ext" --version >/dev/null || fail "installed orrery does not run"
 "$out/orrery-relay$ext" --version >/dev/null || fail "installed orrery-relay does not run"
 pass "clean install: $("$out/orrery$ext" --version | head -n1)"
+[ -f "$home/.orrery/extensions/fake-ext/orrery.toml" ] || fail "extension not in ~/.orrery/extensions"
+[ ! -e "$out/extensions" ] && [ ! -e "$work/lib/orrery/extensions" ] || fail "extensions left beside the binary"
+pass "extensions in ~/.orrery/extensions, none beside the binary"
 
+mkdir -p "$home/.orrery/extensions/user-ext"
+printf 'mine\n' >"$home/.orrery/extensions/user-ext/keep.txt"
 run_install "$out" 2>"$work/log" || {
   cat "$work/log"
   fail "reinstall over an existing binary"
 }
 [ ! -e "$out/orrery$ext.old" ] || [ -n "$ext" ] || fail "reinstall left orrery.old behind"
-pass "reinstall over the existing binary"
+[ -f "$home/.orrery/extensions/user-ext/keep.txt" ] || fail "reinstall removed another extension folder"
+pass "reinstall over the existing binary; other extension folders kept"
 
 if run_install "$work/bin2" ORRERY_VERSION=9.9.9 2>"$work/log"; then fail "pinned 9.9.9 accepted"; fi
 grep -q "asked for 9.9.9" "$work/log" || fail "pin mismatch message: $(cat "$work/log")"
 pass "pinned version mismatch refused: $(tail -n1 "$work/log")"
 
-if env ORRERY_MANIFEST_URL="$base/harness-latest.json" ORRERY_INSTALL_DIR="$work/bin3" \
+if env HOME="$home" ORRERY_MANIFEST_URL="$base/harness-latest.json" ORRERY_INSTALL_DIR="$work/bin3" \
   ORRERY_TARGET=riscv64-unknown-linux-musl sh "$root/landing/install.sh" 2>"$work/log"; then
   fail "missing target accepted"
 fi

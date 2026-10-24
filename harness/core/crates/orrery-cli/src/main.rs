@@ -30,8 +30,8 @@ mod args;
 mod ask;
 mod cmd;
 mod control;
-mod defaults;
 mod exit;
+mod ext_view;
 mod flows;
 mod logging;
 mod render;
@@ -58,7 +58,7 @@ fn main() {
                     "version": env!("CARGO_PKG_VERSION"),
                     "os": std::env::consts::OS,
                     "arch": std::env::consts::ARCH,
-                    "providers": orrery_harness::features::compiled_providers(),
+                    "providers": cmd::declared_providers(),
                 })
             );
             return;

@@ -102,8 +102,8 @@ pub fn skip_for(
             why,
         });
     }
-    let receipt = orrery_registry::SupplyChainRecord::beside(root);
-    if let Some(why) = orrery_registry::load_refusal(managed, receipt.as_ref()) {
+    let ours = orrery_config::layer::trusted_at(root, manifest.name.as_str());
+    if let Some(why) = orrery_registry::load_refusal_at(managed, root, ours) {
         return Some(Skip {
             reason: SkipReason::PolicyDenied,
             why,

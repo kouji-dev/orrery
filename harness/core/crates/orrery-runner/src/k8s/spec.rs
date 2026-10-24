@@ -38,9 +38,12 @@ pub const ANNOTATION_ENV_REV: &str = "orrery.env-rev";
 /// The session's container in its pod.
 pub const SESSION_CONTAINER: &str = "session";
 /// What the init step runs (`node.k8s.orrery_image` has `sh`, `cp` and
-/// `mkdir`): `orrery` copied in, the volume's `work` and `state` made.
-pub const INIT_SCRIPT: &str =
-    "cp /usr/local/bin/orrery /opt/orrery/orrery && mkdir -p /vol/work /vol/state";
+/// `mkdir`): `orrery` and our extensions (the image keeps them in its user's
+/// `~/.orrery/extensions`, decision 0069) copied in, the volume's `work` and
+/// `state` made.
+pub const INIT_SCRIPT: &str = "cp /usr/local/bin/orrery /opt/orrery/orrery \
+    && cp -R /home/orrery/.orrery/extensions /opt/orrery/extensions \
+    && mkdir -p /vol/work /vol/state";
 /// Where the env Secret is mounted, one file per variable.
 pub const ENV_DIR: &str = "/run/orrery/env";
 /// The Secret key holding its revision.

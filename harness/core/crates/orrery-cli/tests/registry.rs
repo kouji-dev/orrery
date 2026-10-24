@@ -18,6 +18,7 @@ use std::path::Path;
 /// The binary, with a **sandboxed home** and a working directory.
 fn orrery(home: &Path, work: &Path, argv: &[&str]) -> std::process::Output {
     std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(argv)
         .current_dir(work)
         .env("COLUMNS", "100")

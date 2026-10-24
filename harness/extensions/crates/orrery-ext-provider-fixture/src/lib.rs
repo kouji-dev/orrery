@@ -41,6 +41,19 @@ pub mod bundle;
 /// `fixture`, so a context meter has something real to measure against.
 pub const WINDOW: u64 = 200_000;
 
+/// What every recording declares.
+///
+/// Generous on purpose: a fixture exists to exercise the code under test, not
+/// to be the thing that rejects it. Tests that want a narrow provider
+/// construct one with `with_capabilities`.
+pub const CAPABILITIES: Capabilities = Capabilities {
+    tools: true,
+    images: true,
+    cache: true,
+    max_context: WINDOW,
+    max_output: 64_000,
+};
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -183,6 +196,16 @@ impl FixtureProvider {
             path: path.to_owned(),
             source,
         })?;
+        Self::parse(path, &text)
+    }
+
+    /// Parse a `.jsonl` stream already read from `path`.
+    ///
+    /// # Errors
+    ///
+    /// [`FixtureError::BadLine`] when a line is neither an event nor an error
+    /// line.
+    pub fn parse(path: &Path, text: &str) -> Result<Self, FixtureError> {
         let mut steps = Vec::new();
         for (i, raw) in text.lines().enumerate() {
             let line = raw.trim();
@@ -207,16 +230,7 @@ impl FixtureProvider {
         Ok(Self {
             path: path.to_owned(),
             steps: steps.into(),
-            // Generous on purpose: a fixture exists to exercise the code under
-            // test, not to be the thing that rejects it. Tests that want a
-            // narrow provider construct one with `with_capabilities`.
-            capabilities: Capabilities {
-                tools: true,
-                images: true,
-                cache: true,
-                max_context: WINDOW,
-                max_output: 64_000,
-            },
+            capabilities: CAPABILITIES,
         })
     }
 

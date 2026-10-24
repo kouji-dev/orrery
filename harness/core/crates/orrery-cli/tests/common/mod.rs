@@ -73,10 +73,36 @@ pub fn sandbox_home() -> &'static Path {
     .path()
 }
 
+/// The shipped `extensions/` folder beside the binary under test, staged once.
+///
+/// Plan 39 P5: builtin, git, lsp, theme, views-default, agents-default and
+/// subagents are not compiled into `orrery`; they load as processes from here.
+/// When the folder is missing, or older than the binary, `cargo xtask
+/// dev-extensions --shipped` stages it. A file lock keeps parallel test
+/// binaries from staging over each other.
+#[must_use]
+pub fn shipped() -> &'static Path {
+    static SHIPPED: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    SHIPPED.get_or_init(|| {
+        let bin = Path::new(env!("CARGO_BIN_EXE_orrery"));
+        let profile_dir = bin.parent().expect("the binary has a directory");
+        let dir = profile_dir.join("extensions");
+        // Staged before the tests, never from inside them: `cargo test` holds
+        // the build lock, so a cargo call from here would wait on itself.
+        assert!(
+            dir.join("builtin").join("orrery.toml").is_file(),
+            "the shipped extensions are not staged at {}: run `cargo xtask dev-extensions --shipped` in the repo root first",
+            dir.display()
+        );
+        dir
+    })
+}
+
 /// Point a command's home, user profile and `%ProgramData%` inside the sandbox.
 fn sandboxed(cmd: &mut Command) -> &mut Command {
     let home = sandbox_home();
-    cmd.env("COLUMNS", "100")
+    cmd.env("ORRERY_SHIPPED_DIR", shipped())
+        .env("COLUMNS", "100")
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("ProgramData", home.join("ProgramData"))
@@ -151,8 +177,13 @@ pub fn event_types(stdout: &[u8]) -> Vec<String> {
 /// reads what it wrote and never the developer's own `~/.orrery`.
 #[must_use]
 pub fn orrery_in(home: &Path, args: &[String]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_orrery"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_orrery"));
+    for var in PROVIDER_KEYS {
+        command.env_remove(var);
+    }
+    command
         .args(args)
+        .env("ORRERY_SHIPPED_DIR", shipped())
         .env("COLUMNS", "100")
         .env("HOME", home)
         .env("USERPROFILE", home)
@@ -177,3 +208,12 @@ pub fn home_with(config: &str) -> tempfile::TempDir {
 pub fn quiet(dir: &Path) -> Vec<String> {
     vec!["--workspace".to_owned(), dir.display().to_string()]
 }
+
+/// The provider key variables a developer's shell may hold: a test of
+/// "no key" removes them, or it reads the machine instead of the sandbox.
+pub const PROVIDER_KEYS: [&str; 4] = [
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENAI_API_KEY",
+    "ANTHROPIC_API_KEY",
+];

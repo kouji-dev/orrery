@@ -19,6 +19,7 @@ fn a_session_opens_with_nothing_set_up() {
     let dir = workspace();
     let home = home_with("");
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(quiet(dir.path()))
         .arg("--json")
         .env("HOME", home.path())
@@ -57,7 +58,7 @@ fn a_session_opens_with_nothing_set_up() {
     assert_eq!(run.status.code(), Some(2));
 }
 
-#[cfg(feature = "openai-compat")]
+
 mod live {
     use super::*;
     use std::io::{BufRead, BufReader, Read};
@@ -159,6 +160,7 @@ mod live {
         let dir = workspace();
         let home = home_with("");
         let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+            .env("ORRERY_SHIPPED_DIR", common::shipped())
             .args(quiet(dir.path()))
             .arg("--json")
             .env("HOME", home.path())
@@ -312,6 +314,7 @@ mod live {
             "[providers]\ndefault = \"vllm\"\n\n[providers.vllm]\nmodel = \"small\"\nbaseUrl = \"{base_url}\"\n"
         ));
         let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+            .env("ORRERY_SHIPPED_DIR", common::shipped())
             .args(quiet(dir.path()))
             .arg("--json")
             .env("HOME", home.path())

@@ -9,7 +9,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use orrery_ext_api::BrokerFacade;
-use orrery_ext_api::def::{GraderCtx, ProviderCtx, ProviderDef, ProviderSettings, StoreCtx};
+use orrery_ext_api::def::{ProviderCtx, ProviderDef, ProviderSettings, StoreCtx, StoreDef};
+#[cfg(feature = "in-process-extensions")]
 use orrery_host::NativeRegistry;
 use orrery_provider::Provider;
 use orrery_session::SessionStore;
@@ -61,14 +62,10 @@ pub fn compiled_in() -> Vec<&'static str> {
     out.push("views-default");
     #[cfg(feature = "agents-default")]
     out.push("agents-default");
-    #[cfg(feature = "memory-file")]
-    out.push("memory-file");
     #[cfg(feature = "rpc-extensions")]
     out.push("host-rpc");
     #[cfg(feature = "wasm-extensions")]
     out.push("host-wasm");
-    #[cfg(feature = "client-ratatui")]
-    out.push("client-ratatui");
     // Phase 4's three ported examples. Off by default; on, they are ordinary
     // native bundles and `orrery ext list` lists them beside the others.
     #[cfg(feature = "example-extensions")]
@@ -84,7 +81,8 @@ pub fn compiled_in() -> Vec<&'static str> {
 pub const WORKFLOWS: &str = "workflows";
 
 /// The workflow engine compiled into this build, found by id: what `orrery
-/// workflow check` uses without starting a session.
+/// workflow check` uses without starting a session. Test seam only.
+#[cfg(feature = "in-process-extensions")]
 #[must_use]
 pub fn workflow_engine() -> Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>> {
     let mut native = orrery_host::NativeRegistry::new();
@@ -92,13 +90,60 @@ pub fn workflow_engine() -> Option<Arc<dyn orrery_ext_api::workflow::WorkflowEng
     native.workflow_engine(WORKFLOWS)
 }
 
+/// The workflow engine `orrery workflow check` uses, which opens no session:
+/// the linked one, else the one the `workflows` extension among `sources`
+/// serves from its process (plan 39 P8), loaded with an empty grant — a
+/// check reads one file and reaches nothing. Await it on a multi-thread
+/// runtime: the process engine's `check` blocks in place on it.
+pub async fn workflow_engine_in(
+    sources: &[crate::ExtensionSource],
+) -> Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>> {
+    #[cfg(feature = "in-process-extensions")]
+    if let Some(engine) = workflow_engine() {
+        return Some(engine);
+    }
+    let source = sources.iter().find_map(|s| {
+        let text = std::fs::read_to_string(&s.manifest_path).ok()?;
+        let manifest = orrery_ext_api::ExtensionManifest::from_toml_str(
+            &text,
+            s.manifest_path.display().to_string(),
+        )
+        .ok()?;
+        (manifest.name.as_str() == WORKFLOWS).then_some((s, manifest))
+    });
+    let (source, manifest) = source?;
+    // Refused for a run is refused for a check: the same gate.
+    if crate::plan::skip_for(&manifest, &source.root, crate::plan::managed_registry().as_ref()).is_some() {
+        return None;
+    }
+    let ext = manifest.name.clone();
+    let host = host_for(
+        &manifest.runtime,
+        &ext,
+        &source.root,
+        Arc::new(orrery_ext_api::DeniesEverything),
+        None,
+    )?;
+    match host.load(Arc::new(manifest), orrery_proto::Grant::default()).await {
+        orrery_proto::LoadOutcome::Ok { .. } | orrery_proto::LoadOutcome::Degraded { .. } => {
+            host.workflow_engine(&ext)
+        }
+        _ => None,
+    }
+}
+
 /// Add every compiled-in native extension to a registry.
 ///
-/// A build without `--features builtin-tools` simply has fewer entries, and
-/// nothing else in the system knows the difference — which is translation #14:
-/// `native` is a runtime, not a back door.
+/// Test seam — the shipped binary links none, decision 0066 §1: compiled only
+/// under `in-process-extensions`, which `orrery-harness`'s own tests turn on.
+#[cfg(feature = "in-process-extensions")]
 #[allow(unused_variables)]
 pub fn register_native(registry: &mut NativeRegistry) {
+    // Plan 39 P5 (decision 0066): builtin, views-default, agents-default, git,
+    // lsp, theme and subagents are off by default. `orrery` loads them as
+    // processes from the shipped `extensions/` folder; these arms are for
+    // this crate's own tests, until P9 deletes them. git is still linked as a
+    // library for `workspace.rs` (decision 0051), never registered from here.
     #[cfg(feature = "builtin-tools")]
     registry.register(Arc::new(orrery_ext_tools_builtin::BuiltinTools::new()));
     // The floor, section 6.7 and section 4.6. Registered here, through the same
@@ -162,8 +207,6 @@ pub fn register_native(registry: &mut NativeRegistry) {
     registry.register(Arc::new(orrery_ext_session_sqlite::SqliteSessions));
     #[cfg(feature = "graders")]
     registry.register(Arc::new(orrery_ext_graders::bundle::Graders));
-    #[cfg(feature = "rpc-extensions")]
-    registry.register(Arc::new(orrery_ext_runtime_node::NodeBundle));
     // Phase 4: three ported extensions that describe surfaces and draw none of
     // them. They go through the same door as everything else above - manifest
     // parse, policy check, ledger entry, deny rule - because the criterion is
@@ -190,45 +233,6 @@ pub fn register_clients(catalog: &mut orrery_client_host::ClientCatalog) {
     catalog.register(orrery_client_json::host::def());
 }
 
-/// A package `orrery` ships and installs by default.
-#[derive(Clone, Copy, Debug)]
-pub struct DefaultPackage {
-    /// The extension name, and the directory it installs into.
-    pub name: &'static str,
-    /// Its `orrery.toml`.
-    pub manifest: &'static str,
-}
-
-/// The packages installed on the first run and by `orrery install <name>`:
-/// the default terminal client, whose manifest is its own crate's.
-///
-/// A build without `client-ratatui` ships none, and the message for a missing
-/// client says so rather than pointing at a package this binary cannot draw.
-#[must_use]
-#[allow(clippy::vec_init_then_push)]
-pub fn default_packages() -> Vec<DefaultPackage> {
-    #[allow(unused_mut)]
-    let mut out = Vec::new();
-    #[cfg(feature = "client-ratatui")]
-    out.push(DefaultPackage {
-        name: "ratatui",
-        manifest: orrery_client_ratatui::host::MANIFEST,
-    });
-    out
-}
-
-/// The renderer a `native` package's client `entry` names, when this build
-/// links one (decision 0038 §5: a `native` client is linked, not spawned).
-#[must_use]
-#[allow(unused_variables)]
-pub fn native_client(entry: &str) -> Option<Arc<dyn orrery_client_host::RendererFactory>> {
-    #[cfg(feature = "client-ratatui")]
-    if entry == orrery_client_ratatui::host::ENTRY {
-        return Some(orrery_client_ratatui::host::factory());
-    }
-    None
-}
-
 /// Every compiled-in extension, parsed once.
 ///
 /// # Why this is a static and not a fresh registry per call
@@ -240,6 +244,9 @@ pub fn native_client(entry: &str) -> Option<Arc<dyn orrery_client_host::Renderer
 /// command a person runs in a prompt: doing that work three times per
 /// invocation would be a visible regression for no gain, since the set cannot
 /// change while the process runs.
+///
+/// Test seam — the shipped binary links none, decision 0066 §1.
+#[cfg(feature = "in-process-extensions")]
 #[must_use]
 pub fn registry() -> &'static NativeRegistry {
     static REGISTRY: std::sync::OnceLock<NativeRegistry> = std::sync::OnceLock::new();
@@ -257,15 +264,99 @@ pub fn registry() -> &'static NativeRegistry {
 /// build, so the help cannot drift from what the binary can do. It drifted
 /// twice before this existed: the `--provider` table and the `[provider]` match
 /// were two copies, and the help text never learned `gemini`.
+///
+/// In the shipped build (decision 0066 §1) the providers are processes: the
+/// ones the installed and shipped extensions serve, as the last session built
+/// in this process or [`load_served`] read them. A linked one (the test seam)
+/// wins over a served one with the same id.
 #[must_use]
 pub fn providers() -> Vec<ProviderDef> {
-    registry().providers()
+    #[cfg(feature = "in-process-extensions")]
+    let mut out = registry().providers();
+    #[cfg(not(feature = "in-process-extensions"))]
+    let mut out: Vec<ProviderDef> = Vec::new();
+    for def in SERVED.read().iter() {
+        if !out.iter().any(|d| d.id == def.id) {
+            out.push(def.clone());
+        }
+    }
+    out.sort_by(|a, b| a.id.cmp(&b.id));
+    out
+}
+
+/// The providers installed and shipped extensions serve from their own
+/// processes (plan 39 P7, P9), for [`providers`].
+static SERVED: parking_lot::RwLock<Vec<ProviderDef>> = parking_lot::RwLock::new(Vec::new());
+
+/// What [`providers`] lists from here on, beside the linked ones.
+pub(crate) fn serve_providers(defs: Vec<ProviderDef>) {
+    *SERVED.write() = defs;
+}
+
+/// Read the providers the installed and shipped extensions serve, once per
+/// process, for a command that lists or builds one before (or without) a
+/// session: `orrery models`, `orrery providers`, `--provider`. Lazy: from the
+/// offers cache, each started once only when it misses (decision 0066 §8).
+///
+/// Callable from inside a runtime: the load runs on its own thread, on a
+/// runtime kept for the life of the process, which is where the supervisors
+/// of the providers it read live.
+pub fn load_served(config: &crate::ResolvedConfig) {
+    static LOADED: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    static RUNTIME: std::sync::OnceLock<Option<tokio::runtime::Runtime>> =
+        std::sync::OnceLock::new();
+    LOADED.get_or_init(|| {
+        if !SERVED.read().is_empty() {
+            return;
+        }
+        let Some(runtime) = RUNTIME
+            .get_or_init(|| {
+                tokio::runtime::Builder::new_multi_thread()
+                    .enable_all()
+                    .build()
+                    .ok()
+            })
+            .as_ref()
+        else {
+            return;
+        };
+        let defs = std::thread::scope(|s| {
+            s.spawn(|| runtime.block_on(crate::build::load_providers(config)))
+                .join()
+        });
+        match defs {
+            Ok(Ok(defs)) => serve_providers(defs),
+            Ok(Err(e)) => tracing::warn!(
+                target: "orrery.harness.features",
+                error = %e,
+                "the installed providers could not be read"
+            ),
+            Err(_) => {}
+        }
+    });
+}
+
+/// The provider ids the installed and shipped extensions declare, read from
+/// their manifests alone: nothing is started (`--version`).
+#[must_use]
+pub fn declared_providers(sources: &[crate::ExtensionSource]) -> Vec<String> {
+    let mut ids: Vec<String> = sources
+        .iter()
+        .filter_map(|s| {
+            let text = std::fs::read_to_string(&s.manifest_path).ok()?;
+            orrery_ext_api::ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string()).ok()
+        })
+        .flat_map(|m| m.provides.providers)
+        .collect();
+    ids.sort();
+    ids.dedup();
+    ids
 }
 
 /// One provider, by the id configuration names.
 #[must_use]
 pub fn provider(id: &str) -> Option<ProviderDef> {
-    registry().provider(id)
+    providers().into_iter().find(|p| p.id == id)
 }
 
 /// What the chosen provider's models cost, from the sheet its extension
@@ -280,14 +371,23 @@ pub fn provider_prices(choice: &crate::ProviderChoice) -> orrery_kernel::PriceTa
         crate::ProviderChoice::Fixture { .. } => "fixture".to_owned(),
         crate::ProviderChoice::Custom(_) => return orrery_kernel::PriceTable::empty(),
     };
-    let Some(def) = registry().provider(&kind) else {
-        return orrery_kernel::PriceTable::empty();
-    };
+    provider(&kind).map_or_else(orrery_kernel::PriceTable::empty, |def| prices_of(&def))
+}
+
+/// What one provider's models cost, from the sheet it declared.
+#[must_use]
+pub(crate) fn prices_of(def: &ProviderDef) -> orrery_kernel::PriceTable {
     def.prices
         .models
         .iter()
         .fold(orrery_kernel::PriceTable::empty(), |t, p| {
-            t.with_cached(p.model.clone(), p.input, p.output, p.cached)
+            t.with_price(orrery_kernel::Price {
+                pattern: p.model.clone(),
+                input: p.input,
+                output: p.output,
+                cached: p.cached,
+                long: p.long.as_ref().map(|l| (l.over, l.input, l.output, l.cached)),
+            })
         })
 }
 
@@ -303,10 +403,7 @@ pub fn provider_windows(choice: &crate::ProviderChoice) -> orrery_ext_api::def::
         crate::ProviderChoice::Fixture { .. } => "fixture".to_owned(),
         crate::ProviderChoice::Custom(_) => return orrery_ext_api::def::WindowSheet::default(),
     };
-    registry()
-        .provider(&kind)
-        .map(|def| def.windows)
-        .unwrap_or_default()
+    provider(&kind).map(|def| def.windows).unwrap_or_default()
 }
 
 /// What is registered, as a comma-separated list for a message.
@@ -333,8 +430,7 @@ pub fn named_provider(
     state_dir: &Path,
 ) -> Result<Arc<dyn Provider>, BuildError> {
     let instance = crate::instance::Instance::split(id, settings);
-    let def = registry()
-        .provider(&instance.kind)
+    let def = provider(&instance.kind)
         .ok_or_else(|| BuildError::NoProvider {
             which: instance.kind.clone(),
             known: provider_ids(),
@@ -371,38 +467,10 @@ pub fn named_auth(
         known: signs_in().join(", "),
     };
     let instance = crate::instance::Instance::split(id, settings);
-    let def = registry().provider(&instance.kind).ok_or_else(missing)?;
+    let def = provider(&instance.kind).ok_or_else(missing)?;
     let build = def.auth.clone().ok_or_else(missing)?;
     let ctx = ProviderCtx::new(instance.store(&def, state_dir));
     Ok(build(&instance.settings, &ctx))
-}
-
-/// The provider features this build was compiled with.
-///
-/// # Why the facade answers this and not `orrery-cli`
-///
-/// `--version` wants to say what a binary can reach, because the providers are
-/// off by default and two binaries that look identical differ in it. The
-/// obvious place to ask was `cfg!(feature = "anthropic")` in the CLI - and that
-/// is the CLI naming a vendor, which is the thing the rule forbids and which
-/// `no_vendor_names` duly caught.
-///
-/// Here it is not a violation for the reason the allowlist already records:
-/// this crate is the composition root, it names the crate it links behind the
-/// cargo feature that selects it, and somebody has to. Answering the question
-/// here costs nothing - `cfg!` is compile time - and keeps the vocabulary in
-/// the one crate entitled to it.
-#[must_use]
-pub fn compiled_providers() -> Vec<&'static str> {
-    [
-        cfg!(feature = "anthropic").then_some("anthropic"),
-        cfg!(feature = "openai").then_some("openai"),
-        cfg!(feature = "openai-compat").then_some("openai-compat"),
-        cfg!(feature = "example-extensions").then_some("example-extensions"),
-    ]
-    .into_iter()
-    .flatten()
-    .collect()
 }
 
 /// Every registered provider that has a login, by id.
@@ -466,8 +534,8 @@ pub fn grant_store_for(
 
 /// A host for one extension's declared runtime.
 ///
-/// `native` is not here on purpose: a compiled-in bundle is registered at build
-/// time by [`register_native`], and something discovered on disk claiming
+/// `native` is not here on purpose: nothing in the shipped build is compiled in
+/// (decision 0066 §1), and something discovered on disk claiming
 /// `runtime = "native"` has no code this process could run. It comes back
 /// `None`, which the caller reports as a skipped extension rather than loading
 /// something else instead.
@@ -491,7 +559,13 @@ pub fn host_for(
         #[cfg(feature = "rpc-extensions")]
         other => {
             let def = runtime_def(other)?;
-            let host = orrery_host_rpc::RpcHost::with(def);
+            // `~/.orrery/data/<id>/`: where an extension keeps its own files
+            // (decision 0066 §6). No home directory means no data folder.
+            let host = orrery_host_rpc::RpcHost::with(def).with_ours(orrery_config::layer::trusted_at);
+            let host = match orrery_config::layer::user_dir() {
+                Some(home) => host.with_data_root(home.join("data")),
+                None => host,
+            };
             host.install(ext, root);
             host.set_broker(broker);
             if let Some(offers) = offers {
@@ -506,20 +580,14 @@ pub fn host_for(
 
 /// The runtimes this build can start, by the name a manifest writes.
 ///
-/// Registered ones first, then the two this process can start with no
-/// extension behind them. There is no `match` here any more: `node` comes from
-/// `orrery-ext-runtime-node`, which is also what vendors the SDK beside an
-/// installed extension, and `runtime = "deno"` resolves the moment somebody
-/// registers one. A runtime nobody registered answers `None`, and the caller
-/// reports a skip naming what *is* registered.
+/// Core's launchers (decision 0066 §3): `node` (which vendors the SDK beside an
+/// installed extension), `python` and `process`. A runtime nobody registered
+/// answers `None`, and the caller reports a skip naming what *is* registered.
 #[cfg(feature = "rpc-extensions")]
 #[must_use]
 pub fn runtime_def(
     runtime: &orrery_ext_api::RuntimeKind,
 ) -> Option<Arc<orrery_ext_api::runtime::RuntimeDef>> {
-    if let Some(def) = registry().runtime(runtime) {
-        return Some(Arc::new(def));
-    }
     orrery_host_rpc::first_party::defs()
         .into_iter()
         .find(|def| &def.id == runtime)
@@ -537,7 +605,10 @@ pub fn named_store(
     settings: &ProviderSettings,
     state_dir: &Path,
 ) -> Result<Arc<dyn SessionStore>, BuildError> {
-    let def = registry().store(id).ok_or(BuildError::NoStore)?;
+    let def = stores()
+        .into_iter()
+        .find(|s| s.id == id)
+        .ok_or(BuildError::NoStore)?;
     (def.build)(&StoreCtx::new(state_dir), settings).map_err(BuildError::Store)
 }
 
@@ -561,12 +632,23 @@ pub fn open_store(state_dir: &Path) -> Result<Arc<dyn SessionStore>, BuildError>
 /// [`named_store`] turns into `NoStore`.
 #[must_use]
 pub fn default_store_id() -> String {
-    registry()
-        .stores()
+    stores()
         .into_iter()
         .next()
         .map(|def| def.id)
         .unwrap_or_default()
+}
+
+/// The session stores this build links: the session store alone (decision
+/// 0066 §10), opened before any extension host and never through one.
+fn stores() -> Vec<StoreDef> {
+    #[allow(unused_mut)]
+    let mut out = Vec::new();
+    #[cfg(feature = "sqlite")]
+    out.extend(orrery_ext_api::NativeExtension::stores(
+        &orrery_ext_session_sqlite::SqliteSessions,
+    ));
+    out
 }
 
 /// Load a fixture provider: one `.jsonl` per pass, the last one repeating.
@@ -614,12 +696,46 @@ pub fn graders(
     store: Option<Arc<dyn SessionStore>>,
     judge: Option<(Arc<dyn Provider>, String)>,
 ) -> Vec<Arc<dyn orrery_grader::Grader>> {
-    let ctx = GraderCtx::new(broker).with_store(store).with_judge(judge);
-    registry()
-        .graders()
+    #[cfg(feature = "in-process-extensions")]
+    {
+        let ctx = orrery_ext_api::def::GraderCtx::new(broker).with_store(store).with_judge(judge);
+        registry()
+            .graders()
+            .into_iter()
+            .filter_map(|def| (def.build)(&ctx))
+            .collect()
+    }
+    #[cfg(not(feature = "in-process-extensions"))]
+    {
+        let _ = (broker, store, judge);
+        Vec::new()
+    }
+}
+
+/// The manifests of what this build links: the session store alone (decision
+/// 0066 §10), and under the test seam every registered bundle.
+#[must_use]
+pub fn linked_manifests() -> Vec<orrery_ext_api::ExtensionManifest> {
+    #[cfg(feature = "in-process-extensions")]
+    return registry()
+        .manifests()
         .into_iter()
-        .filter_map(|def| (def.build)(&ctx))
-        .collect()
+        .map(|m| (*m).clone())
+        .collect();
+    #[cfg(not(feature = "in-process-extensions"))]
+    {
+        #[allow(unused_mut)]
+        let mut out = Vec::new();
+        #[cfg(feature = "sqlite")]
+        out.extend(
+            orrery_ext_api::ExtensionManifest::from_toml_str(
+                orrery_ext_session_sqlite::MANIFEST,
+                "harness/extensions/crates/orrery-ext-session-sqlite/orrery.toml",
+            )
+            .ok(),
+        );
+        out
+    }
 }
 
 /// The local session store the default build links, and its Cloud outbox

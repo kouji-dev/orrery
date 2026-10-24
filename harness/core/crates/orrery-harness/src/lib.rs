@@ -42,9 +42,11 @@ pub mod instance;
 pub mod mcp;
 pub mod memory;
 pub mod models;
+pub mod net;
 pub mod plan;
 pub mod resume;
 pub mod skills;
+pub mod status;
 pub mod steps;
 pub mod surfaces;
 pub mod tasks;
@@ -78,14 +80,38 @@ pub use plan::{Skip, skip_for};
 pub use steps::KernelSteps;
 pub use surfaces::{KernelSurfaces, NoPatches, SurfacePatches};
 
-/// A model's window: what its provider reports at runtime, else what the
-/// catalog lists, held to the context the kernel budgets (`max_context`).
-/// Neither known is `None`: no meter, never a guess.
-fn window_of(reported: Option<u64>, listed: Option<u64>, max_context: u64) -> Option<u64> {
-    reported
-        .or(listed)
-        .map(|w| w.min(max_context))
-        .filter(|w| *w > 0)
+/// A provider's catalog of windows: its served def's, else the linked one's.
+fn windows_of(
+    choice: &ProviderChoice,
+    served: &[orrery_ext_api::def::ProviderDef],
+) -> orrery_ext_api::def::WindowSheet {
+    build::served_def(choice, served)
+        .map_or_else(|| features::provider_windows(choice), |def| def.windows.clone())
+}
+
+/// A model's window, first found wins (decision 0070): `[windows."<model>"]`
+/// in configuration, the window the provider says it runs the model at
+/// (Ollama's `contextLength`), what the provider's latest listing reported,
+/// what its extension's sheet declares. A model with a small and a large
+/// version is counted at the one requests get: a provider's run window comes
+/// before a listing's maximum. `None` when nothing names the model: the
+/// caller falls back to `max_context`. The one resolver the kernel's budget
+/// and the footer's meter share.
+fn window_of(
+    model: &str,
+    config: &orrery_ext_api::def::WindowSheet,
+    reported: Option<u64>,
+    declared: &orrery_ext_api::def::WindowSheet,
+) -> Option<u64> {
+    [
+        config.window(model),
+        reported,
+        models::listed_window(model),
+        declared.window(model),
+    ]
+    .into_iter()
+    .flatten()
+    .find(|w| *w > 0)
 }
 
 /// A tool's command, as a person types it (decision 0020).
@@ -107,6 +133,8 @@ pub struct Harness {
     kernel: Arc<Kernel>,
     /// What the tool registry is built from, for [`Harness::reload_tools`].
     tools: Arc<tokio::sync::Mutex<build::Tools>>,
+    /// What `extensions/status` reads (decision 0066 §9).
+    extensions: status::Source,
     router: orrery_router::Router,
     surfaces: surfaces::KernelSurfaces,
     store: Arc<dyn SessionStore>,
@@ -134,14 +162,24 @@ pub struct Harness {
     resumed: bool,
     /// The workflow engine an extension contributed, by id (decision 0009).
     workflows: Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>>,
+    /// The graders installed extensions serve from their processes (plan 39 P8).
+    graders: Vec<orrery_ext_api::def::GraderDef>,
+    /// The providers installed extensions serve from their processes (plan 39
+    /// P7, P9): the shipped build links none.
+    served: Vec<orrery_ext_api::def::ProviderDef>,
+    /// Where a served provider's stored credentials are read.
+    state_dir: std::path::PathBuf,
     /// `[prices]` from configuration, laid over whichever provider is in use
     /// (decision 0019).
     config_prices: orrery_kernel::PriceTable,
+    /// `[windows]` from configuration, over every other source of a model's
+    /// window (decision 0070).
+    config_windows: Arc<orrery_ext_api::def::WindowSheet>,
     /// The provider the kernel talks to, asked first for a model's window.
     provider: Arc<dyn orrery_provider::Provider>,
-    /// How many tokens the provider in use says its models hold: the
-    /// catalog a footer's context meter is measured against.
-    windows: parking_lot::RwLock<orrery_ext_api::def::WindowSheet>,
+    /// How many tokens the provider in use's extension says its models hold:
+    /// shared with the kernel's [`window_of`] resolver.
+    windows: Arc<parking_lot::RwLock<orrery_ext_api::def::WindowSheet>>,
     /// Who holds the session's writer lease, and where it can be reached
     /// (platform plan 01 gap 7). Kept so a fresh conversation, or an
     /// endpoint learned after the build, is claimed the same way.
@@ -172,10 +210,18 @@ impl Harness {
             .map_err(BuildError::Runtime)?;
         let assembled = runtime.block_on(build::assemble(&config))?;
         let config_prices = config.kernel.prices.clone();
-        Ok(Self {
+        let config_windows = Arc::new(config.kernel.windows.iter().fold(
+            orrery_ext_api::def::WindowSheet::from("configuration", ""),
+            |sheet, (model, tokens)| sheet.with(model.clone(), *tokens),
+        ));
+        let served = assembled.tools.served();
+        let harness = Self {
             config_prices,
+            config_windows,
             provider: assembled.provider,
-            windows: parking_lot::RwLock::new(features::provider_windows(&config.provider)),
+            windows: Arc::new(parking_lot::RwLock::new(windows_of(&config.provider, &served))),
+            served,
+            state_dir: config.state_dir.clone(),
             holder: parking_lot::Mutex::new(orrery_session::Holder {
                 pid: std::process::id(),
                 kind: config.holder.clone(),
@@ -183,6 +229,7 @@ impl Harness {
             }),
             runtime,
             kernel: assembled.kernel,
+            extensions: assembled.tools.status_source(),
             tools: Arc::new(tokio::sync::Mutex::new(assembled.tools)),
             router: assembled.router,
             surfaces: assembled.surfaces,
@@ -206,36 +253,103 @@ impl Harness {
             resumed: assembled.plan.is_some(),
             resume: parking_lot::Mutex::new(assembled.plan),
             workflows: assembled.workflows,
-        })
+            graders: assembled.graders,
+        };
+        harness.refresh_on_registration();
+        harness.budget_by_window();
+        Ok(harness)
+    }
+
+    /// The kernel budgets each pass against [`window_of`] for the model in
+    /// use (decision 0070), and the provider is listed once in the
+    /// background so its live windows are known before the first turn.
+    /// Best-effort: no key, no network or an error leaves them unknown.
+    fn budget_by_window(&self) {
+        let (config, declared) = (self.config_windows.clone(), self.windows.clone());
+        let provider = self.provider.clone();
+        self.kernel.set_windows(Arc::new(move |model: &str| {
+            window_of(model, &config, provider.context_window(model), &declared.read())
+        }));
+        let provider = self.provider.clone();
+        self.runtime.spawn(async move {
+            if let Ok(Ok(Some(listed))) =
+                tokio::time::timeout(models::DEFAULT_TIMEOUT, provider.models()).await
+            {
+                models::remember(&listed);
+            }
+        });
+    }
+
+    /// From now on, a tool an extension registers or disposes after it loaded
+    /// (decision 0010 §2; a process extension's `ext/register`, plan 39 P8)
+    /// reaches the next call: the registry is built again, MCP connections
+    /// kept. Several at once make one rebuild.
+    fn refresh_on_registration(&self) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let (tools, kernel) = (Arc::downgrade(&self.tools), Arc::downgrade(&self.kernel));
+        let (handle, pending) = (self.runtime.handle().clone(), Arc::new(AtomicBool::new(false)));
+        self.offers.listen(Arc::new(move |event| {
+            let orrery_ext_api::offer::OfferEvent::Registered { kind, .. } = event else {
+                return;
+            };
+            if kind != "tool" || pending.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            let (tools, kernel, pending) = (tools.clone(), kernel.clone(), pending.clone());
+            handle.spawn(async move {
+                let (Some(tools), Some(kernel)) = (tools.upgrade(), kernel.upgrade()) else {
+                    return;
+                };
+                let tools = tools.lock().await;
+                // Cleared under the lock: a change after this point rebuilds again.
+                pending.store(false, Ordering::SeqCst);
+                kernel.set_registry(Arc::new(tools.refresh().await));
+            });
+        }));
     }
 
     /// Price turns as this provider's sheet says, with configuration over
     /// it: what switching provider does (decision 0019).
     pub fn use_prices_of(&self, choice: &ProviderChoice) {
-        self.kernel
-            .set_prices(features::provider_prices(choice).overlaid(&self.config_prices));
+        let prices = match build::served_def(choice, &self.served) {
+            Some(def) => features::prices_of(def),
+            None => features::provider_prices(choice),
+        };
+        self.kernel.set_prices(prices.overlaid(&self.config_prices));
+    }
+
+    /// The provider a choice names when an extension this harness loaded
+    /// serves it from its own process (plan 39 P7, P9). `None`: none does, and
+    /// the caller falls back to [`provider_for`].
+    #[must_use]
+    pub fn served_provider(
+        &self,
+        choice: &ProviderChoice,
+    ) -> Option<Result<Arc<dyn orrery_provider::Provider>, BuildError>> {
+        build::process_provider(choice, &self.served, &self.state_dir)
     }
 
     /// Measure context against this provider's catalog: what switching
     /// provider does to the footer's meter.
     pub fn use_windows_of(&self, choice: &ProviderChoice) {
-        *self.windows.write() = features::provider_windows(choice);
+        *self.windows.write() = windows_of(choice, &self.served);
     }
 
-    /// How many tokens the model in use holds, when that is known: what the
-    /// provider reports at runtime, else what its extension's catalog lists
-    /// for the model — never more than the kernel budgets a context to
-    /// ([`Capabilities::max_context`](orrery_provider::Capabilities)), since
-    /// that is where the harness elides or compacts. `None` for a model
-    /// nothing lists: unknown, never guessed.
+    /// How many tokens the model in use holds: the window the kernel budgets
+    /// against (decision 0070), [`window_of`] else the provider's
+    /// [`max_context`](orrery_provider::Capabilities::max_context). `None`
+    /// only when that is zero.
     #[must_use]
     pub fn context_window(&self) -> Option<u64> {
         let model = self.kernel.model();
         window_of(
+            &model,
+            &self.config_windows,
             self.provider.context_window(&model),
-            self.windows.read().window(&model),
-            self.provider.capabilities().max_context,
+            &self.windows.read(),
         )
+        .or(Some(self.provider.capabilities().max_context))
+        .filter(|w| *w > 0)
     }
 
     /// Whether the model in use is priced, and if not, the key that would
@@ -276,6 +390,13 @@ impl Harness {
     #[must_use]
     pub fn store(&self) -> &Arc<dyn SessionStore> {
         &self.store
+    }
+
+    /// Every extension this session knows, as `extensions/status` shows it
+    /// (decision 0066 §9). [`status::aggregate`] adds the kernel's row.
+    #[must_use]
+    pub fn extension_rows(&self) -> Vec<orrery_host::ExtStatus> {
+        self.extensions.rows()
     }
 
     /// The tools a turn can reach, for a caller that dispatches one itself —
@@ -359,6 +480,27 @@ impl Harness {
         // What extensions declared about their agents is bound into every
         // step that runs one (invariant 8).
         .with_definitions(self.offers.agent_definitions())
+    }
+
+    /// Every grader this session can install: the ones this build links
+    /// ([`features::graders`]) and the ones installed extensions serve from
+    /// their own processes (plan 39 P8), each built over the same context.
+    ///
+    /// shortcut: the process graders are the set the session opened with; an
+    /// extension installed mid-session is not among them until the next one.
+    #[must_use]
+    pub fn graders(
+        &self,
+        broker: Arc<dyn orrery_ext_api::BrokerFacade>,
+        store: Option<Arc<dyn SessionStore>>,
+        judge: Option<(Arc<dyn orrery_provider::Provider>, String)>,
+    ) -> Vec<Arc<dyn orrery_grader::Grader>> {
+        let ctx = orrery_ext_api::def::GraderCtx::new(broker.clone())
+            .with_store(store.clone())
+            .with_judge(judge.clone());
+        let mut out = features::graders(broker, store, judge);
+        out.extend(self.graders.iter().filter_map(|def| (def.build)(&ctx)));
+        out
     }
 
     /// Run a workflow file to its end, on the engine an extension contributes
@@ -1031,47 +1173,50 @@ impl Harness {
 #[cfg(test)]
 mod window_tests {
     use super::window_of;
+    use orrery_ext_api::def::WindowSheet;
+    use orrery_provider::ModelInfo;
 
-    #[test]
-    fn the_runtime_report_wins_the_catalog_follows_and_unknown_stays_unknown() {
-        assert_eq!(
-            window_of(Some(16_384), Some(1_000_000), 200_000),
-            Some(16_384),
-            "reported wins"
-        );
-        assert_eq!(
-            window_of(None, Some(128_000), 200_000),
-            Some(128_000),
-            "the catalog"
-        );
-        assert_eq!(
-            window_of(None, Some(1_000_000), 200_000),
-            Some(200_000),
-            "held to what the kernel budgets: where it elides"
-        );
-        assert_eq!(window_of(None, None, 200_000), None, "unknown: no guess");
-        assert_eq!(window_of(Some(0), None, 200_000), None);
+    fn sheet(rows: &[(&str, u64)]) -> WindowSheet {
+        rows.iter()
+            .fold(WindowSheet::default(), |s, &(m, t)| s.with(m, t))
     }
 
-    #[cfg(feature = "fixture-provider")]
+    /// Decision 0070: configuration, then the window the provider runs the
+    /// model at, then the live listing, then the declared sheet; `None` leaves
+    /// the caller to `max_context`.
     #[test]
-    fn the_catalog_is_the_chosen_providers_own() {
-        let fixture = crate::features::provider_windows(&crate::ProviderChoice::Fixture {
-            passes: Vec::new(),
-        });
-        assert_eq!(
-            fixture.window("fixture"),
-            Some(orrery_ext_provider_fixture::WINDOW)
-        );
-        assert_eq!(fixture.window("anything-else"), None);
-        let named = crate::features::provider_windows(&crate::ProviderChoice::Named {
-            id: "nobody-registered-this".into(),
-            settings: orrery_ext_api::def::ProviderSettings::new(),
-        });
-        assert_eq!(
-            named,
-            orrery_ext_api::def::WindowSheet::default(),
-            "no extension, no catalog"
-        );
+    fn config_then_reported_then_live_then_declared() {
+        // A model id no other test lists: the live store is process-wide.
+        let m = "window-order-test-model-1";
+        let declared = sheet(&[(m, 1_000_000)]);
+        let none = WindowSheet::default();
+        assert_eq!(window_of(m, &none, None, &declared), Some(1_000_000), "declared");
+
+        let mut live = ModelInfo::new(m);
+        live.context_window = Some(500_000);
+        super::models::remember(&[live]);
+        assert_eq!(window_of(m, &none, None, &declared), Some(500_000), "live");
+        // A model listed at 128K but run at 16K (Ollama's `contextLength`):
+        // requests get the run window, not the listing's maximum.
+        assert_eq!(window_of(m, &none, Some(16_384), &declared), Some(16_384), "run window before the listing");
+
+        let config = sheet(&[("window-order-test-*", 200_000)]);
+        assert_eq!(window_of(m, &config, Some(16_384), &declared), Some(200_000), "config prefix*");
+        let exact = sheet(&[("window-order-test-*", 200_000), (m, 300_000)]);
+        assert_eq!(window_of(m, &exact, None, &declared), Some(300_000), "exact before prefix");
+
+        assert_eq!(window_of("unnamed-model", &none, None, &none), None, "max_context's turn");
+    }
+
+    /// The footer for Claude Haiku 5.5: its own 1M window with no
+    /// configuration, not the provider's 200K, and the configured one when
+    /// set.
+    #[test]
+    fn claude_haiku_5_5_is_1m_unless_configured() {
+        let declared = sheet(&[("claude-haiku-5-5", 1_000_000), ("claude-haiku-5-5-20*", 1_000_000)]);
+        let m = "claude-haiku-5-5";
+        assert_eq!(window_of(m, &WindowSheet::default(), None, &declared), Some(1_000_000));
+        let config = sheet(&[(m, 200_000)]);
+        assert_eq!(window_of(m, &config, None, &declared), Some(200_000));
     }
 }

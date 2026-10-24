@@ -8,7 +8,15 @@ order: 6
 
 Bare `orrery` at a terminal opens the TUI: a banner, the thread, a dock for questions, the input, and a footer with the permission mode, key hints, tokens, cost and model.
 
+The footer's context percentage is the last prompt against the model's own window: `[windows."<model>"]` in config, else the window the provider runs it at, else what the provider's model list reports, else the window its extension declares. A `/model` switch switches the window with it (see [config keys](../reference/config-keys.md)).
+
 The default client is drawn with ratatui. It is an extension like any other client; `--ui <id>` picks another (see [Clients](../extend/clients.md)).
+
+## While it starts
+
+The TUI opens before your extensions are up. Until they are, the line under the input says `starting extensions…`. You can type already: what you send waits (`… · 1 waiting`) and goes the moment they are up. Esc takes it back, and ^D quits at once.
+
+This wait is usually a fraction of a second. It is longer the first time after an install or update, when each extension starts once to say what it offers and an antivirus scans the new executables. If Orrery cannot start at all, the input says `orrery could not start` with the reason under it; ^D quits and prints the reason again.
 
 ## Commands
 
@@ -45,7 +53,7 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 | `pgup` · `pgdn` · `end` | Scroll the thread · follow again. |
 | `y` · `a` · `n` · `d` · `e` | The consent bar: allow once, always, deny, deny always, show the request. |
 | `esc` | Stop the turn, or close a question. |
-| `ctrl+c` | Stop. Twice on an empty input: quit. |
+| `ctrl+c` | Stop the run, clear the input or close what is open. Pressed again within two seconds: quit, whatever is going on (`press ctrl+c again to quit` shows in between). |
 | `ctrl+d` | Stop and quit. |
 
 ## What you see while it works

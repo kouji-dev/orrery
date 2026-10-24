@@ -68,7 +68,14 @@ impl Control for Rec {
             value: json!(format!("{ext}/{key}")),
         })
     }
+    fn extensions_status(&self) -> Result<serde_json::Value, String> {
+        Ok(json!({ "extensions": [{ "id": "git", "state": "running" }], "kernel": { "pid": 1 } }))
+    }
 }
+
+/// A host that reports no extensions: the default answer.
+struct Quiet;
+impl Control for Quiet {}
 
 type Half = (
     tokio::io::ReadHalf<tokio::io::DuplexStream>,
@@ -225,10 +232,9 @@ async fn a_socket_channel_wants_its_token() {
         Arc::new(Rec::default()),
         ServeOpts::new("acme", vec![ClientGrant::Draw]).with_token("s3cret"),
     );
-    let err = wire::connect(cr, cw, Framing::ContentLength, AttachParams::new())
-        .await
-        .err()
-        .expect("no token, no attach");
+    let Err(err) = wire::connect(cr, cw, Framing::ContentLength, AttachParams::new()).await else {
+        panic!("no token, no attach");
+    };
     assert!(err.to_string().contains("token"), "{err}");
 }
 
@@ -380,4 +386,45 @@ async fn the_answerers_know_who_can_answer_while_attached() {
     drop(served);
     settle(|| board.attached() == 1).await;
     assert_eq!(board.attached(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn extensions_status_round_trips_and_a_host_without_it_says_so() {
+    let ((hr, hw), (cr, cw)) = duplex();
+    let _served = wire::serve(
+        hr,
+        hw,
+        Framing::ContentLength,
+        Box::new(frames(0)),
+        Arc::new(Rec::default()),
+        ServeOpts::new("acme", vec![ClientGrant::Draw]),
+    );
+    let (_frames, control) = wire::connect(cr, cw, Framing::ContentLength, AttachParams::new())
+        .await
+        .unwrap();
+    let answer = tokio::task::spawn_blocking(move || control.extensions_status())
+        .await
+        .unwrap()
+        .expect("the host answers");
+    assert_eq!(answer["extensions"][0]["id"], "git");
+    assert_eq!(answer["kernel"]["pid"], 1);
+
+    let ((hr, hw), (cr, cw)) = duplex();
+    let _served = wire::serve(
+        hr,
+        hw,
+        Framing::ContentLength,
+        Box::new(frames(0)),
+        Arc::new(Quiet),
+        ServeOpts::new("acme", vec![ClientGrant::Draw]),
+    );
+    let (_frames, control) = wire::connect(cr, cw, Framing::ContentLength, AttachParams::new())
+        .await
+        .unwrap();
+    let refused = tokio::task::spawn_blocking(move || control.extensions_status())
+        .await
+        .unwrap()
+        .expect_err("nothing reports extensions here");
+    assert!(refused.contains("does not report"), "{refused}");
+    assert_eq!(client::required_grant(method::EXTENSIONS_STATUS), Some(ClientGrant::Draw));
 }

@@ -101,6 +101,7 @@ fn a_package_client_receives_the_definition_first() {
     std::fs::create_dir_all(home.path().join("ProgramData")).unwrap();
     let out_file = dir.path().join("client-out.json");
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args(
             &base(dir.path(), &["text-turn.jsonl"]),
             &["--ui", "acme"],

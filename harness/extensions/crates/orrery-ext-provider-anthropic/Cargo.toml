@@ -15,7 +15,8 @@ publish = false
 orrery-provider = { version = "0.1", path = "../../../core/crates/orrery-provider" }
 orrery-proto = { version = "0.1", path = "../../../core/crates/orrery-proto" }
 orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
-orrery-oauth = { version = "0.1", path = "../orrery-oauth" }
+orrery-oauth = { version = "0.1", path = "../../../core/crates/orrery-oauth" }
+orrery-ext-sdk = { workspace = true }
 async-trait = { workspace = true }
 bytes = { workspace = true }
 futures-core = { workspace = true }

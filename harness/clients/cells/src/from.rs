@@ -834,6 +834,10 @@ pub fn options(el: &str, props: &serde_json::Value) -> Option<usize> {
         ),
         "resume" | "skills" => len("items"),
         "mcp" => len("servers"),
+        // `/extensions`: the rows of the table on screen, or none in the details.
+        "extensions" if props.get("detail").is_some_and(|d| !d.is_null()) => Some(0),
+        "extensions" if props.get("view").and_then(serde_json::Value::as_str) == Some("processes") => len("procs"),
+        "extensions" => len("rows"),
         "rewind" | "tree2" => len("turns"),
         "theme" => len("themes"),
         "firstrun" => len("suggestions"),

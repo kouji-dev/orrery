@@ -6,11 +6,11 @@
 //! enum, one of them three variants short, is how a flag comes to lie about
 //! what the build can do.
 //!
-//! **Nothing here reaches the network.** Both real providers are behind cargo
-//! features that are off by default, so what these tests assert is that the
-//! flag and the table agree about what this build has — and that what they
-//! print is generated from the registry rather than from a constant somebody
-//! maintains.
+//! **Nothing here reaches the network.** The providers are the shipped
+//! extensions (plan 39 P9) and no turn here dials one, so what these tests
+//! assert is that the flag and the table agree about what is installed — and
+//! that what they print is generated from the installed providers rather than
+//! from a constant somebody maintains.
 
 mod common;
 
@@ -83,17 +83,8 @@ fn an_unknown_kind_lists_what_is_registered() {
         stderr.contains("fixture:<path-to.jsonl>"),
         "the form comes from the provider, not from a constant: {stderr}"
     );
-    // And the providers a default build leaves out are absent rather than
-    // advertised, because advertising what the build cannot do is the lie this
-    // replaced. Turn the feature on and the same listing grows the four ids
-    // that crate contributes, `gemini` among them - which the hand-kept table
-    // never learned.
-    #[cfg(not(feature = "openai-compat"))]
-    assert!(
-        !stderr.contains("openai-compat:"),
-        "a build without it must not offer it: {stderr}"
-    );
-    #[cfg(feature = "openai-compat")]
+    // And every shipped provider is listed by its own form, `gemini` among
+    // them - which the hand-kept table never learned.
     for id in ["openai-compat:", "ollama:", "vllm:", "gemini:"] {
         assert!(stderr.contains(id), "`{id}` missing from: {stderr}");
     }

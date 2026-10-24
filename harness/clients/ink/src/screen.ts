@@ -608,6 +608,35 @@ export class Screen {
     return [];
   }
 
+  /** The `/extensions` element in the overlay, while the list is open (plan 39 T3.5). */
+  private extensionsNode(): string | null {
+    const doc = this.doc();
+    if (!doc) return null;
+    for (const id of nodeOf(doc, "overlay")?.children ?? []) {
+      const n = doc.nodes[id];
+      if (n?.type === "element" && n.el === "extensions") return id;
+    }
+    return null;
+  }
+
+  /**
+   * Keys while `/extensions` is open (plan 39 T3.5): `p` switches to the other
+   * table, Esc closes the list. ↑↓ and Enter are the element's own (`nodeKey`).
+   */
+  private extensionsKey(k: Key): Out[] | null {
+    const id = this.extensionsNode();
+    if (!id || k.ctrl) return null;
+    if (k.code === "char" && k.ch === "p") {
+      this.nodeCursor.delete(id);
+      return [{ t: "ui", node: id, action: "view", value: null }];
+    }
+    if (k.code === "esc") {
+      this.nodeCursor.delete(id);
+      return [{ t: "ui", node: id, action: "close", value: null }];
+    }
+    return null;
+  }
+
   /**
    * The node that takes the keys: the newest list with an action, or button,
    * or element a person chooses in — in the overlay, the dock, else the
@@ -809,6 +838,9 @@ export class Screen {
     // The tasks list has the keys while it is open (decision 0027).
     const tasked = this.tasksKey(k);
     if (tasked) return tasked;
+    // `/extensions` has `p` and Esc (plan 39 T3.5); its rows move as any element's.
+    const listed = this.extensionsKey(k);
+    if (listed) return listed;
     // The task indicator, focused or reached from the input (decision 0031 §2).
     const indicated = this.indicatorKey(k);
     if (indicated) return indicated;
@@ -968,6 +1000,19 @@ export class Screen {
 
   private screenKey(k: Key): Out[] | null {
     const ctrlC = k.ctrl === true && k.ch === "c";
+    // ctrl+c again within two seconds quits, whatever is going on (a run is
+    // stopped first); the first press still stops, clears, denies or closes,
+    // and arms (element L1·11).
+    if (ctrlC) {
+      if (this.armedAt !== null && this.now - this.armedAt < 2000) {
+        this.running = false;
+        return this.busy() ? [{ t: "cancel" }, { t: "exit" }] : [{ t: "exit" }];
+      }
+      this.armedAt = this.now;
+      if (!this.busy() && this.text === "" && !this.prompt() && !this.overlay) return [];
+    } else {
+      this.armedAt = null;
+    }
     if (this.overlay) return this.overlayKey(k);
     // ctrl+k: the palette; ctrl+r: history, searched in the input.
     if (k.ctrl && k.ch === "k" && this.takesTyping()) {
@@ -984,17 +1029,6 @@ export class Screen {
       this.toast("permission modes: only default is wired in this harness", "info");
       return [];
     }
-    // ctrl+c on an empty input, nothing running: armed; again within two
-    // seconds, quit (element L1·11).
-    if (ctrlC && !this.busy() && this.text === "" && !this.prompt()) {
-      if (this.armedAt !== null && this.now - this.armedAt < 2000) {
-        this.running = false;
-        return [{ t: "exit" }];
-      }
-      this.armedAt = this.now;
-      return [];
-    }
-    if (!ctrlC) this.armedAt = null;
     // The thread has the keys while scrolled: esc gives them back.
     if (this.threadFocus || this.scroll > 0) {
       if (k.code === "esc") {

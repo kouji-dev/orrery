@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "ollama"
@@ -19,3 +19,9 @@ providers = ["ollama"]
 # key.
 [requires]
 net = ["http://localhost:11434/**"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-provider-ollama"
+channel = "pipe"

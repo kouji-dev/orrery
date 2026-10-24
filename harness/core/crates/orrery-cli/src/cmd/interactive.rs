@@ -23,7 +23,7 @@ use crate::ui;
 
 /// Start an interactive session.
 pub fn dispatch(cli: &Cli) -> ! {
-    let catalog = crate::cmd::layers::clients_for_a_person(cli);
+    let catalog = crate::cmd::layers::clients(cli);
     let default = crate::cmd::layers::ui_default(cli);
     // Nobody named a client: the role chose (decision 0040 §2.3).
     let automatic = !cli.json && cli.ui.is_none() && default.is_none();
@@ -39,6 +39,8 @@ pub fn dispatch(cli: &Cli) -> ! {
     // §4): one that cannot run is refused here, naming what it lacks.
     let admitted = ui::admit(&def, &catalog).unwrap_or_else(|e| fail(Exit::Usage, e));
     match &def.kind {
+        // shortcut: `orrery` registers no native client (plan 39 P6), so only
+        // an in-process one reaches here; drop the native half at P9.
         ClientKind::InProcess(factory) | ClientKind::Native(_, factory) => linked(
             cli,
             &def.id,
@@ -344,6 +346,11 @@ impl Control for Kernel {
     fn unwatch(&self, watch: u64) {
         self.0.unwatch(watch);
     }
+
+    fn extensions_status(&self) -> Result<serde_json::Value, String> {
+        let rows = self.0.harness().extension_rows();
+        serde_json::to_value(orrery_harness::status::aggregate([rows])).map_err(|e| e.to_string())
+    }
 }
 
 /// Where `/model` and `/providers` read and save settings: this session's
@@ -363,13 +370,83 @@ pub(crate) fn config_source(cli: &Cli) -> crate::flows::ConfigSource {
 /// How long a packaged client with the terminal has to connect its channel.
 const ATTACH_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// A `tty` client's channel (decision 0066 §4): a named pipe on Windows, a
+/// Unix socket in a private folder elsewhere, unique to one spawn and good for
+/// one connection. No loopback TCP port: nothing else on the machine can find
+/// it by scanning, and `ORRERY_TOKEN` still proves the client at attach.
+struct Channel {
+    listener: interprocess::local_socket::tokio::Listener,
+    /// `pipe:<name>` (Windows) or `pipe:<socket path>` (Unix).
+    endpoint: String,
+    /// The private folder the Unix socket lives in, removed with the channel.
+    dir: Option<std::path::PathBuf>,
+}
+
+impl Channel {
+    fn open() -> std::io::Result<Self> {
+        let id = orrery_proto::CallId::new().to_string();
+        // The uuid's tail is its random part; the pid keeps two hosts apart.
+        let unique = format!("orrery-client-{}-{}", std::process::id(), &id[id.len() - 12..]);
+        #[cfg(windows)]
+        let (name, dir) = (unique, None);
+        #[cfg(unix)]
+        let (name, dir) = {
+            use std::os::unix::fs::DirBuilderExt;
+            let dir = std::env::temp_dir().join(&unique);
+            std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+            (dir.join("c.sock").to_string_lossy().into_owned(), Some(dir))
+        };
+        let listener = Self::listen(&name).inspect_err(|_| {
+            if let Some(dir) = &dir {
+                let _ = std::fs::remove_dir_all(dir);
+            }
+        })?;
+        Ok(Self {
+            listener,
+            endpoint: format!("pipe:{name}"),
+            dir,
+        })
+    }
+
+    /// interprocess's defaults are what a private channel wants: on Windows
+    /// the first instance only (`FILE_FLAG_FIRST_PIPE_INSTANCE`, so a squatter
+    /// on the name fails this) and remote clients refused
+    /// (`PIPE_REJECT_REMOTE_CLIENTS`).
+    fn listen(name: &str) -> std::io::Result<interprocess::local_socket::tokio::Listener> {
+        use interprocess::local_socket::ListenerOptions;
+        #[cfg(windows)]
+        let name = {
+            use interprocess::local_socket::{GenericNamespaced, ToNsName};
+            name.to_ns_name::<GenericNamespaced>()?
+        };
+        #[cfg(unix)]
+        let name = {
+            use interprocess::local_socket::{GenericFilePath, ToFsName};
+            name.to_fs_name::<GenericFilePath>()?
+        };
+        ListenerOptions::new().name(name).create_tokio()
+    }
+
+    /// The one connection. The channel is dropped after it: nothing listens
+    /// any more and the Unix folder is gone.
+    async fn accept(self) -> std::io::Result<interprocess::local_socket::tokio::Stream> {
+        use interprocess::local_socket::traits::tokio::Listener as _;
+        self.listener.accept().await
+    }
+}
+
+impl Drop for Channel {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
 /// A client an installed package declares (plan 36 task 2).
 ///
 /// Started by its runtime, contained like any extension (ending this process
-/// ends it), and served on the client role's channel: with the `tty` grant it
-/// inherits the terminal and the channel is a loopback socket named in
-/// `ORRERY_ENDPOINT` (proved by `ORRERY_TOKEN`); without it stdio is the
-/// channel. Either way the messages are `orrery-client/1`, refused by grant.
+/// ends it), and served on the client role's channel by [`spawned`].
 fn packaged(
     cli: &Cli,
     id: &str,
@@ -377,8 +454,357 @@ fn packaged(
     role: orrery_client_host::Role,
     admitted: ui::Admitted,
 ) -> ! {
-    use orrery_ext_api::ClientGrant;
+    let person = matches!(role, orrery_client_host::Role::Human)
+        || (matches!(role, orrery_client_host::Role::Named) && crate::ui::stdout_is_tty());
+    let trusted = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref())
+        .trust
+        .is_trusted();
+    let setup = crate::cmd::setup(cli);
+    let publisher = Arc::new(crate::session::Publisher::new(
+        orrery_transport::Hub::new(&setup.profile),
+    ));
+    let answerers = Arc::clone(publisher.answerers());
+    // Subscribed **before** the screen is declared, as the linked client
+    // does: what the banner and the screen publish reaches this client
+    // instead of going out to nobody (the declared UI is what draws it).
+    let frames = Box::new(HubFrames::new(
+        publisher.hub().subscribe(crate::cmd::serve::TICK),
+        false,
+    ));
+    // The client opens at once and the session is built behind it (decision
+    // 0071): starting extensions can take seconds, the first time an
+    // antivirus sees them. A log line from the build would land in the
+    // client's screen.
+    if declared.grants.iter().any(|g| g == "tty") {
+        crate::logging::divert();
+    }
+    if person {
+        declare_starting(&publisher, cli, &setup, trusted);
+    }
+    let deferred = Arc::new(Deferred::new(Arc::clone(&publisher)));
+    let (tx, built) = tokio::sync::oneshot::channel();
+    // Its own thread: the harness builds and runs on a runtime of its own.
+    // Started once the client's process is, so the client is scanned first.
+    let build = {
+        let publisher = Arc::clone(&publisher);
+        move || {
+            std::thread::spawn(move || {
+                let _ = tx.send(crate::session::Session::open_with(&setup, publisher));
+            });
+        }
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start a runtime: {e}")));
+    let source = config_source(cli);
 
+    // The session comes back out, kept alive to the exit: dropping it here,
+    // inside a runtime, would drop the harness's own runtime in one.
+    let (outcome, _session) = runtime.block_on(async {
+        let ready = tokio::spawn({
+            let deferred = Arc::clone(&deferred);
+            async move {
+                let session = match built.await {
+                    Ok(Ok(session)) => session,
+                    Ok(Err(e)) => return Err(deferred.failed(e.to_string())),
+                    Err(_) => return Err(deferred.failed("the session was not built".to_owned())),
+                };
+                let control = Arc::new(Kernel(KernelControl::with_flows(&session, source)));
+                // The whole screen now, over the one declared while starting.
+                if person && let Some(flows) = control.0.flows() {
+                    flows.start(env!("CARGO_PKG_VERSION"), trusted);
+                }
+                if session_resumes(&control) {
+                    control.0.submit(CONTINUE.to_owned());
+                }
+                deferred.ready(Arc::clone(&control) as Arc<dyn Control>);
+                Ok((session, control))
+            }
+        });
+        let status = spawned_then(
+            id,
+            declared,
+            admitted.opts(answerers),
+            "",
+            true,
+            frames,
+            Arc::clone(&deferred) as Arc<dyn Control>,
+            build,
+        )
+        .await;
+        // Left while starting: nothing ran, so nothing waits to settle.
+        if !ready.is_finished() {
+            ready.abort();
+            return (status, None);
+        }
+        match ready.await {
+            Ok(Ok((session, control))) => {
+                // The client left (decision 0028): what still runs ends `closed`.
+                control.0.close_all();
+                control.0.settle(SETTLE).await;
+                (status, Some(session))
+            }
+            // It never started: said on screen, and again here once the
+            // terminal is the shell's.
+            Ok(Err(why)) => (Err((Exit::Kernel, why)), None),
+            Err(e) => (Err((Exit::Kernel, e.to_string())), None),
+        }
+    });
+    exit_with(outcome)
+}
+
+/// The input while the session is built: typing works, and the line under
+/// it says what is being waited for, short enough for 40 columns.
+fn show_starting(publisher: &crate::session::Publisher, waiting: usize) {
+    let hint = match waiting {
+        0 => "starting extensions… · messages wait".to_owned(),
+        n => format!("starting extensions… · {n} waiting"),
+    };
+    publisher.ui_input_labelled(
+        orrery_proto::InputMode::Prompt,
+        crate::view::PROMPT_PLACEHOLDER,
+        None,
+        Some(&hint),
+    );
+}
+
+/// The screen while the session is built (decision 0071): the banner as the
+/// built session will declare it, and a status saying what is being waited
+/// for. The session's own declaration replaces it whole.
+fn declare_starting(
+    publisher: &crate::session::Publisher,
+    cli: &Cli,
+    setup: &crate::session::Setup,
+    trusted: bool,
+) {
+    let id = match &setup.provider {
+        Some(orrery_harness::ProviderChoice::Named { id, .. }) => Some(id.as_str()),
+        Some(orrery_harness::ProviderChoice::Fixture { .. }) => Some("fixture"),
+        _ => None,
+    };
+    let model = id
+        .filter(|_| !setup.kernel.model.is_empty())
+        .map(|id| format!("{id} · {}", setup.kernel.model));
+    publisher.declare(crate::view::View::new(
+        crate::view::Banner {
+            name: "Orrery".to_owned(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            workspace: setup.workspace.display().to_string(),
+            trusted,
+            model,
+            harness: config_source(cli)
+                .resolve()
+                .ok()
+                .map(|r| r.profile.name.clone())
+                .filter(|n| !n.is_empty())
+                .or_else(|| Some("default".to_owned())),
+            branch: crate::view::git_branch(&setup.workspace),
+            session: None,
+        },
+        Vec::new(),
+    ));
+    show_starting(publisher, 0);
+}
+
+/// What a client reaches while the session is built (decision 0071): what a
+/// person sends waits, and goes the moment the kernel exists, in order.
+struct Deferred {
+    publisher: Arc<crate::session::Publisher>,
+    state: std::sync::Mutex<Waiting>,
+}
+
+enum Waiting {
+    Starting(Vec<Early>),
+    Ready(Arc<dyn Control>),
+    /// It will not start; the reason is on screen.
+    Failed,
+}
+
+/// Sent before the kernel existed.
+enum Early {
+    Submit(String),
+    Command(String, Option<serde_json::Value>),
+}
+
+impl Deferred {
+    fn new(publisher: Arc<crate::session::Publisher>) -> Self {
+        Self {
+            publisher,
+            state: std::sync::Mutex::new(Waiting::Starting(Vec::new())),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Waiting> {
+        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn kernel(&self) -> Option<Arc<dyn Control>> {
+        match &*self.lock() {
+            Waiting::Ready(kernel) => Some(Arc::clone(kernel)),
+            _ => None,
+        }
+    }
+
+    /// The kernel exists: what waited is sent, under the lock, so nothing
+    /// sent meanwhile overtakes it.
+    fn ready(&self, kernel: Arc<dyn Control>) {
+        let mut state = self.lock();
+        if let Waiting::Starting(early) =
+            std::mem::replace(&mut *state, Waiting::Ready(Arc::clone(&kernel)))
+        {
+            for sent in early {
+                match sent {
+                    Early::Submit(text) => kernel.submit(text),
+                    Early::Command(name, args) => kernel.command(&name, args),
+                }
+            }
+        }
+    }
+
+    /// It will not start: said on screen, where the person is looking.
+    /// Returns what to say again once they have left.
+    fn failed(&self, why: String) -> String {
+        *self.lock() = Waiting::Failed;
+        let shown = format!("orrery could not start: {why}. ctrl+d to quit");
+        self.publisher.ui_input_labelled(
+            orrery_proto::InputMode::Disabled,
+            "orrery could not start · ctrl+d to quit",
+            None,
+            Some(&why),
+        );
+        self.publisher.error("session.start", &shown, false);
+        why
+    }
+
+    /// Kept for the kernel, and the status line says how many wait.
+    fn hold(&self, sent: Early) {
+        let waiting = match &mut *self.lock() {
+            Waiting::Starting(early) => {
+                early.push(sent);
+                early.len()
+            }
+            Waiting::Ready(kernel) => {
+                let kernel = Arc::clone(kernel);
+                match sent {
+                    Early::Submit(text) => kernel.submit(text),
+                    Early::Command(name, args) => kernel.command(&name, args),
+                }
+                return;
+            }
+            Waiting::Failed => return,
+        };
+        show_starting(&self.publisher, waiting);
+    }
+}
+
+const STILL_STARTING: &str = "the session is not running yet";
+
+impl Control for Deferred {
+    fn submit(&self, text: String) {
+        self.hold(Early::Submit(text));
+    }
+
+    fn cancel(&self) {
+        match self.kernel() {
+            Some(kernel) => kernel.cancel(),
+            // Cancelling while starting takes back what waited.
+            None => {
+                if let Waiting::Starting(early) = &mut *self.lock() {
+                    early.clear();
+                }
+                show_starting(&self.publisher, 0);
+            }
+        }
+    }
+
+    fn consent(&self, prompt: &str, answer: orrery_proto::ConsentAnswerKind) {
+        if let Some(kernel) = self.kernel() {
+            kernel.consent(prompt, answer);
+        }
+    }
+
+    fn intent(&self, surface: &str, value: serde_json::Value) {
+        if let Some(kernel) = self.kernel() {
+            kernel.intent(surface, value);
+        }
+    }
+
+    fn command(&self, name: &str, args: Option<serde_json::Value>) {
+        self.hold(Early::Command(name.to_owned(), args));
+    }
+
+    fn ui_intent(&self, node: &str, action: &str, value: serde_json::Value) {
+        if let Some(kernel) = self.kernel() {
+            kernel.ui_intent(node, action, value);
+        }
+    }
+
+    fn watch(&self, ext: &str, key: &str) -> Result<orrery_client_host::Watched, String> {
+        self.kernel()
+            .ok_or_else(|| STILL_STARTING.to_owned())?
+            .watch(ext, key)
+    }
+
+    fn unwatch(&self, watch: u64) {
+        if let Some(kernel) = self.kernel() {
+            kernel.unwatch(watch);
+        }
+    }
+
+    fn extensions_status(&self) -> Result<serde_json::Value, String> {
+        self.kernel()
+            .ok_or_else(|| STILL_STARTING.to_owned())?
+            .extensions_status()
+    }
+}
+
+/// How a command ends on what [`spawned`] returned.
+pub(crate) fn exit_with(outcome: Result<std::process::ExitStatus, (Exit, String)>) -> ! {
+    match outcome {
+        Ok(status) if status.success() => Exit::Ok.exit(),
+        Ok(_) => Exit::TaskFailed.exit(),
+        Err((code, e)) => fail(code, e),
+    }
+}
+
+/// Start a package's client as a process and serve it `frames` and `control`
+/// until it exits (plan 36 task 2, plan 39 P6): bare `orrery`, `attach`,
+/// `replay`, `kept`, the trust prompt and `run` all reach a declared client
+/// through here.
+///
+/// With the `tty` grant it inherits the terminal and the channel is a per-spawn
+/// [`Channel`] named in `ORRERY_ENDPOINT` (proved by `ORRERY_TOKEN`); without
+/// it stdio is the channel. Either way the messages are `orrery-client/1`,
+/// refused by grant. `ORRERY_INTERACTIVE=0` tells a drawing client it is
+/// watching, not conversing (`RenderCtx::interactive` for a linked one).
+pub(crate) async fn spawned(
+    id: &str,
+    declared: &orrery_client_host::DeclaredClient,
+    opts: orrery_client_host::wire::ServeOpts,
+    session_id: &str,
+    interactive: bool,
+    frames: Box<dyn Frames>,
+    control: Arc<dyn Control>,
+) -> Result<std::process::ExitStatus, (Exit, String)> {
+    spawned_then(id, declared, opts, session_id, interactive, frames, control, || {}).await
+}
+
+/// [`spawned`], calling `started` once the client's process is up (or could
+/// not be started): bare `orrery` begins building its session there, so an
+/// antivirus scans the client before the extensions (decision 0071).
+#[allow(clippy::too_many_arguments)]
+async fn spawned_then(
+    id: &str,
+    declared: &orrery_client_host::DeclaredClient,
+    opts: orrery_client_host::wire::ServeOpts,
+    session_id: &str,
+    interactive: bool,
+    frames: Box<dyn Frames>,
+    control: Arc<dyn Control>,
+    started: impl FnOnce(),
+) -> Result<std::process::ExitStatus, (Exit, String)> {
     let file = &declared.manifest_file;
     let manifest = std::fs::read_to_string(file)
         .map_err(|e| format!("cannot read {}: {e}", file.display()))
@@ -386,144 +812,277 @@ fn packaged(
             orrery_ext_api::ExtensionManifest::from_toml_str(&src, file.display().to_string())
                 .map_err(|e| e.to_string())
         })
-        .unwrap_or_else(|e| {
-            fail(
+        .map_err(|e| {
+            (
                 Exit::Usage,
                 format!("client \"{id}\" of extension `{}`: {e}", declared.ext),
             )
-        });
+        })?;
     let root = file
         .parent()
         .unwrap_or(std::path::Path::new("."))
         .to_path_buf();
-    // The grants held are the manifest's less what a managed layer refuses.
-    let tty = admitted.grants.contains(&ClientGrant::Tty);
-
-    let session = crate::cmd::open_session(cli);
-    let answerers = Arc::clone(session.publisher().answerers());
-    let control = Arc::new(Kernel(KernelControl::with_flows(
-        &session,
-        config_source(cli),
-    )));
-    let person = matches!(role, orrery_client_host::Role::Human)
-        || (matches!(role, orrery_client_host::Role::Named) && crate::ui::stdout_is_tty());
-    let trusted = crate::cmd::layers::resolve_quietly(cli, cli.profile.as_deref())
-        .trust
-        .is_trusted();
-    let hub = session.hub();
-    let session_id = session.id().to_string();
+    // The grants held are the manifest's less what a managed layer refuses
+    // (the catalog filtered them).
+    let tty = declared.grants.iter().any(|g| g == "tty");
     let token = orrery_proto::CallId::new().to_string();
 
-    let outcome = session.harness().block_on(async {
-        let listener = if tty {
-            match tokio::net::TcpListener::bind(("127.0.0.1", 0)).await {
-                Ok(l) => Some(l),
-                Err(e) => fail(
-                    Exit::Kernel,
-                    format!("could not open the client channel: {e}"),
-                ),
+    let channel = if tty {
+        Some(Channel::open().map_err(|e| {
+            (
+                Exit::Kernel,
+                format!("could not open the client channel: {e}"),
+            )
+        })?)
+    } else {
+        None
+    };
+    let endpoint = channel
+        .as_ref()
+        .map_or_else(|| "stdio".to_owned(), |c| c.endpoint.clone());
+    let env = [
+        ("ORRERY_ENDPOINT", endpoint),
+        ("ORRERY_SESSION", session_id.to_owned()),
+        ("ORRERY_TOKEN", token.clone()),
+        ("ORRERY_INTERACTIVE", if interactive { "1" } else { "0" }.to_owned()),
+    ];
+    // No session yet (bare `orrery` starts its client before the session is
+    // built, decision 0071): none is named rather than an empty one.
+    let env: Vec<_> = env
+        .into_iter()
+        .filter(|(k, v)| *k != "ORRERY_SESSION" || !v.is_empty())
+        .collect();
+    // A `tty` client inherits this terminal: a log line on stderr would
+    // land in its screen.
+    if tty {
+        crate::logging::divert();
+    }
+    let process = orrery_harness::client::start_client(&manifest, &root, &declared.entry, tty, &env);
+    started();
+    let mut process = process.map_err(|e| (Exit::Usage, e))?;
+
+    let opts = if tty { opts.with_token(token) } else { opts };
+    let framing = orrery_jsonrpc::Framing::ContentLength;
+    let served = if let Some(channel) = channel {
+        let accepted = tokio::select! {
+            a = channel.accept() => a.map_err(|e| (Exit::Kernel, format!("the client channel failed: {e}"))),
+            exited = process.wait() => {
+                // A client that refused its use (exit 2, e.g. no terminal) is
+                // a usage error here too, as the linked renderer's refusal was.
+                let code = if exited.as_ref().is_ok_and(|s| s.code() == Some(2)) {
+                    Exit::Usage
+                } else {
+                    Exit::Kernel
+                };
+                return Err((code, format!(
+                    "client \"{id}\" exited before it attached ({}). Its channel is $ORRERY_ENDPOINT",
+                    exited.map_or_else(|e| e.to_string(), |s| s.to_string())
+                )));
             }
-        } else {
+            () = tokio::time::sleep(ATTACH_WAIT) => Err((Exit::Kernel, format!(
+                "client \"{id}\" did not attach within {}s. It reads $ORRERY_ENDPOINT and sends `client/attach` with $ORRERY_TOKEN",
+                ATTACH_WAIT.as_secs()
+            ))),
+        };
+        let (r, w) = tokio::io::split(accepted?);
+        orrery_client_host::wire::serve(r, w, framing, frames, control, opts)
+    } else {
+        let Some((out, input)) = process.take_stdio() else {
+            return Err((Exit::Kernel, "the client's stdio was not piped".to_owned()));
+        };
+        orrery_client_host::wire::serve(out, input, framing, frames, control, opts)
+    };
+
+    let status = tokio::select! {
+        s = process.wait() => s.map_err(|e| (Exit::Kernel, e.to_string())),
+        () = quit_signal(false) => {
+            process.kill();
+            Ok(std::process::ExitStatus::default())
+        }
+    };
+    drop(served);
+    if let Ok(s) = &status
+        && !s.success()
+    {
+        // A `tty` client's stderr is the terminal's, so there is no tail to
+        // show; the exit is still said (a killed client, or one that failed).
+        eprintln!("orrery: client \"{id}\" exited ({s}); the session is kept");
+        let tail = process.stderr_tail();
+        if !tail.is_empty() {
+            eprintln!("orrery: client \"{id}\" said: {}", tail.trim_end());
+        }
+    }
+    status
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use interprocess::local_socket::tokio::Stream;
+    use interprocess::local_socket::traits::tokio::Stream as _;
+    use orrery_ext_api::ClientGrant;
+    use orrery_ext_api::client::AttachParams;
+    use orrery_jsonrpc::Framing;
+
+    /// No frames: the attach is what is under test.
+    struct NoFrames;
+
+    #[async_trait::async_trait]
+    impl Frames for NoFrames {
+        async fn next_frame(&mut self) -> Option<orrery_agui::Frame> {
             None
-        };
-        let endpoint = match &listener {
-            Some(l) => format!(
-                "tcp://{}",
-                l.local_addr()
-                    .map_or_else(|_| "127.0.0.1:0".to_owned(), |a| a.to_string())
-            ),
-            None => "stdio".to_owned(),
-        };
-        let env = [
-            ("ORRERY_ENDPOINT", endpoint),
-            ("ORRERY_SESSION", session_id),
-            ("ORRERY_TOKEN", token.clone()),
-        ];
-        // A `tty` client inherits this terminal: a log line on stderr would
-        // land in its screen.
-        if tty {
-            crate::logging::divert();
         }
-        let mut process = match orrery_harness::client::start_client(
-            &manifest,
-            &root,
-            &declared.entry,
-            tty,
-            &env,
-        ) {
-            Ok(p) => p,
-            Err(e) => fail(Exit::Usage, e),
-        };
+    }
 
-        // Subscribed **before** the screen is declared, as the linked client
-        // does: what the banner and the screen publish reaches this client
-        // instead of going out to nobody (the declared UI is what draws it).
-        let frames = Box::new(HubFrames::new(
-            hub.subscribe(crate::cmd::serve::TICK),
-            false,
-        ));
-        if person && let Some(flows) = control.0.flows() {
-            flows.start(env!("CARGO_PKG_VERSION"), trusted);
-        }
-        if session_resumes(&control) {
-            control.0.submit(CONTINUE.to_owned());
-        }
-        let mut opts = admitted.opts(Arc::clone(&answerers));
-        if tty {
-            opts = opts.with_token(token);
-        }
-        let host_control = Arc::clone(&control) as Arc<dyn Control>;
-        let framing = orrery_jsonrpc::Framing::ContentLength;
-        let served = if let Some(listener) = listener {
-            let accepted = tokio::select! {
-                a = listener.accept() => a.map(|(s, _)| s).map_err(|e| e.to_string()),
-                exited = process.wait() => {
-                    return Err(format!(
-                        "client \"{id}\" exited before it attached ({}). Its channel is $ORRERY_ENDPOINT",
-                        exited.map_or_else(|e| e.to_string(), |s| s.to_string())
-                    ));
-                }
-                () = tokio::time::sleep(ATTACH_WAIT) => Err(format!(
-                    "client \"{id}\" did not attach within {}s. It reads $ORRERY_ENDPOINT and sends `client/attach` with $ORRERY_TOKEN",
-                    ATTACH_WAIT.as_secs()
-                )),
-            };
-            let (r, w) = accepted?.into_split();
-            orrery_client_host::wire::serve(r, w, framing, frames, host_control, opts)
-        } else {
-            let Some((out, input)) = process.take_stdio() else {
-                return Err("the client's stdio was not piped".to_owned());
-            };
-            orrery_client_host::wire::serve(out, input, framing, frames, host_control, opts)
-        };
+    struct NoControl;
+    impl Control for NoControl {}
 
-        let status = tokio::select! {
-            s = process.wait() => s.map_err(|e| e.to_string()),
-            () = quit_signal(false) => {
-                process.kill();
-                Ok(std::process::ExitStatus::default())
-            }
+    /// What a client does with `$ORRERY_ENDPOINT`.
+    async fn dial(endpoint: &str) -> std::io::Result<Stream> {
+        let name = endpoint.strip_prefix("pipe:").expect("a pipe endpoint");
+        #[cfg(windows)]
+        let name = {
+            use interprocess::local_socket::{GenericNamespaced, ToNsName};
+            name.to_ns_name::<GenericNamespaced>()?
         };
-        // The client left (decision 0028): what still runs ends `closed`.
-        control.0.close_all();
-        control.0.settle(SETTLE).await;
-        drop(served);
-        if let Ok(s) = &status
-            && !s.success()
-        {
-            // A `tty` client's stderr is the terminal's, so there is no tail to
-            // show; the exit is still said (a killed client, or one that failed).
-            eprintln!("orrery: client \"{id}\" exited ({s}); the session is kept");
-            let tail = process.stderr_tail();
-            if !tail.is_empty() {
-                eprintln!("orrery: client \"{id}\" said: {}", tail.trim_end());
-            }
+        #[cfg(unix)]
+        let name = {
+            use interprocess::local_socket::{GenericFilePath, ToFsName};
+            name.to_fs_name::<GenericFilePath>()?
+        };
+        Stream::connect(name).await
+    }
+
+    /// Opens a channel, serves the one connection with `token` required, and
+    /// attaches a client presenting `presented`.
+    async fn attach_with(presented: &str) -> (String, Result<(), String>) {
+        let channel = Channel::open().unwrap();
+        let endpoint = channel.endpoint.clone();
+        let accepted = tokio::spawn(channel.accept());
+        let client = dial(&endpoint).await.expect("the first client connects");
+        let host = accepted.await.unwrap().expect("accepted");
+        let (hr, hw) = tokio::io::split(host);
+        let _served = orrery_client_host::wire::serve(
+            hr,
+            hw,
+            Framing::ContentLength,
+            Box::new(NoFrames),
+            Arc::new(NoControl),
+            orrery_client_host::wire::ServeOpts::new("acme", vec![ClientGrant::Draw])
+                .with_token("t0"),
+        );
+        let (cr, cw) = tokio::io::split(client);
+        let mut attach = AttachParams::new();
+        attach.token = Some(presented.to_owned());
+        let attached = orrery_client_host::wire::connect(cr, cw, Framing::ContentLength, attach)
+            .await
+            .map(drop)
+            .map_err(|e| e.to_string());
+        (endpoint, attached)
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tty_channel_is_a_pipe_for_one_client_with_the_token() {
+        let (endpoint, attached) = attach_with("t0").await;
+        assert!(endpoint.starts_with("pipe:orrery-client-") || endpoint.starts_with("pipe:/"), "{endpoint}");
+        assert!(!endpoint.contains("tcp"), "{endpoint}");
+        attached.expect("the token admits the client");
+        // Nothing listens after the one connection. Dialled on a detached
+        // thread with its own runtime: on Windows a connect to a pipe with no
+        // free instance can wait in a blocking task no timeout cancels, and
+        // the test's runtime would then never shut down.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let target = endpoint.clone();
+        std::thread::spawn(move || {
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            let _ = tx.send(rt.block_on(dial(&target)).is_ok());
+        });
+        let let_in = rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap_or(false);
+        assert!(!let_in, "a second connection to {endpoint} was let in");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_tty_channel_refuses_the_wrong_token() {
+        let (_, attached) = attach_with("not-it").await;
+        let why = attached.expect_err("a wrong token is refused");
+        assert!(why.contains("ORRERY_TOKEN"), "{why}");
+    }
+
+    /// What a kernel was sent, in order.
+    #[derive(Default)]
+    struct Recorded(std::sync::Mutex<Vec<String>>);
+
+    impl Control for Recorded {
+        fn submit(&self, text: String) {
+            self.0.lock().unwrap().push(format!("submit {text}"));
         }
-        status
-    });
-    match outcome {
-        Ok(status) if status.success() => Exit::Ok.exit(),
-        Ok(_) => Exit::TaskFailed.exit(),
-        Err(e) => fail(Exit::Kernel, e),
+        fn command(&self, name: &str, _args: Option<serde_json::Value>) {
+            self.0.lock().unwrap().push(format!("command {name}"));
+        }
+    }
+
+    fn deferred() -> Deferred {
+        Deferred::new(Arc::new(crate::session::Publisher::new(
+            orrery_transport::Hub::new("default"),
+        )))
+    }
+
+    /// Decision 0071: what a person sends while the session is built waits,
+    /// and reaches the kernel in order the moment it exists, ahead of
+    /// anything sent after.
+    #[test]
+    fn what_is_sent_while_starting_goes_once_ready_in_order() {
+        let d = deferred();
+        d.submit("one".to_owned());
+        d.command("model", None);
+        d.submit("two".to_owned());
+        assert!(d.watch("x", "y").is_err(), "nothing to watch yet");
+        let kernel = Arc::new(Recorded::default());
+        d.ready(Arc::clone(&kernel) as Arc<dyn Control>);
+        d.submit("three".to_owned());
+        assert_eq!(
+            *kernel.0.lock().unwrap(),
+            ["submit one", "command model", "submit two", "submit three"]
+        );
+    }
+
+    /// Esc / ^C while starting takes back what waited.
+    #[test]
+    fn cancelling_while_starting_takes_back_what_waited() {
+        let d = deferred();
+        d.submit("never".to_owned());
+        d.cancel();
+        let kernel = Arc::new(Recorded::default());
+        d.ready(Arc::clone(&kernel) as Arc<dyn Control>);
+        assert!(kernel.0.lock().unwrap().is_empty());
+    }
+
+    /// A session that will not start keeps nothing and hands back its reason
+    /// for the exit.
+    #[test]
+    fn a_session_that_will_not_start_keeps_nothing() {
+        let d = deferred();
+        d.submit("lost".to_owned());
+        assert_eq!(d.failed("the store will not open".to_owned()), "the store will not open");
+        d.submit("ignored".to_owned());
+        assert!(matches!(*d.lock(), Waiting::Failed));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_unix_channel_lives_in_a_private_folder_gone_after_accept() {
+        use std::os::unix::fs::PermissionsExt;
+        let channel = Channel::open().unwrap();
+        let dir = channel.dir.clone().unwrap();
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+        let endpoint = channel.endpoint.clone();
+        let accepted = tokio::spawn(channel.accept());
+        let _client = dial(&endpoint).await.unwrap();
+        let _host = accepted.await.unwrap().unwrap();
+        assert!(!dir.exists(), "{} is left behind", dir.display());
     }
 }

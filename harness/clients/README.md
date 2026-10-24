@@ -15,7 +15,7 @@ infrastructure every renderer links, not a renderer, and filing it here forced
 | `sdk-ts/` | `@orrery/client` | The same two things in TS, on stock `@ag-ui/client`. |
 | `cells/` | `orrery-cells` | The design as cells (decision 0007): every element, pure, over a view model; the Rust terminal clients paint its rows. |
 | `cells-ts/` | `@orrery/cells` | The same in TS, for Ink. Both are checked against `conformance/design/`. |
-| `ratatui/` | `orrery-client-ratatui` | Default TUI, linked into the `orrery` binary. |
+| `ratatui/` | `orrery-client-ratatui` | Default TUI, the `orrery-ratatui` process from the shipped folder (plan 39 P6). |
 | `json/` | `orrery-client-json` | Line-delimited AG-UI events. Backs `run --json`, CI, evals. |
 | `ink/` | `@orrery/client-ink` | React/Ink TUI, spawned as a Node process. |
 | `ade/` | pointer | The Angular + kouji-ui renderer is built inside `ade/`. |

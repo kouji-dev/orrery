@@ -121,6 +121,7 @@ client = {grants}
     .unwrap();
     let out_file = dir.path().join("client-out.json");
     let mut cmd = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"));
+    cmd.env("ORRERY_SHIPPED_DIR", common::shipped());
     cmd.args(args(
         &base(dir.path(), &["text-turn.jsonl"]),
         &["--ui", "acme"],
@@ -183,7 +184,7 @@ fn a_package_client_with_tty_gets_the_channel_on_a_socket() {
         return;
     }
     let seen = run_package_client("[\"draw\", \"consent\", \"tty\"]");
-    assert_eq!(seen["endpoint"], "tcp");
+    assert_eq!(seen["endpoint"], "pipe", "a local pipe, never a TCP port");
     assert!(
         seen["text"].as_str().unwrap().contains(common::FINAL_TAIL),
         "{seen}"
@@ -273,25 +274,20 @@ default = \"json\"
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
 }
 
-/// `orrery install ratatui` writes the shipped package, and the package is a
-/// client `--ui ratatui` finds, with nothing else registered by hand.
+/// Plan 39 P6: ratatui is the `orrery-ratatui` process package in the shipped
+/// folder, a client `--ui ratatui` finds with nothing installed in the home.
 #[test]
-fn install_ratatui_writes_the_package() {
+fn the_shipped_ratatui_is_a_client_with_nothing_installed() {
     let dir = common::workspace();
     let home = home_with("");
-    let out = orrery_in(
-        home.path(),
-        &args(&quiet(dir.path()), &["install", "ratatui"]),
-    );
-    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
-    assert!(
-        text(&out.stdout).contains("installed"),
-        "{}",
-        text(&out.stdout)
-    );
-    let manifest = home.path().join(".orrery/extensions/ratatui/orrery.toml");
-    let src = std::fs::read_to_string(&manifest).expect("the package is on disk");
-    assert!(src.contains("runtime = \"native\""), "{src}");
+    let manifest = common::shipped().join("ratatui/orrery.toml");
+    let src = std::fs::read_to_string(&manifest).unwrap_or_else(|e| {
+        panic!(
+            "{}: {e}; run `cargo xtask dev-extensions --shipped` first",
+            manifest.display()
+        )
+    });
+    assert!(src.contains("runtime = \"process\""), "{src}");
 
     // It is listed like any extension, as a client, not as a guest that was
     // skipped for want of a host.
@@ -301,10 +297,9 @@ fn install_ratatui_writes_the_package() {
         .find(|l| l.starts_with("ratatui"))
         .map(str::to_owned)
         .unwrap_or_else(|| panic!("ratatui is listed: {}", text(&listed.stdout)));
-    assert!(
-        row.contains("client ratatui") && row.contains(" ok "),
-        "{row}"
-    );
+    // A client starts when selected: listed `stopped`, never `skipped`.
+    assert!(row.contains(" stopped "), "{row}");
+    assert!(!row.contains("skipped"), "{row}");
     assert!(
         !text(&listed.stdout).contains("no host for `native`"),
         "{}",
@@ -327,48 +322,27 @@ fn install_ratatui_writes_the_package() {
     );
 }
 
-/// The first run of a command that draws for a person installs ratatui as a
-/// package; deleting it sticks (the marker), and `install` puts it back.
+/// Plan 39 P6: the first run writes nothing into the home. The shipped
+/// ratatui is still a client the error lists.
 #[test]
-fn the_first_run_installs_ratatui_and_a_removal_sticks() {
+fn the_first_run_installs_nothing_and_the_shipped_ratatui_is_listed() {
     let dir = common::workspace();
     let home = home_with("");
-    let package = home.path().join(".orrery/extensions/ratatui");
-    // A command that draws for a person, naming a client that is not there:
-    // it quits at once, and the first run has installed ratatui on the way, so
-    // the error lists it beside json.
     let first = orrery_in(
         home.path(),
         &args(&base(dir.path(), &["text-turn.jsonl"]), &["--ui", "ink"]),
     );
     assert_eq!(first.status.code(), Some(2), "{}", text(&first.stderr));
     assert!(
-        package.join("orrery.toml").is_file(),
-        "{}",
-        text(&first.stderr)
-    );
-    assert!(
         text(&first.stderr).contains("ratatui"),
         "{}",
         text(&first.stderr)
     );
-
-    std::fs::remove_dir_all(&package).unwrap();
-    let second = orrery_in(
-        home.path(),
-        &args(
-            &base(dir.path(), &["text-turn.jsonl"]),
-            &["--ui", "ratatui"],
-        ),
-    );
-    assert_eq!(second.status.code(), Some(2), "{}", text(&second.stderr));
     assert!(
-        text(&second.stderr)
-            .contains("client \"ratatui\" is not installed — orrery install <source>"),
-        "{}",
-        text(&second.stderr)
+        !home.path().join(".orrery/extensions/ratatui").exists(),
+        "nothing is written into the home"
     );
-    assert!(!package.exists(), "a removal is not undone by the next run");
+    assert!(!home.path().join(".orrery/defaults-installed").exists());
 }
 
 /// Ink ships as a `node` package: a client only `--ui` or `[ui] default`
@@ -404,6 +378,7 @@ fn a_drawing_client_with_no_terminal_says_so_and_exits() {
     let dir = common::workspace();
     let home = home_with("");
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args(
             &base(dir.path(), &["text-turn.jsonl"]),
             &["--ui", "ratatui"],
@@ -464,4 +439,41 @@ fn bare_orrery_piped_with_a_prompt_prints_the_kernel_json() {
     assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
     let types = event_types(&out.stdout);
     assert!(types.iter().any(|t| t == "RUN_FINISHED"), "{types:?}");
+}
+
+/// Plan 39 P6: bare `orrery` starts the shipped `orrery-ratatui` as a child;
+/// nothing is linked. Without a terminal the child refuses in its own words and
+/// `orrery` says it exited before attaching, which only a spawned client can.
+#[test]
+fn the_ratatui_package_runs_as_its_own_process() {
+    let dir = common::workspace();
+    // `[ui] default` written by hand: bare `orrery` picks it at a pipe too.
+    let home = home_with("[ui]
+default = \"ratatui\"
+");
+    let out = orrery_in(home.path(), &base(dir.path(), &["text-turn.jsonl"]));
+    let stderr = text(&out.stderr);
+    assert_ne!(out.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("orrery-ratatui: no terminal"),
+        "the child said it, not a linked renderer: {stderr}"
+    );
+    assert!(stderr.contains("exited before it attached"), "{stderr}");
+}
+
+/// ratatui's `process` package is the default human client, holding the terminal.
+#[test]
+fn ratatui_process_package_is_the_human_client() {
+    use orrery_ext_api::ExtensionManifest;
+    use orrery_ext_api::manifest::{ClientGrant, ClientRole, RuntimeKind};
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../clients/ratatui/package/orrery.toml");
+    let src = std::fs::read_to_string(&file).expect("clients/ratatui/package/orrery.toml exists");
+    let manifest =
+        ExtensionManifest::from_toml_str(&src, file.display().to_string()).expect("it parses");
+    assert_eq!(manifest.name.as_str(), "ratatui");
+    assert_eq!(manifest.runtime, RuntimeKind::Process);
+    let client = &manifest.provides.clients[0];
+    assert_eq!((client.id.as_str(), client.role), ("ratatui", ClientRole::Human));
+    assert!(manifest.grants.client.contains(&ClientGrant::Tty));
 }

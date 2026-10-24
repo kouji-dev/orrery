@@ -109,9 +109,26 @@ impl fmt::Display for Explanation {
     }
 }
 
+/// A key as typed, spelt the way the merge stores it: `windows."m".tokens`
+/// and `windows.m.tokens` are one key; only a segment with a dot in it keeps
+/// its quotes.
+fn canonical(key: &str) -> String {
+    let (mut parts, mut part, mut quoted) = (Vec::new(), String::new(), false);
+    for c in key.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            '.' if !quoted => parts.push(std::mem::take(&mut part)),
+            c => part.push(c),
+        }
+    }
+    parts.push(part);
+    crate::provenance::join(&parts)
+}
+
 /// Explain one key.
 #[must_use]
 pub fn explain(values: &Provenanced, key: &str) -> Explanation {
+    let key = &canonical(key);
     let fold = values.fold(key).unwrap_or(Fold::Override);
     Explanation {
         key: key.to_owned(),
@@ -133,6 +150,7 @@ pub fn explain(values: &Provenanced, key: &str) -> Explanation {
 /// left exactly as it was typed, so the raw dotted path keeps working.
 #[must_use]
 pub fn explain_in(values: &Provenanced, key: &str, profile: Option<&str>) -> Explanation {
+    let key = &canonical(key);
     let Some(profile) = profile.filter(|p| !p.is_empty()) else {
         return explain(values, key);
     };
@@ -223,6 +241,26 @@ mod tests {
         crate::merge::merge(files)
             .expect("the fixture parses")
             .values
+    }
+
+    /// Decision 0070: `config explain windows."<model>".tokens` names where a
+    /// window came from, quoted or not.
+    #[test]
+    fn a_window_is_explained_with_or_without_quotes() {
+        let vals = values(&[LayerFile::new(
+            Layer::User,
+            "config.toml",
+            "[windows.\"claude-haiku-5-5\"]
+tokens = 200000
+[windows.\"m-1.5\"]
+tokens = 9
+",
+        )]);
+        for key in ["windows.\"claude-haiku-5-5\".tokens", "windows.claude-haiku-5-5.tokens"] {
+            let e = explain(&vals, key);
+            assert_eq!(e.winner().map(|c| c.origin.line), Some(2), "{key}: {e}");
+        }
+        assert!(explain(&vals, "windows.\"m-1.5\".tokens").winner().is_some());
     }
 
     #[test]

@@ -39,6 +39,32 @@ enum Task {
     Typegen,
     /// Check `harness/wit/orrery-extension.wit` against the host bindings.
     WitCheck,
+    /// Build each in-repo extension, stage it as a package folder and link it into
+    /// `~/.orrery/extensions`, so that runs what was just built. `--shipped` copies
+    /// the staged folders there instead.
+    DevExtensions {
+        /// Only these extension ids (comma-separated, or repeat the flag).
+        #[arg(long, value_delimiter = ',')]
+        only: Vec<String>,
+        /// Stage the packages only; do not link them into `~/.orrery/extensions`
+        /// (or, with `--shipped`, copy them there).
+        #[arg(long)]
+        no_install: bool,
+        /// Build `orrery` and stage every first-party extension into the shipped
+        /// folder beside it (`<target>/<profile>/extensions/`), then copy each into
+        /// `$HOME/.orrery/extensions`. `--no-install` stops after staging.
+        #[arg(long)]
+        shipped: bool,
+        /// The cargo profile to build and stage: `debug` or `release`.
+        #[arg(long, default_value = "debug", value_parser = ["debug", "release"])]
+        profile: String,
+        /// Cross-compile for this target triple (release archives).
+        #[arg(long, value_name = "TRIPLE")]
+        target: Option<String>,
+        /// Build with `cargo zigbuild` (static musl release archives).
+        #[arg(long)]
+        zig: bool,
+    },
     /// Diff the vendored AG-UI event enum against the published upstream schema.
     ///
     /// Reads the installed `@ag-ui/core` when there is one, which is a file on
@@ -136,6 +162,30 @@ fn main() -> ExitCode {
                 Err(e) => {
                     eprintln!("wit-check: {e}");
                     ExitCode::from(2)
+                }
+            }
+        }
+        Task::DevExtensions {
+            only,
+            no_install,
+            shipped,
+            profile,
+            target,
+            zig,
+        } => {
+            let options = xtask::dev_extensions::Options {
+                only,
+                no_install,
+                shipped,
+                release: profile == "release",
+                target,
+                zig,
+            };
+            match xtask::dev_extensions::run(&root, &options) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("dev-extensions: {e}");
+                    ExitCode::FAILURE
                 }
             }
         }

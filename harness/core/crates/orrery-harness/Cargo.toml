@@ -15,32 +15,26 @@ publish = false
 # `anthropic` is off by default, which is a deliberate deviation from the plan's
 # `default = [.., "anthropic", ..]`: it pulls a TLS stack in, and nothing in
 # this repo's tests may reach the network. Turning it on is one flag.
-# `views-default` and `agents-default` are in the default set because without
-# them the product is missing its floor: a client with no view bindings can
-# legitimately draw a blank screen (section 6.7), and the five named roles
-# (section 4.6) are names nothing answers to. They are still ordinary
-# extensions - manifest, ledger entry, deny rule - which is the whole point.
-# `git-tools` and `lsp-tools` are in the default set because the default set has
-# to be a WORKING harness: they are how an agent reads a repository the way a
-# person does, and `references` finding uses of a *symbol* rather than places a
-# string appears is the difference between navigating a codebase and grepping
-# it. Both are pure in-process reads - no socket, no TLS, no child process
-# unless a language server is actually configured and asked for.
-default = [
-  "builtin-tools", "sqlite", "fixture-provider", "views-default", "agents-default",
-  "memory-file", "rpc-extensions", "wasm-extensions", "graders",
-  "git-tools", "lsp-tools", "theme", "subagents", "workflows", "agents",
-  "client-ratatui",
-]
-# The two first-party renderers, linked and registered here for the same reason
-# the tool bundles are: the facade is the composition root, and a renderer is a
-# contribution like any other. **Default-on**, because without them a build can
-# resolve a turn and has nothing to show it with - the catalog would be empty
-# and `orrery` would answer "no client is registered" on a machine that has
-# every other feature. They are still ordinary contributions: a build with
-# `--no-default-features` draws with whatever `[ui.<id>]` describes, and a
-# third-party renderer registers through the identical door.
-client-ratatui = ["dep:orrery-client-ratatui"]
+# Plan 39 P5 (decision 0066): the tool extensions - `builtin-tools`,
+# `git-tools`, `lsp-tools`, `theme`, `views-default`, `agents-default`,
+# `subagents` and `agents` (P8) - are **off by default**. `orrery` loads them as processes from
+# the shipped `extensions/` folder beside it (`cargo xtask dev-extensions
+# --shipped`). The features stay so this crate's own in-process tests can link
+# them (the self dev-dependency below); P9 deletes them. Plan 39 P8:
+# `workflows` and `graders` likewise - the engine and the graders are resolved
+# from their processes when the features are off.
+# ratatui is not linked at all: it is the `orrery-ratatui` process from the
+# shipped folder (its `package/orrery.toml`).
+#
+# Plan 39 P9 (decision 0066 §1, §10): the default links no extension but the
+# session store. Every extension feature below implies `in-process-extensions`,
+# so turning one on is asking for the test seam, never for the shipped build.
+default = ["sqlite", "rpc-extensions", "wasm-extensions"]
+# Test seam — the shipped binary links none, decision 0066 §1. Compiles
+# `register_native`, the `native` runtime (`NativeRegistry`, `NativeHost`) and
+# `fixture.rs`; this crate's own tests turn it on (the self dev-dependency
+# below). Nothing in `orrery-cli` enables it.
+in-process-extensions = ["orrery-host/in-process-extensions"]
 # The three ported example extensions (phase 4). **Off by default**: they are
 # demos, and a shipped binary has no business carrying them. On, they are
 # registered through the same door the builtin tools go through, so `orrery ext
@@ -50,21 +44,24 @@ client-ratatui = ["dep:orrery-client-ratatui"]
 # than discovered on disk, because `features::host_for` returns `None` for
 # `native` and that answer is correct: a native extension is linked, not loaded.
 example-extensions = [
+  "in-process-extensions",
   "dep:workspace-census", "dep:patch-review", "dep:release-train",
 ]
-builtin-tools = ["dep:orrery-ext-tools-builtin"]
+builtin-tools = ["in-process-extensions", "dep:orrery-ext-tools-builtin"]
 # Read-only git verbs over gitoxide, and a managed language-server client.
 # Ordinary extensions - manifest, ledger entry, deny rule - which is the point.
-git-tools = ["dep:orrery-ext-git"]
-lsp-tools = ["dep:orrery-ext-lsp"]
+# A person's workspace actions are core's (decision 0051) and come from
+# `orrery-workspace`, so the git crate links only with this feature (plan 39 P9).
+git-tools = ["in-process-extensions", "dep:orrery-ext-git"]
+lsp-tools = ["in-process-extensions", "dep:orrery-ext-lsp"]
 # The worked example of decision 0010: offers nothing until declared.
-theme = ["dep:orrery-ext-theme"]
+theme = ["in-process-extensions", "dep:orrery-ext-theme"]
 # Sub-agents are an extension (decision 0009): the built-in harness ships this
 # one, and a user's harness may ship another over the same core tree.
-subagents = ["dep:orrery-ext-subagents"]
-agents = ["dep:orrery-ext-agents"]
+subagents = ["in-process-extensions", "dep:orrery-ext-subagents"]
+agents = ["in-process-extensions", "dep:orrery-ext-agents"]
 # Workflows (decision 0009): the orchestrator is an extension.
-workflows = ["dep:orrery-orchestrator"]
+workflows = ["in-process-extensions", "dep:orrery-orchestrator"]
 # An OpenAI-compatible endpoint: ollama, vllm, llama.cpp, a gateway. **Off by
 # default, for the same reason `anthropic` is**: its `http` feature links
 # reqwest and rustls, and the default build must pull no TLS stack and reach no
@@ -78,22 +75,19 @@ workflows = ["dep:orrery-orchestrator"]
 # that each ask for their own endpoint, and a person who runs only ollama still
 # has ollama's grant rather than the union of all four.
 openai-compat = [
+  "in-process-extensions",
   "dep:orrery-openai-wire",
   "dep:orrery-ext-provider-openai-compat",
   "dep:orrery-ext-provider-ollama",
   "dep:orrery-ext-provider-vllm",
   "dep:orrery-ext-provider-gemini",
 ]
-views-default = ["dep:orrery-ext-views-default"]
-agents-default = ["dep:orrery-ext-agents-default"]
-# Compiled in, and **not switched on**: the reference memory provider is
-# deliberately mediocre, and a mediocre default memory is worse than none for
-# evals. It is linked so a profile can name it (`[memory] provider = "file"`)
-# without a rebuild; naming it is what turns it on.
-memory-file = ["dep:orrery-ext-memory-file"]
+views-default = ["in-process-extensions", "dep:orrery-ext-views-default"]
+agents-default = ["in-process-extensions", "dep:orrery-ext-agents-default"]
 # Node, python and plain process extensions. On by default: `orrery install`
 # happily installs one, so a build that cannot start it is a build that lies.
-rpc-extensions = ["dep:orrery-host-rpc", "dep:orrery-ext-runtime-node"]
+# Their launchers are core's (`orrery-host-rpc::first_party`, decision 0066 §3).
+rpc-extensions = ["dep:orrery-host-rpc"]
 # The wasm runtime: the one runtime with a real sandbox, and the only reason
 # `orrery-wit`'s arena encoding is in the binary at all. On by default so the
 # engine a `runtime = "wasm"` manifest needs is present rather than a rebuild
@@ -106,14 +100,14 @@ rpc-extensions = ["dep:orrery-host-rpc", "dep:orrery-ext-runtime-node"]
 # the adapter between them and the extension table.
 wasm-extensions = ["dep:orrery-host-wasm"]
 sqlite = ["dep:orrery-ext-session-sqlite"]
-fixture-provider = ["dep:orrery-ext-provider-fixture"]
-anthropic = ["dep:orrery-ext-provider-anthropic"]
+fixture-provider = ["in-process-extensions", "dep:orrery-ext-provider-fixture"]
+anthropic = ["in-process-extensions", "dep:orrery-ext-provider-anthropic"]
 # OpenAI on its native Responses API. Off by default for the reason `anthropic`
 # is: it links a TLS stack.
-openai = ["dep:orrery-ext-provider-openai"]
+openai = ["in-process-extensions", "dep:orrery-ext-provider-openai"]
 # The three built-in graders, for `orrery eval`. On by default: an eval runner
 # with no grader can run a case and cannot score it, which is not a runner.
-graders = ["dep:orrery-ext-graders"]
+graders = ["in-process-extensions", "dep:orrery-ext-graders"]
 # `tests/parity.rs`'s fourth leg. TinyGo and wit-bindgen-go are not cargo
 # dependencies and no machine is required to have them, so the Go half of the
 # four-runtime comparison is opt-in. Off, the test **says** the leg was not
@@ -122,11 +116,15 @@ tinygo-examples = []
 
 [dependencies]
 orrery-proto = { workspace = true }
+# The person's own workspace actions (decision 0051), for `workspace.rs`.
+orrery-workspace = { path = "../orrery-workspace" }
 orrery-provider = { workspace = true }
 orrery-session = { workspace = true }
 orrery-audit = { workspace = true }
 orrery-policy = { workspace = true }
 orrery-broker = { workspace = true }
+# The host renews OAuth records for extensions (decision 0066 (b)).
+orrery-oauth = { workspace = true }
 # The memory half of plan 12. Named here and nowhere else in `core/`: the kernel
 # owns a typed hole, this crate is the one allowed to fill it.
 orrery-memory = { workspace = true }
@@ -166,20 +164,25 @@ orrery-orchestrator = { path = "../../../extensions/crates/orrery-orchestrator",
 async-trait = { workspace = true }
 futures-util = { workspace = true }
 parking_lot = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "fs", "time", "io-util"] }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
+# The broker's transport (`net.rs`, decision 0066 open question 1 (b)): the
+# host dials for every extension. `stream` for `Response::bytes_stream`; TLS
+# is the workspace's rustls + ring, installed by `net.rs`, not by reqwest.
+reqwest = { workspace = true, features = ["stream"] }
+rustls = { workspace = true }
 
 # --- the first-party set, each behind its feature ---------------------------
 orrery-ext-tools-builtin = { path = "../../../extensions/crates/orrery-ext-tools-builtin", optional = true }
-# The two first-party renderers. `cargo xtask deps-check` rule 1 allows the
+# The kernel's own renderer. `cargo xtask deps-check` rule 1 allows the
 # facade to name a client for the same reason it already allows it to name an
 # extension: this crate is the composition root, not a library underneath the
 # kernel.
 orrery-client-host = { workspace = true }
-orrery-client-ratatui = { path = "../../../clients/ratatui", optional = true }
 # Not optional (decision 0040 §3): json is the kernel's machine output, not a
 # client extension, so `--json` and `run -p` work with nothing installed.
 orrery-client-json = { path = "../../../clients/json" }
@@ -203,7 +206,6 @@ orrery-ext-agents = { path = "../../../extensions/crates/orrery-ext-agents", opt
 orrery-ext-graders ={ path = "../../../extensions/crates/orrery-ext-graders", optional = true }
 orrery-ext-views-default = { path = "../../../extensions/crates/orrery-ext-views-default", optional = true }
 orrery-ext-agents-default = { path = "../../../extensions/crates/orrery-ext-agents-default", optional = true }
-orrery-ext-memory-file = { path = "../../../extensions/crates/orrery-ext-memory-file", optional = true }
 
 # Phase 4's three ported examples, behind `example-extensions`.
 workspace-census = { path = "../../../extensions/examples/workspace-census", optional = true }
@@ -215,10 +217,14 @@ release-train = { path = "../../../extensions/examples/release-train", optional 
 # these were dev-dependencies - reachable from `tests/parity.rs` and from
 # nowhere the product could use them.
 orrery-host-rpc = { path = "../orrery-host-rpc", optional = true }
-orrery-ext-runtime-node = { path = "../../../extensions/crates/orrery-ext-runtime-node", optional = true }
 orrery-host-wasm = { path = "../orrery-host-wasm", optional = true }
 
 [dev-dependencies]
+# `tests/net_stream.rs`: a guest's `fetch_stream` over an in-memory connection.
+orrery-ext-sdk = { workspace = true }
+orrery-jsonrpc = { workspace = true }
+# `tests/net_stream.rs`: a provider over the broker, as its own process runs it.
+orrery-openai-wire = { path = "../../../extensions/crates/orrery-openai-wire" }
 # The kernel's own suites live here: `deps-check` rule 1 forbids a core crate
 # from naming an extension, and this is the one crate allowed to. The optional
 # first-party deps above are in scope for tests whenever their feature is on,
@@ -233,6 +239,14 @@ rusqlite = { workspace = true }
 # example. This is the one core crate allowed to name an `extensions/` crate,
 # which is why the four-runtime comparison lives here and nowhere else.
 native-hello = { path = "../../../extensions/examples/native-hello" }
+# Plan 39 P5: the tool extensions are off by default, and this crate's
+# in-process suites still drive them natively. Tests only: a self dev-dependency
+# turns the features on for `cargo test -p orrery-harness` and nowhere else.
+orrery-harness = { path = ".", features = [
+  "in-process-extensions", "fixture-provider", "builtin-tools", "git-tools", "lsp-tools", "theme", "views-default",
+  "agents-default", "subagents", "workflows", "graders", "agents",
+  "openai", "openai-compat",
+] }
 
 # `builtin::bash_is_contained` needs a real process tree to kill.
 [[example]]

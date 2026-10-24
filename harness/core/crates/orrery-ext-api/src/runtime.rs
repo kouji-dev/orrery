@@ -40,7 +40,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::manifest::{ExtensionManifest, RuntimeKind};
+use crate::manifest::{Channel, ExtensionManifest, RuntimeKind};
 use orrery_proto::ExtId;
 
 /// One child process, as an argv.
@@ -212,6 +212,10 @@ pub struct RuntimeDef {
     pub label: String,
     /// How it starts an extension.
     pub launch: Arc<dyn Launcher>,
+    /// The channel its guests speak on when their manifest has no `[process]`
+    /// table (decision 0066 §4). [`Channel::Stdio`] unless the runtime's SDK
+    /// connects to a pipe.
+    pub channel: Channel,
 }
 
 impl RuntimeDef {
@@ -222,7 +226,16 @@ impl RuntimeDef {
             id,
             label: label.into(),
             launch,
+            channel: Channel::Stdio,
         }
+    }
+
+    /// Its guests speak on `channel`: a runtime whose SDK connects to the pipe
+    /// says so here.
+    #[must_use]
+    pub fn with_channel(mut self, channel: Channel) -> Self {
+        self.channel = channel;
+        self
     }
 }
 
@@ -232,6 +245,7 @@ impl std::fmt::Debug for RuntimeDef {
             .field("id", &self.id)
             .field("label", &self.label)
             .field("launch", &self.launch)
+            .field("channel", &self.channel)
             .finish()
     }
 }

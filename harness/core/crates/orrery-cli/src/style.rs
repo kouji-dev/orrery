@@ -176,44 +176,26 @@ pub fn strong(text: &str) -> String {
 ///
 /// # Why this is not just a version
 ///
-/// The providers are behind cargo features and off by default, because each
-/// links a TLS stack and the default build must pull none. That is a good
-/// default and an invisible one: the failure it produces is
-/// `this build has no `gemini` provider`, hours after the build, from a binary
-/// that looks identical to one that would have worked. Somebody eventually
-/// asks "which orrery is this?" and there was no way to answer.
+/// Two binaries of one version can reach different providers: those are the
+/// extensions installed beside each (plan 39 P9), so the long form says where
+/// to ask rather than leaving "which orrery is this?" unanswered.
 ///
 /// `-V` stays the bare `orrery <version>`, because that is what scripts parse.
-/// `--version` is the long form and says what this binary can actually do.
 #[must_use]
 pub fn long_version() -> &'static str {
     static TEXT: OnceLock<String> = OnceLock::new();
     TEXT.get_or_init(|| {
-        // Compile-time, so asking costs nothing and cannot disagree with what
-        // was linked. A runtime registry walk would be more precise and would
-        // parse every manifest to answer `--version`.
-        // Asked of the facade, which is the one crate entitled to name the
-        // crates it links. Asking here with `cfg!` would be this crate naming
-        // vendors, and `no_vendor_names` caught exactly that.
-        let features = orrery_harness::features::compiled_providers();
-
         // clap prints the binary name and the version itself, then this on the
         // lines below it. Repeating them here is how `orrery orrery 0.0.0`
         // happens.
-        let mut rows: Vec<(&str, String)> = vec![(
-            "features",
-            match features.is_empty() {
-                true => quiet("none - the fixture provider, and nothing that opens a socket"),
-                false => good(&features.join(", ")),
-            },
-        )];
-        if features.is_empty() {
-            rows.push((
-                "add one",
-                command("cargo build -p orrery-cli --features <provider>"),
-            ));
-        }
-        rows.push(("what it can reach", command("orrery --provider ?")));
+        // Providers are processes in `extensions/` (plan 39 P9), not linked:
+        // clap builds this on every parse, so it names where to look rather
+        // than reading every manifest.
+        let rows: Vec<(&str, String)> = vec![
+            ("providers", command("orrery providers")),
+            ("add one", command("orrery install <source>")),
+            ("what it can reach", command("orrery --provider ?")),
+        ];
 
         // Padded on the LABEL, which is never painted, so the columns line up
         // whatever the colour setting - the same rule `Report::render` follows

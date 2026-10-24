@@ -40,6 +40,8 @@ pub struct KernelControl {
     /// Runs whose agents are closing (decision 0014 §6): cancelling one of
     /// these again forces the close.
     closing: Arc<std::sync::Mutex<HashMap<TurnId, CancellationToken>>>,
+    /// The `/extensions` list on screen, if it is open (plan 39 T3.5).
+    extensions: Arc<crate::ext_view::Screen>,
 }
 
 impl std::fmt::Debug for KernelControl {
@@ -91,6 +93,7 @@ impl KernelControl {
             watches: std::sync::Mutex::new(HashMap::new()),
             next_watch: std::sync::atomic::AtomicU64::new(1),
             closing: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            extensions: Arc::new(crate::ext_view::Screen::default()),
         });
         // A sub-agent's report reaching an idle main starts main's next turn
         // (decision 0032 §1). Weak: the tree must not keep the host alive.
@@ -115,7 +118,8 @@ impl KernelControl {
     /// A report (or an agent's message) for main while main is idle
     /// (decision 0032 §1): it joins a run just starting, or opens a turn of
     /// its own, led by `sub-1 finished · …`. `false` while a flow holds the
-    /// screen or no model is set up: it waits for main's next turn instead.
+    /// screen, no model is set up or a run is starting: it waits for that
+    /// (or main's next) turn instead.
     pub fn wake(&self, wake: &orrery_agents::Wake) -> bool {
         if self
             .flows
@@ -124,7 +128,8 @@ impl KernelControl {
         {
             return false;
         }
-        let joined = self.current.lock().expect("current run").is_some()
+        let current = self.current.lock().expect("current run").is_some();
+        let joined = current
             && self.harness.send(
                 UserInput::text(wake.text.clone()),
                 InputSource::Agent {
@@ -134,6 +139,11 @@ impl KernelControl {
             );
         if joined {
             self.publisher.note(&wake.headline);
+        } else if current {
+            // A run just starting has no inbox yet (extensions are picked up
+            // first): a second run would find the branch busy and lose the
+            // report, so it is queued for that one's `begin_run`.
+            return false;
         } else {
             self.start_led(wake.text.clone(), Some(wake.headline.clone()));
         }
@@ -168,6 +178,11 @@ impl KernelControl {
             && let Some(action) = TasksAction::of(name, args.as_ref())
         {
             self.tasks(action);
+            return;
+        }
+        // `/extensions` on a screen opens the live list (plan 39 T3.5).
+        if self.publisher.declared() && crate::ext_view::is_command(name) {
+            self.extensions_open();
             return;
         }
         match &self.flows {
@@ -286,6 +301,9 @@ impl KernelControl {
             self.publisher.view_switch(&target);
             return Ok(true);
         }
+        if node == crate::ext_view::NODE {
+            return Ok(self.extensions_intent(action, &value));
+        }
         if node == crate::session::TASKS {
             let id = value
                 .as_str()
@@ -392,6 +410,76 @@ impl KernelControl {
     }
 
     /// `/tasks` on a screen (decision 0027): the host's list in the dock.
+    /// What the extensions table reads: the same rows `orrery ext list` prints.
+    fn extensions_status(&self) -> orrery_harness::status::ExtensionsStatus {
+        orrery_harness::status::aggregate([self.harness.extension_rows()])
+    }
+
+    /// `/extensions` on a screen: the table opens and is drawn every tick until
+    /// it closes (plan 39 T3.5). The tick ends when the list is no longer open.
+    fn extensions_open(&self) {
+        let open_id = self.extensions.open();
+        // Where each comes from is read once per opening: the folders do not
+        // move under a running session, the processes do.
+        let placements = self.placements();
+        self.publisher.ui_extensions(&crate::ext_view::props_with(
+            &self.extensions_status(),
+            &crate::ext_view::Shown::Extensions,
+            &placements,
+        ));
+        let (harness, publisher, screen) = (Arc::clone(&self.harness), Arc::clone(&self.publisher), Arc::clone(&self.extensions));
+        self.handle.spawn(async move {
+            loop {
+                tokio::time::sleep(crate::ext_view::TICK).await;
+                let Some(shown) = screen.shown(open_id) else { return };
+                let status = orrery_harness::status::aggregate([harness.extension_rows()]);
+                publisher.ui_extensions(&crate::ext_view::props_with(&status, &shown, &placements));
+            }
+        });
+    }
+
+    /// Where each extension comes from, the hidden copies included; empty
+    /// without flows (no workspace to resolve the layers of).
+    fn placements(&self) -> Vec<crate::ext_view::Placement> {
+        self.flows.as_ref().map(|f| f.placements()).unwrap_or_default()
+    }
+
+    /// The list's keys: `p` the other table, Enter (`choose`, the row's index)
+    /// its details, Esc (`close`) the list. `false` when no list is open.
+    fn extensions_intent(&self, action: &str, value: &serde_json::Value) -> bool {
+        use crate::ext_view::{Row, Shown};
+        let Some((open_id, shown)) = self.extensions.current() else { return false };
+        if action == "close" {
+            self.extensions.close();
+            self.publisher.ui_extensions_close();
+            return true;
+        }
+        let status = self.extensions_status();
+        let placements = self.placements();
+        let next = match (action, &shown) {
+            ("view", _) => shown.toggled(),
+            ("choose", Shown::Extensions) => {
+                // The index counts the hidden copies drawn under their row.
+                let Some(id) = value
+                    .as_u64()
+                    .and_then(|i| crate::ext_view::row_id_at(&status, &placements, usize::try_from(i).ok()?))
+                else {
+                    return false;
+                };
+                Shown::Detail(Row::Ext(id))
+            }
+            ("choose", Shown::Processes) => {
+                let procs = crate::ext_view::procs(&status);
+                let Some(p) = value.as_u64().and_then(|i| procs.get(usize::try_from(i).ok()?)) else { return false };
+                Shown::Detail(Row::Proc(p.pid))
+            }
+            _ => return false,
+        };
+        self.extensions.set(open_id, next.clone());
+        self.publisher.ui_extensions(&crate::ext_view::props_with(&status, &next, &placements));
+        true
+    }
+
     /// Stopping a row calls `tasks.stop` as the person, through every check
     /// a call gets (decision 0020); the list redraws when the task changes.
     fn tasks(&self, action: TasksAction) {

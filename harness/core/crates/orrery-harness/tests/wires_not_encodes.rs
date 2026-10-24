@@ -34,6 +34,16 @@ use std::path::{Path, PathBuf};
 /// That is the shape every use in [`ENCODED`] is supposed to become.
 const COMPOSITION_ROOTS: &[&str] = &["register_native", "register_clients"];
 
+/// Items allowed to name an extension crate because a decision keeps that crate
+/// linked, not because nobody routed it through the seam yet.
+///
+/// `session_store`: the local session store and its Cloud outbox stay linked
+/// in-process for now (harness decision 0066 §10), re-exported under a
+/// neutral name for `orrery-cli`. `stores` and `linked_manifests` are the same
+/// store opened and listed with no `NativeRegistry` behind it (plan 39 P9: the
+/// registry is a test seam only).
+const LINKED: &[&str] = &["session_store", "stores", "linked_manifests"];
+
 /// A function that names an extension crate, and why it is not yet through the
 /// seam. Each entry named the plan task that removed it.
 ///
@@ -64,7 +74,7 @@ const EXEMPT_FILES: &[&str] = &["fixture.rs"];
 fn only_the_composition_root_names_an_extension_crate() {
     let mut unexpected = Vec::new();
     for (function, crates) in uses_by_function() {
-        if COMPOSITION_ROOTS.contains(&function.as_str()) {
+        if COMPOSITION_ROOTS.contains(&function.as_str()) || LINKED.contains(&function.as_str()) {
             continue;
         }
         if ENCODED.iter().any(|e| e.function == function) {
@@ -200,14 +210,19 @@ fn outside_crates(line: &str, core: &BTreeSet<String>) -> Vec<String> {
     found
 }
 
-/// The `fn` this line sits inside, searching upwards.
+/// The `fn` (or inline `mod`) this line sits inside, searching upwards.
 fn enclosing_fn(lines: &[&str], at: usize) -> String {
     for line in lines[..=at].iter().rev() {
         let mut rest = line.trim_start();
         for prefix in ["pub(crate) ", "pub ", "async ", "const ", "unsafe "] {
             rest = rest.strip_prefix(prefix).unwrap_or(rest).trim_start();
         }
-        let Some(after) = rest.strip_prefix("fn ") else {
+        // A `pub use` in an inline module belongs to the module, not to the
+        // `fn` above it.
+        let Some(after) = rest
+            .strip_prefix("fn ")
+            .or_else(|| rest.strip_prefix("mod "))
+        else {
             continue;
         };
         let name: String = after

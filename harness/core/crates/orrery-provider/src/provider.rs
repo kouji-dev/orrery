@@ -28,7 +28,9 @@ pub struct Capabilities {
     /// [`ModelRequest::cache_breakpoint`](crate::ModelRequest::cache_breakpoint)
     /// can key on.
     pub cache: bool,
-    /// The context window, in tokens.
+    /// The context window, in tokens, of a model nothing more specific
+    /// names: configuration, the live listing and the extension's sheet come
+    /// first (decision 0070).
     pub max_context: u64,
     /// The largest output it will produce, in tokens.
     pub max_output: u64,
@@ -46,6 +48,10 @@ pub struct ModelInfo {
     /// A human name, when the server gives one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
+    /// The tokens it holds, when the listing says (Anthropic's
+    /// `max_input_tokens`): the live window of decision 0070.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u64>,
 }
 
 impl ModelInfo {
@@ -55,6 +61,7 @@ impl ModelInfo {
         Self {
             id: id.into(),
             label: None,
+            context_window: None,
         }
     }
 }
@@ -115,9 +122,8 @@ pub trait Provider: Send + Sync + 'static {
     /// recording that declares its own.
     ///
     /// `None` — the default — means "ask the catalog": the window its
-    /// extension declares for the model, else unknown. It is not
-    /// [`Capabilities::max_context`], which is what the context assembler
-    /// budgets against for every model the provider serves.
+    /// extension declares for the model. [`Capabilities::max_context`] is
+    /// only the fallback for a model nothing names (decision 0070).
     fn context_window(&self, model: &str) -> Option<u64> {
         let _ = model;
         None

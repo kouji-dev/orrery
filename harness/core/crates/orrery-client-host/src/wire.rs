@@ -339,6 +339,14 @@ impl Handler for HostHandler {
                 self.control.unwatch(p.watch);
                 ok()
             }
+            method::EXTENSIONS_STATUS => {
+                let control = Arc::clone(&self.control);
+                // It samples the OS: off the channel's thread.
+                tokio::task::spawn_blocking(move || control.extensions_status())
+                    .await
+                    .map_err(|e| RpcError::internal(e.to_string()))?
+                    .map_err(RpcError::invalid_params)
+            }
             other => Err(RpcError::method_not_found(other)),
         }
     }
@@ -653,6 +661,25 @@ impl Control for RemoteControl {
 
     fn unwatch(&self, watch: u64) {
         self.send(method::UNWATCH, UnwatchParams { watch });
+    }
+
+    /// Blocks like [`watch`](Self::watch), for the same five seconds.
+    fn extensions_status(&self) -> Result<Value, String> {
+        let peer = self.peer.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.handle.spawn(async move {
+            let never = CancellationToken::new();
+            let asked = peer
+                .call(method::EXTENSIONS_STATUS, serde_json::json!({}), &never)
+                .await;
+            let _ = tx.send(asked);
+        });
+        match rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Ok(v)) => Ok(v),
+            Ok(Err(RpcError::Rpc { message, .. })) => Err(message),
+            Ok(Err(e)) => Err(e.to_string()),
+            Err(_) => Err("the host did not answer `extensions/status`".to_owned()),
+        }
     }
 }
 

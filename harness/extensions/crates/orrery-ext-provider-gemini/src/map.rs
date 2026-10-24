@@ -27,7 +27,6 @@
 
 use std::collections::HashSet;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use orrery_openai_wire::sse::SseEvent;
 use orrery_proto::{CallId, Usage};
@@ -36,9 +35,6 @@ use serde_json::Value;
 
 use crate::memo::{CallMemo, SignatureMemo, valid_signature};
 
-/// Minted ids for calls Gemini sent without one (or with a duplicate): unique
-/// across every response this process reads.
-static MINTED: AtomicU64 = AtomicU64::new(0);
 
 /// One `finishReason` onto [`StopReason`].
 ///
@@ -223,7 +219,10 @@ impl EventMapper {
                 .filter(|id| !id.is_empty() && !self.ids.contains(*id));
             let wire_id = match given {
                 Some(id) => id.to_owned(),
-                None => format!("{name}_{}", MINTED.fetch_add(1, Ordering::Relaxed) + 1),
+                // Minted for a call Gemini sent without an id (or with a
+                // duplicate): a fresh uuid, so an id minted before a restart
+                // of this process can never be minted again after it.
+                None => format!("{name}_{}", uuid::Uuid::new_v4().simple()),
             };
             self.ids.insert(wire_id.clone());
             let args = function

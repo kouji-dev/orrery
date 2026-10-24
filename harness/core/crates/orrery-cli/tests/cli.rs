@@ -7,6 +7,11 @@
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
+/// The shipped extensions folder, next to this test binary (`orrery` finds none beside itself).
+fn shipped() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_BIN_EXE_orrery")).with_file_name("extensions")
+}
+
 fn orrery(args: &[&str]) -> Output {
     // A home of its own. Without it every command here read the developer's
     // `~/.orrery`: with a provider set up there, `orrery serve` started a real
@@ -20,6 +25,7 @@ fn orrery(args: &[&str]) -> Output {
         })
         .path();
     Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", shipped())
         .args(args)
         // clap wraps help to the terminal width; pin it so the snapshots are
         // the same on every machine.

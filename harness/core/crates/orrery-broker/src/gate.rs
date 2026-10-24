@@ -216,6 +216,38 @@ pub fn grant_for(
     consent: Consent,
     scope: &AgentScope,
 ) -> Grant {
+    grant_with(engine, ext, wants, consent, scope, false)
+}
+
+/// [`grant_for`], for one of ours (decision 0069 §5): the `net` and `creds`
+/// its manifest declares count as granted unless a rule says otherwise —
+/// what the linked first-party providers had (decision 0068 §2). A deny
+/// still wins.
+#[must_use]
+pub fn grant_for_shipped(
+    engine: &PolicyEngine,
+    ext: &ExtId,
+    wants: &[Capability],
+    consent: Consent,
+    scope: &AgentScope,
+) -> Grant {
+    grant_with(engine, ext, wants, consent, scope, true)
+}
+
+/// Whether a shipped extension's declared `aspect` counts as granted.
+#[must_use]
+pub fn shipped_grants(aspect: Aspect) -> bool {
+    matches!(aspect, Aspect::Net | Aspect::Creds)
+}
+
+fn grant_with(
+    engine: &PolicyEngine,
+    ext: &ExtId,
+    wants: &[Capability],
+    consent: Consent,
+    scope: &AgentScope,
+    shipped: bool,
+) -> Grant {
     let subject = Subject::Ext(ext.clone());
     let mut aspects: Vec<Aspect> = BASELINE.to_vec();
     for want in wants {
@@ -228,10 +260,13 @@ pub fn grant_for(
     for aspect in aspects {
         let targets = declared_targets(wants, aspect);
         let granted = targets.iter().all(|target| {
-            matches!(
-                engine.check(&PendingCall::new(aspect, target.clone()), &subject, scope),
-                Decision::Allow { .. }
-            )
+            let call = PendingCall::new(aspect, target.clone());
+            let decision = if shipped && shipped_grants(aspect) && wants.iter().any(|w| w.aspect == aspect) {
+                engine.check_granted(&call, &subject, scope)
+            } else {
+                engine.check(&call, &subject, scope)
+            };
+            matches!(decision, Decision::Allow { .. })
         });
         if granted {
             // `all`, not the manifest's narrower scope: the scope a call is

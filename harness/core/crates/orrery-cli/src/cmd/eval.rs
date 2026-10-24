@@ -117,7 +117,11 @@ fn run(cli: &Cli, suite: &str, profiles: &[String], models: &[String], format: O
     let provider = crate::cmd::setup(cli)
         .provider
         .as_ref()
-        .map(|choice| orrery_harness::provider_for(choice, &crate::cmd::setup(cli).state_dir))
+        .map(|choice| {
+            harness.served_provider(choice).unwrap_or_else(|| {
+                orrery_harness::provider_for(choice, &crate::cmd::setup(cli).state_dir)
+            })
+        })
         .transpose()
         .unwrap_or_else(|e| fail(Exit::Usage, e))
         .unwrap_or_else(|| fail(Exit::Usage, crate::session::SetupError::NoProvider));
@@ -132,7 +136,7 @@ fn run(cli: &Cli, suite: &str, profiles: &[String], models: &[String], format: O
 
     let isolator = Isolator::new(reports_dir(cli).join("workspaces"));
     let mut runner = EvalRunner::new(isolator);
-    for grader in orrery_harness::features::graders(broker, Some(store.clone()), None) {
+    for grader in harness.graders(broker, Some(store.clone()), None) {
         runner = runner.with_grader(grader);
     }
     // Every point of the matrix is bound to the same runner in this build: the

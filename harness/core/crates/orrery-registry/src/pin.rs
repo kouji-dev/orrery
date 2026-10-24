@@ -588,6 +588,23 @@ pub fn load_refusal(
     }
 }
 
+/// [`load_refusal`] for the extension whose files are at `root`, reading the
+/// receipt beside it. `ours` is whether it is one of our own
+/// ([`orrery_config::layer::trusted_at`]): that counts as pinned, because it
+/// came with an `orrery` install (decision 0069 §5).
+#[must_use]
+pub fn load_refusal_at(
+    managed: Option<&ManagedRegistry>,
+    root: &Path,
+    ours: bool,
+) -> Option<String> {
+    // shortcut: trusted by id and place; a hash table built into orrery replaces this with release signing
+    if ours {
+        return None;
+    }
+    load_refusal(managed, SupplyChainRecord::beside(root).as_ref())
+}
+
 /// Where a load may come from, as the half-sentence a refusal ends with.
 ///
 /// A managed layer may set `unpinned = "refuse"` and name **no index**, and

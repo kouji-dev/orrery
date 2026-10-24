@@ -40,6 +40,7 @@ fn record() -> String {
         access: "ya29-test-not-real".to_owned(),
         refresh: Some("rt".to_owned()),
         expires_ms: now + 3_600_000,
+        issuer: None,
     }
     .to_json()
     .expect("json")
@@ -56,13 +57,21 @@ async fn signed_with(
     store: Arc<dyn CredStore>,
     settings: &ProviderSettings,
 ) -> Vec<(String, String)> {
+    signed_cred(store, settings).await.0
+}
+
+async fn signed_cred(
+    store: Arc<dyn CredStore>,
+    settings: &ProviderSettings,
+) -> (Vec<(String, String)>, Option<orrery_ext_api::CredUse>) {
     let seen = Seen::new(RecordedTransport::ok(fixture("text-turn.sse")));
     let provider = GeminiProvider::new(BASE_URL, seen.clone(), Arc::clone(&store)).with_oauth(
         oauth::auth(store, settings).expect("an oauth half"),
         oauth::pinned(settings).expect("valid"),
     );
     common::events(&provider, request("gemini-2.5-flash")).await;
-    seen.asked()[0].1.headers.clone()
+    let asked = &seen.asked()[0].1;
+    (asked.headers.clone(), asked.cred.clone())
 }
 
 #[tokio::test]
@@ -83,8 +92,11 @@ async fn a_key_wins_unless_oauth_is_pinned() {
     store.put("gemini", KEY).await.expect("put");
     store.put("gemini.oauth", &record()).await.expect("put");
 
-    let headers = signed_with(Arc::clone(&store), &ProviderSettings::new()).await;
-    assert_eq!(header(&headers, "x-goog-api-key"), Some(KEY));
+    let (headers, cred) = signed_cred(Arc::clone(&store), &ProviderSettings::new()).await;
+    assert_eq!(
+        cred,
+        Some(orrery_ext_api::CredUse::header("gemini", "x-goog-api-key", None))
+    );
     assert_eq!(header(&headers, "authorization"), None);
 
     let pinned = ProviderSettings::new().with("auth", "oauth");

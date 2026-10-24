@@ -39,17 +39,34 @@
 // });
 // ```
 //
+// Its configuration (`[extensions.<id>]`) is `ctx.config`, its data folder is
+// `ctx.dataDir`, and `onConfigChanged(config)` runs when the config changes.
+//
 // **Read `README.md` before trusting the loader hook.** Stripping `fs` and
 // `child_process` is an SDK convenience, not a boundary the host enforces.
 
-import { METHOD, eventsOver, makeCtx, outcome, watchOver } from "./ctx.mjs";
+import { METHOD, callOutbox, eventsOver, makeCtx, netNotification, outcome, watchOver } from "./ctx.mjs";
+import { dial, pipePath } from "./pipe.mjs";
+import {
+  ExtCallError,
+  METHOD as HOOK,
+  callOver,
+  checkPolicy,
+  checkTools,
+  liveOf,
+  offersWire,
+  registerOver,
+  route,
+  toolWire,
+} from "./register.mjs";
 import { BrokerDenied, Cancelled, Peer } from "./rpc.mjs";
 
-export { BrokerDenied, Cancelled, outcome };
+export { BrokerDenied, Cancelled, ExtCallError, outcome, pipePath };
 export { connect, defineClient, PROTOCOL as CLIENT_PROTOCOL } from "./client.mjs";
 
 /**
- * Declare an extension, and serve it over stdio.
+ * Declare an extension, and serve it on the channel the host named: the
+ * `ORRERY_EXT_ENDPOINT` pipe when set (decision 0066 §4), stdio otherwise.
  *
  * The host starts `node index.mjs` and speaks JSON-RPC to it, so there is
  * nothing else for a guest's entry point to do — calling this *is* running.
@@ -62,7 +79,9 @@ export function defineExtension(definition) {
     // On the next tick, so a module that defines and then exports is finished
     // before the first `ext/load` arrives.
     queueMicrotask(() => {
-      serve(checked).catch((e) => {
+      channel()
+        .then((streams) => serve(checked, streams))
+        .catch((e) => {
         process.stderr.write(`${e?.stack ?? e}\n`);
         process.exit(1);
       });
@@ -71,8 +90,31 @@ export function defineExtension(definition) {
   return checked;
 }
 
-/** Serve a definition on a pair of streams. Returns when the host goes away. */
-export async function serve(definition, { input = process.stdin, output = process.stdout } = {}) {
+/**
+ * The channel the host started this guest with: the `pipe:<name>` in
+ * `ORRERY_EXT_ENDPOINT` with its `ORRERY_EXT_TOKEN`, or `{}` (stdio) when unset.
+ */
+export async function channel(env = process.env) {
+  const endpoint = env.ORRERY_EXT_ENDPOINT;
+  if (!endpoint) return {};
+  const path = pipePath(endpoint);
+  if (path === undefined) {
+    throw new Error(`ORRERY_EXT_ENDPOINT \`${endpoint}\` is not an endpoint: expected \`pipe:<name>\``);
+  }
+  const socket = await dial(path, endpoint);
+  return { input: socket, output: socket, token: env.ORRERY_EXT_TOKEN ?? "" };
+}
+
+/**
+ * Serve a definition on a pair of streams. Returns when the host goes away.
+ *
+ * With a `token` (a pipe channel), the first frame is `ext/hello {token}`: a
+ * host that refuses it ends the guest with the host's reason.
+ */
+export async function serve(
+  definition,
+  { input = process.stdin, output = process.stdout, token } = {},
+) {
   const inFlight = new Map();
   // Watch id → callback, for `state/changed` (decision 0016).
   const watchers = new Map();
@@ -80,38 +122,68 @@ export async function serve(definition, { input = process.stdin, output = proces
   // Subscription id → callback, for `events/event` (decision 0014 §5).
   const subscribers = new Map();
   let events = { subscribe: () => Promise.reject(new Error("not connected")) };
+  // `ctx.config` and `ctx.dataDir`: set by `ext/load`, changed by `config/changed`.
+  const settings = { config: {}, dataDir: null };
+  // Tools, policy hooks and routers by name: the definition's, then each `register`'s.
+  const live = liveOf(definition);
+  let register;
+  let call;
 
   const peer = new Peer(input, output, {
     async request(method, params) {
       switch (method) {
-        case METHOD.load:
+        case METHOD.load: {
+          settings.config = params?.config ?? {};
+          settings.dataDir = params?.data_dir ?? null;
+          // Undeclared (decision 0010): it offers nothing, as guest.rs's undeclared ctx does.
+          const declared = params?.declared !== false;
+          if (definition.onLoad) {
+            // After the load answer is on the wire, so what it registers is not sent twice.
+            setImmediate(() =>
+              Promise.resolve(definition.onLoad({ register, call })).catch((e) =>
+                process.stderr.write(`${e?.stack ?? e}
+`),
+              ),
+            );
+          }
           return {
-            tools: Object.entries(definition.tools).map(([name, tool]) => ({
-              name,
-              description: tool.description ?? "",
-              input_schema: tool.input ?? { type: "object" },
-              atomic: tool.atomic === true,
-              requires: tool.requires ?? [],
-              ceiling: tool.ceiling ?? null,
-              command: tool.command ?? null,
-            })),
+            tools: Object.entries(definition.tools).map(([name, tool]) => toolWire(name, tool)),
             problems: definition.problems ?? [],
-            offers: offersOf(definition),
+            offers: declared ? offersWire(definition) : { state: [], agents: [] },
           };
+        }
 
         case METHOD.call: {
-          const tool = definition.tools[params.tool];
+          const tool = live.tools.get(params.tool);
           if (!tool) {
             return { outcome: outcome.failed("no-such-tool", `no tool \`${params.tool}\``) };
           }
           const controller = new AbortController();
           inFlight.set(params.call, controller);
           try {
-            return { outcome: await run(peer, tool, params, controller.signal, watch, events) };
+            return {
+              outcome: await run(peer, tool, params, controller.signal, {
+                watch,
+                events,
+                settings,
+                register,
+                call,
+              }),
+            };
           } finally {
             inFlight.delete(params.call);
           }
         }
+
+        // Decision 0067: the host waits a deadline; a throw is a denial (policy) or the default route.
+        case HOOK.policyCheck:
+          return checkPolicy(live, params);
+
+        case HOOK.routerRoute:
+          return route(live, params);
+
+        case METHOD.ping:
+          return {};
 
         case METHOD.shutdown:
           // Answer first: an unanswered shutdown looks like a guest that hung.
@@ -124,6 +196,16 @@ export async function serve(definition, { input = process.stdin, output = proces
     },
 
     notify(method, params) {
+      if (netNotification(method, params)) return;
+      if (method === METHOD.configChanged) {
+        settings.config = params?.config ?? {};
+        // A rejection is the extension's to handle; it must not kill the guest.
+        Promise.resolve(definition.onConfigChanged?.(settings.config)).catch((e) =>
+          process.stderr.write(`${e?.stack ?? e}
+`),
+        );
+        return;
+      }
       if (method === METHOD.stateChanged) {
         watchers.get(params?.watch)?.(params?.value);
         return;
@@ -140,26 +222,18 @@ export async function serve(definition, { input = process.stdin, output = proces
     },
   });
 
+  register = registerOver(peer, live);
+  call = callOver(peer);
   watch = watchOver(peer, watchers);
   events = eventsOver(peer, subscribers);
-  await peer.listen();
-}
-
-/** What `ext/load` says the extension offers besides tools. */
-function offersOf(definition) {
-  return {
-    state: Object.entries(definition.state ?? {}).map(([key, s]) => ({
-      key,
-      initial: s?.initial ?? null,
-      visibility: s?.visibility ?? "private",
-    })),
-    // Personas (decision 0013): each only narrows what its spawner has.
-    agents: Object.entries(definition.agents ?? {}).map(([name, a]) => ({ ...a, name })),
-  };
+  const listening = peer.listen();
+  if (token !== undefined) await peer.request(METHOD.hello, { token });
+  await listening;
 }
 
 /** Run one tool and turn whatever it did into an `Outcome`. */
-async function run(peer, tool, params, signal, watch, events) {
+async function run(peer, tool, params, signal, { watch, events, settings, register, call }) {
+  const outbox = callOutbox(peer, params.call);
   const ctx = makeCtx(peer, {
     call: params.call,
     tool: params.tool,
@@ -168,7 +242,21 @@ async function run(peer, tool, params, signal, watch, events) {
     signal,
     watch,
     events,
+    settings,
+    outbox,
+    register,
+    extCall: call,
   });
+  try {
+    return await settle(tool, params, ctx, signal);
+  } finally {
+    // What the call drew or wrote is on the host before its result is sent.
+    await outbox.flush();
+  }
+}
+
+/** The outcome of a tool's run: its value, or whatever it threw as one. */
+async function settle(tool, params, ctx, signal) {
   try {
     const answer = await tool.run(params.input ?? {}, ctx);
     if (answer && typeof answer === "object" && typeof answer.t === "string") {
@@ -207,9 +295,22 @@ function validate(definition) {
       );
     }
   }
-  const offers = definition.state || definition.agents;
+  if (definition.onConfigChanged !== undefined && typeof definition.onConfigChanged !== "function") {
+    throw new TypeError("`onConfigChanged` is a function that takes the new config");
+  }
+  if (definition.onLoad !== undefined && typeof definition.onLoad !== "function") {
+    throw new TypeError("`onLoad` is a function that takes `{ register, call }`");
+  }
+  for (const [kind, record] of [["router", definition.routers], ["policy", definition.policies]]) {
+    for (const [name, v] of Object.entries(record ?? {})) {
+      if (typeof v !== "function" && (kind === "router" || typeof v !== "object")) {
+        throw new TypeError(`${kind} \`${name}\` is a function${kind === "policy" ? " or a command allowlist" : ""}`);
+      }
+    }
+  }
+  const offers = ["state", "agents", "promptSections", "views", "policies", "routers", "onLoad"].some((k) => definition[k]);
   if (!offers && (!definition.tools || typeof definition.tools !== "object")) {
-    throw new TypeError("an extension declares `tools`, `state` or `agents`");
+    throw new TypeError("an extension declares `tools`, `state`, `agents` or a hook");
   }
   for (const [name, agent] of Object.entries(definition.agents ?? {})) {
     if (typeof agent?.description !== "string" || agent.description === "") {
@@ -217,15 +318,6 @@ function validate(definition) {
     }
   }
   definition.tools ??= {};
-  for (const [name, tool] of Object.entries(definition.tools)) {
-    if (typeof tool?.run !== "function") {
-      throw new TypeError(`tool \`${name}\` has no \`run\``);
-    }
-    if (tool.command !== undefined && !/^[a-z0-9-]+( [a-z0-9-]+)*$/.test(tool.command)) {
-      throw new TypeError(
-        `tool \`${name}\`: command \`${tool.command}\` is lowercase words of a-z, 0-9 and \`-\`, one space apart`,
-      );
-    }
-  }
+  checkTools(definition.tools);
   return definition;
 }

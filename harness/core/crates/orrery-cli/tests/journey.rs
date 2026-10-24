@@ -58,9 +58,13 @@ fn run(
     use std::io::Write as _;
 
     let mut command = Command::new(env!("CARGO_BIN_EXE_orrery"));
+    for var in common::PROVIDER_KEYS {
+        command.env_remove(var);
+    }
     command
         .args(argv)
         .current_dir(work)
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .env("COLUMNS", "100")
         .env("HOME", home)
         .env("USERPROFILE", home)
@@ -169,8 +173,8 @@ const ANSWER: &str = "the journey finished";
 ///
 /// A sign-in for `nope` once started under a grant called `nope` — a command
 /// that appears to work and sets nothing up. The refusal has to name the
-/// alternatives, because which providers a build has is a cargo feature's
-/// business and nobody can be expected to guess.
+/// alternatives, because which providers are installed is the shipped
+/// `extensions/` folder's business and nobody can be expected to guess.
 #[test]
 fn a_setup_for_a_name_nothing_answers_to_lists_the_ones_that_do() {
     let (home, work) = sandbox();
@@ -193,16 +197,9 @@ fn a_setup_for_a_name_nothing_answers_to_lists_the_ones_that_do() {
         !text.contains("unrecognized subcommand"),
         "the verb itself exists in every build: {text}"
     );
-    #[cfg(feature = "openai-compat")]
     assert!(
         text.contains("gemini"),
-        "…and lists the providers this build does have: {text}"
-    );
-    #[cfg(not(feature = "openai-compat"))]
-    assert!(
-        text.contains("cargo feature"),
-        "…and says why the list is empty, which is the only useful answer \
-         when it is: {text}"
+        "…and lists the providers installed beside it: {text}"
     );
 }
 
@@ -435,6 +432,7 @@ fn serve(home: &Path, work: &Path, argv: &[String]) -> Served {
     let mut all = argv.to_vec();
     all.push("serve".to_owned());
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&all)
         .current_dir(work)
         .env("COLUMNS", "100")
@@ -462,6 +460,7 @@ fn attach(home: &Path, work: &Path, extra: &[&str]) -> Child {
     let mut all = own(&["--workspace", &work.display().to_string(), "attach"]);
     all.extend(extra.iter().map(|s| (*s).to_owned()));
     Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&all)
         .current_dir(work)
         .env("COLUMNS", "100")
@@ -675,9 +674,8 @@ fn the_ink_client_is_selected_by_its_package_and_reaches_the_kernel() {
 
 /// The question that cost time before there was a way to ask it.
 ///
-/// Providers are behind cargo features and off by default, so two binaries that
-/// look identical differ in what they can reach, and the failure arrives hours
-/// later as `this build has no `gemini` provider`. The answer used to exist only
+/// Providers are processes in the `extensions/` folder beside the binary (plan
+/// 39 P9), so two binaries that look identical differ in what they can reach. The answer used to exist only
 /// as `--provider ? run -p x` — name something wrong on purpose and read the
 /// refusal — which works and which nobody discovers.
 #[test]
@@ -698,10 +696,6 @@ fn providers_lists_what_this_build_can_reach() {
 
 /// The `KEY` column reads the environment, so it is the answer to "why is it
 /// refusing" rather than a restatement of the manifest.
-#[cfg_attr(
-    not(feature = "openai-compat"),
-    ignore = "needs: cargo test -p orrery-cli --features openai-compat"
-)]
 #[test]
 fn the_key_column_follows_the_environment() {
     let home = tempfile::tempdir().expect("a sandboxed home");
@@ -713,8 +707,10 @@ fn the_key_column_follows_the_environment() {
             .to_string();
 
     let with = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env_remove("GOOGLE_API_KEY")
         .arg("providers")
         .current_dir(work.path())
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())
         .env("ProgramData", home.path().join("ProgramData"))

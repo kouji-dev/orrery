@@ -2,8 +2,8 @@
  * Plan 10 (docs/plans/10-e2e-own-machine.md): your own computer through Orrery
  * Cloud, step by step as a person does it, against the real stack: a fresh
  * `orrery-cloud` (CLOUD_DEV, file database, the fake Hetzner), `orrery-relay`,
- * the dev server, and an `orrery` built from this checkout with
- * `--features providers`, installed into an isolated HOME by the real
+ * the dev server, and an `orrery` built from this checkout,
+ * installed into an isolated HOME by the real
  * `install.sh` from a local release (no internet).
  *
  *   ORRERY_OWN_MACHINE=1 pnpm -C cloud/web exec playwright test e2e/own-machine.spec.ts
@@ -184,15 +184,13 @@ test.beforeAll(async () => {
   test.setTimeout(900_000);
   if (!process.env["OWN_SKIP_BUILD"]) {
     build(["orrery-cloud", "orrery-relay"]);
-    build(["orrery-cli"], { features: ["providers"] });
+    build(["orrery-cli"]);
   }
   const tmp = mkdtempSync(join(tmpdir(), "orrery-own-"));
   // Copy the CLI at once: other worktrees build into the same target directory.
   const built = join(tmp, "built");
   mkdirSync(built, { recursive: true });
   copyFileSync(binary("orrery"), join(built, `orrery${EXE}`));
-  const version = execFileSync(join(built, `orrery${EXE}`), ["--version"], { encoding: "utf8" });
-  expect(version, "the CLI must be built with --features providers").toMatch(/features\s+.*anthropic/);
 
   const log: string[] = [];
   const onLine = (tag: string, line: string) => {

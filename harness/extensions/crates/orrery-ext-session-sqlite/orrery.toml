@@ -1,4 +1,6 @@
 api = "orrery-ext/1"
+# The one extension `orrery` still links (decision 0066 §10): opened before
+# any extension host, never staged or loaded from disk.
 runtime = "native"
 
 # `session` is a singleton field: exactly one extension may claim it, and the

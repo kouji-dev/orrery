@@ -56,6 +56,7 @@ fn piped_in(home: &std::path::Path, args: &[String], lines: &str) -> std::proces
     use std::io::Write;
     use std::process::{Command, Stdio};
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args)
         .env("HOME", home)
         .env("USERPROFILE", home)
@@ -381,6 +382,7 @@ fn the_agent_creator_asks_the_person_through_the_session() {
     );
     let base = base(dir.path(), &[&ask, &write, &report]);
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&base)
         .env("HOME", home.path())
         .env("USERPROFILE", home.path())

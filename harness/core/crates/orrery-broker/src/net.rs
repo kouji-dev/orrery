@@ -97,6 +97,28 @@ pub struct NetResponse {
     pub truncated: bool,
 }
 
+/// A response whose body is still arriving.
+///
+/// Dropping it stops the request: the transport's connection goes with the
+/// stream, which is how a cancelled model turn stops paying for tokens.
+pub struct NetStream {
+    /// The status code.
+    pub status: u16,
+    /// The headers.
+    pub headers: BTreeMap<String, String>,
+    /// The body, chunk by chunk, exactly as it arrived: bytes, never text.
+    pub body: std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<Vec<u8>, BrokerError>> + Send>>,
+}
+
+impl std::fmt::Debug for NetStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NetStream")
+            .field("status", &self.status)
+            .field("headers", &self.headers.keys().collect::<Vec<_>>())
+            .finish_non_exhaustive()
+    }
+}
+
 /// Something that can actually send a request.
 #[async_trait]
 pub trait NetTransport: Send + Sync + std::fmt::Debug {
@@ -113,6 +135,30 @@ pub trait NetTransport: Send + Sync + std::fmt::Debug {
         body: &[u8],
         ceiling: u64,
     ) -> Result<NetResponse, BrokerError>;
+
+    /// Send it and hand the body back as it arrives.
+    ///
+    /// The default sends it whole and streams the answer as one chunk, so a
+    /// recorded transport that only knows [`NetTransport::send`] still serves
+    /// a streaming caller.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the transport could not do before the status line.
+    async fn stream(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &BTreeMap<String, String>,
+        body: &[u8],
+    ) -> Result<NetStream, BrokerError> {
+        let whole = self.send(method, url, headers, body, u64::MAX).await?;
+        Ok(NetStream {
+            status: whole.status,
+            headers: whole.headers,
+            body: Box::pin(futures_util::stream::once(std::future::ready(Ok(whole.body)))),
+        })
+    }
 }
 
 /// The default: there is no transport, and nothing is dialled.

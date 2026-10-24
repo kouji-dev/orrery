@@ -599,6 +599,32 @@ impl App {
         }
     }
 
+    /// `/extensions` (plan 39 T3.5): `p` switches between the extensions and
+    /// the processes, Esc closes the list. ↑↓ and Enter are the element's own
+    /// (`node_key`).
+    pub(super) fn extensions_key(
+        &mut self,
+        key: crossterm::event::KeyEvent,
+    ) -> Option<Vec<crate::event::Outgoing>> {
+        use crossterm::event::KeyCode;
+        let doc = self.store.ui()?;
+        let overlay = doc.nodes.values().find(|n| matches!(n.kind, NodeKind::Overlay {}))?;
+        let id = overlay.children.iter().find(|id| {
+            matches!(doc.nodes.get(id).map(|n| &n.kind), Some(NodeKind::Element { el, .. }) if el == "extensions")
+        })?;
+        let action = match key.code {
+            KeyCode::Char('p') if key.modifiers.is_empty() => "view",
+            KeyCode::Esc => "close",
+            _ => return None,
+        };
+        self.node_cursor.remove(id.as_str());
+        Some(vec![crate::event::Outgoing::UiIntent {
+            node: id.as_str().to_owned(),
+            action: action.to_owned(),
+            value: serde_json::Value::Null,
+        }])
+    }
+
     /// Keys for the active node: ↑↓ move a list's cursor over what can be
     /// chosen, Enter chooses or presses. `None` when there is no such node or
     /// the key is not one of those, so it falls through.

@@ -246,3 +246,24 @@ fn every_decision_names_its_rule_in_the_audit() {
     // And the credential NAME is what appears — there is no value anywhere.
     assert!(!audit.to_jsonl().contains("sk-"));
 }
+
+/// A call granted outside the rules (a shipped extension's declared `net`, a
+/// configured endpoint) is allowed where no rule speaks, and a deny still wins.
+#[test]
+fn a_granted_call_passes_the_closed_default_but_not_a_deny() {
+    let ws = Workspace::new();
+    let open = engine_of(&ws, &[]);
+    let call = PendingCall::net("127.0.0.1");
+    assert_eq!(verdict(&open, call.clone(), &Subject::Agent), Verdict::Deny, "closed by default");
+    assert_eq!(
+        open.check_granted(&call, &Subject::Agent, &wide_scope()).verdict(),
+        Verdict::Allow,
+        "granted outside the rules"
+    );
+    let denied = engine_of(&ws, &[(Layer::User, "[permissions]\ndeny = [\"net(domain: *)\"]\n")]);
+    assert_eq!(
+        denied.check_granted(&call, &Subject::Agent, &wide_scope()).verdict(),
+        Verdict::Deny,
+        "a deny always wins"
+    );
+}

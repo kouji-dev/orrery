@@ -14,11 +14,11 @@
 //! resolves through the registry exactly as `runtime = "deno"` does; the only
 //! difference is who wrote the row.
 //!
-//! **The SDK is not here.** `@orrery/ext` and the vendoring step moved to
-//! `orrery-ext-runtime-node`, which registers a `node` [`RuntimeDef`] with a
-//! [`Launcher::vendor`](orrery_ext_api::runtime::Launcher::vendor) that writes
-//! it. [`node`] below is the argv and nothing more: a build that wants the SDK
-//! vendored registers that crate's def instead of this one.
+//! **Launchers are core** (decision 0066 §3): what starts extensions cannot
+//! itself be one. [`node_sdk`] is the `node` runtime a build registers: the
+//! argv, a [`Launcher::vendor`](orrery_ext_api::runtime::Launcher::vendor) that
+//! writes `@orrery/ext` ([`crate::sdk`]) beside the extension, and the pipe
+//! channel. [`node`] is the bare argv over stdio, for a guest that skips the SDK.
 //!
 //! Implementation plan: `harness/docs/plans/19-extension-seams.md`, task D.
 
@@ -78,17 +78,92 @@ impl Launcher for NeedsProcessTable {
     }
 }
 
+/// The file a node extension is started at, when its manifest does not say.
+pub const NODE_ENTRY: &str = "index.mjs";
+
+/// The node interpreter, as it is found on `PATH`.
+pub const NODE: &str = "node";
+
+/// Starting a node extension, and vendoring `@orrery/ext` beside it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct NodeRuntime;
+
+impl Launcher for NodeRuntime {
+    fn launch(&self, ctx: LaunchCtx<'_>) -> Result<Launch, String> {
+        Ok(Launch::new(NODE)
+            .arg(ctx.root.join(ctx.entry.unwrap_or(NODE_ENTRY)).to_string_lossy().into_owned())
+            .cwd(ctx.root))
+    }
+
+    /// Write `@orrery/ext` beside the extension, so `import … from "@orrery/ext"`
+    /// resolves with no network and no `node_modules` of the extension's own.
+    fn vendor(&self, root: &std::path::Path) -> std::io::Result<()> {
+        crate::sdk::vendor(root)
+    }
+
+    fn probe(&self) -> Result<(), String> {
+        let status = orrery_ext_api::proc::command(NODE)
+            .arg("--version")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map_err(|e| format!("`{NODE}` did not run: {e}"))?;
+        if status.success() {
+            Ok(())
+        } else {
+            Err(format!("`{NODE} --version` answered {status}"))
+        }
+    }
+}
+
+/// The `node` runtime a build registers: [`NodeRuntime`] on the per-spawn pipe
+/// (decision 0066 §4). The SDK it vendors connects to `ORRERY_EXT_ENDPOINT`, so
+/// stdout is the extension's own, for logs.
+#[must_use]
+pub fn node_sdk() -> RuntimeDef {
+    RuntimeDef::new(RuntimeKind::Node, "Node.js", Arc::new(NodeRuntime))
+        .with_channel(orrery_ext_api::manifest::Channel::Pipe)
+}
+
 /// The runtimes this crate registers for itself, as a list rather than a match.
-///
-/// **`node` is deliberately absent.** `orrery-ext-runtime-node` registers one
-/// whose [`Launcher::vendor`] writes `@orrery/ext` beside the extension, and a
-/// fallback here would silently shadow it in a build where that crate is
-/// linked — which is the regression wave 1 found: the node tests passed only
-/// because `node_modules` was already on disk. A build with no node runtime
-/// registered has no node runtime, and says so.
-///
-/// [`Launcher::vendor`]: orrery_ext_api::runtime::Launcher::vendor
 #[must_use]
 pub fn defs() -> Vec<RuntimeDef> {
-    vec![python(), process()]
+    vec![node_sdk(), python(), process()]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orrery_ext_api::manifest::ExtensionManifest;
+    use std::path::Path;
+
+    /// The argv a node extension starts with, and the runtime it answers to.
+    #[test]
+    fn a_node_extension_is_started_at_its_entry() {
+        let manifest = ExtensionManifest::from_toml_str(
+            "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n\
+             [extension]\nid = \"hello\"\nversion = \"0.1.0\"\n\n\
+             [provides]\ntools = [\"greet\"]\n",
+            "hello/orrery.toml",
+        )
+        .expect("it parses");
+        let root = Path::new("/ext/hello");
+        let launch = NodeRuntime
+            .launch(LaunchCtx::new(&manifest.name, root, &manifest))
+            .expect("it launches");
+        assert_eq!(launch.program, NODE);
+        assert!(launch.args[0].ends_with(NODE_ENTRY), "{:?}", launch.args);
+        assert_eq!(launch.cwd.as_deref(), Some(root));
+        assert!(defs().iter().any(|d| d.id == RuntimeKind::Node));
+    }
+
+    /// The vendoring step is reached through the trait, not through a name.
+    #[test]
+    fn vendoring_happens_through_the_launcher() {
+        let dir = tempfile::tempdir().expect("a temporary extension root");
+        let launcher: Arc<dyn Launcher> = Arc::new(NodeRuntime);
+        launcher.vendor(dir.path()).expect("it vendors");
+        assert!(crate::sdk::package_dir(dir.path()).join("src/index.mjs").is_file());
+    }
 }

@@ -11,7 +11,8 @@
 //! 3. refuse (and delete) the download when the hash differs,
 //! 4. unpack `orrery[.exe]` next to its destination and swap it in: write a
 //!    temp file, rename. A binary that is running (a node) is renamed aside,
-//!    never killed.
+//!    never killed. The archive's `extensions/` go to `~/.orrery/extensions`
+//!    (decision 0069), never beside the binary.
 //!
 //! Cancel ([`harness_install_cancel`]) stops the download and removes every
 //! temp file. Nothing is written to the settings: `harness.bin` changes only
@@ -20,9 +21,11 @@
 //! [`SUPPORTED_HARNESS`] is the one place the ADE says which harness versions
 //! it works with; [`harness_version_check`] compares the installed one to it.
 
+use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::RwLock;
 
@@ -337,6 +340,83 @@ fn extract_exe(archive: &Path, name: &str, out: &Path) -> Result<(), String> {
     }
 }
 
+/// Where an archive entry under `extensions/` goes, below that folder. A
+/// path with `..`, a root or a Windows prefix is refused (`None`).
+fn ext_rel(entry: &Path) -> Option<PathBuf> {
+    let mut parts = entry.components();
+    if !matches!(parts.next(), Some(Component::Normal(n)) if n == "extensions") {
+        return None;
+    }
+    let rel: PathBuf = parts.collect();
+    let plain = !rel.as_os_str().is_empty() && rel.components().all(|c| matches!(c, Component::Normal(_)));
+    plain.then_some(rel)
+}
+
+/// Unpack the `extensions/<id>/…` entries of a `.zip` / `.tar.gz` into
+/// `home/.orrery/extensions/<id>` (decision 0069: the user layer, found by
+/// `orrery`). Each id the archive carries has its folder replaced whole, the
+/// first time it appears; the other folders are left alone. A file a running
+/// extension holds is replaced by [`put_file`].
+fn extract_extensions(archive: &Path, name: &str, home: &Path) -> Result<(), String> {
+    let root = home.join(".orrery").join("extensions");
+    let mut cleared = HashSet::new();
+    if name.ends_with(".zip") {
+        let mut z = zip::ZipArchive::new(fs::File::open(archive).map_err(|e| e.to_string())?)
+            .map_err(|e| format!("The download is not a zip: {e}"))?;
+        for i in 0..z.len() {
+            let mut e = z.by_index(i).map_err(|e| e.to_string())?;
+            let rel = if e.is_file() { ext_rel(Path::new(e.name())) } else { None };
+            if let Some(rel) = rel {
+                put_file(&ext_dest(&root, rel, &mut cleared), &mut e)?;
+            }
+        }
+    } else if name.ends_with(".tar.gz") {
+        let gz = flate2::read::GzDecoder::new(fs::File::open(archive).map_err(|e| e.to_string())?);
+        let mut t = tar::Archive::new(gz);
+        for e in t.entries().map_err(|e| format!("The download is not a tar.gz: {e}"))? {
+            let mut e = e.map_err(|e| e.to_string())?;
+            let rel = if e.header().entry_type().is_file() {
+                e.path().ok().and_then(|p| ext_rel(&p))
+            } else {
+                None
+            };
+            if let Some(rel) = rel {
+                put_file(&ext_dest(&root, rel, &mut cleared), &mut e)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Where an entry goes under `root`. The first entry of an id clears that id's
+/// folder (best effort: a missing one is fine), so a file the release dropped
+/// does not linger; other ids are not touched.
+fn ext_dest(root: &Path, rel: PathBuf, cleared: &mut HashSet<OsString>) -> PathBuf {
+    let id = rel.components().next().map(|c| c.as_os_str().to_owned()).unwrap_or_default();
+    if cleared.insert(id.clone()) {
+        let folder = root.join(&id);
+        let _ = fs::remove_dir_all(&folder).or_else(|_| fs::remove_file(&folder));
+    }
+    root.join(rel)
+}
+
+/// Write `body` to `dest` through a temp file, then [`swap_in`] it.
+fn put_file(dest: &Path, body: &mut dyn Read) -> Result<(), String> {
+    if let Some(parent) = dest.parent() {
+        fs::create_dir_all(parent).map_err(|e| format!("Cannot create {}: {e}", parent.display()))?;
+    }
+    let part = Temp(with_ext(dest, "part"));
+    let mut w = fs::File::create(&part.0).map_err(|e| format!("Cannot write {}: {e}", part.0.display()))?;
+    std::io::copy(body, &mut w).map_err(|e| e.to_string())?;
+    drop(w);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&part.0, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())?;
+    }
+    swap_in(&part.0, dest)
+}
+
 /// Put `new` at `dest`. An existing `dest` (maybe running) is renamed aside
 /// first; if the swap fails it is put back.
 fn swap_in(new: &Path, dest: &Path) -> Result<(), String> {
@@ -378,6 +458,8 @@ pub struct Plan<'a> {
     pub triple: &'a str,
     pub pin: Option<&'a str>,
     pub dir: &'a Path,
+    /// The user's home: the archive's extensions go to `<home>/.orrery/extensions`.
+    pub home: &'a Path,
     /// Run `<dir>/orrery --version` afterwards; put the old binary back when it does not run.
     pub run_check: bool,
 }
@@ -389,7 +471,7 @@ pub fn install_into(
     cancel: &AtomicBool,
     on: &mut dyn FnMut(InstallEvent),
 ) -> Result<Installed, String> {
-    let Plan { manifest, triple, pin, dir, run_check } = *plan;
+    let Plan { manifest, triple, pin, dir, home, run_check } = *plan;
     let cancelled = || cancel.load(Ordering::Relaxed);
     on(InstallEvent::Phase { phase: "resolving".into() });
     let m = read_manifest(f, manifest, triple, pin)?;
@@ -416,6 +498,7 @@ pub fn install_into(
     on(InstallEvent::Phase { phase: "installing".into() });
     let new = Temp(dir.join(format!(".orrery-new-{tag}")));
     extract_exe(&part.0, &name, &new.0)?;
+    extract_extensions(&part.0, &name, home)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -463,10 +546,11 @@ pub fn harness_install(version: Option<String>, on_event: Channel<InstallEvent>)
     }
     CANCEL.store(false, Ordering::SeqCst);
     let res = (|| {
-        let dir = bin_dir().ok_or("Cannot find your home folder to install into. Set ORRERY_HARNESS_HOME, or install with: ".to_owned() + MANUAL)?;
+        let home = super::harness_home().ok_or("Cannot find your home folder to install into. Set ORRERY_HARNESS_HOME, or install with: ".to_owned() + MANUAL)?;
+        let dir = home.join(".orrery").join("bin");
         let triple = target_triple()?;
         let url = manifest_url(version.as_deref());
-        let plan = Plan { manifest: &url, triple, pin: version.as_deref(), dir: &dir, run_check: true };
+        let plan = Plan { manifest: &url, triple, pin: version.as_deref(), dir: &dir, home: &home, run_check: true };
         install_into(&HttpFetcher, &plan, &CANCEL, &mut |e| {
             let _ = on_event.send(e);
         })
@@ -532,8 +616,9 @@ mod tests {
         Fake { bodies }
     }
 
+    /// `home` is `dir`: the archives used here carry no extensions, so nothing lands there.
     fn plan(dir: &Path) -> Plan<'_> {
-        Plan { manifest: MANIFEST, triple: "x86_64-pc-windows-msvc", pin: None, dir, run_check: false }
+        Plan { manifest: MANIFEST, triple: "x86_64-pc-windows-msvc", pin: None, dir, home: dir, run_check: false }
     }
 
     fn run(f: &Fake, dir: &Path, cancel: &AtomicBool) -> (Result<Installed, String>, Vec<InstallEvent>) {
@@ -629,6 +714,58 @@ mod tests {
         let (r, _) = run(&f, dir.path(), &AtomicBool::new(false));
         assert!(r.unwrap_err().contains("has no"));
         assert!(leftovers(dir.path()).is_empty());
+    }
+
+    /// A zip of `orrery` plus the given `(entry, body)` pairs.
+    fn zip_with_exts(entries: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut buf = std::io::Cursor::new(Vec::new());
+        {
+            let mut w = zip::ZipWriter::new(&mut buf);
+            let o = zip::write::SimpleFileOptions::default();
+            w.start_file(EXE, o).unwrap();
+            w.write_all(b"BIN").unwrap();
+            for (name, body) in entries {
+                w.start_file(*name, o).unwrap();
+                w.write_all(body).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        buf.into_inner()
+    }
+
+    #[test]
+    fn unpacks_the_shipped_extensions_into_the_user_layer() {
+        let bin = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let archive = zip_with_exts(&[
+            ("extensions/git-tools/orrery.toml", b"[extension]\n"),
+            ("extensions/../escape", b"X"),
+        ]);
+        let plan = Plan { home: home.path(), ..plan(bin.path()) };
+        let f = fake(archive, None);
+        let r = install_into(&f, &plan, &AtomicBool::new(false), &mut |_| {});
+        assert!(r.is_ok(), "{:?}", r.as_ref().err());
+        let ext = home.path().join(".orrery").join("extensions");
+        assert_eq!(fs::read(ext.join("git-tools/orrery.toml")).unwrap(), b"[extension]\n");
+        assert!(!bin.path().join("extensions").exists(), "nothing lands beside the binary");
+        assert!(!ext.join("escape").exists() && !home.path().join(".orrery").join("escape").exists(), "a `..` entry must not leave the folder");
+    }
+
+    #[test]
+    fn replaces_only_the_ids_the_archive_carries() {
+        let bin = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let ext = home.path().join(".orrery").join("extensions");
+        fs::create_dir_all(ext.join("git-tools")).unwrap();
+        fs::write(ext.join("git-tools").join("stale.toml"), b"old").unwrap();
+        fs::create_dir_all(ext.join("mine")).unwrap();
+        fs::write(ext.join("mine").join("keep.toml"), b"theirs").unwrap();
+        let archive = zip_with_exts(&[("extensions/git-tools/orrery.toml", b"new")]);
+        let plan = Plan { home: home.path(), ..plan(bin.path()) };
+        install_into(&fake(archive, None), &plan, &AtomicBool::new(false), &mut |_| {}).unwrap();
+        assert_eq!(fs::read(ext.join("git-tools/orrery.toml")).unwrap(), b"new");
+        assert!(!ext.join("git-tools/stale.toml").exists(), "an id's folder is replaced whole");
+        assert_eq!(fs::read(ext.join("mine/keep.toml")).unwrap(), b"theirs", "other folders stay");
     }
 
     #[test]

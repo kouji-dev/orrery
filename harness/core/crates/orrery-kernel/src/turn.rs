@@ -454,7 +454,16 @@ pub struct KernelConfig {
     pub context_reserve_tokens: u64,
     /// What a model's tokens cost. Empty until plan 10.
     pub prices: PriceTable,
+    /// `[windows."<model>"] tokens`, as `(model or prefix*, tokens)`
+    /// (decision 0070). The kernel does not read it: the harness folds it
+    /// into the [`WindowOf`] it gives [`Kernel::set_windows`].
+    pub windows: Vec<(String, u64)>,
 }
+
+/// A model's context window, in tokens, when something names it (decision
+/// 0070). `None` falls back to the provider's
+/// [`max_context`](orrery_provider::Capabilities::max_context).
+pub type WindowOf = Arc<dyn Fn(&str) -> Option<u64> + Send + Sync>;
 
 /// How long one tool call may run when nothing says otherwise: 300 s
 /// (decision 0032 §3; was 30 s).
@@ -483,6 +492,7 @@ impl Default for KernelConfig {
             compaction_attempts: 2,
             context_reserve_tokens: 4_096,
             prices: PriceTable::empty(),
+            windows: Vec::new(),
         }
     }
 }
@@ -516,6 +526,8 @@ pub struct Kernel {
     /// configuration over it (decision 0019). Starts as `config.prices`; see
     /// [`Kernel::set_prices`].
     prices: parking_lot::RwLock<PriceTable>,
+    /// Each model's window; see [`Kernel::set_windows`].
+    windows: parking_lot::RwLock<Option<WindowOf>>,
     /// The rendered skills section. Starts as `config.skills`; see
     /// [`Kernel::set_skills`].
     skills: parking_lot::RwLock<Vec<String>>,
@@ -557,6 +569,7 @@ impl Kernel {
             audit: orrery_audit::null(),
             model: parking_lot::RwLock::new(config.model.clone()),
             prices: parking_lot::RwLock::new(config.prices.clone()),
+            windows: parking_lot::RwLock::new(None),
             skills: parking_lot::RwLock::new(config.skills.clone()),
             elided: std::sync::atomic::AtomicUsize::new(0),
             config,
@@ -712,6 +725,26 @@ impl Kernel {
     #[must_use]
     pub fn prices(&self) -> PriceTable {
         self.prices.read().clone()
+    }
+
+    /// Budget each pass against what this says the model in use holds
+    /// (decision 0070), from the next pass on. Unset, or `None` for a model,
+    /// is the provider's `max_context`.
+    pub fn set_windows(&self, windows: WindowOf) {
+        *self.windows.write() = Some(windows);
+    }
+
+    /// The window the model in use runs in, in tokens: what
+    /// [`set_windows`](Self::set_windows) says, else the provider's
+    /// `max_context`. Follows a `/model` switch.
+    fn window(&self) -> u64 {
+        let model = self.model();
+        self.windows
+            .read()
+            .as_ref()
+            .and_then(|of| of(&model))
+            .filter(|w| *w > 0)
+            .unwrap_or_else(|| self.provider.capabilities().max_context)
     }
 
     /// Run one turn to its end.
@@ -1332,9 +1365,10 @@ impl Kernel {
         cancel: &TurnCancel,
     ) -> Result<Result<ContextDraft, BudgetKind>, KernelError> {
         let capabilities = *self.provider.capabilities();
+        let max = self.window();
         let window = TokenBudget {
-            max: capabilities.max_context,
-            reserve: self.reserve_for(capabilities.max_context),
+            max,
+            reserve: self.reserve_for(max),
         };
         let counter = self.provider.counter();
         let adapter = CounterAdapter(counter.clone());
@@ -1623,7 +1657,7 @@ impl Kernel {
                 let caps = self.provider.capabilities();
                 self.config
                     .max_output_tokens
-                    .min(self.reserve_for(caps.max_context).max(256))
+                    .min(self.reserve_for(self.window()).max(256))
                     .min(caps.max_output)
             },
             temperature: self.config.temperature,
@@ -1667,19 +1701,17 @@ impl Kernel {
         cancel: CancellationToken,
     ) -> Result<(String, Usage), (String, Usage)> {
         let capabilities = *self.provider.capabilities();
+        let max = self.window();
         let counter = self.provider.counter();
         let reserve = self
-            .reserve_for(capabilities.max_context)
+            .reserve_for(max)
             .saturating_add(counter.count_text(prompt))
             .saturating_add(counter.count_text(task));
         let seen = self
             .store
             .materialise(
                 branch,
-                TokenBudget {
-                    max: capabilities.max_context,
-                    reserve,
-                },
+                TokenBudget { max, reserve },
                 &CounterAdapter(counter.clone()),
             )
             .await
@@ -1698,7 +1730,7 @@ impl Kernel {
             max_output_tokens: self
                 .config
                 .max_output_tokens
-                .min(self.reserve_for(capabilities.max_context).max(256))
+                .min(self.reserve_for(max).max(256))
                 .min(capabilities.max_output),
             temperature: self.config.temperature,
             stop: self.config.stop.clone(),
@@ -1936,7 +1968,7 @@ impl Kernel {
         input: &TurnInput,
         cancel: &TurnCancel,
     ) -> Result<(), KernelError> {
-        let max = self.provider.capabilities().max_context;
+        let max = self.window();
         let window = TokenBudget {
             max,
             reserve: self.reserve_for(max),

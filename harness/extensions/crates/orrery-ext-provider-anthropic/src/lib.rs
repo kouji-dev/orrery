@@ -42,6 +42,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 use orrery_ext_api::def::ProviderSettings;
+use orrery_ext_api::{BrokerError, BrokerFacade, ByteStream, CredUse, NetRequest};
 
 use crate::auth::{CredStore, Credential, Pinned, Signer};
 use crate::map::EventMapper;
@@ -67,6 +68,9 @@ pub struct AnthropicProvider {
     client: reqwest::Client,
     base_url: String,
     signer: Arc<Signer>,
+    /// In its own process, the host's broker dials and signs every request
+    /// (decision 0066 (b)); `None` when linked in, where `client` dials.
+    broker: Option<Arc<dyn BrokerFacade>>,
     auth: Arc<dyn ProviderAuth>,
     options: Options,
     memory: Arc<ReasoningMemory>,
@@ -136,6 +140,7 @@ impl AnthropicProvider {
                 Arc::clone(&oauth),
                 pinned,
             )),
+            broker: None,
             auth: Arc::new(auth::sign_in(GRANT, &store, oauth)),
             options,
             memory: Arc::new(ReasoningMemory::new()),
@@ -153,6 +158,14 @@ impl AnthropicProvider {
     #[must_use]
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into().trim_end_matches('/').to_owned();
+        self
+    }
+
+    /// Send every request through the host's broker, which dials and signs
+    /// it: what a provider in its own process does. `None` keeps `reqwest`.
+    #[must_use]
+    pub fn with_broker(mut self, broker: Option<Arc<dyn BrokerFacade>>) -> Self {
+        self.broker = broker;
         self
     }
 
@@ -216,6 +229,25 @@ impl Provider for AnthropicProvider {
         // reading one is a broker call (and may renew an OAuth token), so it
         // is async, and doing it here would make `stream` async.
         let signer = Arc::clone(&self.signer);
+        if let Some(broker) = self.broker.clone() {
+            tokio::spawn(async move {
+                let cred = signer.cred_use().await;
+                let betas = request::betas(&options, has_tools, is_oauth(&cred));
+                let req = NetRequest {
+                    method: "POST".to_owned(),
+                    url,
+                    headers: brokered_headers(&betas, "text/event-stream", true),
+                    body: Some(body.to_string().into_bytes()),
+                };
+                pump_brokered(broker, req, cred, mapper, child, tx).await;
+            });
+            return Box::pin(futures_util::stream::unfold(
+                (rx, guard),
+                |(mut rx, guard)| async move { rx.recv().await.map(|item| (item, (rx, guard))) },
+            ));
+        }
+        // shortcut: linked in, the provider dials with its own reqwest and reads
+        // its credential; goes with the in-process providers in plan 39 P9.
         tokio::spawn(async move {
             let credential = match signer.credential().await {
                 Ok(c) => c,
@@ -252,6 +284,24 @@ impl Provider for AnthropicProvider {
         let client = self.client.clone();
         let url = format!("{}/v1/models?limit=1000", self.base_url);
         let signer = Arc::clone(&self.signer);
+        if let Some(broker) = self.broker.clone() {
+            return Box::pin(async move {
+                let cred = signer.cred_use().await;
+                let betas = request::betas(&Options::default(), false, is_oauth(&cred));
+                let req = NetRequest {
+                    method: "GET".to_owned(),
+                    url,
+                    headers: brokered_headers(&betas, "application/json", false),
+                    body: None,
+                };
+                let answer = broker.fetch_stream(req, Some(cred)).await.map_err(from_broker)?;
+                let text = collect(answer.body).await?;
+                if !(200..300).contains(&answer.status) {
+                    return Err(classify(answer.status, None, &text));
+                }
+                parse_models(&text).map(Some)
+            });
+        }
         Box::pin(async move {
             let credential = signer.credential().await?;
             let signed = Signed {
@@ -274,13 +324,18 @@ impl Provider for AnthropicProvider {
     }
 }
 
-/// `{"data": [{"id": …, "display_name": …}]}` into models, in the order the
-/// API gave them — newest first, which is the order a picker wants.
+/// `{"data": [{"id": …, "display_name": …, "max_input_tokens": …}]}` into
+/// models, in the order the API gave them — newest first, which is the order a
+/// picker wants. `max_input_tokens` is the model's live window (decision 0070),
+/// never above the window [`windows`] lists for it: that sheet is the window
+/// as this provider asks for it, with no long-context beta, so a model that
+/// reaches 1M only behind one (Sonnet 4 / 4.5) stays at its 200K.
 ///
 /// # Errors
 ///
 /// [`ProviderError::BadRequest`] when the body is not that shape.
 pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, ProviderError> {
+    let sheet = windows::sheet();
     let value: serde_json::Value = serde_json::from_str(body)
         .map_err(|e| ProviderError::BadRequest(format!("the model list is not JSON: {e}")))?;
     let data = value
@@ -299,6 +354,11 @@ pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, ProviderError> {
                     .get("display_name")
                     .and_then(serde_json::Value::as_str)
                     .map(str::to_owned),
+                context_window: m
+                    .get("max_input_tokens")
+                    .and_then(serde_json::Value::as_u64)
+                    .filter(|t| *t > 0)
+                    .map(|t| sheet.window(id).map_or(t, |listed| t.min(listed))),
             })
         })
         .collect())
@@ -336,7 +396,7 @@ async fn pump(
     url: String,
     signed: Signed,
     body: serde_json::Value,
-    mut mapper: EventMapper,
+    mapper: EventMapper,
     cancel: CancellationToken,
     tx: mpsc::Sender<Result<ModelEvent, ProviderError>>,
 ) {
@@ -376,8 +436,59 @@ async fn pump(
         return;
     }
 
+    let chunks = response.bytes_stream().map(|c| c.map_err(|e| from_reqwest(&e)));
+    drain(chunks, mapper, &cancel, &tx).await;
+}
+
+/// [`pump`], with the host's broker making the request and putting the
+/// credential in: the provider holds neither a socket nor a secret.
+async fn pump_brokered(
+    broker: Arc<dyn BrokerFacade>,
+    req: NetRequest,
+    cred: CredUse,
+    mapper: EventMapper,
+    cancel: CancellationToken,
+    tx: mpsc::Sender<Result<ModelEvent, ProviderError>>,
+) {
+    let answer = tokio::select! {
+        a = broker.fetch_stream(req, Some(cred)) => a,
+        () = cancel.cancelled() => return,
+    };
+    let answer = match answer {
+        Ok(a) => a,
+        Err(e) => {
+            let _ = tx.send(Err(from_broker(e))).await;
+            return;
+        }
+    };
+    if !(200..300).contains(&answer.status) {
+        let retry_after = answer
+            .headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case("retry-after"))
+            .map(|(_, v)| v.clone());
+        let text = tokio::select! {
+            t = collect(answer.body) => t.unwrap_or_default(),
+            () = cancel.cancelled() => return,
+        };
+        let _ = tx
+            .send(Err(classify(answer.status, retry_after.as_deref(), &text)))
+            .await;
+        return;
+    }
+    drain(answer.body.map(|c| c.map_err(from_broker)), mapper, &cancel, &tx).await;
+}
+
+/// Parses a body's chunks as SSE and forwards the mapped events, until it
+/// ends, fails, or is cancelled.
+async fn drain<B: AsRef<[u8]>>(
+    chunks: impl futures_core::Stream<Item = Result<B, ProviderError>>,
+    mut mapper: EventMapper,
+    cancel: &CancellationToken,
+    tx: &mpsc::Sender<Result<ModelEvent, ProviderError>>,
+) {
     let mut parser = SseParser::new();
-    let mut chunks = response.bytes_stream();
+    let mut chunks = std::pin::pin!(chunks);
 
     loop {
         let chunk = tokio::select! {
@@ -388,18 +499,18 @@ async fn pump(
         let chunk = match chunk {
             Ok(c) => c,
             Err(e) => {
-                let _ = tx.send(Err(from_reqwest(&e))).await;
+                let _ = tx.send(Err(e)).await;
                 return;
             }
         };
-        let frames = match parser.push(&chunk) {
+        let frames = match parser.push(chunk.as_ref()) {
             Ok(f) => f,
             Err(e) => {
                 let _ = tx.send(Err(e)).await;
                 return;
             }
         };
-        if !emit(&mut mapper, frames, &tx).await {
+        if !emit(&mut mapper, frames, tx).await {
             return;
         }
     }
@@ -407,7 +518,50 @@ async fn pump(
     // A stream that ended without a blank line after its last frame still has
     // that frame; losing it would turn "the turn ended" into "the turn hung".
     let tail = parser.finish();
-    let _ = emit(&mut mapper, tail, &tx).await;
+    let _ = emit(&mut mapper, tail, tx).await;
+}
+
+/// The headers a brokered request carries. Never a credential: the host adds
+/// that from the [`CredUse`].
+fn brokered_headers(betas: &[&str], accept: &str, json_body: bool) -> Vec<(String, String)> {
+    let mut headers = vec![
+        ("anthropic-version".to_owned(), API_VERSION.to_owned()),
+        ("accept".to_owned(), accept.to_owned()),
+    ];
+    if json_body {
+        headers.push(("content-type".to_owned(), "application/json".to_owned()));
+    }
+    if !betas.is_empty() {
+        headers.push(("anthropic-beta".to_owned(), betas.join(",")));
+    }
+    headers
+}
+
+/// Whether a request signed this way needs the OAuth beta.
+fn is_oauth(cred: &CredUse) -> bool {
+    matches!(cred, CredUse::OAuth { .. })
+}
+
+/// A whole body, as text.
+async fn collect(mut body: ByteStream) -> Result<String, ProviderError> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = body.next().await {
+        bytes.extend_from_slice(&chunk.map_err(from_broker)?);
+    }
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// A broker refusal or failure, classified.
+fn from_broker(e: BrokerError) -> ProviderError {
+    match e {
+        BrokerError::Denied { .. } => ProviderError::Auth(e.to_string()),
+        // The host's own "nothing stored under `x`" and "sign in again" are
+        // not worth a retry; anything else it reports is the transport.
+        BrokerError::Io { ref message } if message.contains("sign in") => {
+            ProviderError::Auth(message.clone())
+        }
+        other => ProviderError::Connection(other.to_string()),
+    }
 }
 
 /// Maps and forwards frames. Returns false when the pump should stop — the

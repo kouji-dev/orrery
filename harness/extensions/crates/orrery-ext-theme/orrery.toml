@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "theme"
@@ -14,3 +14,9 @@ version = "0.0.0"
 #
 # and `orrery ext show theme` lists what it registered.
 [requires]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-theme"
+channel = "pipe"

@@ -145,6 +145,7 @@ impl Machine {
     /// The binary in this machine's home, its workspace not named yet.
     fn bare(&self) -> Command {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_orrery"));
+        cmd.env("ORRERY_SHIPPED_DIR", common::shipped());
         let home = self.home.path();
         cmd.env("HOME", home)
             .env("USERPROFILE", home)

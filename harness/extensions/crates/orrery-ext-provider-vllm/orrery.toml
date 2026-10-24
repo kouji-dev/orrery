@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "vllm"
@@ -14,3 +14,9 @@ providers = ["vllm"]
 # No `creds`. A server you started yourself wants no key.
 [requires]
 net = ["http://localhost:8000/**"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-provider-vllm"
+channel = "pipe"

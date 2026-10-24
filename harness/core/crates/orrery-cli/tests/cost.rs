@@ -22,6 +22,7 @@ fn run(home: &Path, ws: &Path, rest: &[&str]) -> std::process::Output {
     ];
     argv.extend(rest.iter().map(|s| (*s).to_owned()));
     std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&argv)
         .env("COLUMNS", "100")
         .env("HOME", home)

@@ -2,15 +2,15 @@
 // `defineClient` (plan 36 task 10).
 //
 // A client is an extension that draws. The host starts it, names the channel in
-// `ORRERY_ENDPOINT` (`tcp://host:port` when the manifest grants `tty`, `stdio`
-// otherwise) and a one-time secret in `ORRERY_TOKEN`; the session is
+// `ORRERY_ENDPOINT` (`pipe:<name>` when the manifest grants `tty`, `stdio`
+// otherwise; `tcp://host:port` is still read) and a one-time secret in `ORRERY_TOKEN`; the session is
 // `ORRERY_SESSION`. Frames arrive as `client/frames` notifications, intents go
 // back as `control/*` requests, and a method outside the grant is refused
 // naming it. Nothing here draws: what a client does with a frame is its own.
 
-import net from "node:net";
 import readline from "node:readline";
 
+import { dial, pipePath } from "./pipe.mjs";
 import { Peer } from "./rpc.mjs";
 
 /** The protocol a client names in `client/attach`. */
@@ -24,26 +24,29 @@ function endpointOf(env) {
   const endpoint = env.ORRERY_ENDPOINT;
   if (!endpoint) {
     throw new Error(
-      "no endpoint. The host names its channel in $ORRERY_ENDPOINT (`tcp://host:port` or `stdio`); " +
+      "no endpoint. The host names its channel in $ORRERY_ENDPOINT (`pipe:<name>` or `stdio`); " +
         "a client is started by `orrery --ui <id>`, not run by hand.",
     );
   }
   return endpoint;
 }
 
-/** Open the channel: a socket for `tcp://`, this process's own stdio for `stdio`. */
+/** Open the channel: a local socket for `pipe:`, a socket for `tcp://`, this process's own stdio for `stdio`. */
 async function open(endpoint) {
   if (endpoint === "stdio") return { input: process.stdin, output: process.stdout };
+  const pipe = pipePath(endpoint);
+  if (pipe !== undefined) {
+    const socket = await dial(pipe, endpoint);
+    return { input: socket, output: socket };
+  }
   if (!endpoint.startsWith("tcp://")) {
-    throw new Error(`\`${endpoint}\` is not an endpoint: expected \`tcp://host:port\` or \`stdio\``);
+    throw new Error(
+      `\`${endpoint}\` is not an endpoint: expected \`pipe:<name>\`, \`tcp://host:port\` or \`stdio\``,
+    );
   }
   const rest = endpoint.slice("tcp://".length);
   const at = rest.lastIndexOf(":");
-  const socket = net.connect(Number(rest.slice(at + 1)), rest.slice(0, at));
-  await new Promise((resolve, reject) => {
-    socket.once("connect", resolve);
-    socket.once("error", (e) => reject(new Error(`cannot reach the host at ${endpoint} (${e.message})`)));
-  });
+  const socket = await dial({ port: Number(rest.slice(at + 1)), host: rest.slice(0, at) }, endpoint);
   return { input: socket, output: socket };
 }
 

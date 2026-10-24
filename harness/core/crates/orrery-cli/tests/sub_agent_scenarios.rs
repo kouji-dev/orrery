@@ -177,6 +177,7 @@ impl Drop for Own {
 /// The binary with a sandboxed home and piped stdout.
 fn orrery_piped(home: &Path, args: &[String], stdin: Stdio) -> Child {
     Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args)
         .env("COLUMNS", "100")
         .env("HOME", home)
@@ -537,6 +538,7 @@ fn serve(home: &Path, dir: &Path, streams: &[&str]) -> Served {
     let mut a = base(dir, streams);
     a.push("serve".to_owned());
     let mut child = Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(&a)
         .env("HOME", home)
         .env("USERPROFILE", home)
@@ -601,6 +603,7 @@ fn watch(
         let mut kept = std::collections::HashSet::new();
         while on.load(Ordering::SeqCst) {
             let Ok(mut child) = Command::new(env!("CARGO_BIN_EXE_orrery"))
+                .env("ORRERY_SHIPPED_DIR", common::shipped())
                 .args([
                     "--workspace",
                     &ws,

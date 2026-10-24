@@ -1,8 +1,58 @@
 # Extensions
 
 One section per built-in extension. Start each with `& $orrery ext list` (is
-it there, `ok` / `degraded`?) and `& $orrery ext show <id>` (what it
-registered). `degraded` for providers is expected (no `net` grant by default).
+it there, and its state: `stopped` / `running` / `parked` / `degraded` /
+`skipped`) and `& $orrery ext show <id>` (what it registered). `degraded` for
+providers is expected (no `net` grant by default).
+
+## Every extension a process (decision 0066, plan 39)
+
+Build with `cargo xtask dev-extensions --shipped` first (setup step 1, with
+the sandbox `HOME`): it copies every extension into
+`$env:HOME\.orrery\extensions\<id>\` (decision 0069). Nothing is read from
+beside `orrery.exe`.
+
+- [ ] `ext list` at ≥ 90 columns → ID FROM RUNTIME STATE PID MEM CPU UP
+  RESTARTS and a totals line; at 80 → CPU and UP gone; ours show `user` and
+  `process`; a skipped or degraded row is followed by
+  `<id> is <state>: <reason>`.
+- [ ] `ext list` at 40 columns → only ID, STATE, MEM. No colour → states still
+  read as words.
+- [ ] With `orrery node up` running → `ext list` shows live PID/MEM/CPU/UP;
+  `ext ps` lists one row per process, the kernel included.
+- [ ] `ext list --watch` → redraws in place every second, no scroll; `--json
+  --watch` → one JSON line per tick.
+- [ ] In the TUI, `/extensions` → the overlay: same columns, refreshing; `p`
+  switches to processes, Enter shows one row's details (FROM, and the copy
+  it shadows), Esc closes; 40 columns → ID STATE MEM only, a shadowed copy
+  keeps its row; empty → names both folders and `orrery install <source>`.
+  Matches `design/H2-Sessions-31-extensions.dc.html`.
+- [ ] Call a builtin tool (e.g. ask the fixture to read a file) → in Task
+  Manager an `orrery-ext-tools-builtin` process appears under `orrery`; it is
+  gone after the idle timeout (parked) and starts again on the next call.
+- [ ] Kill an extension's process mid-session → the next call restarts it;
+  three kills in five minutes → its row says `broken` and names `orrery ext
+  show <id>`.
+- [ ] `ext list` right after `install` lists what the extension registered
+  without starting it (the offers cache); its row says `stopped` until first
+  use.
+- [ ] Ours off/on (decisions 0068, 0069): `& $orrery remove git` → `turned off`,
+  `config.toml` gains `[extensions.git] enabled = false`, the folder in
+  `$env:HOME\.orrery\extensions\git` is untouched; `ext show git` → `turned off by … in <file>`; `git.*` tools
+  are gone from a new session. `& $orrery install git` → back on. Writing or
+  deleting the key by hand does the same.
+- [ ] `& $orrery remove ratatui` → refused: it is the default client.
+- [ ] Shadowing: copy `$env:HOME\.orrery\extensions\git` to
+  `<workspace>\.orrery\extensions\git` (trusted workspace) → `ext list` shows
+  `git  workspace` in use and `git  user  shadowed` under it; the workspace
+  copy is not trusted as ours (its `net`/`creds` go through policy). Delete
+  it → the user copy is used again, no shadowed row.
+- [ ] Runtime `register` / `unregister`, `ext/call`, policy and router hooks
+  (plan 39 P8): no example extension uses them yet. Covered by
+  `cargo test -p orrery-host-rpc --test runtime` and
+  `pnpm -C harness/extensions/node/ext-sdk test`.
+- [ ] An extension sees no host secret: set `ANTHROPIC_API_KEY` in the shell,
+  run a process extension that prints its environment → the key is absent.
 
 ## Declaring (decision 0010)
 

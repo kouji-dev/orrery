@@ -123,7 +123,7 @@ async fn a_node_extension_loads_and_dispatches() {
 }
 
 #[tokio::test]
-async fn crash_degrades_not_kills() {
+async fn a_crash_fails_the_call_and_the_next_call_restarts() {
     if !node_or_skip() {
         return;
     }
@@ -141,23 +141,27 @@ async fn crash_degrades_not_kills() {
         .call_tool(&"echo.boom".parse().unwrap(), serde_json::json!({}), &ctx())
         .await
         .expect("a dead child is not a failed dispatch");
-
     assert!(
-        matches!(settled, Outcome::Failed { .. }),
+        matches!(&settled, Outcome::Failed { code, .. } if code == "extension-unreachable"),
         "the call settles Failed: {settled:?}"
     );
 
-    // The session lives: the instance is still there, marked Degraded, and the
-    // next call gets a clear answer rather than a hang.
+    // The session lives, and the crash is the supervisor's to report: the
+    // instance is not degraded for good, and its tools are not healthy now.
     let instance = table
         .get(&id("echo"))
         .expect("the extension is still known");
-    assert_eq!(
-        instance.state(),
-        orrery_ext_api::InstanceState::Degraded,
-        "the extension degrades; the session does not end"
-    );
+    assert_eq!(instance.state(), orrery_ext_api::InstanceState::Live);
+    let crashed = tokio::time::timeout(Duration::from_secs(5), async {
+        while instance.health() == Some(orrery_host::Health::Healthy) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(crashed.is_ok(), "the crash is reported: {:?}", instance.health());
+    assert!(!instance.is_healthy());
 
+    // The next call restarts it, after the backoff.
     let after = table
         .call_tool(
             &"echo.say".parse().unwrap(),
@@ -167,8 +171,48 @@ async fn crash_degrades_not_kills() {
         .await
         .expect("still no turn failure");
     assert!(
-        matches!(after, Outcome::Failed { .. }),
-        "a call to a crashed child fails, in a shape the model can re-plan \
-         around: {after:?}"
+        matches!(after, Outcome::Ok { .. }),
+        "the next call restarts the extension: {after:?}"
     );
+    assert_eq!(host.status()[0].restarts, 1);
+    assert!(instance.is_healthy());
+}
+
+#[tokio::test]
+async fn status_after_a_call_names_the_process_and_its_memory() {
+    if !node_or_skip() {
+        return;
+    }
+
+    let host = Arc::new(RpcHost::node());
+    host.install(&id("echo"), fixture());
+    let table = ExtensionTable::new();
+    let manifest = Arc::new(ExtensionManifest::from_path(fixture().join("orrery.toml")).unwrap());
+    table
+        .load(host.clone(), manifest, Layer::Project, Grant::nothing())
+        .await;
+    table
+        .call_tool(
+            &"echo.say".parse().unwrap(),
+            serde_json::json!({ "text": "up" }),
+            &ctx(),
+        )
+        .await
+        .unwrap();
+
+    // Through the trait, as `extensions/status` asks it.
+    let rows = orrery_host::ExtensionHost::status(host.as_ref());
+    let row = rows.iter().find(|r| r.id == id("echo")).expect("a row for echo");
+    assert_eq!(row.state, "running", "{row:?}");
+    assert_eq!(row.runtime, "node");
+    assert!(row.pid.is_some(), "a running guest has a pid: {row:?}");
+    assert!(row.memory_bytes.is_some_and(|m| m > 0), "{row:?}");
+    assert_eq!(row.restarts, Some(0));
+    // And through the table, which is what the harness aggregates.
+    assert!(table.status().iter().any(|r| r.id == id("echo") && r.pid == row.pid));
+
+    table
+        .unload(&id("echo"), Duration::from_secs(2))
+        .await
+        .unwrap();
 }

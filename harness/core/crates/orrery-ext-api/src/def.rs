@@ -47,7 +47,8 @@ use crate::creds::CredStore;
 /// provider needs — and the next provider needs a different one. The two
 /// accessors below exist for convenience, not for privilege: a provider is
 /// free to ignore both and read its own keys.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct ProviderSettings {
     values: BTreeMap<String, String>,
 }
@@ -194,6 +195,7 @@ impl<K: Into<String>, V: Into<String>> FromIterator<(K, V)> for ProviderSettings
 #[derive(Clone)]
 pub struct ProviderCtx {
     creds: Arc<dyn CredStore>,
+    broker: Option<Arc<dyn crate::BrokerFacade>>,
 }
 
 impl std::fmt::Debug for ProviderCtx {
@@ -209,7 +211,21 @@ impl ProviderCtx {
     /// A context over one credential store.
     #[must_use]
     pub fn new(creds: Arc<dyn CredStore>) -> Self {
-        Self { creds }
+        Self { creds, broker: None }
+    }
+
+    /// Give it the broker its files are read through: set when the provider
+    /// runs in its own process (plan 39 P7), where `std::fs` is not its to use.
+    #[must_use]
+    pub fn with_broker(mut self, broker: Arc<dyn crate::BrokerFacade>) -> Self {
+        self.broker = Some(broker);
+        self
+    }
+
+    /// The broker, when the host gave one.
+    #[must_use]
+    pub fn broker(&self) -> Option<Arc<dyn crate::BrokerFacade>> {
+        self.broker.clone()
     }
 
     /// Where this provider's credential lives.
@@ -244,7 +260,8 @@ pub const DEFAULT_FORM: &str = "<model>[@<base-url>]";
 /// address and asking for it is a question with one answer; a local server
 /// usually listens where it always does; a generic OpenAI-compatible endpoint
 /// is nothing until somebody says where it is.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum Endpoint {
     /// Never asked. The provider dials this; `baseUrl` may still override it
@@ -258,7 +275,7 @@ pub enum Endpoint {
 
 /// One setting a provider reads from its table, offered on its setup page so
 /// that what can be written by hand can also be set there (decision 0003).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct SettingSpec {
     /// The key as written in `config.toml` (camelCase), e.g. `contextLength`.
@@ -356,10 +373,45 @@ pub struct ProviderDef {
     /// meter is measured against. Empty for a provider that cannot know; a
     /// model it does not list has no known window, never a guessed one.
     pub windows: WindowSheet,
+    /// What it can do, as data, when that does not depend on its settings:
+    /// what a host shows for it before building one. A provider in its own
+    /// process sends this over the wire, so `None` there means the host
+    /// assumes a conservative default.
+    pub capabilities: Option<orrery_provider::Capabilities>,
+    /// Its OAuth sign-in, declared, for the host to run: a provider in its
+    /// own process never sees the authorization code or either token
+    /// (decision 0066 open question 1, answered (b)).
+    pub oauth: Option<OAuthDecl>,
+}
+
+/// An OAuth authorization-code sign-in with PKCE, as data: everything but the
+/// client, which is configuration (`oauthClientId`, decision 0003 point 7).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuthDecl {
+    /// Where the person approves.
+    pub authorize_url: String,
+    /// Where a code, or a refresh token, is exchanged.
+    pub token_url: String,
+    /// What is asked for.
+    pub scopes: Vec<String>,
+    /// The loopback port the redirect URI names; `0` takes any free one.
+    pub redirect_port: u16,
+    /// The loopback path the redirect URI names, e.g. `/callback`.
+    pub redirect_path: String,
+    /// The token endpoint takes a form body; otherwise JSON.
+    #[serde(default)]
+    pub form: bool,
+    /// Extra query parameters on the authorize URL.
+    #[serde(default)]
+    pub authorize_params: Vec<(String, String)>,
+    /// The code exchange also carries `state`.
+    #[serde(default)]
+    pub state_in_exchange: bool,
 }
 
 /// What a provider's models cost, and where that was read.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct PriceSheet {
     /// The page the prices were read from.
     pub source: String,
@@ -397,7 +449,7 @@ impl PriceSheet {
 
 /// How many tokens each of a provider's models holds, and where that was
 /// read: data, the way [`PriceSheet`] is.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct WindowSheet {
     /// The page the windows were read from.
     pub source: String,
@@ -408,7 +460,7 @@ pub struct WindowSheet {
 }
 
 /// One model's context window, in tokens.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModelWindow {
     /// The model id, or a prefix ending in `*` for dated ids.
     pub model: String,
@@ -464,7 +516,7 @@ impl WindowSheet {
 
 /// One model's price, in **micro-USD per million tokens**: `$0.50 / MTok` is
 /// `500_000`.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ModelPrice {
     /// The model id, or a prefix ending in `*` for dated ids.
     pub model: String,
@@ -474,6 +526,23 @@ pub struct ModelPrice {
     pub output: u64,
     /// Per million tokens read from the prompt cache; `None` bills them as
     /// input.
+    pub cached: Option<u64>,
+    /// What a request whose prompt is longer than `over` tokens costs
+    /// instead (Claude Haiku 5.5 above 100K). Absent: one price at any length.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub long: Option<LongPrompt>,
+}
+
+/// A model's price for a long prompt, per million tokens like [`ModelPrice`].
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct LongPrompt {
+    /// Prompts longer than this many tokens (cache hits included) cost this.
+    pub over: u64,
+    /// Per million tokens sent.
+    pub input: u64,
+    /// Per million tokens received.
+    pub output: u64,
+    /// Per million tokens read from the prompt cache; `None` bills them as input.
     pub cached: Option<u64>,
 }
 
@@ -486,6 +555,7 @@ impl ModelPrice {
             input,
             output,
             cached: None,
+            long: None,
         }
     }
 
@@ -493,6 +563,13 @@ impl ModelPrice {
     #[must_use]
     pub fn cached(mut self, cached: u64) -> Self {
         self.cached = Some(cached);
+        self
+    }
+
+    /// What it costs instead when the prompt is longer than `long.over`.
+    #[must_use]
+    pub fn long(mut self, long: LongPrompt) -> Self {
+        self.long = Some(long);
         self
     }
 }
@@ -527,7 +604,23 @@ impl ProviderDef {
             settings: Vec::new(),
             prices: PriceSheet::default(),
             windows: WindowSheet::default(),
+            capabilities: None,
+            oauth: None,
         }
+    }
+
+    /// Declare its OAuth sign-in, which the host runs and renews.
+    #[must_use]
+    pub fn with_oauth(mut self, oauth: OAuthDecl) -> Self {
+        self.oauth = Some(oauth);
+        self
+    }
+
+    /// Declare what it can do, whatever its settings.
+    #[must_use]
+    pub fn with_capabilities(mut self, capabilities: orrery_provider::Capabilities) -> Self {
+        self.capabilities = Some(capabilities);
+        self
     }
 
     /// Declare what its models cost (decision 0019).

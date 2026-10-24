@@ -83,6 +83,17 @@ outputPerMillion = 3000000    # $3.00 / MTok
 cachedPerMillion = 50000      # cache hits; otherwise billed as input
 ```
 
+## `[windows]`
+
+How many tokens a model holds: where the harness compacts, and what the footer's context percentage is measured against. An exact id or a `prefix*`, in any layer:
+
+```toml
+[windows."claude-haiku-5-5"]
+tokens = 200000               # compact at 200K instead of the model's 1M
+```
+
+Without one, a model's window is the one the provider runs it at (Ollama's `contextLength`), else what the provider's model list reports (Anthropic's `max_input_tokens`), else what its extension declares, else the provider's one default. A model that comes in two sizes counts at the one Orrery's requests get: Claude Sonnet 4 and 4.5 reach 1M only behind a beta header Orrery does not send, so they count as 200K. A value that is not a positive whole number fails at load, naming the key. `orrery config explain 'windows."<model>".tokens'` says where a window came from.
+
 ## Agents and sub-agents
 
 | Key | Meaning |

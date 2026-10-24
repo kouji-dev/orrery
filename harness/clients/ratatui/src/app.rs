@@ -1803,6 +1803,12 @@ impl App {
         if let Some(out) = self.answer_key(key) {
             return out;
         }
+        // `/extensions` (plan 39 T3.5): `p` and Esc, before the list's own keys.
+        if self.fullscreen()
+            && let Some(out) = self.extensions_key(key)
+        {
+            return out;
+        }
         // A list or a button the host is waiting on takes ↑↓ and Enter.
         if self.fullscreen()
             && let Some(out) = self.node_key(key)

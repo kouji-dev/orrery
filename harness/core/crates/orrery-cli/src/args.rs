@@ -556,8 +556,21 @@ pub enum Layer {
 /// everyday.
 #[derive(Debug, Subcommand)]
 pub enum ExtCommand {
-    /// List loaded extensions, including degraded and skipped ones with reasons.
-    List,
+    /// Every installed extension: its runtime, state, and live memory, CPU,
+    /// uptime and restarts when a node runs. `--json` for a script.
+    List {
+        /// Redraw in place every second (at a terminal). With `--json`, one
+        /// JSON line per tick.
+        #[arg(long)]
+        watch: bool,
+    },
+    /// Every process: the kernel's and each extension's, with memory, CPU,
+    /// uptime and the extensions it hosts. `--json` and `--watch` as `list`.
+    Ps {
+        /// Redraw in place every second (at a terminal).
+        #[arg(long)]
+        watch: bool,
+    },
     /// What one extension registered at runtime: tools, actions, state,
     /// commands (decision 0010).
     Show {

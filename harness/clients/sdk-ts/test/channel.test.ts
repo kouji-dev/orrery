@@ -1,14 +1,16 @@
 /**
  * `@orrery/client` on `orrery-client/1` (plan 36 task 10): attach over
  * `ORRERY_ENDPOINT` + `ORRERY_TOKEN`, frames in, `control/*` out, against a
- * fake host on a real loopback socket.
+ * fake host on a real socket: a local pipe, as the host opens, and TCP.
  */
 
 import net from "node:net";
+import os from "node:os";
+import path from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { CLIENT_PROTOCOL, connectClient, type Frame } from "../src/node.js";
+import { CLIENT_PROTOCOL, connectClient, pipePath, type Frame } from "../src/node.js";
 
 interface Msg {
   id?: number;
@@ -22,7 +24,7 @@ const body = (message: unknown): Buffer => {
 };
 
 /** A host that grants `draw` + `tty`, records requests, and can push frames. */
-async function fakeHost() {
+async function fakeHost(on: "tcp" | "pipe" = "tcp") {
   const seen: Msg[] = [];
   let socket: net.Socket | undefined;
   const server = net.createServer((s) => {
@@ -52,10 +54,18 @@ async function fakeHost() {
       }
     });
   });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
-  const { port } = server.address() as net.AddressInfo;
+  let endpoint: string;
+  if (on === "pipe") {
+    // What the host hands a `tty` client: a name on Windows, a path elsewhere.
+    const name = `orrery-test-${process.pid}-${Math.random().toString(16).slice(2, 10)}`;
+    endpoint = `pipe:${process.platform === "win32" ? name : path.join(os.tmpdir(), `${name}.sock`)}`;
+    await new Promise<void>((r) => server.listen(pipePath(endpoint)!, r));
+  } else {
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    endpoint = `tcp://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
+  }
   return {
-    endpoint: `tcp://127.0.0.1:${port}`,
+    endpoint,
     seen,
     frames: (...frames: unknown[]) => socket!.write(body({ method: "client/frames", params: { frames } })),
     end: () => socket!.write(body({ method: "client/end", params: {} })),
@@ -109,6 +119,29 @@ describe("@orrery/client speaks orrery-client/1", () => {
     ]);
     expect(sent[0]!.params).toEqual({ text: "hi" });
     client.close();
+  });
+
+  it("attaches over a pipe: endpoint, a local socket and no TCP port", async () => {
+    host = await fakeHost("pipe");
+    const client = await connectClient({
+      env: { ORRERY_ENDPOINT: host.endpoint, ORRERY_TOKEN: "t0" },
+    });
+    expect(host.seen.find((m) => m.method === "client/attach")!.params).toMatchObject({ token: "t0" });
+    expect(client.grants).toEqual(["draw", "tty"]);
+    client.close();
+  });
+
+  it("names the pipe a pipe: endpoint points at", () => {
+    expect(pipePath("pipe:orrery-client-1-ab", "win32")).toBe("\\\\.\\pipe\\orrery-client-1-ab");
+    expect(pipePath("pipe:/tmp/orrery-client-1-ab/c.sock", "linux")).toBe("/tmp/orrery-client-1-ab/c.sock");
+    expect(pipePath("tcp://127.0.0.1:9")).toBeUndefined();
+    expect(pipePath("stdio")).toBeUndefined();
+  });
+
+  it("says which pipe it could not reach", async () => {
+    await expect(
+      connectClient({ env: { ORRERY_ENDPOINT: `pipe:orrery-test-missing-${process.pid}` } }),
+    ).rejects.toThrow(/cannot reach the host at pipe:/);
   });
 
   it("says what to set when there is no endpoint", async () => {

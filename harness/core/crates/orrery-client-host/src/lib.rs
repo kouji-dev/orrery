@@ -114,6 +114,15 @@ pub trait Control: Send + Sync {
     }
     /// Stop a watch.
     fn unwatch(&self, _watch: u64) {}
+    /// `extensions/status` (decision 0066 §9): every extension's process,
+    /// state and cost, and the kernel's, as `orrery ext list` reads it.
+    ///
+    /// # Errors
+    ///
+    /// Nobody behind this control reports extensions.
+    fn extensions_status(&self) -> Result<serde_json::Value, String> {
+        Err("this host does not report its extensions".to_owned())
+    }
 }
 
 /// What [`Control::watch`] answers.
@@ -605,7 +614,7 @@ pub enum ResolveError {
     },
     /// Nothing of the fitting role.
     #[error("{}", match .role {
-        Role::Human => "no client installed — orrery install ratatui, or set [ui] default".to_owned(),
+        Role::Human => "no client installed — ratatui ships beside orrery in extensions/; reinstall orrery, or use --ui json or run -p".to_owned(),
         _ => "no machine client available — set [ui] default, or use --json".to_owned(),
     })]
     NoClient {
@@ -660,7 +669,7 @@ mod tests {
         let catalog = ClientCatalog::new();
         assert!(catalog.is_empty());
         let err = catalog.resolve(None, None, true).expect_err("nothing fits");
-        assert_eq!(err.to_string(), "no client installed — orrery install ratatui, or set [ui] default");
+        assert_eq!(err.to_string(), "no client installed — ratatui ships beside orrery in extensions/; reinstall orrery, or use --ui json or run -p");
         assert!(catalog.resolve(None, None, false).is_err());
     }
 

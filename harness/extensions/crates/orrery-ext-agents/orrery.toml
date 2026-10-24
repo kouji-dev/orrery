@@ -1,5 +1,5 @@
 api = "orrery-ext/1"
-runtime = "native"
+runtime = "process"
 
 [extension]
 id = "agents"
@@ -21,3 +21,17 @@ version = "0.0.0"
 #
 # Agents live in ~/.orrery/agents/*.md and <workspace>/.orrery/agents/*.md.
 [requires]
+# Its own file calls, not the broker's (a runtime tool has no broker yet): it
+# reads the agent files discovery found and every folder `dirs` names, and
+# `agents.write` / `agents.create` write a new `<name>.md` into one of the two
+# agent folders (decision 0021) — nowhere else. `dirs` may name any folder, so
+# reads are not narrower than that.
+read = ["**"]
+write = ["$HOME/.orrery/agents/**", "$WORKSPACE/.orrery/agents/**"]
+
+# The offers it reads from disk at load (its `dirs`, the workspace agents) are
+# not in the package the offers cache hashes: every load asks it again.
+[process]
+command = "./orrery-ext-agents"
+channel = "pipe"
+cache_offers = false

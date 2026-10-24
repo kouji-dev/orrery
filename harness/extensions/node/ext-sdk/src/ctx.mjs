@@ -11,11 +11,23 @@ export const METHOD = {
   call: "tool/call",
   shutdown: "ext/shutdown",
   cancel: "$/cancel",
+  // Decision 0066 §4: the guest's first frame on a pipe channel, proving its token.
+  hello: "ext/hello",
+  // Plan 39: a surface a call drew, sent up as it is drawn.
+  uiSurface: "ui/surface",
+  // Plan 39 T2.4: the host's heartbeat, answered `{}`.
+  ping: "$/ping",
+  // Host→guest notification: its `[extensions.<id>]` table changed.
+  configChanged: "config/changed",
   list: "broker/list",
   read: "broker/read",
   write: "broker/write",
   spawn: "broker/spawn",
   fetch: "broker/fetch",
+  // Plan 39 P7: a response whose body follows as `net/chunk`s, then one `net/end`.
+  fetchStream: "broker/fetchStream",
+  netChunk: "net/chunk",
+  netEnd: "net/end",
   credential: "broker/credential",
   // Decision 0010: an extension's own state.
   stateSet: "state/set",
@@ -34,6 +46,81 @@ export const METHOD = {
   agentsMessage: "agents/message",
   agentsStop: "agents/stop",
 };
+
+/** The `broker/fetchStream` bodies being read, by the stream id this process picked. */
+const bodies = new Map();
+let nextStream = 1;
+
+/**
+ * Hand a host notification to the body it belongs to. `true` when it was a
+ * `net/chunk` or `net/end`; the connection's notify handler calls this first.
+ */
+export function netNotification(method, params) {
+  if (method === METHOD.netChunk) {
+    bodies.get(params?.stream)?.chunk(Buffer.from(params?.bytes ?? "", "base64"));
+    return true;
+  }
+  if (method === METHOD.netEnd) {
+    const body = bodies.get(params?.stream);
+    bodies.delete(params?.stream);
+    body?.end(params?.error);
+    return true;
+  }
+  return false;
+}
+
+/**
+ * `ctx.net.fetchStream` (the Rust SDK's `RpcBroker::fetch_stream`): the host
+ * dials and signs with `cred` — `{ kind: "header", name, header, scheme? }` or
+ * `{ kind: "oAuth", name }`, a name, never a value — and answers status and
+ * headers; the body is a `ReadableStream` (async-iterable) of the chunks that
+ * follow. Aborting `signals` or cancelling the body sends `$/cancel {id: "net/<stream>"}`.
+ */
+async function fetchStreamOver(peer, req, request, cred, signals) {
+  const stream = nextStream++;
+  let controller;
+  // Listening before asking: a chunk that overtakes the answer waits in the stream.
+  const stop = () => {
+    // Still listed means `net/end` has not come: the host is still sending.
+    if (bodies.delete(stream)) peer.notify(METHOD.cancel, { id: `net/${stream}` });
+  };
+  const body = new ReadableStream({
+    start: (c) => {
+      controller = c;
+    },
+    cancel: stop,
+  });
+  bodies.set(stream, {
+    chunk: (bytes) => controller.enqueue(new Uint8Array(bytes)),
+    end: (error) =>
+      error == null ? controller.close() : controller.error(new Error(String(error))),
+  });
+  const abort = () => {
+    if (!bodies.has(stream)) return;
+    stop();
+    controller.error(new DOMException("cancelled", "AbortError"));
+  };
+  for (const s of signals) s.addEventListener("abort", abort, { once: true });
+
+  const { body: sent, method = "GET", url, headers = [] } = request;
+  const bodyB64 = sent == null ? undefined : Buffer.from(sent).toString("base64");
+  let reply;
+  try {
+    reply = await req(METHOD.fetchStream, {
+      stream,
+      request: { method, url, headers, ...(bodyB64 === undefined ? {} : { body_b64: bodyB64 }) },
+      ...(cred ? { cred } : {}),
+    });
+  } catch (e) {
+    stop(); // refused or failed: stop listening
+    throw e;
+  }
+  if (signals.some((s) => s.aborted)) {
+    abort(); // aborted while waiting for the answer
+    throw new DOMException("cancelled", "AbortError");
+  }
+  return { status: reply.status, headers: reply.headers ?? [], body };
+}
 
 /**
  * `ctx.agents` (decision 0032 §2): the agents this extension spawned — list
@@ -97,9 +184,33 @@ export function watchOver(peer, watchers) {
   };
 }
 
-/** Describes a surface; never draws one. */
+/**
+ * What one call sends up while it runs, in order (guest.rs's `Outbox`): each
+ * request goes after the one before it has been answered. `flush()` resolves
+ * once all of them have, so a call's result follows what it drew and wrote.
+ */
+export function callOutbox(peer, call) {
+  let tail = Promise.resolve();
+  return {
+    send(method, params) {
+      const sent = tail.then(() => peer.request(method, { ...params, call }));
+      tail = sent.catch((e) =>
+        process.stderr.write(`orrery-ext-sdk: \`${method}\` did not reach the host: ${e?.message ?? e}\n`),
+      );
+      return sent;
+    },
+    flush: () => tail,
+  };
+}
+
+/** Describes a surface, and sends each one up as it is drawn. */
 class Ui {
   #surfaces = [];
+  #send;
+
+  constructor(send) {
+    this.#send = send;
+  }
 
   /** Rows under headers. */
   table({ columns, rows }) {
@@ -128,6 +239,8 @@ class Ui {
   #push(kind) {
     const surface = { kind };
     this.#surfaces.push(surface);
+    // A failed send is logged by the outbox; the surface still returns as the outcome.
+    this.#send(surface).catch(() => {});
     return surface;
   }
 }
@@ -138,53 +251,68 @@ class Ui {
  * `signal` is an `AbortSignal` that fires on `$/cancel` — `turn.cancel` reaches
  * one call, not the connection.
  */
-export function makeCtx(peer, { call, tool, budget, caller = null, signal, watch, events }) {
+export function makeCtx(peer, { call, tool, budget, caller = null, signal, watch, events, settings, outbox, register, extCall }) {
   const guard = () => {
     if (signal.aborted) throw new DOMException("cancelled", "AbortError");
   };
+  // Every broker and state request names its call, so the host answers with that call's broker.
+  const req = (method, params) => peer.request(method, { ...params, call });
 
   return {
     call,
     tool,
     budget,
+    // What `ext/load` said, live: a `config/changed` during a call shows here.
+    get config() {
+      return settings.config;
+    },
+    get dataDir() {
+      return settings.dataDir;
+    },
     // Who called: `agent:<id>`, `person`, `client`, `ext:<id>` (decision 0020).
     caller,
     signal,
-    ui: new Ui(),
+    ui: new Ui((surface) => outbox.send(METHOD.uiSurface, { surface })),
     // The extension's own state (decision 0010).
     state: {
-      get: (key) => peer.request(METHOD.stateGet, { key }),
-      set: (key, value) => peer.request(METHOD.stateSet, { key, value }),
+      get: (key) => req(METHOD.stateGet, { key }),
+      set: (key, value) => outbox.send(METHOD.stateSet, { key, value }),
     },
     watch,
     events,
     agents: agentsOver(peer),
+    // Another extension's tool, through the host (decision 0010 §4): `ctx.call("<ext>.<tool>", input)`.
+    callTool: extCall,
+    // Register more while loaded (decision 0010 §2); resolves to a disposer.
+    register,
     fs: {
       /** What is under a directory. What this call may not read is not named. */
       async list(path, { recursive = false, limit = 20000 } = {}) {
         guard();
-        return peer.request(METHOD.list, { path, recursive, limit });
+        return req(METHOD.list, { path, recursive, limit });
       },
       /** At most `limit` bytes. There is no "read the whole file". */
       async read(path, { limit = budget.output_bytes, offset = 0 } = {}) {
         guard();
-        return peer.request(METHOD.read, { path, offset, limit });
+        return req(METHOD.read, { path, offset, limit });
       },
       /** Replace a file's contents, all-or-nothing unless told otherwise. */
       async write(path, text, { atomic = true } = {}) {
         guard();
-        await peer.request(METHOD.write, { path, text, atomic });
+        await req(METHOD.write, { path, text, atomic });
       },
     },
     proc: {
       /** Run a program under the call's ceiling and containment. */
-      async run(program, args = [], { cwd, timeoutMs } = {}) {
+      async run(program, args = [], { cwd, timeoutMs, outputBytes, shellLine = false } = {}) {
         guard();
-        return peer.request(METHOD.spawn, {
+        return req(METHOD.spawn, {
           program,
           args,
           cwd: cwd ?? null,
           timeout_ms: timeoutMs ?? null,
+          output_bytes: outputBytes ?? null,
+          shell_line: shellLine,
         });
       },
     },
@@ -192,14 +320,20 @@ export function makeCtx(peer, { call, tool, budget, caller = null, signal, watch
       /** One HTTP request, policy-checked like everything else. */
       async fetch(url, { method = "GET", headers = [], body } = {}) {
         guard();
-        return peer.request(METHOD.fetch, { method, url, headers, body: body ?? null });
+        return req(METHOD.fetch, { method, url, headers, body: body ?? null });
+      },
+      /** One HTTP request whose body streams; signed by the host with `cred`. */
+      async fetchStream(request, { cred, signal: own } = {}) {
+        guard();
+        if (own?.aborted) throw new DOMException("cancelled", "AbortError");
+        return fetchStreamOver(peer, req, request, cred, own ? [signal, own] : [signal]);
       },
     },
     creds: {
       /** A named credential. The value never reaches the transcript. */
       async get(name) {
         guard();
-        const reply = await peer.request(METHOD.credential, { name });
+        const reply = await req(METHOD.credential, { name });
         return reply.value;
       },
     },

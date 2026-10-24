@@ -118,6 +118,7 @@ fn the_client_draws_a_turn() {
     let (dir, home) = (common::workspace(), home_with(""));
     assert_eq!(install(home.path(), dir.path()).status.code(), Some(0));
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args(
             &base(dir.path(), &["text-turn.jsonl"]),
             &["--ui", "example"],
@@ -155,6 +156,7 @@ fn the_client_answers_an_ask() {
     );
     assert_eq!(install(home.path(), dir.path()).status.code(), Some(0));
     let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_orrery"))
+        .env("ORRERY_SHIPPED_DIR", common::shipped())
         .args(args(
             &base(
                 dir.path(),

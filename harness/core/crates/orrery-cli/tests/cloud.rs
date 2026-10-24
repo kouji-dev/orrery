@@ -454,6 +454,7 @@ async fn cloud_and_relay() -> (String, String, Shared) {
 }
 
 fn sandboxed<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
+    cmd.env("ORRERY_SHIPPED_DIR", common::shipped());
     cmd.env("HOME", home)
         .env("USERPROFILE", home)
         .env("ProgramData", home.join("ProgramData"))
@@ -873,7 +874,7 @@ async fn attach_runs_a_turn_through_the_relay() {
     assert!(
         extensions
             .iter()
-            .any(|e| e["id"] == "git" && e["source"] == "builtin" && e["version"].is_string()),
+            .any(|e| e["id"] == "git" && e["source"] == "shipped" && e["version"].is_string()),
         "{beat}"
     );
 

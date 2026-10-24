@@ -75,7 +75,7 @@ pub(crate) fn resolve_quietly(cli: &Cli, profile: Option<&str>) -> ResolvedConfi
 }
 
 /// One resolution, with an answer to store if there is one.
-fn resolve_answering(cli: &Cli, profile: Option<&str>, answer: Option<bool>) -> ResolvedConfig {
+pub(crate) fn resolve_answering(cli: &Cli, profile: Option<&str>, answer: Option<bool>) -> ResolvedConfig {
     let mut ctx = StartupCtx::new(ConfigPaths::for_workspace(workspace(cli)));
     if let Some(profile) = profile {
         ctx = ctx.with_profile(profile.to_owned());
@@ -282,17 +282,6 @@ fn workspace(cli: &Cli) -> std::path::PathBuf {
 #[must_use]
 pub fn clients(cli: &Cli) -> ClientCatalog {
     crate::ui::catalog(&resolve_quietly(cli, cli.profile.as_deref()))
-}
-
-/// [`clients`] for a command that draws for a person — bare `orrery`, `attach`,
-/// `replay` — after the first run has installed the default client package
-/// (plan 36 task 6). `run` and `--json` never write to a home.
-#[must_use]
-pub fn clients_for_a_person(cli: &Cli) -> ClientCatalog {
-    if let Some(user_dir) = orrery_config::layer::user_dir() {
-        crate::defaults::ensure(&user_dir);
-    }
-    clients(cli)
 }
 
 /// `[ui] default`, the layers' answer to "which client when `--ui` is not

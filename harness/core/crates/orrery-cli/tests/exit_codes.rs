@@ -35,16 +35,20 @@ fn usage_is_two() {
 }
 
 /// 3 — a ceiling. The last stream repeats, so a fixture that only ever asks for
-/// a tool never stops asking, and the turn budget is what ends it.
+/// a tool never stops asking, and the turn budget is what ends it. Unset, there
+/// is no turn limit (decision 0029), so the test sets one.
 #[test]
 fn a_ceiling_is_three() {
     let dir = common::workspace();
     let base = base(dir.path(), &["tool-call.jsonl"]);
-    let out = orrery(&args(&base, &["run", "-p", "loop forever"]));
+    let out = orrery(&args(
+        &base,
+        &["--max-turns", "3", "run", "-p", "loop forever"],
+    ));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(3), "stderr was: {stderr}");
     assert!(
-        stderr.contains("ceiling"),
+        stderr.contains("stopped by the turns limit"),
         "and it says what stopped it: {stderr}"
     );
 }

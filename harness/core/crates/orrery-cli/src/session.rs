@@ -1127,6 +1127,21 @@ impl Publisher {
         self.ui(|v| v.put(crate::view::OVERLAY, crate::agent_view::NODE, node));
     }
 
+    /// Draw `/extensions` (plan 39 T3.5) in the overlay: `props` as
+    /// [`crate::ext_view::props_with`] formats them. Nothing when nothing changed.
+    pub fn ui_extensions(&self, props: &serde_json::Value) {
+        let node = orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+            el: crate::ext_view::NODE.to_owned(),
+            props: props.clone(),
+        });
+        self.ui(|v| v.put(crate::view::OVERLAY, crate::ext_view::NODE, node));
+    }
+
+    /// Take `/extensions` out of the overlay.
+    pub fn ui_extensions_close(&self) {
+        self.ui(|v| v.take(crate::view::OVERLAY, crate::ext_view::NODE));
+    }
+
     fn draw_tasks(&self, tasks: &[orrery_proto::TaskInfo]) {
         let props = tasks_view(tasks, unix_ms());
         {
@@ -2013,7 +2028,10 @@ impl Switcher {
     /// [`SetupError::Build`] when the provider will not build: an id this
     /// build does not have.
     pub fn switch(&self, choice: &ProviderChoice, model: &str) -> Result<(), SetupError> {
-        let provider = orrery_harness::provider_for(choice, &self.state_dir)?;
+        let provider = match self.harness.served_provider(choice) {
+            Some(served) => served?,
+            None => orrery_harness::provider_for(choice, &self.state_dir)?,
+        };
         self.slot.set(provider);
         self.harness.kernel().set_model(model);
         self.harness.use_prices_of(choice);
@@ -2146,17 +2164,34 @@ impl Session {
     ///
     /// As [`Session::open`].
     pub fn open_on(setup: &Setup, hub: Hub) -> Result<Self, SetupError> {
-        let publisher = Arc::new(Publisher::new(hub));
+        Self::open_with(setup, Arc::new(Publisher::new(hub)))
+    }
+
+    /// [`Session::open_on`], through a publisher that already exists: a
+    /// person's client draws while the session is built behind it (decision
+    /// 0071), and holds the publisher's answerers from its attach.
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::open`].
+    pub fn open_with(setup: &Setup, publisher: Arc<Publisher>) -> Result<Self, SetupError> {
 
         // One selector, shared with `Harness::build`'s own. The narrator wraps
         // the slot, so every provider the enum names is narrated the same way
         // and none of them is a special case here - including one switched to
         // half-way through.
-        let chosen = setup
+        // The shipped build links no provider (plan 39 P9): one an extension
+        // serves from its own process goes in the slot once the harness has
+        // loaded it, below, and a linked one's error waits until then.
+        let (chosen, unlinked) = match setup
             .provider
             .as_ref()
             .map(|choice| orrery_harness::provider_for(choice, &setup.state_dir))
-            .transpose()?;
+        {
+            Some(Ok(p)) => (Some(p), None),
+            Some(Err(e)) => (None, Some(e)),
+            None => (None, None),
+        };
         let slot = Arc::new(Switchable::new(chosen));
         let provider: Arc<dyn Provider> = Arc::new(Narrating {
             inner: slot.clone(),
@@ -2206,6 +2241,21 @@ impl Session {
         config.surfaces = Some(publisher.clone());
 
         let harness = Arc::new(Harness::build(config)?);
+        if let Some(choice) = &setup.provider {
+            match harness.served_provider(choice) {
+                Some(served) => slot.set(served?),
+                None => {
+                    if let Some(e) = unlinked {
+                        // Asked again now the harness serves its providers, so
+                        // the refusal lists what is installed.
+                        let e = orrery_harness::provider_for(choice, &setup.state_dir)
+                            .err()
+                            .unwrap_or(e);
+                        return Err(e.into());
+                    }
+                }
+            }
+        }
         // An `ask` rule is put to the person through the hub (plan 37).
         harness
             .engine()
