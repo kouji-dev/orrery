@@ -19,10 +19,14 @@ use orrery_agui::{AguiEvent, Frame};
 use orrery_client_host::Frames;
 use orrery_transport::ClientStream;
 
-/// Whether a frame is the end of a run.
+/// Whether a frame is the end of a run: `RUN_FINISHED`, or a failed run's
+/// `RUN_ERROR`, which is never followed by one (decision 0072).
 #[must_use]
 pub fn is_run_finished(frame: &Frame) -> bool {
-    matches!(frame.event, AguiEvent::RunFinished { .. })
+    matches!(
+        frame.event,
+        AguiEvent::RunFinished { .. } | AguiEvent::RunError { .. }
+    )
 }
 
 /// A hub subscription, as frames a renderer can read.

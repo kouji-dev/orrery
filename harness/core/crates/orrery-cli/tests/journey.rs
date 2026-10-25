@@ -279,7 +279,7 @@ fn the_same_turn_as_json_is_parseable_and_carries_the_turn() {
     for frame in &frames {
         assert!(
             frame
-                .get("seq")
+                .pointer("/metadata/orrery/seq")
                 .and_then(serde_json::Value::as_u64)
                 .is_some()
                 && frame

@@ -14,7 +14,7 @@ order: 4
 - **`SurfaceStore`**: holds the surfaces a session describes, for your UI to draw.
 - **Transports:** `HttpSseTransport` for `orrery serve`, `WebSocketTransport` for a node's `/ws` and the relay.
 
-The session sits on the stock `@ag-ui/client`, unmodified. That is how Orrery checks that existing AG-UI clients work as they are.
+`session.httpAgent()` hands you the stock `@ag-ui/client` `HttpAgent`, unmodified, pointed at `POST /run`. A test runs that agent against a real kernel on every build, which is how Orrery checks that existing AG-UI clients work as they are. `frameOf(raw)` reads a frame off the wire: it lifts `seq` and Orrery's other extras out of `metadata.orrery`.
 
 The main entry imports nothing from `node:`, so a web page bundles it as is. The Node-only parts (the `orrery-client/1` channel over `ORRERY_ENDPOINT`, reading fixtures from disk) are in `@orrery/client/node`.
 

@@ -18,17 +18,15 @@ export const CONSENT_RESOLVED = "orrery.consent.resolved";
 /** The `Custom` name a turn's cancellation rides under. */
 export const TURN_CANCELLED = "orrery.turn.cancelled";
 
-/** One RFC 6902 op, plus the one RFC 6902 cannot express. */
+/**
+ * One RFC 6902 op, and nothing else (harness decision 0072): a stock AG-UI
+ * client drops a delta holding an op it does not know. Streamed text is an
+ * `add` onto `…/kind/chunks`, which the store folds into `kind.value`.
+ */
 export type PatchOp =
   | { op: "replace"; path: string; value: unknown }
   | { op: "add"; path: string; value: unknown }
-  | { op: "remove"; path: string }
-  /**
-   * Ours. JSON Patch has no way to say "add these six characters to the end of
-   * that string", and re-sending a markdown body once per token would undo the
-   * whole point of the append.
-   */
-  | { op: "append"; path: string; value: string };
+  | { op: "remove"; path: string };
 
 /** An AG-UI event, as `orrery-agui` encodes it. */
 export type AguiEvent =
@@ -38,8 +36,16 @@ export type AguiEvent =
       threadId: string;
       runId: string;
       result?: unknown;
+      outcome?: { type: string };
+      usage?: unknown[];
     }
-  | { type: typeof EventType.RUN_ERROR; message: string; code?: string | null }
+  | {
+      type: typeof EventType.RUN_ERROR;
+      message: string;
+      code?: string | null;
+      result?: unknown;
+      usage?: unknown[];
+    }
   | { type: typeof EventType.STEP_STARTED; stepName: string }
   | { type: typeof EventType.STEP_FINISHED; stepName: string }
   | {
@@ -94,6 +100,22 @@ export type AguiEvent =
  * frame stands for, without which a merge and a lost frame look the same.
  */
 export type Frame = AguiEvent & { seq: number; merged_from?: number };
+
+/**
+ * A frame as it arrives, made a [`Frame`]: Orrery's extras ride in AG-UI's
+ * `metadata.orrery` on the wire (`seq`, `merged_from`, a tool result's
+ * `outcome`, a failed run's `result`) and sit beside the event here. A frame
+ * recorded with them beside the event already passes through. `null` when it
+ * carries no `seq`, so is not a frame.
+ */
+export function frameOf(raw: unknown): Frame | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const { metadata, ...event } = raw as Record<string, unknown> & {
+    metadata?: { orrery?: Record<string, unknown> };
+  };
+  const out: Record<string, unknown> = { ...(metadata?.orrery ?? {}), ...event };
+  return typeof out["seq"] === "number" ? (out as Frame) : null;
+}
 
 /** The first sequence number a frame accounts for. */
 export function firstSeq(frame: Frame): number {

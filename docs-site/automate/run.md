@@ -34,14 +34,14 @@ orrery --json run -p "hello"
 ```
 
 ```json
-{"seq":1,"type":"RUN_STARTED","threadId":"default","runId":"01a0ba74-…"}
-{"seq":2,"type":"TEXT_MESSAGE_START","messageId":"…","role":"assistant"}
-{"seq":3,"type":"TEXT_MESSAGE_CONTENT","messageId":"…","delta":"hello"}
-{"seq":4,"type":"TEXT_MESSAGE_END","messageId":"…"}
-{"seq":5,"type":"RUN_FINISHED","threadId":"default","runId":"01a0ba74-…","result":{…}}
+{"type":"RUN_STARTED","threadId":"default","runId":"01a0ba74-…","metadata":{"orrery":{"seq":1}}}
+{"type":"TEXT_MESSAGE_START","messageId":"…","role":"assistant","metadata":{"orrery":{"seq":2}}}
+{"type":"TEXT_MESSAGE_CONTENT","messageId":"…","delta":"hello","metadata":{"orrery":{"seq":3}}}
+{"type":"TEXT_MESSAGE_END","messageId":"…","metadata":{"orrery":{"seq":4}}}
+{"type":"RUN_FINISHED","threadId":"default","runId":"01a0ba74-…","result":{…},"usage":[…],"metadata":{"orrery":{"seq":5}}}
 ```
 
-Tool calls arrive as `TOOL_CALL_*` events, and `RUN_FINISHED.result.micro_usd` is the cost. `--json` never prompts; run without it to answer interactively.
+Tool calls arrive as `TOOL_CALL_*` events, and `RUN_FINISHED.result.micro_usd` is the cost. A failed turn ends in `RUN_ERROR` instead, never followed by `RUN_FINISHED` (see [the wire protocol](wire.md#how-a-run-ends)). `--json` never prompts; run without it to answer interactively.
 
 ## Exit codes
 

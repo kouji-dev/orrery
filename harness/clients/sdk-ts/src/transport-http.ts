@@ -10,7 +10,7 @@
  * Browser-safe: `fetch`, `ReadableStream` and `TextDecoder` only.
  */
 
-import type { Frame } from "./events.js";
+import { type Frame, frameOf } from "./events.js";
 import {
   AGUI_PROTOCOL_VERSION,
   type CloseListener,
@@ -141,7 +141,8 @@ export async function* sse(body: ReadableStream<Uint8Array>): AsyncGenerator<Fra
       buffer = buffer.slice(at + 2);
       for (const line of block.split("\n")) {
         if (!line.startsWith("data: ")) continue;
-        yield JSON.parse(line.slice("data: ".length)) as Frame;
+        const frame = frameOf(JSON.parse(line.slice("data: ".length)));
+        if (frame) yield frame;
       }
       at = buffer.indexOf("\n\n");
     }

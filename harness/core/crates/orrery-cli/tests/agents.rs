@@ -669,7 +669,7 @@ fn agent_blocks(stdout: &str) -> Vec<(String, String)> {
                 .flatten()
                 .filter_map(|op| block(&op["value"]))
                 .collect(),
-            Some("TOOL_CALL_RESULT") => block(&e["outcome"]["surface"]).into_iter().collect(),
+            Some("TOOL_CALL_RESULT") => block(&e["metadata"]["orrery"]["outcome"]["surface"]).into_iter().collect(),
             _ => Vec::new(),
         })
         .collect()

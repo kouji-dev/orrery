@@ -25,7 +25,7 @@
  * implementation (the `ws` package) can be passed as `WebSocket`.
  */
 
-import type { Frame } from "./events.js";
+import { type Frame, frameOf } from "./events.js";
 import {
   type CloseListener,
   ControlError,
@@ -158,9 +158,8 @@ export class WebSocketTransport implements Transport {
             );
           return;
         }
-        const frame = value as Frame;
-        if (typeof frame !== "object" || frame === null || typeof frame.seq !== "number") return;
-        hub.push(frame);
+        const frame = frameOf(value);
+        if (frame) hub.push(frame);
       });
       socket.addEventListener("error", () => {
         // The close event follows with the code, and is where it is reported,

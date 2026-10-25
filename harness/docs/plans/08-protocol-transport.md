@@ -281,7 +281,7 @@ under vitest, all green, none of them touching the network or a paid API.
 what closed the Done-when bullet above and let `orrery attach` take either
 endpoint `serve` prints.
 
-- `orrery-agui` — vendored AG-UI event enum (15 variants, diffed against the real `@ag-ui/core`), `Encoder`, `Frame` with `seq` and `merged_from`. `PatchOp::Append` is ours and documented as such: JSON Patch cannot express string concatenation, and re-sending a markdown body per token would undo the point of `SurfacePatch::Append`.
+- `orrery-agui` — vendored AG-UI event enum (15 variants, diffed against the real `@ag-ui/core`), `Encoder`, `Frame` with `seq` and `merged_from`. `PatchOp::Append` is ours and documented as such: JSON Patch cannot express string concatenation, and re-sending a markdown body per token would undo the point of `SurfacePatch::Append`. *Amended by [decision 0072](../decisions/0072-stock-ag-ui-clients-work.md): `PatchOp::Append` is gone (streamed text is `add …/kind/chunks/-`), `seq` and `merged_from` move to `metadata.orrery`, and `POST /run` streams one run.*
 - `orrery-transport` — `SeqAuthority`, `ReplayRing`, per-client `Coalescer`, `Hub`, `MonoClock` + `ConsentLedger` (translation #12), and all three listeners: in-process (generic, no serde bound anywhere), pipe/UDS over `interprocess` with length-prefixed framing, and HTTP+SSE on `axum`.
 - `clients/sdk-rs` (`orrery-client`) — `AguiSession` over all three transports, `SurfaceStore`, `Endpoint` parsing, and the fixture runner the other Rust clients will reuse.
 - `clients/sdk-ts` (`@orrery/client`) — the same store on stock `@ag-ui/client`, the same ten fixtures, under vitest.

@@ -1,20 +1,17 @@
 //! The vendored AG-UI event enum, and the frame that carries our `seq`.
 //!
-//! Vendored rather than depended on: there is no first-party Rust SDK, and we
+//! Vendored rather than depended on: there is no first-party Rust SDK (the
+//! community `ag-ui-core` predates AG-UI 1.0), and we
 //! only ever *produce* AG-UI, so a client crate would be dead weight. The
 //! variant names are pinned in [`crate::drift`] and diffed against upstream's
 //! published schema by `cargo xtask agui-drift`.
 
 use serde::{Deserialize, Serialize};
 
-/// One RFC 6902 operation, plus the one operation RFC 6902 cannot express.
-///
-/// `append` is ours. JSON Patch has no way to say "add these six characters to
-/// the end of that string", and the whole point of [`SurfacePatch::Append`] is
-/// that the hot path is a string and not a tree — re-sending the body once per
-/// token would undo that. Every other op here is stock.
-///
-/// [`SurfacePatch::Append`]: orrery_proto::SurfacePatch::Append
+/// One RFC 6902 operation. Nothing else: a stock AG-UI client applies a
+/// `STATE_DELTA` with a strict JSON Patch implementation and drops the whole
+/// delta on an op it does not know (decision 0072). Streamed text is an `add`
+/// onto a `chunks` array; see [`crate::Encoder`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "kebab-case")]
 pub enum PatchOp {
@@ -37,13 +34,6 @@ pub enum PatchOp {
         /// A JSON Pointer.
         path: String,
     },
-    /// **Ours.** Concatenate `value` onto the string at `path`.
-    Append {
-        /// A JSON Pointer to a string.
-        path: String,
-        /// What to concatenate.
-        value: String,
-    },
 }
 
 impl PatchOp {
@@ -53,8 +43,7 @@ impl PatchOp {
         match self {
             PatchOp::Replace { path, .. }
             | PatchOp::Add { path, .. }
-            | PatchOp::Remove { path }
-            | PatchOp::Append { path, .. } => path,
+            | PatchOp::Remove { path } => path,
         }
     }
 }
@@ -85,6 +74,12 @@ pub enum AguiEvent {
         /// Ours: the turn's [`Usage`](orrery_proto::Usage).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         result: Option<serde_json::Value>,
+        /// Why it ended, when not plainly: `{ "type": "cancelled" }`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outcome: Option<serde_json::Value>,
+        /// AG-UI's own token counts (`TokenUsage[]`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<Vec<serde_json::Value>>,
     },
     /// A run ended badly.
     #[serde(rename = "RUN_ERROR", rename_all = "camelCase")]
@@ -94,6 +89,13 @@ pub enum AguiEvent {
         /// A stable, machine-readable code.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         code: Option<String>,
+        /// Ours: the turn's [`Usage`](orrery_proto::Usage), when a turn
+        /// failed. On the wire it rides in `metadata.orrery`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<serde_json::Value>,
+        /// AG-UI's own token counts (`TokenUsage[]`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        usage: Option<Vec<serde_json::Value>>,
     },
     /// A step began (§4.6's mode changes).
     #[serde(rename = "STEP_STARTED", rename_all = "camelCase")]
@@ -163,7 +165,8 @@ pub enum AguiEvent {
         tool_call_id: String,
         /// The result, as text. Ours also carries `surface`.
         content: String,
-        /// Ours: the [`Outcome`](orrery_proto::Outcome), verbatim.
+        /// Ours: the [`Outcome`](orrery_proto::Outcome), verbatim. On the wire
+        /// it rides in `metadata.orrery`.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         outcome: Option<serde_json::Value>,
     },
@@ -262,10 +265,11 @@ impl AguiEvent {
 ///
 /// `seq` is assigned once, per session, at the differ's output — never per
 /// connection — so it belongs on the frame rather than being implied by the
-/// order a particular socket happened to deliver things in. AG-UI's own events
-/// have no such field; it flattens alongside them, which a stock client ignores
-/// and ours uses to detect a gap by arithmetic.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+/// order a particular socket happened to deliver things in. On the wire it
+/// rides in AG-UI 1.0's open `metadata` field, under `orrery` (decision 0072):
+/// `{ "type": …, …, "metadata": { "orrery": { "seq": 7 } } }`. A stock client
+/// keeps it without a warning; ours uses it to detect a gap by arithmetic.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Frame {
     /// Where this sits in the session's order.
     pub seq: u64,
@@ -275,11 +279,85 @@ pub struct Frame {
     /// Without it a coalesced client could not tell a merge from a dropped
     /// frame: both look like a jump in `seq`. Absent means this frame is
     /// exactly one event.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub merged_from: Option<u64>,
     /// The event.
-    #[serde(flatten)]
     pub event: AguiEvent,
+}
+
+/// The event fields that are ours, not AG-UI's: they move into
+/// `metadata.orrery` on the wire and back out on the way in.
+fn extras(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "TOOL_CALL_RESULT" => &["outcome"],
+        "RUN_ERROR" => &["result"],
+        _ => &[],
+    }
+}
+
+impl Serialize for Frame {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::Error;
+        let mut value = serde_json::to_value(&self.event).map_err(S::Error::custom)?;
+        let object = value
+            .as_object_mut()
+            .ok_or_else(|| S::Error::custom("an event is an object"))?;
+        let mut orrery = serde_json::Map::new();
+        orrery.insert("seq".into(), self.seq.into());
+        if let Some(first) = self.merged_from {
+            orrery.insert("merged_from".into(), first.into());
+        }
+        for key in extras(self.event.type_name()) {
+            if let Some(v) = object.remove(*key) {
+                orrery.insert((*key).to_owned(), v);
+            }
+        }
+        object.insert("metadata".into(), serde_json::json!({ "orrery": orrery }));
+        value.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Frame {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let mut value = serde_json::Value::deserialize(d)?;
+        let object = value
+            .as_object_mut()
+            .ok_or_else(|| D::Error::custom("a frame is an object"))?;
+        let mut orrery = match object.remove("metadata") {
+            Some(serde_json::Value::Object(mut m)) => match m.remove("orrery") {
+                Some(serde_json::Value::Object(o)) => o,
+                _ => serde_json::Map::new(),
+            },
+            _ => serde_json::Map::new(),
+        };
+        // A stream recorded before decision 0072 has them beside the event.
+        for key in ["seq", "merged_from"] {
+            if let Some(v) = object.remove(key) {
+                orrery.entry(key).or_insert(v);
+            }
+        }
+        let seq = orrery
+            .remove("seq")
+            .and_then(|v| v.as_u64())
+            .ok_or_else(|| D::Error::missing_field("seq"))?;
+        let merged_from = orrery.remove("merged_from").and_then(|v| v.as_u64());
+        let kind = object
+            .get("type")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        for key in extras(&kind) {
+            if let Some(v) = orrery.remove(*key) {
+                object.insert((*key).to_owned(), v);
+            }
+        }
+        let event = AguiEvent::deserialize(value).map_err(D::Error::custom)?;
+        Ok(Self {
+            seq,
+            merged_from,
+            event,
+        })
+    }
 }
 
 impl Frame {

@@ -14,7 +14,7 @@
  * Neither imports anything from `node:`; this file is browser-safe.
  */
 
-import type { Frame } from "./events.js";
+import { type Frame, frameOf } from "./events.js";
 
 /** The AG-UI protocol version this client was built against (`orrery_agui::AGUI_PROTOCOL_VERSION`). */
 export const AGUI_PROTOCOL_VERSION = "1.0";
@@ -126,7 +126,10 @@ export function framesOf(transport: Transport): AsyncIterable<Frame> {
       let failure: Error | undefined;
       let wake: (() => void) | undefined;
       const stop = transport.subscribe(
-        (frame) => {
+        (raw) => {
+          // Any transport, ours or a host's own (the ADE's), reads the wire.
+          const frame = frameOf(raw);
+          if (!frame) return;
           queue.push(frame);
           wake?.();
         },

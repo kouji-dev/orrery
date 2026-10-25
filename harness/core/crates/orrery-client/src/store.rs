@@ -355,7 +355,7 @@ impl SurfaceStore {
                 }]
             }
             AguiEvent::RunFinished { .. } => self.settle(None),
-            AguiEvent::RunError { message, code } => self.settle(Some(TurnError {
+            AguiEvent::RunError { message, code, .. } => self.settle(Some(TurnError {
                 message: message.clone(),
                 code: code.clone(),
             })),
@@ -607,7 +607,9 @@ impl SurfaceStore {
         match serde_json::from_value::<UiDoc>(value.clone()) {
             Ok(doc) => {
                 self.state.ui = Some(doc);
-                vec![StoreChange::UiChanged { path: String::new() }]
+                vec![StoreChange::UiChanged {
+                    path: String::new(),
+                }]
             }
             Err(e) => vec![StoreChange::Ignored {
                 what: format!("unreadable ui snapshot: {e}"),
@@ -710,11 +712,25 @@ impl SurfaceStore {
                         surface: id,
                     }]
                 }
-                PatchOp::Append { .. } => vec![StoreChange::Ignored {
-                    what: "append to a whole surface".into(),
-                }],
             };
         }
+
+        // Streamed text (decision 0072): `kind/chunks` on the wire is more of
+        // `kind.value` here. Removing the chunks is the kernel making room for
+        // a new value, which the `replace` that follows sets.
+        let chunk = match (op, rest.as_str()) {
+            (PatchOp::Add { value, .. }, "/kind/chunks") => Some(
+                value
+                    .as_array()
+                    .map(|items| items.iter().filter_map(|v| v.as_str()).collect::<String>())
+                    .unwrap_or_default(),
+            ),
+            (PatchOp::Add { value, .. }, "/kind/chunks/-") => {
+                Some(value.as_str().unwrap_or_default().to_owned())
+            }
+            (PatchOp::Remove { .. }, "/kind/chunks") => return Vec::new(),
+            _ => None,
+        };
 
         // A write inside a surface. Round-tripping through JSON keeps one
         // implementation of the pointer rules rather than a match arm per field.
@@ -728,18 +744,18 @@ impl SurfaceStore {
                 what: format!("unserialisable surface {id}"),
             }];
         };
-        let applied = match op {
-            PatchOp::Replace { value, .. } | PatchOp::Add { value, .. } => {
-                json.pointer_mut(&rest).map(|slot| *slot = value.clone())
-            }
-            PatchOp::Append { value, .. } => json.pointer_mut(&rest).map(|slot| {
+        let applied = match (op, chunk) {
+            (_, Some(text)) => json.pointer_mut("/kind/value").map(|slot| {
                 if let serde_json::Value::String(s) = slot {
-                    s.push_str(value);
+                    s.push_str(&text);
                 } else {
-                    *slot = serde_json::Value::String(value.clone());
+                    *slot = serde_json::Value::String(text);
                 }
             }),
-            PatchOp::Remove { .. } => json.pointer_mut(&rest).map(|slot| {
+            (PatchOp::Replace { value, .. } | PatchOp::Add { value, .. }, None) => {
+                json.pointer_mut(&rest).map(|slot| *slot = value.clone())
+            }
+            (PatchOp::Remove { .. }, None) => json.pointer_mut(&rest).map(|slot| {
                 *slot = serde_json::Value::Null;
             }),
         };
@@ -819,25 +835,34 @@ impl SurfaceStore {
                 }
                 vec![StoreChange::PromptResolved { prompt: id }]
             }
-            orrery_agui::ANIM => match serde_json::from_value::<orrery_proto::AnimDef>(value.clone()) {
-                Ok(def) => match def.validate() {
-                    Ok(()) => {
-                        let id = def.id.clone();
-                        self.state.anims.insert(id.clone(), def);
-                        vec![StoreChange::AnimChanged { id }]
-                    }
-                    Err(why) => vec![StoreChange::Ignored { what: format!("{name}: {why}") }],
-                },
-                Err(e) => vec![StoreChange::Ignored { what: format!("{name}: {e}") }],
-            },
+            orrery_agui::ANIM => {
+                match serde_json::from_value::<orrery_proto::AnimDef>(value.clone()) {
+                    Ok(def) => match def.validate() {
+                        Ok(()) => {
+                            let id = def.id.clone();
+                            self.state.anims.insert(id.clone(), def);
+                            vec![StoreChange::AnimChanged { id }]
+                        }
+                        Err(why) => vec![StoreChange::Ignored {
+                            what: format!("{name}: {why}"),
+                        }],
+                    },
+                    Err(e) => vec![StoreChange::Ignored {
+                        what: format!("{name}: {e}"),
+                    }],
+                }
+            }
             orrery_agui::SESSION_CHANGES => {
                 match serde_json::from_value::<orrery_proto::SessionChanges>(value.clone()) {
                     Ok(mut set) => {
-                        set.files.retain(|f| f.kind != orrery_proto::ChangeKind::Clean);
+                        set.files
+                            .retain(|f| f.kind != orrery_proto::ChangeKind::Clean);
                         self.state.changes = Some(set);
                         vec![StoreChange::ChangesUpdated]
                     }
-                    Err(e) => vec![StoreChange::Ignored { what: format!("{name}: {e}") }],
+                    Err(e) => vec![StoreChange::Ignored {
+                        what: format!("{name}: {e}"),
+                    }],
                 }
             }
             orrery_agui::TURN_CANCELLED => {

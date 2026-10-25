@@ -1,6 +1,7 @@
 //! The HTTP + SSE listener: AG-UI's own transport, so an off-the-shelf client works.
 //!
-//! `POST /run` takes a `RunAgentInput` and returns `text/event-stream`.
+//! `POST /run` takes a `RunAgentInput` and returns `text/event-stream`: one
+//! AG-UI run, as a stock client expects it (decision 0072).
 //! `GET /events` is the same stream without a run: a passive subscribe to a
 //! session somebody else is driving, which is what `orrery attach` needs and
 //! what AG-UI's own vocabulary has no route for.
@@ -381,6 +382,18 @@ async fn run(
         Ok(target) => target,
         Err(why) => return (StatusCode::NOT_FOUND, why).into_response(),
     };
+    // Input sent during a run joins it as a steer and opens no run of its own,
+    // so there would be no run to stream.
+    if matches!(
+        target.hub.state(),
+        crate::RunState::Running | crate::RunState::Waiting
+    ) {
+        return (
+            StatusCode::CONFLICT,
+            "a run is in flight on this session: wait for it to end, or steer it with POST /control ({\"t\":\"turn.submit\",…})",
+        )
+            .into_response();
+    }
 
     // Subscribe *before* submitting, so nothing the turn emits between the two
     // is lost. This client's coalescer is its own.
@@ -395,9 +408,83 @@ async fn run(
         return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
     }
 
-    let stream =
-        live_frames(client).map(|frame| Ok::<_, std::convert::Infallible>(sse_frame(&frame)));
+    let stream = one_run(client, target.hub.clone())
+        .map(|frame| Ok::<_, std::convert::Infallible>(sse_frame(&frame)));
     Sse::new(stream).into_response()
+}
+
+/// How long `POST /run` waits for its run to open. A refused input still opens
+/// and ends a run of its own; only an input that opens none (a session with no
+/// model, which opens the picker instead) would wait forever.
+const RUN_OPENS_WITHIN: Duration = Duration::from_secs(30);
+
+/// Where [`one_run`] is in the run it streams.
+#[derive(Clone, Copy)]
+enum Phase {
+    Before,
+    In,
+    Done,
+}
+
+/// The session's frames cut down to the one run this request opened, as a
+/// stock AG-UI client expects it (decision 0072): its `RUN_STARTED` first,
+/// then the state as a `STATE_SNAPSHOT` (the UI document, and an empty
+/// `surfaces` the run's surfaces are added to), then its frames, ending after
+/// its `RUN_FINISHED` or `RUN_ERROR`. What the session says before and after —
+/// the sender's own message, the screen's echo of it — stays on the session's
+/// stream (`GET /events`).
+fn one_run(client: ClientStream, hub: Hub) -> impl futures_util::Stream<Item = crate::Frame> {
+    use orrery_agui::AguiEvent;
+    let frames = Box::pin(live_frames(client));
+    futures_util::stream::unfold(
+        (frames, Phase::Before, hub),
+        |(mut frames, phase, hub)| async move {
+            loop {
+                let frame = match phase {
+                    Phase::Done => return None,
+                    Phase::Before => match tokio::time::timeout(RUN_OPENS_WITHIN, frames.next()).await {
+                        Ok(frame) => frame?,
+                        Err(_) => {
+                            let error = AguiEvent::RunError {
+                                message: "the input opened no run: is a model set up? `orrery providers`"
+                                    .into(),
+                                code: Some("run.not-started".into()),
+                                result: None,
+                                usage: None,
+                            };
+                            let frame = crate::Frame::new(orrery_agui::OUT_OF_ORDER, error);
+                            return Some((vec![frame], (frames, Phase::Done, hub)));
+                        }
+                    },
+                    Phase::In => frames.next().await?,
+                };
+                let ends = matches!(
+                    frame.event,
+                    AguiEvent::RunFinished { .. } | AguiEvent::RunError { .. }
+                );
+                match (phase, &frame.event) {
+                    (Phase::Before, AguiEvent::RunStarted { .. }) => {
+                        let mut state = serde_json::json!({ "surfaces": {} });
+                        if let Some(ui) = hub.ui() {
+                            state[orrery_agui::UI_KEY] = ui;
+                        }
+                        let snapshot = crate::Frame::new(
+                            orrery_agui::OUT_OF_ORDER,
+                            AguiEvent::StateSnapshot { snapshot: state },
+                        );
+                        return Some((vec![frame, snapshot], (frames, Phase::In, hub)));
+                    }
+                    // Refused before it opened: AG-UI lets a run be only its error.
+                    (Phase::Before, AguiEvent::RunError { .. }) | (Phase::In, _) => {
+                        let next = if ends { Phase::Done } else { Phase::In };
+                        return Some((vec![frame], (frames, next, hub)));
+                    }
+                    _ => {}
+                }
+            }
+        },
+    )
+    .flat_map(futures_util::stream::iter)
 }
 
 /// Every frame this client is owed, batches flattened.

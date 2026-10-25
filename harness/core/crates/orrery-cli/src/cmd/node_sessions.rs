@@ -1968,7 +1968,10 @@ fn pod_workspace(me: Weak<Boxed>) -> orrery_transport::node::WorkspaceVia {
                     serde_json::from_value(serde_json::Value::String(code)).unwrap_or(Code::Io),
                     message,
                 ),
-                other => Failure::new(Code::Io, format!("the session's pod did not answer: {other}")),
+                other => Failure::new(
+                    Code::Io,
+                    format!("the session's pod did not answer: {other}"),
+                ),
             })
         })
     })
@@ -2830,7 +2833,10 @@ impl Boxed {
         let into = self.host.node_dir.join("snapshots").join(&self.id);
         let _ = std::fs::remove_dir_all(&into);
         let (runner, pod, at) = (self.host.runner.clone(), c.clone(), into.clone());
-        let saved = on(&self.host.rt, async move { runner.save_state(&pod, &at).await });
+        let saved = on(
+            &self.host.rt,
+            async move { runner.save_state(&pod, &at).await },
+        );
         let why = match saved {
             Some(Ok(true)) => {
                 let state = self.host.state_dir.join(&self.id);
@@ -3767,7 +3773,7 @@ fn diagnosis_tap(me: Weak<Boxed>) -> orrery_transport::Tap {
                 me.diag.lock().expect("diag").run_finished();
                 None
             }
-            AguiEvent::RunError { message, code } => {
+            AguiEvent::RunError { message, code, .. } => {
                 me.run.lock().expect("run").take();
                 me.diag
                     .lock()
@@ -4401,16 +4407,7 @@ impl Activity {
                 Some(("info", "node", format!("turn {} started", t.turns)))
             }
             AguiEvent::RunFinished { result, .. } => {
-                let usage = result
-                    .clone()
-                    .and_then(|v| serde_json::from_value::<orrery_proto::Usage>(v).ok());
-                if let Some(u) = &usage {
-                    t.input = t.input.saturating_add(u.input_tokens);
-                    t.output = t.output.saturating_add(u.output_tokens);
-                    if let Some(m) = u.micro_usd {
-                        t.micro_usd = Some(t.micro_usd.unwrap_or(0).saturating_add(m));
-                    }
-                }
+                let usage = tally(t, result.as_ref());
                 Some((
                     "info",
                     "node",
@@ -4423,7 +4420,11 @@ impl Activity {
                     },
                 ))
             }
-            AguiEvent::RunError { message, .. } => {
+            AguiEvent::RunError {
+                message, result, ..
+            } => {
+                // A failed turn still cost what it spent (decision 0072).
+                tally(t, result.as_ref());
                 t.last_error = Some(message.clone());
                 Some(("error", "node", format!("turn failed: {message}")))
             }
@@ -4564,6 +4565,17 @@ impl Activity {
         let hook = self.refresh.lock().expect("refresh").clone();
         hook.and_then(|f| f(id))
     }
+}
+
+/// Add a run's [`orrery_proto::Usage`] (its `result`) to the session's totals.
+fn tally(t: &mut Track, result: Option<&serde_json::Value>) -> Option<orrery_proto::Usage> {
+    let u = serde_json::from_value::<orrery_proto::Usage>(result?.clone()).ok()?;
+    t.input = t.input.saturating_add(u.input_tokens);
+    t.output = t.output.saturating_add(u.output_tokens);
+    if let Some(m) = u.micro_usd {
+        t.micro_usd = Some(t.micro_usd.unwrap_or(0).saturating_add(m));
+    }
+    Some(u)
 }
 
 /// A setup event's line in the log, if it is worth one.
@@ -5296,6 +5308,8 @@ mod tests {
                 result: Some(serde_json::json!({
                     "input_tokens": 120, "output_tokens": 30, "cache_hits": 0, "micro_usd": 2500
                 })),
+                outcome: None,
+                usage: None,
             },
             orrery_agui::AguiEvent::RunStarted {
                 thread_id: "s1".into(),
@@ -5304,6 +5318,8 @@ mod tests {
             orrery_agui::AguiEvent::RunError {
                 message: "provider said 529".into(),
                 code: None,
+                result: None,
+                usage: None,
             },
         ]);
         let (tokens, cost, m) = a.report("s1").expect("tracked");
@@ -5713,10 +5729,16 @@ mod runner_tests {
                 thread_id: "inner-1".into(),
                 run_id: "r1".into(),
                 result: None,
+                outcome: None,
+                usage: None,
             },
         ]);
         let mock = Arc::new(Mock::default());
-        *mock.inner.lock().unwrap() = Some(super::inner_serve::Inner { hub, ops: None, work: None });
+        *mock.inner.lock().unwrap() = Some(super::inner_serve::Inner {
+            hub,
+            ops: None,
+            work: None,
+        });
         let n = node(dir.path(), &mock, true);
         let id = "00000000-0000-4000-8000-000000000011";
         let s = start(&n, dir.path(), id);
@@ -5766,9 +5788,8 @@ mod runner_tests {
         until("ready", || b.phase() == Phase::Ready);
         let table = Sessions::new();
         table.insert(s);
-        let read = n
-            .rt
-            .block_on(table.workspace_request(&serde_json::json!({
+        let read =
+            n.rt.block_on(table.workspace_request(&serde_json::json!({
                 "t": "workspace.read", "session": id, "path": "a.txt"
             })))
             .expect("read in the pod");
@@ -5777,31 +5798,40 @@ mod runner_tests {
             "changed in the pod\n",
             "the pod's file, not the node's copy: {read}"
         );
-        let committed = n
-            .rt
-            .block_on(table.workspace_request(&serde_json::json!({
+        let committed =
+            n.rt.block_on(table.workspace_request(&serde_json::json!({
                 "t": "workspace.commit", "session": id, "message": "from the pod"
             })))
             .expect("commit in the pod");
         assert!(committed["sha"].is_string(), "{committed}");
-        assert_eq!(run_git(&work, &["log", "-1", "--format=%s"]), "from the pod");
-        let missing = n
-            .rt
-            .block_on(table.workspace_request(&serde_json::json!({
+        assert_eq!(
+            run_git(&work, &["log", "-1", "--format=%s"]),
+            "from the pod"
+        );
+        let missing =
+            n.rt.block_on(table.workspace_request(&serde_json::json!({
                 "t": "workspace.read", "session": id, "path": "nope.txt"
             })))
             .unwrap_err();
-        assert_eq!(missing.code, orrery_proto::WorkspaceErrorCode::NotFound, "its code: {}", missing.message);
+        assert_eq!(
+            missing.code,
+            orrery_proto::WorkspaceErrorCode::NotFound,
+            "its code: {}",
+            missing.message
+        );
 
         b.hibernate_now();
-        let asleep = n
-            .rt
-            .block_on(table.workspace_request(&serde_json::json!({
+        let asleep =
+            n.rt.block_on(table.workspace_request(&serde_json::json!({
                 "t": "workspace.read", "session": id, "path": "a.txt"
             })))
             .unwrap_err();
         assert_eq!(asleep.code, orrery_proto::WorkspaceErrorCode::Unavailable);
-        assert!(asleep.message.contains("send it a message"), "{}", asleep.message);
+        assert!(
+            asleep.message.contains("send it a message"),
+            "{}",
+            asleep.message
+        );
     }
 
     /// An install on the node reaches a running pod session (decision 0064):
@@ -6014,13 +6044,23 @@ mod runner_tests {
         let n = node(dir.path(), &mock, true);
         let _s = start(&n, dir.path(), id);
         mock.wait_for(&format!("spawn {id}"));
-        let b = n.held.lock().unwrap().iter().find(|b| b.id == id).cloned().unwrap();
+        let b = n
+            .held
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|b| b.id == id)
+            .cloned()
+            .unwrap();
         *b.inner.lock().unwrap() = Some("k9".into());
         b.end();
         let said = mock.said();
         let saved = said.iter().position(|c| c == &format!("save_state {id}"));
         let gone = said.iter().position(|c| c == &format!("destroy {id}"));
-        assert!(saved.is_some() && saved < gone, "saved, then destroyed: {said:?}");
+        assert!(
+            saved.is_some() && saved < gone,
+            "saved, then destroyed: {said:?}"
+        );
         let state = dir.path().join(CONTAINER_STATE).join(id);
         assert_eq!(
             std::fs::read_to_string(state.join("sessions.db")).unwrap(),
@@ -6281,7 +6321,8 @@ pub(crate) mod inner_serve {
             if let Some(work) = &self.work {
                 // Its audit beside, not in, the workspace (a commit takes every change).
                 let state = work.with_extension("state");
-                table = table.with_workspace(Arc::new(crate::cmd::node::PersonActions::new(&state)));
+                table =
+                    table.with_workspace(Arc::new(crate::cmd::node::PersonActions::new(&state)));
                 session.workspace = Some(work.clone());
             }
             table.insert(session);

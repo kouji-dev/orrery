@@ -193,11 +193,11 @@ stream on stdout, one JSON object per line, never mixed with log output:
 ```
 
 ```
-{"seq":1,"type":"RUN_STARTED","threadId":"default","runId":"01a0ba74-…"}
-{"seq":2,"type":"TEXT_MESSAGE_START","messageId":"…","role":"assistant"}
-{"seq":3,"type":"TEXT_MESSAGE_CONTENT","messageId":"…","delta":"…"}
-{"seq":4,"type":"TEXT_MESSAGE_END","messageId":"…"}
-{"seq":5,"type":"RUN_FINISHED","threadId":"default","runId":"01a0ba74-…","result":{…}}
+{"type":"RUN_STARTED","threadId":"default","runId":"01a0ba74-…","metadata":{"orrery":{"seq":1}}}
+{"type":"TEXT_MESSAGE_START","messageId":"…","role":"assistant","metadata":{"orrery":{"seq":2}}}
+{"type":"TEXT_MESSAGE_CONTENT","messageId":"…","delta":"…","metadata":{"orrery":{"seq":3}}}
+{"type":"TEXT_MESSAGE_END","messageId":"…","metadata":{"orrery":{"seq":4}}}
+{"type":"RUN_FINISHED","threadId":"default","runId":"01a0ba74-…","result":{…},"usage":[…],"metadata":{"orrery":{"seq":5}}}
 ```
 
 Exit `0` on a completed turn, `2` on anything typed wrong, `3` on a budget

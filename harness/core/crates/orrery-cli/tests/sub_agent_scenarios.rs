@@ -631,7 +631,7 @@ fn watch(
                     count.fetch_add(1, Ordering::SeqCst);
                 }
                 // Not always in order: two publishers share the counter.
-                let seq = frame(&l)["seq"].as_u64().unwrap_or(0);
+                let seq = frame(&l)["metadata"]["orrery"]["seq"].as_u64().unwrap_or(0);
                 if kept.insert(seq) {
                     last = last.max(seq);
                     sink.lock().unwrap().push((Instant::now(), l));

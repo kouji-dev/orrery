@@ -1083,6 +1083,8 @@ impl OpenRun {
                 thread_id,
                 run_id,
                 result: None,
+                outcome: None,
+                usage: None,
             },
         })
     }
@@ -1392,6 +1394,8 @@ mod tests {
             thread_id: "s".into(),
             run_id: "turn".into(),
             result: None,
+            outcome: None,
+            usage: None,
         });
         assert!(open.end().is_none(), "a run that ended stays ended");
     }
@@ -1450,10 +1454,14 @@ mod tests {
             thread_id: "t".into(),
             run_id: "r".into(),
             result: None,
+            outcome: None,
+            usage: None,
         };
         let error = || AguiEvent::RunError {
             message: "authentication: refused".into(),
             code: Some("turn:auth".into()),
+            result: None,
+            usage: None,
         };
         // `-p` on a history (to 20) holding a finished turn and a failed one:
         // neither ends the watch; its own run's end does, a failure too.

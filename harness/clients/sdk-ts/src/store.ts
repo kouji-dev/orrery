@@ -515,9 +515,6 @@ export class SurfaceStore {
         turn.surfaces = turn.surfaces.filter((s) => s.id !== id);
         return [{ kind: "surface-removed", turn: turn.id, surface: id }];
       }
-      if (op.op === "append") {
-        return [{ kind: "ignored", what: "append to a whole surface" }];
-      }
       // A `replace` at the surface root creates as well as swaps: the kernel
       // sends one op whether or not this client has seen the surface before,
       // because it does not track what each client knows.
@@ -532,6 +529,22 @@ export class SurfaceStore {
     if (!surface) {
       return [{ kind: "ignored", what: `patch to an unknown surface ${id}` }];
     }
+    // Streamed text (harness decision 0072): `kind/chunks` on the wire is
+    // more of `kind.value` here. Removing the chunks is the kernel making
+    // room for a new value, which the `replace` that follows sets.
+    const field = rest.join("/");
+    if (field === "kind/chunks" || field === "kind/chunks/-") {
+      if (op.op === "remove") return [];
+      if (op.op !== "add") return [{ kind: "ignored", what: `${op.op} on ${op.path}` }];
+      const text = Array.isArray(op.value)
+        ? op.value.filter((v): v is string => typeof v === "string").join("")
+        : typeof op.value === "string"
+          ? op.value
+          : "";
+      const kind = surface.kind as { value?: unknown };
+      kind.value = (typeof kind.value === "string" ? kind.value : "") + text;
+      return [{ kind: "surface-changed", turn: turn.id, surface: id }];
+    }
     let slot: Record<string, unknown> = surface as unknown as Record<string, unknown>;
     for (const segment of rest.slice(0, -1)) {
       const next = slot[segment];
@@ -544,10 +557,7 @@ export class SurfaceStore {
     if (!(leaf in slot)) {
       return [{ kind: "ignored", what: `no such field ${op.path}` }];
     }
-    if (op.op === "append") {
-      const current = slot[leaf];
-      slot[leaf] = typeof current === "string" ? current + op.value : op.value;
-    } else if (op.op === "remove") {
+    if (op.op === "remove") {
       slot[leaf] = null;
     } else {
       slot[leaf] = op.value;
@@ -670,18 +680,15 @@ function jsonPatch(doc: Record<string, unknown>, op: PatchOp, rel: string): stri
     } else if (op.op === "remove") {
       if (at >= parent.length) return `no element ${at}`;
       parent.splice(at, 1);
-    } else return "append to an array element";
+    }
     return undefined;
   }
   if (parent === null || typeof parent !== "object") return "parent is not an object or an array";
   const map = parent as Record<string, unknown>;
   if (op.op === "add" || op.op === "replace") map[last] = structuredClone(op.value);
-  else if (op.op === "remove") {
+  else {
     if (!(last in map)) return `no key ${last}`;
     delete map[last];
-  } else {
-    const current = map[last];
-    map[last] = typeof current === "string" ? current + op.value : op.value;
   }
   return undefined;
 }

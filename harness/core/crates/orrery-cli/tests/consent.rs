@@ -157,7 +157,7 @@ fn a_write_puts_its_diff_on_the_wire() {
         .find(|f| f["type"] == "TOOL_CALL_RESULT")
         .expect("the call settles");
     assert_eq!(
-        result["outcome"]["surface"]["kind"]["t"], "diff",
+        result["metadata"]["orrery"]["outcome"]["surface"]["kind"]["t"], "diff",
         "{result}"
     );
     assert!(

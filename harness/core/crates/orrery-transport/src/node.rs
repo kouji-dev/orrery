@@ -1301,6 +1301,8 @@ mod tests {
             thread_id: "s".into(),
             run_id: "r".into(),
             result: None,
+            outcome: None,
+            usage: None,
         }]);
         assert_eq!(hub.state(), crate::RunState::Done);
         assert_eq!(
@@ -1317,6 +1319,8 @@ mod tests {
             thread_id: "s".into(),
             run_id: "r".into(),
             result: None,
+            outcome: None,
+            usage: None,
         }]);
         hub.mark_failed();
         assert_eq!(hub.state(), crate::RunState::Failed);

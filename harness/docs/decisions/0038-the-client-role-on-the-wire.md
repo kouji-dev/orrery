@@ -4,6 +4,8 @@
 **Date.** 2026-09-30
 **Amends.** decision [0016](0016-one-context-api-every-runtime.md) §"Client control wire" (same calls, new carrier); `plans/08-protocol-transport.md` (client transport)
 
+> **Amended by [decision 0072](0072-stock-ag-ui-clients-work.md):** a frame's `seq` (and `merged_from`) sit in `metadata.orrery`, AG-UI 1.0's open field, not beside the event's own fields.
+
 ## Context
 
 A client is now an extension (0037), but its traffic is not a tool call: a

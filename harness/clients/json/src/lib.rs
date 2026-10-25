@@ -379,7 +379,12 @@ pub mod host {
                 if let Some(frame) = arrived {
                     next = None;
                     let Some(frame) = frame else { break };
-                    let ended = matches!(frame.event, orrery_agui::AguiEvent::RunFinished { .. });
+                    // A run ends once: `RUN_FINISHED`, or `RUN_ERROR` alone (decision 0072).
+                    let ended = matches!(
+                        frame.event,
+                        orrery_agui::AguiEvent::RunFinished { .. }
+                            | orrery_agui::AguiEvent::RunError { .. }
+                    );
                     self.inner.emit(&frame)?;
                     track_asking(&frame.event, &mut asking);
                     if stdin_closed && !asking.is_empty() {
@@ -400,7 +405,10 @@ pub mod host {
 
     /// Keep `asking` to the questions and forms still `pending`: waiting for
     /// an answer. Any other pending surface is only "not started yet".
-    fn track_asking(event: &orrery_agui::AguiEvent, asking: &mut std::collections::HashSet<String>) {
+    fn track_asking(
+        event: &orrery_agui::AguiEvent,
+        asking: &mut std::collections::HashSet<String>,
+    ) {
         use orrery_agui::PatchOp;
         fn asks(kind: &serde_json::Value) -> bool {
             match kind["t"].as_str() {
@@ -411,15 +419,23 @@ pub mod host {
                 _ => false,
             }
         }
-        let orrery_agui::AguiEvent::StateDelta { delta } = event else { return };
+        let orrery_agui::AguiEvent::StateDelta { delta } = event else {
+            return;
+        };
         for op in delta {
-            let Some(rest) = op.path().strip_prefix("/surfaces/") else { continue };
+            let Some(rest) = op.path().strip_prefix("/surfaces/") else {
+                continue;
+            };
             let (id, field) = rest.split_once('/').unwrap_or((rest, ""));
             let pending = match (op, field) {
                 (PatchOp::Replace { value, .. } | PatchOp::Add { value, .. }, "") => {
                     value["status"] == "pending" && asks(&value["kind"])
                 }
-                (PatchOp::Replace { value, .. } | PatchOp::Add { value, .. }, "status") if value != "pending" => false,
+                (PatchOp::Replace { value, .. } | PatchOp::Add { value, .. }, "status")
+                    if value != "pending" =>
+                {
+                    false
+                }
                 (PatchOp::Remove { .. }, "") => false,
                 _ => continue,
             };
@@ -445,15 +461,20 @@ pub mod host {
         #[test]
         fn only_an_unanswered_question_is_asking() {
             let mut asking = std::collections::HashSet::new();
-            let add = |id: &str, t: &str| delta(PatchOp::Add {
-                path: format!("/surfaces/{id}"),
-                value: json!({ "status": "pending", "kind": { "t": t } }),
-            });
+            let add = |id: &str, t: &str| {
+                delta(PatchOp::Add {
+                    path: format!("/surfaces/{id}"),
+                    value: json!({ "status": "pending", "kind": { "t": t } }),
+                })
+            };
             super::track_asking(&add("tool", "tool-call"), &mut asking);
             assert!(asking.is_empty());
             super::track_asking(&add("q", "question"), &mut asking);
             assert!(asking.contains("q"));
-            let answered = delta(PatchOp::Replace { path: "/surfaces/q/status".into(), value: json!("done") });
+            let answered = delta(PatchOp::Replace {
+                path: "/surfaces/q/status".into(),
+                value: json!("done"),
+            });
             super::track_asking(&answered, &mut asking);
             assert!(asking.is_empty());
         }

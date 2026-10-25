@@ -113,19 +113,38 @@ pub fn merge(frames: Vec<Frame>) -> Vec<Frame> {
 /// Add one op to a pending list, dropping what it makes redundant.
 fn absorb(ops: &mut Vec<PatchOp>, op: PatchOp) {
     match &op {
-        // An append onto a path we are already appending to is string
+        // A chunk onto a surface we are already streaming to is string
         // concatenation, which is the hot path this whole module exists for.
-        PatchOp::Append { path, value } => {
-            if let Some(PatchOp::Append {
-                path: prev,
-                value: prev_value,
-            }) = ops.last_mut()
-                && prev == path
-            {
-                prev_value.push_str(value);
-                return;
+        PatchOp::Add {
+            path,
+            value: serde_json::Value::String(text),
+        } if path.ends_with("/chunks/-") => {
+            let first = &path[..path.len() - 2];
+            let merged = match ops.last_mut() {
+                Some(PatchOp::Add {
+                    path: prev,
+                    value: serde_json::Value::String(prev_text),
+                }) if prev == path => {
+                    prev_text.push_str(text);
+                    true
+                }
+                // The first chunk opened the array: grow its only element.
+                Some(PatchOp::Add {
+                    path: prev,
+                    value: serde_json::Value::Array(items),
+                }) if prev == first && items.len() == 1 => {
+                    if let Some(serde_json::Value::String(prev_text)) = items.last_mut() {
+                        prev_text.push_str(text);
+                        true
+                    } else {
+                        false
+                    }
+                }
+                _ => false,
+            };
+            if !merged {
+                ops.push(op);
             }
-            ops.push(op);
         }
         // A whole-surface write contains every earlier write to that surface or
         // to a field inside it. `Set` then `Replace` collapses to the `Replace`.
@@ -133,8 +152,21 @@ fn absorb(ops: &mut Vec<PatchOp>, op: PatchOp) {
             ops.retain(|prev| !covers(path, prev.path()));
             ops.push(op);
         }
+        // `add` of a whole surface is the same upsert. Any other `add` may
+        // insert into an array, which covers nothing.
+        PatchOp::Add { path, .. } if whole_surface(path) => {
+            ops.retain(|prev| !covers(path, prev.path()));
+            ops.push(op);
+        }
         PatchOp::Add { .. } => ops.push(op),
     }
+}
+
+/// Whether `path` names one whole surface: `/surfaces/<id>`.
+fn whole_surface(path: &str) -> bool {
+    path.strip_prefix(orrery_agui::SURFACES_ROOT)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .is_some_and(|id| !id.contains('/'))
 }
 
 /// Whether a write at `outer` subsumes a write at `inner`.

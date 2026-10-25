@@ -14,7 +14,7 @@ use crate::map;
 /// assigned. Two clients therefore see the same events under the same numbers,
 /// and a re-encode of the session store from the start reproduces them exactly.
 ///
-/// The state is two sets of ids.
+/// The state is a few sets of ids and what the open run has said.
 ///
 /// **Open messages** exist because AG-UI splits what our protocol unifies: a
 /// markdown surface being streamed is `TextMessageStart` / `Content` / `End`
@@ -28,11 +28,29 @@ use crate::map;
 /// ordinary `StateDelta` on an ordinary surface. Without this a client sees
 /// `TOOL_CALL_START` then `TOOL_CALL_END` and never learns what the tool was
 /// asked to do.
+///
+/// **Streams** exist because RFC 6902 cannot add text to a string (decision
+/// 0072). Text streamed onto any other surface goes out as `add …/kind/chunks`
+/// (the first chunk, as an array) then `add …/kind/chunks/-`: the surface's
+/// text is `kind.value` followed by its chunks.
+///
+/// **A run ends once** in AG-UI: `RUN_FINISHED` or `RUN_ERROR`. An error
+/// during a run is held and closes the run when the turn settles, carrying its
+/// usage, so `Error` inside a run is the one frame that maps to nothing at
+/// once.
 #[derive(Clone, Debug)]
 pub struct Encoder {
     thread_id: String,
     open_messages: HashSet<SurfaceId>,
     open_calls: HashSet<SurfaceId>,
+    /// Surfaces whose streamed text has a `chunks` array on the wire.
+    streams: HashSet<SurfaceId>,
+    /// Whether a run is open: between `TurnStarted` and `TurnSettled`.
+    in_run: bool,
+    /// The error that will end the open run, as `(message, code)`.
+    failed: Option<(String, Option<String>)>,
+    /// Whether the open run was cancelled.
+    cancelled: bool,
     /// The reasoning message open right now, if the model is thinking.
     open_reasoning: Option<String>,
     /// How many reasoning messages this encoder has opened: their ids.
@@ -47,6 +65,10 @@ impl Encoder {
             thread_id: thread_id.into(),
             open_messages: HashSet::new(),
             open_calls: HashSet::new(),
+            streams: HashSet::new(),
+            in_run: false,
+            failed: None,
+            cancelled: false,
             open_reasoning: None,
             reasoning_count: 0,
         }
@@ -60,14 +82,21 @@ impl Encoder {
 
     /// Map one kernel frame to the AG-UI events it produces.
     ///
-    /// Never empty: every [`Event`] variant produces at least one event, so
-    /// nothing crosses the differ and then vanishes on the wire.
+    /// Never empty but for one case: an `Error` inside a run is held until the
+    /// turn settles, and ends the run there as `RUN_ERROR`. Every other
+    /// [`Event`] produces at least one event, so nothing crosses the differ
+    /// and then vanishes on the wire.
     pub fn encode(&mut self, frame: &Event) -> Vec<AguiEvent> {
         match frame {
-            Event::TurnStarted { turn, .. } => vec![AguiEvent::RunStarted {
-                thread_id: self.thread_id.clone(),
-                run_id: turn.to_string(),
-            }],
+            Event::TurnStarted { turn, .. } => {
+                self.in_run = true;
+                self.failed = None;
+                self.cancelled = false;
+                vec![AguiEvent::RunStarted {
+                    thread_id: self.thread_id.clone(),
+                    run_id: turn.to_string(),
+                }]
+            }
             Event::TurnSettled { turn, usage, .. } => {
                 // Any message still open at the end of a turn is closed, so a
                 // client never holds an unterminated message across turns.
@@ -81,10 +110,24 @@ impl Encoder {
                     .collect();
                 messages.sort_by_key(AguiEvent::type_name);
                 out.extend(messages);
-                out.push(AguiEvent::RunFinished {
-                    thread_id: self.thread_id.clone(),
-                    run_id: turn.to_string(),
-                    result: serde_json::to_value(usage).ok(),
+                self.in_run = false;
+                let result = serde_json::to_value(usage).ok();
+                let usage = Some(vec![token_usage(usage)]);
+                out.push(match self.failed.take() {
+                    Some((message, code)) => AguiEvent::RunError {
+                        message,
+                        code,
+                        result,
+                        usage,
+                    },
+                    None => AguiEvent::RunFinished {
+                        thread_id: self.thread_id.clone(),
+                        run_id: turn.to_string(),
+                        result,
+                        outcome: std::mem::take(&mut self.cancelled)
+                            .then(|| serde_json::json!({ "type": "cancelled" })),
+                        usage,
+                    },
                 });
                 out
             }
@@ -122,17 +165,29 @@ impl Encoder {
                     "deadline_ms": deadline_ms,
                 }),
             }],
-            Event::Error { scope, detail, .. } => vec![AguiEvent::RunError {
-                message: detail.message.clone(),
-                code: Some(format!(
+            Event::Error { scope, detail, .. } => {
+                let code = Some(format!(
                     "{}:{}",
                     serde_json::to_value(scope)
                         .ok()
                         .and_then(|v| v.as_str().map(str::to_owned))
                         .unwrap_or_else(|| "turn".into()),
                     detail.code
-                )),
-            }],
+                ));
+                if self.in_run {
+                    // The first error is the one the run ended on.
+                    self.failed
+                        .get_or_insert_with(|| (detail.message.clone(), code));
+                    Vec::new()
+                } else {
+                    vec![AguiEvent::RunError {
+                        message: detail.message.clone(),
+                        code,
+                        result: None,
+                        usage: None,
+                    }]
+                }
+            }
             Event::Reasoning {
                 turn, text, at_ms, ..
             } => {
@@ -172,13 +227,16 @@ impl Encoder {
                     out
                 }
             }
-            Event::TurnCancelled { turn, reason, .. } => vec![AguiEvent::Custom {
-                name: map::TURN_CANCELLED.to_owned(),
-                value: serde_json::json!({
-                    "run_id": turn.to_string(),
-                    "reason": reason,
-                }),
-            }],
+            Event::TurnCancelled { turn, reason, .. } => {
+                self.cancelled = true;
+                vec![AguiEvent::Custom {
+                    name: map::TURN_CANCELLED.to_owned(),
+                    value: serde_json::json!({
+                        "run_id": turn.to_string(),
+                        "reason": reason,
+                    }),
+                }]
+            }
             Event::UiSnapshot { doc, .. } => vec![AguiEvent::StateSnapshot {
                 snapshot: serde_json::json!({ map::UI_KEY: doc }),
             }],
@@ -186,7 +244,11 @@ impl Encoder {
                 delta: ops.iter().filter_map(ui_op).collect(),
             }],
             Event::StateChanged {
-                watch, ext, key, value, ..
+                watch,
+                ext,
+                key,
+                value,
+                ..
             } => vec![AguiEvent::Custom {
                 name: map::STATE_CHANGED.to_owned(),
                 value: serde_json::json!({ "watch": watch, "ext": ext, "key": key, "value": value }),
@@ -206,7 +268,8 @@ impl Encoder {
 
     /// Close any message this encoder still holds open.
     ///
-    /// Called when a connection's session ends without a `turn.settled`.
+    /// Called when a connection's session ends without a `turn.settled`. A
+    /// run that already failed ends there, so its error is not lost.
     pub fn close_open_messages(&mut self) -> Vec<AguiEvent> {
         let mut out = self.close_reasoning(None);
         let mut ids: Vec<SurfaceId> = self.open_messages.drain().collect();
@@ -214,6 +277,15 @@ impl Encoder {
         out.extend(ids.into_iter().map(|id| AguiEvent::TextMessageEnd {
             message_id: id.to_string(),
         }));
+        if let Some((message, code)) = self.failed.take() {
+            self.in_run = false;
+            out.push(AguiEvent::RunError {
+                message,
+                code,
+                result: None,
+                usage: None,
+            });
+        }
         out
     }
 
@@ -276,7 +348,10 @@ impl Encoder {
                     }
                     out
                 } else {
-                    vec![state_delta(PatchOp::Replace {
+                    self.streams.remove(id);
+                    // `add` on an object member creates or swaps: the one op
+                    // RFC 6902 allows whatever a client already holds.
+                    vec![state_delta(PatchOp::Add {
                         path: map::surface_pointer(*id),
                         value: serde_json::to_value(value).unwrap_or(serde_json::Value::Null),
                     })]
@@ -294,11 +369,17 @@ impl Encoder {
                         message_id: id.to_string(),
                         delta: text.clone(),
                     }]
+                } else if self.streams.insert(*id) {
+                    vec![state_delta(PatchOp::Add {
+                        path: map::field_pointer(*id, &chunks()),
+                        value: serde_json::json!([text]),
+                    })]
                 } else {
-                    // The one op RFC 6902 cannot express. See `PatchOp::Append`.
-                    vec![state_delta(PatchOp::Append {
-                        path: map::field_pointer(*id, &["kind".to_owned(), "value".to_owned()]),
-                        value: text.clone(),
+                    let mut path = chunks();
+                    path.push("-".to_owned());
+                    vec![state_delta(PatchOp::Add {
+                        path: map::field_pointer(*id, &path),
+                        value: serde_json::Value::String(text.clone()),
                     })]
                 }
             }
@@ -312,13 +393,25 @@ impl Encoder {
                         message_id: id.to_string(),
                     }]
                 } else {
-                    vec![state_delta(PatchOp::Replace {
+                    let mut out = Vec::new();
+                    // A new text, or a new kind, starts without the chunks
+                    // streamed onto the old one.
+                    let resets = matches!(path.as_slice(), [k] if k == "kind")
+                        || matches!(path.as_slice(), [k, v] if k == "kind" && v == "value");
+                    if resets && self.streams.remove(id) && path.len() == 2 {
+                        out.push(PatchOp::Remove {
+                            path: map::field_pointer(*id, &chunks()),
+                        });
+                    }
+                    out.push(PatchOp::Replace {
                         path: map::field_pointer(*id, path),
                         value: value.clone(),
-                    })]
+                    });
+                    vec![AguiEvent::StateDelta { delta: out }]
                 }
             }
             SurfacePatch::Remove { id } => {
+                self.streams.remove(id);
                 let mut out = Vec::new();
                 if self.open_messages.remove(id) {
                     out.push(AguiEvent::TextMessageEnd {
@@ -354,6 +447,20 @@ fn ui_op(op: &UiOp) -> Option<PatchOp> {
         UiOp::Remove { path } => PatchOp::Remove { path: at(path) },
         // `UiOp` is `#[non_exhaustive]`.
         _ => return None,
+    })
+}
+
+/// Where a surface's streamed text goes on the wire, under the surface.
+fn chunks() -> Vec<String> {
+    vec!["kind".to_owned(), "chunks".to_owned()]
+}
+
+/// A turn's usage as AG-UI's `TokenUsage`.
+fn token_usage(usage: &orrery_proto::Usage) -> serde_json::Value {
+    serde_json::json!({
+        "inputTokens": usage.input_tokens,
+        "outputTokens": usage.output_tokens,
+        "totalTokens": usage.input_tokens.saturating_add(usage.output_tokens),
     })
 }
 

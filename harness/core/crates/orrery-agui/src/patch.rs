@@ -5,7 +5,7 @@ use crate::event::PatchOp;
 
 /// Apply one op at `pointer` inside `doc`, with the RFC 6902 rules — `add`
 /// inserts (and `/-` appends to an array), `remove` takes the key or the
-/// element away — plus our `append` onto a string.
+/// element away.
 ///
 /// `pointer` is the op's path with its root taken off: the client store and
 /// the hub both hold `/ui` as its own document, so they apply `/nodes/x` to it.
@@ -40,7 +40,9 @@ pub fn apply_patch(doc: &mut serde_json::Value, op: &PatchOp, pointer: &str) -> 
         }
         (PatchOp::Replace { value, .. }, Value::Array(items)) => {
             let at: usize = last.parse().map_err(|_| format!("bad index `{last}`"))?;
-            *items.get_mut(at).ok_or_else(|| format!("no element {at}"))? = value.clone();
+            *items
+                .get_mut(at)
+                .ok_or_else(|| format!("no element {at}"))? = value.clone();
         }
         (PatchOp::Replace { value, .. }, Value::Object(map)) => {
             // A replace that creates is lenient on purpose, like the surface
@@ -55,14 +57,9 @@ pub fn apply_patch(doc: &mut serde_json::Value, op: &PatchOp, pointer: &str) -> 
             items.remove(at);
         }
         (PatchOp::Remove { .. }, Value::Object(map)) => {
-            map.remove(&last).ok_or_else(|| format!("no key `{last}`"))?;
+            map.remove(&last)
+                .ok_or_else(|| format!("no key `{last}`"))?;
         }
-        (PatchOp::Append { value, .. }, Value::Object(map)) => match map.get_mut(&last) {
-            Some(Value::String(s)) => s.push_str(value),
-            _ => {
-                map.insert(last, Value::String(value.clone()));
-            }
-        },
         (_, _) => return Err(format!("`{parent}` is not an object or an array")),
     }
     Ok(())

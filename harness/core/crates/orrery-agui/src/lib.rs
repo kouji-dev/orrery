@@ -31,8 +31,9 @@ pub mod patch;
 pub use drift::{AGUI_PROTOCOL_VERSION, AGUI_SCHEMA_URL};
 pub use encode::Encoder;
 pub use event::{AguiEvent, Frame, PatchOp};
-pub use patch::apply_patch;
 pub use map::{
-    ANIM, OUT_OF_ORDER, SESSION_CHANGES, USER_MESSAGE, anim_frame, changes_event, user_message_event, CONSENT_REQUEST, CONSENT_RESOLVED, SURFACES_ROOT, TURN_CANCELLED, UI_KEY, UI_ROOT, field_pointer,
-    surface_pointer,
+    ANIM, CONSENT_REQUEST, CONSENT_RESOLVED, OUT_OF_ORDER, SESSION_CHANGES, SURFACES_ROOT,
+    TURN_CANCELLED, UI_KEY, UI_ROOT, USER_MESSAGE, anim_frame, changes_event, field_pointer,
+    surface_pointer, user_message_event,
 };
+pub use patch::apply_patch;

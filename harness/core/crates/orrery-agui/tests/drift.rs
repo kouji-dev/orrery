@@ -20,10 +20,14 @@ fn emitted_names_are_real_variants() {
             thread_id: String::new(),
             run_id: String::new(),
             result: None,
+            outcome: None,
+            usage: None,
         },
         orrery_agui::AguiEvent::RunError {
             message: String::new(),
             code: None,
+            result: None,
+            usage: None,
         },
         orrery_agui::AguiEvent::StepStarted {
             step_name: String::new(),

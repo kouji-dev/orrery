@@ -128,7 +128,7 @@ fn a_real_turn_calls_a_declared_mcp_tool() {
         .find(|f| f["type"] == "TOOL_CALL_RESULT")
         .unwrap_or_else(|| panic!("the call produced a result: {frames:#?}"));
     assert_eq!(
-        result["outcome"]["t"], "ok",
+        result["metadata"]["orrery"]["outcome"]["t"], "ok",
         "and it is the server's answer, not `no-such-tool`: {result}"
     );
     assert!(
@@ -189,7 +189,7 @@ fn an_undeclared_mcp_tool_is_still_no_such_tool() {
         .iter()
         .find(|f| f["type"] == "TOOL_CALL_RESULT")
         .expect("the call settled");
-    assert_eq!(result["outcome"]["code"], "no-such-tool", "{result}");
+    assert_eq!(result["metadata"]["orrery"]["outcome"]["code"], "no-such-tool", "{result}");
 }
 
 /// The other half of plan 13: a `SKILL.md` on disk reaches the **same turn**.
@@ -322,7 +322,7 @@ fn mcp_add_and_remove_mid_session_reach_the_next_turn() {
     let outcome = |seen: &[serde_json::Value]| {
         seen.iter()
             .find(|f| f["type"] == "TOOL_CALL_RESULT")
-            .map(|f| f["outcome"]["t"].as_str().unwrap_or_default().to_owned())
+            .map(|f| f["metadata"]["orrery"]["outcome"]["t"].as_str().unwrap_or_default().to_owned())
     };
 
     let server = server_exe().display().to_string().replace('\\', "/");

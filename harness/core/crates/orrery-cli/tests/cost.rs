@@ -117,7 +117,7 @@ fn json_stays_ag_ui_with_the_cost_in_run_finished_and_the_session_on_stderr() {
     let frames = common::jsonl(&out.stdout);
     for f in &frames {
         assert!(
-            f.get("seq").is_some(),
+            f.pointer("/metadata/orrery/seq").is_some(),
             "every frame is AG-UI with a seq: {f}"
         );
     }

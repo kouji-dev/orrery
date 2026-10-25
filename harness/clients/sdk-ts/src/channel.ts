@@ -13,7 +13,7 @@ import net from "node:net";
 
 import { CLIENT_PROTOCOL, connect, type Client, type ConnectOptions } from "@orrery/ext";
 
-import type { Frame } from "./events.js";
+import { type Frame, frameOf } from "./events.js";
 
 export { CLIENT_PROTOCOL };
 
@@ -45,5 +45,13 @@ export async function connectClient(options: ConnectOptions = {}): Promise<Clien
     });
     options = { ...options, input: socket, output: socket };
   }
-  return (await connect(options)) as unknown as ClientChannel;
+  const channel = (await connect(options)) as unknown as ClientChannel;
+  const raw = channel.frames.bind(channel);
+  channel.frames = async function* () {
+    for await (const f of raw()) {
+      const frame = frameOf(f);
+      if (frame) yield frame;
+    }
+  };
+  return channel;
 }

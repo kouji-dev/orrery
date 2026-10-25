@@ -10,7 +10,7 @@
  * being a contract.
  */
 
-import type { Frame } from "./events.js";
+import { type Frame, frameOf } from "./events.js";
 import { type StoreState, SurfaceStore } from "./store.js";
 
 /** One line of a scenario. */
@@ -64,8 +64,8 @@ export function parse(text: string, name: string, path: string = `${name}.jsonl`
       throw new Error(`${path}:${index + 1}: ${(e as Error).message}`);
     }
     if ("ev" in value) {
-      const ev = value["ev"] as Frame & { type?: string };
-      if (typeof ev.seq !== "number") {
+      const ev = frameOf(value["ev"]) as (Frame & { type?: string }) | null;
+      if (!ev) {
         throw new Error(`${path}:${index + 1}: an event with no seq`);
       }
       steps.push(

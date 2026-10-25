@@ -973,3 +973,38 @@ fn files_ride_turn_submit_as_content_parts() {
         "the text file reached the turn: {replayed}"
     );
 }
+
+/// The stock AG-UI client, unmodified, runs a turn against `serve` (decision
+/// 0072): `@ag-ui/client`'s `HttpAgent` over `POST /run`, with no verifier
+/// error, no patch it cannot apply, no field it strips, and a run that ends.
+#[test]
+fn a_stock_ag_ui_client_runs_a_turn() {
+    let ok = Command::new("node")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success());
+    if !ok {
+        eprintln!("skipped: no node on PATH");
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("Cargo.toml"), "[package]\nname = \"x\"\n").unwrap();
+    let served = serve_in(
+        dir.path(),
+        &["tool-call.jsonl", "text-turn.jsonl"],
+        Some(common::sandbox_home()),
+    );
+    let script = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../clients/sdk-ts/test/stock-agui.mjs");
+    let out = Command::new("node")
+        .arg(&script)
+        .args([&served.http, &served.session])
+        .output()
+        .expect("node runs the stock client");
+    let summary = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "the stock client stumbled: {summary}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

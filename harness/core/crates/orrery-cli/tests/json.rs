@@ -83,7 +83,7 @@ fn json_is_parseable() {
     for frame in &frames {
         assert!(
             frame
-                .get("seq")
+                .pointer("/metadata/orrery/seq")
                 .and_then(serde_json::Value::as_u64)
                 .is_some(),
             "every frame carries a seq: {frame}"
@@ -98,7 +98,7 @@ fn json_is_parseable() {
     }
     let seqs: Vec<u64> = frames
         .iter()
-        .filter_map(|f| f.get("seq").and_then(serde_json::Value::as_u64))
+        .filter_map(|f| f.pointer("/metadata/orrery/seq").and_then(serde_json::Value::as_u64))
         .collect();
     let mut sorted = seqs.clone();
     sorted.sort_unstable();

@@ -253,9 +253,25 @@ impl ControlHandler for Recorder {
         };
         self.seen.lock().expect("seen").push(tag);
         if self.publish_on_submit && matches!(request, Request::TurnSubmit { .. }) {
+            // As the real session does: the sender's message and the screen's
+            // echo before the run, the status line after it.
+            self.hub.publish_agui(vec![orrery_agui::user_message_event(
+                "u",
+                "r",
+                "hi",
+                &[],
+                false,
+            )]);
             for event in a_turn() {
                 self.hub.publish(&event);
             }
+            self.hub
+                .publish_agui(vec![orrery_agui::AguiEvent::StateDelta {
+                    delta: vec![orrery_agui::PatchOp::Replace {
+                        path: "/ui/nodes/status".into(),
+                        value: serde_json::json!({}),
+                    }],
+                }]);
         }
         Ok(serde_json::json!({"ok": true}))
     }
@@ -298,7 +314,10 @@ fn a_session() -> SessionId {
     SessionId::from_uuid(uuid::Uuid::from_u128(0xabc))
 }
 
-/// `POST /run` returns `text/event-stream` and the expected event sequence.
+/// `POST /run` returns `text/event-stream` and one AG-UI run (decision 0072):
+/// its `RUN_STARTED` first, a snapshot, its frames, closed after
+/// `RUN_FINISHED`. The sender's message before it and the status after it stay
+/// on the session's stream.
 #[tokio::test]
 async fn http_run_returns_sse() {
     let hub = Hub::new("sess-1");
@@ -331,12 +350,18 @@ async fn http_run_returns_sse() {
         "AG-UI's own transport, or it is not AG-UI"
     );
 
-    let frames = read_sse(response, 5).await;
+    let started = std::time::Instant::now();
+    let frames = read_sse(response, 100).await;
+    assert!(
+        started.elapsed() < Duration::from_secs(4),
+        "the stream closes after its run, not at a timeout"
+    );
     let types: Vec<&str> = frames.iter().map(|f| f.event.type_name()).collect();
     assert_eq!(
         types,
         vec![
             "RUN_STARTED",
+            "STATE_SNAPSHOT",
             "TEXT_MESSAGE_START",
             "TEXT_MESSAGE_CONTENT",
             "TEXT_MESSAGE_END",
@@ -346,7 +371,49 @@ async fn http_run_returns_sse() {
     );
     assert_eq!(
         frames.iter().map(|f| f.seq).collect::<Vec<_>>(),
-        vec![1, 2, 3, 4, 5]
+        vec![2, 0, 3, 4, 5, 6],
+        "the session's numbers; the snapshot is outside its order"
+    );
+    let AguiEvent::StateSnapshot { snapshot } = &frames[1].event else {
+        unreachable!()
+    };
+    assert_eq!(
+        snapshot["surfaces"],
+        serde_json::json!({}),
+        "a root to add surfaces to"
+    );
+    server.shutdown();
+}
+
+/// Input sent during a run would join it as a steer and open no run: `/run`
+/// refuses it rather than wait for a run that never comes.
+#[tokio::test]
+async fn http_run_during_a_run_is_refused() {
+    let hub = Hub::new("sess-1");
+    let (server, _rec) = start_http(hub.clone(), false).await;
+    hub.publish(&a_turn()[0]);
+    let response = http_client()
+        .post(format!("{}/run", server.base_url()))
+        .bearer_auth("t0ken")
+        .json(&RunAgentInput {
+            thread_id: Some(a_session().to_string()),
+            messages: vec![RunMessage {
+                role: "user".into(),
+                content: Some("and also".into()),
+                id: None,
+            }],
+            ..RunAgentInput::default()
+        })
+        .send()
+        .await
+        .expect("post /run");
+    assert_eq!(response.status(), 409);
+    assert!(
+        response
+            .text()
+            .await
+            .unwrap()
+            .contains("a run is in flight")
     );
     server.shutdown();
 }
@@ -554,6 +621,8 @@ fn run_agent_input_maps_to_user_input() {
     let _ = AguiEvent::RunError {
         message: String::new(),
         code: None,
+        result: None,
+        usage: None,
     };
 }
 
@@ -769,7 +838,10 @@ async fn http_control_knows_who_sent_it() {
     let from = who.from.lock().expect("from").clone();
     assert_eq!(from[0].conn, orrery_proto::ConnId(conn));
     assert_eq!(from[0].client.as_deref(), Some("ink"));
-    assert_eq!(from[0].draws, vec!["consent".to_owned(), "input".to_owned()]);
+    assert_eq!(
+        from[0].draws,
+        vec!["consent".to_owned(), "input".to_owned()]
+    );
     assert!(from[0].may_answer_consent().is_ok(), "{:?}", from[0]);
     assert_eq!(from[1], orrery_proto::Sender::anonymous());
 
@@ -779,7 +851,10 @@ async fn http_control_knows_who_sent_it() {
         assert!(started.elapsed() < Duration::from_secs(10), "never left");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert_eq!(*who.left.lock().expect("left"), vec![orrery_proto::ConnId(conn)]);
+    assert_eq!(
+        *who.left.lock().expect("left"),
+        vec![orrery_proto::ConnId(conn)]
+    );
     server.shutdown();
 }
 
@@ -821,7 +896,10 @@ async fn pipe_requests_carry_their_connection() {
     }
     let from = who.from.lock().expect("from")[0].clone();
     assert_eq!(from.conn, conn);
-    assert!(from.may_answer_consent().is_err(), "declared nothing: {from:?}");
+    assert!(
+        from.may_answer_consent().is_err(),
+        "declared nothing: {from:?}"
+    );
     drop(client);
     while who.left.lock().expect("left").is_empty() {
         assert!(started.elapsed() < Duration::from_secs(10), "never left");

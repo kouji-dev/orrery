@@ -60,8 +60,21 @@ fn fold(frames: &[Frame]) -> BTreeMap<String, String> {
             }
             AguiEvent::StateDelta { delta } => {
                 for op in delta {
-                    if let PatchOp::Append { path, value } = op {
-                        out.entry(path.clone()).or_default().push_str(value);
+                    // A surface's streamed text: its chunks, keyed by the surface.
+                    if let PatchOp::Add { path, value } = op
+                        && let Some(at) = path.find("/kind/chunks")
+                    {
+                        let text = out.entry(path[..at].to_owned()).or_default();
+                        match value {
+                            serde_json::Value::String(s) => text.push_str(s),
+                            serde_json::Value::Array(items) => {
+                                items
+                                    .iter()
+                                    .filter_map(|v| v.as_str())
+                                    .for_each(|s| text.push_str(s));
+                            }
+                            _ => {}
+                        }
                     }
                 }
             }
