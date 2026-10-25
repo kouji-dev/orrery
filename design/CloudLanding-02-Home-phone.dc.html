@@ -469,12 +469,24 @@ a{color:#c39afc}a:hover{color:#dee0e2}
 .mp-foot-bot{margin-top:26px;padding-top:18px;border-top:1px solid var(--hair);display:flex;flex-direction:column;gap:6px;font-family:var(--font-mono);font-size:11px;color:var(--ink-4)}
 /* text holes render in a runtime span: it takes its parent's type, never a sibling rule */
 .mp .sc-interp{display:inline!important;font:inherit!important;color:inherit!important;margin:0!important;padding:0!important;letter-spacing:inherit!important;text-transform:inherit!important;max-width:none!important}
+
+.wl{display:grid;gap:18px;margin-top:22px;}
+.wl-box{border:1px solid var(--hair-2);border-radius:14px;padding:18px;background:rgba(255,255,255,.02);}
+.wl-box h3{font-family:var(--font-brand);font-size:16px;font-weight:600;color:var(--ink);display:flex;align-items:center;gap:8px;}
+.wl-box h3 .soon{font-family:var(--font-mono);font-size:10px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:#0d0d0f;background:var(--accent);padding:3px 8px;border-radius:999px;}
+.wl-box p{font-size:13.5px;line-height:1.5;color:var(--ink-2);margin-top:6px;}
+.wl-plans{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0;}
+.wl-plans small{width:100%;font-family:var(--font-mono);font-size:11px;color:var(--ink-4);}
+.wl-plan{height:30px;padding:0 13px;border-radius:999px;border:1px solid var(--hair-2);background:transparent;color:var(--ink-2);font-family:var(--font-mono);font-size:12px;cursor:pointer;}
+.wl-plan:hover{color:var(--ink);border-color:var(--ink-4);}
+.wl-plan.on{border-color:var(--accent);color:var(--ink);background:rgba(168,85,247,.16);}
+.mp-cta .wl-plans{justify-content:center;}
 </style>
 </helmet>
 <div class="mp" data-theme="graphite" data-preset="nebula">
 <div class="mp-glow"></div>
 
-<div class="mp-announce"><span class="new">New</span><span>Orrery 0.1 is out</span><a href="CloudLanding-03-Changelog.dc.html">What's new<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a></div>
+<div class="mp-announce"><span class="new">Soon</span><span>Cloud is coming soon</span><a href="#waitlist">Join the waitlist<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a></div>
 <header class="mp-nav">
   <a class="mp-brand" href="CloudLanding-02-Home-phone.dc.html" aria-label="Orrery home">
     <svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="mnvm" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff5d9e"></stop><stop offset=".5" stop-color="#a855f7"></stop><stop offset="1" stop-color="#22d3ee"></stop></linearGradient><radialGradient id="mnvmc"><stop offset="0" stop-color="#fff"></stop><stop offset=".45" stop-color="#a855f7"></stop><stop offset="1" stop-color="#a855f7" stop-opacity="0"></stop></radialGradient></defs><path d="{{rosette}}" fill="none" stroke="url(#mnvm)" stroke-width="6" stroke-linejoin="round"></path><circle cx="50" cy="50" r="13" fill="url(#mnvmc)"></circle></svg>
@@ -496,7 +508,7 @@ a{color:#c39afc}a:hover{color:#dee0e2}
     <a href="Landing-02b-Docs-phone.dc.html" onClick="{{closeMenu}}">Docs<span>IX</span></a>
     <a href="CloudLanding-03-Changelog.dc.html" onClick="{{closeMenu}}">Changelog<span>0.1</span></a>
     <a href="Landing-01b-Home-phone.dc.html" onClick="{{closeMenu}}">Orrery<span>↗</span></a>
-    <a class="mp-btn mp-btn--fill" href="https://cloud.orrery.kouji.dev/signup" onClick="{{closeMenu}}" style="border-top: 0">Launch an instance</a>
+    <a class="mp-btn mp-btn--fill" href="#waitlist" onClick="{{closeMenu}}" style="border-top: 0">Join the waitlist</a>
   </nav>
 </sc-if>
 
@@ -618,10 +630,10 @@ a{color:#c39afc}a:hover{color:#dee0e2}
       </sc-if>
       <button type="button" class="{{copyClass}}" onClick="{{copyInstall}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>{{copyLabel}}</button>
     </div>
-    <div class="mp-meta"><b>v0.1.0</b><span>Linux · Windows</span><span>macOS<em>early access</em></span></div>
+    <div class="mp-meta"><b>v0.1 beta</b><span>Linux · Windows</span><span>macOS<em>early access</em></span><span>Cloud<em>soon</em></span></div>
     <div class="mp-ctas">
-      <a class="mp-btn mp-btn--fill" href="#how">Start in four steps<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
-      <a class="mp-btn mp-btn--ghost" href="#how-it-works">See how it works</a>
+      <a class="mp-btn mp-btn--fill" href="#waitlist">Join the waitlist<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+      <a class="mp-btn mp-btn--ghost" href="#demo">Book a demo</a>
     </div>
     <div class="mp-works">
       <em>Any model</em>
@@ -861,7 +873,7 @@ a{color:#c39afc}a:hover{color:#dee0e2}
 
 <section class="mp-sec" id="pricing">
   <div class="mp-pad">
-    <span class="mp-kick rv rv-l"><b>VII</b> · Pricing</span>
+    <span class="mp-kick rv rv-l"><b>VII</b> · Pricing · coming soon</span>
     <h2 class="mp-h2 rv">Free on your machine. Every screen with Cloud.</h2>
     <p class="mp-sub">The harness, the TUI and the desktop app are free. The web app, the phone and an always-on machine come with Orrery Cloud, prorated to the day.</p>
     <div class="mp-launch rv"><b>Launch</b>Start at today's price and keep it for as long as you stay subscribed.</div>
@@ -869,15 +881,15 @@ a{color:#c39afc}a:hover{color:#dee0e2}
       <div class="mp-price rv pop" style="--pc: #a855f7; --pcr: 168,85,247">
         <span class="pop-tag"><svg width="11" height="11" viewBox="0 0 100 100" aria-hidden="true"><path d="{{rosette}}" fill="none" stroke="currentColor" stroke-width="9" stroke-linejoin="round"></path></svg>Most picked</span>
         <div class="mp-price-hd"><span class="plan-orb" style="width: 46px; height: 46px"><svg class="plan-mark" width="34" height="34" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="mpm-medium"><stop offset="0" stop-color="#fff"></stop><stop offset=".5" stop-color="var(--pc)"></stop><stop offset="1" stop-color="var(--pc)" stop-opacity="0"></stop></radialGradient></defs><g class="plan-ros"><path d="{{rosette}}" fill="none" stroke="var(--pc)" stroke-width="5" stroke-linejoin="round"></path></g><circle cx="50" cy="50" r="13" fill="url(#mpm-medium)"></circle></svg></span><div style="flex: 1; min-width: 0"><h3>Medium</h3><div class="spec">4 vCPU · 8 GB · 80 GB</div></div><strong>€14.99<small> /mo</small></strong></div>
-        <a class="mp-btn plan-btn plan-btn--fill" href="https://cloud.orrery.kouji.dev/signup?plan=medium">Launch Medium</a>
+        <a class="mp-btn plan-btn plan-btn--fill" href="#waitlist" onClick="{{wantMedium}}">Join the waitlist</a>
       </div>
       <div class="mp-price rv" style="--pc: #ff5d9e; --pcr: 255,93,158">
         <div class="mp-price-hd"><span class="plan-orb" style="width: 39px; height: 39px"><svg class="plan-mark" width="27" height="27" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="mpm-small"><stop offset="0" stop-color="#fff"></stop><stop offset=".5" stop-color="var(--pc)"></stop><stop offset="1" stop-color="var(--pc)" stop-opacity="0"></stop></radialGradient></defs><g class="plan-ros"><path d="{{rosette}}" fill="none" stroke="var(--pc)" stroke-width="5" stroke-linejoin="round"></path></g><circle cx="50" cy="50" r="13" fill="url(#mpm-small)"></circle></svg></span><div style="flex: 1; min-width: 0"><h3>Small</h3><div class="spec">2 vCPU · 4 GB · 40 GB</div></div><strong>€9.99<small> /mo</small></strong></div>
-        <a class="mp-btn plan-btn plan-btn--tint" href="https://cloud.orrery.kouji.dev/signup?plan=small">Launch Small</a>
+        <a class="mp-btn plan-btn plan-btn--tint" href="#waitlist" onClick="{{wantSmall}}">Join the waitlist</a>
       </div>
       <div class="mp-price rv" style="--pc: #6f93f2; --pcr: 111,147,242">
         <div class="mp-price-hd"><span class="plan-orb" style="width: 53px; height: 53px"><svg class="plan-mark" width="41" height="41" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="mpm-large"><stop offset="0" stop-color="#fff"></stop><stop offset=".5" stop-color="var(--pc)"></stop><stop offset="1" stop-color="var(--pc)" stop-opacity="0"></stop></radialGradient></defs><g class="plan-ros"><path d="{{rosette}}" fill="none" stroke="var(--pc)" stroke-width="5" stroke-linejoin="round"></path></g><circle cx="50" cy="50" r="13" fill="url(#mpm-large)"></circle></svg></span><div style="flex: 1; min-width: 0"><h3>Large</h3><div class="spec">8 vCPU · 16 GB · 160 GB</div></div><strong>€25.49<small> /mo</small></strong></div>
-        <a class="mp-btn plan-btn plan-btn--tint" href="https://cloud.orrery.kouji.dev/signup?plan=large">Launch Large</a>
+        <a class="mp-btn plan-btn plan-btn--tint" href="#waitlist" onClick="{{wantLarge}}">Join the waitlist</a>
       </div>
       <div class="mp-price rv" style="--pc: #22d3ee; --pcr: 34,211,238">
         <div class="mp-price-hd"><span class="plan-orb" style="width: 33px; height: 33px"><svg class="plan-mark" width="21" height="21" viewBox="0 0 100 100" aria-hidden="true"><defs><radialGradient id="mpm-free"><stop offset="0" stop-color="#fff"></stop><stop offset=".5" stop-color="var(--pc)"></stop><stop offset="1" stop-color="var(--pc)" stop-opacity="0"></stop></radialGradient></defs><g class="plan-ros"><path d="{{rosette}}" fill="none" stroke="var(--pc)" stroke-width="5" stroke-linejoin="round"></path></g><circle cx="50" cy="50" r="13" fill="url(#mpm-free)"></circle></svg></span><div style="flex: 1; min-width: 0"><h3>Your machines</h3><div class="spec">harness · TUI · desktop app</div></div><strong>€0<small></small></strong></div>
@@ -982,21 +994,30 @@ a{color:#c39afc}a:hover{color:#dee0e2}
   <div class="mp-pad">
     <div class="mp-cta rv" style="margin-top: 0">
       <span class="px" style="width: 58px; height: 58px"><img src="landing-brand/mark-lg-done.svg" alt="" style="animation: px-run 2.5s steps(30) infinite"></span>
-      <h2>Build once. Answer from <span class="grad">anywhere.</span></h2>
-      <p>Install free on your machine. Add Orrery Cloud for every screen.</p>
-      <div class="mp-ctas">
-        <a class="mp-btn mp-btn--fill" href="https://cloud.orrery.kouji.dev/signup?plan=small">Launch · from €9.99/mo</a>
-        <a class="mp-btn mp-btn--ghost" href="#how">Install free</a>
-      </div>
-      <div class="mp-upd" id="updates">
-        <small>Not ready yet? Get the release notes, about twice a month.</small>
-        <sc-if value="{{uOpen}}" hint-placeholder-val="{{ true }}">
-          <div class="mp-form"><input type="email" class="{{uCls}}" placeholder="you@company.com" aria-label="Email" value="{{email}}" onInput="{{onEmail}}"><button type="button" class="mp-btn mp-btn--ghost" onClick="{{submitUpd}}">Get updates</button>
-            <sc-if value="{{uErr}}" hint-placeholder-val="{{ false }}"><div class="mp-form-err">Enter an email address, like you@company.com</div></sc-if>
+      <h2>Orrery Cloud is <span class="grad">coming soon.</span></h2>
+        <p>The harness and the desktop app are in beta, and free, today. Join the waitlist and we'll write the day your plan opens, or book a demo and see Cloud running on real machines.</p>
+        <div class="wl">
+          <div class="wl-box" id="waitlist">
+            <h3>Join the waitlist<span class="soon">soon</span></h3>
+            <p>One email when Cloud opens, and early access for the first on the list.</p>
+            <div class="wl-plans"><small>The plan you'd start with</small><sc-for list="{{wPlans}}" as="p" hint-placeholder-count="4"><button type="button" class="{{p.cls}}" aria-pressed="{{p.on}}" onClick="{{p.pick}}">{{p.n}}</button></sc-for></div>
+            <sc-if value="{{wOpen}}" hint-placeholder-val="{{ true }}">
+              <div class="mp-form"><input type="email" class="{{wCls}}" placeholder="you@company.com" aria-label="Email for the waitlist" value="{{wEmail}}" onInput="{{onWEmail}}"><button type="button" class="mp-btn mp-btn--fill" onClick="{{submitWait}}">Join the waitlist</button></div>
+              <sc-if value="{{wErr}}" hint-placeholder-val="{{ false }}"><div class="mp-form-err">Enter an email address, like you@company.com</div></sc-if>
+            </sc-if>
+            <sc-if value="{{wDone}}" hint-placeholder-val="{{ false }}"><div class="mp-form-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>{{wDoneText}}</div></sc-if>
           </div>
-        </sc-if>
-        <sc-if value="{{uDone}}" hint-placeholder-val="{{ false }}"><div class="mp-form-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>You're on the list. No spam, unsubscribe in one click.</div></sc-if>
-      </div>
+          <div class="wl-box" id="demo">
+            <h3>Book a demo</h3>
+            <p>Twenty minutes with the team: your machines, your agents, answered from a browser and a phone.</p>
+            <sc-if value="{{dOpen}}" hint-placeholder-val="{{ true }}">
+              <div class="mp-form" style="margin-top: 12px"><input type="email" class="{{dCls}}" placeholder="you@company.com" aria-label="Work email for the demo" value="{{dEmail}}" onInput="{{onDEmail}}"><button type="button" class="mp-btn mp-btn--ghost" onClick="{{submitDemo}}">Book a demo</button></div>
+              <sc-if value="{{dErr}}" hint-placeholder-val="{{ false }}"><div class="mp-form-err">Enter a work email, like you@company.com</div></sc-if>
+            </sc-if>
+            <sc-if value="{{dDone}}" hint-placeholder-val="{{ false }}"><div class="mp-form-ok" style="margin-top: 12px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Thanks. We'll email you a few times to pick from.</div></sc-if>
+          </div>
+        </div>
+        <p style="margin-top: 18px; font-size: 13px"><a href="#how" style="color: var(--accent-ink)">Or install the beta free →</a></p>
     </div>
   </div>
 </section>
@@ -1014,7 +1035,7 @@ a{color:#c39afc}a:hover{color:#dee0e2}
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":13921}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":14406}}'>
 class Component extends DCLogic {
   constructor(props) {
     super(props);
@@ -1131,7 +1152,7 @@ class Component extends DCLogic {
       { title: 'Browser', icon: 'M3 5h18v14H3zM3 9h18' }
     ];
     const faqList = [
-      { q: 'Where does my code go?', a: 'It stays on the machine that runs the session. The relay carries the live stream to your screens and stores none of it: prompts, model output, file contents and diffs are not stored on our servers.' },
+      { q: 'When does Orrery Cloud open?', a: 'Soon. The harness and the desktop app are in beta, and free, today. Join the waitlist to hear the day your plan opens, or book a demo to see Cloud running first.' }, { q: 'Where does my code go?', a: 'It stays on the machine that runs the session. The relay carries the live stream to your screens and stores none of it: prompts, model output, file contents and diffs are not stored on our servers.' },
       { q: 'Which models can I use?', a: 'Claude, OpenAI, Gemini and Grok, plus anything with an OpenAI-compatible endpoint: Ollama, vLLM, OpenRouter, Groq, LM Studio and more. You bring the keys.' },
       { q: 'What is free, and what needs a plan?', a: 'The harness, the TUI and the desktop app are free on your own machine. Reaching your sessions from the browser or your phone, answering from every screen and a machine that stays on come with an Orrery Cloud plan.' },
       { q: 'Can I self-host Orrery?', a: 'Self-hosting the relay and Orrery Cloud comes with the Teams plan, which opens soon. Join the Teams list in Pricing to hear first.' },
@@ -1194,6 +1215,16 @@ class Component extends DCLogic {
       email: s.email, onEmail: (e) => this.setState({ email: e && e.target ? e.target.value : '', uState: 'open' }),
       uOpen: s.uState !== 'done', uDone: s.uState === 'done', uErr: s.uState === 'err', uCls: s.uState === 'err' ? 'bad' : '',
       submitUpd: () => this.setState({ uState: okMail(this.state.email) ? 'done' : 'err' }),
+      wPlans: ['Small', 'Medium', 'Large', 'Teams'].map((n) => ({ n: n, on: (s.wPlan || 'Small') === n, cls: 'wl-plan' + ((s.wPlan || 'Small') === n ? ' on' : ''), pick: () => this.setState({ wPlan: n }) })),
+      wPlanName: s.wPlan || 'Small',
+      wDoneText: "You're on the waitlist for " + (s.wPlan || 'Small') + ". We'll write when it opens.",
+      wantSmall: () => this.setState({ wPlan: 'Small' }), wantMedium: () => this.setState({ wPlan: 'Medium' }), wantLarge: () => this.setState({ wPlan: 'Large' }),
+      wEmail: s.wEmail || '', onWEmail: (e) => this.setState({ wEmail: e && e.target ? e.target.value : '', wState: 'open' }),
+      wOpen: s.wState !== 'done', wDone: s.wState === 'done', wErr: s.wState === 'err', wCls: s.wState === 'err' ? 'bad' : '',
+      submitWait: () => this.setState({ wState: okMail(this.state.wEmail) ? 'done' : 'err' }),
+      dEmail: s.dEmail || '', onDEmail: (e) => this.setState({ dEmail: e && e.target ? e.target.value : '', dState: 'open' }),
+      dOpen: s.dState !== 'done', dDone: s.dState === 'done', dErr: s.dState === 'err', dCls: s.dState === 'err' ? 'bad' : '',
+      submitDemo: () => this.setState({ dState: okMail(this.state.dEmail) ? 'done' : 'err' }),
       temail: s.temail, onTEmail: (e) => this.setState({ temail: e && e.target ? e.target.value : '', tState: 'open' }),
       tOpen: s.tState !== 'done', tDone: s.tState === 'done', tErr: s.tState === 'err', tCls: s.tState === 'err' ? 'bad' : '',
       submitTeams: () => this.setState({ tState: okMail(this.state.temail) ? 'done' : 'err' })

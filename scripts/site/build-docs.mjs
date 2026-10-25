@@ -135,11 +135,13 @@ const ICONS = {
 const icon = (name, px = 14) => `<span class="o-icon" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg></span>`;
 
 /** The site bar, as in the Landing-02 mockup; the phone gets the burger and its menu (02b). */
-const SITE_LINKS = [['Harness', '/#harness'], ['ADE', '/ade.html'], ['Docs', '/docs/'], ['Extensions', '/extensions/'], ['Changelog', '/changelog.html'], ['Cloud ↗', 'https://cloud.orrery.kouji.dev/']];
+const SOON = '<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span>';
+const CLOUD = `Cloud${SOON} ↗`;
+const SITE_LINKS = [['Harness', '/#harness'], ['ADE', '/ade.html'], ['Docs', '/docs/'], ['Extensions', '/extensions/'], ['Changelog', '/changelog.html'], [CLOUD, 'https://cloud.orrery.kouji.dev/']];
 const siteBar = `<header class="nav"><div class="nav-in">
   <a class="nav-brand" href="/"><img src="/img/mark.svg" width="24" height="24" alt=""><span class="wm"><span class="o">O</span>rrery</span></a>
   <nav class="nav-links">
-    ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : t === 'Cloud ↗' ? ' class="ext"' : ''}>${t}</a>`).join('\n    ')}
+    ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : t === CLOUD ? ' class="ext"' : ''}>${t}</a>`).join('\n    ')}
   </nav>
   <div class="nav-r">
     <a class="gh" href="https://github.com/kouji-dev/orrery">GitHub</a>
