@@ -57,14 +57,14 @@ export interface PickedRemote {
               }
             </div>
             @if (off) {
-              <p class="cm-note cm-indent">Offline: start its node there with <code>orrery node up</code>.</p>
+              <p class="cm-note cm-indent">Offline: start Orrery on {{ m.name }} with <code>orrery node up</code>. Its sessions open as Orrery Cloud keeps them.</p>
             }
             @let rows = sessionsOf(m.id);
             @if (rows.length) {
               <ul class="cm-sessions">
                 @for (s of rows; track s.id) {
                   <li>
-                    <button type="button" class="cm-session" data-testid="cloud-session" [disabled]="off || !attachable()" (click)="attach.emit({ machine: m, session: s })">
+                    <button type="button" class="cm-session" data-testid="cloud-session" [disabled]="!attachable()" [title]="off ? 'Its machine is offline: opens the session as Orrery Cloud keeps it' : ''" (click)="attach.emit({ machine: m, session: s })">
                       <orr-dot [state]="sessionDot(s)" [pulse]="(sessionDot(s)) === 'running'" />
                       <span class="cm-sid">{{ s.id }}</span>
                       <span class="cm-sub" [title]="s.repo || ''">{{ s.title || s.repo || '—' }}</span>

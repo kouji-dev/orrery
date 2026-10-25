@@ -96,13 +96,13 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | POST | `/node/auth` `{machine_id, timestamp, nonce, signature}` (+ optional bearer: the node token it holds) | — | signature by the paired key over `orrery-node-auth:v2:<nonce>:<machine_id>:<timestamp>`; the nonce is spent once and lives 60 s (else 401 "challenge is unknown, already used or older than 60 s"); timestamp ±5 min (else 400 `clock_skew` "check the machine clock"). Answers `{access_token, rotated}`: the presented token while it is valid for this machine (`rotated: false`), else a new one that revokes every other node token of the machine. **Deprecated, accepted until the next release:** no `nonce`, signing `orrery-node-auth:<machine_id>:<timestamp>`; each such signature works once, the answer carries a `warning` |
 | POST | `/node/register` `{name?, os?, size?, node_version?, repos?}` | node | describe the machine (`kind` is fixed by how it joined) |
 | POST | `/node/heartbeat` `{sessions:[{id, title?, repo?, branch?, agent?, state, needs_you?}], extensions?:[{id, version, source}], overrides?:["providers.default"], local_changes?:[{key, kind, shown, secret, origin}]}` | node | presence + session summary (fields the node omits keep what a web start wrote); `overrides`: delivered keys the machine's own layer keeps (names only; absent keeps the last report), served as `overrides` on the machine; `local_changes` (plan 11): replaces the machine's set, a secret only as `••••`+last 4 (else 400), `origin: "flow"` answered Sync to Cloud on its own (and the node hinted); `pending_commands` in the answer; first one makes a joining instance `ready` |
-| GET | `/node/config` | node | merged `config.toml` (user layer, then machine layer), secrets decrypted, `no-store`; audited. With `Accept: application/json` (q ≥ TOML's): `{config, answers: {upload, use_cloud}, secrets}` |
+| GET | `/node/config` | node | merged `config.toml` (user layer, then machine layer), secrets decrypted, `no-store`; audited; `X-Config-Version`. With `Accept: application/json` (q ≥ TOML's): `{config, answers: {upload, use_cloud}, secrets, version}` |
 | POST | `/node/config/upload` `{keys: {"<dotted>": <value> \| null}}` | node | only keys the person answered Sync to Cloud (else 409 `not_answered`); secrets sealed; account layer (removes this machine's own copy) or machine layer per the answer's scope; `null` deletes; clears the changes; hints every machine (account) or this one; audited in `config_uploads` |
 | GET | `/machines/:id/changes` | person | `{machine_id, changes: [{key, kind, shown, secret, origin: "join"\|"hand"\|"flow", cloud, seen_at}]}`: waiting local changes; `cloud` is Cloud's value (masked when secret), null when Cloud has none |
 | POST | `/machines/:id/changes/resolve` `{upload?: [key], use_cloud?: [key], scope?: "account"\|"machine"}` | person | stores the answers, hints the machine (`config`, no values); `{machine_id, changes}` still waiting. 404 `no_such_change`, 400 `two_answers`/`bad_scope`/`empty_answer` |
 | POST | `/node/notify` `{session_id, kind?}` | node | push `needs`/`done`/`failed` to the account's subscriptions (ids only) |
 | GET | `/machines`, `/machines/:id` | person | presence `online`/`offline`/`needs`, OS, size, repos, sessions, instance price, `provider` (its `providers.default` in effect, or null) |
-| DELETE | `/machines/:id` | person | remove + revoke its tokens + close its relay sockets (`/revoke {machine_id}`); an instance → 409 `is_instance` (destroy it instead) |
+| DELETE | `/machines/:id` | person | remove + revoke its tokens + close its relay sockets (`/revoke {machine_id}`); an instance's `default` machine → 409 `is_instance` (destroy it instead); another machine of an instance queues `remove_home {name}` to its `default` |
 | GET | `/sessions` | person | session summaries across machines, each with `metrics` |
 | POST | `/node/sessions/:id/lease` `{epoch: int\|null, restart?, ttl_secs: 10-600, title?}` | node | the session's one writer, by compare-and-swap on Cloud's clock → `{session_id, machine_id, epoch, expires_at, next_seq}`; 409 `stale_epoch {epoch, machine_id}` (another machine took it), 409 `lease_held {machine_id, expires_at}`, 410 `session_deleted` (decision 0013; see "Sessions kept in Cloud") |
 | POST | `/node/sessions/:id/entries` `{epoch, fork?, entries: [{seq, kind, key, hash, body, blobs?}]}` | node | strict order, idempotent replay → `{stored, next_seq, fork}`; 409 `gap {expected}`, `stale_epoch`, `hash_mismatch {seq}`, `missing_blob {hash}`, `no_lease`; 410 `session_deleted` |
@@ -113,7 +113,7 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | DELETE | `/sessions/:id` | person | 204; deletes its rows and tombstones it (its node gets 410) |
 | POST | `/sessions/:id/handoff` `{to, untracked?: "include"\|"skip", client?}` | person | move a kept session to another machine of the account (decision 0014; see "Handoffs") → 201 the job; 404 `not_kept`, `no_machine`; 409 `same_machine`, `handoff_open`, `source_offline {expires_at}` (offline, its lease still running), `ambiguous_machine` |
 | GET | `/sessions/:id/handoff` | person | the session's latest move: `state` (`asked` → `ready` → `claimed` → `done`, or `failed`), `step` (the line to show), `code`, `error`, `detail.files` |
-| GET | `/node/machines` | node | the account's machines (`id`, `name`, `presence`, `this`), for a node's `/handoff` picker |
+| GET | `/node/machines` | node | the account's machines (`id`, `name`, `presence`, `this`, `kind`, `host_id`), computers and instances alike, for a node's `/handoff` picker |
 | POST | `/node/sessions/:id/handoff` `{to, untracked?, by?}` | node | the lease holder moves a session one of its clients asked to move (`session.handoff`, `/handoff`) → 201 the job; 409 `not_holder` |
 | GET | `/node/handoffs` | node | what this machine has to do: jobs it is the source of in `asked`, the target of in `ready` |
 | GET | `/node/handoffs/:id` | node | one job, for its source or target |
@@ -142,7 +142,17 @@ the sign-in page); an unknown or revoked one `401 unauthorized`. Every error is
 | GET | `/instances[?all=true]`, `/instances/:id` | person | state, price, steps |
 | POST | `/instances/:id/power-off`, `/power-on` | person | `ready` ⇄ `off` (billing continues: the provider bills stopped servers) |
 | DELETE | `/instances/:id` | person | delete server, remove machine, revoke node tokens and close its relay sockets (`/revoke {machine_id}`), end billing |
-| POST | `/instances/join` `{join_token, public_key, os?, node_version?}` | one-time token | node token for the instance's node |
+| POST | `/instances/join` `{join_token, public_key, os?, node_version?, fingerprint?}` | one-time token | node token for the instance's `default` machine, `machine_name`, `resolution` (a rebuild takes the machine over) |
+| POST | `/instances/:id/machines` `{name}` | person | Add a machine (decision 0026): 202 `{machine_id: null, pending_command_id}`; queues `add_home {name, join_token}` to the instance's `default` machine (instance `ready`, else 409 `bad_state`; 409 `name_taken`) |
+| POST | `/machines/join-token` `{name?, take_over?}` | person | `{join_token, cloud_url, relay_url, expires_at}`: one use, 10 min, audited (the ADE's "Use this computer") |
+| POST | `/machines/join` `{join_token, public_key, os?, node_version?, name?, fingerprint?}` | one-time token | `{access_token, scope: "node", account_id, machine_id, machine_name, resolution}` |
+| GET | `/hosts` | person | `{hosts: [{id, kind, name, instance_id, power: "on"\|"off"\|null, machines: [<as GET /machines>]}]}` |
+| PUT | `/machines/:id/limits` `{cpu?, memory_mb?}` | person | the machine's cap within its host's limits (both absent: none) → the machine, with `cap` |
+| POST | `/sessions/:id/continue` | person | `{action: "attach"\|"powering_on"\|"start_node", machine_id, instance_id?, command?}`: an instance that is off is powered on |
+| POST | `/node/config/push` `{changes: [{key, value \| null, origin: "hand"\|"flow"\|"join", seen_at?}]}` | node | last write wins in receive order (decision 0022): the key's layer for this machine (its machine layer if set there, else the account's), `null` deletes, secrets sealed → `{applied, skipped: [{key, error, message}], version}`; hints every machine it reaches |
+| GET | `/config/history?key=&machine=` | person | `{entries: [{id, version, layer, machine_id, key, prev, new, secret, origin, by_machine_id, by_client, at}]}` newest first (secrets masked) |
+| POST | `/config/history/:id/restore` | person | writes the entry's previous value back (or removes a key it added) as a new write, origin `restore` → `{restored, removed, version}` |
+| GET | `/events` | person (cookie or bearer, never the query) | Server-Sent Events (decision 0024): `id: <seq>`, `event: machine\|host\|session\|lease\|config\|reset`, `data: {ids…, version}`; `Last-Event-ID` replays the last 1000, an older or unknown id gets `reset`; `: ping` every 20 s |
 | GET | `/billing` | person | live line items, `total_cents`, `next_invoice_date` (1st of next month, UTC) |
 | POST | `/relay/presence` `{machine_id, online, at?, relay_id?, internal_url?}` | relay | presence change; a pooled replica names itself (plan 13): the latest to say online holds the machine, an offline from another or an older `at` (unix ms) from the same is ignored; `{presence, replaced}` (`replaced`: the internal URL of the replica that held it before) |
 | POST | `/relay/locate` `{machine_id}` | relay | `{account_id, online, relay_id, internal_url}`: which replica holds the machine; `404` none such. Hints go to that replica first, revokes of a token or account to every replica holding a machine and the Service |
@@ -183,11 +193,27 @@ its lease runs out and resumes. Every provider resource carries `orrery-instance
 made but never recorded (no second server), and makes a fresh join token only for a server it makes
 itself. A provision claimed more than five times fails the instance.
 
-cloud-init: `ufw` denies all inbound (decision 0008), writes `/etc/orrery/join.env` (root, 0600) and
-`/root/.orrery/config.toml` (`[node] sessions = "container"`, `image = <CLOUD_IMAGE>`), `docker pull`s
-the image, then `curl -fsSL $CLOUD_INSTALL_URL | ORRERY_JOIN_ENV=/etc/orrery/join.env sh`: the script
-installs `orrery`, runs `orrery node join --env-file`, shreds the file and starts the node as a system
-unit (`HOME=/root` exported first: `runcmd` has none).
+cloud-init: makes `/etc/machine-id` anew (a cloned image is a new host, decision 0025 §4; no node key
+is ever in the image or the user data), `ufw` denies all inbound (decision 0008), writes
+`/etc/orrery/join.env` (root, 0600), `/var/lib/orrery/homes/default/.orrery/config.toml`
+(`[node] sessions = "container"`, `image = <CLOUD_IMAGE>`) and the templated unit
+`orrery-node@.service` (`HOME=/var/lib/orrery/homes/%i`; a home holding a `join.env` joins with it
+first), `docker pull`s the image, installs `orrery` (`curl -fsSL $CLOUD_INSTALL_URL | sh`), joins
+`default` (`ORRERY_NO_AUTOSTART=1 orrery node join --env-file /etc/orrery/join.env`), shreds the file
+and enables `orrery-node@default`. Add a machine (`add_home`) makes another home and its unit.
+
+### Machine identity (plan 14, decisions 0025, 0026)
+
+Every join (`/pair/start` + `/pair/poll` for a node, `/instances/join`, `/machines/join`) sends
+`fingerprint: {host, home}` (hex SHA-256 of the OS machine id and of the node home's path; Cloud
+salts each with the account before storing) and answers `resolution`: `same` (the key is enrolled:
+that machine, a new node token, the name updated), `took_over` (a new key from the home of an offline
+machine: its key swapped, old tokens revoked; needs `take_over: true` on `/pair/approve` (offered as
+`take_over: {machine_id, machine_name}` on `GET /pair/code/:code`), a join token issued with
+`take_over`, the instance's own home, or `CLOUD_DEV=1`), or `new` (on the host its fingerprint names;
+a second machine there is `"<host> (<join name>)"`, else `"<host> (2)"`). `(account, public_key)` is
+unique. A heartbeat's `fingerprint` from another host while the machine is online → 409 `key_in_use`;
+the relay refuses a second live node socket for one machine the same way.
 
 ### Sessions kept in Cloud (decision 0013)
 

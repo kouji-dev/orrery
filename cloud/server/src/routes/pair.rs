@@ -31,6 +31,8 @@ pub struct Start {
     os: Option<String>,
     /// Node only: the machine's ed25519 public key, base64 (32 bytes).
     public_key: Option<String>,
+    /// Node only: `{host, home}` (plan 14), for the take-over offer.
+    fingerprint: Option<super::identity::Fingerprint>,
 }
 
 pub fn valid_public_key(k: &str) -> bool {
@@ -78,6 +80,14 @@ pub async fn start(
         }
         _ => None,
     };
+    let fp = match (kind.as_str(), b.fingerprint) {
+        ("node", Some(f)) => {
+            f.check()?;
+            Some((f.host.to_ascii_lowercase(), f.home.to_ascii_lowercase()))
+        }
+        _ => None,
+    };
+    let (host_fp, home_fp) = (fp.as_ref().map(|f| f.0.clone()), fp.map(|f| f.1));
     let device_code = new_token("ocd");
     let now = state.now();
     let hash = sha256_hex(&device_code);
@@ -92,9 +102,10 @@ pub async fn start(
                 let code = user_code();
                 // A taken code inserts nothing (and leaves a Postgres transaction usable).
                 let n = c.execute(
-                    "INSERT INTO pairings (id, device_hash, user_code, kind, name, os, public_key, status, created_at, expires_at, source_ip)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, ?10) ON CONFLICT DO NOTHING",
-                    params![new_id(), hash, code, kind, name, os, public_key, now, now + PAIR_TTL, source],
+                    "INSERT INTO pairings (id, device_hash, user_code, kind, name, os, public_key, status, created_at, expires_at, source_ip,
+                       host_fp, home_fp)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', ?8, ?9, ?10, ?11, ?12) ON CONFLICT DO NOTHING",
+                    params![new_id(), hash, code, kind, name, os, public_key, now, now + PAIR_TTL, source, host_fp, home_fp],
                 )?;
                 if n == 1 {
                     return Ok(code);
@@ -133,9 +144,12 @@ fn normalize_code(code: &str) -> String {
 /// What the person is about to approve: the device's name, kind and OS, when
 /// the request started and the address it came from (`source_ip`, `null` when
 /// unknown; security review I1), so a stale or unexpected request stands out.
+/// `take_over: {machine_id, machine_name}` when a machine of this account
+/// on the same host and home is offline (a reinstall): approving with
+/// `take_over: true` makes the device that machine again (plan 14).
 pub async fn show(
     State(state): State<AppState>,
-    WebUser(_): WebUser,
+    WebUser(p): WebUser,
     Path(code): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let code = normalize_code(&code);
@@ -143,22 +157,57 @@ pub async fn show(
     let row = state
         .db
         .call(move |c| {
-            Ok(c.query_row(
-                "SELECT kind, name, os, status, expires_at, created_at, source_ip FROM pairings WHERE user_code = ?1 AND expires_at > ?2",
-                params![code, now],
-                |r| {
-                    Ok(json!({
-                        "kind": r.get::<_, String>(0)?,
-                        "name": r.get::<_, String>(1)?,
-                        "os": r.get::<_, Option<String>>(2)?,
-                        "status": r.get::<_, String>(3)?,
-                        "expires_at": r.get::<_, i64>(4)?,
-                        "started_at": r.get::<_, i64>(5)?,
-                        "source_ip": r.get::<_, Option<String>>(6)?,
-                    }))
-                },
-            )
-            .optional()?)
+            let row = c
+                .query_row(
+                    "SELECT kind, name, os, status, expires_at, created_at, source_ip, host_fp, home_fp, public_key
+                     FROM pairings WHERE user_code = ?1 AND expires_at > ?2",
+                    params![code, now],
+                    |r| {
+                        Ok((
+                            json!({
+                                "kind": r.get::<_, String>(0)?,
+                                "name": r.get::<_, String>(1)?,
+                                "os": r.get::<_, Option<String>>(2)?,
+                                "status": r.get::<_, String>(3)?,
+                                "expires_at": r.get::<_, i64>(4)?,
+                                "started_at": r.get::<_, i64>(5)?,
+                                "source_ip": r.get::<_, Option<String>>(6)?,
+                            }),
+                            r.get::<_, Option<String>>(7)?,
+                            r.get::<_, Option<String>>(8)?,
+                            r.get::<_, Option<String>>(9)?,
+                        ))
+                    },
+                )
+                .optional()?;
+            let Some((mut v, Some(host), Some(home), Some(key))) = row else {
+                return Ok(row.map(|r| r.0));
+            };
+            let enrolled: bool = c.query_row(
+                "SELECT EXISTS(SELECT 1 FROM machines WHERE account_id = ?1 AND public_key = ?2 AND revoked_at IS NULL)",
+                params![p.account_id, key],
+                |r| r.get(0),
+            )?;
+            if !enrolled {
+                let fp = super::identity::Fingerprint { host, home }.salted(&p.account_id);
+                let probe = super::identity::JoinReq {
+                    account: &p.account_id,
+                    kind: "computer",
+                    public_key: &key,
+                    name: None,
+                    os: None,
+                    node_version: None,
+                    size: None,
+                    fp: Some(fp),
+                    take_over: false,
+                    instance_id: None,
+                    home: None,
+                };
+                if let Some((id, name)) = super::identity::take_over_candidate(c, now, &probe)? {
+                    v["take_over"] = json!({ "machine_id": id, "machine_name": name });
+                }
+            }
+            Ok(Some(v))
         })
         .await?;
     row.map(Json).ok_or_else(code_gone)
@@ -171,6 +220,9 @@ fn code_gone() -> ApiError {
 #[derive(Deserialize)]
 pub struct Decide {
     user_code: String,
+    /// Approve only: the person ticked "this is <machine>: take it over".
+    #[serde(default)]
+    take_over: bool,
 }
 
 async fn decide(
@@ -178,6 +230,7 @@ async fn decide(
     account_id: String,
     code: String,
     approve: bool,
+    take_over: bool,
 ) -> ApiResult<Json<Value>> {
     let code = normalize_code(&code);
     let now = state.now();
@@ -186,9 +239,9 @@ async fn decide(
         .db
         .call(move |c| {
             Ok(c.execute(
-                "UPDATE pairings SET status = ?1, account_id = ?2
+                "UPDATE pairings SET status = ?1, account_id = ?2, take_over = ?5
                  WHERE user_code = ?3 AND status = 'pending' AND expires_at > ?4",
-                params![status, account_id, code, now],
+                params![status, account_id, code, now, approve && take_over],
             )?)
         })
         .await?;
@@ -203,7 +256,7 @@ pub async fn approve(
     WebUser(p): WebUser,
     Json(b): Json<Decide>,
 ) -> ApiResult<Json<Value>> {
-    decide(state, p.account_id, b.user_code, true).await
+    decide(state, p.account_id, b.user_code, true, b.take_over).await
 }
 
 pub async fn deny(
@@ -211,7 +264,7 @@ pub async fn deny(
     WebUser(p): WebUser,
     Json(b): Json<Decide>,
 ) -> ApiResult<Json<Value>> {
-    decide(state, p.account_id, b.user_code, false).await
+    decide(state, p.account_id, b.user_code, false, false).await
 }
 
 #[derive(Deserialize)]
@@ -225,6 +278,7 @@ fn oauth_err(code: &'static str, message: &str) -> ApiError {
 
 pub async fn poll(State(state): State<AppState>, Json(b): Json<Poll>) -> ApiResult<Json<Value>> {
     let now = state.now();
+    let dev = state.cfg.dev;
     let hash = sha256_hex(&b.device_code);
     state
         .db
@@ -274,15 +328,38 @@ pub async fn poll(State(state): State<AppState>, Json(b): Json<Poll>) -> ApiResu
             let account_id = account_id.ok_or_else(|| ApiError::internal("approved pairing without an account"))?;
             tx.execute("UPDATE pairings SET status = 'consumed' WHERE id = ?1", [&id])?;
             let out = if kind == "node" {
-                let machine_id = new_id();
-                tx.execute(
-                    "INSERT INTO machines (id, account_id, name, kind, os, public_key, created_at)
-                     VALUES (?1, ?2, ?3, 'computer', ?4, ?5, ?6)",
-                    params![machine_id, account_id, name, os, public_key, now],
+                let (host_fp, home_fp, take_over): (Option<String>, Option<String>, bool) = tx.query_row(
+                    "SELECT host_fp, home_fp, take_over FROM pairings WHERE id = ?1",
+                    [&id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
                 )?;
-                let (_, token) = issue_token(&tx, now, &account_id, Scope::Node, Some(&machine_id), Some(&name), None)?;
+                let fp = match (host_fp, home_fp) {
+                    (Some(host), Some(home)) => Some(super::identity::Fingerprint { host, home }.salted(&account_id)),
+                    _ => None,
+                };
+                let key = public_key.ok_or_else(|| ApiError::internal("a node pairing without a key"))?;
+                let joined = super::identity::resolve(
+                    &tx,
+                    now,
+                    dev,
+                    &super::identity::JoinReq {
+                        account: &account_id,
+                        kind: "computer",
+                        public_key: &key,
+                        name: Some(&name),
+                        os: os.as_deref(),
+                        node_version: None,
+                        size: None,
+                        fp,
+                        take_over,
+                        instance_id: None,
+                        home: None,
+                    },
+                )?;
+                let token = super::identity::fresh_node_token(&tx, now, &account_id, &joined.machine_id, &joined.machine_name)?;
                 json!({ "token_type": "bearer", "access_token": token, "scope": "node",
-                        "account_id": account_id, "machine_id": machine_id })
+                        "account_id": account_id, "machine_id": joined.machine_id,
+                        "machine_name": joined.machine_name, "resolution": joined.resolution })
             } else {
                 let (_, token) = issue_token(&tx, now, &account_id, Scope::Client, None, Some(&name), None)?;
                 json!({ "token_type": "bearer", "access_token": token, "scope": "client", "account_id": account_id })

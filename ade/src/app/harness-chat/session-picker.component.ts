@@ -1,5 +1,5 @@
 import { OrrIconComponent, OrrDotComponent, OrrSelectComponent, OrrSpinnerComponent } from "@orrery/ui";
-import { ChangeDetectionStrategy, Component, computed, inject, output, signal } from "@angular/core";
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, output, signal } from "@angular/core";
 import {
   KjButtonComponent,
   KjFieldComponent,
@@ -248,6 +248,11 @@ export class HarnessSessionPickerComponent {
 
   constructor() {
     void this.ensure();
+    // This node's list follows Cloud's events (a session started or ended anywhere), not only the open.
+    const off = this.cloud.onEvent((e) => {
+      if (e.kind === "session" || e.kind === "reset") void this.harness.refreshSessions();
+    });
+    inject(DestroyRef).onDestroy(off);
   }
 
   /** The local node; no harness at all is said once, to whoever offers the install. */

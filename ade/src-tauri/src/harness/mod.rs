@@ -295,6 +295,74 @@ fn real_git_config() -> Option<PathBuf> {
     cfg.is_file().then_some(cfg)
 }
 
+/// Point a harness command at the ADE's node home: the dev ADE's isolated
+/// `ORRERY_HARNESS_HOME`, else the person's own (inherited).
+fn on_node_home(cmd: &mut std::process::Command) {
+    if let Some(home) = std::env::var_os("ORRERY_HARNESS_HOME").filter(|v| !v.is_empty()) {
+        cmd.env("HOME", &home).env("USERPROFILE", &home);
+        // The isolated home holds the harness's state, not the person: git still
+        // commits as them (their ~/.gitconfig), unless they named one already.
+        if let Some(cfg) = real_git_config() {
+            cmd.env("GIT_CONFIG_GLOBAL", cfg);
+        }
+    }
+}
+
+/// `orrery <args>` on the node home, to completion; its last lines when it fails.
+/// Only for commands that start nothing (never `node up`: see [`node_up`]).
+fn run_on_node_home(args: &[&str], envs: &[(&str, &str)]) -> Result<(), String> {
+    let bin = harness_bin()?;
+    let mut cmd = crate::core::proc::cmd(&bin);
+    on_node_home(&mut cmd);
+    for (k, v) in envs {
+        cmd.env(k, v);
+    }
+    let out = cmd
+        .args(args)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| format!("could not run {}: {e}", bin.display()))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let said = String::from_utf8_lossy(&out.stderr);
+    let tail: Vec<&str> = said.trim_end().lines().rev().take(6).collect();
+    Err(format!(
+        "`orrery {}` failed ({}): {}",
+        args.join(" "),
+        out.status,
+        tail.into_iter().rev().collect::<Vec<_>>().join(" / ")
+    ))
+}
+
+/// The node home's enrolment (`~/.orrery/node/cloud.json`): the cloud it joined, if any.
+pub(crate) fn node_joined_cloud() -> Option<String> {
+    let text = std::fs::read_to_string(node_dir()?.join("cloud.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    v["cloud_url"].as_str().filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+/// Join the node home to Orrery Cloud with a one-time token (platform decision 0023 §1):
+/// write the env file in the node's dir, run `orrery node join --env-file`, remove the file
+/// whatever happened. No autostart: the ADE starts its node itself.
+pub(crate) fn node_join(env: &str) -> Result<(), String> {
+    let dir = node_dir().ok_or("no home directory: the node keeps its enrolment under ~/.orrery/node")?;
+    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let file = dir.join("join.env");
+    std::fs::write(&file, env).map_err(|e| format!("{}: {e}", file.display()))?;
+    let path = file.display().to_string();
+    let out = run_on_node_home(&["node", "join", "--env-file", &path], &[("ORRERY_NO_AUTOSTART", "1")]);
+    let _ = std::fs::remove_file(&file);
+    out
+}
+
+/// Restart the node home's node so it dials the relay: `orrery node down` (which stops the
+/// pid its own record names, and only an `orrery`), then `node up`. Never a kill by name.
+pub(crate) fn node_restart() -> Result<(), String> {
+    run_on_node_home(&["node", "down"], &[])?;
+    node_up(None)
+}
+
 /// Extra arguments for `node up`, from `ORRERY_HARNESS_ARGS` (space separated):
 /// a fixture provider in a test, say.
 fn extra_args() -> Vec<String> {
@@ -322,14 +390,7 @@ fn node_up(workspace: Option<&str>) -> Result<(), String> {
         // home, never in whatever folder the ADE itself was started from.
         cmd.current_dir(home);
     }
-    if let Some(home) = std::env::var_os("ORRERY_HARNESS_HOME").filter(|v| !v.is_empty()) {
-        cmd.env("HOME", &home).env("USERPROFILE", &home);
-        // The isolated home holds the harness's state, not the person: git still
-        // commits as them (their ~/.gitconfig), unless they named one already.
-        if let Some(cfg) = real_git_config() {
-            cmd.env("GIT_CONFIG_GLOBAL", cfg);
-        }
-    }
+    on_node_home(&mut cmd);
     cmd.args(extra_args())
         .args(["node", "up"])
         .stdin(std::process::Stdio::null())

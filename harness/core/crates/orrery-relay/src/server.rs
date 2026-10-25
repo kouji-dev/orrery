@@ -32,8 +32,10 @@
 //!
 //! - **A node** presents its node token (the control plane says which machine
 //!   and account it is, and the machine's paired public key) and then signs
-//!   a fresh challenge with that key. A second socket for the same machine
-//!   replaces the first.
+//!   a fresh challenge with that key. A second socket for a machine whose
+//!   socket here is live (heard from within two pings, not being closed) is
+//!   refused before the upgrade: `409` `key_in_use` (platform decision 0025
+//!   §3, a copied home or a cloned VM). One whose socket went quiet replaces it.
 //! - **A client** presents a client token (`Authorization: Bearer`,
 //!   `?token=`, or the `Hello`'s `token`, for a browser). The control plane
 //!   says whose it is; the relay lets it reach only machines of that account.
@@ -574,9 +576,21 @@ struct NodeConn {
     stop: tokio::sync::Notify,
     /// The close frame the writer sends when stopped.
     closing: Mutex<Option<CloseFrame<'static>>>,
+    /// Unix ms of the last frame the node sent (a pong counts).
+    heard: std::sync::atomic::AtomicI64,
 }
 
+/// What a second node socket for a live machine is told (platform plan 14, "Wire").
+pub const KEY_IN_USE: &str = "this key is in use on another computer; run `orrery node join --force` here to make it a new machine";
+
 impl NodeConn {
+    /// Still answering, and not being closed: a second socket is refused.
+    fn live(&self, ping: Duration) -> bool {
+        let quiet = unix_ms() - self.heard.load(Ordering::SeqCst);
+        self.kick.frame().is_none()
+            && quiet <= i64::try_from(ping.as_millis() * 2).unwrap_or(i64::MAX) + 1000
+    }
+
     /// False when the node is gone or [`NODE_BACKLOG`] messages already wait for it.
     fn send(&self, message: &ToNode) -> bool {
         serde_json::to_string(message)
@@ -1030,7 +1044,13 @@ impl Relay {
             match relay
                 .0
                 .cloud
-                .presence(&relay.0.cfg.relay_token, &machine_id, online, at, relay.me())
+                .presence(
+                    &relay.0.cfg.relay_token,
+                    &machine_id,
+                    online,
+                    at,
+                    relay.me(),
+                )
                 .await
             {
                 Ok(Some(old)) if online => relay.release(&old, &machine_id).await,
@@ -1071,7 +1091,10 @@ impl Relay {
         let Some(given) = headers.get(PEER_HEADER).and_then(|v| v.to_str().ok()) else {
             return false;
         };
-        let Some(ts) = given.split_once('.').and_then(|(ts, _)| ts.parse::<i64>().ok()) else {
+        let Some(ts) = given
+            .split_once('.')
+            .and_then(|(ts, _)| ts.parse::<i64>().ok())
+        else {
             return false;
         };
         self.me().is_some()
@@ -1135,8 +1158,14 @@ impl Relay {
         let sent = self
             .0
             .http
-            .post(format!("{}/internal/disconnect", peer.trim_end_matches('/')))
-            .header(PEER_HEADER, self.peer_sign(unix_now(), &["disconnect", machine]))
+            .post(format!(
+                "{}/internal/disconnect",
+                peer.trim_end_matches('/')
+            ))
+            .header(
+                PEER_HEADER,
+                self.peer_sign(unix_now(), &["disconnect", machine]),
+            )
             .json(&serde_json::json!({ "machine_id": machine }))
             .send()
             .await;
@@ -1387,6 +1416,21 @@ async fn node_upgrade(
             "`/node` takes a node token, not a client's",
         );
     }
+    let held = relay
+        .0
+        .nodes
+        .lock()
+        .expect("nodes")
+        .get(&machine_id)
+        .cloned();
+    if held.is_some_and(|n| n.live(relay.0.cfg.ping)) {
+        tracing::warn!(%machine_id, "a second node socket for a live machine was refused");
+        return (
+            StatusCode::CONFLICT,
+            axum::Json(serde_json::json!({ "error": "key_in_use", "message": KEY_IN_USE })),
+        )
+            .into_response();
+    }
     let max = hard_cap(relay.limits());
     ws.max_message_size(max)
         .max_frame_size(max)
@@ -1506,6 +1550,7 @@ async fn node_socket(relay: Relay, socket: WebSocket, node: NodeIn) {
         kick: Arc::new(Kick::new()),
         stop: tokio::sync::Notify::new(),
         closing: Mutex::default(),
+        heard: std::sync::atomic::AtomicI64::new(unix_ms()),
     });
     let _registered = relay.register(Some(&token), &who, &machine_id, &conn.kick);
     drop(token);
@@ -1563,6 +1608,7 @@ async fn node_socket(relay: Relay, socket: WebSocket, node: NodeIn) {
             }
             Ok(None) => break,
         };
+        conn.heard.store(unix_ms(), Ordering::SeqCst);
         let text = match message {
             Message::Text(text) => text,
             Message::Close(_) => break,
@@ -1937,7 +1983,9 @@ impl Relay {
                 },
             );
         }
-        if !node.send(&ToNode::Open { ch, session }) || !node.send(&ToNode::Data { ch, body: hello }) {
+        if !node.send(&ToNode::Open { ch, session })
+            || !node.send(&ToNode::Data { ch, body: hello })
+        {
             node.clients.lock().expect("clients").remove(&ch);
             return Err(format!(
                 "machine `{machine}` went offline as you connected; try again"
@@ -2064,10 +2112,16 @@ async fn to_peer(
     let mut req = format!("{}{path}", crate::cloud::ws_url(url))
         .into_client_request()
         .map_err(|e| e.to_string())?;
-    let signed = relay.peer_sign(unix_now(), &["client", machine, session.unwrap_or(""), account]);
+    let signed = relay.peer_sign(
+        unix_now(),
+        &["client", machine, session.unwrap_or(""), account],
+    );
     let headers = req.headers_mut();
     headers.insert(PEER_HEADER, signed.parse().map_err(|_| "unsigned")?);
-    headers.insert(ACCOUNT_HEADER, account.parse().map_err(|_| "bad account id")?);
+    headers.insert(
+        ACCOUNT_HEADER,
+        account.parse().map_err(|_| "bad account id")?,
+    );
     let max = hard_cap(relay.limits());
     let cfg = WebSocketConfig {
         max_message_size: Some(max),
@@ -2080,7 +2134,9 @@ async fn to_peer(
         .map_err(|_| "timed out".to_owned())?
         .map_err(|e| e.to_string())?;
     let (mut up, mut down) = socket.split();
-    up.send(Peer::Text(hello)).await.map_err(|e| e.to_string())?;
+    up.send(Peer::Text(hello))
+        .await
+        .map_err(|e| e.to_string())?;
     let (to_peer, mut outgoing) = mpsc::channel::<String>(NODE_BACKLOG);
     let (to_client, from_peer) = mpsc::channel::<Option<String>>(CLIENT_BACKLOG);
     tokio::spawn(async move {
@@ -2148,7 +2204,12 @@ fn internal_to(
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
         .to_owned();
-    let parts = ["client", &machine, session.as_deref().unwrap_or(""), &account];
+    let parts = [
+        "client",
+        &machine,
+        session.as_deref().unwrap_or(""),
+        &account,
+    ];
     if account.is_empty() || !relay.peer_signed(headers, &parts) {
         return refuse(
             StatusCode::UNAUTHORIZED,
@@ -2368,10 +2429,16 @@ mod tests {
         assert_eq!(hello["user"], "user-7");
         assert_eq!(hello["account"], "acct-1");
         assert_eq!(hello["client"], "web");
-        let unnamed = Verified { user_id: None, ..who };
+        let unnamed = Verified {
+            user_id: None,
+            ..who
+        };
         let mut hello = serde_json::json!({ "user": "forged" });
         stamp(&mut hello, &unnamed);
-        assert!(hello.get("user").is_none(), "a client never names its own user");
+        assert!(
+            hello.get("user").is_none(),
+            "a client never names its own user"
+        );
     }
 
     #[test]

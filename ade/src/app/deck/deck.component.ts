@@ -254,7 +254,8 @@ export class DeckComponent {
   protected moveTargets(c: DeckCard): { id: string; name: string; presence: string }[] {
     return this.cloud
       .machines()
-      .filter((m) => m.id !== c.machine && m.name !== c.machine)
+      // every online machine of the account (decision 0023 §4), own computers too
+      .filter((m) => m.id !== c.machine && m.name !== c.machine && m.presence !== "offline")
       .map((m) => ({ id: m.id, name: m.name, presence: m.presence }));
   }
 

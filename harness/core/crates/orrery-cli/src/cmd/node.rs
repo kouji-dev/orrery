@@ -173,12 +173,19 @@ pub fn dispatch(cli: &Cli, command: &NodeCommand) -> ! {
             cloud,
             name,
             env_file,
+            force,
+            no_autostart,
         } => crate::cmd::cloud::join(
             cli,
-            relay.as_deref(),
-            cloud.as_deref(),
-            name.as_deref(),
-            env_file.as_deref(),
+            &crate::cmd::cloud::JoinArgs {
+                relay: relay.as_deref(),
+                cloud: cloud.as_deref(),
+                name: name.as_deref(),
+                env_file: env_file.as_deref(),
+                force: *force,
+                autostart: !*no_autostart
+                    && std::env::var_os("ORRERY_NO_AUTOSTART").is_none_or(|v| v.is_empty() || v == "0"),
+            },
         ),
     }
 }
@@ -2385,7 +2392,7 @@ fn service_file() -> Option<PathBuf> {
 
 /// Run a system tool; a missing one is said, not fatal: the node already
 /// runs, it just will not start at login.
-fn system(tool: &str, args: &[String]) -> Result<(), String> {
+pub(crate) fn system(tool: &str, args: &[String]) -> Result<(), String> {
     match orrery_ext_api::proc::command(tool)
         .args(args)
         .stdout(std::process::Stdio::null())

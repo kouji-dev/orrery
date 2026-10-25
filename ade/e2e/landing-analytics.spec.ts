@@ -79,21 +79,32 @@ const events = (page: Page) =>
       .map((a) => [a[1], a[2] ?? {}] as [string, Record<string, unknown>]),
   );
 
-test("installer CTA click lands file_download; release lookup reports ok", async ({ page }) => {
+test("release lookup reports ok and fills the footer version", async ({ page }) => {
   await open(page);
-  await expect(page.locator(".js-dl").first()).toHaveAttribute("href", EXE);
-
-  await page.route("**/releases/download/**", (r) =>
-    r.fulfill({ status: 200, contentType: "application/octet-stream", body: "x" }),
-  );
-  await page.locator(".js-dl").first().click();
-
+  await expect(page.locator(".js-ver").first()).toHaveText("v9.9.9");
   const evs = await events(page);
-  const names = evs.map(([n]) => n);
-  expect(names).toContain("release_lookup");
   expect(evs.find(([n]) => n === "release_lookup")?.[1]).toMatchObject({ status: "ok", version: "v9.9.9" });
-  const dl = evs.find(([n]) => n === "file_download");
-  expect(dl?.[1]).toMatchObject({ file_name: "Orrery_9.9.9_x64-setup.exe", platform: "win" });
+});
+
+test("a direct installer link lands file_download", async ({ page }) => {
+  await open(page);
+  // The home page installs by script now; a release asset link (as on ade.html's
+  // Download CTA after a release) is still tracked by file name.
+  const evs = await page.evaluate((exe) => {
+    const a = document.createElement("a");
+    a.href = exe;
+    a.textContent = "Windows";
+    document.body.appendChild(a);
+    a.addEventListener("click", (e) => e.preventDefault());
+    a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    return ((window as never as { dataLayer: IArguments[] }).dataLayer || [])
+      .filter((x) => x[0] === "event")
+      .map((x) => [x[1], x[2] ?? {}] as [string, Record<string, unknown>]);
+  }, EXE);
+  expect(evs.find(([n]) => n === "file_download")?.[1]).toMatchObject({
+    file_name: "Orrery_9.9.9_x64-setup.exe",
+    platform: "win",
+  });
 });
 
 test("outbound GitHub link is tracked as an outbound click", async ({ page }) => {
@@ -110,19 +121,23 @@ test("outbound GitHub link is tracked as an outbound click", async ({ page }) =>
   expect(out?.[1]).toMatchObject({ outbound: true, link_domain: "github.com" });
 });
 
-test("API failure reports release_lookup error and no file_download on the fallback CTA", async ({ page }) => {
-  await open(page, { apiStatus: 403 });
-  await expect(page.locator(".js-dl").first()).toHaveAttribute("href", /\/releases\/latest$/);
-
+test("changelog link is tracked as select_content", async ({ page }) => {
+  await open(page);
   const evs = await page.evaluate(() => {
-    const a = document.querySelector<HTMLAnchorElement>(".js-dl")!;
+    const a = document.querySelector<HTMLAnchorElement>('nav.nav-links a[href="/changelog.html"]')!;
+    a.addEventListener("click", (e) => e.preventDefault());
     a.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
     return ((window as never as { dataLayer: IArguments[] }).dataLayer || [])
       .filter((x) => x[0] === "event")
       .map((x) => [x[1], x[2] ?? {}] as [string, Record<string, unknown>]);
   });
-  const names = evs.map(([n]) => n);
+  expect(evs.find(([n]) => n === "select_content")?.[1]).toMatchObject({ content_id: "changelog" });
+});
+
+test("API failure reports release_lookup error and leaves the footer on latest", async ({ page }) => {
+  await open(page, { apiStatus: 403 });
+  await expect(page.locator(".js-ver").first()).toHaveText("latest");
+  const evs = await events(page);
   expect(evs.find(([n]) => n === "release_lookup")?.[1]).toMatchObject({ status: "error" });
-  expect(names).not.toContain("file_download");
-  expect(evs.find(([n]) => n === "click")?.[1]).toMatchObject({ outbound: true }); // fallback goes to github.com
+  expect(evs.map(([n]) => n)).not.toContain("file_download");
 });

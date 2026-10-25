@@ -495,6 +495,7 @@ async fn put_keys(
     account_id: String,
     machine: Option<String>,
     body: PutBody,
+    by: By,
 ) -> ApiResult<usize> {
     let (keys, delete) = match body {
         PutBody::Batch { keys, delete } => (keys, delete),
@@ -526,16 +527,29 @@ async fn put_keys(
                 None => USER_LAYER.to_string(),
             };
             for k in &delete {
-                tx.execute(
-                    "DELETE FROM config_keys WHERE account_id = ?1 AND layer = ?2 AND key = ?3",
-                    params![account_id, layer, k],
-                )?;
+                remove_one(&tx, &account_id, &layer, k, &by, now)?;
             }
             for b in &keys {
-                put_one(&tx, &vault, &account_id, &layer, b, now).map_err(|e| about(&b.key, e))?;
+                put_one(&tx, &vault, &account_id, &layer, b, &by, now)
+                    .map_err(|e| about(&b.key, e))?;
             }
             let written: Vec<&str> = keys.iter().map(|k| k.key.as_str()).collect();
-            first_provider_is_default(&tx, &vault, &account_id, &layer, &written, &delete, now)?;
+            first_provider_is_default(
+                &tx,
+                &vault,
+                &account_id,
+                &layer,
+                &written,
+                &delete,
+                &by,
+                now,
+            )?;
+            let names: Vec<&str> = written
+                .iter()
+                .copied()
+                .chain(delete.iter().map(String::as_str))
+                .collect();
+            crate::events::config(&tx, &account_id, &names, machine.as_deref(), now)?;
             // Dropping `tx` on any error above rolls every key back.
             tx.commit()?;
             Ok(keys.len() + delete.len())
@@ -552,6 +566,7 @@ pub const DEFAULT_PROVIDER: &str = "providers.default";
 /// layer, that machine's layer sets `providers.default`, it is set to that
 /// provider's name, in `layer`. A batch that writes or deletes
 /// `providers.default` itself is left as it is.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn first_provider_is_default(
     tx: &Connection,
     vault: &Vault,
@@ -559,6 +574,7 @@ pub(crate) fn first_provider_is_default(
     layer: &str,
     written: &[&str],
     deleted: &[String],
+    by: &By,
     now: i64,
 ) -> ApiResult<()> {
     if written.contains(&DEFAULT_PROVIDER) || deleted.iter().any(|d| d == DEFAULT_PROVIDER) {
@@ -586,7 +602,7 @@ pub(crate) fn first_provider_is_default(
         value: Value::String((*name).to_string()),
         secret: Some(false),
     };
-    put_one(tx, vault, account_id, layer, &key, now)
+    put_one(tx, vault, account_id, layer, &key, by, now)
 }
 
 pub(crate) fn put_one(
@@ -595,6 +611,7 @@ pub(crate) fn put_one(
     account_id: &str,
     layer: &str,
     b: &PutKey,
+    by: &By,
     now: i64,
 ) -> ApiResult<()> {
     validate_key(&b.key)?;
@@ -655,6 +672,12 @@ pub(crate) fn put_one(
     } else {
         (Some(serde_json::to_string(&b.value)?), None, None, None)
     };
+    let prev = load_key(tx, account_id, layer, &b.key)?;
+    let new_shown = if secret {
+        hint.clone()
+    } else {
+        shown_value(value.as_deref())
+    };
     tx.execute(
         "INSERT INTO config_keys (account_id, layer, key, value, secret, ciphertext, nonce, hint, updated_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
@@ -663,7 +686,299 @@ pub(crate) fn put_one(
            updated_at = excluded.updated_at",
         params![account_id, layer, b.key, value, secret, ct, nonce, hint, now],
     )?;
+    record(
+        tx,
+        account_id,
+        layer,
+        &b.key,
+        prev.as_ref(),
+        new_shown,
+        secret,
+        by,
+        now,
+    )?;
     Ok(())
+}
+
+// ---------------------------------------------------------------- history
+
+/// Who wrote a key (decision 0022 §5): `origin` is `cloud` (a person in the
+/// web app or a client), `hand`, `flow` or `join` (a machine's push), or
+/// `restore`; `machine` the machine that sent it; `client` the person's
+/// credential (`web` or `client`).
+#[derive(Clone, Debug)]
+pub struct By {
+    pub origin: String,
+    pub machine: Option<String>,
+    pub client: Option<String>,
+}
+
+impl By {
+    pub fn person(p: &crate::auth::Principal) -> Self {
+        Self {
+            origin: "cloud".into(),
+            machine: None,
+            client: Some(p.scope.as_str().into()),
+        }
+    }
+    pub fn machine(origin: &str, machine: &str) -> Self {
+        Self {
+            origin: origin.into(),
+            machine: Some(machine.into()),
+            client: None,
+        }
+    }
+}
+
+/// One key of one layer, as stored.
+pub(crate) fn load_key(
+    conn: &Connection,
+    account_id: &str,
+    layer: &str,
+    key: &str,
+) -> rusqlite::Result<Option<Row>> {
+    conn.query_row(
+        "SELECT key, value, secret, ciphertext, nonce, hint, updated_at FROM config_keys
+         WHERE account_id = ?1 AND layer = ?2 AND key = ?3",
+        params![account_id, layer, key],
+        |r| {
+            Ok(Row {
+                key: r.get(0)?,
+                value: r.get(1)?,
+                secret: r.get(2)?,
+                ciphertext: r.get(3)?,
+                nonce: r.get(4)?,
+                hint: r.get(5)?,
+                updated_at: r.get(6)?,
+            })
+        },
+    )
+    .optional()
+}
+
+/// A plain value as the history shows it: a string as itself, else its JSON.
+fn shown_value(v: Option<&str>) -> Option<String> {
+    let v = v?;
+    Some(match serde_json::from_str::<Value>(v) {
+        Ok(Value::String(s)) => s,
+        _ => v.to_string(),
+    })
+}
+
+fn shown_row(r: &Row) -> Option<String> {
+    if r.secret {
+        Some(r.hint.clone().unwrap_or_else(|| "••••".into()))
+    } else {
+        shown_value(r.value.as_deref())
+    }
+}
+
+/// The account's next config version: Cloud's order of writes (decision 0022 §2).
+pub(crate) fn next_version(conn: &Connection, account_id: &str) -> rusqlite::Result<i64> {
+    conn.execute(
+        "UPDATE accounts SET config_version = config_version + 1 WHERE id = ?1",
+        [account_id],
+    )?;
+    Ok(conn
+        .query_row(
+            "SELECT config_version FROM accounts WHERE id = ?1",
+            [account_id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .unwrap_or(0))
+}
+
+/// One history row for a write of `key` in `layer` (the previous value kept,
+/// sealed as it was, for Restore).
+#[allow(clippy::too_many_arguments)]
+fn record(
+    tx: &Connection,
+    account_id: &str,
+    layer: &str,
+    key: &str,
+    prev: Option<&Row>,
+    new_shown: Option<String>,
+    secret: bool,
+    by: &By,
+    now: i64,
+) -> rusqlite::Result<i64> {
+    let version = next_version(tx, account_id)?;
+    let (kind, machine) = if layer == USER_LAYER {
+        ("account", None)
+    } else {
+        ("machine", Some(layer))
+    };
+    tx.execute(
+        "INSERT INTO config_history (id, account_id, version, layer, machine_id, key, prev_shown, new_shown, secret,
+           origin, by_machine_id, by_client, at, prev_value, prev_secret)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+        params![
+            new_id(), account_id, version, kind, machine, key, prev.and_then(shown_row), new_shown,
+            secret || prev.is_some_and(|p| p.secret), by.origin, by.machine, by.client, now,
+            prev.and_then(|p| p.value.clone()), prev.is_some_and(|p| p.secret)
+        ],
+    )?;
+    if let Some(p) = prev.filter(|p| p.secret) {
+        tx.execute(
+            "UPDATE config_history SET prev_ciphertext = ?1, prev_nonce = ?2, prev_hint = ?3
+             WHERE account_id = ?4 AND version = ?5",
+            params![p.ciphertext, p.nonce, p.hint, account_id, version],
+        )?;
+    }
+    Ok(version)
+}
+
+/// Delete one key of a layer, kept in the history. Returns whether it was there.
+pub(crate) fn remove_one(
+    tx: &Connection,
+    account_id: &str,
+    layer: &str,
+    key: &str,
+    by: &By,
+    now: i64,
+) -> rusqlite::Result<bool> {
+    let Some(prev) = load_key(tx, account_id, layer, key)? else {
+        return Ok(false);
+    };
+    tx.execute(
+        "DELETE FROM config_keys WHERE account_id = ?1 AND layer = ?2 AND key = ?3",
+        params![account_id, layer, key],
+    )?;
+    record(
+        tx,
+        account_id,
+        layer,
+        key,
+        Some(&prev),
+        None,
+        prev.secret,
+        by,
+        now,
+    )?;
+    Ok(true)
+}
+
+#[derive(Deserialize)]
+pub struct HistoryQuery {
+    key: Option<String>,
+    machine: Option<String>,
+}
+
+const HISTORY_COLS: &str =
+    "h.id, h.version, h.layer, h.machine_id, h.key, h.prev_shown, h.new_shown, h.secret,
+    h.origin, h.by_machine_id, h.by_client, h.at, m.name, bm.name";
+
+fn history_json(r: &crate::sql::Row<'_>) -> rusqlite::Result<Value> {
+    Ok(json!({
+        "id": r.get::<_, String>(0)?,
+        "version": r.get::<_, i64>(1)?,
+        "layer": r.get::<_, String>(2)?,
+        "machine_id": r.get::<_, Option<String>>(3)?,
+        "machine_name": r.get::<_, Option<String>>(12)?,
+        "key": r.get::<_, String>(4)?,
+        "prev": r.get::<_, Option<String>>(5)?,
+        "new": r.get::<_, Option<String>>(6)?,
+        "secret": r.get::<_, bool>(7)?,
+        "origin": r.get::<_, String>(8)?,
+        "by_machine_id": r.get::<_, Option<String>>(9)?,
+        "by_machine_name": r.get::<_, Option<String>>(13)?,
+        "by_client": r.get::<_, Option<String>>(10)?,
+        "at": r.get::<_, i64>(11)?,
+    }))
+}
+
+/// `GET /config/history?key=&machine=` → `{entries}`, newest first (200 at
+/// most): who wrote each key, from where, when, and the previous value (a
+/// secret masked). `machine` keeps that machine's layer and the account's.
+pub async fn history(
+    State(state): State<AppState>,
+    User(p): User,
+    axum::extract::Query(q): axum::extract::Query<HistoryQuery>,
+) -> ApiResult<Json<Value>> {
+    state
+        .db
+        .call(move |c| {
+            let mut st = c.prepare(&format!(
+                "SELECT {HISTORY_COLS} FROM config_history h
+                 LEFT JOIN machines m ON m.id = h.machine_id
+                 LEFT JOIN machines bm ON bm.id = h.by_machine_id
+                 WHERE h.account_id = ?1 AND (?2 IS NULL OR h.key = ?2)
+                   AND (?3 IS NULL OR h.machine_id IS NULL OR h.machine_id = ?3)
+                 ORDER BY h.version DESC LIMIT 200"
+            ))?;
+            let entries = st
+                .query_map(params![p.account_id, q.key, q.machine], history_json)?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            Ok(Json(json!({ "entries": entries })))
+        })
+        .await
+}
+
+/// `POST /config/history/:id/restore`: the key goes back to the value it had
+/// before that write (removed, when the write added it), as a new write
+/// (origin `restore`). Every machine it reaches is told.
+pub async fn restore(
+    State(state): State<AppState>,
+    User(p): User,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let now = state.now();
+    let by = By {
+        origin: "restore".into(),
+        ..By::person(&p)
+    };
+    let acct = p.account_id.clone();
+    let (machine, out) = state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            type Entry = (String, Option<String>, String, Option<String>, bool, Option<Vec<u8>>, Option<Vec<u8>>, Option<String>);
+            let e: Option<Entry> = tx
+                .query_row(
+                    "SELECT layer, machine_id, key, prev_value, prev_secret, prev_ciphertext, prev_nonce, prev_hint
+                     FROM config_history WHERE id = ?1 AND account_id = ?2",
+                    params![id, acct],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?)),
+                )
+                .optional()?;
+            let Some((kind, machine, key, value, secret, ct, nonce, hint)) = e else {
+                return Err(ApiError::not_found("history entry"));
+            };
+            let layer = match (&kind[..], &machine) {
+                ("machine", Some(m)) => {
+                    ensure_machine(&tx, &acct, m)?;
+                    m.clone()
+                }
+                _ => USER_LAYER.to_string(),
+            };
+            let had = value.is_some() || ct.is_some();
+            if had {
+                let prev = load_key(&tx, &acct, &layer, &key)?;
+                // A secret's ciphertext is bound to (account, layer, key): the
+                // same here, so it goes back as it was.
+                tx.execute(
+                    "INSERT INTO config_keys (account_id, layer, key, value, secret, ciphertext, nonce, hint, updated_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+                     ON CONFLICT (account_id, layer, key) DO UPDATE SET value = excluded.value, secret = excluded.secret,
+                       ciphertext = excluded.ciphertext, nonce = excluded.nonce, hint = excluded.hint,
+                       updated_at = excluded.updated_at",
+                    params![acct, layer, key, value, secret, ct, nonce, hint, now],
+                )?;
+                let shown = if secret { hint.clone() } else { shown_value(value.as_deref()) };
+                record(&tx, &acct, &layer, &key, prev.as_ref(), shown, secret, &by, now)?;
+            } else {
+                remove_one(&tx, &acct, &layer, &key, &by, now)?;
+            }
+            let m = (layer != USER_LAYER).then(|| layer.clone());
+            crate::events::config(&tx, &acct, &[key.as_str()], m.as_deref(), now)?;
+            let version: i64 = tx.query_row("SELECT config_version FROM accounts WHERE id = ?1", [&acct], |r| r.get(0))?;
+            tx.commit()?;
+            Ok((m, json!({ "restored": key, "removed": !had, "version": version })))
+        })
+        .await?;
+    hint_config(&state, p.account_id, machine).await;
+    Ok(Json(out))
 }
 
 fn machine_layer_refuses(layer: &str, key: &str) -> bool {
@@ -706,7 +1021,8 @@ pub async fn user_put(
     Json(b): Json<PutBody>,
 ) -> ApiResult<Json<Value>> {
     let acct = p.account_id.clone();
-    put_keys(state.clone(), p.account_id, None, b).await?;
+    let by = By::person(&p);
+    put_keys(state.clone(), p.account_id, None, b, by).await?;
     hint_config(&state, acct.clone(), None).await;
     get_layer(state, acct, None).await
 }
@@ -718,7 +1034,8 @@ pub async fn machine_put(
     Json(b): Json<PutBody>,
 ) -> ApiResult<Json<Value>> {
     let acct = p.account_id.clone();
-    put_keys(state.clone(), p.account_id, Some(id.clone()), b).await?;
+    let by = By::person(&p);
+    put_keys(state.clone(), p.account_id, Some(id.clone()), b, by).await?;
     hint_config(&state, acct.clone(), Some(id.clone())).await;
     get_layer(state, acct, Some(id)).await
 }
@@ -728,18 +1045,24 @@ async fn delete_key(
     account_id: String,
     layer: String,
     key: String,
+    by: By,
 ) -> ApiResult<StatusCode> {
     let (acct, lay) = (account_id.clone(), layer.clone());
-    let n = state
+    let now = state.now();
+    let found = state
         .db
         .call(move |c| {
-            Ok(c.execute(
-                "DELETE FROM config_keys WHERE account_id = ?1 AND layer = ?2 AND key = ?3",
-                params![acct, lay, key],
-            )?)
+            let tx = c.transaction()?;
+            let found = remove_one(&tx, &acct, &lay, &key, &by, now)?;
+            if found {
+                let m = (lay != USER_LAYER).then_some(lay.as_str());
+                crate::events::config(&tx, &acct, &[key.as_str()], m, now)?;
+            }
+            tx.commit()?;
+            Ok(found)
         })
         .await?;
-    if n == 0 {
+    if !found {
         return Err(ApiError::not_found("config key"));
     }
     hint_config(&state, account_id, (layer != USER_LAYER).then_some(layer)).await;
@@ -751,7 +1074,8 @@ pub async fn user_delete(
     User(p): User,
     Path(key): Path<String>,
 ) -> ApiResult<StatusCode> {
-    delete_key(state, p.account_id, USER_LAYER.into(), key).await
+    let by = By::person(&p);
+    delete_key(state, p.account_id, USER_LAYER.into(), key, by).await
 }
 
 pub async fn machine_delete(
@@ -759,7 +1083,14 @@ pub async fn machine_delete(
     User(p): User,
     Path((id, key)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
-    delete_key(state, p.account_id, id, key).await
+    let by = By::person(&p);
+    // A machine of another account is not found, not deleted.
+    let (acct, mid) = (p.account_id.clone(), id.clone());
+    state
+        .db
+        .call(move |c| ensure_machine(c, &acct, &mid))
+        .await?;
+    delete_key(state, p.account_id, id, key, by).await
 }
 
 pub async fn deliveries(State(state): State<AppState>, User(p): User) -> ApiResult<Json<Value>> {
@@ -844,22 +1175,35 @@ pub async fn node_config(
                 params![new_id(), node.account_id, node.machine_id, now, rows.len() as i64, serde_json::to_string(&secret_keys)?],
             )?;
             let secrets: Vec<String> = secret_keys.iter().map(|k| (*k).to_string()).collect();
+            let version: i64 = tx
+                .query_row("SELECT config_version FROM accounts WHERE id = ?1", [&node.account_id], |r| r.get(0))
+                .optional()?
+                .unwrap_or(0);
             tx.commit()?;
-            Ok((toml, answers, secrets))
+            Ok((toml, answers, secrets, version))
         })
         .await?;
-    let (toml, answers, secrets) = body;
+    let (toml, answers, secrets, version) = body;
+    // Cloud's order of writes (decision 0022 §2): the node keeps the last it applied.
+    let version_header = (
+        header::HeaderName::from_static("x-config-version"),
+        version.to_string(),
+    );
     if wants_json {
         return Ok((
-            [(header::CACHE_CONTROL, "no-store")],
-            Json(json!({ "config": toml, "answers": answers, "secrets": secrets })),
+            [(header::CACHE_CONTROL, "no-store".to_string()), version_header],
+            Json(json!({ "config": toml, "answers": answers, "secrets": secrets, "version": version })),
         )
             .into_response());
     }
     Ok((
         [
-            (header::CONTENT_TYPE, "application/toml; charset=utf-8"),
-            (header::CACHE_CONTROL, "no-store"),
+            (
+                header::CONTENT_TYPE,
+                "application/toml; charset=utf-8".to_string(),
+            ),
+            (header::CACHE_CONTROL, "no-store".to_string()),
+            version_header,
         ],
         toml,
     )

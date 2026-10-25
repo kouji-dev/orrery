@@ -264,36 +264,9 @@ cw-shell.app {
 .override-note code { font-family: var(--font-mono); white-space: nowrap; }
 .agent-defaults .override-note { margin: var(--sp-4) 0 var(--sp-6); }
 .prov .override-note { margin-top: var(--sp-3); }
-/* A joined machine's local changes (platform decision 0012): the join import / conflict rows, hand edits. */
-.local-changes { display: flex; flex-direction: column; gap: var(--sp-4); container-type: inline-size; }
-.lc-join { display: flex; flex-direction: column; gap: var(--sp-4); }
-.lc-head { display: flex; flex-direction: column; gap: var(--sp-2); }
-.lc-table { display: flex; flex-direction: column; border: 1px solid var(--hair); border-radius: var(--r-md, 6px); overflow: hidden; }
-.lc-row { display: grid; grid-template-columns: 28px minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto; gap: var(--sp-4); align-items: center; padding: var(--sp-3) var(--sp-4); border-top: 1px solid var(--hair); font-size: var(--fs-meta); }
-.lc-row:first-child { border-top: 0; }
-.lc-cols { color: var(--ink-4); font-size: var(--fs-micro); background: var(--panel-2); }
-.lc-row.off .lc-key, .lc-row.off .lc-val { color: var(--ink-4); text-decoration: line-through; }
-.lc-key, .lc-val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lc-val { color: var(--ink-3); }
-.lc-val.picked { color: var(--ink); font-weight: var(--fw-medium); }
-.lc-tick { display: inline-flex; }
-.lc-side { display: none; color: var(--ink-4); font-family: var(--font-sans, inherit); font-weight: var(--fw-normal); }
-.lc-hand { margin: 0; padding: var(--sp-3) var(--sp-4); align-items: flex-start; flex-wrap: wrap; font-size: var(--fs-meta); line-height: 20px; }
-.lc-hand code { font-family: var(--font-mono); white-space: nowrap; }
-.lc-vs, .lc-why { display: block; color: var(--ink-3); }
-.lc-hand .o-banner__body { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
-.lc-acts { flex: none; margin-left: auto; }
-.lc-banner { margin: 0 0 var(--sp-5); padding: var(--sp-3) var(--sp-4); align-items: center; font-size: var(--fs-meta); line-height: 20px; }
-.lc-banner code { font-family: var(--font-mono); }
 .def-unset { margin: var(--sp-3) 0 var(--sp-6); }
 .pair-changes { margin-top: var(--sp-5); }
 .ns-noprov { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4); }
-@container (max-width: 560px) {
-  .lc-row { grid-template-columns: 28px minmax(0, 1fr) auto; }
-  .lc-row .lc-val, .lc-row > :last-child { grid-column: 2 / -1; }
-  .lc-cols { display: none; }
-  .lc-side { display: inline; }
-}
 .install-why { padding: var(--sp-3) var(--sp-7); border-bottom: 1px solid var(--hair); color: var(--ink-3); font-size: var(--fs-meta); }
 .install-panel { display: flex; flex-direction: column; gap: var(--sp-4); padding: var(--sp-6) var(--sp-7); border-bottom: 1px solid var(--hair); background: var(--panel-2); }
 .install-panel .field-label { margin-bottom: 0; }
@@ -516,3 +489,16 @@ cw-shell.app.phone { grid-template-rows: auto minmax(0, 1fr) auto; font-size: va
 .add-step-head { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
 .cmd-well .cmd-text { min-width: 0; overflow-wrap: anywhere; }
 .pair-help { margin: 0; }
+
+/* Hosts (plan 14) and config history (decision 0022) */
+.host-group { display: flex; flex-direction: column; gap: var(--sp-4); margin-bottom: var(--sp-7); }
+.host-head { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
+.host-add { align-items: center; }
+.d-cap { display: flex; flex-direction: column; gap: var(--sp-3); }
+.d-cap .o-input { width: 7rem; }
+.config-history { display: flex; flex-direction: column; gap: var(--sp-3); }
+.hist-head { display: flex; flex-direction: column; gap: var(--sp-2); }
+.hist-row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.2fr) minmax(0, 1fr) auto; gap: var(--sp-4); align-items: center; padding: var(--sp-3) 0; border-top: 1px solid var(--hair); font-size: var(--fs-meta); }
+@media (max-width: 640px) { .hist-row { grid-template-columns: minmax(0, 1fr) auto; } .hist-val, .hist-who { grid-column: 1 / -1; } }
+.continue-bar { display: flex; align-items: center; gap: var(--sp-4); flex-wrap: wrap; }
+.pair-takeover { display: flex; align-items: flex-start; gap: var(--sp-3); }

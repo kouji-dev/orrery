@@ -62,7 +62,8 @@ import { HarnessSessionPickerComponent, type PickedSession } from "./session-pic
       @if (offline(); as off) {
         <!-- Its machine is offline: the session as Orrery Cloud keeps it, read-only (platform decision 0013 §7). -->
         <orrery-kept-session class="hc-chat" variant="agent" [entries]="keptEntries()" [machine]="off.name" [offlineSince]="off.since" [unsynced]="off.unsynced"
-          [loading]="keptLoading()" [error]="keptError()" [status]="keptStatus()" [you]="cloud.you()" (handoff)="moveToCloud()" />
+          [loading]="keptLoading()" [error]="keptError()" [status]="keptStatus()" [you]="cloud.you()" [targets]="moveTargets()" [canContinue]="true" [note]="keptNote()"
+          (handoff)="moveTo($event.to)" (continued)="continueHere()" />
       } @else if (openError(); as e) {
         <div class="hc-fail" role="alert">
           <p>{{ e }}</p>
@@ -222,22 +223,57 @@ export class HarnessChatPanelComponent {
 
   /** A move of the offline session in progress, step by step. */
   protected readonly keptStatus = signal<string | null>(null);
+  /** Its machine is offline: the kept view instead of the stream (flips only, not every read). */
+  private readonly away = computed(() => !!this.offline());
+  /** What to do to bring its machine back ("Start Orrery on …"), from `continue`. */
+  protected readonly keptNote = signal<string | null>(null);
+
+  /** Move to…: every online machine of the account but the session's own (platform decision 0023 §4). */
+  protected readonly moveTargets = computed(() => {
+    const from = this.target()?.address.split("/")[0];
+    return this.cloud
+      .machines()
+      .filter((m) => m.id !== from && m.presence !== "offline")
+      .map((m) => ({ id: m.id, name: m.name }));
+  }, { equal: sameJson });
 
   /**
-   * "Move to cloud" on an offline machine's session (platform decision 0014 §6): its node can't be
-   * asked, so Cloud is, for the account's cloud machine; each step shows, then the panel follows
-   * the session there.
+   * Start & continue (`POST /sessions/:id/continue`, platform decision 0023 §4): an online machine
+   * attaches, an instance that is off powers on (the chat attaches when it is online), and an own
+   * computer that is off says the command to run there.
    */
-  protected async moveToCloud(): Promise<void> {
+  protected async continueHere(): Promise<void> {
+    const off = this.offline();
+    if (!off) return;
+    this.keptError.set(null);
+    this.keptNote.set(null);
+    try {
+      const c = await this.cloud.continueSession(off.id);
+      if (c.action === "powering_on") this.keptStatus.set(`Starting ${this.cloud.machineName(c.machine_id)}… the session opens when it is online`);
+      else if (c.action === "start_node") this.keptNote.set(`Start Orrery on ${this.cloud.machineName(c.machine_id)}: run ${c.command ?? "orrery node up"} there, and the session opens here.`);
+      // `attach`: the machine is online; the next read of Cloud ends the kept view and attaches.
+      await this.cloud.refresh();
+    } catch (e) {
+      this.keptError.set(`Not continued: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /**
+   * "Move to…" (or the older "Move to cloud") on an offline machine's session (platform decision
+   * 0014 §6): its node can't be asked, so Cloud is; each step shows, then the panel follows the
+   * session there.
+   */
+  protected async moveTo(where: string): Promise<void> {
     const off = this.offline();
     const from = this.target()?.address.split("/")[0];
     if (!off || !from) return;
-    const to = this.cloud.machines().find((m) => m.id !== from && m.kind === "instance" && m.presence !== "offline");
-    if (!to) {
-      this.keptError.set("No cloud machine is online to move it to: add one in Orrery Cloud (Add machine → In the cloud), then move it.");
+    const to = where === "cloud" ? this.cloud.machines().find((m) => m.id !== from && m.kind === "instance" && m.presence !== "offline") : this.cloud.machineById().get(where);
+    if (!to || to.presence === "offline") {
+      this.keptError.set("No other machine is online to move it to: start Orrery on one, or add one in Orrery Cloud (Add machine), then move it.");
       return;
     }
     this.keptError.set(null);
+    this.keptStatus.set(`Moving to ${to.name}…`);
     try {
       let job = await this.cloud.handoff(off.id, to.id);
       while (job.state !== "done") {
@@ -293,9 +329,20 @@ export class HarnessChatPanelComponent {
         clearInterval(timer);
       });
     });
+    // The session's own stream while its machine is up; the kept view while it is off. When it
+    // comes back (or a powered-on instance is online) the chat attaches again (decision 0018 §3).
     effect(() => {
       const t = this.target();
-      untracked(() => void this.connect(t));
+      const away = this.away();
+      untracked(() => {
+        if (away) {
+          void this.connect(null);
+        } else {
+          this.keptStatus.set(null);
+          this.keptNote.set(null);
+          void this.connect(t);
+        }
+      });
     });
     // In Agent mode the deck's changes column reads this session's chat (its
     // live changes, its worktree diff when the session is on this machine).
@@ -399,7 +446,7 @@ export class HarnessChatPanelComponent {
         throw new Error(this.harness.nodeError() ?? "the local node did not start");
       }
       if (generation !== this.generation) return;
-      const opened = await this.harness.open(t);
+      const opened = await this.harness.open(t, undefined, { onReplay: () => void this.connect(this.target()) });
       if (generation !== this.generation) {
         void opened.close();
         return;

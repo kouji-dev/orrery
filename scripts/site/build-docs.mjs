@@ -30,7 +30,7 @@ export const SECTIONS = [
 
 const EDIT_BASE = 'https://github.com/kouji-dev/orrery/edit/main/docs-site';
 const ORIGIN = 'https://orrery.kouji.dev';
-const KEEP = new Set(['docs.css']); // committed beside the generated pages
+const KEEP = new Set(['docs.css', 'docs.js']); // committed beside the generated pages
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const plain = (html) => html.replace(/<\/?(?:p|li|td|th|h\d|pre|div|tr|br|ul|ol|table|blockquote|section|article)\b[^>]*>/g, ' ').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
@@ -106,9 +106,15 @@ function render(page, byRel) {
         }
         return `<a href="${esc(out)}"${t ? ` title="${esc(t)}"` : ''}>${inner}</a>`;
       },
+      table(token) {
+        const cell = (c, tag) => `<${tag}${c.align ? ` style="text-align:${c.align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`;
+        const head = token.header.map((c) => cell(c, 'th')).join('');
+        const body = token.rows.map((r) => `<tr>${r.map((c) => cell(c, 'td')).join('')}</tr>`).join('');
+        return `<div class="tbl"><table class="o-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>\n`;
+      },
       code({ text, lang }) {
         const cls = lang ? ` class="language-${esc(lang.split(/\s/)[0])}"` : '';
-        return `<div class="o-code docs-code"><pre><code${cls}>${esc(text)}</code></pre></div>\n`;
+        return `<div class="o-code"><pre><code${cls}>${esc(text)}</code></pre></div>\n`;
       },
     },
   });
@@ -117,15 +123,52 @@ function render(page, byRel) {
   return { html, title: page.meta.title, h1, headings, links, ids, description: first ? plain(first[1]).slice(0, 200) : page.meta.title };
 }
 
+const ICONS = {
+  edit: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  'arrow-left': '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  'arrow-right': '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+  'panel-left': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+  'chevron-down': '<path d="m6 9 6 6 6-6"/>',
+};
+const icon = (name, px = 14) => `<span class="o-icon" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg></span>`;
+
+/** The site bar, as in the Landing-02 mockup; the phone gets the burger and its menu (02b). */
+const SITE_LINKS = [['Harness', '/#harness'], ['ADE', '/ade.html'], ['Docs', '/docs/'], ['Extensions', '/extensions/'], ['Changelog', '/changelog.html'], ['Cloud ↗', 'https://cloud.orrery.kouji.dev/']];
+const siteBar = `<header class="nav"><div class="nav-in">
+  <a class="nav-brand" href="/"><img src="/img/mark.svg" width="24" height="24" alt=""><span class="wm"><span class="o">O</span>rrery</span></a>
+  <nav class="nav-links">
+    ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : t === 'Cloud ↗' ? ' class="ext"' : ''}>${t}</a>`).join('\n    ')}
+  </nav>
+  <div class="nav-r">
+    <a class="gh" href="https://github.com/kouji-dev/orrery">GitHub</a>
+    <a class="lp-btn lp-btn--fill lp-btn--sm" href="/#install">Install</a>
+    <button class="burger" type="button" id="docs-burger" aria-label="Menu" aria-expanded="false" aria-controls="docs-menu">${icon('menu')}</button>
+  </div>
+</div>
+<nav class="nav-menu" id="docs-menu" aria-label="Site" hidden>
+  ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : ''}>${t}</a>`).join('')}<a href="https://github.com/kouji-dev/orrery">GitHub</a>
+</nav></header>`;
+
+const siteFoot = `<footer class="foot"><div class="foot-in">
+  <span class="l"><img src="/img/mark.svg" width="18" height="18" alt="">Orrery</span>
+  <nav><a href="/docs/">Docs</a><a href="/extensions/">Extensions</a><a href="/changelog.html">Changelog</a><a href="/cloud/">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
+  <span class="r">© 2026 Orrery</span>
+</div></footer>`;
+
 function sidebar(pages, current) {
-  return SECTIONS.map((s) => {
+  const search = `<div class="sbox">${icon('search')}<input class="o-input" type="search" id="docs-q" placeholder="Search docs" aria-label="Search docs" autocomplete="off"><span class="hint">⌘ K</span></div>`;
+  const ver = '<div class="ver"><span>orrery <b class="js-ver">latest</b> · latest</span></div>';
+  const secs = SECTIONS.map((s) => {
     const items = pages.filter((p) => p.section === s).map((p) =>
-      `<li><a href="${p.url}"${p === current ? ' aria-current="page"' : ''}>${esc(p.title)}</a></li>`).join('');
-    return items ? `<section><h2>${esc(s.title)}</h2><ul>${items}</ul></section>` : '';
+      `<a href="${p.url}"${p === current ? ' class="on" aria-current="page"' : ''}>${esc(p.title)}</a>`).join('');
+    return items ? `<div class="dsec"><h4>${esc(s.title)}</h4>${items}</div>` : '';
   }).join('\n');
+  return `${search}${ver}${secs}<p class="nomatch" id="docs-none" hidden></p>`;
 }
 
-function shell({ title, description, canonical, sidebarHtml, main, toc = '' }) {
+function shell({ title, description, canonical, sidebarHtml, main, toc = '', mobileTitle = 'Docs' }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -138,22 +181,32 @@ function shell({ title, description, canonical, sidebarHtml, main, toc = '' }) {
 <meta property="og:description" content="${esc(description)}">
 <meta property="og:url" content="${ORIGIN}${canonical}">
 <meta property="og:image" content="${ORIGIN}/og.png">
+<link rel="icon" type="image/svg+xml" href="/img/mark.svg">
 <link rel="stylesheet" href="/css/tokens.css">
 <link rel="stylesheet" href="/css/base.css">
 <link rel="stylesheet" href="/css/components.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/docs/docs.css">
 </head>
-<body class="docs">
-<header class="docs-top"><a class="docs-brand" href="/">Orrery</a> <a href="/docs/">Docs</a> <a href="/extensions/">Extensions</a> <a href="/changelog.html">Changelog</a></header>
-<div class="docs-layout">
-<nav class="docs-sidebar" aria-label="Documentation">
+<body>
+<div class="lp site app" data-theme="graphite" data-preset="nebula">
+<div class="lp-glow"></div>
+${siteBar}
+<div class="dbar"><button class="o-btn o-btn--outline o-btn--sm" type="button" id="docs-open">${icon('panel-left')}Docs</button><span class="t">${esc(mobileTitle)}</span></div>
+<div class="scrim" id="docs-scrim"></div>
+<div class="docs">
+<aside class="dside" aria-label="Documentation">
 ${sidebarHtml}
-</nav>
-<main class="docs-content">
+</aside>
+<main class="dmain">
 ${main}
+${siteFoot}
 </main>
 ${toc}
 </div>
+</div>
+<script src="/version.js" defer></script>
+<script src="/docs/docs.js" defer></script>
 </body>
 </html>
 `;
@@ -185,24 +238,25 @@ export function build({ src = path.join(repo, 'docs-site'), out = path.join(repo
   pages.forEach((p, i) => {
     const prev = pages[i - 1];
     const next = pages[i + 1];
-    const toc = p.headings.length
-      ? `<aside class="docs-toc" aria-label="On this page"><h2>On this page</h2><ul>${p.headings.map((h) =>
-          `<li class="docs-toc-${h.depth}"><a href="#${h.id}">${esc(h.text)}</a></li>`).join('')}</ul></aside>`
+    const links = p.headings.map((h) => `<a class="l${h.depth}" href="#${h.id}">${esc(h.text)}</a>`).join('');
+    const toc = p.headings.length ? `<aside class="toc" aria-label="On this page"><div class="toc-in"><h4>On this page</h4>${links}</div></aside>` : '';
+    const onpage = p.headings.length
+      ? `<button class="onpage" type="button" id="docs-onpage" aria-expanded="false">${icon('menu')}On this page${icon('chevron-down')}</button><div class="toclist" id="docs-toclist" hidden>${links}</div>\n`
       : '';
-    const pager = `<nav class="docs-pager" aria-label="Previous and next">${
-      prev ? `<a rel="prev" href="${prev.url}"><span>Previous</span> ${esc(prev.title)}</a>` : '<span></span>'}${
-      next ? `<a rel="next" href="${next.url}"><span>Next</span> ${esc(next.title)}</a>` : ''}</nav>`;
-    const main = `<article>
-<p class="docs-kicker">${esc(p.section.title)}</p>
-<h1>${p.h1}</h1>
-${p.html}</article>
-${pager}
-<p class="docs-edit"><a href="${EDIT_BASE}/${p.rel}">Edit on GitHub</a></p>`;
+    const pager = `<div class="pn">${
+      prev ? `<a rel="prev" href="${prev.url}"><div class="k">${icon('arrow-left', 12)}Previous</div><div class="t">${esc(prev.title)}</div></a>` : '<span></span>'}${
+      next ? `<a class="nx" rel="next" href="${next.url}"><div class="k">Next${icon('arrow-right', 12)}</div><div class="t">${esc(next.title)}</div></a>` : ''}</div>`;
+    const main = `<div class="crumb"><a href="/docs/">Docs</a><span class="sep">/</span><a href="/docs/#${p.section.slug}">${esc(p.section.title)}</a><span class="sep">/</span><span class="cur">${esc(p.title)}</span></div>
+<div class="dhead"><h1 class="h1">${p.h1}</h1><a class="lp-btn lp-btn--ghost lp-btn--sm" href="${EDIT_BASE}/${p.rel}">${icon('edit')}Edit on GitHub</a></div>
+<div class="dmeta"><span>docs-site/${p.rel}</span></div>
+${onpage}<div class="prose">
+${p.html}</div>
+${pager}`;
     const dir = path.join(out, p.section.slug, p.slug);
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'index.html'), shell({
       title: `${p.title} · Orrery docs`, description: p.description, canonical: p.url,
-      sidebarHtml: sidebar(pages, p), main, toc,
+      sidebarHtml: sidebar(pages, p), main, toc, mobileTitle: p.title,
     }));
   });
 
@@ -215,7 +269,7 @@ ${pager}
     title: 'Orrery docs', canonical: '/docs/',
     description: 'How to install, use, extend and automate Orrery, the harness you shape, and its desktop app.',
     sidebarHtml: sidebar(pages, null),
-    main: `<article><h1>Orrery docs</h1>\n<p>Orrery is a harness you install and shape at every level. Start with <a href="${pages[0]?.url ?? '/docs/'}">${esc(pages[0]?.title ?? '')}</a>.</p>\n${home}</article>`,
+    main: `<div class="dhead"><h1 class="h1">Orrery docs</h1></div>\n<div class="prose docs-index">\n<p>Orrery is a harness you install and shape at every level. Start with <a href="${pages[0]?.url ?? '/docs/'}">${esc(pages[0]?.title ?? '')}</a>.</p>\n${home}</div>`,
   }));
 
   const search = pages.map((p) => ({

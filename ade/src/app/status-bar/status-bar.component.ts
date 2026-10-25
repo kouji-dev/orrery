@@ -1,9 +1,14 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
   computed,
+  effect,
   inject,
+  signal,
 } from "@angular/core";
+import { CloudService } from "../cloud/cloud.service";
+import { linkHint, linkLabel } from "../cloud/cloud-link";
 import { OrrIconComponent } from "@orrery/ui";
 import { AgentRuntimeService } from "../agents/agent-runtime.service";
 import { CommandRegistryService } from "../commands/command-registry.service";
@@ -110,6 +115,12 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
         </span>
         <span class="sb-sep">·</span>
 
+        <!-- Plan 14 step 6: the one Cloud connection; click → Settings → Orrery Cloud -->
+        <button type="button" class="sb-link sb-cloud" data-testid="sb-cloud" [attr.data-state]="cloud.link().state" (click)="settings.openModal('cloud')" [title]="cloudHint()">
+          <orr-icon [size]="13" name="cloud" /><span class="sb-cloud-dot" aria-hidden="true"></span>{{ cloudLabel() }}
+        </button>
+        <span class="sb-sep">·</span>
+
         <!-- open the rolling diagnostics log file -->
         <button type="button" class="sb-link" (click)="diag.openLog()" title="Open log file">
           <orr-icon [size]="13" name="file" />Logs
@@ -173,6 +184,11 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
       .sb-sep { color: var(--ink-4); }
       .sb-attn { color: var(--sem-del); }
       .sb-orch { display: flex; align-items: center; gap: var(--sp-2); }
+      .sb-cloud-dot { width: var(--sp-3); height: var(--sp-3); border-radius: 50%; background: var(--ink-4); flex: none; }
+      .sb-cloud[data-state="connected"] .sb-cloud-dot { background: var(--st-done); }
+      .sb-cloud[data-state="connecting"] .sb-cloud-dot { background: var(--st-waiting); }
+      .sb-cloud[data-state="unreachable"], .sb-cloud[data-state="sign_in_again"] { color: var(--st-blocked); }
+      .sb-cloud[data-state="unreachable"] .sb-cloud-dot, .sb-cloud[data-state="sign_in_again"] .sb-cloud-dot { background: var(--st-blocked); }
       .sb-orch--degraded { color: var(--st-blocked); }
       .sb-orch--down { color: var(--sem-del); }
       .sb-dev { --btn-r: var(--r-pill); background: var(--panel-2); gap: round(calc(5px * var(--density)), 1px); }
@@ -246,6 +262,26 @@ export class StatusBarComponent {
     return `${counted(this.projects.all().length, "project")} · ${counted(sessions, "session")}`;
   });
   readonly agentCost = computed(() => this.deck.chatHead()?.head.cost ?? "");
+
+  readonly cloud = inject(CloudService);
+  /** Ticks each second while a retry is counted down, so "retry in 4s" moves. */
+  private readonly now = signal(Date.now());
+  readonly cloudLabel = computed(() => linkLabel(this.cloud.link(), this.now()));
+  readonly cloudHint = computed(() => linkHint(this.cloud.link()));
+
+  constructor() {
+    let tick: ReturnType<typeof setInterval> | null = null;
+    effect(() => {
+      const counting = this.cloud.link().state === "unreachable";
+      if (counting && !tick) tick = setInterval(() => this.now.set(Date.now()), 1000);
+      if (!counting && tick) {
+        clearInterval(tick);
+        tick = null;
+      }
+      this.now.set(Date.now());
+    });
+    inject(DestroyRef).onDestroy(() => tick && clearInterval(tick));
+  }
 
   private readonly needs = inject(NeedsYouService);
   /** Running: Agent mode's sessions in Agent mode, the CLI agents in IDE mode (decision 0011 §2). */

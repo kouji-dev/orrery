@@ -78,6 +78,9 @@ pub struct NodeCloud {
     pub account_id: Option<String>,
     /// Its node token.
     pub token: String,
+    /// Its name there, when Cloud said (platform plan 14).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub machine_name: Option<String>,
 }
 
 /// A terminal's sign-in (`~/.orrery/cloud.json`).
@@ -100,6 +103,17 @@ fn node_cloud_file(dir: &Path) -> PathBuf {
 
 fn cloud_keys_file(dir: &Path) -> PathBuf {
     dir.join("cloud-keys.json")
+}
+
+/// The local changes waiting for Cloud (platform decision 0022).
+fn push_queue_file(dir: &Path) -> PathBuf {
+    dir.join("config-push.json")
+}
+
+/// The node's home: `<home>/.orrery/node` → `<home>`, what the fingerprint's
+/// `home` part hashes (platform decision 0025).
+fn home_of(dir: &Path) -> &Path {
+    dir.parent().and_then(Path::parent).unwrap_or(dir)
 }
 
 fn client_file() -> Option<PathBuf> {
@@ -169,8 +183,9 @@ async fn cloud_of(relay: &str, cloud: Option<&str>) -> String {
     }
 }
 
-/// Show the code, poll until it is approved, denied or expired.
-async fn pair(cloud: &Cloud, cli: &Cli, start: PairStart, what: &str) -> Issued {
+/// Show the code, poll until it is approved, denied or expired. The answer
+/// whole: a node's carries `machine_name` and `resolution` (plan 14).
+async fn pair(cloud_url: &str, cli: &Cli, start: PairStart, what: &str) -> serde_json::Value {
     let shown = start
         .verification_uri_complete
         .clone()
@@ -199,8 +214,10 @@ async fn pair(cloud: &Cloud, cli: &Cli, start: PairStart, what: &str) -> Issued 
     let mut interval = Duration::from_secs(start.interval.max(1));
     loop {
         tokio::time::sleep(interval).await;
-        match cloud.pair_poll(&start.device_code).await {
+        let body = serde_json::json!({ "device_code": start.device_code });
+        match super::cloud_wire::post(cloud_url, "/pair/poll", None, &body).await {
             Ok(issued) => return issued,
+            Err(e) if super::cloud_wire::key_in_use(&e) => join_failed(&e),
             Err(e) => match e.code() {
                 Some("authorization_pending") => {}
                 Some("slow_down") => interval += Duration::from_secs(5),
@@ -433,23 +450,202 @@ pub fn override_notice(before: &[String], now: &[String], file: &str) -> Option<
     ))
 }
 
+/// What `orrery node join` was asked.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct JoinArgs<'a> {
+    /// The relay, for a device-code pairing.
+    pub relay: Option<&'a str>,
+    /// `--cloud`.
+    pub cloud: Option<&'a str>,
+    /// `--name`.
+    pub name: Option<&'a str>,
+    /// `--env-file`.
+    pub env_file: Option<&'a Path>,
+    /// `--force`: pair again with a new key.
+    pub force: bool,
+    /// Start the node and register it at login (not `--no-autostart`, not
+    /// `ORRERY_NO_AUTOSTART=1`).
+    pub autostart: bool,
+}
+
+/// A join refused: `409 key_in_use` says what to do, once, and exits
+/// non-zero; anything else as [`cloud_failed`].
+fn join_failed(e: &CloudError) -> ! {
+    if super::cloud_wire::key_in_use(e) {
+        let why = match e {
+            CloudError::Api { message, .. } => message.clone(),
+            other => other.to_string(),
+        };
+        fail_with(
+            Exit::Usage,
+            &Report::failure(why).step(
+                "make this computer a new machine",
+                "orrery node join --force",
+            ),
+        );
+    }
+    cloud_failed(e)
+}
+
+/// A token answer as [`Issued`].
+fn issued_of(v: serde_json::Value) -> Issued {
+    serde_json::from_value(v)
+        .unwrap_or_else(|e| fail(Exit::Kernel, format!("Orrery Cloud answered something unexpected: {e}")))
+}
+
+/// Whether the saved enrolment is for the Cloud this join names. A bare
+/// `orrery node join` names the one it has.
+fn same_cloud(
+    rt: &tokio::runtime::Runtime,
+    saved: &NodeCloud,
+    args: &JoinArgs<'_>,
+    env: Option<&std::collections::HashMap<String, String>>,
+) -> bool {
+    let api = orrery_relay::cloud::api_base;
+    let relay = |r: &str| r.trim().trim_end_matches('/').to_owned();
+    if let Some(env) = env {
+        return env
+            .get("ORRERY_CLOUD_URL")
+            .is_some_and(|c| api(c) == api(&saved.cloud_url));
+    }
+    if let Some(cloud) = args.cloud {
+        return api(cloud) == api(&saved.cloud_url);
+    }
+    match args.relay {
+        None => true,
+        Some(r) if relay(r) == relay(&saved.relay_url) => true,
+        Some(r) => rt
+            .block_on(orrery_relay::cloud::relay_info(r))
+            .is_ok_and(|info| api(&info.cloud_url) == api(&saved.cloud_url)),
+    }
+}
+
+/// Joined already: say as whom, exit 0 (platform decision 0023 §2).
+fn already_joined(cli: &Cli, saved: &NodeCloud) -> ! {
+    let name = saved
+        .machine_name
+        .clone()
+        .unwrap_or_else(|| saved.machine_id.clone());
+    if cli.json {
+        println!(
+            "{}",
+            serde_json::json!({ "already": true, "machine_id": saved.machine_id, "machine_name": name })
+        );
+    }
+    Report::success(format!("already joined as {name}"))
+        .step("pair again, as a new machine", "orrery node join --force")
+        .eprint();
+    Exit::Ok.exit()
+}
+
+/// What sending this machine's local changes did (platform decision 0022).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pushed {
+    /// Cloud applied these keys.
+    Sent(Vec<String>),
+    /// Nothing differs from what Cloud delivered.
+    Nothing,
+    /// A Cloud without `/node/config/push` (404): the heartbeat's
+    /// `local_changes` and the answers of plan 11 stay the path.
+    Unsupported,
+    /// This key is in use on another computer (409 `key_in_use`).
+    KeyInUse(String),
+    /// Not sent; kept in the queue for the next try.
+    Failed(String),
+}
+
+/// Queue every local change to a key Cloud keeps ([`SYNCED_SECTIONS`]) and
+/// send the queue to `POST /node/config/push`. `origin` overrides each
+/// change's (`"join"` at join). What Cloud applied counts as delivered; the
+/// rest stays queued on disk (`config-push.json`) for the next try.
+pub async fn push_config(cloud_url: &str, token: &str, dir: &Path, origin: Option<&str>) -> Pushed {
+    let Some(user) = user_config_file() else {
+        return Pushed::Nothing;
+    };
+    let record = cloud_keys_file(dir);
+    let current = match orrery_config::cloud::pending(&user, &record) {
+        Ok(c) => c,
+        Err(e) => return Pushed::Failed(e.to_string()),
+    };
+    let seen_at = unix_now();
+    let changes = current
+        .into_iter()
+        .filter(|(c, _)| syncable(&c.key) && !literal_env(c))
+        .map(|(c, value)| orrery_config::cloud::Push {
+            origin: origin.unwrap_or(&c.origin).to_owned(),
+            key: c.key,
+            value,
+            seen_at,
+        })
+        .collect();
+    let queue = push_queue_file(dir);
+    let queued = orrery_config::cloud::queue(&queue, changes);
+    if queued.is_empty() {
+        return Pushed::Nothing;
+    }
+    let batch: Vec<_> = queued.iter().take(MAX_CHANGES).collect();
+    let answer = super::cloud_wire::post(
+        cloud_url,
+        "/node/config/push",
+        Some(token),
+        &serde_json::json!({ "changes": batch }),
+    )
+    .await;
+    match answer {
+        Ok(answer) => {
+            let applied: Vec<String> = answer["applied"].as_array().map_or_else(
+                || batch.iter().map(|p| p.key.clone()).collect(),
+                |a| a.iter().filter_map(|k| k.as_str().map(str::to_owned)).collect(),
+            );
+            match orrery_config::cloud::pushed(&user, &record, &queue, &applied) {
+                Ok(()) => Pushed::Sent(applied),
+                Err(e) => Pushed::Failed(e.to_string()),
+            }
+        }
+        Err(CloudError::Api { status: 404, .. }) => Pushed::Unsupported,
+        Err(e) if super::cloud_wire::key_in_use(&e) => Pushed::KeyInUse(e.to_string()),
+        Err(e) => Pushed::Failed(e.to_string()),
+    }
+}
+
 /// `orrery node join`.
-pub fn join(
-    cli: &Cli,
-    relay: Option<&str>,
-    cloud: Option<&str>,
-    name: Option<&str>,
-    env_file: Option<&Path>,
-) -> ! {
+#[allow(clippy::too_many_lines)]
+pub fn join(cli: &Cli, args: &JoinArgs<'_>) -> ! {
     let dir = crate::cmd::node::node_dir();
-    let key = NodeKey::load_or_create(&dir).unwrap_or_else(|e| fail(Exit::Kernel, e));
+    let env = args.env_file.map(parse_env_file);
+    // `ORRERY_JOIN_KIND=machine`: a token the ADE got (decision 0023 §1).
+    let machine_kind = env
+        .as_ref()
+        .and_then(|e| e.get("ORRERY_JOIN_KIND"))
+        .is_some_and(|k| k == "machine");
+    let rt = runtime();
+    let remove_env_file = || {
+        if machine_kind && let Some(file) = args.env_file {
+            let _ = std::fs::remove_file(file);
+        }
+    };
+    if !args.force
+        && let Some(saved) = node_cloud(&dir)
+        && !saved.token.is_empty()
+        && !saved.machine_id.is_empty()
+        && same_cloud(&rt, &saved, args, env.as_ref())
+    {
+        remove_env_file();
+        already_joined(cli, &saved);
+    }
+    // `--force`: a new key, put in place only once the join worked.
+    let fresh = args.force.then(|| dir.join("node-key.new"));
+    if let Some(f) = &fresh {
+        let _ = std::fs::remove_dir_all(f);
+    }
+    let key_dir = fresh.clone().unwrap_or_else(|| dir.clone());
+    let key = NodeKey::load_or_create(&key_dir).unwrap_or_else(|e| fail(Exit::Kernel, e));
     let public_key = base64::engine::general_purpose::STANDARD.encode(key.public());
+    let fingerprint = super::cloud_wire::fingerprint(home_of(&dir));
     let os = std::env::consts::OS;
     let version = env!("CARGO_PKG_VERSION");
-    let rt = runtime();
-    let (enrolment, applied) = rt.block_on(async {
-        let (cloud_url, relay_url, issued) = if let Some(file) = env_file {
-            let env = parse_env_file(file);
+    let (enrolment, issued, applied, pushed) = rt.block_on(async {
+        let (cloud_url, relay_url, issued) = if let (Some(env), Some(file)) = (&env, args.env_file) {
             let need = |k: &str| {
                 env.get(k).cloned().unwrap_or_else(|| {
                     fail(Exit::Usage, format!("{} has no `{k}`", file.display()))
@@ -460,13 +656,22 @@ pub fn join(
                 need("ORRERY_RELAY_URL"),
                 need("ORRERY_JOIN_TOKEN"),
             );
-            let issued = Cloud::new(&cloud_url)
-                .instance_join(&join_token, &public_key, Some(os), Some(version))
+            let (path, mut body) = if machine_kind {
+                ("/machines/join", serde_json::json!({ "name": args.name }))
+            } else {
+                ("/instances/join", serde_json::json!({}))
+            };
+            body["join_token"] = serde_json::json!(join_token);
+            body["public_key"] = serde_json::json!(public_key);
+            body["os"] = serde_json::json!(os);
+            body["node_version"] = serde_json::json!(version);
+            body["fingerprint"] = fingerprint.clone();
+            let issued = super::cloud_wire::post(&cloud_url, path, None, &body)
                 .await
-                .unwrap_or_else(|e| cloud_failed(&e));
+                .unwrap_or_else(|e| join_failed(&e));
             (cloud_url, relay_url, issued)
         } else {
-            let Some(relay) = relay else {
+            let Some(relay) = args.relay else {
                 fail_with(
                     Exit::Usage,
                     &Report::failure("join which relay?")
@@ -480,28 +685,37 @@ pub fn join(
                         ),
                 );
             };
-            let cloud_url = cloud_of(relay, cloud).await;
-            let api = Cloud::new(&cloud_url);
-            let name = name.map_or_else(host_name, str::to_owned);
-            let start = api
-                .pair_start("node", &name, Some(os), Some(&public_key))
-                .await
-                .unwrap_or_else(|e| cloud_failed(&e));
-            let issued = pair(&api, cli, start, &format!("`{name}`")).await;
+            let cloud_url = cloud_of(relay, args.cloud).await;
+            let name = args.name.map_or_else(host_name, str::to_owned);
+            let start = super::cloud_wire::post(
+                &cloud_url,
+                "/pair/start",
+                None,
+                &serde_json::json!({ "kind": "node", "name": name, "os": os,
+                    "public_key": public_key, "fingerprint": fingerprint }),
+            )
+            .await
+            .and_then(|v| {
+                serde_json::from_value::<PairStart>(v).map_err(|e| CloudError::Decode(e.to_string()))
+            })
+            .unwrap_or_else(|e| join_failed(&e));
+            let issued = pair(&cloud_url, cli, start, &format!("`{name}`")).await;
             (cloud_url, relay.trim().to_owned(), issued)
         };
-        let Some(machine_id) = issued.machine_id.clone() else {
+        let Some(machine_id) = issued["machine_id"].as_str().map(str::to_owned) else {
             fail(
                 Exit::Kernel,
                 "the cloud issued a token without a machine id",
             );
         };
+        let token = issued_of(issued.clone()).access_token;
         let enrolment = NodeCloud {
             cloud_url,
             relay_url,
             machine_id,
-            account_id: issued.account_id.clone(),
-            token: issued.access_token,
+            account_id: issued["account_id"].as_str().map(str::to_owned),
+            token,
+            machine_name: issued["machine_name"].as_str().map(str::to_owned),
         };
         let api = Cloud::new(&enrolment.cloud_url);
         let _ = api
@@ -511,38 +725,83 @@ pub fn join(
             )
             .await;
         let applied = fetch_config(&api, &enrolment.token, &dir).await;
-        (enrolment, applied)
+        // Joining is the confirm (decision 0022 §3–§4): this machine's keys go up.
+        let pushed = push_config(&enrolment.cloud_url, &enrolment.token, &dir, Some("join")).await;
+        (enrolment, issued, applied, pushed)
     });
+    if let Some(f) = &fresh {
+        for file in ["node.key", "node.pub"] {
+            std::fs::rename(f.join(file), dir.join(file)).unwrap_or_else(|e| {
+                fail(Exit::Kernel, format!("could not keep the new node key: {e}"))
+            });
+        }
+        let _ = std::fs::remove_dir_all(f);
+    }
     write_json(&node_cloud_file(&dir), &enrolment).unwrap_or_else(|e| fail(Exit::Kernel, e));
+    remove_env_file();
 
+    let resolution = issued["resolution"].as_str();
+    let offered = if matches!(pushed, Pushed::Unsupported) {
+        applied.as_ref().map(local_changes).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     if cli.json {
         println!(
             "{}",
             serde_json::json!({
+                "already": false,
                 "machine_id": enrolment.machine_id,
+                "machine_name": enrolment.machine_name,
+                "resolution": resolution,
                 "relay_url": enrolment.relay_url,
                 "cloud_url": enrolment.cloud_url,
                 "config": applied.as_ref().ok(),
                 "config_error": applied.as_ref().err(),
-                "local_changes": applied.as_ref().map(local_changes).unwrap_or_default(),
+                "pushed": match &pushed { Pushed::Sent(keys) => keys.clone(), _ => Vec::new() },
+                "local_changes": offered,
             })
         );
     }
-    let mut report = Report::success(format!("joined as machine {}", enrolment.machine_id));
-    let offered = applied.as_ref().map(local_changes).unwrap_or_default();
-    if !offered.is_empty() {
-        // The import (platform decision 0012 §2): offered in Cloud, never
-        // sent before the person confirms there.
-        report = report.note(format!(
-            "this machine has {} setting(s) Orrery Cloud does not hold the same ({}); the node \
-             offers them in Cloud when it runs, to sync or to replace with Cloud's",
-            offered.len(),
-            offered
-                .iter()
-                .filter_map(|c| c["key"].as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ));
+    let name = enrolment
+        .machine_name
+        .clone()
+        .unwrap_or_else(|| format!("machine {}", enrolment.machine_id));
+    let mut report = Report::success(match resolution {
+        Some("took_over") => format!("took over {name}: its sessions are kept, its old key is revoked"),
+        Some("same") => format!("joined again as {name}, the same machine"),
+        Some("new") => format!("joined as {name}, a new machine"),
+        _ => format!("joined as {name}"),
+    });
+    match &pushed {
+        Pushed::Sent(keys) => {
+            report = report.note(format!(
+                "sent this machine's configuration to Orrery Cloud ({} key(s): {}); undo any of it from the machine's page",
+                keys.len(),
+                keys.join(", ")
+            ));
+        }
+        Pushed::Failed(why) => {
+            report = report.note(format!(
+                "this machine's configuration was not sent yet ({why}); the node sends it when it runs"
+            ));
+        }
+        Pushed::Nothing | Pushed::KeyInUse(_) => {}
+        Pushed::Unsupported if !offered.is_empty() => {
+            // An older Cloud (platform decision 0012 §2): offered there,
+            // never sent before the person confirms.
+            report = report.note(format!(
+                "this machine has {} setting(s) Orrery Cloud does not hold the same ({}); the node \
+                 offers them in Cloud when it runs, to sync or to replace with Cloud's",
+                offered.len(),
+                offered
+                    .iter()
+                    .filter_map(|c| c["key"].as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
+        Pushed::Unsupported => {}
     }
     match &applied {
         Ok(a) if !a.written.is_empty() || !a.kept_local.is_empty() => {
@@ -563,19 +822,28 @@ pub fn join(
             ));
         }
     }
-    // A cloud instance's join file: the instance has nobody to type the next
-    // command, so joining also starts the node and installs it to start at
-    // every boot (cloud-init runs this one line).
-    if env_file.is_some() && crate::cmd::node::running(&dir).is_none() {
-        report.eprint();
-        let workspaces = dir.join("workspaces");
-        let _ = std::fs::create_dir_all(&workspaces);
+    // Joining starts the node and registers it at login (decision 0023 §3).
+    if args.autostart && crate::cmd::node::running(&dir).is_none() {
+        report
+            .note("starting the node and registering it to start at login (`--no-autostart` skips it)")
+            .eprint();
+        // A cloud instance's join file: its sessions' workspaces under the node.
+        let workspace = if args.env_file.is_some() && !machine_kind {
+            let workspaces = dir.join("workspaces");
+            let _ = std::fs::create_dir_all(&workspaces);
+            workspaces
+        } else {
+            cli.workspace
+                .clone()
+                .or_else(|| std::env::current_dir().ok())
+                .unwrap_or_else(|| dir.clone())
+        };
         crate::cmd::node::up_with(
             cli,
             true,
             vec![
                 "--workspace".to_owned(),
-                workspaces.display().to_string(),
+                workspace.display().to_string(),
                 "node".to_owned(),
                 "up".to_owned(),
             ],
@@ -607,7 +875,7 @@ pub fn login(cli: &Cli, relay: &str, cloud: Option<&str>, name: Option<&str>) ->
             .pair_start("client", &name, Some(std::env::consts::OS), None)
             .await
             .unwrap_or_else(|e| cloud_failed(&e));
-        let issued = pair(&api, cli, start, "this terminal").await;
+        let issued = issued_of(pair(&cloud_url, cli, start, "this terminal").await);
         ClientCloud {
             cloud_url,
             relay_url: relay.trim().to_owned(),
@@ -796,9 +1064,16 @@ pub fn sessions(cli: &Cli) -> ! {
 
 /// What a joined node runs beside its listeners; dropping it stops them.
 pub struct Joined {
-    _link: orrery_relay::link::Link,
+    /// Taken out (the link stopped) when Cloud says this key is in use on
+    /// another computer.
+    _link: Arc<Mutex<Option<orrery_relay::link::Link>>>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
 }
+
+/// Whether Cloud has `/node/config/push`: not asked yet, yes, or no (404).
+const PUSH_UNKNOWN: u8 = 0;
+const PUSH_YES: u8 = 1;
+const PUSH_NO: u8 = 2;
 
 impl Drop for Joined {
     fn drop(&mut self) {
@@ -875,8 +1150,15 @@ pub fn start(
     // The delivered keys this machine's own layer overrides, as the last
     // fetch found them: the heartbeat carries them.
     let overrides: Arc<Mutex<Vec<String>>> = Arc::default();
-    // This machine's local changes, as the last fetch found them.
+    // This machine's local changes, as the last fetch found them: the
+    // heartbeat carries them only to a Cloud without `/node/config/push`.
     let changes: Arc<Mutex<Vec<serde_json::Value>>> = Arc::default();
+    let push = Arc::new(std::sync::atomic::AtomicU8::new(PUSH_UNKNOWN));
+    // Bumped on each local config change: the heartbeat goes at once.
+    let config_gen = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    // Cloud said this key runs on another computer (decision 0025 §3).
+    let key_in_use = Arc::new(tokio::sync::Notify::new());
+    let fingerprint = super::cloud_wire::fingerprint(home_of(dir));
     let dir = dir.to_path_buf();
     let installs = Arc::new(Installs {
         node: install,
@@ -925,6 +1207,7 @@ pub fn start(
         })),
         backoff: Duration::from_secs(1),
     });
+    let link = Arc::new(Mutex::new(Some(link)));
 
     // Moving sessions between machines (platform decision 0014).
     #[cfg(feature = "cloud")]
@@ -959,14 +1242,22 @@ pub fn start(
         let inventory = Arc::clone(&installs.extensions);
         let overrides = Arc::clone(&overrides);
         let changes = Arc::clone(&changes);
+        let (push, config_gen, key_in_use) = (
+            Arc::clone(&push),
+            Arc::clone(&config_gen),
+            Arc::clone(&key_in_use),
+        );
+        let (cloud_url, fingerprint) = (enrolment.cloud_url.clone(), fingerprint.clone());
         tokio::spawn(async move {
-            // Every HEARTBEAT, and at once when a session's state changes
-            // (a consent opens: the machine shows `needs` now, not in 30 s)
-            // or what this machine overrides does.
+            // Every HEARTBEAT, and at once (within the 1 s tick) when a
+            // session starts, ends or changes state (a consent opens: the
+            // machine shows `needs` now, not in 30 s), what this machine
+            // overrides changes, or a local config change is seen.
             type Sent = (
                 Vec<SessionReport>,
                 Vec<String>,
                 Vec<serde_json::Value>,
+                u64,
                 std::time::Instant,
             );
             let mut sent: Option<Sent> = None;
@@ -1015,11 +1306,18 @@ pub fn start(
                         .collect(),
                 );
                 let overridden = overrides.lock().expect("overrides").clone();
-                let local = changes.lock().expect("changes").clone();
-                let due = sent.as_ref().is_none_or(|(last, over, ch, at)| {
+                // A Cloud that takes pushes gets none (decision 0022).
+                let local = if push.load(std::sync::atomic::Ordering::SeqCst) == PUSH_YES {
+                    Vec::new()
+                } else {
+                    changes.lock().expect("changes").clone()
+                };
+                let generation = config_gen.load(std::sync::atomic::Ordering::SeqCst);
+                let due = sent.as_ref().is_none_or(|(last, over, ch, g, at)| {
                     *last != reports
                         || *over != overridden
                         || *ch != local
+                        || *g != generation
                         || at.elapsed() >= HEARTBEAT
                 });
                 if due {
@@ -1027,9 +1325,23 @@ pub fn start(
                     // makes a heartbeat early (CPU moves every sample).
                     let full = with_activity(reports.clone(), activity);
                     let extensions = inventory.lock().expect("inventory").clone();
-                    let answered = cloud
-                        .heartbeat(&held, &full, &extensions, &overridden, &local)
-                        .await;
+                    let mut body = orrery_relay::cloud::heartbeat_body(
+                        &full,
+                        &extensions,
+                        &overridden,
+                        &local,
+                    );
+                    body["fingerprint"] = fingerprint.clone();
+                    let answered =
+                        super::cloud_wire::post(&cloud_url, "/node/heartbeat", Some(&held), &body)
+                            .await;
+                    if let Err(e) = &answered
+                        && super::cloud_wire::key_in_use(e)
+                    {
+                        tracing::error!("{e}");
+                        key_in_use.notify_one();
+                        return;
+                    }
                     // A node that missed a hint learns from the heartbeat's answer.
                     if let Ok(answer) = &answered
                         && pending(&answer["pending_commands"])
@@ -1046,7 +1358,13 @@ pub fn start(
                         }
                     }
                     // A failed one is tried again at the next beat, not every tick.
-                    sent = Some((reports, overridden, local, std::time::Instant::now()));
+                    sent = Some((
+                        reports,
+                        overridden,
+                        local,
+                        generation,
+                        std::time::Instant::now(),
+                    ));
                 }
                 tokio::time::sleep(CHANGE_TICK).await;
             }
@@ -1058,6 +1376,12 @@ pub fn start(
         crate::cmd::cloud_sync::spawn(&enrolment.cloud_url, Arc::clone(&token), dir.clone());
     let config = {
         let (token, fetch_now) = (Arc::clone(&token), Arc::clone(&fetch_now));
+        let (push, config_gen, key_in_use) = (
+            Arc::clone(&push),
+            Arc::clone(&config_gen),
+            Arc::clone(&key_in_use),
+        );
+        let cloud_url = enrolment.cloud_url.clone();
         tokio::spawn(async move {
             let file = user_config_file().map_or_else(
                 || "~/.orrery/config.toml".to_owned(),
@@ -1088,9 +1412,34 @@ pub fn start(
                     }
                     Err(e) => tracing::debug!(error = %e, "config fetch failed"),
                 }
-                // Until the refresh, a hint, or the file edited here.
+                // This machine's changes up to Cloud, at once (decision 0022);
+                // offline, they stay queued and go on the next look.
+                let held = token.lock().expect("token").clone();
+                let mut queued = false;
+                match push_config(&cloud_url, &held, &dir, None).await {
+                    Pushed::Sent(keys) => {
+                        push.store(PUSH_YES, std::sync::atomic::Ordering::SeqCst);
+                        config_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                        tracing::info!(keys = %keys.join(", "), "sent to Orrery Cloud");
+                    }
+                    Pushed::Unsupported => {
+                        push.store(PUSH_NO, std::sync::atomic::Ordering::SeqCst);
+                    }
+                    Pushed::KeyInUse(why) => {
+                        tracing::error!("{why}");
+                        key_in_use.notify_one();
+                        return;
+                    }
+                    Pushed::Failed(why) => {
+                        queued = true;
+                        tracing::debug!(%why, "config push failed; kept queued");
+                    }
+                    Pushed::Nothing => {}
+                }
+                // Until the refresh, a hint, the file edited here, or (a
+                // push waiting) the next look.
                 let stamp = user_config_stamp();
-                let refresh = tokio::time::sleep(CONFIG_REFRESH);
+                let refresh = tokio::time::sleep(if queued { LOCAL_TICK * 5 } else { CONFIG_REFRESH });
                 tokio::pin!(refresh);
                 loop {
                     tokio::select! {
@@ -1098,7 +1447,8 @@ pub fn start(
                         () = fetch_now.notified() => break,
                         () = tokio::time::sleep(LOCAL_TICK) => {
                             if user_config_stamp() != stamp {
-                                tracing::debug!("config.toml changed here; fetching the cloud's again");
+                                tracing::debug!("config.toml changed here; sending it and fetching the cloud's");
+                                config_gen.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                                 break;
                             }
                         }
@@ -1113,6 +1463,23 @@ pub fn start(
     tasks.push(replication);
     #[cfg(feature = "cloud")]
     tasks.push(handoffs);
+    // A key in use on another computer: say it once and stop talking to
+    // Cloud, no retry loop. Local sessions go on.
+    let stop = {
+        let link = Arc::clone(&link);
+        let others: Vec<_> = tasks.iter().map(tokio::task::JoinHandle::abort_handle).collect();
+        tokio::spawn(async move {
+            key_in_use.notified().await;
+            link.lock().expect("link").take();
+            for task in others {
+                task.abort();
+            }
+            tracing::error!(
+                "this node stopped talking to Orrery Cloud; `orrery node join --force` makes this computer a new machine"
+            );
+        })
+    };
+    tasks.push(stop);
     Some(Joined { _link: link, tasks })
 }
 
@@ -1443,6 +1810,9 @@ pub async fn run_commands(
                     continue;
                 }
             },
+            // Another machine on this instance (platform decision 0026 §3).
+            Some("add_home") => add_home(text("name").as_deref(), text("join_token").as_deref()),
+            Some("remove_home") => remove_home(text("name").as_deref()),
             Some("stop_session") => match session {
                 Some(s) => sessions.end(&s).err(),
                 None => Some("stop_session names no session".to_owned()),
@@ -1468,6 +1838,116 @@ pub async fn run_commands(
             tracing::warn!(command = id, error = %e, "could not acknowledge a command");
         }
     }
+}
+
+/// Where an instance keeps its other machines' homes, one per name, each run
+/// by `orrery-node@<name>` (platform decision 0026; the user data installs
+/// the template unit).
+const INSTANCE_HOMES: &str = "/var/lib/orrery/homes";
+
+/// Why this node cannot add or remove a machine (`None`: it can): only a
+/// Linux cloud instance's node, running as root, does.
+fn instance_only() -> Option<String> {
+    if !cfg!(target_os = "linux") {
+        return Some(format!(
+            "a machine is added or removed on a Linux cloud instance; this node runs on {}",
+            std::env::consts::OS
+        ));
+    }
+    if !crate::cmd::node::is_root() {
+        return Some(
+            "a machine is added on a cloud instance, by its node running as root; this one is not"
+                .to_owned(),
+        );
+    }
+    None
+}
+
+/// A machine's name on an instance: its home's folder and its unit's
+/// instance name. `default` is the instance's own.
+fn home_name(name: Option<&str>) -> Result<&str, String> {
+    let name = name.ok_or("names no machine")?;
+    let ok = name.len() <= 32
+        && !name.starts_with('-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+    if !ok {
+        return Err(format!(
+            "`{name}` is not a machine name here: letters, digits, `-` and `_`, at most 32"
+        ));
+    }
+    if name == "default" {
+        return Err("`default` is the instance's own machine".to_owned());
+    }
+    Ok(name)
+}
+
+/// `add_home { name, join_token }`: write the new home's join file and start
+/// `orrery-node@<name>`, which joins with it.
+fn add_home(name: Option<&str>, join_token: Option<&str>) -> Option<String> {
+    if let Some(why) = instance_only() {
+        return Some(why);
+    }
+    let name = match home_name(name) {
+        Ok(n) => n,
+        Err(why) => return Some(format!("add_home {why}")),
+    };
+    let Some(token) = join_token else {
+        return Some("add_home names no join_token".to_owned());
+    };
+    let Some(me) = node_cloud(&crate::cmd::node::node_dir()) else {
+        return Some("this node has not joined Orrery Cloud".to_owned());
+    };
+    let home = Path::new(INSTANCE_HOMES).join(name);
+    let env = format!(
+        "ORRERY_CLOUD_URL={}\nORRERY_RELAY_URL={}\nORRERY_JOIN_TOKEN={token}\n",
+        me.cloud_url, me.relay_url
+    );
+    std::fs::create_dir_all(&home)
+        .map_err(|e| format!("could not make {}: {e}", home.display()))
+        .and_then(|()| {
+            orrery_config::cloud::write_private(&home.join("join.env"), &env)
+                .map_err(|e| e.to_string())
+        })
+        .and_then(|()| {
+            crate::cmd::node::system(
+                "systemctl",
+                &[
+                    "enable".into(),
+                    "--now".into(),
+                    format!("orrery-node@{name}.service"),
+                ],
+            )
+        })
+        .err()
+}
+
+/// `remove_home { name }`: stop `orrery-node@<name>` and delete its home.
+fn remove_home(name: Option<&str>) -> Option<String> {
+    if let Some(why) = instance_only() {
+        return Some(why);
+    }
+    let name = match home_name(name) {
+        Ok(n) => n,
+        Err(why) => return Some(format!("remove_home {why}")),
+    };
+    let home = Path::new(INSTANCE_HOMES).join(name);
+    crate::cmd::node::system(
+        "systemctl",
+        &[
+            "disable".into(),
+            "--now".into(),
+            format!("orrery-node@{name}.service"),
+        ],
+    )
+    .and_then(|()| match std::fs::remove_dir_all(&home) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            Err(format!("could not remove {}: {e}", home.display()))
+        }
+        _ => Ok(()),
+    })
+    .err()
 }
 
 /// The sessions of a heartbeat: what each is doing, read off its frames

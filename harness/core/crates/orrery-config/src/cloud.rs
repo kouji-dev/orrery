@@ -422,6 +422,15 @@ pub fn apply_delivery(
         }
         write_private(user_file, &rendered)?;
     }
+    write_record(record, now, secrets)?;
+    Ok(applied)
+}
+
+fn write_record(
+    record: &Path,
+    now: BTreeMap<Vec<String>, String>,
+    secrets: BTreeSet<Vec<String>>,
+) -> Result<(), ConfigError> {
     let record_text = serde_json::to_string_pretty(&Record {
         version: 2,
         keys: now.keys().cloned().collect(),
@@ -435,8 +444,143 @@ pub fn apply_delivery(
     std::fs::write(record, record_text).map_err(|source| ConfigError::Io {
         file: record.to_path_buf(),
         source,
-    })?;
-    Ok(applied)
+    })
+}
+
+/// One local change on its way to Cloud (platform decision 0022), as
+/// `POST /node/config/push` takes it: `value` is `null` for a key removed
+/// here. Kept in the push queue until Cloud says it applied it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Push {
+    /// The dotted key.
+    pub key: String,
+    /// Its value here, as JSON; `null` when removed.
+    pub value: serde_json::Value,
+    /// `"hand"`, `"flow"` or `"join"`.
+    pub origin: String,
+    /// When this machine first saw it, Unix seconds.
+    pub seen_at: i64,
+}
+
+/// Every local change against what the cloud last delivered, read from the
+/// files alone (no fetch, so it works offline): a key added or changed
+/// here, with its value, or removed here (`null`). Secrets are flagged and
+/// masked in [`LocalChange::shown`]; the value itself is the real one.
+///
+/// # Errors
+///
+/// As reading the user layer.
+pub fn pending(
+    user_file: &Path,
+    record: &Path,
+) -> Result<Vec<(LocalChange, serde_json::Value)>, ConfigError> {
+    let text = read_user(user_file)?;
+    let doc = parse(user_file, &text)?;
+    let before = Record::read(record);
+    let delivered = before.hashes(doc.as_table());
+    let journal = crate::journal::read(user_file);
+    let mut here = Vec::new();
+    leaves(doc.as_table(), &mut Vec::new(), &mut here);
+    let here: BTreeMap<Vec<String>, Value> = here.into_iter().collect();
+    let mut out = Vec::new();
+    let mut change = |path: &Vec<String>, kind: Kind, value: Option<&Value>| {
+        let secret = named_secret(path) || before.secrets.contains(path);
+        let hash = value.map(value_hash);
+        out.push((
+            LocalChange {
+                key: dotted(path),
+                kind,
+                shown: value.map(|v| shown(v, secret)),
+                secret,
+                origin: journal
+                    .origin(path, hash.as_deref())
+                    .unwrap_or("hand")
+                    .to_owned(),
+            },
+            value.map_or(serde_json::Value::Null, to_json),
+        ));
+    };
+    for (path, value) in &here {
+        match delivered.get(path) {
+            Some(d) if *d == value_hash(value) => {}
+            Some(_) => change(path, Kind::Changed, Some(value)),
+            None => change(path, Kind::Added, Some(value)),
+        }
+    }
+    for path in delivered.keys() {
+        if !here.contains_key(path) {
+            change(path, Kind::Removed, None);
+        }
+    }
+    out.sort_by(|a, b| a.0.key.cmp(&b.0.key));
+    Ok(out)
+}
+
+/// The push queue at `queue_file` brought up to `current` (what is
+/// [`pending`] now, as [`Push`]es), written back and returned. An entry
+/// whose key and value are unchanged keeps the `seen_at` and `origin` it was
+/// first queued with; a key no longer pending (put back by hand) leaves the
+/// queue. Offline, the queue is what is sent on reconnect.
+#[must_use]
+pub fn queue(queue_file: &Path, current: Vec<Push>) -> Vec<Push> {
+    let old: Vec<Push> = std::fs::read_to_string(queue_file)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let now: Vec<Push> = current
+        .into_iter()
+        .map(|p| {
+            old.iter()
+                .find(|o| o.key == p.key && o.value == p.value)
+                .cloned()
+                .unwrap_or(p)
+        })
+        .collect();
+    if now != old {
+        let text = serde_json::to_string_pretty(&now).unwrap_or_default();
+        // Unwritten, the next look queues it again: the files are the source.
+        let _ = write_private(queue_file, &text);
+    }
+    now
+}
+
+/// Cloud applied `keys`: each now counts as delivered with its value here
+/// (or as gone, when removed here), so it is no longer pending and a later
+/// change in Cloud lands on it. They leave the queue at `queue_file`.
+///
+/// # Errors
+///
+/// As reading the user layer or writing the record.
+pub fn pushed(
+    user_file: &Path,
+    record: &Path,
+    queue_file: &Path,
+    keys: &[String],
+) -> Result<(), ConfigError> {
+    let text = read_user(user_file)?;
+    let doc = parse(user_file, &text)?;
+    let before = Record::read(record);
+    let mut now = before.hashes(doc.as_table());
+    let mut here = Vec::new();
+    leaves(doc.as_table(), &mut Vec::new(), &mut here);
+    for key in keys {
+        now.retain(|p, _| dotted(p) != *key);
+        if let Some((path, value)) = here.iter().find(|(p, _)| dotted(p) == *key) {
+            now.insert(path.clone(), value_hash(value));
+        }
+    }
+    write_record(record, now, before.secrets)?;
+    let left: Vec<Push> = std::fs::read_to_string(queue_file)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Vec<Push>>(&t).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|p| !keys.contains(&p.key))
+        .collect();
+    write_private(
+        queue_file,
+        &serde_json::to_string_pretty(&left).unwrap_or_default(),
+    )
 }
 
 /// The values of `keys` (dotted) in the user layer at `user_file`, as JSON
@@ -738,6 +882,92 @@ mod tests {
         std::fs::write(&user, text).unwrap();
         let a = apply(&user, &record, CLOUD).unwrap();
         assert_eq!(a.local[0].origin, "hand");
+    }
+
+    /// Platform decision 0022: a hand change is pending offline, queued with
+    /// the time it was first seen, and once Cloud applied it, it is
+    /// delivered: no longer pending, and Cloud's next value lands on it.
+    #[test]
+    fn a_local_change_is_queued_until_pushed_then_counts_as_delivered() {
+        let dir = tempfile::tempdir().unwrap();
+        let user = dir.path().join("config.toml");
+        let record = dir.path().join("cloud-keys.json");
+        let q = dir.path().join("config-push.json");
+        apply(&user, &record, CLOUD).unwrap();
+        assert!(pending(&user, &record).unwrap().is_empty());
+
+        let text = std::fs::read_to_string(&user)
+            .unwrap()
+            .replace("default = \"anthropic\"", "default = \"ollama\"")
+            .replace("model = \"claude-x\"\n", "");
+        std::fs::write(&user, text).unwrap();
+        let now = pending(&user, &record).unwrap();
+        let keys: Vec<(&str, Kind, &serde_json::Value)> = now
+            .iter()
+            .map(|(c, v)| (c.key.as_str(), c.kind, v))
+            .collect();
+        assert_eq!(
+            keys,
+            vec![
+                (
+                    "providers.anthropic.model",
+                    Kind::Removed,
+                    &serde_json::Value::Null
+                ),
+                ("providers.default", Kind::Changed, &serde_json::json!("ollama")),
+            ]
+        );
+        let as_push = |seen_at| {
+            now.iter()
+                .map(|(c, v)| Push {
+                    key: c.key.clone(),
+                    value: v.clone(),
+                    origin: c.origin.clone(),
+                    seen_at,
+                })
+                .collect::<Vec<_>>()
+        };
+        let first = queue(&q, as_push(10));
+        assert_eq!(first.len(), 2);
+        // Seen again later, unchanged: the first time is kept.
+        let again = queue(&q, as_push(99));
+        assert!(again.iter().all(|p| p.seen_at == 10), "{again:?}");
+        // Changed again before it was sent: the new value, the new time.
+        let mut edited = as_push(50);
+        edited[1].value = serde_json::json!("lmstudio");
+        let third = queue(&q, edited);
+        assert_eq!((third[1].seen_at, third[0].seen_at), (50, 10));
+
+        // Cloud applied the default only: it is delivered, the removal waits.
+        pushed(&user, &record, &q, &["providers.default".to_owned()]).unwrap();
+        let left = pending(&user, &record).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0].0.key, "providers.anthropic.model");
+        let queued: Vec<Push> =
+            serde_json::from_str(&std::fs::read_to_string(&q).unwrap()).unwrap();
+        assert_eq!(queued.len(), 1);
+        pushed(&user, &record, &q, &["providers.anthropic.model".to_owned()]).unwrap();
+        assert!(pending(&user, &record).unwrap().is_empty());
+
+        // Cloud's later change to the pushed key lands: last write wins.
+        let cloud_now = "[providers]\ndefault = \"gemini\"\n\n[providers.anthropic]\napiKey = \"sk-cloud\"\n";
+        let a = apply(&user, &record, cloud_now).unwrap();
+        assert_eq!(a.written, vec!["providers.default"]);
+        assert!(a.local.is_empty(), "{a:?}");
+    }
+
+    #[test]
+    fn a_change_put_back_by_hand_leaves_the_queue() {
+        let dir = tempfile::tempdir().unwrap();
+        let q = dir.path().join("q.json");
+        let p = |key: &str| Push {
+            key: key.into(),
+            value: serde_json::json!(1),
+            origin: "hand".into(),
+            seen_at: 1,
+        };
+        assert_eq!(queue(&q, vec![p("a.b"), p("a.c")]).len(), 2);
+        assert_eq!(queue(&q, vec![p("a.c")]), vec![p("a.c")]);
     }
 
     #[test]

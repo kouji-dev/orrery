@@ -3,6 +3,8 @@ import type { Frame, WebSocketCtor, WebSocketLike } from "@orrery/client";
 
 import type {
   CloudAccount,
+  CloudContinue,
+  CloudEventMsg,
   CloudHandoff,
   CloudMachine,
   CloudSession,
@@ -98,6 +100,16 @@ export interface CloudFixture {
   machines?: CloudMachine[];
   /** The signed-in account (`GET /me`). */
   account?: CloudAccount;
+  /** The ADE's node home is joined to this Cloud at boot. */
+  joined?: boolean;
+  /** A dev build: the join happens without the prompt. */
+  devBuild?: boolean;
+  /** Cloud's event stream (`GET /events`) is there; without it the ADE polls, as with an older cloud. */
+  events?: boolean;
+  /** `cloud_join_this_computer` fails with this. */
+  joinFails?: string;
+  /** What `POST /sessions/:id/continue` answers, by session id (default `attach` on its machine). */
+  continue?: Record<string, CloudContinue>;
   /** Each machine's node: its sessions, and the turn a submit plays. */
   nodes?: Record<string, { sessions?: NodeSessionRow[]; script?: Frame[]; history?: Record<string, Frame[]>; noSessionsNew?: boolean }>;
 }
@@ -281,6 +293,14 @@ export class FixtureHarnessBackend implements HarnessBackend {
   providerDefault: string | null;
 
   private readonly streams = new Map<number, number>();
+  /** Cloud event streams open, by id; and the `Last-Event-ID` each was opened with (what the specs check). */
+  private readonly cloudStreams = new Map<number, (m: CloudEventMsg) => void>();
+  readonly cloudEventsAsked: (string | null)[] = [];
+  /** How many times "Use this computer" joined (what the specs check). */
+  joins = 0;
+  private joined: boolean;
+  /** Set only when the fixture's Cloud has the stream (`cloud.events`): without it the ADE polls. */
+  cloudEvents?: (lastEventId: string | null, onMsg: (m: CloudEventMsg) => void) => Promise<number>;
   private nextStream = 1;
   private signedIn: boolean;
   private polls = 0;
@@ -289,6 +309,16 @@ export class FixtureHarnessBackend implements HarnessBackend {
     this.node = new FixtureNode(fixture.sessions ?? [], fixture.script ?? [], fixture.history ?? {}, null, !!fixture.noSessionsNew);
     if (fixture.running) this.ensured = 1;
     this.signedIn = !!fixture.cloud?.signedIn;
+    this.joined = !!fixture.cloud?.joined;
+    if (fixture.cloud?.events) {
+      this.cloudEvents = async (lastEventId, onMsg) => {
+        this.cloudGate();
+        this.cloudEventsAsked.push(lastEventId);
+        const id = this.nextStream++;
+        this.cloudStreams.set(id, onMsg);
+        return id;
+      };
+    }
     this.providerDefault = fixture.providers?.default ?? null;
     for (const [machine, n] of Object.entries(fixture.cloud?.nodes ?? {})) {
       this.remote.set(machine, new FixtureNode(n.sessions ?? [], n.script ?? fixture.script ?? [], n.history ?? {}, machine, !!n.noSessionsNew));
@@ -387,9 +417,49 @@ export class FixtureHarnessBackend implements HarnessBackend {
   }
 
   async cloudStatus(): Promise<CloudStatus> {
+    const devBuild = !!this.fixture.cloud?.devBuild;
     return this.signedIn
-      ? { signedIn: true, relayUrl: this.fixture.cloud?.relayUrl ?? "https://relay.fixture", cloudUrl: "https://cloud.fixture", accountId: "acc-fixture" }
-      : { signedIn: false };
+      ? { signedIn: true, relayUrl: this.fixture.cloud?.relayUrl ?? "https://relay.fixture", cloudUrl: "https://cloud.fixture", accountId: "acc-fixture", joined: this.joined, devBuild }
+      : { signedIn: false, joined: false, devBuild };
+  }
+
+  async cloudEventsClose(id: number): Promise<void> {
+    this.cloudStreams.delete(id);
+  }
+
+  /** How many Cloud event streams are open (what the specs check). */
+  get cloudStreamsOpen(): number {
+    return this.cloudStreams.size;
+  }
+
+  /** Send one Cloud event to every open stream, as `text/event-stream` (a spec or the e2e plays Cloud). */
+  emitCloud(event: string, data: unknown = {}, id?: string): void {
+    const text = `${id ? `id: ${id}\n` : ""}event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const on of this.cloudStreams.values()) on({ t: "chunk", data: text });
+  }
+
+  /** End every Cloud stream, as a dropped connection would (`error`) or a clean close. */
+  dropCloud(error: string | null = "unreachable: the event stream broke"): void {
+    const all = [...this.cloudStreams.values()];
+    this.cloudStreams.clear();
+    for (const on of all) on({ t: "end", error });
+  }
+
+  async cloudJoinThisComputer(): Promise<boolean> {
+    this.cloudGate();
+    if (this.fixture.cloud?.joinFails) throw new Error(this.fixture.cloud.joinFails);
+    if (this.joined) return false;
+    this.joins += 1;
+    this.joined = true;
+    return true;
+  }
+
+  async cloudSessionContinue(session: string): Promise<CloudContinue> {
+    this.cloudGate();
+    const set = this.fixture.cloud?.continue?.[session];
+    if (set) return set;
+    for (const [machine, node] of this.remote) if (node.has(session)) return { action: "attach", machine_id: machine };
+    throw new Error(`refused: not_found: no session ${session} on this account`);
   }
 
   async cloudLoginStart(relay: string): Promise<LoginStart> {

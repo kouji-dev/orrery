@@ -21,8 +21,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::config::{
-    self, CLOUD_ONLY, PutKey, Row, USER_LAYER, ensure_machine, first_provider_is_default,
-    hint_config, is_secret_name, json_to_toml, load_layer, put_one, validate_key,
+    self, By, CLOUD_ONLY, PutKey, Row, USER_LAYER, ensure_machine, first_provider_is_default,
+    hint_config, is_secret_name, json_to_toml, load_key, load_layer, put_one, remove_one,
+    validate_key,
 };
 use crate::AppState;
 use crate::auth::{NodeAuth, User};
@@ -461,6 +462,7 @@ pub async fn upload(
             let mut secret_keys = Vec::new();
             let mut layers = Vec::new();
             let mut written: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+            let by = By::machine("hand", &mid);
             for (key, value) in &b.keys {
                 let row: Option<(Option<String>, Option<String>, bool)> = tx
                     .query_row(
@@ -480,15 +482,12 @@ pub async fn upload(
                 account_wide |= !machine_only;
                 let entry = written.entry(layer.clone()).or_default();
                 if value.is_null() {
-                    tx.execute(
-                        "DELETE FROM config_keys WHERE account_id = ?1 AND layer = ?2 AND key = ?3",
-                        params![acct, layer, key],
-                    )?;
+                    remove_one(&tx, &acct, &layer, key, &by, now)?;
                     entry.1.push(key.clone());
                 } else {
                     let secret = secret || is_secret_name(key);
                     let put = PutKey { key: key.clone(), value: value.clone(), secret: Some(secret) };
-                    put_one(&tx, &vault, &acct, &layer, &put, now).map_err(|e| config::about(key, e))?;
+                    put_one(&tx, &vault, &acct, &layer, &put, &by, now).map_err(|e| config::about(key, e))?;
                     if secret {
                         secret_keys.push(key.clone());
                     }
@@ -497,10 +496,7 @@ pub async fn upload(
                 // The account's value now is this machine's: its own machine
                 // layer no longer holds a different one over it.
                 if !machine_only {
-                    tx.execute(
-                        "DELETE FROM config_keys WHERE account_id = ?1 AND layer = ?2 AND key = ?3",
-                        params![acct, mid, key],
-                    )?;
+                    remove_one(&tx, &acct, &mid, key, &by, now)?;
                 }
                 if !layers.contains(&layer) {
                     layers.push(layer);
@@ -512,8 +508,10 @@ pub async fn upload(
             }
             for (layer, (put, deleted)) in &written {
                 let put: Vec<&str> = put.iter().map(String::as_str).collect();
-                first_provider_is_default(&tx, &vault, &acct, layer, &put, deleted, now)?;
+                first_provider_is_default(&tx, &vault, &acct, layer, &put, deleted, &by, now)?;
             }
+            let names: Vec<&str> = b.keys.keys().map(String::as_str).collect();
+            crate::events::config(&tx, &acct, &names, (!account_wide).then_some(mid.as_str()), now)?;
             let layers: Vec<&str> = layers
                 .iter()
                 .map(|l| if l == USER_LAYER { "account" } else { "machine" })
@@ -555,4 +553,151 @@ pub fn uploads(conn: &Connection, account_id: &str) -> rusqlite::Result<Vec<Valu
         }))
     })?
     .collect()
+}
+
+#[derive(Deserialize)]
+pub struct PushChange {
+    key: String,
+    /// The key's value (JSON for its TOML value); `null` deletes it.
+    value: Value,
+    /// `hand`, `flow` or `join`.
+    #[serde(default = "hand")]
+    origin: String,
+    /// When the node saw the change (unix seconds); kept for the log only:
+    /// Cloud's order is the order it receives writes (decision 0022 §2).
+    #[serde(default)]
+    #[allow(dead_code)]
+    seen_at: Option<i64>,
+}
+
+#[derive(Deserialize)]
+pub struct Push {
+    changes: Vec<PushChange>,
+}
+
+/// `POST /node/config/push {changes: [{key, value, origin, seen_at}]}` →
+/// `{applied: [key], skipped: [{key, error, message}], version}` (decision
+/// 0022): last write wins, in the order Cloud receives them. Each key is
+/// written to the layer it lives in for this machine (its machine layer if
+/// set there, else the account's); `null` deletes it there; a secret is
+/// sealed. Joining was the person's consent for these keys to leave the
+/// machine. A key that cannot sync is skipped (named, with why), never the
+/// whole push. Every machine the writes reach is hinted.
+pub async fn push(
+    State(state): State<AppState>,
+    node: NodeAuth,
+    Json(b): Json<Push>,
+) -> ApiResult<Json<Value>> {
+    if b.changes.len() > MAX_CHANGES {
+        return Err(ApiError::bad_request(
+            "batch_too_large",
+            format!("push at most {MAX_CHANGES} changes at once"),
+        ));
+    }
+    let now = state.now();
+    let vault = state.vault.clone();
+    let (acct, mid) = (node.account_id.clone(), node.machine_id.clone());
+    let (applied, skipped, version, account_wide) = state
+        .db
+        .call(move |c| {
+            let tx = c.transaction()?;
+            let mut applied: Vec<String> = Vec::new();
+            let mut skipped: Vec<Value> = Vec::new();
+            let mut account_wide = false;
+            let mut written: BTreeMap<String, (Vec<String>, Vec<String>)> = BTreeMap::new();
+            for ch in &b.changes {
+                let check = validate_key(&ch.key).and_then(|()| {
+                    if CLOUD_ONLY
+                        .iter()
+                        .any(|s| ch.key.split('.').next() == Some(*s))
+                    {
+                        return Err(ApiError::bad_request(
+                            "cloud_only",
+                            format!("`{}` is a Cloud setting, not a machine's", ch.key),
+                        ));
+                    }
+                    if !matches!(ch.origin.as_str(), "hand" | "flow" | "join") {
+                        return Err(ApiError::bad_request(
+                            "bad_origin",
+                            format!(
+                                "origin `{}` of `{}` is unknown: use hand, flow or join",
+                                ch.origin, ch.key
+                            ),
+                        ));
+                    }
+                    Ok(())
+                });
+                if let Err(e) = check {
+                    skipped.push(json!({ "key": ch.key, "error": e.code, "message": e.message }));
+                    continue;
+                }
+                let own = load_key(&tx, &acct, &mid, &ch.key)?;
+                let layer = if own.is_some() {
+                    mid.clone()
+                } else {
+                    USER_LAYER.to_string()
+                };
+                let by = By::machine(&ch.origin, &mid);
+                let entry = written.entry(layer.clone()).or_default();
+                if ch.value.is_null() {
+                    remove_one(&tx, &acct, &layer, &ch.key, &by, now)?;
+                    entry.1.push(ch.key.clone());
+                } else {
+                    let was_secret = own
+                        .as_ref()
+                        .map(|r| r.secret)
+                        .or(load_key(&tx, &acct, USER_LAYER, &ch.key)?.map(|r| r.secret))
+                        .unwrap_or(false);
+                    let put = PutKey {
+                        key: ch.key.clone(),
+                        value: ch.value.clone(),
+                        secret: Some(was_secret || is_secret_name(&ch.key)),
+                    };
+                    if let Err(e) = put_one(&tx, &vault, &acct, &layer, &put, &by, now) {
+                        skipped
+                            .push(json!({ "key": ch.key, "error": e.code, "message": e.message }));
+                        continue;
+                    }
+                    entry.0.push(ch.key.clone());
+                }
+                account_wide |= layer == USER_LAYER;
+                // The change is the machine's write now: the old answers go.
+                tx.execute(
+                    "DELETE FROM machine_local_changes WHERE machine_id = ?1 AND key = ?2",
+                    params![mid, ch.key],
+                )?;
+                applied.push(ch.key.clone());
+            }
+            let by = By::machine("flow", &mid);
+            for (layer, (put, deleted)) in &written {
+                let put: Vec<&str> = put.iter().map(String::as_str).collect();
+                first_provider_is_default(&tx, &vault, &acct, layer, &put, deleted, &by, now)?;
+            }
+            let names: Vec<&str> = applied.iter().map(String::as_str).collect();
+            crate::events::config(
+                &tx,
+                &acct,
+                &names,
+                (!account_wide).then_some(mid.as_str()),
+                now,
+            )?;
+            let version: i64 = tx
+                .query_row(
+                    "SELECT config_version FROM accounts WHERE id = ?1",
+                    [&acct],
+                    |r| r.get(0),
+                )
+                .optional()?
+                .unwrap_or(0);
+            tx.commit()?;
+            Ok((applied, skipped, version, account_wide))
+        })
+        .await?;
+    if !applied.is_empty() {
+        let reach = (!account_wide).then(|| node.machine_id.clone());
+        hint_config(&state, node.account_id.clone(), reach).await;
+    }
+    Ok(Json(
+        json!({ "applied": applied, "skipped": skipped, "version": version }),
+    ))
 }

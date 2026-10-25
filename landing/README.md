@@ -1,15 +1,16 @@
 # Orrery landing site
 
-Zero-dependency static site implementing the **Orrery Home** + **Changelog**
+Zero-dependency static site implementing the Orrery site designs (Home, ADE, Compare, Docs, Changelog)
 designs from the Claude Design handoff. The only build step is
 copying the shared design system into `css/` (see "Design system").
 
 | File | Purpose |
 |---|---|
-| `index.html` | Home / landing page. Self-contains the design CSS; loads the two scripts below. |
-| `home.js` | Interactions — nav, mobile menu, scroll reveals, the epicycle rosette logo, and mounting/scaling the console mock. |
-| `console-mock.js` | Data-driven, faithful static render of the app's "Orchestrator" view (the product showcase). |
-| `agents.js` | `<orrery-agent>` — native custom element rendering an AI-tool brand mark + label (registry-driven; used in the hero orbit and tool strip). New agents = one sprite `<symbol>` in `index.html` + one registry entry. |
+| `index.html` | Home, the **Landing-01** design (desktop and phone are one responsive page, breakpoint 820 px). Page CSS is inline; tokens and `.o-*` come from `css/`. |
+| `home.js` | Home interactions: install tabs, the replaying hero terminal, the levels picker. Data and the terminal frame are in `home.data.js`, generated from the mockup. |
+| `compare.html` · `compare.js` | **Landing-07** Compare. `compare.js` renders the table from `compare.data.js` (generated from the mockup): five columns wide, Orrery beside one rival when narrow. |
+| `ade.html` · `ade.js` | **Landing-08** ADE. The mockup embeds the live app; the site shows the two screenshots in `img/` behind the same IDE / Agent tabs. |
+| `site.js` · `site.icons.js` | Shared: the phone menu, the copy buttons, the inline icons the scripts draw. Brand marks the pages use are in `brand/`, screenshots and the mark in `img/`. |
 | `dl-button.js` | `<orrery-download>` — native custom element (light DOM) for the split download button + installer dropdown, reused in the nav (`size="sm"`), hero and bottom CTA band. |
 | `version.js` | Resolves the latest release via one GitHub API call, updates `.js-ver` labels and feeds every `<orrery-download>` its direct installer URLs (`-setup.exe` CTA, `.msi` in the dropdown; the `.dmg` is passed along but not offered while macOS is "coming soon"), falling back to the releases page when offline/rate-limited. |
 | `changelog.html` | Self-contained changelog page, populated from real Orrery releases (`git log` on `origin/main`). |
@@ -20,7 +21,7 @@ copying the shared design system into `css/` (see "Design system").
 | `install.sh` | The harness installer (`curl -fsSL https://orrery.kouji.dev/install.sh \| sh`): POSIX sh, reads `harness-latest.json` from `kouji-dev/orrery-releases`, verifies the sha256, installs `orrery`; `ORRERY_JOIN_ENV` / `ORRERY_RELAY` also join a relay. Cloud-init on Orrery Cloud instances fetches it (`CLOUD_INSTALL_URL`). Not a page: the sitemap generator only lists `.html`. Tested by `harness/install/test/fake-release.sh`. |
 | `install.ps1` | The same for Windows (`irm https://orrery.kouji.dev/install.ps1 \| iex`), into `~\.orrery\bin`. Tested by `harness/install/test/fake-release.ps1`. |
 | `og.png` | Generated — `node scripts/landing/gen-og.mjs`. 1200x630 Open Graph card, same tokens and epicycle mark as the site. |
-| `docs/` | Generated — the user docs, rendered from `docs-site/` by `scripts/site/build-docs.mjs` (see "Docs"). Git-ignored except `docs/docs.css`, the docs' layout stylesheet. |
+| `docs/` | Generated — the user docs, rendered from `docs-site/` by `scripts/site/build-docs.mjs` (see "Docs"). Git-ignored except `docs/docs.css` (layout and skin) and `docs/docs.js` (search, drawer, scrollspy). |
 
 ## Docs
 
@@ -41,8 +42,8 @@ sidebar does not hold: a folder that is not one of the sections in `SECTIONS`, o
 missing or names another section. Link between pages with relative `.md` paths
 (`../use/providers.md#pick-a-model`); the script turns them into `/docs/...` URLs.
 
-Layout CSS lives in `docs/docs.css` only; colours, type and components come from `css/*.css`. The visual
-skin follows the `Landing-02-Docs` mockup (`design/`, `pnpm design`) once it is approved.
+Layout and skin live in `docs/docs.css`; colours, type and components come from `css/*.css`.
+The page follows `Landing-02-Docs` and `02b-Docs-phone` (one template, breakpoint 860 px).
 
 ## Design system
 

@@ -688,6 +688,31 @@ ExecStart=/etc/orrery/docker-user.sh
 WantedBy=docker.service multi-user.target
 ";
 
+/// Where an instance's machines live: one node home per machine (decision 0026).
+pub const HOMES: &str = "/var/lib/orrery/homes";
+
+/// `orrery-node@<name>`: the node of the machine whose home is
+/// `/var/lib/orrery/homes/<name>` (`HOME` there, so its `.orrery` is the home's).
+/// A home with a `join.env` (Add a machine's `add_home`) joins first; the
+/// join removes the file.
+pub const NODE_UNIT: &str = "[Unit]
+Description=Orrery node %i: one machine on this instance
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=HOME=/var/lib/orrery/homes/%i
+ExecStartPre=/bin/mkdir -p /var/lib/orrery/homes/%i
+ExecStartPre=/bin/sh -c 'if [ -f /var/lib/orrery/homes/%i/join.env ]; then ORRERY_NO_AUTOSTART=1 /usr/local/bin/orrery node join --env-file /var/lib/orrery/homes/%i/join.env; fi'
+ExecStart=/usr/local/bin/orrery node run
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+";
+
 fn indented(body: &str) -> String {
     body.lines()
         .map(|l| {
@@ -704,11 +729,18 @@ fn indented(body: &str) -> String {
 /// and `orrery`, pre-pull the universal image (decision 0006), then join with
 /// the one-time token. The node's `config.toml` says sessions run in
 /// containers from that image (harness decision 0046 §1), with the size's
-/// `[node]` limits and the `[budget]` guard (platform decision 0009). The install
-/// script does the rest (`ORRERY_JOIN_ENV`): installs `orrery`, runs
-/// `orrery node join --env-file`, shreds the file and makes sure the node
-/// runs as a system unit. `runcmd` is one script and has no `HOME` of its
-/// own, so it exports `HOME=/root` first: the node lives under `/root/.orrery`. The token lives in a root-only file, never on a command line.
+/// `[node]` limits and the `[budget]` guard (platform decision 0009).
+///
+/// An instance is a host that runs one or more machines (decision 0026): each
+/// is a node home under [`HOMES`] run by the templated unit
+/// [`NODE_UNIT`] (`orrery-node@<name>`). Booking makes `default`; Add a
+/// machine makes another (the node's `add_home` command). The install script
+/// only installs `orrery`; `runcmd` then joins `default` with
+/// `orrery node join --env-file` (`ORRERY_NO_AUTOSTART=1`: the unit is the
+/// autostart), shreds the file and enables `orrery-node@default`. The token
+/// lives in a root-only file, never on a command line. Decision 0025 §4: no
+/// node key is ever in the image or here, and `/etc/machine-id` is made anew
+/// first, so a cloned image is a new host.
 /// With owner SSH keys, port 22 opens (keys only, no passwords); without, it stays shut.
 /// Session bridges are walled off from the instance by [`DOCKER_USER_SH`],
 /// enabled right after Docker, before the image pull and the join.
@@ -745,7 +777,7 @@ write_files:
       ORRERY_RELAY_URL={relay}
       ORRERY_INSTANCE_ID={id}
       ORRERY_JOIN_TOKEN={token}
-  - path: /root/.orrery/config.toml
+  - path: /var/lib/orrery/homes/default/.orrery/config.toml
     owner: root:root
     permissions: '0600'
     content: |
@@ -760,8 +792,15 @@ write_files:
     owner: root:root
     permissions: '0644'
     content: |
-{fw_unit}{ssh_files}runcmd:
-  - export HOME=/root
+{fw_unit}  - path: /etc/systemd/system/orrery-node@.service
+    owner: root:root
+    permissions: '0644'
+    content: |
+{node_unit}{ssh_files}runcmd:
+  - rm -f /etc/machine-id /var/lib/dbus/machine-id
+  - systemd-machine-id-setup
+  - ln -sf /etc/machine-id /var/lib/dbus/machine-id
+  - export HOME={homes}/default
   - ufw default deny incoming
   - ufw default allow outgoing
 {ssh_allow}  - ufw --force enable
@@ -769,7 +808,10 @@ write_files:
   - systemctl daemon-reload
   - systemctl enable --now orrery-docker-user.service
   - docker pull {image}
-  - curl -fsSL {install} | ORRERY_JOIN_ENV=/etc/orrery/join.env sh
+  - curl -fsSL {install} | sh
+  - ORRERY_NO_AUTOSTART=1 orrery node join --env-file /etc/orrery/join.env
+  - shred -u /etc/orrery/join.env || rm -f /etc/orrery/join.env
+  - systemctl enable --now orrery-node@default
 "#,
         id = p.instance_id,
         cloud = p.cloud_url,
@@ -780,6 +822,8 @@ write_files:
         limits = limits_toml(find_size(&p.size)),
         fw_sh = indented(DOCKER_USER_SH),
         fw_unit = indented(DOCKER_USER_UNIT),
+        node_unit = indented(NODE_UNIT),
+        homes = HOMES,
     )
 }
 

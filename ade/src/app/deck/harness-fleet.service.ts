@@ -8,6 +8,7 @@ import { ProjectsStore } from "../stores/projects.store";
 import { sameJson } from "../utils";
 import type { FleetWatchers } from "./fleet-watchers";
 import type { session } from "@orrery/cells";
+import type { CloudEvent } from "@orrery/client/cloud-events";
 
 type SetupView = session.SetupView;
 
@@ -57,8 +58,14 @@ export interface FleetSession extends WatchState {
 
 const LOCAL_EVERY_MS = 4_000;
 const CLOUD_EVERY_MS = 15_000;
-/** At most this many relayed sessions are watched at once (each is one relay socket). */
+/**
+ * While Cloud's event stream is down, at most this many relayed sessions are watched at once (each
+ * is one relay socket). With the stream up, the events say which sessions are busy, and every busy
+ * one is watched (decision 0024; plan 14 step 5).
+ */
 const RELAY_WATCH_CAP = 8;
+/** What a relayed session is doing when it is worth a watcher: its prompts and its live state. */
+const BUSY = new Set(["running", "waiting"]);
 
 const EMPTY: WatchState = { running: false, finished: false, prompts: [] };
 
@@ -203,20 +210,39 @@ export class HarnessFleetService {
     if (this.started) return;
     this.started = true;
     void this.syncLocal();
+    this.cloud.startLink();
     void this.syncCloud();
-    this.timers.push(setInterval(() => void this.syncLocal(), LOCAL_EVERY_MS));
-    this.timers.push(setInterval(() => void this.syncCloud(), CLOUD_EVERY_MS));
+    // Polling is the fallback (decision 0024 §3): Cloud's while its event stream is down, the
+    // local node's while no event covers it (this computer not joined, or the stream down).
+    this.timers.push(setInterval(() => !this.eventsCoverLocal() && void this.syncLocal(), LOCAL_EVERY_MS));
+    this.timers.push(setInterval(() => !this.cloud.eventsUp() && void this.syncCloud(), CLOUD_EVERY_MS));
+    this.offEvents = this.cloud.onEvent((e) => void this.heard(e));
     this.injector.get(DestroyRef).onDestroy(() => this.stop());
   }
 
   stop(): void {
     for (const t of this.timers) clearInterval(t);
     this.timers = [];
+    this.offEvents?.();
+    this.offEvents = null;
     this.started = false;
     this.watchers?.closeAll();
   }
 
   private waking: Promise<void> | null = null;
+  private offEvents: (() => void) | null = null;
+
+  /** Cloud's events cover this machine's sessions: it is joined and the stream is up. */
+  private eventsCoverLocal(): boolean {
+    return this.cloud.eventsUp() && this.thisMachineIds().size > 0;
+  }
+
+  /** A Cloud event: re-read this node when it names one of its sessions, then the watchers. */
+  private async heard(e: CloudEvent): Promise<void> {
+    const local = e.kind === "reset" || ((e.kind === "session" || e.kind === "lease") && this.thisMachineIds().has(e.machine_id));
+    await Promise.all([local ? this.syncLocal() : null, this.cloud.refreshSoon()]);
+    await this.syncWatchers();
+  }
 
   /**
    * Agent mode is the harness (decision 0011): opening it brings this machine's node up, so the
@@ -288,11 +314,19 @@ export class HarnessFleetService {
 
   private async syncWatchers(): Promise<void> {
     const offline = new Set(this.cloud.machines().filter((m) => m.presence === "offline").map((m) => m.id));
+    const events = this.cloud.eventsUp();
+    const summary = new Map(this.cloud.sessions().map((s) => [`relay:${s.machine_id}/${s.id}`, s]));
     let relayed = 0;
     const wanted = this.sessions().filter((s) => {
       if (s.target.via === "local") return true;
       const machine = s.target.address.split("/")[0]!;
-      if (offline.has(machine) || relayed >= RELAY_WATCH_CAP) return false;
+      if (offline.has(machine)) return false;
+      if (events) {
+        // The stream says when an idle one wakes: watch the busy ones, every one of them.
+        const c = summary.get(s.key);
+        return !!c && (!!c.needs_you || BUSY.has(c.state) || s.prompts.length > 0 || s.running);
+      }
+      if (relayed >= RELAY_WATCH_CAP) return false;
       relayed += 1;
       return true;
     });

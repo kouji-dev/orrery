@@ -231,6 +231,7 @@ pub async fn start_session(
                  VALUES (?1, ?2, ?3, ?4, 'running', 0, ?5, ?6, ?7)",
                 params![mid, sid, repo, agent, now, branch, model],
             )?;
+            crate::events::session(&tx, &acct, &sid, Some(&mid), "started", now)?;
             tx.commit()?;
             Ok(())
         })
@@ -297,6 +298,7 @@ pub async fn stop_session(
                     "DELETE FROM machine_sessions WHERE machine_id = ?1 AND session_id = ?2",
                     params![mid, sid],
                 )?;
+                crate::events::session(&tx, &acct, &sid, Some(&mid), "ended", now)?;
                 tx.commit()?;
                 return Ok(true);
             }

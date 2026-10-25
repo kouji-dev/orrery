@@ -248,7 +248,10 @@ async fn start_session_reaches_the_node_and_its_row_waits_for_the_report() {
     assert_eq!(cmd["session_id"], sid.as_str());
     assert_eq!(cmd["prompt"], "fix the flaky test");
     assert_eq!(cmd["args"]["agent"], "claude");
-    assert_eq!(cmd["args"]["profile"], "work", "the picked profile reaches the node");
+    assert_eq!(
+        cmd["args"]["profile"], "work",
+        "the picked profile reaches the node"
+    );
     let cid = cmd["id"].as_str().unwrap().to_string();
 
     // The prompt is stored sealed, never in the clear.
@@ -2123,12 +2126,12 @@ fn cloud_init_runs_the_node_agents_contract() {
     // Decision 0009: the size's `[node]` limits and the `[budget]` guard, as
     // keys a person could write by hand.
     assert!(
-        ud.contains("  - path: /root/.orrery/config.toml\n    owner: root:root\n    permissions: '0600'\n    content: |\n      [node]\n      sessions = \"container\"\n      image = \"ghcr.io/kouji-dev/orrery-universal:2026.10\"\n      max_sessions = 3\n      reserve_memory = \"1.5g\"\n      idle_minutes = 15\n      retain_days = 14\n      [budget]\n      wallClockMs = 3600000\n      toolTimeoutMs = 600000\n      maxUsd = 10\n"),
+        ud.contains("  - path: /var/lib/orrery/homes/default/.orrery/config.toml\n    owner: root:root\n    permissions: '0600'\n    content: |\n      [node]\n      sessions = \"container\"\n      image = \"ghcr.io/kouji-dev/orrery-universal:2026.10\"\n      max_sessions = 3\n      reserve_memory = \"1.5g\"\n      idle_minutes = 15\n      retain_days = 14\n      [budget]\n      wallClockMs = 3600000\n      toolTimeoutMs = 600000\n      maxUsd = 10\n"),
         "{ud}"
     );
     // The file the node reads is valid TOML with those values.
     let block: String = ud
-        .split("/root/.orrery/config.toml\n")
+        .split("/var/lib/orrery/homes/default/.orrery/config.toml\n")
         .nth(1)
         .unwrap()
         .lines()
@@ -2182,17 +2185,46 @@ fn cloud_init_runs_the_node_agents_contract() {
     let pull = runcmd
         .find("  - docker pull ghcr.io/kouji-dev/orrery-universal:2026.10\n")
         .expect("pull");
-    // The install script joins, shreds the file and starts the node.
+    // Plan 14 (decisions 0025 §4, 0026): a new machine id first, then the
+    // install, then `default` joins (no autostart of its own: the templated
+    // unit is it), the file is shredded and `orrery-node@default` runs.
+    let machine_id = runcmd
+        .find("  - rm -f /etc/machine-id /var/lib/dbus/machine-id\n  - systemd-machine-id-setup\n")
+        .expect("a fresh /etc/machine-id");
+    let install = runcmd
+        .find("  - curl -fsSL https://cloud.test/install.sh | sh\n")
+        .expect("install");
     let join = runcmd
-        .find("  - curl -fsSL https://cloud.test/install.sh | ORRERY_JOIN_ENV=/etc/orrery/join.env sh\n")
-        .expect("install + join");
+        .find("  - ORRERY_NO_AUTOSTART=1 orrery node join --env-file /etc/orrery/join.env\n")
+        .expect("join");
+    let shred = runcmd
+        .find("  - shred -u /etc/orrery/join.env")
+        .expect("shred");
+    let unit = runcmd
+        .find("  - systemctl enable --now orrery-node@default\n")
+        .expect("the default machine's unit");
     let home = runcmd
-        .find("  - export HOME=/root\n")
+        .find("  - export HOME=/var/lib/orrery/homes/default\n")
         .expect("HOME for the node");
-    assert!(home < pull && pull < join, "{runcmd}");
     assert!(
-        !runcmd.contains("orrery node"),
-        "no direct orrery call: {runcmd}"
+        machine_id < home
+            && home < pull
+            && pull < install
+            && install < join
+            && join < shred
+            && shred < unit,
+        "{runcmd}"
+    );
+    assert!(
+        ud.contains("  - path: /etc/systemd/system/orrery-node@.service\n")
+            && ud.contains("      Environment=HOME=/var/lib/orrery/homes/%i\n")
+            && ud.contains("      ExecStart=/usr/local/bin/orrery node run\n"),
+        "{ud}"
+    );
+    // Never a node key in the user data.
+    assert!(
+        !ud.contains("node.key") && !ud.contains("PRIVATE KEY"),
+        "{ud}"
     );
     // Session bridges cannot reach the instance or its metadata address
     // (docs/security.md §2.5): the script and its unit are written, the
@@ -3196,7 +3228,12 @@ async fn a_heartbeat_drops_a_secret_in_clear_and_bad_entries_and_keeps_the_machi
         let list = get(&app, &format!("/api/v1/machines/{mid}/changes"), Some(&web)).await;
         assert_eq!(list.status, StatusCode::OK, "{}", list.text);
         assert!(!list.text.contains("sk-live"), "{}", list.text);
-        let keys: Vec<String> = list.body["changes"].as_array().unwrap().iter().map(|c| c["key"].as_str().unwrap().to_owned()).collect();
+        let keys: Vec<String> = list.body["changes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c["key"].as_str().unwrap().to_owned())
+            .collect();
         assert_eq!(keys, vec!["providers.default".to_owned()], "{}", list.text);
     }
 }
@@ -3556,9 +3593,21 @@ async fn retention_and_the_default_profile_sync_and_nothing_else_of_cloud_does()
     let web = sign_in(&app, "r@example.com").await;
     let (node, mid) = pair_node(&app, &web, "pc").await;
     let set = |key: &str, value: Value| json!({ "key": key, "value": value });
-    let r = put(&app, "/api/v1/config", Some(&web), set("cloud.retention.days", json!(30))).await;
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        set("cloud.retention.days", json!(30)),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
-    let r = put(&app, "/api/v1/config", Some(&web), set("profiles.default", json!("work"))).await;
+    let r = put(
+        &app,
+        "/api/v1/config",
+        Some(&web),
+        set("profiles.default", json!("work")),
+    )
+    .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.text);
     for (key, value, error) in [
         ("cloud.token", json!("x"), "bad_key"),
@@ -3570,11 +3619,22 @@ async fn retention_and_the_default_profile_sync_and_nothing_else_of_cloud_does()
         let r = put(&app, "/api/v1/config", Some(&web), set(key, value)).await;
         assert_eq!(r.body["error"], error, "{key}: {}", r.text);
     }
-    let r = put(&app, &format!("/api/v1/machines/{mid}/config"), Some(&web), set("cloud.retention.days", json!(5))).await;
+    let r = put(
+        &app,
+        &format!("/api/v1/machines/{mid}/config"),
+        Some(&web),
+        set("cloud.retention.days", json!(5)),
+    )
+    .await;
     assert_eq!(r.body["error"], "user_layer_only");
     // Delivered, so the node's file holds what the web set (decision 0003).
     let r = get(&app, "/api/v1/node/config", Some(&node)).await;
     let toml: toml::Table = toml::from_str(&r.text).expect("TOML");
-    assert_eq!(toml["cloud"]["retention"]["days"].as_integer(), Some(30), "{}", r.text);
+    assert_eq!(
+        toml["cloud"]["retention"]["days"].as_integer(),
+        Some(30),
+        "{}",
+        r.text
+    );
     assert_eq!(toml["profiles"]["default"].as_str(), Some("work"));
 }

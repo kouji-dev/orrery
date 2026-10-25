@@ -10,7 +10,7 @@
  */
 
 import { ChangeDetectionStrategy, Component, computed, input, output } from "@angular/core";
-import { KjButtonComponent } from "@kouji-ui/components";
+import { KjButtonComponent, KjOptionComponent, KjSelectComponent } from "@kouji-ui/components";
 import { type KeptEntry, keptTranscript } from "@orrery/client";
 import { OrrIconComponent } from "@orrery/ui";
 
@@ -71,7 +71,7 @@ function when(at: number): string {
 @Component({
   selector: "orrery-kept-session",
   standalone: true,
-  imports: [KjButtonComponent, OrrIconComponent, OrreryTranscriptItemComponent],
+  imports: [KjButtonComponent, KjOptionComponent, KjSelectComponent, OrrIconComponent, OrreryTranscriptItemComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { class: "kept", role: "region", "aria-label": "Session kept in Orrery Cloud" },
   template: `
@@ -83,10 +83,31 @@ function when(at: number): string {
         <span class="kept-sep">·</span><span class="kept-ro">read-only, kept in Orrery Cloud</span>
         @if (status(); as s) { <span class="kept-sep">·</span><span class="kept-moving">{{ s }}</span> }
       </span>
-      <kj-button class="kept-move" kjVariant="outline" kjSize="sm" [kjAriaLabel]="'Move this session to the cloud'" [kjDisabled]="!!status()" (click)="handoff.emit({ request: handoffRequest, to: 'cloud' })">
-        <orr-icon name="upload" [size]="13" />Move to cloud
-      </kj-button>
+      @if (canContinue()) {
+        <kj-button class="kept-continue" kjVariant="outline" kjSize="sm" [kjAriaLabel]="'Start its machine and continue the session there'" [kjDisabled]="!!status()" (click)="continued.emit()">
+          <orr-icon name="play" [size]="13" />Start &amp; continue
+        </kj-button>
+      }
+      @if (targets(); as ts) {
+        <!-- Move to… (platform decision 0023 §4): every online machine of the account. -->
+        @if (ts.length) {
+          <kj-select class="kept-move" aria-label="Move this session to another machine" placeholder="Move to…" [value]="null" (valueChange)="handoff.emit({ request: handoffRequest, to: $any($event) })">
+            @for (m of ts; track m.id) {
+              <kj-option [value]="m.id" [kjLabel]="m.name">{{ m.name }}</kj-option>
+            }
+          </kj-select>
+        } @else {
+          <kj-button class="kept-move" kjVariant="outline" kjSize="sm" [kjDisabled]="true" [kjAriaLabel]="'No other machine is online to move it to'">
+            <orr-icon name="upload" [size]="13" />Move to…
+          </kj-button>
+        }
+      } @else {
+        <kj-button class="kept-move" kjVariant="outline" kjSize="sm" [kjAriaLabel]="'Move this session to the cloud'" [kjDisabled]="!!status()" (click)="handoff.emit({ request: handoffRequest, to: 'cloud' })">
+          <orr-icon name="upload" [size]="13" />Move to cloud
+        </kj-button>
+      }
     </div>
+    @if (note(); as n) { <p class="kept-note" data-testid="kept-note">{{ n }}</p> }
     @if (unsynced()) {
       <p class="kept-note">The last {{ unsynced() }} {{ unsynced() === 1 ? "entry is" : "entries are" }} still only on {{ machine() ?? "its machine" }}; they appear here when it is back.</p>
     }
@@ -131,8 +152,19 @@ export class OrreryKeptSessionComponent {
   readonly status = input<string | null>(null);
   readonly you = input<string | null>(null);
   readonly variant = input<ChatVariant>("session");
-  /** "Move to cloud": the host sends `session.handoff` (decision 0014). */
-  readonly handoff = output<{ request: typeof HANDOFF_REQUEST; to: "cloud" }>();
+  /**
+   * Where it can move (decision 0023 §4): every online machine but its own. Given, "Move to…" picks
+   * one (empty: none online, said so); absent, the one "Move to cloud" button.
+   */
+  readonly targets = input<readonly { id: string; name: string }[] | null>(null);
+  /** Offer "Start & continue" (`POST /sessions/:id/continue`, decision 0023 §4). */
+  readonly canContinue = input(false);
+  /** A line under the bar: what to do to bring its machine back ("Start Orrery on …"). */
+  readonly note = input<string | null>(null);
+  /** "Move to cloud" or "Move to…": the host sends `session.handoff` (decision 0014); `to` is a machine id, or `cloud`. */
+  readonly handoff = output<{ request: typeof HANDOFF_REQUEST; to: string }>();
+  /** "Start & continue" was asked. */
+  readonly continued = output<void>();
 
   protected readonly handoffRequest = HANDOFF_REQUEST;
   protected readonly items = computed(() => keptItems(this.entries()));

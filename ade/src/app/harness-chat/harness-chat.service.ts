@@ -1,6 +1,8 @@
 import { Injectable, inject, signal } from "@angular/core";
-import { type ChatConnection, sessionConnection } from "@orrery/chat";
-import { AGUI_PROTOCOL_VERSION, AguiSession, type Moved, WebSocketTransport, parseAddress } from "@orrery/client";
+import { type ChatConnection, type Reattach, sessionConnection } from "@orrery/chat";
+import { AGUI_PROTOCOL_VERSION, AguiSession, type Moved, WebSocketTransport, parseAddress, resumeFrom } from "@orrery/client";
+
+import { CloudService } from "../cloud/cloud.service";
 
 import type { ChatTabTarget } from "../models";
 import { HARNESS_BACKEND, type NewSession, type NewSessionAsk, type NodeEndpoint, type NodeSessionRow } from "./harness-backend";
@@ -9,6 +11,15 @@ import { NodeIpcTransport } from "./node-transport";
 export type NodeState = "idle" | "starting" | "ready" | "error";
 
 /** A chat's connection, plus the way to hang it up. */
+/** How a chat is opened. */
+export interface OpenOptions {
+  /**
+   * The session's epoch moved while the stream was down (a handoff, a node replaced): the frames
+   * held are partial. The chat stops; this redraws it from scratch (decision 0013 §6).
+   */
+  onReplay?: () => void;
+}
+
 export interface OpenedChat {
   connection: ChatConnection;
   /** `[machine/]session`, as the chat shows it. */
@@ -37,6 +48,7 @@ function reqId(): string {
 @Injectable({ providedIn: "root" })
 export class HarnessChatService {
   private readonly backend = inject(HARNESS_BACKEND);
+  private readonly cloud = inject(CloudService);
 
   readonly node = signal<NodeEndpoint | null>(null);
   readonly nodeState = signal<NodeState>("idle");
@@ -184,33 +196,54 @@ export class HarnessChatService {
     return { id, machine, repo: null, branch: null, prompted: false };
   }
 
-  /** Open a session for the chat. Throws, saying what is missing, when it cannot. */
-  async open(target: ChatTabTarget, since?: number): Promise<OpenedChat> {
+  /**
+   * Open a session for the chat. Throws, saying what is missing, when it cannot. A stream that
+   * drops is attached again by itself from the last frame seen, with the backoff (plan 14 step 6).
+   */
+  async open(target: ChatTabTarget, since?: number, options: OpenOptions = {}): Promise<OpenedChat> {
     if (target.via === "local") {
       const node = this.node();
       if (!node) throw new Error("the local node is not running: start it from the picker");
       const session = AguiSession.over(new NodeIpcTransport(this.backend, node.http, node.token));
-      return {
-        connection: sessionConnection(session, target.address, since, (moved) => this.follow(moved)),
-        address: target.address,
-        machine: "this machine",
-        session,
-        close: () => session.close(),
-      };
+      const connection = sessionConnection(session, target.address, since, (moved) => this.follow(moved), this.reattach(target, target.address, options));
+      return { connection, address: target.address, machine: "this machine", session, close: () => connection.close?.() ?? session.close() };
     }
     const address = parseAddress(target.address);
     if (!address.machine) throw new Error(`\`${target.address}\` names no machine: a relayed session is \`machine/session\``);
-    const ticket = await this.backend.relayTicket(address.machine, address.session);
-    const session = AguiSession.connect(
-      { kind: "ws", url: ticket.url, token: ticket.token },
-      this.backend.WebSocket ? { WebSocket: this.backend.WebSocket } : {},
-    );
-    return {
-      connection: sessionConnection(session, target.address, since, (moved) => this.follow(moved)),
-      address: target.address,
-      machine: target.machineName ?? address.machine,
-      session,
-      close: () => session.close(),
+    const session = await this.relaySession(address.machine, address.session);
+    const connection = sessionConnection(session, target.address, since, (moved) => this.follow(moved), this.reattach(target, address.session, options));
+    return { connection, address: target.address, machine: target.machineName ?? address.machine, session, close: () => connection.close?.() ?? session.close() };
+  }
+
+  private async relaySession(machine: string, session: string): Promise<AguiSession> {
+    const ticket = await this.backend.relayTicket(machine, session);
+    return AguiSession.connect({ kind: "ws", url: ticket.url, token: ticket.token }, this.backend.WebSocket ? { WebSocket: this.backend.WebSocket } : {});
+  }
+
+  /**
+   * How a dropped stream comes back (decisions 0013 §6, 0018): a fresh session on the same
+   * writer, from the last frame seen; within the epoch the chat was opened in. Another epoch:
+   * `onReplay` redraws from scratch. A session gone, or a machine gone offline (the kept view
+   * takes over): stop. Anything else throws, and is tried again after the backoff.
+   */
+  private reattach(target: ChatTabTarget, id: string, options: OpenOptions): Reattach {
+    const epochAtOpen = this.cloud.epochs()[id];
+    return async (since) => {
+      if (resumeFrom({ epoch: epochAtOpen, frameSeq: since }, this.cloud.epochs()[id]).replay) {
+        options.onReplay?.();
+        return null;
+      }
+      if (target.via === "local") {
+        const node = (await this.localIfRunning()) ?? (await this.ensureLocal());
+        if (!node) throw new Error("the local node is not back yet");
+        await this.refreshSessions();
+        if (!this.sessions().some((r) => r.id === id)) return null;
+        return AguiSession.over(new NodeIpcTransport(this.backend, node.http, node.token));
+      }
+      const { machine } = parseAddress(target.address);
+      await this.cloud.refresh();
+      if (this.cloud.machineById().get(machine!)?.presence === "offline") return null;
+      return this.relaySession(machine!, id);
     };
   }
 

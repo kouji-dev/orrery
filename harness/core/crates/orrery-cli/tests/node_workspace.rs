@@ -491,4 +491,11 @@ fn standalone_orrery_output_is_unchanged() {
     assert_eq!(turn, TURN_EVENTS, "{types:?}");
     assert!(stdout.contains("three crates"), "{stdout}");
     no_workspace_noise(&stdout);
+    // Not joined: nothing of Cloud's is written (platform plan 14).
+    for file in ["cloud.json", "cloud-keys.json", "config-push.json"] {
+        assert!(
+            !home.path().join(".orrery/node").join(file).exists(),
+            "a machine that never joined has no {file}"
+        );
+    }
 }

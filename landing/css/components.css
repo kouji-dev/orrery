@@ -181,12 +181,12 @@
 .o-dialog--md { width: 600px; }
 .o-dialog--lg { width: 880px; }
 .o-dialog--xl { width: 1200px; }
-.o-dialog__head { display: flex; align-items: center; gap: 9px; padding: var(--sp-7) 18px 0; }
+.o-dialog__head { display: flex; align-items: center; gap: 9px; padding: 14px 18px; } /* symmetric: icon, title + sub and × centre in the band; the body starts flush under it */
 .o-dialog__title { flex: 1; min-width: 0; font-size: var(--fs-sm); font-weight: var(--fw-strong); }
 .o-dialog__sub { font-size: var(--fs-meta); color: var(--ink-4); }
 .o-dialog__ico { width: 26px; height: 26px; display: grid; place-items: center; border-radius: var(--r-md); background: var(--ui-sel); box-shadow: inset 0 0 0 1px var(--ui-sel-2); color: var(--ui-ink); flex-shrink: 0; }
 .o-dialog__ico--danger { background: var(--del-fill); box-shadow: inset 0 0 0 1px var(--del-line); color: var(--sem-del); }
-.o-dialog__body { flex: 1; min-height: 0; overflow: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 14px; font-size: var(--fs-body); line-height: 1.5; color: var(--ink-2); }
+.o-dialog__body { flex: 1; min-height: 0; overflow: auto; padding: 0 18px 14px; display: flex; flex-direction: column; gap: 14px; font-size: var(--fs-body); line-height: 1.5; color: var(--ink-2); }
 .o-dialog__foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-4); padding: var(--sp-6) 18px 18px; }
 .o-dialog__foot > .o-hint, .o-dialog__foot > .meta { margin-right: auto; }
 .o-dialog__close { margin-left: auto; }
@@ -412,15 +412,19 @@
 .o-skel--line:last-child:not(:first-child) { width: 60%; }
 .o-skel--circle { border-radius: 50%; }
 .o-spin {
+  --spin-w: 2px;
   display: inline-block; width: 16px; height: 16px; flex-shrink: 0;
   border-radius: 50%;
-  border: 2px solid color-mix(in oklch, currentColor, transparent 75%);
-  border-top-color: currentColor;
+  background: conic-gradient(from 0deg, transparent 0 10%, var(--brand-1) 38%, var(--brand-2) 68%, var(--brand-3) 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - var(--spin-w)), #000 calc(100% - var(--spin-w) + 0.5px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - var(--spin-w)), #000 calc(100% - var(--spin-w) + 0.5px));
   animation: o-spin 0.8s linear infinite;
   vertical-align: middle;
 }
-.o-spin--sm { width: 12px; height: 12px; border-width: 1.5px; }
-.o-spin--lg { width: 24px; height: 24px; border-width: 2.5px; }
+.o-spin--sm { width: 12px; height: 12px; --spin-w: 1.5px; }
+.o-spin--lg { width: 24px; height: 24px; --spin-w: 2.5px; }
+/* inside a button the spinner takes the button's ink: the triad never sits on a filled control */
+.o-btn .o-spin { background: none; -webkit-mask: none; mask: none; border: 2px solid color-mix(in oklch, currentColor, transparent 75%); border-top-color: currentColor; }
 
 /* ═══ empty ═══ */
 .o-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-4); padding: var(--sp-11) var(--sp-9); text-align: center; color: var(--ink-3); }
@@ -576,6 +580,8 @@
 .o-diff__cell--del { background: var(--code-del-bg); color: var(--code-del-ink); }
 .o-diff__cell--empty { background: repeating-linear-gradient(135deg, transparent 0 4px, var(--side-a) 4px 8px); }
 .o-diff__line[data-current="1"], .o-diff__line[data-current="true"] { box-shadow: inset 2px 0 0 var(--ui-ind); background-image: linear-gradient(var(--ui-sel), var(--ui-sel)); }
+/* an added / removed row keeps its green / red while current: the bar marks it */
+.o-diff__line--add[data-current], .o-diff__line--del[data-current] { background-image: none; }
 .o-diff__line:hover .o-diff__num { color: var(--ink-2); }
 .o-diff__comment {
   margin: var(--sp-3) var(--sp-6) var(--sp-3) 104px;
@@ -680,6 +686,13 @@
 .o-who__act svg { width: 11px; height: 11px; }
 .o-bubble { min-width: 0; padding: 8px 11px; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--panel); color: var(--ink); line-height: 21.7px; overflow-wrap: anywhere; }
 .o-bubble--user { background: var(--panel-2); border-color: var(--hair-2); white-space: pre-wrap; }
+/* the person's turn: on the right, the bubble as wide as its text, their avatar beside it */
+.o-turn--user { align-items: flex-end; }
+.o-turn__line { display: flex; align-items: flex-end; gap: var(--sp-3); max-width: min(80%, 620px); min-width: 0; }
+.o-turn__main { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; min-width: 0; }
+.o-turn--user .o-bubble { width: fit-content; max-width: 100%; border-radius: var(--r-md) var(--r-md) var(--r-sm) var(--r-md); }
+.o-turn--user .o-who { justify-content: flex-end; }
+.o-turn__avatar { margin-bottom: 18px; }
 .o-bubble__cursor { margin-left: 1px; color: var(--sem-live); animation: o-blink 1s steps(2) infinite; }
 .o-working .o-bubble { display: flex; align-items: center; gap: var(--sp-4); }
 .o-tool__dot { --d: var(--ink-3); width: 6px; height: 6px; flex: none; border-radius: 50%; background: var(--d); box-shadow: 0 0 0 3px color-mix(in oklch, var(--d), transparent 78%); }
@@ -773,8 +786,8 @@ button.o-composer__chip:focus-visible { outline: none; box-shadow: var(--ui-ring
 
 /* ═══ changes list (orr-filetree mode="tree|flat" = the ADE diff-file-list) ═══ */
 .o-changes { display: flex; flex-direction: column; min-height: 0; height: 100%; background: var(--panel); color: var(--ink); font: var(--fs-body) / 1.35 var(--font-ui); }
-.o-changes__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--hair); flex: none; min-width: 0; }
-.o-changes__title { flex: none; font-size: var(--fs-badge); text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.o-changes__head { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--sp-2) var(--sp-4); padding: var(--sp-3) var(--sp-3) var(--sp-3) var(--sp-5); border-bottom: 1px solid var(--hair); flex: none; min-width: 0; }
+.o-changes__title { flex: 0 1 auto; min-width: 0; font-size: var(--fs-badge); text-transform: uppercase; letter-spacing: 0.12em; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .o-changes__list { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-2) 0; outline: none; }
 .o-changes__list:focus-visible { box-shadow: inset var(--ui-ring); }
 .o-changes__empty { padding: var(--sp-5) var(--sp-6); color: var(--ink-4); }

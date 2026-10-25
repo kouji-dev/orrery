@@ -563,6 +563,8 @@ fn limited(path: &str) -> Option<&'static str> {
         ("/api/v1/pair/code/", "pair-decide"),
         ("/api/v1/node/auth", "node-auth"),
         ("/api/v1/instances/join", "join"),
+        // `/machines/join` and `/machines/join-token` (plan 14).
+        ("/api/v1/machines/join", "join"),
     ];
     GROUPS
         .iter()

@@ -48,7 +48,7 @@ These work on every subcommand.
 | `orrery node status` | Whether it runs, where, and its sessions. Exits 1 when no node runs. |
 | `orrery node token [--name <name>]` | Issue a token for a client on another machine. |
 | `orrery node run [--listen <addr>]` | Run the node in the foreground. |
-| `orrery node join [<relay>] [--cloud <url>] [--name <name>] [--env-file <path>]` | Enrol this machine with Orrery Cloud through a relay. |
+| `orrery node join [<relay>] [--cloud <url>] [--name <name>] [--env-file <path>] [--force] [--no-autostart]` | Enrol this machine with Orrery Cloud through a relay, once: joined already prints `already joined as <name>` and exits 0 (`--json`: `{"already": true}`). `--force` pairs again as a new machine. It installs the autostart unless `--no-autostart`. See [Orrery Cloud](../use/cloud.md). |
 
 ## Orrery Cloud
 

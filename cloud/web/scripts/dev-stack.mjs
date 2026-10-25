@@ -45,7 +45,8 @@ process.stdout.write(`
   Orrery Cloud (dev)  ${env.webUrl}
   API                 ${env.cloudUrl}   relay ${env.relayUrl}
   database            ${env.cloud.CLOUD_DATABASE_URL}
-  pair a machine      orrery node join ${env.relayUrl} --cloud ${env.cloudUrl}
+  the ADE dev build joins its own node to this Cloud (once; the database is kept), so start the ADE and it is online.
+  another computer    orrery node join ${env.relayUrl} --cloud ${env.cloudUrl}   (a second run says "already joined")
 
 `);
 

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from "@angular/core";
-import { Router, RouterLink } from "@angular/router";
+import { Router } from "@angular/router";
 import {
   KjButtonComponent,
   KjOptionComponent,
@@ -16,11 +16,12 @@ import { OrrBadgeComponent, OrrDiffComponent, OrrIconComponent, OrrSegComponent,
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { ConfigKey, ConfigLayer, NodeCommand } from "../api/types";
 import { EXTENSION_NOTES, PERMISSIONS, PROVIDERS, REASONING_LEVELS, type PermissionValue, type ProviderDef } from "../lib/catalog";
-import { type AgentDef, agents, extensionStates, keyMap, merged, mergedInventory, overridesOf, pendingLocal, permission, providerStatus } from "../lib/config";
+import { type AgentDef, agents, extensionStates, keyMap, merged, mergedInventory, overridesOf, permission, providerStatus } from "../lib/config";
 import { defaultsDiff, defaultsRemovals, defaultsWrites, extensionKeyLine, type KeyChange, pendingChanges, pendingDiff, pendingLabel, pendingWrites } from "../lib/pending";
 import { CloudStore } from "../state/cloud.store";
 import { Toasts } from "../state/toasts";
 import { UiStore } from "../state/ui.store";
+import { ConfigHistoryComponent } from "../ui/config-history.component";
 
 /** The selector's value for the user layer (every machine). */
 export const USER_LAYER = "__user__";
@@ -43,9 +44,8 @@ const TABS: { id: Tab; label: string }[] = [
 @Component({
   selector: "cw-extensions-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrBadgeComponent, OrrDiffComponent, OrrSegComponent, OrrSettingGroupComponent, OrrSettingRowComponent, OrrSkeletonComponent, OrrIconComponent, OrrToolBadgeComponent, 
+  imports: [ConfigHistoryComponent, OrrBadgeComponent, OrrDiffComponent, OrrSegComponent, OrrSettingGroupComponent, OrrSettingRowComponent, OrrSkeletonComponent, OrrIconComponent, OrrToolBadgeComponent, 
     KjButtonComponent,
-    RouterLink,
     KjInput,
     KjTooltipContent,
     KjTooltipTrigger,
@@ -152,9 +152,7 @@ const TABS: { id: Tab; label: string }[] = [
               </section>
             }
             @case ("agents") {
-              @for (p of localPending(); track p.machineId) {
-                <p class="o-banner o-banner--attn lc-banner" role="note" [attr.data-machine]="p.machineId"><orr-icon name="alert" size="sm" /><span class="o-banner__body">{{ localLine(p) }}</span><kj-button kjVariant="outline" kjSize="sm" [routerLink]="['/machines', p.machineId]">Review</kj-button></p>
-              }
+              <cw-config-history [machine]="target() === USER ? null : target()" />
               <orr-set-group class="agent-defaults" heading="Agent defaults">
                 <orr-row label="Default provider" config="providers.default" hint="Used when a session starts without naming one. Each machine's own file can still override it.">
                   <kj-select aria-label="Default provider" placeholder="not set" [value]="defProvider() || null" (valueChange)="pickDefProvider($any($event))">
@@ -218,9 +216,6 @@ const TABS: { id: Tab; label: string }[] = [
               </section>
             }
             @case ("providers") {
-              @for (p of localPending(); track p.machineId) {
-                <p class="o-banner o-banner--attn lc-banner" role="note" [attr.data-machine]="p.machineId"><orr-icon name="alert" size="sm" /><span class="o-banner__body">{{ localLine(p) }}</span><kj-button kjVariant="outline" kjSize="sm" [routerLink]="['/machines', p.machineId]">Review</kj-button></p>
-              }
               <section class="cw-card list-card" aria-label="Providers">
                 <div class="prov-intro"><orr-icon name="key" size="sm" /><span>Set a provider once here and it is synced into <code>config.toml</code> on every machine you own ({{ syncedList() || 'none online' }}). Keys are stored encrypted and only ever sent to your machines, never through the relay.</span></div>
                 @for (p of providerRows(); track p.def.id) {
@@ -324,19 +319,6 @@ export class ExtensionsPage {
     const keys = new Set(["providers.default", `providers.${p}.model`, `providers.${p}.reasoning`]);
     return this.overrides((k) => keys.has(k));
   });
-  /** Machines with local changes awaiting an answer (platform decision 0012 §4), on this tab's keys. */
-  protected readonly localPending = computed(() => {
-    const t = this.target();
-    const tab = this.tab();
-    const match = tab === "providers" ? (k: string) => k.startsWith("providers.") && k !== "providers.default" : (k: string) => k === "providers.default" || /^providers\.[^.]+\.(model|reasoning)$/.test(k) || k.startsWith("agents.");
-    return pendingLocal(this.store.machinesRaw(), this.store.changes(), t === USER_LAYER ? null : t, match);
-  });
-  protected localLine(p: { machine: string; keys: string[]; join: boolean }): string {
-    const shown = p.keys.slice(0, 3).join(", ") + (p.keys.length > 3 ? ` and ${p.keys.length - 3} more` : "");
-    return p.join
-      ? `${p.machine} joined with its own setup (${shown}): pick what Orrery Cloud keeps.`
-      : `${p.machine} changed ${shown} locally — it keeps its own until you answer Sync to Cloud or Use Cloud's.`;
-  }
   /** What saving does, as the node does it (harness decision 0052): defaults per new session, extensions on a restart. */
   protected readonly pendingNote = computed(() => {
     const ext = this.extChanges().length > 0;

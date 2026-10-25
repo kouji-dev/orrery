@@ -38,6 +38,8 @@ rusqlite = { workspace = true }
 # is kept over both (`sql.rs`), so the queries are written once.
 tokio-postgres = "0.7"
 bytes = { workspace = true }
+# The event stream's body (`GET /events`).
+futures-util = { workspace = true }
 # Local pins: not in [workspace.dependencies].
 aes-gcm = "0.10"
 hkdf = "0.12"

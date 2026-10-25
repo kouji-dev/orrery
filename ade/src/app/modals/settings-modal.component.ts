@@ -48,6 +48,9 @@ import { RELEASES_URL } from "../shared/links";
 import { CloudSignInComponent } from "../cloud/cloud-sign-in.component";
 import { CloudMachinesComponent } from "../cloud/cloud-machines.component";
 import { CloudService } from "../cloud/cloud.service";
+import { CloudJoinPromptComponent } from "../cloud/cloud-join-prompt.component";
+import { CloudJoinService } from "../cloud/cloud-join.service";
+import { linkHint } from "../cloud/cloud-link";
 import { PRESET_LABEL } from "../commands/keymap-presets";
 import {
   KjButtonComponent,
@@ -177,6 +180,7 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
     KjSliderComponent,
     CloudSignInComponent,
     CloudMachinesComponent,
+    CloudJoinPromptComponent,
     KjSpinnerComponent,
     OrrSpinnerComponent,
     KjToggleComponent,
@@ -530,6 +534,30 @@ const EVENTS: ReadonlyArray<{ k: keyof SettingsEvents; label: string; help: stri
                 <app-cloud-sign-in />
               </orr-set-group>
               @if (cloud.signedIn()) {
+                <orr-set-group heading="Connection">
+                  @let ln = cloud.link();
+                  <app-set-row label="Orrery Cloud">
+                    <ng-container row-help>
+                      <span data-testid="set-cloud-link" [attr.data-state]="ln.state">{{ linkHint(ln) }}</span>
+                    </ng-container>
+                    @if (ln.state === 'unreachable') {
+                      <kj-button kjVariant="outline" kjSize="sm" data-testid="set-cloud-retry" (click)="cloud.retryLink()"><orr-icon name="refresh" size="sm" />Retry now</kj-button>
+                    } @else if (ln.state === 'sign_in_again') {
+                      <kj-button kjVariant="outline" kjSize="sm" (click)="cloud.signOut()">Sign in again</kj-button>
+                    }
+                  </app-set-row>
+                  <app-cloud-join-prompt />
+                  <app-set-row label="Use this computer as a machine in Cloud" [dirty]="s.cloudUseThisComputer !== D.cloudUseThisComputer" (reset)="store.set({ cloudUseThisComputer: D.cloudUseThisComputer })">
+                    <ng-container row-help>
+                      @if (cloud.status()?.joined) {
+                        This computer is a machine in Cloud: its sessions show on your other screens. Turning this off stops nothing; remove the machine in Cloud to leave.
+                      } @else {
+                        Joins this computer's node to Cloud once (<code>orrery node join</code>), then restarts it so it dials the relay.
+                      }
+                    </ng-container>
+                    <kj-toggle appearance="switch" ariaLabel="Use this computer as a machine in Cloud" data-testid="set-cloud-join" [pressed]="s.cloudUseThisComputer === true || !!cloud.status()?.joined" (pressedChange)="cloudJoin.choose($event)" />
+                  </app-set-row>
+                </orr-set-group>
                 <orr-set-group heading="Machines">
                   <app-cloud-machines [attachable]="false" />
                 </orr-set-group>
@@ -737,6 +765,8 @@ export class SettingsModalComponent {
   readonly kbdChip = kbdLabel;
   readonly presetOptions = (Object.keys(PRESET_LABEL) as (keyof typeof PRESET_LABEL)[]).map((value) => ({ value, label: PRESET_LABEL[value] }));
   readonly cloud = inject(CloudService);
+  readonly cloudJoin = inject(CloudJoinService);
+  readonly linkHint = linkHint;
 
   /** Registry commands by group, in registry order — the effective kbd on each
    *  row already includes any override (the registry applies the keymap). */

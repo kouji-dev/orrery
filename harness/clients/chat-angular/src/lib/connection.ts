@@ -12,6 +12,7 @@
  */
 
 import { type AguiSession, CONSENT_RESOLVED, type ContentPart, type Frame, type HandoffOptions, type Moved, movedOf } from "@orrery/client";
+import { backoffMs } from "@orrery/client/cloud-events";
 
 import { TIER1 } from "./tier1";
 
@@ -47,6 +48,8 @@ export interface ChatConnection {
    * 0014), by its name or id. Absent where the connection cannot ask.
    */
   handoff?(to: string, options?: HandoffOptions): Promise<unknown>;
+  /** Hang up for good: no reattach after this. Absent: close the session given. */
+  close?(): Promise<void>;
 }
 
 /**
@@ -56,6 +59,17 @@ export interface ChatConnection {
  */
 export type FollowMove = (moved: Moved) => Promise<AguiSession | null>;
 
+/**
+ * The stream dropped without a move (a relay hiccup, the node restarted): a
+ * fresh session for the same address, to attach again from `since` (the last
+ * frame seen, decisions 0013 §6 and 0018 §1). `null` stops for good (the
+ * session is gone, or the epoch moved and the host redraws from scratch); a
+ * throw is retried after the backoff (1 s doubling to 30 s).
+ */
+export type Reattach = (since: number | undefined) => Promise<AguiSession | null>;
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
 /** The name this client declares at attach (decision 0041 §2). */
 export const CLIENT_NAME = "orrery-chat";
 
@@ -64,11 +78,42 @@ export const CLIENT_NAME = "orrery-chat";
  * (decision 0042), attaches to `address` (`[machine/]session`), and replays
  * from `since` when given.
  */
-export function sessionConnection(session: AguiSession, address: string, since?: number, follow?: FollowMove): ChatConnection {
+export function sessionConnection(session: AguiSession, address: string, since?: number, follow?: FollowMove, reattach?: Reattach): ChatConnection {
   let current = session;
   current.declare(CLIENT_NAME, TIER1);
   let attached: Promise<void> | null = null;
+  let at = address;
+  let closed = false;
   const attach = (): Promise<void> => (attached ??= current.attach(address, since));
+  /** Attach again after a drop, with the backoff; `false` when it stops. */
+  const again = async (from: number | undefined): Promise<boolean> => {
+    for (let attempt = 0; !closed; attempt += 1) {
+      await sleep(backoffMs(attempt));
+      if (closed) return false;
+      let next: AguiSession | null;
+      try {
+        next = await reattach!(from);
+      } catch {
+        continue;
+      }
+      if (!next || closed) {
+        await next?.close().catch(() => undefined);
+        return false;
+      }
+      next.declare(CLIENT_NAME, TIER1);
+      try {
+        await next.attach(at, from);
+      } catch {
+        await next.close().catch(() => undefined);
+        continue;
+      }
+      await current.close().catch(() => undefined);
+      current = next;
+      attached = Promise.resolve();
+      return true;
+    }
+    return false;
+  };
   return {
     frames: () => ({
       async *[Symbol.asyncIterator]() {
@@ -76,23 +121,39 @@ export function sessionConnection(session: AguiSession, address: string, since?:
         let from = since;
         for (;;) {
           let moved: Moved | null = null;
-          for await (const frame of current.events(from)) {
-            yield frame;
-            moved = movedOf(frame);
-            if (moved) break;
+          try {
+            for await (const frame of current.events(from)) {
+              yield frame;
+              moved = movedOf(frame);
+              if (moved) break;
+            }
+          } catch (e) {
+            if (!reattach || closed) throw e;
           }
-          // The session moved: the same id, on the other machine, from its start.
-          const next = moved && follow ? await follow(moved).catch(() => null) : null;
-          if (!moved || !next) return;
-          await current.close().catch(() => undefined);
-          current = next;
-          current.declare(CLIENT_NAME, TIER1);
-          attached = current.attach(`${moved.machine}/${moved.session}`);
-          await attached;
-          from = undefined;
+          if (moved) {
+            // The session moved: the same id, on the other machine, from its start.
+            const next = follow ? await follow(moved).catch(() => null) : null;
+            if (!next) return;
+            await current.close().catch(() => undefined);
+            current = next;
+            current.declare(CLIENT_NAME, TIER1);
+            at = `${moved.machine}/${moved.session}`;
+            attached = current.attach(at);
+            await attached;
+            from = undefined;
+            continue;
+          }
+          // Dropped: pick up from the last frame seen, on a fresh attach.
+          if (!reattach || closed) return;
+          from = current.seq() ?? from;
+          if (!(await again(from))) return;
         }
       },
     }),
+    close: async () => {
+      closed = true;
+      await current.close();
+    },
     submit: async (text, parts) => {
       await attach();
       return current.submit(text, parts ?? []);

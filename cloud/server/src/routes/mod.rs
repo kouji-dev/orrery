@@ -11,6 +11,7 @@ pub mod changes;
 pub mod commands;
 pub mod config;
 pub mod handoffs;
+pub mod identity;
 pub mod instances;
 pub mod legal;
 pub mod machines;
@@ -82,6 +83,20 @@ fn production() -> Router<AppState> {
         .route("/node/handoffs/:id/fail", post(handoffs::refuse))
         .route("/node/handoffs/:id/claim", post(handoffs::claim))
         .route("/node/handoffs/:id/done", post(handoffs::done))
+        // Plan 14: one identity per machine, hosts, config history, events.
+        .route("/machines/join-token", post(identity::join_token))
+        .route("/machines/join", post(identity::join))
+        .route("/machines/:id/limits", put(identity::put_limits))
+        .route("/hosts", get(identity::hosts))
+        .route("/instances/:id/machines", post(identity::add_machine))
+        .route(
+            "/sessions/:machine/continue",
+            post(identity::continue_session),
+        )
+        .route("/node/config/push", post(changes::push))
+        .route("/config/history", get(config::history))
+        .route("/config/history/:id/restore", post(config::restore))
+        .route("/events", get(crate::events::stream))
 }
 
 async fn api_not_found() -> crate::error::ApiError {

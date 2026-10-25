@@ -1,8 +1,10 @@
 import type { KeptPage } from "@orrery/client";
+import { type CloudEvent, SseParser, type SseEvent, cloudEventOf } from "@orrery/client/cloud-events";
 import { Injectable, computed, inject, signal } from "@angular/core";
 
 import {
   type CloudAccount,
+  type CloudContinue,
   type CloudError,
   type CloudHandoff,
   type CloudMachine,
@@ -13,6 +15,10 @@ import {
   cloudError,
 } from "../harness-chat/harness-backend";
 import { sameJson } from "../utils";
+import { type CloudLink, linkAfterFailure, noEventStream } from "./cloud-link";
+
+/** How often the fleet polls Cloud while the event stream is down (decision 0024 §3): "retry in …" when polling only. */
+const POLL_EVERY_MS = 15_000;
 
 /** Where a sign-in stands. */
 export type SignInPhase =
@@ -88,6 +94,162 @@ export class CloudService {
     return this.backend.cloudHandoffStatus(session);
   }
 
+  /** Continue a session whose machine may be off (`POST /sessions/:id/continue`, platform decision 0023 §4). */
+  continueSession(session: string): Promise<CloudContinue> {
+    if (!this.backend.cloudSessionContinue) return Promise.reject(new Error("this ADE cannot continue sessions through Orrery Cloud yet"));
+    return this.backend.cloudSessionContinue(session);
+  }
+
+  // ---- the one Cloud connection (platform plan 14 step 6, decision 0024) ----
+
+  /** Where the Cloud connection stands: what the status bar and Settings show. */
+  readonly link = signal<CloudLink>({ state: "signed_out" }, { equal: sameJson });
+  /** The event stream is open: the fleet stops polling Cloud while it is. */
+  readonly eventsUp = signal(false);
+  /** Each session's lease epoch, as `lease` events said (decision 0013 §6). */
+  readonly epochs = signal<Record<string, number>>({}, { equal: sameJson });
+  private readonly listeners = new Set<(e: CloudEvent) => void>();
+  private linkWanted = false;
+  private running = false;
+  /** This Cloud has no event stream (an older one): the link is what the polls say. */
+  private pollOnly = false;
+  private linkGen = 0;
+  private streamId: number | null = null;
+  private retryTimer: ReturnType<typeof setTimeout> | null = null;
+  private attempt = 0;
+  private lastEventId: string | null = null;
+  private soon: Promise<void> | null = null;
+
+  /** Hear every Cloud event (after the service re-read what it names). Returns the unsubscribe. */
+  onEvent(fn: (e: CloudEvent) => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Keep the Cloud connection while signed in (idempotent; the fleet starts it with the shell). */
+  startLink(): void {
+    this.linkWanted = true;
+    void this.refresh();
+  }
+
+  /** Connect again now (Settings' Retry, a new sign-in), the backoff from the start. */
+  retryLink(): void {
+    this.stopLink();
+    this.attempt = 0;
+    this.pollOnly = false;
+    if (this.link().state === "sign_in_again") this.link.set({ state: "connecting" });
+    void this.refresh();
+  }
+
+  /** Re-read the machines and sessions shortly: the events of one change come in a burst. */
+  refreshSoon(): Promise<void> {
+    this.soon ??= new Promise<void>((r) => setTimeout(r, 150)).then(async () => {
+      this.soon = null;
+      await this.refreshing;
+      await this.refresh();
+    });
+    return this.soon;
+  }
+
+  private syncLink(): void {
+    if (!this.linkWanted) return;
+    if (!this.signedIn()) {
+      this.stopLink();
+      this.pollOnly = false;
+      this.lastEventId = null;
+      this.link.set({ state: "signed_out" });
+      return;
+    }
+    if (this.running || this.pollOnly || this.link().state === "sign_in_again") return;
+    void this.openLink();
+  }
+
+  private async openLink(): Promise<void> {
+    if (!this.backend.cloudEvents) {
+      this.pollOnly = true;
+      this.link.set(this.error() ? this.polledLink(this.error()!) : { state: "connected" });
+      return;
+    }
+    this.running = true;
+    const gen = ++this.linkGen;
+    this.link.set({ state: "connecting" });
+    const parser = new SseParser();
+    try {
+      const id = await this.backend.cloudEvents(this.lastEventId, (m) => {
+        if (gen !== this.linkGen) return;
+        if (m.t === "chunk") for (const e of parser.push(m.data)) this.heard(e, parser);
+        else this.dropped(gen, m.error);
+      });
+      if (gen !== this.linkGen) {
+        void this.backend.cloudEventsClose?.(id);
+        return;
+      }
+      this.streamId = id;
+      this.attempt = 0;
+      this.eventsUp.set(true);
+      this.link.set({ state: "connected" });
+      // What changed while it was down.
+      void this.refreshSoon();
+    } catch (e) {
+      if (gen === this.linkGen) this.failed(cloudError(e));
+    }
+  }
+
+  private heard(e: SseEvent, parser: SseParser): void {
+    if (parser.lastEventId) this.lastEventId = parser.lastEventId;
+    const ev = cloudEventOf(e);
+    if (!ev) return;
+    if (ev.kind === "lease") this.epochs.update((m) => ({ ...m, [ev.session_id]: ev.epoch }));
+    // An event is a hint: re-read what it names through the routes the ADE already uses.
+    if (ev.kind !== "config") void this.refreshSoon();
+    for (const l of this.listeners) l(ev);
+  }
+
+  private dropped(gen: number, error: string | null): void {
+    if (gen !== this.linkGen) return;
+    this.linkGen += 1;
+    this.failed(cloudError(error ?? "unreachable: Orrery Cloud closed the event stream"));
+  }
+
+  private failed(e: CloudError): void {
+    this.streamId = null;
+    this.eventsUp.set(false);
+    if (noEventStream(e)) {
+      this.running = false;
+      this.pollOnly = true;
+      this.link.set({ state: "connected" });
+      return;
+    }
+    const next = linkAfterFailure(e, this.attempt, Date.now());
+    this.link.set(next);
+    if (next.state !== "unreachable") {
+      this.running = false;
+      return;
+    }
+    this.attempt += 1;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
+      if (this.running) void this.openLink();
+    }, Math.max(0, next.retryAt - Date.now()));
+  }
+
+  private stopLink(): void {
+    this.running = false;
+    this.linkGen += 1;
+    if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+    const id = this.streamId;
+    this.streamId = null;
+    this.eventsUp.set(false);
+    if (id !== null) void this.backend.cloudEventsClose?.(id);
+  }
+
+  /** The link as a poll's failure says it, when Cloud has no stream. */
+  private polledLink(e: CloudError): CloudLink {
+    const l = linkAfterFailure(e, 0, Date.now());
+    return l.state === "unreachable" ? { ...l, retryAt: Date.now() + POLL_EVERY_MS } : l;
+  }
+
   /** Machines by id, for naming a session's machine. */
   readonly machineById = computed(() => new Map(this.machines().map((m) => [m.id, m])));
 
@@ -103,6 +265,7 @@ export class CloudService {
         const status = await this.backend.cloudStatus().catch(() => ({ signedIn: false }) as CloudStatus);
         const was = this.status();
         this.status.set(status);
+        this.syncLink();
         if (!status.signedIn) {
           this.account.set(null);
           this.machines.set([]);
@@ -116,8 +279,11 @@ export class CloudService {
         this.machines.set(m.machines ?? []);
         this.sessions.set(s.sessions ?? []);
         this.error.set(null);
+        if (this.pollOnly && this.linkWanted) this.link.set({ state: "connected" });
       } catch (e) {
-        this.error.set(cloudError(e));
+        const err = cloudError(e);
+        this.error.set(err);
+        if (this.pollOnly && this.linkWanted) this.link.set(this.polledLink(err));
       } finally {
         this.loading.set(false);
         this.refreshing = null;
@@ -193,6 +359,8 @@ export class CloudService {
         case "signed_in":
           this.pollTimer = null;
           this.signIn.set({ phase: "idle" });
+          // A new token: the connection starts over (a refused one stopped it).
+          this.retryLink();
           await this.refresh();
           return;
         case "denied":

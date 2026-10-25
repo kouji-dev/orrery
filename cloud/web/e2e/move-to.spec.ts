@@ -46,8 +46,8 @@ test("Move to… asks Cloud, answers the untracked files, follows the steps and 
   const chat = page.locator("orrery-chat");
   await expect(chat).toBeVisible();
   await chat.locator('kj-select[aria-label="Move this session to another machine"]').getByRole("button").click();
-  // Every machine of the account but the one it runs on.
-  await expect(page.getByRole("option")).toHaveCount(2);
+  // Every online machine of the account but the one it runs on (build-box is off).
+  await expect(page.getByRole("option")).toHaveCount(1);
   await page.getByRole("option", { name: /cloud-orrery-1/ }).click();
 
   const ask = page.getByRole("alert").filter({ hasText: "untracked file" });

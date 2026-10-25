@@ -28,7 +28,7 @@ test('every page renders, every internal link resolves, search has every page', 
   const html = (url) => fs.readFileSync(path.join(out, url.replace(/^\/docs\//, ''), 'index.html'), 'utf8');
   for (const page of [{ url: '/docs/' }, ...pages]) {
     const body = html(page.url);
-    assert.match(body, /href="https:\/\/github\.com\/kouji-dev\/orrery\/edit\/main\/docs-site\/|<h1>Orrery docs<\/h1>/);
+    assert.match(body, /href="https:\/\/github\.com\/kouji-dev\/orrery\/edit\/main\/docs-site\/|<h1[^>]*>Orrery docs<\/h1>/);
     for (const [, href] of body.matchAll(/href="(\/docs\/[^"]*)"/g)) {
       if (href === '/docs/docs.css') continue;
       const [url, anchor] = href.split('#');
@@ -42,6 +42,23 @@ test('every page renders, every internal link resolves, search has every page', 
   const search = JSON.parse(fs.readFileSync(path.join(out, 'search.json'), 'utf8'));
   assert.deepEqual(search.map((e) => e.url).sort(), pages.map((p) => p.url).sort());
   for (const e of search) assert.ok(e.title && e.section && e.text && Array.isArray(e.headings), e.url);
+});
+
+test('the page follows the Landing-02 layout: site bar, docs nav, article, index, pager', () => {
+  const dir = tmp('layout');
+  fs.mkdirSync(path.join(dir, 'start'));
+  fs.writeFileSync(path.join(dir, 'start', 'a.md'), '---\ntitle: A\nsection: Start\norder: 1\n---\n\n# A\n\n## One\n\n| k | v |\n|---|---|\n| x | y |\n');
+  fs.writeFileSync(path.join(dir, 'start', 'b.md'), '---\ntitle: B\nsection: Start\norder: 2\n---\n\n# B\n');
+  const out = tmp('layout-out');
+  build({ src: dir, out });
+  const a = fs.readFileSync(path.join(out, 'start', 'a', 'index.html'), 'utf8');
+  assert.match(a, /<header class="nav">[\s\S]*href="\/ade\.html"/, 'the site bar links the ADE page');
+  assert.match(a, /<a href="\/docs\/start\/a\/" class="on" aria-current="page">A<\/a>/, 'the sidebar marks the page');
+  assert.match(a, /<aside class="toc"[\s\S]*href="#one"/, 'the index lists the headings');
+  assert.match(a, /<div class="tbl"><table class="o-table">/, 'tables get the docs table');
+  assert.match(a, /<a class="nx" rel="next" href="\/docs\/start\/b\/">/, 'the pager points on');
+  assert.match(a, /class="crumb"[\s\S]*class="dmeta"/, 'crumb and source path');
+  assert.ok(fs.existsSync(path.join(repo, 'landing', 'docs', 'docs.js')));
 });
 
 test('code blocks are escaped', () => {

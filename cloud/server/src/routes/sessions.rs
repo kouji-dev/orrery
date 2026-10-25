@@ -278,7 +278,9 @@ pub async fn lease(
                 return Ok(deleted());
             }
             let expires = now + b.ttl_secs;
-            let epoch = match lease_of(&tx, acct, &id)? {
+            let held = lease_of(&tx, acct, &id)?;
+            let before = held.as_ref().map(|l| (l.machine.clone(), l.epoch));
+            let epoch = match held {
                 None => {
                     tx.execute(
                         "INSERT INTO synced_sessions (account_id, id, machine_id, epoch, expires_at, title, created_at, updated_at)
@@ -328,6 +330,10 @@ pub async fn lease(
                 params![acct, id, me, epoch, expires, title, now],
             )?;
             let next = next_seq(&tx, acct, &id)?;
+            // A renewal is no news; a new holder or a new epoch is (decision 0024).
+            if before.as_ref() != Some(&(me.clone(), epoch)) {
+                crate::events::lease(&tx, acct, &id, me, epoch, None, now)?;
+            }
             tx.commit()?;
             Ok(Json(json!({
                 "session_id": id, "machine_id": me, "epoch": epoch,
@@ -850,6 +856,9 @@ pub fn delete_session(
         "DELETE FROM synced_sessions WHERE account_id = ?1 AND id = ?2",
         params![account, id],
     )?;
+    if n > 0 {
+        crate::events::session(&tx, account, id, None, "deleted", now)?;
+    }
     tx.execute(
         "INSERT INTO session_tombstones (account_id, session_id, deleted_at) VALUES (?1, ?2, ?3)
          ON CONFLICT DO NOTHING",

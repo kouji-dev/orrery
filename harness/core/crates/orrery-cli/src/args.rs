@@ -137,10 +137,19 @@ pub enum NodeCommand {
         /// What to call this machine in the web app. Its host name otherwise.
         #[arg(long, value_name = "NAME")]
         name: Option<String>,
-        /// A cloud instance's join file (`ORRERY_CLOUD_URL`,
-        /// `ORRERY_RELAY_URL`, `ORRERY_JOIN_TOKEN`): no device code.
+        /// A join file (`ORRERY_CLOUD_URL`, `ORRERY_RELAY_URL`,
+        /// `ORRERY_JOIN_TOKEN`, and `ORRERY_JOIN_KIND=machine` for a token
+        /// the ADE got, else a cloud instance's): no device code.
         #[arg(long, value_name = "PATH")]
         env_file: Option<std::path::PathBuf>,
+        /// Pair again with a new node key, even when this machine already
+        /// joined that Cloud.
+        #[arg(long)]
+        force: bool,
+        /// Do not start the node or register it to start at login
+        /// (`ORRERY_NO_AUTOSTART=1` does the same).
+        #[arg(long)]
+        no_autostart: bool,
     },
     /// Run the node in the foreground: what `up` starts, and what a service
     /// runs.

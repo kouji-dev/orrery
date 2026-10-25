@@ -312,6 +312,23 @@ a{color:#c39afc}
 .pg--m footer .cols{gap:var(--sp-9) var(--sp-11);}
 .pg--m .lvl pre,.pg--m .way pre{white-space:pre-wrap;word-break:break-all;}
 
+.pg .why .ext-head orr-icon{color:var(--ui-ink);}
+.pg .why .ext-name{font-family:var(--font-ui);}
+.pg pre .t-k{color:var(--ui-ink);}
+.pg #features .tui pre{white-space:pre;}
+.pg #features .feature>*{min-width:0;}
+.pg #features .tui pre{overflow-x:auto;}
+
+.pg pre .bx{position:relative;padding-inline:2ch;}
+.pg pre .bx::before{content:'';position:absolute;left:.5ch;right:.5ch;border:1px solid var(--bx, var(--ink-4));pointer-events:none;}
+.pg pre .bx-t::before{top:50%;bottom:0;border-bottom:0;border-radius:6px 6px 0 0;}
+.pg pre .bx-m::before{top:0;bottom:0;border-block:0;}
+.pg pre .bx-b::before{top:0;bottom:50%;border-top:0;border-radius:0 0 6px 6px;}
+.pg pre .bx-t-attn{--bx:var(--sem-attn);}
+.pg pre .bx-t .bx-lab{position:relative;background:var(--term-bg);}
+.pg pre .bx-t .bx-r{position:absolute;right:2ch;top:0;}
+.pg--m #features .tui pre,.pg--m #features .tui pre .ln{white-space:pre-wrap;overflow-wrap:anywhere;}
+.pg--m #features .tui pre{overflow-x:hidden;}
 </style>
 </helmet>
 <div class="lp pg pg--m" data-theme="graphite" data-preset="nebula" style="width: 100%;">
@@ -321,9 +338,9 @@ a{color:#c39afc}
     <a class="brand" href="Landing-01b-Home-phone.dc.html"><orr-mark size="24"></orr-mark>Orrery</a>
     <nav class="nav-links" aria-label="Site">
       <a href="Landing-01b-Home-phone.dc.html#harness">Harness</a>
-      <a href="Landing-01b-Home-phone.dc.html#ade">ADE</a>
+      <a href="Landing-08b-ADE-phone.dc.html">ADE</a>
       <a href="Landing-02b-Docs-phone.dc.html">Docs</a>
-      <a href="Landing-03b-Extensions-phone.dc.html">Extensions</a>
+      <a href="Landing-03b-Extensions-phone.dc.html">Extensions</a><a href="Landing-07b-Compare-phone.dc.html">Compare</a><a href="Landing-07b-Compare-phone.dc.html">Compare</a>
       <a href="Landing-05-Changelog.dc.html">Changelog</a>
       <a href="CloudLanding-02-Home-phone.dc.html">Cloud<span class="arr">↗</span></a>
     </nav>
@@ -337,9 +354,10 @@ a{color:#c39afc}
 <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
 <nav class="mnav" aria-label="Menu">
   <a href="Landing-01b-Home-phone.dc.html#harness">Harness<span class="arr">→</span></a>
-  <a href="Landing-01b-Home-phone.dc.html#ade">ADE<span class="arr">→</span></a>
+  <a href="Landing-08b-ADE-phone.dc.html">ADE<span class="arr">→</span></a>
   <a href="Landing-02b-Docs-phone.dc.html">Docs<span class="arr">→</span></a>
   <a href="Landing-03b-Extensions-phone.dc.html">Extensions<span class="arr">→</span></a>
+  <a href="Landing-07b-Compare-phone.dc.html">Compare<span class="arr">→</span></a>
   <a href="Landing-05-Changelog.dc.html">Changelog<span class="arr">→</span></a>
   <a href="CloudLanding-02-Home-phone.dc.html">Orrery Cloud<span class="arr">↗</span></a>
   <a href="https://github.com/kouji-dev/orrery">GitHub<span class="arr">↗</span></a>
@@ -352,12 +370,12 @@ a{color:#c39afc}
     <div>
       <span class="eyebrow-pill"><orr-dot state="running" size="sm"></orr-dot>The harness creator · open source</span>
       <h1>The agent harness you shape at <em>every level</em>.</h1>
-      <p class="lead">Providers, tools, context, memory, permissions, commands, the UI, orchestration, and the flow of the loop itself. Orrery's own harness is only the default assembly, built from the same parts you get. Yours runs in the <code>orrery</code> CLI the same way.</p>
+      <p class="lead">Swap any part, down to the loop itself. Ours is built from the same parts, and yours runs in the <code>orrery</code> CLI the same way.</p>
       <div class="install" id="install">
         <div class="o-tabs" role="tablist" aria-label="Install">
           <button class="o-tab" type="button" role="tab" aria-selected="{{osUnix}}" onClick="{{pickUnix}}">macOS · Linux</button>
           <button class="o-tab" type="button" role="tab" aria-selected="{{osWin}}" onClick="{{pickWin}}">Windows</button>
-          <button class="o-tab" type="button" role="tab" aria-selected="{{osAde}}" onClick="{{pickAde}}">ADE for Windows</button>
+          
         </div>
         <sc-if value="{{osUnix}}" hint-placeholder-val="{{ true }}">
         <div class="cmd"><code>curl -fsSL https://orrery.kouji.dev/install.sh | sh</code><button class="o-btn o-btn--outline o-btn--sm" type="button" onClick="{{copyInstall}}"><orr-icon name="{{copyIcon}}" size="sm"></orr-icon>{{copyLabel}}</button></div>
@@ -366,10 +384,6 @@ a{color:#c39afc}
         <sc-if value="{{osWin}}" hint-placeholder-val="{{ false }}">
         <div class="cmd ps"><code>irm https://orrery.kouji.dev/install.ps1 | iex</code><button class="o-btn o-btn--outline o-btn--sm" type="button" onClick="{{copyInstall}}"><orr-icon name="{{copyIcon}}" size="sm"></orr-icon>{{copyLabel}}</button></div>
         <p class="foot">In PowerShell. Checks the release's sha256 before it writes anything. Read it first: <a href="https://orrery.kouji.dev/install.ps1">install.ps1</a></p>
-        </sc-if>
-        <sc-if value="{{osAde}}" hint-placeholder-val="{{ false }}">
-        <div class="cmd ade"><span class="ade-txt">The desktop app, with the harness inside. Windows 10/11.</span><a class="lp-btn lp-btn--fill lp-btn--sm" href="https://github.com/kouji-dev/orrery-releases/releases/latest"><orr-icon name="download" size="sm"></orr-icon>Download</a></div>
-        <p class="foot">[version] · macOS later. <a href="#ade">What the ADE does</a></p>
         </sc-if>
       </div>
       <div class="ctas">
@@ -380,10 +394,65 @@ a{color:#c39afc}
     <figure>
       <div class="tui">
         <div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · ~/payments</div>
-        <pre><span class="ln"><span class="t-acc">orrery</span> <span class="t-dim">· default · qwen3:8b</span></span><span class="ln">&nbsp;</span><span class="ln"><span class="t-ink">› Retry Stripe webhooks on a</span></span><span class="ln"><span class="t-ink">  5xx, with backoff. Cap at 5.</span></span><span class="ln">&nbsp;</span><span class="ln"><span class="t-ok">●</span> <span class="t-b">Read</span> <span class="t-dim">src/webhooks/stripe.ts</span></span><span class="ln">  <span class="t-faint">⎿</span> <span class="t-dim">Read 142 lines</span></span><span class="ln"><span class="t-ok">●</span> <span class="t-b">Write</span> <span class="t-dim">src/webhooks/retry.ts</span></span><span class="ln">  <span class="t-faint">⎿</span> <span class="t-dim">Wrote 24 lines</span></span><span class="ln"><span class="t-attn">●</span> <span class="t-b">git.commit</span></span><span class="ln">&nbsp;</span><span class="ln"><span class="t-attn">╭─ Allow git.commit? ───────╮</span></span><span class="ln"><span class="t-attn">│</span> <span class="t-dim">2 files · +27 −1</span>           <span class="t-attn">│</span></span><span class="ln"><span class="t-attn">│</span> <span class="t-sel">❯ y allow once</span>             <span class="t-attn">│</span></span><span class="ln"><span class="t-attn">│</span>   a always  n deny         <span class="t-attn">│</span></span><span class="ln"><span class="t-attn">╰───────────────────────────╯</span></span><span class="ln"><span class="t-acc">⏵⏵ ask</span>  <span class="t-dim">ctx</span> <span class="t-acc">━━</span><span class="t-faint">━━━━</span> <span class="t-dim">31%</span></span></pre>
+        <pre aria-hidden="true"><sc-for list="{{tui}}" as="l" hint-placeholder-count="24"><span class="{{l.k}}"><sc-for list="{{l.s}}" as="g" hint-placeholder-count="3"><span class="{{g.c}}">{{g.t}}</span></sc-for></span></sc-for></pre>
       </div>
-      <figcaption>The default harness in a terminal: a local model, a tool waiting on consent. Demo data.</figcaption>
+      <figcaption>The default harness in a terminal: you type, a local model works, a commit waits on consent. Demo data, replaying.</figcaption>
     </figure>
+  </div>
+</section>
+
+<section id="why">
+  <div class="wrap">
+    <span class="kicker">Why Orrery</span>
+    <h2 class="h2">A harness you can own, all the way down.</h2>
+    <div class="grid g4 mt">
+      <article class="ext why"><div class="ext-head"><orr-icon name="zap"></orr-icon><span class="ext-name">Fast and native</span></div><p>Written in Rust. One static binary per platform: no Node, no Python, nothing to keep in sync before it starts.</p></article>
+      <article class="ext why"><div class="ext-head"><orr-icon name="puzzle"></orr-icon><span class="ext-name">Everything is an extension</span></div><p>Providers, tools, memory, permissions, the UI, the loop. Ours is built from the same parts, so you can swap any of them.</p></article>
+      <article class="ext why"><div class="ext-head"><orr-icon name="layers"></orr-icon><span class="ext-name">Any language</span></div><p>Write an extension in Rust, Go or any Wasm language, in Node or Python, or as a plain process. Same manifest, same grants.</p></article>
+      <article class="ext why"><div class="ext-head"><orr-icon name="shield"></orr-icon><span class="ext-name">Yours, and safe</span></div><p>Any model, local or remote, on your own keys. Every tool call passes one policy, asks before it acts, and lands in the audit log.</p></article>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <span class="kicker">Built for the way you work</span>
+    <h2 class="h2">Small parts. Real workflows.</h2>
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Grow the harness from inside it</h3>
+        <p>Missing an agent? Describe it. <code>/agents create</code> runs a built-in agent creator: it infers the fields, asks only what it must, and writes the agent file. Commands and the UI do the same for every level: whatever they set up lands as a key in <code>config.toml</code>.</p>
+      </div>
+      <figure><div class="tui"><div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · ~/payments</div><pre><span class="ln"><span class="t-ink">› /agents create a reviewer that reads the diff and never edits</span></span><span class="ln"> </span><span class="ln"><span class="t-acc">✻</span> <span class="t-dim">Creating the agent…</span></span><span class="ln"><span class="t-ok">●</span> <span class="t-b">agents.create</span><span class="t-dim"> reviewer</span></span><span class="ln"> <span class="t-faint"> ⎿</span><span class="t-dim"> tools   git.*, lsp.*</span></span><span class="ln"> <span class="t-faint"> ⎿</span><span class="t-dim"> edits   never · asks before any write</span></span><span class="ln"> <span class="t-faint"> ⎿</span><span class="t-dim"> model   inherits ollama/qwen3:8b</span></span><span class="ln"> </span><span class="ln"><span class="t-ink">› /agents</span></span><span class="ln"><span class="t-dim">  reviewer    </span><span class="t-ok">ready</span><span class="t-dim">   · fresh context</span></span></pre></div><figcaption>Demo data.</figcaption></figure>
+    </div>
+    <div class="feature flip">
+      <div class="copy-col">
+        <h3>Any provider, on its own wire</h3>
+        <p>Anthropic, OpenAI, Gemini, Ollama and vLLM, each through its own extension, and anything that speaks the OpenAI API: OpenRouter, Groq, LM Studio. Sign in or paste a key; a key in the file is only the variable's name. Switch the model mid-session with <code>/model</code>.</p>
+      </div>
+      <figure><div class="tui"><div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · providers</div><pre><span class="ln"><span class="t-faint">$ </span><span class="t-ink">orrery providers add ollama --model qwen3:8b --use</span></span><span class="ln"><span class="t-ok">✓</span><span class="t-dim"> ollama set up · qwen3:8b · in use</span></span><span class="ln"><span class="t-faint">$ </span><span class="t-ink">orrery providers add gemini --api-key &#x27;$GEMINI_API_KEY&#x27;</span></span><span class="ln"><span class="t-ok">✓</span><span class="t-dim"> gemini set up · 3 models</span></span><span class="ln"> </span><span class="ln"><span class="t-ink">› /model gemini-2.5-pro</span></span><span class="ln"><span class="t-acc">●</span><span class="t-dim"> this session now runs on gemini/gemini-2.5-pro</span></span><span class="ln"> </span><span class="ln"><span class="t-k">[providers.gemini]</span></span><span class="ln"><span class="t-dim">apiKey = &quot;$GEMINI_API_KEY&quot;</span></span></pre></div><figcaption>Demo data.</figcaption></figure>
+    </div>
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Steer it while it works</h3>
+        <p>Type while the agent is busy and press Enter: the line joins the run in flight and lands in its next step. A script does the same over the control API, to steer now or queue for after the current task.</p>
+      </div>
+      <figure><div class="tui"><div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · ~/payments</div><pre><span class="ln"><span class="t-ok">●</span> <span class="t-b">Write</span><span class="t-dim"> test/webhooks/retry.test.ts</span></span><span class="ln"> <span class="t-faint"> ⎿</span><span class="t-dim"> Wrote 61 lines · jest</span></span><span class="ln"><span class="t-ink">↳ steer: use vitest, not jest</span></span><span class="ln"><span class="t-ink">●</span> Switching the suite to vitest.</span><span class="ln"><span class="t-ok">●</span> <span class="t-b">Update</span><span class="t-dim"> test/webhooks/retry.test.ts  +4 −4</span></span><span class="ln"> </span><span class="ln bx bx-t bx-t-faint"> </span><span class="ln bx bx-m bx-t-faint"><span class="t-dim">› Turn running · enter steers</span></span><span class="ln bx bx-b bx-t-faint"> </span></pre></div><figcaption>Demo data.</figcaption></figure>
+    </div>
+    <div class="feature flip">
+      <div class="copy-col">
+        <h3>Agents that create agents</h3>
+        <p>Sub-agents ship as an extension on core's run and agent APIs. Each starts with a fresh context or a fork of the conversation, under the caps you set; core keeps the tree, its limits and its log.</p>
+      </div>
+      <figure><div class="tui"><div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · run</div><pre><span class="ln"><span class="t-ok">●</span> <span class="t-b">spawn</span><span class="t-dim"> reviewer   context: fork</span></span><span class="ln"><span class="t-ok">●</span> <span class="t-b">spawn</span><span class="t-dim"> tests      context: fresh</span></span><span class="ln"> <span class="t-faint"> ⎿</span><span class="t-dim"> 2 of 3 children · depth 1 of 2</span></span><span class="ln"><span class="t-acc">✻</span> <span class="t-dim">reviewer: 2 comments on retry.ts</span></span><span class="ln"><span class="t-ok">✓</span> <span class="t-dim">tests: 6/6 passing</span></span><span class="ln"> </span><span class="ln"><span class="t-k">[extensions.subagents]</span></span><span class="ln"><span class="t-dim">max_children = 3</span></span><span class="ln"><span class="t-dim">max_depth = 2</span></span></pre></div><figcaption>Demo data.</figcaption></figure>
+    </div>
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Pick up where you left off</h3>
+        <p>A session outlives a turn and the terminal. <code>orrery --continue</code> opens this folder's latest one, <code>--resume</code> a named one, and <code>/cost</code> says what each prompt cost. Attach the same session from the desktop app, the browser or your phone.</p>
+      </div>
+      <figure><div class="tui"><div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · sessions</div><pre><span class="ln"><span class="t-faint">$ </span><span class="t-ink">orrery session list</span></span><span class="ln"><span class="t-dim">  a41f  12 turns  default  ~/payments</span></span><span class="ln"><span class="t-dim">  9c02   4 turns  reviewer ~/payments</span></span><span class="ln"><span class="t-faint">$ </span><span class="t-ink">orrery --continue</span></span><span class="ln"><span class="t-acc">↺</span><span class="t-dim"> a41f · stripe-retry · turn 12</span></span><span class="ln"> </span><span class="ln"><span class="t-ink">› /cost</span></span><span class="ln"><span class="t-dim">  12 prompts · 361k tok · $1.93</span></span></pre></div><figcaption>Demo data.</figcaption></figure>
+    </div>
   </div>
 </section>
 
@@ -468,63 +537,6 @@ a{color:#c39afc}
   </div>
 </section>
 
-<section id="ade">
-  <div class="wrap">
-    <span class="kicker">Orrery ADE</span>
-    <h2 class="h2">The desktop app for many agents at once.</h2>
-    <p class="lead">Harness sessions get a chat; Claude Code, Codex and pi keep their terminals. Each agent works on its own worktree and branch, and everything waiting on you sits in one list.</p>
-    <div class="feature">
-      <div class="copy-col">
-        <h3>Agent mode</h3>
-        <p>The harness's chat on any session, local or on another machine: the plan, live changes and agents beside the conversation. A consent prompt sits in the stream with its keys.</p>
-      </div>
-      <figure>
-        <div class="frame"><img src="landing-platform/ade-agent-graphite.png" alt="The ADE in Agent mode: a harness session asking to allow a shell command, with the plan and live changes beside it." width="1440" height="900"></div>
-        <figcaption>Agent mode. Demo data.</figcaption>
-      </figure>
-    </div>
-    <div class="feature flip">
-      <div class="copy-col">
-        <h3>IDE mode</h3>
-        <p>Every agent in a sidebar, grouped Running and Not running. Open one to see its terminal, its files and its diff against the index; review and commit without leaving the app.</p>
-        <div class="ctas">
-          <a class="lp-btn lp-btn--fill" href="https://github.com/kouji-dev/orrery-releases/releases/latest"><orr-icon name="download" size="sm"></orr-icon>Download for Windows</a>
-          <span class="meta-line">[version] · Windows 10/11 · macOS later</span>
-        </div>
-      </div>
-      <figure>
-        <div class="frame"><img src="landing-platform/ade-ide-graphite.png" alt="The ADE in IDE mode: the agents sidebar, a Claude Code terminal and the file tree of its worktree." width="1440" height="900"></div>
-        <figcaption>IDE mode. Demo data.</figcaption>
-      </figure>
-    </div>
-  </div>
-</section>
-
-<section id="run">
-  <div class="wrap">
-    <span class="kicker">Four ways to run it</span>
-    <h2 class="h2">One kernel. A person, a script or another app.</h2>
-    <div class="ways">
-      <div class="o-tabs" role="tablist" aria-label="Ways to run">
-        <sc-for list="{{ways}}" as="w" hint-placeholder-count="4">
-        <button class="o-tab" type="button" role="tab" aria-selected="{{w.sel}}" onClick="{{w.pick}}">{{w.tab}}</button>
-        </sc-for>
-      </div>
-      <div class="way-body" role="tabpanel">
-        <div>
-          <span class="who">{{wayWho}}</span>
-          <h3>{{wayTitle}}</h3>
-          <p>{{wayText}}</p>
-        </div>
-        <div class="lv-col">
-          <span class="lv-lab">{{wayLab}}<button class="o-btn o-btn--ghost o-btn--sm" type="button" onClick="{{copyWay}}"><orr-icon name="{{wayIcon}}" size="sm"></orr-icon>{{wayLabel}}</button></span>
-          <div class="code"><sc-for list="{{wayLines}}" as="ln" hint-placeholder-count="2"><span class="{{ln.cls}}">{{ln.text}}</span></sc-for></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
 <section id="safety">
   <div class="wrap">
     <span class="kicker">Work safely</span>
@@ -553,7 +565,6 @@ a{color:#c39afc}
     </div>
   </div>
 </section>
-
 <section id="cloud">
   <div class="wrap">
     <div class="band">
@@ -589,7 +600,7 @@ a{color:#c39afc}
       <p style="margin-top: var(--sp-4); max-width: 30ch">The agent harness you shape at every level.</p>
     </div>
     <nav class="cols" aria-label="Footer">
-      <div><b>Product</b><a href="Landing-01b-Home-phone.dc.html#harness">Harness</a><a href="Landing-01b-Home-phone.dc.html#ade">ADE</a><a href="Landing-03b-Extensions-phone.dc.html">Extensions</a><a href="CloudLanding-02-Home-phone.dc.html">Orrery Cloud</a></div>
+      <div><b>Product</b><a href="Landing-01b-Home-phone.dc.html#harness">Harness</a><a href="Landing-08b-ADE-phone.dc.html">ADE</a><a href="Landing-03b-Extensions-phone.dc.html">Extensions</a><a href="CloudLanding-02-Home-phone.dc.html">Orrery Cloud</a></div>
       <div><b>Docs</b><a href="Landing-02b-Docs-phone.dc.html">Start</a><a href="Landing-02b-Docs-phone.dc.html">Use</a><a href="Landing-02b-Docs-phone.dc.html">Extend</a><a href="Landing-02b-Docs-phone.dc.html">Automate</a><a href="Landing-02b-Docs-phone.dc.html">Work safely</a></div>
       <div><b>Project</b><a href="https://github.com/kouji-dev/orrery">GitHub</a><a href="https://github.com/kouji-dev/orrery-releases/releases">Releases</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="https://orrery.kouji.dev/llms.txt">llms.txt</a></div>
     </nav>
@@ -598,13 +609,103 @@ a{color:#c39afc}
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":8099}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":9418}}'>
 class Component extends DCLogic {
   constructor(props) {
     super(props);
-    this.state = { os: 'unix', level: 0, way: 0, menu: false, cInstall: false, cKey: false, cWay: false };
+    this.state = { os: 'unix', level: 0, way: 0, menu: false, cInstall: false, cKey: false, cWay: false, tt: 0 };
   }
-  componentWillUnmount() { clearTimeout(this.tcInstall); clearTimeout(this.tcKey); clearTimeout(this.tcWay); }
+  componentDidMount() {
+    let still = false;
+    try { still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+    if (still) { this.setState({ tt: 11500 }); return; }
+    this.t0 = Date.now();
+    this.tuiIv = setInterval(() => { this.setState({ tt: (Date.now() - this.t0) % 15500 }); }, 45);
+  }
+  componentWillUnmount() { clearTimeout(this.tcInstall); clearTimeout(this.tcKey); clearTimeout(this.tcWay); clearInterval(this.tuiIv); }
+  // the hero terminal: a typed prompt, the agent at work, a consent, the answer — on a 15.5 s loop
+  tuiFrame(t, W) {
+    const N = W < 40;                                  // the phone draws a narrower terminal
+    const S = (c, x) => ({ c: c, t: x });
+    const L = (...g) => ({ k: 'ln', s: g });
+    const B = (k, ...g) => ({ k: 'ln bx ' + k, s: g.filter(Boolean) });   // a rounded box as wide as the terminal, as the TUI draws it
+    const pad = (x, n) => (x.length >= n ? x.slice(0, n) : x + ' '.repeat(n - x.length));
+    const P = 'Retry Stripe webhooks on a 5xx, with backoff. Cap at 5.';
+    const typeEnd = 400 + P.length * 38;
+    const sent = typeEnd + 450;
+    const think0 = sent + 250, think1 = think0 + 1300;
+    const say = N ? "I'll read the handler, then add a retry." : "I'll read the handler, then wrap dispatch in a retry.";
+    const say1 = think1 + say.length * 14;
+    const read0 = say1 + 250, read1 = read0 + 600;
+    const write0 = read1 + 300, write1 = write0 + 800;
+    const ask = write1 + 350;
+    const yes = ask + 1900, done = yes + 700;
+    const spin = ['✻', '✶', '✷', '✸', '✹', '✺'][Math.floor(t / 110) % 6];
+    const top = (label, right) => { const mid = W + 1 - label.length - right.length; return '╭' + label + '─'.repeat(Math.max(1, mid)) + right + '╮'; };
+    const row = (cls, x, edge) => B('bx-m bx-' + edge, S(cls, x));
+    const bot = (edge) => B('bx-b bx-' + edge);
+    const lines = [];
+    if (N) lines.push(L(S('t-acc', 'orrery'), S('t-dim', ' · default · qwen3:8b')));
+    else {
+      lines.push(L(S('t-faint', '╭─'), S('', ' '), S('t-acc', 'orrery'), S('t-dim', ' · default harness · ollama/qwen3:8b · ~/payments')));
+      lines.push(L(S('t-faint', '╰─'), S('', ' '), S('t-dim', '/help for commands')));
+    }
+    lines.push(L(S('', ' ')));
+    const body = [];
+    if (t >= sent) {
+      if (N) { body.push(L(S('t-ink', '› Retry Stripe webhooks on a'))); body.push(L(S('t-ink', '  5xx, with backoff. Cap at 5.'))); }
+      else body.push(L(S('t-ink', '› ' + P)));
+      body.push(L(S('', ' ')));
+    }
+    if (t >= think0) body.push(t < think1 ? L(S('t-acc', spin), S('', ' '), S('t-dim', 'Thinking…')) : L(S('t-acc', '✻'), S('', ' '), S('t-dim', 'Thought for 1s')));
+    if (t >= think1) { const n = Math.min(say.length, Math.floor((t - think1) / 14)); body.push(L(S('t-ink', '●'), S('', ' ' + say.slice(0, n)))); }
+    const tool = (t0, t1, name, arg, out, dur) => {
+      if (t < t0) return;
+      const run = t < t1;
+      body.push(L(S(run ? 't-acc' : 't-ok', run ? spin : '●'), S('', ' '), S('t-b', name), S('t-dim', ' ' + (N ? arg : pad(arg, 40))), S('t-faint', N ? (run ? ' …' : '') : (run ? '…' : dur))));
+      if (!run) body.push(L(S('', '  '), S('t-faint', '⎿'), S('t-dim', ' ' + out)));
+    };
+    tool(read0, read1, 'Read', N ? 'webhooks/stripe.ts' : 'src/webhooks/stripe.ts', 'Read 142 lines', '0.2s');
+    tool(write0, write1, 'Write', N ? 'webhooks/retry.ts' : 'src/webhooks/retry.ts', 'Wrote 24 lines', '0.5s');
+    const asking = t >= ask && t < yes + 220;
+    const msg = N ? '' : ' "Retry webhooks with backoff"';
+    if (t >= ask) {
+      if (t < done) body.push(L(S('t-attn', '●'), S('', ' '), S('t-b', 'git.commit'), S('t-dim', msg)));
+      else { body.push(L(S('t-ok', '●'), S('', ' '), S('t-b', 'git.commit'), S('t-dim', msg))); body.push(L(S('', '  '), S('t-faint', '⎿'), S('t-dim', ' Committed 3f9c2a1'))); }
+    }
+    if (asking) {
+      const pressed = t >= yes;
+      body.push(L(S('', ' ')));
+      body.push(B('bx-t bx-t-attn', S('t-attn bx-lab', ' Allow git.commit? '), N ? null : S('t-attn bx-lab bx-r', ' esc deny ')));
+      if (!N) body.push(row('t-ink', 'Retry webhooks with backoff', 't-attn'));
+      body.push(row('t-dim', N ? '2 files · +27 −1' : '2 files · +27 −1 · rule tool(git.commit)', 't-attn'));
+      const opt = pressed ? '✓ y allow once' : '❯ y allow once';
+      body.push(B('bx-m bx-t-attn', S(pressed ? 't-ok' : 't-sel', opt), N ? null : S('', '  a always  n deny  e explain')));
+      if (N) body.push(row('t-dim', '  a always  n deny', 't-attn'));
+      body.push(bot('t-attn'));
+    }
+    if (t >= done + 450) { body.push(L(S('', ' '))); body.push(L(S('t-ok', '●'), S('', N ? ' Done. 2 files, +27 −1.' : ' Done. 2 files changed, +27 −1, on branch agent/stripe-retry.'))); }
+    const rows = N ? 17 : 16;
+    while (body.length < rows) body.push(L(S('', ' ')));
+    body.slice(0, rows).forEach((x) => lines.push(x));
+    let inText, inCls = 't-ink';
+    const cur = Math.floor(t / 420) % 2 ? '▌' : ' ';
+    if (t < sent) { const n = Math.max(0, Math.min(P.length, Math.floor((t - 400) / 38))); const typed = P.slice(0, n); const room = (N ? 34 : 60) - 4; inText = '› ' + (typed.length > room ? '…' + typed.slice(typed.length - room + 1) : typed) + cur; }
+    else if (asking) { inText = N ? '› answer above' : '› answer the consent bar above to continue'; inCls = 't-dim'; }
+    else if (t < done + 450) { inText = '› '; inCls = 't-dim'; }
+    else inText = '› ' + cur;
+    lines.push(B('bx-t bx-t-faint'));
+    lines.push(row(inCls, inText, 't-faint'));
+    lines.push(bot('t-faint'));
+    if (!N) lines.push(L(S('t-dim', '  enter send · shift+enter newline · ↑ history')));
+    const ctx = t < sent ? 12 : t < write1 ? 22 : 31;
+    const bars = Math.round(ctx / 10);
+    const mode = asking ? '⏵⏵ ask  ' : (t >= think0 && t < done ? '⏵⏵ work ' : '⏵⏵ ready');
+    if (N) lines.push(L(S(asking ? 't-attn' : 't-acc', mode), S('t-dim', '  ctx '), S('t-acc', '━'.repeat(Math.round(bars * 0.6))), S('t-faint', '━'.repeat(6 - Math.round(bars * 0.6))), S('t-dim', ' ' + ctx + '%')));
+    else lines.push(L(S(asking ? 't-attn' : 't-acc', mode), S('t-dim', '  ' + (asking ? 'y allow' : '       ') + '         ctx '), S('t-acc', '━'.repeat(bars)), S('t-faint', '━'.repeat(10 - bars)), S('t-dim', ' ' + ctx + '%  qwen3:8b')));
+    return lines;
+  }
+
   copy(text, key) {
     try { navigator.clipboard && navigator.clipboard.writeText(text).catch(function () {}); } catch (e) {}
     this.setState({ [key]: true });
@@ -621,6 +722,7 @@ class Component extends DCLogic {
     const label = (on) => on ? 'Copied' : 'Copy';
     const icon = (on) => on ? 'check' : 'copy';
     return {
+      tui: this.tuiFrame(s.tt || 0, 27),
       osUnix: s.os === 'unix', osWin: s.os === 'win', osAde: s.os === 'ade',
       pickUnix: () => this.setState({ os: 'unix' }),
       pickWin: () => this.setState({ os: 'win' }),

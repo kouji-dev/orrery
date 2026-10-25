@@ -12,6 +12,7 @@
       "default": "./src/index.ts"
     },
     "./node": "./src/node.ts",
+    "./cloud-events": "./src/cloud-events.ts",
     "./browser": "./src/index.ts"
   },
   "license": "MIT",

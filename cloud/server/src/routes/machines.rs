@@ -54,7 +54,8 @@ const MACHINE_COLS: &str = "m.id, m.name, m.kind, m.os, m.size, m.node_version, 
            AND k.layer = m.id AND k.key = 'providers.default'),
         (SELECT json_extract(k.value, '$') FROM config_keys k WHERE k.account_id = m.account_id
            AND k.layer = 'user' AND k.key = 'providers.default'))
-    END";
+    END,
+    m.host_id, m.cap_cpu, m.cap_memory_mb";
 
 fn machine_json(r: &crate::sql::Row<'_>, now: i64) -> rusqlite::Result<Value> {
     let repos: String = r.get(6)?;
@@ -107,10 +108,17 @@ fn machine_json(r: &crate::sql::Row<'_>, now: i64) -> rusqlite::Result<Value> {
         // The provider sessions on it use (`providers.default`): its own
         // value while a local change to it waits, else Cloud's; null: none.
         "provider": r.get::<_, Option<String>>(24)?.filter(|p| !p.is_empty()),
+        // The host it runs on (`GET /hosts`, decision 0026).
+        "host_id": r.get::<_, Option<String>>(25)?,
+        // Its cap within the host's shared limits; null: none (0026 §5).
+        "cap": match (r.get::<_, Option<f64>>(26)?, r.get::<_, Option<i64>>(27)?) {
+            (None, None) => Value::Null,
+            (cpu, mem) => json!({ "cpu": cpu, "memory_mb": mem }),
+        },
     }))
 }
 
-fn machine_query(
+pub(crate) fn machine_query(
     conn: &Connection,
     now: i64,
     account_id: &str,
@@ -118,7 +126,8 @@ fn machine_query(
 ) -> rusqlite::Result<Vec<Value>> {
     let sql = format!(
         "SELECT {MACHINE_COLS} FROM machines m
-         LEFT JOIN instances i ON i.machine_id = m.id AND i.state != 'destroyed'
+         LEFT JOIN hosts h ON h.id = m.host_id
+         LEFT JOIN instances i ON i.id = h.instance_id AND i.state != 'destroyed'
          WHERE m.account_id = ?1 AND (?2 IS NULL OR m.id = ?2)
          ORDER BY m.kind, m.name"
     );
@@ -287,7 +296,7 @@ pub async fn remove(
 ) -> ApiResult<StatusCode> {
     let now = state.now();
     let mid = id.clone();
-    state
+    let default = state
         .db
         .call(move |c| {
             let tx = c.transaction()?;
@@ -297,7 +306,13 @@ pub async fn remove(
                 })
                 .optional()?;
             let Some(kind) = kind else { return Err(ApiError::not_found("machine")) };
-            if kind == "instance" {
+            // A machine on an instance other than its `default`: its home goes too.
+            let default = if kind == "instance" {
+                super::identity::queue_remove_home(&tx, now, &p.account_id, &id)?
+            } else {
+                None
+            };
+            if kind == "instance" && default.is_none() {
                 let inst: Option<String> = tx
                     .query_row(
                         "SELECT id FROM instances WHERE machine_id = ?1 AND state != 'destroyed'",
@@ -314,9 +329,13 @@ pub async fn remove(
             }
             forget_machine(&tx, now, &id)?;
             tx.commit()?;
-            Ok(())
+            Ok(default)
         })
         .await?;
+    // The instance's default machine removes the home now.
+    if let Some(d) = default {
+        let _ = state.svc.relay.hint(&d, "commands").await;
+    }
     // Its node socket and the clients attached to it close now (security
     // review M1).
     crate::integrations::revoke_on_relay(
@@ -327,14 +346,28 @@ pub async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Delete a machine row, its sessions and machine-layer config; revoke its tokens.
+/// Delete a machine row, its sessions and machine-layer config; revoke its
+/// tokens; drop its host when it was the last machine there.
 pub fn forget_machine(conn: &Connection, now: i64, machine_id: &str) -> rusqlite::Result<()> {
+    let row: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT account_id, host_id FROM machines WHERE id = ?1",
+            [machine_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    if let Some((account, _)) = &row {
+        crate::events::machine(conn, account, machine_id, now)?;
+    }
     conn.execute(
         "UPDATE tokens SET revoked_at = ?1 WHERE machine_id = ?2 AND revoked_at IS NULL",
         params![now, machine_id],
     )?;
     conn.execute("DELETE FROM config_keys WHERE layer = ?1", [machine_id])?;
     conn.execute("DELETE FROM machines WHERE id = ?1", [machine_id])?;
+    if let Some((account, Some(host))) = row {
+        super::identity::drop_if_empty(conn, now, &account, &host)?;
+    }
     Ok(())
 }
 
@@ -388,6 +421,7 @@ pub async fn register(
                  WHERE id = ?6",
                 params![name, b.os, b.size, b.node_version, repos, node.machine_id, b.location, extensions],
             )?;
+            crate::events::machine(c, &node.account_id, &node.machine_id, now)?;
             Ok(())
         })
         .await?;
@@ -450,6 +484,9 @@ pub struct Heartbeat {
     /// 0012, plan 11): replaces the last report; absent (an older node)
     /// leaves it.
     local_changes: Option<Vec<super::changes::LocalChange>>,
+    /// `{host, home}` (plan 14): the same key from another host while this
+    /// machine is online is refused, `409 key_in_use`.
+    fingerprint: Option<super::identity::Fingerprint>,
 }
 
 /// How many overridden keys a heartbeat may name.
@@ -521,6 +558,15 @@ pub async fn heartbeat(
         .db
         .call(move |c| {
             let tx = c.transaction()?;
+            if let Some(fp) = &b.fingerprint {
+                super::identity::check_heartbeat(&tx, now, &node.account_id, &node.machine_id, fp)?;
+            }
+            let was_online = super::identity::online(&tx, now, &node.machine_id)?;
+            let before: std::collections::HashMap<String, (String, Option<String>)> = {
+                let mut st = tx.prepare("SELECT session_id, state, title FROM machine_sessions WHERE machine_id = ?1")?;
+                st.query_map([&node.machine_id], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?
+                    .collect::<rusqlite::Result<_>>()?
+            };
             tx.execute(
                 "UPDATE machines SET last_seen_at = ?1, uptime_s = COALESCE(?3, uptime_s),
                    latency_ms = COALESCE(?4, latency_ms), location = COALESCE(?5, location),
@@ -591,6 +637,30 @@ pub async fn heartbeat(
             if let Some(inst) = joining {
                 tx.execute("UPDATE instances SET state = 'ready' WHERE id = ?1", [&inst])?;
                 super::instances::add_step(&tx, &inst, "ready", "the node is online", now)?;
+            }
+            // Events for what changed (decision 0024): presence, and each session.
+            if !was_online {
+                crate::events::machine(&tx, &node.account_id, &node.machine_id, now)?;
+            }
+            let after: std::collections::HashSet<String> = {
+                let mut st = tx.prepare("SELECT session_id FROM machine_sessions WHERE machine_id = ?1")?;
+                st.query_map([&node.machine_id], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?
+            };
+            for s in &b.sessions {
+                let change = match before.get(&s.id) {
+                    None => Some("started"),
+                    Some((st, _)) if *st != s.state => {
+                        Some(if matches!(s.state.as_str(), "done" | "failed") { "ended" } else { "state" })
+                    }
+                    Some((_, t)) if s.title.is_some() && *t != s.title => Some("title"),
+                    Some(_) => None,
+                };
+                if let Some(change) = change {
+                    crate::events::session(&tx, &node.account_id, &s.id, Some(&node.machine_id), change, now)?;
+                }
+            }
+            for gone in before.keys().filter(|k| !after.contains(*k)) {
+                crate::events::session(&tx, &node.account_id, gone, Some(&node.machine_id), "ended", now)?;
             }
             let answered = match &local_changes {
                 Some(list) => super::changes::store(&tx, &node.account_id, &node.machine_id, list, now)?,
@@ -690,7 +760,7 @@ pub async fn node_auth(
         .db
         .call(move |c| {
             Ok(c.query_row(
-                "SELECT account_id, public_key FROM machines WHERE id = ?1",
+                "SELECT account_id, public_key FROM machines WHERE id = ?1 AND revoked_at IS NULL",
                 [&mid],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )

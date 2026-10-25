@@ -12,17 +12,28 @@ import {
   KjConfirmPopupMessageComponent,
   KjConfirmPopupTriggerComponent,
 } from "@kouji-ui/components";
+import { KjInput } from "@kouji-ui/core";
 import { OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrSkeletonComponent } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { Instance } from "../api/types";
-import { overridesOf, pendingLocal } from "../lib/config";
+import { overridesOf } from "../lib/config";
 import { dotPulses, orrDot, type MachineView } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
 import { LayoutService } from "../state/layout";
 import { Toasts } from "../state/toasts";
 import { UiStore } from "../state/ui.store";
-import { LocalChangesComponent } from "../ui/local-changes.component";
+import { ConfigHistoryComponent } from "../ui/config-history.component";
+
+/** One host and its machines, as the Machines page draws it. */
+export interface HostGroup {
+  id: string;
+  kind: "computer" | "instance";
+  name: string;
+  instanceId: string | null | undefined;
+  power: "on" | "off" | undefined;
+  machines: MachineView[];
+}
 
 /**
  * Machines (design/CloudApp-01, -02): the needs-you banner, one card per
@@ -35,7 +46,8 @@ import { LocalChangesComponent } from "../ui/local-changes.component";
   imports: [OrrSkeletonComponent, OrrBadgeComponent, OrrIconComponent, OrrDotComponent, 
     NgTemplateOutlet,
     RouterLink,
-    LocalChangesComponent,
+    ConfigHistoryComponent,
+    KjInput,
     KjButtonComponent,
     KjCheckboxComponent,
     KjConfirmPopupComponent,
@@ -63,10 +75,8 @@ import { LocalChangesComponent } from "../ui/local-changes.component";
           <div class="o-item o-item--tap p-row"><span class="muted">Node</span><span class="push mono small ink2">orrery {{ m.node }}</span></div>
           <div class="o-item o-item--tap p-row"><span class="muted">Providers</span><span class="push ink2 trunc">{{ m.providers }}</span></div>
           <div class="o-item o-item--tap p-row"><span class="muted">Repos</span><span class="push mono small ink2 trunc">{{ m.repoList }}</span></div>
-          @if (selChanges()) {
-            <div class="p-eyebrow">Changed on this machine</div>
-            <div class="p-pad" aria-label="Local changes"><cw-local-changes [machine]="m.id" /></div>
-          }
+          <div class="p-eyebrow">Config history</div>
+          <div class="p-pad" aria-label="Config history"><cw-config-history [machine]="m.id" /></div>
           <div class="p-eyebrow">Sessions</div>
           @for (x of selSessions(); track x.key) {
             <a class="o-item o-item--tap s-row" [routerLink]="['/sessions', x.machine, x.id]">
@@ -155,36 +165,66 @@ import { LocalChangesComponent } from "../ui/local-changes.component";
                 <kj-button kjVariant="default" routerLink="/add">Add a machine</kj-button>
               </div>
             } @else {
-              <div class="card-grid">
-                @for (m of store.machines(); track m.id) {
-                  <article class="cw-card machine-card" [class.selected]="m.id === selected()">
-                    <a class="mc-name" [routerLink]="m.id === selected() ? ['/machines'] : ['/machines', m.id]" [class.offline]="m.presence === 'offline'">
-                      <orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" />
-                      <span>{{ m.name }}</span>
-                      @if (m.isInstance) { <orr-badge>instance</orr-badge> }
-                      <span class="mc-state" [attr.data-state]="m.presence">{{ m.stateLabel }}</span>
-                    </a>
-                    <div class="cw-kv">
-                      <span class="k">System</span><span class="v trunc">{{ m.os }} · {{ m.where }}</span>
-                      <span class="k">Size</span><span class="v trunc">{{ m.size }}</span>
-                      <span class="k">Sessions</span><span class="v mono trunc">{{ m.sessions }}</span>
-                      <span class="k">Providers</span><span class="v trunc">{{ m.providers }}</span>
-                      <span class="k">Repos</span><span class="v mono trunc">{{ m.repoList }}</span>
-                      @if (m.isInstance) {
-                        <span class="k">Price</span><span class="v trunc"><b class="price">{{ m.price }}</b> · {{ m.priceDetail }}</span>
-                      }
+              @for (g of groups(); track g.id) {
+                <section class="host-group" [attr.data-host]="g.name" [attr.aria-label]="'Host ' + g.name">
+                  <header class="host-head">
+                    <orr-icon [name]="g.kind === 'instance' ? 'cloud' : 'monitor'" size="sm" />
+                    <b>{{ g.name }}</b>
+                    <orr-badge>{{ g.kind === 'instance' ? 'instance' : 'computer' }}</orr-badge>
+                    <span class="muted small">{{ g.machines.length }} {{ g.machines.length === 1 ? 'machine' : 'machines' }}</span>
+                    @if (g.kind === 'instance' && g.instanceId) {
+                      <span class="kj-push row-gap">
+                        @if (adding() !== g.id) {
+                          <kj-button kjVariant="outline" kjSize="sm" (click)="startAdd(g.id)"><orr-icon name="plus" size="sm" />Add a machine</kj-button>
+                        }
+                        @if (g.power === 'off') {
+                          <kj-button kjVariant="ghost" kjSize="sm" [kjLoading]="busy()" (click)="powerOn(g.instanceId, g.name, names(g.machines))"><orr-icon name="play" size="sm" />Power on · starts {{ names(g.machines) }}</kj-button>
+                        } @else {
+                          <kj-button kjVariant="ghost" kjSize="sm" [kjLoading]="busy()" (click)="powerOff(g.instanceId, g.name, names(g.machines))"><orr-icon name="stop" size="sm" />Power off · stops {{ names(g.machines) }}</kj-button>
+                        }
+                      </span>
+                    }
+                  </header>
+                  @if (adding() === g.id && g.instanceId) {
+                    <div class="host-add row-gap">
+                      <label class="sr-only" for="new-machine-name">Machine name</label>
+                      <input kjInput id="new-machine-name" class="o-input" autocomplete="off" spellcheck="false" placeholder="name, e.g. work" [value]="newName()" (input)="newName.set($any($event.target).value)" (keydown.enter)="addMachine(g.instanceId, g.name)" />
+                      <kj-button kjVariant="default" [kjDisabled]="!newName().trim()" [kjLoading]="busy()" (click)="addMachine(g.instanceId, g.name)">Add</kj-button>
+                      <kj-button kjVariant="ghost" (click)="adding.set(null)">Cancel</kj-button>
                     </div>
-                    <div class="mc-actions">
-                      @if (m.presence !== 'offline') {
-                        <kj-button kjVariant="outline" (click)="ui.openNewSession({ machine: m.id, repo: m.repos[0] })"><orr-icon name="plus" size="sm" />New session</kj-button>
-                        <kj-button kjVariant="ghost" [routerLink]="['/extensions']" [queryParams]="{ machine: m.id }">Configure</kj-button>
-                      } @else {
-                        <span class="mc-off">Run <code>orrery node up</code> on it to bring it back.</span>
-                      }
-                    </div>
-                  </article>
-                }
-              </div>
+                  }
+                  <div class="card-grid">
+                    @for (m of g.machines; track m.id) {
+                      <article class="cw-card machine-card" [class.selected]="m.id === selected()">
+                        <a class="mc-name" [routerLink]="m.id === selected() ? ['/machines'] : ['/machines', m.id]" [class.offline]="m.presence === 'offline'">
+                          <orr-dot [state]="dot(m.presence)" [pulse]="pulses(m.presence)" />
+                          <span>{{ m.name }}</span>
+                          @if (m.isInstance) { <orr-badge>instance</orr-badge> }
+                          <span class="mc-state" [attr.data-state]="m.presence">{{ m.stateLabel }}</span>
+                        </a>
+                        <div class="cw-kv">
+                          <span class="k">System</span><span class="v trunc">{{ m.os }} · {{ m.where }}</span>
+                          <span class="k">Size</span><span class="v trunc">{{ m.size }}</span>
+                          <span class="k">Sessions</span><span class="v mono trunc">{{ m.sessions }}</span>
+                          <span class="k">Providers</span><span class="v trunc">{{ m.providers }}</span>
+                          <span class="k">Repos</span><span class="v mono trunc">{{ m.repoList }}</span>
+                          @if (m.isInstance) {
+                            <span class="k">Price</span><span class="v trunc"><b class="price">{{ m.price }}</b> · {{ m.priceDetail }}</span>
+                          }
+                        </div>
+                        <div class="mc-actions">
+                          @if (m.presence !== 'offline') {
+                            <kj-button kjVariant="outline" (click)="ui.openNewSession({ machine: m.id, repo: m.repos[0] })"><orr-icon name="plus" size="sm" />New session</kj-button>
+                            <kj-button kjVariant="ghost" [routerLink]="['/extensions']" [queryParams]="{ machine: m.id }">Configure</kj-button>
+                          } @else {
+                            <span class="mc-off">Run <code>orrery node up</code> on it to bring it back.</span>
+                          }
+                        </div>
+                      </article>
+                    }
+                  </div>
+                </section>
+              }
             }
 
             <section class="cw-card table-card" aria-label="Sessions">
@@ -250,12 +290,10 @@ import { LocalChangesComponent } from "../ui/local-changes.component";
               }
             </div>
           }
-          @if (selChanges()) {
-            <div class="d-section" aria-label="Local changes">
-              <span class="eyebrow small">Changed on this machine</span>
-              <cw-local-changes [machine]="m.id" />
-            </div>
-          }
+          <div class="d-section" aria-label="Config history">
+            <span class="eyebrow small">Config history</span>
+            <cw-config-history [machine]="m.id" />
+          </div>
           <div class="d-section">
             <span class="eyebrow small">Sessions on this machine</span>
             @for (x of selSessions(); track x.key) {
@@ -298,9 +336,31 @@ import { LocalChangesComponent } from "../ui/local-changes.component";
                 }
               </div>
               @if (m.instanceState === 'off') {
-                <kj-button kjVariant="ghost" class="start kj-full" [kjLoading]="busy()" (click)="powerOn(m)"><orr-icon name="play" size="sm" />Power on</kj-button>
+                <kj-button kjVariant="ghost" class="start kj-full" [kjLoading]="busy()" (click)="powerOn(m.instanceId!, m.name, siblings(m))"><orr-icon name="play" size="sm" />Power on · starts {{ siblings(m) }}</kj-button>
               } @else {
-                <kj-button kjVariant="ghost" class="start kj-full" [kjLoading]="busy()" (click)="powerOff(m)"><orr-icon name="stop" size="sm" />Power off · disk kept</kj-button>
+                <kj-button kjVariant="ghost" class="start kj-full" [kjLoading]="busy()" (click)="powerOff(m.instanceId!, m.name, siblings(m))"><orr-icon name="stop" size="sm" />Power off · stops {{ siblings(m) }} · disk kept</kj-button>
+              }
+              <div class="d-cap" aria-label="Limit">
+                <span class="small muted">Limit · optional, shared with the instance's other machines when unset</span>
+                <div class="row-gap">
+                  <input kjInput class="o-input" type="number" min="1" aria-label="CPU cores" placeholder="cpu" [value]="capCpu()" (input)="capCpu.set($any($event.target).value)" />
+                  <input kjInput class="o-input" type="number" min="64" aria-label="Memory in MB" placeholder="memory MB" [value]="capMem()" (input)="capMem.set($any($event.target).value)" />
+                  <kj-button kjVariant="outline" kjSize="sm" [kjLoading]="busy()" [kjDisabled]="!capCpu() && !capMem()" (click)="saveCap(m)">Set limit</kj-button>
+                </div>
+              </div>
+              @if (canRemove(m)) {
+                <kj-confirm-popup [kjDestructive]="true" (kjConfirmed)="remove(m)">
+                  <kj-confirm-popup-trigger #rmTrig="kjConfirmPopupTrigger">
+                    <kj-button kjVariant="danger-soft" class="start kj-full"><orr-icon name="x" size="sm" />Remove {{ m.name }}</kj-button>
+                  </kj-confirm-popup-trigger>
+                  <kj-confirm-popup-content [kjFor]="rmTrig">
+                    <kj-confirm-popup-message>Remove {{ m.name }}? {{ removeNote(m) }}</kj-confirm-popup-message>
+                    <kj-confirm-popup-actions>
+                      <kj-confirm-popup-cancel>Keep it</kj-confirm-popup-cancel>
+                      <kj-confirm-popup-action>Remove</kj-confirm-popup-action>
+                    </kj-confirm-popup-actions>
+                  </kj-confirm-popup-content>
+                </kj-confirm-popup>
               }
               <kj-confirm-popup [kjDestructive]="true" (kjConfirmed)="destroy(m)">
                 <kj-confirm-popup-trigger #delTrig="kjConfirmPopupTrigger">
@@ -349,11 +409,28 @@ export class MachinesPage {
     return id ? overridesOf(this.store.machinesRaw(), id, () => true, this.store.changes()) : [];
   });
 
-  /** Local changes awaiting an answer on the selected machine (platform decision 0012 §2, §4). */
-  protected readonly selChanges = computed(() => {
-    const id = this.selected();
-    return id ? pendingLocal(this.store.machinesRaw(), this.store.changes(), id).length > 0 : false;
+  /** Host groups (`GET /hosts`); a server without the route, or a machine it doesn't list, gets a group of its own. */
+  protected readonly groups = computed<HostGroup[]>(() => {
+    const views = new Map(this.store.machines().map((m) => [m.id, m]));
+    const seen = new Set<string>();
+    const out: HostGroup[] = [];
+    for (const h of this.store.hosts()) {
+      const ms = h.machines.map((x) => views.get(x.id)).filter((x): x is MachineView => !!x);
+      ms.forEach((m) => seen.add(m.id));
+      if (ms.length) out.push({ id: h.id, kind: h.kind, name: h.name, instanceId: h.instance_id ?? ms[0]!.instanceId, power: h.power, machines: ms });
+    }
+    for (const m of views.values()) {
+      if (seen.has(m.id)) continue;
+      const group = m.instanceId ? out.find((g) => g.instanceId === m.instanceId) : undefined;
+      if (group) group.machines.push(m);
+      else out.push({ id: "m:" + m.id, kind: m.isInstance ? "instance" : "computer", name: m.name, instanceId: m.instanceId, power: m.isInstance ? (m.instanceState === "off" ? "off" : "on") : undefined, machines: [m] });
+    }
+    return out;
   });
+  protected readonly adding = signal<string | null>(null);
+  protected readonly newName = signal("");
+  protected readonly capCpu = signal("");
+  protected readonly capMem = signal("");
 
   constructor() {
     effect(() => {
@@ -367,6 +444,64 @@ export class MachinesPage {
   protected extLine(m: MachineView): string {
     if (m.extensions.length === 0) return "not reported yet";
     return m.extensions.map((e) => `${e.id}${e.version ? " " + e.version : ""}${e.enabled ? "" : " (off)"}`).join(" · ");
+  }
+
+  protected names(ms: readonly MachineView[]): string {
+    return ms.map((x) => x.name).join(", ");
+  }
+
+  /** Every machine on this one's instance, by name: what its power controls stop. */
+  protected siblings(m: MachineView): string {
+    return this.names(this.store.machines().filter((x) => m.instanceId && x.instanceId === m.instanceId));
+  }
+
+  /** Not the instance's first machine (its `default`): the server refuses to remove that one. */
+  protected canRemove(m: MachineView): boolean {
+    const on = this.store.machines().filter((x) => m.instanceId && x.instanceId === m.instanceId);
+    if (on.length < 2) return false;
+    const first = [...on].sort((a, b) => this.created(a) - this.created(b))[0];
+    return first?.id !== m.id;
+  }
+
+  private created(m: MachineView): number {
+    return this.store.machinesRaw().find((x) => x.id === m.id)?.created_at ?? 0;
+  }
+
+  protected removeNote(m: MachineView): string {
+    const ss = this.store.sessions().filter((s) => s.machine === m.id).map((s) => s.id);
+    return ss.length ? `Its sessions (${ss.join(", ")}) are removed with it.` : "It has no sessions.";
+  }
+
+  protected startAdd(host: string): void {
+    this.newName.set("");
+    this.adding.set(host);
+  }
+
+  protected async addMachine(instance: string, host: string): Promise<void> {
+    const name = this.newName().trim();
+    if (!name) return;
+    await this.act(async () => {
+      await this.api.addInstanceMachine(instance, name);
+      this.adding.set(null);
+      this.toasts.ok(`Adding ${name} to ${host} · its node starts in a moment`);
+    });
+  }
+
+  protected async remove(m: MachineView): Promise<void> {
+    await this.act(async () => {
+      await this.api.removeMachine(m.id);
+      this.toasts.ok(`${m.name} is being removed`);
+      await this.router.navigate(["/machines"]);
+    });
+  }
+
+  protected async saveCap(m: MachineView): Promise<void> {
+    const cpu = Number(this.capCpu());
+    const mem = Number(this.capMem());
+    await this.act(async () => {
+      await this.api.putMachineLimits(m.id, { ...(cpu > 0 ? { cpu } : {}), ...(mem > 0 ? { memory_mb: mem } : {}) });
+      this.toasts.ok(`${m.name}: limit set`);
+    });
   }
 
   private inst(m: MachineView): Instance | null {
@@ -407,19 +542,17 @@ export class MachinesPage {
     });
   }
 
-  protected async powerOff(m: MachineView): Promise<void> {
-    if (!m.instanceId) return;
+  protected async powerOff(instance: string, host: string, machines: string): Promise<void> {
     await this.act(async () => {
-      await this.api.powerOff(m.instanceId!);
-      this.toasts.ok(`${m.name} powering off · its disk and sessions are kept; billing continues until destroyed`);
+      const r = await this.api.powerOff(instance);
+      this.toasts.ok(`${host} powering off · ${r.machines?.join(", ") ?? machines} stop; the disk and sessions are kept, billing continues until destroyed`);
     });
   }
 
-  protected async powerOn(m: MachineView): Promise<void> {
-    if (!m.instanceId) return;
+  protected async powerOn(instance: string, host: string, machines: string): Promise<void> {
     await this.act(async () => {
-      await this.api.powerOn(m.instanceId!);
-      this.toasts.ok(`${m.name} powering on`);
+      const r = await this.api.powerOn(instance);
+      this.toasts.ok(`${host} powering on · ${r.machines?.join(", ") ?? machines} start`);
     });
   }
 

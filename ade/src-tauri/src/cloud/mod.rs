@@ -45,6 +45,11 @@ pub struct CloudStatus {
     pub relay_url: Option<String>,
     pub cloud_url: Option<String>,
     pub account_id: Option<String>,
+    /// The ADE's node home is joined to this same Cloud (`~/.orrery/node/cloud.json`).
+    pub joined: bool,
+    /// A dev build (`ORRERY_HARNESS_HOME`, or the `.dev` identifier): "Use this computer" is yes
+    /// without asking (platform decision 0023 §1).
+    pub dev_build: bool,
 }
 
 impl From<Option<SignIn>> for CloudStatus {
@@ -55,6 +60,7 @@ impl From<Option<SignIn>> for CloudStatus {
                 relay_url: Some(s.relay_url),
                 cloud_url: Some(s.cloud_url),
                 account_id: s.account_id,
+                ..Self::default()
             },
             None => Self::default(),
         }
@@ -352,10 +358,23 @@ pub struct SignInToken {
 
 // ------------------------------------------------------------------ commands
 
-/// Whether the ADE is signed in to Orrery Cloud (never the token).
+/// Whether the ADE is signed in to Orrery Cloud (never the token), and whether its node is joined.
 #[tauri::command]
 pub fn cloud_status(app: tauri::AppHandle) -> Result<CloudStatus, String> {
-    Ok(load(&app_data(&app)?).into())
+    let mut status: CloudStatus = load(&app_data(&app)?).into();
+    status.joined = joined_to(status.cloud_url.as_deref(), crate::harness::node_joined_cloud().as_deref());
+    status.dev_build = dev_build(&app);
+    Ok(status)
+}
+
+/// A dev build: the isolated `ORRERY_HARNESS_HOME`, or the `.dev` identifier.
+fn dev_build(app: &tauri::AppHandle) -> bool {
+    std::env::var_os("ORRERY_HARNESS_HOME").is_some_and(|v| !v.is_empty()) || app.config().identifier.ends_with(".dev")
+}
+
+/// The node's enrolment names the cloud the ADE is signed in to.
+pub fn joined_to(signed_in: Option<&str>, node: Option<&str>) -> bool {
+    matches!((signed_in, node), (Some(a), Some(b)) if api_base(a) == api_base(b))
 }
 
 /// Start a device-code sign-in against the cloud `relay` names (or `cloud`).
@@ -591,6 +610,157 @@ fn ticket_of(text: &str) -> Result<String, String> {
         .ok_or_else(|| "refused: the cloud answered /relay/ticket without a ticket; update the cloud".to_owned())
 }
 
+/// The env file `orrery node join --env-file` reads (plan 14 "Join with a token").
+pub fn join_env(answer: &serde_json::Value) -> Result<String, String> {
+    let s = |k: &str| answer[k].as_str().filter(|v| !v.is_empty() && !v.contains(['\n', '\r']));
+    match (s("cloud_url"), s("relay_url"), s("join_token")) {
+        (Some(c), Some(r), Some(t)) => Ok(format!(
+            "ORRERY_CLOUD_URL={c}\nORRERY_RELAY_URL={r}\nORRERY_JOIN_TOKEN={t}\nORRERY_JOIN_KIND=machine\n"
+        )),
+        _ => Err("refused: the cloud answered /machines/join-token without a token; update the cloud".into()),
+    }
+}
+
+/// "Use this computer as a machine in Cloud" (platform decision 0023 §1): a one-time join
+/// token from Cloud on this ADE's sign-in, `orrery node join --env-file` on the node home the
+/// ADE starts, then that node restarted so it dials the relay. Already joined to this Cloud:
+/// nothing to do. Answers whether it joined now.
+#[tauri::command]
+pub async fn cloud_join_this_computer(app: tauri::AppHandle) -> Result<bool, String> {
+    let s = signed_in(&app)?;
+    if joined_to(Some(&s.cloud_url), crate::harness::node_joined_cloud().as_deref()) {
+        return Ok(false);
+    }
+    // The node runs first: a join with no node running would start one itself.
+    crate::harness::harness_node_ensure(None).await?;
+    let url = format!("{}/machines/join-token", api_base(&s.cloud_url));
+    // Cloud sees only hashed fingerprints, so the dev home names itself: "<host> (dev)".
+    let body = if dev_build(&app) {
+        serde_json::json!({ "take_over": true, "name": "dev" })
+    } else {
+        serde_json::json!({ "take_over": true })
+    };
+    let (status, text) = post_bearer(&url, &s.token, &body).await?;
+    if !(200..300).contains(&status) {
+        return Err(failure(status, &text));
+    }
+    let answer: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("refused: {url}: {e}"))?;
+    let env = join_env(&answer)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        crate::harness::node_join(&env)?;
+        crate::harness::node_restart()
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(true)
+}
+
+/// One message on the Cloud events channel: raw `text/event-stream` text, parsed in the
+/// webview (`@orrery/client`'s `SseParser`, shared with Cloud web), then the end.
+#[derive(Clone, Debug, Serialize)]
+#[serde(tag = "t", rename_all = "camelCase")]
+pub enum CloudEventMsg {
+    Chunk { data: String },
+    End { error: Option<String> },
+}
+
+type CloudStreams = std::sync::Mutex<std::collections::HashMap<u32, tauri::async_runtime::JoinHandle<()>>>;
+
+fn cloud_streams() -> &'static CloudStreams {
+    static S: std::sync::OnceLock<CloudStreams> = std::sync::OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+static NEXT_CLOUD_STREAM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+/// `GET /events` (platform decision 0024) with this ADE's token in the header, never the
+/// query, and `Last-Event-ID` when resuming. Resolves with the stream's id once Cloud
+/// accepted (a refusal is the error, `unauthorized: …` for a token it no longer takes);
+/// the body then arrives on `on_chunk` as text, and an `end` closes it. A stream silent for
+/// 45 s (Cloud pings every 20 s) is dropped as gone.
+#[tauri::command]
+pub async fn cloud_events(
+    app: tauri::AppHandle,
+    last_event_id: Option<String>,
+    on_chunk: tauri::ipc::Channel<CloudEventMsg>,
+) -> Result<u32, String> {
+    let s = signed_in(&app)?;
+    let url = format!("{}/events", api_base(&s.cloud_url));
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let http = reqwest::Client::builder()
+        .user_agent(concat!("orrery-ade/", env!("CARGO_PKG_VERSION")))
+        .connect_timeout(Duration::from_secs(8))
+        .read_timeout(Duration::from_secs(45))
+        .build()
+        .map_err(|e| format!("unreachable: http client: {e}"))?;
+    let mut req = http.get(&url).bearer_auth(&s.token).header("accept", "text/event-stream");
+    if let Some(id) = last_event_id.filter(|v| !v.is_empty() && v.chars().all(|c| c.is_ascii_graphic())) {
+        req = req.header("last-event-id", id);
+    }
+    let resp = req.send().await.map_err(|e| no_answer(&url, &e))?;
+    let status = resp.status().as_u16();
+    if !(200..300).contains(&status) {
+        return Err(failure(status, &resp.text().await.unwrap_or_default()));
+    }
+    let id = NEXT_CLOUD_STREAM.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let task = tauri::async_runtime::spawn(async move {
+        let mut resp = resp;
+        let mut pending: Vec<u8> = Vec::new();
+        let error = loop {
+            match resp.chunk().await {
+                Ok(Some(chunk)) => {
+                    pending.extend_from_slice(&chunk);
+                    // Keep a partial UTF-8 sequence for the next chunk.
+                    let valid = match std::str::from_utf8(&pending) {
+                        Ok(t) => t.len(),
+                        Err(e) => e.valid_up_to(),
+                    };
+                    let data = String::from_utf8_lossy(&pending[..valid]).into_owned();
+                    pending.drain(..valid);
+                    if !data.is_empty() && on_chunk.send(CloudEventMsg::Chunk { data }).is_err() {
+                        return; // the webview went away
+                    }
+                }
+                Ok(None) => break None,
+                Err(e) => break Some(format!("unreachable: the event stream broke ({e})")),
+            }
+        };
+        let _ = on_chunk.send(CloudEventMsg::End { error });
+        if let Ok(mut map) = cloud_streams().lock() {
+            map.remove(&id);
+        }
+    });
+    if let Ok(mut map) = cloud_streams().lock() {
+        map.insert(id, task);
+    }
+    Ok(id)
+}
+
+/// Close a stream [`cloud_events`] opened; an unknown id is a no-op.
+#[tauri::command]
+pub fn cloud_events_close(id: u32) {
+    let task = cloud_streams().lock().ok().and_then(|mut m| m.remove(&id));
+    if let Some(task) = task {
+        task.abort();
+    }
+}
+
+/// Continue a session whose machine may be off (`POST /sessions/:id/continue`, platform
+/// decision 0023 §4): `{ action: attach|powering_on|start_node, machine_id, instance_id?, command? }`.
+#[tauri::command]
+pub async fn cloud_session_continue(app: tauri::AppHandle, session: String) -> Result<serde_json::Value, String> {
+    if !is_id(&session) {
+        return Err(format!("not a session id: {session}"));
+    }
+    let s = signed_in(&app)?;
+    let url = format!("{}/sessions/{session}/continue", api_base(&s.cloud_url));
+    let (status, body) = post_bearer(&url, &s.token, &serde_json::json!({})).await?;
+    if !(200..300).contains(&status) {
+        return Err(failure(status, &body));
+    }
+    serde_json::from_str(&body).map_err(|e| format!("refused: {url} answered something that is not JSON ({e})"))
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -614,6 +784,23 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn the_join_env_file_names_a_machine_join() {
+        let env = join_env(&serde_json::json!({ "join_token": "ojt_1", "cloud_url": "https://c", "relay_url": "wss://r", "expires_at": 1 })).unwrap();
+        assert_eq!(env, "ORRERY_CLOUD_URL=https://c\nORRERY_RELAY_URL=wss://r\nORRERY_JOIN_TOKEN=ojt_1\nORRERY_JOIN_KIND=machine\n");
+        assert!(join_env(&serde_json::json!({ "cloud_url": "https://c", "relay_url": "wss://r" })).is_err());
+        // a value cannot smuggle a second line into the file
+        assert!(join_env(&serde_json::json!({ "join_token": "a\nORRERY_JOIN_KIND=instance", "cloud_url": "https://c", "relay_url": "wss://r" })).is_err());
+    }
+
+    #[test]
+    fn joined_means_the_same_cloud() {
+        assert!(joined_to(Some("https://c/"), Some("https://c/api/v1")));
+        assert!(!joined_to(Some("https://c"), Some("https://other")));
+        assert!(!joined_to(None, Some("https://c")));
+        assert!(!joined_to(Some("https://c"), None));
+    }
 
     #[test]
     fn a_ticket_answer_yields_only_the_ticket() {

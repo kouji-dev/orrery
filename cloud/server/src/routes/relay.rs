@@ -68,13 +68,16 @@ pub async fn presence(
                     params![now, b.machine_id, b.at],
                 )?;
             }
-            let (last, ro, at, needs): (Option<i64>, Option<bool>, Option<i64>, i64) = c.query_row(
+            let (last, ro, at, needs, account): (Option<i64>, Option<bool>, Option<i64>, i64, String) = c.query_row(
                 "SELECT last_seen_at, relay_online, relay_at,
-                   (SELECT COUNT(*) FROM machine_sessions s WHERE s.machine_id = m.id AND s.needs_you = 1)
+                   (SELECT COUNT(*) FROM machine_sessions s WHERE s.machine_id = m.id AND s.needs_you = 1), account_id
                  FROM machines m WHERE id = ?1",
                 [&b.machine_id],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
             )?;
+            if !stale {
+                crate::events::machine(c, &account, &b.machine_id, now)?;
+            }
             Ok(Json(json!({
                 "presence": super::machines::presence(now, last, ro, at, needs > 0),
                 "replaced": replaced,

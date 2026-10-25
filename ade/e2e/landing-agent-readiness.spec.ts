@@ -203,19 +203,14 @@ test.describe("homepage markup", () => {
     );
     expect(levels.filter((l) => l === 1)).toHaveLength(1);
     expect(levels[0]).toBe(1);
-    expect(levels).toEqual([1, 2, 2, 3, 3, 3, 2]);
     // no skipped levels — h1 → h3 with no h2 between reads as flat to a parser
     for (let i = 1; i < levels.length; i++) {
       expect(levels[i] - levels[i - 1]).toBeLessThanOrEqual(1);
     }
 
-    // the promoted nodes are still the same copy, in the same place
-    await expect(page.locator("h2.kicker")).toHaveText("How it works");
-    await expect(page.locator("h3.feat-t")).toHaveText([
-      "Dispatch a fleet",
-      "A worktree per agent",
-      "Watch every branch live",
-    ]);
+    await expect(page.locator("h1")).toContainText("The agent harness you shape at every level");
+    await expect(page.locator("h2.h2").first()).toHaveText("A harness you can own, all the way down.");
+    await expect(page.locator("h3").filter({ hasText: "Pick up where you left off" })).toHaveCount(1);
   });
 
   test("renders meaningful text without JavaScript", async ({ browser }) => {
@@ -232,6 +227,19 @@ test.describe("homepage markup", () => {
     expect(body.length).toBeGreaterThan(500);
     await ctx.close();
   });
+
+  for (const [file, h1] of [
+    ["ade.html", "Every agent, on one screen"],
+    ["compare.html", "Orrery next to Pi, Codex, Claude Code and OpenCode"],
+  ] as const) {
+    test(`${file} is canonical, has one h1 and shares the card`, async ({ page }) => {
+      await open(page, file);
+      await expect(page.locator('link[rel="canonical"]')).toHaveAttribute("href", `${ORIGIN}/${file}`);
+      await expect(page.locator("h1")).toHaveCount(1);
+      await expect(page.locator("h1")).toContainText(h1);
+      await expect(page.locator('meta[property="og:image"]')).toHaveAttribute("content", `${ORIGIN}/og.png`);
+    });
+  }
 
   test("changelog.html is canonical and shares the card", async ({ page }) => {
     await open(page, "changelog.html");

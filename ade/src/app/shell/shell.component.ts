@@ -37,6 +37,8 @@ import { HarnessChatPanelComponent } from '../harness-chat/harness-chat-panel.co
 import { DeckComponent } from '../deck/deck.component';
 import { DeckService } from '../deck/deck.service';
 import { HarnessFleetService } from '../deck/harness-fleet.service';
+import { CloudJoinPromptComponent } from '../cloud/cloud-join-prompt.component';
+import { CloudJoinService } from '../cloud/cloud-join.service';
 
 declare const ngDevMode: boolean | undefined;
 
@@ -52,6 +54,7 @@ declare const ngDevMode: boolean | undefined;
     StatusBarComponent,
     UpdateToastComponent,
     UpdateBannerComponent,
+    CloudJoinPromptComponent,
     ContextMenuComponent,
     TweaksPanelComponent,
     DevPanelComponent,
@@ -121,6 +124,8 @@ declare const ngDevMode: boolean | undefined;
          overlay root, not here. -->
     <app-update-toast />
     <app-update-banner />
+    <!-- Plan 14 step 2: "Use this computer as a machine in Cloud", asked once after the sign-in -->
+    <app-cloud-join-prompt [floating]="true" />
     <app-command-overlays />
     <app-context-menu />
     <!-- design orrery-v2: panel-only components — their launchers are the
@@ -188,6 +193,8 @@ export class ShellComponent {
     // Platform plan 05: harness sessions on this machine's node and, when
     // signed in, on the account's other machines — for the deck and Needs you.
     inject(HarnessFleetService).start();
+    // Plan 14 step 2: the join this computer's answer (or a dev build) asks for.
+    inject(CloudJoinService);
   }
 
   /**

@@ -6276,6 +6276,7 @@ dependencies = [
  "bytes",
  "chrono",
  "ed25519-dalek",
+ "futures-util",
  "getrandom 0.2.17",
  "hkdf",
  "hmac 0.12.1",

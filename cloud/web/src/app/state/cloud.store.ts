@@ -1,8 +1,9 @@
 import { DestroyRef, Injectable, Injector, computed, inject, signal } from "@angular/core";
 import { Router } from "@angular/router";
 
-import { ApiError, CloudApi, errorText } from "../api/cloud-api";
-import type { Billing, ConfigLayer, Instance, InstanceSize, KeptSession, LocalChange, Machine, Me, SessionSummary, Sizes, SshKey, Token } from "../api/types";
+import { API_BASE, ApiError, CloudApi, FETCH, errorText } from "../api/cloud-api";
+import type { Billing, CloudEvent, ConfigLayer, Host, Instance, InstanceSize, KeptSession, LocalChange, Machine, Me, SessionSummary, Sizes, SshKey, Token } from "../api/types";
+import { openEventStream } from "../lib/sse";
 import { byRepo, instancesLabel, machineView, newestNode, onlineLabel, sessionView } from "../lib/views";
 import { RelayToken } from "./relay-token";
 
@@ -29,6 +30,8 @@ interface Snapshot {
 export class CloudStore {
   private readonly api = inject(CloudApi);
   private readonly injector = inject(Injector);
+  private readonly fetchFn = inject(FETCH);
+  private readonly base = inject(API_BASE);
 
   readonly me = signal<Me | null>(null);
   readonly machinesRaw = signal<Machine[]>([]);
@@ -45,6 +48,13 @@ export class CloudStore {
   /** Each machine's local changes awaiting an answer (platform decision 0012); none for a server without the route. */
   readonly changes = signal<Record<string, LocalChange[]>>({});
 
+  /** Machines grouped by host (`GET /hosts`); empty from a server without the route. */
+  readonly hosts = signal<Host[]>([]);
+  /** True while `GET /events` is open: polling pauses (decision 0024). */
+  readonly streamUp = signal(false);
+  /** Moves when a `config` event arrives, so history lists read again. */
+  readonly configTick = signal(0);
+
   readonly load = signal<Load>("idle");
   readonly error = signal<string | null>(null);
   /** False while the API is unreachable (the status bar's relay item). */
@@ -57,6 +67,8 @@ export class CloudStore {
   readonly now = signal(Date.now() / 1000);
 
   private timer: ReturnType<typeof setInterval> | null = null;
+  private stopEvents: (() => void) | null = null;
+  private pending: { machines: boolean; sessions: boolean; config: boolean; all: boolean; configMachines: Set<string> } | null = null;
 
   readonly machines = computed(() =>
     this.machinesRaw().map((m) =>
@@ -110,26 +122,89 @@ export class CloudStore {
       this.timer = setInterval(() => void this.poll(), POLL_MS);
       destroy?.onDestroy(() => this.stop());
     }
+    this.openEvents();
   }
 
   stop(): void {
     if (this.timer !== null) clearInterval(this.timer);
     this.timer = null;
+    this.stopEvents?.();
+    this.stopEvents = null;
+    this.streamUp.set(false);
+  }
+
+  /** The push stream: it refreshes what its events name; the poll only runs while it is down. */
+  private openEvents(): void {
+    if (this.stopEvents) return;
+    let wasUp = false;
+    this.stopEvents = openEventStream({
+      fetchFn: this.fetchFn,
+      url: `${this.base}/events`,
+      onState: (up) => {
+        this.streamUp.set(up);
+        // Events missed while it was down (or before the first connect): one full refresh.
+        if (up && !wasUp) void this.refresh();
+        else if (up) void this.poll(true);
+        wasUp = up || wasUp;
+      },
+      onEvent: (e) => this.onEvent(e),
+    });
+  }
+
+  /** Events arrive in bursts: collect what they name, refresh once. */
+  onEvent(e: CloudEvent): void {
+    const p = (this.pending ??= { machines: false, sessions: false, config: false, all: false, configMachines: new Set() });
+    if (e.kind === "reset") p.all = true;
+    else if (e.kind === "machine" || e.kind === "host") p.machines = true;
+    else if (e.kind === "session" || e.kind === "lease") p.sessions = true;
+    else if (e.kind === "config") {
+      p.config = true;
+      const m = e.data["machine_id"];
+      if (typeof m === "string") p.configMachines.add(m);
+    }
+    if (p.all || p.machines || p.sessions || p.config) setTimeout(() => void this.flush(), 100);
+  }
+
+  private async flush(): Promise<void> {
+    const p = this.pending;
+    this.pending = null;
+    if (!p) return;
+    try {
+      if (p.all) return await this.refresh();
+      const jobs: Promise<unknown>[] = [];
+      if (p.machines) jobs.push(this.refreshMachines());
+      if (p.sessions) {
+        jobs.push(this.refreshSessions());
+        jobs.push(this.api.keptSessions().then((k) => this.kept.set(k), () => undefined));
+      }
+      if (p.config) {
+        this.configTick.update((n) => n + 1);
+        jobs.push(this.refreshUserConfig());
+        for (const id of p.configMachines) jobs.push(this.refreshMachineConfig(id));
+        if (p.configMachines.size === 0) jobs.push(this.loadMachineConfigs(this.machinesRaw()));
+      }
+      await Promise.all(jobs);
+      this.now.set(Date.now() / 1000);
+    } catch (e) {
+      this.signedOutBy(e);
+    }
   }
 
   async refresh(): Promise<void> {
     if (this.load() !== "ready") this.load.set("loading");
     try {
-      const [machines, sessions, instances, sizes, user] = await Promise.all([
+      const [machines, sessions, instances, sizes, user, hosts] = await Promise.all([
         this.api.machines(),
         this.api.sessions(),
         this.api.instances(),
         this.sizes() ? Promise.resolve(this.sizes()!) : this.api.sizes().catch(() => null),
         this.api.userConfig(),
+        this.api.hosts().catch(() => [] as Host[]),
       ]);
       this.machinesRaw.set(machines);
       this.sessionsRaw.set(sessions);
       this.instances.set(instances);
+      this.hosts.set(hosts);
       if (sizes) this.sizes.set(sizes);
       this.userConfig.set(user);
       this.now.set(Date.now() / 1000);
@@ -218,7 +293,9 @@ export class CloudStore {
     return true;
   }
 
-  private async poll(): Promise<void> {
+  private async poll(force = false): Promise<void> {
+    // The stream covers it while it is up.
+    if (this.streamUp() && !force) return;
     // Reconnected after an offline start: load everything, not only the lists.
     if (this.stale()) return this.refresh();
     try {
@@ -237,9 +314,10 @@ export class CloudStore {
   }
 
   async refreshMachines(): Promise<void> {
-    const [machines, instances] = await Promise.all([this.api.machines(), this.api.instances()]);
+    const [machines, instances, hosts] = await Promise.all([this.api.machines(), this.api.instances(), this.api.hosts().catch(() => null)]);
     this.machinesRaw.set(machines);
     this.instances.set(instances);
+    if (hosts) this.hosts.set(hosts);
   }
 
   async refreshSessions(): Promise<void> {

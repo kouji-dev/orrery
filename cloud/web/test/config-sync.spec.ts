@@ -1,9 +1,9 @@
-/** Platform plan 11, the pure parts: a machine's provider in effect, pending local changes, the resolve body. */
+/** Platform plans 11 and 14, the pure parts: a machine's provider in effect, pending local changes (older nodes), the history lines. */
 import { describe, expect, it } from "vitest";
 
 import type { ConfigLayer, Machine } from "../src/app/api/types";
 import { machineHasProvider, pendingLocal } from "../src/app/lib/config";
-import { resolveBody, shownValue } from "../src/app/ui/local-changes.component";
+import { entryChange, entryWho } from "../src/app/ui/config-history.component";
 
 const layer = (keys: [string, unknown][]): ConfigLayer => ({ layer: "user", toml: "", keys: keys.map(([key, value]) => ({ key, value, secret: false, masked: null, updated_at: 0 })) });
 const m = (id: string, extra: Partial<Machine> = {}) => ({ id, name: id, ...extra }) as Machine;
@@ -35,16 +35,15 @@ describe("pendingLocal", () => {
   });
 });
 
-describe("resolveBody", () => {
-  it("ticked rows up or down; unticked left pending; scope only for this machine", () => {
-    const rows = [
-      { key: "a", on: true, pick: "machine" as const },
-      { key: "b", on: true, pick: "cloud" as const },
-      { key: "c", on: false, pick: "machine" as const },
-    ];
-    expect(resolveBody(rows)).toEqual({ upload: ["a"], use_cloud: ["b"] });
-    expect(resolveBody(rows, "machine")).toEqual({ upload: ["a"], use_cloud: ["b"], scope: "machine" });
-    expect(shownValue(null, "machine")).toBe("removed here");
-    expect(shownValue(null, "cloud")).toBe("not set");
+describe("config history lines", () => {
+  it("reads a change, an addition and a removal", () => {
+    expect(entryChange({ prev_shown: "a", new_shown: "b" })).toBe("a → b");
+    expect(entryChange({ prev_shown: null, new_shown: "••••9z9z" })).toBe("not set → ••••9z9z");
+    expect(entryChange({ prev_shown: "x", new_shown: null })).toBe("x → removed");
+  });
+  it("says who and how", () => {
+    expect(entryWho({ origin: "hand", by_client: null }, "studio-pc")).toBe("studio-pc, by hand");
+    expect(entryWho({ origin: "web", by_client: "web" }, null)).toBe("the web");
+    expect(entryWho({ origin: "restore", by_client: "web" }, null)).toBe("the web, restored");
   });
 });

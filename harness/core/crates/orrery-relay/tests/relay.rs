@@ -457,6 +457,26 @@ async fn relay_refuses_a_node_with_the_wrong_key() {
     assert!(r.online().is_empty());
 }
 
+/// A second node socket for a machine whose socket is live is refused before
+/// the upgrade (platform decision 0025 §3: a copied home, a cloned VM), and
+/// the first keeps the machine.
+#[tokio::test]
+async fn relay_refuses_a_second_live_node_socket() {
+    let w = world().await;
+    let url = format!("{}/node", w.relay.url().replacen("http", "ws", 1));
+    let Err((status, body)) = raw_as(&url, NODE_TOKEN, None).await else {
+        panic!("refused before the upgrade");
+    };
+    assert_eq!(status, 409, "{body}");
+    assert!(
+        body.contains("key_in_use") && body.contains("--force"),
+        "{body}"
+    );
+    assert!(w.link.is_online());
+    assert_eq!(w.relay.relay().online(), vec![MACHINE.to_owned()]);
+    drop(w.cfg);
+}
+
 /// A token named on the upgrade is checked before the WebSocket opens: a
 /// refused token or an offline machine is an HTTP answer saying what to do,
 /// never an open socket that closes at once (found running the stack,

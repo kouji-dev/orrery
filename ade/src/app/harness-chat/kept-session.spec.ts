@@ -6,6 +6,7 @@
 
 import { Component, input, provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
+import { By } from "@angular/platform-browser";
 import { OrrIconComponent } from "@orrery/ui";
 import { OrreryKeptSessionComponent } from "@orrery/chat";
 import { afterEach, describe, expect, it } from "vitest";
@@ -72,9 +73,10 @@ describe("an offline machine's session in the ADE", () => {
     expect(kept.querySelector(".kept-bar")!.textContent).toContain("2 not synced");
     expect(kept.textContent).toContain("why is the nightly red?");
     expect(kept.textContent).toContain("A flaky snapshot.");
-    // "Move to cloud" asks Cloud for the account's cloud machine, then the panel follows the session there.
+    // "Move to…" lists every online machine but its own; picking one asks Cloud, then the panel follows the session there.
+    expect(kept.querySelector("kj-select.kept-move")).not.toBeNull();
     backend.handoffSteps = [{ state: "done", step: "attached on cloud-1", target: { machine_id: "m-cloud", name: "cloud-1" } }];
-    (kept.querySelector(".kept-move") as HTMLElement).click();
+    (f.debugElement.query(By.directive(OrreryKeptSessionComponent)).componentInstance as OrreryKeptSessionComponent).handoff.emit({ request: "session.handoff", to: "m-cloud" });
     for (let i = 0; i < 4; i += 1) {
       await settle();
       f.detectChanges();
@@ -84,7 +86,7 @@ describe("an offline machine's session in the ADE", () => {
     f.destroy();
   });
 
-  it("says so when no cloud machine is online to move it to", async () => {
+  it("says so when no other machine is online to move it to", async () => {
     const backend = new FixtureHarnessBackend({
       sessions: [],
       cloud: { signedIn: true, machines: [{ id: "m-1", name: "gpu-box", presence: "offline", last_seen_at: Math.floor(Date.now() / 1000) - 600 }] },
@@ -110,10 +112,9 @@ describe("an offline machine's session in the ADE", () => {
       f.detectChanges();
     }
     const kept = (f.nativeElement as HTMLElement).querySelector("orrery-kept-session")!;
-    (kept.querySelector(".kept-move") as HTMLElement).click();
-    await settle();
-    f.detectChanges();
-    expect(kept.textContent).toContain("No cloud machine is online to move it to");
+    const move = kept.querySelector("kj-button.kept-move")!;
+    expect(move.textContent).toContain("Move to…");
+    expect(move.querySelector(".kj-button")?.getAttribute("aria-disabled")).toBe("true");
     expect(backend.handoffsAsked).toEqual([]);
     f.destroy();
   });

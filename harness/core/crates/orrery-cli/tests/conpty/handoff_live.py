@@ -150,7 +150,7 @@ class Machine:
 
     def env(self, **extra):
         e = dict(os.environ, HOME=self.home, USERPROFILE=self.home, ProgramData=os.path.join(self.home, "ProgramData"),
-                 COMPUTERNAME=self.name, HOSTNAME=self.name)
+                 COMPUTERNAME=self.name, HOSTNAME=self.name, ORRERY_NO_AUTOSTART="1")
         for k in ("ORRERY_ENDPOINT", "ORRERY_TOKEN", "ORRERY_NODE_TOKEN", "ORRERY_CLOUD_TOKEN", "INVOCATION_ID", "NO_COLOR"):
             e.pop(k, None)
         e.update(extra)

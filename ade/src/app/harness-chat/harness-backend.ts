@@ -72,6 +72,22 @@ export interface CloudStatus {
   relayUrl?: string | null;
   cloudUrl?: string | null;
   accountId?: string | null;
+  /** The ADE's node home is joined to this same Cloud (platform decision 0023). */
+  joined?: boolean;
+  /** A dev build: "Use this computer" is yes without asking. */
+  devBuild?: boolean;
+}
+
+/** One message on the Cloud event stream (`cloud_events`): raw `text/event-stream` text, then the end. */
+export type CloudEventMsg = { t: "chunk"; data: string } | { t: "end"; error: string | null };
+
+/** What `POST /sessions/:id/continue` answers (platform decision 0023 §4). */
+export interface CloudContinue {
+  action: "attach" | "powering_on" | "start_node" | string;
+  machine_id: string;
+  instance_id?: string | null;
+  /** `start_node`: the command to run on that computer. */
+  command?: string | null;
 }
 
 /** The signed-in Cloud account (`cloud_me` → `GET /me`), the fields the ADE uses. */
@@ -243,6 +259,17 @@ export interface HarnessBackend {
   cloudMachineHasProvider?(machine: string): Promise<boolean>;
   relayTicket(machine: string, session?: string | null): Promise<RelayTicket>;
   /**
+   * `GET /events` on Orrery Cloud (platform decision 0024), resuming after `lastEventId`.
+   * Resolves with the stream's id once Cloud accepted; a refusal is the error
+   * (`unauthorized: …`). Absent: an older ADE side (the fleet keeps polling).
+   */
+  cloudEvents?(lastEventId: string | null, onMsg: (m: CloudEventMsg) => void): Promise<number>;
+  cloudEventsClose?(id: number): Promise<void>;
+  /** "Use this computer as a machine in Cloud": join the ADE's node home, restart its node. True when it joined now. */
+  cloudJoinThisComputer?(): Promise<boolean>;
+  /** `POST /sessions/:id/continue`. */
+  cloudSessionContinue?(session: string): Promise<CloudContinue>;
+  /**
    * One file of a local session's workspace against its HEAD (`harness_file_diff`):
    * the old and new text the changes review diffs. This machine only.
    */
@@ -330,6 +357,20 @@ export class TauriHarnessBackend implements HarnessBackend {
   }
   relayTicket(machine: string, session?: string | null): Promise<RelayTicket> {
     return invoke<RelayTicket>("cloud_relay_ticket", { machine, session: session ?? null });
+  }
+  cloudEvents(lastEventId: string | null, onMsg: (m: CloudEventMsg) => void): Promise<number> {
+    const onChunk = new Channel<CloudEventMsg>();
+    onChunk.onmessage = onMsg;
+    return invoke<number>("cloud_events", { lastEventId, onChunk });
+  }
+  async cloudEventsClose(id: number): Promise<void> {
+    await invoke("cloud_events_close", { id });
+  }
+  cloudJoinThisComputer(): Promise<boolean> {
+    return invoke<boolean>("cloud_join_this_computer");
+  }
+  cloudSessionContinue(session: string): Promise<CloudContinue> {
+    return invoke<CloudContinue>("cloud_session_continue", { session });
   }
 
   fileDiff(workspace: string, path: string): Promise<{ old: string; new: string }> {

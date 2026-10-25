@@ -64,7 +64,7 @@ A consent prompt can be answered from any attached terminal; the first answer wi
 With an Orrery Cloud account, a node joined to a relay is reachable from anywhere you are signed in:
 
 ```bash
-orrery node join https://<relay>     # on the machine: device code, then it dials out
+orrery node join https://<relay>     # once: device code, then it dials out and starts at login
 orrery login https://<relay>         # on this terminal
 orrery machines                      # your machines, and whether each is online
 orrery sessions                      # their sessions
@@ -72,7 +72,7 @@ orrery attach <machine>/<session>
 orrery handoff <session> --to <machine>   # move a session, with its uncommitted work
 ```
 
-The relay carries frames and keeps nothing but routing. Orrery Cloud is a separate product; see its own pages.
+The relay carries frames and keeps nothing but routing. Joining twice changes nothing. See [Orrery Cloud and your machines](../use/cloud.md).
 
 ## Next
 

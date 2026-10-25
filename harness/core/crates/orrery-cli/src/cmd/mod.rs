@@ -7,6 +7,8 @@ pub mod attach;
 pub mod cloud;
 #[cfg(feature = "cloud")]
 pub mod cloud_sync;
+#[cfg(feature = "cloud")]
+pub mod cloud_wire;
 pub mod config;
 pub mod eval;
 pub mod ext;

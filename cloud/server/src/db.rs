@@ -29,13 +29,15 @@ const MIGRATIONS: &[(&str, &str)] = migrations!("": "0001_init" "0002_production
     "0003_observability" "0004_node_auth" "0005_signin_binding" "0006_account_closing"
     "0007_pair_source" "0008_session_hibernated" "0009_install_extension"
     "0010_session_ctx_pct" "0011_machine_overrides" "0012_local_changes" "0013_sessions_sync"
-    "0014_handoffs" "0015_session_unsynced" "0016_relay_presence" "0017_jobs" "0018_session_snapshots");
+    "0014_handoffs" "0015_session_unsynced" "0016_relay_presence" "0017_jobs" "0018_session_snapshots"
+    "0019_hosts_identity" "0020_config_history");
 
 const PG_MIGRATIONS: &[(&str, &str)] = migrations!("postgres/": "0001_init" "0002_production"
     "0003_observability" "0004_node_auth" "0005_signin_binding" "0006_account_closing"
     "0007_pair_source" "0008_session_hibernated" "0009_install_extension"
     "0010_session_ctx_pct" "0011_machine_overrides" "0012_local_changes" "0013_sessions_sync"
-    "0014_handoffs" "0015_session_unsynced" "0016_relay_presence" "0017_jobs" "0018_session_snapshots");
+    "0014_handoffs" "0015_session_unsynced" "0016_relay_presence" "0017_jobs" "0018_session_snapshots"
+    "0019_hosts_identity" "0020_config_history");
 
 /// Every table, parents first (what `migrate-to-postgres` copies, in order).
 pub const TABLES: &[&str] = &[
@@ -51,6 +53,10 @@ pub const TABLES: &[&str] = &[
     "config_deliveries",
     "instances",
     "instance_steps",
+    "hosts",
+    "machine_join_tokens",
+    "account_events",
+    "config_history",
     "billing_customers",
     "billing_items",
     "push_subscriptions",
@@ -94,6 +100,8 @@ struct PgPool {
     schema: Option<String>,
     idle: Mutex<Vec<Connection>>,
     permits: Arc<tokio::sync::Semaphore>,
+    /// The event listener ([`Db::listen`]) runs.
+    listening: std::sync::atomic::AtomicBool,
 }
 
 impl Db {
@@ -126,6 +134,25 @@ impl Db {
 
     pub fn is_postgres(&self) -> bool {
         matches!(*self.0, Backend::Pg(_))
+    }
+
+    /// Postgres: start (once) the connection that `LISTEN`s for the writes'
+    /// event notifications ([`crate::events`]), dialled again when it drops.
+    /// SQLite needs none.
+    pub fn listen(&self) {
+        let Backend::Pg(p) = &*self.0 else { return };
+        if p.listening.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let cfg = p.cfg.clone();
+        tokio::spawn(async move {
+            loop {
+                if let Err(e) = crate::events::listen_pg(&cfg).await {
+                    tracing::warn!(error = %e, "event listener dropped; dialling again");
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+            }
+        });
     }
 
     /// Run `f` with a connection on the blocking pool. On Postgres `f` is one
@@ -313,6 +340,7 @@ fn open_pg(url: &str) -> Result<Db, String> {
         schema,
         idle: Mutex::new(Vec::new()),
         permits: Arc::new(tokio::sync::Semaphore::new(pool)),
+        listening: std::sync::atomic::AtomicBool::new(false),
     }))))
 }
 

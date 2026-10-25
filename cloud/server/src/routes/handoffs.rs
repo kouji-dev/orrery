@@ -193,6 +193,12 @@ fn fail(
         "UPDATE handoffs SET state = 'failed', code = ?2, error = ?3, detail = ?4, updated_at = ?5 WHERE id = ?1",
         params![j.id, code, message, detail.map(Value::to_string), now],
     )?;
+    let (holder, epoch) = if j.state == "claimed" {
+        (&j.source, j.from_epoch + 2)
+    } else {
+        (&j.source, j.from_epoch)
+    };
+    crate::events::lease(c, &j.account, &j.session, holder, epoch, Some(&j.id), now)?;
     tracing::info!(
         target: "audit",
         account = %j.account, session = %j.session, handoff = %j.id,
@@ -477,6 +483,15 @@ fn open_job(
     )?;
     let j = job(&tx, account, &id)?.ok_or_else(|| ApiError::internal("the job just written"))?;
     let out = to_json(&tx, &j);
+    crate::events::lease(
+        &tx,
+        account,
+        session,
+        &lease.machine,
+        lease.epoch,
+        Some(&id),
+        now,
+    )?;
     tx.commit()?;
     tracing::info!(
         target: "audit",
@@ -562,7 +577,8 @@ pub async fn machines(State(state): State<AppState>, node: NodeAuth) -> ApiResul
         .db
         .call(move |c| {
             let mut st = c.prepare(
-                "SELECT id, name, last_seen_at, relay_online, relay_at FROM machines WHERE account_id = ?1 ORDER BY name",
+                "SELECT id, name, last_seen_at, relay_online, relay_at, kind, host_id FROM machines
+                 WHERE account_id = ?1 AND revoked_at IS NULL ORDER BY name",
             )?;
             let rows = st
                 .query_map([&node.account_id], |r| {
@@ -574,9 +590,11 @@ pub async fn machines(State(state): State<AppState>, node: NodeAuth) -> ApiResul
                         r.get(4)?,
                         false,
                     );
+                    // Move to… lists every online one, computers and instances alike (0023 §4).
                     Ok(json!({
                         "id": id, "name": r.get::<_, String>(1)?, "presence": p,
                         "this": id == node.machine_id,
+                        "kind": r.get::<_, String>(5)?, "host_id": r.get::<_, Option<String>>(6)?,
                     }))
                 })?
                 .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -854,6 +872,7 @@ pub async fn ready(
             )?;
             let j = job(&tx, &j.account, &j.id)?.ok_or_else(|| ApiError::internal("the job"))?;
             let out = to_json(&tx, &j);
+            crate::events::lease(&tx, &j.account, &j.session, &j.source, j.from_epoch, Some(&j.id), now)?;
             tx.commit()?;
             Ok(Json(out).into_response())
         })
@@ -944,6 +963,7 @@ pub async fn claim(
             out["epoch"] = json!(j.from_epoch + 1);
             out["next_seq"] = json!(next);
             out["expires_at"] = json!(now + LEASE_TTL);
+            crate::events::lease(&tx, &j.account, &j.session, &j.target, j.from_epoch + 1, Some(&j.id), now)?;
             tx.commit()?;
             Ok(Json(out).into_response())
         })
@@ -998,6 +1018,15 @@ pub async fn done(
             )?;
             // The bundle has done its job: it is not kept past the move.
             tx.execute("DELETE FROM handoff_bundles WHERE handoff_id = ?1", [&j.id])?;
+            crate::events::lease(
+                &tx,
+                &j.account,
+                &j.session,
+                &j.target,
+                j.from_epoch + 1,
+                Some(&j.id),
+                now,
+            )?;
             let j = job(&tx, &j.account, &j.id)?.ok_or_else(|| ApiError::internal("the job"))?;
             let out = to_json(&tx, &j);
             tx.commit()?;

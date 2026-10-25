@@ -392,6 +392,17 @@ class Stack:
         self.state["web_token"] = m.group(1)
         self.save()
 
+    def enrolment(self, cloud_url):
+        """The node home's `cloud.json` when it is valid for this Cloud, else None."""
+        try:
+            with open(os.path.join(self.home, ".orrery", "node", "cloud.json"), encoding="utf-8") as f:
+                v = json.load(f)
+        except (OSError, ValueError):
+            return None
+        if not isinstance(v, dict) or not v.get("cloud_url") or not v.get("machine_id"):
+            return None
+        return v if v["cloud_url"].rstrip("/") == cloud_url.rstrip("/") else None
+
     def approve_pairing(self, args, what):
         """Run `orrery <args> --json`, read its user code, approve it through the API, wait."""
         p = subprocess.Popen([self.orrery, "--workspace", self.ws, "--json", *args], env=self.env(),
@@ -537,10 +548,16 @@ class Stack:
             self.container_config(a)
         if a.set:
             self.set_keys(dict(kv.split("=", 1) for kv in a.set))
-        code, joined = self.approve_pairing(["node", "join", relay_url, "--cloud", cloud_url, "--name", "stack-node"],
-                                            "node join")
-        self.state["machine_id"] = joined.get("machine_id")
-        say(f"node joined: code {code} approved through the API, machine {self.state['machine_id']}")
+        enrolled = self.enrolment(cloud_url) if a.keep else None
+        if enrolled:
+            # `--keep` keeps the database and the home, so the machine is still there (decision 0025).
+            self.state["machine_id"] = enrolled.get("machine_id") or self.state.get("machine_id")
+            say(f"node already joined (kept home): machine {self.state['machine_id']}")
+        else:
+            code, joined = self.approve_pairing(["node", "join", relay_url, "--cloud", cloud_url, "--name", "stack-node"],
+                                                "node join")
+            self.state["machine_id"] = joined.get("machine_id")
+            say(f"node joined: code {code} approved through the API, machine {self.state['machine_id']}")
         code, _ = self.approve_pairing(["login", relay_url, "--cloud", cloud_url, "--name", "stack terminal"], "login")
         say(f"terminal signed in: code {code} approved through the API")
 

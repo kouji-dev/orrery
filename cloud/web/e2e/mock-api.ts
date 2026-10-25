@@ -36,6 +36,21 @@ export interface Change {
   seen_at: number;
 }
 
+/** A `GET /config/history` row (decision 0022). */
+export interface HistoryRow {
+  id: string;
+  layer: "account" | "machine";
+  machine_id: string | null;
+  key: string;
+  prev_shown: string | null;
+  new_shown: string | null;
+  secret: boolean;
+  origin: "hand" | "flow" | "join" | "restore" | "web";
+  by_machine_id: string | null;
+  by_client: string | null;
+  at: number;
+}
+
 export interface MockState {
   signedIn: boolean;
   machines: Record<string, unknown>[];
@@ -69,6 +84,16 @@ export interface MockState {
   pairOnlineAfter: number;
   /** Each machine's local changes awaiting an answer; `null` answers 404 (a server without the route). */
   changes: Record<string, Change[]> | null;
+  /** `GET /hosts` (plan 14); `null` answers 404 (a server without the route). */
+  hosts: Record<string, unknown>[] | null;
+  /** `GET /config/history`, newest first; a restore adds a row. */
+  history: HistoryRow[];
+  /** The events `GET /events` replays after `Last-Event-ID`: push one and the app sees it on its next connect. */
+  events: { id: number; kind: string; data: Record<string, unknown> }[];
+  /** What `POST /sessions/:id/continue` answers, by session; the default is `attach` on the session's machine. */
+  continueAs: Record<string, Record<string, unknown>>;
+  /** An offline machine the pair page offers to replace (`PairInfo.take_over`). */
+  takeOver: { machine_id: string; machine_name: string } | null;
   /** `GET /sessions/kept` (platform decision 0013): sessions Cloud keeps in full. */
   kept: Record<string, unknown>[];
   /** Each kept session's log, every entry; `GET /sessions/:id/log` pages it after `after`. */
@@ -115,6 +140,11 @@ export function defaultState(): MockState {
     installs: {},
     pairOnlineAfter: 0,
     changes: {},
+    hosts: null,
+    history: [],
+    events: [],
+    continueAs: {},
+    takeOver: null,
     kept: [],
     keptLog: {},
   };
@@ -411,7 +441,42 @@ export async function mockCloud(page: Page, patch: Partial<MockState> = {}): Pro
       return json(200, { machine_id: id, changes: st.changes[id] });
     }
     const pc = /^\/pair\/code\/(.+)$/.exec(path);
-    if (pc) return json(200, { kind: "node", name: "studio-pc", os: "Windows 11", status: "pending", expires_at: NOW() + 600, started_at: NOW() - 120, source_ip: "198.51.100.7" });
+    if (pc) return json(200, { kind: "node", name: "studio-pc", os: "Windows 11", status: "pending", expires_at: NOW() + 600, started_at: NOW() - 120, source_ip: "198.51.100.7", ...(st.takeOver ? { take_over: st.takeOver } : {}) });
+    // Plan 14: hosts, the push stream, config history, continue, instance machines.
+    if (path === "/hosts" && method === "GET") return st.hosts ? json(200, { hosts: st.hosts }) : err(404, "not_found", "GET /hosts: not mocked");
+    if (path === "/events" && method === "GET") {
+      const last = Number(req.headers()["last-event-id"] ?? 0);
+      const text = st.events.filter((e) => e.id > last).map((e) => `id: ${e.id}
+event: ${e.kind}
+data: ${JSON.stringify(e.data)}
+
+`).join("");
+      return route.fulfill({ status: 200, contentType: "text/event-stream", body: `: ping
+
+${text}` });
+    }
+    if (path === "/config/history" && method === "GET") {
+      const m = url.searchParams.get("machine");
+      return json(200, { entries: st.history.filter((h) => (m ? h.machine_id === m : true)) });
+    }
+    const hr = /^\/config\/history\/([^/]+)\/restore$/.exec(path);
+    if (hr && method === "POST") {
+      const h = st.history.find((x) => x.id === decodeURIComponent(hr[1]!));
+      if (!h) return err(404, "not_found", "history entry not found");
+      st.history.unshift({ ...h, id: `h-${st.history.length + 1}`, prev_shown: h.new_shown, new_shown: h.prev_shown, origin: "restore", by_machine_id: null, by_client: "web", at: NOW() });
+      return json(200, { restored: h.key });
+    }
+    const cont = /^\/sessions\/([^/]+)\/continue$/.exec(path);
+    if (cont && method === "POST") {
+      const id = decodeURIComponent(cont[1]!);
+      const s = st.sessions.find((x) => x["id"] === id);
+      return json(200, st.continueAs[id] ?? { action: "attach", machine_id: s?.["machine_id"] });
+    }
+    const addm = /^\/instances\/([^/]+)\/machines$/.exec(path);
+    if (addm && method === "POST") return json(202, { pending_command_id: "cmd-add" });
+    if (/^\/machines\/[^/]+\/limits$/.test(path) && method === "PUT") return json(200, {});
+    const rmm = /^\/machines\/([^/]+)$/.exec(path);
+    if (rmm && method === "DELETE") return json(202, { pending_command_id: "cmd-rm" });
     if (path === "/pair/approve") {
       st.machines.push({ id: "m-studio", name: "studio-pc", kind: "computer", os: "Windows 11", size: "8 cores · 32 GB", node_version: "0.25.0", repos: [], presence: st.pairOnlineAfter > 0 ? "offline" : "online", last_seen_at: NOW(), active_sessions: 0, created_at: NOW(), instance: null });
       return json(200, { status: "approved" });

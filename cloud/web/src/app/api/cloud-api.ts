@@ -5,8 +5,11 @@ import type { KeptPage } from "@orrery/client";
 import type {
   Billing,
   CloseAccountResult,
+  ConfigHistoryEntry,
   ConfigLayer,
+  ContinueResult,
   Handoff,
+  Host,
   Instance,
   KeptSession,
   KeyWrite,
@@ -171,8 +174,8 @@ export class CloudApi {
   pairInfo(userCode: string): Promise<PairInfo> {
     return this.call("GET", `/pair/code/${enc(userCode)}`);
   }
-  async pairApprove(userCode: string): Promise<void> {
-    await this.call("POST", "/pair/approve", { user_code: userCode });
+  async pairApprove(userCode: string, takeOver = false): Promise<void> {
+    await this.call("POST", "/pair/approve", takeOver ? { user_code: userCode, take_over: true } : { user_code: userCode });
   }
   async pairDeny(userCode: string): Promise<void> {
     await this.call("POST", "/pair/deny", { user_code: userCode });
@@ -181,6 +184,26 @@ export class CloudApi {
   // ── machines and sessions ────────────────────────────────────────────
   async machines(): Promise<Machine[]> {
     return (await this.call<{ machines: Machine[] }>("GET", "/machines")).machines;
+  }
+  /** Machines grouped by host (plan 14, decision 0026); a server without the route has none. */
+  async hosts(): Promise<Host[]> {
+    return (await this.call<{ hosts: Host[] }>("GET", "/hosts")).hosts;
+  }
+  /** Another machine on an instance: its default machine gets `add_home`. */
+  addInstanceMachine(instance: string, name: string): Promise<{ machine_id?: string; pending_command_id: string }> {
+    return this.call("POST", `/instances/${enc(instance)}/machines`, { name });
+  }
+  /** On an instance's machine other than `default`: the node removes its home. */
+  async removeMachine(id: string): Promise<void> {
+    await this.call("DELETE", `/machines/${enc(id)}`);
+  }
+  /** An optional cap for one machine of an instance; limits are shared otherwise. */
+  putMachineLimits(id: string, cap: { cpu?: number; memory_mb?: number }): Promise<void> {
+    return this.call("PUT", `/machines/${enc(id)}/limits`, cap);
+  }
+  /** Continue a session whose machine may be off (decision 0023 §4). */
+  continueSession(session: string): Promise<ContinueResult> {
+    return this.call("POST", `/sessions/${enc(session)}/continue`);
   }
   machine(id: string): Promise<Machine> {
     return this.call("GET", `/machines/${enc(id)}`);
@@ -265,6 +288,19 @@ export class CloudApi {
     await this.call("DELETE", `/machines/${enc(id)}/config/keys/${enc(key)}`);
   }
 
+  /** Who changed which key, newest first (decision 0022); `machine` narrows to one machine's layer. */
+  async configHistory(opts: { key?: string; machine?: string } = {}): Promise<ConfigHistoryEntry[]> {
+    const q = new URLSearchParams();
+    if (opts.key) q.set("key", opts.key);
+    if (opts.machine) q.set("machine", opts.machine);
+    const qs = q.toString();
+    return (await this.call<{ entries: ConfigHistoryEntry[] }>("GET", `/config/history${qs ? `?${qs}` : ""}`)).entries;
+  }
+  /** Write a history row's previous value back (a new row, origin `restore`). */
+  async restoreHistory(id: string): Promise<void> {
+    await this.call("POST", `/config/history/${enc(id)}/restore`);
+  }
+
   /** A joined machine's local changes awaiting an answer (platform decision 0012). */
   machineChanges(id: string): Promise<MachineChanges> {
     return this.call("GET", `/machines/${enc(id)}/changes`);
@@ -287,11 +323,12 @@ export class CloudApi {
   createInstance(name: string, size: string, region: string, sshKeys: readonly string[] = []): Promise<Instance> {
     return this.call("POST", "/instances", sshKeys.length ? { name, size, region, ssh_keys: sshKeys } : { name, size, region });
   }
-  async powerOff(id: string): Promise<void> {
-    await this.call("POST", `/instances/${enc(id)}/power-off`);
+  /** Both answer the names of the machines they stop or start (plan 14). */
+  async powerOff(id: string): Promise<{ machines?: string[] }> {
+    return (await this.call<{ machines?: string[] } | null>("POST", `/instances/${enc(id)}/power-off`)) ?? {};
   }
-  async powerOn(id: string): Promise<void> {
-    await this.call("POST", `/instances/${enc(id)}/power-on`);
+  async powerOn(id: string): Promise<{ machines?: string[] }> {
+    return (await this.call<{ machines?: string[] } | null>("POST", `/instances/${enc(id)}/power-on`)) ?? {};
   }
   async destroyInstance(id: string): Promise<void> {
     await this.call("DELETE", `/instances/${enc(id)}`);

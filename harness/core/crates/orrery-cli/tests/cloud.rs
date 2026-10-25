@@ -64,6 +64,17 @@ struct Cloud {
     sealed: Vec<String>,
     /// Each `POST /node/config/upload` body.
     uploads: Vec<Value>,
+    /// `POST /node/config/push` exists (platform decision 0022); 404 otherwise,
+    /// as an older Cloud.
+    push_supported: bool,
+    /// It exists but cannot be reached for now (503): the node queues.
+    push_down: bool,
+    /// Each `POST /node/config/push` body that was applied.
+    pushes: Vec<Value>,
+    /// Each `POST /machines/join` body.
+    machine_joins: Vec<Value>,
+    /// Joins answer `409 key_in_use`.
+    key_in_use: bool,
     /// Sessions kept in full (platform decision 0013): each one's entries by
     /// `seq`, as the node pushed them.
     kept: std::collections::BTreeMap<String, std::collections::BTreeMap<i64, Value>>,
@@ -164,8 +175,61 @@ fn api_error(status: StatusCode, code: &str) -> Response {
     (status, Json(json!({ "error": code, "message": code }))).into_response()
 }
 
+fn key_in_use() -> Response {
+    (
+        StatusCode::CONFLICT,
+        Json(json!({ "error": "key_in_use", "message":
+            "this key is in use on another computer; run `orrery node join --force` here to make it a new machine" })),
+    )
+        .into_response()
+}
+
+/// `POST /machines/join` (platform decision 0023 §1): a token the ADE got;
+/// this machine was known by its host, so it is taken over.
+async fn machines_join(State(c): State<Shared>, Json(b): Json<Value>) -> Response {
+    if b["join_token"] != "ade-once" {
+        return api_error(StatusCode::UNAUTHORIZED, "invalid_join_token");
+    }
+    let mut c = c.lock().unwrap();
+    c.public_key = b["public_key"].as_str().map(str::to_owned);
+    c.machine_joins.push(b);
+    Json(json!({
+        "access_token": NODE_TOKEN, "scope": "node", "account_id": "a-1",
+        "machine_id": MACHINE, "machine_name": "box (dev)", "resolution": "took_over",
+    }))
+    .into_response()
+}
+
+async fn node_config_push(
+    State(c): State<Shared>,
+    h: HeaderMap,
+    Json(b): Json<Value>,
+) -> Response {
+    if bearer(&h).as_deref() != Some(NODE_TOKEN) {
+        return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    let mut c = c.lock().unwrap();
+    if !c.push_supported {
+        return api_error(StatusCode::NOT_FOUND, "not_found");
+    }
+    if c.push_down {
+        return api_error(StatusCode::SERVICE_UNAVAILABLE, "unavailable");
+    }
+    let applied: Vec<Value> = b["changes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|ch| ch["key"].clone())
+        .collect();
+    c.pushes.push(b);
+    Json(json!({ "applied": applied, "version": c.pushes.len() })).into_response()
+}
+
 async fn pair_start(State(c): State<Shared>, Json(b): Json<Value>) -> Response {
     let mut c = c.lock().unwrap();
+    if c.key_in_use {
+        return key_in_use();
+    }
     if b["kind"] == "node" {
         c.public_key = b["public_key"].as_str().map(str::to_owned);
     }
@@ -252,6 +316,9 @@ async fn node_progress(
 }
 
 async fn instance_join(State(c): State<Shared>, Json(b): Json<Value>) -> Response {
+    if c.lock().unwrap().key_in_use {
+        return key_in_use();
+    }
     if b["join_token"] != "join-once" || b["public_key"].as_str().is_none_or(str::is_empty) {
         return api_error(StatusCode::UNAUTHORIZED, "invalid_join_token");
     }
@@ -426,6 +493,8 @@ async fn cloud_and_relay() -> (String, String, Shared) {
         .route("/node/commands/:id/progress", post(node_progress))
         .route("/node/config", get(node_config))
         .route("/node/config/upload", post(node_config_upload))
+        .route("/node/config/push", post(node_config_push))
+        .route("/machines/join", post(machines_join))
         .route("/node/register", post(node_ok))
         .route("/node/heartbeat", post(heartbeat))
         .route("/relay/verify", post(verify))
@@ -460,6 +529,8 @@ fn sandboxed<'a>(cmd: &'a mut Command, home: &Path) -> &'a mut Command {
         .env("ProgramData", home.join("ProgramData"))
         .env("COMPUTERNAME", "this-test-box")
         .env("HOSTNAME", "this-test-box")
+        // Joining starts the node and registers it at login: not in a test.
+        .env("ORRERY_NO_AUTOSTART", "1")
         .env_remove("ORRERY_ENDPOINT")
         .env_remove("ORRERY_TOKEN")
         .env_remove("ORRERY_NODE_TOKEN")
@@ -654,6 +725,7 @@ async fn join_env_file_enrols_and_starts_the_node() {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_orrery"));
     sandboxed(&mut cmd, home.path())
         .env("ORRERY_NODE_NO_SERVICE", "1")
+        .env_remove("ORRERY_NO_AUTOSTART")
         .args(base(dir.path(), &["text-turn.jsonl"]))
         .args(["node", "join", "--env-file"])
         .arg(&env)
@@ -721,6 +793,7 @@ ORRERY_JOIN_TOKEN=join-once
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_orrery"));
     sandboxed(&mut cmd, home.path())
         .env("ORRERY_NODE_NO_SERVICE", "1")
+        .env_remove("ORRERY_NO_AUTOSTART")
         .args(base(dir.path(), &["text-turn.jsonl"]))
         .args(["node", "join", "--env-file"])
         .arg(&env)
@@ -2276,4 +2349,254 @@ async fn a_cloud_install_reaches_the_running_sessions_next_turn() {
         "the running session called it: {seen}"
     );
     assert!(!seen.contains("no-such-tool"), "{seen}");
+}
+
+// ------------------------------------------------- plan 14: join once, config pushed
+
+/// Wait up to `secs` for `done`, else fail naming `what`.
+async fn until(what: &str, secs: u64, done: impl Fn() -> bool) {
+    let started = Instant::now();
+    while !done() {
+        assert!(
+            started.elapsed() < Duration::from_secs(secs),
+            "{what} within {secs}s"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// Platform plan 14 §1: a join happens once. Again for the same Cloud, or
+/// bare, it says as whom and exits 0 (`--json`: `already`) without pairing;
+/// `--force` pairs again with a new key. The pairing carries the host
+/// fingerprint, two hex hashes and never the raw id.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_second_join_is_already_joined_and_force_pairs_again() {
+    let (_cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (workspace(), home_with(""));
+    let out = orrery(dir.path(), home.path(), &["node", "join", &relay, "--json"]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    let first_key = shared.lock().unwrap().public_key.clone().unwrap();
+    let started = shared.lock().unwrap().started[0].clone();
+    for part in ["host", "home"] {
+        let hex = started["fingerprint"][part].as_str().unwrap_or_default();
+        assert_eq!(hex.len(), 64, "{started}");
+        assert!(hex.chars().all(|c| c.is_ascii_hexdigit()), "{started}");
+    }
+
+    for args in [
+        vec!["node", "join", relay.as_str(), "--json"],
+        vec!["node", "join", "--json"],
+    ] {
+        let again = orrery(dir.path(), home.path(), &args).await;
+        assert!(again.status.success(), "{}", said(&again));
+        let answer: Value =
+            serde_json::from_slice(&again.stdout).unwrap_or_else(|_| panic!("{}", said(&again)));
+        assert_eq!(
+            answer,
+            json!({ "already": true, "machine_id": MACHINE, "machine_name": MACHINE })
+        );
+        assert!(
+            String::from_utf8_lossy(&again.stderr).contains("already joined as"),
+            "{}",
+            said(&again)
+        );
+    }
+    assert_eq!(shared.lock().unwrap().started.len(), 1, "no second pairing");
+
+    let forced = orrery(
+        dir.path(),
+        home.path(),
+        &["node", "join", &relay, "--force", "--json"],
+    )
+    .await;
+    assert!(forced.status.success(), "{}", said(&forced));
+    let c = shared.lock().unwrap();
+    assert_eq!(c.started.len(), 2, "--force pairs again");
+    assert_ne!(
+        c.public_key.as_deref(),
+        Some(first_key.as_str()),
+        "with a new key"
+    );
+    drop(c);
+    assert!(!home.path().join(".orrery/node/node-key.new").exists());
+}
+
+/// Decision 0025 §3: Cloud says this key runs on another computer. The join
+/// says so with the way out, exits non-zero, and does not poll or retry.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_key_in_use_join_says_so_once_and_exits_non_zero() {
+    let (_cloud, relay, shared) = cloud_and_relay().await;
+    shared.lock().unwrap().key_in_use = true;
+    let (dir, home) = (workspace(), home_with(""));
+    let out = orrery(dir.path(), home.path(), &["node", "join", &relay]).await;
+    assert_eq!(out.status.code(), Some(2), "{}", said(&out));
+    let all = said(&out);
+    assert!(
+        all.contains("in use on another computer") && all.contains("orrery node join --force"),
+        "{all}"
+    );
+    assert_eq!(shared.lock().unwrap().polls, 0, "no retry");
+    assert!(!home.path().join(".orrery/node/cloud.json").exists());
+}
+
+/// Decision 0023 §1: the ADE's one-time token, `ORRERY_JOIN_KIND=machine`,
+/// joins through `/machines/join` with the fingerprint; the answer's
+/// resolution is said, the name kept, and the file (it holds the token)
+/// removed. Joining again is already joined, by that name.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_ade_token_joins_as_a_machine_and_its_file_is_removed() {
+    let (cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (workspace(), home_with(""));
+    let env = dir.path().join("join.env");
+    std::fs::write(
+        &env,
+        format!(
+            "ORRERY_CLOUD_URL={cloud}\nORRERY_RELAY_URL={relay}\nORRERY_JOIN_TOKEN=ade-once\nORRERY_JOIN_KIND=machine\n"
+        ),
+    )
+    .unwrap();
+    let file = env.to_str().unwrap();
+    let out = orrery(
+        dir.path(),
+        home.path(),
+        &["node", "join", "--env-file", file, "--json"],
+    )
+    .await;
+    assert!(out.status.success(), "{}", said(&out));
+    let done: Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|_| panic!("{}", said(&out)));
+    assert_eq!(
+        (&done["resolution"], &done["machine_name"]),
+        (&json!("took_over"), &json!("box (dev)"))
+    );
+    assert!(said(&out).contains("took over box (dev)"), "{}", said(&out));
+    assert!(!env.exists(), "the token's file is removed");
+    let sent = shared.lock().unwrap().machine_joins[0].clone();
+    assert_eq!(sent["fingerprint"]["host"].as_str().map(str::len), Some(64));
+    assert!(sent["public_key"].as_str().is_some_and(|k| !k.is_empty()));
+
+    let again = orrery(dir.path(), home.path(), &["node", "join", "--json"]).await;
+    let answer: Value =
+        serde_json::from_slice(&again.stdout).unwrap_or_else(|_| panic!("{}", said(&again)));
+    assert_eq!(answer["already"], true);
+    assert_eq!(answer["machine_name"], "box (dev)");
+}
+
+/// Decision 0022: joining sends this machine's keys (origin `join`); with
+/// Cloud unreachable they are queued on disk and sent when the node runs and
+/// reaches it; a hand edit goes within the 2 s look, a removal as `null`;
+/// the heartbeat carries the fingerprint, and no `local_changes` once Cloud
+/// takes pushes.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn config_is_pushed_at_join_queued_offline_and_a_hand_edit_goes_at_once() {
+    let (_cloud, relay, shared) = cloud_and_relay().await;
+    let (dir, home) = (
+        workspace(),
+        home_with("[ui]\ntheme = \"dark\"\n\n[permissions]\nshell = \"ask\"\n"),
+    );
+    {
+        let mut c = shared.lock().unwrap();
+        c.push_supported = true;
+        c.push_down = true;
+        c.config = Some("[providers]\ndefault = \"gemini\"\n".to_owned());
+    }
+    let out = orrery(dir.path(), home.path(), &["node", "join", &relay, "--json"]).await;
+    assert!(out.status.success(), "{}", said(&out));
+    assert!(said(&out).contains("not sent yet"), "{}", said(&out));
+    let queue = home.path().join(".orrery/node/config-push.json");
+    let queued: Vec<Value> =
+        serde_json::from_str(&std::fs::read_to_string(&queue).unwrap()).unwrap();
+    assert_eq!(queued.len(), 1, "`ui.theme` is the machine's own: {queued:?}");
+    assert_eq!(
+        (&queued[0]["key"], &queued[0]["value"], &queued[0]["origin"]),
+        (&json!("permissions.shell"), &json!("ask"), &json!("join"))
+    );
+
+    // Cloud is back: the node sends the queue.
+    shared.lock().unwrap().push_down = false;
+    let args = [
+        "--workspace".to_owned(),
+        dir.path().display().to_string(),
+        "--state-dir".to_owned(),
+        dir.path().join(".orrery").display().to_string(),
+        "node".to_owned(),
+        "run".to_owned(),
+    ];
+    let child = sandboxed(&mut Command::new(env!("CARGO_BIN_EXE_orrery")), home.path())
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("the node runs");
+    let _node = Node(child);
+    until("the queued change was sent", 30, || {
+        !shared.lock().unwrap().pushes.is_empty()
+    })
+    .await;
+    let first = shared.lock().unwrap().pushes[0]["changes"].clone();
+    assert_eq!(first.as_array().map(Vec::len), Some(1), "{first}");
+    assert_eq!(
+        (&first[0]["key"], &first[0]["value"], &first[0]["origin"]),
+        (&json!("permissions.shell"), &json!("ask"), &json!("join"))
+    );
+    assert!(first[0]["seen_at"].as_i64().is_some(), "{first}");
+    until("the queue emptied", 10, || {
+        std::fs::read_to_string(&queue)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Vec<Value>>(&t).ok())
+            .is_some_and(|q| q.is_empty())
+    })
+    .await;
+
+    // By hand: one key changed, a delivered one removed.
+    let user = home.path().join(".orrery/config.toml");
+    let text = std::fs::read_to_string(&user).unwrap();
+    assert!(text.contains("default = \"gemini\""), "{text}");
+    std::fs::write(
+        &user,
+        text.replace("shell = \"ask\"", "shell = \"deny\"")
+            .replace("default = \"gemini\"\n", ""),
+    )
+    .unwrap();
+    until("the hand edit was sent", 15, || {
+        shared.lock().unwrap().pushes.len() >= 2
+    })
+    .await;
+    let second = shared.lock().unwrap().pushes[1]["changes"].clone();
+    let by_key = |k: &str| {
+        second
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["key"] == k)
+            .cloned()
+            .unwrap_or_else(|| panic!("{k} in {second}"))
+    };
+    let shell = by_key("permissions.shell");
+    assert_eq!(
+        (&shell["value"], &shell["origin"]),
+        (&json!("deny"), &json!("hand"))
+    );
+    assert_eq!(
+        by_key("providers.default")["value"],
+        Value::Null,
+        "removed is null"
+    );
+
+    until("a heartbeat without local_changes", 15, || {
+        shared
+            .lock()
+            .unwrap()
+            .last_heartbeat
+            .as_ref()
+            .is_some_and(|b| b["local_changes"] == json!([]))
+    })
+    .await;
+    let beat = shared.lock().unwrap().last_heartbeat.clone().unwrap();
+    assert_eq!(
+        beat["fingerprint"]["home"].as_str().map(str::len),
+        Some(64),
+        "{beat}"
+    );
 }

@@ -63,6 +63,7 @@ export function settingsDefaults(): Settings {
     lspUseSystemServers: false, // packs ship their own; PATH copies are opt-in
     extRegistryUrl: null, // null = the built-in registry
     harnessBin: null, // null = find the harness (env, ~/.orrery/bin, PATH)
+    cloudUseThisComputer: null, // null = ask once after the Cloud sign-in
   };
 }
 

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from "@angular/core";
 import { RouterLink } from "@angular/router";
-import { KjButtonComponent } from "@kouji-ui/components";
+import { KjButtonComponent, KjCheckboxComponent } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
 import { OrrIconComponent, OrrMarkComponent } from "@orrery/ui";
 
@@ -19,7 +19,7 @@ type Phase = "enter" | "checking" | "confirm" | "approved" | "denied" | "failed"
 @Component({
   selector: "cw-pair-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, OrrMarkComponent, RouterLink, KjButtonComponent, KjInput],
+  imports: [OrrIconComponent, OrrMarkComponent, RouterLink, KjButtonComponent, KjCheckboxComponent, KjInput],
   host: { class: "auth-page" },
   template: `
     <main class="auth-card cw-card" aria-labelledby="pair-title">
@@ -34,6 +34,12 @@ type Phase = "enter" | "checking" | "confirm" | "approved" | "denied" | "failed"
               <div class="col"><b class="w500">{{ i.name }}</b><span class="small muted">{{ i.kind === 'node' ? 'machine' : 'client' }}@if (i.os) { · {{ i.os }}} · code <span class="mono">{{ code() }}</span></span></div>
             </div>
             <p class="small muted pair-origin">From {{ i.source_ip ?? 'an unknown address' }}, {{ ago(i.started_at) === 'now' ? 'just now' : ago(i.started_at) + ' ago' }}</p>
+            @if (i.kind === 'node') {
+              <p class="small muted pair-sends">Joining sends this machine's configuration to Orrery Cloud, keys included.</p>
+              @if (i.take_over; as t) {
+                <label class="pair-takeover"><kj-checkbox size="sm" [checked]="takeOver()" (checkedChange)="takeOver.set($event)" /><span>Replace <b>{{ t.machine_name }}</b>: the same computer and home, offline now. Its sessions stay.</span></label>
+              }
+            }
             <p class="small faint">Only approve a code you just saw on your own device, from where you are.</p>
             <div class="row-gap">
               <kj-button kjVariant="default" [kjLoading]="busy()" (click)="decide(true)"><orr-icon name="check" size="sm" />Approve</kj-button>
@@ -72,6 +78,7 @@ export class PairPage {
   protected readonly info = signal<PairInfo | null>(null);
   protected readonly error = signal("");
   protected readonly busy = signal(false);
+  protected readonly takeOver = signal(false);
   protected readonly normalize = normalizeCode;
   protected readonly ago = ago;
 
@@ -101,7 +108,7 @@ export class PairPage {
   async decide(approve: boolean): Promise<void> {
     this.busy.set(true);
     try {
-      if (approve) await this.api.pairApprove(this.code());
+      if (approve) await this.api.pairApprove(this.code(), this.takeOver());
       else await this.api.pairDeny(this.code());
       this.phase.set(approve ? "approved" : "denied");
     } catch (e) {

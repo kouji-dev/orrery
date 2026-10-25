@@ -22,7 +22,25 @@ The path to the binary is the setting `harness.bin`. Setting it by hand does the
 
 The rail lists **every harness session on your machines**, whoever started it: the TUI, the ADE, Orrery Cloud or the phone. Each row shows the machine, the state, the cost and the context. Rows are grouped by repository.
 
-Sessions on other machines appear once you sign in to Orrery Cloud (Settings → Orrery Cloud).
+Sessions on other machines appear once you sign in to Orrery Cloud (Settings → Orrery Cloud). An offline session opens in a read-only view instead of being greyed out.
+
+## Orrery Cloud in the ADE
+
+**Use this computer.** After your first Cloud sign-in the ADE asks once: **Use this computer as a machine in Cloud**. Yes joins this computer's node (`orrery node join`, with a one-time token; no device code) and restarts it so it dials the relay. Its sessions then show on your other screens. The answer is remembered; Settings → Orrery Cloud has the same switch. Turning it off stops nothing: remove the machine in Cloud to leave. Opening the ADE again never adds a second machine.
+
+**Status bar.** The Cloud item shows the link, and a click opens Settings → Orrery Cloud.
+
+| Shows | Means |
+|---|---|
+| `Cloud: signed out` | You are not signed in. |
+| `Cloud: connecting…` | Connecting. |
+| `Cloud` (green dot) | Connected. Changes from other screens arrive at once. |
+| `Cloud unreachable · retry in 12s` | Cloud did not answer. The ADE retries on its own, waiting 1 s up to 30 s; **Retry now** in Settings tries at once. |
+| `Cloud: sign in again` | The sign-in expired. Use **Sign in again** in Settings. |
+
+**Auto-reattach.** An open chat reconnects by itself when the link returns and continues from where it stopped, with no Retry.
+
+See [Orrery Cloud and your machines](../use/cloud.md) for joining, config history and continuing offline sessions.
 
 ## Start a session
 

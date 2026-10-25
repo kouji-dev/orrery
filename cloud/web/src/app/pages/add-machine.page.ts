@@ -17,7 +17,6 @@ import { sizeSpec } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";
 import { Toasts } from "../state/toasts";
 import { UiStore } from "../state/ui.store";
-import { LocalChangesComponent } from "../ui/local-changes.component";
 
 /** How often provisioning and a fresh pairing are polled. */
 export const PROVISION_POLL_MS = 2000;
@@ -75,7 +74,6 @@ export function normalizeCode(raw: string): string {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [OrrSkeletonComponent, OrrDotComponent, OrrIconComponent, OrrSegComponent,
     KjCheckboxComponent,
-    LocalChangesComponent,
     OrrChoicesComponent,
     OrrChoiceComponent,
     KjInput,RouterLink, KjButtonComponent, KjSelectComponent, KjOptionComponent],
@@ -134,6 +132,7 @@ export function normalizeCode(raw: string): string {
             <input kjInput id="a-code" class="o-input o-input--lg code-field" autocomplete="off" spellcheck="false" placeholder="ABCD-EFGH" [value]="code()" (input)="onCode($any($event.target).value)" (keydown.enter)="approve()" />
             <kj-button kjVariant="default" [kjDisabled]="code().length !== 9 || pair() === 'checking' || pair() === 'waiting'" [kjLoading]="pair() === 'checking'" (click)="approve()">Approve</kj-button>
           </div>
+          <p class="o-hint">Joining sends this machine's configuration to Orrery Cloud, keys included.</p>
         </div>
         <div class="add-step">
           <span class="eyebrow small">4 · {{ from() === 'source' ? 'start its node (rerun it after a rebuild)' : 'start its node, now and at every login' }}</span>
@@ -164,10 +163,8 @@ export function normalizeCode(raw: string): string {
             @case ("failed") { <div class="err-line" role="alert">{{ pairError() }}</div> }
           }
         </div>
-        @if (pairedId() && pairedChanges()) {
-          <div class="add-step pair-changes">
-            <cw-local-changes [machine]="pairedId()!" />
-          </div>
+        @if (pairedId() && pair() === 'done') {
+          <p class="o-hint pair-sent">This machine's configuration is in Orrery Cloud now. Change it later on its machine page, with history and Restore.</p>
         }
       </section>
 
@@ -294,11 +291,6 @@ export class AddMachinePage {
   protected readonly upCmd = computed(() => upCommand(this.os(), this.from()));
   protected readonly prompt = computed(() => (this.os() === "windows" ? "PS>" : "$"));
   private readonly pairedMachine = computed(() => this.store.machines().find((m) => m.id === this.pairedId()));
-  /** What the machine had when it joined, against Cloud's (platform decision 0012 §2), right here. */
-  protected readonly pairedChanges = computed(() => {
-    const id = this.pairedId();
-    return !!id && (this.store.changes()[id] ?? []).some((c) => c.origin === "join");
-  });
   protected readonly pairedName = computed(() => this.pairedMachine()?.name ?? this.pairInfo()?.name ?? "The machine");
   protected readonly pairedOs = computed(() => this.pairedMachine()?.os ?? this.pairInfo()?.os ?? null);
   /** Computers known when the page first saw the list: a new one is the one being connected. */

@@ -17,6 +17,7 @@ A variable and the config key it stands for are the same setting. Where both exi
 | `NO_COLOR` · `TERM=dumb` | Draw in mono. |
 | `ORRERY_GRAPHICS` | How the animated mark is drawn: `kitty`, `iterm2`, `sixel` or `none`. Overrides the terminal probe. |
 | `ORRERY_NODE_TOKEN` | The token `orrery attach` presents, instead of `--token`. |
+| `ORRERY_NO_AUTOSTART` | `1`: `orrery node join` does not install the start-at-login. Same as `--no-autostart`. |
 | `ORRERY_TLS_CA` | A PEM file of extra certificate authorities, for the relay and the control plane. Same as `cloud.tls_ca`. |
 
 ## Provider keys
@@ -41,6 +42,7 @@ Read by `install.sh` and `install.ps1` only.
 | `ORRERY_WITH_RELAY` | `1` also installs `orrery-relay`. |
 | `ORRERY_RELAY` | Join this relay with a device code, then start the node at login. |
 | `ORRERY_JOIN_ENV` | A cloud instance's join file: join without a device code. |
+| `ORRERY_JOIN_KIND` | In a join file: `instance` (default) or `machine`, the kind of one-time token it holds. |
 | `ORRERY_MANIFEST_URL` | The release manifest to read. |
 
 ## Set by `orrery` for what it starts

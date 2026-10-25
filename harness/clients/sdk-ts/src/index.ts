@@ -41,4 +41,5 @@ export {
 export * from "./session.js";
 export * from "./workspace.js";
 export * from "./kept.js";
+export * from "./cloud-events.js";
 export * as conformance from "./conformance.js";

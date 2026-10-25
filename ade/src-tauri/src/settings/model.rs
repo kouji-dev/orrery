@@ -90,6 +90,9 @@ pub struct Settings {
     /// it (`ORRERY_HARNESS_BIN`, then `~/.orrery/bin`, then PATH). The install
     /// never writes this — only a path the user picks.
     pub harness_bin: Option<String>,
+    /// "Use this computer as a machine in Cloud" (platform decision 0023 §1): `None` = not
+    /// asked yet (the ADE asks once after the Cloud sign-in), else the answer.
+    pub cloud_use_this_computer: Option<bool>,
 }
 
 /// $ per million tokens for one model (mirrors the frontend rate table shape).
@@ -168,6 +171,7 @@ impl Default for Settings {
             lsp_use_system_servers: false, // PATH servers are an explicit opt-in
             ext_registry_url: None,      // None = the built-in release registry
             harness_bin: None,           // None = find the harness binary
+            cloud_use_this_computer: None, // None = ask once after the Cloud sign-in
         }
     }
 }
@@ -199,6 +203,7 @@ mod tests {
             "lspUseSystemServers",
             "extRegistryUrl",
             "harnessBin",
+            "cloudUseThisComputer",
         ] {
             assert!(v.get(key).is_some(), "camelCase key {key} present: {v}");
         }

@@ -15,6 +15,7 @@ pub mod currency;
 pub mod db;
 pub mod drain;
 pub mod error;
+pub mod events;
 pub mod export;
 pub mod fake_hetzner;
 pub mod integrations;

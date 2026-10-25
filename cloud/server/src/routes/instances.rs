@@ -23,7 +23,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::AppState;
-use crate::auth::{Scope, User, issue_token};
+use crate::auth::User;
 use crate::crypto::{new_token, sha256_hex};
 use crate::currency;
 use crate::error::{ApiError, ApiResult};
@@ -819,9 +819,13 @@ pub struct Join {
     public_key: String,
     os: Option<String>,
     node_version: Option<String>,
+    /// `{host, home}` (plan 14).
+    fingerprint: Option<super::identity::Fingerprint>,
 }
 
-/// The instance's node trades its one-time join token for a node token.
+/// The instance's node trades its one-time join token for a node token. Its
+/// machine is the instance's `default` home: a rebuild of the same instance
+/// keeps the machine and swaps the key (`resolution: "took_over"`).
 pub async fn join(State(state): State<AppState>, Json(b): Json<Join>) -> ApiResult<Json<Value>> {
     if !super::pair::valid_public_key(&b.public_key) {
         return Err(ApiError::bad_request(
@@ -829,7 +833,11 @@ pub async fn join(State(state): State<AppState>, Json(b): Json<Join>) -> ApiResu
             "`public_key` must be base64 of a 32-byte ed25519 key",
         ));
     }
+    if let Some(f) = &b.fingerprint {
+        f.check()?;
+    }
     let now = state.now();
+    let dev = state.cfg.dev;
     let hash = sha256_hex(&b.join_token);
     state
         .db
@@ -847,21 +855,35 @@ pub async fn join(State(state): State<AppState>, Json(b): Json<Join>) -> ApiResu
                 return Err(ApiError::unauthorized("this join token is unknown or was already used"));
             };
             let size_desc = find_size(&size).map(|s| format!("{} · {} vCPU · {} GB", s.label, s.vcpu, s.memory_gb));
-            let machine_id = new_id();
-            tx.execute(
-                "INSERT INTO machines (id, account_id, name, kind, os, size, node_version, public_key, created_at)
-                 VALUES (?1, ?2, ?3, 'instance', ?4, ?5, ?6, ?7, ?8)",
-                params![machine_id, account_id, name, b.os, size_desc, b.node_version, b.public_key, now],
+            let joined = super::identity::resolve(
+                &tx,
+                now,
+                dev,
+                &super::identity::JoinReq {
+                    account: &account_id,
+                    kind: "instance",
+                    public_key: &b.public_key,
+                    name: Some(&name),
+                    os: b.os.as_deref(),
+                    node_version: b.node_version.as_deref(),
+                    size: size_desc.as_deref(),
+                    fp: b.fingerprint.as_ref().map(|f| f.salted(&account_id)),
+                    take_over: false,
+                    instance_id: Some(&iid),
+                    home: Some("default"),
+                },
             )?;
+            let machine_id = joined.machine_id.clone();
             tx.execute(
                 "UPDATE instances SET state = 'joining', machine_id = ?1, join_token_hash = NULL WHERE id = ?2",
                 params![machine_id, iid],
             )?;
             add_step(&tx, &iid, "joining", "orrery installed; the node joined with its one-time token", now)?;
-            let (_, token) = issue_token(&tx, now, &account_id, Scope::Node, Some(&machine_id), Some(&name), None)?;
+            let token = super::identity::fresh_node_token(&tx, now, &account_id, &machine_id, &joined.machine_name)?;
             tx.commit()?;
             Ok(Json(json!({ "token_type": "bearer", "access_token": token, "scope": "node",
-                            "account_id": account_id, "machine_id": machine_id, "instance_id": iid })))
+                            "account_id": account_id, "machine_id": machine_id, "instance_id": iid,
+                            "machine_name": joined.machine_name, "resolution": joined.resolution })))
         })
         .await
 }
@@ -886,6 +908,17 @@ async fn instance_server(
         .await
 }
 
+/// Power an instance on (`POST /sessions/:id/continue` uses it too).
+pub async fn power_on_inner(
+    state: &AppState,
+    account_id: String,
+    id: String,
+) -> ApiResult<Json<Value>> {
+    power(state.clone(), account_id, id, true).await
+}
+
+/// Power on or off. The answer adds `machines`: the names of the machines
+/// on the instance it starts or stops (decision 0026 §4).
 async fn power(
     state: AppState,
     account_id: String,
@@ -926,7 +959,17 @@ async fn power(
                 params![to, id],
             )?;
             add_step(c, &id, to, detail, now)?;
-            load(c, &account_id, &id).map(Json)
+            let host: Option<String> = c
+                .query_row("SELECT id FROM hosts WHERE instance_id = ?1", [&id], |r| {
+                    r.get(0)
+                })
+                .optional()?;
+            if let Some(h) = &host {
+                crate::events::host(c, &account_id, h, now)?;
+            }
+            let mut v = load(c, &account_id, &id)?;
+            v["machines"] = json!(super::identity::instance_machine_names(c, &id)?);
+            Ok(Json(v))
         })
         .await
 }
@@ -967,33 +1010,52 @@ pub async fn destroy(
     }
     let now = state.now();
     let (acct, iid) = (p.account_id.clone(), id.clone());
+    let acct2 = acct.clone();
     let machine = state
         .db
         .call(move |c| {
             let tx = c.transaction()?;
             let machine: Option<String> =
                 tx.query_row("SELECT machine_id FROM instances WHERE id = ?1", [&iid], |r| r.get(0))?;
+            // Every machine on the instance goes with it (decision 0026 §4).
+            let others: Vec<String> = tx
+                .prepare("SELECT m.id FROM machines m JOIN hosts h ON h.id = m.host_id WHERE h.instance_id = ?1")?
+                .query_map([&iid], |r| r.get(0))?
+                .collect::<Result<_, _>>()?;
             tx.execute(
                 "UPDATE instances SET state = 'destroyed', destroyed_at = ?1, join_token_hash = NULL, machine_id = NULL
                  WHERE id = ?2",
                 params![now, iid],
             )?;
             add_step(&tx, &iid, "destroyed", "server deleted; billing stopped", now)?;
-            if let Some(m) = &machine {
+            let mut gone: Vec<String> = machine.into_iter().collect();
+            for o in others {
+                if !gone.contains(&o) {
+                    gone.push(o);
+                }
+            }
+            for m in &gone {
                 super::machines::forget_machine(&tx, now, m)?;
             }
+            let host: Option<String> = tx
+                .query_row("SELECT id FROM hosts WHERE instance_id = ?1", [&iid], |r| r.get(0))
+                .optional()?;
+            if let Some(h) = host {
+                tx.execute("DELETE FROM hosts WHERE id = ?1", [&h])?;
+                crate::events::host(&tx, &acct2, &h, now)?;
+            }
             tx.commit()?;
-            Ok(machine)
+            Ok(gone)
         })
         .await?;
-    if let Some(m) = machine {
-        // The instance's node socket and its clients close now (security
+    if !machine.is_empty() {
+        // The instance's node sockets and their clients close now (security
         // review M1).
-        crate::integrations::revoke_on_relay(
-            state.svc.relay.as_ref(),
-            &[crate::integrations::RevokeTarget::MachineId(m)],
-        )
-        .await;
+        let targets: Vec<_> = machine
+            .into_iter()
+            .map(crate::integrations::RevokeTarget::MachineId)
+            .collect();
+        crate::integrations::revoke_on_relay(state.svc.relay.as_ref(), &targets).await;
     }
     drop_firewall(&state, &id).await;
     end_billing(&state, &id).await;

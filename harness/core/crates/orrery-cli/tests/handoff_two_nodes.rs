@@ -153,6 +153,8 @@ impl Machine {
             .env("COMPUTERNAME", self.name)
             .env("HOSTNAME", self.name)
             .env("NO_COLOR", "1")
+            // A join here starts no node and registers nothing at login.
+            .env("ORRERY_NO_AUTOSTART", "1")
             .env_remove("ORRERY_ENDPOINT")
             .env_remove("ORRERY_TOKEN")
             .env_remove("ORRERY_NODE_TOKEN")

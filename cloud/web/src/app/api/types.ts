@@ -111,6 +111,49 @@ export interface Machine {
   provider?: string | null;
   /** Only on `GET /machines/:id`. */
   sessions?: SessionSummary[];
+  /** The host it runs on (plan 14, decision 0026). */
+  host_id?: string;
+}
+
+/** `GET /hosts` (plan 14 "Wire"): a computer or an instance, with the machines on it. */
+export interface Host {
+  id: string;
+  kind: "computer" | "instance";
+  name: string;
+  instance_id?: string | null;
+  power?: "on" | "off";
+  machines: Machine[];
+}
+
+/** `GET /config/history` (decision 0022): who changed a key, from where, and what it was before. */
+export interface ConfigHistoryEntry {
+  id: string;
+  layer: "account" | "machine";
+  machine_id: string | null;
+  key: string;
+  prev_shown: string | null;
+  new_shown: string | null;
+  secret: boolean;
+  origin: "hand" | "flow" | "join" | "restore" | "web";
+  by_machine_id: string | null;
+  by_client: string | null;
+  at: number;
+}
+
+/** `POST /sessions/:id/continue` (decision 0023 §4). */
+export interface ContinueResult {
+  action: "attach" | "powering_on" | "start_node";
+  machine_id: string;
+  instance_id?: string;
+  /** `start_node`: what to run on the machine. */
+  command?: string;
+}
+
+/** One `GET /events` message (decision 0024). `data` is the parsed JSON. */
+export interface CloudEvent {
+  id: string | null;
+  kind: "machine" | "host" | "session" | "lease" | "config" | "reset" | string;
+  data: Record<string, unknown>;
 }
 
 export interface SessionSummary {
@@ -360,6 +403,8 @@ export interface PairInfo {
   started_at: number;
   /** The address the device asked from; `null` when the server could not tell. */
   source_ip: string | null;
+  /** Plan 14: an offline machine on the same computer and home that this one would replace; approve with `take_over`. */
+  take_over?: { machine_id: string; machine_name: string } | null;
 }
 
 /** `POST /sessions`: the node is told through the relay's hint and starts it. */

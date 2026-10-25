@@ -543,6 +543,8 @@ export interface Settings {
   extRegistryUrl: string | null;
   /** `harness.bin`: path of the Orrery Harness `orrery` to run; null = find it. */
   harnessBin: string | null;
+  /** "Use this computer as a machine in Cloud" (platform decision 0023 §1); null = not asked yet. */
+  cloudUseThisComputer: boolean | null;
 }
 
 // ---- extensions: grammar packs + language servers (M1) ----

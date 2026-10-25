@@ -41,6 +41,22 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
       </div>
     }
     @if (offline()) {
+      <div class="session-status continue-bar" role="status" data-testid="continue-bar">
+        @if (continueCmd(); as c) {
+          <span>Start Orrery on <b>{{ machineName() }}</b>, then this session continues:</span>
+          <code class="mono">{{ c }}</code>
+        } @else if (waiting()) {
+          <orr-dot state="running" pulse />Powering on {{ machineName() }}… this page continues when it is online.
+        } @else {
+          <kj-button kjVariant="default" kjSize="sm" [kjLoading]="continuing()" (click)="continueHere()">Start &amp; continue</kj-button>
+          @if (onlineTargets().length) {
+            <span class="muted small">or move to</span>
+            @for (t of onlineTargets(); track t.id) {
+              <kj-button kjVariant="outline" kjSize="sm" (click)="moveTo(t.id)">{{ t.name }}</kj-button>
+            }
+          }
+        }
+      </div>
       <!-- Its machine is offline: the session as Cloud keeps it, read-only (platform decision 0013 §7). -->
       <orrery-kept-session
         class="cw-chat"
@@ -117,9 +133,17 @@ export class SessionPage {
   /** The account's other machines, for the header's "Move to…" (platform decision 0014 §9). */
   protected readonly moveTargets = computed(() =>
     this.store.machinesRaw()
-      .filter((m) => m.id !== this.machine())
+      .filter((m) => m.id !== this.machine() && m.presence !== "offline")
       .map((m) => ({ id: m.id, name: m.name, presence: m.presence })),
   );
+  /** Every online machine but this one, instances and computers alike (decision 0023 §4). */
+  protected readonly onlineTargets = this.moveTargets;
+  protected readonly continuing = signal(false);
+  /** An instance is powering on: the page waits for it, then continues. */
+  protected readonly waiting = signal(false);
+  /** An own computer is off: what to run on it. */
+  protected readonly continueCmd = signal<string | null>(null);
+  private gone = false;
   /** The source asked about its untracked files: which, and where to. */
   protected readonly moveAsk = signal<{ to: string; files: string[] } | null>(null);
 
@@ -324,19 +348,55 @@ export class SessionPage {
       });
     });
     inject(DestroyRef).onDestroy(() => {
+      this.gone = true;
       this.closeSheet();
       this.ui.phoneSession.set(null);
     });
   }
 
-  /** "Move to cloud" on an offline machine's session: to the account's cloud machine. */
+  /** The kept view's "Move" button: to an online instance, else any online machine. */
   protected moveToCloud(): void {
-    const to = this.store.machinesRaw().find((m) => m.id !== this.machine() && m.kind === "instance" && m.presence !== "offline");
+    const online = this.moveTargets();
+    const to = online.find((m) => this.store.machinesRaw().find((x) => x.id === m.id)?.kind === "instance") ?? online[0];
     if (!to) {
-      this.toasts.error("No cloud machine is online to move it to: add one (Add machine → In the cloud), then move it.");
+      this.toasts.error("No machine is online to move it to: use Start & continue, or add one (Add machine).");
       return;
     }
     void this.moveTo(to.id);
+  }
+
+  /**
+   * Start & continue (decision 0023 §4): Cloud says whether the machine is up (attach), an instance
+   * is powering on (wait for it), or an own computer has to be started by hand (the command).
+   */
+  protected async continueHere(): Promise<void> {
+    const s = this.session();
+    if (!s) return;
+    this.continuing.set(true);
+    try {
+      let r = await this.api.continueSession(s);
+      if (r.action === "start_node") {
+        this.continueCmd.set(r.command ?? "orrery node up");
+        return;
+      }
+      if (r.action === "powering_on") {
+        this.waiting.set(true);
+        while (!this.gone && this.offline()) {
+          await new Promise((res) => setTimeout(res, 3000));
+          await this.store.refreshMachines().catch(() => undefined);
+        }
+        this.waiting.set(false);
+        if (this.gone) return;
+        r = await this.api.continueSession(s);
+      }
+      await this.store.refreshMachines();
+      if (r.machine_id !== this.machine()) await this.router.navigate(["/sessions", r.machine_id, s]);
+    } catch (e) {
+      this.toasts.error(errorText(e));
+    } finally {
+      this.waiting.set(false);
+      this.continuing.set(false);
+    }
   }
 
   /**
