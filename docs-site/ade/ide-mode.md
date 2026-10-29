@@ -24,6 +24,23 @@ You do not need the Orrery harness to use IDE mode.
 - A changed file shows its diff against the index, the same as its `+`/`-` counts. The **Diff** tab folds unchanged lines; the **File** tab shows the whole file with the changes coloured.
 - The Git panel lists the worktree's changes and updates as the agent writes, without flicker.
 
+## Language servers and grammars
+
+**Extensions** installs language servers on demand, straight from where their authors publish them, each download checked against a pinned SHA-256:
+
+| Pack | Downloaded from |
+|---|---|
+| rust-analyzer | github.com/rust-lang/rust-analyzer releases |
+| TypeScript, Pyright | registry.npmjs.org |
+| Eclipse JDT LS (Java) | download.eclipse.org |
+| Node.js runtime (for TypeScript and Pyright) | nodejs.org |
+| Java runtime (for JDT LS) | github.com/adoptium (Temurin) |
+| gopls (Go) | built by your own Go: `go install golang.org/x/tools/gopls` |
+| Syntax grammars | github.com/kouji-dev/orrery-releases |
+
+- Behind a proxy or firewall, allow those hosts.
+- gopls needs Go 1.23 or newer on your PATH; without it the install says so. Get Go from https://go.dev/dl, then install again.
+
 ## Switching modes
 
 With a session selected in Agent mode, switching to IDE mode opens that session's workspace (its files, not a terminal on it). A session on another machine cannot open in IDE mode, and the ADE says why.
