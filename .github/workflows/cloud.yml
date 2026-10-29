@@ -2,22 +2,8 @@ name: cloud
 
 # Orrery Cloud: test the server, then build and push the image (control plane
 # + web app + relay, cloud/Dockerfile) to ghcr.io on main.
+# Cloud work is parked (platform decision 0027 §2): run by hand only.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "cloud/**"
-      - "harness/core/crates/orrery-relay/**"
-      - "harness/core/crates/orrery-transport/**"
-      - "harness/clients/chat-angular/**"
-      - "harness/clients/sdk-ts/**"
-      - "Cargo.lock"
-      - "pnpm-lock.yaml"
-      - ".github/workflows/cloud.yml"
-  pull_request:
-    paths:
-      - "cloud/**"
-      - ".github/workflows/cloud.yml"
   workflow_dispatch:
 
 permissions:

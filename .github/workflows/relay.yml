@@ -8,13 +8,8 @@ name: relay
 #
 # Built on every harness tag, from the same commit as the CLI release
 # (harness-release.yml), cross-compiled on the build host (no emulation).
+# Cloud work is parked (platform decision 0027 §2): run by hand only.
 on:
-  push:
-    tags: ["harness-v*"]
-  pull_request:
-    paths:
-      - "cloud/deploy/relay/**"
-      - ".github/workflows/relay.yml"
   workflow_dispatch:
     inputs:
       tag:

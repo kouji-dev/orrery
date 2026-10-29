@@ -2,10 +2,8 @@ name: universal-image
 
 # Builds and pushes the orrery-universal session image (platform decision 0006).
 # Runs when the image definition changes, or by hand to cut a new monthly tag.
+# Cloud work is parked (platform decision 0027 §2): run by hand only.
 on:
-  push:
-    branches: [main]
-    paths: ["cloud/image/**", ".github/workflows/universal-image.yml"]
   workflow_dispatch:
     inputs:
       tag:

@@ -5,19 +5,8 @@ name: node-image
 # (`node.k8s.orrery_image`, platform plan 13). Built on every change to the
 # harness; not pushed yet (`push: false` below): flip it once the image is
 # to be published, as cloud.yml does for orrery-cloud.
+# Cloud work is parked (platform decision 0027 §2): run by hand only.
 on:
-  push:
-    branches: [main]
-    paths:
-      - "harness/core/**"
-      - "harness/extensions/**"
-      - "deploy/node.Dockerfile*"
-      - "Cargo.lock"
-      - ".github/workflows/node-image.yml"
-  pull_request:
-    paths:
-      - "deploy/node.Dockerfile*"
-      - ".github/workflows/node-image.yml"
   workflow_dispatch:
 
 permissions:
