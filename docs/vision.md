@@ -96,6 +96,7 @@ What every part keeps. Changing one takes a decision that names it.
 | [0024](decisions/0024-cloud-pushes-state.md) | Cloud pushes machine, session, lease and config changes over SSE (`GET /events`); the node heartbeats at once on a change; polling is the fallback | accepted |
 | [0025](decisions/0025-a-machine-has-one-identity.md) | A machine has one identity: Cloud id, proven by the node key, checked by a host fingerprint; one machine per node home; reinstall takes over, a copied key is refused; an instance keeps its machine across rebuilds | accepted |
 | [0026](decisions/0026-hosts-machines-sessions.md) | Host → machines → sessions: a host (own computer or booked instance) runs one or more machines (node homes); power and billing per host; an instance's limits shared, optional cap per machine | accepted |
+| [0027](decisions/0027-repositories-and-builds.md) | Two private repositories (`orrery`: harness, Cloud, site, mockups; `orrery-ade`: the ADE) plus public `orrery-releases` and `orrery-registry`; builds on GitHub-hosted runners inside the free allowance; the ADE carries a stamped copy of the shared TypeScript packages; ADE packs downloaded from upstream by one generic installer | accepted |
 
 ## 6 · Open questions
 
