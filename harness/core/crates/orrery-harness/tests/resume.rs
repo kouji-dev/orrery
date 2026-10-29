@@ -67,6 +67,7 @@ fn seed(dir: &Path, owner: Option<&str>) -> (orrery_proto::SessionId, BranchId, 
             .append(
                 &lease,
                 NewTurn::new(TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: UserInput::text("split the work"),
                 }),
             )
@@ -76,6 +77,7 @@ fn seed(dir: &Path, owner: Option<&str>) -> (orrery_proto::SessionId, BranchId, 
             .append(
                 &lease,
                 NewTurn::new(TurnKind::Assistant {
+                    by: orrery_proto::Origin::Main,
                     content: vec![
                         ContentBlock::Text {
                             text: "Splitting it in two.".into(),
@@ -100,6 +102,7 @@ fn seed(dir: &Path, owner: Option<&str>) -> (orrery_proto::SessionId, BranchId, 
                 .append(
                     &lease,
                     NewTurn::new(TurnKind::User {
+                        by: orrery_proto::Origin::Person,
                         input: UserInput::text("sub-1's task"),
                     }),
                 )
@@ -168,7 +171,7 @@ fn a_continued_run_respawns_nothing_and_names_what_was_interrupted() {
     let child = again.block_on(store.turns(sub1)).unwrap();
     assert!(
         !child.iter().any(
-            |r| matches!(&r.kind, TurnKind::User { input } if input.text.contains(CONTINUE_NOTE))
+            |r| matches!(&r.kind, TurnKind::User { input, .. } if input.text.contains(CONTINUE_NOTE))
         ),
         "nobody asked for it back: it is not re-run"
     );
@@ -256,7 +259,7 @@ fn a_run_cut_off_mid_way_continues_whole_when_its_extension_asks() {
     let child = again.block_on(store.turns(sub1)).unwrap();
     assert!(
         child.iter().any(
-            |r| matches!(&r.kind, TurnKind::User { input } if input.text.contains(CONTINUE_NOTE))
+            |r| matches!(&r.kind, TurnKind::User { input, .. } if input.text.contains(CONTINUE_NOTE))
         ),
         "the working agent was told it was resumed"
     );
@@ -885,7 +888,7 @@ fn agents_that_outlived_mains_run_are_continued_and_report_to_main() {
     let child = again.block_on(store.turns(branch)).unwrap();
     assert!(
         child.iter().any(
-            |r| matches!(&r.kind, TurnKind::User { input } if input.text.contains(CONTINUE_NOTE))
+            |r| matches!(&r.kind, TurnKind::User { input, .. } if input.text.contains(CONTINUE_NOTE))
         ),
         "the agent was told it was resumed"
     );

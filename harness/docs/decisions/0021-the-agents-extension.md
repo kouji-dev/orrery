@@ -4,6 +4,8 @@
 **Date.** 2026-09-27
 **Amends.** decision [0013](0013-agent-personas-from-files.md) §1 (no separate "persona" concept), §2 (the extension is `agents`, not `agent-personas`) and §3 (an agent file is run by the `agents` extension through core, not by naming it on `spawn_agents`); `plans/28-agent-personas.md` (as built)
 
+> **Amended by decision [0080](0080-context-compaction-and-memory-defaults-and-overrides.md):** for the `summariser` and `compactor` roles, the agent's prompt replaces the harness's base prompt.
+
 ## Context
 
 Plan 28 built "personas" as the `agent-personas` extension. You ran one by

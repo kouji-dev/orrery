@@ -204,7 +204,7 @@ fn encode_with(
     let mut open: Option<(TurnId, Usage)> = None;
     for row in rows {
         match &row.kind {
-            TurnKind::User { input } => {
+            TurnKind::User { input, .. } => {
                 if let Some((turn, usage)) = open.take() {
                     publisher.turn_settled(turn, usage);
                 }
@@ -234,7 +234,7 @@ fn encode_with(
                     }
                 }
             }
-            TurnKind::Assistant { content, usage } => {
+            TurnKind::Assistant { content, usage, .. } => {
                 let (_, total) = open.get_or_insert_with(|| {
                     publisher.turn_started(row.id);
                     (row.id, Usage::default())

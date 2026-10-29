@@ -243,7 +243,9 @@ impl Tui {
                     }
                 }
                 _ = tick.tick() => {
-                    self.app.advance(50);
+                    for out in self.app.advance(50) {
+                        send(control, out);
+                    }
                     if !self.app.is_dirty() {
                         continue;
                     }

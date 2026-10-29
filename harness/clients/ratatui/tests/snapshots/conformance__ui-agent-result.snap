@@ -1,11 +1,11 @@
 ---
 source: harness/clients/ratatui/tests/conformance.rs
+assertion_line: 47
 expression: screen
 ---
 ── scrollback ──
 ▾ ✓ agents.spawn
 {"name":"code-reviewer","task":"review the last commit"}
-<orrery.agent-result>
 Two findings.
 1. retry loop never backs off
 2. the error is swallowed

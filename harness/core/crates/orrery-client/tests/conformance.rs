@@ -98,6 +98,7 @@ fn gap_is_detected() {
         AguiEvent::TextMessageStart {
             message_id: "m".into(),
             role: "assistant".into(),
+            subagent_run_id: None,
         },
     ));
     let changes = store.apply(&Frame::new(
@@ -122,6 +123,7 @@ fn gap_is_detected() {
         AguiEvent::TextMessageStart {
             message_id: "m".into(),
             role: "assistant".into(),
+            subagent_run_id: None,
         },
     ));
     let merged = Frame {
@@ -172,4 +174,27 @@ fn custom_keeps_payload_and_fallback() {
     assert_eq!(kind, "buildgraph.dag");
     assert!(payload.get("nodes").is_some());
     assert!(matches!(fallback.kind, SurfaceKind::Text { .. }));
+}
+
+/// A notice with no screen (`orrery.notice`, decision 0083 §2) is reported, not
+/// kept: the UI document does not move, and the `ui-notify` scenario still holds.
+#[test]
+fn a_notice_is_reported_not_kept() {
+    conformance::run(&scenario("ui-notify")).expect("it passes");
+    let mut store = SurfaceStore::new();
+    let changes = store.apply(&Frame::new(
+        1,
+        AguiEvent::Custom {
+            name: orrery_agui::NOTICE.into(),
+            value: serde_json::json!({ "ext": "git", "level": "warn", "text": "3 behind" }),
+        },
+    ));
+    assert_eq!(
+        changes,
+        vec![StoreChange::Notice {
+            ext: "git".into(),
+            level: "warn".into(),
+            text: "3 behind".into()
+        }]
+    );
 }

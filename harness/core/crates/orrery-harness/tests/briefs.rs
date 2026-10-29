@@ -343,7 +343,7 @@ fn first_input(h: &Harness, id: &str) -> String {
     let rows = h.block_on(h.store().turns(branch)).unwrap();
     rows.into_iter()
         .find_map(|r| match r.kind {
-            TurnKind::User { input } => Some(input.text),
+            TurnKind::User { input, .. } => Some(input.text),
             _ => None,
         })
         .unwrap_or_default()

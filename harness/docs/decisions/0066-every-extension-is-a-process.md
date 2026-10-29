@@ -10,6 +10,8 @@ channel is a per-spawn pipe, not a loopback TCP port); [plan 06](../plans/06-ext
 (the process runtime's channel, environment and supervision); invariant 5 (once plan 39 is done,
 the facade names no extension but the session store).
 
+> **Amended by decisions [0074](0074-calls-say-where-they-run-and-the-bus-grows.md) (an extension that declares subscriptions starts with the session), [0079](0079-sessions-through-the-host.md) (sessions through a host API, §10), and [0075](0075-model-calls-go-through-the-host.md), [0078](0078-extensions-drive-the-run.md), [0080](0080-context-compaction-and-memory-defaults-and-overrides.md)–[0084](0084-mcp-a-replaceable-connector.md) (what crosses the wire).**
+
 ## Context
 
 - 21 of the 22 first-party extensions are `runtime = "native"`: compiled into `orrery` behind

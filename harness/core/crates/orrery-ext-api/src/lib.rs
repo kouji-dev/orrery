@@ -25,6 +25,14 @@
 //!   commands, each with a disposer (decision 0010).
 //! - [`wire`] — the method names and shapes a process extension and its host
 //!   exchange over JSON-RPC.
+//! - [`intercept`] — the points a process may intercept, and how it declares
+//!   an interceptor (decision 0081).
+//! - [`hooks`] — interceptors, context builders and sections, memory,
+//!   compactors, tool selectors and MCP connectors an extension answers.
+//! - [`facades`] — the host services an extension asks for: run, model,
+//!   session, tools, UI, timers.
+//! - [`context`] — the context a pass sends, as a builder sees and edits it
+//!   (decision 0080).
 //! - [`view`] — binding loop events to surfaces: what an extension contributes
 //!   a *view* with, as [`tool`] is what it contributes a *tool* with.
 //!
@@ -40,13 +48,17 @@
 pub mod allowlist;
 pub mod broker;
 pub mod client;
+pub mod context;
 pub mod creds;
 pub mod ctx;
 pub mod def;
 pub mod elements;
 pub mod error;
 pub mod events;
+pub mod facades;
+pub mod hooks;
 pub mod instance;
+pub mod intercept;
 pub mod ledger;
 pub mod lifecycle;
 pub mod manifest;
@@ -69,8 +81,18 @@ pub use creds::{BrokerCredStore, CredStore, EnvCredStore, MemoryCredStore};
 pub use ctx::{
     CallCtx, SharedSurfaces, SurfaceEmit, SurfaceLog, SurfaceSink, SurfaceSource, ToolBudget,
 };
+pub use context::{ContextEdit, ContextPass, ContextSectionDecl, ContextView, EntryId, EntryRef};
 pub use error::HostError;
+pub use facades::{ModelFacade, RunFacade, SessionFacade, TimerFacade, ToolsFacade, UiFacade};
+pub use hooks::{
+    CompactorHandler, ContextBuilderHandler, ContextSectionHandler, Interceptor, InterceptorHandler, McpConnectorHandler,
+    MemoryHandler, ToolSelectorHandler,
+};
 pub use instance::{Generation, InstanceState};
+pub use intercept::{
+    ContextBuild, InterceptFilter, InterceptMode, InterceptRule, MemoryRecall, ProviderBefore, RequestOptions,
+    ToolAfter, ToolBefore, ToolCallPayload, ToolSettled, WirePhase,
+};
 pub use ledger::Ledger;
 pub use manifest::{
     ApiVersion, ClientDecl, ClientGrant, ClientRole, ElementDecl, ExtensionManifest, ExtensionListing, Grants,

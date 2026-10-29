@@ -391,7 +391,7 @@ fn main_inputs(h: &Harness) -> Vec<String> {
     main_rows(h)
         .into_iter()
         .filter_map(|k| match k {
-            TurnKind::User { input } => Some(input.text),
+            TurnKind::User { input, .. } => Some(input.text),
             _ => None,
         })
         .collect()
@@ -413,7 +413,7 @@ fn first_input(h: &Harness, id: &str) -> String {
         .unwrap()
         .into_iter()
         .find_map(|r| match r.kind {
-            TurnKind::User { input } => Some(input.text),
+            TurnKind::User { input, .. } => Some(input.text),
             _ => None,
         })
         .unwrap_or_else(|| panic!("{id}'s branch has an input"))

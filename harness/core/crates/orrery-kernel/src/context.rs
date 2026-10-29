@@ -23,9 +23,7 @@
 //! at the provider.
 
 use async_trait::async_trait;
-use orrery_proto::{
-    BranchId, Message, MessageRole, Seq, TokenBudget, ToolDescriptor, Usage, UserInput,
-};
+use orrery_proto::{BranchId, Message, MessageRole, Seq, TokenBudget, ToolDescriptor, Usage, UserInput};
 use orrery_session::RecalledEntry;
 use tokio_util::sync::CancellationToken;
 
@@ -121,6 +119,11 @@ pub struct CompactPlan {
     pub target: TokenBudget,
     /// Which attempt this is, one-based.
     pub attempt: u32,
+    /// What the summary must keep (`context.compact {focus}`).
+    pub focus: Option<String>,
+    /// Text added to the summariser's prompt for this one compaction
+    /// (`context.compact {instructions}`).
+    pub instructions: Option<String>,
 }
 
 /// What a compaction produced.
@@ -305,4 +308,172 @@ pub fn tools_section(tools: &[ToolDescriptor]) -> String {
         out.push_str(&format!("- {}: {summary}{atomic}\n", tool.name));
     }
     out
+}
+
+/// The default compactor (decision 0080 §7): one call to the summariser's
+/// model per compaction.
+///
+/// The prompt it is built with is the `summariser` role's agent prompt, and it
+/// **replaces** the harness's base prompt: the summariser is not the agent.
+/// A plan's `instructions` are added to it for that one compaction, and its
+/// `focus` is said in the request. What the call cost comes back in
+/// [`Compacted::usage`], which the kernel writes on the `Summary` row.
+pub struct SummaryCompactor {
+    provider: std::sync::Arc<dyn orrery_provider::Provider>,
+    model: String,
+    prompt: String,
+    max_output_tokens: u64,
+    effort: Option<String>,
+}
+
+impl std::fmt::Debug for SummaryCompactor {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SummaryCompactor")
+            .field("provider", &self.provider.id())
+            .field("model", &self.model)
+            .finish_non_exhaustive()
+    }
+}
+
+/// What the summariser is told when no role gives it a prompt.
+pub const SUMMARISER_PROMPT: &str = "Summarise the conversation for a model that will continue it. Keep decisions, file paths, open tasks and anything the person asked for.";
+
+impl SummaryCompactor {
+    /// Summarise with `model` on `provider`, told `prompt` and nothing else.
+    #[must_use]
+    pub fn new(
+        provider: std::sync::Arc<dyn orrery_provider::Provider>,
+        model: impl Into<String>,
+        prompt: impl Into<String>,
+    ) -> Self {
+        Self {
+            provider,
+            model: model.into(),
+            prompt: prompt.into(),
+            max_output_tokens: 2_048,
+            effort: None,
+        }
+    }
+
+    /// Write summaries of at most this many tokens.
+    #[must_use]
+    pub fn with_max_output_tokens(mut self, tokens: u64) -> Self {
+        self.max_output_tokens = tokens;
+        self
+    }
+
+    /// Ask the model for this effort (`[agents.summariser] effort`).
+    #[must_use]
+    pub fn with_effort(mut self, effort: Option<String>) -> Self {
+        self.effort = effort;
+        self
+    }
+
+    /// The request one compaction sends.
+    #[must_use]
+    pub fn request(&self, plan: &CompactPlan) -> orrery_provider::ModelRequest {
+        let mut request = summary_request(&self.model, &self.prompt, self.max_output_tokens, plan);
+        request.effort = self.effort.clone();
+        request
+    }
+}
+
+/// The summariser's request: its own prompt as the whole system prompt, the
+/// plan's instructions after it, no tools.
+pub(crate) fn summary_request(
+    model: &str,
+    prompt: &str,
+    max_output_tokens: u64,
+    plan: &CompactPlan,
+) -> orrery_provider::ModelRequest {
+    let mut system = prompt.to_owned();
+    if let Some(extra) = plan.instructions.as_deref().filter(|t| !t.trim().is_empty()) {
+        system.push_str("
+
+");
+        system.push_str(extra);
+    }
+    let mut ask = String::from("Summarise the conversation above. The summary replaces it.");
+    if let Some(focus) = plan.focus.as_deref().filter(|t| !t.trim().is_empty()) {
+        ask.push_str(&format!("
+
+Keep, above all: {focus}"));
+    }
+    let mut messages = plan.messages.clone();
+    messages.push(Message::text(MessageRole::User, ask));
+    let mut request = orrery_provider::ModelRequest::new(model, std::sync::Arc::from(messages), max_output_tokens);
+    request.system = Some(std::sync::Arc::from(system.as_str()));
+    request
+}
+
+#[async_trait]
+impl Compactor for SummaryCompactor {
+    async fn compact(
+        &self,
+        plan: &CompactPlan,
+        cancel: &CancellationToken,
+    ) -> Result<Compacted, CompactError> {
+        use futures_util::StreamExt as _;
+        // A `<think>` block is reasoning, not summary (decision 0005).
+        let mut stream = crate::think::split_inline_thinking(
+            self.provider.stream(self.request(plan), cancel.clone()),
+        );
+        let mut summary = String::new();
+        let mut usage = Usage::default();
+        loop {
+            let next = tokio::select! {
+                biased;
+                () = cancel.cancelled() => return Err(CompactError::Cancelled),
+                item = stream.next() => item,
+            };
+            match next {
+                None => break,
+                Some(Err(e)) => return Err(CompactError::Failed { message: e.to_string() }),
+                Some(Ok(orrery_provider::ModelEvent::TextDelta { text })) => summary.push_str(&text),
+                Some(Ok(orrery_provider::ModelEvent::Usage { usage: u })) => usage += u,
+                Some(Ok(orrery_provider::ModelEvent::Done { .. })) => break,
+                Some(Ok(_)) => {}
+            }
+        }
+        if summary.trim().is_empty() {
+            return Err(CompactError::Failed {
+                message: format!("`{}` wrote an empty summary", self.model),
+            });
+        }
+        Ok(Compacted { summary, usage })
+    }
+}
+
+#[cfg(test)]
+mod summary_tests {
+    use super::*;
+
+    fn plan(instructions: Option<&str>, focus: Option<&str>) -> CompactPlan {
+        CompactPlan {
+            branch: BranchId::new(),
+            upto: Seq(4),
+            messages: vec![Message::text(MessageRole::User, "earlier")],
+            target: TokenBudget::default(),
+            attempt: 1,
+            focus: focus.map(str::to_owned),
+            instructions: instructions.map(str::to_owned),
+        }
+    }
+
+    /// The summariser's prompt replaces the base prompt; instructions follow it.
+    #[test]
+    fn summariser_prompt_replaces_the_base_prompt() {
+        let r = summary_request("small", "You summarise.", 512, &plan(Some("Drop the logs."), Some("the open bug")));
+        assert_eq!(r.system.as_deref(), Some("You summarise.
+
+Drop the logs."));
+        assert_eq!(r.model, "small");
+        assert!(r.tools.is_empty());
+        assert_eq!(r.messages.len(), 2);
+        let ask = &r.messages[1];
+        assert!(matches!(&ask.content[0], orrery_proto::ContentBlock::Text { text } if text.contains("the open bug")));
+
+        let bare = summary_request("small", "You summarise.", 512, &plan(None, None));
+        assert_eq!(bare.system.as_deref(), Some("You summarise."));
+    }
 }

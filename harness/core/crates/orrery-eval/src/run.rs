@@ -374,6 +374,7 @@ impl CaseRunner for HarnessRunner {
             .append(
                 &lease,
                 NewTurn::new(TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: UserInput::text(&ctx.case.prompt),
                 }),
             )
@@ -452,6 +453,7 @@ impl CaseRunner for HarnessRunner {
                 .append(
                     &lease,
                     NewTurn::new(TurnKind::Assistant {
+                        by: orrery_proto::Origin::Main,
                         content: vec![ContentBlock::Text { text }],
                         usage,
                     }),

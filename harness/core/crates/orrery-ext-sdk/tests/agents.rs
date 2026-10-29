@@ -125,6 +125,7 @@ async fn delegate(host: &Peer, task: &str, cancel: &CancellationToken) -> Result
         input: json!({ "task": task }),
         budget: wire::CeilingWire { wall_clock_ms: 5_000, output_bytes: 1 << 20, memory_bytes: None },
         caller: Some("agent:main".to_owned()),
+        at: None,
     });
     let reply: wire::CallReply = serde_json::from_value(host.call(wire::CALL, params, cancel).await?).unwrap();
     match reply.outcome {

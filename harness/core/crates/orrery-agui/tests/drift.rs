@@ -38,6 +38,7 @@ fn emitted_names_are_real_variants() {
         orrery_agui::AguiEvent::TextMessageStart {
             message_id: String::new(),
             role: String::new(),
+            subagent_run_id: None,
         },
         orrery_agui::AguiEvent::TextMessageContent {
             message_id: String::new(),
@@ -50,6 +51,7 @@ fn emitted_names_are_real_variants() {
             tool_call_id: String::new(),
             tool_call_name: String::new(),
             parent_message_id: None,
+            subagent_run_id: None,
         },
         orrery_agui::AguiEvent::ToolCallArgs {
             tool_call_id: String::new(),
@@ -87,6 +89,24 @@ fn emitted_names_are_real_variants() {
             snapshot: serde_json::Value::Null,
         },
         orrery_agui::AguiEvent::StateDelta { delta: Vec::new() },
+        orrery_agui::AguiEvent::SubagentStarted {
+            subagent_run_id: String::new(),
+            name: String::new(),
+            description: None,
+            parent_tool_call_id: None,
+            parent_message_id: None,
+        },
+        orrery_agui::AguiEvent::SubagentFinished {
+            subagent_run_id: String::new(),
+            result: None,
+            outcome: None,
+        },
+        orrery_agui::AguiEvent::SubagentError {
+            subagent_run_id: String::new(),
+            message: String::new(),
+            code: None,
+            result: None,
+        },
         orrery_agui::AguiEvent::Custom {
             name: String::new(),
             value: serde_json::Value::Null,

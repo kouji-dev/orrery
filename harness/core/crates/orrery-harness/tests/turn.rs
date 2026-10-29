@@ -446,6 +446,7 @@ async fn overflow_triggers_compact_then_rebuild() {
             .append(
                 &lease,
                 orrery_session::NewTurn::new(orrery_session::TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: UserInput::text(format!("{i}: {}", "a fairly long message ".repeat(40))),
                 }),
             )
@@ -497,6 +498,7 @@ async fn compaction_gives_up() {
             .append(
                 &lease,
                 orrery_session::NewTurn::new(orrery_session::TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: UserInput::text(format!("{i}: {}", "a fairly long message ".repeat(40))),
                 }),
             )
@@ -548,6 +550,7 @@ async fn no_compactor_leaves_the_oldest_out_and_carries_on() {
         .append(
             &lease,
             orrery_session::NewTurn::new(orrery_session::TurnKind::User {
+                by: orrery_proto::Origin::Person,
                 input: UserInput::text("x".repeat(4_000)),
             }),
         )
@@ -648,6 +651,7 @@ async fn the_models_own_window_beats_max_context() {
         .append(
             &lease,
             orrery_session::NewTurn::new(orrery_session::TurnKind::User {
+                by: orrery_proto::Origin::Person,
                 input: UserInput::text("x".repeat(4_000)),
             }),
         )

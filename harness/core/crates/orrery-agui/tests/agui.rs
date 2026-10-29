@@ -432,3 +432,154 @@ fn a_cancelled_turn_is_the_custom_event() {
         other => panic!("expected one custom event, got {other:?}"),
     }
 }
+
+/// A notice with no screen is its own custom event (decision 0083 §2), not a
+/// state change in disguise.
+#[test]
+fn a_notice_is_the_custom_event() {
+    let out = enc().encode(&Event::Notice {
+        seq: orrery_proto::Seq(1),
+        ext: "git".into(),
+        level: orrery_proto::ui::NoticeLevel::Warn,
+        text: "3 commits behind".into(),
+    });
+    match &out[..] {
+        [AguiEvent::Custom { name, value }] => {
+            assert_eq!(name, orrery_agui::NOTICE);
+            assert_eq!(value, &serde_json::json!({ "ext": "git", "level": "warn", "text": "3 commits behind" }));
+        }
+        other => panic!("expected one custom event, got {other:?}"),
+    }
+}
+
+/// An extension's model call is AG-UI's own sub-agent segment (decision 0076):
+/// opened, its messages attributed, closed.
+#[test]
+fn an_extension_segment_is_a_subagent() {
+    let mut e = enc();
+    let call = orrery_proto::CallId::from_uuid(uuid::Uuid::from_u128(9));
+    let started = e.encode(&Event::ExtSegmentStarted {
+        seq: orrery_proto::Seq(1),
+        id: "seg-1".into(),
+        ext: orrery_proto::ExtId::new("git").unwrap(),
+        via: orrery_proto::Via::Model,
+        parent_call: Some(call),
+        parent_turn: None,
+        prompt: "summarise".into(),
+    });
+    assert_eq!(
+        started,
+        vec![AguiEvent::SubagentStarted {
+            subagent_run_id: "seg-1".into(),
+            name: "git.model".into(),
+            description: Some("summarise".into()),
+            parent_tool_call_id: Some(call.to_string()),
+            parent_message_id: None,
+        }]
+    );
+    let json = serde_json::to_value(&started[0]).unwrap();
+    assert_eq!(json["type"], "SUBAGENT_STARTED");
+    assert_eq!(json["subagentRunId"], "seg-1");
+    assert_eq!(json["parentToolCallId"], call.to_string());
+
+    let text = e.encode(&Event::Delta {
+        seq: orrery_proto::Seq(2),
+        surface: sid(1),
+        patch: SurfacePatch::Replace {
+            id: sid(1),
+            value: Surface::new(SurfaceKind::Markdown {
+                value: "hi".into(),
+                complete: false,
+            }),
+        },
+    });
+    match &text[0] {
+        AguiEvent::TextMessageStart {
+            subagent_run_id, ..
+        } => assert_eq!(subagent_run_id.as_deref(), Some("seg-1")),
+        other => panic!("not a message start: {other:?}"),
+    }
+    assert_eq!(serde_json::to_value(&text[0]).unwrap()["subagentRunId"], "seg-1");
+
+    let done = e.encode(&Event::ExtSegmentSettled {
+        seq: orrery_proto::Seq(3),
+        id: "seg-1".into(),
+        outcome: Outcome::ok(),
+        usage: Usage::default(),
+    });
+    match &done[..] {
+        [AguiEvent::SubagentFinished {
+            subagent_run_id,
+            outcome,
+            ..
+        }] => {
+            assert_eq!(subagent_run_id, "seg-1");
+            assert_eq!(outcome.as_ref().unwrap()["type"], "success");
+        }
+        other => panic!("not finished: {other:?}"),
+    }
+
+    // Closed: what comes next is the main loop's, unattributed.
+    let after = e.encode(&Event::ToolStarted {
+        seq: orrery_proto::Seq(4),
+        call,
+        r#ref: "git.diff".parse::<ToolRef>().unwrap(),
+    });
+    let json = serde_json::to_value(&after[0]).unwrap();
+    assert!(json.get("subagentRunId").is_none());
+}
+
+/// A failed segment is `SUBAGENT_ERROR`, not `RUN_ERROR`: the run goes on.
+#[test]
+fn a_failed_segment_is_a_subagent_error() {
+    let mut e = enc();
+    let out = e.encode(&Event::ExtSegmentSettled {
+        seq: orrery_proto::Seq(1),
+        id: "seg-2".into(),
+        outcome: Outcome::Failed {
+            code: "model.refused".into(),
+            message: "no".into(),
+        },
+        usage: Usage::default(),
+    });
+    match &out[..] {
+        [AguiEvent::SubagentError {
+            subagent_run_id,
+            message,
+            code,
+            ..
+        }] => {
+            assert_eq!(subagent_run_id, "seg-2");
+            assert_eq!(message, "no");
+            assert_eq!(code.as_deref(), Some("model.refused"));
+        }
+        other => panic!("not an error: {other:?}"),
+    }
+}
+
+/// The person's message says who sent it (decision 0076): a person by default.
+#[test]
+fn the_user_message_carries_by() {
+    let AguiEvent::Custom { value, .. } =
+        orrery_agui::user_message_event("r:user", "r", "hi", &[], false)
+    else {
+        panic!("not custom")
+    };
+    assert_eq!(value["by"]["kind"], "person");
+
+    let AguiEvent::Custom { value, .. } = orrery_agui::user_message_event_by(
+        "r:user",
+        "r",
+        "hi",
+        &[],
+        false,
+        &orrery_proto::Origin::Extension {
+            id: "git".into(),
+            via: orrery_proto::Via::Input,
+        },
+    ) else {
+        panic!("not custom")
+    };
+    assert_eq!(value["by"]["kind"], "extension");
+    assert_eq!(value["by"]["via"], "input");
+}

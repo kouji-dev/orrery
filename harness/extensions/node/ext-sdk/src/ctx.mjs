@@ -45,6 +45,26 @@ export const METHOD = {
   agentsInspect: "agents/inspect",
   agentsMessage: "agents/message",
   agentsStop: "agents/stop",
+  // Decision 0073 §4: spawn and join, as the Rust SDK has them.
+  agentsSpawn: "agents/spawn",
+  agentsJoin: "agents/join",
+  personAsk: "person/ask",
+  // Plan 40 (decisions 0074–0083): the session, models, the run, timers, tools, the UI.
+  sessionInfo: "session/info",
+  sessionRead: "session/read",
+  sessionAppend: "session/append",
+  modelComplete: "model/complete",
+  modelEvent: "model/event",
+  modelList: "model/list",
+  runSend: "run/send",
+  runStatus: "run/status",
+  timerSet: "timer/set",
+  timerCancel: "timer/cancel",
+  timerFired: "timer/fired",
+  toolsHide: "tools/hide",
+  toolsShow: "tools/show",
+  uiNotify: "ui/notify",
+  uiStatus: "ui/status",
 };
 
 /** The `broker/fetchStream` bodies being read, by the stream id this process picked. */
@@ -122,13 +142,152 @@ async function fetchStreamOver(peer, req, request, cred, signals) {
   return { status: reply.status, headers: reply.headers ?? [], body };
 }
 
+/** Streamed `model/complete`s in flight, by the stream id this process picked. */
+const modelStreams = new Map();
+let nextModelStream = 1;
+
+/** Hand a `model/event` to its stream's `onEvent`. `true` when it was one. */
+export function modelNotification(method, params) {
+  if (method !== METHOD.modelEvent) return false;
+  modelStreams.get(params?.stream)?.(params?.event);
+  return true;
+}
+
+/** `prompt` is one user message; `messages` is the wire's `Message[]` as is. */
+const messagesOf = (messages, prompt) =>
+  messages ?? [{ role: "user", content: [{ t: "text", text: String(prompt ?? "") }] }];
+
+/** The prose of a completion: its `text-delta` events, joined. */
+const textOf = (events) => events.filter((e) => e?.t === "text-delta").map((e) => e.text).join("");
+
+/** Plain text, or the wire's `UserInput` as is. */
+const inputOf = (input) => (typeof input === "string" ? { text: input } : input);
+
+/**
+ * The host services every runtime has (decisions 0074–0083): the session,
+ * models, the run, timers, tool visibility, notices and the status line, and
+ * asking the person. On a tool's `ctx`, and handed to every hook and to
+ * `onTimer`. `call` names the call in flight, when there is one, so the host
+ * resolves "the caller's model" and charges it; `at` is where it runs.
+ */
+export function hostOver(peer, { call = null, at = null } = {}) {
+  const req = (method, params = {}) => peer.request(method, call ? { ...params, call } : params);
+  const info = () => req(METHOD.sessionInfo);
+  return {
+    session: {
+      /** `{ session, branch, workspace, profile, model, window, used? }`. */
+      info,
+      /** This session's branch from the last compaction, paged: `{ messages, next? }`. */
+      async read({ branch, after, limit } = {}) {
+        const b = branch ?? at?.branch ?? (await info()).branch;
+        return req(METHOD.sessionRead, { branch: b, ...(after ? { after } : {}), ...(limit ? { limit } : {}) });
+      },
+      /** An `ext.message` the model sees from the next pass; answers its entry id. */
+      append: async (text, { shown } = {}) =>
+        (await req(METHOD.sessionAppend, { text: String(text), ...(shown ? { shown } : {}) })).entry,
+    },
+    model: {
+      /**
+       * One completion through the host (decision 0075). `prompt` is one user
+       * message, `messages` the wire's; `onEvent` gets each event as it streams.
+       * Answers the host's reply plus `text`, the completion's prose.
+       */
+      async complete({ prompt, messages, system, model, effort, maxOutputTokens, fallback } = {}, { onEvent } = {}) {
+        const params = { messages: messagesOf(messages, prompt) };
+        if (model !== undefined) params.model = model;
+        if (system !== undefined) params.system = system;
+        if (effort !== undefined) params.effort = effort;
+        if (maxOutputTokens !== undefined) params.max_output_tokens = maxOutputTokens;
+        if (fallback !== undefined) params.fallback = fallback;
+        const seen = [];
+        let stream;
+        if (onEvent) {
+          stream = nextModelStream++;
+          params.stream = stream;
+          // Listening before asking: an event that overtakes the answer is not lost.
+          modelStreams.set(stream, (event) => {
+            seen.push(event);
+            onEvent(event);
+          });
+        }
+        try {
+          const reply = await req(METHOD.modelComplete, params);
+          return { ...reply, text: textOf(onEvent ? seen : (reply.events ?? [])) };
+        } finally {
+          if (stream !== undefined) modelStreams.delete(stream);
+        }
+      },
+      /** The models it may name, as `provider:model`. */
+      list: async () => (await req(METHOD.modelList)).models,
+    },
+    run: {
+      /** Input to the session's run, shown as the extension's (decision 0078). */
+      send: (input, { target, shown, to } = {}) =>
+        req(METHOD.runSend, {
+          input: inputOf(input),
+          ...(target ? { target } : {}),
+          ...(shown ? { shown } : {}),
+          ...(to ? { to } : {}),
+        }),
+      /** `{ state, pending }`. */
+      status: () => req(METHOD.runStatus),
+    },
+    timer: {
+      /** `onTimer(tag)` runs after `afterMs`; `hold` holds the run till then. Answers its id. */
+      set: async (afterMs, tag, { hold = false } = {}) =>
+        (await req(METHOD.timerSet, { after_ms: afterMs, tag: String(tag), hold })).timer,
+      /** Whether it was still pending. */
+      cancel: async (timer) => (await req(METHOD.timerCancel, { timer })).cancelled,
+    },
+    tools: {
+      /** Hide tools (globs) from this session (decision 0082); answers the visible set. */
+      hide: async (tools) => (await req(METHOD.toolsHide, { tools: [].concat(tools) })).visible,
+      /** Lift its own hides; answers the visible set. */
+      show: async (tools) => (await req(METHOD.toolsShow, { tools: [].concat(tools) })).visible,
+    },
+    ui: {
+      /** The host's own toast, labelled with the extension: `info`, `warn`, `error` (decision 0083). */
+      notify: (text, level = "info") => req(METHOD.uiNotify, { level, text: String(text) }),
+      /** One segment of the host's status line, latest only; no text clears it. */
+      status: (key, text) => req(METHOD.uiStatus, text == null ? { key } : { key, text: String(text) }),
+    },
+    person: {
+      /**
+       * Ask the person (decisions 0023, 0083). `(question, ["a", "b"])` picks
+       * one, `(question)` is free text; `(question, { kind: "confirm", detail })`,
+       * `choose {choices, many}`, `text {placeholder, multiline}` or
+       * `form {fields}` asks for that kind.
+       */
+      ask(question, choices = []) {
+        if (Array.isArray(choices)) return peer.request(METHOD.personAsk, { question, choices });
+        const { kind, ...rest } = choices;
+        return peer.request(METHOD.personAsk, { question, choices: [], kind: { t: kind, ...rest } });
+      },
+    },
+  };
+}
+
 /**
  * `ctx.agents` (decision 0032 §2): the agents this extension spawned — list
  * them, look at one, message one, stop one. Core checks each call: an
  * extension reaches only its own agents, and a refusal names the ones it has.
  */
-export function agentsOver(peer) {
+export function agentsOver(peer, caller = null) {
   return {
+    /**
+     * Start an agent; answers its id. `params` is the Rust SDK's
+     * `AgentSpawnParams` in camelCase (`task`, `name`, `tools`, `model`,
+     * `maxDepth`, `attached`, …). `parent` defaults to the calling agent, else `main`.
+     */
+    spawn: async ({ parent, ...rest }) => {
+      const wire = { parent: parent ?? (caller?.startsWith("agent:") ? caller.slice(6) : "main") };
+      for (const [k, v] of Object.entries(rest)) {
+        if (v !== undefined) wire[k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`)] = v;
+      }
+      return (await peer.request(METHOD.agentsSpawn, wire)).id;
+    },
+    /** Wait for one of its agents to end; answers its report. */
+    join: async (id) => (await peer.request(METHOD.agentsJoin, { id })).report,
     /** Its agents: `{ id, parent, depth, status, availability }` each. */
     children: () => peer.request(METHOD.agentsChildren, {}),
     /** State, current call, last steps, turns, cost, outcome; `thread` adds its thread. */
@@ -208,8 +367,12 @@ class Ui {
   #surfaces = [];
   #send;
 
-  constructor(send) {
+  constructor(send, host) {
     this.#send = send;
+    /** The host's own toast (decision 0083). */
+    this.notify = host.notify;
+    /** One segment of the host's status line. */
+    this.status = host.status;
   }
 
   /** Rows under headers. */
@@ -251,20 +414,25 @@ class Ui {
  * `signal` is an `AbortSignal` that fires on `$/cancel` — `turn.cancel` reaches
  * one call, not the connection.
  */
-export function makeCtx(peer, { call, tool, budget, caller = null, signal, watch, events, settings, outbox, register, extCall }) {
+export function makeCtx(peer, { call, tool, budget, caller = null, at = null, signal, watch, events, settings, outbox, register, extCall }) {
   const guard = () => {
     if (signal.aborted) throw new DOMException("cancelled", "AbortError");
   };
   // Every broker and state request names its call, so the host answers with that call's broker.
   const req = (method, params) => peer.request(method, { ...params, call });
+  const host = hostOver(peer, { call, at });
 
   return {
     call,
     tool,
     budget,
+    // Where it runs (decision 0074): `{ session, branch, turn?, agent }`; null from an older host.
+    at,
     // What `ext/load` said, live: a `config/changed` during a call shows here.
+    // `ctx.config.get(key)` (decision 0075 §6) beside plain reads; `get` is not enumerable.
     get config() {
-      return settings.config;
+      const now = settings.config;
+      return Object.defineProperty({ ...now }, "get", { value: (key) => now[key] });
     },
     get dataDir() {
       return settings.dataDir;
@@ -272,7 +440,12 @@ export function makeCtx(peer, { call, tool, budget, caller = null, signal, watch
     // Who called: `agent:<id>`, `person`, `client`, `ext:<id>` (decision 0020).
     caller,
     signal,
-    ui: new Ui((surface) => outbox.send(METHOD.uiSurface, { surface })),
+    ui: new Ui((surface) => outbox.send(METHOD.uiSurface, { surface }), host.ui),
+    session: host.session,
+    model: host.model,
+    run: host.run,
+    timer: host.timer,
+    tools: host.tools,
     // The extension's own state (decision 0010).
     state: {
       get: (key) => req(METHOD.stateGet, { key }),
@@ -280,7 +453,9 @@ export function makeCtx(peer, { call, tool, budget, caller = null, signal, watch
     },
     watch,
     events,
-    agents: agentsOver(peer),
+    agents: agentsOver(peer, caller),
+    // Decisions 0073, 0083: put a question to the person; answers their answer.
+    person: host.person,
     // Another extension's tool, through the host (decision 0010 §4): `ctx.call("<ext>.<tool>", input)`.
     callTool: extCall,
     // Register more while loaded (decision 0010 §2); resolves to a disposer.

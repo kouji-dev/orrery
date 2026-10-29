@@ -26,7 +26,8 @@ Type `/` to list them. Tab completes.
 |---|---|
 | `/model [provider]` | Switch the model, across every provider you set up. The conversation carries on. |
 | `/providers [name]` | Set a provider up, change its key, endpoint or models, or remove it. |
-| `/mcp [add \| remove <name>]` | The MCP servers, and adding or removing one. |
+| `/mcp [add \| remove <name> \| resources \| read <server> <uri>]` | The MCP servers, adding or removing one, and the resources they offer. |
+| `/mcp.<server>.<prompt> [args]` | Send an MCP server's prompt, filled in by the server ([MCP servers](../extend/mcp.md#prompts-and-resources)). |
 | `/skills [add]` | The skills the model is given, and adding one. |
 | `/profile [new \| edit <name> \| use <name>]` | The profiles, and writing one. |
 | `/new` | A fresh conversation: same model, no history. |
@@ -43,7 +44,8 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 
 | Key | Does |
 |---|---|
-| `enter` · `shift+enter` | Send · new line. While a turn runs, `enter` steers it. |
+| `enter` · `shift+enter` (or `alt+enter`) | Send · new line, in the input and in an answer that spans lines. While a turn runs, `enter` steers it. |
+| `space` | Tick a choice when a question takes several; `enter` sends the ticked ones. |
 | `/` | Commands, with a popup: `↑↓` move, `tab` complete, `enter` run. |
 | `?` on an empty input | Every key, filtered as you type. |
 | `ctrl+k` | The palette: commands and settings. |
@@ -52,7 +54,7 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 | `ctrl+o` · a click | Open or fold the last tool call, agent result or reasoning. |
 | `pgup` · `pgdn` · `end` | Scroll the thread · follow again. |
 | `y` · `a` · `n` · `d` · `e` | The consent bar: allow once, always, deny, deny always, show the request. |
-| `esc` | Stop the turn, or close a question. |
+| `esc` | Stop the turn, or close a question. On an empty input with nothing running, dismiss the newest notice. |
 | `ctrl+c` | Stop the run, clear the input or close what is open. Pressed again within two seconds: quit, whatever is going on (`press ctrl+c again to quit` shows in between). |
 | `ctrl+d` | Stop and quit. |
 

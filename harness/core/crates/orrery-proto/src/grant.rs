@@ -21,9 +21,9 @@ use serde::{Deserialize, Serialize};
 
 /// What a capability is *about*.
 ///
-/// The wire names are pinned per variant rather than derived, because two of
-/// them (`mem.read`, `mem.write`) are dotted and no `rename_all` rule produces
-/// a dot.
+/// The wire names are pinned per variant rather than derived where they are
+/// dotted (`mem.read`, `run.send`, `session.read`, ...), because no `rename_all`
+/// rule produces a dot.
 #[non_exhaustive]
 #[derive(
     Copy,
@@ -70,6 +70,19 @@ pub enum Aspect {
     /// Writing memory.
     #[serde(rename = "mem.write")]
     MemWrite,
+    /// Calling a model through the host (decision 0075).
+    Model,
+    /// Sending input to the main run (decision 0078).
+    #[serde(rename = "run.send")]
+    RunSend,
+    /// Reading the session (decision 0079).
+    #[serde(rename = "session.read")]
+    SessionRead,
+    /// Appending to the session (decision 0079).
+    #[serde(rename = "session.write")]
+    SessionWrite,
+    /// Seeing or changing calls at an interception point (decision 0081).
+    Intercept,
 }
 
 impl Aspect {
@@ -90,6 +103,11 @@ impl Aspect {
                 | Aspect::Render
                 | Aspect::MemRead
                 | Aspect::MemWrite
+                | Aspect::Model
+                | Aspect::RunSend
+                | Aspect::SessionRead
+                | Aspect::SessionWrite
+                | Aspect::Intercept
         )
     }
 }

@@ -200,6 +200,32 @@ pub trait PersonAsker: Send + Sync {
     /// Ask `question`; a choice among `choices` when there are some, free
     /// text otherwise. `Err` is why nothing came back, in words.
     async fn ask(&self, question: &str, choices: &[String]) -> Result<String, String>;
+
+    /// Ask with a kind (decision 0083), the params whole. The answer is a
+    /// string, or a JSON string for `many` (an array of choices) and `form`
+    /// (an object by field). The default draws what [`ask`](Self::ask)
+    /// can: `many` answers a list of one, and a `form` is refused by name.
+    async fn ask_kind(&self, params: &crate::wire::PersonAskParams) -> Result<String, String> {
+        use crate::wire::AskKind;
+        let question = params.question.clone();
+        match &params.kind {
+            None => self.ask(&question, &params.choices).await,
+            Some(AskKind::Choose { choices, many: false }) => self.ask(&question, choices).await,
+            Some(AskKind::Choose { choices, many: true }) => {
+                let one = self.ask(&question, choices).await?;
+                Ok(serde_json::json!([one]).to_string())
+            }
+            Some(AskKind::Confirm { detail }) => {
+                let question = detail.as_ref().map_or(question.clone(), |d| format!("{question}
+{d}"));
+                self.ask(&question, &["yes".to_owned(), "no".to_owned()]).await
+            }
+            Some(AskKind::Text { .. }) => self.ask(&question, &[]).await,
+            Some(AskKind::Form { .. }) => {
+                Err("this host's asker cannot draw a `form`: ask its fields one at a time".to_owned())
+            }
+        }
+    }
 }
 
 /// The key a tool's result carries a surface under: what a client draws for
@@ -735,6 +761,12 @@ pub trait DriverHandler: Send + Sync {
     /// A task just ended with `last` as the agent's last word; the run has
     /// finished `tasks` tasks. The next input, or `None` to let the run end.
     async fn after_task(&self, last: &str, tasks: u32) -> Option<String>;
+
+    /// The same, knowing where it runs: what a process extension's
+    /// `driver/afterTask` needs. An in-process driver need not override it.
+    async fn after_task_at(&self, _at: &crate::wire::CallAt, last: &str, tasks: u32) -> Option<String> {
+        self.after_task(last, tasks).await
+    }
 }
 
 /// A tool's command, as listed: what a person types, and the tool it calls.
@@ -847,7 +879,7 @@ struct ToolEntry {
 }
 
 #[derive(Default)]
-struct Ext {
+pub(crate) struct Ext {
     state: BTreeMap<String, StateEntry>,
     tools: BTreeMap<String, ToolEntry>,
     drivers: BTreeMap<String, Arc<dyn DriverHandler>>,
@@ -860,6 +892,11 @@ struct Ext {
     agents: Vec<orrery_proto::RoleAgentDef>,
     /// By event: one view per event per extension.
     views: BTreeMap<String, crate::view::ViewDecl>,
+    /// Interceptors, context, memory, compactors, selectors, connectors
+    /// (plan 40).
+    pub(crate) hooks: crate::hooks::Hooks,
+    /// Bus kinds it wants from the moment a session opens.
+    subscribes: Vec<crate::events::EventKind>,
 }
 
 /// Everything every extension registered, in one place.
@@ -867,7 +904,7 @@ pub struct ExtRegistry {
     me: Weak<ExtRegistry>,
     /// Names only core may give a tool: its agent tools (decision 0014 §4).
     reserved: RwLock<std::collections::BTreeSet<String>>,
-    exts: RwLock<BTreeMap<String, Ext>>,
+    pub(crate) exts: RwLock<BTreeMap<String, Ext>>,
     dispatch: RwLock<Option<Arc<dyn ToolDispatch>>>,
     events: Mutex<Vec<OfferEvent>>,
     listeners: Mutex<Vec<OfferListener>>,
@@ -883,6 +920,10 @@ pub struct ExtRegistry {
     lifecycles: RwLock<BTreeMap<String, Arc<dyn crate::lifecycle::AgentLifecycle>>>,
     /// Who puts a tool's question to the person, when there is a person.
     asker: RwLock<Option<Arc<dyn PersonAsker>>>,
+    /// The host services the harness fills (plan 40).
+    pub(crate) facades: crate::facades::Facades,
+    /// Registration order across extensions, for interceptors.
+    pub(crate) hook_seq: std::sync::atomic::AtomicU64,
 }
 
 impl std::fmt::Debug for ExtRegistry {
@@ -911,6 +952,8 @@ impl ExtRegistry {
             bus: crate::events::EventBus::new(),
             lifecycles: RwLock::new(BTreeMap::new()),
             asker: RwLock::new(None),
+            facades: crate::facades::Facades::default(),
+            hook_seq: std::sync::atomic::AtomicU64::new(0),
         })
     }
 
@@ -928,6 +971,16 @@ impl ExtRegistry {
             return Err("nobody can answer a question here: this is a non-interactive run".to_owned());
         };
         asker.ask(question, choices).await
+    }
+
+    /// [`ask_person`](Self::ask_person) with a kind, the params whole, as
+    /// [`PersonAsker::ask_kind`] answers it.
+    pub async fn ask_person_kind(&self, params: &crate::wire::PersonAskParams) -> Result<String, String> {
+        let asker = self.asker.read().clone();
+        let Some(asker) = asker else {
+            return Err("nobody can answer a question here: this is a non-interactive run".to_owned());
+        };
+        asker.ask_kind(params).await
     }
 
     /// The run's event bus: core publishes on it, anyone subscribes.
@@ -1029,6 +1082,12 @@ impl ExtRegistry {
                 });
             }
         }
+    }
+
+    /// The bus kinds `ext` declared with [`ExtCtx::subscribes`].
+    #[must_use]
+    pub fn subscribes(&self, ext: &str) -> Vec<crate::events::EventKind> {
+        self.exts.read().get(ext).map(|e| e.subscribes.clone()).unwrap_or_default()
     }
 
     /// Which extensions registered anything.
@@ -1507,8 +1566,8 @@ fn check_args(schema: &Value, args: &Value) -> Result<(), CallError> {
 
 /// What an extension registers through, while it activates and after.
 pub struct ExtCtx {
-    registry: Arc<ExtRegistry>,
-    ext: String,
+    pub(crate) registry: Arc<ExtRegistry>,
+    pub(crate) ext: String,
     params: Value,
     declared: bool,
 }
@@ -1808,6 +1867,20 @@ impl ExtCtx {
         &self.registry.bus
     }
 
+    /// Declare the bus kinds this extension subscribes to as soon as a
+    /// session opens. A process extension's host then starts it at session
+    /// open rather than on its first call (its offers carry `subscribes`);
+    /// in process it changes nothing. Adds to what it declared before.
+    pub fn subscribes(&self, kinds: &[crate::events::EventKind]) {
+        let mut exts = self.registry.exts.write();
+        let own = &mut exts.entry(self.ext.clone()).or_default().subscribes;
+        for kind in kinds {
+            if !own.contains(kind) {
+                own.push(*kind);
+            }
+        }
+    }
+
     /// How this extension closes and resumes the agents it spawns (decision
     /// 0014 §6). Without one, its agents are cancelled when the run stops and
     /// none is respawned on resume.
@@ -1980,7 +2053,7 @@ impl ExtCtx {
 
     /// Register something in this extension's entry, emit it, and hand back
     /// the disposer that removes it.
-    fn insert(
+    pub(crate) fn insert(
         &self,
         name: &str,
         kind: &str,
@@ -2000,11 +2073,13 @@ impl ExtCtx {
             name: name.to_owned(),
             present: true,
         });
-        let (reg, ext, name) = (self.registry.clone(), self.ext.clone(), name.to_owned());
+        let (reg, ext, name, kind) = (self.registry.clone(), self.ext.clone(), name.to_owned(), kind.to_owned());
         Ok(Disposer::new(move || {
             if let Some(e) = reg.exts.write().get_mut(&ext) {
                 remove(e, &name);
             }
+            // A process extension's host hears of it as `ext/unregister`.
+            reg.emit(OfferEvent::Registered { ext, kind, name, present: false });
         }))
     }
 
@@ -2176,6 +2251,40 @@ mod tests {
         assert!(matches!(e, CallError::Denied(_)), "{e}");
         let ran = block(reg.run(&Caller::Person, "x", "go", json!({}))).unwrap();
         assert_eq!(ran["by"], json!("Person"), "the host runs it once checked");
+    }
+
+    /// A registration's disposer says it went, so a guest's host hears
+    /// `ext/unregister`; `subscribes` is kept per extension.
+    #[test]
+    fn disposing_a_registration_emits_its_removal_and_subscribes_is_kept() {
+        let reg = ExtRegistry::new();
+        let ctx = ExtCtx::new(reg.clone(), "x", json!({}));
+        ctx.agent(orrery_proto::RoleAgentDef::named("reviewer")).unwrap().dispose();
+        assert!(matches!(
+            reg.events().last(),
+            Some(OfferEvent::Registered { kind, name, present: false, .. }) if kind == "agent" && name == "reviewer"
+        ));
+        ctx.subscribes(&[crate::events::EventKind::Turn]);
+        ctx.subscribes(&[crate::events::EventKind::Turn, crate::events::EventKind::Tool]);
+        assert_eq!(reg.subscribes("x"), vec![crate::events::EventKind::Turn, crate::events::EventKind::Tool]);
+        assert!(reg.subscribes("y").is_empty());
+    }
+
+    /// The default asker draws a kind with what `ask` takes.
+    #[test]
+    fn the_default_ask_kind_reduces_to_ask() {
+        struct First;
+        #[async_trait]
+        impl PersonAsker for First {
+            async fn ask(&self, _: &str, choices: &[String]) -> Result<String, String> {
+                Ok(choices.first().cloned().unwrap_or_default())
+            }
+        }
+        let ask = |kind| crate::wire::PersonAskParams { question: "q".into(), choices: Vec::new(), kind: Some(kind) };
+        let many = crate::wire::AskKind::Choose { choices: vec!["a".into(), "b".into()], many: true };
+        assert_eq!(block(First.ask_kind(&ask(many))).unwrap(), r#"["a"]"#);
+        assert_eq!(block(First.ask_kind(&ask(crate::wire::AskKind::Confirm { detail: None }))).unwrap(), "yes");
+        assert!(block(First.ask_kind(&ask(crate::wire::AskKind::Form { fields: Vec::new() }))).is_err());
     }
 
     struct Once;

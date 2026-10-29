@@ -13,12 +13,13 @@
  * so the screen is tested without a terminal as well as through one.
  */
 
-import { DETACHED_TURN, choosingLine, type PromptView, type SurfaceStore, type SurfaceView, type TurnView } from "@orrery/client";
+import { DETACHED_TURN, choosingLine, type Notice, type PromptView, type SurfaceStore, type SurfaceView, type TurnView } from "@orrery/client";
 import {
   type Item,
   type Line,
   boxed,
   el,
+  fit,
   flow,
   from,
   pad,
@@ -34,6 +35,8 @@ import {
 import type { AgentState, ConsentAnswerKind, Surface, SurfaceKind, UiDoc } from "@orrery/protocol";
 
 import { parseLine } from "./composer.js";
+import { extStatusRow } from "./theme.js";
+import { withSegments } from "./segments.js";
 import { PIXEL, PREVIEW, type ThemeKind, themeNamed } from "./paint.js";
 
 type Node = UiDoc["nodes"][string];
@@ -52,6 +55,20 @@ export type Out =
 /** What stops a task: the command a person would type, `/tasks stop <id>` (decision 0027). */
 export function stopTask(id: string): Out {
   return { t: "command", name: "tasks", args: `stop ${id}` };
+}
+
+/** How long a notice stays, on this client's clock (decision 0083 §2: expiry is the client's). */
+export const NOTICE_MS = 8000;
+
+/** Reserved for the host (decision 0083 §4): never a bound key. */
+const RESERVED = new Set(["esc", "ctrl+c", "ctrl+d", "enter", "tab"]);
+
+/** Whether `k` is the bound key `spec`. shortcut: only `ctrl+<char>` is matched (the Key has no alt or F-keys); add them when the Key does. */
+export function keyMatches(spec: string, k: Key): boolean {
+  const s = spec.toLowerCase().replace(/\s+/g, "");
+  if (RESERVED.has(s)) return false;
+  const m = /^ctrl\+(.)$/.exec(s);
+  return m !== null && k.ctrl === true && k.code === "char" && (k.ch ?? "").toLowerCase() === m[1];
 }
 
 /** A key, as the screen reads it. */
@@ -224,6 +241,10 @@ export class Screen {
   /** Where this client moved a node's cursor, by node id. */
   nodeCursor = new Map<string, string>();
   toasts: [string, string, number][] = [];
+  /** When each host notice was first drawn, on this client's clock. */
+  private noticeSeen = new Map<string, number>();
+  /** The choices ticked on a `many` question (decision 0083 §1). */
+  private picked = new Set<string>();
   /** When each consent prompt first showed, on the client's clock: its countdown runs from here. */
   private raised = new Map<string, number>();
   private lapsedSeen = new Set<string>();
@@ -795,6 +816,7 @@ export class Screen {
     if (this.asked === id) return;
     this.asked = id;
     this.jump = "";
+    this.picked.clear();
     let at = 0;
     if (a && a[1].kind.t === "question") {
       const k = a[1].kind;
@@ -848,6 +870,14 @@ export class Screen {
     if (answered) return answered;
     const chose = this.nodeKey(k);
     if (chose) return chose;
+    // A key an extension bound runs its command (decision 0083 §4).
+    const bound = this.store.keys().find((b) => keyMatches(b.key, k));
+    if (bound) return [{ t: "command", name: bound.command }];
+    // Esc on an empty, idle prompt dismisses the newest notice.
+    if (k.code === "esc" && !this.busy() && this.text === "") {
+      const n = this.visibleNotices()[0];
+      if (n) return [{ t: "ui", node: "notices", action: "dismiss", value: n.id }];
+    }
     // Tab completes the command being typed, to the first that fits.
     if (k.code === "tab") {
       if (this.text.startsWith("/") && !/\s/.test(this.text)) {
@@ -1329,6 +1359,15 @@ export class Screen {
     if (s.kind.t === "question" && (s.kind.choices ?? []).length > 0) {
       const choices = s.kind.choices ?? [];
       const multi = s.kind.multi;
+      // Space ticks a choice on a `many` question; Enter sends the ticked ones.
+      if (multi && k.code === "char" && k.ch === " " && !k.ctrl) {
+        const v = choices[this.askAt]?.value;
+        if (v !== undefined) {
+          if (this.picked.has(v)) this.picked.delete(v);
+          else this.picked.add(v);
+        }
+        return [];
+      }
       switch (k.code) {
         case "up":
           this.askAt = Math.max(this.askAt - 1, 0);
@@ -1339,7 +1378,9 @@ export class Screen {
         case "enter": {
           const c = choices[this.askAt];
           if (!c) return [];
-          return [{ t: "intent", surface: id, value: multi ? { choices: [c.value] } : { choice: c.value } }];
+          if (!multi) return [{ t: "intent", surface: id, value: { choice: c.value } }];
+          const ticked = choices.filter((x) => this.picked.has(x.value)).map((x) => x.value);
+          return [{ t: "intent", surface: id, value: { choices: ticked.length > 0 ? ticked : [c.value] } }];
         }
         case "char":
           if (k.ctrl || !k.ch) return null;
@@ -1353,6 +1394,12 @@ export class Screen {
         default:
           return null;
       }
+    }
+    // A multiline `text` ask (decision 0083 §1): like the composer, Enter
+    // sends and Shift+Enter (or Alt+Enter) adds a line.
+    if (s.kind.t === "question" && this.multiline() && k.code === "enter" && k.shift) {
+      this.text += "\n";
+      return [];
     }
     if (s.kind.t === "question" && plainEnter) {
       const text = this.text.trim();
@@ -1621,7 +1668,7 @@ export class Screen {
         return rows;
       }
       case "turn": {
-        const turn = this.store.state().turns[thing.at]!;
+        const turn = withSegments(this.store.state().turns[thing.at]!, this.store);
         const open = this.openThoughts.has(turn.id);
         const selected = this.selectedTurn === thing.at;
         const key = `${turn.id}|${cw}|${open}|${selected}|${m}`;
@@ -1710,9 +1757,15 @@ export class Screen {
       const dv: el.chrome.DockView = { title, step, state: "asking", prompt: "", items: [], selected: 0, busy: null, note: null, error: null, summary: null, form: null };
       const k: SurfaceKind | undefined = asked?.kind;
       if (k?.t === "question") {
-        if (untitled) dv.title = k.prompt;
+        // A confirm's detail rides on the prompt's second line (decision 0083 §1).
+        const nl = k.prompt.indexOf("\n");
+        if (untitled && nl >= 0) {
+          dv.title = k.prompt.slice(0, nl);
+          dv.prompt = k.prompt.slice(nl + 1);
+        } else if (untitled) dv.title = k.prompt;
         else dv.prompt = k.prompt;
-        dv.items = (k.choices ?? []).map((c) => ({ label: c.label, detail: k.default === c.value ? "default" : "" }));
+        const tick = (v: string) => (k.multi ? (this.picked.has(v) ? (m ? "[x] " : "◉ ") : m ? "[ ] " : "○ ") : "");
+        dv.items = (k.choices ?? []).map((c) => ({ label: `${tick(c.value)}${c.label}`, detail: k.default === c.value ? "default" : "" }));
         dv.selected = this.askAt;
       } else if (k?.t === "form" && (k.fields ?? []).length > 1) {
         const fields = k.fields ?? [];
@@ -1889,12 +1942,21 @@ export class Screen {
     if (docked) {
       const a = this.asking();
       const k = a?.[1].kind;
-      if (k?.t === "question" && (k.choices ?? []).length === 0) return "enter answer|esc cancel";
+      if (k?.t === "question" && (k.choices ?? []).length === 0) {
+        return this.multiline() ? "enter send|shift+enter new line|esc cancel" : "enter answer|esc cancel";
+      }
+      if (k?.t === "question" && k.multi) return "↑↓ move|space tick|enter send|esc cancel";
       if (k?.t === "form" && (k.fields ?? []).length > 1) return "enter next|esc cancel";
       if (k?.t === "form") return "enter save|esc cancel";
       return "↑↓ move|enter choose|esc cancel";
     }
     if (this.busy()) return `esc stop|ctrl+c interrupt${this.hasThought() ? "|ctrl+o thinking" : ""}`;
+    // A bound key (decision 0083 §4) follows the host's hint as `<key> <ext>: <rest>`, last so it drops first.
+    const bound = this.store
+      .keys()
+      .filter((b) => !RESERVED.has(b.key.toLowerCase().replace(/\s+/g, "")))
+      .map((b) => `${b.key} ${b.command.replace(".", ": ")}`);
+    if (bound.length > 0) return ["? keys", ...bound].join("|");
     return "? keys|/ commands|shift+tab mode";
   }
 
@@ -2054,6 +2116,7 @@ export class Screen {
     for (const [text, kind] of this.toasts.filter(([, , at]) => now - at < 3000).slice(-2)) {
       consentRows.push(el.feedback.toastLine({ kind, text }, w, m));
     }
+    consentRows.push(...this.noticeRows(w, m));
     const sv = this.slashView();
     let inputRows: Line[];
     if (this.overlay?.t === "history") {
@@ -2063,6 +2126,10 @@ export class Screen {
     } else if (sv) inputRows = linesOf(soft(() => el.chrome.slash(sv, w, m)));
     else inputRows = el.chrome.inputLines(this.inputView(consent), w, m);
     const footer = el.chrome.footerLines(this.footerView(doc, consent, docked), w, m);
+    // Extensions' status segments (decision 0083 §3): dim, labelled, after the
+    // host's own row, dropped from the right so the host's mode and model stay.
+    const ext = extStatusRow(this.store.extStatus(), w);
+    if (ext !== "") footer.push([t(ext, "d")]);
     const overlay = this.overlayRows(doc, w);
     const own = this.sessionRows(w, h);
 
@@ -2187,11 +2254,35 @@ export class Screen {
     return out.slice(0, Math.max(h, 1));
   }
 
+  /** Whether the input takes several lines (a multiline `text` ask). */
+  private multiline(): boolean {
+    return (this.inputNode() as { multiline?: boolean } | null)?.multiline === true;
+  }
+
+  /** The host's notices this client has not let expire, newest first. */
+  visibleNotices(): Notice[] {
+    const now = this.now;
+    const all = this.store.notices();
+    for (const id of [...this.noticeSeen.keys()]) if (!all.some((n) => n.id === id)) this.noticeSeen.delete(id);
+    return all.filter((n) => {
+      if (!this.noticeSeen.has(n.id)) this.noticeSeen.set(n.id, now);
+      return now - this.noticeSeen.get(n.id)! < NOTICE_MS;
+    });
+  }
+
+  /** One row per notice, `<source> · <text>`, by level (decision 0083 §2). */
+  private noticeRows(w: number, m: boolean): Line[] {
+    return this.visibleNotices().map((n) => {
+      const [glyph, cls] = n.level === "error" ? ["✗ ", "er"] : n.level === "warn" ? ["! ", "at"] : ["", ""];
+      return fit([t(`${m ? glyph : ""}${n.source} · ${n.text}`, cls)], w);
+    });
+  }
+
   /** Whether anything on screen moves by itself: a spinner, a clock, a toast, an armed ctrl+c. */
   moving(): boolean {
     const s = this.doc() ? nodeOf(this.doc()!, "status") : null;
     const running = s?.state === "loading" || s?.state === "thinking" || s?.state === "executing" || s?.state === "waiting";
-    return running || this.busy() || this.toasts.length > 0 || this.armedAt !== null;
+    return running || this.busy() || this.toasts.length > 0 || this.armedAt !== null || this.visibleNotices().length > 0;
   }
 
   /** The rows as plain text: for tests and logs. */

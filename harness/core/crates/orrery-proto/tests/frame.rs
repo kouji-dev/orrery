@@ -221,6 +221,36 @@ mod frame {
                 },
                 "task.changed",
             ),
+            (
+                Event::ExtSegmentStarted {
+                    seq: Seq(9),
+                    id: "seg-1".into(),
+                    ext: orrery_proto::ExtId::new("git").unwrap(),
+                    via: orrery_proto::Via::Model,
+                    parent_call: Some(CallId::new()),
+                    parent_turn: None,
+                    prompt: "summarise the diff".into(),
+                },
+                "ext.segment.started",
+            ),
+            (
+                Event::ExtSegmentSettled {
+                    seq: Seq(10),
+                    id: "seg-1".into(),
+                    outcome: Outcome::ok(),
+                    usage: Usage::default(),
+                },
+                "ext.segment.settled",
+            ),
+            (
+                Event::Notice {
+                    seq: Seq(11),
+                    ext: "git".into(),
+                    level: orrery_proto::ui::NoticeLevel::Warn,
+                    text: "3 commits behind".into(),
+                },
+                "notice",
+            ),
         ];
         for (event, wire) in &events {
             let json = serde_json::to_value(event).unwrap();

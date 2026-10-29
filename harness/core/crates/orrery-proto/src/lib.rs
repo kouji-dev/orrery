@@ -61,7 +61,8 @@ pub use load::{Contribution, ContributionKind, LoadOutcome, LoadStage, SkipReaso
 pub use message::{ContentBlock, ContentPart, Message, MessageRole, PartSource};
 pub use roles::{RoleAgentDef, bind_scope, covers};
 pub use run::{
-    AgentInfo, AgentStatus, Availability, InputSource, MessageMode, RunStop, SendResult, SendTarget,
+    AgentInfo, AgentStatus, Availability, InputSource, MessageMode, Origin, RunStop, SendResult,
+    SendTarget, Via,
 };
 pub use scope::{AgentScope, Layer, Role, Subject, SubjectError};
 pub use sender::{ConnId, Requester, Sender};

@@ -26,23 +26,45 @@
 //! either admits the new tool **and records it** or refuses it. It is never
 //! silently available.
 //!
+//! # The connector is a part (decision 0084)
+//!
+//! How a server is reached — stdio, streamable HTTP, SSE, OAuth — is
+//! [`McpConnector`]; [`Servers`] is the in-process default and `[mcp]
+//! connector` names a replacement. Prompts become commands
+//! ([`prompt_commands`]), resources can be read ([`readables`]), a
+//! [`ToolCache`] lists a lazy server's tools without a handshake, and a
+//! `deferred` server's tools are searchable rather than declared.
+//!
 //! Implementation plan: `harness/docs/plans/13-skills-mcp.md`
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+pub mod cache;
 pub mod client;
+pub mod config;
+pub mod connector;
 pub mod error;
 pub mod expose;
 pub mod health;
+pub mod http;
+pub mod oauth;
 pub mod register;
 pub mod transport;
 
-pub use client::{InitializeResult, McpClient, McpTool, PROTOCOL_VERSION, SUPPORTED, ToolResult};
+pub use cache::ToolCache;
+pub use client::{
+    InitializeResult, McpClient, McpPrompt, McpResource, McpTool, PROTOCOL_VERSION, PromptArgument,
+    SUPPORTED, ToolResult,
+};
+pub use connector::McpConnector;
 pub use error::McpError;
 pub use expose::{McpServerHandle, serve};
 pub use health::{Health, McpHost, ServerSpec, Servers};
+pub use http::{HttpSession, NetAccess, NetGrant};
+pub use oauth::McpAuth;
 pub use register::{
-    Admission, ListChangedWatch, Reconciliation, ext_id, reconcile, register, tool_ref,
+    Admission, ListChangedWatch, PromptCommand, Readable, Reconciliation, ext_id, prompt_commands,
+    readables, reconcile, register, register_server, tool_ref,
 };
 pub use transport::{HttpSpec, HttpTransport, StdioSpec, TransportSpec};

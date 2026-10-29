@@ -42,10 +42,26 @@
 // Its configuration (`[extensions.<id>]`) is `ctx.config`, its data folder is
 // `ctx.dataDir`, and `onConfigChanged(config)` runs when the config changes.
 //
+// It may also answer the host's hooks (decisions 0078–0084) — `interceptors`,
+// `driver`, `contextBuilder`, `contextSections`, `memory`, `compactor`,
+// `toolSelector`, `mcpConnector` — and `onTimer(tag)` for its timers.
+//
 // **Read `README.md` before trusting the loader hook.** Stripping `fs` and
 // `child_process` is an SDK convenience, not a boundary the host enforces.
 
-import { METHOD, callOutbox, eventsOver, makeCtx, netNotification, outcome, watchOver } from "./ctx.mjs";
+import {
+  METHOD,
+  agentsOver,
+  callOutbox,
+  eventsOver,
+  hostOver,
+  makeCtx,
+  modelNotification,
+  netNotification,
+  outcome,
+  watchOver,
+} from "./ctx.mjs";
+import { answerHook, checkHooks, hookOffers } from "./hooks.mjs";
 import { dial, pipePath } from "./pipe.mjs";
 import {
   ExtCallError,
@@ -128,6 +144,17 @@ export async function serve(
   const live = liveOf(definition);
   let register;
   let call;
+  // What a hook, `onTimer`, `onEvent` and `onLoad` are handed: the host services, at `at`.
+  const hostAt = (at) => ({
+    ...hostOver(peer, { at }),
+    at,
+    agents: agentsOver(peer),
+    events,
+    watch,
+    get config() {
+      return settings.config;
+    },
+  });
 
   const peer = new Peer(input, output, {
     async request(method, params) {
@@ -137,19 +164,29 @@ export async function serve(
           settings.dataDir = params?.data_dir ?? null;
           // Undeclared (decision 0010): it offers nothing, as guest.rs's undeclared ctx does.
           const declared = params?.declared !== false;
-          if (definition.onLoad) {
+          if (definition.onLoad || definition.onEvent) {
             // After the load answer is on the wire, so what it registers is not sent twice.
-            setImmediate(() =>
-              Promise.resolve(definition.onLoad({ register, call })).catch((e) =>
+            setImmediate(() => {
+              const host = hostAt(null);
+              const subscribed = definition.onEvent
+                ? events.subscribe(definition.subscribes, (received) => definition.onEvent(received, host))
+                : null;
+              Promise.all([subscribed, definition.onLoad?.({ register, call, ...host })]).catch((e) =>
                 process.stderr.write(`${e?.stack ?? e}
 `),
-              ),
-            );
+              );
+            });
+          }
+          let offers = { state: [], agents: [] };
+          if (declared) {
+            const base = offersWire(definition);
+            const { hooks, ...more } = hookOffers(definition);
+            offers = { ...base, ...more, hooks: [...base.hooks, ...hooks] };
           }
           return {
             tools: Object.entries(definition.tools).map(([name, tool]) => toolWire(name, tool)),
             problems: definition.problems ?? [],
-            offers: declared ? offersWire(definition) : { state: [], agents: [] },
+            offers,
           };
         }
 
@@ -190,13 +227,25 @@ export async function serve(
           queueMicrotask(() => process.exit(0));
           return null;
 
-        default:
-          throw new Error(`no such method: ${method}`);
+        default: {
+          // Decisions 0078–0084: interceptors, driver, context, memory, compactor, selector, MCP.
+          const answered = answerHook(definition, method, params, hostAt);
+          if (answered === undefined) throw new Error(`no such method: ${method}`);
+          return answered;
+        }
       }
     },
 
     notify(method, params) {
-      if (netNotification(method, params)) return;
+      if (netNotification(method, params) || modelNotification(method, params)) return;
+      if (method === METHOD.timerFired) {
+        // Decision 0078: a timer it set fired; this may be what started the process.
+        Promise.resolve(definition.onTimer?.(params?.tag, { ...hostAt(null), timer: params?.timer })).catch((e) =>
+          process.stderr.write(`${e?.stack ?? e}
+`),
+        );
+        return;
+      }
       if (method === METHOD.configChanged) {
         settings.config = params?.config ?? {};
         // A rejection is the extension's to handle; it must not kill the guest.
@@ -239,6 +288,7 @@ async function run(peer, tool, params, signal, { watch, events, settings, regist
     tool: params.tool,
     budget: params.budget,
     caller: params.caller ?? null,
+    at: params.at ?? null,
     signal,
     watch,
     events,
@@ -308,7 +358,11 @@ function validate(definition) {
       }
     }
   }
-  const offers = ["state", "agents", "promptSections", "views", "policies", "routers", "onLoad"].some((k) => definition[k]);
+  const offers = [
+    "state", "agents", "promptSections", "views", "policies", "routers", "onLoad",
+    "interceptors", "rules", "driver", "contextBuilder", "contextSections", "memory",
+    "compactor", "toolSelector", "mcpConnector", "subscribes", "onTimer", "onEvent",
+  ].some((k) => definition[k]);
   if (!offers && (!definition.tools || typeof definition.tools !== "object")) {
     throw new TypeError("an extension declares `tools`, `state`, `agents` or a hook");
   }
@@ -319,5 +373,6 @@ function validate(definition) {
   }
   definition.tools ??= {};
   checkTools(definition.tools);
+  checkHooks(definition);
   return definition;
 }

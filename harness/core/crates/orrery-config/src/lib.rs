@@ -31,6 +31,7 @@ pub mod explain;
 pub mod import;
 pub mod journal;
 pub mod layer;
+pub mod limits;
 pub mod merge;
 pub mod node;
 pub mod profile;
@@ -54,6 +55,7 @@ pub use error::ConfigError;
 pub use explain::Explanation;
 pub use import::{ImportFn, Imported, ImporterDef, Importers};
 pub use layer::{CONFIG_DIR, CONFIG_FILE, ConfigPaths, LayerFile};
+pub use limits::Limits;
 pub use merge::{
     DEFAULT_PERMISSIONS, DEFAULT_PERMISSIONS_SOURCE, IgnoredClaim, MergeReport, Relaxation,
 };
@@ -177,6 +179,8 @@ pub struct ResolvedConfig {
     pub rules: ResolvedRules,
     /// What validation had to say.
     pub validation: Validation,
+    /// The `[limits]` in force (decision 0077).
+    pub limits: Limits,
     /// The workspace root everything resolved against.
     pub root: PathBuf,
     steps: Vec<Step>,
@@ -233,6 +237,49 @@ impl ResolvedConfig {
     #[must_use]
     pub fn explain_raw(&self, key: &str) -> Explanation {
         explain::explain(&self.values, key)
+    }
+
+    /// `extensions.<id>.maxUsd` in micro-USD, `None` when no limit is set.
+    ///
+    /// # Errors
+    ///
+    /// When the value is not a finite, non-negative number of dollars.
+    pub fn extension_max_micro_usd(&self, id: &str) -> Result<Option<u64>, ConfigError> {
+        limits::extension_max_micro_usd(&self.values, id)
+    }
+
+    /// `[keys]`: each key, as written, bound to the command it runs
+    /// (decision 0083 §4) — `"ctrl+g" = "git.status"`. It overrides what an
+    /// extension's manifest binds; `""` unbinds the key.
+    ///
+    /// # Errors
+    ///
+    /// A value that is not a string, or one of the host's reserved keys
+    /// (Esc, ^C, ^D, Enter, Tab), naming the file and line.
+    pub fn keys(&self) -> Result<std::collections::BTreeMap<String, String>, ConfigError> {
+        let mut out = std::collections::BTreeMap::new();
+        for key in self.values.keys_under("keys") {
+            let Some(slot) = self.values.winner(key) else {
+                continue;
+            };
+            let name = key["keys.".len()..].trim_matches('"').to_owned();
+            if let Some(reserved) = orrery_proto::ui::reserved_key(&name) {
+                return Err(ConfigError::invalid(
+                    &slot.origin.file,
+                    slot.origin.line,
+                    format!("`[keys] \"{name}\"` binds {reserved}, which is the host's; pick another key"),
+                ));
+            }
+            let Some(command) = slot.value.as_str() else {
+                return Err(ConfigError::invalid(
+                    &slot.origin.file,
+                    slot.origin.line,
+                    format!("`[keys] \"{name}\"` must be a command name, got {}", slot.value),
+                ));
+            };
+            out.insert(name, command.trim_start_matches('/').to_owned());
+        }
+        Ok(out)
     }
 
     /// The startup steps, in the order they ran.
@@ -320,6 +367,7 @@ pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError> {
     // 4 · load and validate.
     steps.push(Step::Validate);
     let validation = validate::validate(&merged.values, &manifest)?;
+    let limits = limits::read(&merged.values)?;
 
     // 5 · session.start. The frame itself is the kernel's to send; what is
     // fixed here is that nothing above may run after this point.
@@ -338,6 +386,7 @@ pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError> {
         relaxations: merged.relaxations,
         rules,
         validation,
+        limits,
         root: ctx.paths.workspace_root.clone(),
         steps,
     })

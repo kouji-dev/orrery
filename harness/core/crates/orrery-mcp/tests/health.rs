@@ -74,8 +74,8 @@ async fn discovered_but_not_connected() {
         .await
         .unwrap();
     assert!(outcome.is_ok(), "{outcome:?}");
-    assert_eq!(host.servers().started(), 1);
-    assert_eq!(host.servers().health("notes"), Some(Health::Connected));
+    assert_eq!(host.servers().unwrap().started(), 1);
+    assert_eq!(host.servers().unwrap().health("notes"), Some(Health::Connected));
 }
 
 #[tokio::test]
@@ -138,7 +138,7 @@ async fn a_server_that_will_not_start_is_unloaded_not_an_error() {
         .expect("a missing server is a degraded tool, not a failed dispatch");
     assert!(matches!(outcome, Outcome::Unloaded { .. }), "{outcome:?}");
     assert!(matches!(
-        host.servers().health("notes"),
+        host.servers().unwrap().health("notes"),
         Some(Health::Failed { .. })
     ));
 }

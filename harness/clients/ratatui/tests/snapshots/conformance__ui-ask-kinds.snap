@@ -1,0 +1,20 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+assertion_line: 47
+expression: screen
+---
+── live ──
+✓ Force-push fix/retry? No
+
+✓ Commit message? fix: retry webhooks
+
+✓ Title: Retry webhooks · Draft: true · Base: main
+
+⠶⡷ Ready · just now
+   type a prompt · / commands
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

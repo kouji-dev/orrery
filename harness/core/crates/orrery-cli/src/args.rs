@@ -865,6 +865,14 @@ pub enum McpCommand {
         #[arg(value_name = "SERVER")]
         server: String,
     },
+    /// Sign in to a server declared with `oauth = true`: opens the
+    /// authorization page, catches the answer on a local port, and keeps
+    /// the token as runtime state (never in config).
+    Login {
+        /// The server name, without the `mcp.` prefix.
+        #[arg(value_name = "SERVER")]
+        server: String,
+    },
 }
 
 /// `orrery skills ...`

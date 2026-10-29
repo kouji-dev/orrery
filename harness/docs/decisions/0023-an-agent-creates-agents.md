@@ -4,6 +4,8 @@
 **Date.** 2026-09-27
 **Amends.** decision [0021](0021-the-agents-extension.md) §3 (`/agents create` is a guided flow); `plans/31-the-agents-extension.md` step 6
 
+> **Amended by decision [0083](0083-asking-and-telling-the-person.md):** `person.ask` takes kinds — choose, confirm, text, form.
+
 ## Context
 
 Plan 31 built `/agents create` as a form in the dock: name, description,

@@ -22,17 +22,23 @@
 #![forbid(unsafe_code)]
 
 pub mod budget;
+pub mod core_tools;
 pub mod dispatch;
 pub mod error;
+pub mod hides;
+pub mod offer;
 pub mod registry;
 pub mod resolve;
 pub mod visible;
 
 pub use budget::ToolBudget;
+pub use core_tools::{CompactRequest, CompactTool, CoreTools, MemoryHit, MemoryTools};
 pub use dispatch::{
     AllowAll, CallCtx, PolicyCheck, PolicyDecision, ToolHost, ToolInterceptor, UnavailableHost,
 };
 pub use error::ToolError;
+pub use hides::Hides;
+pub use offer::{DeclareAll, Offer, Offered, Selection, ToolSelector};
 pub use orrery_proto::ToolDescriptor;
 pub use registry::{Entry, ExtState, LedgerEntry, OfferFilter, Registry, ToolSpec};
 pub use resolve::Resolution;

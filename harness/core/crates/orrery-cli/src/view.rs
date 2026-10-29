@@ -97,7 +97,12 @@ pub struct FooterFacts {
     pub view: Option<String>,
     /// How each view but main's is doing (decision 0033 §2).
     pub view_states: std::collections::BTreeMap<String, orrery_proto::ViewState>,
+    /// Extensions' status segments (decision 0083 §3).
+    pub ext_status: Vec<orrery_proto::ui::ExtStatus>,
 }
+
+/// How many notices the host keeps on screen at once.
+const MAX_NOTICES: usize = 5;
 
 /// What the empty input box says when a message can be typed.
 pub const PROMPT_PLACEHOLDER: &str = "Type a message, or / for commands";
@@ -217,6 +222,8 @@ impl View {
                 commands,
                 label: None,
                 hint: None,
+                multiline: false,
+                keys: Vec::new(),
             }),
         );
         nodes.insert(
@@ -237,6 +244,7 @@ impl View {
                 views: Vec::new(),
                 view: None,
                 view_states: std::collections::BTreeMap::new(),
+                ext_status: Vec::new(),
             })
             .with_children([id(STATUS)]),
         );
@@ -414,6 +422,7 @@ impl View {
             views,
             view,
             view_states,
+            ext_status,
         }) = self.kind(FOOTER)
         else {
             return Vec::new();
@@ -431,6 +440,7 @@ impl View {
             views,
             view,
             view_states,
+            ext_status,
         };
         edit(&mut f);
         self.set(
@@ -448,8 +458,124 @@ impl View {
                 views: f.views,
                 view: f.view,
                 view_states: f.view_states,
+                ext_status: f.ext_status,
             },
         )
+    }
+
+    /// Set (`Some`) or clear one extension's status segment (decision 0083
+    /// §3): latest text only, in the order segments were first set.
+    pub fn ext_status(&mut self, ext: &str, key: &str, text: Option<&str>) -> Vec<UiOp> {
+        self.footer_with(|f| {
+            let at = f.ext_status.iter().position(|s| s.ext == ext && s.key == key);
+            match (at, text) {
+                (Some(at), Some(text)) => text.clone_into(&mut f.ext_status[at].text),
+                (None, Some(text)) => f.ext_status.push(orrery_proto::ui::ExtStatus {
+                    ext: ext.to_owned(),
+                    key: key.to_owned(),
+                    text: text.to_owned(),
+                }),
+                (Some(at), None) => {
+                    f.ext_status.remove(at);
+                }
+                (None, None) => {}
+            }
+        })
+    }
+
+    /// The host's notice an extension asked for (decision 0083 §2): newest
+    /// first in the `toast` element under [`orrery_proto::ui::NOTICES`], a
+    /// child of the root while any is left.
+    pub fn notify(&mut self, notice: orrery_proto::ui::Notice) -> Vec<UiOp> {
+        let mut notices = self.notices();
+        notices.toasts.insert(0, notice);
+        // shortcut: the newest few are kept, older ones dropped unseen; expiry is the client's.
+        notices.toasts.truncate(MAX_NOTICES);
+        self.put_notices(notices)
+    }
+
+    /// A person dismissed a notice: `false` when there was none by that id.
+    pub fn dismiss(&mut self, notice: &str) -> (bool, Vec<UiOp>) {
+        let mut notices = self.notices();
+        let before = notices.toasts.len();
+        notices.toasts.retain(|n| n.id != notice);
+        if notices.toasts.len() == before {
+            return (false, Vec::new());
+        }
+        (true, self.put_notices(notices))
+    }
+
+    fn notices(&self) -> orrery_proto::ui::Notices {
+        match self.kind(orrery_proto::ui::NOTICES) {
+            Some(NodeKind::Element { props, .. }) => serde_json::from_value(props).unwrap_or_default(),
+            _ => orrery_proto::ui::Notices::default(),
+        }
+    }
+
+    fn put_notices(&mut self, notices: orrery_proto::ui::Notices) -> Vec<UiOp> {
+        if notices.toasts.is_empty() {
+            return self.take(ROOT, orrery_proto::ui::NOTICES);
+        }
+        let node = Node::new(NodeKind::Element {
+            el: "toast".to_owned(),
+            props: serde_json::to_value(&notices).unwrap_or_default(),
+        });
+        self.put(ROOT, orrery_proto::ui::NOTICES, node)
+    }
+
+    /// The keys bound to commands (decision 0083 §4), on the input.
+    pub fn keys(&mut self, keys: Vec<orrery_proto::ui::KeyBinding>) -> Vec<UiOp> {
+        match self.kind(INPUT) {
+            Some(NodeKind::Input {
+                placeholder,
+                mode,
+                commands,
+                label,
+                hint,
+                multiline,
+                ..
+            }) => self.set(
+                INPUT,
+                NodeKind::Input {
+                    placeholder,
+                    mode,
+                    commands,
+                    label,
+                    hint,
+                    multiline,
+                    keys,
+                },
+            ),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the answer being typed may span lines (an extension's
+    /// multiline `text` ask); back to one line with the next prompt.
+    pub fn multiline(&mut self, on: bool) -> Vec<UiOp> {
+        match self.kind(INPUT) {
+            Some(NodeKind::Input {
+                placeholder,
+                mode,
+                commands,
+                label,
+                hint,
+                keys,
+                ..
+            }) => self.set(
+                INPUT,
+                NodeKind::Input {
+                    placeholder,
+                    mode,
+                    commands,
+                    label,
+                    hint,
+                    multiline: on,
+                    keys,
+                },
+            ),
+            _ => Vec::new(),
+        }
     }
 
     /// How full the context is, in the footer. `used` is the newest prompt's
@@ -559,7 +685,7 @@ impl View {
         hint: Option<&str>,
     ) -> Vec<UiOp> {
         match self.kind(INPUT) {
-            Some(NodeKind::Input { commands, .. }) => self.set(
+            Some(NodeKind::Input { commands, keys, .. }) => self.set(
                 INPUT,
                 NodeKind::Input {
                     placeholder: placeholder.to_owned(),
@@ -567,6 +693,8 @@ impl View {
                     commands,
                     label: label.map(str::to_owned),
                     hint: hint.map(str::to_owned),
+                    multiline: false,
+                    keys,
                 },
             ),
             _ => Vec::new(),
@@ -581,6 +709,8 @@ impl View {
                 mode,
                 label,
                 hint,
+                multiline,
+                keys,
                 ..
             }) => self.set(
                 INPUT,
@@ -590,6 +720,8 @@ impl View {
                     commands,
                     label,
                     hint,
+                    multiline,
+                    keys,
                 },
             ),
             _ => Vec::new(),
@@ -913,5 +1045,43 @@ mod tests {
             panic!("a status");
         };
         assert_eq!(since_ms, 1000);
+    }
+
+    /// Decision 0083 §2–4: notices, status segments and keys travel as ops
+    /// a client applies to the same document.
+    #[test]
+    fn notices_status_and_keys_are_ops_a_client_applies() {
+        let mut v = view();
+        let base = serde_json::to_value(v.doc()).unwrap();
+        let notice = |id: &str| orrery_proto::ui::Notice {
+            id: id.into(),
+            level: orrery_proto::ui::NoticeLevel::Info,
+            text: "hi".into(),
+            source: "git".into(),
+        };
+        let ops = v.notify(notice("n-1"));
+        let base = client_copy(&v, &ops, base);
+        let ops = v.notify(notice("n-2"));
+        let base = client_copy(&v, &ops, base);
+        let ops = v.ext_status("git", "branch", Some("main"));
+        let base = client_copy(&v, &ops, base);
+        let ops = v.keys(vec![orrery_proto::ui::KeyBinding {
+            key: "ctrl+g".into(),
+            command: "git.status".into(),
+        }]);
+        let base = client_copy(&v, &ops, base);
+        let ops = v.multiline(true);
+        let base = client_copy(&v, &ops, base);
+        let ops = v.input_prompt();
+        let base = client_copy(&v, &ops, base);
+        assert!(
+            matches!(&v.doc().nodes[&id(INPUT)].kind, NodeKind::Input { multiline: false, keys, .. } if keys.len() == 1),
+            "the next prompt is one line again, and keeps its keys"
+        );
+        let (_, ops) = v.dismiss("n-1");
+        let base = client_copy(&v, &ops, base);
+        let (_, ops) = v.dismiss("n-2");
+        client_copy(&v, &ops, base);
+        assert!(!v.doc().nodes.contains_key(&id(orrery_proto::ui::NOTICES)));
     }
 }

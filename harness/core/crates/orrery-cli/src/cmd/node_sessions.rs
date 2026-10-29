@@ -4708,6 +4708,7 @@ mod gap_tests {
                     tool_call_id: id.into(),
                     tool_call_name: name.into(),
                     parent_message_id: None,
+                    subagent_run_id: None,
                 },
                 orrery_agui::AguiEvent::ToolCallResult {
                     message_id: format!("m-{id}"),

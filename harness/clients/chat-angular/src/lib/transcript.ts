@@ -67,7 +67,49 @@ export type TranscriptItem =
     }
   | { kind: "working"; key: string; text: string; state: string }
   | { kind: "surface"; key: string; turn: string; surface: SurfaceView }
+  | {
+      kind: "segment";
+      key: string;
+      /** `<ext> · model` (or `· agent`). */
+      label: string;
+      /** The prompt, shortened by the host. */
+      prompt: string;
+      /** What it answered so far. */
+      answer: string;
+      /** Its calls, drawn as surfaces under the answer. */
+      calls: SurfaceView[];
+      /** `220 in · 7 out`, once finished. */
+      usage: string;
+      state: "running" | "done" | "error";
+      error: string | null;
+      open: boolean;
+    }
   | { kind: "node"; key: string; id: string };
+
+/**
+ * An extension's model call or agent (decision 0076 §3, §5), folded by the
+ * chat from `SUBAGENT_*` frames: the store keeps only the segment's messages,
+ * and grouping them by `subagentRunId` is the drawing client's.
+ */
+export interface Segment {
+  id: string;
+  /** `<ext>.model` or `<ext>.agent`. */
+  name: string;
+  description: string;
+  /** The turn that was live when it started. */
+  turn: string | null;
+  /** The message and call ids its `*_START` frames carried. */
+  members: ReadonlySet<string>;
+  state: "running" | "done" | "error";
+  usage: { input_tokens?: number; output_tokens?: number } | null;
+  error: string | null;
+}
+
+/** `git.model` → `git · model`. */
+export function segmentLabel(name: string): string {
+  const at = name.lastIndexOf(".");
+  return at > 0 ? `${name.slice(0, at)} · ${name.slice(at + 1)}` : name;
+}
 
 /** What the chat knows that the store does not. */
 export interface TranscriptLocal {
@@ -81,6 +123,8 @@ export interface TranscriptLocal {
   answering: ReadonlySet<string>;
   /** The host's session clock now, for `thinking · 3s`. */
   nowMs?: number;
+  /** Extension segments, by `subagentRunId`. */
+  segments?: ReadonlyMap<string, Segment>;
 }
 
 const EMPTY_LOCAL: TranscriptLocal = { toggled: new Set(), echoes: new Map(), answering: new Set() };
@@ -211,8 +255,31 @@ function turnItems(tv: TurnView, meta: TurnMeta | undefined, state: StoreState, 
 
   let tools: { item: Extract<TranscriptItem, { kind: "tools" }> } | null = null;
   let edits: { item: Extract<TranscriptItem, { kind: "edits" }> } | null = null;
+  const segs = [...(local.segments?.values() ?? [])];
+  const segItems = new Map<string, Extract<TranscriptItem, { kind: "segment" }>>();
+  const segItem = (g: Segment) => {
+    let it = segItems.get(g.id);
+    if (!it) {
+      const key = `${tv.id}:seg:${g.id}`;
+      const usage = g.usage ? [g.usage.input_tokens != null ? `${g.usage.input_tokens} in` : null, g.usage.output_tokens != null ? `${g.usage.output_tokens} out` : null].filter(Boolean).join(" · ") : "";
+      it = { kind: "segment", key, label: segmentLabel(g.name), prompt: g.description, answer: "", calls: [], usage, state: g.state, error: g.error, open: isOpen(key, g.state === "running", local) };
+      segItems.set(g.id, it);
+      out.push(it);
+    }
+    return it;
+  };
   for (const s of tv.surfaces) {
     const k = s.kind;
+    // A segment's message or call: nested under its segment, never the turn's own answer.
+    const g = segs.find((x) => x.members.has(s.id));
+    if (g) {
+      tools = null;
+      edits = null;
+      const it = segItem(g);
+      if (k.t === "markdown" || (k.t === "text" && k.style == null)) it.answer += k.value;
+      else it.calls.push(s);
+      continue;
+    }
     if (k.t === "stack" && k.title != null && from.isToolCall(k.children)) {
       edits = null;
       const row = toolRow(s);
@@ -259,6 +326,8 @@ function turnItems(tv: TurnView, meta: TurnMeta | undefined, state: StoreState, 
     }
     out.push({ kind: "surface", key: `${tv.id}:${s.id}`, turn: tv.id, surface: s });
   }
+  // A segment that has said nothing yet still shows its header.
+  for (const g of segs) if (g.turn === tv.id) segItem(g);
   // Every tool card's title and fold, now that its rows are known.
   for (const it of out) {
     if (it.kind !== "tools" || !it.key.startsWith(`${tv.id}:`)) continue;

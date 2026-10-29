@@ -1,5 +1,7 @@
 # 04 · Tool registry — one namespace, one resolver, one dispatch path
 
+> **Amended by decision [0082](../decisions/0082-which-tools-the-model-is-offered.md):** per-session hides within the visible set, a selector, and core's `tools.search`.
+
 **Goal.** Every tool from every source — builtin, extension, MCP, skill — held under a namespaced id, resolved by a documented precedence, shown to the model as a deliberate subset, and dispatched through exactly one function that cannot skip the policy check. When this is done, two extensions claiming `search` coexist and the model sees a tool list that is a real subset rather than a promise in a prompt.
 
 **Covers.** §4.4 in full · the registration half of §4.11's MCP decision 1.

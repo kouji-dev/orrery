@@ -210,6 +210,15 @@ exports[`the conformance fixtures > ui-anim: the store agrees at every checkpoin
 "
 `;
 
+exports[`the conformance fixtures > ui-ask-kinds: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1
+✓ ✓ Which checks? lint, test
+✓ ✓ Force-push fix/retry? No
+✓ ✓ Commit message? fix: retry webhooks
+✓ ✓ Title: Retry webhooks · Draft: true · Base: main
+"
+`;
+
 exports[`the conformance fixtures > ui-changes: the store agrees at every checkpoint, then draws 1`] = `
 "── turn-1
 
@@ -238,6 +247,16 @@ exports[`the conformance fixtures > ui-dock: the store agrees at every checkpoin
 `;
 
 exports[`the conformance fixtures > ui-element: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-ext-segment: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1
+✓ Retry webhooks on 5xx.
+"
+`;
+
+exports[`the conformance fixtures > ui-ext-status: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-notify: the store agrees at every checkpoint, then draws 1`] = `""`;
 
 exports[`the conformance fixtures > ui-reattach: the store agrees at every checkpoint, then draws 1`] = `
 "── turn-1 …

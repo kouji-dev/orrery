@@ -417,6 +417,7 @@ provides! {
     declared {
         clients:  ClientDecl,
         elements: ElementDecl,
+        keys:     KeyDecl,
     }
 }
 
@@ -529,6 +530,19 @@ pub struct ElementDecl {
     pub fallback: String,
     /// The conformance fixture, relative to the extension's directory.
     pub fixture: String,
+}
+
+/// `[[provides.keys]]`: a key that runs a command (decision 0083 §4). The
+/// command is a tool's command (decision 0020), written without the slash.
+/// Esc, ^C, ^D, Enter and Tab are the host's: a manifest binding one is
+/// refused, naming the key. `[keys]` in config overrides it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyDecl {
+    /// The key as written: `ctrl+g`, `f5`, `alt+r`.
+    pub key: String,
+    /// The command it runs: `git.status`.
+    pub command: String,
 }
 
 /// What a client may be handed (decision 0037 §5).
@@ -1008,6 +1022,7 @@ impl RawManifest {
         }
 
         let grants = validate_clients(&file, &name, &self.provides, &self.grants)?;
+        validate_keys(&file, &self.provides.keys)?;
         validate_listing(&file, &self.listing)?;
 
         let mut requires = BTreeMap::new();
@@ -1098,6 +1113,27 @@ fn is_plain_id(id: &str) -> bool {
 ///
 /// Every message names the entry and what to write instead: a person fixing
 /// a manifest should not have to open the docs to learn the spelling.
+/// `[[provides.keys]]`: no reserved key, no empty command.
+fn validate_keys(file: &str, keys: &[KeyDecl]) -> Result<(), ManifestError> {
+    for k in keys {
+        let message = if let Some(reserved) = orrery_proto::ui::reserved_key(&k.key) {
+            format!(
+                "`[[provides.keys]]` binds `{}`, which is {reserved}: the host's own (Esc, ^C, ^D, Enter and Tab are reserved). Pick another key",
+                k.key
+            )
+        } else if k.key.trim().is_empty() || k.command.trim().is_empty() {
+            "`[[provides.keys]]` needs both `key` and `command`".to_owned()
+        } else {
+            continue;
+        };
+        return Err(ManifestError::Invalid {
+            file: file.to_owned(),
+            message,
+        });
+    }
+    Ok(())
+}
+
 fn validate_clients(
     file: &str,
     ext: &ExtId,

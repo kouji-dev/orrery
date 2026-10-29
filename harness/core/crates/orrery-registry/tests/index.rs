@@ -102,7 +102,8 @@ fn every_aspect_round_trips() {
     use orrery_registry::index::{aspect_from_str, aspect_str, parse_requirement};
     for name in [
         "tool", "mcp", "skill", "ext", "mode", "read", "write", "spawn", "net", "creds", "ui",
-        "render", "mem.read", "mem.write",
+        "render", "mem.read", "mem.write", "model", "run.send", "session.read", "session.write",
+        "intercept",
     ] {
         let aspect = aspect_from_str(name).unwrap_or_else(|| panic!("{name} is not an aspect"));
         assert_eq!(aspect_str(aspect), name);

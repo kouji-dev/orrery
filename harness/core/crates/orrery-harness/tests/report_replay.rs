@@ -275,7 +275,7 @@ fn session_01a0e778_one_spawn_a_budget_stop_and_main_gets_what_it_found() {
     // The report was handed over by the wait, not delivered again as a
     // queued task: no `[dir-finder-1 finished …]` input on main's thread.
     let requeued = rows.iter().any(|r| {
-        matches!(&r.kind, TurnKind::User { input } if input.text.contains("[dir-finder-1 finished"))
+        matches!(&r.kind, TurnKind::User { input, .. } if input.text.contains("[dir-finder-1 finished"))
     });
     assert!(!requeued, "delivered twice");
     let left: usize = entries

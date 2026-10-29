@@ -55,6 +55,8 @@ pub struct Encoder {
     open_reasoning: Option<String>,
     /// How many reasoning messages this encoder has opened: their ids.
     reasoning_count: u64,
+    /// Extension segments open now, innermost last (decision 0076).
+    segments: Vec<String>,
 }
 
 impl Encoder {
@@ -71,6 +73,7 @@ impl Encoder {
             cancelled: false,
             open_reasoning: None,
             reasoning_count: 0,
+            segments: Vec::new(),
         }
     }
 
@@ -138,6 +141,7 @@ impl Encoder {
                     tool_call_id: call.to_string(),
                     tool_call_name: r#ref.to_string(),
                     parent_message_id: None,
+                    subagent_run_id: self.segment(),
                 }]
             }
             Event::ToolSettled { call, outcome, .. } => {
@@ -253,10 +257,62 @@ impl Encoder {
                 name: map::STATE_CHANGED.to_owned(),
                 value: serde_json::json!({ "watch": watch, "ext": ext, "key": key, "value": value }),
             }],
+            Event::Notice {
+                ext, level, text, ..
+            } => vec![AguiEvent::Custom {
+                name: map::NOTICE.to_owned(),
+                value: serde_json::json!({ "ext": ext, "level": level, "text": text }),
+            }],
             Event::TaskChanged { task, .. } => vec![AguiEvent::Custom {
                 name: map::TASK.to_owned(),
                 value: serde_json::to_value(task).unwrap_or(serde_json::Value::Null),
             }],
+            Event::ExtSegmentStarted {
+                id,
+                ext,
+                via,
+                parent_call,
+                prompt,
+                ..
+            } => {
+                self.segments.push(id.clone());
+                let via = serde_json::to_value(via)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_default();
+                vec![AguiEvent::SubagentStarted {
+                    subagent_run_id: id.clone(),
+                    name: format!("{ext}.{via}"),
+                    description: (!prompt.is_empty()).then(|| prompt.clone()),
+                    parent_tool_call_id: parent_call.map(|c| c.to_string()),
+                    parent_message_id: None,
+                }]
+            }
+            Event::ExtSegmentSettled {
+                id, outcome, usage, ..
+            } => {
+                self.segments.retain(|s| s != id);
+                let result = serde_json::to_value(usage).ok();
+                vec![match outcome {
+                    o if o.is_ok() => AguiEvent::SubagentFinished {
+                        subagent_run_id: id.clone(),
+                        result,
+                        outcome: Some(serde_json::json!({ "type": "success" })),
+                    },
+                    Outcome::Failed { code, message } => AguiEvent::SubagentError {
+                        subagent_run_id: id.clone(),
+                        message: message.clone(),
+                        code: Some(code.clone()),
+                        result,
+                    },
+                    other => AguiEvent::SubagentError {
+                        subagent_run_id: id.clone(),
+                        message: outcome_text(other),
+                        code: None,
+                        result,
+                    },
+                }]
+            }
             // `Event` is `#[non_exhaustive]`: an unmapped variant becomes a
             // `Custom` rather than nothing, so it is visible instead of lost.
             other => vec![AguiEvent::Custom {
@@ -287,6 +343,15 @@ impl Encoder {
             });
         }
         out
+    }
+
+    /// The segment a message or call opened now belongs to.
+    ///
+    /// shortcut: the innermost open segment, since kernel frames carry no
+    /// origin yet; a main-loop message streamed while a segment is open is
+    /// misattributed. Upgrade when `Delta`/`ToolStarted` carry the segment.
+    fn segment(&self) -> Option<String> {
+        self.segments.last().cloned()
     }
 
     /// Close the reasoning in progress, if any: its message, then itself.
@@ -331,6 +396,7 @@ impl Encoder {
                     let mut out = vec![AguiEvent::TextMessageStart {
                         message_id: id.to_string(),
                         role: "assistant".to_owned(),
+                        subagent_run_id: self.segment(),
                     }];
                     if let Some(text) = message_body(value)
                         && !text.is_empty()

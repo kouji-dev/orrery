@@ -37,6 +37,7 @@ async fn tree(passes: Arc<Passes>) -> Tree {
             .append(
                 &lease,
                 NewTurn::new(TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: UserInput::text("start"),
                 }),
             )

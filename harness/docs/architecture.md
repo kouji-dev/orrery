@@ -232,6 +232,8 @@ A branch is made of ordinary turns, so a sub-agent's work stays inspectable in t
 
 ### 4.3 · Memory
 
+> **Amended by decision [0080](decisions/0080-context-compaction-and-memory-defaults-and-overrides.md):** memory reaches the agent as core's `memory.*` tools; recall at turn start is optional; the context builder, the compactor and memory each have a core default and an override named in config.
+
 **What it is.** A pluggable layer, and the only component in this section we do not implement ourselves. Memory is whatever an extension chooses to carry across passes, turns or sessions. Everyone has a flavour, so the kernel owns the scoping, lifetime and visibility rules and an extension owns the store, the content and the retrieval strategy.
 
 **How it should work.** Three parts: scopes whose lifetimes the kernel already manages, a recall contributor called during `context.build`, and lifecycle handlers that may do I/O at scope boundaries.

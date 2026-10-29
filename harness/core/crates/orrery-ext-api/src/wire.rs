@@ -15,6 +15,9 @@ use orrery_proto::{Aspect, Outcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::context::{ContextEdit, ContextSectionDecl, ContextView, EntryId};
+use crate::events::EventKind;
+use crate::intercept::{InterceptFilter, InterceptMode, InterceptRule};
 use crate::offer::{SpawnCap, SpawnContext, SpawnRequest};
 use crate::{ToolBudget, ToolDef};
 
@@ -195,6 +198,109 @@ pub const POLICY_CHECK: &str = "policy/check";
 /// [`RouteWire`]. No answer in time is the default route (decision 0067).
 pub const ROUTER_ROUTE: &str = "router/route";
 
+// Decisions 0074–0084: what an extension asks the host, and the hooks the
+// host asks it to answer. Types only until plan 40's later waves wire them.
+
+/// Guest → host: what session this is (decision 0074). Answers [`SessionInfo`].
+pub const SESSION_INFO: &str = "session/info";
+
+/// Guest → host: one completion through the host, which signs, sends, audits
+/// and charges it (decision 0075), [`ModelCallParams`]. Answers a
+/// [`ModelCallReply`]. A `$/cancel` stops it.
+pub const MODEL_COMPLETE: &str = "model/complete";
+/// Host → guest, a notification: one event of a streamed `model/complete`,
+/// [`ModelEventParams`].
+pub const MODEL_EVENT: &str = "model/event";
+/// Guest → host: the models this extension may name. Answers a
+/// [`ModelListReply`].
+pub const MODEL_LIST: &str = "model/list";
+
+/// Guest → host: send input to the session's run, as a client's `run.send`
+/// does (decision 0078), [`RunSendParams`]. Answers a
+/// [`SendResult`](orrery_proto::SendResult).
+pub const RUN_SEND: &str = "run/send";
+/// Guest → host: the run's state and how much input waits. Answers a
+/// [`RunStatusReply`].
+pub const RUN_STATUS: &str = "run/status";
+/// Host → guest: one of its drivers, after a completed task
+/// ([`DriverAfterTaskParams`] → [`DriverAfterTaskReply`]). No answer in time
+/// is no input: the run ends as it would have.
+pub const DRIVER_AFTER_TASK: &str = "driver/afterTask";
+/// Guest → host: start a timer the host holds, [`TimerSetParams`]. Answers a
+/// [`TimerSetReply`].
+pub const TIMER_SET: &str = "timer/set";
+/// Guest → host: drop a timer, [`TimerCancelParams`]. Answers
+/// `{ "cancelled": bool }`.
+pub const TIMER_CANCEL: &str = "timer/cancel";
+/// Host → guest, a notification: a timer fired, [`TimerFiredParams`]. It
+/// starts a parked guest.
+pub const TIMER_FIRED: &str = "timer/fired";
+
+/// Guest → host: add 0006's `ext.message`, text the model sees from the next
+/// pass, written by the kernel (decision 0079), [`SessionAppendParams`].
+/// Answers `{ "entry": <id> }`.
+pub const SESSION_APPEND: &str = "session/append";
+
+/// Guest → host: hide tools from this session's visible set (decision 0082),
+/// [`ToolsParams`]. Answers a [`ToolsVisibleReply`].
+pub const TOOLS_HIDE: &str = "tools/hide";
+/// Guest → host: lift its own hides, [`ToolsParams`]. Answers a
+/// [`ToolsVisibleReply`]. Nothing shows a tool the visible set excludes.
+pub const TOOLS_SHOW: &str = "tools/show";
+/// Host → guest: its tool selector, once per turn ([`ToolsSelectParams`] →
+/// [`ToolSelection`]).
+pub const TOOLS_SELECT: &str = "tools/select";
+
+/// Guest → host: show the host's own toast, labelled with the extension
+/// (decision 0083), [`UiNotifyParams`]. Answers `{}`.
+pub const UI_NOTIFY: &str = "ui/notify";
+/// Guest → host: set one segment of the host's status line, latest only,
+/// [`UiStatusParams`]. Answers `{}`.
+pub const UI_STATUS: &str = "ui/status";
+
+/// Host → guest: one of its interceptors (decision 0081),
+/// [`InterceptorRunParams`] → [`InterceptorRunReply`].
+pub const INTERCEPTOR_RUN: &str = "interceptor/run";
+
+/// Host → guest: its context builder, once per pass (decision 0080),
+/// [`ContextBuildParams`] → [`ContextBuildReply`].
+pub const CONTEXT_BUILD: &str = "context/build";
+/// Host → guest: one of its context sections, under a short deadline,
+/// [`ContextSectionParams`] → [`ContextSectionReply`].
+pub const CONTEXT_SECTION: &str = "context/section";
+/// Host → guest: `memory.save`, [`MemorySaveParams`] → [`MemorySaveReply`].
+pub const MEMORY_SAVE: &str = "memory/save";
+/// Host → guest: `memory.search`, [`MemorySearchParams`] →
+/// [`MemoryEntriesReply`].
+pub const MEMORY_SEARCH: &str = "memory/search";
+/// Host → guest: `memory.forget`, [`MemoryForgetParams`]. Answers `{}`.
+pub const MEMORY_FORGET: &str = "memory/forget";
+/// Host → guest: automatic recall at turn start, [`MemorySearchParams`] →
+/// [`MemoryEntriesReply`]. Optional: a guest that does not answer recalls
+/// nothing.
+pub const MEMORY_RECALL: &str = "memory/recall";
+/// Host → guest: one compaction, at overflow or for the `context.compact`
+/// tool, [`CompactorCompactParams`] → [`CompactorCompactReply`].
+pub const COMPACTOR_COMPACT: &str = "compactor/compact";
+
+/// Host → guest: its MCP connector connects a server (decision 0084),
+/// [`McpConnectParams`] → [`McpLinkReply`].
+pub const MCP_CONNECT: &str = "mcp/connect";
+/// Host → guest: the tools a connected server lists, [`McpLinkParams`] →
+/// [`McpToolsReply`].
+pub const MCP_TOOLS: &str = "mcp/tools";
+/// Host → guest: one call to a server's tool, already policy-checked,
+/// [`McpCallParams`] → [`CallReply`].
+pub const MCP_CALL: &str = "mcp/call";
+/// Host → guest: the prompts a server lists, [`McpLinkParams`] →
+/// [`McpPromptsReply`].
+pub const MCP_PROMPTS: &str = "mcp/prompts";
+/// Host → guest: the resources a server lists, [`McpLinkParams`] →
+/// [`McpResourcesReply`].
+pub const MCP_RESOURCES: &str = "mcp/resources";
+/// Host → guest: drop a connection, [`McpLinkParams`]. Answers `{}`.
+pub const MCP_DISCONNECT: &str = "mcp/disconnect";
+
 /// What `ext/load` carries besides the call itself (plan 39 T1.5, decision 0066
 /// §5-§6). An older guest ignores it, and a host that sends `{}` still loads.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -315,15 +421,45 @@ pub struct OffersWire {
     /// them as `policy/check` and `router/route` (decision 0067).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hooks: Vec<HookWire>,
+    /// Bus kinds it subscribes to as soon as a session opens: the host starts
+    /// it then, not on first use (decision 0074).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subscribes: Vec<EventKind>,
+    /// Interceptor rules the host applies in process, with no call (decision
+    /// 0081).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rules: Vec<InterceptRule>,
+    /// Its per-pass context sections (decision 0080).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub context_sections: Vec<ContextSectionDecl>,
 }
 
 /// One hook a guest answers itself.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HookWire {
-    /// `policy` or `router`.
+    /// `policy`, `router`, `interceptor`, `driver`, `context`, `section`,
+    /// `memory`, `compactor`, `selector` or `connector`.
     pub kind: String,
     /// Its name, unique within the extension and the kind.
     pub name: String,
+    /// An interceptor's point: `tool.before`, `tool.after`, `context.build`,
+    /// `memory.recall`, `provider.before`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// An interceptor's mode.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<InterceptMode>,
+    /// Which calls reach an interceptor; absent, every call.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<InterceptFilter>,
+}
+
+impl HookWire {
+    /// A hook of `kind` named `name`, with no interceptor fields.
+    #[must_use]
+    pub fn new(kind: impl Into<String>, name: impl Into<String>) -> Self {
+        Self { kind: kind.into(), name: name.into(), phase: None, mode: None, filter: None }
+    }
 }
 
 /// What `ext/register` is given: the same shapes `ext/load` answers with.
@@ -435,6 +571,9 @@ pub struct PolicyCheckParams {
     /// The call's input.
     #[serde(default)]
     pub input: Value,
+    /// Where it runs; absent from an older host (decision 0074).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<CallAt>,
 }
 
 /// What `policy/check` answers.
@@ -461,6 +600,9 @@ pub struct RouterRouteParams {
     /// The run.
     #[serde(default)]
     pub agents: Vec<orrery_proto::AgentInfo>,
+    /// Where it runs; absent from an older host (decision 0074).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<CallAt>,
 }
 
 /// What `router/route` answers: a [`RouteAnswer`](crate::offer::RouteAnswer).
@@ -746,6 +888,46 @@ pub struct PersonAskParams {
     /// A choice among these when there are some, free text otherwise.
     #[serde(default)]
     pub choices: Vec<String>,
+    /// What kind of answer it asks for (decision 0083); absent keeps the
+    /// behaviour above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<AskKind>,
+}
+
+/// What kind of answer `person/ask` asks for. The answer is a string, or JSON
+/// for `many` and `form`.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "kebab-case")]
+pub enum AskKind {
+    /// One choice, or several.
+    Choose {
+        /// The choices.
+        choices: Vec<String>,
+        /// Several may be chosen.
+        #[serde(default)]
+        many: bool,
+    },
+    /// Yes or no.
+    Confirm {
+        /// More about what is being confirmed.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        detail: Option<String>,
+    },
+    /// A line, or several.
+    Text {
+        /// What the empty field shows.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placeholder: Option<String>,
+        /// Several lines.
+        #[serde(default)]
+        multiline: bool,
+    },
+    /// Several fields at once, drawn as the `form` surface.
+    Form {
+        /// The fields.
+        fields: Vec<orrery_proto::Field>,
+    },
 }
 
 /// What `agents/limit` carries.
@@ -916,6 +1098,9 @@ pub struct RequestWire {
     /// Where the stable prefix ends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache_breakpoint: Option<usize>,
+    /// The effort asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
 }
 
 impl From<&orrery_provider::ModelRequest> for RequestWire {
@@ -929,6 +1114,7 @@ impl From<&orrery_provider::ModelRequest> for RequestWire {
             temperature: r.temperature,
             stop: r.stop.clone(),
             cache_breakpoint: r.cache_breakpoint,
+            effort: r.effort.clone(),
         }
     }
 }
@@ -941,6 +1127,7 @@ impl From<RequestWire> for orrery_provider::ModelRequest {
         request.temperature = r.temperature;
         request.stop = r.stop;
         request.cache_breakpoint = r.cache_breakpoint;
+        request.effort = r.effort;
         request
     }
 }
@@ -1031,17 +1218,29 @@ pub enum GradeReply {
 /// What `session/read` is given.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionReadParams {
-    /// The grading it is for.
-    pub grade: u64,
-    /// The branch to read: the case's own transcript, nothing else.
+    /// The grading it is for; absent outside grading, where it reads this
+    /// session (decision 0079).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grade: Option<u64>,
+    /// The branch to read: while grading, the case's own transcript, nothing
+    /// else; otherwise the caller's own branch.
     pub branch: orrery_proto::BranchId,
+    /// After this entry; absent means from the last compaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<EntryId>,
+    /// How many entries at most.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
 }
 
-/// What `session/read` answers: the branch as a model would see it, whole.
+/// What `session/read` answers: the branch as a model would see it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SessionReadReply {
     /// Oldest first.
     pub messages: Vec<orrery_proto::Message>,
+    /// Where the next page starts, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<EntryId>,
 }
 
 /// What `judge/complete` is given: the request, less what the host decides.
@@ -1136,6 +1335,9 @@ pub struct CallParams {
     /// 0020).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub caller: Option<String>,
+    /// Where it runs; absent from an older host (decision 0074).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<CallAt>,
 }
 
 /// What `tool/call` answers.
@@ -1419,6 +1621,653 @@ pub fn encode_b64(bytes: &[u8]) -> String {
     B64.encode(bytes)
 }
 
+/// Where a host → guest call runs (decision 0074): on `tool/call`,
+/// `policy/check`, `router/route` and every hook. An older host sends none.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CallAt {
+    /// The session.
+    pub session: orrery_proto::SessionId,
+    /// Its branch.
+    pub branch: orrery_proto::BranchId,
+    /// The turn, while one runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn: Option<orrery_proto::TurnId>,
+    /// `main`, or a spawned agent's id.
+    pub agent: String,
+    /// The tool call in flight, on `tool/call`: what a segment the call
+    /// causes is parented to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<orrery_proto::CallId>,
+}
+
+impl CallAt {
+    /// `agent`, on `branch` of `session`, between turns.
+    #[must_use]
+    pub fn new(session: orrery_proto::SessionId, branch: orrery_proto::BranchId, agent: impl Into<String>) -> Self {
+        Self { session, branch, turn: None, agent: agent.into(), call: None }
+    }
+
+    /// Inside tool call `call`.
+    #[must_use]
+    pub fn in_call(mut self, call: orrery_proto::CallId) -> Self {
+        self.call = Some(call);
+        self
+    }
+
+    /// During this turn.
+    #[must_use]
+    pub fn in_turn(mut self, turn: orrery_proto::TurnId) -> Self {
+        self.turn = Some(turn);
+        self
+    }
+}
+
+/// What `session/info` answers.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionInfo {
+    /// The session.
+    pub session: orrery_proto::SessionId,
+    /// Its current branch.
+    pub branch: orrery_proto::BranchId,
+    /// The workspace it runs in.
+    pub workspace: String,
+    /// The profile it runs under.
+    pub profile: String,
+    /// Main's model, as `provider:model`.
+    pub model: String,
+    /// The window that model runs at, in tokens (decision 0070).
+    pub window: u64,
+    /// What the last pass used of it; absent before the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub used: Option<u64>,
+}
+
+/// Which model a `model/complete` asks for. The host resolves it to one this
+/// extension may call.
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ModelRef {
+    /// The caller's: the agent whose turn or tool call led here.
+    #[default]
+    Caller,
+    /// The session's main model, whoever called.
+    Session,
+    /// One of this extension's own settings: `{ "config": "model" }` reads
+    /// `[extensions.<id>].model`. Unset falls back.
+    Config(String),
+    /// Whatever a role is bound to: `{ "role": "summariser" }`.
+    Role(orrery_proto::Role),
+    /// A `provider:model` that `[requires] model` names.
+    Named(String),
+}
+
+/// What a `model/complete` does when the model it asked for cannot be called.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Fallback {
+    /// Use the caller's model, and say so in the reply.
+    #[default]
+    Caller,
+    /// Fail, naming why.
+    Fail,
+}
+
+/// What `model/complete` is given.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ModelCallParams {
+    /// Which model.
+    #[serde(default)]
+    pub model: ModelRef,
+    /// The system prompt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub system: Option<String>,
+    /// The conversation.
+    pub messages: Vec<orrery_proto::Message>,
+    /// As an agent definition spells it: `low`, `medium`, `high`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// The output ceiling; absent, the host's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_output_tokens: Option<u64>,
+    /// Stream it: the guest's name for the stream, which each `model/event`
+    /// carries. Absent: the events come collected in the reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream: Option<u64>,
+    /// When the model cannot be called.
+    #[serde(default)]
+    pub fallback: Fallback,
+    /// Where the call runs (decision 0074): the call or turn it was made in,
+    /// which `ModelRef::Caller` resolves through and a segment is parented to.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<CallAt>,
+}
+
+impl ModelCallParams {
+    /// One completion of `messages` from the caller's model.
+    #[must_use]
+    pub fn new(messages: Vec<orrery_proto::Message>) -> Self {
+        Self {
+            model: ModelRef::Caller,
+            system: None,
+            messages,
+            effort: None,
+            max_output_tokens: None,
+            stream: None,
+            fallback: Fallback::Caller,
+            at: None,
+        }
+    }
+}
+
+/// What a `model/event` notification carries.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ModelEventParams {
+    /// The stream, as `model/complete` named it.
+    pub stream: u64,
+    /// One event.
+    pub event: orrery_provider::ModelEvent,
+}
+
+/// What `model/complete` answers.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ModelCallReply {
+    /// Every event, in order; empty when they were streamed.
+    #[serde(default)]
+    pub events: Vec<orrery_provider::ModelEvent>,
+    /// What it cost.
+    #[serde(default)]
+    pub usage: orrery_proto::Usage,
+    /// The model that answered, as `provider:model`.
+    pub model: String,
+    /// Why it is not the one asked for, when it is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fell_back: Option<String>,
+}
+
+impl ModelCallReply {
+    /// `model` answered with `events`, costing `usage`.
+    #[must_use]
+    pub fn new(model: impl Into<String>, events: Vec<orrery_provider::ModelEvent>, usage: orrery_proto::Usage) -> Self {
+        Self { events, usage, model: model.into(), fell_back: None }
+    }
+}
+
+/// What `model/list` answers.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelListReply {
+    /// The models it may name, as `provider:model`.
+    pub models: Vec<String>,
+}
+
+/// How input or an entry an extension adds is shown. Never as the person's
+/// (decisions 0053, 0076).
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Shown {
+    /// As a message from the extension, named.
+    #[default]
+    Message,
+    /// A one-line lead in its place, as a turn nobody typed: `{ "lead": "…" }`.
+    Lead(String),
+    /// Not drawn; still in the session log and the audit.
+    Hidden,
+}
+
+/// What `run/send` is given.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RunSendParams {
+    /// The input.
+    pub input: orrery_proto::UserInput,
+    /// Steer, queue or inject.
+    #[serde(default)]
+    pub target: orrery_proto::SendTarget,
+    /// How the thread shows it.
+    #[serde(default)]
+    pub shown: Shown,
+    /// `main` when absent, or one of the agents this extension spawned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+impl RunSendParams {
+    /// `input` to main, steering, shown as the extension's.
+    #[must_use]
+    pub fn new(input: orrery_proto::UserInput) -> Self {
+        Self { input, target: orrery_proto::SendTarget::default(), shown: Shown::Message, to: None }
+    }
+}
+
+/// What `run/status` answers.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RunStatusReply {
+    /// `idle`, `running`, `waiting`, `done` or `failed`: the host's run state
+    /// word, until `RunState` moves to `orrery-proto`.
+    pub state: String,
+    /// How much input waits in the inbox.
+    #[serde(default)]
+    pub pending: u32,
+}
+
+impl RunStatusReply {
+    /// A run in `state` with `pending` inputs waiting.
+    #[must_use]
+    pub fn new(state: impl Into<String>, pending: u32) -> Self {
+        Self { state: state.into(), pending }
+    }
+}
+
+/// What `driver/afterTask` is given: `DriverHandler::after_task`'s arguments.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DriverAfterTaskParams {
+    /// Which of its drivers.
+    pub name: String,
+    /// Where it runs.
+    pub at: CallAt,
+    /// The main agent's last word.
+    pub last: String,
+    /// How many tasks the run has completed.
+    pub tasks: u32,
+}
+
+impl DriverAfterTaskParams {
+    /// Driver `name`, after `tasks` tasks ending on `last`.
+    #[must_use]
+    pub fn new(name: impl Into<String>, at: CallAt, last: impl Into<String>, tasks: u32) -> Self {
+        Self { name: name.into(), at, last: last.into(), tasks }
+    }
+}
+
+/// What `driver/afterTask` answers.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DriverAfterTaskReply {
+    /// The next input; absent, the run ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<orrery_proto::UserInput>,
+}
+
+/// What `timer/set` is given.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimerSetParams {
+    /// How long from now, in milliseconds.
+    pub after_ms: u64,
+    /// Given back when it fires.
+    pub tag: String,
+    /// Hold the current run until it fires or is cancelled, for at most
+    /// `limits.holdMs`.
+    #[serde(default)]
+    pub hold: bool,
+}
+
+impl TimerSetParams {
+    /// A timer firing `tag` after `after_ms`, holding nothing.
+    #[must_use]
+    pub fn new(after_ms: u64, tag: impl Into<String>) -> Self {
+        Self { after_ms, tag: tag.into(), hold: false }
+    }
+}
+
+/// What `timer/set` answers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimerSetReply {
+    /// The timer's id.
+    pub timer: u64,
+}
+
+/// What `timer/cancel` is given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimerCancelParams {
+    /// The timer `timer/set` answered with.
+    pub timer: u64,
+}
+
+/// What a `timer/fired` notification carries.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimerFiredParams {
+    /// The timer.
+    pub timer: u64,
+    /// The tag it was set with.
+    pub tag: String,
+}
+
+/// What `session/append` is given.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAppendParams {
+    /// What the model sees from the next pass.
+    pub text: String,
+    /// How the thread shows it.
+    #[serde(default)]
+    pub shown: Shown,
+}
+
+impl SessionAppendParams {
+    /// `text`, shown as the extension's.
+    #[must_use]
+    pub fn new(text: impl Into<String>) -> Self {
+        Self { text: text.into(), shown: Shown::Message }
+    }
+}
+
+/// What `tools/hide` and `tools/show` are given.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolsParams {
+    /// Tool globs.
+    pub tools: Vec<String>,
+}
+
+/// What `tools/hide` and `tools/show` answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolsVisibleReply {
+    /// The session's visible set now.
+    pub visible: Vec<String>,
+}
+
+/// What `tools/select` is given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ToolsSelectParams {
+    /// Which of its selectors.
+    pub name: String,
+    /// Where it runs.
+    pub at: CallAt,
+    /// The visible set.
+    pub visible: Vec<orrery_proto::ToolDescriptor>,
+}
+
+/// What `tools/select` answers: how the visible set is offered. Both lists
+/// are subsets of it; the kernel drops anything else.
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolSelection {
+    /// Declared to the model.
+    #[serde(default)]
+    pub declared: Vec<String>,
+    /// Not declared; callable once core's tool search found it.
+    #[serde(default)]
+    pub searchable: Vec<String>,
+}
+
+impl ToolSelection {
+    /// `declared` up front, `searchable` behind the search.
+    #[must_use]
+    pub fn new(declared: Vec<String>, searchable: Vec<String>) -> Self {
+        Self { declared, searchable }
+    }
+}
+
+/// How loud a `ui/notify` is.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum NotifyLevel {
+    /// For information.
+    #[default]
+    Info,
+    /// Worth a look.
+    Warn,
+    /// Something failed.
+    Error,
+}
+
+/// What `ui/notify` is given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiNotifyParams {
+    /// How loud.
+    #[serde(default)]
+    pub level: NotifyLevel,
+    /// What to say.
+    pub text: String,
+}
+
+/// What `ui/status` is given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiStatusParams {
+    /// Which of its segments.
+    pub key: String,
+    /// Its text; absent clears it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// What `interceptor/run` is given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InterceptorRunParams {
+    /// Which of its interceptors.
+    pub name: String,
+    /// The point: [`WirePhase::NAME`](crate::intercept::WirePhase::NAME).
+    pub phase: String,
+    /// Where it runs.
+    pub at: CallAt,
+    /// The point's payload.
+    pub payload: Value,
+}
+
+/// An interceptor's [`Verdict`](orrery_proto::Verdict), as the wire carries
+/// it.
+#[non_exhaustive]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "kebab-case")]
+pub enum VerdictWire {
+    /// Carry on.
+    Continue,
+    /// Carry on with this payload instead.
+    Rewrite {
+        /// The point's payload, rewritten.
+        payload: Value,
+    },
+    /// Do not carry on.
+    Deny {
+        /// Why, in words a person can act on.
+        reason: String,
+    },
+    /// Do not carry on; this is what happened.
+    Handled {
+        /// What to report.
+        result: Outcome,
+    },
+}
+
+/// What `interceptor/run` answers.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct InterceptorRunReply {
+    /// Its verdict.
+    pub verdict: VerdictWire,
+}
+
+/// What `context/build` is given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ContextBuildParams {
+    /// Which of its builders.
+    pub name: String,
+    /// Where it runs.
+    pub at: CallAt,
+    /// The branch since the last compaction.
+    pub view: ContextView,
+}
+
+/// What `context/build` answers.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextBuildReply {
+    /// The edits to this pass.
+    #[serde(default)]
+    pub edits: Vec<ContextEdit>,
+}
+
+/// What `context/section` is given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextSectionParams {
+    /// Which of its sections.
+    pub name: String,
+    /// Where it runs.
+    pub at: CallAt,
+}
+
+/// What `context/section` answers.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextSectionReply {
+    /// Its text this pass; absent, nothing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// What `memory/save` is given: core's `memory.save {text, scope}`, already
+/// policy-checked under `mem.write(<scope>)`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemorySaveParams {
+    /// Which of its memories.
+    pub name: String,
+    /// Where it runs.
+    pub at: CallAt,
+    /// What to keep.
+    pub text: String,
+    /// Where it is kept.
+    pub scope: String,
+}
+
+/// What `memory/save` answers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemorySaveReply {
+    /// What `memory.forget` names it by.
+    pub id: String,
+}
+
+/// What `memory/search` and `memory/recall` are given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemorySearchParams {
+    /// Which of its memories.
+    pub name: String,
+    /// Where it runs.
+    pub at: CallAt,
+    /// What to find.
+    pub query: String,
+    /// Where to look; absent, every scope the caller may read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+}
+
+/// What `memory/search` and `memory/recall` answer.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MemoryEntriesReply {
+    /// What was found, as the memory extension shapes it.
+    #[serde(default)]
+    pub entries: Vec<Value>,
+}
+
+/// What `memory/forget` is given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoryForgetParams {
+    /// Which of its memories.
+    pub name: String,
+    /// Where it runs.
+    pub at: CallAt,
+    /// What `memory/save` answered.
+    pub id: String,
+}
+
+/// What `compactor/compact` is given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompactorCompactParams {
+    /// Which of its compactors.
+    pub name: String,
+    /// Where it runs.
+    pub at: CallAt,
+    /// The kernel's compaction plan: what to compact, and within what.
+    pub plan: Value,
+    /// The last entry the summary stands in for, when the model asked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub upto: Option<EntryId>,
+    /// What the summary must keep.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focus: Option<String>,
+    /// Text added to the summariser's prompt for this compaction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+}
+
+/// What `compactor/compact` answers: the kernel's compaction result.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CompactorCompactReply {
+    /// What was compacted, as the kernel's `Compacted`.
+    pub compacted: Value,
+}
+
+/// What `mcp/connect` is given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McpConnectParams {
+    /// Which of its connectors.
+    pub name: String,
+    /// The server's `[mcp_servers.<name>]` table, its secrets resolved by the
+    /// host only where it signs.
+    pub server: Value,
+}
+
+/// What `mcp/connect` answers.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpLinkReply {
+    /// The connection, as the connector names it.
+    pub link: String,
+}
+
+/// What `mcp/tools`, `mcp/prompts`, `mcp/resources` and `mcp/disconnect` are
+/// given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpLinkParams {
+    /// Which of its connectors.
+    pub name: String,
+    /// The connection `mcp/connect` answered with.
+    pub link: String,
+}
+
+/// What `mcp/tools` answers.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct McpToolsReply {
+    /// The server's tools.
+    #[serde(default)]
+    pub tools: Vec<orrery_proto::ToolDescriptor>,
+}
+
+/// What `mcp/call` is given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct McpCallParams {
+    /// Which of its connectors.
+    pub name: String,
+    /// The connection.
+    pub link: String,
+    /// The server's own name for the tool.
+    pub tool: String,
+    /// Its input.
+    #[serde(default)]
+    pub input: Value,
+    /// Where it runs.
+    pub at: CallAt,
+}
+
+/// What `mcp/prompts` answers.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct McpPromptsReply {
+    /// The server's prompts, as MCP lists them.
+    #[serde(default)]
+    pub prompts: Vec<Value>,
+}
+
+/// What `mcp/resources` answers.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct McpResourcesReply {
+    /// The server's resources, as MCP lists them.
+    #[serde(default)]
+    pub resources: Vec<Value>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{CallReply, LoadParams, OffersWire, PromptSectionWire, ToolWire};
@@ -1619,5 +2468,226 @@ mod tests {
                 serde_json::from_value(serde_json::to_value(&data).unwrap()).unwrap();
             assert_eq!(data.into_error(message), error);
         }
+    }
+
+    fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) -> serde_json::Value {
+        let json = serde_json::to_value(value).unwrap();
+        let back: T = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(&back, value);
+        json
+    }
+
+    fn at() -> super::CallAt {
+        super::CallAt::new(orrery_proto::SessionId::new(), orrery_proto::BranchId::new(), "main")
+            .in_turn(orrery_proto::TurnId::new())
+    }
+
+    /// Decision 0074: `at` is optional both ways, so an older host and an
+    /// older guest still talk.
+    #[test]
+    fn a_call_says_where_it_runs_and_an_old_one_says_nothing() {
+        let old: super::PolicyCheckParams =
+            serde_json::from_str(r#"{"name":"p","agent":"main","subject":"agent","tool":"a.b"}"#).unwrap();
+        assert!(old.at.is_none());
+        let json = round_trip(&at());
+        assert_eq!(json["agent"], "main");
+        let between = super::CallAt::new(orrery_proto::SessionId::new(), orrery_proto::BranchId::new(), "sub-1");
+        assert!(round_trip(&between).get("turn").is_none());
+        let info = super::SessionInfo {
+            session: orrery_proto::SessionId::new(),
+            branch: orrery_proto::BranchId::new(),
+            workspace: "w".into(),
+            profile: "default".into(),
+            model: "fixture:echo".into(),
+            window: 200_000,
+            used: None,
+        };
+        round_trip(&info);
+    }
+
+    #[test]
+    fn offers_and_hooks_carry_the_new_fields_and_old_ones_still_parse() {
+        use crate::intercept::{InterceptFilter, InterceptMode, InterceptRule};
+        let hook = super::HookWire {
+            phase: Some("tool.before".into()),
+            mode: Some(InterceptMode::Gate),
+            filter: Some(InterceptFilter { tools: vec!["builtin.bash".into()], agents: vec![] }),
+            ..super::HookWire::new("interceptor", "guard")
+        };
+        let json = round_trip(&hook);
+        assert_eq!(json["mode"], "gate");
+        let old: super::HookWire = serde_json::from_str(r#"{"kind":"policy","name":"p"}"#).unwrap();
+        assert_eq!(old, super::HookWire::new("policy", "p"));
+        assert!(serde_json::to_value(&old).unwrap().get("phase").is_none());
+
+        let offers = OffersWire {
+            subscribes: vec![crate::events::EventKind::Turn, crate::events::EventKind::Tool],
+            rules: vec![InterceptRule::Refuse { tools: vec!["x.*".into()], reason: "no".into() }],
+            context_sections: vec![crate::context::ContextSectionDecl::from_state("todo", "items")],
+            ..OffersWire::default()
+        };
+        let json = serde_json::to_value(&offers).unwrap();
+        assert_eq!(json["subscribes"], serde_json::json!(["turn", "tool"]));
+        let back: OffersWire = serde_json::from_value(json).unwrap();
+        assert_eq!(back.rules, offers.rules);
+        assert_eq!(back.context_sections, offers.context_sections);
+        let none = serde_json::to_value(OffersWire::default()).unwrap();
+        assert!(none.get("subscribes").is_none() && none.get("rules").is_none(), "{none}");
+    }
+
+    /// Decision 0075: the model reference spells as the decision's table.
+    #[test]
+    fn a_model_call_round_trips_with_its_reference_and_fallback() {
+        use super::{Fallback, ModelRef};
+        assert_eq!(serde_json::to_value(ModelRef::Caller).unwrap(), serde_json::json!("caller"));
+        assert_eq!(serde_json::to_value(ModelRef::Config("model".into())).unwrap(), serde_json::json!({ "config": "model" }));
+        assert_eq!(
+            serde_json::to_value(ModelRef::Role(orrery_proto::Role::Summariser)).unwrap(),
+            serde_json::json!({ "role": "summariser" })
+        );
+        let mut params = super::ModelCallParams::new(vec![]);
+        params.model = ModelRef::Named("openai:gpt-5".into());
+        params.fallback = Fallback::Fail;
+        params.stream = Some(7);
+        let json = round_trip(&params);
+        assert_eq!(json["fallback"], "fail");
+        let bare: super::ModelCallParams = serde_json::from_str(r#"{"messages":[]}"#).unwrap();
+        assert_eq!(bare, super::ModelCallParams::new(vec![]));
+        let mut reply = super::ModelCallReply::new("fixture:echo", vec![], orrery_proto::Usage::default());
+        reply.fell_back = Some("not granted".into());
+        round_trip(&reply);
+        round_trip(&super::ModelListReply { models: vec!["fixture:echo".into()] });
+    }
+
+    /// Decision 0078: input, the driver and timers.
+    #[test]
+    fn run_driver_and_timer_shapes_round_trip() {
+        use super::Shown;
+        assert_eq!(serde_json::to_value(Shown::Lead("checkpoint".into())).unwrap(), serde_json::json!({ "lead": "checkpoint" }));
+        assert_eq!(serde_json::to_value(Shown::Hidden).unwrap(), serde_json::json!("hidden"));
+        let mut send = super::RunSendParams::new(orrery_proto::UserInput { text: "go on".into(), ..Default::default() });
+        send.target = orrery_proto::SendTarget::Queue;
+        send.shown = Shown::Lead("goal".into());
+        round_trip(&send);
+        let bare: super::RunSendParams = serde_json::from_str(r#"{"input":{"text":"hi"}}"#).unwrap();
+        assert_eq!(bare.shown, Shown::Message);
+        round_trip(&super::RunStatusReply::new("running", 2));
+        round_trip(&super::DriverAfterTaskParams::new("goal", at(), "done", 3));
+        round_trip(&super::DriverAfterTaskReply::default());
+        let mut timer = super::TimerSetParams::new(5000, "poll");
+        timer.hold = true;
+        round_trip(&timer);
+        round_trip(&super::TimerSetReply { timer: 1 });
+        round_trip(&super::TimerCancelParams { timer: 1 });
+        round_trip(&super::TimerFiredParams { timer: 1, tag: "poll".into() });
+    }
+
+    /// Decision 0079: `grade` became optional; a grader's read is unchanged.
+    #[test]
+    fn a_session_read_pages_and_a_graders_still_parses() {
+        let branch = orrery_proto::BranchId::new();
+        let grader: super::SessionReadParams =
+            serde_json::from_value(serde_json::json!({ "grade": 4, "branch": branch })).unwrap();
+        assert_eq!(grader.grade, Some(4));
+        let page = super::SessionReadParams { grade: None, branch, after: Some("e9".into()), limit: Some(50) };
+        assert!(round_trip(&page).get("grade").is_none());
+        let reply = super::SessionReadReply { messages: vec![], next: Some("e59".into()) };
+        round_trip(&reply);
+        let old: super::SessionReadReply = serde_json::from_str(r#"{"messages":[]}"#).unwrap();
+        assert!(old.next.is_none());
+        round_trip(&super::SessionAppendParams::new("noted"));
+    }
+
+    /// Decisions 0082 and 0083.
+    #[test]
+    fn tools_ask_and_ui_shapes_round_trip() {
+        round_trip(&super::ToolsParams { tools: vec!["mcp.github.*".into()] });
+        round_trip(&super::ToolsVisibleReply { visible: vec!["builtin.read".into()] });
+        round_trip(&super::ToolsSelectParams { name: "lean".into(), at: at(), visible: vec![] });
+        round_trip(&super::ToolSelection::new(vec!["builtin.read".into()], vec!["mcp.github.issue".into()]));
+
+        let ask = super::PersonAskParams {
+            question: "Which?".into(),
+            choices: vec![],
+            kind: Some(super::AskKind::Choose { choices: vec!["a".into(), "b".into()], many: true }),
+        };
+        let json = serde_json::to_value(&ask).unwrap();
+        assert_eq!(json["kind"]["t"], "choose");
+        let back: super::PersonAskParams = serde_json::from_value(json).unwrap();
+        assert_eq!(back.kind, ask.kind);
+        let old: super::PersonAskParams = serde_json::from_str(r#"{"question":"q"}"#).unwrap();
+        assert!(old.kind.is_none());
+        for kind in [
+            super::AskKind::Confirm { detail: None },
+            super::AskKind::Text { placeholder: Some("name".into()), multiline: true },
+            super::AskKind::Form { fields: vec![] },
+        ] {
+            round_trip(&kind);
+        }
+        let notify = round_trip(&super::UiNotifyParams { level: super::NotifyLevel::Warn, text: "slow".into() });
+        assert_eq!(notify["level"], "warn");
+        round_trip(&super::UiStatusParams { key: "git".into(), text: None });
+    }
+
+    /// Decisions 0080 and 0081: the host's hooks.
+    #[test]
+    fn interceptor_context_memory_and_compactor_shapes_round_trip() {
+        use super::VerdictWire;
+        round_trip(&super::InterceptorRunParams {
+            name: "guard".into(),
+            phase: "tool.before".into(),
+            at: at(),
+            payload: serde_json::json!({ "tool": "builtin.bash", "input": {} }),
+        });
+        for verdict in [
+            VerdictWire::Continue,
+            VerdictWire::Rewrite { payload: serde_json::json!({ "x": 1 }) },
+            VerdictWire::Deny { reason: "no".into() },
+            VerdictWire::Handled { result: Outcome::Failed { code: "c".into(), message: "m".into() } },
+        ] {
+            round_trip(&super::InterceptorRunReply { verdict });
+        }
+        let continue_json = serde_json::to_value(VerdictWire::Continue).unwrap();
+        assert_eq!(continue_json, serde_json::json!({ "t": "continue" }));
+
+        let view = crate::context::ContextView::new(vec![], orrery_proto::TokenBudget { max: 1000, reserve: 0 });
+        round_trip(&super::ContextBuildParams { name: "lean".into(), at: at(), view });
+        round_trip(&super::ContextBuildReply {
+            edits: vec![crate::context::ContextEdit::Omit { entries: vec!["e1".into()] }],
+        });
+        round_trip(&super::ContextSectionParams { name: "todo".into(), at: at() });
+        round_trip(&super::ContextSectionReply { text: Some("- one".into()) });
+        round_trip(&super::MemorySaveParams { name: "m".into(), at: at(), text: "t".into(), scope: "project".into() });
+        round_trip(&super::MemorySaveReply { id: "m1".into() });
+        round_trip(&super::MemorySearchParams { name: "m".into(), at: at(), query: "q".into(), scope: None });
+        round_trip(&super::MemoryEntriesReply { entries: vec![serde_json::json!({ "id": "m1" })] });
+        round_trip(&super::MemoryForgetParams { name: "m".into(), at: at(), id: "m1".into() });
+        round_trip(&super::CompactorCompactParams {
+            name: "c".into(),
+            at: at(),
+            plan: serde_json::json!({}),
+            upto: Some("e5".into()),
+            focus: Some("decisions".into()),
+            instructions: None,
+        });
+        round_trip(&super::CompactorCompactReply { compacted: serde_json::json!({ "summary": "s" }) });
+    }
+
+    /// Decision 0084: the connector's hooks.
+    #[test]
+    fn mcp_connector_shapes_round_trip() {
+        round_trip(&super::McpConnectParams { name: "c".into(), server: serde_json::json!({ "url": "http://x" }) });
+        round_trip(&super::McpLinkReply { link: "l1".into() });
+        round_trip(&super::McpLinkParams { name: "c".into(), link: "l1".into() });
+        round_trip(&super::McpToolsReply::default());
+        round_trip(&super::McpCallParams {
+            name: "c".into(),
+            link: "l1".into(),
+            tool: "search".into(),
+            input: serde_json::json!({}),
+            at: at(),
+        });
+        round_trip(&super::McpPromptsReply::default());
+        round_trip(&super::McpResourcesReply::default());
     }
 }

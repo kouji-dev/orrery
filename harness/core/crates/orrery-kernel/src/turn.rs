@@ -23,25 +23,34 @@ use std::sync::Arc;
 use futures_util::StreamExt as _;
 use orrery_audit::{Audit, AuditEvent, CallOutcome};
 use orrery_proto::{
-    AgentScope, Budget, BudgetKind, CallId, CancelReason, ContentBlock, ExtId, Message,
+    AgentScope, BranchId, Budget, BudgetKind, CallId, CancelReason, ContentBlock, ExtId, Message,
     MessageRole, Outcome, Seq, SessionId, Subject, TokenBudget, ToolRef, TurnId, Usage, UserInput,
+    Verdict,
 };
 use orrery_provider::{
     CompletedToolCall, ModelEvent, ModelRequest, Provider, ProviderError, StopReason,
     ToolCallAccumulator,
 };
-use orrery_session::{BranchLease, NewTurn, SessionStore, TurnKind};
+use orrery_session::{BranchLease, EntryKind, NewTurn, SessionStore, TurnKind};
 use orrery_tools::{CallCtx, Registry, Resolution, ToolBudget};
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
 use crate::budget::{PriceTable, TurnBudget};
 use crate::context::{
-    CompactPlan, Compacted, Compactor, ContextDraft, MemoryRecall, NoCompactor, NoMemory, Section,
+    CompactPlan, Compacted, Compactor, ContextDraft, MemoryRecall, NoCompactor, NoMemory,
     input_message, tools_section,
 };
 use crate::error::KernelError;
-use crate::intercept::{ChainOutcome, InterceptCtx, InterceptorSet, MatchCtx};
+use crate::intercept::{ChainOutcome, InterceptCtx, InterceptorSet, MatchCtx, audit_stop};
+use crate::shape::{
+    ContextBuilder, ContextEdit, ContextParts, ContextPass, ContextShaper, ContextView, EntryRef,
+    KernelContext, apply_edits,
+};
+use crate::stage::{
+    RemoteStage, RequestOptions, StageAt, StageBudgets, StagePoint, ToolSettled, apply_options,
+    bounded,
+};
 use crate::lifecycle::{LifecycleCtx, LifecyclePoint, LifecycleSet};
 use crate::phase::{
     ContextBuild, ContextCompact, ProviderAfter, ProviderBefore, ToolAfter, ToolBefore,
@@ -53,16 +62,68 @@ tokio::task_local! {
     /// The model one run asks for instead of the session's: a sub-agent
     /// spawned with `model = "…"`. Scoped to that run's task.
     pub(crate) static MODEL_OVERRIDE: String;
+    /// The effort one run asks for instead of the session's: a sub-agent
+    /// spawned with `effort = "..."`. Scoped to that run's task.
+    pub(crate) static EFFORT_OVERRIDE: String;
     /// The agent whose run this task is (decision 0008): what a narrator
     /// reads to keep a sub-agent's stream out of the main agent's message.
     pub(crate) static CURRENT_AGENT: String;
     /// A spawned agent's own system prompt (decision 0021): after the
     /// harness's own, for that agent's run only.
     pub(crate) static AGENT_SYSTEM_PROMPT: String;
+    /// The branch a spawned agent's run is on: what a call made from its
+    /// task names in `at` instead of the root's.
+    pub(crate) static CURRENT_BRANCH: orrery_proto::BranchId;
     /// What a tool call spent on model calls of its own — a brief written
     /// for an agent it spawns (decision 0026) — charged to the turn that made
     /// the call once it returns.
     static CALL_CHARGES: Arc<Mutex<Usage>>;
+    /// A compaction a tool call asked for (`context.compact`), done by the
+    /// kernel once the call has settled.
+    static COMPACT_REQUEST: Arc<Mutex<Option<CompactRequest>>>;
+}
+
+/// What `context.compact {upto?, focus?, instructions?}` asks for (decision
+/// 0080 §5).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CompactRequest {
+    /// The last entry the summary stands in for. `None`, or one inside this
+    /// turn: everything before this turn.
+    pub upto: Option<TurnId>,
+    /// What the summary must keep.
+    pub focus: Option<String>,
+    /// Text added to the summariser's prompt for this compaction.
+    pub instructions: Option<String>,
+}
+
+/// Ask for a compaction from inside a tool call: the kernel compacts the
+/// branch once the call has settled, with the same compactor as at
+/// overflow. `false` when no tool call is running on this task: nothing was
+/// asked.
+pub fn request_compaction(request: CompactRequest) -> bool {
+    COMPACT_REQUEST
+        .try_with(|r| *r.lock() = Some(request))
+        .is_ok()
+}
+
+/// A verdict as the sync chain reads it: the rewritten payload, or the
+/// outcome that settles the phase.
+pub(crate) fn verdict_outcome<T>(verdict: Verdict<T>) -> (Option<T>, Option<Outcome>) {
+    match verdict {
+        Verdict::Rewrite(next) => (Some(next), None),
+        Verdict::Deny { reason } => (None, Some(denied(reason))),
+        Verdict::Handled { result } => (None, Some(result)),
+        _ => (None, None),
+    }
+}
+
+/// The context a pass was built to, and what a shaper changed in it.
+struct Built {
+    draft: ContextDraft,
+    /// The edits applied to it, for the `context.edit` entry.
+    applied: Vec<ContextEdit>,
+    /// The entry each of `draft.messages()` came from, when one did.
+    ids: Vec<Option<TurnId>>,
 }
 
 /// Charge `usage` to the turn whose tool call is running on this task: a
@@ -72,6 +133,16 @@ pub fn charge_call(usage: &Usage) -> bool {
     CALL_CHARGES
         .try_with(|c| *c.lock() += *usage)
         .is_ok()
+}
+
+/// Run `f` asking for `effort` on every model request it sends, instead of
+/// the session's: a sub-agent spawned with one (decision 0075). `None` keeps
+/// the session's.
+pub async fn with_effort<F: std::future::Future>(effort: Option<String>, f: F) -> F::Output {
+    match effort {
+        Some(effort) => EFFORT_OVERRIDE.scope(effort, f).await,
+        None => f.await,
+    }
 }
 
 /// The system prompt this task's agent was spawned with, when it has one.
@@ -84,6 +155,13 @@ fn agent_system_prompt() -> Option<String> {
 #[must_use]
 pub fn current_agent() -> Option<String> {
     CURRENT_AGENT.try_with(Clone::clone).ok()
+}
+
+/// The branch the calling task's agent runs on, when it is one started with
+/// [`Kernel::run_as`].
+#[must_use]
+pub fn current_branch() -> Option<orrery_proto::BranchId> {
+    CURRENT_BRANCH.try_with(|b| *b).ok()
 }
 
 /// How close to its expiry a credential is renewed before a turn starts on it.
@@ -156,10 +234,12 @@ pub struct TurnInput {
     pub scope: AgentScope,
     /// Whose permissions apply.
     pub subject: Subject,
+    /// Who sent the input, as its stored row says (decision 0076 §1).
+    pub by: orrery_proto::Origin,
 }
 
 impl TurnInput {
-    /// A turn submitted by the main agent.
+    /// A turn submitted by the main agent, on a person's input.
     #[must_use]
     pub fn new(session: SessionId, input: UserInput, scope: AgentScope) -> Self {
         Self {
@@ -167,7 +247,16 @@ impl TurnInput {
             input,
             scope,
             subject: Subject::Agent,
+            by: orrery_proto::Origin::Person,
         }
+    }
+
+    /// The same turn, on input someone other than the person sent: an
+    /// extension's `run.send` that started a run (decision 0078).
+    #[must_use]
+    pub fn by(mut self, by: orrery_proto::Origin) -> Self {
+        self.by = by;
+        self
     }
 
     /// A turn submitted by a named sub-agent.
@@ -438,6 +527,9 @@ pub struct KernelConfig {
     pub temperature: Option<f32>,
     /// Stop sequences.
     pub stop: Vec<String>,
+    /// How hard the model is asked to think, from an agent definition's
+    /// `effort`; carried on every request this kernel's runs send.
+    pub effort: Option<String>,
     /// How hard to try when the provider says "later".
     pub retry: RetryPolicy,
     /// How many times to compact before giving up.
@@ -488,6 +580,7 @@ impl Default for KernelConfig {
             max_output_tokens: 4_096,
             temperature: None,
             stop: Vec::new(),
+            effort: None,
             retry: RetryPolicy::default(),
             compaction_attempts: 2,
             context_reserve_tokens: 4_096,
@@ -513,6 +606,14 @@ pub struct Kernel {
     interceptors: Arc<InterceptorSet>,
     lifecycle: Arc<LifecycleSet>,
     compactor: Arc<dyn Compactor>,
+    /// Assembles each pass (decision 0080 §1).
+    context_builder: Arc<dyn ContextBuilder>,
+    /// Shapes history by edits, under a deadline; none by default.
+    shaper: parking_lot::RwLock<Option<(Arc<dyn ContextShaper>, std::time::Duration)>>,
+    /// Interceptors from processes (decision 0081); none by default.
+    stage: parking_lot::RwLock<Option<(Arc<dyn RemoteStage>, StageBudgets)>>,
+    /// The last entry the shaper was shown, per branch.
+    shown: Mutex<std::collections::HashMap<BranchId, TurnId>>,
     /// Who decides the next task when one ends (decision 0009 q3).
     driver: parking_lot::RwLock<Option<Arc<dyn crate::run::Driver>>>,
     memory: Arc<dyn MemoryRecall>,
@@ -563,6 +664,10 @@ impl Kernel {
             interceptors: Arc::new(InterceptorSet::new()),
             lifecycle: Arc::new(LifecycleSet::new()),
             compactor: Arc::new(NoCompactor),
+            context_builder: Arc::new(KernelContext),
+            shaper: parking_lot::RwLock::new(None),
+            stage: parking_lot::RwLock::new(None),
+            shown: Mutex::new(std::collections::HashMap::new()),
             driver: parking_lot::RwLock::new(None),
             memory: Arc::new(NoMemory),
             revoker: Arc::new(NoRevoker),
@@ -607,6 +712,35 @@ impl Kernel {
     pub fn with_compactor(mut self, compactor: Arc<dyn Compactor>) -> Self {
         self.compactor = compactor;
         self
+    }
+
+    /// Whether a compactor is configured: what offers `context.compact`.
+    #[must_use]
+    pub fn can_compact(&self) -> bool {
+        self.compactor.can_compact()
+    }
+
+    /// Assemble each pass with this instead of [`KernelContext`].
+    #[must_use]
+    pub fn with_context_builder(mut self, builder: Arc<dyn ContextBuilder>) -> Self {
+        self.context_builder = builder;
+        self
+    }
+
+    /// Shape each pass's history with this, which has `deadline` to answer
+    /// (no answer is no edits), from the next pass on; `None` for none.
+    pub fn set_context_shaper(&self, shaper: Option<(Arc<dyn ContextShaper>, std::time::Duration)>) {
+        *self.shaper.write() = shaper;
+    }
+
+    /// Await this stage after the sync chain at the five remote points, each
+    /// bounded by its budget, from the next pass on; `None` for none.
+    pub fn set_remote_stage(&self, stage: Option<(Arc<dyn RemoteStage>, StageBudgets)>) {
+        *self.stage.write() = stage;
+    }
+
+    fn stage(&self) -> Option<(Arc<dyn RemoteStage>, StageBudgets)> {
+        self.stage.read().clone()
     }
 
     /// Recall from this at `context.build`.
@@ -834,11 +968,12 @@ impl Kernel {
         // Memory first, and inside the floor so compaction cannot summarise it
         // away mid-turn: recalled content opens the volatile suffix (§4.3), and
         // the row is what makes that reproducible on a replay.
-        self.recall_into_tree(lease, &input, cancel).await?;
+        self.recall_into_tree(lease, &input, pass, cancel).await?;
         self.store
             .append(
                 lease,
                 NewTurn::new(TurnKind::User {
+                    by: input.by.clone(),
                     input: input.input.clone(),
                 }),
             )
@@ -997,6 +1132,7 @@ impl Kernel {
                         .append(
                             lease,
                             NewTurn::new(TurnKind::User {
+                                by: crate::run::origin_of(&pending.source),
                                 input: pending.input,
                             }),
                         )
@@ -1013,21 +1149,50 @@ impl Kernel {
             let pass_cancel = cancel.child();
 
             // 2 · context.build, with compaction if it does not fit.
-            let draft = match self
+            let Built { draft, applied, ids } = match self
                 .build_context(lease, input, pass, budget, floor, &pass_cancel)
                 .await?
             {
-                Ok(draft) => draft,
+                Ok(built) => built,
                 Err(kind) => return Ok(self.stopped(state.turn, kind, budget)),
             };
+            // What a shaper changed is in the session before it is sent, so a
+            // replay shows what the model saw (invariant 7).
+            if !applied.is_empty() {
+                self.record_edits(input.session, pass, &applied).await;
+            }
 
             // 3 · provider.before.
             let request = self.request_from(&draft);
-            let (request, chain) = self.interceptors.run::<ProviderBefore>(
+            let (mut request, chain) = self.interceptors.run::<ProviderBefore>(
                 &self.ctx(input, pass, budget),
                 &MatchCtx::for_agent(input.scope.agent.clone()),
                 request,
             );
+            let mut chain = chain;
+            // The remote stage may change the request's options and nothing else.
+            if !chain.is_final() {
+                if let Some((stage, budgets)) = self.stage_at_point(StagePoint::ProviderBefore) {
+                    let at = self.stage_at(input, pass, None);
+                    let point = StagePoint::ProviderBefore;
+                    match bounded(
+                        &*stage,
+                        point,
+                        budgets.at(point),
+                        pass_cancel.token(),
+                        stage.provider_before(&at, RequestOptions::of(&request)),
+                    )
+                    .await
+                    {
+                        Verdict::Rewrite(options) => apply_options(&mut request, options, &ids),
+                        Verdict::Deny { reason } => {
+                            chain = ChainOutcome::Denied { reason };
+                            audit_stop(&self.audit, point.name(), &MatchCtx::for_agent(input.scope.agent.clone()), &chain);
+                        }
+                        _ => {}
+                    }
+                }
+            }
             if let ChainOutcome::Denied { reason } = chain {
                 return Ok(TurnOutcome::Failed {
                     turn: state.turn,
@@ -1111,6 +1276,7 @@ impl Kernel {
                     .append(
                         lease,
                         NewTurn::new(TurnKind::Assistant {
+                            by: orrery_proto::Origin::Main,
                             content,
                             usage: result.usage,
                         }),
@@ -1135,7 +1301,7 @@ impl Kernel {
             for call in &result.calls {
                 state.tool_calls = state.tool_calls.saturating_add(1);
                 if let Some(stop) = self
-                    .run_one_call(lease, input, pass, budget, call, cancel, &pass_cancel)
+                    .run_one_call(lease, input, pass, budget, call, cancel, &pass_cancel, floor)
                     .await?
                 {
                     return Ok(stop);
@@ -1158,6 +1324,7 @@ impl Kernel {
         call: &CompletedToolCall,
         cancel: &TurnCancel,
         pass_cancel: &TurnCancel,
+        floor: Seq,
     ) -> Result<Option<TurnOutcome>, KernelError> {
         let ctx = self.ctx(input, pass, budget);
         let matching = MatchCtx::for_tool(input.scope.agent.clone(), call.name.clone());
@@ -1257,11 +1424,35 @@ impl Kernel {
             r#ref: resolved.clone(),
             input: pending.input,
         };
-        let (tool_input, chain) = self
+        let (mut tool_input, chain) = self
             .interceptors
             .run::<ToolBefore>(&ctx, &matching, tool_input);
-        if let Some(outcome) = final_outcome(chain) {
-            let outcome = self.after(&ctx, &matching, outcome);
+        let mut stop = final_outcome(chain);
+        // Then the remote stage, still before the policy check: a rewritten
+        // input is checked like any other.
+        if stop.is_none() {
+            if let Some((stage, budgets)) = self.stage_at_point(StagePoint::ToolBefore) {
+                let point = StagePoint::ToolBefore;
+                let at = self.stage_at(input, pass, Some(call.name.clone()));
+                let verdict = bounded(
+                    &*stage,
+                    point,
+                    budgets.at(point),
+                    pass_cancel.token(),
+                    stage.tool_before(&at, tool_input.clone()),
+                )
+                .await;
+                let (next, outcome) = self.settle_verdict(point, &matching, verdict);
+                if let Some(next) = next {
+                    tool_input = next;
+                }
+                stop = outcome;
+            }
+        }
+        if let Some(outcome) = stop {
+            let outcome = self
+                .after(&ctx, &matching, input, pass, &tool_input, outcome, pass_cancel)
+                .await;
             self.append_result(lease, call.call, resolved, outcome)
                 .await?;
             return Ok(None);
@@ -1292,6 +1483,7 @@ impl Kernel {
         )
         .with_cancel(call_cancel.token().clone());
         let charges = Arc::new(Mutex::new(Usage::default()));
+        let compact = Arc::new(Mutex::new(None));
         let outcome = tokio::select! {
             biased;
             () = call_cancel.token().cancelled() => {
@@ -1301,9 +1493,12 @@ impl Kernel {
                 self.revoker.revoke(call.call);
                 Outcome::Cancelled { reason: cancel.reason() }
             }
-            dispatched = CALL_CHARGES.scope(
-                Arc::clone(&charges),
-                registry.dispatch(&tool_input.r#ref, tool_input.input.clone(), call_ctx),
+            dispatched = COMPACT_REQUEST.scope(
+                Arc::clone(&compact),
+                CALL_CHARGES.scope(
+                    Arc::clone(&charges),
+                    registry.dispatch(&tool_input.r#ref, tool_input.input.clone(), call_ctx),
+                ),
             ) => {
                 dispatched?
             }
@@ -1321,7 +1516,9 @@ impl Kernel {
         ));
 
         let cancelled = matches!(outcome, Outcome::Cancelled { .. });
-        let outcome = self.after(&ctx, &matching, outcome);
+        let outcome = self
+            .after(&ctx, &matching, input, pass, &tool_input, outcome, pass_cancel)
+            .await;
         // What the call spent on the model for its caller (a brief).
         let spent = *charges.lock();
         if spent != Usage::default() {
@@ -1329,6 +1526,15 @@ impl Kernel {
         }
         self.append_result(lease, call.call, tool_input.r#ref, outcome)
             .await?;
+
+        // `context.compact`: done now that the call which asked has settled.
+        let asked = compact.lock().take();
+        if let Some(asked) = asked {
+            if !cancel.is_cancelled() {
+                self.compact_on_request(lease, input, pass, budget, floor, asked, pass_cancel)
+                    .await?;
+            }
+        }
 
         if cancelled && cancel.is_cancelled() {
             return Ok(Some(TurnOutcome::Cancelled {
@@ -1340,14 +1546,77 @@ impl Kernel {
         Ok(None)
     }
 
-    /// `tool.after`, folded into one outcome.
-    fn after(&self, ctx: &InterceptCtx<'_>, m: &MatchCtx, outcome: Outcome) -> Outcome {
+    /// `tool.after`, folded into one outcome: the sync chain, then the
+    /// remote stage on what it left.
+    #[allow(clippy::too_many_arguments)]
+    async fn after(
+        &self,
+        ctx: &InterceptCtx<'_>,
+        m: &MatchCtx,
+        input: &TurnInput,
+        pass: PassId,
+        tool: &ToolInput,
+        outcome: Outcome,
+        cancel: &TurnCancel,
+    ) -> Outcome {
         let (outcome, chain) = self.interceptors.run::<ToolAfter>(ctx, m, outcome);
-        match chain {
-            ChainOutcome::Continue => outcome,
-            ChainOutcome::Denied { reason } => denied(reason),
-            ChainOutcome::Handled { result } => result,
+        let outcome = match chain {
+            ChainOutcome::Denied { reason } => return denied(reason),
+            ChainOutcome::Handled { result } => return result,
+            _ => outcome,
+        };
+        let Some((stage, budgets)) = self.stage_at_point(StagePoint::ToolAfter) else {
+            return outcome;
+        };
+        let point = StagePoint::ToolAfter;
+        let at = self.stage_at(input, pass, m.tool.clone());
+        let settled = ToolSettled {
+            tool: tool.r#ref.clone(),
+            input: tool.input.clone(),
+            outcome: outcome.clone(),
+        };
+        let verdict = bounded(
+            &*stage,
+            point,
+            budgets.at(point),
+            cancel.token(),
+            stage.tool_after(&at, settled),
+        )
+        .await;
+        match self.settle_verdict(point, m, verdict) {
+            (_, Some(stopped)) => stopped,
+            (Some(next), None) => next,
+            (None, None) => outcome,
         }
+    }
+
+    /// A remote verdict as the sync chain reads it, audited the same way.
+    fn settle_verdict<T>(
+        &self,
+        point: StagePoint,
+        m: &MatchCtx,
+        verdict: Verdict<T>,
+    ) -> (Option<T>, Option<Outcome>) {
+        match &verdict {
+            Verdict::Deny { reason } => audit_stop(
+                &self.audit,
+                point.name(),
+                m,
+                &ChainOutcome::Denied {
+                    reason: reason.clone(),
+                },
+            ),
+            Verdict::Handled { result } => audit_stop(
+                &self.audit,
+                point.name(),
+                m,
+                &ChainOutcome::Handled {
+                    result: result.clone(),
+                },
+            ),
+            _ => {}
+        }
+        verdict_outcome(verdict)
     }
 
     /// Assemble the context, compacting while it does not fit.
@@ -1363,7 +1632,7 @@ impl Kernel {
         budget: &mut TurnBudget,
         floor: Seq,
         cancel: &TurnCancel,
-    ) -> Result<Result<ContextDraft, BudgetKind>, KernelError> {
+    ) -> Result<Result<Built, BudgetKind>, KernelError> {
         let capabilities = *self.provider.capabilities();
         let max = self.window();
         let window = TokenBudget {
@@ -1403,28 +1672,47 @@ impl Kernel {
             // — so a view that had to elide is not a view to send, it is a
             // signal that the history needs shrinking for good.
             let elided = !materialised.elided.is_empty();
+            // The entry each message came from, read only when something will
+            // be shown the branch: by default nothing is.
+            let shaping = self.shaper.read().is_some()
+                || self.stage_at_point(StagePoint::ContextBuild).is_some();
+            let rows = if shaping {
+                self.store.turns(lease.branch()).await?
+            } else {
+                Vec::new()
+            };
+            let mut ids: Vec<Option<(TurnId, &'static str)>> = if shaping {
+                row_of_each(&rows, &materialised)
+                    .into_iter()
+                    .map(|r| r.map(|r| (r.id, r.kind.tag())))
+                    .collect()
+            } else {
+                vec![None; materialised.messages.len()]
+            };
             let mut history = materialised.messages;
             let newest = history.pop().unwrap_or_else(|| input_message(&input.input));
+            // The newest input is never editable.
+            ids.truncate(history.len());
 
             let tools = if capabilities.tools {
                 self.registry().visible(&input.scope)
             } else {
                 Vec::new()
             };
-            let mut system = vec![Section::new("base", self.config.system_prompt.clone())];
-            if let Some(agent) = &self.config.agent_prompt {
-                system.push(Section::new("agent", agent.clone()));
-            }
-            if let Some(text) = agent_system_prompt() {
-                system.push(Section::new("spawned", text));
-            }
-            system.push(Section::new("tools", tools_section(&tools)));
-            if !self.skills().is_empty() {
-                system.push(Section::new("skills", self.skills().join("\n\n")));
-            }
-            // Everything above this is stable from pass to pass. The volatile
-            // suffix — recalled, history, the newest message — begins after it.
-            let cache_breakpoint = system.len();
+            // The parts in, the draft out: the system sections, their order
+            // and the cache breakpoint are the builder's (`KernelContext`).
+            let draft = self.context_builder.build(ContextParts {
+                base: self.config.system_prompt.clone(),
+                agent: self.config.agent_prompt.clone(),
+                spawned: agent_system_prompt(),
+                tools,
+                skills: self.skills(),
+                recalled: recalled.clone(),
+                history,
+                input: newest,
+            });
+            let system = &draft.system;
+            let tools = &draft.tools;
 
             // What the model is actually being told, by section. This is the
             // only place that knows, and until it said so there was no way at
@@ -1449,26 +1737,56 @@ impl Kernel {
                     .collect::<Vec<_>>()
                     .join(","),
                 skills = self.skills().len(),
+                // Extension context sections and recalled memory, after the
+                // breakpoint: otherwise nothing shows a section reached a pass.
+                recalled = %draft
+                    .recalled
+                    .iter()
+                    .map(crate::shape::preview)
+                    .collect::<Vec<_>>()
+                    .join(" | "),
                 "the system prompt this pass carries"
             );
-
-            let draft = ContextDraft {
-                system,
-                cache_breakpoint,
-                recalled: recalled.clone(),
-                history,
-                input: newest,
-                tools,
-            };
 
             // context.build interceptors may rewrite and may not deny; the
             // registration check in `InterceptorSet::register` is what makes
             // that true rather than hoped for.
-            let (draft, _chain) = self.interceptors.run::<ContextBuild>(
+            let (mut draft, _chain) = self.interceptors.run::<ContextBuild>(
                 &self.ctx(input, pass, budget),
                 &MatchCtx::for_agent(input.scope.agent.clone()),
                 draft,
             );
+
+            // Then the shaper and the remote stage, as edits to the history
+            // only: after the breakpoint, never the newest input.
+            let mut applied = Vec::new();
+            let mut history_ids: Vec<Option<TurnId>> =
+                ids.iter().map(|e| e.map(|(id, _)| id)).collect();
+            let mut last_shown = None;
+            if shaping && draft.history.len() == ids.len() {
+                let entries: Vec<EntryRef> = ids
+                    .iter()
+                    .zip(&draft.history)
+                    .filter_map(|(e, m)| {
+                        e.map(|(id, kind)| EntryRef {
+                            id,
+                            kind: kind.to_owned(),
+                            tokens: counter.count_messages(std::slice::from_ref(m)),
+                            preview: crate::shape::preview(m),
+                        })
+                    })
+                    .collect();
+                last_shown = entries.last().map(|e| e.id);
+                if !entries.is_empty() {
+                    let view = ContextView {
+                        entries,
+                        since: self.shown.lock().get(&lease.branch()).copied(),
+                        budget: window,
+                    };
+                    let edits = self.shape(input, pass, view, cancel).await;
+                    applied = apply_edits(&mut draft, &mut history_ids, edits);
+                }
+            }
 
             // With nothing to compact with, a view that had to leave the oldest
             // turns out is sent — and the count is kept for whoever draws the
@@ -1479,7 +1797,17 @@ impl Kernel {
                     if can_compact { 0 } else { materialised.elided.len() },
                     std::sync::atomic::Ordering::SeqCst,
                 );
-                return Ok(Ok(draft));
+                if let Some(last) = last_shown {
+                    self.shown.lock().insert(lease.branch(), last);
+                }
+                let mut ids = vec![None; draft.recalled.len()];
+                if history_ids.len() == draft.history.len() {
+                    ids.extend(history_ids);
+                } else {
+                    ids.resize(draft.recalled.len() + draft.history.len(), None);
+                }
+                ids.push(None);
+                return Ok(Ok(Built { draft, applied, ids }));
             }
             if !can_compact {
                 break;
@@ -1603,7 +1931,86 @@ impl Kernel {
             messages: draft.messages(),
             target: window,
             attempt,
+            focus: None,
+            instructions: None,
         };
+        self.compact_with(lease, input, pass, budget, plan, cancel).await
+    }
+
+    /// `context.compact` from a tool (decision 0080 §5): the same compactor
+    /// as at overflow, up to what was asked but never into this turn.
+    #[allow(clippy::too_many_arguments)]
+    async fn compact_on_request(
+        &self,
+        lease: &BranchLease,
+        input: &TurnInput,
+        pass: PassId,
+        budget: &mut TurnBudget,
+        floor: Seq,
+        asked: CompactRequest,
+        cancel: &TurnCancel,
+    ) -> Result<bool, KernelError> {
+        if !self.compactor.can_compact() {
+            return Ok(false);
+        }
+        let limit = Seq(floor.0.saturating_sub(1));
+        let rows = self.store.turns(lease.branch()).await?;
+        let upto = asked
+            .upto
+            .and_then(|id| rows.iter().find(|r| r.id == id))
+            .map_or(limit, |r| r.seq.min(limit));
+        if upto.0 == 0 {
+            return Ok(false);
+        }
+        let max = self.window();
+        let window = TokenBudget {
+            max,
+            reserve: self.reserve_for(max),
+        };
+        // The whole view, unfitted, so nothing it covers is left unsummarised.
+        let seen = self
+            .store
+            .materialise(
+                lease.branch(),
+                TokenBudget {
+                    max: u64::MAX,
+                    reserve: 0,
+                },
+                &CounterAdapter(self.provider.counter()),
+            )
+            .await?;
+        let rows_of = row_of_each(&rows, &seen);
+        let messages = seen
+            .messages
+            .iter()
+            .zip(&rows_of)
+            .take_while(|(_, r)| r.is_none_or(|r| r.seq <= upto))
+            .map(|(m, _)| m.clone())
+            .collect();
+        let plan = CompactPlan {
+            branch: lease.branch(),
+            upto,
+            messages,
+            target: window,
+            attempt: 1,
+            focus: asked.focus,
+            instructions: asked.instructions,
+        };
+        self.compact_with(lease, input, pass, budget, plan, cancel).await
+    }
+
+    /// Run `context.compact`'s chain and the compactor over a plan, and write
+    /// the summary. `false` when it did not happen.
+    async fn compact_with(
+        &self,
+        lease: &BranchLease,
+        input: &TurnInput,
+        pass: PassId,
+        budget: &mut TurnBudget,
+        plan: CompactPlan,
+        cancel: &TurnCancel,
+    ) -> Result<bool, KernelError> {
+        let attempt = plan.attempt;
         let (plan, chain) = self.interceptors.run::<ContextCompact>(
             &self.ctx(input, pass, budget),
             &MatchCtx::for_agent(input.scope.agent.clone()),
@@ -1667,6 +2074,10 @@ impl Kernel {
                 .capabilities()
                 .cache
                 .then(|| draft.message_breakpoint()),
+            effort: EFFORT_OVERRIDE
+                .try_with(Clone::clone)
+                .ok()
+                .or_else(|| self.config.effort.clone()),
         }
     }
 
@@ -1735,6 +2146,7 @@ impl Kernel {
             temperature: self.config.temperature,
             stop: self.config.stop.clone(),
             cache_breakpoint: None,
+            effort: None,
         };
         let pass = PassId {
             turn: TurnId::new(),
@@ -1966,6 +2378,7 @@ impl Kernel {
         &self,
         lease: &BranchLease,
         input: &TurnInput,
+        pass: PassId,
         cancel: &TurnCancel,
     ) -> Result<(), KernelError> {
         let max = self.window();
@@ -1981,9 +2394,33 @@ impl Kernel {
             rows = self.memory.recall_rows(&input.input, window) => rows,
             () = cancel.token().cancelled() => return Ok(()),
         };
-        for (provider, entries) in rows {
+        let stage = self.stage_at_point(StagePoint::MemoryRecall);
+        for (provider, mut entries) in rows {
             if entries.is_empty() {
                 continue;
+            }
+            // The remote stage may filter or redact before the row is
+            // written; a denial writes no row.
+            if let Some((stage, budgets)) = &stage {
+                let point = StagePoint::MemoryRecall;
+                let at = self.stage_at(input, pass, None);
+                let verdict = bounded(
+                    &**stage,
+                    point,
+                    budgets.at(point),
+                    cancel.token(),
+                    stage.memory_recall(&at, &provider, entries.clone()),
+                )
+                .await;
+                let m = MatchCtx::for_agent(input.scope.agent.clone());
+                match self.settle_verdict(point, &m, verdict) {
+                    (_, Some(_)) => continue,
+                    (Some(next), None) => entries = next,
+                    (None, None) => {}
+                }
+                if entries.is_empty() {
+                    continue;
+                }
             }
             self.store
                 .append(
@@ -2009,6 +2446,7 @@ impl Kernel {
             .append(
                 lease,
                 NewTurn::new(TurnKind::Assistant {
+                    by: orrery_proto::Origin::Main,
                     content,
                     usage: partial.usage,
                 }),
@@ -2036,6 +2474,96 @@ impl Kernel {
             )
             .await?;
         Ok(())
+    }
+
+    /// The remote stage, when one covers `point`.
+    fn stage_at_point(&self, point: StagePoint) -> Option<(Arc<dyn RemoteStage>, StageBudgets)> {
+        self.stage().filter(|(stage, _)| stage.covers(point))
+    }
+
+    fn stage_at(&self, input: &TurnInput, pass: PassId, tool: Option<String>) -> StageAt {
+        StageAt {
+            session: input.session,
+            turn: pass.turn,
+            pass: pass.index,
+            agent: input.scope.agent.clone(),
+            tool,
+        }
+    }
+
+    /// The edits this pass's history gets: the shaper's, under its deadline
+    /// (no answer is none), then the remote `context.build` stage's rewrite
+    /// of them.
+    async fn shape(
+        &self,
+        input: &TurnInput,
+        pass: PassId,
+        view: ContextView,
+        cancel: &TurnCancel,
+    ) -> Vec<ContextEdit> {
+        let at = self.stage_at(input, pass, None);
+        let mut edits = Vec::new();
+        let shaper = self.shaper.read().clone();
+        if let Some((shaper, deadline)) = shaper {
+            tokio::select! {
+                biased;
+                () = cancel.token().cancelled() => return Vec::new(),
+                answer = tokio::time::timeout(deadline, shaper.shape(&at, &view)) => match answer {
+                    Ok(answer) => edits = answer,
+                    Err(_) => tracing::warn!(
+                        target: "orrery.kernel.context",
+                        %pass,
+                        deadline_ms = deadline.as_millis() as u64,
+                        "the context shaper did not answer in time; the pass is sent unedited"
+                    ),
+                },
+            }
+        }
+        if let Some((stage, budgets)) = self.stage_at_point(StagePoint::ContextBuild) {
+            let point = StagePoint::ContextBuild;
+            let payload = ContextPass {
+                view,
+                edits: edits.clone(),
+            };
+            // Rewrite only, as the sync chain: a denial means nothing here.
+            if let Verdict::Rewrite(next) = bounded(
+                &*stage,
+                point,
+                budgets.at(point),
+                cancel.token(),
+                stage.context_build(&at, payload),
+            )
+            .await
+            {
+                edits = next;
+            }
+        }
+        edits
+    }
+
+    /// Write a pass's applied edits as a `context.edit` entry. A store
+    /// without the entry log still runs; the log line says what was lost.
+    async fn record_edits(&self, session: SessionId, pass: PassId, applied: &[ContextEdit]) {
+        let edits = serde_json::to_value(applied).unwrap_or_default();
+        if let Err(e) = self
+            .store
+            .record(
+                session,
+                EntryKind::ContextEdit {
+                    turn: pass.turn,
+                    pass: pass.index,
+                    edits,
+                },
+            )
+            .await
+        {
+            tracing::warn!(
+                target: "orrery.kernel.context",
+                %pass,
+                error = %e,
+                "a pass's context edits could not be recorded"
+            );
+        }
     }
 
     fn ctx<'a>(
@@ -2159,6 +2687,28 @@ fn closed_calls_only(messages: Vec<Message>) -> Vec<Message> {
             (!m.content.is_empty()).then_some(m)
         })
         .collect()
+}
+
+/// The row each materialised message came from, when it is one of this
+/// branch's own rows after the compaction it sits on. Rendering is one row,
+/// one message, oldest first, so the branch's own rows are the tail of the
+/// view; anything before them (the summary, an ancestor's rows) is `None`.
+fn row_of_each<'r>(
+    rows: &'r [orrery_session::TurnRow],
+    seen: &orrery_session::Materialised,
+) -> Vec<Option<&'r orrery_session::TurnRow>> {
+    let tail: Vec<&orrery_session::TurnRow> = rows
+        .iter()
+        .filter(|r| {
+            seen.watermark.is_none_or(|w| r.seq > w)
+                && !matches!(r.kind, TurnKind::Summary { .. })
+                && !seen.elided.contains(&r.id)
+        })
+        .collect();
+    let n = tail.len().min(seen.messages.len());
+    let mut out = vec![None; seen.messages.len() - n];
+    out.extend(tail[tail.len() - n..].iter().map(|r| Some(*r)));
+    out
 }
 
 struct CounterAdapter(Arc<dyn orrery_provider::TokenCounter>);

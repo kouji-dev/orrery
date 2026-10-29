@@ -557,6 +557,7 @@ async fn two_nodes_move_a_session_there_and_back_and_a_crash_mid_move_keeps_it_h
         db.append(
             &lease,
             NewTurn::new(TurnKind::User {
+                by: orrery_proto::Origin::Person,
                 input: orrery_proto::UserInput::text(text),
             }),
         )
@@ -956,6 +957,7 @@ async fn a_container_session_moves_from_its_clone_and_its_serves_store() {
     db.append(
         &lease,
         NewTurn::new(TurnKind::User {
+            by: orrery_proto::Origin::Person,
             input: orrery_proto::UserInput::text("in the container"),
         }),
     )

@@ -249,6 +249,7 @@ impl StepCalls for KernelSteps {
             .append(
                 &parent,
                 NewTurn::new(TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: UserInput::text(prompt.clone()),
                 }),
             )

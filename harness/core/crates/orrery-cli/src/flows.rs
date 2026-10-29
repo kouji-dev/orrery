@@ -208,6 +208,9 @@ pub struct Flows {
     /// (decision 0058 §5). `None`: anyone answers (onboarding, a tool's
     /// question, the picker a prompt opens).
     requester: std::sync::Mutex<Option<orrery_proto::Requester>>,
+    /// The MCP servers' prompts, typeable as `/mcp.<server>.<prompt>`
+    /// (decision 0084 §4), as of the session's start.
+    mcp_prompts: std::sync::RwLock<Vec<orrery_mcp::PromptCommand>>,
 }
 
 /// The code an answer to another connection's question is refused with
@@ -280,6 +283,7 @@ impl Flows {
             tool_commands: std::sync::RwLock::new(Vec::new()),
             place: std::sync::OnceLock::new(),
             requester: std::sync::Mutex::new(None),
+            mcp_prompts: std::sync::RwLock::new(Vec::new()),
         });
         // Between turns too, so a slash command an install just added is
         // typeable before the next message (a turn checks again itself).
@@ -356,9 +360,41 @@ impl Flows {
         self.publisher.ui_commands(self.command_specs());
     }
 
-    /// Every command the input offers: the built-in ones, then the tools'.
+    /// The MCP servers' prompts, as commands; a declared screen's input
+    /// lists them at once.
+    pub fn set_mcp_prompts(&self, prompts: Vec<orrery_mcp::PromptCommand>) {
+        *self.mcp_prompts.write().expect("mcp prompts") = prompts;
+        self.publisher.ui_commands(self.command_specs());
+    }
+
+    /// The MCP prompt `name` (`mcp.<server>.<prompt>`) runs, if one does.
+    #[must_use]
+    pub fn mcp_prompt(&self, name: &str) -> Option<orrery_mcp::PromptCommand> {
+        self.mcp_prompts
+            .read()
+            .expect("mcp prompts")
+            .iter()
+            .find(|p| p.name == name)
+            .cloned()
+    }
+
+    /// Every command the input offers: the built-in ones, the tools', then
+    /// the MCP servers' prompts.
     fn command_specs(&self) -> Vec<orrery_proto::CommandSpec> {
         let mut commands = self.commands.specs();
+        commands.extend(self.mcp_prompts.read().expect("mcp prompts").iter().map(|p| {
+            orrery_proto::CommandSpec {
+                name: format!("/{}", p.name),
+                args: p
+                    .prompt
+                    .arguments
+                    .iter()
+                    .map(|a| if a.required { format!("<{}>", a.name) } else { format!("[{}]", a.name) })
+                    .collect::<Vec<_>>()
+                    .join(" "),
+                summary: p.prompt.description.clone(),
+            }
+        }));
         commands.extend(
             self.tool_commands
                 .read()
@@ -528,7 +564,8 @@ impl Flows {
             None => (rest, None),
         };
         let known = (!name.is_empty() && self.commands.find(name).is_some())
-            || self.ext_command(name, arg).is_some();
+            || self.ext_command(name, arg).is_some()
+            || self.mcp_prompt(name).is_some();
         known.then(|| (name.to_owned(), arg.map(str::to_owned)))
     }
 
@@ -887,6 +924,7 @@ impl Flows {
             },
             commands,
         ));
+        self.publisher.ui_keys(self.key_bindings());
         if !welcome {
             return;
         }
@@ -1008,7 +1046,18 @@ impl Flows {
     }
 
     /// Put a surface up and wait for its answer, or for Esc.
-    async fn ask(&self, mut surface: Surface) -> Result<serde_json::Value, FlowError> {
+    async fn ask(&self, surface: Surface) -> Result<serde_json::Value, FlowError> {
+        self.ask_typed(surface, None, false).await
+    }
+
+    /// [`Self::ask`], with what the empty box says and whether the answer
+    /// may span lines (an extension's `text` ask).
+    async fn ask_typed(
+        &self,
+        mut surface: Surface,
+        placeholder: Option<&str>,
+        multiline: bool,
+    ) -> Result<serde_json::Value, FlowError> {
         let id = SurfaceId::new();
         surface.id = Some(id);
         surface.status = Some(Status::Pending);
@@ -1023,13 +1072,16 @@ impl Flows {
         // the keys do for *this* question.
         self.publisher
             .ui_status(orrery_proto::AgentState::Waiting, "needs your answer", None);
-        let input = input_for(&surface);
+        let input = input_for(&surface, multiline);
         self.publisher.ui_input_labelled(
             input.mode,
-            input.placeholder,
+            placeholder.unwrap_or(input.placeholder),
             input.label.as_deref(),
             Some(input.hint),
         );
+        if multiline {
+            self.publisher.ui_multiline(true);
+        }
         let cancel = self
             .cancel
             .lock()
@@ -1085,6 +1137,122 @@ impl Flows {
             }))
             .await?;
         text_of(&answer).ok_or_else(|| FlowError::Said("no choice came back".to_owned()))
+    }
+
+    /// The keys extensions bind (`[[provides.keys]]`), with `[keys]` in
+    /// config over them; `""` there unbinds one (decision 0083 §4). A bad
+    /// `[keys]` entry is said as a notice and binds nothing.
+    fn key_bindings(&self) -> Vec<orrery_proto::ui::KeyBinding> {
+        let Ok(resolved) = self.config.resolve() else {
+            return Vec::new();
+        };
+        let mut bound: Vec<orrery_proto::ui::KeyBinding> = crate::ui::installed_manifests(&resolved)
+            .into_iter()
+            .flat_map(|(_, m)| m.provides.keys)
+            .map(|k| orrery_proto::ui::KeyBinding {
+                key: k.key,
+                command: k.command.trim_start_matches('/').to_owned(),
+            })
+            .collect();
+        match resolved.keys() {
+            Ok(overrides) => {
+                for (key, command) in overrides {
+                    bound.retain(|b| !b.key.eq_ignore_ascii_case(&key));
+                    if !command.is_empty() {
+                        bound.push(orrery_proto::ui::KeyBinding { key, command });
+                    }
+                }
+            }
+            Err(e) => orrery_harness::facades::UiPort::notify(
+                &*self.publisher,
+                "config",
+                orrery_ext_api::wire::NotifyLevel::Error,
+                &e.to_string(),
+            ),
+        }
+        bound
+    }
+
+    /// An extension's question of a given kind (decision 0083 §1), put up
+    /// as any question is: the answer is a string, or JSON for `many` and
+    /// `form`.
+    ///
+    /// # Errors
+    ///
+    /// The person cancelled, or the kind is one this host does not know.
+    pub async fn ask_kind(
+        &self,
+        question: &str,
+        kind: &orrery_ext_api::wire::AskKind,
+    ) -> Result<serde_json::Value, FlowError> {
+        use orrery_ext_api::wire::AskKind;
+        let offered = |choices: &[String]| -> Vec<Choice> {
+            choices
+                .iter()
+                .map(|c| Choice {
+                    value: c.clone(),
+                    label: c.clone(),
+                })
+                .collect()
+        };
+        match kind {
+            AskKind::Choose { choices, many: false } => {
+                Ok(serde_json::Value::String(self.choose(question, offered(choices), None).await?))
+            }
+            AskKind::Choose { choices, many: true } => {
+                let answer = self
+                    .ask(Surface::new(SurfaceKind::Question {
+                        prompt: question.to_owned(),
+                        choices: offered(choices),
+                        multi: true,
+                        free: false,
+                        default: None,
+                        deadline_ms: None,
+                    }))
+                    .await?;
+                Ok(serde_json::Value::Array(picks(&answer)))
+            }
+            AskKind::Confirm { detail } => {
+                let prompt = match detail {
+                    Some(d) => format!("{question}\n{d}"),
+                    None => question.to_owned(),
+                };
+                let yes = self
+                    .choose(&prompt, vec![choice_of("yes", "Yes"), choice_of("no", "No")], None)
+                    .await?;
+                Ok(serde_json::Value::String(yes))
+            }
+            AskKind::Text { placeholder, multiline } => {
+                let answer = self
+                    .ask_typed(
+                        Surface::new(SurfaceKind::Question {
+                            prompt: question.to_owned(),
+                            choices: Vec::new(),
+                            multi: false,
+                            free: true,
+                            default: None,
+                            deadline_ms: None,
+                        }),
+                        placeholder.as_deref(),
+                        *multiline,
+                    )
+                    .await?;
+                Ok(serde_json::Value::String(text_of(&answer).unwrap_or_default()))
+            }
+            AskKind::Form { fields } => {
+                self.ask(titled(
+                    question,
+                    vec![Surface::new(SurfaceKind::Form {
+                        fields: fields.clone(),
+                        submit: "Send".to_owned(),
+                    })],
+                ))
+                .await
+            }
+            _ => Err(FlowError::Said(
+                "this host does not know that `kind` of question: update orrery".to_owned(),
+            )),
+        }
     }
 
     /// A line of free text.
@@ -1365,6 +1533,25 @@ fn summary(surface: &Surface, answer: &serde_json::Value) -> String {
     }
 }
 
+/// The values a `multi` question's answer picked, however it was spelled:
+/// `{"choices": [..]}`, a bare list, or one pick.
+fn picks(answer: &serde_json::Value) -> Vec<serde_json::Value> {
+    answer
+        .get("choices")
+        .or(Some(answer))
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_else(|| text_of(answer).map(serde_json::Value::String).into_iter().collect())
+}
+
+/// A choice whose value and label differ.
+fn choice_of(value: &str, label: &str) -> Choice {
+    Choice {
+        value: value.to_owned(),
+        label: label.to_owned(),
+    }
+}
+
 /// Whether a secret field's answer names a variable rather than holding a key.
 fn is_var(value: &str) -> bool {
     matches!(
@@ -1410,6 +1597,25 @@ impl orrery_ext_api::offer::PersonAsker for FlowAsker {
         answer.map_err(|e| match e {
             FlowError::Cancelled => "the person cancelled the question".to_owned(),
             FlowError::Said(why) => why,
+        })
+    }
+
+    /// Every kind drawn (decision 0083 §1): a string, or a JSON string for
+    /// `many` and `form`.
+    async fn ask_kind(&self, params: &orrery_ext_api::wire::PersonAskParams) -> Result<String, String> {
+        let Some(kind) = &params.kind else {
+            return self.ask(&params.question, &params.choices).await;
+        };
+        let Some(flows) = self.0.upgrade() else {
+            return Err("the session has ended".to_owned());
+        };
+        let answer = flows.ask_kind(&params.question, kind).await.map_err(|e| match e {
+            FlowError::Cancelled => "the person cancelled the question".to_owned(),
+            FlowError::Said(why) => why,
+        })?;
+        Ok(match answer {
+            serde_json::Value::String(text) => text,
+            other => other.to_string(),
         })
     }
 }
@@ -1476,8 +1682,9 @@ struct InputAsk {
     hint: &'static str,
 }
 
-/// See [`InputAsk`].
-fn input_for(surface: &Surface) -> InputAsk {
+/// See [`InputAsk`]. `multiline`: a `text` ask whose answer spans lines,
+/// where Enter still sends, as in the composer (decision 0083 §1).
+fn input_for(surface: &Surface, multiline: bool) -> InputAsk {
     use orrery_proto::InputMode;
     let ask = |mode, placeholder, label: Option<&str>, hint| InputAsk {
         mode,
@@ -1486,11 +1693,23 @@ fn input_for(surface: &Surface) -> InputAsk {
         hint,
     };
     match &surface.kind {
+        SurfaceKind::Question { choices, multi: true, .. } if !choices.is_empty() => ask(
+            InputMode::Answer,
+            "choose above",
+            None,
+            "↑↓ choose · space to tick · enter to send · esc cancel",
+        ),
         SurfaceKind::Question { choices, .. } if !choices.is_empty() => ask(
             InputMode::Answer,
             "choose above",
             None,
             "↑↓ choose · enter · esc cancel",
+        ),
+        SurfaceKind::Question { .. } if multiline => ask(
+            InputMode::Answer,
+            "type your answer",
+            None,
+            "enter to send · shift+enter for a new line",
         ),
         SurfaceKind::Question { .. } => ask(
             InputMode::Answer,
@@ -1533,7 +1752,7 @@ fn input_for(surface: &Surface) -> InputAsk {
         SurfaceKind::Stack { children, .. } => children
             .iter()
             .rev()
-            .map(input_for)
+            .map(|c| input_for(c, multiline))
             .find(|a| a.mode != InputMode::Prompt)
             .unwrap_or_else(|| ask(InputMode::Answer, "esc to cancel", None, "esc cancel")),
         _ => ask(InputMode::Answer, "esc to cancel", None, "esc cancel"),
@@ -1630,6 +1849,29 @@ fn group_status(listed: &Listed, none_listed: bool, label: &str) -> (String, boo
 
 #[cfg(test)]
 mod tests {
+    /// Decision 0083 §1: the hint says what the keys do for each ask kind.
+    #[test]
+    fn the_hint_names_the_keys_of_a_multiline_or_many_ask() {
+        let q = |choices: Vec<orrery_proto::Choice>, multi| {
+            Surface::new(SurfaceKind::Question {
+                prompt: "q".into(),
+                choices,
+                multi,
+                free: false,
+                default: None,
+                deadline_ms: None,
+            })
+        };
+        assert_eq!(
+            super::input_for(&q(Vec::new(), false), true).hint,
+            "enter to send · shift+enter for a new line"
+        );
+        assert_eq!(super::input_for(&q(Vec::new(), false), false).hint, "enter to send · esc cancel");
+        let two = vec![choice_of("a", "A"), choice_of("b", "B")];
+        assert!(super::input_for(&q(two.clone(), true), false).hint.contains("space to tick"));
+        assert!(!super::input_for(&q(two, false), false).hint.contains("space to tick"));
+    }
+
     /// Decision 0025: a bare command never asks in a form; one missing a
     /// field its tool requires is refused with its usage line, and one
     /// given everything runs.

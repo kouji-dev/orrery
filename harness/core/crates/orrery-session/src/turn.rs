@@ -6,8 +6,8 @@
 //! rows and what makes a session replayable at all.
 
 use orrery_proto::{
-    BranchId, CallId, CancelReason, ContentBlock, Event, Outcome, Seq, SessionId, ToolRef, TurnId,
-    Usage, UserInput,
+    BranchId, CallId, CancelReason, ContentBlock, Event, Origin, Outcome, Seq, SessionId, ToolRef,
+    TurnId, Usage, UserInput,
 };
 use serde::{Deserialize, Serialize};
 
@@ -27,6 +27,10 @@ pub enum TurnKind {
     User {
         /// What they submitted.
         input: UserInput,
+        /// Who sent it (decision 0076). Absent in a session stored before
+        /// 0076, and then read as `person`.
+        #[serde(default = "person")]
+        by: Origin,
     },
     /// The model answered.
     Assistant {
@@ -34,6 +38,10 @@ pub enum TurnKind {
         content: Vec<ContentBlock>,
         /// What it cost.
         usage: Usage,
+        /// Whose loop produced it (decision 0076). Absent in a session stored
+        /// before 0076, and then read as `main`.
+        #[serde(default)]
+        by: Origin,
     },
     /// A tool call settled.
     ToolResult {
@@ -71,6 +79,20 @@ pub enum TurnKind {
         /// What it returned, verbatim.
         entries: Vec<RecalledEntry>,
     },
+    /// Text an extension added for the model, from the next pass on
+    /// (decision 0079): the projection of an `ext.message` entry, which holds
+    /// how a client shows it.
+    ExtMessage {
+        /// The extension.
+        ext: String,
+        /// What the model sees.
+        text: String,
+    },
+}
+
+/// What an absent `by` on a [`TurnKind::User`] means.
+fn person() -> Origin {
+    Origin::Person
 }
 
 impl TurnKind {
@@ -85,6 +107,7 @@ impl TurnKind {
             TurnKind::BranchResult { .. } => "branch-result",
             TurnKind::Summary { .. } => "summary",
             TurnKind::Recalled { .. } => "recalled",
+            TurnKind::ExtMessage { .. } => "ext-message",
         }
     }
 

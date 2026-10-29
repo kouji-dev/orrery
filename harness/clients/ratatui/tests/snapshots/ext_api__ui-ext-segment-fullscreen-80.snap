@@ -1,0 +1,22 @@
+---
+source: harness/clients/ratatui/tests/ext_api.rs
+assertion_line: 134
+expression: shot
+---
+── live ──
+
+
+
+
+
+▸ git · model · done
+  Summarise the diff in one line
+  +2 lines · ctrl+o
+
+⠶⡷ Ready · just now
+   type a prompt · / commands
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode              — tok · $ —  no model

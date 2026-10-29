@@ -67,7 +67,7 @@ pub use contain::Containment;
 pub use grader::{Gradings, RpcGrader, grader_defs};
 pub use node::RpcHost;
 pub use provider::{ProviderStreams, RpcProvider, provider_defs};
-pub use runtime::{Door, Registrations, RpcPolicy, RpcRouter};
+pub use runtime::{Door, Registrations, RpcPolicy, RpcRouter, rule_name};
 pub use spawn::Guest;
 pub use supervisor::{Supervisor, SupervisorConfig, SupervisorState, SupervisorStatus};
 pub use workflow::{GuestCalls, RpcWorkflowEngine, WorkflowRuns};

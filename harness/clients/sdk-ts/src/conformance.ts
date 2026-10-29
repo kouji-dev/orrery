@@ -49,6 +49,9 @@ const KNOWN = new Set([
   "STATE_SNAPSHOT",
   "STATE_DELTA",
   "CUSTOM",
+  "SUBAGENT_STARTED",
+  "SUBAGENT_FINISHED",
+  "SUBAGENT_ERROR",
 ]);
 
 /** Parse one scenario from its text. Throws naming the file and the line. */
@@ -99,7 +102,7 @@ export function framesOf(scenario: Scenario): Frame[] {
  * not AG-UI scenarios for a renderer, and `loadAll` is deliberately not
  * recursive.
  */
-export const SCENARIO_COUNT = 36;
+export const SCENARIO_COUNT = 40;
 
 /** Every checkpoint in a scenario, with the store as it stood at each. */
 export function checkpoints(

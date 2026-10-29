@@ -22,12 +22,14 @@ fn rows(kinds: Vec<TurnKind>) -> Vec<TurnRow> {
 
 fn user(text: &str) -> TurnKind {
     TurnKind::User {
+        by: orrery_proto::Origin::Person,
         input: UserInput::text(text),
     }
 }
 
 fn assistant(text: &str) -> TurnKind {
     TurnKind::Assistant {
+        by: orrery_proto::Origin::Main,
         content: vec![orrery_proto::ContentBlock::Text { text: text.into() }],
         usage: Usage::default(),
     }
@@ -145,4 +147,72 @@ fn the_most_recent_turn_survives_any_budget() {
 fn chars_over_four_counts_something() {
     let m = orrery_proto::Message::text(MessageRole::User, "x".repeat(40));
     assert_eq!(CharsOverFour.count(std::slice::from_ref(&m)), 10);
+}
+
+#[test]
+fn a_turn_stored_before_0076_reads_as_person_and_main() {
+    use orrery_proto::Origin;
+    let user: TurnKind =
+        serde_json::from_value(serde_json::json!({"t": "user", "input": {"text": "hi"}})).unwrap();
+    assert!(matches!(user, TurnKind::User { by: Origin::Person, .. }), "{user:?}");
+    let assistant: TurnKind = serde_json::from_value(serde_json::json!({
+        "t": "assistant", "content": [], "usage": Usage::default(),
+    }))
+    .unwrap();
+    assert!(matches!(assistant, TurnKind::Assistant { by: Origin::Main, .. }), "{assistant:?}");
+
+    // And a new one keeps its origin through a round trip.
+    let by = Origin::Extension {
+        id: "git".into(),
+        via: orrery_proto::Via::Input,
+    };
+    let sent = TurnKind::User {
+        by: by.clone(),
+        input: UserInput::text("from git"),
+    };
+    let back: TurnKind = serde_json::from_value(serde_json::to_value(&sent).unwrap()).unwrap();
+    assert_eq!(back, sent);
+}
+
+#[test]
+fn materialise_shows_the_model_an_ext_message() {
+    let rows = rows(vec![
+        user("one"),
+        TurnKind::ExtMessage {
+            ext: "git".into(),
+            text: "on branch main".into(),
+        },
+        assistant("two"),
+    ]);
+    let out = algebra::materialise(&rows, None, unbounded(), &CharsOverFour);
+    assert_eq!(out.messages.len(), 3);
+    assert_eq!(out.messages[1].role, MessageRole::User);
+    assert!(text_of(&out.messages[1]).contains("on branch main"));
+}
+
+#[test]
+fn ext_call_and_context_edit_never_reach_the_model() {
+    use orrery_session::EntryKind;
+    let call = EntryKind::ExtCall {
+        ext: "git".into(),
+        via: orrery_proto::Via::Model,
+        prompt: serde_json::json!("p"),
+        answer: serde_json::json!("a"),
+        usage: Usage::default(),
+        call: None,
+        turn: Some(TurnId::new()),
+    };
+    let edit = EntryKind::ContextEdit {
+        turn: TurnId::new(),
+        pass: 1,
+        edits: serde_json::json!([]),
+    };
+    let message = EntryKind::ExtMessage {
+        ext: "git".into(),
+        text: "t".into(),
+        shown: serde_json::Value::Null,
+    };
+    assert!(!call.model_visible());
+    assert!(!edit.model_visible());
+    assert!(message.model_visible());
 }

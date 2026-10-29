@@ -26,6 +26,7 @@ import { Footer, type Usage } from "./footer.js";
 import { Fullscreen, anyRunning, declaresFullscreen } from "./fullscreen.js";
 import { Row, type ThemeKind, detectTheme } from "./paint.js";
 import { Turn } from "./turn.js";
+import { withSegments } from "./segments.js";
 
 /**
  * Everything this client can ask a kernel to do.
@@ -283,11 +284,11 @@ export function App({
   return (
     <Box flexDirection="column">
       <Static items={settled}>
-        {(turn) => <Turn key={turn.id} turn={turn} width={columns} />}
+        {(turn) => <Turn key={turn.id} turn={withSegments(turn, store)} width={columns} />}
       </Static>
       {live ? (
         <Turn
-          turn={live}
+          turn={withSegments(live, store)}
           width={columns}
           active={focus === "surface"}
           open={openLive}
@@ -308,7 +309,7 @@ export function App({
           onCancel={onCancel}
         />
       ) : null}
-      <Footer usage={usage} live={live?.id ?? null} gaps={state.gaps.length} width={columns} />
+      <Footer usage={usage} live={live?.id ?? null} gaps={state.gaps.length} width={columns} ext={store.extStatus()} notices={store.notices()} />
       <Composer
         active={focus === "composer"}
         onSubmit={onSubmit}

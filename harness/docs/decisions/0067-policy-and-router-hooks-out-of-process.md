@@ -6,6 +6,8 @@
 **Amends.** answers [decision 0066](0066-every-extension-is-a-process.md) open question 3 (0066
 itself is not edited; [plan 39](../plans/39-every-extension-a-process.md) P8 carries the note).
 
+> **Amended by decisions [0078](0078-extensions-drive-the-run.md) (a `driver` hook), [0080](0080-context-compaction-and-memory-defaults-and-overrides.md) (context, section, memory and compactor hooks), [0081](0081-interceptors-from-a-process.md) (interceptors, composed by mode) and [0077](0077-limits-on-extensions-are-config-keys.md) (deadlines per phase in config: open question 1).**
+
 ## Context
 
 A policy hook runs on every tool call and a router hook on every message between agents. In

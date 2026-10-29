@@ -315,7 +315,7 @@ mod tests {
         let texts: Vec<String> = rows(&log)
             .into_iter()
             .map(|r| match r.kind {
-                TurnKind::User { input } => input.text,
+                TurnKind::User { input, .. } => input.text,
                 _ => String::new(),
             })
             .collect();

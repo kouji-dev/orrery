@@ -119,6 +119,11 @@ fn aspect_renames_are_pinned() {
         (Aspect::Render, "render"),
         (Aspect::MemRead, "mem.read"),
         (Aspect::MemWrite, "mem.write"),
+        (Aspect::Model, "model"),
+        (Aspect::RunSend, "run.send"),
+        (Aspect::SessionRead, "session.read"),
+        (Aspect::SessionWrite, "session.write"),
+        (Aspect::Intercept, "intercept"),
     ];
     for (aspect, wire) in cases {
         assert_eq!(

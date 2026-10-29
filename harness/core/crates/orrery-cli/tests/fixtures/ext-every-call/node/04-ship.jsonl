@@ -1,0 +1,6 @@
+# Pass 3: ask the person (refused under `run`, answered under `serve` and the TUI).
+{"t":"started","id":"msg_every_n4"}
+{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-000000000404","name":"every-call.ship"}
+{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-000000000404","json_fragment":"{\"what\":\"v1\"}"}
+{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-000000000404"}
+{"t":"done","stop":"tool-use"}

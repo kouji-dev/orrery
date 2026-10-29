@@ -232,6 +232,16 @@ pub enum StoreChange {
     },
     /// The session's live changes arrived: redraw the change list.
     ChangesUpdated,
+    /// An extension said something with no screen to draw it on (decision
+    /// 0083 §2): `orrery.notice`. Not kept in the state; a client shows it once.
+    Notice {
+        /// Who asked: the extension's id.
+        ext: String,
+        /// `info`, `warn` or `error`.
+        level: String,
+        /// What it says.
+        text: String,
+    },
     /// A frame was lost.
     ///
     /// A renderer's cue to re-attach with `since = <the last seq it saw>`. The
@@ -864,6 +874,20 @@ impl SurfaceStore {
                         what: format!("{name}: {e}"),
                     }],
                 }
+            }
+            orrery_agui::NOTICE => {
+                let field = |k: &str| {
+                    value
+                        .get(k)
+                        .and_then(serde_json::Value::as_str)
+                        .unwrap_or_default()
+                        .to_owned()
+                };
+                vec![StoreChange::Notice {
+                    ext: field("ext"),
+                    level: field("level"),
+                    text: field("text"),
+                }]
             }
             orrery_agui::TURN_CANCELLED => {
                 let at = self.target();

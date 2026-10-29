@@ -40,8 +40,16 @@
 //!   this process (decision 0010).
 //! - Its policy handlers and routers are listed as hooks and answered as
 //!   `policy/check` and `router/route` (decision 0067).
+//! - The run, models, the session, tool visibility, the UI and timers
+//!   (plan 40): `ctx.send`, `ctx.complete`, `ctx.session_read`, `ctx.tools_hide`,
+//!   `ctx.ui_notify`, `ctx.timer`, … on an `ExtCtx` are requests to the host
+//!   ([`RpcHost`]). A streamed completion and a question with a kind are on
+//!   [`host()`]; a fired timer reaches each [`on_timer`] handler.
+//! - Interceptors, drivers, a context builder and sections, memory,
+//!   compactors, a tool selector and an MCP connector registered through
+//!   `ExtCtx` are listed as hooks and answered from its registry.
 //! - Configuration and the data folder arrive with `ext/load`; read them with
-//!   [`config`] and [`data_dir`].
+//!   [`config`] (one key: [`config_get`]) and [`data_dir`].
 //! - Logs go to stderr. Stdout may be the channel.
 //!
 //! Implementation plan: `harness/docs/plans/39-every-extension-a-process.md`
@@ -54,6 +62,8 @@ mod broker;
 mod calls;
 mod grader;
 mod guest;
+mod hooks;
+mod host;
 mod workflow;
 
 use std::path::PathBuf;
@@ -67,6 +77,7 @@ pub use broker::{RpcBroker, net_notification};
 pub use calls::RpcDispatch;
 pub use grader::{RpcJudge, RpcTranscripts};
 pub use guest::serve_on;
+pub use host::{ModelStream, RpcHost, TimerHandler, host, on_timer};
 pub use workflow::RpcSteps;
 
 /// The variable naming the channel: `pipe:<name>`, or unset for stdio.
@@ -98,6 +109,13 @@ pub fn config() -> Value {
         .ok()
         .and_then(|s| s.config.clone())
         .unwrap_or_else(|| Value::Object(Default::default()))
+}
+
+/// One key of this extension's `[extensions.<id>]` table: `config.get` in the
+/// context API (decision 0075 §6), as `ctx.config.get(key)` is in `@orrery/ext`.
+#[must_use]
+pub fn config_get(key: &str) -> Option<Value> {
+    SETTINGS.read().ok()?.config.as_ref()?.get(key).cloned()
 }
 
 /// The folder the host named for this extension's own bigger files, if any

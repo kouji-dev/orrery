@@ -69,9 +69,32 @@ pub enum McpError {
         /// The name that was asked for.
         server: String,
     },
+    /// The server wants OAuth and the host holds no usable token for it.
+    #[error("mcp.{server} needs you to sign in. OAuth login: run `orrery mcp login {server}`")]
+    Login {
+        /// Which server.
+        server: String,
+    },
+    /// A `[mcp_servers.<name>]` or `[mcp]` table that cannot be used.
+    #[error("{key}: {message}")]
+    Config {
+        /// The config key at fault, `mcp_servers.<name>` or `mcp.<key>`.
+        key: String,
+        /// What is wrong and what to write instead.
+        message: String,
+    },
 }
 
 impl McpError {
+    /// A transport failure against a named server.
+    #[must_use]
+    pub fn transport(server: impl Into<String>, message: impl Into<String>) -> Self {
+        McpError::Transport {
+            server: server.into(),
+            message: message.into(),
+        }
+    }
+
     /// An RPC failure against a named server.
     #[must_use]
     pub fn rpc(server: impl Into<String>, source: RpcError) -> Self {

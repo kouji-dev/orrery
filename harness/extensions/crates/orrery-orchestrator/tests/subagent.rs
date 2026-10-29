@@ -57,13 +57,14 @@ impl TurnRunner for Chatty {
         // not one opaque tool result.
         let store = STORE.with(Arc::clone);
         store
-            .append(lease, NewTurn::new(TurnKind::User { input }))
+            .append(lease, NewTurn::new(TurnKind::User { input, by: orrery_proto::Origin::Person }))
             .await?;
         for i in 0..self.turns {
             store
                 .append(
                     lease,
                     NewTurn::new(TurnKind::Assistant {
+                        by: orrery_proto::Origin::Main,
                         content: vec![ContentBlock::Text {
                             text: format!("{} pass {i}", scope.agent),
                         }],
@@ -126,6 +127,7 @@ async fn world() -> World {
         .append(
             &lease,
             NewTurn::new(TurnKind::User {
+                by: orrery_proto::Origin::Person,
                 input: UserInput::text("refactor the store"),
             }),
         )
@@ -329,6 +331,7 @@ async fn parent_merges_at_the_join() {
         .append(
             &parent_lease,
             NewTurn::new(TurnKind::User {
+                by: orrery_proto::Origin::Person,
                 input: UserInput::text("and now this"),
             }),
         )

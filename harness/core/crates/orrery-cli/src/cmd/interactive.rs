@@ -185,6 +185,9 @@ fn linked(
         if greet && let Some(flows) = control.0.flows() {
             flows.start(env!("CARGO_PKG_VERSION"), trusted);
         }
+        // The first frame is out: extensions that watch the run start now
+        // (decision 0074 §4), not before the screen.
+        control.0.start_subscribers();
         // A continued session whose last run was cut off carries on at once,
         // agents and all (decision 0011 section 4).
         if session_resumes(&control) {
@@ -516,6 +519,7 @@ fn packaged(
                 if person && let Some(flows) = control.0.flows() {
                     flows.start(env!("CARGO_PKG_VERSION"), trusted);
                 }
+                control.0.start_subscribers();
                 if session_resumes(&control) {
                     control.0.submit(CONTINUE.to_owned());
                 }

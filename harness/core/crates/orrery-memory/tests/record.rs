@@ -60,6 +60,7 @@ async fn recalled_is_in_the_turn() {
         branch,
         1,
         TurnKind::User {
+            by: orrery_proto::Origin::Person,
             input: orrery_proto::UserInput::text("what do I prefer?"),
         },
     )];

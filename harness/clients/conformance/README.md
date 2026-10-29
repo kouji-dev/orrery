@@ -71,7 +71,7 @@ client detects a lost frame by arithmetic.
 
 Every client asserts the **same** count, from one named constant per language —
 `orrery_client::conformance::SCENARIO_COUNT` and `@orrery/client`'s
-`conformance.SCENARIO_COUNT`, both currently **36**. It is an equality, not a floor.
+`conformance.SCENARIO_COUNT`, both currently **40**. It is an equality, not a floor.
 Floors were how this drifted: ratatui asked for at least 16 and Ink for at least 10, so
 deleting six fixtures would have turned one suite red and left the other quiet. Adding a
 scenario means adding a row below and bumping both constants in the same commit; the set is
@@ -127,6 +127,11 @@ events alone.
 | `ui-anim` | — (decision 0043, plan 38) | An animation definition: one `CUSTOM` event `orrery.ui.anim` at `seq` 0, before the session's own frames. The store keeps it by `id` (a second one replaces it) and `seq` 0 is outside the order: the session's first frame being 7 is no gap. The definition here is a toy (`dot`); the real one is the host's `orrery`. |
 | `question-foreign-requester` | `text-turn` (decision 0058 §5) | A flow's question carries `requester` (`conn`, `client`): the store keeps it beside `kind`. A client whose own connection (HelloAck `conn`, HTTP `x-orrery-conn`, `0` in-process) is another draws it read-only with the line `ink is choosing…` (≤ 40 columns) and sends no intent; the kernel refuses one `not_requester`. An overlay element's `props.requester` is read the same way. |
 | `ui-changes` | — (platform plan 07) | Live file changes: `CUSTOM` `orrery.session.changes` (`changed`, `files`, `totals`). The store keeps the latest body in `changes`; `files` replaces wholesale and `clean` entries are dropped. Absent until the first event (drawn `no changes yet`), then present with no files once all is clean again (the same words). Pushed is not in the body: a client reads `pushed · PR #12` off the finished `git.push` / `git.pr` tool calls (`orrery_cells::session::git_outcome`, `@orrery/cells` `session.gitOutcome`). Setup progress (`orrery.session.setup`) is not kept by the store; a client folds it (`session::SetupView`). |
+| `ui-notify` | — (decision 0083 §2) | An extension's `ui.notify` as the host's Tier 1 toast: node `notices`, a child of the root while any is left, `{"type":"element","el":"toast","props":{"toasts":[{"id","level":"info"\|"warn"\|"error","text","source":"<ext id>"}]}}`, newest first, at most 5. Dismissed by `ui.intent {node:"notices", action:"dismiss", value:"<id>"}`; expiry is the client's. With no screen it is stderr plus `CUSTOM orrery.notice {ext, level, text}`, which the store reports and does not keep. |
+| `ui-ext-status` | — (decision 0083 §3) | `ui.status`: the footer's `ext_status: [{ext, key, text}]` in first-set order, latest text only, a cleared segment gone and an empty list absent. Drawn after the host's slots, dim, `<ext> · <text>`, two spaces between; whole segments dropped from the right first when narrow. |
+| `ui-ask-kinds` | `text-turn` (decision 0083 §1) | `person.ask` kinds on the question surface in the dock: `choose` (`multi` for `many`), `confirm` (prompt `question
+detail`, Yes/No), `text` (`free`, the input's own `placeholder` and `multiline: true`), `form` (a titled stack holding the form surface). Each closes to one muted line. |
+| `ui-ext-segment` | `text-turn` (decision 0076) | An extension's model call as AG-UI's own attribution: `SUBAGENT_STARTED {subagentRunId, name:"<ext>.model", description, parentToolCallId}`, its message's `subagentRunId`, `SUBAGENT_FINISHED`. The store keeps the message among the turn's surfaces; the client draws it nested, `<ext> · model`, never as main's or the person's. |
 
 ### One scenario per core surface
 

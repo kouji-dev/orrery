@@ -158,6 +158,7 @@ fn loses_at_most_one_turn() {
             .append(
                 &lease,
                 orrery_session::turn::NewTurn::new(orrery_session::turn::TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: orrery_proto::UserInput::text("after the crash"),
                 }),
             )

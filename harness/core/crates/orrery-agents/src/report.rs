@@ -280,7 +280,7 @@ impl Look {
         let mut open: Vec<(orrery_proto::CallId, Step)> = Vec::new();
         for row in rows {
             match &row.kind {
-                TurnKind::Assistant { content, usage } => {
+                TurnKind::Assistant { content, usage, .. } => {
                     look.turns += 1;
                     look.usage += *usage;
                     let text: Vec<&str> = content
@@ -679,7 +679,7 @@ pub fn thread_of(rows: &[TurnRow]) -> String {
     let mut out = Vec::new();
     for row in rows {
         match &row.kind {
-            TurnKind::User { input } => out.push(format!("user: {}", cut(&input.text, 2000))),
+            TurnKind::User { input, .. } => out.push(format!("user: {}", cut(&input.text, 2000))),
             TurnKind::Assistant { content, .. } => {
                 for b in content {
                     match b {
@@ -777,6 +777,7 @@ mod tests {
         let call = orrery_proto::CallId::new();
         [
             row(TurnKind::Assistant {
+                by: orrery_proto::Origin::Main,
                 content: vec![ContentBlock::ToolUse {
                     call,
                     name: name.into(),

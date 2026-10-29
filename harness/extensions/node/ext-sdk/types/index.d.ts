@@ -63,11 +63,148 @@ export interface Surface {
   kind: Record<string, unknown>;
 }
 
-export interface Ui {
+export interface Ui extends UiNotices {
   table(spec: { columns: string[]; rows: Array<Array<string | number>> }): Surface;
   text(value: string): Surface;
   markdown(value: string, complete?: boolean): Surface;
   readonly last: Surface | null;
+}
+
+/** The host's own notices (decision 0083), labelled with the extension. */
+export interface UiNotices {
+  /** A toast. With no screen it goes to stderr and the json stream. */
+  notify(text: string, level?: "info" | "warn" | "error"): Promise<unknown>;
+  /** One segment of the status line, latest only; no `text` clears it. */
+  status(key: string, text?: string | null): Promise<unknown>;
+}
+
+/** Where a call or a hook runs (decision 0074). */
+export interface CallAt {
+  session: string;
+  branch: string;
+  /** While a turn runs. */
+  turn?: string;
+  /** `main`, or a spawned agent's id. */
+  agent: string;
+}
+
+/** One message as the wire carries it: `{ role: "user", content: [{ t: "text", text }] }`. */
+export interface Message {
+  role: "system" | "user" | "assistant" | string;
+  content: Array<{ t: string; [k: string]: unknown }>;
+}
+
+/** One event of a completion: `{ t: "text-delta", text }`, `{ t: "usage", usage }`, … */
+export interface ModelEvent {
+  t: string;
+  [k: string]: unknown;
+}
+
+/**
+ * Which model a completion asks for (decision 0075): the caller's (default),
+ * the session's, one of its settings (`{ config: "model" }`), a role's
+ * (`{ role: "summariser" }`) or a named `provider:model` (`{ named: "…" }`).
+ */
+export type ModelRef = "caller" | "session" | { config: string } | { role: string } | { named: string };
+
+export interface ModelCallParams {
+  /** One user message; or give `messages`. */
+  prompt?: string;
+  messages?: Message[];
+  system?: string;
+  model?: ModelRef;
+  /** `low`, `medium`, `high`. */
+  effort?: string;
+  maxOutputTokens?: number;
+  /** When the model cannot be called: use the caller's (default), or fail. */
+  fallback?: "caller" | "fail";
+}
+
+export interface ModelCallReply {
+  /** Every event, in order; empty when they were streamed. */
+  events: ModelEvent[];
+  usage: Record<string, unknown>;
+  /** The model that answered, as `provider:model`. */
+  model: string;
+  /** Why it is not the one asked for, when it is not. */
+  fell_back?: string;
+  /** The completion's prose: its `text-delta`s, joined. */
+  text: string;
+}
+
+/** How input or an entry the extension adds is shown: never as the person's (decision 0076). */
+export type Shown = "message" | "hidden" | { lead: string };
+
+/** What a session read answers: the branch as a model would see it. */
+export interface SessionPage {
+  messages: Message[];
+  /** Where the next page starts, when there is one. */
+  next?: string;
+}
+
+/** The host services every runtime has (decisions 0074–0083). On `ctx`, and handed to hooks. */
+export interface HostServices {
+  session: {
+    info(): Promise<{
+      session: string;
+      branch: string;
+      workspace: string;
+      profile: string;
+      model: string;
+      window: number;
+      used?: number;
+    }>;
+    /** Its branch (default: the one it runs on) from the last compaction, paged. */
+    read(opts?: { branch?: string; after?: string; limit?: number }): Promise<SessionPage>;
+    /** An `ext.message` the model sees from the next pass; answers its entry id. */
+    append(text: string, opts?: { shown?: Shown }): Promise<string>;
+  };
+  model: {
+    /** One completion through the host, no tools. `onEvent` streams it. */
+    complete(params: ModelCallParams, opts?: { onEvent?: (event: ModelEvent) => void }): Promise<ModelCallReply>;
+    /** The models it may name, as `provider:model`. */
+    list(): Promise<string[]>;
+  };
+  run: {
+    /** Input to the run, as a client sends it (decision 0078). `to`: one of its agents. */
+    send(
+      input: string | { text: string; [k: string]: unknown },
+      opts?: { target?: "steer" | "queue" | "inject"; shown?: Shown; to?: string },
+    ): Promise<unknown>;
+    status(): Promise<{ state: "idle" | "running" | "waiting" | "done" | "failed" | string; pending: number }>;
+  };
+  timer: {
+    /** `onTimer(tag)` runs after `afterMs`; `hold` holds the run till then. Answers its id. */
+    set(afterMs: number, tag: string, opts?: { hold?: boolean }): Promise<number>;
+    /** Whether it was still pending. */
+    cancel(timer: number): Promise<boolean>;
+  };
+  tools: {
+    /** Hide tools (globs) from this session (decision 0082); answers the visible set. */
+    hide(tools: string | string[]): Promise<string[]>;
+    /** Lift its own hides; never shows what the visible set excludes. */
+    show(tools: string | string[]): Promise<string[]>;
+  };
+  ui: UiNotices;
+  person: Person;
+}
+
+/** What kind of answer `person.ask` asks for (decision 0083). */
+export type AskKind =
+  | { kind: "choose"; choices: string[]; many?: boolean }
+  | { kind: "confirm"; detail?: string }
+  | { kind: "text"; placeholder?: string; multiline?: boolean }
+  | { kind: "form"; fields: unknown[] };
+
+export interface Person {
+  /**
+   * Put a question to the person; answers their answer. With `choices`, one
+   * of them; free text with none; or a kind. The answer is a string, or JSON
+   * for `choose { many }` and `form`. Rejects when the run cannot ask, or the
+   * person cancels.
+   */
+  ask(question: string, choices?: string[]): Promise<string>;
+  ask(question: string, kind: AskKind): Promise<unknown>;
 }
 
 /** Everything a tool call gets that is not its input. */
@@ -77,8 +214,18 @@ export interface Ctx {
   budget: ToolBudget;
   /** Who called: `agent:<id>`, `person`, `client`, `ext:<id>` (decision 0020). */
   caller: string | null;
-  /** The extension's `[extensions.<id>]` table, live (plan 39 T1.5). */
-  config: Record<string, unknown>;
+  /** Where it runs (decision 0074); null from an older host. */
+  at: CallAt | null;
+  session: HostServices["session"];
+  model: HostServices["model"];
+  run: HostServices["run"];
+  timer: HostServices["timer"];
+  tools: HostServices["tools"];
+  /**
+   * The extension's `[extensions.<id>]` table, live (plan 39 T1.5). Read keys
+   * directly, or with `ctx.config.get(key)` (decision 0075 §6).
+   */
+  config: Config;
   /** Its own folder for bigger files, or null when the host made none. */
   dataDir: string | null;
   /** The extension's own state (decision 0010). */
@@ -95,6 +242,8 @@ export interface Ctx {
   events: Events;
   /** The agents this extension spawned (decision 0032 §2). */
   agents: Agents;
+  /** The person at the session (decisions 0073, 0083). */
+  person: Person;
   /** Another extension's tool through the host (`ctx.call` is this call's id). */
   callTool: CallTool;
   register: Register;
@@ -166,8 +315,18 @@ export interface ToolDefinition<I = Record<string, unknown>> {
   run(input: I, ctx: Ctx): Promise<Outcome | Surface | unknown>;
 }
 
-/** What happens in a run, by kind. */
-export type EventKind = "run" | "agent" | "message" | "wait" | "lock" | "state";
+/** What happens in a run, by kind (decisions 0014, 0074). */
+export type EventKind =
+  | "run"
+  | "agent"
+  | "message"
+  | "wait"
+  | "lock"
+  | "state"
+  | "session"
+  | "turn"
+  | "tool"
+  | "context";
 
 /** One event of the run's bus. */
 export interface BusEvent {
@@ -215,12 +374,59 @@ export interface Inspection {
   thread?: string;
 }
 
+/** `ctx.config`: the table, plus `get(key)`, the same call in every runtime. */
+export type Config = Record<string, unknown> & {
+  /** One key of `[extensions.<id>]`; undefined when it is not set. */
+  get(key: string): unknown;
+};
+
+/**
+ * What `agents.spawn` is given: the Rust SDK's `AgentSpawnParams` in
+ * camelCase. Only `task` is required; an unset field is "not asked".
+ */
+export interface AgentSpawnParams {
+  /** The agent it is spawned under. Default: the calling agent, else `main`. */
+  parent?: string;
+  /** The task, as its first input. */
+  task: string;
+  /** A name for its id: `reviewer` makes `reviewer-3`. */
+  name?: string;
+  /** The tools it may see, a subset of its parent's. */
+  tools?: string[];
+  model?: string;
+  /** Levels it may still grow below itself. */
+  maxDepth?: number;
+  maxChildren?: number;
+  /** Tokens out of its parent's share. */
+  budgetTokens?: number;
+  /** Its own system prompt, after the harness's. */
+  systemPrompt?: string;
+  /** Capabilities it asks for, narrowed against its parent's. */
+  grant?: Record<string, unknown>;
+  effort?: string;
+  /** What it starts from; `fresh` when left out. */
+  context?: "fresh" | "fork" | "summary";
+  /** Its creator waits for it with `agents.join`. */
+  attached?: boolean;
+  /** The system prompt its brief is written with (`context: "summary"`). */
+  briefPrompt?: string;
+  maxTurns?: number;
+  /** Cost cap in micro-USD. */
+  maxMicroUsd?: number;
+  /** How often, in seconds, a producer waiting on it is woken. */
+  checkInSecs?: number;
+}
+
 /**
  * The agents this extension spawned (decision 0032 §2), through core's checks:
  * an extension reaches only its own; any other id is refused, naming the ones
  * it has.
  */
 export interface Agents {
+  /** Start an agent (decision 0073); answers its id. */
+  spawn(params: AgentSpawnParams): Promise<string>;
+  /** Wait for one of its agents to end; answers its report. */
+  join(id: string): Promise<string>;
   children(): Promise<AgentInfo[]>;
   inspect(id: string, opts?: { thread?: boolean }): Promise<Inspection>;
   /** Steers a working agent; wakes an idle one. */
@@ -318,7 +524,135 @@ export type Register = (offers: Offers) => Promise<() => Promise<void>>;
 /** Another extension's tool, or its own, through the host: `"<ext>.<tool>"`. Rejects with `BrokerDenied` or `ExtCallError`. */
 export type CallTool = (tool: string, input?: unknown) => Promise<unknown>;
 
-export interface ExtensionDefinition extends Offers {
+/** What a hook is handed beside its arguments: the host services, where it runs, and the bus. */
+export interface HookHost extends HostServices {
+  at: CallAt | null;
+  agents: Agents;
+  events: Events;
+  watch: Watch;
+  readonly config: Record<string, unknown>;
+}
+
+/** The five points an interceptor may take (decision 0081). */
+export type InterceptPoint = "tool.before" | "tool.after" | "context.build" | "memory.recall" | "provider.before";
+
+/**
+ * An interceptor's answer: nothing (carry on), `{ deny: reason }`,
+ * `{ rewrite: payload }` (the same shape it was given), or `{ handled: value
+ * or outcome }` (`tool.before` only: this is what the call did).
+ */
+export type Verdict = void | null | "continue" | { deny: string } | { rewrite: unknown } | { handled: unknown };
+
+/**
+ * One interceptor (decision 0081). The host asks it as `interceptor/run`,
+ * only for calls its filter matches. `payload` is the point's, as the wire
+ * carries it: `tool.before` `{ tool, input }`; `tool.after` `{ tool, input,
+ * outcome }`; `context.build` `{ view, edits }`; `memory.recall` the entries;
+ * `provider.before` `{ max_output_tokens?, effort?, cache?, omit_attachments? }`.
+ */
+export interface InterceptorDefinition {
+  name: string;
+  /** `rewrite` chains and may change the payload; `gate` only allows or denies, and fails closed. */
+  mode: "rewrite" | "gate";
+  /** Tool globs it sees; none: every tool. */
+  tools?: string[];
+  /** Agents it sees (`main`, a persona glob); none: every agent. */
+  agents?: string[];
+  run(payload: any, host: HookHost): Verdict | Promise<Verdict>;
+}
+
+/** A rule the host applies with no call (decision 0081 §3). */
+export type InterceptRule =
+  | { t: "refuse"; tools: string[]; reason: string }
+  | { t: "default"; tool: string; pointer: string; value: unknown };
+
+/** A per-pass context section (decision 0080): from a state key with no call, or rendered. */
+export type ContextSectionDefinition =
+  | { name: string; fromState: string; render?: never }
+  | { name: string; fromState?: never; render(host: HookHost): string | null | undefined | Promise<string | null | undefined> };
+
+/** One change to what a pass sends (decision 0080). */
+export type ContextEdit =
+  | { t: "omit"; entries: string[] }
+  | { t: "replace"; entries: string[]; text: string }
+  | { t: "insert"; after: string; text: string };
+
+/** The branch since the last compaction, as previews. */
+export interface ContextView {
+  entries: Array<{ id: string; kind: string; tokens: number; preview: string }>;
+  since?: string;
+  budget: unknown;
+}
+
+/** A tool as the host describes it to a selector or lists it from an MCP server. */
+export interface ToolDescriptor {
+  name: string;
+  description?: string;
+  [k: string]: unknown;
+}
+
+/** The hooks a definition answers (decisions 0078–0084), each by its `name`. */
+export interface Hooks {
+  /** By point; one interceptor or several. */
+  interceptors?: Partial<Record<InterceptPoint, InterceptorDefinition | InterceptorDefinition[]>>;
+  rules?: InterceptRule[];
+  /** After each completed task: the next input, or nothing and the run ends (decision 0078). */
+  driver?: {
+    name: string;
+    afterTask(
+      task: { last: string; tasks: number },
+      host: HookHost,
+    ): string | { text: string } | null | undefined | Promise<string | { text: string } | null | undefined>;
+  };
+  /** Selected with `context = "<name>"`: edits to each pass, by entry id (decision 0080). */
+  contextBuilder?: { name: string; build(view: ContextView, host: HookHost): ContextEdit[] | Promise<ContextEdit[]> };
+  contextSections?: ContextSectionDefinition[];
+  /** Selected with `memory = "<name>"`: answers core's `memory.*` tools. */
+  memory?: {
+    name: string;
+    save(m: { text: string; scope: string }, host: HookHost): string | Promise<string>;
+    search(q: { query: string; scope: string | null }, host: HookHost): unknown[] | Promise<unknown[]>;
+    forget(f: { id: string }, host: HookHost): void | Promise<void>;
+    /** Automatic recall at turn start; none recalls nothing. */
+    recall?(q: { query: string }, host: HookHost): unknown[] | Promise<unknown[]>;
+  };
+  /** Selected with `compactor = "<name>"`: answers the kernel's `Compacted`. */
+  compactor?: {
+    name: string;
+    compact(
+      c: { plan: unknown; upto: string | null; focus: string | null; instructions: string | null },
+      host: HookHost,
+    ): unknown | Promise<unknown>;
+  };
+  /** Selected with `[tools] selector = "<name>"`: which visible tools are declared, which only searchable. */
+  toolSelector?: {
+    name: string;
+    select(
+      visible: ToolDescriptor[],
+      host: HookHost,
+    ): { declared?: string[]; searchable?: string[] } | Promise<{ declared?: string[]; searchable?: string[] }>;
+  };
+  /** How MCP servers are reached, in place of core's (decision 0084). */
+  mcpConnector?: {
+    name: string;
+    /** The server's `[mcp_servers.<name>]` table; answers a link naming the connection. */
+    connect(server: Record<string, unknown>, host: HookHost): string | Promise<string>;
+    tools(link: string): ToolDescriptor[] | Promise<ToolDescriptor[]>;
+    /** Already policy-checked. A value or an outcome; a throw is a failed outcome. */
+    call(c: { link: string; tool: string; input: unknown }, host: HookHost): unknown | Promise<unknown>;
+    prompts?(link: string): unknown[] | Promise<unknown[]>;
+    resources?(link: string): unknown[] | Promise<unknown[]>;
+    disconnect?(link: string): void | Promise<void>;
+  };
+  /** Bus kinds: the host starts the process when a session opens (decision 0074). */
+  subscribes?: EventKind[];
+  /** Each event of `subscribes`, subscribed once loaded. */
+  onEvent?: (received: { t: "event"; event: BusEvent } | { t: "lagged"; missed: number }, host: HookHost) => void;
+  /** A timer it set fired, with its tag; may be what started the process. */
+  onTimer?: (tag: string, host: HookHost & { timer: number }) => void | Promise<void>;
+}
+
+export interface ExtensionDefinition extends Offers, Hooks {
   /** Anything that did not come up. A guest that says so degrades, not fails. */
   problems?: string[];
   /** `false` declares without serving — for a test that calls a tool directly. */
@@ -326,7 +660,7 @@ export interface ExtensionDefinition extends Offers {
   /** Runs when `[extensions.<id>]` changes; `ctx.config` already holds the new one. */
   onConfigChanged?: (config: Record<string, unknown>) => void | Promise<void>;
   /** Runs once `ext/load` is answered: what it registers lives as long as the process. */
-  onLoad?: (ext: { register: Register; call: CallTool }) => void | Promise<void>;
+  onLoad?: (ext: HookHost & { register: Register; call: CallTool }) => void | Promise<void>;
 }
 
 /** Declare an extension and serve it on `ORRERY_EXT_ENDPOINT`'s pipe, or stdio when unset. */

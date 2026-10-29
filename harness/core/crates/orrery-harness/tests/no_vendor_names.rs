@@ -90,6 +90,31 @@ struct Allowed {
 /// **This list only shrinks.** Each entry names the plan task that removes it.
 const ALLOWED: &[Allowed] = &[
     Allowed {
+        file: "harness/core/crates/orrery-config/src/layer.rs",
+        vendor: "anthropic",
+        reason: "PERMANENT. `OURS` (decision 0069 §5) lists the ids of our own shipped extensions so the user layer trusts them by id; the provider extensions are among them. An id, not an implementation: nothing here calls a vendor.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-config/src/layer.rs",
+        vendor: "gemini",
+        reason: "PERMANENT. `OURS`, as the `anthropic` entry above.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-config/src/layer.rs",
+        vendor: "openai",
+        reason: "PERMANENT. `OURS`, as the `anthropic` entry above (`openai`, `openai-compat`).",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-config/src/layer.rs",
+        vendor: "ollama",
+        reason: "PERMANENT. `OURS`, as the `anthropic` entry above.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-config/src/layer.rs",
+        vendor: "vllm",
+        reason: "PERMANENT. `OURS`, as the `anthropic` entry above.",
+    },
+    Allowed {
         file: "harness/core/crates/orrery-harness/src/features.rs",
         vendor: "anthropic",
         reason: "PERMANENT. The composition root names the crate it links, behind the cargo feature that selects it. A native extension in Rust must be linked at compile time and somebody has to do the linking; `wires_not_encodes` is the guard that matters here, and it passes because nothing above `register_native` knows this crate exists.",

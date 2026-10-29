@@ -929,6 +929,7 @@ mod tests {
 
     fn user(text: &str) -> NewTurn {
         NewTurn::new(TurnKind::User {
+            by: orrery_proto::Origin::Person,
             input: orrery_proto::UserInput::text(text),
         })
     }

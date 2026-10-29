@@ -20,6 +20,7 @@ fn concrete(dir: &tempfile::TempDir) -> SqliteSessionStore {
 
 fn user(text: &str) -> NewTurn {
     NewTurn::new(TurnKind::User {
+        by: orrery_proto::Origin::Person,
         input: UserInput::text(text),
     })
 }

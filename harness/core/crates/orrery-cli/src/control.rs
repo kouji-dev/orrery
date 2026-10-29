@@ -42,6 +42,9 @@ pub struct KernelControl {
     closing: Arc<std::sync::Mutex<HashMap<TurnId, CancellationToken>>>,
     /// The `/extensions` list on screen, if it is open (plan 39 T3.5).
     extensions: Arc<crate::ext_view::Screen>,
+    /// Itself, for work that outlives a call: an MCP prompt fetched before
+    /// its run starts.
+    me: std::sync::OnceLock<std::sync::Weak<Self>>,
 }
 
 impl std::fmt::Debug for KernelControl {
@@ -94,7 +97,22 @@ impl KernelControl {
             next_watch: std::sync::atomic::AtomicU64::new(1),
             closing: Arc::new(std::sync::Mutex::new(HashMap::new())),
             extensions: Arc::new(crate::ext_view::Screen::default()),
+            me: std::sync::OnceLock::new(),
         });
+        let _ = control.me.set(Arc::downgrade(&control));
+        // What extensions reach late (plan 40 W3.3): this session's run, and
+        // its screen — or, with none declared, stderr and the frames.
+        let ports = control.harness.ports();
+        ports.set_run(Arc::new(ControlRun(Arc::downgrade(&control))));
+        ports.set_ui(control.publisher.clone());
+        // An MCP server's prompts are typeable as `/mcp.<server>.<prompt>`
+        // (decision 0084 §4): asked once, off the caller's path.
+        if let Some(flows) = &control.flows {
+            let (harness, flows) = (Arc::clone(&control.harness), Arc::clone(flows));
+            control.handle.spawn(async move {
+                flows.set_mcp_prompts(harness.mcp_prompts().await);
+            });
+        }
         // A sub-agent's report reaching an idle main starts main's next turn
         // (decision 0032 §1). Weak: the tree must not keep the host alive.
         let weak = Arc::downgrade(&control);
@@ -156,6 +174,53 @@ impl KernelControl {
         &self.harness
     }
 
+    /// Start the extensions that subscribe to the run's events (decision
+    /// 0074 §4): once the first frame is drawn, or the session is open for
+    /// clients. Returns at once.
+    pub fn start_subscribers(&self) {
+        let harness = Arc::clone(&self.harness);
+        self.handle.spawn(async move { harness.start_subscribers().await });
+    }
+
+    /// `/mcp.<server>.<prompt> [args]`: the prompt filled in by its server,
+    /// sent as the next message, under the line that asked for it.
+    fn mcp_prompt(&self, name: &str, args: Option<&serde_json::Value>) -> bool {
+        let Some(command) = self.flows.as_ref().and_then(|f| f.mcp_prompt(name)) else {
+            return false;
+        };
+        let typed = args
+            .and_then(|a| a.as_str().map(str::to_owned).or_else(|| a.get("arg").and_then(|v| v.as_str()).map(str::to_owned)))
+            .unwrap_or_default();
+        let line = format!("/{name} {typed}").trim_end().to_owned();
+        let (harness, publisher, me) = (
+            Arc::clone(&self.harness),
+            Arc::clone(&self.publisher),
+            self.me.get().cloned(),
+        );
+        self.handle.spawn(async move {
+            let filled = match command.arguments(&typed) {
+                Ok(arguments) => harness
+                    .mcp_prompt(&command.server, &command.prompt.name, arguments)
+                    .await
+                    .map(|v| prompt_text(&v)),
+                Err(usage) => Err(usage),
+            };
+            match (filled, me.and_then(|w| w.upgrade())) {
+                (Ok(text), Some(control)) => {
+                    control.start_input(UserInput::text(text), Some(line));
+                }
+                (Err(why), _) => {
+                    let turn = TurnId::new();
+                    publisher.turn_started(turn);
+                    publisher.error("mcp.prompt", &format!("`{line}`: {why}"), false);
+                    publisher.turn_settled(turn, orrery_proto::Usage::default());
+                }
+                (Ok(_), None) => {}
+            }
+        });
+        true
+    }
+
     /// The flows, for the command that opens the session to start them.
     #[must_use]
     pub fn flows(&self) -> Option<&Arc<Flows>> {
@@ -183,6 +248,9 @@ impl KernelControl {
         // `/extensions` on a screen opens the live list (plan 39 T3.5).
         if self.publisher.declared() && crate::ext_view::is_command(name) {
             self.extensions_open();
+            return;
+        }
+        if self.mcp_prompt(name.trim_start_matches('/'), args.as_ref()) {
             return;
         }
         match &self.flows {
@@ -303,6 +371,13 @@ impl KernelControl {
         }
         if node == crate::ext_view::NODE {
             return Ok(self.extensions_intent(action, &value));
+        }
+        // A notice dismissed (decision 0083 §2).
+        if node == orrery_proto::ui::NOTICES {
+            let id = value
+                .as_str()
+                .or_else(|| value.get("id").and_then(serde_json::Value::as_str));
+            return Ok(action == "dismiss" && id.is_some_and(|id| self.publisher.dismiss_notice(id)));
         }
         if node == crate::session::TASKS {
             let id = value
@@ -586,6 +661,9 @@ impl KernelControl {
         input: UserInput,
         target: SendTarget,
     ) -> (TurnId, SendResult) {
+        // The person spoke: each extension's run count starts again
+        // (`limits.extensionRuns`, decision 0077).
+        self.harness.ports().person_input();
         let prompt = input.text.clone();
         // In an agent's view, typing steers that agent (decision 0031 §4):
         // a message into its inbox, as the person. A process's log is
@@ -684,6 +762,12 @@ impl KernelControl {
     /// `lead`, a turn nobody typed (decision 0032): no echo of a typed line,
     /// the lead in its place.
     fn start_input(&self, input: UserInput, lead: Option<String>) -> TurnId {
+        self.start_input_by(input, lead, orrery_proto::Origin::Person)
+    }
+
+    /// [`Self::start_input`] on input someone other than the person sent:
+    /// the run's stored row says who (decision 0076 §1).
+    fn start_input_by(&self, input: UserInput, lead: Option<String>, by: orrery_proto::Origin) -> TurnId {
         let turn = TurnId::new();
         let echo = echo_line(&input);
         // As sent, for every client's transcript (decision 0053): the
@@ -774,7 +858,7 @@ impl KernelControl {
             if let Some(flows) = &flows {
                 flows.pick_up_tools().await;
             }
-            let _ = Session::submit_led(harness, publisher, turn, input, cancel, lead).await;
+            let _ = Session::submit_led_by(harness, publisher, turn, input, cancel, lead, by).await;
             turns.fetch_sub(1, Ordering::SeqCst);
             running.lock().expect("running turns").remove(&turn);
             let mut current = current.lock().expect("current run");
@@ -1040,6 +1124,62 @@ fn tag(request: &Request) -> String {
 
 /// The line a sent message is echoed as: what was typed, and the files that
 /// went with it by name (decision 0050).
+/// The run, as an extension's `run.send` reaches it (decision 0078).
+struct ControlRun(std::sync::Weak<KernelControl>);
+
+impl orrery_harness::facades::RunPort for ControlRun {
+    fn send(&self, input: UserInput, source: InputSource, target: SendTarget) -> bool {
+        self.0
+            .upgrade()
+            .is_some_and(|c| c.current.lock().expect("current run").is_some() && c.harness.send(input, source, target))
+    }
+
+    fn inbox(&self) -> Option<Arc<orrery_kernel::Inbox>> {
+        self.0.upgrade()?.harness.inbox()
+    }
+
+    fn start(
+        &self,
+        input: UserInput,
+        source: InputSource,
+        shown: &orrery_ext_api::wire::Shown,
+    ) -> Result<(), String> {
+        use orrery_ext_api::wire::Shown;
+        let control = self.0.upgrade().ok_or("the session has ended")?;
+        if control.flows.as_ref().is_some_and(|f| f.busy() || f.needs_setup()) {
+            return Err("the person has a question on screen, or no model is set up: send again once they are done".to_owned());
+        }
+        if control.current.lock().expect("current run").is_some() {
+            return Err("a run is starting and takes no input yet: send again in a moment".to_owned());
+        }
+        let ext = match &source {
+            InputSource::Extension { id } => id.clone(),
+            _ => "an extension".to_owned(),
+        };
+        // Never drawn as the person's (decisions 0053, 0076): a turn nobody
+        // typed, led by the extension's line, or by nothing when hidden.
+        let lead = match shown {
+            Shown::Lead(lead) => lead.clone(),
+            Shown::Hidden => String::new(),
+            _ => format!("{ext} · {}", input.text),
+        };
+        let by = orrery_proto::Origin::Extension { id: ext, via: orrery_proto::Via::Input };
+        control.start_input_by(input, Some(lead), by);
+        Ok(())
+    }
+}
+
+/// The text a filled-in MCP prompt says: its messages' text, in order.
+pub(crate) fn prompt_text(filled: &serde_json::Value) -> String {
+    filled["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|m| m["content"]["text"].as_str().or_else(|| m["content"].as_str()))
+        .collect::<Vec<_>>()
+        .join("\n\n")
+}
+
 fn echo_line(input: &UserInput) -> String {
     let names: Vec<String> = input
         .parts

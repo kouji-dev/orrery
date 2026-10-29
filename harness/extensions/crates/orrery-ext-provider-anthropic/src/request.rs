@@ -125,6 +125,24 @@ impl Options {
     }
 }
 
+impl Options {
+    /// These options with a request's `effort` applied: the adaptive form at
+    /// that effort when the settings chose adaptive thinking, else the budget
+    /// of that level. An effort neither knows leaves them as they are.
+    #[must_use]
+    pub fn with_effort(mut self, effort: Option<&str>) -> Self {
+        let Some(effort) = effort.map(str::trim) else { return self };
+        if let Thinking::Adaptive(_) = self.thinking {
+            if let Some(e) = EFFORTS.iter().find(|e| **e == effort) {
+                self.thinking = Thinking::Adaptive(e);
+            }
+        } else if let Some((_, budget)) = THINKING_LEVELS.iter().find(|(name, _)| *name == effort) {
+            self.thinking = Thinking::Budget(*budget);
+        }
+        self
+    }
+}
+
 /// The `anthropic-beta` values a request needs.
 #[must_use]
 pub fn betas(opts: &Options, has_tools: bool, oauth: bool) -> Vec<&'static str> {

@@ -311,6 +311,14 @@ impl InterceptorSet {
     /// Every refusal and every short circuit lands in the stream, with the
     /// phase that produced it.
     fn record(&self, phase: &'static str, m: &MatchCtx, outcome: &ChainOutcome) {
+        audit_stop(&self.audit, phase, m, outcome);
+    }
+}
+
+/// Audit a stop — a `Deny` or a `Handled` — at a phase: the sync chain's and
+/// the remote stage's alike.
+pub(crate) fn audit_stop(audit: &Audit, phase: &str, m: &MatchCtx, outcome: &ChainOutcome) {
+    {
         let (verdict, reason) = match outcome {
             ChainOutcome::Denied { reason } => ("deny", Some(reason.clone())),
             ChainOutcome::Handled { result } => (
@@ -329,7 +337,7 @@ impl InterceptorSet {
             verdict,
             "an interceptor stopped a phase"
         );
-        self.audit.append(AuditEvent::CapabilityDecision {
+        audit.append(AuditEvent::CapabilityDecision {
             subject: orrery_proto::Subject::SubAgent(m.agent.clone()),
             request: match &m.tool {
                 Some(tool) => format!("{phase}({tool})"),

@@ -4,6 +4,8 @@
 **Date.** 2026-09-26
 **Amends.** invariant 13 in [`../vision.md`](../vision.md) §4 (reworded, not weakened); decision [0008](0008-run-and-agents.md) §4 (what "fixed" means); decision [0011](0011-agent-tree-bounded-and-resumable.md) §2 and §4 (guards stay core's; resume becomes an interface); decision [0012](0012-open-questions-as-built.md) row "0011 q1" (resume is no longer automatic for extension agents); `plans/27-runs-agents-extensions.md` steps 3 and 6
 
+> **Amended by decision [0074](0074-calls-say-where-they-run-and-the-bus-grows.md):** the bus (§5) also reports sessions, turns, tools and context.
+
 ## Context
 
 Plan 27 put the whole agent tree in core (`orrery-agents`): who spawned whom,

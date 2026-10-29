@@ -1,0 +1,20 @@
+# ui-ext-segment - decision 0076 §3, §5: an extension's model call (or agent) is its
+# own segment, on AG-UI's own attribution. SUBAGENT_STARTED {subagentRunId,
+# name:"<ext>.model"|"<ext>.agent", description:<prompt, shortened>,
+# parentToolCallId} opens it; its messages and calls carry that `subagentRunId`
+# on their *_START; SUBAGENT_FINISHED {subagentRunId, result:<usage>, outcome:
+# {"type":"success"}} (or SUBAGENT_ERROR {message, code}) closes it.
+# Draw: a nested block under the call that caused it, like a sub-agent's:
+# header `<ext> · model` (or `· agent`), the prompt, the answer, its usage; folded
+# to its header once finished; red header on SUBAGENT_ERROR. Never as the main
+# loop's answer and never as the person's. The store keeps the segment's message
+# among the turn's surfaces; grouping by subagentRunId is the drawing client's.
+{"ev":{"seq":1,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-1"}}
+{"ev":{"seq":2,"type":"SUBAGENT_STARTED","subagentRunId":"seg-1","name":"git.model","description":"Summarise the diff in one line","parentToolCallId":"call-1"}}
+{"ev":{"seq":3,"type":"TEXT_MESSAGE_START","messageId":"seg-1-msg","role":"assistant","subagentRunId":"seg-1"}}
+{"ev":{"seq":4,"type":"TEXT_MESSAGE_CONTENT","messageId":"seg-1-msg","delta":"Retry webhooks on 5xx."}}
+{"ev":{"seq":5,"type":"TEXT_MESSAGE_END","messageId":"seg-1-msg"}}
+{"ev":{"seq":6,"type":"SUBAGENT_FINISHED","subagentRunId":"seg-1","result":{"input_tokens":220,"output_tokens":7,"cache_hits":0},"outcome":{"type":"success"}}}
+{"expect":{"last_seq":6,"live":"turn-1","gaps":[],"turns":[{"id":"turn-1","settled":false,"cancelled":false,"error":null,"surfaces":[{"id":"seg-1-msg","status":"done","kind":{"t":"markdown","value":"Retry webhooks on 5xx.","complete":true}}],"prompts":[]}]}}
+{"ev":{"seq":7,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-1","result":null}}
+{"expect":{"last_seq":7,"live":null,"gaps":[],"turns":[{"id":"turn-1","settled":true,"cancelled":false,"error":null,"surfaces":[{"id":"seg-1-msg","status":"done","kind":{"t":"markdown","value":"Retry webhooks on 5xx.","complete":true}}],"prompts":[]}]}}

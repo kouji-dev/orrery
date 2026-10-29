@@ -128,6 +128,21 @@ export function clip(text: string, width: number): string {
   return `${text.slice(0, width - 1)}…`;
 }
 
+/**
+ * Extensions' status segments as one row (decision 0083 §3): `<ext> · <text>`,
+ * two spaces apart, whole segments dropped from the right to fit `width`.
+ */
+export function extStatusRow(segs: readonly { ext: string; text: string }[], width: number): string {
+  let out = "";
+  for (const s of segs) {
+    if (s.text === "") continue;
+    const next = `${out}${out === "" ? "" : "  "}${s.ext} · ${s.text}`;
+    if ([...next].length > width) break;
+    out = next;
+  }
+  return out;
+}
+
 /** Pad to `width`, clipping first. Table columns and tree rows both want this. */
 export function pad(text: string, width: number): string {
   return clip(text, width).padEnd(width, " ");

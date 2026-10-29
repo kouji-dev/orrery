@@ -1,6 +1,6 @@
 //! The guest half of the protocol: what answers the host's `ext/load`,
 //! `tool/call`, `workflow/check`, `workflow/run`, `grader/grade`,
-//! `provider/stream`, `$/cancel` and `ext/shutdown`.
+//! `provider/stream`, the hooks in [`crate::hooks`], `$/cancel` and `ext/shutdown`.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
@@ -71,6 +71,15 @@ where
     guest.registry.set_asker(tree);
     // `ctx.call` reaches other extensions through the host (decision 0010 §4).
     guest.registry.set_dispatch(Arc::new(crate::RpcDispatch::new(peer.clone())));
+    // The run, models, the session, tools, the UI and timers: each a request to the host.
+    let host = Arc::new(crate::RpcHost::new(peer.clone()));
+    guest.registry.set_run(host.clone());
+    guest.registry.set_model(host.clone());
+    guest.registry.set_session(host.clone());
+    guest.registry.set_tools(host.clone());
+    guest.registry.set_ui(host.clone());
+    guest.registry.set_timers(host.clone());
+    crate::host::set_host((*host).clone());
 
     if let Some(token) = token {
         peer.call(
@@ -270,7 +279,7 @@ fn caller_of(caller: Option<&str>) -> Caller {
     }
 }
 
-fn params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, RpcError> {
+pub(crate) fn params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, RpcError> {
     // A host that sends no params at all means `{}`.
     let params = if params.is_null() { Value::Object(Default::default()) } else { params };
     serde_json::from_value(params).map_err(|e| RpcError::invalid_params(e.to_string()))
@@ -393,8 +402,12 @@ impl Guest {
                 .registry
                 .hooks(id)
                 .into_iter()
-                .map(|(kind, name)| wire::HookWire { kind: kind.to_owned(), name })
+                .map(|(kind, name)| wire::HookWire::new(kind, name))
+                .chain(crate::hooks::all(&self.registry, id))
                 .collect(),
+            rules: self.registry.intercept_rules().into_iter().filter(|(e, _)| e == id).map(|(_, r)| r).collect(),
+            context_sections: self.registry.sections().into_iter().filter(|(e, _, _)| e == id).map(|(_, d, _)| d).collect(),
+            subscribes: self.registry.subscribes(id),
         }
     }
 
@@ -653,12 +666,15 @@ impl Handler for Guest {
                 self.shutdown.cancel();
                 Ok(Value::Null)
             }
-            other => Err(RpcError::method_not_found(other)),
+            other => match crate::hooks::answer(&self.registry, self.id.as_str(), other, p).await {
+                Some(answer) => answer,
+                None => Err(RpcError::method_not_found(other)),
+            },
         }
     }
 
     async fn notify(&self, method: &str, p: Value) {
-        if crate::broker::net_notification(method, &p) {
+        if crate::broker::net_notification(method, &p) || crate::host::notification(method, &p) {
             return;
         }
         match method {

@@ -113,11 +113,46 @@ A linked install is always unpinned and marked `Development` in the ledger.
 | `ctx.net.fetch(url, { method, headers, body })` | One HTTP request, policy-checked. |
 | `ctx.creds.get(name)` | A named credential. |
 | `ctx.ui.table` · `.text` · `.markdown` | Describe a surface. |
+| `ctx.config` · `ctx.config.get(key)` | The extension's `[extensions.<id>]` table, live; `get` reads one key. |
+| `ctx.agents.spawn({ task, name, tools, model, maxTurns, attached, … })` | Start an agent under the calling one; answers its id. |
+| `ctx.agents.join(id)` | Wait for one of its agents to end; answers its report. |
+| `ctx.agents.children()` · `.inspect(id)` · `.message(id, text)` · `.stop(id)` | The agents it spawned, and only those. |
+| `ctx.person.ask(question, choices?)` | Ask the person; answers their answer. Rejects in a non-interactive run (`orrery run -p`). |
+| `ctx.person.ask(question, { kind: "confirm", detail })` | Ask for a kind of answer: `choose { choices, many }`, `confirm`, `text { placeholder, multiline }`, `form { fields }`. |
+| `ctx.model.complete({ prompt, system, model, maxOutputTokens }, { onEvent })` | One completion through the host, no tools: the caller's model unless `model` names `"session"`, `{ config: key }`, `{ role }` or `{ named }`. Answers `{ text, model, usage, … }`; `onEvent` streams it. `ctx.model.list()` lists what it may name. |
+| `ctx.session.info()` · `.read({ limit })` · `.append(text)` | What session this is; its messages since the last compaction; a message the model sees from the next pass. |
+| `ctx.run.send(text, { target })` · `ctx.run.status()` | Send input to the run (`steer`, `queue`, `inject`), shown as the extension's; the run's state. |
+| `ctx.timer.set(ms, tag)` · `.cancel(id)` | A timer the host holds; `onTimer(tag, host)` in the definition runs when it fires. |
+| `ctx.tools.hide(globs)` · `.show(globs)` | Hide tools from this session, or lift its own hides. |
+| `ctx.ui.notify(text, level)` · `ctx.ui.status(key, text)` | The host's own toast, and one segment of its status line, labelled with the extension. |
 | `ctx.signal` | An `AbortSignal` that fires when the call is cancelled. |
 
 A denied call throws `BrokerDenied`. Catch it if the tool can do something better; otherwise let it through and the client shows a `denied` outcome.
 
 A tool may also carry a command a person types: `tools: { toggle: { command: "theme toggle", run } }`.
+
+## Hooks
+
+An extension can also answer the host at points of the loop, as fields of the definition. A `tool.before` gate that refuses a force-push:
+
+```js
+export default defineExtension({
+  interceptors: {
+    "tool.before": {
+      name: "no-force-push",
+      mode: "gate",                 // allow or deny; "rewrite" may change the input
+      tools: ["builtin.bash"],      // the host asks only for these calls
+      run: ({ input }) => (/push .*--force/.test(input.command) ? { deny: "push a new branch instead" } : null),
+    },
+  },
+  contextSections: [{ name: "recap", fromState: "recap" }], // a state key shown each pass, no call
+  async onTimer(tag, host) {
+    await host.run.send(`timer ${tag} fired`, { target: "queue" });
+  },
+});
+```
+
+Seeing or changing calls needs `[requires] intercept = ["tool.before:builtin.bash"]`. The other hooks — `driver`, `contextBuilder`, `memory`, `compactor`, `toolSelector`, `mcpConnector`, `subscribes` with `onEvent` — follow the same shape; the SDK's README lists what each is given and answers. The worked example is `harness/extensions/examples/node-every-call`.
 
 ## Other languages
 
@@ -126,6 +161,7 @@ Only the `runtime` line and the binding change:
 - **Rust, sandboxed:** `runtime = "wasm"` with the `orrery-guest` crate.
 - **Any language with WebAssembly:** `runtime = "wasm"` with `wit-bindgen` and the published `.wit`.
 - **Any program:** `runtime = "process"` and a `[process]` table naming the command.
+- **Rust, as a process:** `runtime = "process"` with the `orrery-ext-sdk` crate and `fn main() { orrery_ext_sdk::serve(MyExtension::default()) }`. The same calls under Rust names: `ctx.agents_handle()` for spawn, join and the rest, `ctx.ask_person(question, choices)`, and `orrery_ext_sdk::config()` / `config_get(key)` for the configuration.
 
 The worked examples, one per runtime, are in [`harness/extensions/examples`](https://github.com/kouji-dev/orrery/tree/main/harness/extensions/examples).
 

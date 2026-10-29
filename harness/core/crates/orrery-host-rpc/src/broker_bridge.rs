@@ -17,6 +17,8 @@ use serde_json::Value;
 
 use crate::protocol;
 
+mod guest_calls;
+
 tokio::task_local! {
     /// The call the guest request being answered names ([`protocol::CALL_FIELD`]).
     static CALL: Option<String>;
@@ -606,7 +608,9 @@ impl BrokerBridge {
         let answer = match method {
             protocol::AGENTS_JOIN => self.join(params, cancel).await,
             protocol::WORKFLOW_STEP => self.step(params, cancel).await,
-            protocol::SESSION_READ | protocol::JUDGE_COMPLETE => self.grading(method, params, cancel).await,
+            protocol::SESSION_READ | protocol::JUDGE_COMPLETE if guest_calls::is_grading(method, &params) => {
+                self.grading(method, params, cancel).await
+            }
             // Anything else is dropped when the guest cancels it: a
             // `broker/write` waiting on a consent prompt then settles it, as
             // a native tool's dropped write does.
@@ -697,10 +701,14 @@ impl Handler for BrokerBridge {
                     let p: protocol::UnregisterParams = serde_json::from_value(params).map_err(bad_params)?;
                     return Ok(serde_json::json!({ "removed": registrations.remove(&p.kind, &p.name) }));
                 }
-                let p: protocol::RegisterParams = serde_json::from_value(params).map_err(bad_params)?;
-                let problems = crate::runtime::register(offers, &self.ext, &self.door, p.tools, p.offers, |kind, name, d| {
-                    registrations.put(kind, name, d);
+                let mut p: protocol::RegisterParams = serde_json::from_value(params).map_err(bad_params)?;
+                let may = self.manifest.as_ref().is_some_and(|m| {
+                    m.capabilities().iter().any(|c| c.aspect == orrery_proto::Aspect::Intercept)
                 });
+                let mut problems = crate::runtime::withhold_intercept(&self.ext, &mut p.offers, may);
+                problems.extend(crate::runtime::register(offers, &self.ext, &self.door, p.tools, p.offers, |kind, name, d| {
+                    registrations.put(kind, name, d);
+                }));
                 if problems.is_empty() {
                     Ok(serde_json::json!({}))
                 } else {
@@ -725,14 +733,7 @@ impl Handler for BrokerBridge {
                 Ok(serde_json::to_value(protocol::AgentSpawnReply { id }).expect("an id always serialises"))
             }
             // The session's asker, as `ToolCtx::ask_person` reaches it natively.
-            protocol::PERSON_ASK => {
-                let Some(offers) = &self.offers else {
-                    return Err(RpcError::internal("this host has no person to ask"));
-                };
-                let p: protocol::PersonAskParams = serde_json::from_value(params).map_err(bad_params)?;
-                let answer = offers.ask_person(&p.question, &p.choices).await.map_err(RpcError::invalid_params)?;
-                Ok(Value::String(answer))
-            }
+            protocol::PERSON_ASK => self.person_ask(params).await,
             protocol::AGENTS_LIST => {
                 let list = self.agents()?.get().map(|tree| tree.list()).unwrap_or_default();
                 Ok(serde_json::to_value(list).unwrap_or(Value::Null))
@@ -740,9 +741,11 @@ impl Handler for BrokerBridge {
             // Without the id a `$/cancel` would name: it waits until the agent ends.
             protocol::AGENTS_JOIN => self.join(params, tokio_util::sync::CancellationToken::new()).await,
             protocol::WORKFLOW_STEP => self.step(params, tokio_util::sync::CancellationToken::new()).await,
-            protocol::SESSION_READ | protocol::JUDGE_COMPLETE => {
+            protocol::SESSION_READ | protocol::JUDGE_COMPLETE if guest_calls::is_grading(method, &params) => {
                 self.grading(method, params, tokio_util::sync::CancellationToken::new()).await
             }
+            // The plan-40 host services, through the registry's facades.
+            m if guest_calls::METHODS.contains(&m) => self.guest_call(m, params).await,
             protocol::STATE_SET | protocol::STATE_GET => {
                 let Some(offers) = &self.offers else {
                     return Err(RpcError::internal("this host keeps no extension state"));

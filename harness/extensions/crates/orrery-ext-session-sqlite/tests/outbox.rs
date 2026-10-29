@@ -11,6 +11,7 @@ use orrery_session::turn::{NewTurn, TurnKind};
 
 fn user(text: &str) -> NewTurn {
     NewTurn::new(TurnKind::User {
+        by: orrery_proto::Origin::Person,
         input: UserInput::text(text),
     })
 }

@@ -5,6 +5,7 @@ Usage: orrery mcp [OPTIONS] <COMMAND>
 Commands:
   list   List declared servers, the layer that declared them, and their health. Starts no process
   tools  Connect to one server and list the tools it offers, by the namespaced `ToolRef` a policy rule would name
+  login  Sign in to a server declared with `oauth = true`: opens the authorization page, catches the answer on a local port, and keeps the token as runtime state (never in config)
   help   Print this message or the help of the given subcommand(s)
 
 Options:

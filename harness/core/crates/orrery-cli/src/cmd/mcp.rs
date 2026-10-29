@@ -28,7 +28,7 @@
 
 use std::collections::BTreeMap;
 
-use orrery_mcp::{ServerSpec, Servers, StdioSpec};
+use orrery_mcp::{ServerSpec, Servers};
 use orrery_proto::Layer;
 
 use crate::args::{Cli, McpCommand};
@@ -41,6 +41,59 @@ pub fn dispatch(cli: &Cli, command: &McpCommand) -> ! {
     match command {
         McpCommand::List => list(cli),
         McpCommand::Tools { server } => tools(cli, server),
+        McpCommand::Login { server } => login(cli, server),
+    }
+}
+
+/// Sign in to one `oauth = true` server (decision 0084 §3). The token is
+/// runtime state the host keeps, beside a provider's; the next session that
+/// reaches the server sends it, and renews it when it runs out.
+fn login(cli: &Cli, server: &str) -> ! {
+    let resolved = layers::resolve(cli);
+    let specs = declared_in(&resolved);
+    let Some(spec) = specs.iter().find(|s| s.name == server) else {
+        fail_with(
+            Exit::Usage,
+            &style::Report::failure(format!("no MCP server `{server}` is declared"))
+                .step("see what is", "orrery mcp list"),
+        );
+    };
+    if !spec.oauth {
+        fail_with(
+            Exit::Usage,
+            &style::Report::failure(format!("`{server}` does not sign in with OAuth"))
+                .step("turn it on", format!("oauth = true under [mcp_servers.{server}]")),
+        );
+    }
+    let mut config = orrery_harness::ResolvedConfig::from_layers(
+        &resolved,
+        orrery_harness::ProviderChoice::Fixture { passes: Vec::new() },
+        orrery_harness::StoreChoice::default(),
+    );
+    if let Some(dir) = &cli.state_dir {
+        config.state_dir = dir.clone();
+    }
+    config.policy = Some(std::sync::Arc::new(layers::rules(cli, &resolved)));
+    let net = orrery_harness::build::mcp_net_for(&config).unwrap_or_else(|e| fail(Exit::Kernel, e));
+    let store = orrery_harness::features::grant_store_for(&config.state_dir, "", &[]);
+    let rt = crate::cmd::session::runtime();
+    let signed = rt.block_on(orrery_harness::mcp::login(spec, store, &net, |url| {
+        eprintln!("Open this page to sign in to `{server}`:
+
+  {url}
+
+Waiting for the answer...");
+    }));
+    match signed {
+        Ok(()) => {
+            eprintln!("{} signed in to `{server}`", style::good("ok"));
+            Exit::Ok.exit()
+        }
+        Err(why) => fail_with(
+            Exit::Kernel,
+            &style::Report::failure(format!("could not sign in to `{server}`: {why}"))
+                .step("try again", format!("orrery mcp login {server}")),
+        ),
     }
 }
 
@@ -246,51 +299,45 @@ fn declared(cli: &Cli) -> Vec<ServerSpec> {
 /// is exactly what it was, because `orrery-harness` depended on `orrery-mcp`
 /// for nothing and the run path had never heard of any of these servers.
 pub(crate) fn declared_in(resolved: &orrery_config::ResolvedConfig) -> Vec<ServerSpec> {
+    let effective = resolved.values.effective();
+    let Some(tables) = effective.get("mcp_servers").and_then(toml::Value::as_table) else {
+        return Vec::new();
+    };
+    // The profile's `env` (decision 0060 §1); what the process has wins. A
+    // header written `"$VAR"` reads from the same place.
+    let env: BTreeMap<String, String> = resolved
+        .profile
+        .env_vars(|n| std::env::var(n).ok())
+        .into_iter()
+        .collect();
+    let lookup = |name: &str| std::env::var(name).ok().or_else(|| env.get(name).cloned());
+
     let mut out = Vec::new();
-    let mut seen = BTreeMap::new();
-
-    for key in resolved.values.keys_under("mcp_servers") {
-        // `mcp_servers.<name>.<field>`: take the name, once.
-        let mut parts = key.split('.').skip(1);
-        let Some(name) = parts.next() else { continue };
-        if seen.contains_key(name) {
-            continue;
-        }
-        let slot = resolved
-            .values
-            .winner(&format!("mcp_servers.{name}.command"));
-        let Some(command) = slot.and_then(|s| s.value.as_str()) else {
-            // Declared without a command. Reported rather than skipped: a
-            // server nobody can start is exactly what this command is for.
-            style::Report::warning(format!("`{name}` declares no `command`"))
-                .step(
-                    "give it one",
-                    format!("mcp_servers.{name}.command = \"...\""),
-                )
-                .eprint();
-            continue;
+    for (name, table) in tables {
+        let layer = ["command", "url"]
+            .iter()
+            .find_map(|f| resolved.values.winner(&format!("mcp_servers.{name}.{f}")))
+            .map_or(Layer::Project, |s| s.origin.layer);
+        let table = serde_json::to_value(table).unwrap_or_default();
+        let mut spec = match orrery_mcp::config::server_from_table(
+            name,
+            &table,
+            layer,
+            Some(resolved.root.clone()),
+            lookup,
+        ) {
+            Ok(spec) => spec,
+            Err(e) => {
+                // Reported rather than skipped silently: a server nobody can
+                // reach is exactly what `orrery mcp list` is for.
+                style::Report::warning(e.to_string()).eprint();
+                continue;
+            }
         };
-        let args: Vec<String> = resolved
-            .values
-            .winner(&format!("mcp_servers.{name}.args"))
-            .and_then(|s| s.value.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect()
-            })
-            .unwrap_or_default();
-        let layer = slot.map_or(Layer::Project, |s| s.origin.layer);
-
-        let mut stdio = StdioSpec::new(command);
-        stdio.args = args;
-        stdio.cwd = Some(resolved.root.clone());
-        // The profile's `env` (decision 0060 §1); what the process has wins.
-        stdio
-            .env
-            .extend(resolved.profile.env_vars(|n| std::env::var(n).ok()));
-        out.push(ServerSpec::stdio(name, stdio, layer));
-        seen.insert(name.to_owned(), ());
+        if let orrery_mcp::TransportSpec::Stdio(stdio) = &mut spec.transport {
+            stdio.env.extend(env.clone());
+        }
+        out.push(spec);
     }
     // A profile naming `mcp.<name>` extensions runs only those (decision 0060 §2).
     out.retain(|s| resolved.profile.admits_mcp(&s.name));

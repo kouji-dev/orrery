@@ -1,0 +1,4 @@
+# The recap's own `model.complete`: the next stream in the sequence.
+{"t":"started","id":"msg_every_n2"}
+{"t":"text-delta","text":"RECAP-LINE the person asked for a recap"}
+{"t":"done","stop":"end-turn"}

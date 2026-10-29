@@ -52,6 +52,8 @@ export type AguiEvent =
       type: typeof EventType.TEXT_MESSAGE_START;
       messageId: string;
       role: string;
+      /** The extension segment this message belongs to (decision 0076 §3). */
+      subagentRunId?: string;
     }
   | {
       type: typeof EventType.TEXT_MESSAGE_CONTENT;
@@ -64,6 +66,7 @@ export type AguiEvent =
       toolCallId: string;
       toolCallName: string;
       parentMessageId?: string;
+      subagentRunId?: string;
     }
   | { type: typeof EventType.TOOL_CALL_ARGS; toolCallId: string; delta: string }
   | { type: typeof EventType.TOOL_CALL_END; toolCallId: string }
@@ -87,6 +90,21 @@ export type AguiEvent =
     }
   | { type: typeof EventType.REASONING_MESSAGE_END; messageId: string }
   | { type: typeof EventType.REASONING_END; messageId: string; timestamp?: number }
+  | {
+      type: typeof EventType.SUBAGENT_STARTED;
+      subagentRunId: string;
+      /** `<ext>.model` or `<ext>.agent`. */
+      name: string;
+      description?: string;
+      parentToolCallId?: string;
+    }
+  | {
+      type: typeof EventType.SUBAGENT_FINISHED;
+      subagentRunId: string;
+      result?: unknown;
+      outcome?: { type: string };
+    }
+  | { type: typeof EventType.SUBAGENT_ERROR; subagentRunId: string; message: string; code?: string | null }
   | { type: typeof EventType.STATE_SNAPSHOT; snapshot: unknown }
   | { type: typeof EventType.STATE_DELTA; delta: PatchOp[] }
   | { type: typeof EventType.CUSTOM; name: string; value: Record<string, unknown> };

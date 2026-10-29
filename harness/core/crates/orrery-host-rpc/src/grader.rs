@@ -93,7 +93,8 @@ impl Gradings {
     pub(crate) async fn session_read(&self, params: Value, cancel: CancellationToken) -> Result<Value, RpcError> {
         let p: protocol::SessionReadParams =
             serde_json::from_value(params).map_err(|e| RpcError::invalid_params(e.to_string()))?;
-        let grading = self.get(p.grade)?;
+        let grade = p.grade.ok_or_else(|| RpcError::invalid_params("`session/read` outside a grading is not served yet"))?;
+        let grading = self.get(grade)?;
         if p.branch != grading.branch {
             return Err(RpcError::invalid_params(format!(
                 "a grader reads the transcript it grades, branch {}, not {}",
@@ -108,7 +109,7 @@ impl Gradings {
         tokio::select! {
             view = store.materialise(p.branch, whole, &orrery_session::CharsOverFour) => {
                 let view = view.map_err(|e| RpcError::internal(e.to_string()))?;
-                Ok(serde_json::to_value(protocol::SessionReadReply { messages: view.messages })
+                Ok(serde_json::to_value(protocol::SessionReadReply { messages: view.messages, next: None })
                     .expect("messages always serialise"))
             }
             () = cancel.cancelled() => Err(RpcError::Cancelled),

@@ -5,7 +5,9 @@
 import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 
-import { clip } from "./theme.js";
+import type { Notice } from "@orrery/client";
+
+import { clip, extStatusRow } from "./theme.js";
 
 /** What a finished turn reported. AG-UI carries it on `RUN_FINISHED`. */
 export interface Usage {
@@ -27,18 +29,31 @@ export function Footer({
   live,
   gaps,
   width,
+  ext = [],
+  notices = [],
 }: {
   usage: Usage | null;
   live: string | null;
   gaps: number;
   width: number;
+  /** Extensions' status segments (decision 0083 §3), after the host's own. */
+  ext?: { ext: string; text: string }[];
+  /** The host's notices, newest first (decision 0083 §2). */
+  notices?: Notice[];
 }): ReactElement {
+  const row = extStatusRow(ext, width);
   const parts = [tokens(usage), live ? `${live} running` : "idle"];
   if (gaps > 0) parts.push(`${gaps} gap${gaps === 1 ? "" : "s"}`);
   parts.push(live ? "^C cancel" : "^C ^C quit");
   return (
-    <Box>
+    <Box flexDirection="column">
+      {notices.map((n) => (
+        <Text key={n.id} color={n.level === "error" ? "red" : n.level === "warn" ? "yellow" : undefined}>
+          {clip(`${n.source} · ${n.text}`, width)}
+        </Text>
+      ))}
       <Text dimColor>{clip(parts.join(" · "), width)}</Text>
+      {row !== "" ? <Text dimColor>{row}</Text> : null}
     </Box>
   );
 }

@@ -360,16 +360,52 @@ test("actions and commands are refused with what to write instead, and a bad com
   );
 });
 
-// Decision 0016: the Node binding names every call context-api.json lists
-// for an extension, on the wire and on a tool's context.
-test("the Node binding has every extension call of the context API", async () => {
-  const { readFileSync } = await import("node:fs");
-  const { METHOD } = await import("../src/ctx.mjs");
-  const doc = JSON.parse(readFileSync(new URL("../../../../protocol/context-api.json", import.meta.url), "utf8"));
-  const wire = new Set(Object.values(METHOD));
-  for (const call of doc.calls.filter((c) => c.extension)) {
-    assert.ok(wire.has(call.name.replace(".", "/")), `${call.name} is in context-api.json but not in METHOD`);
-  }
+// Decision 0073: spawn, join, ask and config.get send what the Rust SDK sends.
+test("ctx.agents.spawn / join, ctx.person.ask and ctx.config.get", async () => {
+  const ext = defineExtension({
+    serve: false,
+    tools: {
+      delegate: {
+        async run(_input, ctx) {
+          const id = await ctx.agents.spawn({ task: "scan src/", name: "scout", maxTurns: 4, attached: true });
+          const report = await ctx.agents.join(id);
+          const answer = await ctx.person.ask("Ship it?", ["yes", "no"]);
+          return { id, report, answer, model: ctx.config.get("model"), plain: ctx.config.model, keys: Object.keys(ctx.config) };
+        },
+      },
+    },
+  });
+  const h = host(ext);
+  h.onGuestRequest(async (method) => {
+    switch (method) {
+      case "agents/spawn":
+        return { id: "scout-1" };
+      case "agents/join":
+        return { report: "found 3" };
+      case "person/ask":
+        return "yes";
+      default:
+        return {};
+    }
+  });
+  await h.ask("ext/load", { config: { model: "small" } });
+  const reply = await h.ask("tool/call", { call: "c1", tool: "delegate", input: {}, budget: BUDGET, caller: "agent:main" });
+  assert.deepEqual(reply.result.outcome.value, {
+    id: "scout-1",
+    report: "found 3",
+    answer: "yes",
+    model: "small",
+    plain: "small",
+    keys: ["model"],
+  });
+  const asked = h.requests.filter((r) => /^(agents|person)\//.test(r.method)).map((r) => [r.method, r.params]);
+  assert.deepEqual(asked, [
+    ["agents/spawn", { parent: "main", task: "scan src/", name: "scout", max_turns: 4, attached: true }],
+    ["agents/join", { id: "scout-1" }],
+    ["person/ask", { question: "Ship it?", choices: ["yes", "no"] }],
+  ]);
+  h.close();
+  await h.served;
 });
 
 // Decision 0032 §2: `ctx.agents` reaches the host's `agents/*` calls, and a
@@ -875,4 +911,304 @@ test("ctx.callTool is an ext/call: a value, a denial, and a no-such error with i
   assert.deepEqual((await ask("other.typo", "c3")).result.outcome.value, { error: "no-such", hint: "other.ok" });
   h.close();
   await h.served;
+});
+
+// Plan 40 W3.5 (decisions 0074–0083): the host services on a tool's ctx send
+// what the Rust SDK sends, in snake_case on the wire.
+test("ctx.model, session, run, timer, tools, ui and person.ask kinds reach the host", async () => {
+  const ext = defineExtension({
+    serve: false,
+    tools: {
+      all: {
+        async run(_input, ctx) {
+          const streamed = [];
+          const live = await ctx.model.complete(
+            { prompt: "hi", maxOutputTokens: 64, model: { config: "model" } },
+            { onEvent: (e) => streamed.push(e.t) },
+          );
+          const once = await ctx.model.complete({ system: "s", messages: [{ role: "user", content: [] }], fallback: "fail" });
+          const models = await ctx.model.list();
+          const info = await ctx.session.info();
+          const page = await ctx.session.read({ limit: 5 });
+          const entry = await ctx.session.append("note", { shown: "hidden" });
+          await ctx.run.send("go on", { target: "queue" });
+          const status = await ctx.run.status();
+          const timer = await ctx.timer.set(1000, "tick", { hold: true });
+          const cancelled = await ctx.timer.cancel(timer);
+          const hidden = await ctx.tools.hide("builtin.web*");
+          const shown = await ctx.tools.show(["builtin.web*"]);
+          await ctx.ui.notify("careful", "warn");
+          await ctx.ui.status("build", "green");
+          await ctx.ui.status("build");
+          const yes = await ctx.person.ask("Ship?", { kind: "confirm", detail: "to main" });
+          return {
+            live: live.text,
+            streamed,
+            once: once.text,
+            models,
+            branch: info.branch,
+            page: page.messages.length,
+            entry,
+            status,
+            timer,
+            cancelled,
+            hidden,
+            shown,
+            yes,
+          };
+        },
+      },
+    },
+  });
+  const h = host(ext);
+  h.onGuestRequest(async (method, params) => {
+    switch (method) {
+      case "model/complete":
+        if (params.stream !== undefined) {
+          h.tell("model/event", { stream: params.stream, event: { t: "text-delta", text: "hel" } });
+          h.tell("model/event", { stream: params.stream, event: { t: "text-delta", text: "lo" } });
+          return { events: [], usage: {}, model: "fixture:m" };
+        }
+        return { events: [{ t: "text-delta", text: "once" }, { t: "done" }], usage: {}, model: "fixture:m" };
+      case "model/list":
+        return { models: ["fixture:m"] };
+      case "session/info":
+        return { session: "s1", branch: "b1", workspace: "w", profile: "p", model: "fixture:m", window: 1000 };
+      case "session/read":
+        return { messages: [{ role: "user", content: [] }] };
+      case "session/append":
+        return { entry: "e9" };
+      case "run/status":
+        return { state: "running", pending: 1 };
+      case "timer/set":
+        return { timer: 7 };
+      case "timer/cancel":
+        return { cancelled: true };
+      case "tools/hide":
+        return { visible: ["a"] };
+      case "tools/show":
+        return { visible: ["a", "b"] };
+      case "person/ask":
+        return "yes";
+      default:
+        return {};
+    }
+  });
+  await h.ask("ext/load", {});
+  const at = { session: "s1", branch: "b1", agent: "main" };
+  const reply = await h.ask("tool/call", { call: "c1", tool: "all", input: {}, budget: BUDGET, at });
+  assert.deepEqual(reply.result.outcome.value, {
+    live: "hello",
+    streamed: ["text-delta", "text-delta"],
+    once: "once",
+    models: ["fixture:m"],
+    branch: "b1",
+    page: 1,
+    entry: "e9",
+    status: { state: "running", pending: 1 },
+    timer: 7,
+    cancelled: true,
+    hidden: ["a"],
+    shown: ["a", "b"],
+    yes: "yes",
+  });
+  const sent = h.requests.filter((r) => r.id !== undefined).map((r) => [r.method, r.params]);
+  const msg = [{ role: "user", content: [{ t: "text", text: "hi" }] }];
+  assert.deepEqual(sent, [
+    ["model/complete", { messages: msg, model: { config: "model" }, max_output_tokens: 64, stream: sent[0][1].stream, call: "c1" }],
+    ["model/complete", { messages: [{ role: "user", content: [] }], system: "s", fallback: "fail", call: "c1" }],
+    ["model/list", { call: "c1" }],
+    ["session/info", { call: "c1" }],
+    // The branch is the call's own, from `at`: no extra round trip.
+    ["session/read", { branch: "b1", limit: 5, call: "c1" }],
+    ["session/append", { text: "note", shown: "hidden", call: "c1" }],
+    ["run/send", { input: { text: "go on" }, target: "queue", call: "c1" }],
+    ["run/status", { call: "c1" }],
+    ["timer/set", { after_ms: 1000, tag: "tick", hold: true, call: "c1" }],
+    ["timer/cancel", { timer: 7, call: "c1" }],
+    ["tools/hide", { tools: ["builtin.web*"], call: "c1" }],
+    ["tools/show", { tools: ["builtin.web*"], call: "c1" }],
+    ["ui/notify", { level: "warn", text: "careful", call: "c1" }],
+    ["ui/status", { key: "build", text: "green", call: "c1" }],
+    ["ui/status", { key: "build", call: "c1" }],
+    ["person/ask", { question: "Ship?", choices: [], kind: { t: "confirm", detail: "to main" } }],
+  ]);
+  h.close();
+  await h.served;
+});
+
+// Decisions 0074, 0080, 0081: what the host is told at load for the new hooks.
+test("ext/load offers interceptors, single hooks, rules, context sections and subscribes", async () => {
+  const ext = defineExtension({
+    serve: false,
+    state: { mood: { initial: "calm" } },
+    interceptors: {
+      "tool.before": { name: "no-web", mode: "gate", tools: ["builtin.web*"], run: () => ({ deny: "offline" }) },
+      "tool.after": [{ name: "redact", mode: "rewrite", agents: ["main"], run: (p) => ({ rewrite: p }) }],
+    },
+    rules: [{ t: "refuse", tools: ["builtin.rm"], reason: "never" }],
+    driver: { name: "loop", afterTask: () => null },
+    contextBuilder: { name: "trim", build: () => [] },
+    contextSections: [{ name: "mood", fromState: "mood" }, { name: "clock", render: () => "noon" }],
+    memory: { name: "notes", save: () => "1", search: () => [], forget: () => {} },
+    compactor: { name: "short", compact: () => ({}) },
+    toolSelector: { name: "few", select: () => ({}) },
+    mcpConnector: { name: "mcp", connect: () => "l", tools: () => [], call: () => null },
+    subscribes: ["turn", "tool"],
+  });
+  const h = host(ext);
+  const { offers } = (await h.ask("ext/load", {})).result;
+  assert.deepEqual(offers.hooks, [
+    { kind: "interceptor", name: "no-web", phase: "tool.before", mode: "gate", filter: { tools: ["builtin.web*"] } },
+    { kind: "interceptor", name: "redact", phase: "tool.after", mode: "rewrite", filter: { agents: ["main"] } },
+    { kind: "driver", name: "loop" },
+    { kind: "context", name: "trim" },
+    { kind: "memory", name: "notes" },
+    { kind: "compactor", name: "short" },
+    { kind: "selector", name: "few" },
+    { kind: "connector", name: "mcp" },
+  ]);
+  assert.deepEqual(offers.rules, [{ t: "refuse", tools: ["builtin.rm"], reason: "never" }]);
+  assert.deepEqual(offers.context_sections, [{ name: "mood", from_state: "mood" }, { name: "clock" }]);
+  assert.deepEqual(offers.subscribes, ["turn", "tool"]);
+  h.close();
+  await h.served;
+});
+
+// Decisions 0078–0084: each hook the host asks is answered by its definition field.
+test("the guest answers interceptor, driver, context, memory, compactor, selector and mcp requests", async () => {
+  const seen = [];
+  const ext = defineExtension({
+    serve: false,
+    interceptors: {
+      "tool.before": {
+        name: "gate",
+        mode: "gate",
+        run: ({ tool, input }, host) => {
+          seen.push(host.at?.agent);
+          if (tool === "builtin.bash" && /rm/.test(input.command)) return { deny: "no rm" };
+          if (tool === "x.cached") return { handled: { cached: true } };
+          return undefined;
+        },
+      },
+      "provider.before": { name: "cheap", mode: "rewrite", run: (o) => ({ rewrite: { ...o, effort: "low" } }) },
+    },
+    driver: { name: "loop", afterTask: ({ last, tasks }) => (tasks < 2 ? `again after ${last}` : null) },
+    contextBuilder: { name: "trim", build: (view) => [{ t: "omit", entries: [view.entries[0].id] }] },
+    contextSections: [{ name: "mood", fromState: "mood" }, { name: "clock", render: () => "noon" }],
+    memory: {
+      name: "notes",
+      save: ({ text, scope }) => `${scope}:${text}`,
+      search: ({ query, scope }) => [{ query, scope }],
+      forget: ({ id }) => void seen.push(`forgot ${id}`),
+    },
+    compactor: { name: "short", compact: ({ plan, focus }) => ({ plan, focus }) },
+    toolSelector: {
+      name: "few",
+      select: (visible) => ({ declared: [visible[0].name], searchable: visible.slice(1).map((t) => t.name) }),
+    },
+    mcpConnector: {
+      name: "mcp",
+      connect: (server) => `link:${server.command}`,
+      tools: () => [{ name: "echo" }],
+      call: ({ tool, input }) => {
+        if (tool === "boom") throw new Error("server gone");
+        return { echoed: input };
+      },
+    },
+  });
+  const h = host(ext);
+  await h.ask("ext/load", {});
+  const at = { session: "s", branch: "b", agent: "main" };
+  const ask = async (method, params) => {
+    const r = await h.ask(method, { at, ...params });
+    return r.result ?? r.error;
+  };
+  const run = (name, phase, payload) => ask("interceptor/run", { name, phase, payload });
+
+  assert.deepEqual(await run("gate", "tool.before", { tool: "builtin.bash", input: { command: "rm -rf" } }), {
+    verdict: { t: "deny", reason: "no rm" },
+  });
+  assert.deepEqual(await run("gate", "tool.before", { tool: "a.b", input: {} }), { verdict: { t: "continue" } });
+  assert.deepEqual(await run("gate", "tool.before", { tool: "x.cached", input: {} }), {
+    verdict: { t: "handled", result: { t: "ok", value: { cached: true } } },
+  });
+  assert.deepEqual(await run("cheap", "provider.before", { max_output_tokens: 9 }), {
+    verdict: { t: "rewrite", payload: { max_output_tokens: 9, effort: "low" } },
+  });
+  assert.match((await run("gate", "tool.after", {})).message, /no interceptor `gate` at `tool.after`/);
+  assert.equal(seen[0], "main");
+
+  assert.deepEqual(await ask("driver/afterTask", { name: "loop", last: "done", tasks: 1 }), {
+    next: { text: "again after done" },
+  });
+  assert.deepEqual(await ask("driver/afterTask", { name: "loop", last: "done", tasks: 2 }), {});
+  assert.match((await ask("driver/afterTask", { name: "other", last: "", tasks: 1 })).message, /no driver `other`/);
+
+  const view = { entries: [{ id: "e1", kind: "user", tokens: 3, preview: "hi" }], budget: {} };
+  assert.deepEqual(await ask("context/build", { name: "trim", view }), { edits: [{ t: "omit", entries: ["e1"] }] });
+  assert.deepEqual(await ask("context/section", { name: "clock" }), { text: "noon" });
+  assert.deepEqual(await ask("context/section", { name: "mood" }), {});
+
+  assert.deepEqual(await ask("memory/save", { name: "notes", text: "t", scope: "project" }), { id: "project:t" });
+  assert.deepEqual(await ask("memory/search", { name: "notes", query: "q" }), { entries: [{ query: "q", scope: null }] });
+  assert.deepEqual(await ask("memory/recall", { name: "notes", query: "q" }), { entries: [] });
+  assert.deepEqual(await ask("memory/forget", { name: "notes", id: "project:t" }), {});
+  assert.ok(seen.includes("forgot project:t"));
+
+  assert.deepEqual(await ask("compactor/compact", { name: "short", plan: { upto: 3 }, focus: "tests" }), {
+    compacted: { plan: { upto: 3 }, focus: "tests" },
+  });
+  assert.deepEqual(await ask("tools/select", { name: "few", visible: [{ name: "a" }, { name: "b" }, { name: "c" }] }), {
+    declared: ["a"],
+    searchable: ["b", "c"],
+  });
+
+  assert.deepEqual(await ask("mcp/connect", { name: "mcp", server: { command: "srv" } }), { link: "link:srv" });
+  assert.deepEqual(await ask("mcp/tools", { name: "mcp", link: "link:srv" }), { tools: [{ name: "echo" }] });
+  assert.deepEqual(await ask("mcp/call", { name: "mcp", link: "link:srv", tool: "echo", input: { x: 1 } }), {
+    outcome: { t: "ok", value: { echoed: { x: 1 } } },
+  });
+  assert.equal((await ask("mcp/call", { name: "mcp", link: "link:srv", tool: "boom", input: {} })).outcome.t, "failed");
+  assert.deepEqual(await ask("mcp/prompts", { name: "mcp", link: "link:srv" }), { prompts: [] });
+  assert.deepEqual(await ask("mcp/disconnect", { name: "mcp", link: "link:srv" }), {});
+  h.close();
+  await h.served;
+});
+
+// Decision 0078: a fired timer reaches `onTimer` with its tag and the host services.
+test("timer/fired calls onTimer(tag), which may use the host", async () => {
+  let fired;
+  const done = new Promise((resolve) => {
+    fired = resolve;
+  });
+  const ext = defineExtension({
+    serve: false,
+    onTimer: async (tag, h) => {
+      await h.run.send(`timer ${tag} (#${h.timer})`, { shown: { lead: "timer" } });
+      fired();
+    },
+  });
+  const h = host(ext);
+  await h.ask("ext/load", {});
+  h.tell("timer/fired", { timer: 3, tag: "nudge" });
+  await done;
+  const send = h.requests.find((r) => r.method === "run/send");
+  assert.deepEqual(send.params, { input: { text: "timer nudge (#3)" }, shown: { lead: "timer" } });
+  h.close();
+  await h.served;
+});
+
+test("a hook that would fail when first asked is refused at definition, saying what to write", () => {
+  assert.throws(
+    () => defineExtension({ serve: false, interceptors: { "tool.before": { name: "g", run: () => null } } }),
+    /`mode` is "rewrite" .* or "gate"/,
+  );
+  assert.throws(
+    () => defineExtension({ serve: false, interceptors: { "turn.start": { name: "g", mode: "gate", run() {} } } }),
+    /not a point/,
+  );
+  assert.throws(() => defineExtension({ serve: false, memory: { name: "m", save() {} } }), /`memory` `m` has no `search` function/);
+  assert.throws(() => defineExtension({ serve: false, contextSections: [{ name: "s" }] }), /`fromState` .* or `render`/);
+  assert.throws(() => defineExtension({ serve: false, onEvent() {} }), /`onEvent` needs `subscribes`/);
 });

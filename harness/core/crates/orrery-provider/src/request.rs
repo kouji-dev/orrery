@@ -32,6 +32,10 @@ pub struct ModelRequest {
     /// [`Capabilities::cache`](crate::Capabilities::cache) key on it; providers
     /// without it ignore it, and that degradation is a no-op, never an error.
     pub cache_breakpoint: Option<usize>,
+    /// How hard the model is asked to think (`low`, `medium`, `high`, …), from
+    /// an agent definition's `effort`. A provider that maps it (a thinking
+    /// budget, a reasoning effort) does; one that does not ignores it.
+    pub effort: Option<String>,
 }
 
 impl ModelRequest {
@@ -47,6 +51,7 @@ impl ModelRequest {
             temperature: None,
             stop: Vec::new(),
             cache_breakpoint: None,
+            effort: None,
         }
     }
 }

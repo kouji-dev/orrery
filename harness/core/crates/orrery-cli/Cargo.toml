@@ -28,6 +28,14 @@ path = "../orrery-mcp/tests/fixtures/server/main.rs"
 test = false
 doc = false
 
+# Plan 40's Rust proof extension, the SDK's own `showcase` example, built
+# beside the test binaries for `tests/ext_every_call.rs` (same file, no copy).
+[[example]]
+name = "ext_showcase"
+path = "../orrery-ext-sdk/examples/showcase.rs"
+test = false
+doc = false
+
 [features]
 # `cloud` (harness decision 0059): session replication to Orrery Cloud
 # (platform decision 0013, `cmd/cloud_sync.rs`). On by default, so the shipped
@@ -106,3 +114,5 @@ serde_json = { workspace = true }
 sysinfo = { workspace = true }
 toml = { workspace = true }
 tempfile = { workspace = true }
+# The `ext_showcase` example's runtime (plan 40 W4.5).
+orrery-ext-sdk = { workspace = true }

@@ -25,6 +25,11 @@ orrery-policy = { workspace = true }
 orrery-broker = { workspace = true }
 orrery-tools = { workspace = true }
 orrery-jsonrpc = { path = "../orrery-jsonrpc" }
+# PKCE and form encoding for `oauth = true` servers; requests still go through the broker.
+orrery-oauth = { workspace = true }
+blake3 = { workspace = true }
+futures-core = { workspace = true }
+futures-util = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

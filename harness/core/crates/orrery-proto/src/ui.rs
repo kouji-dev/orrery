@@ -274,6 +274,16 @@ pub enum NodeKind {
         /// A line under the box: what to type or paste, and what the keys do.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         hint: Option<String>,
+        /// The answer may span lines (an extension's `text` ask with
+        /// `multiline`, decision 0083): Enter adds a line, and the client's
+        /// own submit chord sends it.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        multiline: bool,
+        /// Keys bound to commands (decision 0083 §4): a client sends the
+        /// `command` when the key is pressed at the prompt. Never one of
+        /// [`RESERVED_KEYS`].
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keys: Vec<KeyBinding>,
     },
     /// The bottom row: the permission mode, the key hints of whatever has
     /// focus (the client's), tokens and cost, the model (decision 0007).
@@ -321,6 +331,11 @@ pub enum NodeKind {
         /// `stopped` dim. A view missing here is running.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         view_states: BTreeMap<String, ViewState>,
+        /// Segments extensions set on the status line (`ui.status`, decision
+        /// 0083 §3), in the order they were first set: latest text only, one
+        /// per `(ext, key)`, gone once cleared.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        ext_status: Vec<ExtStatus>,
     },
     /// The agent's state, pinned by the client to the thread's newest item.
     Status {
@@ -424,6 +439,88 @@ pub const ELEMENTS: &[&str] = &[
     "extensions",
 ];
 
+/// The node the host's notices live in (decision 0083 §2): a
+/// [`NodeKind::Element`] `toast` whose props are [`Notices`], a child of the
+/// root layout while there is one to show. A client draws them latest first,
+/// lets a person dismiss one — `ui.intent {node: "notices", action:
+/// "dismiss", value: "<id>"}` — and may let them expire on its own clock.
+pub const NOTICES: &str = "notices";
+
+/// How loud a notice is.
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum NoticeLevel {
+    /// For information.
+    #[default]
+    Info,
+    /// Worth a look.
+    Warn,
+    /// Something failed.
+    Error,
+}
+
+/// One of the host's notices: a toast an extension asked for (`ui.notify`),
+/// labelled with it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Notice {
+    /// Its handle, for `dismiss`.
+    pub id: String,
+    /// How loud.
+    #[serde(default)]
+    pub level: NoticeLevel,
+    /// What it says.
+    pub text: String,
+    /// Who asked: the extension's id (`[extension] id` in its `orrery.toml`).
+    pub source: String,
+}
+
+/// The `toast` element's props under [`NOTICES`]: latest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct Notices {
+    /// The notices, newest first.
+    #[serde(default)]
+    pub toasts: Vec<Notice>,
+}
+
+/// One extension's segment of the status line.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct ExtStatus {
+    /// The extension.
+    pub ext: String,
+    /// Which of its segments.
+    pub key: String,
+    /// What it says now.
+    pub text: String,
+}
+
+/// A key bound to a command (decision 0083 §4).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct KeyBinding {
+    /// The key as written: `ctrl+g`, `f5`, `alt+r`.
+    pub key: String,
+    /// The command it runs, without the slash: `git.status`.
+    pub command: String,
+}
+
+/// Keys only the host binds: Esc, Ctrl+C, Ctrl+D, Enter and Tab.
+pub const RESERVED_KEYS: &[&str] = &["esc", "ctrl+c", "ctrl+d", "enter", "tab"];
+
+/// The reserved key `key` spells, however it is written (`Escape`, `^C`,
+/// `Ctrl-D`, `return`), or `None` when it is free to bind.
+#[must_use]
+pub fn reserved_key(key: &str) -> Option<&'static str> {
+    let k = key.trim().to_ascii_lowercase().replace(['-', ' '], "+");
+    let k = k.strip_prefix('^').map_or(k.clone(), |rest| format!("ctrl+{rest}"));
+    let k = k.replace("control+", "ctrl+");
+    let k = match k.as_str() {
+        "escape" => "esc",
+        "return" => "enter",
+        other => other,
+    };
+    RESERVED_KEYS.iter().copied().find(|r| *r == k)
+}
+
 /// How full the context window is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct ContextUse {
@@ -450,6 +547,7 @@ impl NodeKind {
             views: Vec::new(),
             view: None,
             view_states: BTreeMap::new(),
+            ext_status: Vec::new(),
         }
     }
 
@@ -886,6 +984,8 @@ mod tests {
                 }],
                 label: None,
                 hint: None,
+                multiline: false,
+                keys: Vec::new(),
             }),
         );
         nodes.insert(
@@ -953,6 +1053,8 @@ mod tests {
             commands: Vec::new(),
             label: Some("API key".into()),
             hint: None,
+            multiline: false,
+            keys: Vec::new(),
         });
         let content = Node::new(NodeKind::Surface {
             surface: Surface::new(SurfaceKind::Text {
@@ -994,6 +1096,8 @@ mod tests {
             commands: Vec::new(),
             label: Some("Example API key".into()),
             hint: Some("paste the key · enter to save · esc back".into()),
+            multiline: false,
+            keys: Vec::new(),
         });
         let json = serde_json::to_value(&new).expect("serialises");
         assert_eq!(json["label"], "Example API key");
@@ -1037,4 +1141,32 @@ mod tests {
             assert!(!node.kind.is_structure());
         }
     }
+
+    /// Decision 0083 §4: the host's keys, however they are written.
+    #[test]
+    fn reserved_keys_are_found_however_written() {
+        for (written, key) in [("Esc", "esc"), ("Escape", "esc"), ("^C", "ctrl+c"), ("Ctrl-D", "ctrl+d"), ("return", "enter"), ("TAB", "tab")] {
+            assert_eq!(reserved_key(written), Some(key), "{written}");
+        }
+        for free in ["ctrl+g", "f5", "alt+r", "ctrl+shift+c"] {
+            assert_eq!(reserved_key(free), None, "{free}");
+        }
+    }
+
+    /// Decision 0083: the new fields are additive — an old footer and input
+    /// parse, and the new ones are on the wire only when set.
+    #[test]
+    fn ext_status_multiline_and_keys_are_additive() {
+        let footer: Node = serde_json::from_value(serde_json::json!({ "type": "footer" })).expect("an old footer");
+        assert!(matches!(footer.kind, NodeKind::Footer { ref ext_status, .. } if ext_status.is_empty()));
+        let json = serde_json::to_value(Node::new(NodeKind::footer())).unwrap();
+        assert!(json.get("ext_status").is_none());
+        let input: Node = serde_json::from_value(serde_json::json!({
+            "type": "input", "placeholder": "p", "mode": "answer", "multiline": true,
+            "keys": [{ "key": "ctrl+g", "command": "git.status" }]
+        }))
+        .expect("an input with keys");
+        assert!(matches!(input.kind, NodeKind::Input { multiline: true, ref keys, .. } if keys[0].command == "git.status"));
+    }
 }
+

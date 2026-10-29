@@ -84,6 +84,7 @@ async fn run(budget: Budget, brief: &[&str], rest: &str) -> Run {
             .append(
                 &lease,
                 NewTurn::new(TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: UserInput::text("find the big folders"),
                 }),
             )

@@ -87,7 +87,7 @@ impl SessionStore for RpcTranscripts {
         _budget: TokenBudget,
         counter: &dyn orrery_session::TokenCounter,
     ) -> Result<Materialised, SessionError> {
-        let params = json!(wire::SessionReadParams { grade: self.grade, branch });
+        let params = json!(wire::SessionReadParams { grade: Some(self.grade), branch, after: None, limit: None });
         let answer = self
             .peer
             .call(wire::SESSION_READ, params, &self.cancel)

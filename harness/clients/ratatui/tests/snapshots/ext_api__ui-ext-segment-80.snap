@@ -1,0 +1,43 @@
+---
+source: harness/clients/ratatui/tests/ext_api.rs
+assertion_line: 64
+expression: "replay(&s, width)"
+---
+━━ checkpoint 1 ━━
+── live ──
+     ▸ ✓ git · model
+⠶⣾⡿⡄ thinking · 0s
+⠛⠻⠿⠁ esc to interrupt
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ > type to queue a message · esc to interrupt                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  esc to interrupt · ^C cancel                            no model — /providers
+━━ checkpoint 2 ━━
+── scrollback ──
+▸ ✓ git · model
+── live ──
+
+
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                                          │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  / for commands · ^D exit                                no model — /providers

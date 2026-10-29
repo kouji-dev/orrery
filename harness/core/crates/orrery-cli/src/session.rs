@@ -138,6 +138,8 @@ pub struct Publisher {
     view_flushed: tokio::sync::watch::Sender<u64>,
     /// Which attached clients may answer consent (decision 0041 §2).
     answerers: Arc<orrery_client_host::Answerers>,
+    /// Notices raised so far, which numbers each one's id.
+    notices: AtomicU64,
 }
 
 /// Puts an `ask` in front of whoever is attached, and waits (plan 37,
@@ -352,6 +354,7 @@ impl Publisher {
             view_flush_asked: AtomicU64::new(0),
             view_flushed: tokio::sync::watch::channel(0).0,
             answerers: orrery_client_host::Answerers::new(),
+            notices: AtomicU64::new(0),
         }
     }
 
@@ -479,6 +482,27 @@ impl Publisher {
                 None,
             ),
         });
+    }
+
+    /// The keys bound to commands (decision 0083 §4), on the input.
+    pub fn ui_keys(&self, keys: Vec<orrery_proto::ui::KeyBinding>) {
+        self.ui(|v| v.keys(keys));
+    }
+
+    /// Whether the answer being typed may span lines.
+    pub fn ui_multiline(&self, on: bool) {
+        self.ui(|v| v.multiline(on));
+    }
+
+    /// A person dismissed a notice; `false` when there was none by that id.
+    pub fn dismiss_notice(&self, id: &str) -> bool {
+        let mut gone = false;
+        self.ui(|v| {
+            let (found, ops) = v.dismiss(id);
+            gone = found;
+            ops
+        });
+        gone
     }
 
     /// Put a node in the thread.
@@ -1421,6 +1445,69 @@ fn tasks_view(tasks: &[orrery_proto::TaskInfo], now_ms: i64) -> serde_json::Valu
 /// else — an extension called `ctx.ui.*`, the kernel-side differ in
 /// `orrery-harness` turned it into a patch, and the patch arrives here already
 /// diffed. The publisher's only job is to give it a `seq` and put it on the hub.
+/// What an extension asks of the screen (decision 0083 §2–3, 0078 §2,
+/// 0076): drawn into the declared document, or — with none, `run -p` — said
+/// on stderr and on the frame stream.
+impl orrery_harness::facades::UiPort for Publisher {
+    fn notify(&self, ext: &str, level: orrery_ext_api::wire::NotifyLevel, text: &str) {
+        use orrery_ext_api::wire::NotifyLevel;
+        use orrery_proto::ui::NoticeLevel;
+        let level = match level {
+            NotifyLevel::Warn => NoticeLevel::Warn,
+            NotifyLevel::Error => NoticeLevel::Error,
+            _ => NoticeLevel::Info,
+        };
+        if self.declared() {
+            let id = format!("n-{}", self.notices.fetch_add(1, Ordering::SeqCst) + 1);
+            let notice = orrery_proto::ui::Notice {
+                id,
+                level,
+                text: text.to_owned(),
+                source: ext.to_owned(),
+            };
+            self.ui(|v| v.notify(notice));
+            return;
+        }
+        let word = match level {
+            NoticeLevel::Warn => "warning: ",
+            NoticeLevel::Error => "error: ",
+            _ => "",
+        };
+        eprintln!("{ext}: {word}{text}");
+        self.publish(Event::Notice {
+            seq: self.next(),
+            ext: ext.to_owned(),
+            level,
+            text: text.to_owned(),
+        });
+    }
+
+    fn status(&self, ext: &str, key: &str, text: Option<&str>) {
+        self.ui(|v| v.ext_status(ext, key, text));
+    }
+
+    fn shown(&self, ext: &str, text: &str, shown: &orrery_ext_api::wire::Shown) {
+        use orrery_ext_api::wire::Shown;
+        match shown {
+            Shown::Lead(lead) => self.note(lead),
+            Shown::Hidden => {}
+            // Drawn as the extension's, named: never as the person's.
+            _ => self.note(&format!("{ext} · {text}")),
+        }
+    }
+
+    fn event(&self, event: Event) {
+        // The segment's frames take this session's order, not the facade's.
+        let Ok(mut value) = serde_json::to_value(&event) else {
+            return;
+        };
+        value["seq"] = serde_json::json!(self.next());
+        if let Ok(event) = serde_json::from_value(value) {
+            self.publish(event);
+        }
+    }
+}
+
 impl orrery_harness::SurfacePatches for Publisher {
     fn patch(&self, surface: SurfaceId, patch: SurfacePatch) {
         self.publish(Event::Delta {
@@ -2017,6 +2104,12 @@ impl std::fmt::Debug for Switcher {
 }
 
 impl Switcher {
+    /// The harness it switches: what a flow reads MCP resources through.
+    #[must_use]
+    pub fn harness(&self) -> &Arc<Harness> {
+        &self.harness
+    }
+
     /// Point the session at another provider and model, from the next turn on.
     ///
     /// The conversation carries on: the session, its branch and its history
@@ -2488,9 +2581,29 @@ impl Session {
         cancel: CancellationToken,
         lead: Option<String>,
     ) -> Result<Completed, orrery_kernel::KernelError> {
+        Self::submit_led_by(harness, publisher, turn, input, cancel, lead, orrery_proto::Origin::Person).await
+    }
+
+    /// [`Session::submit_led`] on input someone other than the person sent:
+    /// the stored row carries `by` (decision 0076 §1).
+    ///
+    /// # Errors
+    ///
+    /// As [`Session::submit`].
+    pub async fn submit_led_by(
+        harness: Arc<Harness>,
+        publisher: Arc<Publisher>,
+        turn: TurnId,
+        input: orrery_proto::UserInput,
+        cancel: CancellationToken,
+        lead: Option<String>,
+        by: orrery_proto::Origin,
+    ) -> Result<Completed, orrery_kernel::KernelError> {
         publisher.turn_started(turn);
         publisher.ui_steerable(turn);
-        if let Some(lead) = &lead {
+        // An empty lead is a turn nobody typed that draws no line (an
+        // extension's `hidden` input, decision 0078 §2).
+        if let Some(lead) = lead.as_deref().filter(|l| !l.is_empty()) {
             publisher.note(lead);
         }
         // The store is keyed by turn, which is what makes sealing possible; the
@@ -2516,7 +2629,7 @@ impl Session {
                 }
             })
         };
-        let ran = harness.run_named(&turn.to_string(), input, cancel).await;
+        let ran = harness.run_named_by(&turn.to_string(), input, by, cancel).await;
         resumed.abort();
         match ran {
             Ok(stop) => {
@@ -3278,6 +3391,7 @@ mod context_meter {
 
     fn pass(input_tokens: u64) -> TurnRow {
         row(TurnKind::Assistant {
+            by: orrery_proto::Origin::Main,
             content: Vec::new(),
             usage: Usage {
                 input_tokens,
@@ -3289,6 +3403,7 @@ mod context_meter {
 
     fn prompt() -> TurnRow {
         row(TurnKind::User {
+            by: orrery_proto::Origin::Person,
             input: orrery_proto::UserInput::text("hi"),
         })
     }
@@ -3309,5 +3424,115 @@ mod context_meter {
         // A newest turn that made no pass says nothing: the last reading stays.
         assert_eq!(last_prompt_tokens(&[prompt(), pass(600), prompt()]), None);
         assert_eq!(last_prompt_tokens(&[]), None);
+    }
+}
+
+/// Plan 40 W3.3: what an extension asks of the screen (decision 0083 §2–3).
+#[cfg(test)]
+mod ext_ui {
+    use orrery_ext_api::wire::{NotifyLevel, Shown};
+    use orrery_harness::facades::UiPort;
+
+    use super::*;
+    use orrery_proto::NodeId;
+
+    fn wire(hub: &Hub) -> String {
+        hub.attach(None)
+            .unwrap_or_default()
+            .iter()
+            .map(|f| serde_json::to_string(f).unwrap_or_default())
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn declared() -> (Hub, Publisher) {
+        let hub = Hub::new("test");
+        let publisher = Publisher::new(hub.clone());
+        publisher.declare(crate::view::View::new(
+            crate::view::Banner {
+                name: "Orrery".into(),
+                version: "0.1.0".into(),
+                workspace: "~/w".into(),
+                trusted: true,
+                model: None,
+                harness: None,
+                branch: None,
+                session: None,
+            },
+            Vec::new(),
+        ));
+        (hub, publisher)
+    }
+
+    fn doc(publisher: &Publisher) -> orrery_proto::UiDoc {
+        publisher.view.lock().unwrap().as_ref().unwrap().doc().clone()
+    }
+
+    fn toasts(publisher: &Publisher) -> Vec<orrery_proto::ui::Notice> {
+        match doc(publisher).nodes.get(&NodeId::new(orrery_proto::ui::NOTICES)).map(|n| &n.kind) {
+            Some(orrery_proto::NodeKind::Element { el, props }) => {
+                assert_eq!(el, "toast");
+                serde_json::from_value::<orrery_proto::ui::Notices>(props.clone()).unwrap().toasts
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_notice_is_the_hosts_toast_latest_first_and_dismissable() {
+        let (_hub, publisher) = declared();
+        publisher.notify("git", NotifyLevel::Info, "fetched");
+        publisher.notify("git", NotifyLevel::Warn, "3 behind");
+        let shown = toasts(&publisher);
+        assert_eq!(shown.len(), 2);
+        assert_eq!((shown[0].text.as_str(), shown[0].source.as_str()), ("3 behind", "git"));
+        assert_eq!(shown[0].level, orrery_proto::ui::NoticeLevel::Warn);
+        assert!(doc(&publisher).nodes[&NodeId::new("root")].children.contains(&NodeId::new("notices")));
+        let first = shown[1].id.clone();
+        assert!(publisher.dismiss_notice(&first));
+        assert!(!publisher.dismiss_notice(&first), "gone already");
+        assert!(publisher.dismiss_notice(&shown[0].id.clone()));
+        assert!(
+            !doc(&publisher).nodes.contains_key(&NodeId::new("notices")),
+            "the last one dismissed takes the node out"
+        );
+    }
+
+    #[test]
+    fn a_status_segment_keeps_its_latest_text_and_goes_when_cleared() {
+        let (_hub, publisher) = declared();
+        let segments = |p: &Publisher| match &doc(p).nodes[&NodeId::new("footer")].kind {
+            orrery_proto::NodeKind::Footer { ext_status, .. } => ext_status.clone(),
+            _ => panic!("the footer"),
+        };
+        publisher.status("git", "branch", Some("main"));
+        publisher.status("git", "branch", Some("dev"));
+        publisher.status("ci", "run", Some("passing"));
+        let now = segments(&publisher);
+        assert_eq!(now.len(), 2);
+        assert_eq!((now[0].ext.as_str(), now[0].text.as_str()), ("git", "dev"));
+        publisher.status("git", "branch", None);
+        assert_eq!(segments(&publisher).len(), 1);
+    }
+
+    #[test]
+    fn with_no_screen_a_notice_is_a_frame_for_the_json_stream() {
+        let hub = Hub::new("test");
+        let publisher = Publisher::new(hub.clone());
+        publisher.notify("git", NotifyLevel::Error, "push refused");
+        let frames = wire(&hub);
+        assert!(frames.contains("orrery.notice") && frames.contains("push refused"), "{frames}");
+        assert!(!frames.contains("orrery.state.changed"), "its own event, not a watch: {frames}");
+        assert!(frames.contains("\"error\""), "{frames}");
+    }
+
+    #[test]
+    fn input_an_extension_sends_is_drawn_as_its_own_or_not_at_all() {
+        let (hub, publisher) = declared();
+        publisher.shown("git", "rebase onto main", &Shown::Message);
+        publisher.shown("git", "secret", &Shown::Hidden);
+        let frames = wire(&hub);
+        assert!(frames.contains("git · rebase onto main"), "{frames}");
+        assert!(!frames.contains("secret"), "hidden is not drawn");
     }
 }

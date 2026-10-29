@@ -4,6 +4,8 @@
 **Date.** 2026-09-26
 **Amends.** decision [0015](0015-watching-extension-state.md) §2 (superseded: clients no longer watch through the UI document) and its open question 2 (answered: watching over RPC); decision [0010](0010-extensions-register-at-runtime.md) §3
 
+> **Amended by decision [0073](0073-the-context-api-lists-every-call.md):** `context-api.json` lists every call between host and extension, the host's own calls included.
+
 ## Context
 
 Decision 0015 gave native Rust extensions `ctx.watch(ext, key, on_change)`.

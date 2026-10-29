@@ -425,7 +425,9 @@ impl Kernel {
         system_prompt: Option<String>,
     ) -> Result<RunStop, KernelError> {
         let agent = first.scope.agent.clone();
+        let branch = lease.branch();
         let run = crate::turn::CURRENT_AGENT.scope(agent, self.run_inner(lease, first, &inbox, cancel, budget));
+        let run = crate::turn::CURRENT_BRANCH.scope(branch, run);
         let run = async move {
             match system_prompt {
                 Some(p) => crate::turn::AGENT_SYSTEM_PROMPT.scope(p, run).await,
@@ -499,7 +501,7 @@ impl Kernel {
             // The turn is over. What comes next is decided by the inbox alone.
             let next = loop {
                 if let Some(task) = inbox.take_next_task() {
-                    break task.input;
+                    break (task.input, origin_of(&task.source));
                 }
                 let mut step = inbox.take_next_step();
                 if !step.is_empty() {
@@ -508,7 +510,7 @@ impl Kernel {
                     // turn's first pass boundary.
                     let head = step.remove(0);
                     inbox.put_back(step);
-                    break head.input;
+                    break (head.input, origin_of(&head.source));
                 }
                 if inbox.close_if_idle() {
                     return Ok(RunStop::Completed {
@@ -530,8 +532,21 @@ impl Kernel {
                     () = inbox.changed() => {}
                 }
             };
-            input = TurnInput { input: next, ..input };
+            let (next, by) = next;
+            input = TurnInput { input: next, by, ..input };
         }
+    }
+}
+
+/// Who sent a pending input, as its stored row says (decision 0076 §1).
+pub(crate) fn origin_of(source: &InputSource) -> orrery_proto::Origin {
+    match source {
+        InputSource::Agent { id } => orrery_proto::Origin::Agent { id: id.clone() },
+        InputSource::Extension { id } => orrery_proto::Origin::Extension {
+            id: id.clone(),
+            via: orrery_proto::Via::Input,
+        },
+        _ => orrery_proto::Origin::Person,
     }
 }
 

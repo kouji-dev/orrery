@@ -93,11 +93,13 @@ body{margin:0}
 <sc-if value="{{it.isTools}}" hint-placeholder-val="{{ true }}"><div style="background: var(--panel); border: 1px solid var(--hair); border-radius: 8px; overflow: hidden"><button onClick="{{it.toggle}}" style="width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 11px; border: 0; background: transparent; color: var(--ink-2); font: 13px var(--font-ui); cursor: pointer; text-align: left"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0"><path d="M4 5h16v14H4zM7 9l3 3-3 3M12 15h5"></path></svg><span style="font-weight: 500">{{it.title}}</span><span style="margin-left: auto; font: 12px var(--font-mono); color: var(--ink-4)">{{it.meta}}</span><span style="font: 12px var(--font-mono); color: var(--ink-4)">{{it.chev}}</span></button><sc-if value="{{it.open}}" hint-placeholder-val="{{ true }}"><div style="border-top: 1px solid var(--hair); padding: 4px 0"><sc-for list="{{it.rows}}" as="r" hint-placeholder-count="3"><div style="display: grid; grid-template-columns: 18px 56px minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 3px 11px; font: 12px var(--font-mono)"><span style="color: {{r.gc}}; animation: {{r.anim}}">{{r.glyph}}</span><span style="color: var(--ink-3)">{{r.label}}</span><span style="color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.cmd}}</span><span style="color: var(--ink-4)">{{r.meta}}</span></div></sc-for></div></sc-if></div></sc-if>
 <sc-if value="{{it.isEdits}}" hint-placeholder-val="{{ true }}"><div style="background: var(--panel); border: 1px solid var(--hair); border-radius: 8px; overflow: hidden"><button onClick="{{it.toggle}}" style="width: 100%; display: flex; align-items: center; gap: 8px; padding: 7px 11px; border: 0; background: transparent; color: var(--ink-2); font: 13px var(--font-ui); cursor: pointer; text-align: left"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0"><path d="M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5"></path></svg><span style="font-weight: 500">{{it.title}}</span><span style="font: 12px var(--font-mono); color: var(--code-add-ink)">{{it.add}}</span><span style="font: 12px var(--font-mono); color: var(--code-del-ink)">{{it.del}}</span><span style="margin-left: auto; color: var(--accent-ink); font-size: 12px">open changes →</span><span style="font: 12px var(--font-mono); color: var(--ink-4)">{{it.chev}}</span></button><div style="border-top: 1px solid var(--hair); padding: 4px 0"><sc-for list="{{it.files}}" as="f" hint-placeholder-count="4"><div style="display: flex; align-items: center; gap: 8px; padding: 3px 11px; font: 12px var(--font-mono)"><span style="width: 5px; height: 5px; border-radius: 50%; background: var(--sem-change)"></span><span style="color: var(--ink-2)">{{f.name}}</span><span style="margin-left: auto; color: var(--code-add-ink)">{{f.add}}</span><span style="color: var(--code-del-ink)">{{f.del}}</span></div></sc-for></div><sc-if value="{{it.open}}" hint-placeholder-val="{{ true }}"><div style="border-top: 1px solid var(--hair); background: var(--well); padding: 6px 0; font: 12px/18px var(--font-mono)"><sc-for list="{{it.diff}}" as="d" hint-placeholder-count="6"><div style="display: grid; grid-template-columns: 34px 14px minmax(0, 1fr); padding: 0 11px; background: {{d.bg}}; color: {{d.c}}"><span style="color: var(--ink-4)">{{d.n}}</span><span>{{d.s}}</span><span style="white-space: pre; overflow: hidden; text-overflow: ellipsis">{{d.text}}</span></div></sc-for></div></sc-if></div></sc-if>
 <sc-if value="{{it.isConsent}}" hint-placeholder-val="{{ true }}"><section aria-label="Permission request" class="o-consent" style="padding: 0; gap: 0; overflow: hidden"><div style="display: flex; align-items: center; gap: 9px; padding: 8px 12px; background: var(--attn-fill); border-bottom: 1px solid color-mix(in oklch, var(--sem-attn), transparent 70%)"><orr-dot state="waiting" pulse=""></orr-dot><span style="font-size: 13px; font-weight: 500">{{it.title}}</span><span style="margin-left: auto; font: 12px var(--font-mono); color: var(--ink-4)">{{it.key}}</span><span style="font-size: 12px; color: var(--ink-3)">· asked on every screen · first answer wins</span></div><div style="padding: 12px; display: flex; flex-direction: column; gap: 12px"><div style="padding: 9px 11px; border-radius: 5px; background: var(--well); border: 1px solid var(--hair); font: 13px/18px var(--font-mono)">{{it.cmd}}<div style="color: var(--ink-4); font-size: 12px">{{it.detail}}</div></div><div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><orr-button onClick="{{it.allow}}" variant="default" icon="check">Allow once</orr-button><orr-button onClick="{{it.always}}" variant="outline">{{it.alwaysLabel}}</orr-button><orr-button onClick="{{it.deny}}" variant="destructive" icon="x">Deny</orr-button><span style="margin-left: auto; display: flex; gap: 6px; align-items: center; color: var(--ink-4); font-size: 12px"><orr-kbd>Y</orr-kbd><orr-kbd>A</orr-kbd><orr-kbd>N</orr-kbd></span></div></div></section></sc-if>
+<sc-if value="{{it.isExt}}" hint-placeholder-val="{{ true }}"><div style="display: flex; flex-direction: column; gap: 6px; margin-left: 16px"><button onClick="{{it.toggle}}" title="{{it.ext}} · model · the extension's own call, not the agent's answer" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 7px; padding: 2px 0; border: 0; background: transparent; color: var(--ink-3); font: 12px var(--font-mono); cursor: pointer; max-width: 100%"><span style="color: {{it.gc}}; animation: {{it.anim}}">{{it.glyph}}</span><span style="color: {{it.lc}}; font-weight: 500">{{it.ext}} · model</span><span style="color: var(--ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{it.prompt}}</span><span style="color: var(--ink-4)">{{it.meta}}</span><span>{{it.chev}}</span></button><sc-if value="{{it.open}}" hint-placeholder-val="{{ true }}"><div style="padding: 2px 0 2px 12px; border-left: 2px solid var(--hair); color: {{it.bc}}; font-size: 13px; line-height: 22.1px">{{it.body}}<sc-if value="{{it.streaming}}" hint-placeholder-val="{{ true }}"><span style="color: var(--accent-ink); animation: blink 1s steps(1) infinite">▋</span></sc-if><sc-if value="{{it.hasUsage}}" hint-placeholder-val="{{ true }}"><span style="margin-left: 8px; font: 12px var(--font-mono); color: var(--ink-4)">{{it.usage}}</span></sc-if></div></sc-if></div></sc-if>
+<sc-if value="{{it.isAsk}}" hint-placeholder-val="{{ true }}"><section aria-label="{{it.ext}} asks" class="o-consent" style="padding: 0; gap: 0; overflow: hidden"><div style="display: flex; align-items: center; gap: 9px; padding: 8px 12px; background: var(--attn-fill); border-bottom: 1px solid color-mix(in oklch, var(--sem-attn), transparent 70%)"><orr-dot state="waiting" pulse=""></orr-dot><span style="font-size: 13px; font-weight: 500">{{it.ext}} asks</span><span style="margin-left: auto; font-size: 12px; color: var(--ink-3)">asked on every screen · first answer wins</span></div><div style="padding: 12px; display: flex; flex-direction: column; gap: 12px"><div style="font-size: 13.5px; line-height: 20px">{{it.q}}</div><sc-if value="{{it.isConfirm}}" hint-placeholder-val="{{ true }}"><div style="padding: 9px 11px; border-radius: 5px; background: var(--well); border: 1px solid var(--hair); font: 13px/18px var(--font-mono); color: var(--ink-2)">{{it.detail}}</div></sc-if><sc-if value="{{it.isChoose}}" hint-placeholder-val="{{ true }}"><div class="o-choices" role="radiogroup" aria-label="{{it.q}}" style="--n: {{it.n}}"><sc-for list="{{it.opts}}" as="o" hint-placeholder-count="3"><button type="button" class="o-choice" role="radio" aria-checked="{{o.on}}" onClick="{{o.pick}}"><span class="o-choice__text"><span class="o-choice__title">{{o.label}}</span><sc-if value="{{o.hasSub}}" hint-placeholder-val="{{ true }}"><span class="o-choice__sub">{{o.sub}}</span></sc-if></span></button></sc-for></div></sc-if><sc-if value="{{it.isMany}}" hint-placeholder-val="{{ true }}"><div role="group" aria-label="{{it.q}}" style="display: flex; flex-wrap: wrap; gap: 6px 18px"><sc-for list="{{it.opts}}" as="o" hint-placeholder-count="3"><label class="o-check"><input type="checkbox" checked="{{o.on}}" onChange="{{o.pick}}">{{o.label}}</label></sc-for></div></sc-if><sc-if value="{{it.isText}}" hint-placeholder-val="{{ true }}"><input class="o-input" aria-label="{{it.q}}" placeholder="{{it.ph}}" value="{{it.val}}" onChange="{{it.onVal}}"></sc-if><sc-if value="{{it.isLong}}" hint-placeholder-val="{{ true }}"><textarea class="o-textarea" rows="3" aria-label="{{it.q}}" placeholder="{{it.ph}}" value="{{it.val}}" onChange="{{it.onVal}}"></textarea></sc-if><sc-if value="{{it.isForm}}" hint-placeholder-val="{{ true }}"><div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px"><sc-for list="{{it.fields}}" as="f" hint-placeholder-count="2"><div class="o-field"><label class="o-label" for="wask-{{f.name}}">{{f.label}}</label><input id="wask-{{f.name}}" class="o-input" placeholder="{{f.ph}}" value="{{f.val}}" onChange="{{f.onVal}}" aria-invalid="{{f.hasErr}}"><sc-if value="{{f.hasErr}}" hint-placeholder-val="{{ true }}"><span class="o-error">{{f.err}}</span></sc-if></div></sc-for></div></sc-if><sc-if value="{{it.hasErr}}" hint-placeholder-val="{{ true }}"><span class="o-error">{{it.err}}</span></sc-if><div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center"><sc-if value="{{it.isConfirm}}" hint-placeholder-val="{{ true }}"><orr-button onClick="{{it.yes}}" variant="default" icon="check">Yes</orr-button><orr-button onClick="{{it.no}}" variant="outline">No</orr-button></sc-if><sc-if value="{{it.notConfirm}}" hint-placeholder-val="{{ true }}"><orr-button onClick="{{it.submit}}" variant="default" icon="arrow-right">{{it.sendLabel}}</orr-button><orr-button onClick="{{it.skip}}" variant="ghost">Skip</orr-button></sc-if><span style="margin-left: auto; color: var(--ink-4); font-size: 12px">{{it.hint}}</span></div></div></section></sc-if>
 <sc-if value="{{it.isWorking}}" hint-placeholder-val="{{ true }}"><div style="display: flex; align-items: center; gap: 8px; font: 12px var(--font-mono); color: var(--ink-3)"><span style="animation: pulse 1.4s ease-in-out infinite"><span style="width: 14px; height: 14px; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; background: color-mix(in oklch, var(--tool-claude), transparent 84%); border: 1px solid color-mix(in oklch, var(--tool-claude), transparent 64%); color: var(--tool-claude); font-size: 8.7px; line-height: 8.7px">✳</span></span><span>working · {{it.text}}</span><span style="color: var(--accent-ink); animation: blink 1s steps(1) infinite">▋</span></div></sc-if>
 </sc-for></div></div>
 <div style="flex-shrink: 0; padding: 10px 40px 12px; border-top: 1px solid var(--hair); background: var(--panel)"><div style="max-width: 768px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px">
 <sc-if value="{{s.notKept}}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 8px; align-items: center"><label for="w-msg" class="sr-only">Message</label><input id="w-msg" value="{{draft}}" onChange="{{onDraft}}" onKeyDown="{{onKey}}" placeholder="Message main…   / commands · @ files · Enter to send" class="o-input o-input--lg" style="flex: 1"><orr-button onClick="{{send}}" variant="default" icon="arrow-right">Send</orr-button></div></sc-if><sc-if value="{{s.kept}}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 8px; align-items: center"><label for="w-ro" class="sr-only">Message</label><input id="w-ro" disabled="" placeholder="read-only: build-box is offline · Move to cloud to carry on" class="o-input o-input--lg" style="flex: 1"></div></sc-if>
-<div style="display: flex; align-items: center; gap: 8px; font: 12px var(--font-mono); color: var(--ink-4)"><span style="width: 14px; height: 14px; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; background: color-mix(in oklch, var(--tool-claude), transparent 84%); border: 1px solid color-mix(in oklch, var(--tool-claude), transparent 64%); color: var(--tool-claude); font-size: 8.7px; line-height: 8.7px">✳</span><span style="color: var(--ink-3)">Claude Code</span><span>·</span><span>{{s.model}}</span><span>·</span><span>{{s.tokens}} tok · {{s.cost}} · ctx {{ctxLabel}}</span><span style="margin-left: auto">queued messages run after this turn</span></div>
+<div style="display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font: 12px var(--font-mono); color: var(--ink-4); white-space: nowrap"><span style="width: 14px; height: 14px; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; background: color-mix(in oklch, var(--tool-claude), transparent 84%); border: 1px solid color-mix(in oklch, var(--tool-claude), transparent 64%); color: var(--tool-claude); font-size: 8.7px; line-height: 8.7px">✳</span><span style="color: var(--ink-3)">Claude Code</span><span>·</span><span>{{s.model}}</span><span>·</span><span>{{s.tokens}} tok · {{s.cost}} · ctx {{ctxLabel}}</span><sc-for list="{{extStatus}}" as="x" hint-placeholder-count="2"><span>·</span><span title="{{x.title}}" style="white-space: nowrap"><span>{{x.ext}} · </span><span style="color: var(--ink-3)">{{x.text}}</span></span></sc-for><span style="margin-left: auto; display: flex; align-items: center; gap: 6px" title="[[provides.keys]] in the git extension · override in config.toml [keys]"><orr-kbd>Ctrl G</orr-kbd>git: commit</span><span>·</span><span>queued messages run after this turn</span></div>
 </div></div></div>
 <sc-if value="{{railOn}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Resize the session panel · {{railW}} px" title="Drag to resize · ← → · double-click to reset" onPointerDown="{{railDown}}" onPointerMove="{{railMove}}" onPointerUp="{{railUp}}" onPointerCancel="{{railUp}}" onLostPointerCapture="{{railUp}}" onPointerEnter="{{railEnter}}" onPointerLeave="{{railLeave}}" onKeyDown="{{railKey}}" onDoubleClick="{{railReset}}" style="position: relative; flex: 0 0 7px; margin: 0 -4px 0 -3px; padding: 0; border: 0; background: transparent; z-index: 3; cursor: col-resize; display: grid; place-items: center; touch-action: none"><span style="width: {{railGripW}}; height: 100%; background: {{railGrip}}"></span></button>
 <aside aria-label="Session" style="width: {{railW}}px; flex-shrink: 0; border-left: 1px solid var(--hair); background: var(--panel); overflow: hidden; display: flex; flex-direction: column">
@@ -191,6 +193,7 @@ body{margin:0}
 <div><label for="n-p" class="o-label" style="display: block; margin-bottom: 6px">First message</label><textarea id="n-p" rows="3" value="{{newPrompt}}" onChange="{{onNewPrompt}}" placeholder="What should the agent do?" class="o-textarea"></textarea></div>
 </div>
 <div class="o-dialog__foot"><span class="meta"><orr-kbd>Ctrl Enter</orr-kbd> start</span><orr-button onClick="{{closeNew}}" variant="ghost">Cancel</orr-button><orr-button onClick="{{startNew}}" variant="default" icon="play">Start session</orr-button></div></div></div></sc-if>
+<sc-if value="{{hasNotices}}" hint-placeholder-val="{{ true }}"><div role="region" aria-label="Extension notices" style="position: absolute; right: 18px; bottom: 96px; z-index: 6; display: flex; flex-direction: column; gap: 8px"><sc-for list="{{notices}}" as="n" hint-placeholder-count="2"><orr-toast tone="{{n.tone}}" heading="{{n.source}}">{{n.text}}</orr-toast></sc-for></div></sc-if>
 <sc-if value="{{hasToast}}" hint-placeholder-val="{{ true }}"><orr-toast tone="ok" persistent="" style="position: absolute; right: 18px; bottom: 40px; z-index: 6">{{toast}}</orr-toast></sc-if>
 </div>
 </x-dc>
@@ -209,6 +212,9 @@ class Component extends DCLogic {
       railW: 300, railHot: false, fileMode: 'tree', logOpen: true, changes: 'collapsed', changePath: 'api/routes/users.rs', reviewOpen: false,
       provEdit: '', provKey: '', provSaved: { anthropic: 'cloud', gemini: 'cloud', openai: '', ollama: 'machine' },
       code: 'KQ7M-4TXP', pair: 'idle', size: 'cx22', region: 'fsn1', instName: 'cloud-orrery-2', prov: -1,
+      // ui.notify from extensions (decision 0083 §2), newest first; × hides one
+      notices: [{ level: 'error', source: 'deploy', text: 'staging push failed: 403 · run /deploy login on cloud-orrery-1' }, { level: 'info', source: 'git', text: 'agent/api-refactor is 3 commits ahead of origin' }],
+      ask: {},
       toast: '', notif: { needs: true, done: true, failed: true, digest: false },
     };
     const m = {
@@ -315,6 +321,56 @@ class Component extends DCLogic {
     return d[path] || [];
   }
 
+  // person.ask kinds (decision 0083 §1); each extension asks in turn, and each answer closes to one muted line
+  extAsks() {
+    return {
+      'docs-platform': [
+        { ext: 'docs', kind: 'choose', q: 'Which section do the new plans go under?', choices: ['build', 'platform', 'reference'], dflt: 'platform' },
+        { ext: 'docs', kind: 'text', multiline: true, q: 'One line for each plan in the plans index?', placeholder: 'One line per plan, e.g. 01 node: the machine agent' },
+      ],
+      'kouji-ui-tabs': [
+        { ext: 'github', kind: 'confirm', q: 'Post the 2 review comments to PR #88?', detail: 'kouji-dev/kouji-ui · as you · visible to everyone on the repo' },
+        { ext: 'github', kind: 'form', q: 'Open an issue for the lost-focus bug', fields: [{ name: 'title', label: 'Title', placeholder: 'Focus is lost when the active tab closes', required: true, hint: 'one line that names the bug' }, { name: 'labels', label: 'Labels', placeholder: 'a11y, tabs' }, { name: 'assignee', label: 'Assignee', placeholder: '@handle' }] },
+        { ext: 'github', kind: 'choose', many: true, q: 'Who should review the fix?', choices: ['@sam', '@lea', '@ops-bot'] },
+        { ext: 'jira', kind: 'text', q: 'Which ticket should the issue link to?', placeholder: 'UI-123' },
+      ],
+    };
+  }
+  askItems(st, sid) {
+    const list = this.extAsks()[sid] || []; const a = st.ask[sid] || { i: 0, done: [] };
+    const out = a.done.map((d) => ({ kind: 'event', text: d, color: 'var(--ink-4)' }));
+    const x = list[a.i]; if (!x) return out;
+    const upd = (p) => { const all = Object.assign({}, this.st().ask); all[sid] = Object.assign({}, a, p); this.set({ ask: all }); };
+    const close = (ans) => upd({ i: a.i + 1, done: a.done.concat([x.ext + ' asked · ' + x.q + ' → ' + (ans === null ? 'skipped' : ans) + ' · by you on the web']), sel: undefined, val: '', vals: {}, errs: {}, err: '' });
+    const sel = a.sel !== undefined ? a.sel : (x.many ? [] : (x.dflt || ''));
+    const opts = (x.choices || []).map((c) => ({ label: c, sub: 'default', hasSub: c === x.dflt, on: x.many ? sel.indexOf(c) >= 0 : sel === c,
+      pick: () => upd({ err: '', sel: x.many ? (sel.indexOf(c) >= 0 ? sel.filter((q) => q !== c) : sel.concat([c])) : c }) }));
+    const vals = a.vals || {}, errs = a.errs || {};
+    const submit = () => {
+      if (x.kind === 'form') {
+        const e = {}; (x.fields || []).forEach((f) => { if (f.required && !(vals[f.name] || '').trim()) e[f.name] = f.label + ' is required: ' + f.hint; });
+        return Object.keys(e).length ? upd({ errs: e }) : close((x.fields || []).map((f) => vals[f.name] || '—').join(' · '));
+      }
+      if (x.kind === 'choose') { const v = x.many ? sel.join(', ') : sel; return v ? close(v) : upd({ err: x.many ? 'Pick at least one, or Skip.' : 'Pick one, or Skip.' }); }
+      const v = (a.val || '').trim(); return v ? close(v.split('\n').join(' / ')) : upd({ err: 'Type an answer, or Skip.' });
+    };
+    out.push({ kind: 'ask', isAsk: true, ext: x.ext, q: x.q, detail: x.detail || '', isChoose: x.kind === 'choose' && !x.many, isMany: x.kind === 'choose' && !!x.many, isConfirm: x.kind === 'confirm', notConfirm: x.kind !== 'confirm',
+      isText: x.kind === 'text' && !x.multiline, isLong: x.kind === 'text' && !!x.multiline, isForm: x.kind === 'form', opts: opts, n: String(Math.min(3, opts.length)), ph: x.placeholder || '', val: a.val || '',
+      onVal: (e) => upd({ val: e.target.value, err: '' }), hasErr: !!a.err, err: a.err || '', sendLabel: x.kind === 'form' ? 'Submit' : 'Answer',
+      hint: x.kind === 'text' && x.multiline ? 'Enter answers · Shift Enter adds a line' : x.kind === 'confirm' ? 'Enter takes No' : '',
+      fields: (x.fields || []).map((f) => ({ name: f.name, label: f.label + (f.required ? ' *' : ''), ph: f.placeholder || '', val: vals[f.name] || '', hasErr: !!errs[f.name], err: errs[f.name] || '',
+        onVal: (e) => { const v = Object.assign({}, vals); v[f.name] = e.target.value; upd({ vals: v, errs: {} }); } })),
+      yes: () => close('Yes'), no: () => close('No'), submit: submit, skip: () => close(null) });
+    return out;
+  }
+  // an extension's own model call: a nested segment under the call that caused it (decision 0076 §3, §5)
+  extItem(o, t, id, x) {
+    const open = x.state !== 'done' || !!o[id];
+    return Object.assign({ kind: 'ext', isExt: true, toggle: t(id), open: open, chev: open ? '▾' : '▸', glyph: { done: '✓', running: '●', error: '✗' }[x.state],
+      gc: { done: 'var(--sem-add)', running: 'var(--sem-live)', error: 'var(--sem-del)' }[x.state], anim: x.state === 'running' ? 'pulse 1.4s ease-in-out infinite' : 'none',
+      lc: x.state === 'error' ? 'var(--sem-del)' : 'var(--ink-2)', bc: x.state === 'error' ? 'var(--sem-del)' : 'var(--ink-2)', body: x.state === 'error' ? x.error : x.answer,
+      streaming: x.state === 'running', hasUsage: x.state === 'done', usage: x.usage || '', meta: x.meta || '' }, x);
+  }
   items(st, sid) {
     const P = this.P.bind(this);
     const o = st.open;
@@ -328,6 +384,7 @@ class Component extends DCLogic {
         { kind: 'event', text: 'worktree mounted → /work/orrery (agent/api-refactor)' },
         { kind: 'reason', label: 'Thought for 9s', open: !!o.reason, toggle: t('reason'), text: 'routes.rs mixes users, sessions and billing handlers in 412 lines. Splitting by resource keeps each module under 150 lines, and the tests can share one app fixture.' },
         { kind: 'asst', time: '−12m', parts: [P('I’ll move each resource into '), P('api/routes/', 1), P(' with its own router, keep '), P('routes.rs', 1), P(' as the composition root, and add one test file per resource.')] },
+        this.extItem(o, t, 'ext-branch', { ext: 'git', prompt: 'Name the branch from the task in three words', state: 'done', meta: '231 tok', answer: 'api-routes-split', usage: '224 in · 7 out' }),
         { kind: 'tools', title: 'Explored 3 files', meta: '1.9k tok', open: !!o.tools, toggle: t('tools'), rows: [
           { glyph: '✓', gc: 'var(--sem-add)', anim: 'none', label: 'read', cmd: 'api/routes.rs', meta: '412 lines' },
           { glyph: '✓', gc: 'var(--sem-add)', anim: 'none', label: 'grep', cmd: 'Router::new() api/', meta: '7 matches' },
@@ -382,6 +439,7 @@ class Component extends DCLogic {
           { glyph: '✓', gc: 'var(--sem-add)', anim: 'none', label: 'write', cmd: 'docs/plans/02-relay.md', meta: '41 lines' },
           { glyph: '●', gc: 'var(--sem-live)', anim: 'pulse 1.4s ease-in-out infinite', label: 'write', cmd: 'docs/plans/03-cloud.md', meta: 'writing' },
         ] },
+        this.extItem(o, t, 'ext-links', { ext: 'docs', prompt: 'Check every link in docs/plans/', state: 'running', meta: 'running', answer: '01-node.md and 02-relay.md link cleanly; checking 03-cloud.md' }),
         { kind: 'working', text: 'writing docs/plans/03-cloud.md' },
       ];
     } else if (sid === 'nightly-ci') {
@@ -397,6 +455,7 @@ class Component extends DCLogic {
         { kind: 'user', time: '−31m', via: 'from the ADE', parts: [P('Review the tabs component for keyboard support.')] },
         { kind: 'asst', time: '−18m', parts: [P('Arrow keys, Home and End work. Two gaps: '), P('Delete', 1), P(' on a closable tab does nothing, and focus is lost when the active tab closes. I left 2 review comments.')] },
         { kind: 'event', text: 'finished · 212k tok · $0.61', color: 'var(--sem-add)' },
+        this.extItem(o, t, 'ext-sum', { ext: 'github', prompt: 'Draft the review summary', state: 'error', meta: 'failed', error: 'provider error 429: rate limited · try again from /github review in a minute' }),
       ];
     } else {
       const c = st.created.find((x) => x.id === sid) || { prompt: '' };
@@ -408,6 +467,7 @@ class Component extends DCLogic {
         { kind: 'working', text: 'reading the repository' },
       ];
     }
+    it = it.concat(this.askItems(st, sid));
     (st.sent[sid] || []).forEach((m, i, a) => {
       it.push({ kind: 'user', time: 'now', via: this.via(), parts: [P(m)] });
       if (i === a.length - 1) it.push({ kind: 'working', text: 'thinking' });
@@ -535,6 +595,8 @@ class Component extends DCLogic {
       hasNeeds: needs > 0, needsLabel: 'Needs you · ' + needs, openNeeds: () => this.set({ view: 'session', sid: 'api-refactor', palette: false }),
       needsText: st.consent === 'pending' ? 'wants to run pnpm add -D supertest' : 'wants to push agent/api-refactor and open a PR',
       hasToast: !!st.toast, toast: st.toast,
+      hasNotices: st.view === 'session' && (st.notices || []).length > 0, notices: (st.notices || []).slice(0, 5).map((n) => ({ tone: n.level, source: n.source, text: n.text })),
+      extStatus: [{ ext: 'git', text: '⎇ main', title: 'git · branch (set by the git extension)' }, { ext: 'ci', text: '✓ 3/3', title: 'ci · checks (set by the ci extension)' }],
       online: machines.filter((m) => m.presence !== 'offline').length + ' of ' + machines.length + ' machines online',
       instancesLabel: instances.length + (instances.length === 1 ? ' instance' : ' instances') + ' · $' + monthly + '/mo',
       // machines view

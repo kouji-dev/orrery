@@ -1,0 +1,95 @@
+---
+source: harness/clients/ratatui/tests/ext_api.rs
+assertion_line: 64
+expression: "replay(&s, width)"
+---
+━━ checkpoint 1 ━━
+── live ──
+
+
+
+
+⠶⡷ Ready · just now
+   type a prompt · / commands
+── Which checks? ───────────────────────────────────────────────────────────────
+
+  ❯ [ ] lint
+    [ ] test
+    [ ] bench
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›  choose above                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ↑↓ choose · enter · esc cancel
+default  ↑↓ move · space tick · enter send · esc cancel    — tok · $ —  no model
+━━ checkpoint 2 ━━
+── live ──
+
+
+
+✓ Which checks? lint, test
+
+⠶⡷ Ready · just now
+   type a prompt · / commands
+── Force-push fix/retry? ───────────────────────────────────────────────────────
+  It rewrites 3 commits on origin.
+  ❯ Yes
+    No
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›  choose above                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  ↑↓ choose · enter · esc cancel
+default  ↑↓ move · enter choose · esc cancel               — tok · $ —  no model
+━━ checkpoint 3 ━━
+── live ──
+
+
+
+
+✓ Which checks? lint, test
+
+✓ Force-push fix/retry? No
+
+⠶⡷ Ready · just now
+   type a prompt · / commands
+── Commit message? ─────────────────────────────────────────────────────────────
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›  what changed, and why                                                     │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  enter to send · esc cancel
+default  enter answer · esc cancel                         — tok · $ —  no model
+━━ checkpoint 4 ━━
+── live ──
+
+✓ Force-push fix/retry? No
+
+✓ Commit message? fix: retry webhooks
+
+⠶⡷ Ready · just now
+   type a prompt · / commands
+── Open a pull request ─────────────────────────────────────────────────────────
+❯ Title
+  Draft         ○ yes  ● no
+  Base          main ▾
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Title ›  type the value                                                      │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  enter for the next field · esc cancel
+default  enter next · esc cancel                           — tok · $ —  no model
+━━ checkpoint 5 ━━
+── live ──
+
+✓ Which checks? lint, test
+
+✓ Force-push fix/retry? No
+
+✓ Commit message? fix: retry webhooks
+
+✓ Title: Retry webhooks · Draft: true · Base: main
+
+⠶⡷ Ready · just now
+   type a prompt · / commands
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                                                 │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode              — tok · $ —  no model

@@ -46,6 +46,12 @@ impl Registry {
     /// times over.
     #[must_use]
     pub fn visible(&self, scope: &AgentScope) -> Vec<ToolDescriptor> {
+        self.visible_refs(scope).into_iter().map(|(_, d)| d).collect()
+    }
+
+    /// [`Registry::visible`], each descriptor with the tool it names.
+    #[must_use]
+    pub(crate) fn visible_refs(&self, scope: &AgentScope) -> Vec<(ToolRef, ToolDescriptor)> {
         let subject = orrery_proto::Subject::SubAgent(scope.agent.clone());
 
         let mut offered: Vec<&Entry> = self
@@ -60,11 +66,14 @@ impl Registry {
 
         offered
             .iter()
-            .map(|e| ToolDescriptor {
-                name: self.offered_name(e, &offered),
-                description: e.spec.description.clone(),
-                input_schema: e.spec.input_schema.clone(),
-                atomic: e.spec.atomic,
+            .map(|e| {
+                let d = ToolDescriptor {
+                    name: self.offered_name(e, &offered),
+                    description: e.spec.description.clone(),
+                    input_schema: e.spec.input_schema.clone(),
+                    atomic: e.spec.atomic,
+                };
+                (e.r#ref.clone(), d)
             })
             .collect()
     }

@@ -49,6 +49,11 @@ pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
     let Some((kind, fallback)) = parts(surface) else {
         return;
     };
+    // A sub-agent's block, or an extension's segment: its fallback is the
+    // drawing, so it is not labelled as a stand-in.
+    if kind == orrery_cells::from::AGENT_RESULT_KIND {
+        return super::render(fallback, area, buf, theme);
+    }
     super::put(
         buf,
         area,
@@ -79,8 +84,11 @@ pub fn measure(surface: &Surface, width: u16) -> u16 {
         Some(_) => return 1,
         None => {}
     }
-    let Some((_, fallback)) = parts(surface) else {
+    let Some((kind, fallback)) = parts(surface) else {
         return 0;
     };
+    if kind == orrery_cells::from::AGENT_RESULT_KIND {
+        return super::measure(fallback, width);
+    }
     super::measure(fallback, width).saturating_add(1)
 }

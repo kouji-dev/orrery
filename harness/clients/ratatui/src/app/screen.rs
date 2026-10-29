@@ -327,7 +327,9 @@ impl App {
                 Rc::new(rows)
             }
             Thing::Turn(at) => {
-                let turn = &self.store.state().turns[*at];
+                // Extension segments drawn as nested blocks (decision 0076).
+                let owned = self.segmented(&self.store.state().turns[*at]);
+                let turn = owned.as_ref().unwrap_or(&self.store.state().turns[*at]);
                 let open = self.open_thoughts.contains(&turn.id);
                 let selected = self.selected_turn == Some(*at);
                 let folds = turn
@@ -516,17 +518,27 @@ impl App {
                     prompt,
                     choices,
                     default,
+                    multi,
                     ..
                 }) => {
                     if untitled {
-                        dv.title.clone_from(prompt);
+                        // A confirm's detail is on the line under the
+                        // question (decision 0083 §1).
+                        let (head, detail) = prompt.split_once('\n').unwrap_or((prompt, ""));
+                        dv.title = head.to_owned();
+                        dv.prompt = detail.to_owned();
                     } else {
                         dv.prompt.clone_from(prompt);
                     }
+                    let picked = &self.live.selection.picked;
                     dv.items = choices
                         .iter()
                         .map(|c| DockItem {
-                            label: c.label.clone(),
+                            label: match (*multi, picked.contains(&c.value)) {
+                                (false, _) => c.label.clone(),
+                                (true, true) => format!("[x] {}", c.label),
+                                (true, false) => format!("[ ] {}", c.label),
+                            },
                             detail: if default.as_deref() == Some(c.value.as_str()) {
                                 "default".into()
                             } else {
@@ -845,6 +857,9 @@ impl App {
                 Some(SurfaceKind::Question { choices, .. }) if choices.is_empty() => {
                     "enter answer|esc cancel".into()
                 }
+                Some(SurfaceKind::Question { multi: true, .. }) => {
+                    "↑↓ move|space tick|enter send|esc cancel".into()
+                }
                 Some(SurfaceKind::Form { fields, .. }) if fields.len() > 1 => {
                     "enter next|esc cancel".into()
                 }
@@ -858,6 +873,37 @@ impl App {
                 h.push_str("|ctrl+o thinking");
             }
             return h;
+        }
+        // An extension's status segments take the room the longer hint
+        // would: at 80 columns there is no gap left for them otherwise.
+        // A bound key (decision 0083 §4) follows the host's hint as
+        // `<key> <ext>: <rest>`, last so it drops first when narrow.
+        let bound: Vec<String> = self
+            .store
+            .ui()
+            .and_then(|doc| {
+                doc.nodes.values().find_map(|n| match &n.kind {
+                    NodeKind::Input {
+                        keys,
+                        mode: InputMode::Prompt,
+                        ..
+                    } => Some(keys),
+                    _ => None,
+                })
+            })
+            .into_iter()
+            .flatten()
+            .filter(|b| orrery_proto::ui::reserved_key(&b.key).is_none())
+            .map(|b| match b.command.split_once('.') {
+                Some((ext, rest)) => format!("{} {ext}: {rest}", b.key),
+                None => format!("{} {}", b.key, b.command),
+            })
+            .collect();
+        if !self.ext_status().is_empty() || !bound.is_empty() {
+            return std::iter::once("? keys".to_owned())
+                .chain(bound)
+                .collect::<Vec<_>>()
+                .join("|");
         }
         "? keys|/ commands|shift+tab mode".into()
     }
@@ -1252,6 +1298,9 @@ impl App {
         // (decision 0027).
         let docked = hidden.is_some() || docked_node.is_some();
         let mut consent_rows = self.consent_rows(w);
+        // The host's notices (decision 0083 §2), newest on top, over the
+        // client's own toasts.
+        consent_rows.extend(self.notice_lines(w));
         // Toasts: right-aligned on the rows above the input, three seconds,
         // two at most (element L2·30).
         let now = self.now_ms;
@@ -1297,7 +1346,8 @@ impl App {
             (_, Some(sv)) => lines_of(orrery_cells::soft(|| chrome::slash(&sv, w, m))),
             _ => chrome::input_lines(&self.input_view(consent), w, m),
         };
-        let footer = chrome::footer_lines(&self.footer_view(&doc, consent, docked), w, m);
+        let mut footer = chrome::footer_lines(&self.footer_view(&doc, consent, docked), w, m);
+        super::ext::splice_status(&mut footer, &self.ext_status());
         let overlay = self.overlay_rows(&doc, w);
 
         if let Ok(path) = std::env::var("ORRERY_DEBUG_DOCK") {

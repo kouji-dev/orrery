@@ -440,6 +440,8 @@ fn screen(
             commands: Vec::new(),
             label: None,
             hint: Some("↑↓ choose · enter · esc cancel".to_owned()),
+            multiline: false,
+            keys: Vec::new(),
         }),
     );
     nodes.insert(

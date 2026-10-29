@@ -46,6 +46,15 @@ impl Flows {
     pub(super) async fn mcp(&self, arg: Option<&str>) -> Result<String, FlowError> {
         let action = match arg.map(|a| a.split_whitespace().collect::<Vec<_>>()) {
             Some(words) if words.first() == Some(&"add") => "add".to_owned(),
+            Some(words) if words.first() == Some(&"resources") => return self.mcp_resources().await,
+            Some(words) if words.first() == Some(&"read") => {
+                return match (words.get(1), words.get(2)) {
+                    (Some(server), Some(uri)) => self.mcp_read(server, uri).await,
+                    _ => Err(FlowError::Said(
+                        "usage: /mcp read <server> <uri> · /mcp resources lists them".to_owned(),
+                    )),
+                };
+            }
             Some(words) if words.first() == Some(&"remove") => {
                 if let Some(name) = words.get(1) {
                     return self.mcp_remove(Some(name)).await;
@@ -72,6 +81,35 @@ impl Flows {
             "remove" => self.mcp_remove(None).await,
             _ => Ok(String::new()),
         }
+    }
+
+    /// `/mcp resources`: what every server offers to read (decision 0084 §4).
+    async fn mcp_resources(&self) -> Result<String, FlowError> {
+        let listed = self.switcher.harness().mcp_resources().await;
+        if listed.is_empty() {
+            return Ok("No MCP server offers resources.".to_owned());
+        }
+        Ok(listed
+            .iter()
+            .map(|r| {
+                let server = r.ext.as_str().trim_start_matches("mcp.");
+                let what = if r.resource.name.is_empty() { &r.resource.description } else { &r.resource.name };
+                format!("/mcp read {server} {}  {what}", r.resource.uri)
+            })
+            .collect::<Vec<_>>()
+            .join("
+"))
+    }
+
+    /// `/mcp read <server> <uri>`: the resource's text, as the server gave it.
+    async fn mcp_read(&self, server: &str, uri: &str) -> Result<String, FlowError> {
+        let read = self
+            .switcher
+            .harness()
+            .mcp_read(server, uri)
+            .await
+            .map_err(|why| FlowError::Said(format!("could not read `{uri}` from `{server}`: {why}")))?;
+        Ok(resource_text(&read))
     }
 
     /// The servers as the MCP view draws them: name, transport, whether this
@@ -688,6 +726,26 @@ fn split_command(line: &str) -> Vec<String> {
         out.push(word);
     }
     out
+}
+
+/// What `resources/read` answered, as text: each content's `text`, a blob
+/// named by its type and size.
+pub(crate) fn resource_text(read: &serde_json::Value) -> String {
+    read["contents"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|c| match c["text"].as_str() {
+            Some(text) => text.to_owned(),
+            None => format!(
+                "[{} · {} bytes of base64]",
+                c["mimeType"].as_str().unwrap_or("binary"),
+                c["blob"].as_str().map_or(0, str::len)
+            ),
+        })
+        .collect::<Vec<_>>()
+        .join("
+")
 }
 
 #[cfg(test)]

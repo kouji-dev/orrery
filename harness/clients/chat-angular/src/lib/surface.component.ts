@@ -6,7 +6,7 @@
  */
 
 import { ChangeDetectionStrategy, Component, InjectionToken, type Signal, computed, inject, input, output, signal } from "@angular/core";
-import { KjButtonComponent, KjProgressBarComponent } from "@kouji-ui/components";
+import { KjButtonComponent, KjCheckboxComponent, KjProgressBarComponent, KjTextareaComponent } from "@kouji-ui/components";
 import { choosingLine } from "@orrery/client";
 import type { Surface, SurfaceKind, TreeNode } from "@orrery/protocol";
 
@@ -27,6 +27,18 @@ export interface SurfaceLike {
  * connection asked is drawn read-only. Without a provider: `0` (in-process).
  */
 export const OWN_CONN = new InjectionToken<Signal<number>>("orrery.ownConn");
+
+/** The input while a question is open: the ask's placeholder, and whether the answer spans lines. */
+export interface AnswerInput {
+  placeholder: string | null;
+  multiline: boolean;
+}
+
+/**
+ * The input node's ask settings (harness decision 0083 §1), for a free-text
+ * question under an `orrery-chat`, which provides it. `null`: no question open.
+ */
+export const ANSWER_INPUT = new InjectionToken<Signal<AnswerInput | null>>("orrery.answerInput");
 
 interface TreeRow {
   depth: number;
@@ -49,7 +61,7 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
 @Component({
   selector: "orrery-surface",
   standalone: true,
-  imports: [OrreryMarkdownComponent, KjButtonComponent, KjProgressBarComponent],
+  imports: [OrreryMarkdownComponent, KjButtonComponent, KjCheckboxComponent, KjProgressBarComponent, KjTextareaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "[attr.data-kind]": "k().t", "[attr.data-held]": "choosing() !== null ? '' : null" },
   template: `
@@ -112,18 +124,40 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
         </ul>
       }
       @case ("question") {
-        <div class="question">
-          <div class="prompt">{{ question().prompt }}</div>
-          <div class="choices">
-            @for (c of question().choices ?? []; track c.value) {
-              <kj-button [kjVariant]="c.value === question().default ? 'default' : 'outline'" kjSize="sm" [kjDisabled]="locked()" (click)="answer(c.value)">{{ c.label }}</kj-button>
-            }
-          </div>
+        <div class="question" [attr.data-multi]="question().multi ? '' : null">
+          <!-- a confirm's detail is the prompt's second line (decision 0083 §1) -->
+          <div class="prompt">{{ promptLine() }}</div>
+          @if (promptDetail()) {
+            <div class="detail">{{ promptDetail() }}</div>
+          }
+          @if (question().multi) {
+            <!-- choose, many: tick several, then Send ({"choices": [...]}) -->
+            <div class="picks" role="group" [attr.aria-label]="promptLine()">
+              @for (c of question().choices ?? []; track c.value) {
+                <kj-checkbox [checked]="picked().has(c.value)" [disabled]="locked()" (checkedChange)="pick(c.value, $event)">{{ c.label }}</kj-checkbox>
+              }
+              <kj-button kjVariant="default" kjSize="sm" [kjDisabled]="locked() || picked().size === 0" (click)="answerMany()">Send</kj-button>
+            </div>
+          } @else {
+            <div class="choices">
+              @for (c of question().choices ?? []; track c.value) {
+                <kj-button [kjVariant]="c.value === question().default ? 'default' : 'outline'" kjSize="sm" [kjDisabled]="locked()" (click)="answer(c.value)">{{ c.label }}</kj-button>
+              }
+            </div>
+          }
           @if (question().free) {
-            <form class="free" (submit)="$event.preventDefault(); answer(free.value)">
-              <input #free class="field" type="text" aria-label="Your answer" placeholder="Type an answer" [disabled]="locked()" />
-              <kj-button kjVariant="outline" kjSize="sm" kjType="submit" [kjDisabled]="locked()">Send</kj-button>
-            </form>
+            @if (ask()?.multiline) {
+              <!-- text, multiline, like the composer: Enter (or Send) sends; Shift+Enter or Alt+Enter adds a line -->
+              <form class="free multi" (submit)="$event.preventDefault(); answerText($event)" (keydown.enter)="answerText($event)">
+                <label class="ta"><span class="sr">Your answer</span><kj-textarea [kjPlaceholder]="ask()?.placeholder ?? 'Type an answer'" [kjMinRows]="3" kjAutoresize="auto" [kjDisabled]="locked()" /></label>
+                <kj-button kjVariant="outline" kjSize="sm" kjType="submit" [kjDisabled]="locked()">Send</kj-button>
+              </form>
+            } @else {
+              <form class="free" (submit)="$event.preventDefault(); answer(free.value)">
+                <input #free class="field" type="text" aria-label="Your answer" [placeholder]="ask()?.placeholder ?? 'Type an answer'" [disabled]="locked()" />
+                <kj-button kjVariant="outline" kjSize="sm" kjType="submit" [kjDisabled]="locked()">Send</kj-button>
+              </form>
+            }
           }
         </div>
       }
@@ -160,7 +194,7 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
           @if (stack().title) {
             <div class="stack-title">{{ stack().title }}</div>
           }
-          @for (c of stack().children ?? []; track $index) {
+          @for (c of stackKids(); track $index) {
             <orrery-surface [surface]="c" [held]="choosing()" (intent)="intent.emit($event)" />
           }
         </div>
@@ -205,6 +239,12 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
       .fields { border: 0; margin: 0; padding: 0; min-width: 0; }
       .choosing { margin-bottom: 6px; font: 12px var(--font-mono); color: var(--ink-3); overflow-wrap: anywhere; }
       .prompt { font-weight: 500; }
+      .detail { color: var(--ink-3); margin-top: -4px; }
+      .picks { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+      .free.multi { flex-direction: column; align-items: stretch; }
+      .free.multi kj-button { align-self: flex-end; }
+      .ta { display: flex; flex-direction: column; }
+      .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
       .choices, .free { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
       .f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-3); }
       .field { height: 30px; box-sizing: border-box; padding: 5px 9px; background: var(--panel-2); border: 1px solid var(--hair); border-radius: var(--r-sm); color: var(--ink); font: 13px var(--font-ui); }
@@ -239,6 +279,13 @@ export class OrrerySurfaceComponent {
   protected readonly question = computed(() => this.k() as Extract<SurfaceKind, { t: "question" }>);
   protected readonly form = computed(() => this.k() as Extract<SurfaceKind, { t: "form" }>);
   protected readonly stack = computed(() => this.k() as Extract<SurfaceKind, { t: "stack" }>);
+  /** A stack's children; one with no id answers as the stack (an ask's `form` inside its titled stack, decision 0083 §1). */
+  protected readonly stackKids = computed(() => (this.stack().children ?? []).map((c): SurfaceLike => (c.id ? c : { ...c, id: this.surface().id ?? null })));
+  protected readonly ask = inject(ANSWER_INPUT, { optional: true }) ?? signal<AnswerInput | null>(null);
+  protected readonly promptLine = computed(() => (this.question().prompt ?? "").split("\n")[0] ?? "");
+  protected readonly promptDetail = computed(() => (this.question().prompt ?? "").split("\n").slice(1).join("\n"));
+  /** A many-choice question's ticks, in the order of its choices when sent. */
+  protected readonly picked = signal<ReadonlySet<string>>(new Set());
   protected readonly custom = computed(() => this.k() as Extract<SurfaceKind, { t: "custom" }>);
   protected readonly tree = computed(() => treeRows((this.k() as Extract<SurfaceKind, { t: "tree" }>).nodes ?? []));
   /** A custom surface's fallback, when it is a surface this client draws. */
@@ -265,6 +312,30 @@ export class OrrerySurfaceComponent {
     if (!id || this.locked()) return;
     this.answered.set(true);
     this.intent.emit({ surface: id, value });
+  }
+
+  protected pick(value: string, on: boolean): void {
+    const next = new Set(this.picked());
+    if (on) next.add(value);
+    else next.delete(value);
+    this.picked.set(next);
+  }
+
+  /** `choose {many: true}`'s answer: `{"choices": [...]}` (decision 0083 §1). */
+  protected answerMany(): void {
+    const id = this.surface().id;
+    if (!id || this.locked() || this.picked().size === 0) return;
+    const choices = (this.question().choices ?? []).map((c) => c.value).filter((v) => this.picked().has(v));
+    this.answered.set(true);
+    this.intent.emit({ surface: id, value: { choices } });
+  }
+
+  /** A multiline text answer: the textarea's text, as typed. */
+  protected answerText(e: Event): void {
+    e.preventDefault();
+    const form = (e.currentTarget ?? e.target) as HTMLElement;
+    const ta = form.querySelector("textarea");
+    if (ta && ta.value.trim() !== "") this.answer(ta.value);
   }
 
   protected submitForm(e: Event): void {

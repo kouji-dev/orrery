@@ -25,7 +25,9 @@ use tokio::sync::broadcast;
 /// How many events a subscriber may be behind before it lags.
 pub const CAPACITY: usize = 256;
 
-/// What an event is about.
+/// What an event is about. More kinds may come (decision 0074): a `match`
+/// outside this crate needs a `_` arm.
+#[non_exhaustive]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum EventKind {
@@ -41,20 +43,35 @@ pub enum EventKind {
     Lock,
     /// An extension wrote a state key.
     State,
+    /// A session opened, resumed or closed: ids only.
+    Session,
+    /// A turn started or settled: its usage and how it ended.
+    Turn,
+    /// A tool call started or settled: the tool, the outcome's kind, the
+    /// duration, the parent call — never its output.
+    Tool,
+    /// The context was compacted, or turns were left out of it: counts and
+    /// the compaction's cost.
+    Context,
 }
 
 impl EventKind {
     /// Every kind, for "subscribe to everything".
-    pub const ALL: [EventKind; 6] = [
+    pub const ALL: [EventKind; 10] = [
         EventKind::Run,
         EventKind::Agent,
         EventKind::Message,
         EventKind::Wait,
         EventKind::Lock,
         EventKind::State,
+        EventKind::Session,
+        EventKind::Turn,
+        EventKind::Tool,
+        EventKind::Context,
     ];
 
-    /// Its wire word: `run`, `agent`, `message`, `wait`, `lock`, `state`.
+    /// Its wire word: `run`, `agent`, `message`, `wait`, `lock`, `state`,
+    /// `session`, `turn`, `tool`, `context`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -64,6 +81,10 @@ impl EventKind {
             EventKind::Wait => "wait",
             EventKind::Lock => "lock",
             EventKind::State => "state",
+            EventKind::Session => "session",
+            EventKind::Turn => "turn",
+            EventKind::Tool => "tool",
+            EventKind::Context => "context",
         }
     }
 
@@ -266,7 +287,9 @@ mod tests {
     fn kinds_have_wire_words_and_a_bad_one_names_the_rest() {
         assert_eq!(EventKind::parse("wait"), Ok(EventKind::Wait));
         let e = EventKind::parse("nope").unwrap_err();
-        assert!(e.contains("run, agent, message, wait, lock, state"), "{e}");
+        assert!(e.contains("run, agent, message, wait, lock, state, session, turn, tool, context"), "{e}");
+        assert_eq!(EventKind::parse("turn"), Ok(EventKind::Turn));
+        assert_eq!(serde_json::to_value(EventKind::Context).unwrap(), json!("context"));
         let wire = serde_json::to_value(Received::Lagged { missed: 3 }).unwrap();
         assert_eq!(wire, json!({ "t": "lagged", "missed": 3 }));
     }

@@ -224,6 +224,26 @@ export const EDIT_CHIPS = 4;
       @case ("surface") {
         <orrery-surface [surface]="it.surface" (intent)="intent.emit($event)" />
       }
+      @case ("segment") {
+        <!-- an extension's model call or agent (decision 0076 §3): nested, labelled, folded once finished -->
+        <section class="segment" [attr.data-state]="it.state" [attr.aria-label]="it.label">
+          <button type="button" class="fold seg-head" [attr.aria-expanded]="it.open" (click)="toggle.emit(it.key)">
+            <span aria-hidden="true">{{ it.open ? "▾" : "▸" }}</span><span class="seg-label">{{ it.label }}</span>
+            @if (it.state === "running") {<span class="seg-meta">running</span>}
+            @else if (it.state === "error") {<span class="seg-meta">✗ {{ it.error }}</span>}
+            @else if (it.usage) {<span class="seg-meta">{{ it.usage }}</span>}
+          </button>
+          @if (it.open) {
+            <div class="seg-body">
+              @if (it.prompt) {<div class="seg-prompt">{{ it.prompt }}</div>}
+              @if (it.answer) {<orrery-markdown [source]="it.answer" [streaming]="it.state === 'running'" />}
+              @for (c of it.calls; track c.id) {
+                <orrery-surface [surface]="c" (intent)="intent.emit($event)" />
+              }
+            </div>
+          }
+        </section>
+      }
       @case ("node") {
         @if (doc(); as d) {
           <orrery-ui-node [doc]="d" [id]="it.id" (act)="act.emit($event)" (intent)="intent.emit($event)" (fill)="fill.emit($event)" />
@@ -243,6 +263,12 @@ export const EDIT_CHIPS = 4;
       :host(:not([data-variant="agent"])) .who .via + .o-who__acts { margin-left: 4px; }
       .badge { width: 14px; height: 14px; box-sizing: border-box; flex-shrink: 0; display: grid; place-items: center; border-radius: 4px; background: color-mix(in oklch, var(--tool-claude), transparent 84%); border: 1px solid color-mix(in oklch, var(--tool-claude), transparent 64%); color: var(--tool-claude); font-size: 8.68px; line-height: 8.68px; }
       .reason { display: flex; flex-direction: column; gap: 6px; }
+      .segment { display: flex; flex-direction: column; gap: 6px; margin-left: 12px; }
+      .seg-label { color: var(--ink-2); }
+      .segment[data-state="error"] .seg-label, .segment[data-state="error"] .seg-meta { color: var(--sem-del); }
+      .seg-meta { color: var(--ink-4); }
+      .seg-body { display: flex; flex-direction: column; gap: 6px; padding: 2px 0 2px 12px; border-left: 2px solid var(--hair); font-size: 13px; }
+      .seg-prompt { color: var(--ink-3); white-space: pre-wrap; }
       .fold { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; border: 0; background: transparent; color: var(--ink-3); font: 12px var(--font-mono); cursor: pointer; }
       .fold:focus-visible, .card-head:focus-visible, .file:focus-visible { outline: none; box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent), transparent 84%); border-radius: var(--r-sm); }
       .reason-text { padding: 2px 0 2px 12px; border-left: 2px solid var(--hair); color: var(--ink-3); font-size: 13px; line-height: 22.1px; white-space: pre-wrap; }

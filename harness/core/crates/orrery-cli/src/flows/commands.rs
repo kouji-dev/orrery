@@ -200,10 +200,10 @@ impl Command for Mcp {
         "/mcp"
     }
     fn args(&self) -> &'static str {
-        "[add | remove <name>]"
+        "[add | remove <name> | resources | read <server> <uri>]"
     }
     fn summary(&self) -> &'static str {
-        "the MCP servers, and adding or removing one"
+        "the MCP servers, adding or removing one, and reading what they offer"
     }
     async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
         flows.mcp(arg).await

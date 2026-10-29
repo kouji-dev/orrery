@@ -35,6 +35,10 @@ use crate::connection::Connection;
 use crate::protocol;
 use crate::spawn::Guest;
 
+pub mod timers;
+
+pub use timers::{HostTimers, RunHolds};
+
 /// How long an extension with nothing to do stays up.
 pub const IDLE_AFTER: Duration = Duration::from_secs(10 * 60);
 /// How often a ready extension is pinged.
@@ -309,6 +313,11 @@ enum Msg {
         method: String,
         params: Value,
     },
+    /// A notification that starts a parked guest first: `timer/fired`.
+    Wake {
+        method: String,
+        params: Value,
+    },
     Beat {
         run: u64,
         answered: Result<Duration, RpcError>,
@@ -334,7 +343,23 @@ pub struct Supervisor {
     tx: mpsc::UnboundedSender<Msg>,
     shared: Arc<Mutex<Shared>>,
     in_flight: Arc<AtomicUsize>,
+    /// Calls asked of it and not yet answered, queued behind a start included.
+    asked: Arc<AtomicUsize>,
+    /// `limits.inFlight`: how many `asked` may reach.
+    max_in_flight: AtomicUsize,
+    /// The timers it set, by id (decision 0078 §5): the host holds them, so
+    /// a parked guest costs nothing while it waits.
+    timers: Mutex<std::collections::HashMap<u64, tokio::task::AbortHandle>>,
     task: tokio::task::AbortHandle,
+}
+
+/// One call counted in [`Supervisor::asked`] until it is answered.
+struct Asked(Arc<AtomicUsize>);
+
+impl Drop for Asked {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl std::fmt::Debug for Supervisor {
@@ -349,6 +374,9 @@ impl std::fmt::Debug for Supervisor {
 impl Drop for Supervisor {
     fn drop(&mut self) {
         self.task.abort();
+        for (_, timer) in self.timers.lock().drain() {
+            timer.abort();
+        }
     }
 }
 
@@ -388,8 +416,17 @@ impl Supervisor {
             tx,
             shared,
             in_flight,
+            asked: Arc::new(AtomicUsize::new(0)),
+            max_in_flight: AtomicUsize::new(crate::runtime::ExtLimits::default().in_flight),
+            timers: Mutex::new(std::collections::HashMap::new()),
             task,
         }
+    }
+
+    /// At most `cap` calls in flight at once (`limits.inFlight`, decision
+    /// 0077); one more is refused, naming the key.
+    pub fn set_max_in_flight(&self, cap: usize) {
+        self.max_in_flight.store(cap.max(1), Ordering::SeqCst);
     }
 
     /// Start it now, if it is not up, and hand back its `ext/load` answer —
@@ -421,6 +458,16 @@ impl Supervisor {
         params: Value,
         cancel: &CancellationToken,
     ) -> Result<Value, CallError> {
+        let cap = self.max_in_flight.load(Ordering::SeqCst);
+        if self.asked.fetch_add(1, Ordering::SeqCst) >= cap {
+            self.asked.fetch_sub(1, Ordering::SeqCst);
+            return Err(CallError::Unavailable(format!(
+                "`{}` has {cap} requests in flight already, so `{method}` is refused; raise `limits.inFlight` \
+                 in config.toml if it needs more",
+                self.ext
+            )));
+        }
+        let _asked = Asked(self.asked.clone());
         let (reply, rx) = oneshot::channel();
         let _ = self.tx.send(Msg::Call {
             method: method.to_owned(),
@@ -442,6 +489,15 @@ impl Supervisor {
     /// its next start.
     pub fn notify(&self, method: &str, params: Value) {
         let _ = self.tx.send(Msg::Notify {
+            method: method.to_owned(),
+            params,
+        });
+    }
+
+    /// Tell it something, starting it first if it is parked or not started:
+    /// what a fired timer does (decision 0078 §5).
+    pub fn wake(&self, method: &str, params: Value) {
+        let _ = self.tx.send(Msg::Wake {
             method: method.to_owned(),
             params,
         });
@@ -626,6 +682,20 @@ impl Actor {
                     live.conn.notify(&method, params);
                 }
             }
+            Msg::Wake { method, params } => match self.ensure().await {
+                Ok(()) => {
+                    let live = self.live.as_ref().expect("ensure leaves it running");
+                    live.activity.touch();
+                    live.conn.notify(&method, params);
+                }
+                Err(failed) => tracing::warn!(
+                    target: "orrery.host.supervisor",
+                    ext = %self.ext,
+                    method,
+                    why = %failed.message,
+                    "could not start an extension to tell it something"
+                ),
+            },
             Msg::Beat { run, answered } => {
                 if run != self.run {
                     return;

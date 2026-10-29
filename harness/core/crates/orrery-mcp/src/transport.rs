@@ -316,34 +316,12 @@ impl HttpTransport {
 
 /// Read a streamable-HTTP answer, whichever of the two shapes it is.
 ///
-/// A `text/event-stream` body is a sequence of `data:` lines; the last one that
+/// A `text/event-stream` body is a sequence of events; the last one that
 /// parses as a JSON-RPC frame is the answer. A plain body is the frame.
 fn parse_body(server: &str, response: &NetResponse) -> Result<Value, McpError> {
-    let text = String::from_utf8_lossy(&response.body);
-    let content_type = response
-        .headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("content-type"))
-        .map(|(_, v)| v.as_str())
-        .unwrap_or("");
-
-    if content_type.contains("text/event-stream") {
-        let last = text
-            .lines()
-            .filter_map(|l| l.strip_prefix("data:"))
-            .filter_map(|d| serde_json::from_str::<Value>(d.trim()).ok())
-            .next_back();
-        return last.ok_or_else(|| {
-            McpError::malformed(
-                server,
-                "POST",
-                "an event stream with no JSON-RPC frame in it",
-            )
-        });
-    }
-
-    serde_json::from_str(text.trim())
-        .map_err(|e| McpError::malformed(server, "POST", e.to_string()))
+    crate::http::frames_of(response).pop().ok_or_else(|| {
+        McpError::malformed(server, "POST", "a reply with no JSON-RPC frame in it")
+    })
 }
 
 #[cfg(test)]

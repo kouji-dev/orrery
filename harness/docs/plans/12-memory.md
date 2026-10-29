@@ -1,5 +1,7 @@
 # 12 · Memory — scopes the kernel owns, stores it does not
 
+> **Amended by decision [0080](../decisions/0080-context-compaction-and-memory-defaults-and-overrides.md):** memory reaches the agent as core's `memory.*` tools, written through them under `mem.write`; recall at turn start is optional. No memory implementation is built now.
+
 **Goal.** The only component we deliberately do not implement. The kernel owns scoping, lifetime and visibility; an extension owns the store, the content and the retrieval strategy. Reads enter at `context.build`, writes only from lifecycle handlers, and a sub-agent's notes die with its branch without anyone writing cleanup code.
 
 **Covers.** §4.3 in full.

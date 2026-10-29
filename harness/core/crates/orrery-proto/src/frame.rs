@@ -666,6 +666,20 @@ pub enum Event {
         /// Its new value.
         value: serde_json::Value,
     },
+    /// An extension's `ui.notify` with no screen to draw it on (decision 0083
+    /// §2): `orrery run`, `--json`, a headless `serve`. A client that draws
+    /// the host's toast gets it as the `notices` node instead.
+    #[serde(rename = "notice")]
+    Notice {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// Who asked: the extension's id (`[extension] id` in its `orrery.toml`).
+        ext: String,
+        /// How loud.
+        level: crate::ui::NoticeLevel,
+        /// What it says.
+        text: String,
+    },
     /// A task started or changed (decision 0027): the whole row, every time.
     #[serde(rename = "task.changed")]
     TaskChanged {
@@ -673,6 +687,42 @@ pub enum Event {
         seq: Seq,
         /// The task, now.
         task: crate::task::TaskInfo,
+    },
+    /// An extension called a model or ran an agent (decision 0076): its own
+    /// segment, parented to the call or turn that caused it. What it streams
+    /// arrives between this and [`Event::ExtSegmentSettled`] with the same `id`.
+    #[serde(rename = "ext.segment.started")]
+    ExtSegmentStarted {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// The segment's handle: AG-UI's `subagentRunId`.
+        id: String,
+        /// Which extension (`[extension] id` in its `orrery.toml`).
+        ext: ExtId,
+        /// A model it called or an agent it ran.
+        via: crate::run::Via,
+        /// The tool call that caused it, when one did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_call: Option<CallId>,
+        /// The turn that caused it, when no call did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_turn: Option<TurnId>,
+        /// What it was asked, shortened for display.
+        #[serde(default)]
+        prompt: String,
+    },
+    /// An extension's segment ended, one way or another.
+    #[serde(rename = "ext.segment.settled")]
+    ExtSegmentSettled {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// Which segment.
+        id: String,
+        /// How it went.
+        outcome: Outcome,
+        /// What it cost.
+        #[serde(default)]
+        usage: Usage,
     },
 }
 
@@ -694,7 +744,10 @@ impl Event {
             | Event::UiSnapshot { seq, .. }
             | Event::Ui { seq, .. }
             | Event::StateChanged { seq, .. }
-            | Event::TaskChanged { seq, .. } => *seq,
+            | Event::Notice { seq, .. }
+            | Event::TaskChanged { seq, .. }
+            | Event::ExtSegmentStarted { seq, .. }
+            | Event::ExtSegmentSettled { seq, .. } => *seq,
         }
     }
 }

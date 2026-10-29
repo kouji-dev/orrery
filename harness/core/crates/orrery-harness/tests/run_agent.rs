@@ -29,6 +29,7 @@ struct Recording {
     inner: Arc<Passes>,
     systems: Mutex<Vec<String>>,
     texts: Mutex<Vec<Vec<String>>>,
+    efforts: Mutex<Vec<Option<String>>>,
 }
 
 impl Recording {
@@ -37,6 +38,7 @@ impl Recording {
             inner,
             systems: Mutex::new(Vec::new()),
             texts: Mutex::new(Vec::new()),
+            efforts: Mutex::new(Vec::new()),
         })
     }
 }
@@ -59,6 +61,7 @@ impl Provider for Recording {
             .lock()
             .push(req.system.as_deref().unwrap_or_default().to_owned());
         self.texts.lock().push(texts_of(&req.messages));
+        self.efforts.lock().push(req.effort.clone());
         self.inner.stream(req, cancel)
     }
 
@@ -88,6 +91,7 @@ async fn run() -> Run {
             .append(
                 &lease,
                 NewTurn::new(TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: UserInput::text("start"),
                 }),
             )
@@ -186,6 +190,102 @@ async fn an_agents_system_prompt_reaches_its_own_run_only() {
     );
 }
 
+/// Decision 0075: a spawned agent's effort is on its model requests, never
+/// words in its task; its creator's requests keep the session's.
+#[tokio::test]
+async fn an_agents_effort_rides_its_own_requests() {
+    let r = run().await;
+    let hold = r.inbox.hold("the test spawns first");
+    let kernel = r.kernel.clone();
+    let lease = r.rig.lease().await;
+    let first = TurnInput::new(r.rig.session, UserInput::text("review it"), r.rig.scope());
+    let (inbox, cancel) = (r.inbox.clone(), r.cancel.clone());
+    let main = tokio::spawn(async move { kernel.run(lease, first, inbox, cancel).await });
+
+    let id = r
+        .agents
+        .spawn(
+            MAIN,
+            SpawnSpec {
+                task: "look at the diff".into(),
+                effort: Some("high".into()),
+                ..SpawnSpec::default()
+            },
+        )
+        .await
+        .expect("spawned");
+    idle(&r.agents, &id).await;
+    drop(hold);
+    tokio::time::timeout(Duration::from_secs(10), main)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+
+    let efforts = r.model.efforts.lock().clone();
+    assert!(efforts.contains(&Some("high".into())), "the child asked with it: {efforts:?}");
+    assert!(efforts.contains(&None), "main kept the session's: {efforts:?}");
+    let texts = r.model.texts.lock().concat();
+    assert!(!texts.iter().any(|t| t.contains("effort")), "not in its task: {texts:?}");
+}
+
+/// Every `at` a context builder is asked with, in order.
+#[derive(Default)]
+struct SeenAt(Mutex<Vec<orrery_ext_api::wire::CallAt>>);
+
+#[async_trait::async_trait]
+impl orrery_ext_api::hooks::ContextBuilderHandler for SeenAt {
+    async fn build(
+        &self,
+        at: &orrery_ext_api::wire::CallAt,
+        _view: orrery_ext_api::context::ContextView,
+    ) -> Vec<orrery_ext_api::context::ContextEdit> {
+        self.0.lock().push(at.clone());
+        Vec::new()
+    }
+}
+
+/// Decision 0074: a call made from a sub-agent's run names that agent and its
+/// own branch; main's names the conversation's.
+#[tokio::test]
+async fn a_sub_agents_call_at_names_its_own_branch() {
+    let r = run().await;
+    let seen = Arc::new(SeenAt::default());
+    let conversation = Arc::new(parking_lot::RwLock::new((r.rig.session, r.rig.branch)));
+    r.kernel.set_context_shaper(Some((
+        Arc::new(orrery_harness::context_parts::RpcShaper::new(seen.clone(), conversation)),
+        Duration::from_secs(5),
+    )));
+    let hold = r.inbox.hold("the test spawns first");
+    let kernel = r.kernel.clone();
+    let lease = r.rig.lease().await;
+    let first = TurnInput::new(r.rig.session, UserInput::text("review it"), r.rig.scope());
+    let (inbox, cancel) = (r.inbox.clone(), r.cancel.clone());
+    let main = tokio::spawn(async move { kernel.run(lease, first, inbox, cancel).await });
+
+    let id = r
+        .agents
+        .spawn(MAIN, SpawnSpec { task: "look at the diff".into(), ..SpawnSpec::default() })
+        .await
+        .expect("spawned");
+    idle(&r.agents, &id).await;
+    // A second turn: its first pass has no stored entry yet to show a builder.
+    r.agents.send(MAIN, &id, "and the tests", orrery_proto::MessageMode::Queue).expect("sent");
+    idle(&r.agents, &id).await;
+    drop(hold);
+    tokio::time::timeout(Duration::from_secs(10), main)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+
+    let seen = seen.0.lock().clone();
+    let of = |agent: &str| seen.iter().filter(|a| a.agent == agent).map(|a| a.branch).collect::<Vec<_>>();
+    let (mains, subs) = (of(MAIN), of(&id));
+    assert!(!mains.is_empty() && mains.iter().all(|b| *b == r.rig.branch), "main's is the conversation's: {seen:?}");
+    assert!(!subs.is_empty() && subs.iter().all(|b| *b != r.rig.branch), "the sub-agent's is its own: {seen:?}");
+}
+
 #[tokio::test]
 async fn an_agent_still_only_narrows() {
     let r = run().await;
@@ -241,6 +341,7 @@ fn a_summary_spawn_without_a_prompt_uses_cores_default() {
             .append(
                 &lease,
                 NewTurn::new(TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: UserInput::text("the todo app needs a due date"),
                 }),
             )

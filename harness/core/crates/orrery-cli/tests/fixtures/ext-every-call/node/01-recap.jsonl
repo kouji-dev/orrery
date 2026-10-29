@@ -1,0 +1,6 @@
+# Pass 1: the model calls `every-call.recap`.
+{"t":"started","id":"msg_every_n1"}
+{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-000000000401","name":"every-call.recap"}
+{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-000000000401","json_fragment":"{}"}
+{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-000000000401"}
+{"t":"done","stop":"tool-use"}

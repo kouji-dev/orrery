@@ -116,6 +116,11 @@ pub enum AguiEvent {
         message_id: String,
         /// Always `assistant` for us.
         role: String,
+        /// The extension segment it belongs to (decision 0076), when it is
+        /// one: AG-UI's attribution. Later events of the message or call go
+        /// with it by id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subagent_run_id: Option<String>,
     },
     /// A chunk of that message.
     #[serde(rename = "TEXT_MESSAGE_CONTENT", rename_all = "camelCase")]
@@ -141,6 +146,11 @@ pub enum AguiEvent {
         /// The message the call hangs off, when there is one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent_message_id: Option<String>,
+        /// The extension segment it belongs to (decision 0076), when it is
+        /// one: AG-UI's attribution. Later events of the message or call go
+        /// with it by id.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subagent_run_id: Option<String>,
     },
     /// A fragment of that call's arguments.
     #[serde(rename = "TOOL_CALL_ARGS", rename_all = "camelCase")]
@@ -222,6 +232,51 @@ pub enum AguiEvent {
         /// The ops, in order.
         delta: Vec<PatchOp>,
     },
+    /// An extension's segment began (decision 0076): a model it called or an
+    /// agent it ran.
+    #[serde(rename = "SUBAGENT_STARTED", rename_all = "camelCase")]
+    SubagentStarted {
+        /// The segment's handle.
+        subagent_run_id: String,
+        /// `<ext>.model` or `<ext>.agent`.
+        name: String,
+        /// What it was asked, shortened.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        description: Option<String>,
+        /// The tool call that caused it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_tool_call_id: Option<String>,
+        /// The message that caused it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent_message_id: Option<String>,
+    },
+    /// The segment ended well.
+    #[serde(rename = "SUBAGENT_FINISHED", rename_all = "camelCase")]
+    SubagentFinished {
+        /// Which segment.
+        subagent_run_id: String,
+        /// Ours: the segment's [`Usage`](orrery_proto::Usage).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<serde_json::Value>,
+        /// `{ "type": "success" }`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outcome: Option<serde_json::Value>,
+    },
+    /// The segment failed; the run goes on.
+    #[serde(rename = "SUBAGENT_ERROR", rename_all = "camelCase")]
+    SubagentError {
+        /// Which segment.
+        subagent_run_id: String,
+        /// What went wrong, in words.
+        message: String,
+        /// A stable, machine-readable code.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        code: Option<String>,
+        /// Ours: the segment's [`Usage`](orrery_proto::Usage). On the wire it
+        /// rides in `metadata.orrery`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        result: Option<serde_json::Value>,
+    },
     /// Anything AG-UI has no vocabulary for: consent, above all.
     #[serde(rename = "CUSTOM", rename_all = "camelCase")]
     Custom {
@@ -256,6 +311,9 @@ impl AguiEvent {
             AguiEvent::ReasoningEnd { .. } => "REASONING_END",
             AguiEvent::StateSnapshot { .. } => "STATE_SNAPSHOT",
             AguiEvent::StateDelta { .. } => "STATE_DELTA",
+            AguiEvent::SubagentStarted { .. } => "SUBAGENT_STARTED",
+            AguiEvent::SubagentFinished { .. } => "SUBAGENT_FINISHED",
+            AguiEvent::SubagentError { .. } => "SUBAGENT_ERROR",
             AguiEvent::Custom { .. } => "CUSTOM",
         }
     }
@@ -289,7 +347,7 @@ pub struct Frame {
 fn extras(kind: &str) -> &'static [&'static str] {
     match kind {
         "TOOL_CALL_RESULT" => &["outcome"],
-        "RUN_ERROR" => &["result"],
+        "RUN_ERROR" | "SUBAGENT_ERROR" => &["result"],
         _ => &[],
     }
 }

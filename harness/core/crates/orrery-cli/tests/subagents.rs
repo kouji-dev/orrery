@@ -126,7 +126,7 @@ fn a_sub_agent_starts_from_the_brief_its_creator_wrote() {
             .expect("agent.briefed for sub-1");
         let turns = store.turns(branch).await.unwrap();
         let first_input = turns.iter().find_map(|t| match &t.kind {
-            orrery_session::TurnKind::User { input } => Some(input.text.clone()),
+            orrery_session::TurnKind::User { input, .. } => Some(input.text.clone()),
             _ => None,
         });
         (recorded, first_input)
@@ -249,7 +249,7 @@ fn three_empty_briefs_cost_no_agent() {
             .unwrap()
             .into_iter()
             .filter_map(|t| match t.kind {
-                orrery_session::TurnKind::User { input } if input.text.contains(" finished") => {
+                orrery_session::TurnKind::User { input, .. } if input.text.contains(" finished") => {
                     Some(input.text)
                 }
                 _ => None,

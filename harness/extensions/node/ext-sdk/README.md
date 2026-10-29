@@ -94,7 +94,16 @@ brokered. Nothing in it is a handle — there is no `open`, no `Child`, no socke
 | `ctx.ui.table / .text / .markdown` | **Describes** a surface; never draws one. |
 | `ctx.signal` | An `AbortSignal` that fires on `$/cancel`. One call, not the connection. |
 | `ctx.budget` | `{ wall_clock_ms, output_bytes, memory_bytes }`. |
-| `ctx.config` | The extension's `[extensions.<id>]` table. Live: a change is seen by the next call. |
+| `ctx.config` · `ctx.config.get(key)` | The extension's `[extensions.<id>]` table. Live: a change is seen by the next call. `get` reads one key. |
+| `ctx.agents.spawn({ task, … })` · `.join(id)` | Start an agent (the Rust `AgentSpawnParams`, camelCase; `parent` defaults to the calling agent) → its id; wait for it → its report. |
+| `ctx.person.ask(question, choices?)` · `ctx.person.ask(question, { kind, … })` | Ask the person → their answer. A kind (decision 0083): `choose { choices, many }`, `confirm { detail }`, `text { placeholder, multiline }`, `form { fields }`; JSON for `many` and `form`. Rejects in a non-interactive run or when they cancel. |
+| `ctx.model.complete({ prompt \| messages, system, model, effort, maxOutputTokens, fallback }, { onEvent })` | One completion through the host, no tools (decision 0075) → `{ events, usage, model, fell_back?, text }`. `model`: `"caller"` (default), `"session"`, `{ config: key }`, `{ role }`, `{ named }`. `onEvent` gets each event as it streams. `ctx.model.list()` → the models it may name. |
+| `ctx.session.info()` · `.read({ branch, after, limit })` · `.append(text, { shown })` | What session this is; its branch from the last compaction, paged (`{ messages, next? }`); an `ext.message` the model sees from the next pass → its entry id (decisions 0074, 0079). |
+| `ctx.run.send(input, { target, shown, to })` · `ctx.run.status()` | Input to the run as a client sends it: `steer` (default), `queue`, `inject`; `shown`: `"message"`, `"hidden"`, `{ lead }` (decision 0078). Status → `{ state, pending }`. |
+| `ctx.timer.set(afterMs, tag, { hold })` · `.cancel(id)` | A timer the host holds → its id; `onTimer(tag, host)` runs when it fires, starting a parked extension. |
+| `ctx.tools.hide(globs)` · `.show(globs)` | Hide tools from this session's visible set, or lift its own hides → the visible set (decision 0082). |
+| `ctx.ui.notify(text, level?)` · `ctx.ui.status(key, text?)` | The host's toast (`info`, `warn`, `error`) and one status-line segment, labelled with the extension; no text clears it (decision 0083). |
+| `ctx.at` | Where it runs: `{ session, branch, turn?, agent }` (decision 0074). |
 | `ctx.callTool("<ext>.<tool>", input)` | Another extension's tool (or its own) through the host, checked as a call by `ext:<id>`; a parked callee is started. Resolves to its value; a refusal throws `BrokerDenied`, anything else `ExtCallError` (`kind`: `no-such` with `hint`, `bad-argument` with `field`, `failed`). `ctx.call` stays this call's id. |
 | `ctx.register(offers)` | Register more while loaded (`ext/register`): resolves to a disposer that unregisters all of it (`ext/unregister`). Lives as long as the process. |
 | `ctx.dataDir` | A folder of its own for bigger files, made by the host; `null` if there is none. |
@@ -121,6 +130,36 @@ extension and costs a round trip per call, so keep them fast.
 A denial comes back as a `BrokerDenied` — `catch` it if the tool has something
 better to do than fail, and let it through otherwise: the SDK turns it into the
 `denied` outcome every client already renders, rather than a crash.
+
+## Hooks the host asks
+
+Each is a definition field; the host asks it by name, and only for what its
+filter matches. Every hook gets its arguments and a `host`: the calls above
+(`session`, `model`, `run`, `timer`, `tools`, `ui`, `person`), plus `at`,
+`agents`, `events`, `watch` and `config`. Arguments the SDK names are
+camelCase; a payload the host hands through is the wire's JSON, so a rewrite
+answers the shape it was given.
+
+| Field | Asked as | Answers |
+|---|---|---|
+| `interceptors: { "tool.before" \| "tool.after" \| "context.build" \| "memory.recall" \| "provider.before": { name, mode, tools?, agents?, run(payload, host) } }` (one or an array per point) | `interceptor/run` | nothing (carry on), `{ deny: reason }`, `{ rewrite: payload }`, `{ handled: value }` (decision 0081). `mode` is `rewrite` (chained) or `gate` (allow/deny, fails closed). |
+| `rules: [{ t: "refuse", tools, reason } \| { t: "default", tool, pointer, value }]` | no call | applied by the host in process. |
+| `driver: { name, afterTask({ last, tasks }, host) }` | `driver/afterTask` | the next input (text), or nothing and the run ends (decision 0078). |
+| `contextBuilder: { name, build(view, host) }` | `context/build` | edits: `{ t: "omit" \| "replace" \| "insert", … }` (decision 0080). |
+| `contextSections: [{ name, fromState } \| { name, render(host) }]` | none (from state) or `context/section` | text for this pass, or nothing. |
+| `memory: { name, save, search, forget, recall? }` | `memory/*` | an id; entries; nothing; entries. |
+| `compactor: { name, compact({ plan, upto, focus, instructions }, host) }` | `compactor/compact` | the kernel's `Compacted`. |
+| `toolSelector: { name, select(visible, host) }` | `tools/select` | `{ declared, searchable }` (decision 0082). |
+| `mcpConnector: { name, connect, tools, call, prompts?, resources?, disconnect? }` | `mcp/*` | a link; tools; a value or outcome (a throw is `failed`) (decision 0084). |
+| `subscribes: [kinds]`, `onEvent(received, host)` | — | the host starts it when a session opens; `onEvent` gets each event of those kinds. |
+| `onTimer(tag, host)` | `timer/fired` | — |
+
+A hook that would fail when first asked (no `mode`, an unknown point, a
+missing function, a section with neither `fromState` nor `render`) is refused
+by `defineExtension`, saying what to write. `onLoad` gets the same `host`
+beside `register` and `call`. `harness/extensions/examples/node-every-call/`
+uses a model call, `run.send`, the session, a `tool.before` gate, a context
+section from state, a timer and a confirm.
 
 ## What a tool returns
 
@@ -151,6 +190,7 @@ harness itself ships. No model, no network.
 - `harness/docs/plans/06-extension-host.md` — the contract this implements.
 - `harness/docs/plans/18-writing-an-extension.md` — the walk-through.
 - `harness/extensions/examples/node-hello/` — a worked example.
+- `harness/extensions/examples/node-every-call/` — every plan 40 call and a hook.
 
 ## Writing a client
 

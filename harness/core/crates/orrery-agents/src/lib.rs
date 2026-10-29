@@ -237,6 +237,9 @@ pub struct SpawnSpec {
     pub name: Option<String>,
     /// The model it asks instead of the session's (decision 0010 section 6).
     pub model: Option<String>,
+    /// The effort it asks for on every model request, instead of the
+    /// session's (decision 0075): `low`, `medium`, `high`.
+    pub effort: Option<String>,
     /// Its own system prompt (decision 0021): after the harness's, never in
     /// place of it.
     pub system_prompt: Option<String>,
@@ -414,6 +417,10 @@ struct Node {
     generation: u64,
     /// The model it asks, when not the session's.
     model: Option<String>,
+    /// The effort it asks for, when not the session's (decision 0075).
+    // shortcut: not in `AgentEvent::Spawned`, so a restored agent asks the
+    // session's effort; record it there if resumed agents need theirs.
+    effort: Option<String>,
     /// Its own system prompt, when it was spawned with one (decision 0021).
     system_prompt: Option<String>,
     /// The brief it started from, when it was written one (decision 0026).
@@ -725,6 +732,7 @@ impl Agents {
                 result: None,
                 generation: 1,
                 model: None,
+                effort: None,
                 system_prompt: None,
                 brief: None,
                 watch: report::Watch::default(),
@@ -1074,6 +1082,7 @@ impl Agents {
                         result: None,
                         generation: 0,
                         model: a.model,
+                        effort: None,
                         system_prompt: a.system_prompt,
                         brief: a.brief,
                         watch: report::Watch::default(),
@@ -1388,6 +1397,7 @@ impl Agents {
                 result: None,
                 generation: 0,
                 model: spec.model.clone(),
+                effort: spec.effort.clone(),
                 system_prompt: spec.system_prompt.clone(),
                 brief: None,
                 watch: report::Watch {
@@ -1614,16 +1624,16 @@ impl Agents {
                 node.budget,
                 node.generation,
                 hold,
-                (node.model.clone(), node.system_prompt.clone()),
+                (node.model.clone(), node.effort.clone(), node.system_prompt.clone()),
             )
         };
-        let (slots, session, inbox, scope, cancel, budget, generation, hold, (model, system_prompt)) = prepared;
+        let (slots, session, inbox, scope, cancel, budget, generation, hold, (model, effort, system_prompt)) = prepared;
         self.bump(id);
         let me = Arc::clone(self);
         let id = id.to_owned();
         tokio::spawn(async move {
             me.run_agent(
-                id, input, slots, session, inbox, scope, cancel, budget, generation, hold, model, system_prompt,
+                id, input, slots, session, inbox, scope, cancel, budget, generation, hold, model, effort, system_prompt,
             )
             .await;
         });
@@ -1644,6 +1654,7 @@ impl Agents {
         generation: u64,
         hold: Option<Hold>,
         model: Option<String>,
+        effort: Option<String>,
         system_prompt: Option<String>,
     ) {
         let branch = scope.branch;
@@ -1669,9 +1680,13 @@ impl Agents {
                             input,
                             subject: Subject::SubAgent(id.clone()),
                             scope,
+                            by: orrery_proto::Origin::Person,
                         };
-                        self.kernel
-                            .run_as_agent(
+                        // Its effort rides every model request it sends,
+                        // never its task's text (decision 0075).
+                        orrery_kernel::with_effort(
+                            effort,
+                            self.kernel.run_as_agent(
                                 lease,
                                 first,
                                 Arc::clone(&inbox),
@@ -1681,8 +1696,9 @@ impl Agents {
                                 // Core's exit section, always last (decision
                                 // 0029 §3): an extension cannot remove it.
                                 Some(budget::with_exit_section(system_prompt.as_deref())),
-                            )
-                            .await
+                            ),
+                        )
+                        .await
                             .unwrap_or_else(|e| RunStop::Failed {
                                 code: "kernel".to_owned(),
                                 message: e.to_string(),
@@ -2913,6 +2929,7 @@ mod tests {
             result: None,
             generation: 0,
             model: None,
+            effort: None,
             system_prompt: None,
             brief: None,
             watch: report::Watch::default(),

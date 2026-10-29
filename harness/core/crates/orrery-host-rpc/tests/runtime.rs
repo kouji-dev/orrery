@@ -171,6 +171,7 @@ async fn call(host: &Host, tool: &str, input: Value) -> Value {
         input,
         budget: wire::CeilingWire { wall_clock_ms: 5_000, output_bytes: 1 << 20, memory_bytes: None },
         caller: Some("agent:main".into()),
+        at: None,
     });
     let answer = tokio::time::timeout(Duration::from_secs(5), host.sup.call(wire::CALL, params, &CancellationToken::new()))
         .await

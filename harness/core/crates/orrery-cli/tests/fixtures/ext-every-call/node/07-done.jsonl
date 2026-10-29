@@ -1,0 +1,4 @@
+# The queued wrap-up, and every pass after.
+{"t":"started","id":"msg_every_n7"}
+{"t":"text-delta","text":"EVERY-CALL-DONE"}
+{"t":"done","stop":"end-turn"}

@@ -1,0 +1,26 @@
+# The showcase's manifest (plan 40 W4.5): the `orrery.toml` an install of it
+# carries, beside the built executable named `showcase`. `showcase.rs` reads
+# its id from this same file.
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "showcase"
+version = "0.1.0"
+
+[provides]
+tools = ["demo"]
+interceptors = ["no-rm-rf"]
+
+[requires]
+model = true
+"run.send" = true
+"session.read" = true
+"session.write" = true
+intercept = ["tool.before:builtin.bash"]
+ui = true
+
+# Its own process (decision 0066 §1): the executable beside this file.
+[process]
+command = "./showcase"
+channel = "pipe"

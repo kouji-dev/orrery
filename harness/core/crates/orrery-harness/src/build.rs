@@ -156,6 +156,25 @@ pub struct ExtensionSource {
     pub layer: Layer,
 }
 
+/// Each extension's `[requires] model` list (decision 0075): the models it
+/// may name. A manifest that does not read, or asks for every model, names
+/// none here.
+fn named_models(sources: &[ExtensionSource]) -> std::collections::BTreeMap<String, Vec<String>> {
+    sources
+        .iter()
+        .filter_map(|s| {
+            let text = std::fs::read_to_string(&s.manifest_path).ok()?;
+            let manifest = ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string()).ok()?;
+            match manifest.requires.get(&orrery_proto::Aspect::Model)? {
+                orrery_ext_api::manifest::Requirement::Scoped(models) if !models.is_empty() => {
+                    Some((manifest.name.to_string(), models.clone()))
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
 /// Every extension discovery found, in the shape a host wants.
 ///
 /// Public because the composition root needs it too: `orrery-cli` builds its
@@ -287,6 +306,28 @@ pub struct ResolvedConfig {
     /// The router, by name (`router = "<name>"`, decision 0008 section 3).
     /// `None` is the default, which follows availability and locks.
     pub router: Option<String>,
+    /// The context builder, by name (`context = "<name>"`, decision 0080).
+    /// `None` is the kernel's own assembly.
+    pub context: Option<String>,
+    /// The memory, by name (`memory = "<name>"`). `None`: no memory tools.
+    pub memory: Option<String>,
+    /// The compactor, by name (`compactor = "<name>"`). `None`: the
+    /// `summariser` role.
+    pub compactor: Option<String>,
+    /// The tool selector, by name (`[tools] selector`, decision 0082).
+    /// `None` declares every visible tool.
+    pub tool_selector: Option<String>,
+    /// The MCP connector, by name (`[mcp] connector`, decision 0084). `None`
+    /// is core's, in process.
+    pub mcp_connector: Option<String>,
+    /// What the `summariser` role is bound to, when `[roles]` binds it.
+    pub summariser: Option<crate::context_parts::Summariser>,
+    /// Each bound role's model, by role word.
+    pub role_models: std::collections::BTreeMap<String, String>,
+    /// `extensions.<id>.maxUsd`, in micro-USD, for each extension that set it.
+    pub max_usd: std::collections::BTreeMap<String, u64>,
+    /// `[limits]` (decision 0077).
+    pub limits: orrery_config::Limits,
     /// Where to record what happened.
     pub audit: Audit,
     /// What an `ask` rule does: ask the person (`once`, the default), allow
@@ -350,6 +391,37 @@ impl ResolvedConfig {
             endpoint: None,
             driver: resolved.values.str("driver").map(str::to_owned),
             router: resolved.values.str("router").map(str::to_owned),
+            context: resolved.values.str("context").map(str::to_owned),
+            memory: resolved.values.str("memory").map(str::to_owned),
+            compactor: resolved.values.str("compactor").map(str::to_owned),
+            tool_selector: resolved.values.str("tools.selector").map(str::to_owned),
+            mcp_connector: resolved.values.str("mcp.connector").map(str::to_owned),
+            summariser: resolved.profile.roles.get("summariser").map(|agent| {
+                let def = resolved.profile.agents.get(agent);
+                crate::context_parts::Summariser {
+                    agent: agent.clone(),
+                    prompt: def.and_then(|d| d.prompt.clone()),
+                    model: def.and_then(|d| d.model.clone()),
+                    effort: def
+                        .and_then(|d| d.params.get("effort"))
+                        .and_then(|v| v.as_str())
+                        .map(str::to_owned),
+                }
+            }),
+            role_models: resolved
+                .profile
+                .roles
+                .iter()
+                .filter_map(|(role, agent)| {
+                    let model = resolved.profile.agents.get(agent)?.model.clone()?;
+                    Some((role.clone(), model))
+                })
+                .collect(),
+            max_usd: crate::config::extension_params(&resolved.values)
+                .keys()
+                .filter_map(|id| Some((id.clone(), resolved.extension_max_micro_usd(id).ok()??)))
+                .collect(),
+            limits: resolved.limits.clone(),
             audit: orrery_audit::null(),
             consent: resolved.profile.consent,
         }
@@ -381,6 +453,15 @@ impl ResolvedConfig {
             endpoint: None,
             driver: None,
             router: None,
+            context: None,
+            memory: None,
+            compactor: None,
+            tool_selector: None,
+            mcp_connector: None,
+            summariser: None,
+            role_models: std::collections::BTreeMap::new(),
+            max_usd: std::collections::BTreeMap::new(),
+            limits: orrery_config::Limits::default(),
             audit: orrery_audit::null(),
             consent: orrery_policy::ConsentMode::default(),
         }
@@ -478,6 +559,69 @@ pub(crate) struct Assembled {
     pub workflows: Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>>,
     /// The graders installed extensions serve in their own processes (plan 39 P8).
     pub graders: Vec<orrery_ext_api::def::GraderDef>,
+    /// What the facades reach late: the client's run, screen and timers.
+    pub ports: Arc<crate::facades::Ports>,
+    /// The process hosts, for starting declared subscribers (decision 0074 §4).
+    pub hosts: RpcHosts,
+    /// The timers process extensions set.
+    pub timers: Timers,
+}
+
+/// The process extensions' hosts, kept typed so the harness can reach them
+/// after load: limits, `at`, declared subscribers.
+#[cfg(feature = "rpc-extensions")]
+pub(crate) type RpcHosts = Arc<parking_lot::Mutex<Vec<Arc<orrery_host_rpc::RpcHost>>>>;
+/// No process runtime in this build: no hosts to reach.
+#[cfg(not(feature = "rpc-extensions"))]
+pub(crate) type RpcHosts = Arc<parking_lot::Mutex<Vec<()>>>;
+
+/// The timers every process host shares.
+#[cfg(feature = "rpc-extensions")]
+pub(crate) type Timers = Arc<orrery_host_rpc::supervisor::HostTimers>;
+/// No process runtime in this build: no timers.
+#[cfg(not(feature = "rpc-extensions"))]
+pub(crate) type Timers = ();
+
+/// `HostTimers` as the facades' [`TimerHost`](crate::facades::TimerHost):
+/// the facades keep the run's hold themselves, so the host's holds nothing.
+#[cfg(feature = "rpc-extensions")]
+struct RpcTimers(Timers);
+
+#[cfg(feature = "rpc-extensions")]
+#[async_trait::async_trait]
+impl crate::facades::TimerHost for RpcTimers {
+    async fn set(&self, ext: &str, after_ms: u64, tag: String) -> Result<u64, String> {
+        orrery_ext_api::facades::TimerFacade::set(&*self.0, ext, orrery_ext_api::wire::TimerSetParams::new(after_ms, tag)).await
+    }
+
+    async fn cancel(&self, ext: &str, timer: u64) -> Result<bool, String> {
+        orrery_ext_api::facades::TimerFacade::cancel(&*self.0, ext, timer).await
+    }
+}
+
+/// `[limits]` as the process hosts take them.
+#[cfg(feature = "rpc-extensions")]
+fn ext_limits(limits: &orrery_config::Limits) -> orrery_host_rpc::runtime::ExtLimits {
+    orrery_host_rpc::runtime::ExtLimits {
+        interceptor_ms: limits.interceptor_ms.clone(),
+        phase_ms: limits.phase_ms.clone(),
+        interceptors_per_phase: usize::try_from(limits.interceptors_per_phase).unwrap_or(usize::MAX),
+        in_flight: usize::try_from(limits.in_flight).unwrap_or(usize::MAX),
+        hold_ms: limits.hold_ms,
+    }
+}
+
+/// A part the config names by `key = "<name>"`, or a refusal naming the ones
+/// that exist (as `driver` and `router`).
+fn chosen<T: ?Sized>(found: Result<Arc<T>, Vec<String>>, key: &str, name: &str) -> Result<Arc<T>, BuildError> {
+    found.map_err(|known| BuildError::Extension {
+        ext: name.to_owned(),
+        message: if known.is_empty() {
+            format!("`{key} = \"{name}\"`: no extension registered one; install one that does, or remove the key")
+        } else {
+            format!("`{key} = \"{name}\"`: no such name; these exist: {}", known.join(", "))
+        },
+    })
 }
 
 /// The policy engine a config's rules mint against: the composition root's
@@ -593,6 +737,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     let (session, resumed) =
         crate::resume::choose(&store, &config.session, &workspace_text, &config.profile).await?;
     let branch = store.open(session).await?.root;
+    let conversation = Arc::new(parking_lot::RwLock::new((session, branch)));
     // One writer per session (plan 25 step 4): refused, naming the holder,
     // while another live orrery has it open.
     store
@@ -648,6 +793,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         local = local.with_transport(transport);
     }
     let broker = Arc::new(local);
+    let broker_for_mcp = broker.clone();
     let facade = PolicyBroker::new(
         engine.clone(),
         broker,
@@ -724,7 +870,28 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             config.extensions.iter().map(|s| s.manifest_path.clone()).collect(),
             config.mcp_servers.clone(),
         ),
+        hides: Arc::new(orrery_tools::Hides::new()),
+        core: Arc::new(orrery_tools::CoreTools::new()),
+        offer_gate: None,
+        connector: None,
+        mcp_net: None,
+        state_dir: config.state_dir.clone(),
+        conversation: Arc::clone(&conversation),
+        limits: config.limits.clone(),
+        hosts: RpcHosts::default(),
+        #[cfg(feature = "rpc-extensions")]
+        timers: orrery_host_rpc::supervisor::HostTimers::new(),
+        #[cfg(not(feature = "rpc-extensions"))]
+        timers: (),
     };
+    // Servers reached by `url` go through the broker under their declared
+    // grant (decision 0084 §3); their OAuth tokens are the host's.
+    tools.mcp_net = Some(crate::mcp::net_access(
+        engine.clone(),
+        broker_for_mcp.clone(),
+        scope.clone(),
+        config.kernel.tool_budget,
+    ));
     // The compiled-in bundles: a test seam only, the shipped binary links none
     // (decision 0066 §1). The workflow engine, by id: an extension's, reached
     // as a third party's would be (decision 0009).
@@ -771,6 +938,31 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     //      path a compiled-in one does, and the only difference is which host
     //      runs its code.
     tools.load_installed(&config.extensions).await;
+    // The parts configuration names (decision 0080, 0082, 0084): an unknown
+    // name fails here, naming the ones that exist.
+    let selector: Option<Arc<dyn orrery_tools::ToolSelector>> = match &config.tool_selector {
+        Some(name) => Some(Arc::new(crate::core_tools::ExtSelector::new(
+            chosen(offers.tool_selector(name), "[tools] selector", name)?,
+            Arc::clone(&conversation),
+        ))),
+        None => None,
+    };
+    if let Some(name) = &config.mcp_connector {
+        tools.connector = Some(Arc::new(crate::mcp::ExtConnector::new(
+            chosen(offers.mcp_connector(name), "[mcp] connector", name)?,
+            config.mcp_servers.clone(),
+            Arc::clone(&conversation),
+        )));
+    }
+    let deferred: Vec<String> = config
+        .mcp_servers
+        .iter()
+        .filter(|s| s.deferred)
+        .filter_map(|s| orrery_mcp::ext_id(&s.name).ok().map(|e| e.to_string()))
+        .collect();
+    if selector.is_some() || !deferred.is_empty() {
+        tools.offer_gate = Some(Arc::new(crate::core_tools::OfferGate::new(tools.core.clone(), deferred)));
+    }
     // What `features::providers` lists from here on: the set this session serves.
     if !tools.providers.is_empty() {
         crate::features::serve_providers(tools.providers.clone());
@@ -841,16 +1033,117 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             .system_prompt
             .push_str(&format!("\n\n## {name} ({ext})\n{text}"));
     }
-    let kernel = Arc::new(
-        Kernel::new(
-            store.clone(),
+    let session_model = kernel_config.model.clone();
+    let mut kernel = Kernel::new(
+        store.clone(),
+        provider.clone(),
+        registry.clone(),
+        kernel_config,
+    )
+    .with_audit(config.audit.clone())
+    .with_revoker(LedgerRevoker::new(engine.ledger().clone()));
+    let limits = crate::stage::StageLimits::of(&config.limits);
+    let bus = offers.bus().clone();
+    // Context sections (decision 0080 §4): after the breakpoint, only when
+    // some extension declared one.
+    let sections = crate::context_parts::Sections::any(&offers).then(|| {
+        Arc::new(crate::context_parts::Sections::new(
+            offers.clone(),
+            Arc::clone(&conversation),
+            limits.single("context.build"),
+        ))
+    });
+    if let Some(sections) = &sections {
+        kernel = kernel.with_context_builder(Arc::new(crate::context_parts::SectionsBuilder::new(sections.clone())));
+    }
+    // The compactor: an extension's by name, else the `summariser` role.
+    let compactor: Arc<dyn orrery_kernel::Compactor> = match &config.compactor {
+        Some(name) => Arc::new(crate::context_parts::ExtCompactor::new(
+            chosen(offers.compactor(name), "compactor", name)?,
+            Arc::clone(&conversation),
+        )),
+        None => Arc::new(crate::context_parts::summariser(
             provider.clone(),
-            registry.clone(),
-            kernel_config,
-        )
-        .with_audit(config.audit.clone())
-        .with_revoker(LedgerRevoker::new(engine.ledger().clone())),
-    );
+            &session_model,
+            config.summariser.as_ref(),
+        )),
+    };
+    kernel = kernel.with_compactor(Arc::new(crate::events::CompactWatch { bus: bus.clone(), inner: compactor }));
+    tools.core.bind_compact(Some(Arc::new(crate::core_tools::KernelCompact)));
+    // Memory: the tools are offered only once one is chosen.
+    if let Some(name) = &config.memory {
+        let handler = chosen(offers.memory(name), "memory", name)?;
+        tools.core.bind_memory(Some(Arc::new(crate::core_tools::ExtMemoryTools::new(
+            handler.clone(),
+            Arc::clone(&conversation),
+        ))));
+        kernel = kernel.with_memory(Arc::new(crate::context_parts::ExtRecall::new(
+            name,
+            handler,
+            Arc::clone(&conversation),
+            limits.single("memory.recall"),
+        )));
+    }
+    // The bus's `turn` kind, from the kernel's own chain: watchers only.
+    {
+        let mut set = orrery_kernel::InterceptorSet::new().with_audit(config.audit.clone());
+        let watched = set
+            .register::<orrery_kernel::TurnStart>(crate::events::TurnWatch(bus.clone()))
+            .and_then(|()| set.register::<orrery_kernel::TurnEnd>(crate::events::TurnWatch(bus.clone())));
+        if let Err(e) = watched {
+            tracing::warn!(target: "orrery.harness.build", error = %e, "the turn watchers did not register");
+        }
+        kernel = kernel.with_interceptors(Arc::new(set));
+    }
+    // At each turn boundary: the next offer, and the handled sections.
+    let boundary = (tools.offer_gate.is_some() || sections.is_some()).then(|| {
+        let offer = tools.offer_gate.clone().map(|gate| {
+            let selector: Arc<dyn orrery_tools::ToolSelector> =
+                selector.clone().unwrap_or_else(|| Arc::new(orrery_tools::DeclareAll));
+            (gate, selector)
+        });
+        Arc::new(crate::core_tools::TurnBoundary::new(offer, sections.clone(), limits.single("context.build")))
+    });
+    if let Some(boundary) = &boundary {
+        let mut set = orrery_kernel::LifecycleSet::new().with_audit(config.audit.clone());
+        set.register(boundary.clone());
+        kernel = kernel.with_lifecycle(Arc::new(set));
+    }
+    let kernel = Arc::new(kernel);
+    if let Some(boundary) = &boundary {
+        boundary.attach(&kernel);
+        boundary.prepare(&scope).await;
+    }
+    // `context = "<name>"`: the builder's edits, under the point's deadline.
+    if let Some(name) = &config.context {
+        kernel.set_context_shaper(Some((
+            Arc::new(crate::context_parts::RpcShaper::new(
+                chosen(offers.context_builder(name), "context", name)?,
+                Arc::clone(&conversation),
+            )),
+            limits.single("context.build"),
+        )));
+    }
+    // Interceptors from processes (decision 0081): a stage only when some
+    // extension registered one or a rule.
+    if crate::stage::ExtStage::any(&offers) {
+        let table = table.clone();
+        let layer_of: crate::stage::LayerOf = Arc::new(move |ext: &str| {
+            let id = orrery_proto::ExtId::new(ext).ok()?;
+            table.get(&id).map(|i| i.layer())
+        });
+        let budgets = limits.budgets();
+        kernel.set_remote_stage(Some((
+            Arc::new(crate::stage::ExtStage::new(
+                offers.clone(),
+                Arc::clone(&conversation),
+                limits,
+                layer_of,
+                config.audit.clone(),
+            )),
+            budgets,
+        )));
+    }
     // Every call made through the extension registry — an extension's, a
     // person's command, a client's — goes through the kernel's registry in
     // force, with every check a model's call gets (decision 0020 §2).
@@ -884,7 +1177,31 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             }
         }));
     }
-    let conversation = Arc::new(parking_lot::RwLock::new((session, branch)));
+    // The host's services extensions call (plan 40 W3.3a).
+    let ports = crate::facades::install(
+        &offers,
+        crate::facades::FacadeDeps {
+            kernel: kernel.clone(),
+            provider: provider.clone(),
+            store: store.clone(),
+            agents: agents.clone(),
+            conversation: Arc::clone(&conversation),
+            recorder: recorder.clone(),
+            hides: tools.hides.clone(),
+            limits: config.limits.clone(),
+            max_usd: config.max_usd.clone(),
+            role_models: config.role_models.clone(),
+            named_models: named_models(&config.extensions),
+            audit: config.audit.clone(),
+            window_of: None,
+        },
+    );
+    #[cfg(feature = "rpc-extensions")]
+    {
+        ports.set_timers(Arc::new(RpcTimers(tools.timers.clone())));
+        tools.timers.set_hold_ms(config.limits.hold_ms);
+    }
+    offers.bus().publish(crate::events::session(if resumed { "resumed" } else { "opened" }, session));
     offers.set_agents(Arc::new(TreeFacade {
         agents: agents.clone(),
         conversation: Arc::clone(&conversation),
@@ -957,7 +1274,12 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         None
     };
 
+    let hosts = tools.hosts.clone();
+    let timers = tools.timers.clone();
     Ok(Assembled {
+        ports,
+        hosts,
+        timers,
         provider,
         workflows,
         graders,
@@ -1009,6 +1331,26 @@ pub(crate) struct Tools {
     /// What the registry was last built from (manifests asked for, MCP
     /// servers), so asking again with the same set changes nothing.
     inputs: (Vec<PathBuf>, Vec<orrery_mcp::ServerSpec>),
+    /// This session's hides (`tools.hide`, decision 0082 §1).
+    pub(crate) hides: Arc<orrery_tools::Hides>,
+    /// Core's tools: `tools.search`, `memory.*`, `context.compact`.
+    pub(crate) core: Arc<orrery_tools::CoreTools>,
+    /// The per-turn offer, when a selector or a deferred server splits it.
+    offer_gate: Option<Arc<crate::core_tools::OfferGate>>,
+    /// `[mcp] connector`, in place of core's.
+    connector: Option<Arc<dyn orrery_mcp::McpConnector>>,
+    /// How servers reached by `url` reach the network.
+    mcp_net: Option<orrery_mcp::NetAccess>,
+    /// Where the MCP tool cache and the tokens live.
+    state_dir: PathBuf,
+    /// Where host calls run, for `at`.
+    conversation: crate::stage::Conversation,
+    /// `[limits]`, for every process host.
+    limits: orrery_config::Limits,
+    /// Every process host, kept typed.
+    pub(crate) hosts: RpcHosts,
+    /// The timers they share.
+    pub(crate) timers: Timers,
 }
 
 /// How many installed extensions start at once (decision 0071, measured with
@@ -1174,13 +1516,7 @@ impl Tools {
             );
             return None;
         }
-        let Some(host) = crate::features::host_for(
-            &manifest.runtime,
-            &ext,
-            &source.root,
-            self.facade.clone() as Arc<dyn orrery_ext_api::BrokerFacade>,
-            Some(self.offers.clone()),
-        ) else {
+        let Some(host) = self.host_for(&manifest.runtime, &ext, &source.root) else {
             // Unreachable while `plan::no_host_reason` and `features::host_for`
             // agree, which `plan::tests::the_two_agree` holds them to.
             tracing::warn!(
@@ -1201,6 +1537,55 @@ impl Tools {
         })
     }
 
+    /// The MCP connector in force and the servers it reaches, when any are
+    /// declared.
+    pub(crate) fn mcp_connector(&self) -> Option<(Arc<dyn orrery_mcp::McpConnector>, Vec<orrery_mcp::ServerSpec>)> {
+        let (servers, _) = self.mcp.as_ref()?;
+        let connector = self
+            .connector
+            .clone()
+            .unwrap_or_else(|| servers.clone() as Arc<dyn orrery_mcp::McpConnector>);
+        Some((connector, servers.discovered().to_vec()))
+    }
+
+    /// A host for one installed extension: `features::host_for`, with the
+    /// process host kept typed and given the session's timers, `at` and
+    /// `[limits]` (decisions 0074, 0077).
+    fn host_for(
+        &self,
+        runtime: &orrery_ext_api::RuntimeKind,
+        ext: &orrery_proto::ExtId,
+        root: &std::path::Path,
+    ) -> Option<Arc<dyn orrery_host::ExtensionHost>> {
+        #[cfg(feature = "rpc-extensions")]
+        if !matches!(runtime, orrery_ext_api::RuntimeKind::Native) {
+            let def = crate::features::runtime_def(runtime)?;
+            let host = orrery_host_rpc::RpcHost::with(def)
+                .with_ours(orrery_config::layer::trusted_at)
+                .with_timers(self.timers.clone());
+            let host = match orrery_config::layer::user_dir() {
+                Some(home) => host.with_data_root(home.join("data")),
+                None => host,
+            };
+            host.install(ext, root);
+            host.set_broker(self.facade.clone() as Arc<dyn orrery_ext_api::BrokerFacade>);
+            host.set_offers(self.offers.clone());
+            let conversation = Arc::clone(&self.conversation);
+            host.set_at(Arc::new(move |agent: &str| Some(crate::stage::call_at(&conversation, agent, None))));
+            host.set_limits(ext_limits(&self.limits));
+            let host = Arc::new(host);
+            self.hosts.lock().push(host.clone());
+            return Some(host);
+        }
+        crate::features::host_for(
+            runtime,
+            ext,
+            root,
+            self.facade.clone() as Arc<dyn orrery_ext_api::BrokerFacade>,
+            Some(self.offers.clone()),
+        )
+    }
+
     /// A registry over everything the table holds and the MCP servers in
     /// `mcp_servers`, behind the one gate. The servers a previous registry
     /// routed to are disconnected and their watch stopped.
@@ -1218,13 +1603,23 @@ impl Tools {
         // line - is the ordinary path.
         let mcp = (!mcp_servers.is_empty()).then(|| {
             let watch = Arc::new(orrery_mcp::ListChangedWatch::new());
-            let servers = Arc::new(
-                orrery_mcp::Servers::discover(mcp_servers.to_vec()).with_handler(watch.clone()),
-            );
+            let mut servers = orrery_mcp::Servers::discover(mcp_servers.to_vec())
+                .with_handler(watch.clone())
+                // A lazy server lists its tools from here, with no handshake.
+                .with_cache(orrery_mcp::ToolCache::new(self.state_dir.join("cache").join("mcp-tools")))
+                .with_auth(Arc::new(crate::mcp::HostMcpAuth::new(
+                    crate::features::grant_store_for(&self.state_dir, "", &[]),
+                    mcp_servers,
+                    self.mcp_net.clone(),
+                )));
+            if let Some(net) = &self.mcp_net {
+                servers = servers.with_net(net.clone());
+            }
+            let servers = Arc::new(servers);
             (servers, watch)
         });
         let (registry, admitted) = self.stack(mcp.as_ref().map(|(s, _)| s.clone())).await;
-        if let (Some((servers, watch)), Some(admitted)) = (mcp, admitted) {
+        if let (Some((servers, watch)), Some(admitted)) = (mcp, admitted.filter(|_| self.connector.is_none())) {
             let stop = tokio_util::sync::CancellationToken::new();
             crate::mcp::watch_for_growth(
                 servers.clone(),
@@ -1252,12 +1647,16 @@ impl Tools {
         &self,
         servers: Option<Arc<orrery_mcp::Servers>>,
     ) -> (Registry, Option<std::collections::BTreeSet<String>>) {
-        let tool_host: Arc<dyn orrery_tools::ToolHost> = match &servers {
-            Some(servers) => Arc::new(crate::mcp::RoutingHost::new(
+        let tool_host: Arc<dyn orrery_tools::ToolHost> = match (&servers, &self.connector) {
+            (Some(_), Some(connector)) => Arc::new(crate::mcp::RoutingHost::new(
+                self.table.clone(),
+                Arc::new(orrery_mcp::McpHost::over(connector.clone())),
+            )),
+            (Some(servers), None) => Arc::new(crate::mcp::RoutingHost::new(
                 self.table.clone(),
                 Arc::new(orrery_mcp::McpHost::new(servers.clone())),
             )),
-            None => self.table.clone(),
+            (None, _) => self.table.clone(),
         };
         let tool_host: Arc<dyn orrery_tools::ToolHost> =
             orrery_agents::WithAgentTools::new(self.agent_tools.clone(), tool_host);
@@ -1269,11 +1668,28 @@ impl Tools {
             offers: self.offers.clone(),
             inner: tool_host,
         });
+        // Core's tools answer here, once dispatch has checked the call; a
+        // searchable tool no search found this turn is refused first.
+        let tool_host = self.core.host(tool_host);
+        let tool_host: Arc<dyn orrery_tools::ToolHost> =
+            Arc::new(crate::core_tools::SearchGate::new(self.core.clone(), tool_host));
+        // The bus's `tool` kind (decision 0074 §3).
+        let tool_host: Arc<dyn orrery_tools::ToolHost> = Arc::new(crate::events::ToolWatch {
+            bus: self.offers.bus().clone(),
+            inner: tool_host,
+        });
+        let offer: Arc<dyn orrery_tools::OfferFilter> = match &self.offer_gate {
+            Some(gate) => gate.clone(),
+            None => self.core.clone(),
+        };
         // Every call is audited, whoever makes it (decision 0020 §2).
         let mut registry = Registry::with_host(tool_host)
             .with_audit(self.audit.clone())
             .with_policy(self.narrowing.clone())
-            .with_offer(self.agent_tools.clone());
+            .with_offer(self.agent_tools.clone())
+            .with_offer(self.hides.clone())
+            .with_offer(offer);
+        orrery_tools::CoreTools::register(&mut registry);
         let agent_ext = orrery_proto::ExtId::new(orrery_agents::TOOLS_EXT)
             .expect("`agent` is a valid extension id");
         for spec in orrery_agents::AgentTools::specs() {
@@ -1303,7 +1719,10 @@ impl Tools {
             Some(servers) => Some(
                 crate::mcp::install(
                     &mut registry,
-                    servers,
+                    self.connector
+                        .as_deref()
+                        .unwrap_or(servers.as_ref() as &dyn orrery_mcp::McpConnector),
+                    servers.discovered(),
                     &Subject::Agent,
                     self.gate.as_ref(),
                     &self.audit,
@@ -1696,10 +2115,6 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
                     .unwrap_or_else(|| orrery_agents::DEFAULT_BRIEF_PROMPT.to_owned())
             });
         let opened = self.open_for_attached(parent, &request);
-        // How hard it is asked to work rides the task, as it always has.
-        if let Some(effort) = request.effort.take() {
-            request.task = format!("{}\n\n(Work with {effort} effort.)", request.task);
-        }
         let limits = match (request.max_depth, request.max_children) {
             (None, None) => None,
             (depth, children) => {
@@ -1733,6 +2148,7 @@ impl orrery_ext_api::offer::AgentsFacade for TreeFacade {
                         budget,
                         name: request.name,
                         model: request.model,
+                        effort: request.effort,
                         system_prompt: request.system_prompt,
                         fresh: request.context != orrery_ext_api::offer::SpawnContext::Fork,
                         brief_prompt,
@@ -2097,5 +2513,66 @@ impl orrery_ext_api::offer::ToolDispatch for RegistryDispatch {
             }),
             Err(e) => Err(CallError::Failed(e.to_string())),
         }
+    }
+}
+
+/// How `orrery mcp login` reaches a server's authorization endpoints: the
+/// broker a session would use, the network asked of the same rules.
+///
+/// # Errors
+///
+/// When the permission rules do not compile.
+pub fn mcp_net_for(config: &ResolvedConfig) -> Result<orrery_mcp::NetAccess, BuildError> {
+    let engine = engine_for(config)?;
+    let mut local = LocalBroker::new(engine.ledger().clone()).with_audit(config.audit.clone());
+    if let Some(transport) = crate::net::HttpTransport::installed() {
+        local = local.with_transport(transport);
+    }
+    let scope = AgentScope {
+        agent: "main".to_owned(),
+        branch: BranchId::new(),
+        tools: vec!["*".to_owned()],
+        grant: Grant {
+            capabilities: Vec::new(),
+            consent: Consent::Always,
+        },
+    };
+    Ok(crate::mcp::net_access(engine, Arc::new(local), scope, config.kernel.tool_budget))
+}
+
+#[cfg(test)]
+mod named_models_tests {
+    use super::{ExtensionSource, named_models};
+
+    /// `[requires] model` names the models an extension may call by name; a
+    /// manifest that asks for none, or does not read, names none.
+    #[test]
+    fn each_manifest_names_its_own_models() {
+        let dir = tempfile::tempdir().unwrap();
+        let write = |id: &str, requires: &str| {
+            let root = dir.path().join(id);
+            std::fs::create_dir_all(&root).unwrap();
+            let path = root.join("orrery.toml");
+            std::fs::write(
+                &path,
+                format!(
+                    "api = \"orrery-ext/1\"\nruntime = \"node\"\n\n[extension]\nid = \"{id}\"\nversion = \"0.1.0\"\n\n\
+                     [provides]\ntools = [\"t\"]\n\n[requires]\n{requires}\n"
+                ),
+            )
+            .unwrap();
+            ExtensionSource { manifest_path: path, root, layer: orrery_proto::Layer::User }
+        };
+        let sources = [
+            write("judge", "model = [\"anthropic:claude-haiku\", \"openai:gpt-mini\"]"),
+            write("plain", "model = true"),
+            write("broken", "model = 7"),
+        ];
+        let named = named_models(&sources);
+        assert_eq!(
+            named.get("judge").map(Vec::as_slice),
+            Some(["anthropic:claude-haiku".to_owned(), "openai:gpt-mini".to_owned()].as_slice())
+        );
+        assert_eq!(named.len(), 1, "{named:?}");
     }
 }

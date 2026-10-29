@@ -6,6 +6,8 @@
 `POST /run`); [decision 0038](0038-the-client-role-on-the-wire.md) §2 (where a frame's `seq` sits,
 not that it travels with the frame)
 
+> **Amended by decision [0076](0076-every-message-says-who-produced-it.md):** an extension's model call or agent is a `SUBAGENT_*` segment on the stream.
+
 ## Context
 
 `docs-site/automate/sdk.md` promised that existing AG-UI clients work unmodified. Nothing tested

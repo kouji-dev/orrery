@@ -10,8 +10,8 @@
  * value — exactly as the terminal clients send it.
  */
 
-import { ChangeDetectionStrategy, Component, computed, inject, input, output } from "@angular/core";
-import { KjButtonComponent, KjKbdComponent, KjProgressBarComponent } from "@kouji-ui/components";
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from "@angular/core";
+import { KjButtonComponent, KjKbdComponent, KjProgressBarComponent, KjToastComponent } from "@kouji-ui/components";
 import { el, from } from "@orrery/cells";
 import { choosingLine } from "@orrery/client";
 import type { Node, UiDoc } from "@orrery/protocol";
@@ -29,10 +29,27 @@ export interface UiAction {
 const MODE_LABEL: Record<string, string> = { default: "default", accept: "accept edits", plan: "plan", bypass: "bypass permissions" };
 const MODES = ["default", "accept", "plan", "bypass"];
 
+/** One of the host's notices (decision 0083 §2). */
+export interface Notice {
+  id: string;
+  level: "info" | "warn" | "error";
+  text: string;
+  source: string;
+}
+
+/** How long a notice shows before this client lets it go; an error stays longer. */
+const NOTICE_MS = 8_000;
+const NOTICE_ERROR_MS = 20_000;
+
+function isNotice(t: unknown): t is Notice {
+  const n = t as Partial<Notice> | null;
+  return !!n && typeof n.id === "string" && typeof n.level === "string" && typeof n.text === "string";
+}
+
 @Component({
   selector: "orrery-ui-node",
   standalone: true,
-  imports: [OrrerySurfaceComponent, KjButtonComponent, KjKbdComponent, KjProgressBarComponent],
+  imports: [OrrerySurfaceComponent, KjButtonComponent, KjKbdComponent, KjProgressBarComponent, KjToastComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     "[attr.data-type]": "node()?.type ?? null",
@@ -127,6 +144,18 @@ const MODES = ["default", "accept", "plan", "bypass"];
               </section>
             }
             @case ("toast") {
+              @if (notices().length > 0) {
+                <!-- the host's notices (decision 0083 §2): \`<source> · <text>\`, newest first; × dismisses, the client's clock expires -->
+                <div class="toasts notices">
+                  @for (t of notices(); track t.id) {
+                    <kj-toast class="notice" [variant]="t.level === 'error' ? 'destructive' : t.level === 'warn' ? 'warning' : 'default'" [attr.data-level]="t.level" [attr.data-id]="t.id">
+                      <span class="g" aria-hidden="true">{{ t.level === "error" ? "✗" : t.level === "warn" ? "!" : "i" }}</span>
+                      <span class="src">{{ t.source }}</span><span class="muted"> · </span><span class="ntext">{{ t.text }}</span>
+                      <kj-button kjVariant="ghost" kjSize="xs" [kjAriaLabel]="'Dismiss: ' + t.text" (click)="dismiss(t.id)">×</kj-button>
+                    </kj-toast>
+                  }
+                </div>
+              }
               <div class="toasts" role="status">
                 @for (t of toasts(); track $index) {
                   <div class="toast" [attr.data-kind]="t.kind"><span class="g">{{ t.kind === "info" ? "i" : t.kind === "warning" ? "▲" : "✓" }}</span>{{ t.text }}</div>
@@ -274,6 +303,15 @@ const MODES = ["default", "accept", "plan", "bypass"];
       .toast .g { color: var(--sem-add); }
       .toast[data-kind="info"] .g { color: var(--sem-live); }
       .toast[data-kind="warning"] .g { color: var(--sem-attn); }
+      .notices { align-items: stretch; }
+      .notice { display: flex; align-items: center; gap: 7px; padding: 3px 4px 3px 10px; min-width: 0; border-radius: var(--r-sm); border: 1px solid var(--hair); background: var(--panel-2); color: var(--ink-2); font: 12px var(--font-mono); box-shadow: none; animation: none; }
+      .notice .g { width: 10px; color: var(--sem-live); }
+      .notice[data-level="warn"] { color: var(--sem-attn); }
+      .notice[data-level="warn"] .g { color: var(--sem-attn); }
+      .notice[data-level="error"] { color: var(--sem-del); }
+      .notice[data-level="error"] .g { color: var(--sem-del); }
+      .notice .src { color: var(--ink-3); }
+      .notice .ntext { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
       .retry, .update, .notify, .mode { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font: 12px var(--font-mono); color: var(--ink-2); }
       .retry kj-progress-bar, .update kj-progress-bar { flex: 1 1 80px; }
       .live { width: 6px; height: 6px; border-radius: 50%; background: var(--sem-live); animation: oc-pulse 1.4s ease-in-out infinite; }
@@ -367,7 +405,15 @@ export class OrreryUiNodeComponent {
     if ((t.mcp ?? []).length > 0) out.push(`mcp    ${t.mcp!.join(" · ")}`);
     return out;
   });
-  protected readonly toasts = computed(() => ((this.p() as unknown as el.feedback.ToastView).toasts ?? []).slice(-2));
+  /** The cells toasts (`{kind, text}`); a host notice (`{id, level}`) is drawn by `notices`. */
+  protected readonly toasts = computed(() => ((this.p() as unknown as el.feedback.ToastView).toasts ?? []).filter((t) => !isNotice(t)).slice(-2));
+  /** Notices this client let expire on its own clock (decision 0083 §2: the host sends no op for it). */
+  private readonly expired = signal<ReadonlySet<string>>(new Set());
+  /** The host's notices, newest first, less the expired ones. */
+  protected readonly notices = computed(() => {
+    const gone = this.expired();
+    return ((this.p()["toasts"] as unknown[] | undefined) ?? []).filter(isNotice).filter((t) => !gone.has(t.id));
+  });
   protected readonly exitRows = computed(() => (this.p() as unknown as el.feedback.ExitView).rows ?? []);
   protected readonly modeNow = computed(() => String(this.p()["mode"] ?? "default"));
   protected readonly modeNext = computed(() => {
@@ -375,6 +421,22 @@ export class OrreryUiNodeComponent {
     if (typeof next === "string") return next;
     return MODES[(Math.max(MODES.indexOf(this.modeNow()), 0) + 1) % MODES.length]!;
   });
+
+  constructor() {
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+    inject(DestroyRef).onDestroy(() => timers.forEach(clearTimeout));
+    effect(() => {
+      for (const t of this.notices()) {
+        if (timers.has(t.id)) continue;
+        timers.set(t.id, setTimeout(() => this.expired.set(new Set([...this.expired(), t.id])), t.level === "error" ? NOTICE_ERROR_MS : NOTICE_MS));
+      }
+    });
+  }
+
+  /** × on a notice: the host drops it for every screen. */
+  protected dismiss(id: string): void {
+    this.act("dismiss", id);
+  }
 
   protected num(key: string): number {
     const v = this.p()[key];

@@ -326,7 +326,7 @@ fn main_does_not_wait_and_the_report_wakes_it() {
     );
     let reports = rows
         .iter()
-        .filter(|k| matches!(k, TurnKind::User { input } if input.text.contains("[sub-1 finished")))
+        .filter(|k| matches!(k, TurnKind::User { input, .. } if input.text.contains("[sub-1 finished")))
         .count();
     assert_eq!(reports, 1, "the report reached main once");
 }

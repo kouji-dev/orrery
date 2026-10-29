@@ -17,6 +17,39 @@ Secrets are written `"$VAR"` (the file holds only the variable's name) or, in th
 | `model` | The model a turn runs, over the setup's own `model`. |
 | `consent` | `once`, `always` or `never`. See [consent](../use/permissions.md#consent). |
 | `driver` · `router` | A loop driver and a delegation router an extension registered, by name. A name nothing registered fails at start. |
+| `context` | The context builder an extension registered, by name, in place of the harness's assembly ([Context, compaction and memory](../extend/context-and-memory.md)). |
+| `compactor` | The compactor an extension registered, by name. Unset, compaction uses the `summariser` role. |
+| `memory` | The memory an extension registered, by name. Unset, no memory tools are offered. |
+
+## `[tools]`
+
+| Key | Meaning |
+|---|---|
+| `tools.selector` | The selector an extension registered, which decides which tools are declared in the prompt and which only searchable ([Which tools the model sees](../extend/tool-offer.md)). Unset, every visible tool is declared. |
+
+## `[roles]` and `[agents.<name>]`
+
+| Key | Meaning |
+|---|---|
+| `roles.summariser` | The agent that summarises history when a session compacts, by its `[agents]` name. |
+| `agents.<name>.prompt` | The agent's system prompt. For `summariser` and `compactor` it replaces the base prompt. |
+| `agents.<name>.model` | The model the agent runs on. |
+| `agents.<name>.tools` | The tools it may see. |
+
+```toml
+[agents.summariser]
+prompt = "Summarise the conversation so the work can continue."
+model = "claude-haiku-5-5"
+
+[roles]
+summariser = "summariser"
+```
+
+## `[keys]`
+
+| Key | Meaning |
+|---|---|
+| `keys.<name>` | Overrides a key an extension declares with `[[provides.keys]]` ([Input, timers and questions](../extend/run-and-person.md#keys)). Esc, Ctrl+C, Ctrl+D, Enter and Tab are reserved. |
 
 ## `[providers]`
 
@@ -66,6 +99,23 @@ Limits for one run of the main agent. Unset means no limit.
 | `budget.wallClockMs` | Wall clock. |
 | `budget.toolTimeoutMs` | One tool call's wall clock. 300000 (5 minutes) by default. |
 
+## `[limits]`
+
+Bounds on what extensions may do (decision 0077). Each has a default; a managed layer can only lower one. A value that is not a positive whole number fails at start and names its file and line.
+
+| Key | Meaning |
+|---|---|
+| `limits.extensionRuns` | Runs an extension starts with no person's input in between. 3 by default. |
+| `limits.holdMs` | How long an extension's hold may keep a run alive. 600000 (10 minutes) by default. |
+| `limits.interceptorsPerPhase` | Interceptors from processes on one phase. 8 by default. |
+| `limits.interceptorMs.<phase>` | One interceptor's answer, in milliseconds. `tool.before` 1000 · `tool.after` 2000 · `context.build` 2000 · `memory.recall` 2000 · `provider.before` 1000. |
+| `limits.phaseMs.<phase>` | All of a phase's interceptors together, in milliseconds. Three times `interceptorMs.<phase>` by default. |
+| `limits.inFlight` | Requests one extension has in flight. 16 by default. |
+| `limits.modelCalls` | Model calls one extension makes in a turn. 8 by default. |
+| `extensions.<id>.maxUsd` | Dollars an extension may spend when no run pays for it. No limit unless set. `maxUsd` is in dollars, as in `[budget]`. |
+
+An unknown key, or an unknown phase, fails at start and lists the valid ones.
+
 ## `[retry]`
 
 | Key | Meaning |
@@ -110,12 +160,27 @@ Without one, a model's window is the one the provider runs it at (Ollama's `cont
 
 Declaring the table loads the extension; its keys are settings that extension reads. For example `[extensions.theme]` with `default = "dark"`. The older top-level list, `extensions = ["theme"]`, still works and says what to write instead.
 
+| Key | Meaning |
+|---|---|
+| `extensions.<id>.model` | The model an extension's `{ config: "model" }` model call uses ([Models and sessions](../extend/models-and-session.md#which-model)). |
+| `extensions.<id>.maxUsd` | Dollars the extension may spend when no run pays. See [Limits](#limits). |
+
 ## `[mcp_servers.<name>]`
 
 | Key | Meaning |
 |---|---|
-| `mcp_servers.<name>.command` | The program to start. Required. |
+| `mcp_servers.<name>.command` | The program to start over stdio. Set this or `url`, not both. |
 | `mcp_servers.<name>.args` | Its arguments. |
+| `mcp_servers.<name>.url` | A remote server, over streamable HTTP (or SSE, detected). Set this or `command`, not both. |
+| `mcp_servers.<name>.headers` | Headers sent on every request to `url`. A `"$VAR"` value is read from the profile's `env`, then the process. |
+| `mcp_servers.<name>.oauth` | `true` signs in with OAuth (`url` only). Tokens are kept outside the file; sign in with `orrery mcp login <name>`. |
+| `mcp_servers.<name>.deferred` | `true` makes its tools searchable rather than declared in every prompt. Default `false`. |
+
+## `[mcp]`
+
+| Key | Meaning |
+|---|---|
+| `mcp.connector` | The extension that connects MCP servers instead of the in-process default. |
 
 ## `[skills.<name>]`
 

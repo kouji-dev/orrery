@@ -32,6 +32,7 @@ use crate::theme::Theme;
 use crate::widgets;
 use crate::widgets::pixel::AgentState;
 
+mod ext;
 mod fullscreen;
 mod keys;
 mod screen;
@@ -231,6 +232,14 @@ pub struct App {
     /// This client's own connection (decision 0058 §5): a question another
     /// connection asked is drawn read-only.
     own: orrery_proto::ConnId,
+    /// Extension segments seen (decision 0076), in the order they opened.
+    segments: Vec<ext::Segment>,
+    /// Which segment each message or call belongs to, by id.
+    segment_of: HashMap<String, String>,
+    /// When this client first saw each host notice (decision 0083 §2).
+    notice_seen: HashMap<String, u64>,
+    /// Notices this client let expire.
+    notice_gone: HashSet<String>,
 }
 
 /// The largest paste the input takes (element L1·8).
@@ -345,6 +354,10 @@ impl App {
             paste_chip: None,
             setup: orrery_cells::session::SetupView::default(),
             own: orrery_proto::ConnId::LOCAL,
+            segments: Vec::new(),
+            segment_of: HashMap::new(),
+            notice_seen: HashMap::new(),
+            notice_gone: HashSet::new(),
         }
     }
 
@@ -464,7 +477,9 @@ impl App {
     }
 
     /// Move the clock. Deadlines are measured against it, and so is the spinner.
-    pub fn advance(&mut self, ms: u64) {
+    /// What it returns goes to the host: the notices whose time ran out,
+    /// dismissed.
+    pub fn advance(&mut self, ms: u64) -> Vec<Outgoing> {
         self.now_ms = self.now_ms.saturating_add(ms);
         // A toast leaving, or ctrl+c disarming, is a change on screen.
         let now = self.now_ms;
@@ -503,6 +518,7 @@ impl App {
                 self.dirty = false;
             }
         }
+        self.expire_notices()
     }
 
     /// Whether the run in flight is one input joins: the host says so on the
@@ -849,6 +865,7 @@ impl App {
     pub fn apply(&mut self, frame: &Frame) -> Vec<Outgoing> {
         let mut out = Vec::new();
         self.note_setup(frame);
+        self.note_segment(frame);
         for change in self.store.apply(frame) {
             match change {
                 StoreChange::GapDetected { expected, .. } => {
@@ -911,7 +928,10 @@ impl App {
                     self.note_model(&turn, &surface);
                     self.note_tool(&turn, &surface);
                 }
-                StoreChange::UiChanged { .. } => self.sync_ui(),
+                StoreChange::UiChanged { .. } => {
+                    self.sync_ui();
+                    self.note_notices();
+                }
                 // The host's animation definition (decision 0043): the mark
                 // draws from it from the next frame.
                 StoreChange::AnimChanged { id } => {
@@ -1193,6 +1213,7 @@ impl App {
             let Some(turn) = self.store.turn(&id).cloned() else {
                 continue;
             };
+            let turn = self.segmented(&turn).unwrap_or(turn);
             let prompt = self.prompts.remove(&id);
             // Scrollback is written once: the reasoning goes in folded.
             let thought = self.thought(&turn).map(|t| Thought { open: None, ..t });
@@ -1252,7 +1273,8 @@ impl App {
         };
         let asking = self.asking();
         let waiting = self.waiting_lines();
-        let queued_h = u16::try_from(waiting.len()).unwrap_or(3);
+        let notices = self.notice_texts();
+        let queued_h = u16::try_from(waiting.len() + notices.len()).unwrap_or(3);
         let chrome = footer_h
             .saturating_add(composer_h)
             .saturating_add(consent_h)
@@ -1291,7 +1313,8 @@ impl App {
             .store
             .live()
             .or_else(|| self.holding().and_then(|id| self.store.turn(id)))
-            .cloned();
+            .cloned()
+            .map(|t| self.segmented(&t).unwrap_or(t));
         let echo = live.as_ref().and_then(|t| self.prompts.get(&t.id).cloned());
         let thought = live.as_ref().and_then(|t| self.thought(t));
         let live_area = Rect {
@@ -1334,6 +1357,16 @@ impl App {
                 0,
                 &widgets::elide(line, usize::from(area.width)),
                 self.theme.muted(),
+            );
+            y = y.saturating_add(1);
+        }
+        for (line, style) in &notices {
+            widgets::put(
+                buf,
+                row(y, 1),
+                0,
+                &widgets::elide(line, usize::from(area.width)),
+                self.theme.text(*style),
             );
             y = y.saturating_add(1);
         }
@@ -1646,6 +1679,9 @@ impl App {
             Some(orrery_proto::SurfaceKind::Question { choices, .. }) if !choices.is_empty() => {
                 "↑↓ to choose · enter to select · esc to cancel"
             }
+            Some(orrery_proto::SurfaceKind::Question { .. }) if self.input_multiline() => {
+                "type your answer · enter to send · shift+enter for a new line"
+            }
             Some(orrery_proto::SurfaceKind::Question { .. }) => {
                 "type your answer · enter to send · esc to cancel"
             }
@@ -1661,6 +1697,9 @@ impl App {
     /// Feed one key.
     pub fn key(&mut self, key: KeyEvent) -> Vec<Outgoing> {
         self.dirty = true;
+        if let Some(out) = self.ext_key(key) {
+            return out;
+        }
         if let Some(out) = self.screen_key(key) {
             return out;
         }
@@ -1831,6 +1870,17 @@ impl App {
         let busy = self.busy();
         if key.code == crossterm::event::KeyCode::Esc && busy {
             return vec![Outgoing::Cancel];
+        }
+        // Esc on an empty, idle prompt dismisses the newest notice (decision 0083 §2).
+        if key.code == crossterm::event::KeyCode::Esc
+            && self.composer.text().is_empty()
+            && let Some(n) = self.notices().into_iter().next()
+        {
+            return vec![Outgoing::UiIntent {
+                node: orrery_proto::ui::NOTICES.into(),
+                action: "dismiss".into(),
+                value: serde_json::Value::String(n.id),
+            }];
         }
         let before = self.composer.text().to_owned();
         let action = self.composer.key(key, busy);
@@ -2020,7 +2070,7 @@ impl App {
                 .modifiers
                 .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
         match &surface.kind {
-            orrery_proto::SurfaceKind::Question { choices, .. } if !choices.is_empty() => {
+            orrery_proto::SurfaceKind::Question { choices, multi, .. } if !choices.is_empty() => {
                 let last = choices.len().saturating_sub(1);
                 match key.code {
                     KeyCode::Up => {
@@ -2031,7 +2081,28 @@ impl App {
                         self.live.selection.at = (self.live.selection.at + 1).min(last);
                         Some(Vec::new())
                     }
+                    // Several may be picked: space ticks the one under the
+                    // cursor (decision 0083 §1).
+                    KeyCode::Char(' ') if *multi => {
+                        if let Some(c) = choices.get(self.live.selection.at) {
+                            let picked = &mut self.live.selection.picked;
+                            match picked.iter().position(|v| v == &c.value) {
+                                Some(i) => {
+                                    picked.remove(i);
+                                }
+                                None => picked.push(c.value.clone()),
+                            }
+                        }
+                        Some(Vec::new())
+                    }
                     KeyCode::Enter => {
+                        // Nothing ticked: the one under the cursor.
+                        if *multi
+                            && self.live.selection.picked.is_empty()
+                            && let Some(c) = choices.get(self.live.selection.at)
+                        {
+                            self.live.selection.picked.push(c.value.clone());
+                        }
                         let value = widgets::question::answer(&surface, &self.live.selection)?;
                         Some(vec![Outgoing::Intent { surface: id, value }])
                     }
@@ -2051,6 +2122,19 @@ impl App {
                     }
                     _ => None,
                 }
+            }
+            // A multiline answer, like the composer: Shift+Enter or
+            // Alt+Enter adds a line, Enter sends it.
+            orrery_proto::SurfaceKind::Question { .. }
+                if key.code == KeyCode::Enter
+                    && self.input_multiline()
+                    && key
+                        .modifiers
+                        .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) =>
+            {
+                let text = format!("{}\n", self.composer.text());
+                self.composer.set_text(text);
+                Some(Vec::new())
             }
             orrery_proto::SurfaceKind::Question { .. } if plain_enter => {
                 let text = self.composer.take();

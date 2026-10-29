@@ -4,6 +4,8 @@
 **Date.** 2026-09-26
 **Amends.** decision [0010](0010-extensions-register-at-runtime.md) §2 (an agent definition grows a persona); `plans/10-config-layers.md` (discovery gains an `agents/` directory); `plans/27-runs-agents-extensions.md` (the spawn request names a persona)
 
+> **Amended by decision [0080](0080-context-compaction-and-memory-defaults-and-overrides.md):** for the `summariser` and `compactor` roles, the agent's prompt replaces the harness's base prompt.
+
 ## Context
 
 Claude Code keeps sub-agent personas in `.claude/agents/*.md`: a front matter

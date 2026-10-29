@@ -30,6 +30,11 @@
 
 pub mod broker;
 pub mod build;
+pub mod facades;
+pub mod segments;
+pub mod stage;
+pub mod context_parts;
+pub mod core_tools;
 #[cfg(feature = "rpc-extensions")]
 pub mod client;
 pub mod config;
@@ -147,7 +152,12 @@ pub struct Harness {
     scope: AgentScope,
     /// The inbox of the run in flight, if one is (decision 0008). Input sent
     /// while it is here joins that run instead of starting another.
-    active: parking_lot::Mutex<Option<Arc<Inbox>>>,
+    active: Arc<parking_lot::Mutex<Option<Arc<Inbox>>>>,
+    /// What the host facades reach late (plan 40 W3.3a): the client's run,
+    /// screen and timers.
+    ports: Arc<facades::Ports>,
+    /// The process hosts, for starting declared subscribers.
+    hosts: build::RpcHosts,
     /// The agent tree of the run in flight (decision 0008).
     agents: Arc<orrery_agents::Agents>,
     /// The session's tasks (decision 0027).
@@ -196,6 +206,79 @@ impl std::fmt::Debug for Harness {
 }
 
 impl Harness {
+    /// What the host facades reach late: a client sets its run
+    /// ([`facades::Ports::set_run`]) and its screen
+    /// ([`facades::Ports::set_ui`]), and says when the person typed
+    /// ([`facades::Ports::person_input`]).
+    #[must_use]
+    pub fn ports(&self) -> &Arc<facades::Ports> {
+        &self.ports
+    }
+
+    /// Start every process extension that declared `subscribes` (decision
+    /// 0074 §4): the client calls it once a session is open and its first
+    /// frame is drawn. A failure is logged and the rest still start.
+    pub async fn start_subscribers(&self) {
+        #[cfg(feature = "rpc-extensions")]
+        {
+            let hosts = self.hosts.lock().clone();
+            for host in hosts {
+                for (ext, why) in host.start_declared_subscribers().await {
+                    tracing::warn!(target: "orrery.harness.build", %ext, why, "a subscriber did not start");
+                }
+            }
+        }
+    }
+
+    /// The prompts every MCP server offers, as commands (decision 0084 §4).
+    /// Connects to each server to ask; one that does not answer adds none.
+    pub async fn mcp_prompts(&self) -> Vec<orrery_mcp::PromptCommand> {
+        let Some((connector, specs)) = self.tools.lock().await.mcp_connector() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for spec in specs {
+            if let Ok(prompts) = connector.prompts(&spec.name).await {
+                out.extend(orrery_mcp::prompt_commands(&spec.name, &prompts).unwrap_or_default());
+            }
+        }
+        out
+    }
+
+    /// One MCP prompt, filled in: what `prompts/get` answered.
+    ///
+    /// # Errors
+    ///
+    /// No server is declared, or the server refused.
+    pub async fn mcp_prompt(&self, server: &str, name: &str, arguments: serde_json::Value) -> Result<serde_json::Value, String> {
+        let (connector, _) = self.tools.lock().await.mcp_connector().ok_or("no MCP server is declared")?;
+        connector.prompt(server, name, arguments).await.map_err(|e| e.to_string())
+    }
+
+    /// The resources every MCP server offers.
+    pub async fn mcp_resources(&self) -> Vec<orrery_mcp::Readable> {
+        let Some((connector, specs)) = self.tools.lock().await.mcp_connector() else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for spec in specs {
+            if let Ok(listed) = connector.resources(&spec.name).await {
+                out.extend(orrery_mcp::readables(&spec.name, &listed).unwrap_or_default());
+            }
+        }
+        out
+    }
+
+    /// Read one MCP resource: what `resources/read` answered.
+    ///
+    /// # Errors
+    ///
+    /// No server is declared, or the server refused.
+    pub async fn mcp_read(&self, server: &str, uri: &str) -> Result<serde_json::Value, String> {
+        let (connector, _) = self.tools.lock().await.mcp_connector().ok_or("no MCP server is declared")?;
+        connector.read(server, uri).await.map_err(|e| e.to_string())
+    }
+
     /// Assemble everything, and open a session.
     ///
     /// # Errors
@@ -238,7 +321,9 @@ impl Harness {
             ledger: assembled.ledger,
             conversation: assembled.conversation,
             scope: assembled.scope,
-            active: parking_lot::Mutex::new(None),
+            active: Arc::new(parking_lot::Mutex::new(None)),
+            ports: assembled.ports,
+            hosts: assembled.hosts,
             agents: assembled.agents,
             tasks: assembled.tasks,
             offers: assembled.offers,
@@ -257,6 +342,17 @@ impl Harness {
         };
         harness.refresh_on_registration();
         harness.budget_by_window();
+        // A timer that holds keeps the run in flight alive (decision 0078).
+        #[cfg(feature = "rpc-extensions")]
+        {
+            let active = Arc::clone(&harness.active);
+            assembled.timers.set_holds(Arc::new(move |ext: &str, timer: u64| {
+                let inbox = active.lock().clone()?;
+                Some(Box::new(inbox.hold(format!("ext:{ext} timer {timer}"))) as Box<dyn Send>)
+            }));
+        }
+        #[cfg(not(feature = "rpc-extensions"))]
+        let () = assembled.timers;
         Ok(harness)
     }
 
@@ -924,6 +1020,7 @@ impl Harness {
     /// Returns whether a run or a tree was going. The caller waits for it to
     /// settle and then [`resume::Recorder::flush`]es before exiting.
     pub fn close(&self) -> bool {
+        self.offers.bus().publish(events::session("closed", self.session()));
         let mut closed = self.recorder.close_run().is_some();
         // Main idle, its agents working (decision 0032): the tree is cut
         // off, and a continued session carries them on.
@@ -1044,6 +1141,23 @@ impl Harness {
         input: UserInput,
         cancel: CancellationToken,
     ) -> Result<RunStop, orrery_kernel::KernelError> {
+        self.run_named_by(run, input, orrery_proto::Origin::Person, cancel).await
+    }
+
+    /// [`Harness::run_named`] on input someone other than the person sent:
+    /// its stored row carries `by` (decision 0076 §1), so a run an extension
+    /// started is never recorded as the person's.
+    ///
+    /// # Errors
+    ///
+    /// As [`Harness::run`].
+    pub async fn run_named_by(
+        &self,
+        run: &str,
+        input: UserInput,
+        by: orrery_proto::Origin,
+        cancel: CancellationToken,
+    ) -> Result<RunStop, orrery_kernel::KernelError> {
         // The person's files, put into the turn's context — or the run says
         // why not, before anything else happens (decision 0050).
         let input = match self.resolve_input(input) {
@@ -1126,7 +1240,7 @@ impl Harness {
             .kernel
             .run(
                 lease,
-                TurnInput::new(session, input, self.scope.clone()),
+                TurnInput::new(session, input, self.scope.clone()).by(by),
                 Arc::clone(&inbox),
                 cancel,
             )

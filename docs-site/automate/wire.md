@@ -89,7 +89,7 @@ Once: `RUN_FINISHED`, or — when the turn failed — `RUN_ERROR` alone, never f
 
 ## Orrery's own events
 
-Beyond AG-UI's standard events, Orrery sends `CUSTOM` events named `orrery.*`, such as `orrery.user.message` (every prompt or steer, before its run), `orrery.state.changed` (a watched key changed) and `orrery.consent.resolved` (a prompt was answered elsewhere).
+Beyond AG-UI's standard events, Orrery sends `CUSTOM` events named `orrery.*`, such as `orrery.user.message` (every prompt or steer, before its run), `orrery.state.changed` (a watched key changed), `orrery.consent.resolved` (a prompt was answered elsewhere) and `orrery.notice` (`{ext, level, text}`: an extension's `ui.notify` when there is no screen to show it on, as on `orrery run --json`).
 
 ## Declaring what a client draws
 

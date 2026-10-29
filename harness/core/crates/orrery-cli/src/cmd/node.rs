@@ -789,6 +789,8 @@ impl Hosting {
             }
             flows.declare_screen(env!("CARGO_PKG_VERSION"), self.trusted, welcome);
         }
+        // Open for clients: extensions that watch the run start now (decision 0074 §4).
+        control.start_subscribers();
         let gate = crate::ui::HttpGate {
             answerers: Arc::clone(session.publisher().answerers()),
             refused: self.refused.clone(),

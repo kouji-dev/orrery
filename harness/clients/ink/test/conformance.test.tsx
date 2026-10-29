@@ -28,7 +28,7 @@ const root = join(here, "..");
 const scenarios = conformance.loadAll();
 
 /** What a client may name from the harness: the SDK, the wire types, and the two drawing libraries (decisions 0007, 0043). */
-const PUBLISHED = ["@orrery/anim", "@orrery/cells", "@orrery/client", "@orrery/protocol"];
+const PUBLISHED = ["@orrery/anim", "@orrery/cells", "@orrery/client", "@orrery/protocol", "@orrery/styles"];
 
 describe("the conformance fixtures", () => {
   it("are the same files the Rust SDK runs", () => {
@@ -98,7 +98,7 @@ describe("the third-party proof", () => {
         expect(specifier, `${file} reaches outside the package`).not.toMatch(/^\.\.\/\.\./);
         if (specifier.startsWith("@orrery/")) {
           expect(
-            PUBLISHED.includes(specifier) || specifier.startsWith("@orrery/protocol/") || specifier === "@orrery/client/node",
+            PUBLISHED.includes(specifier) || specifier.startsWith("@orrery/protocol/") || specifier.startsWith("@orrery/styles/") || specifier.startsWith("@orrery/styles/") || specifier === "@orrery/client/node",
             `${file} imports ${specifier}`,
           ).toBe(true);
         }

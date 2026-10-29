@@ -61,6 +61,44 @@ pub enum InputSource {
     },
 }
 
+/// Who produced a stored message (decision 0076): [`InputSource`]'s spelling,
+/// plus `main`.
+#[non_exhaustive]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(tag = "kind", rename_all = "kebab-case")]
+pub enum Origin {
+    /// A person, from any client.
+    Person,
+    /// The main loop: the root agent. The default.
+    #[default]
+    Main,
+    /// A sub-agent.
+    Agent {
+        /// Which agent.
+        id: String,
+    },
+    /// An extension.
+    Extension {
+        /// Which extension (`[extension] id` in its `orrery.toml`).
+        id: String,
+        /// How it produced the message.
+        via: Via,
+    },
+}
+
+/// How an extension produced a message (decision 0076).
+#[non_exhaustive]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum Via {
+    /// Input it sent to a run (decision 0078).
+    Input,
+    /// A model it called (decision 0075).
+    Model,
+    /// An agent it ran (decision 0075).
+    Agent,
+}
+
 /// What happened to input sent to a run.
 #[non_exhaustive]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]

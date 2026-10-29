@@ -70,7 +70,8 @@ export function keyOf(input: string, key: import("ink").Key): Key {
   if (key.rightArrow) return { code: "right", ...base };
   if (key.pageUp) return { code: "pgup", ...base };
   if (key.pageDown) return { code: "pgdn", ...base };
-  if (key.return) return { code: "enter", ...base };
+  // Alt+Enter is a new line, like Shift+Enter (decision 0083 §1).
+  if (key.return) return { code: "enter", ctrl: key.ctrl, shift: key.shift || key.meta };
   if (key.escape) return { code: "esc", ...base };
   if (key.tab) return { code: "tab", ...base };
   // Ink reads `\x7f` (what Backspace sends on most terminals) as delete.

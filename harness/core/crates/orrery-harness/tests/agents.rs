@@ -40,6 +40,7 @@ async fn tree(limits: AgentLimits, stream: &str) -> Tree {
             .append(
                 &lease,
                 NewTurn::new(TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: UserInput::text("start"),
                 }),
             )
@@ -158,7 +159,7 @@ async fn a_child_runs_on_its_own_and_its_report_reaches_main() {
     let rows = t.rig.sqlite.reader().turns_on(child).await.unwrap();
     assert!(
         rows.iter().any(
-            |r| matches!(&r.kind, TurnKind::User { input } if input.text == "count the crates")
+            |r| matches!(&r.kind, TurnKind::User { input, .. } if input.text == "count the crates")
         ),
         "the task is the first row of the child's own branch"
     );

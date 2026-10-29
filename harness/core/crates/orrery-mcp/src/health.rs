@@ -29,9 +29,13 @@ use orrery_tools::{CallCtx, ToolError, ToolHost};
 use parking_lot::Mutex;
 use serde_json::Value;
 
-use crate::client::McpClient;
+use crate::cache::ToolCache;
+use crate::client::{McpClient, McpTool};
+use crate::connector::McpConnector;
 use crate::error::McpError;
-use crate::transport::{StdioConnection, TransportSpec, connect_stdio_with};
+use crate::http::{HttpSession, NetAccess};
+use crate::oauth::McpAuth;
+use crate::transport::{HttpSpec, StdioConnection, TransportSpec, connect_stdio_with};
 
 /// Where a server is in its lifecycle.
 #[non_exhaustive]
@@ -58,6 +62,11 @@ pub struct ServerSpec {
     pub transport: TransportSpec,
     /// Which config layer declared it.
     pub layer: Layer,
+    /// `oauth = true`: sign in with OAuth; the host keeps the token. `url` only.
+    pub oauth: bool,
+    /// `deferred = true`: its tools are searchable rather than declared
+    /// (decision 0082).
+    pub deferred: bool,
 }
 
 impl ServerSpec {
@@ -68,6 +77,20 @@ impl ServerSpec {
             name: name.into(),
             transport: TransportSpec::Stdio(spec),
             layer,
+            oauth: false,
+            deferred: false,
+        }
+    }
+
+    /// A server reached by `url`, declared at a layer.
+    #[must_use]
+    pub fn http(name: impl Into<String>, spec: HttpSpec, layer: Layer) -> Self {
+        Self {
+            name: name.into(),
+            transport: TransportSpec::Http(spec),
+            layer,
+            oauth: false,
+            deferred: false,
         }
     }
 }
@@ -76,9 +99,10 @@ impl ServerSpec {
 struct Session {
     client: Arc<McpClient>,
     /// Held so the child is killed when the session is dropped, which is the
-    /// whole of its job — there is nothing to read from it.
+    /// whole of its job — there is nothing to read from it. `None` for a
+    /// server reached by `url`.
     #[allow(dead_code, reason = "held for its Drop: dropping it kills the child")]
-    connection: StdioConnection,
+    connection: Option<StdioConnection>,
 }
 
 /// Every discovered server, and the ones that have been connected.
@@ -93,6 +117,9 @@ pub struct Servers {
     /// _connected` assertion is a count, not a flag.
     started: AtomicUsize,
     handler: Arc<dyn Handler>,
+    net: Option<NetAccess>,
+    auth: Option<Arc<dyn McpAuth>>,
+    cache: Option<ToolCache>,
 }
 
 impl std::fmt::Debug for Servers {
@@ -115,7 +142,58 @@ impl Servers {
             failed: Mutex::new(BTreeMap::new()),
             started: AtomicUsize::new(0),
             handler: Arc::new(NoHandler),
+            net: None,
+            auth: None,
+            cache: None,
         }
+    }
+
+    /// How a server reached by `url` is reached: the broker and the grant that
+    /// mints its `net` tokens. Without it such a server cannot connect.
+    #[must_use]
+    pub fn with_net(mut self, net: NetAccess) -> Self {
+        self.net = Some(net);
+        self
+    }
+
+    /// Where `oauth = true` servers get their tokens: the host's store.
+    #[must_use]
+    pub fn with_auth(mut self, auth: Arc<dyn McpAuth>) -> Self {
+        self.auth = Some(auth);
+        self
+    }
+
+    /// Keep each server's tool list on disk, so a lazy server lists its tools
+    /// without a handshake.
+    #[must_use]
+    pub fn with_cache(mut self, cache: ToolCache) -> Self {
+        self.cache = Some(cache);
+        self
+    }
+
+    /// The tools kept for a server that is **not** connected, when the cache
+    /// has its declaration. Starts nothing.
+    #[must_use]
+    pub fn cached_tools(&self, name: &str) -> Option<Vec<McpTool>> {
+        if self.sessions.lock().contains_key(name) {
+            return None;
+        }
+        self.cache.as_ref()?.load(self.spec(name)?)
+    }
+
+    /// Connect, ask for the tools, and keep them in the cache.
+    ///
+    /// # Errors
+    ///
+    /// Whatever [`Servers::connect`] or `tools/list` raises.
+    pub async fn list_and_keep(&self, name: &str) -> Result<Vec<McpTool>, McpError> {
+        let tools = self.connect(name).await?.list_tools().await?;
+        if let (Some(cache), Some(spec)) = (&self.cache, self.spec(name)) {
+            if let Err(e) = cache.store(spec, &tools) {
+                tracing::debug!(target: "orrery.mcp.cache", server = name, %e, "tool list not cached");
+            }
+        }
+        Ok(tools)
     }
 
     /// Answer what a server says unprompted — `tools/list_changed`, above all.
@@ -195,18 +273,40 @@ impl Servers {
         let spec = self.spec(name).ok_or_else(|| McpError::Unknown {
             server: name.to_owned(),
         })?;
-        let TransportSpec::Stdio(stdio) = &spec.transport else {
-            return Err(McpError::Transport {
-                server: name.to_owned(),
-                message: "only the stdio transport is connected from here; \
-                          HTTP is one request at a time through `Broker::net`"
-                    .to_owned(),
-            });
+        let (client, connection) = match &spec.transport {
+            TransportSpec::Stdio(stdio) => {
+                self.started.fetch_add(1, Ordering::SeqCst);
+                let connection = connect_stdio_with(stdio, self.handler.clone()).await?;
+                let client = Arc::new(McpClient::over(connection.peer().clone(), name));
+                (client, Some(connection))
+            }
+            TransportSpec::Http(http) => {
+                let net = self.net.clone().ok_or_else(|| {
+                    McpError::transport(
+                        name,
+                        format!(
+                            "`mcp_servers.{name}` is reached by `url`, which goes through a \
+                             session's network grant; run it from `orrery` or `orrery run`"
+                        ),
+                    )
+                })?;
+                if spec.oauth && self.auth.is_none() {
+                    return Err(McpError::Login {
+                        server: name.to_owned(),
+                    });
+                }
+                self.started.fetch_add(1, Ordering::SeqCst);
+                let session = Arc::new(HttpSession::new(
+                    name,
+                    http.clone(),
+                    net,
+                    spec.oauth,
+                    self.auth.clone(),
+                    self.handler.clone(),
+                ));
+                (Arc::new(McpClient::over_http(session, name)), None)
+            }
         };
-
-        self.started.fetch_add(1, Ordering::SeqCst);
-        let connection = connect_stdio_with(stdio, self.handler.clone()).await?;
-        let client = Arc::new(McpClient::over(connection.peer().clone(), name));
         client.initialize().await?;
 
         self.failed.lock().remove(name);
@@ -241,28 +341,47 @@ impl Servers {
 /// there is no other way in.
 #[derive(Clone)]
 pub struct McpHost {
-    servers: Arc<Servers>,
+    connector: Arc<dyn McpConnector>,
+    servers: Option<Arc<Servers>>,
 }
 
 impl std::fmt::Debug for McpHost {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("McpHost")
             .field("servers", &self.servers)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
 impl McpHost {
-    /// A host over a set of discovered servers.
+    /// A host over a set of discovered servers: the in-process connector.
     #[must_use]
     pub fn new(servers: Arc<Servers>) -> Self {
-        Self { servers }
+        Self {
+            connector: servers.clone(),
+            servers: Some(servers),
+        }
     }
 
-    /// The servers behind it.
+    /// A host over another connector, `[mcp] connector = "<name>"`.
     #[must_use]
-    pub fn servers(&self) -> &Arc<Servers> {
-        &self.servers
+    pub fn over(connector: Arc<dyn McpConnector>) -> Self {
+        Self {
+            connector,
+            servers: None,
+        }
+    }
+
+    /// The in-process servers behind it, when that is the connector.
+    #[must_use]
+    pub fn servers(&self) -> Option<&Arc<Servers>> {
+        self.servers.as_ref()
+    }
+
+    /// The connector it calls through.
+    #[must_use]
+    pub fn connector(&self) -> &Arc<dyn McpConnector> {
+        &self.connector
     }
 }
 
@@ -287,19 +406,26 @@ impl ToolHost for McpHost {
             });
         };
 
-        let client = match self.servers.connect(server).await {
-            Ok(client) => client,
+        match self.connector.connect(server).await {
+            Ok(()) => {}
+            // Signing in is the person's to do; say how rather than hide it.
+            Err(e @ McpError::Login { .. }) => {
+                return Ok(Outcome::Failed {
+                    code: "mcp-login".to_owned(),
+                    message: e.to_string(),
+                });
+            }
             Err(e) => {
                 // A server that will not start is a degraded tool, not a
                 // failed turn: the model is told, and the turn carries on.
-                self.servers.mark_failed(server, e.to_string());
+                self.connector.degraded(server, &e.to_string());
                 return Ok(Outcome::Unloaded {
                     ext: r#ref.ext.clone(),
                 });
             }
-        };
+        }
 
-        match client.call_tool(&r#ref.name, input).await {
+        match self.connector.call(server, &r#ref.name, input).await {
             Ok(result) if result.is_error => Ok(Outcome::Failed {
                 code: "mcp-tool-error".to_owned(),
                 message: result.text(),
@@ -312,8 +438,8 @@ impl ToolHost for McpHost {
                 source: orrery_jsonrpc::RpcError::Closed,
                 ..
             }) => {
-                self.servers
-                    .mark_failed(server, "the connection closed mid-call");
+                self.connector
+                    .degraded(server, "the connection closed mid-call");
                 Ok(Outcome::Unloaded {
                     ext: r#ref.ext.clone(),
                 })

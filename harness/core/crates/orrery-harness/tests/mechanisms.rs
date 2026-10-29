@@ -37,6 +37,7 @@ async fn tree(stream: &str, timing: Timing) -> Tree {
             .append(
                 &lease,
                 NewTurn::new(TurnKind::User {
+                    by: orrery_proto::Origin::Person,
                     input: UserInput::text("start"),
                 }),
             )

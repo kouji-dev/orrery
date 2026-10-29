@@ -543,6 +543,7 @@ async fn node(
                             AguiEvent::TextMessageStart {
                                 message_id: id.clone(),
                                 role: "assistant".into(),
+                                subagent_run_id: None,
                             },
                         ));
                         for _ in 0..args.frames {

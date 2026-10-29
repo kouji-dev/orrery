@@ -4,6 +4,8 @@
 **Date.** 2026-10-16
 **Amends.** nothing (fills a gap in decisions [0045](0045-relay-and-the-ws-wire.md) and [0050](0050-attachments-are-agui-content-parts.md); platform decision 0001, one session many clients)
 
+> **Amended by decision [0076](0076-every-message-says-who-produced-it.md):** the person's message event carries its origin; input an extension sends is never drawn as the person's.
+
 ## Context
 
 What a person typed reached other clients only as the screen document's

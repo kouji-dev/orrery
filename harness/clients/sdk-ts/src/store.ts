@@ -144,6 +144,56 @@ export interface StoreState {
   changes?: SessionChanges;
 }
 
+/**
+ * An extension's model call or agent, as its own segment (decision 0076 §3):
+ * opened by `SUBAGENT_STARTED`, closed by `SUBAGENT_FINISHED` / `_ERROR`. Its
+ * messages stay among the turn's surfaces; `surfaces` names them, so a drawing
+ * client groups them under `<ext> · <what>`.
+ */
+export interface SegmentView {
+  id: string;
+  /** The extension: `git` of `git.model`. */
+  ext: string;
+  /** `model` or `agent`: the rest of the name. */
+  what: string;
+  /** The prompt, shortened by the host. */
+  description: string;
+  /** The tool call that caused it, when one did. */
+  parentToolCallId: string | null;
+  /** The turn it ran in. */
+  turn: string;
+  /** Its messages' and calls' surface ids, in order. */
+  surfaces: string[];
+  status: "running" | "done" | "failed";
+  /** What `SUBAGENT_FINISHED` reported: the segment's usage. */
+  usage: unknown;
+  error: TurnError | null;
+}
+
+/** One extension notice (decision 0083 §2), as the `notices` toast node holds it. */
+export interface Notice {
+  id: string;
+  level: "info" | "warn" | "error";
+  text: string;
+  source: string;
+}
+
+/** One extension's status-line segment (decision 0083 §3). */
+export interface ExtStatus {
+  ext: string;
+  key: string;
+  text: string;
+}
+
+/** A key an extension bound to a command (decision 0083 §4): `ctrl+g` → `git.status`. */
+export interface KeyBinding {
+  key: string;
+  command: string;
+}
+
+/** The node the host's notices live in. */
+export const NOTICES = "notices";
+
 /** What changed, so a renderer can redraw a part rather than everything. */
 export type StoreChange =
   | { kind: "turn-started"; turn: string }
@@ -158,6 +208,8 @@ export type StoreChange =
   | { kind: "ui-changed"; path: string }
   /** An animation definition arrived (or was replaced): draw by its id. */
   | { kind: "anim-changed"; id: string }
+  /** An extension segment opened, grew or closed. */
+  | { kind: "segment-changed"; segment: string }
   /** The session's live changes arrived: redraw the change list. */
   | { kind: "changes-updated" }
   /** A renderer's cue to re-attach with `since = <the last seq it saw>`. */
@@ -211,6 +263,8 @@ function outcomeSurface(outcome: unknown): Surface | undefined {
 /** The projection itself. */
 export class SurfaceStore {
   private data: StoreState = emptyState();
+  /** Kept beside the state, not in it: the fixtures assert the surfaces alone. */
+  private segs = new Map<string, SegmentView>();
 
   /** The whole state, as the conformance fixtures spell it. */
   state(): StoreState {
@@ -236,6 +290,35 @@ export class SurfaceStore {
   /** The UI document, as the host last declared it. */
   ui(): UiDoc | undefined {
     return this.data.ui;
+  }
+
+  /** Every extension segment, oldest first. */
+  segments(): SegmentView[] {
+    return [...this.segs.values()];
+  }
+
+  /** The segment surface `id` belongs to, if any. */
+  segmentOf(id: string): SegmentView | undefined {
+    for (const seg of this.segs.values()) if (seg.surfaces.includes(id)) return seg;
+    return undefined;
+  }
+
+  /** The host's notices, newest first (decision 0083 §2). */
+  notices(): Notice[] {
+    const n = this.data.ui?.nodes[NOTICES] as { props?: { toasts?: unknown } } | undefined;
+    return Array.isArray(n?.props?.toasts) ? (n.props.toasts as Notice[]) : [];
+  }
+
+  /** The footer's extension segments, in the order first set (decision 0083 §3). */
+  extStatus(): ExtStatus[] {
+    const f = Object.values(this.data.ui?.nodes ?? {}).find((n) => n.type === "footer") as { ext_status?: unknown } | undefined;
+    return Array.isArray(f?.ext_status) ? (f.ext_status as ExtStatus[]) : [];
+  }
+
+  /** The keys bound on the input (decision 0083 §4). */
+  keys(): KeyBinding[] {
+    const i = Object.values(this.data.ui?.nodes ?? {}).find((n) => n.type === "input") as { keys?: unknown } | undefined;
+    return Array.isArray(i?.keys) ? (i.keys as KeyBinding[]) : [];
   }
 
   /** Every gap detected so far. */
@@ -294,6 +377,7 @@ export class SurfaceStore {
           code: event.code ?? null,
         });
       case EventType.TEXT_MESSAGE_START:
+        this.join(event.subagentRunId, event.messageId);
         return this.upsert(event.messageId, (s) => {
           s.status = "running";
           s.kind = { t: "markdown", value: "", complete: false };
@@ -313,6 +397,7 @@ export class SurfaceStore {
           s.status = "done";
         });
       case EventType.TOOL_CALL_START:
+        this.join(event.subagentRunId, event.toolCallId);
         return this.upsert(event.toolCallId, (s) => {
           s.status = "running";
           s.kind = {
@@ -389,9 +474,44 @@ export class SurfaceStore {
         );
       case EventType.CUSTOM:
         return this.custom(event.name, event.value);
+      case EventType.SUBAGENT_STARTED: {
+        const dot = event.name.indexOf(".");
+        this.segs.set(event.subagentRunId, {
+          id: event.subagentRunId,
+          ext: dot >= 0 ? event.name.slice(0, dot) : event.name,
+          what: dot >= 0 ? event.name.slice(dot + 1) : "model",
+          description: event.description ?? "",
+          parentToolCallId: event.parentToolCallId ?? null,
+          turn: this.target().id,
+          surfaces: [],
+          status: "running",
+          usage: null,
+          error: null,
+        });
+        return [{ kind: "segment-changed", segment: event.subagentRunId }];
+      }
+      case EventType.SUBAGENT_FINISHED:
+      case EventType.SUBAGENT_ERROR: {
+        const seg = this.segs.get(event.subagentRunId);
+        if (!seg) return [{ kind: "ignored", what: `${event.type}:${event.subagentRunId}` }];
+        if (event.type === EventType.SUBAGENT_ERROR) {
+          seg.status = "failed";
+          seg.error = { message: event.message, code: event.code ?? null };
+        } else {
+          seg.status = "done";
+          seg.usage = event.result ?? null;
+        }
+        return [{ kind: "segment-changed", segment: seg.id }];
+      }
       default:
         return [{ kind: "ignored", what: (event as { type: string }).type }];
     }
+  }
+
+  /** Note that surface `id` is part of segment `seg`. */
+  private join(seg: string | undefined, id: string): void {
+    const s = seg === undefined ? undefined : this.segs.get(seg);
+    if (s && !s.surfaces.includes(id)) s.surfaces.push(id);
   }
 
   /** The turn new surfaces land in. */

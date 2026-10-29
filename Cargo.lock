@@ -6157,6 +6157,7 @@ dependencies = [
  "orrery-config",
  "orrery-eval",
  "orrery-ext-api",
+ "orrery-ext-sdk",
  "orrery-harness",
  "orrery-host",
  "orrery-jsonrpc",
@@ -6867,10 +6868,14 @@ name = "orrery-mcp"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "blake3",
+ "futures-core",
+ "futures-util",
  "orrery-audit",
  "orrery-broker",
  "orrery-ext-api",
  "orrery-jsonrpc",
+ "orrery-oauth",
  "orrery-policy",
  "orrery-proto",
  "orrery-tools",

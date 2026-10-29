@@ -39,6 +39,7 @@ fn main() {
                 .append(
                     &lease,
                     NewTurn::new(TurnKind::User {
+                        by: orrery_proto::Origin::Person,
                         input: UserInput::text(format!("turn {i}")),
                     }),
                 )

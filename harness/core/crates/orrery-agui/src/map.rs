@@ -23,6 +23,10 @@ pub const TURN_CANCELLED: &str = "orrery.turn.cancelled";
 /// key, value }`.
 pub const STATE_CHANGED: &str = "orrery.state.changed";
 
+/// An extension's notice with no screen to draw it on (decision 0083 §2):
+/// `{ ext, level, text }`. A drawing client gets the `notices` node instead.
+pub const NOTICE: &str = "orrery.notice";
+
 /// A task started or changed (decision 0027): the whole row, as `value`.
 pub const TASK: &str = "orrery.task";
 
@@ -73,7 +77,8 @@ pub fn changes_event(changes: &orrery_proto::SessionChanges) -> crate::AguiEvent
 /// per prompt or steer a client sent, so every client of the session — a
 /// second one, a late joiner, a resumed one — shows what was asked, not
 /// only what came back. `value` is an AG-UI user message:
-/// `{ id, role: "user", content, run_id, attachments, steer }`. The sender
+/// `{ id, role: "user", content, run_id, attachments, steer, by }`, where
+/// `by` is its [`Origin`](orrery_proto::Origin) (decision 0076). The sender
 /// matches it to its own echo by `run_id` (`id` is `<run>:user` for the
 /// message that opened the run). Not on `run -p`'s output: nothing there is
 /// sent by a client.
@@ -82,6 +87,7 @@ pub const USER_MESSAGE: &str = "orrery.user.message";
 /// The person's message as the `Custom` event every client draws.
 /// `attachments` are the files' names and kinds (`{ type, filename? }`), not
 /// their bytes: the model's copy is in the store.
+/// Sent by a person: see [`user_message_event_by`] for anyone else.
 #[must_use]
 pub fn user_message_event(
     id: &str,
@@ -89,6 +95,26 @@ pub fn user_message_event(
     text: &str,
     attachments: &[serde_json::Value],
     steer: bool,
+) -> crate::AguiEvent {
+    user_message_event_by(
+        id,
+        run_id,
+        text,
+        attachments,
+        steer,
+        &orrery_proto::Origin::Person,
+    )
+}
+
+/// [`user_message_event`] with who sent it.
+#[must_use]
+pub fn user_message_event_by(
+    id: &str,
+    run_id: &str,
+    text: &str,
+    attachments: &[serde_json::Value],
+    steer: bool,
+    by: &orrery_proto::Origin,
 ) -> crate::AguiEvent {
     crate::AguiEvent::Custom {
         name: USER_MESSAGE.to_owned(),
@@ -99,6 +125,7 @@ pub fn user_message_event(
             "run_id": run_id,
             "attachments": attachments,
             "steer": steer,
+            "by": by,
         }),
     }
 }

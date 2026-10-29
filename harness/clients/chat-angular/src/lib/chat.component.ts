@@ -58,10 +58,10 @@ import { OrrIconComponent, OrrKbdComponent } from "@orrery/ui";
 import { ChatState } from "./chat-state";
 import { type ChatConnection, type ConsentAnswer, refusalFix } from "./connection";
 import { holdsFocus, shown } from "./focus";
-import { hintParts } from "./keys";
+import { boundCommand, boundHints, hintParts } from "./keys";
 import { OrreryMarkComponent } from "./mark.component";
 import { type ChatReview, OrreryReviewCardComponent } from "./review-card.component";
-import { OWN_CONN } from "./surface.component";
+import { ANSWER_INPUT, OWN_CONN } from "./surface.component";
 import { chatHead } from "./head";
 import { footerNode } from "./rail";
 import { type ChatTheme, TOKENS_CSS, animTheme, hostTheme, pageTheme } from "./theme";
@@ -125,7 +125,11 @@ export function looksLikeId(text: string): boolean {
     OrrKbdComponent,
   ],
   // This client's connection, for every surface and node drawn under the chat (decision 0058).
-  providers: [{ provide: OWN_CONN, useFactory: () => inject(OrreryChatComponent).ownConn }],
+  providers: [
+    { provide: OWN_CONN, useFactory: () => inject(OrreryChatComponent).ownConn },
+    // The ask's placeholder and `multiline` (decision 0083 §1), for the question it answers.
+    { provide: ANSWER_INPUT, useFactory: () => inject(OrreryChatComponent).answerInput },
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     "[attr.data-theme]": "hostTheme(theme())",
@@ -384,8 +388,9 @@ export function looksLikeId(text: string): boolean {
                   @if (tokLabel()) {<span>{{ tokLabel() }}</span>}
                   @if (costLabel()) {<span>{{ costLabel() }}</span>}
                   @if (alsoIn()) {<span class="o-composer__also">also in {{ alsoIn() }}</span>}
+                  @if (extStatus().length > 0) {<span class="ext-status" [title]="extTitle()">@for (x of extStatus(); track x.ext + x.key) {<span>{{ x.ext }} · {{ x.text }}</span>}</span>}
                 </div>
-              } @else if (look() === "session" || views().length > 1 || (modeName() && modeName() !== "default")) {
+              } @else if (look() === "session" || views().length > 1 || (modeName() && modeName() !== "default") || extStatus().length > 0) {
               <div class="footer" role="contentinfo">
                 <span class="badge" aria-hidden="true">✳</span>
                 <span class="fmodel">{{ model() ?? "no model" }}</span>
@@ -394,6 +399,11 @@ export function looksLikeId(text: string): boolean {
                 }
                 @if (modeName() && modeName() !== "default") {
                   <span class="mode">· {{ modeName() }}</span>
+                }
+                @if (extStatus().length > 0) {
+                  <!-- extensions' segments (decision 0083 §3): after the host's slots, dim, "<ext> · <text>" two spaces apart; whole segments drop from the right when narrow -->
+                  <span aria-hidden="true">·</span>
+                  <span class="ext-status" [title]="extTitle()">@for (x of extStatus(); track x.ext + x.key) {<span>{{ x.ext }} · {{ x.text }}</span>}</span>
                 }
                 @if (views().length > 1) {
                   <span class="views" role="tablist" aria-label="Views">
@@ -409,10 +419,13 @@ export function looksLikeId(text: string): boolean {
                 }
               </div>
               }
-              @if (inputHint() && overlay().length === 0 && !foreignChoosing()) {
+              @if ((inputHint() || boundHints().length > 0) && overlay().length === 0 && !foreignChoosing()) {
                 <div class="hint-row">
                   @for (h of hintParts(inputHint()); track $index) {
                     <span class="key-hint">@if (h.keys) {<orr-kbd [keys]="h.keys" [inline]="false" />}{{ h.text }}</span>
+                  }
+                  @for (h of boundHints(); track $index) {
+                    <span class="key-hint bound">@if (h.keys) {<orr-kbd [keys]="h.keys" [inline]="false" />}{{ h.text }}</span>
                   }
                 </div>
               }
@@ -473,6 +486,8 @@ export function looksLikeId(text: string): boolean {
       .secret { display: flex; gap: 8px; align-items: center; }
       .label-chip { font: 12px var(--font-mono); color: var(--accent-ink); white-space: nowrap; }
       .footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font: 12px var(--font-mono); color: var(--ink-4); }
+      /* a segment that does not fit wraps onto the hidden second line: whole segments drop from the right */
+      .ext-status { display: inline-flex; flex-wrap: wrap; column-gap: 2ch; flex: 0 1 auto; min-width: 0; max-height: 1lh; overflow: hidden; white-space: nowrap; color: var(--ink-4); }
       .footer .badge { width: 14px; height: 14px; box-sizing: border-box; display: grid; place-items: center; border-radius: 4px; background: color-mix(in oklch, var(--tool-claude), transparent 84%); border: 1px solid color-mix(in oklch, var(--tool-claude), transparent 64%); color: var(--tool-claude); font-size: 8.7px; }
       .fmodel { color: var(--ink-3); }
       .mode { color: var(--sem-attn); }
@@ -483,7 +498,9 @@ export function looksLikeId(text: string): boolean {
       .views button[data-state="failed"] { color: var(--sem-del); }
       .views button[data-state="stopped"] { color: var(--ink-4); }
       .note { margin-left: auto; }
-      .hint-row { font: 12px var(--font-mono); color: var(--ink-4); }
+      .hint-row { font: 12px var(--font-mono); color: var(--ink-4); container-type: inline-size; }
+      /* an extension's key drops before the host's when narrow */
+      @container (max-width: 360px) { .key-hint.bound { display: none; } }
       /* Agent mode (App-00): the thread at 16 px gutters, 6 px between items; the composer box */
       :host([data-variant="agent"]) .thread { padding: 10px 16px 14px; }
       :host([data-variant="agent"]) .thread .column { gap: 6px; }
@@ -687,6 +704,13 @@ export class OrreryChatComponent {
   private readonly footerRaw = computed(() => this.footer() as unknown as Record<string, unknown> | null);
   protected readonly modeName = computed(() => (typeof this.footerRaw()?.["mode"] === "string" ? (this.footerRaw()!["mode"] as string) : null));
   protected readonly views = computed(() => this.footer()?.views ?? []);
+  /** The footer's `ext_status` segments, in the order they were first set (decision 0083 §3). */
+  protected readonly extStatus = computed(() => {
+    const segs = this.footerRaw()?.["ext_status"];
+    return Array.isArray(segs) ? (segs as { ext: string; key: string; text: string }[]).filter((x) => typeof x.text === "string" && x.text !== "") : [];
+  });
+  /** Every segment, for the tooltip when some are dropped. */
+  protected readonly extTitle = computed(() => this.extStatus().map((x) => `${x.ext} · ${x.text}`).join("  "));
   protected readonly currentView = computed(() => (this.footerRaw()?.["view"] as string | undefined) ?? "main");
   protected readonly queueNote = computed(() => {
     const s = this._state();
@@ -697,7 +721,18 @@ export class OrreryChatComponent {
   protected readonly inputMode = computed(() => this.inputNode()?.mode ?? "prompt");
   protected readonly inputLabel = computed(() => this.inputNode()?.label ?? null);
   protected readonly inputHint = computed(() => this.inputNode()?.hint ?? null);
+  private readonly inputRaw = computed(() => this.inputNode() as unknown as Record<string, unknown> | null);
+  /** While a question is open: the ask's placeholder and whether the answer spans lines (decision 0083 §1). */
+  readonly answerInput = computed(() => {
+    if (this.inputMode() !== "answer") return null;
+    const p = this.inputRaw()?.["placeholder"];
+    return { placeholder: typeof p === "string" ? p : null, multiline: this.inputRaw()?.["multiline"] === true };
+  });
   protected readonly hintParts = hintParts;
+  /** An extension's bound keys, after the host's hint, at an idle prompt only (decision 0083 §4). */
+  protected readonly boundHints = computed(() =>
+    this.inputMode() === "prompt" && !this._state()?.live() ? boundHints(this.inputRaw()?.["keys"]) : [],
+  );
   /** The overlay's keys: the harness's hint for it, else Esc closes it. */
   protected readonly overlayKeys = computed(() => {
     const parts = hintParts(this.inputHint());
@@ -1016,9 +1051,17 @@ export class OrreryChatComponent {
    * elsewhere in the app, or in another chat, leaves this one running.
    */
   private onKey(e: KeyboardEvent): void {
-    if (e.key !== "Escape") return;
     const s = this._state();
     if (!s) return;
+    if (e.key !== "Escape") {
+      // A key an extension bound (decision 0083 §4) runs its command, in the chat the person is in.
+      const command = this.ownsFocus() ? boundCommand(this.inputRaw()?.["keys"], e) : null;
+      if (command) {
+        e.preventDefault();
+        void s.send(`/${command}`);
+      }
+      return;
+    }
     // An open overlay takes Esc while this chat holds the focus, or while
     // nothing does (a click on the page) and this chat is on screen.
     const loose = document.activeElement === null || document.activeElement === document.body;
@@ -1028,6 +1071,13 @@ export class OrreryChatComponent {
       return;
     }
     if (!this.ownsFocus()) return;
+    // Esc on an empty, idle prompt dismisses the newest notice on screen (decision 0083 §2).
+    const notice = this.host.nativeElement.querySelector<HTMLElement>(".notice[data-id]")?.dataset["id"];
+    if (!s.live() && this.draft() === "" && notice) {
+      e.preventDefault();
+      void s.uiIntent("notices", "dismiss", notice);
+      return;
+    }
     // A question another connection asked is its to close (decision 0058 §5): the kernel refuses this Esc.
     if (s.live() && !this.foreignChoosing()) void s.cancel();
   }

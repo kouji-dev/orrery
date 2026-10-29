@@ -1,5 +1,7 @@
 # 13 · Skills and MCP — adopt both as specified, add only the governance
 
+> **Amended by decision [0084](../decisions/0084-mcp-a-replaceable-connector.md):** the MCP connector is a part (the default in process); HTTP, SSE, OAuth, prompts and resources; servers an extension declares.
+
 **Goal.** Two extension mechanisms that already have industry-standard shapes. Take `SKILL.md` unchanged so the agentskills.io ecosystem works, and put MCP behind the same policy check as everything else with no second namespacing scheme. Add exactly one thing to each: a skill's `scripts/` run under a capability grant, and an MCP server is an extension id. When this is done, an existing `SKILL.md` and an existing MCP server both work unmodified.
 
 **Covers.** §4.11 in full.

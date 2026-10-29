@@ -15,6 +15,7 @@ fn store(dir: &tempfile::TempDir) -> Arc<SqliteSessionStore> {
 
 fn user(text: &str) -> NewTurn {
     NewTurn::new(TurnKind::User {
+        by: orrery_proto::Origin::Person,
         input: UserInput::text(text),
     })
 }
@@ -101,6 +102,7 @@ async fn writer_survives_a_failed_op() {
         seq: Seq(1),
         id: orrery_proto::TurnId::new(),
         kind: TurnKind::User {
+            by: orrery_proto::Origin::Person,
             input: UserInput::text("a colliding row"),
         },
         reply,

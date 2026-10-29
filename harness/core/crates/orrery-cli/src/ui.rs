@@ -421,7 +421,7 @@ pub fn register_declared_at(
 
 /// The manifests of every extension the layers in force have installed, in
 /// discovery order. The one walk `orrery ext list` also reads.
-fn installed_manifests(
+pub(crate) fn installed_manifests(
     resolved: &orrery_config::ResolvedConfig,
 ) -> Vec<(std::path::PathBuf, ExtensionManifest)> {
     resolved

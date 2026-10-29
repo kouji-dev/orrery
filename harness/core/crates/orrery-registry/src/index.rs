@@ -560,6 +560,11 @@ pub fn aspect_from_str(s: &str) -> Option<Aspect> {
         "render" => Aspect::Render,
         "mem.read" => Aspect::MemRead,
         "mem.write" => Aspect::MemWrite,
+        "model" => Aspect::Model,
+        "run.send" => Aspect::RunSend,
+        "session.read" => Aspect::SessionRead,
+        "session.write" => Aspect::SessionWrite,
+        "intercept" => Aspect::Intercept,
         _ => return None,
     })
 }
@@ -582,6 +587,11 @@ pub fn aspect_str(aspect: Aspect) -> &'static str {
         Aspect::Render => "render",
         Aspect::MemRead => "mem.read",
         Aspect::MemWrite => "mem.write",
+        Aspect::Model => "model",
+        Aspect::RunSend => "run.send",
+        Aspect::SessionRead => "session.read",
+        Aspect::SessionWrite => "session.write",
+        Aspect::Intercept => "intercept",
         _ => "unknown",
     }
 }

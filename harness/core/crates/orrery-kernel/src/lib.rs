@@ -31,13 +31,22 @@ pub mod lifecycle;
 pub mod phase;
 pub mod retry;
 pub mod run;
+pub mod shape;
+pub mod stage;
 pub mod think;
 pub mod turn;
 
 pub use budget::{Price, PriceTable, TurnBudget};
 pub use context::{
     CompactError, CompactPlan, Compacted, Compactor, ContextDraft, MemoryRecall, NoCompactor,
-    NoMemory, Section,
+    NoMemory, SUMMARISER_PROMPT, Section, SummaryCompactor,
+};
+pub use shape::{
+    ContextBuilder, ContextEdit, ContextParts, ContextPass, ContextShaper, ContextView, EntryRef,
+    KernelContext, apply_edits,
+};
+pub use stage::{
+    RemoteStage, RequestOptions, StageAt, StageBudgets, StagePoint, ToolSettled, apply_options,
 };
 pub use error::KernelError;
 pub use intercept::{
@@ -52,7 +61,7 @@ pub use retry::RetryPolicy;
 pub use run::{Driver, Hold, Inbox, InboxEvent, InboxObserver, Pending};
 pub use think::{InlineThinking, split_inline_thinking};
 pub use turn::{
-    CallRevoker, Kernel, KernelConfig, NoRevoker, PassId, PassResult, PendingCall, charge_call,
-    current_agent, DEFAULT_TOOL_TIMEOUT_MS,
+    CallRevoker, CompactRequest, Kernel, request_compaction, KernelConfig, NoRevoker, PassId, PassResult, PendingCall, charge_call, with_effort,
+    current_agent, current_branch, DEFAULT_TOOL_TIMEOUT_MS,
     ResolvedManifest, ToolInput, TurnCancel, TurnInput, TurnOutcome, TurnSummary, WindowOf,
 };

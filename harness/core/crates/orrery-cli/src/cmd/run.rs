@@ -90,6 +90,14 @@ pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
         };
         let log = harness.recorder().clone();
         let ending = Arc::clone(&harness);
+        // What extensions reach (plan 40 W3.3): this run's inbox, and no
+        // screen — a notice goes to stderr and the frames. The prompt is the
+        // person's input; subscribers start before it so they see the run.
+        let ports = harness.ports();
+        ports.set_ui(publisher.clone());
+        ports.set_run(Arc::new(OneRun(Arc::clone(&harness))));
+        ports.person_input();
+        harness.start_subscribers().await;
         // Sub-agents run in the background (decision 0032): each report
         // that reaches an idle main starts another run, and the frames end
         // after the last one.
@@ -97,6 +105,11 @@ pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
         harness
             .agents()
             .set_main_waker(Arc::new(move |wake| wakes_tx.send(wake.clone()).is_ok()));
+        // `/mcp.<server>.<prompt> args` is filled in by its server, as the
+        // TUI does; anything else is sent as typed.
+        let input = expand_mcp(&harness, input)
+            .await
+            .unwrap_or_else(|e| fail(Exit::Usage, e));
         let (total_tx, total) = tokio::sync::watch::channel(None);
         let running = tokio::spawn(runs(
             harness,
@@ -159,6 +172,66 @@ pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
     spent.eprint();
     Exit::from_run(&completed.stop, &completed.tools).exit()
 }
+
+/// `run`'s run, as an extension's `run.send` reaches it: input joins the run
+/// in flight; a run of its own is refused, saying why.
+struct OneRun(Arc<orrery_harness::Harness>);
+
+impl orrery_harness::facades::RunPort for OneRun {
+    fn send(
+        &self,
+        input: UserInput,
+        source: orrery_proto::InputSource,
+        target: orrery_proto::SendTarget,
+    ) -> bool {
+        self.0.send(input, source, target)
+    }
+
+    fn inbox(&self) -> Option<Arc<orrery_kernel::Inbox>> {
+        self.0.inbox()
+    }
+
+    fn start(
+        &self,
+        _input: UserInput,
+        _source: orrery_proto::InputSource,
+        _shown: &orrery_ext_api::wire::Shown,
+    ) -> Result<(), String> {
+        Err(ONE_RUN.to_owned())
+    }
+}
+
+/// `/mcp.<server>.<prompt> args` as its name and what was typed after it.
+fn mcp_line(text: &str) -> Option<(&str, &str)> {
+    let line = text.trim().strip_prefix('/')?;
+    let (name, typed) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    name.starts_with("mcp.").then(|| (name, typed.trim()))
+}
+
+/// The prompt, filled in by its MCP server when it names one; a name no
+/// server offers is refused rather than sent to the model as text.
+async fn expand_mcp(harness: &orrery_harness::Harness, input: UserInput) -> Result<UserInput, String> {
+    let Some((name, typed)) = mcp_line(&input.text) else {
+        return Ok(input);
+    };
+    let Some(command) = harness.mcp_prompts().await.into_iter().find(|p| p.name == name) else {
+        return Err(format!(
+            "`/{name}`: no MCP server offers that prompt (`orrery mcp list` shows the servers; in `orrery`, type `/mcp.` to see their prompts)"
+        ));
+    };
+    let arguments = command.arguments(typed).map_err(|usage| format!("`/{name}`: {usage}"))?;
+    let filled = harness
+        .mcp_prompt(&command.server, &command.prompt.name, arguments)
+        .await
+        .map_err(|why| format!("`/{name}`: {why}"))?;
+    Ok(UserInput {
+        text: crate::control::prompt_text(&filled),
+        ..input
+    })
+}
+
+/// Why `run` starts no run for an extension.
+pub(crate) const ONE_RUN: &str = "`orrery run` answers the one prompt it was given, and no run is taking input now: an extension starts a run of its own under `orrery` or `orrery serve`";
 
 /// What draws `run`'s events: a linked renderer, or a package's client started
 /// as a process.
@@ -410,5 +483,18 @@ impl Spent {
         {
             eprintln!("  cost —: {why}");
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mcp_line;
+
+    #[test]
+    fn an_mcp_prompt_line_is_its_name_and_arguments() {
+        assert_eq!(mcp_line("/mcp.github.review 42 be brief"), Some(("mcp.github.review", "42 be brief")));
+        assert_eq!(mcp_line("  /mcp.docs.summary"), Some(("mcp.docs.summary", "")));
+        assert_eq!(mcp_line("/model opus"), None, "only MCP prompts expand");
+        assert_eq!(mcp_line("explain /mcp.x.y"), None, "not a command unless it leads");
     }
 }

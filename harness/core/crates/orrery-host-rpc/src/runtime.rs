@@ -35,43 +35,124 @@ use tokio_util::sync::CancellationToken;
 use crate::protocol;
 use crate::workflow::GuestCalls;
 
+pub mod hooks;
+
+pub use hooks::{
+    ExtLimits, RpcCompactor, RpcConnector, RpcContextBuilder, RpcDriver, RpcInterceptor, RpcMemory, RpcSection,
+    RpcSelector,
+};
+
 /// How long the host waits on a guest's policy or router hook before it
 /// decides without it (decision 0067, provisional). Long enough for a parked
 /// extension to start; a hook that needs more is better written as data.
 pub const HOOK_DEADLINE: Duration = Duration::from_secs(5);
 
+/// Where a call runs, from the agent that makes it (`main`, or a spawned
+/// agent's id): the harness says, for hooks whose trait carries no `at`
+/// (decision 0074). `None`: there is no session to name.
+pub type AtSource = Arc<dyn Fn(&str) -> Option<orrery_ext_api::wire::CallAt> + Send + Sync>;
+
+/// What the host's side of every door shares: where calls run, and the
+/// limits they run under. One per host; the harness may set it at any time.
+#[derive(Default)]
+pub struct HookEnv {
+    at: parking_lot::RwLock<Option<AtSource>>,
+    limits: parking_lot::RwLock<ExtLimits>,
+}
+
+impl std::fmt::Debug for HookEnv {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HookEnv").field("limits", &*self.limits.read()).finish_non_exhaustive()
+    }
+}
+
+impl HookEnv {
+    /// Where calls run, from now on.
+    pub fn set_at(&self, at: AtSource) {
+        *self.at.write() = Some(at);
+    }
+
+    /// The limits calls run under, from now on.
+    pub fn set_limits(&self, limits: ExtLimits) {
+        *self.limits.write() = limits;
+    }
+
+    /// The limits in force.
+    #[must_use]
+    pub fn limits(&self) -> ExtLimits {
+        self.limits.read().clone()
+    }
+    /// Where a call by `agent` runs (`""` is `main`), when the harness said.
+    #[must_use]
+    pub fn at(&self, agent: &str) -> Option<orrery_ext_api::wire::CallAt> {
+        let agent = if agent.is_empty() { "main" } else { agent };
+        self.at.read().as_ref().and_then(|f| f(agent))
+    }
+}
+
 /// The way to one extension: its supervisor, once it exists. Made before the
 /// supervisor (the starter needs it), opened right after; never keeps it alive.
 #[derive(Clone, Default)]
-pub struct Door(Arc<OnceLock<Weak<dyn GuestCalls>>>);
+pub struct Door {
+    to: Arc<OnceLock<Weak<dyn GuestCalls>>>,
+    env: Arc<HookEnv>,
+}
 
 impl std::fmt::Debug for Door {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Door").field("open", &self.0.get().is_some()).finish()
+        f.debug_struct("Door").field("open", &self.to.get().is_some()).finish()
     }
 }
 
 impl Door {
-    /// Closed until [`open`](Self::open)ed.
+    /// Closed until [`open`](Self::open)ed, with an environment of its own.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
+    /// Closed, sharing its host's `env`.
+    #[must_use]
+    pub fn sharing(env: Arc<HookEnv>) -> Self {
+        Self { to: Arc::default(), env }
+    }
+
     /// From now on, calls go to `to`. A second open is ignored.
     pub fn open(&self, to: &Arc<dyn GuestCalls>) {
-        let _ = self.0.set(Arc::downgrade(to));
+        let _ = self.to.set(Arc::downgrade(to));
+    }
+
+    /// Where a call by `agent` runs, when the harness said.
+    #[must_use]
+    pub fn at(&self, agent: &str) -> Option<orrery_ext_api::wire::CallAt> {
+        self.env.at(agent)
+    }
+
+    /// The limits in force.
+    #[must_use]
+    pub fn limits(&self) -> ExtLimits {
+        self.env.limits()
     }
 }
 
 #[async_trait]
 impl GuestCalls for Door {
     async fn call(&self, method: &str, params: Value, cancel: &CancellationToken) -> Result<Value, RpcError> {
-        match self.0.get().and_then(Weak::upgrade) {
+        match self.to.get().and_then(Weak::upgrade) {
             Some(to) => to.call(method, params, cancel).await,
             None => Err(RpcError::internal("the extension is not loaded")),
         }
     }
+}
+
+/// The name an interceptor rule is registered and unregistered by, on both
+/// sides of the wire: the rule itself, as JSON. A rule has no name of its own.
+///
+/// shortcut: two identical rules share a name, so removing one removes both
+/// on the host; give rules a wire name if an extension needs duplicates.
+#[must_use]
+pub fn rule_name(rule: &orrery_ext_api::intercept::InterceptRule) -> String {
+    format!("rule:{}", serde_json::to_string(rule).unwrap_or_default())
 }
 
 /// What one run of a process registered after `ext/load`, by kind and name.
@@ -123,6 +204,28 @@ impl Registrations {
     }
 }
 
+/// Interceptors and intercept rules need `intercept` under `[requires]`
+/// (decision 0081): without it they are taken out of `offered`, each named
+/// in a problem, and the rest registers as usual.
+pub fn withhold_intercept(ext: &ExtId, offered: &mut protocol::OffersWire, may: bool) -> Vec<String> {
+    if may {
+        return Vec::new();
+    }
+    let fix = "add `intercept = true` under `[requires]` in its orrery.toml and reinstall, so the person can grant it";
+    let mut problems: Vec<String> = offered
+        .hooks
+        .iter()
+        .filter(|h| h.kind == "interceptor")
+        .map(|h| format!("`{ext}` may not register interceptor `{}`: {fix}", h.name))
+        .collect();
+    offered.hooks.retain(|h| h.kind != "interceptor");
+    if !offered.rules.is_empty() {
+        problems.push(format!("`{ext}` may not register {} intercept rule(s): {fix}", offered.rules.len()));
+        offered.rules.clear();
+    }
+    problems
+}
+
 /// Register what a guest offers into the host's registry, through `door`;
 /// each registration's disposer goes to `keep` with its kind and name. What
 /// does not fit is a problem, in words, and the rest still registers.
@@ -142,6 +245,8 @@ pub fn register(
         && offered.views.is_empty()
         && offered.policies.is_empty()
         && offered.hooks.is_empty()
+        && offered.rules.is_empty()
+        && offered.context_sections.is_empty()
     {
         return problems;
     }
@@ -193,19 +298,91 @@ pub fn register(
         let name = p.name.clone();
         put("policy", &name, ctx.command_allowlist(&p.name, p.allowlist).map_err(|e| format!("policy `{name}`: {e}")));
     }
-    // Code: asked over the wire with a deadline (decision 0067).
+    // Interceptor rules are data too (decision 0081 §3), named by what they
+    // say: the guest names its `ext/unregister` the same way.
+    for (i, rule) in offered.rules.into_iter().enumerate() {
+        let name = rule_name(&rule);
+        put("intercept-rule", &name, ctx.intercept_rule(rule).map_err(|e| format!("interceptor rule {i}: {e}")));
+    }
+    // A section from state costs no call; one without is asked (decision 0080 §4).
+    for decl in offered.context_sections {
+        let name = decl.name.clone();
+        let handler = decl.from_state.is_none().then(|| {
+            Arc::new(hooks::RpcSection::new(door.clone(), ext.clone(), &name)) as Arc<dyn orrery_ext_api::hooks::ContextSectionHandler>
+        });
+        put("section", &name, ctx.context_section(decl, handler).map_err(|e| format!("context section `{name}`: {e}")));
+    }
+    // Code: asked over the wire with a deadline (decisions 0067, 0078, 0080-0084).
+    let cap = door.limits().interceptors_per_phase;
     for h in offered.hooks {
+        let (d, x, n) = (door.clone(), ext.clone(), h.name.as_str());
         let done = match h.kind.as_str() {
-            "policy" => ctx.policy(&h.name, Arc::new(RpcPolicy::new(door.clone(), ext.clone(), &h.name))),
-            "router" => ctx.router(&h.name, Arc::new(RpcRouter::new(door.clone(), ext.clone(), &h.name))),
+            "policy" => ctx.policy(n, Arc::new(RpcPolicy::new(d, x, n))),
+            "router" => ctx.router(n, Arc::new(RpcRouter::new(d, x, n))),
+            "driver" => ctx.driver(n, Arc::new(hooks::RpcDriver::new(d, x, n))),
+            "context" => ctx.context_builder(n, Arc::new(hooks::RpcContextBuilder::new(d, x, n))),
+            "section" => ctx.context_section(
+                orrery_ext_api::context::ContextSectionDecl::new(n),
+                Some(Arc::new(hooks::RpcSection::new(d, x, n))),
+            ),
+            "memory" => ctx.memory(n, Arc::new(hooks::RpcMemory::new(d, x, n))),
+            "compactor" => ctx.compactor(n, Arc::new(hooks::RpcCompactor::new(d, x, n))),
+            "selector" => ctx.tool_selector(n, Arc::new(hooks::RpcSelector::new(d, x, n))),
+            "connector" => ctx.mcp_connector(n, Arc::new(hooks::RpcConnector::new(d, x, n))),
+            "interceptor" => match interceptor(offers, &ctx, &h, d, x, cap) {
+                Ok(done) => done,
+                Err(why) => {
+                    put(&h.kind, &h.name, Err(why));
+                    continue;
+                }
+            },
             other => {
-                put(&h.kind, &h.name, Err(format!("hook `{}`: kind `{other}` is not policy or router", h.name)));
+                put(
+                    &h.kind,
+                    &h.name,
+                    Err(format!(
+                        "hook `{}`: kind `{other}` is not one of policy, router, driver, interceptor, context, \
+                         section, memory, compactor, selector or connector",
+                        h.name
+                    )),
+                );
                 continue;
             }
         };
         put(&h.kind, &h.name, done.map_err(|e| format!("{} `{}`: {e}", h.kind, h.name)));
     }
     problems
+}
+
+/// Register one interceptor hook, refusing one without a point or past
+/// `limits.interceptorsPerPhase`. Its point and mode are checked by the
+/// registry, which names the five points.
+fn interceptor(
+    offers: &ExtRegistry,
+    ctx: &ExtCtx,
+    h: &protocol::HookWire,
+    door: Door,
+    ext: ExtId,
+    cap: usize,
+) -> Result<Result<Disposer, orrery_ext_api::offer::RegisterError>, String> {
+    use orrery_ext_api::intercept::{InterceptMode, PHASES};
+    let Some(asked) = h.phase.as_deref() else {
+        return Err(format!("interceptor `{}` names no point; give it `phase`, one of {}", h.name, PHASES.join(", ")));
+    };
+    // An unknown point: the registry refuses it below, so any name does here.
+    let phase = PHASES.iter().copied().find(|p| *p == asked).unwrap_or("tool.before");
+    // shortcut: counts in-process interceptors at the point too; production
+    // registers none (decision 0081), split the count if that changes.
+    if offers.interceptors_at(phase).len() >= cap {
+        return Err(format!(
+            "interceptor `{}` at `{phase}`: {cap} interceptors are registered there already; \
+             raise `limits.interceptorsPerPhase` to add more",
+            h.name
+        ));
+    }
+    let mode = h.mode.unwrap_or(InterceptMode::Rewrite);
+    let handler = Arc::new(hooks::RpcInterceptor::new(door, ext, &h.name, phase, mode));
+    Ok(ctx.interceptor(&h.name, asked, mode, h.filter.clone().unwrap_or_default(), handler))
 }
 
 /// Wait for `f` from a synchronous hook: only on a multi-thread runtime,
@@ -249,6 +426,10 @@ impl ToolHandler for RemoteTool {
                 memory_bytes: self.budget.memory_bytes,
             },
             caller: Some(caller_word(&ctx.caller)),
+            at: match &ctx.caller {
+                Caller::Agent(id) => self.door.at(id),
+                _ => None,
+            },
         };
         let deadline = Duration::from_millis(self.budget.wall_clock_ms.max(1)) + crate::node::CALL_GRACE;
         // shortcut: no cancel token reaches a runtime tool (as on the native
@@ -300,6 +481,7 @@ impl RpcPolicy {
             subject: subject.to_owned(),
             tool: tool.to_owned(),
             input: input.clone(),
+            at: self.door.at(agent),
         });
         let asked = tokio::time::timeout(HOOK_DEADLINE, self.door.call(protocol::POLICY_CHECK, params, &CancellationToken::new())).await;
         match asked {
@@ -359,6 +541,7 @@ impl RouterHandler for RpcRouter {
             mode: mode.to_owned(),
             text: text.to_owned(),
             agents: agents.to_vec(),
+            at: self.door.at(from),
         });
         let asked = wait(async {
             tokio::time::timeout(HOOK_DEADLINE, self.door.call(protocol::ROUTER_ROUTE, params, &CancellationToken::new())).await

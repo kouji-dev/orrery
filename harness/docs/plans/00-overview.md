@@ -371,6 +371,8 @@ Each item is owned by a plan, which records the final shape.
 | 15 | `GraderDef` on `ExtensionDefinition` | Graders need a published trait crate `orrery-grader`, or a grader extension would depend on `orrery-eval` (kernel-internal, unpublished). | 16 |
 | 16 | §6.4 "hybrid, built in React" | Two reference clients of one AG-UI stream: ratatui inside the binary (no Node at runtime, same language as the kernel) and React/Ink beside it as the third-party-client proof. §6.4's sharing argument does not hold here because the web/ADE client is Angular + kouji-ui. What is shared is the surface vocabulary and `protocol.d.ts`, enforced by one conformance suite all three run. | 09b, 09c |
 
+> **Amended:** translation #1 by decision [0081](../decisions/0081-interceptors-from-a-process.md) (the async adapter for interceptors from a process is built); translation #8 by decision [0080](../decisions/0080-context-compaction-and-memory-defaults-and-overrides.md) (a default compactor, the `summariser` role, and core's `context.compact` tool).
+
 Also flagged, not yet decided:
 
 - **`json` in WIT is a `string`**, so `payload: unknown` and `input: unknown` double-encode across the wasm boundary. Measure on delta-heavy extensions before phase 2 ends (plan 14).

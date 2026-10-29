@@ -6,6 +6,8 @@
 **Date.** 2026-09-24
 **Amends.** `plans/02-session-store.md` (the turn table, `events`, `materialise`, `list_sessions`, where the database lives); `plans/08-protocol-transport.md` open question 3 (which `seq` is the cursor, how cold replay works); `plans/17-cli.md` (the command tree's `session` noun, Task 7, Task 8 `replay`); `orrery-agui` drift list (`MESSAGES_SNAPSHOT` no longer unemitted); decision [0004](0004-prompt-dock-and-caret.md) (the dock gains the `/resume` picker, no new node)
 
+> **Amended by decisions [0076](0076-every-message-says-who-produced-it.md) (an origin on every message), [0079](0079-sessions-through-the-host.md) (`ext.message` is built, through `session.append`) and [0080](0080-context-compaction-and-memory-defaults-and-overrides.md) (a `context.edit` entry).**
+
 ## Context
 
 A session today is a turn tree in `<workspace>/.orrery/sessions.db` with six

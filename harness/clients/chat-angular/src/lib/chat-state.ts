@@ -14,7 +14,7 @@ import type { ReviewFile } from "@orrery/ui";
 import { type ChatConnection, type ConsentAnswer, refusalOf } from "./connection";
 import { type RailModel, changedFiles, rail } from "./rail";
 import { sameData, share, shareByKey } from "./share";
-import { type TranscriptItem, pendingPrompts, statusNode, steerable, transcript } from "./transcript";
+import { type Segment, type TranscriptItem, pendingPrompts, statusNode, steerable, transcript } from "./transcript";
 
 /** A message typed while a run that does not take input is in flight. */
 export interface QueuedMessage {
@@ -43,6 +43,8 @@ export class ChatState {
   private readonly _setup = signal<session.SetupView>(session.emptySetup());
   private readonly _focus = signal<{ key: string; n: number } | null>(null);
   private readonly _conn = signal(0);
+  /** Extension segments (decision 0076 §3), folded here from `SUBAGENT_*` frames. */
+  private readonly _segments = signal<ReadonlyMap<string, Segment>>(new Map());
   /** Texts (and their files' names) sent with no turn yet to show them under. */
   private unclaimed: { text: string; files: readonly string[] }[] = [];
   private clock: { host: number; local: number } | null = null;
@@ -84,6 +86,7 @@ export class ChatState {
       echoes: this._echoes(),
       echoFiles: this._echoFiles(),
       answering: this._answering(),
+      segments: this._segments(),
       ...(this._now() !== null ? { nowMs: this._now()! } : {}),
     });
     this.lastItems = shareByKey(this.lastItems, next);
@@ -182,6 +185,7 @@ export class ChatState {
     if (frame.type === "CUSTOM" && (frame as { name?: string }).name === USER_MESSAGE) {
       this.userMessage((frame as { value?: unknown }).value);
     }
+    this.segment(frame);
     const changes = this.store.apply(frame);
     this._connected.set(true);
     for (const c of changes) {
@@ -250,6 +254,31 @@ export class ChatState {
       f.set(run, files);
       this._echoFiles.set(f);
     }
+  }
+
+  /** Fold a frame into the extension segments: opened, joined by a message or call, closed. */
+  private segment(frame: Frame): void {
+    const f = frame as unknown as Record<string, unknown>;
+    const id = typeof f["subagentRunId"] === "string" ? (f["subagentRunId"] as string) : null;
+    if (!id) return;
+    const was = this._segments().get(id);
+    let next: Segment | null = null;
+    if (frame.type === ("SUBAGENT_STARTED" as Frame["type"])) {
+      next = { id, name: String(f["name"] ?? ""), description: String(f["description"] ?? ""), turn: this.store.state().live, members: new Set(), state: "running", usage: null, error: null };
+    } else if (!was) {
+      return;
+    } else if (frame.type === ("SUBAGENT_FINISHED" as Frame["type"])) {
+      next = { ...was, state: "done", usage: (f["result"] as Segment["usage"]) ?? null };
+    } else if (frame.type === ("SUBAGENT_ERROR" as Frame["type"])) {
+      next = { ...was, state: "error", error: String(f["message"] ?? "failed") };
+    } else {
+      const member = f["messageId"] ?? f["toolCallId"];
+      if (typeof member !== "string" || was.members.has(member)) return;
+      next = { ...was, members: new Set([...was.members, member]) };
+    }
+    const m = new Map(this._segments());
+    m.set(id, next);
+    this._segments.set(m);
   }
 
   /** A frame this build cannot parse: it still consumes its `seq` (the conformance rule). */

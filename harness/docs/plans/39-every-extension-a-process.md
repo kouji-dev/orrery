@@ -317,7 +317,7 @@ Supersedes where T4.2, T4.4 and P9 put our extensions: nothing is read from besi
 
 ## Later
 
-- **The session store** (decision 0066 §10). It stays linked and opens before every host. Later:
+- **The session store** (decision 0066 §10). *Started by [decision 0079](../decisions/0079-sessions-through-the-host.md): `session.read` and `session.append` through the host, before the store moves.* It stays linked and opens before every host. Later:
   - move it into core;
   - give extensions sessions only through a host API, graders and the orchestrator first;
   - route the CLI's direct SQLite calls (`cloud_sync`, `handoff`, `node_sessions`, `serve`)

@@ -25,8 +25,9 @@ use orrery_jsonrpc::Handler;
 use orrery_proto::{ExtId, Layer, Subject, ToolRef};
 use orrery_tools::{PolicyCheck, Registry, ToolSpec};
 
-use crate::client::McpTool;
+use crate::client::{McpPrompt, McpResource, McpTool};
 use crate::error::McpError;
+use crate::health::ServerSpec;
 
 /// The namespace prefix an MCP server registers under.
 pub const PREFIX: &str = "mcp.";
@@ -105,9 +106,36 @@ impl Admission {
 pub struct Reconciliation {
     /// Every tool the server offered and what became of it.
     pub decisions: Vec<Admission>,
+    /// The server is `deferred = true`: its tools are offered as searchable,
+    /// not declared (decisions 0082, 0084 §6).
+    pub deferred: bool,
 }
 
 impl Reconciliation {
+    /// The tools that are callable after this pass.
+    #[must_use]
+    pub fn available(&self) -> Vec<&ToolRef> {
+        self.decisions
+            .iter()
+            .filter(|d| d.is_available())
+            .map(Admission::r#ref)
+            .collect()
+    }
+
+    /// The callable tools to **declare** to the model: all of them, unless the
+    /// server is deferred.
+    #[must_use]
+    pub fn declared(&self) -> Vec<&ToolRef> {
+        if self.deferred { Vec::new() } else { self.available() }
+    }
+
+    /// The callable tools to offer only through `tools.search`: all of them
+    /// when the server is deferred, none otherwise.
+    #[must_use]
+    pub fn searchable(&self) -> Vec<&ToolRef> {
+        if self.deferred { self.available() } else { Vec::new() }
+    }
+
     /// The tools that are new this pass and were let in.
     #[must_use]
     pub fn admitted(&self) -> Vec<&ToolRef> {
@@ -241,12 +269,152 @@ pub fn reconcile(
         decisions.push(Admission::Admitted { r#ref });
     }
 
-    Ok(Reconciliation { decisions })
+    Ok(Reconciliation {
+        decisions,
+        deferred: false,
+    })
+}
+
+/// [`register`] for a declared server, carrying its `deferred` flag into the
+/// [`Reconciliation`] so the selector offers its tools as searchable.
+///
+/// # Errors
+///
+/// [`McpError::BadName`] when the server's name is not a legal namespace.
+pub fn register_server(
+    registry: &mut Registry,
+    spec: &ServerSpec,
+    tools: &[McpTool],
+    subject: &Subject,
+    policy: &dyn PolicyCheck,
+    audit: &Audit,
+) -> Result<Reconciliation, McpError> {
+    let mut out = reconcile(registry, &spec.name, spec.layer, tools, subject, policy, audit)?;
+    out.deferred = spec.deferred;
+    Ok(out)
+}
+
+/// A server's prompt as a command (decision 0084 §4). Its name is
+/// `mcp.<server>.<prompt>`, the same shape as its tools.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PromptCommand {
+    /// The command's name: `mcp.<server>.<prompt>`.
+    pub name: String,
+    /// Which server.
+    pub server: String,
+    /// The prompt as the server lists it.
+    pub prompt: McpPrompt,
+}
+
+impl PromptCommand {
+    /// The `prompts/get` arguments for what a person typed after the command:
+    /// words fill the declared arguments in order and the last takes the rest.
+    ///
+    /// # Errors
+    ///
+    /// Names the first required argument left empty, with the usage.
+    pub fn arguments(&self, typed: &str) -> Result<serde_json::Value, String> {
+        let declared = &self.prompt.arguments;
+        let mut words = typed.split_whitespace();
+        let mut out = serde_json::Map::new();
+        for (i, arg) in declared.iter().enumerate() {
+            let value = if i + 1 == declared.len() {
+                words.by_ref().collect::<Vec<_>>().join(" ")
+            } else {
+                words.next().unwrap_or_default().to_owned()
+            };
+            if value.is_empty() {
+                if arg.required {
+                    return Err(format!("`{}` needs `{}`. Usage: {}", self.name, arg.name, self.usage()));
+                }
+                continue;
+            }
+            out.insert(arg.name.clone(), serde_json::Value::String(value));
+        }
+        Ok(serde_json::Value::Object(out))
+    }
+
+    /// `mcp.<server>.<prompt> <required> [optional]`.
+    #[must_use]
+    pub fn usage(&self) -> String {
+        std::iter::once(self.name.clone())
+            .chain(self.prompt.arguments.iter().map(|a| {
+                if a.required { format!("<{}>", a.name) } else { format!("[{}]", a.name) }
+            }))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+/// A server's prompts as commands.
+///
+/// # Errors
+///
+/// [`McpError::BadName`] when the server's name is not a legal namespace.
+pub fn prompt_commands(server: &str, prompts: &[McpPrompt]) -> Result<Vec<PromptCommand>, McpError> {
+    prompts
+        .iter()
+        .map(|p| {
+            Ok(PromptCommand {
+                name: tool_ref(server, &p.name)?.to_string(),
+                server: server.to_owned(),
+                prompt: p.clone(),
+            })
+        })
+        .collect()
+}
+
+/// A server's resource, readable under its `mcp.<server>` id (decision 0084 §4).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Readable {
+    /// Whose it is.
+    pub ext: ExtId,
+    /// The resource as the server lists it; `uri` is what `resources/read` takes.
+    pub resource: McpResource,
+}
+
+/// A server's resources as readables.
+///
+/// # Errors
+///
+/// [`McpError::BadName`] when the server's name is not a legal namespace.
+pub fn readables(server: &str, resources: &[McpResource]) -> Result<Vec<Readable>, McpError> {
+    let ext = ext_id(server)?;
+    Ok(resources
+        .iter()
+        .map(|r| Readable {
+            ext: ext.clone(),
+            resource: r.clone(),
+        })
+        .collect())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{ext_id, tool_ref};
+    use super::{ext_id, prompt_commands, tool_ref};
+    use crate::client::{McpPrompt, PromptArgument};
+
+    #[test]
+    fn a_prompt_is_a_command_whose_words_fill_its_arguments() {
+        let prompt = McpPrompt {
+            name: "review".into(),
+            description: String::new(),
+            arguments: vec![
+                PromptArgument { name: "pr".into(), description: String::new(), required: true },
+                PromptArgument { name: "focus".into(), description: String::new(), required: false },
+            ],
+        };
+        let commands = prompt_commands("github", &[prompt]).unwrap();
+        let cmd = &commands[0];
+        assert_eq!(cmd.name, "mcp.github.review");
+        assert_eq!(cmd.usage(), "mcp.github.review <pr> [focus]");
+        assert_eq!(
+            cmd.arguments("42 error handling").unwrap(),
+            serde_json::json!({ "pr": "42", "focus": "error handling" })
+        );
+        assert_eq!(cmd.arguments("42").unwrap(), serde_json::json!({ "pr": "42" }));
+        assert!(cmd.arguments("").unwrap_err().contains("`pr`"));
+    }
 
     #[test]
     fn a_server_is_an_extension_id() {

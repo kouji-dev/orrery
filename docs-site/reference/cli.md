@@ -31,7 +31,7 @@ These work on every subcommand.
 
 | Command | Does |
 |---|---|
-| `orrery run -p <prompt> [--attach <path>]…` | One turn, print the final text, exit. |
+| `orrery run -p <prompt> [--attach <path>]…` | One turn, print the final text, exit. A prompt that starts `/mcp.<server>.<prompt>` is filled in by that MCP server first. With `--json`, an extension's notice is `CUSTOM orrery.notice`. |
 | `orrery serve [--listen <addr>]` | Start a kernel, print its endpoints, keep running. |
 | `orrery attach [<target>] [--token <t>] [--since <seq>] [-p <prompt>]` | Attach to a running kernel. |
 | `orrery replay <session>` | Re-emit a stored session as events. |
@@ -100,6 +100,7 @@ These work on every subcommand.
 | `orrery publish [<path>] [--dry-run]` | Ask for a verified listing: check, test, hash the published version, open a pull request to the public index. |
 | `orrery mcp list` | Declared MCP servers. Starts nothing. |
 | `orrery mcp tools <server>` | Connect to one and list its tools. |
+| `orrery mcp login <server>` | Sign in to a server declared with `oauth = true`: opens the authorization page, catches the answer on a local port, and keeps the token outside the config. |
 | `orrery skills list [--agent <name>]` | Discovered skills. |
 | `orrery skills show <name>` | One skill. |
 

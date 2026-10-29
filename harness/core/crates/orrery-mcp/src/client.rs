@@ -9,6 +9,8 @@
 use std::sync::Arc;
 
 use orrery_jsonrpc::{Peer, RpcError};
+
+use crate::http::HttpSession;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -43,6 +45,56 @@ pub const TOOLS_LIST: &str = "tools/list";
 pub const TOOLS_CALL: &str = "tools/call";
 /// The notification a server sends when its tool set moves.
 pub const TOOLS_LIST_CHANGED: &str = "notifications/tools/list_changed";
+/// `prompts/list`.
+pub const PROMPTS_LIST: &str = "prompts/list";
+/// `prompts/get`.
+pub const PROMPTS_GET: &str = "prompts/get";
+/// `resources/list`.
+pub const RESOURCES_LIST: &str = "resources/list";
+/// `resources/read`.
+pub const RESOURCES_READ: &str = "resources/read";
+
+/// One argument a prompt takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PromptArgument {
+    /// Its name.
+    pub name: String,
+    /// What it is for.
+    #[serde(default)]
+    pub description: String,
+    /// Whether the prompt needs it.
+    #[serde(default)]
+    pub required: bool,
+}
+
+/// One prompt, as the server describes it. It becomes a command.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpPrompt {
+    /// Its name inside the server.
+    pub name: String,
+    /// What it does.
+    #[serde(default)]
+    pub description: String,
+    /// What it takes.
+    #[serde(default)]
+    pub arguments: Vec<PromptArgument>,
+}
+
+/// One resource, as the server lists it. It can be read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpResource {
+    /// Where it is.
+    pub uri: String,
+    /// What it is called.
+    #[serde(default)]
+    pub name: String,
+    /// What it holds.
+    #[serde(default)]
+    pub description: String,
+    /// Its media type, when the server says.
+    #[serde(rename = "mimeType", default, skip_serializing_if = "Option::is_none")]
+    pub mime_type: Option<String>,
+}
 
 /// One tool, as the server describes it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -105,16 +157,24 @@ impl ToolResult {
 /// Cheap to clone the peer behind it, so a tool call and a health check can be
 /// issued from different tasks over the same connection.
 pub struct McpClient {
-    peer: Peer,
+    channel: Channel,
     server: String,
     negotiated: Arc<Mutex<Option<String>>>,
+}
+
+/// What a client talks over.
+enum Channel {
+    /// A child process's pipes, or any other byte stream.
+    Peer(Peer),
+    /// A server reached by `url`.
+    Http(Arc<HttpSession>),
 }
 
 impl std::fmt::Debug for McpClient {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("McpClient")
             .field("server", &self.server)
-            .field("connected", &self.peer.is_connected())
+            .field("connected", &self.is_connected())
             .finish_non_exhaustive()
     }
 }
@@ -124,7 +184,17 @@ impl McpClient {
     #[must_use]
     pub fn over(peer: Peer, server: impl Into<String>) -> Self {
         Self {
-            peer,
+            channel: Channel::Peer(peer),
+            server: server.into(),
+            negotiated: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    /// A client over a server reached by `url`.
+    #[must_use]
+    pub fn over_http(session: Arc<HttpSession>, server: impl Into<String>) -> Self {
+        Self {
+            channel: Channel::Http(session),
             server: server.into(),
             negotiated: Arc::new(Mutex::new(None)),
         }
@@ -143,7 +213,10 @@ impl McpClient {
     /// server's tools instead of a turn waiting out its budget.
     #[must_use]
     pub fn is_connected(&self) -> bool {
-        self.peer.is_connected()
+        match &self.channel {
+            Channel::Peer(peer) => peer.is_connected(),
+            Channel::Http(http) => http.is_connected(),
+        }
     }
 
     /// The revision `initialize` settled on, once it has run.
@@ -153,10 +226,13 @@ impl McpClient {
     }
 
     /// The underlying peer, for a caller that needs to send something this
-    /// module has not been taught.
+    /// module has not been taught. `None` for a server reached by `url`.
     #[must_use]
-    pub fn peer(&self) -> &Peer {
-        &self.peer
+    pub fn peer(&self) -> Option<&Peer> {
+        match &self.channel {
+            Channel::Peer(peer) => Some(peer),
+            Channel::Http(_) => None,
+        }
     }
 
     /// The handshake: `initialize`, then `notifications/initialized`.
@@ -210,11 +286,17 @@ impl McpClient {
             protocol_version: theirs.clone(),
             raw,
         };
-        *self.negotiated.lock() = Some(theirs);
+        *self.negotiated.lock() = Some(theirs.clone());
 
         // The spec says the client confirms. A server that waits for it and
         // never gets it answers nothing afterwards.
-        self.peer.notify(INITIALIZED, serde_json::json!({}));
+        match &self.channel {
+            Channel::Peer(peer) => peer.notify(INITIALIZED, serde_json::json!({})),
+            Channel::Http(http) => {
+                http.set_protocol(&theirs);
+                http.notify(INITIALIZED, serde_json::json!({})).await?;
+            }
+        }
         Ok(result)
     }
 
@@ -257,11 +339,86 @@ impl McpClient {
         })
     }
 
-    async fn call(&self, method: &str, params: Value) -> Result<Value, McpError> {
-        self.peer
-            .call(method, params, &CancellationToken::new())
+    /// The server's prompts, every page.
+    ///
+    /// # Errors
+    ///
+    /// [`McpError::Rpc`] or [`McpError::Malformed`].
+    pub async fn list_prompts(&self) -> Result<Vec<McpPrompt>, McpError> {
+        self.list_all(PROMPTS_LIST, "prompts").await
+    }
+
+    /// One prompt, filled in: its `messages` and `description`, as sent.
+    ///
+    /// # Errors
+    ///
+    /// [`McpError::Rpc`] when the server refuses (a missing required
+    /// argument, most often).
+    pub async fn get_prompt(&self, name: &str, arguments: Value) -> Result<Value, McpError> {
+        self.call(
+            PROMPTS_GET,
+            serde_json::json!({ "name": name, "arguments": arguments }),
+        )
+        .await
+    }
+
+    /// The server's resources, every page.
+    ///
+    /// # Errors
+    ///
+    /// [`McpError::Rpc`] or [`McpError::Malformed`].
+    pub async fn list_resources(&self) -> Result<Vec<McpResource>, McpError> {
+        self.list_all(RESOURCES_LIST, "resources").await
+    }
+
+    /// Read one resource: its `contents`, as sent.
+    ///
+    /// # Errors
+    ///
+    /// [`McpError::Rpc`] when the server refuses.
+    pub async fn read_resource(&self, uri: &str) -> Result<Value, McpError> {
+        self.call(RESOURCES_READ, serde_json::json!({ "uri": uri }))
             .await
-            .map_err(|e: RpcError| McpError::rpc(&self.server, e))
+    }
+
+    /// A paginated `*/list`, followed to the last page.
+    async fn list_all<T: serde::de::DeserializeOwned>(
+        &self,
+        method: &str,
+        field: &str,
+    ) -> Result<Vec<T>, McpError> {
+        let mut out = Vec::new();
+        let mut cursor: Option<String> = None;
+        loop {
+            let params = match &cursor {
+                Some(c) => serde_json::json!({ "cursor": c }),
+                None => serde_json::json!({}),
+            };
+            let raw = self.call(method, params).await?;
+            let page = raw.get(field).cloned().ok_or_else(|| {
+                McpError::malformed(&self.server, method, format!("no `{field}` array"))
+            })?;
+            let page: Vec<T> = serde_json::from_value(page)
+                .map_err(|e| McpError::malformed(&self.server, method, e.to_string()))?;
+            out.extend(page);
+            cursor = raw
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            if cursor.is_none() {
+                return Ok(out);
+            }
+        }
+    }
+
+    async fn call(&self, method: &str, params: Value) -> Result<Value, McpError> {
+        match &self.channel {
+            Channel::Peer(peer) => peer
+                .call(method, params, &CancellationToken::new())
+                .await
+                .map_err(|e: RpcError| McpError::rpc(&self.server, e)),
+            Channel::Http(http) => http.call(method, params).await,
+        }
     }
 }
 

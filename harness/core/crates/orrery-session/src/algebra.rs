@@ -165,7 +165,7 @@ pub fn materialise(
 /// one message and the caller's `elided` list means what it says.
 fn render(row: &TurnRow) -> Message {
     match &row.kind {
-        TurnKind::User { input } => {
+        TurnKind::User { input, .. } => {
             let mut content = vec![ContentBlock::Text {
                 text: input.text.clone(),
             }];
@@ -209,6 +209,12 @@ fn render(row: &TurnRow) -> Message {
                     .map(|e| format!("[{provider}:{}] {}", e.key, e.text))
                     .collect::<Vec<_>>()
                     .join("\n"),
+            }],
+        },
+        TurnKind::ExtMessage { ext, text } => Message {
+            role: MessageRole::User,
+            content: vec![ContentBlock::Text {
+                text: format!("[ext:{ext}] {text}"),
             }],
         },
     }

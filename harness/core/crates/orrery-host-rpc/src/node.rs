@@ -68,6 +68,9 @@ struct Loaded {
     disabled: Vec<String>,
     /// Its `[process] repeatable` tools: retried once after a crash.
     repeatable: Vec<String>,
+    /// Its offers carry `subscribes`: started when a session opens, not on
+    /// first use (decision 0074 §4).
+    subscribes: bool,
 }
 
 /// The host for child-process extensions.
@@ -102,7 +105,14 @@ pub struct RpcHost {
     /// granted the `net` and `creds` its manifest declares (decisions 0068
     /// §2, 0069 §5).
     ours: fn(&Path, &str) -> bool,
+    /// Where calls run and the limits they run under, shared by every door.
+    env: Arc<crate::runtime::HookEnv>,
+    /// The timers its guests set, when the harness keeps them here.
+    timers: Option<Arc<crate::supervisor::HostTimers>>,
 }
+
+/// How many declared subscribers start at once (decision 0074 §4).
+pub const SUBSCRIBER_STARTS: usize = 4;
 
 impl std::fmt::Debug for RpcHost {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -133,7 +143,66 @@ impl RpcHost {
             calls: crate::broker_bridge::ActiveCalls::default(),
             provider_streams: crate::provider::ProviderStreams::new(),
             ours: |_, _| false,
+            env: Arc::default(),
+            timers: None,
         }
+    }
+
+    /// Keep its guests' timers in `timers`, which the harness also gives the
+    /// registry (`ExtRegistry::set_timers`). One may serve every host.
+    #[must_use]
+    pub fn with_timers(mut self, timers: Arc<crate::supervisor::HostTimers>) -> Self {
+        self.timers = Some(timers);
+        self
+    }
+
+    /// Where every host → guest call runs, from the calling agent (decision
+    /// 0074): `tool/call`, `policy/check`, `router/route` and every hook
+    /// whose trait carries no `at` read it.
+    pub fn set_at(&self, at: crate::runtime::AtSource) {
+        self.env.set_at(at);
+    }
+
+    /// The `[limits]` its guests run under (decision 0077): deadlines read
+    /// on every call; `inFlight` applied to every loaded guest now and to
+    /// each later one.
+    pub fn set_limits(&self, limits: crate::runtime::ExtLimits) {
+        let cap = limits.in_flight;
+        self.env.set_limits(limits);
+        for l in self.loaded.read().values() {
+            l.sup.set_max_in_flight(cap);
+        }
+    }
+
+    /// The limits in force: what the harness's remote stage reads for
+    /// `limits.phaseMs`.
+    #[must_use]
+    pub fn limits(&self) -> crate::runtime::ExtLimits {
+        self.env.limits()
+    }
+
+    /// Start every loaded extension whose offers declare `subscribes`,
+    /// [`SUBSCRIBER_STARTS`] at a time (decision 0074 §4). The harness calls
+    /// it when a session opens, after the client's first draw. One that
+    /// fails is logged and named in the answer; the rest still start.
+    pub async fn start_declared_subscribers(&self) -> Vec<(ExtId, String)> {
+        use futures_util::StreamExt as _;
+        let sups: Vec<(ExtId, Arc<Supervisor>)> = self
+            .loaded
+            .read()
+            .iter()
+            .filter(|(_, l)| l.subscribes)
+            .map(|(e, l)| (e.clone(), l.sup.clone()))
+            .collect();
+        futures_util::stream::iter(sups)
+            .map(|(ext, sup)| async move { sup.start().await.err().map(|f| (ext, f.message)) })
+            .buffer_unordered(SUBSCRIBER_STARTS)
+            .filter_map(|failed| async move { failed })
+            .inspect(|(ext, why)| {
+                tracing::warn!(target: "orrery.host.rpc", ext = %ext, why, "a subscriber did not start with the session");
+            })
+            .collect()
+            .await
     }
 
     /// Which extensions are ours (`orrery_config::layer::trusted_at`): their
@@ -364,6 +433,12 @@ fn argv(def: &RuntimeDef, root: &Path, manifest: &ExtensionManifest) -> Result<C
 }
 
 impl RpcHost {
+    fn forget_timers(&self, ext: &ExtId) {
+        if let Some(timers) = &self.timers {
+            timers.detach(ext.as_str());
+        }
+    }
+
     /// The folder a guest keeps its own files in, created now. `None` when this
     /// host has no data root or the folder cannot be made: the guest is then
     /// told there is none, and says so if it needs one.
@@ -528,13 +603,17 @@ impl ExtensionHost for RpcHost {
                 })
             });
         let (runs, gradings) = (crate::workflow::WorkflowRuns::new(), crate::grader::Gradings::new());
-        let door = crate::runtime::Door::new();
+        let door = crate::runtime::Door::sharing(self.env.clone());
         let sup = Arc::new(Supervisor::spawn(
             ext.clone(),
             self.starter(manifest.clone(), root, data_dir, runs.clone(), gradings.clone(), door.clone()),
             self.supervision.clone(),
         ));
         door.open(&(sup.clone() as Arc<dyn crate::workflow::GuestCalls>));
+        sup.set_max_in_flight(self.env.limits().in_flight);
+        if let Some(timers) = &self.timers {
+            timers.attach(ext.as_str(), &sup);
+        }
         // Known already: register from the cache and leave the start to the
         // first call. Unknown or stale: start it once and keep what it said.
         let cached = cache
@@ -547,6 +626,7 @@ impl ExtensionHost for RpcHost {
             None => match sup.start().await {
                 Ok(reply) => reply,
                 Err(StartFailed { stage, message }) => {
+                    self.forget_timers(&ext);
                     sup.shutdown().await;
                     return LoadOutcome::Failed {
                         ext,
@@ -564,6 +644,7 @@ impl ExtensionHost for RpcHost {
                 reply
             }
             Err(e) => {
+                self.forget_timers(&ext);
                 sup.shutdown().await;
                 return LoadOutcome::Failed {
                     ext,
@@ -577,6 +658,7 @@ impl ExtensionHost for RpcHost {
         };
 
         let offered = reply.offers;
+        let subscribes = !offered.subscribes.is_empty();
         let (workflow_engine, graders) = (reply.workflow_engine, reply.graders);
         let providers = reply.providers;
         let mut tools: Vec<ToolDef> = reply
@@ -594,6 +676,9 @@ impl ExtensionHost for RpcHost {
             }
         }
         if let Some(offers) = self.offers.read().clone() {
+            let mut offered = offered;
+            let may = manifest.capabilities().iter().any(|c| c.aspect == orrery_proto::Aspect::Intercept);
+            problems.extend(crate::runtime::withhold_intercept(&ext, &mut offered, may));
             problems.extend(register_offers(&offers, &ext, offered, &door));
         }
 
@@ -636,6 +721,7 @@ impl ExtensionHost for RpcHost {
                     .as_ref()
                     .map(|p| p.repeatable.clone())
                     .unwrap_or_default(),
+                subscribes,
             }),
         );
 
@@ -703,6 +789,7 @@ impl ExtensionHost for RpcHost {
                 memory_bytes: ctx.budget.memory_bytes,
             },
             caller: ctx.caller.clone(),
+            at: ctx.agent.as_deref().and_then(|agent| self.env.at(agent)).map(|at| at.in_call(ctx.call)),
         };
         let params = serde_json::to_value(params).map_err(|e| HostError::Transport {
             ext: ext.clone(),
@@ -774,6 +861,9 @@ impl ExtensionHost for RpcHost {
             offers.unload(ext.as_str());
         }
         let loaded = self.loaded.write().remove(ext);
+        if let Some(timers) = &self.timers {
+            timers.detach(ext.as_str());
+        }
         if let Some(loaded) = loaded {
             // Asked nicely, briefly; a guest that will not go is killed with
             // its whole tree.

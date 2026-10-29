@@ -30,7 +30,7 @@ pub(crate) fn current() -> CancellationToken {
 }
 
 /// The host's refusal, in the words it gave.
-fn words(error: RpcError) -> String {
+pub(crate) fn words(error: RpcError) -> String {
     match error {
         RpcError::Rpc { message, .. } => message,
         RpcError::Cancelled => "cancelled".to_owned(),
@@ -127,7 +127,7 @@ impl AgentsFacade for RpcAgents {
 #[async_trait]
 impl PersonAsker for RpcAgents {
     async fn ask(&self, question: &str, choices: &[String]) -> Result<String, String> {
-        let params = json!(wire::PersonAskParams { question: question.to_owned(), choices: choices.to_vec() });
+        let params = json!(wire::PersonAskParams { question: question.to_owned(), choices: choices.to_vec(), kind: None });
         self.ask(wire::PERSON_ASK, params, current()).await
     }
 }

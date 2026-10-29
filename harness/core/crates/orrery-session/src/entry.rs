@@ -10,7 +10,7 @@
 //! Entries are never rewritten. `seq` is session-wide, one-based and
 //! contiguous: the cursor a reader resumes from.
 
-use orrery_proto::{BranchId, SessionId};
+use orrery_proto::{BranchId, CallId, SessionId, TurnId, Usage, Via};
 use serde::{Deserialize, Serialize};
 
 /// One entry, as stored.
@@ -194,6 +194,67 @@ pub enum EntryKind {
         /// The value.
         value: serde_json::Value,
     },
+    /// An extension added text for the model (decision 0079), written by the
+    /// kernel under `session.write`. The model reads it from the turn tree's
+    /// [`TurnKind::ExtMessage`](crate::turn::TurnKind::ExtMessage), written
+    /// with it; this entry is the record, with how a client shows it.
+    #[serde(rename = "ext.message")]
+    ExtMessage {
+        /// The extension.
+        ext: String,
+        /// What the model sees.
+        text: String,
+        /// How a client draws it (decision 0078's `shown`).
+        #[serde(default)]
+        shown: serde_json::Value,
+    },
+    /// An extension sent input to the run (decision 0078's `run.send`): the
+    /// record of how a client shows it, never as the person's. The input
+    /// itself is the run's, in the turn tree.
+    #[serde(rename = "ext.send")]
+    ExtSend {
+        /// The extension.
+        ext: String,
+        /// The input's text.
+        text: String,
+        /// How a client draws it.
+        #[serde(default)]
+        shown: serde_json::Value,
+    },
+    /// An extension called a model or ran an agent (decisions 0075, 0076):
+    /// its own segment, parented to what caused it. Never shown to the model.
+    #[serde(rename = "ext.call")]
+    ExtCall {
+        /// The extension.
+        ext: String,
+        /// `model` or `agent`.
+        via: Via,
+        /// What it sent.
+        prompt: serde_json::Value,
+        /// What came back.
+        answer: serde_json::Value,
+        /// What it cost.
+        #[serde(default)]
+        usage: Usage,
+        /// The tool call that caused it, when one did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        call: Option<CallId>,
+        /// The turn that caused it, when no tool call did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn: Option<TurnId>,
+    },
+    /// A context builder's edits to one pass (decision 0080), applied after
+    /// the cache breakpoint: what the model was sent, for replay. Never shown
+    /// to the model itself.
+    #[serde(rename = "context.edit")]
+    ContextEdit {
+        /// The turn the pass belongs to.
+        turn: TurnId,
+        /// Which pass of that turn, one-based.
+        pass: u32,
+        /// The edits, by entry id.
+        edits: serde_json::Value,
+    },
     /// A command was typed or sent.
     #[serde(rename = "command")]
     Command {
@@ -291,6 +352,10 @@ impl EntryKind {
             EntryKind::Lock { .. } => "lock",
             EntryKind::Claim { .. } => "claim",
             EntryKind::ExtState { .. } => "ext.state",
+            EntryKind::ExtMessage { .. } => "ext.message",
+            EntryKind::ExtSend { .. } => "ext.send",
+            EntryKind::ExtCall { .. } => "ext.call",
+            EntryKind::ContextEdit { .. } => "context.edit",
             EntryKind::Command { .. } => "command",
             EntryKind::CommandResult { .. } => "command.result",
             EntryKind::SettingChange { .. } => "setting.change",
@@ -300,11 +365,12 @@ impl EntryKind {
         }
     }
 
-    /// Whether the model sees it. None of these do: what the model sees is in
-    /// the turn tree, and an entry that reaches the model is written there.
+    /// Whether the model sees it. Only `ext.message` does, and through the
+    /// turn tree: what the model sees is in the turn tree, so an entry that
+    /// reaches the model is written there too.
     #[must_use]
     pub fn model_visible(&self) -> bool {
-        false
+        matches!(self, EntryKind::ExtMessage { .. })
     }
 }
 
@@ -404,6 +470,30 @@ mod tests {
                 key: "current".into(),
                 value: serde_json::json!("dark"),
             },
+            EntryKind::ExtMessage {
+                ext: "git".into(),
+                text: "branch is main".into(),
+                shown: serde_json::json!({"as": "note"}),
+            },
+            EntryKind::ExtSend {
+                ext: "git".into(),
+                text: "go on".into(),
+                shown: serde_json::json!({"as": "lead", "label": "goal"}),
+            },
+            EntryKind::ExtCall {
+                ext: "git".into(),
+                via: Via::Model,
+                prompt: serde_json::json!("summarise"),
+                answer: serde_json::json!("done"),
+                usage: Usage::default(),
+                call: Some(CallId::new()),
+                turn: None,
+            },
+            EntryKind::ContextEdit {
+                turn: TurnId::new(),
+                pass: 1,
+                edits: serde_json::json!([{"drop": "e1"}]),
+            },
             EntryKind::Command {
                 name: "model".into(),
                 args: Some("x".into()),
@@ -443,7 +533,9 @@ mod tests {
     }
 
     #[test]
-    fn none_reaches_the_model() {
-        assert!(every().iter().all(|k| !k.model_visible()));
+    fn only_ext_message_reaches_the_model() {
+        for k in every() {
+            assert_eq!(k.model_visible(), k.tag() == "ext.message", "{k:?}");
+        }
     }
 }

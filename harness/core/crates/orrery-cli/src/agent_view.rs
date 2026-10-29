@@ -92,7 +92,7 @@ pub fn items_of(rows: &[TurnRow], sent: &[String]) -> (Vec<Value>, u32) {
     let mut inputs: Vec<&str> = Vec::new();
     for row in rows {
         match &row.kind {
-            TurnKind::User { input } => {
+            TurnKind::User { input, .. } => {
                 let text = input.text.trim();
                 if text.is_empty() {
                     continue;
@@ -227,6 +227,7 @@ mod tests {
     fn call(name: &str, input: Value) -> (CallId, TurnRow) {
         let call = CallId::new();
         let r = row(TurnKind::Assistant {
+            by: orrery_proto::Origin::Main,
             content: vec![ContentBlock::ToolUse {
                 call,
                 name: name.into(),
@@ -261,6 +262,7 @@ mod tests {
         let (_c3, a3) = call("builtin.glob", json!({ "pattern": "**/*.rs" }));
         let rows = vec![
             row(TurnKind::User {
+                by: orrery_proto::Origin::Person,
                 input: UserInput::text("find the top 3 folders"),
             }),
             a1,
@@ -280,10 +282,12 @@ mod tests {
                 },
             ),
             row(TurnKind::User {
+                by: orrery_proto::Origin::Person,
                 input: UserInput::text("look in src only"),
             }),
             a3,
             row(TurnKind::Assistant {
+                by: orrery_proto::Origin::Main,
                 content: vec![ContentBlock::Text {
                     text: "The top 3: a, b, c.".into(),
                 }],
@@ -323,10 +327,12 @@ mod tests {
     #[test]
     fn a_long_thread_keeps_its_tail() {
         let mut rows = vec![row(TurnKind::User {
+            by: orrery_proto::Origin::Person,
             input: UserInput::text("brief"),
         })];
         for i in 0..(MAX_ITEMS + 10) {
             rows.push(row(TurnKind::Assistant {
+                by: orrery_proto::Origin::Main,
                 content: vec![ContentBlock::Text {
                     text: format!("step {i}"),
                 }],

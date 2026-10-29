@@ -203,10 +203,11 @@ impl Provider for AnthropicProvider {
         req: ModelRequest,
         cancel: CancellationToken,
     ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
+        let options = self.options.with_effort(req.effort.as_deref());
         let body = match request::build_body_with(
             &req,
             &self.capabilities,
-            &self.options,
+            &options,
             Some(&self.memory),
         ) {
             Ok(b) => b,
@@ -221,7 +222,6 @@ impl Provider for AnthropicProvider {
         let client = self.client.clone();
         let url = format!("{}/v1/messages", self.base_url);
         let has_tools = body.get("tools").is_some();
-        let options = self.options;
         let mapper = EventMapper::with_memory(Arc::clone(&self.memory))
             .with_tool_names(req.tools.iter().map(|t| t.name.as_str()));
 

@@ -47,6 +47,7 @@ pub async fn run_conformance(store: Arc<dyn SessionStore>) {
 fn user(text: &str) -> NewTurn {
     NewTurn::new(TurnKind::User {
         input: UserInput::text(text),
+        by: orrery_proto::Origin::Person,
     })
 }
 
@@ -54,6 +55,7 @@ fn assistant(text: &str) -> NewTurn {
     NewTurn::new(TurnKind::Assistant {
         content: vec![ContentBlock::Text { text: text.into() }],
         usage: Usage::default(),
+        by: orrery_proto::Origin::Main,
     })
 }
 

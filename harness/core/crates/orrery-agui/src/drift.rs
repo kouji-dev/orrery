@@ -78,6 +78,9 @@ pub const EMITTED: &[&str] = &[
     "REASONING_END",
     "STATE_SNAPSHOT",
     "STATE_DELTA",
+    "SUBAGENT_STARTED",
+    "SUBAGENT_FINISHED",
+    "SUBAGENT_ERROR",
     "CUSTOM",
 ];
 
@@ -109,7 +112,4 @@ pub const KNOWN_UNEMITTED: &[(&str, &str)] = &[
     ),
     ("ACTIVITY_SNAPSHOT", "§4.6 mode changes land with plan 11"),
     ("ACTIVITY_DELTA", "§4.6 mode changes land with plan 11"),
-    ("SUBAGENT_STARTED", "§4.10 sub-agents land with plan 11"),
-    ("SUBAGENT_FINISHED", "§4.10 sub-agents land with plan 11"),
-    ("SUBAGENT_ERROR", "§4.10 sub-agents land with plan 11"),
 ];

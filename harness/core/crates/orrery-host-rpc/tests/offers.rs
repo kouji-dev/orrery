@@ -222,22 +222,22 @@ async fn a_node_guest_watches_another_extensions_state() {
 /// `harness/protocol/context-api.json` lists for an extension.
 #[test]
 fn the_rpc_wire_names_every_extension_call() {
-    use orrery_host_rpc::protocol;
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../protocol/context-api.json")).unwrap();
     let doc: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let methods = [
-        protocol::STATE_GET,
-        protocol::STATE_SET,
-        protocol::STATE_WATCH,
-        protocol::STATE_UNWATCH,
-        protocol::EVENTS_SUBSCRIBE,
-        protocol::EVENTS_UNSUBSCRIBE,
-        protocol::AGENTS_CHILDREN,
-        protocol::AGENTS_INSPECT,
-        protocol::AGENTS_MESSAGE,
-        protocol::AGENTS_STOP,
-    ];
-    for call in doc["calls"].as_array().unwrap().iter().filter(|c| c["extension"] == serde_json::json!(true)) {
+    // Every method the wire defines (decision 0073: extension and host calls alike).
+    let source = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../orrery-ext-api/src/wire.rs")).unwrap();
+    let methods: Vec<&str> = source
+        .lines()
+        .filter_map(|l| l.trim().strip_prefix("pub const "))
+        .filter_map(|l| l.split_once(": &str = \"").map(|(_, v)| v.trim_end_matches("\";")))
+        .collect();
+    for call in doc["calls"].as_array().unwrap() {
+        // A client-only call, or one an SDK answers itself (`config.get`).
+        if (call["client"] == serde_json::json!(true) && call["extension"] != serde_json::json!(true))
+            || call["wire"] == serde_json::json!(false)
+        {
+            continue;
+        }
         let wire = call["name"].as_str().unwrap().replace('.', "/");
         assert!(methods.contains(&wire.as_str()), "`{wire}` is in context-api.json but not on the RPC wire");
     }

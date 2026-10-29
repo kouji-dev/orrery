@@ -61,6 +61,7 @@ async fn a_state_dir_past_max_path_still_opens() {
         .append(
             &lease,
             NewTurn::new(TurnKind::User {
+                by: orrery_proto::Origin::Person,
                 input: UserInput::text("does this reach the disk?"),
             }),
         )

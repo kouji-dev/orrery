@@ -70,6 +70,7 @@ impl NativeExtension for Probe {
         if let Ok(policy) = ctx.command_allowlist("ls-only", ls_only()) {
             policy.keep();
         }
+        ctx.subscribes(&[orrery_ext_api::events::EventKind::Turn]);
         Ok(())
     }
 
@@ -161,6 +162,7 @@ async fn call(host: &Peer, tool: &str, input: Value, cancel: &CancellationToken)
             memory_bytes: None,
         },
         caller: Some("agent:main".to_owned()),
+        at: None,
     });
     let reply: wire::CallReply = serde_json::from_value(host.call(wire::CALL, params, cancel).await?).unwrap();
     Ok(reply.outcome)
@@ -309,6 +311,15 @@ async fn ext_load_reports_the_policies_register_offered_as_data() {
         reply.offers.policies,
         vec![wire::PolicyWire { name: "ls-only".into(), allowlist: ls_only() }]
     );
+}
+
+#[tokio::test]
+async fn ext_load_reports_the_kinds_register_subscribed_to() {
+    let _one = LOADS.lock().await;
+    let (host, _guest) = start(Probe::default());
+    let reply = host.call(wire::LOAD, json!({}), &CancellationToken::new()).await.unwrap();
+    let reply: wire::LoadReply = serde_json::from_value(reply).unwrap();
+    assert_eq!(reply.offers.subscribes, vec![orrery_ext_api::events::EventKind::Turn]);
 }
 
 #[tokio::test]
