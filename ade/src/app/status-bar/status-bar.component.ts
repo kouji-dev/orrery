@@ -152,6 +152,11 @@ import { KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
       </button>
 
       <!-- app version + channel tag (DEV / BETA) → opens the release changelog -->
+      <!-- send feedback (mailto: dialog), next to the version on the far right -->
+      <button type="button" class="sb-link sb-feedback" (click)="ui.feedbackOpen.set(true)" title="Send feedback">
+        <orr-icon [size]="13" name="chat" />Feedback
+      </button>
+
       <button type="button" class="sb-link" (click)="settings.openWhatsNew()" title="Release changelog · what's new">
         <app-version-badge variant="chip" class="tnum" />
       </button>
