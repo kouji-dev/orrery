@@ -18,7 +18,7 @@ infrastructure every renderer links, not a renderer, and filing it here forced
 | `ratatui/` | `orrery-client-ratatui` | Default TUI, the `orrery-ratatui` process from the shipped folder (plan 39 P6). |
 | `json/` | `orrery-client-json` | Line-delimited AG-UI events. Backs `run --json`, CI, evals. |
 | `ink/` | `@orrery/client-ink` | React/Ink TUI, spawned as a Node process. |
-| `ade/` | pointer | The Angular + kouji-ui renderer is built inside `ade/`. |
+| `ade/` | pointer | The Angular + kouji-ui renderer is built in the ADE, [`kouji-dev/orrery-ade`](https://github.com/kouji-dev/orrery-ade). |
 | `conformance/` | fixtures | Event scripts + expected `SurfaceStore` state. Every client runs them. |
 | `ported/` | `orrery-ported` | Phase 4: the three ported example extensions, run through `orrery-host` and turned into frames. Dev-only; the renderers' test suites draw what it produces. |
 

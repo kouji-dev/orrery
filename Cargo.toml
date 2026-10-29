@@ -1,7 +1,6 @@
 [workspace]
 resolver = "2"
 members = [
-  "ade/src-tauri", "ade/src-tauri/updater-stub",
   "harness/core/crates/*",
   "harness/extensions/crates/*",
   # The `native` worked example (plan 18, task 4). A member so it is built and
@@ -38,7 +37,7 @@ license = "MIT"
 repository = "https://github.com/kouji-dev/orrery"
 
 # Shared version pins. Every member takes these with `{ workspace = true }` so
-# the ADE and the harness crates link ONE copy of each, not two.
+# every crate links ONE copy of each, not two.
 [workspace.dependencies]
 # --- reused from the ADE's tree, same versions, one resolution -------------
 serde = { version = "1", features = ["derive"] }

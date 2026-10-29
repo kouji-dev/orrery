@@ -1,5 +1,4 @@
 packages:
-  - ade
   - harness/protocol
   - harness/clients/sdk-ts
   - harness/clients/cells-ts

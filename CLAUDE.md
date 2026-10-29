@@ -9,8 +9,10 @@ What stays fixed for every harness is the boundary: the invariants.
 
 The source of truth is **`harness/docs/vision.md`** (target, levels, invariants,
 decision index), then **`harness/docs/decisions/`**, then
-`harness/docs/architecture.md` where no decision amends it. The ADE (`ade/`) is
-one client of the harness.
+`harness/docs/architecture.md` where no decision amends it. The ADE is one
+client of the harness and lives in its own repository,
+[`kouji-dev/orrery-ade`](https://github.com/kouji-dev/orrery-ade)
+([platform decision 0027](docs/decisions/0027-repositories-and-builds.md)).
 
 The **platform** — how the harness, the ADE, the relay, Orrery Cloud and the
 phone fit together — has its own docs in **`docs/`** (`vision.md`,
@@ -72,6 +74,9 @@ The mockups live in two places that are one design: the **Design canvas**
 under `project/`, read and published with the Artifact tool) and its copy in
 `design/` (same file names, without `project/`). Neither the canvas, `design/`
 nor the apps (ADE, Cloud web, phone, `@orrery/chat`, `@orrery/ui`) diverge.
+The ADE is in `kouji-dev/orrery-ade`: its visible changes land here with a
+paired pull request (mockups and `docs-site/ade/`), and a redesign here is
+built there.
 
 - **App changed → mockups in the same change.** Any change a person can see
   (layout, copy, a control moved, an empty state, a new screen) updates the
@@ -336,29 +341,25 @@ Overall average: **60-90% token reduction** on common development operations.
 
 ---
 
-## Repo layout (two roots, one workspace)
+## Repo layout
 
-- `ade/` — the Tauri 2 + Angular desktop app. Crate `orrery-ade`
-  (lib `orrery_ade_lib`), npm package `orrery-ade`. It still ships as
-  `Orrery.exe` with identifier `com.kouji.orrery` — **never change those.**
 - `harness/` — the Orrery Harness runtime (the `orrery` CLI and its crates).
-- `landing/`, `render.yaml`, `.github/` stay at the repo root.
+- `cloud/`, `deploy/` — Orrery Cloud. Its workflows run by hand only until Cloud
+  work resumes (platform decision 0027 §2).
+- `ui/` — the shared design system; `landing/`, `docs-site/` — the site;
+  `design/` — the mockups; `docs/` — the platform docs.
+- The ADE is **not here**: `kouji-dev/orrery-ade` (decision 0027). It carries a
+  stamped copy of `ui/` and the harness TypeScript clients (`vendor/orrery/`), so
+  a change to those packages reaches it when it runs `scripts/sync-orrery.mjs`.
 
 **Cargo runs from the repo root.** The root `Cargo.toml` is a virtual
 workspace (`resolver = "2"`); its build output goes to the shared target
-folder (see "Builds go to the shared target folder"), never under
-`ade/src-tauri/` and never in `<worktree>/target`. `default-members = ["ade/src-tauri"]`, so a bare
-`cargo build` builds only the ADE — name the harness crates explicitly with
-`-p`. Shared version pins live in root `[workspace.dependencies]`; add new
-shared deps there, not per-crate. `clippy.toml` is at the root and applies to
-both trees.
+folder (see "Builds go to the shared target folder"), never in
+`<worktree>/target`. Name crates explicitly with `-p`. Shared version pins live
+in root `[workspace.dependencies]`; add new shared deps there, not per-crate.
+Clippy config for the harness crates is `harness/clippy.toml`.
 
 ```bash
-cargo test -p orrery-ade          # never --workspace
-cargo clippy -p orrery-ade -- -D warnings
+cargo test -p orrery-cli          # never --workspace
+cargo clippy -p orrery-cli -- -D warnings
 ```
-
-**Frontend work runs through `pnpm -C ade`.** The root `package.json` is a
-private passthrough (`pnpm build` → `pnpm -C ade build`), and the pnpm
-workspace lists `ade` as a package. Scripts inside `ade/package.json` are
-relative to `ade/`, so they need no prefix.

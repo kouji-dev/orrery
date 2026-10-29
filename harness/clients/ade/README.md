@@ -1,7 +1,7 @@
 # ADE renderer — pointer
 
 There is no crate or package here. The ADE's renderer lives inside
-[`../../../ade/`](../../../ade): a chat tab on the harness
+[`kouji-dev/orrery-ade`](https://github.com/kouji-dev/orrery-ade) (paths below are in that repository): a chat tab on the harness
 (platform plan [05](../../../docs/plans/05-ade.md)). This folder exists so the
 one-renderer-per-folder rule in [`../README.md`](../README.md) has no hole in it.
 
@@ -16,13 +16,13 @@ the chat tab is the harness's own.
 |---|---|---|
 | `orrery-chat` | [`@orrery/chat`](../chat-angular) | The whole session: every Tier 1 element |
 | `orrery-session-rail` | `@orrery/chat` | Plan, live changes, agents, context, "open in", projected into the chat |
-| `app-harness-chat-panel` | `ade/src/app/harness-chat/` | A tab (`Tab.kind = "chat"`): the picker, or the chat on the picked session |
+| `app-harness-chat-panel` | `src/app/harness-chat/` | A tab (`Tab.kind = "chat"`): the picker, or the chat on the picked session |
 | `app-harness-session-picker` | same | This machine's node and its sessions, the account's machines and their sessions (through the relay), or a new session on either (repository first) |
-| `app-session-changes` | `ade/src/app/harness-chat/` | The changes review, in place of the conversation (bar's or deck's **Changes**, a file in the rail): the live files and the diff, drawn by `@orrery/chat`'s edit card; the worktree's own diff for a session on this machine (`harness_file_diff`); an external agent's review passes its worktree's files as `rows` instead |
-| `app-agent-changes` | `ade/src/app/deck/` | An external agent's **Changes** on the deck: its worktree's files (`agent_changes`, kept live by the watcher) and diff (`agent_diff`) drawn by `app-session-changes`, in place of its terminal; **Open in Full IDE** is the secondary action (blame, commits, inline review) |
-| `app-deck` | `ade/src/app/deck/` | The deck (design App-01): every agent on one rail — external agents and harness sessions, local or relayed — and the selected one's conversation |
-| `app-needs-you-pill` | `ade/src/app/needs-you/` | Needs you (App-04): every prompt waiting, across agents, answered inline |
-| `app-cloud-sign-in`, `app-cloud-machines` | `ade/src/app/cloud/` | Orrery Cloud: the device-code sign-in, the machines and sessions (Settings → Orrery Cloud, and the picker) |
+| `app-session-changes` | `src/app/harness-chat/` | The changes review, in place of the conversation (bar's or deck's **Changes**, a file in the rail): the live files and the diff, drawn by `@orrery/chat`'s edit card; the worktree's own diff for a session on this machine (`harness_file_diff`); an external agent's review passes its worktree's files as `rows` instead |
+| `app-agent-changes` | `src/app/deck/` | An external agent's **Changes** on the deck: its worktree's files (`agent_changes`, kept live by the watcher) and diff (`agent_diff`) drawn by `app-session-changes`, in place of its terminal; **Open in Full IDE** is the secondary action (blame, commits, inline review) |
+| `app-deck` | `src/app/deck/` | The deck (design App-01): every agent on one rail — external agents and harness sessions, local or relayed — and the selected one's conversation |
+| `app-needs-you-pill` | `src/app/needs-you/` | Needs you (App-04): every prompt waiting, across agents, answered inline |
+| `app-cloud-sign-in`, `app-cloud-machines` | `src/app/cloud/` | Orrery Cloud: the device-code sign-in, the machines and sessions (Settings → Orrery Cloud, and the picker) |
 
 The chat is the same component the web app and the phone embed (platform
 decision 0002 §4); the ADE only says which session and where it runs. The
@@ -38,7 +38,7 @@ Both routes end in `sessionConnection(AguiSession, "[machine/]session")`
 (`@orrery/chat`), which declares `orrery-chat` and the Tier 1 set it draws
 (`TIER1`) before it attaches (harness decisions 0041 §2, 0042).
 
-**This machine.** `ade/src-tauri/src/harness/mod.rs`:
+**This machine.** `src-tauri/src/harness/mod.rs`:
 
 1. `harness_node_ensure` reads `~/.orrery/node/node.json`; if no node answers
    `sessions.list`, it runs `orrery [--workspace <repo>] node up` and reads it
@@ -61,7 +61,7 @@ Both routes end in `sessionConnection(AguiSession, "[machine/]session")`
    repository, and the chat sends the first message once attached).
 
 **Another machine.** Through the relay, with the ADE's own sign-in to Orrery
-Cloud (`ade/src-tauri/src/cloud/`), the same flow as `orrery login <relay>`:
+Cloud (`src-tauri/src/cloud/`), the same flow as `orrery login <relay>`:
 
 1. Settings → Orrery Cloud (or the picker's "Another machine"): the relay's
    address; the relay names its cloud at `GET /info`; a device code
@@ -112,7 +112,7 @@ the same `app-session-changes` in place of the conversation or the terminal
 reached only on ask: the header's **Full IDE**, or the review's **Open in Full
 IDE** for an external agent.
 
-Keys: `ade/docs/keys.md` (j / k walk the rail, ⌥N the next blocked card).
+Keys: `docs/keys.md` (j / k walk the rail, ⌥N the next blocked card).
 
 ## Which Tier 1 elements come from `@orrery/chat`
 
@@ -126,25 +126,25 @@ decision 0041).
 
 ## Tests
 
-- `ade/src/app/harness-chat/harness-chat.spec.ts` (vitest): the IPC transport,
+- `src/app/harness-chat/harness-chat.spec.ts` (vitest): the IPC transport,
   the service (node start, failure, `sessions.new` and its fallback, local and
   relayed; the relay's client route and the token in the hello), the picker and
   the attach flow, against `FixtureHarnessBackend` (a scripted node, cloud and
   relay).
-- `ade/src/app/deck/deck.spec.ts`, `needs-you/needs-you.spec.ts`,
+- `src/app/deck/deck.spec.ts`, `needs-you/needs-you.spec.ts`,
   `commands/keymap.spec.ts` (vitest): the deck's order and walk, the fleet and
   its watchers (a prompt settled elsewhere), Needs you's count and answers,
   the ADE-10 key table; an external agent's changes review (`app-agent-changes`:
   the worktree's files, its diff, re-read on a scan).
-- `ade/e2e/deck.spec.ts`, `needs-you.spec.ts`, `relay-session.spec.ts`: the
+- `e2e/deck.spec.ts`, `needs-you.spec.ts`, `relay-session.spec.ts`: the
   same in the app, the cloud and the relay played in the page (a WebSocket
   that speaks the relay's client route).
-- `ade/e2e/harness-chat.spec.ts` (Playwright, dev server): the same flow in the
+- `e2e/harness-chat.spec.ts` (Playwright, dev server): the same flow in the
   app, the node played from the `consent-prompt` conformance scenario
   (`window.__ORRERY_HARNESS_FIXTURE__`, read by dev builds only).
-- `ade/src-tauri/src/harness/mod.rs` unit tests: loopback-only, SSE framing,
+- `src-tauri/src/harness/mod.rs` unit tests: loopback-only, SSE framing,
   `sessions.new` and the list-diff fallback, `node.json`, never running the
-  installed app. `ade/src-tauri/src/cloud/mod.rs`: the token store (round
+  installed app. `src-tauri/src/cloud/mod.rs`: the token store (round
   trip, owner-only, a broken file), relay addresses, the poll codes, errors
   that say what to do.
 

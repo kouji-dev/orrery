@@ -46,20 +46,20 @@
 ### 0 · Before the cut (in `orrery`)
 - [ ] Ship v0.24.11 with `gh run rerun 38640461284`. It carries the 0.24.10 updater bridge. Run it
       once the storage allowance resets on Nov 1, or after setting an Actions budget.
-- [ ] Make the Cloud workflows manual-only. Limit `test.yml` to pull requests and changed paths
+- [x] Make the Cloud workflows manual-only. Limit `test.yml` to pull requests and changed paths
       (decision 0027 §2).
-- [ ] Merge `main` into `feat/harness_claude-0917`, then the branch into `main` (`--no-ff`). The ADE
+- [x] Merge `main` into `feat/harness_claude-0917`, then the branch into `main` (`--no-ff`). The ADE
       is then only under `ade/`.
 - [ ] Release ADE 0.25.0 from `orrery` (`scripts/release/RELEASE-0.25.0.md`), so the exe rename
       ships on the pipeline known to work.
 - [ ] Find the Tauri updater private key file and its password. Without them, no installed app
       accepts another update.
-- [ ] Merge each unmerged branch, or put it on a list to drop. The cut rewrites every branch it
+- [x] Merge each unmerged branch, or put it on a list to drop. The cut rewrites every branch it
       keeps.
 
 ### 1 · The cut, with history
-- [ ] `python -m pip install --user git-filter-repo`
-- [ ] Rewrite a mirror clone, keeping the ADE's paths from before and after the move:
+- [x] `python -m pip install --user git-filter-repo`
+- [x] Rewrite a mirror clone, keeping the ADE's paths from before and after the move:
   ```sh
   git clone --mirror https://github.com/kouji-dev/orrery orrery-ade.git && cd orrery-ade.git
   git filter-repo --path ade/ --path src/ --path src-tauri/ --path e2e/ --path tools/ \
@@ -70,14 +70,14 @@
     monorepo's own files took those paths, so their pre-move history isn't kept. The source history
     is.
   - filter-repo stops if two paths land on one name. That stop is the check.
-- [ ] Check that the tree matches: `git rev-parse HEAD^{tree}` here must equal
+- [x] Check that the tree matches: `git rev-parse HEAD^{tree}` here must equal
       `git rev-parse <cut>:ade` in `orrery`.
-- [ ] Delete the branches on the drop list. Then
+- [x] Delete the branches on the drop list. Then
       `gh repo create kouji-dev/orrery-ade --private`, and
       `git push https://github.com/kouji-dev/orrery-ade.git --all` and `--tags`.
 
 ### 2 · `orrery-ade` stands alone (one commit)
-- [ ] Root files:
+- [x] Root files:
   - `pnpm-workspace.yaml`: `.` and the `vendor/orrery/*` packages, with today's `allowBuilds` and
     `minimumReleaseAgeExclude`.
   - `Cargo.toml`: members `src-tauri` and `src-tauri/updater-stub`, the 14 pins,
@@ -86,14 +86,14 @@
   - `.cargo/config.toml`: the Windows `rust-lld` linker only.
   - `rust-toolchain.toml`, `clippy.toml`, `rust-analyzer.toml`, `.gitignore`, `README.md`.
   - `CLAUDE.md`: the ADE's rules from today's file, plus the paired pull request.
-- [ ] `scripts/sync-orrery.mjs <orrery checkout>`:
+- [x] `scripts/sync-orrery.mjs <orrery checkout>`:
   - copies the 8 packages and `harness/clients/conformance` into `vendor/orrery/`, in the same
     relative layout;
   - writes the source commit into `vendor/orrery/SOURCE`;
   - runs from the cut commit;
   - gets a small self-test.
-- [ ] Point the five specs at `vendor/orrery/harness/clients/conformance`.
-- [ ] Workflows: `release.yml`, `extensions.yml`, `publish-changelog.yml` and the ADE half of
+- [x] Point the five specs at `vendor/orrery/harness/clients/conformance`.
+- [x] Workflows: `release.yml`, `extensions.yml`, `publish-changelog.yml` and the ADE half of
       `test.yml`, with `ade/` dropped from their paths. The release's last step runs
       `gh workflow run deploy-landing.yml -R kouji-dev/orrery --ref main`.
 - [ ] Secrets:
@@ -102,26 +102,55 @@
     write on `orrery`.
 
 ### 3 · `orrery` without the ADE (one commit)
-- [ ] Delete `ade/`.
+- [x] Delete `ade/`.
   - `Cargo.toml`: drop the two `ade/` members.
   - `pnpm-workspace.yaml`: drop `ade`.
   - Root `package.json`: drop the `pnpm -C ade` scripts.
-- [ ] Workflows:
+- [x] Workflows:
   - delete `release.yml`, `extensions.yml` and `publish-changelog.yml`;
   - `test.yml` loses its ADE half and the `--exclude orrery-ade --exclude orrery-updater` flags;
   - `deploy-landing.yml` loses `workflow_run`; its dispatch stays.
-- [ ] Move `ade/scripts/landing/*` to `scripts/site/`, or delete them, since nothing runs them.
-- [ ] Update `CLAUDE.md` (repository layout, the design and docs rules), `README.md`, and
+- [x] Move `ade/scripts/landing/*` to `scripts/site/`, or delete them, since nothing runs them.
+- [x] Update `CLAUDE.md` (repository layout, the design and docs rules), `README.md`, and
       `harness/clients/ade/README.md` (links to `orrery-ade`).
-- [ ] `RENDER_API_KEY` and `RELEASES_TOKEN` stay, for the site and the harness releases.
+- [x] `RENDER_API_KEY` and `RELEASES_TOKEN` stay, for the site and the harness releases.
 
 ### 4 · This computer
-- [ ] Clone to `C:\Users\narut\Desktop\projects\orrery-ade` and add it as a project in Orrery.
-- [ ] Run `node ~/.claude/scripts/cargo-shared-target.mjs` there, and put its path in
+- [x] Clone to `C:\Users\narut\Desktop\projects\orrery-ade` and add it as a project in Orrery.
+- [x] Run `node ~/.claude/scripts/cargo-shared-target.mjs` there, and put its path in
       `.claude/settings.local.json`.
 - [ ] Copy the ADE memories into the new project's memory folder.
 - [ ] Remove the monorepo worktrees that only held ADE branches, once those branches are carried or
       dropped.
+
+## State (2026-10-29)
+
+Steps 1–3 are done. The rest waits on the owner.
+
+- **Merge and cut.** `main` became `e9cc0868` (with `[skip ci]`). The site deploy is held until the
+  first harness release publishes `harness-latest.json`, so its install command works. The cut kept 437
+  commits, and the tree of `orrery-ade`'s main equals `e9cc0868:ade` (`4b35b7b8`).
+- **Branches carried:** `azeaze/enhancements_claude-0718`, `feat/forward-agent-model-effort`, and the
+  local-only `feat/sidebar_enhancements_claude-0831` (by patch). The 17 merged branches stay in `orrery`
+  only.
+- **Changed from the plan:**
+  - The site redeploy step is dropped. `landing/` reads the version, the download links and
+    `changelog.json` at runtime, so a release needs no redeploy, and `RELEASES_TOKEN` needs only
+    `orrery-releases`.
+  - `scripts/landing/gen-changelog.mjs` stays in `orrery-ade`, because the release changelog imports it.
+    `gen-og`, `gen-sitemap` and the pagination spec are deleted: nothing ran them.
+  - `pnpm dev` builds the harness from `../orrery` (or `ORRERY_REPO`), in that repository's own cargo
+    cache.
+  - `vitest.config.ts`'s Angular JIT scope matched `/ade/src/app/`, which the new path no longer
+    contains. It now matches `/src/app/`.
+  - The initial-bundle budget is raised to 4 MB: the branch was at 3.33 MB.
+  - 0.25.0 ships from `orrery-ade` instead (step 0). Its gate and steps are in that repository's
+    `scripts/release/RELEASE-0.25.0.md`.
+- **Waiting on the owner:**
+  - v0.24.11: `gh run rerun 38640461284` in `orrery`, after the Nov 1 reset or a budget;
+  - the Tauri key and its password, and a fine-grained `RELEASES_TOKEN`, as `orrery-ade` secrets;
+  - the 0.25.0 install test (`RELEASE-0.25.0.md`);
+  - removing the monorepo worktrees that held ADE branches.
 
 ## Depends on
 

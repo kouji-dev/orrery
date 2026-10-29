@@ -13,7 +13,6 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: pnpm }
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test
       # The client SDK runs the same conformance fixtures the Rust SDK does.
       # Two implementations, one contract; a green Rust run means nothing on its
       # own.
@@ -45,7 +44,7 @@ jobs:
                      | "-p " + .name' \
             | tr '\n' ' ')
           cargo fmt $pkgs -- --check
-      - run: cargo clippy --workspace --exclude orrery-ade --exclude orrery-updater -- -D warnings
+      - run: cargo clippy --workspace -- -D warnings
       - run: cargo test -p orrery-proto
       # Plan 39 P5: the tool extensions load as processes from the shipped
       # folder beside `orrery`; stage it before the CLI tests run the binary.

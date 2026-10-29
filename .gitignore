@@ -60,7 +60,6 @@ graphify-out/
 rtk/
 
 # The clean-artefacts script's run output, not its input.
-ade/scripts/.clean-list.txt
 
 # transient build/dev logs
 .cargobuild.log
