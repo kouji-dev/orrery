@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+dir-finder-1 · done · 20s · 3 turns
+────────────────────────────────────────────────────────────
+
+> only count src
+
+● The top 3 folders are src, docs and tests.
+
+╭──────────────────────────────────────────────────────────╮
+│ to dir-finder-1 ›  Type to steer it                      │
+╰──────────────────────────────────────────────────────────╯
+  enter sends to dir-finder-1 · ↓ views
+views main · dir-find
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

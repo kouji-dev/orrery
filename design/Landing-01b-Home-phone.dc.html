@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery site — Home, phone</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0;background:#07080d}
+:root{--sh-1:inset 0 1px 0 rgba(255,255,255,.035),0 1px 2px rgba(0,0,0,.35),0 10px 26px -14px rgba(0,0,0,.6);--sh-2:inset 0 1px 0 rgba(255,255,255,.05),0 2px 6px rgba(0,0,0,.35),0 28px 56px -24px rgba(0,0,0,.8);--sh-3:inset 0 1px 0 rgba(255,255,255,.04),0 14px 34px -18px rgba(0,0,0,.65),0 44px 100px -40px rgba(0,0,0,.9)}
+.lp[data-preset="nebula"]{--bg:#07080d;--panel:#0e1018;--panel-2:#11141e;--panel-3:#161a26;--elev:#1a1f2e;--hair:rgba(255,255,255,.07);--hair-2:rgba(255,255,255,.12);--well:#06070b;--ink:#e8ebf2;--ink-2:#aab2c5;--ink-3:#8a93a8;--ink-4:#6b7489;
+  background-color:#07080d;
+  background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(180deg,#11131d 0,#0c0e16 900px,#08090f 2200px,#050609 100%);
+  background-size:38px 38px,38px 38px,100% 100%}
+.lp{position:relative;min-height:100vh;background:var(--bg);color:var(--ink);font-family:var(--font-ui);overflow-x:clip;
+  background-image:linear-gradient(rgba(255,255,255,.02) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.02) 1px,transparent 1px);background-size:38px 38px}
+.lp-glow{position:absolute;top:0;left:0;right:0;height:1200px;pointer-events:none;
+  background:radial-gradient(40% 60% at 28% -10%,rgba(168,85,247,.2),transparent 66%),radial-gradient(34% 50% at 78% 18%,rgba(34,211,238,.09),transparent 70%),radial-gradient(24% 30% at 92% 4%,rgba(255,93,158,.07),transparent 70%)}
+.lp-btn{display:inline-flex;align-items:center;justify-content:center;gap:9px;height:46px;padding:0 20px;border-radius:11px;font-family:var(--font-brand);font-weight:600;font-size:15px;text-decoration:none;border:1px solid transparent;cursor:pointer;transition:transform .2s var(--ease),filter .2s,background .2s,border-color .2s,box-shadow .2s}
+.lp-btn:hover{text-decoration:none;transform:translateY(-1px)}
+.lp-btn svg{width:16px;height:16px;transition:transform .2s var(--ease)}
+.lp-btn--fill{background:var(--accent-fill);color:var(--accent-on);box-shadow:0 12px 32px -12px rgba(168,85,247,.85),inset 0 1px 0 rgba(255,255,255,.25)}
+.lp-btn--fill:hover{filter:brightness(1.07);color:var(--accent-on)}
+.lp-btn--ghost{background:rgba(255,255,255,.02);color:var(--ink);border-color:var(--hair-2)}
+.lp-btn--ghost:hover{border-color:var(--ink-4);color:var(--ink)}
+.lp-btn--sm{height:36px;padding:0 14px;font-size:13.5px;border-radius:9px}
+a{color:#c39afc}
+
+.pg{position:relative;overflow:hidden;box-sizing:border-box;color:var(--ink);font:var(--fw-normal) var(--fs-body)/1.6 var(--font-ui);-webkit-font-smoothing:antialiased;}
+.pg *,.pg *::before,.pg *::after{box-sizing:border-box;}
+.pg a:where(:not(.lp-btn)){color:inherit;text-decoration:none;}
+.pg p a,.pg li a,.pg a.more{color:var(--ui-link);}
+.pg p a:hover,.pg a.more:hover{color:var(--ink);}
+.pg a.o-btn{text-decoration:none;}
+.pg p{margin:0;}
+.pg h1,.pg h2,.pg h3{margin:0;font-family:var(--font-brand);font-weight:var(--fw-strong);letter-spacing:-.02em;line-height:1.08;color:var(--ink);}
+.pg code{font-family:var(--font-mono);}
+.pg .wrap{position:relative;max-width:1240px;margin-inline:auto;padding-inline:clamp(20px, 4vw, 48px);}
+.pg section:not(.hero) > .wrap > .kicker,.pg section:not(.hero) > .wrap > .h2,.pg section:not(.hero) > .wrap > .lead{text-align:center;margin-inline:auto;}
+.pg .tiers{justify-content:center;}
+.pg a.more{display:flex;width:fit-content;margin-inline:auto;}
+.pg--d .band{max-width:960px;margin-inline:auto;flex-direction:column;text-align:center;gap:var(--sp-9);}
+.pg--d .band p{margin-inline:auto;}
+.pg--d .band .screens{justify-content:center;}
+
+/* nav */
+.pg .nav{position:relative;z-index:30;border-bottom:1px solid var(--hair);background:rgba(7,8,13,.78);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);}
+.pg .nav .wrap{display:flex;align-items:center;gap:var(--sp-9);height:60px;}
+.pg .brand{display:flex;align-items:center;gap:var(--sp-4);color:var(--ink);font:var(--fw-strong) var(--fs-md)/1 var(--font-brand);letter-spacing:-.01em;}
+.pg .brand .sub{color:var(--ui-ink);}
+.pg .nav-links{display:flex;align-items:center;gap:var(--sp-9);}
+.pg .nav-links a{white-space:nowrap;font:var(--fs-2xs)/1 var(--font-mono);color:var(--ink-3);}
+.pg .nav-links a.on{color:var(--ink);}
+.pg .nav-links a .arr{color:var(--ink-4);margin-left:2px;}
+.pg .nav-r{margin-left:auto;display:flex;align-items:center;gap:var(--sp-6);}
+.pg .nav-r .gh{font:var(--fs-2xs)/1 var(--font-mono);color:var(--ink-3);display:flex;align-items:center;gap:var(--sp-3);}
+.pg .menu-btn{display:none;}
+
+/* sections */
+.pg section{padding:calc(var(--sp-11) * 3) 0 0;}
+.pg .kicker{display:block;font:var(--fw-strong) var(--fs-badge)/1 var(--font-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);margin-bottom:var(--sp-7);}
+.pg .h2{font-size:40px;max-width:28ch;}
+.pg .lead{color:var(--ink-2);font-size:var(--fs-md);line-height:1.6;max-width:72ch;margin-top:var(--sp-7);}
+.pg .note{color:var(--ink-3);font-size:var(--fs-meta);margin-top:var(--sp-7);max-width:72ch;}
+.pg .grid{display:grid;gap:var(--sp-7);}
+.pg .g2{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));}
+.pg .g3{grid-template-columns:repeat(auto-fit,minmax(min(100%,max(320px,calc((100% - 2 * var(--sp-7)) / 3))),1fr));}
+
+/* interactive: levels picker, way tabs, phone menu */
+.pg .lv{display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr);gap:var(--sp-9);margin-top:var(--sp-11);align-items:start;}
+.pg .lv-list{display:flex;flex-direction:column;gap:var(--sp-2);}
+.pg .lv-item{display:flex;align-items:center;gap:var(--sp-5);width:100%;text-align:left;padding:var(--sp-5) var(--sp-6);border:1px solid transparent;border-radius:var(--r-md);background:none;color:var(--ink-2);font:var(--fw-medium) var(--fs-xs)/1.3 var(--font-ui);cursor:pointer;}
+.pg .lv-item:hover{background:var(--panel-2);color:var(--ink);}
+.pg .lv-item.on{background:var(--ui-sel);border-color:var(--ui-line);color:var(--ink);}
+.pg .lv-item .o-badge{margin-left:auto;}
+.pg .lv-detail{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-10);display:flex;flex-direction:column;gap:var(--sp-7);min-width:0;}
+.pg .lv-detail.loop{border-color:var(--ui-line);}
+.pg .lv-detail h3{font:var(--fw-medium) var(--fs-lg)/1.3 var(--font-ui);letter-spacing:0;display:flex;align-items:center;gap:var(--sp-4);}
+.pg .lv-detail p{color:var(--ink-2);max-width:72ch;}
+.pg .lv-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--sp-7);}
+.pg .lv-col{display:flex;flex-direction:column;gap:var(--sp-4);min-width:0;}
+.pg .lv-lab{font:var(--fw-strong) var(--fs-micro)/1 var(--font-mono);letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);min-height:22px;}
+.pg .code{padding:var(--sp-6) var(--sp-7);background:var(--well);border:1px solid var(--hair);border-radius:var(--r-md);font:var(--fs-badge)/1.7 var(--font-mono);color:var(--ink-2);overflow:hidden;}
+.pg .code .ln{display:block;white-space:pre;min-height:1lh;}
+.pg .code .k{color:var(--ui-ink);} .pg .code .c{color:var(--ink-4);} .pg .code .p{color:var(--ink-4);}
+.pg .lv-cmds{display:flex;flex-wrap:wrap;gap:var(--sp-4);}
+.pg .lv-cmds code{color:var(--ink);background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-sm);padding:var(--sp-2) var(--sp-4);font-size:var(--fs-badge);}
+.pg .ways{margin-top:var(--sp-11);border:1px solid var(--hair);border-radius:var(--r-lg);background:var(--panel);overflow:hidden;}
+.pg .ways .o-tabs{padding:0 var(--sp-6);}
+.pg .way-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--sp-10);padding:var(--sp-10);align-items:start;}
+.pg .way-body h3{font:var(--fw-medium) var(--fs-lg)/1.3 var(--font-ui);letter-spacing:0;margin-top:var(--sp-4);}
+.pg .way-body p{color:var(--ink-2);margin-top:var(--sp-5);max-width:60ch;}
+.pg .way-body .who{font:var(--fs-micro)/1 var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);}
+.pg .mnav{position:absolute;left:0;right:0;top:56px;bottom:0;z-index:20;background:var(--bg);padding:var(--sp-7) clamp(20px, 4vw, 48px);display:flex;flex-direction:column;}
+.pg .mnav a:not(.lp-btn){display:flex;align-items:center;justify-content:space-between;padding:var(--sp-7) 0;border-bottom:1px solid var(--hair);font:var(--fw-medium) var(--fs-md)/1.2 var(--font-ui);color:var(--ink);}
+.pg .mnav a .arr{color:var(--ink-3);font-size:var(--fs-sm);}
+.pg .mnav .lp-btn{margin-top:var(--sp-9);}
+.pg--m .lv{grid-template-columns:minmax(0,1fr);gap:var(--sp-7);}
+.pg--m .lv-list{flex-direction:row;flex-wrap:wrap;gap:var(--sp-3);}
+.pg--m .lv-item{width:auto;padding:var(--sp-3) var(--sp-5);border-color:var(--hair);border-radius:var(--r-pill);font-size:var(--fs-meta);}
+.pg--m .lv-item orr-icon,.pg--m .lv-item .o-badge{display:none;}
+.pg--m .lv-detail{padding:var(--sp-8);}
+.pg--m .lv-row,.pg--m .way-body{grid-template-columns:minmax(0,1fr);gap:var(--sp-7);}
+.pg--m .way-body{padding:var(--sp-8);}
+.pg--m .ways .o-tabs{padding:0 var(--sp-3);}
+.pg--m .code .ln{white-space:pre-wrap;word-break:break-all;}
+.pg .g4{grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));}
+.pg .mt{margin-top:var(--sp-11);}
+.pg .more{display:inline-flex;align-items:center;gap:var(--sp-3);margin-top:var(--sp-9);font-size:var(--fs-xs);}
+
+/* hero */
+.pg .hero{padding-top:calc(var(--sp-11) * 2.5);}
+.pg .hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:calc(var(--sp-11) * 1.5);align-items:center;}
+.pg .hero h1{font-size:58px;line-height:1.02;letter-spacing:-.03em;max-width:16ch;}
+.pg .hero h1 em{font-style:normal;color:var(--ui-ink);}
+.pg .hero .lead{font-size:var(--fs-md);}
+.pg .eyebrow-pill{display:inline-flex;align-items:center;gap:var(--sp-4);font:var(--fs-badge)/1 var(--font-mono);letter-spacing:.12em;text-transform:uppercase;color:var(--ink-3);
+  padding:var(--sp-4) var(--sp-6);border:1px solid var(--hair-2);border-radius:var(--r-pill);background:var(--panel);margin-bottom:var(--sp-9);}
+
+/* install */
+.pg .install{margin-top:var(--sp-10);border:1px solid var(--hair);border-radius:var(--r-lg);background:var(--panel);overflow:hidden;}
+.pg .install .o-tabs{padding:0 var(--sp-6);border-bottom:1px solid var(--hair);}
+.pg .cmd{display:flex;align-items:center;gap:var(--sp-6);padding:var(--sp-6) var(--sp-6) var(--sp-6) var(--sp-8);background:var(--well);}
+.pg .cmd code{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink);font-size:var(--fs-xs);background:none;border:0;padding:0;}
+.pg .cmd code::before{content:"$ ";color:var(--ink-4);}
+.pg .cmd.ps code::before{content:"> ";}
+.pg .cmd .ade-txt{flex:1;min-width:0;color:var(--ink-2);font-size:var(--fs-meta);}
+.pg .install .foot{padding:var(--sp-5) var(--sp-8);color:var(--ink-3);font-size:var(--fs-meta);border-top:1px solid var(--hair);}
+.pg .ctas{display:flex;flex-wrap:wrap;gap:var(--sp-6);margin-top:var(--sp-9);align-items:center;}
+.pg .meta-line{font:var(--fs-meta)/1.4 var(--font-mono);color:var(--ink-3);}
+
+/* TUI mock */
+.pg .tui{border:1px solid var(--hair-2);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--shadow);background:var(--term-bg);}
+.pg .tui-bar{display:flex;align-items:center;gap:var(--sp-4);padding:var(--sp-4) var(--sp-6);border-bottom:1px solid var(--hair);background:var(--panel);font:var(--fs-badge)/1 var(--font-mono);color:var(--ink-3);}
+.pg .tui-bar .dots{display:flex;gap:6px;margin-right:var(--sp-4);}
+.pg .tui-bar .dots i{width:10px;height:10px;border-radius:50%;background:var(--panel-3);border:1px solid var(--hair-2);}
+.pg .tui pre{margin:0;padding:var(--sp-7) var(--sp-8);font:var(--fs-code)/var(--lh-code) var(--font-mono);color:var(--term-body);white-space:pre;overflow:hidden;background:none;border:0;}
+.pg pre .ln{display:block;white-space:pre;min-height:1lh;}
+.pg--m .lvl pre .ln,.pg--m .way pre .ln{white-space:pre-wrap;}
+.pg .t-ink{color:var(--ink);} .pg .t-dim{color:var(--ink-3);} .pg .t-faint{color:var(--ink-4);}
+.pg .t-ok{color:var(--sem-add);} .pg .t-attn{color:var(--sem-attn);} .pg .t-acc{color:var(--ui-ink);} .pg .t-del{color:var(--sem-del);}
+.pg .t-b{font-weight:var(--fw-strong);color:var(--ink);}
+.pg .t-sel{background:var(--ui-sel);color:var(--ink);}
+
+/* levels */
+.pg .levels{margin-top:var(--sp-11);}
+.pg .lvl{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-8);display:flex;flex-direction:column;gap:var(--sp-5);}
+.pg--d .lvl.loop{grid-column:span 2;}
+.pg .lvl.loop{border-color:var(--ui-line);background:var(--ui-sel);}
+.pg .lvl h3{font:var(--fw-medium) var(--fs-sm)/1.3 var(--font-ui);letter-spacing:0;display:flex;align-items:center;gap:var(--sp-4);}
+.pg .lvl .what{color:var(--ink-3);font-size:var(--fs-meta);line-height:1.5;}
+.pg .lvl pre{margin:0;padding:var(--sp-5) var(--sp-6);background:var(--well);border:1px solid var(--hair);border-radius:var(--r-md);font:var(--fs-badge)/1.6 var(--font-mono);color:var(--ink-2);white-space:pre;overflow:hidden;}
+.pg .lvl pre .k{color:var(--ui-ink);} .pg .lvl pre .c{color:var(--ink-4);}
+.pg .lvl .cmds{display:flex;flex-wrap:wrap;gap:var(--sp-3);align-items:center;font-size:var(--fs-meta);color:var(--ink-3);}
+.pg .lvl .cmds code{color:var(--ink);background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-sm);padding:1px var(--sp-3);font-size:var(--fs-badge);}
+
+/* extensions */
+.pg .tiers{display:flex;flex-wrap:wrap;gap:var(--sp-6);margin-top:var(--sp-9);}
+.pg .tier{display:flex;gap:var(--sp-5);align-items:flex-start;max-width:520px;color:var(--ink-2);font-size:var(--fs-meta);line-height:1.5;}
+.pg .ext{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-8);display:flex;flex-direction:column;gap:var(--sp-5);}
+.pg .ext-head{display:flex;align-items:center;gap:var(--sp-4);}
+.pg .ext-name{font:var(--fw-strong) var(--fs-sm)/1.2 var(--font-mono);color:var(--ink);}
+.pg .ext p{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.5;}
+.pg .grants{display:flex;flex-wrap:wrap;gap:var(--sp-3);}
+.pg .grants code{font-size:var(--fs-micro);color:var(--ink-2);background:var(--panel-2);border:1px solid var(--hair);border-radius:var(--r-sm);padding:1px var(--sp-3);}
+.pg .grants .lbl{font-size:var(--fs-micro);color:var(--ink-3);text-transform:uppercase;letter-spacing:.08em;font-family:var(--font-mono);align-self:center;}
+.pg .ext .inst{margin-top:auto;padding-top:var(--sp-5);border-top:1px solid var(--hair);display:flex;align-items:center;justify-content:space-between;gap:var(--sp-4);font:var(--fs-badge)/1 var(--font-mono);color:var(--ink-3);}
+.pg .ext .inst code{color:var(--ink);white-space:nowrap;background:none;border:0;padding:0;}
+.pg .ext .inst span{white-space:nowrap;}
+.pg .ext .inst b{color:var(--ink-2);font-weight:var(--fw-medium);}
+.pg .ext .sample{color:var(--ink-3);font-style:italic;}
+.pg .ext .unp{display:inline-flex;align-items:center;gap:var(--sp-2);font:var(--fs-micro)/1 var(--font-mono);color:var(--sem-attn);}
+.pg .ext .inst{flex-wrap:wrap;row-gap:var(--sp-3);}
+.pg--m .ext .inst code{white-space:normal;word-break:break-all;}
+.pg .tier .o-badge{flex:none;}
+
+/* figures */
+.pg figure{margin:0;}
+.pg .frame{border:1px solid var(--hair-2);border-radius:var(--r-lg);overflow:hidden;box-shadow:var(--shadow);background:var(--panel);}
+.pg .frame img{display:block;width:100%;height:auto;}
+.pg figcaption{color:var(--ink-3);font-size:var(--fs-meta);margin-top:var(--sp-5);display:flex;align-items:center;gap:var(--sp-4);}
+.pg .feature{display:grid;grid-template-columns:minmax(0,4fr) minmax(0,8fr);gap:calc(var(--sp-11) * 1.5);align-items:center;margin-top:calc(var(--sp-11) * 1.5);}
+.pg .feature.flip{grid-template-columns:minmax(0,8fr) minmax(0,4fr);}
+.pg .feature.flip .copy-col{order:2;}
+.pg .feature h3{font-size:var(--fs-xl);margin-bottom:var(--sp-6);}
+.pg .feature p{color:var(--ink-2);}
+.pg .feature ul{margin:var(--sp-6) 0 0;padding-left:var(--sp-9);color:var(--ink-2);}
+.pg .feature li{margin-top:var(--sp-3);}
+.pg .phones{display:flex;gap:var(--sp-7);justify-content:center;}
+.pg .phones .frame{width:min(240px,46%);border-radius:var(--r-xl);}
+
+/* ways */
+.pg .way{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-8);display:flex;flex-direction:column;gap:var(--sp-5);}
+.pg .way h3{font:var(--fw-medium) var(--fs-sm)/1.3 var(--font-ui);letter-spacing:0;}
+.pg .way p{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.5;}
+.pg .way pre{margin:auto 0 0;padding:var(--sp-5) var(--sp-6);background:var(--well);border:1px solid var(--hair);border-radius:var(--r-md);font:var(--fs-badge)/1.6 var(--font-mono);color:var(--ink);white-space:pre;overflow:hidden;}
+.pg .way pre .c{color:var(--ink-4);}
+.pg .way .who{font:var(--fs-micro)/1 var(--font-mono);letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);}
+
+/* safety */
+.pg .safe{display:grid;grid-template-columns:minmax(0,7fr) minmax(0,5fr);gap:calc(var(--sp-11) * 1.5);margin-top:var(--sp-11);align-items:start;}
+.pg .safe-list{display:grid;gap:var(--sp-9);}
+.pg .safe-item{display:grid;grid-template-columns:28px 1fr;gap:var(--sp-6);}
+.pg .safe-item .ico{width:28px;height:28px;border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--hair);display:grid;place-items:center;color:var(--ui-ink);}
+.pg .safe-item h3{font:var(--fw-medium) var(--fs-sm)/1.3 var(--font-ui);letter-spacing:0;}
+.pg .safe-item p{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.55;margin-top:var(--sp-3);}
+
+/* band */
+.pg .band{display:flex;align-items:center;gap:var(--sp-11);padding:var(--sp-11);border:1px solid var(--ui-line);border-radius:var(--r-xl);background:var(--panel);}
+.pg .band .txt{flex:1;}
+.pg .band h2{font-size:var(--fs-2xl);}
+.pg .band p{color:var(--ink-2);margin-top:var(--sp-5);max-width:60ch;}
+.pg .band .screens{display:flex;gap:var(--sp-4);flex-wrap:wrap;margin-top:var(--sp-7);}
+
+/* involved */
+.pg .inv{display:block;background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-8);color:var(--ink);}
+.pg .inv h3{font:var(--fw-medium) var(--fs-sm)/1.3 var(--font-ui);letter-spacing:0;display:flex;align-items:center;gap:var(--sp-4);}
+.pg .inv p{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.5;margin-top:var(--sp-4);}
+.pg .inv code{font-size:var(--fs-badge);}
+
+/* cloud page */
+.pg .map{margin-top:var(--sp-11);background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-9);}
+.pg .map svg{display:block;width:100%;height:auto;}
+.pg .map .narrow{display:none;max-width:400px;margin:0 auto;}
+.pg .map .box{fill:var(--panel-2);stroke:var(--hair-2);stroke-width:1;}
+.pg .map .box.hot{fill:var(--ui-sel);stroke:var(--ui-line);}
+.pg .map .grp{fill:none;stroke:var(--hair-2);stroke-dasharray:3 4;}
+.pg .map .t{fill:var(--ink);font:var(--fw-medium) 14px var(--font-ui);}
+.pg .map .s{fill:var(--ink-3);font:11.5px var(--font-ui);}
+.pg .map .g{fill:var(--ink-3);font:var(--fw-strong) 10.5px var(--font-mono);letter-spacing:.08em;text-transform:uppercase;}
+.pg .map .e{stroke:var(--ink-3);stroke-width:1.3;fill:none;}
+.pg .map .e.acc{stroke:var(--accent);stroke-width:1.6;}
+.pg .map .e.dash{stroke-dasharray:5 4;}
+.pg .map .lbl{fill:var(--ink-2);font:11px var(--font-mono);}
+.pg .map .arrow{fill:var(--ink-3);} .pg .map .arrow.acc{fill:var(--accent);}
+.pg .steps{margin:var(--sp-11) 0 0;padding:0;counter-reset:s;}
+.pg .steps li{list-style:none;position:relative;padding-left:var(--sp-11);color:var(--ink-2);}
+.pg .steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:0;width:22px;height:22px;border-radius:50%;background:var(--panel-3);border:1px solid var(--hair-2);color:var(--ink);font:var(--fw-strong) var(--fs-badge)/20px var(--font-mono);text-align:center;}
+.pg .steps strong{color:var(--ink);font-weight:var(--fw-medium);}
+.pg .screen{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);overflow:hidden;display:flex;flex-direction:column;}
+.pg .screen .shot{height:220px;overflow:hidden;border-bottom:1px solid var(--hair);background:var(--panel-2);display:flex;justify-content:center;}
+.pg .screen .shot img{display:block;width:100%;height:auto;}
+.pg .screen .shot.ph img{width:56%;}
+.pg .screen .shot pre{margin:0;width:100%;padding:var(--sp-6);font:var(--fs-micro)/1.55 var(--font-mono);color:var(--term-body);background:var(--term-bg);white-space:pre;overflow:hidden;border:0;}
+.pg .screen .body{padding:var(--sp-7) var(--sp-8);}
+.pg .screen h3{font:var(--fw-medium) var(--fs-sm)/1.3 var(--font-ui);letter-spacing:0;}
+.pg .screen p{color:var(--ink-2);font-size:var(--fs-meta);line-height:1.5;margin-top:var(--sp-3);}
+.pg .price-card{background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:var(--sp-9);}
+.pg .price-card h3{font:var(--fw-medium) var(--fs-lg)/1.2 var(--font-ui);letter-spacing:0;}
+.pg .price{font:var(--fw-medium) var(--fs-xl)/1.1 var(--font-mono);color:var(--ink);margin:var(--sp-6) 0 var(--sp-3);}
+.pg .price small{font-size:var(--fs-xs);color:var(--ink-3);font-weight:var(--fw-normal);}
+.pg .specs{color:var(--ink-3);font:var(--fs-meta)/1.5 var(--font-mono);}
+.pg .incl{margin:var(--sp-9) 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--sp-4) var(--sp-11);}
+.pg .incl li{list-style:none;display:flex;gap:var(--sp-4);color:var(--ink-2);font-size:var(--fs-meta);}
+.pg .incl li orr-icon{color:var(--sem-add);flex:none;margin-top:3px;}
+.pg .incl li.no orr-icon{color:var(--ink-3);}
+.pg .tbl-wrap{margin-top:var(--sp-9);}
+.pg .o-table th[scope=row]{color:var(--ink);font-weight:var(--fw-medium);width:20%;}
+.pg .o-table td{color:var(--ink-2);}
+
+/* footer */
+.pg footer{margin-top:calc(var(--sp-11) * 3);border-top:1px solid var(--hair);padding:var(--sp-11) 0;color:var(--ink-3);font-size:var(--fs-meta);}
+.pg footer .wrap{display:flex;flex-wrap:wrap;gap:var(--sp-11);justify-content:space-between;align-items:flex-start;}
+.pg footer .cols{display:flex;flex-wrap:wrap;gap:var(--sp-6) calc(var(--sp-11) * 1.5);}
+.pg footer .cols div{display:grid;gap:var(--sp-4);align-content:start;}
+.pg footer b{color:var(--ink-2);font-weight:var(--fw-medium);}
+.pg footer a{color:var(--ink-3);}
+.pg footer .legal{width:100%;display:flex;justify-content:space-between;flex-wrap:wrap;gap:var(--sp-5);padding-top:var(--sp-9);border-top:1px solid var(--hair);font-family:var(--font-mono);font-size:var(--fs-badge);color:var(--ink-3);}
+
+/* ---------- phone (390) ---------- */
+.pg--m .nav .wrap{height:56px;gap:var(--sp-5);}
+.pg--m .nav-links,.pg--m .nav-r .gh{display:none;}
+.pg--m .menu-btn{display:inline-flex;}
+.pg--m section{padding-top:calc(var(--sp-11) * 2);}
+.pg--m .h2{font-size:var(--fs-xl);}
+.pg--m .lead{font-size:var(--fs-sm);}
+.pg--m .hero{padding-top:calc(var(--sp-11) * 1.5);}
+.pg--m .hero .wrap{grid-template-columns:minmax(0,1fr);gap:var(--sp-11);}
+.pg--m .hero h1{font-size:38px;}
+.pg--m .hero .lead{font-size:var(--fs-sm);}
+.pg--m .install .o-tabs{padding:0 var(--sp-3);}
+.pg--m .cmd{padding-left:var(--sp-6);}
+.pg--m .cmd code{font-size:var(--fs-badge);white-space:normal;word-break:break-all;}
+.pg--m .tui pre{font-size:10.5px;line-height:15px;padding:var(--sp-6);}
+.pg--m .g2,.pg--m .g3,.pg--m .g4{grid-template-columns:minmax(0,1fr);}
+.pg--m .feature,.pg--m .feature.flip{grid-template-columns:1fr;gap:var(--sp-8);margin-top:calc(var(--sp-11) * 1.2);}
+.pg--m .feature.flip .copy-col{order:0;}
+.pg--m .feature h3{font-size:var(--fs-lg);}
+.pg--m .safe{grid-template-columns:1fr;gap:var(--sp-11);}
+.pg--m .band{flex-direction:column;align-items:flex-start;gap:var(--sp-8);padding:var(--sp-9);}
+.pg--m .band h2{font-size:var(--fs-xl);}
+.pg--m .map{padding:var(--sp-6);}
+.pg--m .map .wide{display:none;}
+.pg--m .map .narrow{display:block;}
+.pg--m .incl{grid-template-columns:1fr;}
+.pg--m .o-table thead{display:none;}
+.pg--m .o-table,.pg--m .o-table tbody{display:block;}
+.pg--m .o-table tr{display:block;border-bottom:1px solid var(--hair);padding:var(--sp-6) 0;}
+.pg--m .o-table th,.pg--m .o-table td{display:block;border:0;padding:var(--sp-2) 0;width:auto;}
+.pg--m .o-table td::before{content:attr(data-h) " · ";color:var(--ink-3);}
+.pg--m .tiers{flex-direction:column;}
+.pg--m .o-badge{white-space:normal;}
+.pg--m footer .cols{gap:var(--sp-9) var(--sp-11);}
+.pg--m .lvl pre,.pg--m .way pre{white-space:pre-wrap;word-break:break-all;}
+
+.pg .why .ext-head orr-icon{color:var(--ui-ink);}
+.pg .why .ext-name{font-family:var(--font-ui);}
+.pg pre .t-k{color:var(--ui-ink);}
+.pg #features .tui pre{white-space:pre;}
+.pg #features .feature>*{min-width:0;}
+.pg #features .tui pre{overflow-x:auto;}
+
+.pg pre .bx{position:relative;padding-inline:2ch;}
+.pg pre .bx::before{content:'';position:absolute;left:.5ch;right:.5ch;border:1px solid var(--bx, var(--ink-4));pointer-events:none;}
+.pg pre .bx-t::before{top:50%;bottom:0;border-bottom:0;border-radius:6px 6px 0 0;}
+.pg pre .bx-m::before{top:0;bottom:0;border-block:0;}
+.pg pre .bx-b::before{top:0;bottom:50%;border-top:0;border-radius:0 0 6px 6px;}
+.pg pre .bx-t-attn{--bx:var(--sem-attn);}
+.pg pre .bx-t .bx-lab{position:relative;background:var(--term-bg);}
+.pg pre .bx-t .bx-r{position:absolute;right:2ch;top:0;}
+.pg--m #features .tui pre,.pg--m #features .tui pre .ln{white-space:pre-wrap;overflow-wrap:anywhere;}
+.pg--m #features .tui pre{overflow-x:hidden;}
+</style>
+</helmet>
+<div class="lp pg pg--m" data-theme="graphite" data-preset="nebula" style="width: 100%;">
+<div class="lp-glow"></div>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="Landing-01b-Home-phone.dc.html"><orr-mark size="24"></orr-mark>Orrery</a>
+    <nav class="nav-links" aria-label="Site">
+      <a href="Landing-01b-Home-phone.dc.html#harness">Harness</a>
+      <a href="Landing-08b-ADE-phone.dc.html">ADE</a>
+      <a href="Landing-02b-Docs-phone.dc.html">Docs</a>
+      <a href="Landing-03b-Extensions-phone.dc.html">Extensions</a><a href="Landing-07b-Compare-phone.dc.html">Compare</a><a href="Landing-07b-Compare-phone.dc.html">Compare</a>
+      <a href="Landing-05-Changelog.dc.html">Changelog</a>
+      <a href="CloudLanding-02-Home-phone.dc.html">Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span><span class="arr">↗</span></a>
+    </nav>
+    <div class="nav-r">
+      <a class="gh" href="https://github.com/kouji-dev/orrery"><orr-icon name="external" size="sm"></orr-icon>GitHub</a>
+      <a class="lp-btn lp-btn--fill lp-btn--sm" href="Landing-01b-Home-phone.dc.html#install">Install</a>
+      <button class="o-btn o-btn--ghost o-btn--icon menu-btn" type="button" aria-label="Menu" aria-expanded="{{menuOpen}}" onClick="{{toggleMenu}}"><orr-icon name="{{menuIcon}}"></orr-icon></button>
+    </div>
+  </div>
+</header>
+<sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+<nav class="mnav" aria-label="Menu">
+  <a href="Landing-01b-Home-phone.dc.html#harness">Harness<span class="arr">→</span></a>
+  <a href="Landing-08b-ADE-phone.dc.html">ADE<span class="arr">→</span></a>
+  <a href="Landing-02b-Docs-phone.dc.html">Docs<span class="arr">→</span></a>
+  <a href="Landing-03b-Extensions-phone.dc.html">Extensions<span class="arr">→</span></a>
+  <a href="Landing-07b-Compare-phone.dc.html">Compare<span class="arr">→</span></a>
+  <a href="Landing-05-Changelog.dc.html">Changelog<span class="arr">→</span></a>
+  <a href="CloudLanding-02-Home-phone.dc.html">Orrery Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span><span class="arr">↗</span></a>
+  <a href="https://github.com/kouji-dev/orrery">GitHub<span class="arr">↗</span></a>
+  <a class="lp-btn lp-btn--fill" href="Landing-01b-Home-phone.dc.html#install" onClick="{{closeMenu}}">Install</a>
+</nav>
+</sc-if>
+<main>
+<section class="hero" id="harness">
+  <div class="wrap">
+    <div>
+      <span class="eyebrow-pill"><orr-dot state="running" size="sm"></orr-dot>Beta · the harness creator · open source</span>
+      <h1>The agent harness you shape at <em>every level</em>.</h1>
+      <p class="lead">Swap any part, down to the loop itself. Ours is built from the same parts, and yours runs in the <code>orrery</code> CLI the same way.</p>
+      <div class="install" id="install">
+        <div class="o-tabs" role="tablist" aria-label="Install">
+          <button class="o-tab" type="button" role="tab" aria-selected="{{osUnix}}" onClick="{{pickUnix}}">macOS · Linux</button>
+          <button class="o-tab" type="button" role="tab" aria-selected="{{osWin}}" onClick="{{pickWin}}">Windows</button>
+          
+        </div>
+        <sc-if value="{{osUnix}}" hint-placeholder-val="{{ true }}">
+        <div class="cmd"><code>curl -fsSL https://orrery.kouji.dev/install.sh | sh</code><button class="o-btn o-btn--outline o-btn--sm" type="button" onClick="{{copyInstall}}"><orr-icon name="{{copyIcon}}" size="sm"></orr-icon>{{copyLabel}}</button></div>
+        <p class="foot">Checks the release's sha256 before it writes anything. Read it first: <a href="https://orrery.kouji.dev/install.sh">install.sh</a></p>
+        </sc-if>
+        <sc-if value="{{osWin}}" hint-placeholder-val="{{ false }}">
+        <div class="cmd ps"><code>irm https://orrery.kouji.dev/install.ps1 | iex</code><button class="o-btn o-btn--outline o-btn--sm" type="button" onClick="{{copyInstall}}"><orr-icon name="{{copyIcon}}" size="sm"></orr-icon>{{copyLabel}}</button></div>
+        <p class="foot">In PowerShell. Checks the release's sha256 before it writes anything. Read it first: <a href="https://orrery.kouji.dev/install.ps1">install.ps1</a></p>
+        </sc-if>
+      </div>
+      <div class="ctas">
+        <a class="lp-btn lp-btn--ghost" href="Landing-02b-Docs-phone.dc.html">Read the docs</a>
+        <span class="meta-line">then run <code>orrery</code> in any folder</span>
+      </div>
+    </div>
+    <figure>
+      <div class="tui">
+        <div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · ~/payments</div>
+        <pre aria-hidden="true"><sc-for list="{{tui}}" as="l" hint-placeholder-count="24"><span class="{{l.k}}"><sc-for list="{{l.s}}" as="g" hint-placeholder-count="3"><span class="{{g.c}}">{{g.t}}</span></sc-for></span></sc-for></pre>
+      </div>
+      <figcaption>The default harness in a terminal: you type, a local model works, a commit waits on consent. Demo data, replaying.</figcaption>
+    </figure>
+  </div>
+</section>
+
+<section id="why">
+  <div class="wrap">
+    <span class="kicker">Why Orrery</span>
+    <h2 class="h2">A harness you can own, all the way down.</h2>
+    <div class="grid g4 mt">
+      <article class="ext why"><div class="ext-head"><orr-icon name="zap"></orr-icon><span class="ext-name">Fast and native</span></div><p>Written in Rust. One static binary per platform: no Node, no Python, nothing to keep in sync before it starts.</p></article>
+      <article class="ext why"><div class="ext-head"><orr-icon name="puzzle"></orr-icon><span class="ext-name">Everything is an extension</span></div><p>Providers, tools, memory, permissions, the UI, the loop. Ours is built from the same parts, so you can swap any of them.</p></article>
+      <article class="ext why"><div class="ext-head"><orr-icon name="layers"></orr-icon><span class="ext-name">Any language</span></div><p>Write an extension in Rust, Go or any Wasm language, in Node or Python, or as a plain process. Same manifest, same grants.</p></article>
+      <article class="ext why"><div class="ext-head"><orr-icon name="shield"></orr-icon><span class="ext-name">Yours, and safe</span></div><p>Any model, local or remote, on your own keys. Every tool call passes one policy, asks before it acts, and lands in the audit log.</p></article>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <span class="kicker">Built for the way you work</span>
+    <h2 class="h2">Small parts. Real workflows.</h2>
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Grow the harness from inside it</h3>
+        <p>Missing an agent? Describe it. <code>/agents create</code> runs a built-in agent creator: it infers the fields, asks only what it must, and writes the agent file. Commands and the UI do the same for every level: whatever they set up lands as a key in <code>config.toml</code>.</p>
+      </div>
+      <figure><div class="tui"><div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · ~/payments</div><pre><span class="ln"><span class="t-ink">› /agents create a reviewer that reads the diff and never edits</span></span><span class="ln"> </span><span class="ln"><span class="t-acc">✻</span> <span class="t-dim">Creating the agent…</span></span><span class="ln"><span class="t-ok">●</span> <span class="t-b">agents.create</span><span class="t-dim"> reviewer</span></span><span class="ln"> <span class="t-faint"> ⎿</span><span class="t-dim"> tools   git.*, lsp.*</span></span><span class="ln"> <span class="t-faint"> ⎿</span><span class="t-dim"> edits   never · asks before any write</span></span><span class="ln"> <span class="t-faint"> ⎿</span><span class="t-dim"> model   inherits ollama/qwen3:8b</span></span><span class="ln"> </span><span class="ln"><span class="t-ink">› /agents</span></span><span class="ln"><span class="t-dim">  reviewer    </span><span class="t-ok">ready</span><span class="t-dim">   · fresh context</span></span></pre></div><figcaption>Demo data.</figcaption></figure>
+    </div>
+    <div class="feature flip">
+      <div class="copy-col">
+        <h3>Any provider, on its own wire</h3>
+        <p>Anthropic, OpenAI, Gemini, Ollama and vLLM, each through its own extension, and anything that speaks the OpenAI API: OpenRouter, Groq, LM Studio. Sign in or paste a key; a key in the file is only the variable's name. Switch the model mid-session with <code>/model</code>.</p>
+      </div>
+      <figure><div class="tui"><div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · providers</div><pre><span class="ln"><span class="t-faint">$ </span><span class="t-ink">orrery providers add ollama --model qwen3:8b --use</span></span><span class="ln"><span class="t-ok">✓</span><span class="t-dim"> ollama set up · qwen3:8b · in use</span></span><span class="ln"><span class="t-faint">$ </span><span class="t-ink">orrery providers add gemini --api-key &#x27;$GEMINI_API_KEY&#x27;</span></span><span class="ln"><span class="t-ok">✓</span><span class="t-dim"> gemini set up · 3 models</span></span><span class="ln"> </span><span class="ln"><span class="t-ink">› /model gemini-2.5-pro</span></span><span class="ln"><span class="t-acc">●</span><span class="t-dim"> this session now runs on gemini/gemini-2.5-pro</span></span><span class="ln"> </span><span class="ln"><span class="t-k">[providers.gemini]</span></span><span class="ln"><span class="t-dim">apiKey = &quot;$GEMINI_API_KEY&quot;</span></span></pre></div><figcaption>Demo data.</figcaption></figure>
+    </div>
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Steer it while it works</h3>
+        <p>Type while the agent is busy and press Enter: the line joins the run in flight and lands in its next step. A script does the same over the control API, to steer now or queue for after the current task.</p>
+      </div>
+      <figure><div class="tui"><div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · ~/payments</div><pre><span class="ln"><span class="t-ok">●</span> <span class="t-b">Write</span><span class="t-dim"> test/webhooks/retry.test.ts</span></span><span class="ln"> <span class="t-faint"> ⎿</span><span class="t-dim"> Wrote 61 lines · jest</span></span><span class="ln"><span class="t-ink">↳ steer: use vitest, not jest</span></span><span class="ln"><span class="t-ink">●</span> Switching the suite to vitest.</span><span class="ln"><span class="t-ok">●</span> <span class="t-b">Update</span><span class="t-dim"> test/webhooks/retry.test.ts  +4 −4</span></span><span class="ln"> </span><span class="ln bx bx-t bx-t-faint"> </span><span class="ln bx bx-m bx-t-faint"><span class="t-dim">› Turn running · enter steers</span></span><span class="ln bx bx-b bx-t-faint"> </span></pre></div><figcaption>Demo data.</figcaption></figure>
+    </div>
+    <div class="feature flip">
+      <div class="copy-col">
+        <h3>Agents that create agents</h3>
+        <p>Sub-agents ship as an extension on core's run and agent APIs. Each starts with a fresh context or a fork of the conversation, under the caps you set; core keeps the tree, its limits and its log.</p>
+      </div>
+      <figure><div class="tui"><div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · run</div><pre><span class="ln"><span class="t-ok">●</span> <span class="t-b">spawn</span><span class="t-dim"> reviewer   context: fork</span></span><span class="ln"><span class="t-ok">●</span> <span class="t-b">spawn</span><span class="t-dim"> tests      context: fresh</span></span><span class="ln"> <span class="t-faint"> ⎿</span><span class="t-dim"> 2 of 3 children · depth 1 of 2</span></span><span class="ln"><span class="t-acc">✻</span> <span class="t-dim">reviewer: 2 comments on retry.ts</span></span><span class="ln"><span class="t-ok">✓</span> <span class="t-dim">tests: 6/6 passing</span></span><span class="ln"> </span><span class="ln"><span class="t-k">[extensions.subagents]</span></span><span class="ln"><span class="t-dim">max_children = 3</span></span><span class="ln"><span class="t-dim">max_depth = 2</span></span></pre></div><figcaption>Demo data.</figcaption></figure>
+    </div>
+    <div class="feature">
+      <div class="copy-col">
+        <h3>Pick up where you left off</h3>
+        <p>A session outlives a turn and the terminal. <code>orrery --continue</code> opens this folder's latest one, <code>--resume</code> a named one, and <code>/cost</code> says what each prompt cost. Attach the same session from the desktop app, the browser or your phone.</p>
+      </div>
+      <figure><div class="tui"><div class="tui-bar"><span class="dots"><i></i><i></i><i></i></span>orrery · sessions</div><pre><span class="ln"><span class="t-faint">$ </span><span class="t-ink">orrery session list</span></span><span class="ln"><span class="t-dim">  a41f  12 turns  default  ~/payments</span></span><span class="ln"><span class="t-dim">  9c02   4 turns  reviewer ~/payments</span></span><span class="ln"><span class="t-faint">$ </span><span class="t-ink">orrery --continue</span></span><span class="ln"><span class="t-acc">↺</span><span class="t-dim"> a41f · stripe-retry · turn 12</span></span><span class="ln"> </span><span class="ln"><span class="t-ink">› /cost</span></span><span class="ln"><span class="t-dim">  12 prompts · 361k tok · $1.93</span></span></pre></div><figcaption>Demo data.</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="levels">
+  <div class="wrap">
+    <span class="kicker">Every level is yours</span>
+    <h2 class="h2">One key in config.toml, or one command. Same result.</h2>
+    <p class="lead">Whatever a command or a flow sets up is a key in <code>config.toml</code>, and writing the key by hand does exactly the same thing. No hidden state: copy the file and you have the setup.</p>
+    <div class="lv">
+      <div class="lv-list" role="tablist" aria-label="Levels">
+        <sc-for list="{{levels}}" as="l" hint-placeholder-count="8">
+        <button type="button" role="tab" class="{{l.cls}}" aria-selected="{{l.sel}}" onClick="{{l.pick}}"><orr-icon name="{{l.icon}}" size="sm"></orr-icon><span>{{l.name}}</span><sc-if value="{{l.target}}" hint-placeholder-val="{{ false }}"><span class="o-badge o-badge--accent">target</span></sc-if></button>
+        </sc-for>
+      </div>
+      <div class="{{lvClass}}" role="tabpanel">
+        <h3><orr-icon name="{{lvIcon}}"></orr-icon>{{lvName}}<sc-if value="{{lvTarget}}" hint-placeholder-val="{{ false }}"><span class="o-badge o-badge--accent">target</span></sc-if></h3>
+        <p>{{lvWhat}}</p>
+        <div class="lv-row">
+          <div class="lv-col">
+            <span class="lv-lab">config.toml<button class="o-btn o-btn--ghost o-btn--sm" type="button" onClick="{{copyKey}}"><orr-icon name="{{keyIcon}}" size="sm"></orr-icon>{{keyLabel}}</button></span>
+            <div class="code"><sc-for list="{{lvLines}}" as="ln" hint-placeholder-count="3"><span class="{{ln.cls}}">{{ln.text}}</span></sc-for></div>
+          </div>
+          <div class="lv-col">
+            <span class="lv-lab">or type</span>
+            <div class="lv-cmds"><sc-for list="{{lvCmds}}" as="c" hint-placeholder-count="2"><code>{{c.text}}</code></sc-for></div>
+            <p class="note">{{lvNote}}</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="extensions">
+  <div class="wrap">
+    <span class="kicker">Everything is an extension</span>
+    <h2 class="h2">Ours and yours load the same way.</h2>
+    <p class="lead">A provider, a tool, a memory, a client that draws the UI: each is a package with an <code>orrery.toml</code> that says what it offers and what it may touch. The built-in harness is made of these, and a shortcut only ours could take would be a bug.</p>
+    <div class="tiers">
+      <div class="tier"><span class="o-badge o-badge--neutral">listed</span><span>Publish to npm or crates.io with the keyword <code>orrery-extension</code>. It shows up in the gallery overnight and installs by source: <code>orrery install npm:…</code>. Unpinned, and the gallery says so.</span></div>
+      <div class="tier"><span class="o-badge o-badge--add">verified</span><span><code>orrery publish</code> opens a pull request to the signed index. Once merged it takes a bare name: <code>orrery install &lt;name&gt;</code>, checked against its sha256.</span></div>
+    </div>
+    <div class="grid g2 mt">
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">git</a><span class="o-badge o-badge--accent">Built in</span><span class="o-badge o-badge--neutral">tools</span></div>
+  <p>Five read verbs over gitoxide; commit, push and pr through your own git and gh, asked by default.</p>
+  <div class="grants"><span class="lbl">read</span><code>$WORKSPACE/**</code><span class="lbl">write</span><code>$WORKSPACE/.git/**</code><span class="lbl">spawn</span><code>git, gh</code></div>
+  <div class="inst"><span><b>Ships with orrery</b> · nothing to install</span></div>
+</article>
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">anthropic</a><span class="o-badge o-badge--accent">Built in</span><span class="o-badge o-badge--neutral">providers</span></div>
+  <p>Claude on Anthropic's own wire, with an API key or a sign-in.</p>
+  <div class="grants"><span class="lbl">net</span><code>api.anthropic.com</code><span class="lbl">creds</span><code>anthropic</code></div>
+  <div class="inst"><span><b>Ships with orrery</b> · nothing to install</span></div>
+</article>
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">ollama</a><span class="o-badge o-badge--accent">Built in</span><span class="o-badge o-badge--neutral">providers</span></div>
+  <p>Models on your own machine. One port, no key.</p>
+  <div class="grants"><span class="lbl">net</span><code>localhost:11434</code></div>
+  <div class="inst"><span><b>Ships with orrery</b> · nothing to install</span></div>
+</article>
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">subagents</a><span class="o-badge o-badge--accent">Built in</span><span class="o-badge o-badge--neutral">tools</span></div>
+  <p>spawn_agents: hand a brief to child agents, bounded by the run's tree.</p>
+  <div class="grants"><span class="lbl">asks for</span><code>nothing</code></div>
+  <div class="inst"><span><b>Ships with orrery</b> · nothing to install</span></div>
+</article>
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">buildgraph</a><span class="o-badge o-badge--add">Verified</span><span class="o-badge o-badge--neutral">tools</span></div>
+  <p><span class="sample">Sample listing.</span> Which modules a change touches, from your build graph.</p>
+  <div class="grants"><span class="lbl">asks for</span><code>read</code><code>spawn</code><code>net</code></div>
+  <div class="inst"><code>orrery install buildgraph</code><span>example · [N]/mo</span></div>
+</article>
+<article class="ext">
+  <div class="ext-head"><a class="ext-name" href="Landing-04b-Extension-phone.dc.html">@example/orrery-ext-jira</a><span class="o-badge o-badge--neutral">Listed</span><span class="o-badge o-badge--neutral">mcp</span></div>
+  <p><span class="sample">Sample listing.</span> Jira issues as tools through a bundled MCP server.</p>
+  <div class="grants"><span class="lbl">asks for</span><code>net</code><code>creds</code><code>spawn</code><span class="unp"><orr-icon name="alert" size="xs"></orr-icon>unpinned</span></div>
+  <div class="inst"><code>orrery install npm:@example/orrery-ext-jira</code><span>example · [N]/mo</span></div>
+</article>
+    </div>
+    <a class="more" href="Landing-03b-Extensions-phone.dc.html">Browse extensions →</a>
+  </div>
+</section>
+
+<section id="safety">
+  <div class="wrap">
+    <span class="kicker">Work safely</span>
+    <h2 class="h2">Customizable is not the same as unsafe.</h2>
+    <p class="lead">What a harness does is yours. What it may touch is decided by the kernel's policy, for every harness alike.</p>
+    <div class="safe">
+      <div class="safe-list">
+        <div class="safe-item"><span class="ico"><orr-icon name="folder" size="sm"></orr-icon></span><div><h3>Trust a folder first</h3><p>A new workspace asks before its config or extensions run anything.</p></div></div>
+        <div class="safe-item"><span class="ico"><orr-icon name="lock" size="sm"></orr-icon></span><div><h3>Grants, declared and enforced</h3><p>An extension has no capability except through the kernel. Its manifest lists what it asks for; you see the grants on install and the diff on every upgrade.</p></div></div>
+        <div class="safe-item"><span class="ico"><orr-icon name="shield" size="sm"></orr-icon></span><div><h3>Consent, asked once</h3><p>Allow once, always, or deny, by rule. Every attached screen sees the same prompt; the first answer settles it everywhere.</p></div></div>
+        <div class="safe-item"><span class="ico"><orr-icon name="check-circle" size="sm"></orr-icon></span><div><h3>A signed registry</h3><p>Verified extensions resolve through a signed index: the hash is checked again in CI and the grants diffed before a maintainer merges. A revoked version is refused on the next fetch, with the reason.</p></div></div>
+      </div>
+      <figure>
+        <div class="o-consent">
+          <div class="o-consent__head"><orr-icon name="shield" size="sm"></orr-icon><span>Allow git.push?</span><span class="o-consent__age">4s</span></div>
+          <div class="o-consent__cmd">git push origin agent/stripe-retry</div>
+          <div class="o-consent__rule">rule <code>tool(git.push)</code> · asked on every attached screen</div>
+          <div class="o-consent__actions">
+            <button class="o-btn o-btn--default o-btn--sm" type="button">Allow once <span class="o-kbd o-kbd--inline"><kbd>y</kbd></span></button>
+            <button class="o-btn o-btn--outline o-btn--sm" type="button">Always <span class="o-kbd o-kbd--inline"><kbd>a</kbd></span></button>
+            <button class="o-btn o-btn--ghost o-btn--sm" type="button">Deny <span class="o-kbd o-kbd--inline"><kbd>n</kbd></span></button>
+          </div>
+        </div>
+        <figcaption>The same prompt in the TUI, the ADE and the browser. Demo data.</figcaption>
+      </figure>
+    </div>
+  </div>
+</section>
+<section id="cloud">
+  <div class="wrap">
+    <div class="band">
+      <div class="txt">
+        <span class="kicker">Orrery Cloud · coming soon</span>
+        <h2>Run it on every machine.</h2>
+        <p>Your computers and cloud instances on one list, every session followed and answered from the browser, your phone, the ADE or a terminal. Your machines dial out; nothing opens a port.</p>
+        <div class="screens"><span class="o-chip">Web</span><span class="o-chip">Phone</span><span class="o-chip">ADE</span><span class="o-chip">TUI</span></div>
+      </div>
+      <a class="lp-btn lp-btn--ghost" href="CloudLanding-02-Home-phone.dc.html#waitlist">Join the waitlist →</a>
+    </div>
+  </div>
+</section>
+
+<section id="involved">
+  <div class="wrap">
+    <span class="kicker">Get involved</span>
+    <h2 class="h2">Build an extension. Bring your harness.</h2>
+    <div class="grid g2 mt">
+      <a class="inv" href="https://github.com/kouji-dev/orrery"><h3><orr-icon name="git-branch" size="sm"></orr-icon>The code</h3><p>Harness, ADE and Cloud in one repository. Issues and pull requests welcome.</p></a>
+      <a class="inv" href="Landing-02b-Docs-phone.dc.html"><h3><orr-icon name="layers" size="sm"></orr-icon>Write an extension</h3><p>Rust, TypeScript or WASM. A worked example and a conformance fixture for every kind.</p></a>
+      <a class="inv" href="Landing-02b-Docs-phone.dc.html"><h3><orr-icon name="upload" size="sm"></orr-icon>Publish it</h3><p><code>orrery publish</code> checks the manifest, runs <code>orrery ext test</code> and opens the pull request.</p></a>
+      <a class="inv" href="Landing-05-Changelog.dc.html"><h3><orr-icon name="clock" size="sm"></orr-icon>Follow along</h3><p>Every release, straight from the commit history.</p></a>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <a class="brand" href="Landing-01b-Home-phone.dc.html"><orr-mark size="22"></orr-mark>Orrery</a>
+      <p style="margin-top: var(--sp-4); max-width: 30ch">The agent harness you shape at every level.</p>
+    </div>
+    <nav class="cols" aria-label="Footer">
+      <div><b>Product</b><a href="Landing-01b-Home-phone.dc.html#harness">Harness</a><a href="Landing-08b-ADE-phone.dc.html">ADE</a><a href="Landing-03b-Extensions-phone.dc.html">Extensions</a><a href="CloudLanding-02-Home-phone.dc.html">Orrery Cloud</a></div>
+      <div><b>Docs</b><a href="Landing-02b-Docs-phone.dc.html">Start</a><a href="Landing-02b-Docs-phone.dc.html">Use</a><a href="Landing-02b-Docs-phone.dc.html">Extend</a><a href="Landing-02b-Docs-phone.dc.html">Automate</a><a href="Landing-02b-Docs-phone.dc.html">Work safely</a></div>
+      <div><b>Project</b><a href="https://github.com/kouji-dev/orrery">GitHub</a><a href="https://github.com/kouji-dev/orrery-releases/releases">Releases</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="https://orrery.kouji.dev/llms.txt">llms.txt</a></div>
+    </nav>
+    <div class="legal"><span>© 2026 Orrery · <a href="https://kouji.dev">Kouji.dev</a></span><span>[version]</span></div>
+  </div>
+</footer>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":9418}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { os: 'unix', level: 0, way: 0, menu: false, cInstall: false, cKey: false, cWay: false, tt: 0 };
+  }
+  componentDidMount() {
+    let still = false;
+    try { still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+    if (still) { this.setState({ tt: 11500 }); return; }
+    this.t0 = Date.now();
+    this.tuiIv = setInterval(() => { this.setState({ tt: (Date.now() - this.t0) % 15500 }); }, 45);
+  }
+  componentWillUnmount() { clearTimeout(this.tcInstall); clearTimeout(this.tcKey); clearTimeout(this.tcWay); clearInterval(this.tuiIv); }
+  // the hero terminal: a typed prompt, the agent at work, a consent, the answer — on a 15.5 s loop
+  tuiFrame(t, W) {
+    const N = W < 40;                                  // the phone draws a narrower terminal
+    const S = (c, x) => ({ c: c, t: x });
+    const L = (...g) => ({ k: 'ln', s: g });
+    const B = (k, ...g) => ({ k: 'ln bx ' + k, s: g.filter(Boolean) });   // a rounded box as wide as the terminal, as the TUI draws it
+    const pad = (x, n) => (x.length >= n ? x.slice(0, n) : x + ' '.repeat(n - x.length));
+    const P = 'Retry Stripe webhooks on a 5xx, with backoff. Cap at 5.';
+    const typeEnd = 400 + P.length * 38;
+    const sent = typeEnd + 450;
+    const think0 = sent + 250, think1 = think0 + 1300;
+    const say = N ? "I'll read the handler, then add a retry." : "I'll read the handler, then wrap dispatch in a retry.";
+    const say1 = think1 + say.length * 14;
+    const read0 = say1 + 250, read1 = read0 + 600;
+    const write0 = read1 + 300, write1 = write0 + 800;
+    const ask = write1 + 350;
+    const yes = ask + 1900, done = yes + 700;
+    const spin = ['✻', '✶', '✷', '✸', '✹', '✺'][Math.floor(t / 110) % 6];
+    const top = (label, right) => { const mid = W + 1 - label.length - right.length; return '╭' + label + '─'.repeat(Math.max(1, mid)) + right + '╮'; };
+    const row = (cls, x, edge) => B('bx-m bx-' + edge, S(cls, x));
+    const bot = (edge) => B('bx-b bx-' + edge);
+    const lines = [];
+    if (N) lines.push(L(S('t-acc', 'orrery'), S('t-dim', ' · default · qwen3:8b')));
+    else {
+      lines.push(L(S('t-faint', '╭─'), S('', ' '), S('t-acc', 'orrery'), S('t-dim', ' · default harness · ollama/qwen3:8b · ~/payments')));
+      lines.push(L(S('t-faint', '╰─'), S('', ' '), S('t-dim', '/help for commands')));
+    }
+    lines.push(L(S('', ' ')));
+    const body = [];
+    if (t >= sent) {
+      if (N) { body.push(L(S('t-ink', '› Retry Stripe webhooks on a'))); body.push(L(S('t-ink', '  5xx, with backoff. Cap at 5.'))); }
+      else body.push(L(S('t-ink', '› ' + P)));
+      body.push(L(S('', ' ')));
+    }
+    if (t >= think0) body.push(t < think1 ? L(S('t-acc', spin), S('', ' '), S('t-dim', 'Thinking…')) : L(S('t-acc', '✻'), S('', ' '), S('t-dim', 'Thought for 1s')));
+    if (t >= think1) { const n = Math.min(say.length, Math.floor((t - think1) / 14)); body.push(L(S('t-ink', '●'), S('', ' ' + say.slice(0, n)))); }
+    const tool = (t0, t1, name, arg, out, dur) => {
+      if (t < t0) return;
+      const run = t < t1;
+      body.push(L(S(run ? 't-acc' : 't-ok', run ? spin : '●'), S('', ' '), S('t-b', name), S('t-dim', ' ' + (N ? arg : pad(arg, 40))), S('t-faint', N ? (run ? ' …' : '') : (run ? '…' : dur))));
+      if (!run) body.push(L(S('', '  '), S('t-faint', '⎿'), S('t-dim', ' ' + out)));
+    };
+    tool(read0, read1, 'Read', N ? 'webhooks/stripe.ts' : 'src/webhooks/stripe.ts', 'Read 142 lines', '0.2s');
+    tool(write0, write1, 'Write', N ? 'webhooks/retry.ts' : 'src/webhooks/retry.ts', 'Wrote 24 lines', '0.5s');
+    const asking = t >= ask && t < yes + 220;
+    const msg = N ? '' : ' "Retry webhooks with backoff"';
+    if (t >= ask) {
+      if (t < done) body.push(L(S('t-attn', '●'), S('', ' '), S('t-b', 'git.commit'), S('t-dim', msg)));
+      else { body.push(L(S('t-ok', '●'), S('', ' '), S('t-b', 'git.commit'), S('t-dim', msg))); body.push(L(S('', '  '), S('t-faint', '⎿'), S('t-dim', ' Committed 3f9c2a1'))); }
+    }
+    if (asking) {
+      const pressed = t >= yes;
+      body.push(L(S('', ' ')));
+      body.push(B('bx-t bx-t-attn', S('t-attn bx-lab', ' Allow git.commit? '), N ? null : S('t-attn bx-lab bx-r', ' esc deny ')));
+      if (!N) body.push(row('t-ink', 'Retry webhooks with backoff', 't-attn'));
+      body.push(row('t-dim', N ? '2 files · +27 −1' : '2 files · +27 −1 · rule tool(git.commit)', 't-attn'));
+      const opt = pressed ? '✓ y allow once' : '❯ y allow once';
+      body.push(B('bx-m bx-t-attn', S(pressed ? 't-ok' : 't-sel', opt), N ? null : S('', '  a always  n deny  e explain')));
+      if (N) body.push(row('t-dim', '  a always  n deny', 't-attn'));
+      body.push(bot('t-attn'));
+    }
+    if (t >= done + 450) { body.push(L(S('', ' '))); body.push(L(S('t-ok', '●'), S('', N ? ' Done. 2 files, +27 −1.' : ' Done. 2 files changed, +27 −1, on branch agent/stripe-retry.'))); }
+    const rows = N ? 17 : 16;
+    while (body.length < rows) body.push(L(S('', ' ')));
+    body.slice(0, rows).forEach((x) => lines.push(x));
+    let inText, inCls = 't-ink';
+    const cur = Math.floor(t / 420) % 2 ? '▌' : ' ';
+    if (t < sent) { const n = Math.max(0, Math.min(P.length, Math.floor((t - 400) / 38))); const typed = P.slice(0, n); const room = (N ? 34 : 60) - 4; inText = '› ' + (typed.length > room ? '…' + typed.slice(typed.length - room + 1) : typed) + cur; }
+    else if (asking) { inText = N ? '› answer above' : '› answer the consent bar above to continue'; inCls = 't-dim'; }
+    else if (t < done + 450) { inText = '› '; inCls = 't-dim'; }
+    else inText = '› ' + cur;
+    lines.push(B('bx-t bx-t-faint'));
+    lines.push(row(inCls, inText, 't-faint'));
+    lines.push(bot('t-faint'));
+    if (!N) lines.push(L(S('t-dim', '  enter send · shift+enter newline · ↑ history')));
+    const ctx = t < sent ? 12 : t < write1 ? 22 : 31;
+    const bars = Math.round(ctx / 10);
+    const mode = asking ? '⏵⏵ ask  ' : (t >= think0 && t < done ? '⏵⏵ work ' : '⏵⏵ ready');
+    if (N) lines.push(L(S(asking ? 't-attn' : 't-acc', mode), S('t-dim', '  ctx '), S('t-acc', '━'.repeat(Math.round(bars * 0.6))), S('t-faint', '━'.repeat(6 - Math.round(bars * 0.6))), S('t-dim', ' ' + ctx + '%')));
+    else lines.push(L(S(asking ? 't-attn' : 't-acc', mode), S('t-dim', '  ' + (asking ? 'y allow' : '       ') + '         ctx '), S('t-acc', '━'.repeat(bars)), S('t-faint', '━'.repeat(10 - bars)), S('t-dim', ' ' + ctx + '%  qwen3:8b')));
+    return lines;
+  }
+
+  copy(text, key) {
+    try { navigator.clipboard && navigator.clipboard.writeText(text).catch(function () {}); } catch (e) {}
+    this.setState({ [key]: true });
+    clearTimeout(this['t' + key]);
+    this['t' + key] = setTimeout(() => this.setState({ [key]: false }), 1500);
+  }
+  renderVals() {
+    const s = this.state;
+    const LEVELS = [{"icon": "cpu", "name": "Providers", "what": "Any vendor on its own wire, as many named setups as you like.", "lines": [{"cls": "ln k", "text": "[providers]"}, {"cls": "ln", "text": "default = \"ollama\""}, {"cls": "ln", "text": " "}, {"cls": "ln k", "text": "[providers.ollama]"}, {"cls": "ln", "text": "model = \"qwen3:8b\""}], "cmds": [{"text": "/providers"}, {"text": "/model"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "terminal", "name": "Tools", "what": "Which tools exist, and which ones each agent sees.", "lines": [{"cls": "ln k", "text": "[agents.reviewer]"}, {"cls": "ln", "text": "tools = [\"git.*\", \"lsp.*\"]"}], "cmds": [{"text": "/mcp"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "layers", "name": "Context · memory", "what": "What each agent is told, and the skills it can pull into context.", "lines": [{"cls": "ln k", "text": "[agents.reviewer]"}, {"cls": "ln", "text": "prompt = \"Review the diff. Do not edit.\""}], "cmds": [{"text": "/skills"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "shield", "name": "Permissions", "what": "Allow, ask or deny, by pattern. A managed layer can only narrow it.", "lines": [{"cls": "ln k", "text": "[permissions]"}, {"cls": "ln", "text": "allow = [\"tool(git.commit)\", \"read(./**)\"]"}, {"cls": "ln", "text": "ask   = [\"write(./**)\"]"}], "cmds": [{"text": "orrery permissions explain"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "menu", "name": "Commands", "what": "Slash commands come from your harness and its extensions: declare one and its commands appear.", "lines": [{"cls": "ln k", "text": "[extensions.agents]"}, {"cls": "ln", "text": "dirs = [\"~/team-agents\"]"}], "cmds": [{"text": "/help"}, {"text": "/agents"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "columns", "name": "UI", "what": "The host declares the whole screen; you pick the client that draws it.", "lines": [{"cls": "ln k", "text": "[ui]"}, {"cls": "ln", "text": "default = \"ratatui\""}], "cmds": [{"text": "/theme"}, {"text": "--ui"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "bot", "name": "Orchestration", "what": "Sub-agents, their depth and fan-out, their models and budgets.", "lines": [{"cls": "ln k", "text": "[extensions.subagents]"}, {"cls": "ln", "text": "max_children = 3"}, {"cls": "ln", "text": "max_depth = 2"}], "cmds": [{"text": "/agents"}, {"text": "/tasks"}], "target": false, "note": "Same result either way: the command writes this key, and the key alone reproduces it."}, {"icon": "refresh", "name": "The loop itself", "what": "Plan, act, verify, or never call a tool. The flow is yours; the boundary stays.", "lines": [{"cls": "ln k", "text": "[harness]"}, {"cls": "ln c", "text": "# the flow you run — being designed"}], "cmds": [{"text": "/harness"}, {"text": "--harness"}], "target": true, "note": "The target of decision 0001. Today the kernel's shape is fixed and you set what runs at each phase; selecting a harness is being designed."}];
+    const WAYS = [{"tab": "TUI", "who": "for a person", "title": "The TUI", "lab": "in any folder", "text": "Bare orrery opens the terminal UI. It always opens, even before a provider is set up, and walks you through one.", "code": ["orrery"], "lines": [{"cls": "ln", "text": "orrery"}], "copy": "orrery"}, {"tab": "run -p", "who": "for a script or CI", "title": "One prompt, no TUI", "lab": "one turn, then exit", "text": "Runs a prompt to the end and prints the answer, or every event as JSON lines with --json.", "code": ["orrery run --json -p \"summarise README.md\""], "lines": [{"cls": "ln", "text": "orrery run --json -p \"summarise README.md\""}], "copy": "orrery run --json -p \"summarise README.md\""}, {"tab": "node · attach", "who": "for a long-running machine", "title": "Node and attach", "lab": "one kernel, many sessions", "text": "One kernel per machine holds many sessions. Attach from another terminal or the ADE; machine/session reaches another machine through Orrery Cloud.", "code": ["orrery node up", "orrery attach"], "lines": [{"cls": "ln", "text": "orrery node up"}, {"cls": "ln", "text": "orrery attach"}], "copy": "orrery node up\norrery attach"}, {"tab": "SDK", "who": "for your own client", "title": "The SDK", "lab": "TypeScript", "text": "An AG-UI session over HTTP and SSE, in TypeScript and Rust. Pure data; you draw. Not published yet.", "code": ["import { AguiSession } from \"@orrery/client\";"], "lines": [{"cls": "ln", "text": "import { AguiSession } from \"@orrery/client\";"}], "copy": "import { AguiSession } from \"@orrery/client\";"}];
+    const INSTALL = { unix: 'curl -fsSL https://orrery.kouji.dev/install.sh | sh', win: 'irm https://orrery.kouji.dev/install.ps1 | iex' };
+    const lv = LEVELS[s.level];
+    const way = WAYS[s.way];
+    const label = (on) => on ? 'Copied' : 'Copy';
+    const icon = (on) => on ? 'check' : 'copy';
+    return {
+      tui: this.tuiFrame(s.tt || 0, 27),
+      osUnix: s.os === 'unix', osWin: s.os === 'win', osAde: s.os === 'ade',
+      pickUnix: () => this.setState({ os: 'unix' }),
+      pickWin: () => this.setState({ os: 'win' }),
+      pickAde: () => this.setState({ os: 'ade' }),
+      copyInstall: () => this.copy(INSTALL[s.os] || '', 'cInstall'),
+      copyLabel: label(s.cInstall), copyIcon: icon(s.cInstall),
+      levels: LEVELS.map((l, i) => ({
+        icon: l.icon, name: l.name, target: l.target, sel: i === s.level,
+        cls: 'lv-item' + (i === s.level ? ' on' : ''),
+        pick: () => this.setState({ level: i, cKey: false })
+      })),
+      lvClass: 'lv-detail' + (lv.target ? ' loop' : ''),
+      lvIcon: lv.icon, lvName: lv.name, lvWhat: lv.what, lvTarget: lv.target, lvNote: lv.note,
+      lvLines: lv.lines, lvCmds: lv.cmds,
+      copyKey: () => this.copy(lv.lines.map((l) => l.text.replace(/ /g, '')).join('\n'), 'cKey'),
+      keyLabel: label(s.cKey), keyIcon: icon(s.cKey),
+      ways: WAYS.map((w, i) => ({ tab: w.tab, sel: i === s.way, pick: () => this.setState({ way: i, cWay: false }) })),
+      wayWho: way.who, wayTitle: way.title, wayText: way.text, wayLab: way.lab, wayLines: way.lines,
+      copyWay: () => this.copy(way.copy, 'cWay'),
+      wayLabel: label(s.cWay), wayIcon: icon(s.cWay),
+      menuOpen: s.menu, menuIcon: s.menu ? 'x' : 'menu',
+      toggleMenu: () => this.setState({ menu: !s.menu }),
+      closeMenu: () => this.setState({ menu: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

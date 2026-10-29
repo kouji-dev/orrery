@@ -1,0 +1,21 @@
+{
+ "base": {
+  "source": "# Retry policy\nWebhooks now retry **5 times** with backoff.\n- `withRetry()` in src/webhooks/retry.ts\n- full jitter, base 200 ms\n```ts\nawait withRetry(() => dispatch(e), 5)\n```\nSee [Stripe webhook retries](https://stripe.com/docs/webhooks)"
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "link": 0
+  },
+  "loading": {
+   "source": "# Retry policy\nWebhooks now retry **5 times** with backoff.\n- `withRetry()` in src/webhooks/retry.ts\n- full jitter, base 200 ms\n```ts\nawait withRetry(() => dispatch(e), 5)\n// rethrows on",
+   "streaming": true
+  },
+  "error": {
+   "source": "# Files\n| file | + | - |\n| retry.ts | 24 |"
+  },
+  "disabled": {
+   "dim": true
+  }
+ }
+}

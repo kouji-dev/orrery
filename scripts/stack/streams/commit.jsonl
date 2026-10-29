@@ -1,0 +1,6 @@
+{"t":"started","id":"msg_stack_commit"}
+{"delay_ms":5,"t":"text-delta","text":"I will commit the note."}
+{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-0000000000d1","name":"git.commit"}
+{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-0000000000d1","json_fragment":"{\"message\":\"add note\",\"paths\":[\"note.txt\"]}"}
+{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-0000000000d1"}
+{"t":"done","stop":"tool-use"}

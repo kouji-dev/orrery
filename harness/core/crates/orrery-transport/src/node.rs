@@ -1,0 +1,1407 @@
+//! The sessions table: one node, many sessions (platform plan 01).
+//!
+//! A listener used to be handed one [`Hub`] and one [`ControlHandler`]: one
+//! process, one session. A node holds many. Each is a [`NodeSession`] in a
+//! [`Sessions`] table; a client names the one it wants (`Hello.session` on a
+//! pipe, `?session=` on `GET /events`, `threadId` on `POST /run`, the request's
+//! own `session` on `POST /control`), and `new` starts one through the
+//! table's [`SessionFactory`].
+//!
+//! # Which session a name selects
+//!
+//! - Nothing named: the node's first session, the one it opened at start.
+//! - `new`: a session made now, by the factory.
+//! - An id the table holds: that one.
+//! - An id it does not hold: refused, naming `sessions.list`, **unless** the
+//!   table has exactly one session. Then it is that one, as it was when a
+//!   kernel served one session and answered on it whatever id a client named.
+//!   With two or more there is no right guess, so nothing is guessed.
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+
+use indexmap::IndexMap;
+use orrery_agui::Frame;
+use orrery_proto::{QueryOf, Request};
+use serde::Serialize;
+
+use crate::Hub;
+use crate::auth::Authenticator;
+use crate::error::TransportError;
+use crate::listener::ControlHandler;
+use crate::listener::http::AttachGate;
+
+/// The selector that starts a new session.
+pub const NEW: &str = "new";
+
+/// A future a [`ColdReplay`] returns.
+pub type HistoryFuture<'a> = Pin<Box<dyn Future<Output = Vec<Frame>> + Send + 'a>>;
+
+/// A session's history from its store, for a joiner the ring no longer
+/// reaches (harness decision 0006, plan 08 open question 3): the turn rows,
+/// re-encoded the way `orrery replay` draws them.
+pub trait ColdReplay: Send + Sync {
+    /// Every settled turn, as frames. Their `seq` is restamped by the caller.
+    fn history(&self) -> HistoryFuture<'_>;
+}
+
+/// One session a node holds.
+#[derive(Clone)]
+pub struct NodeSession {
+    /// Its id, as clients name it.
+    pub id: String,
+    /// Its fan-out.
+    pub hub: Hub,
+    /// Its control surface.
+    pub control: Arc<dyn ControlHandler>,
+    /// Who may attach and answer consent (decision 0041 §2). `None` takes
+    /// every client as it comes, and puts none on the consent board.
+    pub gate: Option<Arc<dyn AttachGate>>,
+    /// Its history past the ring.
+    pub cold: Option<Arc<dyn ColdReplay>>,
+    /// What to call it in a listing: its workspace, usually.
+    pub label: Option<String>,
+    /// When it started, in Unix milliseconds.
+    pub started_ms: u64,
+    /// The repository and branch it works on, when it was started on one
+    /// (`sessions.new { repo }`).
+    pub repo: Option<RepoInfo>,
+    /// The session a host node opens on its own when it starts: where a bare
+    /// `attach` lands. A client listing what people started can leave it out
+    /// until it has run (platform decision 0011).
+    pub default: bool,
+    /// What ending it does beyond leaving the table: stop its container,
+    /// remove its worktree (`sessions.end`).
+    pub on_end: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// What the session is, when its hub cannot say: `hibernated` for one
+    /// the node holds without a kernel or a container running (a host
+    /// session after a node restart, a container session gone idle). `None`,
+    /// or a `None` answer, and the listing reads the hub's run state.
+    pub status: Option<Arc<dyn Fn() -> Option<&'static str> + Send + Sync>>,
+    /// The directory it works in, on this node's disk: what `workspace.read`,
+    /// `workspace.commit` and `workspace.push` act on (harness decision
+    /// 0051). `None`: those are refused with `no_workspace`, unless
+    /// [`NodeSession::workspace_via`] answers them.
+    pub workspace: Option<std::path::PathBuf>,
+    /// Where those go when the workspace is not on this node's disk: a pod's
+    /// `/work`, answered by its own `serve` over the node's bridge (decision
+    /// 0011: the person's actions run where the session's workspace is).
+    pub workspace_via: Option<WorkspaceVia>,
+}
+
+/// Answers a workspace request (the raw `workspace.*` request) elsewhere.
+pub type WorkspaceVia = Arc<
+    dyn Fn(
+            serde_json::Value,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<
+                        Output = Result<serde_json::Value, orrery_proto::WorkspaceFailure>,
+                    > + Send,
+            >,
+        > + Send
+        + Sync,
+>;
+
+/// The repository a session was started on.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct RepoInfo {
+    /// What the client named: a git URL or a path on the machine.
+    pub repo: String,
+    /// The session's own branch (`agent/<session>`).
+    pub branch: String,
+    /// Where its worktree is.
+    pub workspace: String,
+}
+
+impl std::fmt::Debug for NodeSession {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NodeSession")
+            .field("id", &self.id)
+            .field("label", &self.label)
+            .finish_non_exhaustive()
+    }
+}
+
+impl NodeSession {
+    /// A session with nothing but a hub and a control surface.
+    #[must_use]
+    pub fn new(id: impl Into<String>, hub: Hub, control: Arc<dyn ControlHandler>) -> Self {
+        Self {
+            id: id.into(),
+            hub,
+            control,
+            gate: None,
+            cold: None,
+            label: None,
+            started_ms: unix_ms(),
+            repo: None,
+            default: false,
+            on_end: None,
+            status: None,
+            workspace: None,
+            workspace_via: None,
+        }
+    }
+
+    /// What it is doing, as `sessions.list` and the heartbeat say it:
+    /// [`NodeSession::status`] when it answers, the hub's run state otherwise.
+    #[must_use]
+    pub fn state(&self) -> String {
+        self.status
+            .as_ref()
+            .and_then(|s| s())
+            .map_or_else(|| self.hub.state().as_str().to_owned(), str::to_owned)
+    }
+}
+
+/// What `sessions.new` asks for (platform plan 07, harness decision 0046).
+///
+/// ```json
+/// {"t":"sessions.new","id":"r1","repo":"https://github.com/o/r.git","branch":"main","prompt":"fix the build"}
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, serde::Deserialize)]
+pub struct NewSession {
+    /// The id to give the session, when the asker already chose one (the
+    /// control plane's `start_session`). Absent: the node mints one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// A git URL or a path on the machine. Absent: the node's workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    /// The branch the session's worktree starts from. Absent: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
+    /// The agent the session runs. Absent: the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// A first turn to submit once the session is up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+}
+
+impl NewSession {
+    /// Whether it asks for anything beyond a bare session.
+    #[must_use]
+    pub fn is_bare(&self) -> bool {
+        self == &Self::default()
+    }
+}
+
+/// Makes a session when a client asks for `new`.
+///
+/// Called on a thread of its own, never on the listener's runtime: building
+/// a kernel may start and block on a runtime of its own.
+pub trait SessionFactory: Send + Sync {
+    /// Build one.
+    ///
+    /// # Errors
+    ///
+    /// Why it could not be built, in words a refusal can quote.
+    fn create(&self) -> Result<NodeSession, String>;
+
+    /// Build one as `sessions.new` describes it. The default takes only a
+    /// bare request.
+    ///
+    /// # Errors
+    ///
+    /// As [`SessionFactory::create`].
+    fn create_with(&self, spec: &NewSession) -> Result<NodeSession, String> {
+        if spec.is_bare() {
+            return self.create();
+        }
+        Err(
+            "this listener starts bare sessions only; `orrery node` starts one on a repository"
+                .to_owned(),
+        )
+    }
+}
+
+/// One row of `sessions.list` and `orrery node status --json`.
+#[derive(Clone, Debug, PartialEq, Serialize, serde::Deserialize)]
+pub struct SessionInfo {
+    /// The session's id.
+    pub id: String,
+    /// What it is about: its workspace, usually.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// How many clients are attached right now.
+    pub clients: usize,
+    /// The last `seq` it has handed out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seq: Option<u64>,
+    /// When it started, in Unix milliseconds.
+    pub started_ms: u64,
+    /// What it is doing: `idle`, `running`, `waiting`, `done`, `failed`, or
+    /// `hibernated` (held, nothing running; the next attach or message
+    /// resumes it).
+    #[serde(default)]
+    pub state: String,
+    /// Whether a person has to answer something.
+    #[serde(default)]
+    pub needs_you: bool,
+    /// What it has cost so far, in USD, as its footer says
+    /// ([`crate::Hub::usage`]); `null` when the provider does not price it.
+    #[serde(default)]
+    pub cost_usd: Option<f64>,
+    /// How full its context window is, 0–100, as its footer says; `null`
+    /// when the host does not know the limit.
+    #[serde(default)]
+    pub ctx_pct: Option<u8>,
+    /// The repository it works on, when it was started on one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<RepoInfo>,
+    /// The node's own session, opened when it started (where a bare `attach`
+    /// lands); absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub default: bool,
+}
+
+/// Carries out the person's own actions on a session's workspace
+/// (`workspace.read`, `workspace.commit`, `workspace.push`; harness decision
+/// 0051). The node supplies it ([`Sessions::with_workspace`]): the git and
+/// file work is an extension's, reached through the composition root, and
+/// this crate names none.
+///
+/// Called on a blocking thread, never on the listener's runtime.
+pub trait WorkspaceOps: Send + Sync {
+    /// Answer `request` for `session`, whose workspace is `workspace`.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, with its stable code and the fix.
+    fn answer(
+        &self,
+        session: &str,
+        workspace: &std::path::Path,
+        request: &orrery_proto::WorkspaceRequest,
+    ) -> Result<serde_json::Value, orrery_proto::WorkspaceFailure>;
+}
+
+/// Every session a node holds.
+#[derive(Default)]
+pub struct Sessions {
+    table: Mutex<IndexMap<String, NodeSession>>,
+    factory: Option<Arc<dyn SessionFactory>>,
+    auth: Option<Arc<dyn Authenticator>>,
+    /// Whether the table answers the `sessions` query itself. A
+    /// single-session listener forwards it to its kernel, as it always did.
+    node: bool,
+    /// What `node.stop` does, when the node can be stopped over the wire.
+    stop: Option<Arc<dyn Fn() + Send + Sync>>,
+    /// What the node is called on its account (its machine id), for the
+    /// answer to `sessions.new`.
+    machine: Mutex<Option<String>>,
+    /// The browser origins a socket listener lets past its `Origin` check
+    /// (`[node] allowed_origins`, default none). Held to a token all the same.
+    allowed_origins: Vec<String>,
+    /// What answers `workspace.*`, when anything does.
+    workspace: Option<Arc<dyn WorkspaceOps>>,
+    /// The connections on the node, numbered as they are let in.
+    conns: Arc<Conns>,
+    /// The secret a bridge's `Hello` presents ([`BRIDGE_ENV`]), when this
+    /// table is a container's `serve`.
+    bridge: Option<String>,
+    /// What answers the bridge's own requests ([`BRIDGE_PREFIX`]).
+    bridge_ops: Option<Arc<dyn BridgeOps>>,
+    /// What answers [`EXTENSIONS_STATUS`], when anything does.
+    extensions: Option<Arc<dyn Fn() -> serde_json::Value + Send + Sync>>,
+}
+
+/// The tag prefix of the requests only the node's bridge may send to a
+/// container's `serve` (harness decision 0064): `bridge.outbox`,
+/// `bridge.extensions`.
+pub const BRIDGE_PREFIX: &str = "bridge.";
+
+/// Answers the node's bridge's own requests ([`BRIDGE_PREFIX`]) in a
+/// container's `serve`: the composition root supplies it
+/// ([`Sessions::with_bridge_ops`]). Called on a blocking thread.
+pub trait BridgeOps: Send + Sync {
+    /// The answer to `raw` (its `t` starts with [`BRIDGE_PREFIX`]), or why not.
+    ///
+    /// # Errors
+    ///
+    /// What the request could not do, said for the node's log.
+    fn answer(&self, raw: &serde_json::Value) -> Result<serde_json::Value, String>;
+}
+
+/// The variable a node starts a container's `serve` with: the secret its
+/// bridge connection presents in `Hello.bridge`, so that connection alone may
+/// forward its clients' senders (decision 0058 §3).
+pub const BRIDGE_ENV: &str = "ORRERY_BRIDGE_SECRET";
+
+/// A fresh bridge secret: 32 random bytes, hex.
+#[must_use]
+pub fn bridge_secret() -> String {
+    use ring::rand::SecureRandom as _;
+    let mut bytes = [0u8; 32];
+    ring::rand::SystemRandom::new()
+        .fill(&mut bytes)
+        .expect("the system's random source");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The connections a node has let in (decision 0058): each one's number, and
+/// who the open `GET /events` subscriptions are, by number.
+#[derive(Debug, Default)]
+pub struct Conns {
+    issued: std::sync::atomic::AtomicU64,
+    open: Mutex<std::collections::HashMap<orrery_proto::ConnId, orrery_proto::Sender>>,
+}
+
+impl Conns {
+    fn next(&self) -> orrery_proto::ConnId {
+        let n = self
+            .issued
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        orrery_proto::ConnId(orrery_proto::ConnId::FIRST + n)
+    }
+
+    pub(crate) fn remove(&self, conn: orrery_proto::ConnId) {
+        self.open.lock().expect("conns").remove(&conn);
+    }
+}
+
+impl std::fmt::Debug for Sessions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Sessions")
+            .field("ids", &self.ids())
+            .field("auth", &self.auth.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl Sessions {
+    /// An empty table that cannot make sessions and checks no token.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            node: true,
+            ..Self::default()
+        }
+    }
+
+    /// A table holding one session: what a single-session listener serves.
+    #[must_use]
+    pub fn single(session: NodeSession) -> Self {
+        let table = Self::default();
+        table.insert(session);
+        table
+    }
+
+    /// Make sessions with `factory` when a client asks for `new`.
+    #[must_use]
+    pub fn with_factory(mut self, factory: Arc<dyn SessionFactory>) -> Self {
+        self.factory = Some(factory);
+        self
+    }
+
+    /// Take `from` on requests only from a connection whose `Hello.bridge`
+    /// is `secret` (the node's bridge into a container).
+    #[must_use]
+    pub fn with_bridge(mut self, secret: Option<String>) -> Self {
+        self.bridge = secret.filter(|s| !s.is_empty());
+        self
+    }
+
+    /// Answer the bridge's own requests with `ops` (harness decision 0064).
+    #[must_use]
+    pub fn with_bridge_ops(mut self, ops: Arc<dyn BridgeOps>) -> Self {
+        self.bridge_ops = Some(ops);
+        self
+    }
+
+    /// Answer a [`BRIDGE_PREFIX`] request, or `None` when `raw` is not one.
+    /// Only the node's bridge (`bridge`) is answered; anyone else is refused.
+    pub async fn bridge_request(
+        &self,
+        raw: &serde_json::Value,
+        bridge: bool,
+    ) -> Option<crate::reply::Reply> {
+        use crate::reply::Reply;
+        let t = raw.get("t").and_then(serde_json::Value::as_str)?;
+        if !t.starts_with(BRIDGE_PREFIX) {
+            return None;
+        }
+        let req_id = raw.get("id").and_then(serde_json::Value::as_str).map(str::to_owned);
+        let ops = match (&self.bridge_ops, bridge) {
+            (Some(ops), true) => Arc::clone(ops),
+            (_, false) => {
+                return Some(Reply::err(req_id, format!("`{t}` comes from the node's bridge only")));
+            }
+            (None, true) => {
+                return Some(Reply::err(req_id, format!("this `serve` does not answer `{t}`")));
+            }
+        };
+        let raw = raw.clone();
+        Some(
+            match tokio::task::spawn_blocking(move || ops.answer(&raw)).await {
+                Ok(Ok(value)) => Reply::ok(req_id, value),
+                Ok(Err(why)) => Reply::err(req_id, why),
+                Err(e) => Reply::err(req_id, format!("stopped before it finished: {e}")),
+            },
+        )
+    }
+
+    /// Whether this is a container's or a pod's `serve` (a bridge secret is
+    /// set): then only its node's bridge connects, whoever reaches the port.
+    #[must_use]
+    pub fn bridge_only(&self) -> bool {
+        self.bridge.is_some()
+    }
+
+    /// Why a connection that is not the node's bridge is refused here.
+    pub const BRIDGE_ONLY: &'static str = "refused: this `orrery serve` runs a node's session, and only that node's bridge connects to it; attach through the node (`orrery attach <machine>/<session>`)";
+
+    /// Whether a `Hello` presenting `presented` is the node's bridge.
+    #[must_use]
+    pub fn is_bridge(&self, presented: Option<&str>) -> bool {
+        match (self.bridge.as_deref(), presented) {
+            // Every byte compared, so the time says nothing about the secret.
+            (Some(want), Some(got)) if want.len() == got.len() => want
+                .bytes()
+                .zip(got.bytes())
+                .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                == 0,
+            _ => false,
+        }
+    }
+
+    /// Check tokens with `auth` (see [`crate::auth`]).
+    #[must_use]
+    pub fn with_auth(mut self, auth: Arc<dyn Authenticator>) -> Self {
+        self.auth = Some(auth);
+        self
+    }
+
+    /// Let browser pages from `origins` past the `Origin` check
+    /// ([`crate::auth::Peer`]); they still need a token.
+    #[must_use]
+    pub fn with_allowed_origins(mut self, origins: Vec<String>) -> Self {
+        self.allowed_origins = origins;
+        self
+    }
+
+    /// Answer `workspace.read`, `workspace.commit` and `workspace.push` with
+    /// `ops` (harness decision 0051). Without it they are refused,
+    /// `unavailable`.
+    #[must_use]
+    pub fn with_workspace(mut self, ops: Arc<dyn WorkspaceOps>) -> Self {
+        self.workspace = Some(ops);
+        self
+    }
+
+    /// The browser origins let past the `Origin` check.
+    #[must_use]
+    pub fn allowed_origins(&self) -> &[String] {
+        &self.allowed_origins
+    }
+
+    /// Answer [`EXTENSIONS_STATUS`] with `status` (decision 0066 §9). Called
+    /// on a blocking thread: it samples the OS.
+    #[must_use]
+    pub fn with_extensions_status(
+        mut self,
+        status: Arc<dyn Fn() -> serde_json::Value + Send + Sync>,
+    ) -> Self {
+        self.extensions = Some(status);
+        self
+    }
+
+    /// Stop the node with `stop` when `node.stop` arrives from its own
+    /// machine (`orrery node down`).
+    #[must_use]
+    pub fn with_stop(mut self, stop: Arc<dyn Fn() + Send + Sync>) -> Self {
+        self.stop = Some(stop);
+        self
+    }
+
+    /// Name the machine this node is (its id on the account, once joined).
+    pub fn set_machine(&self, machine: impl Into<String>) {
+        *self.machine.lock().expect("machine") = Some(machine.into());
+    }
+
+    /// The machine this node is, when it has been named.
+    #[must_use]
+    pub fn machine(&self) -> Option<String> {
+        self.machine.lock().expect("machine").clone()
+    }
+
+    /// Ask the node to stop. False when it cannot be stopped this way.
+    pub fn stop(&self) -> bool {
+        match &self.stop {
+            Some(stop) => {
+                stop();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// What checks tokens, if anything does.
+    #[must_use]
+    pub fn auth(&self) -> Option<&dyn Authenticator> {
+        self.auth.as_deref()
+    }
+
+    /// Add a session. The first one added is the default.
+    pub fn insert(&self, session: NodeSession) {
+        self.table
+            .lock()
+            .expect("sessions")
+            .insert(session.id.clone(), session);
+    }
+
+    /// One session, by id.
+    #[must_use]
+    pub fn get(&self, id: &str) -> Option<NodeSession> {
+        self.table.lock().expect("sessions").get(id).cloned()
+    }
+
+    /// Every session's id, oldest first.
+    #[must_use]
+    pub fn ids(&self) -> Vec<String> {
+        self.table
+            .lock()
+            .expect("sessions")
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    /// How many sessions there are.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.table.lock().expect("sessions").len()
+    }
+
+    /// Whether there are none.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Every session, as `sessions.list` answers.
+    #[must_use]
+    pub fn list(&self) -> Vec<SessionInfo> {
+        self.table
+            .lock()
+            .expect("sessions")
+            .values()
+            .map(|s| {
+                let usage = s.hub.usage();
+                SessionInfo {
+                    id: s.id.clone(),
+                    label: s.label.clone(),
+                    clients: s.hub.client_count(),
+                    last_seq: s.hub.last_seq(),
+                    started_ms: s.started_ms,
+                    state: s.state(),
+                    needs_you: s.hub.needs_you(),
+                    cost_usd: usage.cost_usd,
+                    ctx_pct: usage.ctx_pct,
+                    repo: s.repo.clone(),
+                    default: s.default,
+                }
+            })
+            .collect()
+    }
+
+    /// The session a name selects, without making one (module docs).
+    ///
+    /// # Errors
+    ///
+    /// The refusal, naming `sessions.list`.
+    pub fn find(&self, selector: Option<&str>) -> Result<NodeSession, String> {
+        let table = self.table.lock().expect("sessions");
+        let selector = selector.map(str::trim).filter(|s| !s.is_empty());
+        let found = match selector {
+            None => table.values().next().cloned(),
+            // A single-session listener (`serve`, no factory) answers any id
+            // on its one session, as it always did. A node starts sessions
+            // and names them: an id it does not hold is refused, never
+            // answered by whichever session happens to be alone.
+            Some(id) => table.get(id).cloned().or_else(|| {
+                (table.len() == 1 && self.factory.is_none())
+                    .then(|| table.values().next().cloned())
+                    .flatten()
+            }),
+        };
+        found.ok_or_else(|| match selector {
+            None => "this node holds no session yet; ask for `new`".to_owned(),
+            Some(id) => format!(
+                "this node has no session `{id}`; `sessions.list` (or `orrery node status`) names them, and `new` starts one"
+            ),
+        })
+    }
+
+    /// The session a name selects, making it when the name is `new`.
+    ///
+    /// # Errors
+    ///
+    /// The refusal: no such session, or one that could not be made.
+    pub async fn select(&self, selector: Option<&str>) -> Result<NodeSession, String> {
+        if selector.map(str::trim) != Some(NEW) {
+            return self.find(selector);
+        }
+        self.start(NewSession::default()).await
+    }
+
+    /// Start a session as `sessions.new` describes it, and hold it.
+    ///
+    /// # Errors
+    ///
+    /// The refusal: no factory, or one that could not build it.
+    pub async fn start(&self, spec: NewSession) -> Result<NodeSession, String> {
+        let Some(factory) = self.factory.clone() else {
+            return Err("this listener serves one session and cannot start another".to_owned());
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        // A thread of its own: a kernel build starts a runtime and blocks on
+        // it, which a runtime's own threads may not do.
+        std::thread::Builder::new()
+            .name("orrery-node-new-session".to_owned())
+            .spawn(move || {
+                let _ = tx.send(factory.create_with(&spec));
+            })
+            .map_err(|e| format!("could not start a session: {e}"))?;
+        let session = rx
+            .await
+            .map_err(|_| "the new session's builder stopped before it finished".to_owned())??;
+        self.insert(session.clone());
+        Ok(session)
+    }
+
+    /// Take a session off the table **without** its `on_end`: it moved to
+    /// another machine (platform decision 0014), and what it made here stays.
+    pub fn take(&self, id: &str) -> Option<NodeSession> {
+        self.table.lock().expect("sessions").shift_remove(id)
+    }
+
+    /// End a session: out of the table, and whatever its `on_end` does.
+    ///
+    /// # Errors
+    ///
+    /// No such session.
+    pub fn end(&self, id: &str) -> Result<(), String> {
+        let gone = self
+            .table
+            .lock()
+            .expect("sessions")
+            .shift_remove(id)
+            .ok_or_else(|| {
+                format!("this node has no session `{id}`; `sessions.list` names them")
+            })?;
+        if let Some(on_end) = &gone.on_end {
+            on_end();
+        }
+        Ok(())
+    }
+
+    /// Answer a node-level request the table owns (`sessions.list`,
+    /// `sessions.new`, `sessions.end`, `workspace.*`), or `None` when it is a
+    /// session's.
+    ///
+    /// `node.stop` is not here: who may ask for it depends on where the
+    /// client is, which each listener knows.
+    pub async fn node_request(&self, raw: &serde_json::Value) -> Option<crate::reply::Reply> {
+        use crate::reply::Reply;
+        let req_id = raw
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        match raw.get("t").and_then(serde_json::Value::as_str)? {
+            SESSIONS_LIST => Some(Reply::ok(req_id, self.list_value())),
+            SESSIONS_NEW => {
+                let spec: NewSession = match serde_json::from_value(raw.clone()) {
+                    Ok(spec) => spec,
+                    Err(e) => return Some(Reply::err(req_id, format!("sessions.new: {e}"))),
+                };
+                Some(match self.start(spec).await {
+                    Ok(made) => Reply::ok(req_id, self.started_value(&made)),
+                    Err(why) => Reply::err(req_id, why),
+                })
+            }
+            SESSIONS_END => {
+                let Some(id) = raw.get("session").and_then(serde_json::Value::as_str) else {
+                    return Some(Reply::err(
+                        req_id,
+                        "sessions.end names the `session` to end",
+                    ));
+                };
+                Some(match self.end(id) {
+                    Ok(()) => Reply::ok(req_id, serde_json::json!({ "ended": id })),
+                    Err(why) => Reply::err(req_id, why),
+                })
+            }
+            EXTENSIONS_STATUS => {
+                let status = self.extensions.clone()?;
+                Some(match tokio::task::spawn_blocking(move || status()).await {
+                    Ok(value) => Reply::ok(req_id, value),
+                    Err(e) => Reply::err(req_id, format!("extensions/status: {e}")),
+                })
+            }
+            t if orrery_proto::WorkspaceRequest::is_tag(t) => {
+                Some(match self.workspace_request(raw).await {
+                    Ok(value) => Reply::ok(req_id, value),
+                    Err(f) => Reply::failed(req_id, f.code.as_str(), f.message),
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// `workspace.read`, `workspace.commit`, `workspace.push` (harness
+    /// decision 0051): the person's own action on a session's workspace.
+    ///
+    /// # Errors
+    ///
+    /// The refusal: a malformed request, no such session, no workspace, or
+    /// what the action said.
+    pub async fn workspace_request(
+        &self,
+        raw: &serde_json::Value,
+    ) -> Result<serde_json::Value, orrery_proto::WorkspaceFailure> {
+        use orrery_proto::{WorkspaceErrorCode as Code, WorkspaceFailure as Failure};
+        let t = raw
+            .get("t")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
+        let request: orrery_proto::WorkspaceRequest = serde_json::from_value(raw.clone())
+            .map_err(|e| {
+                Failure::new(
+                    Code::BadRequest,
+                    format!("{t}: {e}; it names the `session` (and for a read the `path`, for a commit the `message`)"),
+                )
+            })?;
+        let named = request.session().trim().to_owned();
+        if named.is_empty() {
+            return Err(Failure::new(
+                Code::BadRequest,
+                format!(
+                    "{t} names the `session` whose workspace it acts on; `sessions.list` names them"
+                ),
+            ));
+        }
+        let session = self
+            .table
+            .lock()
+            .expect("sessions")
+            .get(&named)
+            .cloned()
+            .ok_or_else(|| {
+                Failure::new(
+                    Code::NoSession,
+                    format!("this node has no session `{named}`; `sessions.list` names them"),
+                )
+            })?;
+        let Some(workspace) = session.workspace.clone() else {
+            if let Some(via) = session.workspace_via.clone() {
+                return via(raw.clone()).await;
+            }
+            return Err(Failure::new(
+                Code::NoWorkspace,
+                format!("session `{named}` has no workspace on this node to act on"),
+            ));
+        };
+        let Some(ops) = self.workspace.clone() else {
+            return Err(Failure::new(
+                Code::Unavailable,
+                "this listener does not act on workspaces: `orrery node` (or `orrery serve`) does",
+            ));
+        };
+        tokio::task::spawn_blocking(move || ops.answer(&named, &workspace, &request))
+            .await
+            .map_err(|e| Failure::new(Code::Io, format!("{t} stopped before it finished: {e}")))?
+    }
+
+    /// The answer to `sessions.new`: `{ id, machine, repo, branch, workspace }`.
+    #[must_use]
+    pub fn started_value(&self, made: &NodeSession) -> serde_json::Value {
+        serde_json::json!({
+            "id": made.id,
+            "machine": self.machine(),
+            "repo": made.repo.as_ref().map(|r| r.repo.clone()),
+            "branch": made.repo.as_ref().map(|r| r.branch.clone()),
+            "workspace": made
+                .repo
+                .as_ref()
+                .map(|r| r.workspace.clone())
+                .or_else(|| made.label.clone()),
+        })
+    }
+
+    /// A number for a connection being let in.
+    #[must_use]
+    pub fn next_conn(&self) -> orrery_proto::ConnId {
+        self.conns.next()
+    }
+
+    /// A connection on `session` from now until the guard drops, when the
+    /// session's control is told it left. `listed`: it can be named by
+    /// [`Self::sender`] meanwhile (a `GET /events` subscription).
+    #[must_use]
+    pub fn connected(
+        &self,
+        sender: orrery_proto::Sender,
+        session: &NodeSession,
+        listed: bool,
+    ) -> crate::listener::Connected {
+        if listed {
+            self.conns
+                .open
+                .lock()
+                .expect("conns")
+                .insert(sender.conn, sender.clone());
+        }
+        crate::listener::Connected::new(
+            sender,
+            Arc::clone(&session.control),
+            listed.then(|| Arc::clone(&self.conns)),
+        )
+    }
+
+    /// Who the open subscription numbered `conn` is.
+    #[must_use]
+    pub fn sender(&self, conn: orrery_proto::ConnId) -> Option<orrery_proto::Sender> {
+        self.conns.open.lock().expect("conns").get(&conn).cloned()
+    }
+
+    /// The session a control request is about: the id it names, or for a
+    /// consent answer (which names only its prompt) the session that asked.
+    ///
+    /// # Errors
+    ///
+    /// As [`Sessions::find`].
+    pub fn route(&self, request: &Request) -> Result<NodeSession, String> {
+        if let Request::ConsentAnswer { prompt, .. } = request {
+            let prompt = prompt.to_string();
+            let asked = self
+                .table
+                .lock()
+                .expect("sessions")
+                .values()
+                .find(|s| s.hub.consent_state(&prompt).is_some())
+                .cloned();
+            return asked.map_or_else(|| self.find(None), Ok);
+        }
+        self.find(session_of(request).as_deref())
+    }
+
+    /// Answer one control request for the node: `sessions.list` here, the
+    /// rest by the session it routes to.
+    ///
+    /// # Errors
+    ///
+    /// The session's own error, or [`TransportError::Refused`] when the
+    /// request names no session this node has.
+    pub fn control(&self, request: Request) -> Result<serde_json::Value, TransportError> {
+        self.control_from(&orrery_proto::Sender::anonymous(), request)
+    }
+
+    /// [`Self::control`], from `sender` (decision 0058).
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::control`].
+    pub fn control_from(
+        &self,
+        sender: &orrery_proto::Sender,
+        request: Request,
+    ) -> Result<serde_json::Value, TransportError> {
+        if let Request::Query {
+            of: QueryOf::Sessions {},
+            ..
+        } = &request
+            && self.node
+        {
+            return Ok(self.list_value());
+        }
+        let session = self.route(&request).map_err(TransportError::Refused)?;
+        session.control.control_from(sender, request)
+    }
+
+    /// `{"sessions": [...]}`: the answer to `sessions.list`.
+    #[must_use]
+    pub fn list_value(&self) -> serde_json::Value {
+        serde_json::json!({ "sessions": self.list() })
+    }
+}
+
+/// The node-level request that lists its sessions.
+pub const SESSIONS_LIST: &str = "sessions.list";
+
+/// The node-level request for every extension's process, state and cost,
+/// and the kernel's (decision 0066 §9): what `orrery ext list|ps` asks.
+pub const EXTENSIONS_STATUS: &str = "extensions/status";
+
+/// The node-level request that starts a session, on a repository or not.
+pub const SESSIONS_NEW: &str = "sessions.new";
+
+/// The node-level request that ends a session (its container, its worktree).
+pub const SESSIONS_END: &str = "sessions.end";
+
+/// The session id a request names, if it names one.
+#[must_use]
+pub fn session_of(request: &Request) -> Option<String> {
+    match request {
+        Request::SessionAttach { session, .. }
+        | Request::TurnSubmit { session, .. }
+        | Request::RunSend { session, .. }
+        | Request::StateWatch { session, .. }
+        | Request::StateUnwatch { session, .. }
+        | Request::TurnCancel { session, .. }
+        | Request::Intent { session, .. }
+        | Request::UiIntent { session, .. }
+        | Request::Command { session, .. }
+        | Request::SessionHandoff { session, .. } => Some(session.to_string()),
+        _ => None,
+    }
+}
+
+/// Put a session's history in front of what the ring still holds.
+///
+/// History frames are numbered just below the ring's earliest frame — all of
+/// them the same number — because they come from the store, not from this
+/// run of the encoder, and claiming live numbers for them would be a lie a
+/// client could act on (re-attaching `since` one of them).
+#[must_use]
+pub fn with_history(history: Vec<Frame>, held: Vec<Frame>) -> Vec<Frame> {
+    let before = held.first().map_or(0, |f| f.seq.saturating_sub(1));
+    history
+        .into_iter()
+        .map(|f| Frame {
+            seq: before,
+            merged_from: None,
+            event: f.event,
+        })
+        .chain(held)
+        .collect()
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orrery_proto::{ReqId, SessionId, TurnId, UserInput};
+
+    fn session(id: &str, answers: &'static str) -> NodeSession {
+        NodeSession::new(
+            id,
+            Hub::new(id),
+            Arc::new(move |_: Request| Ok(serde_json::json!(answers))),
+        )
+    }
+
+    fn submit(to: &str) -> Request {
+        Request::TurnSubmit {
+            id: ReqId::new(),
+            session: to.parse().unwrap(),
+            input: UserInput::text("hi"),
+        }
+    }
+
+    struct Factory;
+    impl SessionFactory for Factory {
+        fn create(&self) -> Result<NodeSession, String> {
+            Ok(session(&SessionId::new().to_string(), "made"))
+        }
+    }
+
+    #[test]
+    fn the_nodes_own_session_is_listed_as_default_and_others_are_not() {
+        let table = Sessions::new();
+        let (a, b) = (SessionId::new().to_string(), SessionId::new().to_string());
+        let mut own = session(&a, "a");
+        own.default = true;
+        table.insert(own);
+        table.insert(session(&b, "b"));
+        let rows = table.list();
+        let row = |id: &str| rows.iter().find(|r| r.id == id).expect("row");
+        assert!(row(&a).default);
+        assert!(!row(&b).default);
+        let json = serde_json::to_value(row(&b)).expect("json");
+        assert!(json.get("default").is_none(), "false is left off the wire: {json}");
+        assert_eq!(serde_json::to_value(row(&a)).expect("json")["default"], true);
+    }
+
+    #[test]
+    fn nothing_named_selects_the_first_session() {
+        let table = Sessions::new();
+        let (a, b) = (SessionId::new().to_string(), SessionId::new().to_string());
+        table.insert(session(&a, "a"));
+        table.insert(session(&b, "b"));
+        assert_eq!(table.find(None).unwrap().id, a);
+        assert_eq!(table.find(Some(&b)).unwrap().id, b);
+    }
+
+    #[test]
+    fn an_unknown_id_is_refused_when_there_are_two() {
+        let table = Sessions::new();
+        table.insert(session(&SessionId::new().to_string(), "a"));
+        table.insert(session(&SessionId::new().to_string(), "b"));
+        let why = table.find(Some(&SessionId::new().to_string())).unwrap_err();
+        assert!(why.contains("sessions.list"), "{why}");
+    }
+
+    #[test]
+    fn with_one_session_any_id_answers_on_it() {
+        let only = SessionId::new().to_string();
+        let table = Sessions::single(session(&only, "a"));
+        assert_eq!(
+            table.find(Some(&SessionId::new().to_string())).unwrap().id,
+            only
+        );
+    }
+
+    /// Found running the web app against the stack: a node holding one
+    /// session answered a Hello for an unknown id with that session.
+    #[test]
+    fn a_node_refuses_an_unknown_id_even_with_one_session() {
+        let table = Sessions::new().with_factory(Arc::new(Factory));
+        let only = SessionId::new().to_string();
+        table.insert(session(&only, "a"));
+        let why = table.find(Some(&SessionId::new().to_string())).unwrap_err();
+        assert!(why.contains("sessions.list"), "{why}");
+        assert_eq!(table.find(Some(&only)).unwrap().id, only);
+        assert_eq!(
+            table.find(None).unwrap().id,
+            only,
+            "naming none still picks it"
+        );
+    }
+
+    #[tokio::test]
+    async fn new_starts_a_session_and_lists_it() {
+        let table = Sessions::new().with_factory(Arc::new(Factory));
+        table.insert(session(&SessionId::new().to_string(), "first"));
+        let made = table.select(Some(NEW)).await.unwrap();
+        assert_eq!(table.len(), 2);
+        assert_eq!(table.list()[1].id, made.id);
+        assert_eq!(
+            table.control(submit(&made.id)).unwrap(),
+            serde_json::json!("made"),
+            "a request naming the new session reaches it"
+        );
+    }
+
+    /// Remembers what `sessions.new` asked for.
+    struct Spec(Mutex<Option<NewSession>>);
+    impl SessionFactory for Spec {
+        fn create(&self) -> Result<NodeSession, String> {
+            self.create_with(&NewSession::default())
+        }
+        fn create_with(&self, spec: &NewSession) -> Result<NodeSession, String> {
+            *self.0.lock().unwrap() = Some(spec.clone());
+            let mut made = session(&SessionId::new().to_string(), "made");
+            made.repo = spec.repo.as_ref().map(|r| RepoInfo {
+                repo: r.clone(),
+                branch: format!("agent/{}", made.id),
+                workspace: "/w".into(),
+            });
+            Ok(made)
+        }
+    }
+
+    #[tokio::test]
+    async fn sessions_new_passes_the_spec_and_answers_where() {
+        let factory = Arc::new(Spec(Mutex::new(None)));
+        let table = Sessions::new().with_factory(Arc::clone(&factory) as Arc<dyn SessionFactory>);
+        table.set_machine("m-1");
+        let reply = table
+            .node_request(&serde_json::json!({
+                "t": "sessions.new", "id": "r1",
+                "repo": "https://example.com/o/r.git", "branch": "main",
+                "agent": "reviewer", "prompt": "go",
+            }))
+            .await
+            .expect("the table answers it");
+        assert!(reply.ok, "{reply:?}");
+        let value = reply.value.unwrap();
+        assert_eq!(value["machine"], "m-1");
+        assert_eq!(value["repo"], "https://example.com/o/r.git");
+        let id = value["id"].as_str().unwrap();
+        assert_eq!(value["branch"], format!("agent/{id}"));
+        assert_eq!(reply.req_id.as_deref(), Some("r1"));
+        let asked = factory.0.lock().unwrap().clone().unwrap();
+        assert_eq!(asked.branch.as_deref(), Some("main"));
+        assert_eq!(asked.agent.as_deref(), Some("reviewer"));
+        assert_eq!(asked.prompt.as_deref(), Some("go"));
+        assert_eq!(table.len(), 1);
+        let listed = table.list();
+        assert_eq!(listed[0].state, "idle");
+        assert!(listed[0].repo.is_some());
+
+        let ended = table
+            .node_request(&serde_json::json!({ "t": "sessions.end", "id": "e1", "session": id }))
+            .await
+            .unwrap();
+        assert!(ended.ok, "{ended:?}");
+        assert!(table.is_empty());
+        let again = table
+            .node_request(&serde_json::json!({ "t": "sessions.end", "id": "e2", "session": id }))
+            .await
+            .unwrap();
+        assert!(!again.ok);
+        assert!(
+            table
+                .node_request(&serde_json::json!({ "t": "turn.submit" }))
+                .await
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn extensions_status_is_answered_only_when_something_reports_it() {
+        let ask = serde_json::json!({ "t": EXTENSIONS_STATUS });
+        assert!(
+            Sessions::new().node_request(&ask).await.is_none(),
+            "no reporter: falls through, as before"
+        );
+        let table = Sessions::new().with_extensions_status(Arc::new(|| {
+            serde_json::json!({ "extensions": [], "kernel": { "pid": 7 } })
+        }));
+        let reply = table.node_request(&ask).await.expect("answered");
+        assert!(reply.ok, "{reply:?}");
+        assert_eq!(reply.value.unwrap()["kernel"]["pid"], 7);
+    }
+
+    /// Answers every workspace request with what it was asked, and where.
+    struct Echo;
+    impl WorkspaceOps for Echo {
+        fn answer(
+            &self,
+            session: &str,
+            workspace: &std::path::Path,
+            request: &orrery_proto::WorkspaceRequest,
+        ) -> Result<serde_json::Value, orrery_proto::WorkspaceFailure> {
+            if let orrery_proto::WorkspaceRequest::Read { path, .. } = request
+                && path == "big.bin"
+            {
+                return Err(orrery_proto::WorkspaceFailure::new(
+                    orrery_proto::WorkspaceErrorCode::TooLarge,
+                    "too large: open it on the machine",
+                ));
+            }
+            Ok(serde_json::json!({
+                "t": request.tag(), "session": session, "workspace": workspace,
+            }))
+        }
+    }
+
+    #[tokio::test]
+    async fn workspace_requests_reach_the_session_workspace_or_say_why_not() {
+        let id = SessionId::new().to_string();
+        let mut held = session(&id, "a");
+        held.workspace = Some("/w/one".into());
+        let bare = SessionId::new().to_string();
+        async fn ask(table: &Sessions, raw: serde_json::Value) -> crate::reply::Reply {
+            table
+                .node_request(&raw)
+                .await
+                .expect("the table answers it")
+        }
+
+        // No ops: refused, `unavailable`.
+        let without = Sessions::new();
+        without.insert(held.clone());
+        let r = ask(
+            &without,
+            serde_json::json!({ "t": "workspace.push", "id": "p0", "session": id }),
+        )
+        .await;
+        assert_eq!(r.code.as_deref(), Some("unavailable"), "{r:?}");
+
+        let table = Sessions::new().with_workspace(Arc::new(Echo));
+        table.insert(held);
+        table.insert(session(&bare, "b"));
+        let r = ask(&table, serde_json::json!({ "t": "workspace.read", "id": "r1", "session": id, "path": "a.txt" })).await;
+        assert!(r.ok, "{r:?}");
+        assert_eq!(r.req_id.as_deref(), Some("r1"));
+        let v = r.value.unwrap();
+        assert_eq!(v["t"], "workspace.read");
+        assert_eq!(v["session"], id.as_str());
+        assert_eq!(v["workspace"], "/w/one");
+
+        let r = ask(&table, serde_json::json!({ "t": "workspace.commit", "id": "c1", "session": id, "message": "m", "paths": ["a"] })).await;
+        assert!(r.ok, "{r:?}");
+        let r = ask(
+            &table,
+            serde_json::json!({ "t": "workspace.push", "id": "p1", "session": id }),
+        )
+        .await;
+        assert!(r.ok, "{r:?}");
+
+        let r = ask(&table, serde_json::json!({ "t": "workspace.read", "id": "r2", "session": id, "path": "big.bin" })).await;
+        assert!(!r.ok);
+        assert_eq!(r.code.as_deref(), Some("too_large"));
+        assert!(r.error.unwrap().contains("open it"));
+        let wire = serde_json::to_value(crate::reply::Reply::failed(
+            Some("x".into()),
+            "too_large",
+            "w",
+        ))
+        .unwrap();
+        assert_eq!(wire["code"], "too_large", "the code is on the wire: {wire}");
+
+        let r = ask(&table, serde_json::json!({ "t": "workspace.read", "id": "r3", "session": SessionId::new().to_string(), "path": "a" })).await;
+        assert_eq!(r.code.as_deref(), Some("no_session"), "{r:?}");
+        assert!(r.error.unwrap().contains("sessions.list"));
+        let r = ask(
+            &table,
+            serde_json::json!({ "t": "workspace.read", "id": "r4", "session": bare, "path": "a" }),
+        )
+        .await;
+        assert_eq!(r.code.as_deref(), Some("no_workspace"), "{r:?}");
+        let r = ask(
+            &table,
+            serde_json::json!({ "t": "workspace.read", "id": "r5", "session": id }),
+        )
+        .await;
+        assert_eq!(r.code.as_deref(), Some("bad_request"), "{r:?}");
+        assert!(r.error.unwrap().contains("`path`"));
+        let r = ask(
+            &table,
+            serde_json::json!({ "t": "workspace.push", "id": "r6", "session": " " }),
+        )
+        .await;
+        assert_eq!(r.code.as_deref(), Some("bad_request"), "{r:?}");
+    }
+
+    #[tokio::test]
+    async fn a_listener_with_one_session_refuses_a_repo() {
+        let table = Sessions::single(session(&SessionId::new().to_string(), "a"))
+            .with_factory(Arc::new(Factory));
+        let reply = table
+            .node_request(&serde_json::json!({ "t": "sessions.new", "id": "r", "repo": "/x" }))
+            .await
+            .unwrap();
+        assert!(!reply.ok);
+        assert!(reply.error.unwrap().contains("orrery node"));
+    }
+
+    #[test]
+    fn the_hub_reads_what_a_session_is_doing() {
+        let hub = Hub::new("s");
+        assert_eq!(hub.state(), crate::RunState::Idle);
+        hub.publish_agui(vec![orrery_agui::AguiEvent::RunStarted {
+            thread_id: "s".into(),
+            run_id: "r".into(),
+        }]);
+        assert_eq!(hub.state(), crate::RunState::Running);
+        assert!(hub.idle_ms().is_some());
+        hub.publish_agui(vec![orrery_agui::AguiEvent::RunFinished {
+            thread_id: "s".into(),
+            run_id: "r".into(),
+            result: None,
+            outcome: None,
+            usage: None,
+        }]);
+        assert_eq!(hub.state(), crate::RunState::Done);
+        assert_eq!(
+            hub.last_seq(),
+            Some(2),
+            "bridged frames are numbered by this hub"
+        );
+    }
+
+    #[test]
+    fn a_session_failed_outside_a_run_reads_failed_until_one_starts() {
+        let hub = Hub::new("s");
+        hub.publish_agui(vec![orrery_agui::AguiEvent::RunFinished {
+            thread_id: "s".into(),
+            run_id: "r".into(),
+            result: None,
+            outcome: None,
+            usage: None,
+        }]);
+        hub.mark_failed();
+        assert_eq!(hub.state(), crate::RunState::Failed);
+        let table = Sessions::new();
+        table.insert(NodeSession::new(
+            "s",
+            hub.clone(),
+            Arc::new(|_: Request| Ok(serde_json::Value::Null)),
+        ));
+        assert_eq!(
+            table.list()[0].state,
+            "failed",
+            "the listing (and the heartbeat) say so"
+        );
+        hub.publish_agui(vec![orrery_agui::AguiEvent::RunStarted {
+            thread_id: "s".into(),
+            run_id: "r2".into(),
+        }]);
+        assert_eq!(hub.state(), crate::RunState::Running);
+    }
+
+    #[tokio::test]
+    async fn new_without_a_factory_is_refused() {
+        let table = Sessions::single(session(&SessionId::new().to_string(), "a"));
+        assert!(table.select(Some(NEW)).await.is_err());
+    }
+
+    #[test]
+    fn requests_route_by_the_session_they_name() {
+        let table = Sessions::new();
+        let (a, b) = (SessionId::new().to_string(), SessionId::new().to_string());
+        table.insert(session(&a, "a"));
+        table.insert(session(&b, "b"));
+        assert_eq!(table.control(submit(&b)).unwrap(), serde_json::json!("b"));
+        assert_eq!(table.control(submit(&a)).unwrap(), serde_json::json!("a"));
+        let listed = table
+            .control(Request::Query {
+                id: ReqId::new(),
+                of: QueryOf::Sessions {},
+            })
+            .unwrap();
+        assert_eq!(listed["sessions"].as_array().unwrap().len(), 2);
+        let cancel = Request::TurnCancel {
+            id: ReqId::new(),
+            session: SessionId::new(),
+            turn: TurnId::new(),
+        };
+        assert!(matches!(
+            table.control(cancel),
+            Err(TransportError::Refused(_))
+        ));
+    }
+
+    #[test]
+    fn history_sits_below_the_ring() {
+        let hub = Hub::new("s");
+        let ev = orrery_agui::AguiEvent::StateSnapshot {
+            snapshot: serde_json::json!({}),
+        };
+        let held = vec![
+            Frame {
+                seq: 40,
+                merged_from: None,
+                event: ev.clone(),
+            },
+            Frame {
+                seq: 41,
+                merged_from: None,
+                event: ev.clone(),
+            },
+        ];
+        let history = vec![Frame {
+            seq: 1,
+            merged_from: None,
+            event: ev,
+        }];
+        let all = with_history(history, held);
+        assert_eq!(
+            all.iter().map(|f| f.seq).collect::<Vec<_>>(),
+            vec![39, 40, 41]
+        );
+        drop(hub);
+    }
+}

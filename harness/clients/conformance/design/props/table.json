@@ -1,0 +1,150 @@
+{
+ "base": {
+  "columns": [
+   {
+    "label": "file",
+    "width": 24,
+    "flex": true,
+    "trim_left": true
+   },
+   {
+    "label": "status",
+    "width": 9,
+    "priority": 1
+   },
+   {
+    "label": "+",
+    "width": 4,
+    "align": "right"
+   },
+   {
+    "label": "−",
+    "width": 4,
+    "align": "right"
+   }
+  ],
+  "rows": [
+   {
+    "cells": [
+     "src/webhooks/retry.ts",
+     [
+      "added",
+      "ok"
+     ],
+     "24",
+     "0"
+    ]
+   },
+   {
+    "cells": [
+     "src/webhooks/stripe.ts",
+     [
+      "modified",
+      "ch"
+     ],
+     "3",
+     "1"
+    ]
+   },
+   {
+    "cells": [
+     "test/webhooks/retry.test.ts",
+     [
+      "added",
+      "ok"
+     ],
+     "41",
+     "0"
+    ]
+   }
+  ],
+  "sort": [
+   2,
+   true
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 1,
+   "column": 2
+  },
+  "loading": {
+   "rows": [
+    {
+     "cells": [
+      "src/webhooks/retry.ts",
+      [
+       "added",
+       "ok"
+      ],
+      "24",
+      "0"
+     ]
+    },
+    {
+     "cells": [
+      "src/webhooks/stripe.ts",
+      [
+       "modified",
+       "ch"
+      ],
+      "3",
+      "1"
+     ]
+    }
+   ],
+   "state": "loading",
+   "note": "loading 2 of 40 rows"
+  },
+  "empty": {
+   "rows": [],
+   "state": "empty",
+   "note": "no rows match \"vendor/\" · esc clears the filter"
+  },
+  "error": {
+   "rows": [],
+   "sort": null,
+   "state": "error",
+   "error": "git diff --numstat failed: not a git repository. Run git init, or open the repo root."
+  },
+  "disabled": {
+   "rows": [
+    {
+     "cells": [
+      "src/webhooks/retry.ts",
+      [
+       "added",
+       "ok"
+      ],
+      "24",
+      "0"
+     ]
+    },
+    {
+     "cells": [
+      "src/webhooks/stripe.ts",
+      [
+       "modified",
+       "ch"
+      ],
+      "3",
+      "1"
+     ]
+    },
+    {
+     "cells": [
+      "test/webhooks/retry.test.ts",
+      [
+       "added",
+       "ok"
+      ],
+      "41",
+      "0"
+     ],
+     "disabled": true
+    }
+   ]
+  }
+ }
+}

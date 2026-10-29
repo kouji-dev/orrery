@@ -1,0 +1,109 @@
+# Orrery Cloud, self-hosted: the control plane + web app, the relay, Caddy for
+# TLS, and a daily SQLite backup. Runbook: cloud/README.md.
+#
+#   cp cloud/.env.example cloud/.env    # then fill it in
+#   docker compose -f cloud/docker-compose.yml up -d
+#
+# Images come from ghcr.io (built by .github/workflows/cloud.yml on main);
+# `--build` builds them here from the repo instead.
+
+name: orrery-cloud
+
+x-image: &image
+  image: ghcr.io/kouji-dev/orrery-cloud:${ORRERY_CLOUD_TAG:-latest}
+  build:
+    context: ..
+    dockerfile: cloud/Dockerfile
+
+services:
+  cloud:
+    <<: *image
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Set CLOUD_BASE_URL / CLOUD_RELAY_URL in cloud/.env only when the public
+      # port is not 443 (e.g. https://<domain>:8443 and wss://<domain>:8443/relay).
+      CLOUD_BASE_URL: ${CLOUD_BASE_URL:-https://${CLOUD_DOMAIN}}
+      # Nodes and instances reach the relay through Caddy; the hint goes direct.
+      CLOUD_RELAY_URL: ${CLOUD_RELAY_URL:-wss://${CLOUD_DOMAIN}/relay}
+      CLOUD_RELAY_HTTP_URL: http://relay:8790
+      CLOUD_TRUST_PROXY: "1"
+    volumes:
+      - cloud-data:/data
+    expose: ["8787"]
+    stop_grace_period: 30s
+
+  relay:
+    <<: *image
+    restart: unless-stopped
+    entrypoint: ["orrery-relay"]
+    command: ["--listen", "0.0.0.0:8790"]
+    healthcheck:
+      test: ["CMD", "orrery-relay", "--listen", "0.0.0.0:8790", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    environment:
+      # The relay asks the cloud directly; `/relay/info` tells clients the
+      # public address (`orrery login https://<domain>/relay`).
+      CLOUD_URL: http://cloud:8787
+      RELAY_PUBLIC_CLOUD_URL: ${CLOUD_BASE_URL:-https://${CLOUD_DOMAIN}}
+      RELAY_TOKEN: ${RELAY_TOKEN:?set RELAY_TOKEN in cloud/.env}
+      # Behind Caddy: count sockets per client address, not per proxy.
+      RELAY_TRUST_FORWARDED: "1"
+    expose: ["8790"]
+    depends_on:
+      cloud:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "${CLOUD_HTTP_PORT:-80}:80"
+      - "${CLOUD_HTTPS_PORT:-443}:443"
+      - "${CLOUD_HTTPS_PORT:-443}:443/udp"
+    environment:
+      CLOUD_DOMAIN: ${CLOUD_DOMAIN:?set CLOUD_DOMAIN in cloud/.env}
+      # acme (Let's Encrypt, the default) or internal (Caddy's own CA: a test
+      # deployment without a public name; clients trust its root, see README).
+      CLOUD_TLS: ${CLOUD_TLS:-acme}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - cloud
+      - relay
+
+  # Online SQLite backup at start, then every CLOUD_BACKUP_EVERY seconds (a
+  # day), 14 days kept, into CLOUD_BACKUP_DIR (./backups). `.backup` is safe while the
+  # server writes (WAL). The vault inside is useless without CLOUD_MASTER_KEY:
+  # keep that key somewhere else.
+  backup:
+    <<: *image
+    restart: unless-stopped
+    # Root only to write the host's ./backups directory.
+    user: root
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/backups/orrery-cloud-$$(date -u +%Y%m%d-%H%M%S).db
+          sqlite3 /data/orrery-cloud.db ".backup '$$f'" && echo "backup: $$f"
+          find /backups -name 'orrery-cloud-*.db' -mtime +14 -delete
+          sleep ${CLOUD_BACKUP_EVERY:-86400}
+        done
+    healthcheck:
+      disable: true
+    volumes:
+      - cloud-data:/data
+      - ${CLOUD_BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      cloud:
+        condition: service_healthy
+
+volumes:
+  cloud-data:
+  caddy-data:
+  caddy-config:

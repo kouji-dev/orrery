@@ -1,0 +1,77 @@
+{
+ "base": {
+  "scope": "transcript",
+  "query": "retry",
+  "count": "2/12",
+  "rows": [
+   [
+    [
+     "● ",
+     "i"
+    ],
+    [
+     "wrap dispatch in a ",
+     "i"
+    ],
+    [
+     "retry",
+     "hl2"
+    ],
+    [
+     " with backoff",
+     "i"
+    ]
+   ],
+   [
+    [
+     "  ⎿ ",
+     "dd"
+    ],
+    [
+     "added withRetry()",
+     "d"
+    ]
+   ],
+   [
+    [
+     "● ",
+     "i"
+    ],
+    [
+     "the ",
+     "i"
+    ],
+    [
+     "retry",
+     "hl"
+    ],
+    [
+     " loop makes 6 calls",
+     "i"
+    ]
+   ]
+  ]
+ },
+ "states": {
+  "default": {
+   "scope": "history",
+   "query": "retr",
+   "entry": "add retries to the stripe webhook",
+   "count": "3 of 12"
+  },
+  "focused": {},
+  "loading": {
+   "state": "searching",
+   "note": "searching 2,400 turns"
+  },
+  "empty": {
+   "state": "empty",
+   "query": "retires"
+  },
+  "error": {
+   "state": "error",
+   "query": "retry(",
+   "error": "Unclosed ( at 6. Escape it as \\( or press ctrl+e to search as plain text."
+  }
+ }
+}

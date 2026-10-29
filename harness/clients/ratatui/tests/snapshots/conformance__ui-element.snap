@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+│ ✓ trusted workspace                                     │
+│ model qwen3 · local                                     │
+╰─────────────────────────────────────────────────────────╯
+
+╭─ MCP ───────────────────────────────────────────────────╮
+│ ❯ ✓ github    26 tools                                  │
+╰─────────────────────────────────────────────────────────╯
+
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+⏵⏵ accept edits  ? keys · / commands · shift+tab mode
+ctx ━━━━━━━━━━ 62%                                     qwen3

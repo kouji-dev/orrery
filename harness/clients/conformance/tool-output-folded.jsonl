@@ -1,0 +1,14 @@
+# tool-output-folded - a tool shows its output while it runs, then returns the
+# same surface (same id) as its result. While it runs the output is a surface of
+# its own; once the result arrives it is drawn once, inside the call, and the
+# live copy is gone. A client that kept both drew the file a tool read twice,
+# the second time looking like the model saying it.
+{"ev":{"seq":1,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-9"}}
+{"ev":{"seq":2,"type":"TOOL_CALL_START","toolCallId":"call-1","toolCallName":"builtin.read"}}
+{"ev":{"seq":3,"type":"TOOL_CALL_ARGS","toolCallId":"call-1","delta":"{\"path\":\"notes.txt\"}"}}
+{"ev":{"seq":4,"type":"STATE_DELTA","delta":[{"op":"replace","path":"/surfaces/0192f3a0-0000-7000-8000-0000000000f1","value":{"id":"0192f3a0-0000-7000-8000-0000000000f1","kind":{"t":"markdown","value":"The secret word is marmalade.\n","complete":false}}}]}}
+{"expect":{"last_seq":4,"live":"turn-9","gaps":[],"turns":[{"id":"turn-9","settled":false,"cancelled":false,"error":null,"surfaces":[{"id":"call-1","status":"running","kind":{"t":"stack","dir":"column","title":"builtin.read","collapsed":false,"children":[{"kind":{"t":"text","value":"{\"path\":\"notes.txt\"}","style":"code"}}]}},{"id":"0192f3a0-0000-7000-8000-0000000000f1","status":null,"kind":{"t":"markdown","value":"The secret word is marmalade.\n","complete":false}}],"prompts":[]}]}}
+{"ev":{"seq":5,"type":"TOOL_CALL_END","toolCallId":"call-1"}}
+{"ev":{"seq":6,"type":"TOOL_CALL_RESULT","messageId":"call-1:result","toolCallId":"call-1","content":"The secret word is marmalade.\n","outcome":{"t":"ok","surface":{"id":"0192f3a0-0000-7000-8000-0000000000f1","kind":{"t":"markdown","value":"The secret word is marmalade.\n","complete":true}}}}}
+{"ev":{"seq":7,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-9"}}
+{"expect":{"last_seq":7,"live":null,"gaps":[],"turns":[{"id":"turn-9","settled":true,"cancelled":false,"error":null,"surfaces":[{"id":"call-1","status":"done","kind":{"t":"stack","dir":"column","title":"builtin.read","collapsed":false,"children":[{"kind":{"t":"text","value":"{\"path\":\"notes.txt\"}","style":"code"}},{"id":"0192f3a0-0000-7000-8000-0000000000f1","kind":{"t":"markdown","value":"The secret word is marmalade.\n","complete":true}}]}}],"prompts":[]}]}}

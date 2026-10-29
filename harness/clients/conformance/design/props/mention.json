@@ -1,0 +1,45 @@
+{
+ "base": {
+  "query": "stri",
+  "typed": "explain @stri",
+  "items": [
+   {
+    "path": "src/webhooks/stripe.ts",
+    "meta": "file"
+   },
+   {
+    "path": "src/lib/stripe-client.ts",
+    "meta": "file"
+   },
+   {
+    "path": "stripeSignature",
+    "meta": "ƒ retry.ts:4"
+   }
+  ],
+  "selected": 0
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "chip": "@stripe.ts",
+   "typed": "why does this 500?"
+  },
+  "loading": {
+   "state": "indexing",
+   "note": "indexing 2,341 files…"
+  },
+  "empty": {
+   "query": "stripx",
+   "typed": "explain @stripx",
+   "items": []
+  },
+  "error": {
+   "state": "error",
+   "error": "File index failed: .gitignore unreadable. Fix permissions, then ctrl+r to reindex."
+  },
+  "disabled": {
+   "state": "outside",
+   "error": "@/etc/hosts"
+  }
+ }
+}

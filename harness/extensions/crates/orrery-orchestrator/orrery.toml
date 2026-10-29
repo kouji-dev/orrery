@@ -1,0 +1,17 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "workflows"
+version = "0.0.0"
+
+# The workflow machine as an extension (decision 0009): it contributes a
+# workflow engine the host resolves by this id. `orrery workflow check|run`
+# reaches it the way a third party's engine would be reached.
+[requires]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-orchestrator"
+channel = "pipe"

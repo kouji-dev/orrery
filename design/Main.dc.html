@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery design system — overview</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; height: 849px; box-sizing: border-box; background: var(--bg); color: var(--ink); font-family: var(--font-ui); letter-spacing: -0.01em; display: grid; grid-template-columns: 520px minmax(0, 1fr); background-image: linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px); background-size: 34px 34px">
+  <div style="display: flex; flex-direction: column; justify-content: space-between; padding: 72px 64px; border-right: 1px solid var(--hair); background: rgba(23,24,26,0.86)">
+    <div style="display: flex; flex-direction: column; gap: 28px">
+      <orr-mark size="132" plate=""></orr-mark>
+      <div style="display: flex; flex-direction: column; gap: 12px">
+        <div style="font-family: 'Space Grotesk', sans-serif; font-weight: 600; font-size: 72px; line-height: 1; letter-spacing: 0.01em; color: var(--ink)"><span style="color: var(--accent)">O</span>rrery</div>
+        <div style="font-size: 20px; color: var(--ink-2); line-height: 1.4">Design system for the multi-agent git orchestrator</div>
+      </div>
+      <p style="margin: 0; font-size: 15px; line-height: 1.65; color: var(--ink-3); max-width: 380px">A futuristic, IntelliJ-inspired IDE language: quiet graphite surfaces, one UI accent, five semantic hues, and a density engine that keeps every row on the pixel grid.</p>
+    </div>
+    <div style="display: flex; flex-direction: column; gap: 10px; font-family: var(--font-mono); font-size: 12px; color: var(--ink-3)">
+      <div style="display: flex; gap: 10px; align-items: center"><orr-dot state="running"></orr-dot>source · ADE/appV4.html · harness/Orrery Harness.html</div>
+      <div style="display: flex; gap: 10px; align-items: center"><orr-dot state="offline"></orr-dot>theme dark · preset graphite · density regular</div>
+    </div>
+  </div>
+
+  <div style="padding: 72px 72px 64px; display: flex; flex-direction: column; gap: 32px; min-width: 0">
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <div style="font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3)">Principles</div>
+      <h1 style="margin: 0; font-size: 32px; font-weight: 500; letter-spacing: -0.02em; color: var(--ink)">Color carries meaning, never decoration.</h1>
+    </div>
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px">
+      <div class="o-card" style="padding: 22px; display: flex; flex-direction: column; gap: 10px">
+        <div style="font-family: var(--font-mono); font-size: 12px; color: var(--accent-ink)">01 · accent</div>
+        <div style="font-size: 17px; font-weight: 500">One decorative hue</div>
+        <p style="margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-2)">Violet #a855f7 appears only on the focus ring, text selection, active tab and rail indicator, primary button fill and meters.</p>
+      </div>
+      <div class="o-card" style="padding: 22px; display: flex; flex-direction: column; gap: 10px">
+        <div style="font-family: var(--font-mono); font-size: 12px; color: var(--accent-ink)">02 · brand</div>
+        <div style="font-size: 17px; font-weight: 500">The triad belongs to the mark</div>
+        <p style="margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-2)">Pink, violet and cyan live in the logo and the boot screen only — before any product chrome exists. Never in functional UI.</p>
+      </div>
+      <div class="o-card" style="padding: 22px; display: flex; flex-direction: column; gap: 10px">
+        <div style="font-family: var(--font-mono); font-size: 12px; color: var(--accent-ink)">03 · semantics</div>
+        <div style="font-size: 17px; font-weight: 500">Five hues, one meaning each</div>
+        <p style="margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-2)">Add, delete, attention, change, live. Agent status, VCS state and log levels alias these — a vocabulary never holds a raw hex.</p>
+      </div>
+      <div class="o-card" style="padding: 22px; display: flex; flex-direction: column; gap: 10px">
+        <div style="font-family: var(--font-mono); font-size: 12px; color: var(--accent-ink)">04 · elevation</div>
+        <div style="font-size: 17px; font-weight: 500">A lightness step plus a hairline</div>
+        <p style="margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-2)">Chroma is held flat (~0.005 OKLCH) across the ramp and never rises with elevation. In light mode elevation goes down: the editor is the one bright surface.</p>
+      </div>
+      <div class="o-card" style="padding: 22px; display: flex; flex-direction: column; gap: 10px">
+        <div style="font-family: var(--font-mono); font-size: 12px; color: var(--accent-ink)">05 · density</div>
+        <div style="font-size: 17px; font-weight: 500">Two knobs, whole pixels</div>
+        <p style="margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-2)">--density scales boxes, --fs-scale scales type, because text must breathe more gently than boxes. Every derived value is rounded to the pixel grid.</p>
+      </div>
+      <div class="o-card" style="padding: 22px; display: flex; flex-direction: column; gap: 10px">
+        <div style="font-family: var(--font-mono); font-size: 12px; color: var(--accent-ink)">06 · type</div>
+        <div style="font-size: 17px; font-weight: 500">Inter for chrome, Mono for data</div>
+        <p style="margin: 0; font-size: 14px; line-height: 1.55; color: var(--ink-2)">JetBrains Mono sets code, paths, refs, SHAs and figures. Three weight roles; nothing in the UI is 700.</p>
+      </div>
+    </div>
+    <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: auto">
+      <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.12em; text-transform: uppercase; color: var(--ink-3); margin-right: 6px">Surface presets</span>
+      <span class="o-chip" aria-selected="true">Graphite · default</span>
+      <span class="o-chip">Carbon</span>
+      <span class="o-chip">Darcula</span>
+      <span class="o-chip">One Dark</span>
+      <span class="o-chip">Nebula</span>
+      <span class="o-chip">Light · Paper</span>
+    </div>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":849}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "fixture"
+version = "0.0.0"
+
+[provides]
+providers = ["fixture"]
+
+# Reads the recorded .jsonl stream it replays, and nothing else. No network.
+[requires]
+read = ["$WORKSPACE/**"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-provider-fixture"
+channel = "pipe"

@@ -1,0 +1,36 @@
+[package]
+name = "orrery-transport"
+version = "0.1.0"
+description = "Framing, seq authority, the replay ring, the per-client coalescer and every listener."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+orrery-proto = { workspace = true }
+orrery-agui = { version = "0.1.0", path = "../orrery-agui" }
+orrery-config = { path = "../orrery-config" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ciborium = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+futures-util = { workspace = true }
+indexmap = { workspace = true }
+interprocess = { workspace = true }
+axum = { workspace = true, features = ["ws"] }
+tokio-tungstenite = { workspace = true }
+rustls = { workspace = true }
+rustls-platform-verifier = { workspace = true }
+tracing = { workspace = true }
+ring = { workspace = true }
+base64 = { workspace = true }
+
+[dev-dependencies]
+tokio-tungstenite = { workspace = true }
+uuid = { workspace = true }
+reqwest = { workspace = true, features = ["json", "stream"] }
+rustls = { workspace = true }
+futures-util = { workspace = true }

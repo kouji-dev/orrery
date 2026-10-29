@@ -1,0 +1,51 @@
+{
+ "base": {
+  "items": [
+   {
+    "text": "also update CHANGELOG.md"
+   },
+   {
+    "text": "then open a draft PR"
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 1
+  },
+  "loading": {
+   "items": [
+    {
+     "text": "also update CHANGELOG.md",
+     "state": "sending"
+    },
+    {
+     "text": "then open a draft PR"
+    }
+   ]
+  },
+  "error": {
+   "items": [
+    {
+     "text": "also update CHANGELOG.md",
+     "state": "dropped"
+    }
+   ],
+   "note": "The turn ended with an error. ↑ puts it back in the input."
+  },
+  "disabled": {
+   "items": [
+    {
+     "text": "also update CHANGELOG.md",
+     "state": "held"
+    },
+    {
+     "text": "then open a draft PR",
+     "state": "held"
+    }
+   ],
+   "note": "sends after you answer the consent bar"
+  }
+ }
+}

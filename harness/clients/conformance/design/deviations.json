@@ -1,0 +1,45 @@
+[
+ {
+  "element": "text",
+  "state": "default",
+  "render": "40m",
+  "reason": "The sheet keeps only the first wrapped row of each text node (`[0]`), so at 40 columns in mono the error line loses its last word. A text node never drops words: it wraps."
+ },
+ {
+  "element": "form",
+  "render": "*m",
+  "reason": "The sheet's mono multi-select leaves out unchecked options (`[x] 2.5-pro [x] 2.5-flash`). Mono must not hide a choice colour shows (`□ 2.0`), so it reads `[x] 2.5-pro [x] 2.5-flash [ ] 2.0`."
+ },
+ {
+  "element": "palette",
+  "state": "loading",
+  "reason": "The sheet's loading state never sets its loading flag (`{q:''}` without `v:'load'`), so it draws the ready list. Ours draws what the state is named for: the sessions group still loading, under its label."
+ },
+ {
+  "element": "help",
+  "state": "disabled",
+  "render": "80",
+  "reason": "In two columns the sheet marks row index 8 disabled, but there are only 7 rows, so nothing dims. The disabled key (esc esc) is dim in every layout."
+ },
+ {
+  "element": "help",
+  "state": "disabled",
+  "render": "80m",
+  "reason": "Same as colour at 80: the disabled key is dim in two columns too."
+ },
+ {
+  "element": "plan",
+  "state": "empty",
+  "reason": "The sheet titles an empty plan \"4 steps\" (a constant). The count is the plan's: \"0 steps\"."
+ },
+ {
+  "element": "screen:dock",
+  "render": "*m",
+  "reason": "The dock screen draws the form element, so it carries the form's mono multi-select deviation: unchecked options stay listed."
+ },
+ {
+  "element": "markdown",
+  "render": "*",
+  "reason": "Markdown is formatted, not shown (the user's call, 2026-09-26): a heading is its title without `#`, the accent in bold, levels 1 and 2 underlined by a rule; emphasis is bold, italic or struck through; quotes hang off a bar; lists nest by indent with coloured bullets and task boxes; lists and code start at the left edge, so under the prose gutter they are not indented twice. The sheet shows the `#` and indents lists and code by two."
+ }
+]

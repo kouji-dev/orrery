@@ -1,0 +1,46 @@
+name: node-image
+
+# The node image, ghcr.io/kouji-dev/orrery (deploy/node.Dockerfile): the
+# Helm chart's node, and what every session pod copies `orrery` from
+# (`node.k8s.orrery_image`, platform plan 13). Built on every change to the
+# harness; not pushed yet (`push: false` below): flip it once the image is
+# to be published, as cloud.yml does for orrery-cloud.
+# Cloud work is parked (platform decision 0027 §2): run by hand only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: false # no push yet
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Lint the Dockerfile
+        run: docker build --check -f deploy/node.Dockerfile .
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: deploy/node.Dockerfile
+          push: false
+          load: true
+          tags: |
+            ghcr.io/kouji-dev/orrery:${{ github.sha }}
+            ghcr.io/kouji-dev/orrery:latest
+          cache-from: type=gha,scope=orrery-node
+          cache-to: type=gha,mode=max,scope=orrery-node
+      - name: Smoke the image
+        run: |
+          docker run --rm ghcr.io/kouji-dev/orrery:${{ github.sha }} orrery --version
+          # What a session pod's init step runs.
+          # Decision 0069: our extensions live in the image user's ~/.orrery/extensions; the init step copies them beside orrery.
+          docker run --rm ghcr.io/kouji-dev/orrery:${{ github.sha }} sh -c 'mkdir /tmp/opt && cp /usr/local/bin/orrery /tmp/opt/orrery && cp -R /home/orrery/.orrery/extensions /tmp/opt/extensions && /tmp/opt/orrery --version && ls /tmp/opt/extensions | grep -q . && git --version && tar --version | head -1'

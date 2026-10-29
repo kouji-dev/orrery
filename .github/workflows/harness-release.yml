@@ -1,0 +1,314 @@
+name: Harness release
+
+# The `orrery` CLI and `orrery-relay`, for every machine a person or an
+# instance installs them on (platform plans 01, 02, 07). Separate from the
+# ADE's Release workflow (`v*` tags, release.yml), which it never touches.
+#
+#  - local: `pnpm release:harness release|patch` (scripts/release/bump-harness.mjs)
+#    stamps orrery-cli + orrery-relay, commits, tags `harness-vX.Y.Z` and pushes;
+#    the tag runs this workflow.
+#  - manual: dispatch with an existing tag; `publish: false` builds and packages
+#    without publishing (a dry run of the whole pipeline).
+#
+# Output, in kouji-dev/orrery-releases (public; never marked "latest", that is
+# the ADE's):
+#   release `harness-vX.Y.Z` with orrery-X.Y.Z-<triple>.tar.gz|zip, SHA256SUMS
+#   and harness-latest.json; and harness-latest.json committed on main, the URL
+#   landing/install.sh and install.ps1 read.
+#
+# Reproducible: pinned toolchain (RUST_VERSION, ZIG_VERSION, ZIGBUILD_VERSION),
+# --locked, paths remapped, SOURCE_DATE_EPOCH from the tagged commit, archives
+# with sorted entries, fixed mtimes and owners, gzip without a timestamp.
+on:
+  push:
+    tags: ["harness-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build (harness-vX.Y.Z)"
+        required: true
+        type: string
+      publish:
+        description: "Publish to orrery-releases (off: build + package only)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RUST_VERSION: "1.95.0"
+  ZIG_VERSION: "0.13.0"
+  ZIGBUILD_VERSION: "0.23.4"
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+  # The cluster runner (`node.sessions = "k8s"`, platform decision 0015). The
+  # providers are not features: they ship in `extensions/` (plan 39 P9).
+  FEATURES: orrery-cli/k8s
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      tag: ${{ steps.ver.outputs.tag }}
+      sha: ${{ steps.ver.outputs.sha }}
+      epoch: ${{ steps.ver.outputs.epoch }}
+      publish: ${{ steps.ver.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+      - name: Resolve version (the tag must match orrery-cli and orrery-relay)
+        id: ver
+        env:
+          TAG: ${{ inputs.tag || github.ref_name }}
+          PUBLISH: ${{ github.event_name == 'push' || inputs.publish }}
+        run: |
+          set -euo pipefail
+          case "$TAG" in harness-v*) ;; *) echo "::error::$TAG is not a harness-vX.Y.Z tag"; exit 1 ;; esac
+          v="${TAG#harness-v}"
+          for c in orrery-cli orrery-relay; do
+            got=$(sed -n 's/^version = "\(.*\)"/\1/p' "harness/core/crates/$c/Cargo.toml" | head -n1)
+            if [ "$got" != "$v" ]; then
+              echo "::error::$TAG but $c is $got: bump with pnpm release:harness"; exit 1
+            fi
+          done
+          {
+            echo "version=$v"
+            echo "tag=$TAG"
+            echo "sha=$(git rev-parse HEAD)"
+            echo "epoch=$(git log -1 --format=%ct HEAD)"
+            echo "publish=$PUBLISH"
+          } >> "$GITHUB_OUTPUT"
+      - name: Release notes (commits since the previous harness tag, harness/ only)
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          set -euo pipefail
+          prev=$(git describe --tags --abbrev=0 --match 'harness-v*' "$TAG^" 2>/dev/null || true)
+          {
+            echo "Orrery harness ${TAG#harness-}: the \`orrery\` CLI and \`orrery-relay\`."
+            echo
+            bt='`'
+            echo "Install: ${bt}curl -fsSL https://orrery.kouji.dev/install.sh | sh${bt}"
+            echo "(Windows: ${bt}irm https://orrery.kouji.dev/install.ps1 | iex${bt})."
+            echo
+            range="$TAG"; [ -n "$prev" ] && range="$prev..$TAG"
+            git log --no-merges --format='- %s' "$range" -- harness | head -n 200
+          } > notes.md
+          cat notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: harness-notes
+          retention-days: 1
+          path: notes.md
+
+  build:
+    needs: prepare
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+            zig: true
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-latest
+            zig: true
+          - target: x86_64-pc-windows-msvc
+            os: windows-latest
+            rustflags: "-C target-feature=+crt-static"
+          - target: aarch64-apple-darwin
+            os: macos-14
+    runs-on: ${{ matrix.os }}
+    env:
+      SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.epoch }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: .
+          key: harness-${{ matrix.target }}
+      - name: Zig + cargo-zigbuild (static musl, any glibc)
+        if: matrix.zig
+        uses: mlugg/setup-zig@v2
+        with:
+          version: ${{ env.ZIG_VERSION }}
+      - if: matrix.zig
+        run: cargo install --locked cargo-zigbuild --version "$ZIGBUILD_VERSION"
+      # Plan 39 P5 (decision 0066): the tool extensions are not compiled into
+      # `orrery`; each ships as an executable in the archive's `extensions/<id>/`.
+      # The installers copy that folder into ~/.orrery/extensions (decision 0069),
+      # never beside the binary. Runs before the main build: `--shipped` also
+      # builds a plain `orrery`, which the featured build below replaces. Trusted
+      # by id in the user layer; signing the archive is later (plan 39 T4.4/T4.5).
+      - name: Stage shipped extensions
+        shell: bash
+        env:
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build ${{ matrix.rustflags }}"
+        run: |
+          set -euo pipefail
+          zig=""; [ "${{ matrix.zig }}" = "true" ] && zig="--zig"
+          cargo xtask dev-extensions --shipped --no-install --profile release --target "$TARGET" $zig
+      - name: Build
+        shell: bash
+        env:
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build ${{ matrix.rustflags }}"
+        run: |
+          set -euo pipefail
+          build=build
+          [ "${{ matrix.zig }}" = "true" ] && build=zigbuild
+          cargo "$build" --release --locked --target "$TARGET" \
+            -p orrery-cli -p orrery-relay --features "$FEATURES"
+      - name: Package (deterministic)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p stage dist
+          out="target/$TARGET/release"
+          name="orrery-$VERSION-$TARGET"
+          if [[ "$TARGET" == *windows* ]]; then
+            cp "$out/orrery.exe" "$out/orrery-relay.exe" stage/
+            cp -R "$out/extensions" stage/
+            find stage -exec touch -d "@$SOURCE_DATE_EPOCH" {} + 2>/dev/null || true
+            (cd stage && 7z a -tzip -mx=9 "../dist/$name.zip" orrery.exe orrery-relay.exe extensions >/dev/null)
+          else
+            cp "$out/orrery" "$out/orrery-relay" stage/
+            chmod 755 stage/*
+            cp -R "$out/extensions" stage/
+            if tar --version 2>/dev/null | grep -q GNU; then
+              tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
+                -C stage -cf - orrery orrery-relay extensions | gzip -9n > "dist/$name.tar.gz"
+            else
+              # bsdtar (macOS): no --sort; fixed names, and the staged folders
+              # are written in id order.
+              find stage -exec touch -t "$(date -u -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S)" {} +
+              tar --uid 0 --gid 0 --uname root --gname root -C stage -cf - orrery orrery-relay extensions \
+                | gzip -9n > "dist/$name.tar.gz"
+            fi
+          fi
+          ls -l dist
+      - name: Smoke the binaries (native targets)
+        if: matrix.target != 'aarch64-unknown-linux-musl'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ext=""; [[ "$TARGET" == *windows* ]] && ext=".exe"
+          "target/$TARGET/release/orrery$ext" --version
+          "target/$TARGET/release/orrery-relay$ext" --version
+          if [[ "$TARGET" == *linux* ]]; then
+            file "target/$TARGET/release/orrery" | grep -q 'statically linked'
+          fi
+      - name: Smoke the binaries (aarch64 under qemu)
+        if: matrix.target == 'aarch64-unknown-linux-musl'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --privileged tonistiigi/binfmt:latest --install arm64 >/dev/null
+          docker run --rm --platform linux/arm64             -v "$PWD/target/$TARGET/release:/b:ro" alpine:3.20             sh -c '/b/orrery --version --json && /b/orrery-relay --version'
+          file "target/$TARGET/release/orrery" | grep -q 'statically linked'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: harness-${{ matrix.target }}
+          retention-days: 1
+          path: dist/
+
+  publish:
+    needs: [prepare, build]
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: harness-*
+          merge-multiple: true
+          path: dist
+      - name: Manifest + SHA256SUMS
+        run: |
+          set -euo pipefail
+          mv dist/notes.md notes.md
+          node harness/install/make-manifest.mjs \
+            --version "$VERSION" --dir dist \
+            --base-url "https://github.com/kouji-dev/orrery-releases/releases/download/$TAG" \
+            --pub-date "$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%dT%H:%M:%SZ)"
+          cat dist/harness-latest.json dist/SHA256SUMS
+      - name: Install script against the built manifest (linux x86_64)
+        run: |
+          set -euo pipefail
+          # The real install.sh, the real archive, served locally: the manifest
+          # points at GitHub, so rewrite it to the local server for the check.
+          (cd dist && python3 -m http.server 8765 >/dev/null 2>&1 &)
+          sleep 1
+          sed "s#https://github.com/kouji-dev/orrery-releases/releases/download/$TAG#http://127.0.0.1:8765#" \
+            dist/harness-latest.json > local.json
+          cp local.json dist/local.json
+          ORRERY_MANIFEST_URL=http://127.0.0.1:8765/local.json ORRERY_INSTALL_DIR="$PWD/bin" \
+            sh landing/install.sh
+          ./bin/orrery --version
+          rm dist/local.json
+      # Only a dry run needs this copy; a published run has the release itself.
+      - uses: actions/upload-artifact@v7
+        if: needs.prepare.outputs.publish != 'true'
+        with:
+          name: harness-release-${{ env.VERSION }}
+          retention-days: 7
+          path: dist/
+      - name: Create release in orrery-releases
+        if: needs.prepare.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: >
+          gh release create "$TAG"
+          --repo kouji-dev/orrery-releases
+          --target main
+          --latest=false
+          --title "Orrery harness v$VERSION"
+          --notes-file notes.md
+          dist/*.tar.gz dist/*.zip dist/SHA256SUMS dist/harness-latest.json
+      - name: Point harness-latest.json at it (orrery-releases main)
+        if: needs.prepare.outputs.publish == 'true'
+        env:
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -euo pipefail
+          git clone --depth 1 "https://x-access-token:${RELEASES_TOKEN}@github.com/kouji-dev/orrery-releases.git" releases-repo
+          cp dist/harness-latest.json releases-repo/harness-latest.json
+          cd releases-repo
+          if git diff --quiet -- harness-latest.json; then echo "unchanged"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add harness-latest.json
+          git commit -m "chore(harness): $TAG"
+          git push
+      # The release holds the files now; the hand-off copies only cost Actions storage.
+      - uses: geekyeggo/delete-artifact@v6
+        if: needs.prepare.outputs.publish == 'true'
+        with:
+          name: harness-*
+          failOnError: false

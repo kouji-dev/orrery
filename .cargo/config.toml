@@ -1,0 +1,7 @@
+[alias]
+# `cargo xtask <task>` — repo automation lives in harness/xtask.
+xtask = "run --quiet -p xtask --"
+
+# lld links far faster than MSVC link.exe on incremental rebuilds.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld"

@@ -1,7 +1,7 @@
 /* Orrery landing — <orrery-download>: the split download button + installer dropdown.
  *
  * Native custom element, light DOM (no shadow root) so the page's design tokens
- * and .ol-btn/.dl-* styles apply as-is. Used in the nav (size="sm"), the hero
+ * and .o-btn/.dl-* styles apply as-is. Used in the nav (size="sm"), the hero
  * and the bottom CTA band — one implementation, three placements.
  *
  * Baked state (no JS data yet / API failed): primary CTA links the GitHub
@@ -84,9 +84,9 @@
       var split = (this._split = document.createElement("div"));
       split.className = "dl-split" + (sm ? " sm" : "");
       split.innerHTML =
-        '<a class="ol-btn primary js-dl' + (sm ? " sm" : "") + '" href="' + LATEST_PAGE + '" target="_blank" rel="noopener">' +
+        '<a class="o-btn o-btn--default' + (sm ? "" : " o-btn--lg") + ' js-dl" href="' + LATEST_PAGE + '" target="_blank" rel="noopener">' +
         OS_ICON + '<span class="js-dl-label">' + OS_LABEL + '</span><span class="ol-btn-sub js-ver">v0.4.0</span></a>' +
-        '<button class="dl-arrow js-dl-arrow" type="button" aria-haspopup="true" aria-expanded="false" aria-label="More download options">' +
+        '<button class="o-btn o-btn--default' + (sm ? "" : " o-btn--lg") + ' dl-arrow js-dl-arrow" type="button" aria-haspopup="true" aria-expanded="false" aria-label="More download options">' +
         '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>' +
         '<div class="dl-menu js-dl-menu"></div>';
       var menu = split.querySelector(".js-dl-menu");

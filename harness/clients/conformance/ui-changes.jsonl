@@ -1,0 +1,27 @@
+# ui-changes - platform plan 07: live file changes ride one CUSTOM event, `orrery.session.changes`,
+# for drawing clients (never the kernel's json output). The store keeps the latest body in `changes`:
+# `files` is the whole set and replaces the last one wholesale; a `clean` entry in it is dropped.
+# Absent until the first event: the checkpoint after seq 2 has no `changes` (clients draw "no changes yet").
+{"ev":{"seq":1,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-1"}}
+{"ev":{"seq":2,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-1"}}
+{"expect":{"last_seq":2,"live":null,"gaps":[],"turns":[{"id":"turn-1","settled":true,"cancelled":false,"error":null,"surfaces":[],"prompts":[]}]}}
+{"ev":{"seq":3,"type":"CUSTOM","name":"orrery.session.changes","value":{"changed":[{"path":"src/a.rs","kind":"modified","add":2,"del":1},{"path":"new.rs","kind":"added","add":12,"del":0}],"files":[{"path":"src/a.rs","kind":"modified","add":2,"del":1},{"path":"new.rs","kind":"added","add":12,"del":0}],"totals":{"files":2,"add":14,"del":1}}}}
+{"expect":{"last_seq":3,"live":null,"gaps":[],"turns":[{"id":"turn-1","settled":true,"cancelled":false,"error":null,"surfaces":[],"prompts":[]}],"changes":{"changed":[{"path":"src/a.rs","kind":"modified","add":2,"del":1},{"path":"new.rs","kind":"added","add":12,"del":0}],"files":[{"path":"src/a.rs","kind":"modified","add":2,"del":1},{"path":"new.rs","kind":"added","add":12,"del":0}],"totals":{"files":2,"add":14,"del":1}}}}
+{"ev":{"seq":4,"type":"CUSTOM","name":"orrery.session.changes","value":{"changed":[{"path":"src/a.rs","kind":"clean","add":0,"del":0}],"files":[{"path":"new.rs","kind":"added","add":12,"del":0},{"path":"src/a.rs","kind":"clean","add":0,"del":0}],"totals":{"files":1,"add":12,"del":0}}}}
+{"expect":{"last_seq":4,"live":null,"gaps":[],"turns":[{"id":"turn-1","settled":true,"cancelled":false,"error":null,"surfaces":[],"prompts":[]}],"changes":{"changed":[{"path":"src/a.rs","kind":"clean","add":0,"del":0}],"files":[{"path":"new.rs","kind":"added","add":12,"del":0}],"totals":{"files":1,"add":12,"del":0}}}}
+# Pushed: the git tools (decision 0046 §7) are ordinary tool calls. A client reads "pushed · PR #12" off the
+# finished `git.push` / `git.pr` stacks (`gh pr create` prints the PR URL); the changes body carries no git state.
+{"ev":{"seq":5,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-2"}}
+{"ev":{"seq":6,"type":"TOOL_CALL_START","toolCallId":"call-1","toolCallName":"git.push"}}
+{"ev":{"seq":7,"type":"TOOL_CALL_ARGS","toolCallId":"call-1","delta":"{\"branch\":\"agent/sess-1\"}"}}
+{"ev":{"seq":8,"type":"TOOL_CALL_END","toolCallId":"call-1"}}
+{"ev":{"seq":9,"type":"TOOL_CALL_RESULT","messageId":"call-1:result","toolCallId":"call-1","content":"git push: done","outcome":{"t":"ok","surface":{"status":"done","kind":{"t":"text","value":"git push: done"}}}}}
+{"ev":{"seq":10,"type":"TOOL_CALL_START","toolCallId":"call-2","toolCallName":"git.pr"}}
+{"ev":{"seq":11,"type":"TOOL_CALL_ARGS","toolCallId":"call-2","delta":"{\"title\":\"add new.rs\"}"}}
+{"ev":{"seq":12,"type":"TOOL_CALL_END","toolCallId":"call-2"}}
+{"ev":{"seq":13,"type":"TOOL_CALL_RESULT","messageId":"call-2:result","toolCallId":"call-2","content":"https://github.com/o/r/pull/12","outcome":{"t":"ok","surface":{"status":"done","kind":{"t":"text","value":"https://github.com/o/r/pull/12"}}}}}
+{"ev":{"seq":14,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-2"}}
+{"expect":{"last_seq":14,"live":null,"gaps":[],"turns":[{"id":"turn-1","settled":true,"cancelled":false,"error":null,"surfaces":[],"prompts":[]},{"id":"turn-2","settled":true,"cancelled":false,"error":null,"surfaces":[{"id":"call-1","status":"done","kind":{"t":"stack","dir":"column","title":"git.push","collapsed":false,"children":[{"kind":{"t":"text","value":"{\"branch\":\"agent/sess-1\"}","style":"code"}},{"status":"done","kind":{"t":"text","value":"git push: done"}}]}},{"id":"call-2","status":"done","kind":{"t":"stack","dir":"column","title":"git.pr","collapsed":false,"children":[{"kind":{"t":"text","value":"{\"title\":\"add new.rs\"}","style":"code"}},{"status":"done","kind":{"t":"text","value":"https://github.com/o/r/pull/12"}}]}}],"prompts":[]}],"changes":{"changed":[{"path":"src/a.rs","kind":"clean","add":0,"del":0}],"files":[{"path":"new.rs","kind":"added","add":12,"del":0}],"totals":{"files":1,"add":12,"del":0}}}}
+# Empty: everything committed, every file clean again. `changes` stays, with no files: "no changes yet".
+{"ev":{"seq":15,"type":"CUSTOM","name":"orrery.session.changes","value":{"changed":[{"path":"new.rs","kind":"clean","add":0,"del":0}],"files":[],"totals":{"files":0,"add":0,"del":0}}}}
+{"expect":{"last_seq":15,"live":null,"gaps":[],"turns":[{"id":"turn-1","settled":true,"cancelled":false,"error":null,"surfaces":[],"prompts":[]},{"id":"turn-2","settled":true,"cancelled":false,"error":null,"surfaces":[{"id":"call-1","status":"done","kind":{"t":"stack","dir":"column","title":"git.push","collapsed":false,"children":[{"kind":{"t":"text","value":"{\"branch\":\"agent/sess-1\"}","style":"code"}},{"status":"done","kind":{"t":"text","value":"git push: done"}}]}},{"id":"call-2","status":"done","kind":{"t":"stack","dir":"column","title":"git.pr","collapsed":false,"children":[{"kind":{"t":"text","value":"{\"title\":\"add new.rs\"}","style":"code"}},{"status":"done","kind":{"t":"text","value":"https://github.com/o/r/pull/12"}}]}}],"prompts":[]}],"changes":{"changed":[{"path":"new.rs","kind":"clean","add":0,"del":0}],"files":[],"totals":{"files":0,"add":0,"del":0}}}}

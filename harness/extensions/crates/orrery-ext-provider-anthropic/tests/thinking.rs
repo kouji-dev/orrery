@@ -1,0 +1,312 @@
+//! Thinking, effort, betas, cache lifetime and tool ids: what the settings put
+//! on the wire, and signed thinking going back the way it came.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use orrery_ext_api::def::ProviderSettings;
+use orrery_ext_provider_anthropic::map::EventMapper;
+use orrery_ext_provider_anthropic::reasoning::{Reasoning, ReasoningMemory};
+use orrery_ext_provider_anthropic::request::{
+    CacheTtl, FINE_GRAINED_TOOL_STREAMING_BETA, INTERLEAVED_THINKING_BETA, Options, Thinking,
+    betas, build_body_with, sanitize_tool_id,
+};
+use orrery_ext_provider_anthropic::sse::SseParser;
+use orrery_proto::{CallId, ContentBlock, Message, MessageRole, Outcome};
+use orrery_provider::{Capabilities, ModelEvent, ModelRequest, ToolDescriptor};
+use serde_json::json;
+
+fn caps() -> Capabilities {
+    Capabilities {
+        tools: true,
+        images: true,
+        cache: true,
+        max_context: 200_000,
+        max_output: 64_000,
+    }
+}
+
+fn settings(pairs: &[(&str, &str)]) -> ProviderSettings {
+    pairs.iter().map(|(k, v)| (*k, *v)).collect()
+}
+
+fn opts(pairs: &[(&str, &str)]) -> Options {
+    Options::from_settings(&settings(pairs)).expect("valid settings")
+}
+
+fn tool() -> ToolDescriptor {
+    ToolDescriptor {
+        name: "builtin.read".to_owned(),
+        description: "Read a file".to_owned(),
+        input_schema: json!({ "type": "object" }),
+        atomic: false,
+    }
+}
+
+/// Replays a fixture through a mapper that remembers into `memory`.
+fn replay(name: &str, memory: &Arc<ReasoningMemory>) -> (Vec<ModelEvent>, Vec<Reasoning>) {
+    let raw = std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name),
+    )
+    .expect("the fixture");
+    let mut parser = SseParser::new();
+    let mut mapper = EventMapper::with_memory(Arc::clone(memory)).with_tool_names(["builtin.read"]);
+    let mut events = Vec::new();
+    for chunk in raw.chunks(13) {
+        for frame in parser.push(chunk).expect("well-formed") {
+            events.extend(mapper.frame(&frame).expect("maps"));
+        }
+    }
+    (events, mapper.reasoning().to_vec())
+}
+
+#[test]
+fn settings_become_thinking_effort_and_cache_lifetime() {
+    assert_eq!(opts(&[]), Options::default());
+    assert_eq!(
+        opts(&[("thinking", "low")]).thinking,
+        Thinking::Budget(1_024)
+    );
+    assert_eq!(
+        opts(&[("thinking", "medium")]).thinking,
+        Thinking::Budget(8_192)
+    );
+    assert_eq!(
+        opts(&[("thinking", "high")]).thinking,
+        Thinking::Budget(32_768)
+    );
+    assert_eq!(opts(&[("thinking", "off")]).thinking, Thinking::Off);
+    assert_eq!(
+        opts(&[("thinking", "high"), ("effort", "medium")]).thinking,
+        Thinking::Adaptive("medium"),
+        "effort is the adaptive form and wins"
+    );
+    assert_eq!(opts(&[("cache_ttl", "1h")]).cache_ttl, CacheTtl::OneHour);
+
+    for (key, bad, named) in [
+        ("thinking", "huge", "thinking"),
+        ("effort", "extreme", "effort"),
+        ("cache_ttl", "2h", "cacheTtl"),
+    ] {
+        let err = Options::from_settings(&settings(&[(key, bad)]))
+            .expect_err("refused")
+            .to_string();
+        assert!(
+            err.contains(named) && err.contains("[providers.anthropic]"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn a_budget_is_enabled_thinking_with_room_for_the_answer_and_no_temperature() {
+    let mut req = ModelRequest::new(
+        "claude-sonnet-4-5",
+        Arc::from([Message::text(MessageRole::User, "hi")]),
+        4_096,
+    );
+    req.temperature = Some(0.2);
+    let body = build_body_with(&req, &caps(), &opts(&[("thinking", "medium")]), None).unwrap();
+    assert_eq!(
+        body["thinking"],
+        json!({ "type": "enabled", "budget_tokens": 8_192 })
+    );
+    assert_eq!(body["max_tokens"], 4_096 + 8_192);
+    assert!(body.get("temperature").is_none(), "{body}");
+
+    // Capped by the model's output ceiling, with the budget kept below it.
+    let big = build_body_with(
+        &ModelRequest::new("m", req.messages.clone(), 60_000),
+        &caps(),
+        &opts(&[("thinking", "high")]),
+        None,
+    )
+    .unwrap();
+    assert_eq!(big["max_tokens"], 64_000);
+    assert!(big["thinking"]["budget_tokens"].as_u64().unwrap() < 64_000);
+
+    let adaptive = build_body_with(&req, &caps(), &opts(&[("effort", "high")]), None).unwrap();
+    assert_eq!(adaptive["thinking"], json!({ "type": "adaptive" }));
+    assert_eq!(adaptive["output_config"], json!({ "effort": "high" }));
+    assert_eq!(adaptive["max_tokens"], 4_096);
+
+    let off = build_body_with(&req, &caps(), &opts(&[]), None).unwrap();
+    assert!(off.get("thinking").is_none() && off.get("output_config").is_none());
+    assert!(off.get("temperature").is_some());
+}
+
+#[test]
+fn betas_follow_tools_thinking_and_oauth() {
+    let thinking = opts(&[("thinking", "low")]);
+    assert!(betas(&Options::default(), true, false).is_empty());
+    assert!(
+        betas(&thinking, false, false).is_empty(),
+        "no tools, no tool betas"
+    );
+    assert_eq!(
+        betas(&thinking, true, false),
+        [INTERLEAVED_THINKING_BETA, FINE_GRAINED_TOOL_STREAMING_BETA]
+    );
+    assert_eq!(
+        betas(&opts(&[("effort", "low")]), true, true),
+        [
+            "oauth-2025-04-20",
+            INTERLEAVED_THINKING_BETA,
+            FINE_GRAINED_TOOL_STREAMING_BETA
+        ]
+    );
+}
+
+#[test]
+fn an_hour_cache_says_so_on_the_breakpoint() {
+    let mut req = ModelRequest::new(
+        "m",
+        Arc::from([
+            Message::text(MessageRole::User, "one"),
+            Message::text(MessageRole::Assistant, "two"),
+        ]),
+        1_024,
+    );
+    req.cache_breakpoint = Some(0);
+    let body = build_body_with(&req, &caps(), &opts(&[("cache_ttl", "1h")]), None).unwrap();
+    assert_eq!(
+        body["messages"][0]["content"][0]["cache_control"],
+        json!({ "type": "ephemeral", "ttl": "1h" })
+    );
+    let body = build_body_with(&req, &caps(), &opts(&[]), None).unwrap();
+    assert_eq!(
+        body["messages"][0]["content"][0]["cache_control"],
+        json!({ "type": "ephemeral" })
+    );
+}
+
+#[test]
+fn tool_ids_are_sanitised_to_the_accepted_alphabet_and_length() {
+    assert_eq!(sanitize_tool_id("call.1:a/b"), "call_1_a_b");
+    assert_eq!(sanitize_tool_id(&"x".repeat(100)).len(), 64);
+    let id = CallId::new().to_string();
+    assert_eq!(sanitize_tool_id(&id), id, "our own ids pass unchanged");
+}
+
+#[test]
+fn signatures_and_redacted_blocks_are_kept_and_sent_back() {
+    let memory = Arc::new(ReasoningMemory::new());
+    let (events, reasoning) = replay("thinking-redacted.sse", &memory);
+
+    assert_eq!(
+        reasoning,
+        [
+            Reasoning::Redacted {
+                data: "EmwKAhgBEgy3va3pzix/LafPsn4aDFIT".into()
+            },
+            Reasoning::Thinking {
+                text: "The lockfile decides the version.".into(),
+                signature: "EqQBCgIYAhIM1gbcDa9GJwZA".into(),
+            },
+        ]
+    );
+    let thinking: String = events
+        .iter()
+        .filter_map(|e| match e {
+            ModelEvent::ThinkingDelta { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(thinking, "The lockfile decides the version.");
+    let call = events
+        .iter()
+        .find_map(|e| match e {
+            ModelEvent::ToolUseStart { call, .. } => Some(*call),
+            _ => None,
+        })
+        .expect("a tool call");
+
+    // The assistant turn as the kernel records it: thinking text, text, call.
+    let assistant = Message {
+        role: MessageRole::Assistant,
+        content: vec![
+            ContentBlock::Thinking {
+                text: thinking.clone(),
+            },
+            ContentBlock::Text {
+                text: "Reading Cargo.lock.".into(),
+            },
+            ContentBlock::ToolUse {
+                call,
+                name: "builtin.read".into(),
+                input: json!({ "path": "Cargo.lock" }),
+            },
+        ],
+    };
+    let result = Message {
+        role: MessageRole::User,
+        content: vec![ContentBlock::ToolResult {
+            call,
+            outcome: Outcome::Ok {
+                value: Some(json!("[[package]]")),
+                surface: None,
+            },
+        }],
+    };
+    let mut req = ModelRequest::new(
+        "claude-sonnet-4-5",
+        Arc::from([
+            Message::text(MessageRole::User, "which version?"),
+            assistant,
+            result,
+        ]),
+        4_096,
+    );
+    req.tools = Arc::from([tool()]);
+
+    let on = build_body_with(&req, &caps(), &opts(&[("thinking", "low")]), Some(&memory)).unwrap();
+    let content = on["messages"][1]["content"].as_array().expect("blocks");
+    assert_eq!(
+        content[0],
+        json!({ "type": "redacted_thinking", "data": "EmwKAhgBEgy3va3pzix/LafPsn4aDFIT" })
+    );
+    assert_eq!(
+        content[1],
+        json!({
+            "type": "thinking",
+            "thinking": "The lockfile decides the version.",
+            "signature": "EqQBCgIYAhIM1gbcDa9GJwZA",
+        })
+    );
+    assert_eq!(content[2]["type"], "text");
+    assert_eq!(content[3]["type"], "tool_use");
+    assert_eq!(
+        content.len(),
+        4,
+        "the unsigned transcript copy stays off the wire"
+    );
+    assert_eq!(
+        on["messages"][2]["content"][0]["tool_use_id"],
+        content[3]["id"]
+    );
+
+    // Thinking off: nothing signed is sent, and the unsigned copy never is.
+    let off = build_body_with(&req, &caps(), &opts(&[]), Some(&memory)).unwrap();
+    let content = off["messages"][1]["content"].as_array().expect("blocks");
+    assert!(
+        content
+            .iter()
+            .all(|b| b["type"] != "thinking" && b["type"] != "redacted_thinking"),
+        "{off}"
+    );
+}
+
+/// A request's `effort` (an agent definition's) picks the level the settings'
+/// form takes: a budget, or the adaptive effort.
+#[test]
+fn request_effort_overrides_the_settings_level() {
+    assert_eq!(opts(&[]).with_effort(Some("medium")).thinking, Thinking::Budget(8_192));
+    assert_eq!(
+        opts(&[("effort", "high")]).with_effort(Some("low")).thinking,
+        Thinking::Adaptive("low")
+    );
+    assert_eq!(opts(&[("thinking", "low")]).with_effort(Some("bogus")).thinking, Thinking::Budget(1_024));
+    assert_eq!(opts(&[]).with_effort(None).thinking, Thinking::Off);
+}

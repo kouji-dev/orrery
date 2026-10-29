@@ -1,3 +1,16 @@
+packages:
+  - ade
+  - harness/protocol
+  - harness/clients/sdk-ts
+  - harness/clients/cells-ts
+  - harness/clients/anim-ts
+  - harness/clients/ink
+  - harness/extensions/node/*
+  - harness/clients/chat-angular
+  - cloud/web
+  - ui/styles
+  - ui/angular
+
 # pnpm blocks dependency build/postinstall scripts by default (supply-chain
 # safety). These trusted native deps are explicitly allowed to run their install
 # scripts. Maintained by `pnpm approve-builds` (run it if a new native dep needs
@@ -17,12 +30,8 @@ minimumReleaseAgeExclude:
   - '@kouji-ui/components'
   - '@kouji-ui/core'
   - '@kouji-ui/themes'
+  - '@ag-ui/client@1.0.0'
+  - '@ag-ui/core@1.0.0'
+  - '@ag-ui/encoder@1.0.0'
+  - '@ag-ui/proto@1.0.0'
 
-# lucide-angular@1.0.0 (latest) declares a peer range of "13.x - 21.x", which
-# Angular 22 falls outside of. The library itself is version-agnostic at runtime.
-# TEMPORARY: Phase 3 replaces it with kouji-ui's provideLucideIcons(), after
-# which this block should be deleted.
-peerDependencyRules:
-  allowedVersions:
-    'lucide-angular>@angular/core': '22'
-    'lucide-angular>@angular/common': '22'

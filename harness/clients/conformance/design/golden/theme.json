@@ -1,0 +1,1873 @@
+{
+ "id": "theme",
+ "list": 2,
+ "no": "29",
+ "name": "Theme picker",
+ "group": "Sessions & setup",
+ "desc": "/theme. List of themes; the preview below redraws a fixed sample (prose, tool, diff) in the highlighted theme as you move. Enter keeps it; esc restores the previous one.",
+ "node": {
+  "type": "themePicker",
+  "props": {
+   "themes": "{ id, label, kind: \"truecolor\" | \"ansi16\" | \"mono\" }[]",
+   "selected": "id",
+   "current": "id"
+  }
+ },
+ "base": {
+  "s": 0
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "↑↓ preview|enter keep|esc restore",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "❯ graphite  dark · default",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 40,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "80": [
+     {
+      "t": "❯ graphite  dark · default",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 80,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "80m": [
+     {
+      "t": "❯ graphite  dark · default",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 80,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "40m": [
+     {
+      "t": "❯ graphite  dark · default",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 40,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "↑↓ preview|enter keep",
+   "note": "",
+   "props": {
+    "s": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ paper     light",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        5,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 40,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "80": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ paper     light",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        5,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 80,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "80m": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ paper     light",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        5,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 80,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "40m": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ paper     light",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        5,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 40,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "ansi-16",
+   "keys": "enter keep",
+   "note": "",
+   "props": {
+    "s": 2
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        21,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 40,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "80": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        21,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 80,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "80m": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        21,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 80,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "40m": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        21,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 40,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "mono",
+   "keys": "enter keep",
+   "note": "",
+   "props": {
+    "s": 3
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        27,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 40,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "80": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        27,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 80,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "80m": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        27,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 80,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ],
+    "40m": [
+     {
+      "t": "  graphite  dark · default",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        27,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "blk": {
+       "w": 40,
+       "h": null,
+       "state": null,
+       "kind": "html"
+      },
+      "lines": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "",
+   "note": "Themes are local; preview redraws in one frame.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "empty",
+   "keys": "",
+   "note": "Built-in themes always exist.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "error",
+   "keys": "↑↓ pick another",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "❯ graphite  dark · default",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "✗ Theme file ~/.orrery/themes/nord.toml:",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        38,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  --sem-add is not a colour. Fix it, or",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        37,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  pick another.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "❯ graphite  dark · default",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "✗ Theme file ~/.orrery/themes/nord.toml: --sem-add is not a colour. Fix it, or",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        76,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  pick another.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "❯ graphite  dark · default",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[error] Theme file ~/.orrery/themes/nord.toml: --sem-add is not a colour. Fix",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        69,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        it, or pick another.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        20,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "❯ graphite  dark · default",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        10,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  paper     light",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ansi-16   your terminal palette",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        21,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  mono      no colour · words for marks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "i"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[error] Theme file",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        10,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        ~/.orrery/themes/nord.toml:",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        27,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        --sem-add is not a colour. Fix",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        30,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        it, or pick another.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        20,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "",
+   "note": "—",
+   "props": null,
+   "na": true
+  }
+ ]
+}

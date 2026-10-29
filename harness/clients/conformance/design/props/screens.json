@@ -1,0 +1,1050 @@
+{
+ "first": {
+  "thread": [
+   {
+    "el": "banner",
+    "props": {
+     "harness": "payments-agent",
+     "version": "0.9.2",
+     "path": "~/northwind/payments",
+     "branch": "fix/stripe-retry",
+     "trusted": true,
+     "model": "claude-opus-4.1",
+     "provider": "anthropic",
+     "state": "idle"
+    }
+   },
+   {
+    "el": "blocks",
+    "props": {
+     "blocks": [
+      {
+       "b": "blank"
+      }
+     ]
+    }
+   },
+   {
+    "el": "firstrun",
+    "props": {
+     "suggestions": [
+      "Explain how webhooks are handled in src/webhooks",
+      "Finish PAY-412 on fix/stripe-retry",
+      "Why does test/retry.test.ts fail?"
+     ],
+     "tips": [
+      "/ commands · @ files · ! shell · ? keys",
+      "shift+tab changes how much Orrery asks first"
+     ]
+    }
+   }
+  ],
+  "input": [
+   {
+    "el": "input",
+    "props": {
+     "focus": true,
+     "placeholder": "Ask anything · / commands · @ files",
+     "hint": "enter send|shift+enter newline|↑ history"
+    }
+   }
+  ],
+  "footer": {
+   "mode": "default",
+   "hints": "? keys|/ commands|shift+tab mode",
+   "tokens": null,
+   "cost": "$0.46",
+   "model": "claude-opus-4.1",
+   "ctx": null
+  }
+ },
+ "idle": {
+  "thread": [
+   {
+    "el": "banner",
+    "props": {
+     "harness": "payments-agent",
+     "version": "0.9.2",
+     "path": "~/northwind/payments",
+     "branch": "fix/stripe-retry",
+     "trusted": true,
+     "model": "claude-opus-4.1",
+     "provider": "anthropic",
+     "state": "idle"
+    }
+   },
+   {
+    "el": "blocks",
+    "props": {
+     "blocks": [
+      {
+       "b": "blank"
+      },
+      {
+       "b": "user",
+       "text": "PAY-412: stripe webhooks drop events when our handler 5xxs. Add retries with backoff and jitter, cap at 5."
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "fold",
+       "state": "done",
+       "seconds": 4
+      },
+      {
+       "b": "prose",
+       "text": "I'll read the issue and the handler, then wrap dispatch in a retry."
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "linear.get_issue",
+       "args": "PAY-412",
+       "dur": "0.6s"
+      },
+      {
+       "b": "res",
+       "text": "\"Stripe webhooks drop events on handler 5xx\" · In Progress"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Read",
+       "args": "src/webhooks/stripe.ts",
+       "dur": "0.2s"
+      },
+      {
+       "b": "res",
+       "text": "Read 142 lines"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Write",
+       "args": "src/webhooks/retry.ts",
+       "dur": "0.5s"
+      },
+      {
+       "b": "res",
+       "text": "Wrote 24 lines"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Update",
+       "args": "src/webhooks/stripe.ts",
+       "dur": "0.4s"
+      },
+      {
+       "b": "res",
+       "text": "Updated with +3 −1"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "prose",
+       "text": "PAY-412 is fixed on fix/stripe-retry. withRetry() makes 5 attempts with full jitter; the handler still returns 500 if all fail. 20/20 webhook tests pass. Nothing is pushed."
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "outcome",
+       "k": "done",
+       "detail": "1m 52s · 9 tools · 41.2k tok · $0.46"
+      },
+      {
+       "b": "blank"
+      }
+     ]
+    }
+   },
+   {
+    "el": "status",
+    "props": {
+     "state": "idle",
+     "title": "Ready",
+     "elapsed": "just now",
+     "detail": "type a prompt · / commands",
+     "tokens": ""
+    }
+   }
+  ],
+  "input": [
+   {
+    "el": "input",
+    "props": {
+     "focus": true,
+     "placeholder": "Ask anything · / commands · @ files · ! shell",
+     "hint": "enter send|shift+enter newline|↑ history"
+    }
+   }
+  ],
+  "footer": {
+   "mode": "accept",
+   "hints": "? keys|/ commands|shift+tab mode",
+   "tokens": "41.2k",
+   "cost": "$0.46",
+   "model": "claude-opus-4.1",
+   "ctx": 38
+  }
+ },
+ "stream": {
+  "thread": [
+   {
+    "el": "banner",
+    "props": {
+     "harness": "payments-agent",
+     "version": "0.9.2",
+     "path": "~/northwind/payments",
+     "branch": "fix/stripe-retry",
+     "trusted": true,
+     "model": "claude-opus-4.1",
+     "provider": "anthropic",
+     "state": "idle"
+    }
+   },
+   {
+    "el": "blocks",
+    "props": {
+     "blocks": [
+      {
+       "b": "blank"
+      },
+      {
+       "b": "user",
+       "text": "PAY-412: stripe webhooks drop events when our handler 5xxs. Add retries with backoff and jitter, cap at 5."
+      },
+      {
+       "b": "blank"
+      }
+     ]
+    }
+   },
+   {
+    "el": "fold",
+    "props": {
+     "state": "streaming",
+     "seconds": 4,
+     "open": true,
+     "text": "Handler returns 500 on any throw. Stripe retries hourly, so a blip loses minutes. Retry locally: 5 attempts, base 200 ms, full jitter; keep 500 as the last resort.",
+     "rows": 3
+    }
+   },
+   {
+    "el": "blocks",
+    "props": {
+     "blocks": [
+      {
+       "b": "blank"
+      }
+     ]
+    }
+   },
+   {
+    "el": "status",
+    "props": {
+     "state": "thinking",
+     "title": "Thinking",
+     "elapsed": "4s",
+     "detail": "planning the retry wrapper",
+     "tokens": "↑ 1.2k  ↓ 340"
+    }
+   }
+  ],
+  "input": [
+   {
+    "el": "input",
+    "props": {
+     "focus": true,
+     "placeholder": "Turn running · enter queues, ctrl+enter steers",
+     "hint": "enter queue|ctrl+enter steer|esc stop"
+    }
+   }
+  ],
+  "footer": {
+   "mode": "accept",
+   "hints": "esc stop|ctrl+c interrupt|ctrl+o thinking",
+   "tokens": "8.1k",
+   "cost": "$0.09",
+   "model": "claude-opus-4.1",
+   "ctx": 38
+  }
+ },
+ "tool": {
+  "thread": [
+   {
+    "el": "blocks",
+    "props": {
+     "blocks": [
+      {
+       "b": "user",
+       "text": "PAY-412: stripe webhooks drop events when our handler 5xxs. Add retries with backoff and jitter, cap at 5."
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "fold",
+       "state": "done",
+       "seconds": 4
+      },
+      {
+       "b": "prose",
+       "text": "I'll read the issue and the handler, then wrap dispatch in a retry."
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "linear.get_issue",
+       "args": "PAY-412",
+       "dur": "0.6s"
+      },
+      {
+       "b": "res",
+       "text": "\"Stripe webhooks drop events on handler 5xx\" · In Progress"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Read",
+       "args": "src/webhooks/stripe.ts",
+       "dur": "0.2s"
+      },
+      {
+       "b": "res",
+       "text": "Read 142 lines"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Write",
+       "args": "src/webhooks/retry.ts",
+       "dur": "0.5s"
+      },
+      {
+       "b": "res",
+       "text": "Wrote 24 lines"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Update",
+       "args": "src/webhooks/stripe.ts",
+       "dur": "0.4s"
+      },
+      {
+       "b": "res",
+       "text": "Updated with +3 −1"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Bash",
+       "args": "npm test -- webhooks",
+       "st": "run",
+       "dur": "2.1s"
+      },
+      {
+       "b": "res",
+       "text": "✓ webhooks/signature.test.ts (6)",
+       "c": "d2"
+      },
+      {
+       "b": "res",
+       "text": "✓ webhooks/stripe.test.ts (9)",
+       "c": "d2",
+       "first": false
+      },
+      {
+       "b": "raw",
+       "runs": [
+        [
+         "    ",
+         ""
+        ],
+        [
+         "webhooks/retry.test.ts",
+         "d2"
+        ],
+        [
+         " ",
+         "cur"
+        ]
+       ]
+      },
+      {
+       "b": "blank"
+      }
+     ]
+    }
+   },
+   {
+    "el": "status",
+    "props": {
+     "state": "executing",
+     "title": "Running npm test",
+     "elapsed": "2s",
+     "detail": "Bash · webhook suite · 2/3 files",
+     "tokens": "↑ 1.2k  ↓ 340"
+    }
+   },
+   {
+    "el": "blocks",
+    "props": {
+     "blocks": [
+      {
+       "b": "queued",
+       "text": "then open a draft PR"
+      }
+     ]
+    }
+   }
+  ],
+  "dock": [
+   {
+    "el": "todos",
+    "props": {
+     "items": [
+      {
+       "text": "Read PAY-412 and the handler",
+       "state": "done"
+      },
+      {
+       "text": "Add withRetry() with jitter",
+       "state": "done"
+      },
+      {
+       "text": "Wrap dispatchEvent",
+       "state": "done"
+      },
+      {
+       "text": "Run webhook tests",
+       "state": "active"
+      },
+      {
+       "text": "Summarise changes",
+       "state": "pending"
+      }
+     ],
+     "open": true
+    }
+   }
+  ],
+  "input": [
+   {
+    "el": "input",
+    "props": {
+     "focus": true,
+     "placeholder": "Turn running · enter queues, ctrl+enter steers",
+     "hint": "enter queue|ctrl+enter steer|esc stop"
+    }
+   }
+  ],
+  "footer": {
+   "mode": "accept",
+   "hints": "esc stop|ctrl+b background|ctrl+t todos",
+   "tokens": "22.4k",
+   "cost": "$0.25",
+   "model": "claude-opus-4.1",
+   "ctx": 44
+  }
+ },
+ "consent": {
+  "thread": [
+   {
+    "el": "blocks",
+    "props": {
+     "blocks": [
+      {
+       "b": "user",
+       "text": "PAY-412: stripe webhooks drop events when our handler 5xxs. Add retries with backoff and jitter, cap at 5."
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "fold",
+       "state": "done",
+       "seconds": 4
+      },
+      {
+       "b": "prose",
+       "text": "I'll read the issue and the handler, then wrap dispatch in a retry."
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "linear.get_issue",
+       "args": "PAY-412",
+       "dur": "0.6s"
+      },
+      {
+       "b": "res",
+       "text": "\"Stripe webhooks drop events on handler 5xx\" · In Progress"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Read",
+       "args": "src/webhooks/stripe.ts",
+       "dur": "0.2s"
+      },
+      {
+       "b": "res",
+       "text": "Read 142 lines"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Write",
+       "args": "src/webhooks/retry.ts",
+       "dur": "0.5s"
+      },
+      {
+       "b": "res",
+       "text": "Wrote 24 lines"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Update",
+       "args": "src/webhooks/stripe.ts",
+       "dur": "0.4s"
+      },
+      {
+       "b": "res",
+       "text": "Updated with +3 −1"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Bash",
+       "args": "npm test -- webhooks",
+       "st": "wait"
+      },
+      {
+       "b": "blank"
+      }
+     ]
+    }
+   },
+   {
+    "el": "status",
+    "props": {
+     "state": "waiting",
+     "title": "Waiting for you",
+     "elapsed": "8s",
+     "detail": "answer the consent bar below",
+     "tokens": ""
+    }
+   }
+  ],
+  "consent": [
+   {
+    "el": "consent",
+    "props": {
+     "tool": "Bash",
+     "command": "npm test -- webhooks",
+     "detail": "runs the webhook suite · ~/northwind/payments",
+     "state": "asking",
+     "selected": 0,
+     "choices": [
+      {
+       "key": "y",
+       "label": "allow once"
+      },
+      {
+       "key": "a",
+       "label": "always \"npm test\""
+      },
+      {
+       "key": "n",
+       "label": "deny"
+      },
+      {
+       "key": "e",
+       "label": "explain"
+      }
+     ]
+    }
+   }
+  ],
+  "input": [
+   {
+    "el": "input",
+    "props": {
+     "focus": true,
+     "placeholder": "answer the consent bar above to continue",
+     "hint": "enter send|shift+enter newline|↑ history",
+     "disabled": true
+    }
+   }
+  ],
+  "footer": {
+   "mode": "accept",
+   "hints": "y allow|a always|n deny|esc deny & stop",
+   "tokens": "22.4k",
+   "cost": "$0.25",
+   "model": "claude-opus-4.1",
+   "ctx": 44
+  }
+ },
+ "dock": {
+  "thread": [
+   {
+    "el": "banner",
+    "props": {
+     "harness": "payments-agent",
+     "version": "0.9.2",
+     "path": "~/northwind/payments",
+     "branch": "fix/stripe-retry",
+     "trusted": true,
+     "model": null,
+     "provider": "anthropic",
+     "state": "idle"
+    }
+   },
+   {
+    "el": "blocks",
+    "props": {
+     "blocks": [
+      {
+       "b": "blank"
+      },
+      {
+       "b": "user",
+       "text": "/providers gemini"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "done",
+       "text": "Set up Gemini · step 1 · sign-in method: API key"
+      }
+     ]
+    }
+   }
+  ],
+  "dock": [
+   {
+    "el": "dock",
+    "props": {
+     "title": "Set up Gemini",
+     "step": "2/3",
+     "form": {
+      "fields": [
+       {
+        "label": "Provider",
+        "kind": "select",
+        "value": "Google Gemini",
+        "short": "google"
+       },
+       {
+        "label": "API key",
+        "kind": "secret",
+        "value": "AIzaSyD8x2kP3f9a",
+        "placeholder": "paste key"
+       },
+       {
+        "label": "Region",
+        "kind": "select",
+        "value": "us-central1",
+        "short": "us-central1"
+       },
+       {
+        "label": "Models",
+        "kind": "multi",
+        "options": [
+         {
+          "label": "2.5-pro",
+          "on": true
+         },
+         {
+          "label": "2.5-flash",
+          "on": true
+         },
+         {
+          "label": "2.0"
+         }
+        ]
+       },
+       {
+        "label": "Default",
+        "kind": "confirm",
+        "options": [
+         {
+          "label": "yes",
+          "on": true
+         },
+         {
+          "label": "no"
+         }
+        ]
+       }
+      ],
+      "focused": 1
+     }
+    }
+   }
+  ],
+  "input": [
+   {
+    "el": "input",
+    "props": {
+     "focus": true,
+     "placeholder": "Ask anything · / commands · @ files · ! shell",
+     "hint": "enter next|tab next field|esc cancel setup",
+     "label": "Gemini API key",
+     "secret": true,
+     "text": "AIzaSyD8x2kPq7mN0vR4tW9cfa3f9a"
+    }
+   }
+  ],
+  "footer": {
+   "mode": "default",
+   "hints": "tab next|shift+tab prev|esc cancel",
+   "tokens": null,
+   "cost": "$0.46",
+   "model": null,
+   "ctx": null
+  }
+ },
+ "scrolled": {
+  "thread": [
+   {
+    "el": "banner",
+    "props": {
+     "harness": "payments-agent",
+     "version": "0.9.2",
+     "path": "~/northwind/payments",
+     "branch": "fix/stripe-retry",
+     "trusted": true,
+     "model": "claude-opus-4.1",
+     "provider": "anthropic",
+     "state": "idle"
+    }
+   },
+   {
+    "el": "blocks",
+    "props": {
+     "blocks": [
+      {
+       "b": "blank"
+      },
+      {
+       "b": "user",
+       "text": "PAY-412: stripe webhooks drop events when our handler 5xxs. Add retries with backoff and jitter, cap at 5."
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "fold",
+       "state": "done",
+       "seconds": 4
+      },
+      {
+       "b": "prose",
+       "text": "I'll read the issue and the handler, then wrap dispatch in a retry."
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "linear.get_issue",
+       "args": "PAY-412",
+       "dur": "0.6s"
+      },
+      {
+       "b": "res",
+       "text": "\"Stripe webhooks drop events on handler 5xx\" · In Progress"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Read",
+       "args": "src/webhooks/stripe.ts",
+       "dur": "0.2s"
+      },
+      {
+       "b": "res",
+       "text": "Read 142 lines"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Write",
+       "args": "src/webhooks/retry.ts",
+       "dur": "0.5s"
+      },
+      {
+       "b": "res",
+       "text": "Wrote 24 lines"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Update",
+       "args": "src/webhooks/stripe.ts",
+       "dur": "0.4s"
+      },
+      {
+       "b": "res",
+       "text": "Updated with +3 −1"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Bash",
+       "args": "npm test -- webhooks",
+       "dur": "2.4s"
+      },
+      {
+       "b": "res",
+       "text": "Tests 20 passed (20)",
+       "c": "i"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "prose",
+       "text": "Tests pass. Summarising."
+      },
+      {
+       "b": "blank"
+      }
+     ]
+    }
+   },
+   {
+    "el": "status",
+    "props": {
+     "state": "thinking",
+     "title": "Summarising",
+     "elapsed": "2s",
+     "detail": "writing the reply",
+     "tokens": "↑ 1.2k  ↓ 340"
+    }
+   }
+  ],
+  "scroll": [
+   9,
+   3
+  ],
+  "input": [
+   {
+    "el": "input",
+    "props": {
+     "focus": false,
+     "placeholder": "Ask anything · / commands · @ files · ! shell",
+     "hint": "end jump to new|esc back to input|pgup/pgdn scroll"
+    }
+   }
+  ],
+  "footer": {
+   "mode": "accept",
+   "hints": "pgup/pgdn scroll|end follow|esc input",
+   "tokens": "31.0k",
+   "cost": "$0.36",
+   "model": "claude-opus-4.1",
+   "ctx": 52
+  }
+ },
+ "error": {
+  "thread": [
+   {
+    "el": "blocks",
+    "props": {
+     "blocks": [
+      {
+       "b": "user",
+       "text": "PAY-412: stripe webhooks drop events when our handler 5xxs. Add retries with backoff and jitter, cap at 5."
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "fold",
+       "state": "done",
+       "seconds": 4
+      },
+      {
+       "b": "prose",
+       "text": "I'll read the issue and the handler, then wrap dispatch in a retry."
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "linear.get_issue",
+       "args": "PAY-412",
+       "dur": "0.6s"
+      },
+      {
+       "b": "res",
+       "text": "\"Stripe webhooks drop events on handler 5xx\" · In Progress"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Read",
+       "args": "src/webhooks/stripe.ts",
+       "dur": "0.2s"
+      },
+      {
+       "b": "res",
+       "text": "Read 142 lines"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Write",
+       "args": "src/webhooks/retry.ts",
+       "dur": "0.5s"
+      },
+      {
+       "b": "res",
+       "text": "Wrote 24 lines"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Update",
+       "args": "src/webhooks/stripe.ts",
+       "dur": "0.4s"
+      },
+      {
+       "b": "res",
+       "text": "Updated with +3 −1"
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "tool",
+       "name": "Bash",
+       "args": "npm test -- webhooks",
+       "st": "err",
+       "dur": "2.4s"
+      },
+      {
+       "b": "res",
+       "text": "Tests 1 failed | 19 passed",
+       "c": "er"
+      },
+      {
+       "b": "res",
+       "text": "× gives up after 5 attempts",
+       "c": "er",
+       "first": false
+      },
+      {
+       "b": "blank"
+      },
+      {
+       "b": "outcome",
+       "k": "error",
+       "detail": "anthropic 529 overloaded after 5 retries · 3m 10s"
+      },
+      {
+       "b": "note",
+       "text": "Your changes are kept. r retries this turn; /model switches provider."
+      },
+      {
+       "b": "blank"
+      }
+     ]
+    }
+   },
+   {
+    "el": "status",
+    "props": {
+     "state": "error",
+     "title": "Error",
+     "elapsed": "3m 10s",
+     "detail": "anthropic 529 overloaded · r retry · /model switch",
+     "tokens": ""
+    }
+   }
+  ],
+  "dock": [
+   {
+    "el": "retry",
+    "props": {
+     "text": "Gave up after 5 attempts (network unreachable). Check your connection; r tries again, /model switches provider.",
+     "countdown": "8s",
+     "left": 4,
+     "state": "gave-up"
+    }
+   }
+  ],
+  "input": [
+   {
+    "el": "input",
+    "props": {
+     "focus": true,
+     "placeholder": "Ask anything · / commands · @ files · ! shell",
+     "hint": "enter send|shift+enter newline|↑ history"
+    }
+   }
+  ],
+  "footer": {
+   "mode": "accept",
+   "hints": "r retry|/model switch|? keys",
+   "tokens": "22.4k",
+   "cost": "$0.25",
+   "model": "claude-opus-4.1",
+   "ctx": 44,
+   "model_error": true
+  }
+ }
+}

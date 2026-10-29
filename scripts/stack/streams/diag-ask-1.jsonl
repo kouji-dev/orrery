@@ -1,0 +1,7 @@
+{"t": "started", "id": "msg_stack_ask-1"}
+{"delay_ms": 5, "t": "text-delta", "text": "I will clean the build (1)."}
+{"t": "tool-use-start", "call": "0192f3a0-0000-7000-8000-0000000d1a11", "name": "builtin.bash"}
+{"t": "tool-use-delta", "call": "0192f3a0-0000-7000-8000-0000000d1a11", "json_fragment": "{\"command\": \"rm -rf "}
+{"t": "tool-use-delta", "call": "0192f3a0-0000-7000-8000-0000000d1a11", "json_fragment": "target\", \"cwd\": \".\"}"}
+{"t": "tool-use-end", "call": "0192f3a0-0000-7000-8000-0000000d1a11"}
+{"t": "done", "stop": "tool-use"}

@@ -1,0 +1,20 @@
+[package]
+name = "orrery-wit"
+version = "0.0.0"
+description = "The WIT world as data plus the generated host bindings, including the flat-arena surface encoding."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+orrery-proto = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+uuid = { workspace = true }
+wit-parser = "0.244"

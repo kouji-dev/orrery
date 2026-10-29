@@ -1,0 +1,2361 @@
+//! The client itself: the store, the split screen and the event loop.
+//!
+//! # What this crate is not allowed to do
+//!
+//! Decoding, `seq` tracking and store mutation live in `orrery-client`. Nothing
+//! here parses an AG-UI event: [`App::apply`] hands the frame to
+//! [`SurfaceStore`] and reacts to the [`StoreChange`]s that come back. If a
+//! future change tempts somebody to read `frame.event` here, it belongs in the
+//! SDK instead — that is what keeps five renderers agreeing.
+//!
+//! # The loop
+//!
+//! Frames in, [`Outgoing`] out, one draw per frame budget rather than one per
+//! frame. A settled turn is printed into scrollback exactly once, by id, and
+//! [`App::printed`] is what makes "exactly once" checkable.
+
+use std::collections::{HashMap, HashSet};
+
+use crossterm::event::KeyEvent;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+
+use orrery_agui::Frame;
+use orrery_client::{ClientError, PromptView, StoreChange, SurfaceStore, TurnView};
+
+use crate::composer::{Action, CommandSpec, Composer};
+use crate::event::{FrameSource, Outgoing};
+use crate::footer::Footer;
+use crate::live::{Head, LiveRegion, Pin, Thought};
+use crate::scrollback::Scrollback;
+use crate::theme::Theme;
+use crate::widgets;
+use crate::widgets::pixel::AgentState;
+
+mod ext;
+mod fullscreen;
+mod keys;
+mod screen;
+mod session;
+
+pub use keys::Effect;
+
+pub use screen::Overlay;
+
+/// How long a batch of appends is allowed to accumulate before a redraw.
+///
+/// A thousand `TEXT_MESSAGE_CONTENT` deltas in a second must cost one frame,
+/// not a thousand: the terminal is the slow part, and redrawing per delta is
+/// how a TUI ends up slower than `cat`.
+pub const FRAME_BUDGET: std::time::Duration = std::time::Duration::from_millis(33);
+
+/// Restores the terminal on the way out, panic or not.
+///
+/// A `Drop` and not a line at the end of `run`: a panic in a widget must not
+/// leave somebody's shell in raw mode with no echo. The closure is whatever
+/// undoes the setup, so the test can assert the guard fires without a tty.
+pub struct RestoreGuard<F: FnMut()> {
+    restore: F,
+}
+
+impl<F: FnMut()> RestoreGuard<F> {
+    /// Arm it.
+    pub fn new(restore: F) -> Self {
+        Self { restore }
+    }
+}
+
+impl<F: FnMut()> Drop for RestoreGuard<F> {
+    fn drop(&mut self) {
+        (self.restore)();
+    }
+}
+
+/// The client.
+pub struct App {
+    store: SurfaceStore,
+    width: u16,
+    theme: Theme,
+    live: LiveRegion,
+    footer: Footer,
+    composer: Composer,
+    /// Settled turns already printed into scrollback, in the order they went.
+    printed: Vec<String>,
+    /// When each prompt was raised, on this client's clock.
+    raised: HashMap<String, u64>,
+    /// The clock. Driven by the loop in the binary and by the tests directly,
+    /// so a deadline test does not have to sleep.
+    now_ms: u64,
+    running: bool,
+    dirty: bool,
+    draws: u64,
+    /// The question the cursor belongs to, so a new one starts at its default.
+    asked: Option<String>,
+    /// A form being answered field by field in the composer.
+    form: Option<FormState>,
+    /// What has been typed at a list of choices: it moves the cursor, and
+    /// never reaches the input box.
+    jump: String,
+    /// What was typed, waiting for the run it starts, oldest first.
+    typed: std::collections::VecDeque<String>,
+    /// The line each run was started by, by run id: echoed above the run.
+    prompts: HashMap<String, String>,
+    /// When the live run started, on this client's clock: what the spinner
+    /// counts from.
+    started_ms: u64,
+    /// The model the session talks to, as the host last said it.
+    model: Option<String>,
+    /// What was sent while a run was live, waiting for it to end: a prompt or a
+    /// command typed mid-turn is queued, never refused.
+    queued: std::collections::VecDeque<(Outgoing, String)>,
+    /// The banner while its mark traces itself, before it settles into
+    /// scrollback: its run, what it says, and when it opened.
+    intro: Option<(String, serde_json::Value, u64)>,
+    /// The commands the host can run, as it published them.
+    commands: Vec<CommandSpec>,
+    /// The theme extension's `current`, as this client's watch on it last
+    /// heard (decision 0016): `light` or `dark`, `None` when no theme
+    /// extension is declared.
+    ext_theme: Option<String>,
+    /// Whether a banner has been seen: only the first one plays.
+    greeted: bool,
+    /// How the last prompt ended, shown for one play of its state after it
+    /// settles, with the turn held live until it has played.
+    ended: Option<Ended>,
+    /// Fullscreen: rows up from the bottom the thread is scrolled; 0 follows.
+    scroll: u16,
+    /// Fullscreen: the thread's height the last time it was measured while
+    /// scrolled up, so the view can hold its place as content grows.
+    last_total: Option<u32>,
+    /// Fullscreen: the agent's state as last declared, and when it moved.
+    status_seen: Option<(orrery_proto::AgentState, String)>,
+    /// See `status_seen`.
+    status_at: u64,
+    /// Fullscreen: when the document arrived - the banner's opening.
+    ui_at: Option<u64>,
+    /// Fullscreen: the thread's height at the last draw, for paging.
+    thread_rows: u16,
+    /// Fullscreen: where this client has moved a list's cursor, by node id.
+    node_cursor: HashMap<String, String>,
+    /// Whether this client may take the whole screen when the host declares
+    /// it. Not when it is watching a session or has no terminal: those write
+    /// the transcript out, whatever layout a person at a keyboard would get.
+    may_fill: bool,
+    /// Where typing goes, as the last draw placed it: the terminal's cursor
+    /// (decision 0004). `None` when the keys go somewhere else.
+    caret: Option<ratatui::layout::Position>,
+    /// Turns whose reasoning a person opened (decision 0005). View state, like
+    /// the scroll offset: never sent to the host.
+    open_thoughts: HashSet<String>,
+    /// When this client saw each turn's reasoning start and end, on its own
+    /// clock: what `Thinking… Ns` counts while the host's times are not in.
+    thought_clock: HashMap<String, (u64, Option<u64>)>,
+    /// Fullscreen: the screen row each visible folded reasoning line is on,
+    /// and its turn, as the last draw placed them: what a click is matched to.
+    thought_rows: Vec<(u16, String)>,
+    /// Where each foldable block's header landed — an attached agent's
+    /// result — with the surface its fold is kept under, for a click.
+    fold_rows: Vec<(u16, String)>,
+    /// Where each running task's `✕` landed in the tasks list — row, column,
+    /// task id — for a click on it (decision 0027).
+    stop_rows: Vec<(u16, u16, String)>,
+    /// Where the task indicator landed in the footer — row, first column,
+    /// width — for a click on it (decision 0031 §3).
+    indicator_at: Option<(u16, u16, u16)>,
+    /// Fullscreen: the task indicator has focus (decision 0031 §2): ↓ from
+    /// the input put it there, ↑ gives it back.
+    indicator_focus: bool,
+    /// Fullscreen: the view switcher has focus, its cursor on this view
+    /// (decision 0031 §4): reached like the indicator, ←→ move, Enter
+    /// switches.
+    switcher_focus: Option<usize>,
+    /// The thread's scrollbar as last drawn, for a click or a drag on it.
+    bar: Option<Bar>,
+    /// A row of the scrollbar to jump to, applied where the thread's whole
+    /// height is known: the next draw.
+    bar_jump: Option<u16>,
+    /// Whether the left button went down on the scrollbar and is still held.
+    bar_drag: bool,
+    /// Fullscreen: whether the pinned turn was on screen at the last draw. A
+    /// tick that only moves the pin redraws nothing when it is not.
+    pin_visible: bool,
+    /// What was queued while a turn ran that was then stopped: kept in the
+    /// composer, not sent on its own (decision 0005).
+    kept: Option<String>,
+    /// The palette the elements are drawn in (decision 0007).
+    theme_kind: crate::paint::ThemeKind,
+    /// Whether the person named the palette to start in (`ORRERY_THEME`):
+    /// then the theme extension's first value does not override it, only
+    /// its later changes do (decision 0017).
+    theme_named: bool,
+    /// Fullscreen: a settled turn's rows, kept between frames.
+    rows: screen::RowCache,
+    /// Fullscreen: the banner as last drawn, for its logo block.
+    banner_items: Option<Vec<orrery_cells::Item>>,
+    /// Fullscreen: the turn selected (its prompt banded, its actions shown).
+    selected_turn: Option<usize>,
+    /// Fullscreen: tool calls opened past their preview (ctrl+o on one).
+    expanded_tools: HashSet<String>,
+    /// Fullscreen: the keys go to the thread (scrolling), not the input.
+    thread_focus: bool,
+    /// Fullscreen: an overlay this client opened (help, the theme picker).
+    overlay: Option<screen::Overlay>,
+    /// Fullscreen: the command under the cursor in the slash popup.
+    slash_at: usize,
+    /// When ctrl+c was pressed on an empty input: pressed again within two
+    /// seconds, it quits.
+    armed_at: Option<u64>,
+    /// Fullscreen: thread items that arrived while scrolled up.
+    new_count: usize,
+    /// Fullscreen: how many thread items there were when the count began.
+    seen_items: usize,
+    /// The consent bar shows the whole request (`e`).
+    explain: bool,
+    /// The consent bar's cursor.
+    consent_at: usize,
+    /// What is wrong with what was typed (a paste too big).
+    input_error: Option<String>,
+    /// What the terminal should do outside the screen: copy, title, bell.
+    effects: Vec<keys::Effect>,
+    /// Whether the window has focus.
+    focused: bool,
+    /// Toasts on the row above the input: text, kind, when (element L2·30).
+    toasts: Vec<(String, String, u64)>,
+    /// When this client saw each tool call start and settle, on its own
+    /// clock: the duration on the call's row.
+    tool_clock: HashMap<String, (u64, Option<u64>)>,
+    /// A big paste shown as a chip: the text and how many lines.
+    paste_chip: Option<(String, usize)>,
+    /// A container session's setup, folded from its `orrery.session.setup`
+    /// events (decision 0046 §3): the store does not keep it.
+    setup: orrery_cells::session::SetupView,
+    /// This client's own connection (decision 0058 §5): a question another
+    /// connection asked is drawn read-only.
+    own: orrery_proto::ConnId,
+    /// Extension segments seen (decision 0076), in the order they opened.
+    segments: Vec<ext::Segment>,
+    /// Which segment each message or call belongs to, by id.
+    segment_of: HashMap<String, String>,
+    /// When this client first saw each host notice (decision 0083 §2).
+    notice_seen: HashMap<String, u64>,
+    /// Notices this client let expire.
+    notice_gone: HashSet<String>,
+}
+
+/// The largest paste the input takes (element L1·8).
+const PASTE_LIMIT: usize = 1_000_000;
+/// A paste longer than this many lines shows as a chip.
+const PASTE_CHIP_LINES: usize = 20;
+
+/// What the input box says when a message can be typed.
+pub(crate) const PROMPT: &str = "Type a message, or / for commands";
+
+/// A prompt's run that has just ended: which, done or error, what to say, and
+/// when.
+struct Ended {
+    turn: String,
+    state: AgentState,
+    title: String,
+    at: u64,
+}
+
+/// The spinner's frames, Claude Code's own: what a terminal without colour
+/// gets in place of the pixel mark.
+const SPINNER: &[&str] = &["·", "✢", "✳", "∗", "✻", "✽", "✻", "∗", "✳", "✢"];
+
+/// What the status block shows: the agent's state, since when, its line, and
+/// a dim line under it.
+struct StatusView {
+    state: AgentState,
+    since: u64,
+    title: String,
+    detail: String,
+}
+
+/// How far into a form the person is, and what they typed so far.
+#[derive(Clone, Debug, Default)]
+struct FormState {
+    id: String,
+    at: usize,
+    values: serde_json::Map<String, serde_json::Value>,
+}
+
+impl App {
+    /// A client for a terminal this wide.
+    #[must_use]
+    pub fn new(width: u16) -> Self {
+        Self {
+            store: SurfaceStore::new(),
+            width: width.max(1),
+            theme: Theme::colour(),
+            live: LiveRegion::default(),
+            footer: Footer::new("execute"),
+            composer: Composer::new(),
+            printed: Vec::new(),
+            raised: HashMap::new(),
+            now_ms: 0,
+            running: true,
+            dirty: false,
+            draws: 0,
+            asked: None,
+            form: None,
+            jump: String::new(),
+            typed: std::collections::VecDeque::new(),
+            prompts: HashMap::new(),
+            started_ms: 0,
+            model: None,
+            queued: std::collections::VecDeque::new(),
+            intro: None,
+            commands: Vec::new(),
+            ext_theme: None,
+            greeted: false,
+            ended: None,
+            scroll: 0,
+            last_total: None,
+            status_seen: None,
+            status_at: 0,
+            ui_at: None,
+            thread_rows: 0,
+            node_cursor: HashMap::new(),
+            may_fill: true,
+            caret: None,
+            open_thoughts: HashSet::new(),
+            thought_clock: HashMap::new(),
+            thought_rows: Vec::new(),
+            fold_rows: Vec::new(),
+            stop_rows: Vec::new(),
+            indicator_at: None,
+            indicator_focus: false,
+            switcher_focus: None,
+            bar: None,
+            bar_jump: None,
+            bar_drag: false,
+            pin_visible: true,
+            kept: None,
+            theme_kind: crate::paint::ThemeKind::Graphite,
+            theme_named: false,
+            rows: screen::RowCache::default(),
+            banner_items: None,
+            selected_turn: None,
+            expanded_tools: HashSet::new(),
+            thread_focus: false,
+            overlay: None,
+            slash_at: 0,
+            armed_at: None,
+            new_count: 0,
+            seen_items: 0,
+            explain: false,
+            consent_at: 0,
+            input_error: None,
+            effects: Vec::new(),
+            focused: true,
+            toasts: Vec::new(),
+            tool_clock: HashMap::new(),
+            paste_chip: None,
+            setup: orrery_cells::session::SetupView::default(),
+            own: orrery_proto::ConnId::LOCAL,
+            segments: Vec::new(),
+            segment_of: HashMap::new(),
+            notice_seen: HashMap::new(),
+            notice_gone: HashSet::new(),
+        }
+    }
+
+    /// Say which connection this client is (the HelloAck's `conn`; `0`, the
+    /// default, in-process): a question another one asked is theirs.
+    #[must_use]
+    pub fn with_conn(mut self, conn: orrery_proto::ConnId) -> Self {
+        self.own = conn;
+        self
+    }
+
+    /// What is drawn in place of the keys while the question on screen is
+    /// another connection's (decision 0058 §5): `ink is choosing…`. `None`
+    /// while it is this client's, or nobody's.
+    #[must_use]
+    pub fn choosing_elsewhere(&self) -> Option<String> {
+        let requester = match self.asking_view() {
+            Some(view) => view.requester,
+            None => self.overlay_requester(),
+        }?;
+        (requester.conn != self.own).then(|| {
+            let who = requester.client.as_deref().unwrap_or("another client");
+            format!("{who} is choosing…")
+        })
+    }
+
+    /// Draw the elements in this palette (decision 0007).
+    #[must_use]
+    pub fn with_theme_kind(mut self, kind: crate::paint::ThemeKind) -> Self {
+        self.theme_kind = kind;
+        if kind == crate::paint::ThemeKind::Mono {
+            self.theme = Theme::monochrome();
+        }
+        self
+    }
+
+    /// Say the start palette was named by the person (`ORRERY_THEME`).
+    #[must_use]
+    pub fn with_theme_named(mut self, named: bool) -> Self {
+        self.theme_named = named;
+        self
+    }
+
+    /// The palette the elements are drawn in.
+    #[must_use]
+    pub fn theme_kind(&self) -> crate::paint::ThemeKind {
+        self.kind()
+    }
+
+    /// Where the terminal's cursor goes after the last draw: in the input box,
+    /// after what is typed (decision 0004). `None` while the keys answer
+    /// something else — a list of choices, a node, a consent prompt — so no
+    /// caret says typing goes where it does not.
+    #[must_use]
+    pub fn caret(&self) -> Option<ratatui::layout::Position> {
+        self.caret
+    }
+
+    /// Never take the whole screen: write settled turns out as scrollback,
+    /// whatever layout the host declares. For watching and for no terminal.
+    #[must_use]
+    pub fn inline_only(mut self) -> Self {
+        self.may_fill = false;
+        self
+    }
+
+    /// Use this palette. Monochrome is the degraded terminal.
+    #[must_use]
+    pub fn with_theme(mut self, theme: Theme) -> Self {
+        self.theme = theme;
+        self
+    }
+
+    /// What it has understood so far.
+    #[must_use]
+    pub fn store(&self) -> &SurfaceStore {
+        &self.store
+    }
+
+    /// The composer, for the key tests.
+    #[must_use]
+    pub fn composer(&self) -> &Composer {
+        &self.composer
+    }
+
+    /// The composer, mutably.
+    pub fn composer_mut(&mut self) -> &mut Composer {
+        &mut self.composer
+    }
+
+    /// The live region's cursor state.
+    pub fn live_mut(&mut self) -> &mut LiveRegion {
+        &mut self.live
+    }
+
+    /// The footer.
+    pub fn footer_mut(&mut self) -> &mut Footer {
+        &mut self.footer
+    }
+
+    /// Whether the loop is still going.
+    #[must_use]
+    pub fn running(&self) -> bool {
+        self.running
+    }
+
+    /// How many times the live region has been drawn. The frame-budget assert.
+    #[must_use]
+    pub fn draws(&self) -> u64 {
+        self.draws
+    }
+
+    /// Which turns have gone into scrollback, oldest first.
+    #[must_use]
+    pub fn printed(&self) -> &[String] {
+        &self.printed
+    }
+
+    /// Move the clock. Deadlines are measured against it, and so is the spinner.
+    /// What it returns goes to the host: the notices whose time ran out,
+    /// dismissed.
+    pub fn advance(&mut self, ms: u64) -> Vec<Outgoing> {
+        self.now_ms = self.now_ms.saturating_add(ms);
+        // A toast leaving, or ctrl+c disarming, is a change on screen.
+        let now = self.now_ms;
+        let before = self.toasts.len();
+        self.toasts
+            .retain(|(_, _, at)| now.saturating_sub(*at) < 3100);
+        if before != self.toasts.len() || !self.toasts.is_empty() {
+            self.dirty = true;
+        }
+        if self
+            .armed_at
+            .is_some_and(|at| now.saturating_sub(at) >= 2000)
+        {
+            self.armed_at = None;
+            self.dirty = true;
+        }
+        if self.prompt().is_some()
+            || self.footer.in_turn
+            || self.intro.is_some()
+            || self.ended.is_some()
+            || self.setup_moving()
+        {
+            self.dirty = true;
+        }
+        // Fullscreen moves while the agent's state is shown and while the
+        // banner's mark traces itself — but only what is on screen moves: a
+        // thread scrolled away from the pin has nothing to redraw on a tick.
+        if self.fullscreen() {
+            let moving = self.state_moving() && (self.scroll == 0 || self.pin_visible);
+            let quiet = self.prompt().is_none() && self.ended.is_none() && self.intro.is_none();
+            // The mark as an image moves at its state's fps, and only while
+            // its box is on screen (nothing is placed once it scrolled away).
+            if moving || self.opening() || crate::marks::due(self.now_ms) {
+                self.dirty = true;
+            } else if quiet && self.scroll > 0 && !self.pin_visible {
+                self.dirty = false;
+            }
+        }
+        self.expire_notices()
+    }
+
+    /// Whether the run in flight is one input joins: the host says so on the
+    /// run (`TurnMeta::steerable`, decision 0008). A flow's run is not.
+    pub(crate) fn steerable(&self) -> bool {
+        let Some(doc) = self.store.ui() else {
+            return false;
+        };
+        self.store
+            .state()
+            .turns
+            .iter()
+            .filter(|t| !t.settled && t.id != orrery_client::DETACHED_TURN)
+            .any(|t| doc.turns.get(&t.id).is_some_and(|m| m.steerable))
+    }
+
+    /// Whether anything runs that Esc would stop: a turn, a flow, a tool, or
+    /// a message sent that has not started yet. Not one flag — a refused run
+    /// settling must not make a running one look finished.
+    #[must_use]
+    pub fn busy(&self) -> bool {
+        self.footer.in_turn
+            || !self.typed.is_empty()
+            || self
+                .store
+                .state()
+                .turns
+                .iter()
+                .any(|t| !t.settled && t.id != orrery_client::DETACHED_TURN)
+    }
+
+    /// The reasoning line a turn shows, folded or open, when it has any
+    /// (decision 0005).
+    #[must_use]
+    pub fn thought(&self, turn: &TurnView) -> Option<Thought> {
+        let r = turn.reasoning.as_ref()?;
+        let open = self.open_thoughts.contains(&turn.id);
+        let arrow = if open { "▾" } else { "▸" };
+        let local = self.thought_clock.get(&turn.id).copied();
+        let line = if r.complete {
+            let ms = r.thought_ms().filter(|ms| *ms > 0).or_else(|| {
+                let (start, end) = local?;
+                Some(end?.saturating_sub(start))
+            });
+            match ms {
+                Some(ms) if ms >= 1000 => {
+                    format!("✻ Thought for {}s {arrow}", (ms + 500) / 1000)
+                }
+                _ => {
+                    let n = r.text.trim().lines().count().max(1);
+                    let s = if n == 1 { "" } else { "s" };
+                    format!("✻ Thought ({n} line{s}) {arrow}")
+                }
+            }
+        } else {
+            let start = local.map_or(self.now_ms, |(start, _)| start);
+            format!(
+                "✻ Thinking… {}s {arrow}",
+                self.now_ms.saturating_sub(start) / 1000
+            )
+        };
+        Some(Thought {
+            line,
+            open: open.then(|| r.text.clone()),
+        })
+    }
+
+    /// Open or fold one turn's reasoning.
+    pub fn toggle_thought(&mut self, turn: &str) {
+        if !self.open_thoughts.remove(turn) {
+            self.open_thoughts.insert(turn.to_owned());
+        }
+        self.dirty = true;
+    }
+
+    /// Open or fold the last expandable item in the thread: a tool call's
+    /// line, an attached agent's result, or reasoning — whichever comes last
+    /// (decision 0024). In a turn the calls and results follow its
+    /// reasoning, so the newest turn's last one of those wins, else its
+    /// reasoning. Ctrl+O. `false` when there is none.
+    pub fn toggle_newest_fold(&mut self) -> bool {
+        let found = self.store.state().turns.iter().rev().find_map(|t| {
+            if let Some(id) = t
+                .surfaces
+                .iter()
+                .rev()
+                .find(|s| foldable(&s.kind))
+                .map(|s| s.id.clone())
+            {
+                return Some((Some(id), t.id.clone()));
+            }
+            t.reasoning.is_some().then(|| (None, t.id.clone()))
+        });
+        match found {
+            Some((Some(surface), _)) => {
+                self.toggle_fold(&surface);
+                true
+            }
+            Some((None, turn)) => {
+                self.toggle_thought(&turn);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Open or fold one block, by the surface its fold is kept under.
+    pub fn toggle_fold(&mut self, surface: &str) {
+        if !self.expanded_tools.remove(surface) {
+            self.expanded_tools.insert(surface.to_owned());
+        }
+        self.dirty = true;
+    }
+
+    /// Whether a block is open.
+    #[must_use]
+    pub fn is_open(&self, surface: &str) -> bool {
+        self.expanded_tools.contains(surface)
+    }
+
+    /// Open or fold the newest reasoning. `false` when no turn has any.
+    pub fn toggle_newest_thought(&mut self) -> bool {
+        let Some(id) = self
+            .store
+            .state()
+            .turns
+            .iter()
+            .rev()
+            .find(|t| t.reasoning.is_some())
+            .map(|t| t.id.clone())
+        else {
+            return false;
+        };
+        self.toggle_thought(&id);
+        true
+    }
+
+    /// A left click at a screen cell: on a folded reasoning line it opens or
+    /// folds it. `true` when it did.
+    pub fn click(&mut self, col: u16, row: u16) -> bool {
+        // The scrollbar: a click jumps there, and holding the button drags.
+        if let Some(bar) = self.bar
+            && bar.scrollable
+            && col == bar.x
+            && (bar.y..bar.y + bar.th).contains(&row)
+        {
+            self.bar_drag = true;
+            self.bar_to(row - bar.y);
+            return true;
+        }
+        if let Some(surface) = self
+            .fold_rows
+            .iter()
+            .find(|(y, _)| *y == row)
+            .map(|(_, s)| s.clone())
+        {
+            self.toggle_fold(&surface);
+            return true;
+        }
+        let Some(turn) = self
+            .thought_rows
+            .iter()
+            .find(|(y, _)| *y == row)
+            .map(|(_, t)| t.clone())
+        else {
+            return false;
+        };
+        self.toggle_thought(&turn);
+        true
+    }
+
+    /// A left click, and what it sends: on a running task's `✕` in the tasks
+    /// list, the stop (decision 0027); anywhere else what [`App::click`] does.
+    pub fn click_at(&mut self, col: u16, row: u16) -> Vec<Outgoing> {
+        if let Some((_, _, id)) = self
+            .stop_rows
+            .iter()
+            .find(|(y, x, _)| *y == row && (x.saturating_sub(1)..=x + 1).contains(&col))
+        {
+            return vec![fullscreen::stop_task(id)];
+        }
+        // A click on the task indicator opens the list (decision 0031 §3).
+        if let Some((y, x, w)) = self.indicator_at
+            && y == row
+            && (x..x + w).contains(&col)
+        {
+            return self.open_tasks_list();
+        }
+        self.click(col, row);
+        Vec::new()
+    }
+
+    /// The button moved while held: a drag that began on the scrollbar
+    /// follows the pointer, clamped to the bar.
+    pub fn drag(&mut self, _col: u16, row: u16) {
+        if !self.bar_drag {
+            return;
+        }
+        if let Some(bar) = self.bar {
+            let at = row.clamp(bar.y, bar.y + bar.th.saturating_sub(1)) - bar.y;
+            self.bar_to(at);
+        }
+    }
+
+    /// The button came up: a drag ends.
+    pub fn release(&mut self) {
+        self.bar_drag = false;
+    }
+
+    /// Scroll so the thumb sits at `row` of the bar. Following the bottom,
+    /// the thread's height is not known yet: scroll one row to learn it, and
+    /// the draw that learns it lands the jump.
+    fn bar_to(&mut self, row: u16) {
+        self.bar_jump = Some(row);
+        if self.scroll == 0 {
+            self.scroll = 1;
+        }
+        self.dirty = true;
+    }
+
+    /// The thread's scrollbar as last drawn: its column, first row and
+    /// height, when there is anything to scroll to.
+    #[must_use]
+    pub fn scrollbar(&self) -> Option<(u16, u16, u16)> {
+        self.bar.filter(|b| b.scrollable).map(|b| (b.x, b.y, b.th))
+    }
+
+    /// The rows up from the bottom the thread is scrolled; 0 follows it.
+    #[must_use]
+    pub fn scroll_offset(&self) -> u16 {
+        self.scroll
+    }
+
+    /// Whether any turn has reasoning to open: the footer says Ctrl+O then.
+    fn has_thought(&self) -> bool {
+        self.store
+            .state()
+            .turns
+            .iter()
+            .any(|t| t.reasoning.is_some())
+    }
+
+    /// The commands the input completes: the host's, then this client's own
+    /// (`/theme`, `/cost`) unless the host runs them.
+    pub(crate) fn all_commands(&self) -> Vec<CommandSpec> {
+        let mut all = self.commands.clone();
+        for (name, summary) in [
+            ("/theme", "pick a theme · previews as you move"),
+            ("/cost", "tokens and cost, per turn"),
+        ] {
+            if !all.iter().any(|c| c.name == name) {
+                all.push(CommandSpec {
+                    name: name.into(),
+                    args: String::new(),
+                    summary: summary.into(),
+                });
+            }
+        }
+        // Alphabetical. A command sorts before the longer ones it leads
+        // (`/agents` before `/agents create`), so typing it whole and
+        // pressing enter runs it.
+        all.sort_by(|a, b| a.name.cmp(&b.name));
+        all
+    }
+
+    /// Whether the host runs this command itself, so this client must not.
+    fn host_runs(&self, name: &str) -> bool {
+        self.commands.iter().any(|c| c.name == name)
+    }
+
+    /// The theme the theme extension says is in force, when one is declared.
+    #[must_use]
+    pub fn ext_theme(&self) -> Option<&str> {
+        self.ext_theme.as_deref()
+    }
+
+    /// The theme extension's `current` changed: the host's `state.changed`
+    /// for the watch this client made (decision 0016). `None` when no theme
+    /// extension is declared.
+    pub fn follow_ext_theme(&mut self, theme: Option<String>) {
+        if theme == self.ext_theme {
+            return;
+        }
+        let first = self.ext_theme.is_none();
+        self.ext_theme = theme;
+        // Decision 0017: `light` is paper, `dark` graphite. Only between the
+        // two truecolor palettes: mono and ansi-16 are what this terminal
+        // can do, or what the person picked, and stay. A start palette the
+        // person named keeps the extension's first value from overriding it.
+        use crate::paint::ThemeKind;
+        let follows = matches!(self.theme_kind, ThemeKind::Graphite | ThemeKind::Paper);
+        if follows && !(first && self.theme_named) {
+            match self.ext_theme.as_deref() {
+                Some("light") => self.theme_kind = ThemeKind::Paper,
+                Some("dark") => self.theme_kind = ThemeKind::Graphite,
+                _ => {}
+            }
+        }
+        self.dirty = true;
+    }
+
+    /// Tell it which commands the host runs. The banner normally does.
+    pub fn set_commands(&mut self, commands: Vec<CommandSpec>) {
+        self.commands = commands;
+        self.dirty = true;
+    }
+
+    /// What the line typed so far suggests: commands it could be, or the one
+    /// it is and what that one takes.
+    #[must_use]
+    pub fn suggestions(&self) -> Vec<&CommandSpec> {
+        crate::composer::suggest(self.composer.text(), &self.commands)
+    }
+
+    /// Whether something changed since the last draw.
+    #[must_use]
+    pub fn is_dirty(&self) -> bool {
+        self.dirty
+    }
+
+    /// The model the footer names, as the host last said it.
+    #[must_use]
+    pub fn model(&self) -> Option<&str> {
+        self.model.as_deref()
+    }
+
+    /// Re-wrap for a new width.
+    ///
+    /// Only the live region. What is already in scrollback belongs to the
+    /// terminal, which reflows it — or does not — by its own rules; a client
+    /// that tried to redraw it would fight the terminal and lose the selection.
+    pub fn resize(&mut self, width: u16) {
+        self.width = width.max(1);
+        self.dirty = true;
+    }
+
+    /// How wide it thinks the terminal is.
+    #[must_use]
+    pub fn width(&self) -> u16 {
+        self.width
+    }
+
+    /// Apply one frame and say what the kernel should hear about it.
+    pub fn apply(&mut self, frame: &Frame) -> Vec<Outgoing> {
+        let mut out = Vec::new();
+        self.note_setup(frame);
+        self.note_segment(frame);
+        for change in self.store.apply(frame) {
+            match change {
+                StoreChange::GapDetected { expected, .. } => {
+                    // A hole is a reason to ask for the missing frames, not to
+                    // throw the turn away: re-attach from the last seq we are
+                    // sure of, which is the one before the expected.
+                    out.push(Outgoing::Reattach {
+                        since: expected.saturating_sub(1),
+                    });
+                }
+                StoreChange::ReasoningChanged { turn } => {
+                    let complete = self
+                        .store
+                        .turn(&turn)
+                        .and_then(|t| t.reasoning.as_ref())
+                        .is_some_and(|r| r.complete);
+                    let now = self.now_ms;
+                    let clock = self.thought_clock.entry(turn).or_insert((now, None));
+                    clock.1 = if complete {
+                        clock.1.or(Some(now))
+                    } else {
+                        None
+                    };
+                }
+                StoreChange::TurnStarted { turn } => {
+                    // The setup block has said what it had to (a failure stays).
+                    self.setup.turn_started();
+                    self.footer.in_turn = true;
+                    self.started_ms = self.now_ms;
+                    self.ended = None;
+                    if let Some(line) = self.typed.pop_front() {
+                        self.prompts.insert(turn, line);
+                    }
+                }
+                StoreChange::TurnSettled { turn } => {
+                    // A refused run settling says nothing about the one still
+                    // running beside it.
+                    self.footer.in_turn = self.store.state().turns.iter().any(|t| {
+                        !t.settled && t.id != turn && t.id != orrery_client::DETACHED_TURN
+                    });
+                    self.note_ended(&turn);
+                    self.notify_settled(&turn);
+                    let stopped = self.store.turn(&turn).is_some_and(|t| t.cancelled);
+                    if stopped {
+                        // Stopped, not finished: what was queued behind it is
+                        // kept in the composer, not sent on its own — a
+                        // cancelled turn must not look like it kept going.
+                        self.keep_queued();
+                    } else if !self.footer.in_turn
+                        && let Some((next, line)) = self.queued.pop_front()
+                    {
+                        // The next thing typed while it ran goes now, one at a
+                        // time: it starts a run of its own, and whatever is
+                        // left waits for that one.
+                        self.typed.push_back(line);
+                        out.push(next);
+                    }
+                }
+                StoreChange::SurfaceChanged { turn, surface } => {
+                    self.note_model(&turn, &surface);
+                    self.note_tool(&turn, &surface);
+                }
+                StoreChange::UiChanged { .. } => {
+                    self.sync_ui();
+                    self.note_notices();
+                }
+                // The host's animation definition (decision 0043): the mark
+                // draws from it from the next frame.
+                StoreChange::AnimChanged { id } => {
+                    if let Some(def) = self.store.state().anims.get(&id) {
+                        crate::marks::set_def(def.clone());
+                        self.dirty = true;
+                    }
+                }
+                // The change list redraws: `dirty` is set below, for every frame.
+                StoreChange::ChangesUpdated => {}
+                StoreChange::PromptRaised { prompt } => {
+                    self.raised.insert(prompt, self.now_ms);
+                }
+                StoreChange::PromptResolved { prompt } => {
+                    self.consent_at = 0;
+                    self.explain = false;
+                    // Nobody answered in time: say what happened, in words
+                    // that name the wait (plan 37).
+                    let lapsed = self
+                        .store
+                        .state()
+                        .turns
+                        .iter()
+                        .flat_map(|t| t.prompts.iter())
+                        .find(|p| p.id == prompt)
+                        .filter(|p| p.resolved.as_ref().is_some_and(|r| r.by == "fallback"))
+                        .map(|p| p.deadline_ms);
+                    if let Some(ms) = lapsed {
+                        self.toasts.push((
+                            format!("denied — no answer in {} s", ms.div_ceil(1000)),
+                            "warning".into(),
+                            self.now_ms,
+                        ));
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.sync_asking();
+        self.dirty = true;
+        out
+    }
+
+    /// Everything queued behind a turn that was stopped goes back into the
+    /// composer, to be sent — or not — by the person.
+    fn keep_queued(&mut self) {
+        if self.queued.is_empty() {
+            return;
+        }
+        let lines: Vec<String> = self.queued.drain(..).map(|(_, line)| line).collect();
+        let first = lines[0].clone();
+        if self.composer.text().trim().is_empty() {
+            self.composer.set_text(lines.join("\n"));
+        }
+        self.kept = Some(if lines.len() > 1 {
+            format!("{first} (+{} more)", lines.len() - 1)
+        } else {
+            first
+        });
+    }
+
+    /// The line under the thread for each queued message, or for what was
+    /// kept after a stop.
+    fn waiting_lines(&self) -> Vec<String> {
+        if let Some(kept) = &self.kept {
+            return vec![format!("  ⎿ kept: {kept} · enter to send")];
+        }
+        self.queued
+            .iter()
+            .take(3)
+            .map(|(_, line)| format!("  ⎿ queued: {line}"))
+            .collect()
+    }
+
+    /// The host says which model is in use on the banner and whenever it
+    /// changes: both are custom surfaces whose payload carries `model`.
+    fn note_model(&mut self, turn: &str, surface: &str) {
+        let Some(view) = self
+            .store
+            .turn(turn)
+            .and_then(|t| t.surfaces.iter().find(|s| s.id == surface))
+        else {
+            return;
+        };
+        if let orrery_proto::SurfaceKind::Custom { kind, payload, .. } = &view.kind {
+            if kind == widgets::banner::KIND
+                && let Some(specs) = payload.get("commands")
+                && let Ok(specs) = serde_json::from_value::<Vec<CommandSpec>>(specs.clone())
+            {
+                self.commands = specs;
+            }
+            if kind == widgets::banner::KIND && !self.greeted {
+                self.greeted = true;
+                self.intro = Some((turn.to_owned(), payload.clone(), self.now_ms));
+            }
+            if (kind == widgets::banner::KIND || kind == widgets::banner::SESSION)
+                && let Some(model) = payload.get("model")
+            {
+                self.model = model.as_str().map(str::to_owned);
+            }
+        }
+    }
+
+    /// Take a pasted block into the composer, whatever is being answered.
+    pub fn paste(&mut self, text: &str) {
+        // A list of choices is answered with the cursor; a paste there would
+        // wait in the input box and become the answer to the next question.
+        if self.choosing_elsewhere().is_none()
+            && matches!(
+                self.asking().map(|(_, s)| s.kind),
+                Some(orrery_proto::SurfaceKind::Question { ref choices, .. }) if !choices.is_empty()
+            )
+        {
+            return;
+        }
+        self.dirty = true;
+        // Over the limit: refused, and the input says what to do instead
+        // (element L1·8).
+        if text.len() > PASTE_LIMIT {
+            self.input_error = Some(format!(
+                "Paste is {:.1} MB, over the 1 MB limit. Save it to a file and @mention it.",
+                text.len() as f64 / 1_000_000.0
+            ));
+            return;
+        }
+        self.input_error = None;
+        // A big paste is kept whole and shown as a chip, so the box stays
+        // small and what is typed around it stays readable.
+        let lines = text.lines().count();
+        if lines > PASTE_CHIP_LINES {
+            self.paste_chip = Some((text.to_owned(), lines));
+        }
+        self.composer.paste(text);
+    }
+
+    /// The question or form the live run is waiting on, if any.
+    ///
+    /// A surface that is done, failed or cancelled is no longer asking,
+    /// whatever its kind: a flow closes its question the moment it is answered
+    /// or dismissed, and keys must stop going to it then.
+    ///
+    /// A question may also sit **inside a stack** — the trust prompt is the
+    /// files it is about, then the question. The answer is addressed to the
+    /// surface that was put up, the stack, because that is the id whoever asked
+    /// is waiting on; the question inside it has none of its own.
+    #[must_use]
+    pub fn asking(&self) -> Option<(String, orrery_proto::Surface)> {
+        let turn = self.store.live()?;
+        turn.surfaces
+            .iter()
+            .filter(|s| {
+                !matches!(
+                    s.status,
+                    Some(
+                        orrery_proto::Status::Done
+                            | orrery_proto::Status::Failed
+                            | orrery_proto::Status::Cancelled
+                    )
+                )
+            })
+            .find_map(|view| {
+                let surface = crate::testing::as_surface(view);
+                asked_in(&surface).map(|inner| (view.id.clone(), inner.clone()))
+            })
+    }
+
+    /// The surface the live run put up to ask, whole — a stack with its
+    /// title, not only the question inside: what the dock draws (decision
+    /// 0004).
+    fn asking_view(&self) -> Option<orrery_client::SurfaceView> {
+        let (id, _) = self.asking()?;
+        self.store
+            .live()?
+            .surfaces
+            .iter()
+            .find(|s| s.id == id)
+            .cloned()
+    }
+
+    /// Put the cursor on a new question's default, and forget a form that is
+    /// no longer on screen.
+    fn sync_asking(&mut self) {
+        let asking = self.asking();
+        let id = asking.as_ref().map(|(id, _)| id.clone());
+        if self.form.as_ref().map(|f| &f.id) != id.as_ref() {
+            self.form = None;
+            self.live.field = 0;
+        }
+        if self.asked == id {
+            return;
+        }
+        self.asked.clone_from(&id);
+        self.jump.clear();
+        let at = match asking.as_ref().map(|(_, s)| &s.kind) {
+            // Somebody else's: no cursor on any choice.
+            _ if self.choosing_elsewhere().is_some() => usize::MAX,
+            Some(orrery_proto::SurfaceKind::Question {
+                choices, default, ..
+            }) => default
+                .as_ref()
+                .and_then(|d| choices.iter().position(|c| &c.value == d))
+                .unwrap_or(0),
+            _ => 0,
+        };
+        self.live.selection = widgets::question::Selection {
+            at,
+            picked: Vec::new(),
+        };
+    }
+
+    /// What the toasts on screen say, oldest first.
+    #[must_use]
+    pub fn toast_texts(&self) -> Vec<String> {
+        self.toasts
+            .iter()
+            .map(|(text, _, _)| text.clone())
+            .collect()
+    }
+
+    /// The consent prompt awaiting an answer, if there is one.
+    #[must_use]
+    pub fn prompt(&self) -> Option<&PromptView> {
+        self.store
+            .state()
+            .turns
+            .iter()
+            .flat_map(|t| t.prompts.iter())
+            .find(|p| p.resolved.is_none())
+    }
+
+    /// What is left of a prompt's deadline.
+    #[must_use]
+    pub fn remaining_ms(&self, prompt: &PromptView) -> u64 {
+        let raised = self.raised.get(&prompt.id).copied().unwrap_or(self.now_ms);
+        prompt
+            .deadline_ms
+            .saturating_sub(self.now_ms.saturating_sub(raised))
+    }
+
+    /// Print every settled turn that has not been printed yet.
+    ///
+    /// Once, by id. A turn that is already in `printed` is skipped however many
+    /// times the store reports it settled, which is what keeps a re-attach from
+    /// duplicating the transcript.
+    ///
+    /// # Errors
+    ///
+    /// Whatever the terminal said.
+    pub fn flush_scrollback(&mut self, sink: &mut dyn Scrollback) -> std::io::Result<()> {
+        // Fullscreen keeps the transcript in its own thread; there is no
+        // terminal scrollback to write to.
+        if self.fullscreen() {
+            return Ok(());
+        }
+        let width = sink.width().max(1);
+        // The banner stays live while its mark traces itself, and goes to
+        // scrollback, settled, when it has finished.
+        let spinning = self
+            .intro
+            .as_ref()
+            .filter(|(_, _, start)| self.now_ms.saturating_sub(*start) < widgets::banner::INTRO_MS)
+            .map(|(turn, _, _)| turn.clone());
+        if spinning.is_none() {
+            self.intro = None;
+        }
+        let pending: Vec<String> = self
+            .store
+            .settled()
+            .map(|t| t.id.clone())
+            .filter(|id| !self.printed.contains(id))
+            // Everything after the banner waits for it, so the transcript
+            // keeps its order.
+            .take_while(|id| spinning.as_ref() != Some(id))
+            // A turn stays live while its `done` or `error` plays, and so
+            // does everything after it.
+            .take_while(|id| self.holding() != Some(id.as_str()))
+            .collect();
+        for id in pending {
+            let Some(turn) = self.store.turn(&id).cloned() else {
+                continue;
+            };
+            let turn = self.segmented(&turn).unwrap_or(turn);
+            let prompt = self.prompts.remove(&id);
+            // Scrollback is written once: the reasoning goes in folded.
+            let thought = self.thought(&turn).map(|t| Thought { open: None, ..t });
+            let head = Head {
+                echo: prompt.as_deref(),
+                thought: thought.as_ref(),
+            };
+            let height = Self::turn_height_with(&turn, head, width);
+            let theme = self.theme;
+            sink.insert_before(height, &mut |buf: &mut Buffer| {
+                Self::draw_turn_with(&turn, head, buf, &theme);
+            })?;
+            self.printed.push(id);
+        }
+        Ok(())
+    }
+
+    /// The whole live area: surfaces, consent bar, composer, footer.
+    ///
+    /// Drawn only when something changed, so a thousand appends inside one
+    /// frame budget cost one draw.
+    pub fn draw_if_dirty(&mut self, buf: &mut Buffer) -> bool {
+        if !self.dirty {
+            return false;
+        }
+        self.draw(buf);
+        true
+    }
+
+    /// Draw unconditionally. `^L`, and the first frame.
+    pub fn draw(&mut self, buf: &mut Buffer) {
+        let area = buf.area;
+        crate::marks::begin_frame();
+        self.draws += 1;
+        self.dirty = false;
+        self.footer.thought = self.has_thought();
+        if self.fullscreen() {
+            self.draw_fullscreen(buf);
+            return;
+        }
+        let suggestions: Vec<CommandSpec> = self.suggestions().into_iter().cloned().collect();
+        // Suggestions take the footer's place, as many as fit in six rows.
+        let hint_h = u16::try_from(suggestions.len().min(6)).unwrap_or(6);
+        let footer_h = u16::from(hint_h == 0);
+        let masked = self.answering_secret();
+        let (label, hint) = self.input_words();
+        let composer_h = self.composer.boxed_height_for(&crate::composer::Boxed {
+            masked,
+            hint: hint.as_deref(),
+            ..Default::default()
+        });
+        let prompt = self.prompt().cloned();
+        let consent_h = if prompt.is_some() {
+            widgets::question::CONSENT_HEIGHT
+        } else {
+            0
+        };
+        let asking = self.asking();
+        let waiting = self.waiting_lines();
+        let notices = self.notice_texts();
+        let queued_h = u16::try_from(waiting.len() + notices.len()).unwrap_or(3);
+        let chrome = footer_h
+            .saturating_add(composer_h)
+            .saturating_add(consent_h)
+            .saturating_add(hint_h)
+            .saturating_add(queued_h);
+        let free = area.height.saturating_sub(chrome);
+        // A cloud session's setup and changes, between the turn and the input.
+        let session = self.session_rows(
+            usize::from(area.width),
+            Self::session_cap(usize::from(free)),
+        );
+        let session_h = u16::try_from(session.len()).unwrap_or(0);
+        let live_h = free.saturating_sub(session_h);
+
+        // The banner, while its mark traces itself, above whatever is live.
+        let mut live_top = area.y;
+        if let Some((_, payload, start)) = &self.intro {
+            let h = widgets::banner::measure(payload, area.width).min(live_h);
+            widgets::banner::render_at(
+                payload,
+                Some(self.now_ms.saturating_sub(*start)),
+                Rect {
+                    x: area.x,
+                    y: area.y,
+                    width: area.width,
+                    height: h,
+                },
+                buf,
+                &self.theme,
+            );
+            live_top = live_top.saturating_add(h);
+        }
+        // The turn in flight, or the one that just ended while its `done`
+        // plays; the agent's state is pinned to its last element.
+        let live = self
+            .store
+            .live()
+            .or_else(|| self.holding().and_then(|id| self.store.turn(id)))
+            .cloned()
+            .map(|t| self.segmented(&t).unwrap_or(t));
+        let echo = live.as_ref().and_then(|t| self.prompts.get(&t.id).cloned());
+        let thought = live.as_ref().and_then(|t| self.thought(t));
+        let live_area = Rect {
+            x: area.x,
+            y: live_top,
+            width: area.width,
+            height: live_h.saturating_sub(live_top - area.y),
+        };
+        let pin = self
+            .status(asking.is_some())
+            .map(|status| self.pin(status, live_area));
+        self.live.render_pinned(
+            live.as_ref(),
+            Head {
+                echo: echo.as_deref(),
+                thought: thought.as_ref(),
+            },
+            pin.as_ref(),
+            live_area,
+            buf,
+            &self.theme,
+        );
+
+        let row = |y: u16, h: u16| Rect {
+            x: area.x,
+            y,
+            width: area.width,
+            height: h,
+        };
+        let mut y = area.y.saturating_add(live_h);
+        let paint = crate::paint::Paint::new(self.kind(), self.now_ms);
+        for line in &session {
+            paint.row(line, area.x, y, area.width, buf);
+            y = y.saturating_add(1);
+        }
+        for line in &waiting {
+            widgets::put(
+                buf,
+                row(y, 1),
+                0,
+                &widgets::elide(line, usize::from(area.width)),
+                self.theme.muted(),
+            );
+            y = y.saturating_add(1);
+        }
+        for (line, style) in &notices {
+            widgets::put(
+                buf,
+                row(y, 1),
+                0,
+                &widgets::elide(line, usize::from(area.width)),
+                self.theme.text(*style),
+            );
+            y = y.saturating_add(1);
+        }
+        if let Some(prompt) = &prompt {
+            let remaining = self.remaining_ms(prompt);
+            widgets::question::consent_bar(prompt, remaining, row(y, consent_h), buf, &self.theme);
+            y = y.saturating_add(consent_h);
+        }
+        let placeholder = self.placeholder(asking.as_ref().map(|(_, s)| s));
+        let boxed = crate::composer::Boxed {
+            masked,
+            placeholder,
+            label: label.as_deref(),
+            hint: hint.as_deref(),
+        };
+        let caret = self
+            .composer
+            .render_boxed(row(y, composer_h), buf, &self.theme, &boxed);
+        self.caret = caret.filter(|_| self.takes_typing());
+        y = y.saturating_add(composer_h);
+        if hint_h > 0 {
+            self.draw_suggestions(&suggestions, y, area, buf);
+        } else {
+            self.footer
+                .render_with(row(y, footer_h), buf, &self.theme, self.model.as_deref());
+        }
+    }
+
+    /// The commands the line typed so far could be, one per row from `y`.
+    fn draw_suggestions(&self, suggestions: &[CommandSpec], y: u16, area: Rect, buf: &mut Buffer) {
+        let width = suggestions
+            .iter()
+            .map(|s| s.usage().chars().count())
+            .max()
+            .unwrap_or(0)
+            + 3;
+        let one = suggestions.len() == 1;
+        for (n, spec) in suggestions.iter().take(6).enumerate() {
+            let line = format!("  {:<width$}{}", spec.usage(), spec.summary);
+            let style = if n == 0 && !one {
+                self.theme.accent()
+            } else if one {
+                self.theme.text(None)
+            } else {
+                self.theme.muted()
+            };
+            let n = u16::try_from(n).unwrap_or(0);
+            widgets::put(
+                buf,
+                Rect {
+                    x: area.x,
+                    y: y + n,
+                    width: area.width,
+                    height: 1,
+                },
+                0,
+                &widgets::elide(&line, usize::from(area.width)),
+                style,
+            );
+        }
+    }
+
+    /// A tool call started or settled: when, on this client's clock.
+    fn note_tool(&mut self, turn: &str, surface: &str) {
+        let Some(view) = self
+            .store
+            .turn(turn)
+            .and_then(|t| t.surfaces.iter().find(|s| s.id == surface))
+        else {
+            return;
+        };
+        let orrery_proto::SurfaceKind::Stack {
+            title: Some(_),
+            children,
+            ..
+        } = &view.kind
+        else {
+            return;
+        };
+        if !orrery_cells::from::is_tool_call(children) {
+            return;
+        }
+        let now = self.now_ms;
+        let clock = self
+            .tool_clock
+            .entry(surface.to_owned())
+            .or_insert((now, None));
+        let done = matches!(
+            view.status,
+            Some(
+                orrery_proto::Status::Done
+                    | orrery_proto::Status::Failed
+                    | orrery_proto::Status::Cancelled
+            )
+        );
+        if done && clock.1.is_none() {
+            clock.1 = Some(now);
+        }
+    }
+
+    /// A tool call's duration so far, as its row shows it.
+    pub(crate) fn tool_dur(&self, surface: &str) -> Option<String> {
+        let (start, end) = self.tool_clock.get(surface)?;
+        Some(orrery_cells::from::dur(
+            end.unwrap_or(self.now_ms).saturating_sub(*start),
+        ))
+    }
+
+    /// A turn ended: the window title says how, and while the window is
+    /// away the bell rings and the OS is told (element L2·36).
+    fn notify_settled(&mut self, turn: &str) {
+        let Some(line) = self.prompts.get(turn).cloned() else {
+            return;
+        };
+        if line.starts_with('/') {
+            return;
+        }
+        let Some(view) = self.store.turn(turn) else {
+            return;
+        };
+        let (glyph, word, body) = match (&view.error, view.cancelled) {
+            (Some(e), _) => ("✗", "error", e.message.clone()),
+            (None, true) => ("×", "interrupted", "Turn interrupted".to_owned()),
+            (None, false) => (
+                "✓",
+                "done",
+                format!("Turn done · {}", line.chars().take(40).collect::<String>()),
+            ),
+        };
+        self.effects
+            .push(keys::Effect::Title(format!("{glyph} orrery — {word}")));
+        if !self.focused {
+            self.effects.push(keys::Effect::Bell);
+            self.effects.push(keys::Effect::Notify(body));
+        }
+    }
+
+    /// Remember how a prompt's run ended, to show it once. The banner's run
+    /// and a command's run say how they ended themselves; only a prompt gets
+    /// `done` or `error` here.
+    fn note_ended(&mut self, turn: &str) {
+        let Some(line) = self.prompts.get(turn) else {
+            return;
+        };
+        if line.starts_with('/') {
+            return;
+        }
+        let Some(view) = self.store.turn(turn) else {
+            return;
+        };
+        let secs = self.now_ms.saturating_sub(self.started_ms) / 1000;
+        let (state, title) = match (&view.error, view.cancelled) {
+            (Some(error), _) => (AgentState::Error, format!("error · {}", error.message)),
+            (None, true) => (AgentState::Error, "interrupted".to_owned()),
+            (None, false) => (AgentState::Done, format!("done · {secs}s")),
+        };
+        self.ended = Some(Ended {
+            turn: turn.to_owned(),
+            state,
+            title,
+            at: self.now_ms,
+        });
+    }
+
+    /// The ended turn still held live while its state plays, if one is.
+    fn holding(&self) -> Option<&str> {
+        self.ended
+            .as_ref()
+            .filter(|e| self.now_ms.saturating_sub(e.at) < e.state.cycle_ms())
+            .map(|e| e.turn.as_str())
+    }
+
+    /// What the agent is doing, as the design's states name it — with its
+    /// line and the dim one under it — or nothing when there is nothing to
+    /// say. Nothing while a question waits either: the question is what is on
+    /// screen then.
+    fn status(&self, asking: bool) -> Option<StatusView> {
+        if !self.footer.in_turn {
+            self.holding()?;
+            let ended = self.ended.as_ref()?;
+            return Some(StatusView {
+                state: ended.state,
+                since: ended.at,
+                title: ended.title.clone(),
+                detail: String::new(),
+            });
+        }
+        // A question or form the turn ends on is waiting for a person, as much
+        // as a consent prompt is.
+        let open_question = self
+            .store
+            .live()
+            .and_then(|t| t.surfaces.last())
+            .is_some_and(|s| {
+                !matches!(
+                    s.status,
+                    Some(
+                        orrery_proto::Status::Done
+                            | orrery_proto::Status::Failed
+                            | orrery_proto::Status::Cancelled
+                    )
+                ) && matches!(
+                    s.kind,
+                    orrery_proto::SurfaceKind::Question { .. }
+                        | orrery_proto::SurfaceKind::Form { .. }
+                )
+            });
+        if asking || open_question {
+            return Some(StatusView {
+                state: AgentState::Waiting,
+                since: self.started_ms,
+                title: "needs your answer".to_owned(),
+                detail: String::new(),
+            });
+        }
+        let secs = self.now_ms.saturating_sub(self.started_ms) / 1000;
+        let interrupt = "esc to interrupt".to_owned();
+        if let Some(prompt) = self.prompt() {
+            return Some(StatusView {
+                state: AgentState::Waiting,
+                since: self.raised.get(&prompt.id).copied().unwrap_or(self.now_ms),
+                title: "needs approval".to_owned(),
+                // What and the keys are on the consent bar under it.
+                detail: String::new(),
+            });
+        }
+        let live = self.store.live();
+        // A tool call still running is the newest thing that is executing.
+        let running = live.and_then(|t| {
+            t.surfaces
+                .iter()
+                .rev()
+                .find_map(|s| match (&s.status, &s.kind) {
+                    (
+                        Some(orrery_proto::Status::Running),
+                        orrery_proto::SurfaceKind::Stack {
+                            title: Some(name), ..
+                        },
+                    ) => Some(name.clone()),
+                    _ => None,
+                })
+        });
+        // The call itself, with its arguments, is the element beside the mark.
+        if let Some(name) = running {
+            return Some(StatusView {
+                state: AgentState::Executing,
+                since: self.started_ms,
+                title: format!("running  {name} · {secs}s"),
+                detail: interrupt,
+            });
+        }
+        let command = live
+            .and_then(|t| self.prompts.get(&t.id))
+            .is_some_and(|line| line.starts_with('/'));
+        Some(StatusView {
+            state: if command {
+                AgentState::Loading
+            } else {
+                AgentState::Thinking
+            },
+            since: self.started_ms,
+            title: if command {
+                format!("working · {secs}s")
+            } else {
+                format!("thinking · {secs}s")
+            },
+            detail: interrupt,
+        })
+    }
+
+    /// The state as the live region pins it to the turn's last element: the
+    /// 13 px mark, packed small, in the gutter. Without
+    /// colour, or without the rows for the mark, a spinner glyph leads the
+    /// words instead.
+    fn pin(&self, status: StatusView, area: Rect) -> Pin {
+        let style = match status.state {
+            AgentState::Waiting => self.theme.text(Some(orrery_proto::TextStyle::Warning)),
+            AgentState::Done => self.theme.text(Some(orrery_proto::TextStyle::Success)),
+            AgentState::Error => self.theme.text(Some(orrery_proto::TextStyle::Error)),
+            _ => self.theme.accent(),
+        };
+        let marked = self.theme.colour
+            && area.height >= widgets::pixel::PIN_ROWS
+            && area.width >= widgets::pixel::PIN_COLS + 24;
+        let title = if marked {
+            status.title
+        } else {
+            let glyph = SPINNER[usize::try_from(self.now_ms / 120).unwrap_or(0) % SPINNER.len()];
+            format!("{glyph} {}", status.title)
+        };
+        Pin {
+            state: status.state,
+            ms: self.now_ms.saturating_sub(status.since),
+            title,
+            detail: status.detail,
+            style,
+            marked,
+        }
+    }
+
+    /// What the empty input box says, which is what the keys do right now.
+    fn placeholder(&self, asking: Option<&orrery_proto::Surface>) -> &'static str {
+        if self.prompt().is_some() {
+            return "answer above: y allow once · a always · n deny";
+        }
+        if self.choosing_elsewhere().is_some() {
+            return "type to queue a message";
+        }
+        match asking.map(|s| &s.kind) {
+            Some(orrery_proto::SurfaceKind::Question { choices, .. }) if !choices.is_empty() => {
+                "↑↓ to choose · enter to select · esc to cancel"
+            }
+            Some(orrery_proto::SurfaceKind::Question { .. }) if self.input_multiline() => {
+                "type your answer · enter to send · shift+enter for a new line"
+            }
+            Some(orrery_proto::SurfaceKind::Question { .. }) => {
+                "type your answer · enter to send · esc to cancel"
+            }
+            Some(orrery_proto::SurfaceKind::Form { .. }) => {
+                "type the value · enter for the next field · esc to cancel"
+            }
+            _ if self.busy() && self.steerable() => "type to steer · esc to interrupt",
+            _ if self.busy() => "type to queue a message · esc to interrupt",
+            _ => "Type a message, or / for commands",
+        }
+    }
+
+    /// Feed one key.
+    pub fn key(&mut self, key: KeyEvent) -> Vec<Outgoing> {
+        self.dirty = true;
+        if let Some(out) = self.ext_key(key) {
+            return out;
+        }
+        if let Some(out) = self.screen_key(key) {
+            return out;
+        }
+        // Fullscreen scrolls its own thread: a page at a time, or to either
+        // end. Before anything else, so a question on screen does not eat them.
+        if self.fullscreen() {
+            use crossterm::event::{KeyCode, KeyModifiers};
+            let page = i32::from(self.thread_rows.saturating_sub(2).max(1));
+            let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+            match key.code {
+                KeyCode::PageUp => {
+                    self.scroll_by(page);
+                    self.thread_focus = true;
+                    return Vec::new();
+                }
+                KeyCode::PageDown => {
+                    self.scroll_by(-page);
+                    return Vec::new();
+                }
+                KeyCode::Home if ctrl => {
+                    self.scroll_by(i32::from(u16::MAX));
+                    return Vec::new();
+                }
+                KeyCode::End if ctrl => {
+                    self.follow();
+                    return Vec::new();
+                }
+                _ => {}
+            }
+        }
+        // Ctrl+O opens or folds the newest reasoning (decision 0005), whatever
+        // else is on screen: it changes nothing but this client's view.
+        if key.code == crossterm::event::KeyCode::Char('o')
+            && key
+                .modifiers
+                .contains(crossterm::event::KeyModifiers::CONTROL)
+        {
+            self.toggle_newest_fold();
+            return Vec::new();
+        }
+        // A consent bar takes the keys while it is live: it is the client's own
+        // chrome, and typing into the composer under it would be answering a
+        // question nobody asked.
+        if let Some(prompt) = self.prompt().cloned() {
+            let remaining = self.remaining_ms(&prompt);
+            if widgets::question::accepts_answer(&prompt, remaining) {
+                // Stopping outranks answering (decision 0005): Esc denies and
+                // stops, ^C stops. ^D leaves (decision 0028): the question
+                // stays unanswered, and the host closes the run.
+                let ctrl = key
+                    .modifiers
+                    .contains(crossterm::event::KeyModifiers::CONTROL);
+                let deny = Outgoing::Consent {
+                    prompt: prompt.id.clone(),
+                    answer: orrery_proto::ConsentAnswerKind::Deny,
+                };
+                match key.code {
+                    crossterm::event::KeyCode::Esc => return vec![deny, Outgoing::Cancel],
+                    crossterm::event::KeyCode::Char('c') if ctrl => {
+                        return vec![deny, Outgoing::Cancel];
+                    }
+                    crossterm::event::KeyCode::Char('d') if ctrl => {
+                        self.running = false;
+                        return vec![Outgoing::Exit];
+                    }
+                    _ => {}
+                }
+                if let Some(answer) = consent_key(key) {
+                    self.consent_at = 0;
+                    self.explain = false;
+                    return vec![Outgoing::Consent {
+                        prompt: prompt.id,
+                        answer,
+                    }];
+                }
+                // ←→ move over the choices, enter takes the one under the
+                // cursor, e shows the whole request (the bar's own row).
+                match key.code {
+                    crossterm::event::KeyCode::Left => {
+                        self.consent_at = self.consent_at.checked_sub(1).unwrap_or(4);
+                        return Vec::new();
+                    }
+                    crossterm::event::KeyCode::Right | crossterm::event::KeyCode::Tab => {
+                        self.consent_at = (self.consent_at + 1) % 5;
+                        return Vec::new();
+                    }
+                    crossterm::event::KeyCode::Char('e') => {
+                        self.explain = !self.explain;
+                        return Vec::new();
+                    }
+                    crossterm::event::KeyCode::Enter => {
+                        let answer = match self.consent_at {
+                            0 => orrery_proto::ConsentAnswerKind::AllowOnce,
+                            1 => orrery_proto::ConsentAnswerKind::AllowAlways,
+                            3 => orrery_proto::ConsentAnswerKind::DenyAlways,
+                            4 => {
+                                self.explain = !self.explain;
+                                return Vec::new();
+                            }
+                            _ => orrery_proto::ConsentAnswerKind::Deny,
+                        };
+                        self.consent_at = 0;
+                        self.explain = false;
+                        return vec![Outgoing::Consent {
+                            prompt: prompt.id,
+                            answer,
+                        }];
+                    }
+                    _ => {}
+                }
+                // Anything else is swallowed; the bar is modal by design.
+                return Vec::new();
+            }
+        }
+        // The tasks list has the keys while it is open (decision 0027).
+        if self.fullscreen()
+            && let Some(out) = self.tasks_key(key)
+        {
+            return out;
+        }
+        // The task indicator, focused or reached from the input (decision
+        // 0031 §2).
+        if self.fullscreen()
+            && let Some(out) = self.indicator_key(key)
+        {
+            return out;
+        }
+        // Somebody else's question (decision 0058 §5): no cursor to move, and
+        // no Esc that would close it on their screen. Typing still queues.
+        if self.choosing_elsewhere().is_some()
+            && matches!(
+                key.code,
+                crossterm::event::KeyCode::Esc
+                    | crossterm::event::KeyCode::Up
+                    | crossterm::event::KeyCode::Down
+            )
+        {
+            return Vec::new();
+        }
+        if let Some(out) = self.answer_key(key) {
+            return out;
+        }
+        // `/extensions` (plan 39 T3.5): `p` and Esc, before the list's own keys.
+        if self.fullscreen()
+            && let Some(out) = self.extensions_key(key)
+        {
+            return out;
+        }
+        // A list or a button the host is waiting on takes ↑↓ and Enter.
+        if self.fullscreen()
+            && let Some(out) = self.node_key(key)
+        {
+            return out;
+        }
+        // Tab completes the command being typed, to the first that fits.
+        if key.code == crossterm::event::KeyCode::Tab {
+            let text = self.composer.text();
+            if text.starts_with('/') && !text.contains(char::is_whitespace) {
+                let first = self.suggestions().first().map(|s| s.name.clone());
+                if let Some(first) = first {
+                    self.composer.set_text(format!("{first} "));
+                }
+            }
+            return Vec::new();
+        }
+        // Esc stops whatever runs, the way it does in Claude Code; `^C` does
+        // too, and clears the line when nothing is.
+        let busy = self.busy();
+        if key.code == crossterm::event::KeyCode::Esc && busy {
+            return vec![Outgoing::Cancel];
+        }
+        // Esc on an empty, idle prompt dismisses the newest notice (decision 0083 §2).
+        if key.code == crossterm::event::KeyCode::Esc
+            && self.composer.text().is_empty()
+            && let Some(n) = self.notices().into_iter().next()
+        {
+            return vec![Outgoing::UiIntent {
+                node: orrery_proto::ui::NOTICES.into(),
+                action: "dismiss".into(),
+                value: serde_json::Value::String(n.id),
+            }];
+        }
+        let before = self.composer.text().to_owned();
+        let action = self.composer.key(key, busy);
+        if self.composer.text().trim().is_empty() {
+            self.kept = None;
+        }
+        match action {
+            Action::None => Vec::new(),
+            Action::Redraw => {
+                self.dirty = true;
+                Vec::new()
+            }
+            // ^D quits (decisions 0005, 0028). Leaving is not cancelling: no
+            // cancel goes out, and the host closes what runs — it ends
+            // `closed`, and `--continue` carries it on.
+            Action::Send(Outgoing::Exit) => {
+                self.running = false;
+                vec![Outgoing::Exit]
+            }
+            // `/theme` and `/cost` are this client's: view state, and what
+            // the host already counted per turn.
+            // …unless an extension registered it, and the host runs it.
+            Action::Send(Outgoing::Command { name, .. })
+                if name == "theme" && self.fullscreen() && !self.host_runs("/theme") =>
+            {
+                self.open_theme_picker();
+                Vec::new()
+            }
+            Action::Send(Outgoing::Command { name, .. })
+                if name == "cost" && self.fullscreen() && !self.host_runs("/cost") =>
+            {
+                self.overlay = Some(screen::Overlay::Cost);
+                Vec::new()
+            }
+            Action::Send(out) => {
+                if !matches!(out, Outgoing::Submit(_) | Outgoing::Command { .. }) {
+                    return vec![out];
+                }
+                let line = before.trim().to_owned();
+                self.kept = None;
+                // In an agent's view typing goes to that agent (decision 0031
+                // §4): at once, busy or not, and not echoed in main's thread —
+                // the host puts it in the agent's inbox and its view shows it.
+                if matches!(out, Outgoing::Submit(_))
+                    && self.fullscreen()
+                    && self.agent_view().is_some()
+                {
+                    return vec![out];
+                }
+                // A prompt typed while the run works steers it: the host folds
+                // it into the agent's next step and draws `↳ steer: …` where
+                // it landed (decision 0008). Nothing is queued on this side.
+                if self.footer.in_turn
+                    && self.queued.is_empty()
+                    && matches!(out, Outgoing::Submit(_))
+                    && self.steerable()
+                {
+                    return vec![out];
+                }
+                // `/tasks` is host chrome, not a run (decision 0027): it goes
+                // at once, busy or not, and echoes nothing.
+                if matches!(&out, Outgoing::Command { name, .. } if name == "tasks" || name.starts_with("tasks "))
+                {
+                    return vec![out];
+                }
+                // A command typed while something runs waits its turn: it is
+                // not input to the run.
+                if self.footer.in_turn || !self.queued.is_empty() {
+                    self.queued.push_back((out, line));
+                    return Vec::new();
+                }
+                // The line becomes the echo above the run it starts.
+                self.typed.push_back(line);
+                vec![out]
+            }
+        }
+    }
+
+    /// Put the cursor on the first choice whose label or value starts with
+    /// what has been typed. Nothing matching leaves it where it is.
+    fn jump_to(&mut self, choices: &[orrery_proto::Choice]) {
+        if self.jump.is_empty() {
+            return;
+        }
+        if let Some(at) = choices.iter().position(|c| {
+            c.label.to_ascii_lowercase().starts_with(&self.jump)
+                || c.value.to_ascii_lowercase().starts_with(&self.jump)
+        }) {
+            self.live.selection.at = at;
+        }
+    }
+
+    /// Whether what is typed goes into the input box right now. Not while a
+    /// consent prompt, a list of choices or a node the host waits on takes the
+    /// keys, and not when the host disabled the box: a caret there would say
+    /// typing goes where it does not.
+    fn takes_typing(&self) -> bool {
+        if self.prompt().is_some() {
+            return false;
+        }
+        if self.choosing_elsewhere().is_some() {
+            return true;
+        }
+        match self.asking().map(|(_, s)| s.kind) {
+            Some(orrery_proto::SurfaceKind::Question { choices, .. }) => choices.is_empty(),
+            Some(_) => true,
+            None => {
+                self.active_node().is_none()
+                    && self.tasks_node().is_none()
+                    && !matches!(
+                        self.input_node(),
+                        Some((orrery_proto::InputMode::Disabled, _))
+                    )
+            }
+        }
+    }
+
+    /// What the input box is labelled with and the hint under it, as the host
+    /// declared them (decision 0004). A form of more than one field that the
+    /// host labelled as a whole is labelled with the field being typed.
+    fn input_words(&self) -> (Option<String>, Option<String>) {
+        // The host's words are for whoever is choosing; here, who that is.
+        if let Some(line) = self.choosing_elsewhere() {
+            return (None, Some(line));
+        }
+        let (label, hint) = self
+            .store
+            .ui()
+            .and_then(|doc| {
+                doc.nodes.values().find_map(|n| match &n.kind {
+                    orrery_proto::NodeKind::Input { label, hint, .. } => {
+                        Some((label.clone(), hint.clone()))
+                    }
+                    _ => None,
+                })
+            })
+            .unwrap_or_default();
+        let field = match self.asking().map(|(_, s)| s.kind) {
+            Some(orrery_proto::SurfaceKind::Form { fields, .. }) if fields.len() > 1 => {
+                let at = self.form.as_ref().map_or(0, |f| f.at);
+                fields.get(at).map(|f| f.label.clone())
+            }
+            _ => None,
+        };
+        (field.or(label), hint)
+    }
+
+    /// Whether the composer is taking a secret: the form field being answered
+    /// is one, so nothing typed may be drawn.
+    fn answering_secret(&self) -> bool {
+        let Some((_, surface)) = self.asking().filter(|_| self.choosing_elsewhere().is_none())
+        else {
+            return false;
+        };
+        let orrery_proto::SurfaceKind::Form { fields, .. } = &surface.kind else {
+            return false;
+        };
+        let at = self.form.as_ref().map_or(0, |f| f.at);
+        fields
+            .get(at)
+            .is_some_and(|f| matches!(f.kind, orrery_proto::FieldKind::Secret {}))
+    }
+
+    /// Keys, when the live run is asking something.
+    ///
+    /// - A question with choices: arrows move, Enter picks.
+    /// - A question with none: the composer is the answer, and Enter sends it.
+    /// - A form: the composer answers one field at a time; Enter moves on, and
+    ///   the last field sends them all. A secret field is typed masked and never
+    ///   enters history.
+    ///
+    /// Esc dismisses any of them. Everything else falls through to the
+    /// composer, which is where free answers are typed.
+    fn answer_key(&mut self, key: KeyEvent) -> Option<Vec<Outgoing>> {
+        use crossterm::event::{KeyCode, KeyModifiers};
+        self.sync_asking();
+        if self.choosing_elsewhere().is_some() {
+            return None;
+        }
+        let (id, surface) = self.asking()?;
+        if key.code == KeyCode::Esc {
+            self.composer.take();
+            return Some(vec![Outgoing::Cancel]);
+        }
+        let plain_enter = key.code == KeyCode::Enter
+            && !key
+                .modifiers
+                .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
+        match &surface.kind {
+            orrery_proto::SurfaceKind::Question { choices, multi, .. } if !choices.is_empty() => {
+                let last = choices.len().saturating_sub(1);
+                match key.code {
+                    KeyCode::Up => {
+                        self.live.selection.at = self.live.selection.at.saturating_sub(1);
+                        Some(Vec::new())
+                    }
+                    KeyCode::Down => {
+                        self.live.selection.at = (self.live.selection.at + 1).min(last);
+                        Some(Vec::new())
+                    }
+                    // Several may be picked: space ticks the one under the
+                    // cursor (decision 0083 §1).
+                    KeyCode::Char(' ') if *multi => {
+                        if let Some(c) = choices.get(self.live.selection.at) {
+                            let picked = &mut self.live.selection.picked;
+                            match picked.iter().position(|v| v == &c.value) {
+                                Some(i) => {
+                                    picked.remove(i);
+                                }
+                                None => picked.push(c.value.clone()),
+                            }
+                        }
+                        Some(Vec::new())
+                    }
+                    KeyCode::Enter => {
+                        // Nothing ticked: the one under the cursor.
+                        if *multi
+                            && self.live.selection.picked.is_empty()
+                            && let Some(c) = choices.get(self.live.selection.at)
+                        {
+                            self.live.selection.picked.push(c.value.clone());
+                        }
+                        let value = widgets::question::answer(&surface, &self.live.selection)?;
+                        Some(vec![Outgoing::Intent { surface: id, value }])
+                    }
+                    // Typing jumps to the first choice that starts with it.
+                    // It is not text for the input box: a word typed here used
+                    // to wait there and become the answer to the next
+                    // question — an endpoint of `hi`, a model called `hello`.
+                    KeyCode::Char(c) if !key.modifiers.contains(KeyModifiers::CONTROL) => {
+                        self.jump.push(c.to_ascii_lowercase());
+                        self.jump_to(choices);
+                        Some(Vec::new())
+                    }
+                    KeyCode::Backspace => {
+                        self.jump.pop();
+                        self.jump_to(choices);
+                        Some(Vec::new())
+                    }
+                    _ => None,
+                }
+            }
+            // A multiline answer, like the composer: Shift+Enter or
+            // Alt+Enter adds a line, Enter sends it.
+            orrery_proto::SurfaceKind::Question { .. }
+                if key.code == KeyCode::Enter
+                    && self.input_multiline()
+                    && key
+                        .modifiers
+                        .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT) =>
+            {
+                let text = format!("{}\n", self.composer.text());
+                self.composer.set_text(text);
+                Some(Vec::new())
+            }
+            orrery_proto::SurfaceKind::Question { .. } if plain_enter => {
+                let text = self.composer.take();
+                if text.trim().is_empty() {
+                    return Some(Vec::new());
+                }
+                Some(vec![Outgoing::Intent {
+                    surface: id,
+                    value: serde_json::json!({ "text": text.trim() }),
+                }])
+            }
+            orrery_proto::SurfaceKind::Form { fields, .. } if plain_enter => {
+                let mut state =
+                    self.form
+                        .take()
+                        .filter(|f| f.id == id)
+                        .unwrap_or_else(|| FormState {
+                            id: id.clone(),
+                            ..FormState::default()
+                        });
+                let Some(field) = fields.get(state.at) else {
+                    return Some(Vec::new());
+                };
+                let typed = self.composer.take();
+                let value = match typed.trim() {
+                    "" => field.default.clone().unwrap_or_default(),
+                    typed => typed.to_owned(),
+                };
+                if field.required && value.is_empty() {
+                    self.form = Some(state);
+                    return Some(Vec::new());
+                }
+                state
+                    .values
+                    .insert(field.name.clone(), serde_json::Value::String(value));
+                state.at += 1;
+                if state.at < fields.len() {
+                    self.live.field = state.at;
+                    self.form = Some(state);
+                    return Some(Vec::new());
+                }
+                self.live.field = 0;
+                Some(vec![Outgoing::Intent {
+                    surface: id,
+                    value: serde_json::Value::Object(state.values),
+                }])
+            }
+            _ => None,
+        }
+    }
+
+    /// Run until the source ends or `^D`.
+    ///
+    /// # Errors
+    ///
+    /// The first transport error, or whatever the terminal said.
+    pub async fn run(
+        &mut self,
+        source: &mut dyn FrameSource,
+        sink: &mut dyn Scrollback,
+    ) -> Result<(), ClientError> {
+        while self.running {
+            let Some(next) = source.next_frame().await else {
+                break;
+            };
+            match next {
+                Ok(frame) => {
+                    self.apply(&frame);
+                }
+                // A gap is reported by the store as well, but a transport that
+                // noticed first is still telling the truth: re-attach and keep
+                // going rather than ending the session.
+                Err(ClientError::Gap { .. }) => continue,
+                Err(err) => return Err(err),
+            }
+            self.flush_scrollback(sink).map_err(ClientError::Io)?;
+        }
+        self.running = false;
+        self.flush_scrollback(sink).map_err(ClientError::Io)?;
+        Ok(())
+    }
+
+    /// How many rows a settled turn needs in scrollback.
+    #[must_use]
+    pub fn turn_height(turn: &TurnView, width: u16) -> u16 {
+        Self::turn_height_with(turn, Head::default(), width)
+    }
+
+    /// The same, with the line that started it echoed above and its reasoning.
+    #[must_use]
+    pub fn turn_height_with<'a>(turn: &TurnView, head: impl Into<Head<'a>>, width: u16) -> u16 {
+        LiveRegion::measure_with(Some(turn), head, width)
+            .saturating_add(outcome_rows(turn, width))
+            .max(1)
+    }
+
+    /// Draw a settled turn into a scrollback block.
+    ///
+    /// A cancelled turn and a finished one must not read the same: what is in
+    /// scrollback is the transcript, and half an answer that looks whole is the
+    /// worst thing a transcript can contain. So the outcome is spelled out
+    /// underneath when there is one.
+    pub fn draw_turn(turn: &TurnView, buf: &mut Buffer, theme: &Theme) {
+        Self::draw_turn_with(turn, Head::default(), buf, theme);
+    }
+
+    /// The same, with the line that started it echoed above and its reasoning.
+    pub fn draw_turn_with<'a>(
+        turn: &TurnView,
+        head: impl Into<Head<'a>>,
+        buf: &mut Buffer,
+        theme: &Theme,
+    ) {
+        let area = buf.area;
+        let tail = outcome_rows(turn, area.width);
+        LiveRegion::default().render_with(
+            Some(turn),
+            head,
+            Rect {
+                height: area.height.saturating_sub(tail),
+                ..area
+            },
+            buf,
+            theme,
+        );
+        if let Some((text, style)) = outcome_line(turn) {
+            let top = area.height.saturating_sub(tail);
+            for (n, line) in widgets::wrap(&text, area.width.max(1)).iter().enumerate() {
+                let row = top + u16::try_from(n).unwrap_or(0);
+                widgets::put(buf, area, row, line, theme.text(Some(style)));
+            }
+        }
+    }
+}
+
+/// The question or form a surface is asking, looking inside stacks.
+fn asked_in(surface: &orrery_proto::Surface) -> Option<&orrery_proto::Surface> {
+    match &surface.kind {
+        orrery_proto::SurfaceKind::Question { .. } | orrery_proto::SurfaceKind::Form { .. } => {
+            Some(surface)
+        }
+        orrery_proto::SurfaceKind::Stack {
+            children,
+            collapsed: false,
+            ..
+        } => children.iter().find_map(asked_in),
+        _ => None,
+    }
+}
+
+/// Rows the outcome line takes, wrapped at this width.
+fn outcome_rows(turn: &TurnView, width: u16) -> u16 {
+    outcome_line(turn).map_or(0, |(text, _)| {
+        u16::try_from(widgets::wrap(&text, width.max(1)).len()).unwrap_or(1)
+    })
+}
+
+/// The line a turn ends on, when it ended badly.
+///
+/// The message, in words. The code (`turn:flow`, `provider.needs-login`) is
+/// for a script reading the event stream; a person reading a transcript needs
+/// what happened and what to do, which is what every message here says.
+fn outcome_line(turn: &TurnView) -> Option<(String, orrery_proto::TextStyle)> {
+    if let Some(error) = &turn.error {
+        return Some((
+            format!("✗ {}", error.message),
+            orrery_proto::TextStyle::Error,
+        ));
+    }
+    if turn.cancelled {
+        return Some(("⨯ interrupted".to_owned(), orrery_proto::TextStyle::Warning));
+    }
+    None
+}
+
+/// The consent bar's keys. Deliberately not the composer's.
+fn consent_key(key: KeyEvent) -> Option<orrery_proto::ConsentAnswerKind> {
+    // `^D` is not `d`: a chord answers nothing.
+    if key
+        .modifiers
+        .intersects(crossterm::event::KeyModifiers::CONTROL | crossterm::event::KeyModifiers::ALT)
+    {
+        return None;
+    }
+    // The design's keys (element L1·7): y once, a always (scoped), n deny, d deny
+    // always (plan 37).
+    match key.code {
+        crossterm::event::KeyCode::Char('y') => Some(orrery_proto::ConsentAnswerKind::AllowOnce),
+        crossterm::event::KeyCode::Char('a') => Some(orrery_proto::ConsentAnswerKind::AllowAlways),
+        crossterm::event::KeyCode::Char('n') => Some(orrery_proto::ConsentAnswerKind::Deny),
+        crossterm::event::KeyCode::Char('d') => Some(orrery_proto::ConsentAnswerKind::DenyAlways),
+        _ => None,
+    }
+}
+
+/// The thread's scrollbar, as drawn: its column, first row, height, and
+/// whether there is anything to scroll to.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Bar {
+    pub(crate) x: u16,
+    pub(crate) y: u16,
+    pub(crate) th: u16,
+    pub(crate) scrollable: bool,
+}
+
+/// Whether a surface is, or holds, an attached agent's result block.
+/// Whether a surface opens and folds: a tool call, or one holding an
+/// attached agent's result (decision 0024).
+pub(crate) fn foldable(kind: &orrery_proto::SurfaceKind) -> bool {
+    holds_agent_result(kind)
+        || matches!(kind, orrery_proto::SurfaceKind::Stack { title: Some(_), children, .. } if orrery_cells::from::is_tool_call(children))
+}
+
+pub(crate) fn holds_agent_result(kind: &orrery_proto::SurfaceKind) -> bool {
+    match kind {
+        orrery_proto::SurfaceKind::Custom { kind, .. } => {
+            kind == orrery_cells::from::AGENT_RESULT_KIND
+        }
+        orrery_proto::SurfaceKind::Stack { children, .. } => {
+            children.iter().any(|c| holds_agent_result(&c.kind))
+        }
+        _ => false,
+    }
+}

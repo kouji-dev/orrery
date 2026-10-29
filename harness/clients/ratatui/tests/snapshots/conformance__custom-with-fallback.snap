@@ -1,0 +1,22 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── scrollback ──
+<buildgraph.dag>
+proto -> agui -> kernel
+── live ──
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit            no model — /providers

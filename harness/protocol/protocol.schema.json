@@ -1,0 +1,5740 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Protocol",
+  "description": "The root the schema is generated from.\n\nEvery type a client has to name, reachable from one place. schemars walks it and emits each reachable type once, under `definitions`, so the field names here are an index and nothing ever serialises as a `Protocol`.",
+  "type": "object",
+  "required": [
+    "anim",
+    "budget",
+    "event",
+    "grant",
+    "load_outcome",
+    "message",
+    "request",
+    "session_changes",
+    "surface",
+    "surface_patch",
+    "tool_descriptor",
+    "ui",
+    "usage",
+    "workspace_committed",
+    "workspace_failure",
+    "workspace_file",
+    "workspace_pushed",
+    "workspace_request"
+  ],
+  "properties": {
+    "anim": {
+      "$ref": "#/definitions/AnimDef"
+    },
+    "budget": {
+      "$ref": "#/definitions/Budget"
+    },
+    "event": {
+      "$ref": "#/definitions/Event"
+    },
+    "grant": {
+      "$ref": "#/definitions/Grant"
+    },
+    "load_outcome": {
+      "$ref": "#/definitions/LoadOutcome"
+    },
+    "message": {
+      "$ref": "#/definitions/Message"
+    },
+    "request": {
+      "$ref": "#/definitions/Request"
+    },
+    "session_changes": {
+      "$ref": "#/definitions/SessionChanges"
+    },
+    "surface": {
+      "$ref": "#/definitions/Surface"
+    },
+    "surface_patch": {
+      "$ref": "#/definitions/SurfacePatch"
+    },
+    "tool_descriptor": {
+      "$ref": "#/definitions/ToolDescriptor"
+    },
+    "ui": {
+      "$ref": "#/definitions/UiDoc"
+    },
+    "usage": {
+      "$ref": "#/definitions/Usage"
+    },
+    "workspace_committed": {
+      "$ref": "#/definitions/WorkspaceCommitted"
+    },
+    "workspace_failure": {
+      "$ref": "#/definitions/WorkspaceFailure"
+    },
+    "workspace_file": {
+      "$ref": "#/definitions/WorkspaceFile"
+    },
+    "workspace_pushed": {
+      "$ref": "#/definitions/WorkspacePushed"
+    },
+    "workspace_request": {
+      "$ref": "#/definitions/WorkspaceRequest"
+    }
+  },
+  "definitions": {
+    "AgentState": {
+      "description": "What the agent is doing, as the design's states name it.",
+      "oneOf": [
+        {
+          "description": "Ready.",
+          "type": "string",
+          "enum": [
+            "idle"
+          ]
+        },
+        {
+          "description": "Connecting, booting, running a command.",
+          "type": "string",
+          "enum": [
+            "loading"
+          ]
+        },
+        {
+          "description": "The model is reasoning.",
+          "type": "string",
+          "enum": [
+            "thinking"
+          ]
+        },
+        {
+          "description": "A tool or a command is running.",
+          "type": "string",
+          "enum": [
+            "executing"
+          ]
+        },
+        {
+          "description": "It needs a person: an approval or an answer.",
+          "type": "string",
+          "enum": [
+            "waiting"
+          ]
+        },
+        {
+          "description": "The last turn finished.",
+          "type": "string",
+          "enum": [
+            "done"
+          ]
+        },
+        {
+          "description": "The last turn failed or was stopped.",
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        }
+      ]
+    },
+    "AnimDef": {
+      "description": "An animation the host sends once, at attach, as the AG-UI `CUSTOM` event `orrery.ui.anim` (decision 0043): an SVG as a template plus the values that change per frame, and the fallbacks a terminal that cannot show an image draws instead. Nothing in it is specific to the Orrery mark.\n\nEvery optional field is additive: a client ignores what it does not know. Nodes refer to a definition by `id` and a state name (`orrery`, `thinking`).",
+      "type": "object",
+      "required": [
+        "id",
+        "slots",
+        "states",
+        "template",
+        "themes",
+        "viewBox"
+      ],
+      "properties": {
+        "glyphs": {
+          "description": "What a terminal without truecolor draws, per state.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/AnimGlyphs"
+          }
+        },
+        "id": {
+          "description": "What nodes call it: `orrery`.",
+          "type": "string"
+        },
+        "pixel": {
+          "description": "What a truecolor terminal without images draws.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AnimPixel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sizes": {
+          "description": "Values that depend on the size it is drawn at (thicker strokes, no glow when small). The first entry whose `below` exceeds the size in CSS px applies; the last has no `below`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/AnimSize"
+          }
+        },
+        "slots": {
+          "description": "The per-frame slot names, in the order a frame lists its values.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "states": {
+          "description": "Per state (`idle`, `loading`, `thinking`, `executing`, `waiting`, `done`, `error` for the mark): how its frames play.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/AnimState"
+          }
+        },
+        "template": {
+          "description": "The SVG, with `{{name}}` where a value comes in. It has no width or height: the drawer scales it to its box.",
+          "type": "string"
+        },
+        "themes": {
+          "description": "Per theme (`graphite`, `paper`): its colours, resolved, and every frame.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/AnimTheme"
+          }
+        },
+        "viewBox": {
+          "description": "The SVG's view box: `[x, y, width, height]`.",
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          },
+          "maxItems": 4,
+          "minItems": 4
+        }
+      }
+    },
+    "AnimGlyphs": {
+      "description": "The glyph fallback for one state.",
+      "type": "object",
+      "required": [
+        "frames",
+        "ms"
+      ],
+      "properties": {
+        "frames": {
+          "description": "The glyphs, repeating.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ms": {
+          "description": "Milliseconds each glyph shows.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    },
+    "AnimPixel": {
+      "description": "The pixel fallback: a sprite per state, per theme.",
+      "type": "object",
+      "required": [
+        "size",
+        "themes"
+      ],
+      "properties": {
+        "size": {
+          "description": "The sprite's width and height in pixels.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "themes": {
+          "description": "Theme, then state, to its frames.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/definitions/AnimPixelState"
+            }
+          }
+        }
+      }
+    },
+    "AnimPixelState": {
+      "description": "One state's pixel frames.",
+      "type": "object",
+      "required": [
+        "fps",
+        "frames",
+        "palette"
+      ],
+      "properties": {
+        "fps": {
+          "description": "Frames per second. They always repeat.",
+          "type": "number",
+          "format": "double"
+        },
+        "frames": {
+          "description": "Each frame is rows of palette keys; `.` is transparent.",
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "palette": {
+          "description": "`#rrggbb` per palette key, `a` first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "AnimSize": {
+      "description": "Slot values for a range of drawn sizes.",
+      "type": "object",
+      "required": [
+        "statics"
+      ],
+      "properties": {
+        "below": {
+          "description": "This entry applies below this many CSS px. Absent on the last.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "statics": {
+          "description": "Slot name to value.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "AnimState": {
+      "description": "How a state plays.",
+      "type": "object",
+      "required": [
+        "fps",
+        "frames",
+        "loop"
+      ],
+      "properties": {
+        "fps": {
+          "description": "Frames per second.",
+          "type": "number",
+          "format": "double"
+        },
+        "frames": {
+          "description": "How many frames it has.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "loop": {
+          "description": "Whether it repeats; when not, it holds its last frame.",
+          "type": "boolean"
+        },
+        "loopFrom": {
+          "description": "The frame a repeat starts at, when not the first (an intro plays once).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    },
+    "AnimTheme": {
+      "description": "One theme's slot values.",
+      "type": "object",
+      "required": [
+        "frames",
+        "statics"
+      ],
+      "properties": {
+        "frames": {
+          "description": "Per state: one row of values per frame, in [`AnimDef::slots`] order.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "statics": {
+          "description": "Slot name to value, for slots that do not change per frame.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Aspect": {
+      "description": "What a capability is *about*.\n\nThe wire names are pinned per variant rather than derived, because two of them (`mem.read`, `mem.write`) are dotted and no `rename_all` rule produces a dot.",
+      "oneOf": [
+        {
+          "description": "Calling a named tool.",
+          "type": "string",
+          "enum": [
+            "tool"
+          ]
+        },
+        {
+          "description": "Talking to an MCP server.",
+          "type": "string",
+          "enum": [
+            "mcp"
+          ]
+        },
+        {
+          "description": "Running a skill.",
+          "type": "string",
+          "enum": [
+            "skill"
+          ]
+        },
+        {
+          "description": "Loading an extension.",
+          "type": "string",
+          "enum": [
+            "ext"
+          ]
+        },
+        {
+          "description": "Entering a mode.",
+          "type": "string",
+          "enum": [
+            "mode"
+          ]
+        },
+        {
+          "description": "Reading a path.",
+          "type": "string",
+          "enum": [
+            "read"
+          ]
+        },
+        {
+          "description": "Writing a path.",
+          "type": "string",
+          "enum": [
+            "write"
+          ]
+        },
+        {
+          "description": "Spawning a sub-agent or a process.",
+          "type": "string",
+          "enum": [
+            "spawn"
+          ]
+        },
+        {
+          "description": "Reaching a host over the network.",
+          "type": "string",
+          "enum": [
+            "net"
+          ]
+        },
+        {
+          "description": "Reading a credential.",
+          "type": "string",
+          "enum": [
+            "creds"
+          ]
+        },
+        {
+          "description": "Driving the user interface.",
+          "type": "string",
+          "enum": [
+            "ui"
+          ]
+        },
+        {
+          "description": "Contributing a renderer for a surface kind.",
+          "type": "string",
+          "enum": [
+            "render"
+          ]
+        },
+        {
+          "description": "Reading memory.",
+          "type": "string",
+          "enum": [
+            "mem.read"
+          ]
+        },
+        {
+          "description": "Writing memory.",
+          "type": "string",
+          "enum": [
+            "mem.write"
+          ]
+        }
+      ]
+    },
+    "BranchId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "Budget": {
+      "description": "What a turn is allowed to spend.",
+      "type": "object",
+      "required": [
+        "max_tokens",
+        "max_turns",
+        "wall_clock_ms"
+      ],
+      "properties": {
+        "max_micro_usd": {
+          "description": "How much money, in micro-USD. `None` means unmetered.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "max_tokens": {
+          "description": "How many tokens, input and output together.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "max_turns": {
+          "description": "How many kernel turns.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "wall_clock_ms": {
+          "description": "How long, in milliseconds of wall clock.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "CallId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "CancelReason": {
+      "description": "Why something stopped early.",
+      "oneOf": [
+        {
+          "description": "Somebody asked.",
+          "type": "string",
+          "enum": [
+            "user"
+          ]
+        },
+        {
+          "description": "A budget ran out.",
+          "type": "string",
+          "enum": [
+            "budget"
+          ]
+        },
+        {
+          "description": "A deadline passed.",
+          "type": "string",
+          "enum": [
+            "timeout"
+          ]
+        },
+        {
+          "description": "The harness is going away.",
+          "type": "string",
+          "enum": [
+            "shutdown"
+          ]
+        },
+        {
+          "description": "A parent was cancelled, so this was too.",
+          "type": "string",
+          "enum": [
+            "parent"
+          ]
+        }
+      ]
+    },
+    "Capability": {
+      "description": "One aspect and the scope it is granted over.\n\nAn **empty** `scope` means unqualified: the whole aspect, not nothing. That is what makes an unscoped parent wider than a scoped child, which is the direction narrowing needs.",
+      "type": "object",
+      "required": [
+        "aspect"
+      ],
+      "properties": {
+        "aspect": {
+          "description": "What the capability is about.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Aspect"
+            }
+          ]
+        },
+        "scope": {
+          "description": "The names or patterns it covers. Empty means unqualified.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Cell": {
+      "description": "One cell of a [`SurfaceKind::Table`].",
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "style": {
+          "description": "How it is meant.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "The cell's text, already formatted by whoever knows the units.",
+          "type": "string"
+        }
+      }
+    },
+    "ChangeKind": {
+      "description": "How a file differs from the index.",
+      "oneOf": [
+        {
+          "description": "Not in the index (untracked).",
+          "type": "string",
+          "enum": [
+            "added"
+          ]
+        },
+        {
+          "description": "In the index, content differs.",
+          "type": "string",
+          "enum": [
+            "modified"
+          ]
+        },
+        {
+          "description": "In the index, gone from the disk.",
+          "type": "string",
+          "enum": [
+            "deleted"
+          ]
+        },
+        {
+          "description": "Matches the index again: drop it from the view.",
+          "type": "string",
+          "enum": [
+            "clean"
+          ]
+        }
+      ]
+    },
+    "ChangeTotals": {
+      "description": "Totals of a change set.",
+      "type": "object",
+      "required": [
+        "add",
+        "del",
+        "files"
+      ],
+      "properties": {
+        "add": {
+          "description": "Lines added.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "del": {
+          "description": "Lines removed.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "files": {
+          "description": "Files.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Choice": {
+      "description": "One option of a [`SurfaceKind::Question`] or of a choice [`Field`].",
+      "type": "object",
+      "required": [
+        "label",
+        "value"
+      ],
+      "properties": {
+        "label": {
+          "description": "What is shown.",
+          "type": "string"
+        },
+        "value": {
+          "description": "What is sent back on selection.",
+          "type": "string"
+        }
+      }
+    },
+    "CommandSpec": {
+      "description": "A command the input box can complete and hint.",
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "properties": {
+        "args": {
+          "description": "A usage hint: `[provider]`, `<command>`.",
+          "default": "",
+          "type": "string"
+        },
+        "name": {
+          "description": "`/model`, or `!` for the shell.",
+          "type": "string"
+        },
+        "summary": {
+          "description": "One line.",
+          "default": "",
+          "type": "string"
+        }
+      }
+    },
+    "Consent": {
+      "description": "How often the user has to be asked.\n\nOrdered `Never < Once < Always`, and narrowing takes the minimum: a child that asks every time cannot be promoted to a child that never asks.",
+      "oneOf": [
+        {
+          "description": "Allowed without asking.",
+          "type": "string",
+          "enum": [
+            "always"
+          ]
+        },
+        {
+          "description": "Allowed once the user says so, each time.",
+          "type": "string",
+          "enum": [
+            "once"
+          ]
+        },
+        {
+          "description": "Not allowed at all.",
+          "type": "string",
+          "enum": [
+            "never"
+          ]
+        }
+      ]
+    },
+    "ConsentAnswerKind": {
+      "description": "The answer to a [`ConsentPrompt`].\n\nFour answers, not two: \"yes\" and \"yes, and stop asking\" are different decisions, and so are \"no\" and \"no, ever\".",
+      "oneOf": [
+        {
+          "description": "Allowed, this once.",
+          "type": "string",
+          "enum": [
+            "allow-once"
+          ]
+        },
+        {
+          "description": "Allowed, and remembered.",
+          "type": "string",
+          "enum": [
+            "allow-always"
+          ]
+        },
+        {
+          "description": "Refused, this once.",
+          "type": "string",
+          "enum": [
+            "deny"
+          ]
+        },
+        {
+          "description": "Refused, and remembered.",
+          "type": "string",
+          "enum": [
+            "deny-always"
+          ]
+        }
+      ]
+    },
+    "ConsentPrompt": {
+      "description": "What is being asked for, and why.",
+      "type": "object",
+      "required": [
+        "id",
+        "reason",
+        "subject"
+      ],
+      "properties": {
+        "capabilities": {
+          "description": "What they want.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Capability"
+          }
+        },
+        "id": {
+          "description": "The handle an answer is matched to.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/PromptId"
+            }
+          ]
+        },
+        "reason": {
+          "description": "Why, in words a person can act on.",
+          "type": "string"
+        },
+        "rule": {
+          "description": "The rule that requires the ask, when one does.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/RuleId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subject": {
+          "description": "Who is asking.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Subject"
+            }
+          ]
+        },
+        "surface": {
+          "description": "Something to show alongside the question — the diff that is about to be written, the command that is about to run.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Surface"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "ContentBlock": {
+      "description": "One piece of a message.",
+      "oneOf": [
+        {
+          "description": "Prose.",
+          "type": "object",
+          "required": [
+            "t",
+            "text"
+          ],
+          "properties": {
+            "t": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            },
+            "text": {
+              "description": "The text.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "An image, inline and base64. A provider without an `images` capability rejects a message carrying one rather than dropping it silently.",
+          "type": "object",
+          "required": [
+            "data",
+            "media_type",
+            "t"
+          ],
+          "properties": {
+            "data": {
+              "description": "Base64, without a data-URL prefix.",
+              "type": "string"
+            },
+            "media_type": {
+              "description": "The IANA media type, e.g. `image/png`.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "image"
+              ]
+            }
+          }
+        },
+        {
+          "description": "The model asking for a tool.",
+          "type": "object",
+          "required": [
+            "call",
+            "input",
+            "name",
+            "t"
+          ],
+          "properties": {
+            "call": {
+              "description": "The call this block opens.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CallId"
+                }
+              ]
+            },
+            "input": {
+              "description": "The arguments, already validated against the tool's schema."
+            },
+            "name": {
+              "description": "The fully-qualified tool name, `<ext>.<name>`.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "tool-use"
+              ]
+            }
+          }
+        },
+        {
+          "description": "What happened.\n\nCarries the same [`Outcome`] the `tool.settled` frame carries — one shape for \"what happened\", whether it is being shown to a person or fed back to a model. That is what makes a denial identical in the transcript and on the wire, instead of a rendered apology in one and a structured value in the other.",
+          "type": "object",
+          "required": [
+            "call",
+            "outcome",
+            "t"
+          ],
+          "properties": {
+            "call": {
+              "description": "The call this block closes.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CallId"
+                }
+              ]
+            },
+            "outcome": {
+              "description": "How it went.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Outcome"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "tool-result"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Reasoning the provider exposed.\n\nKept rather than dropped: every current provider emits it, the transcript is the audit record, and a turn tree that silently discards what the model was thinking cannot be replayed faithfully.",
+          "type": "object",
+          "required": [
+            "t",
+            "text"
+          ],
+          "properties": {
+            "t": {
+              "type": "string",
+              "enum": [
+                "thinking"
+              ]
+            },
+            "text": {
+              "description": "The reasoning text.",
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "ContentPart": {
+      "description": "One part of what a person attached to a message: AG-UI 1.0's `ContentPart`, verbatim (decision 0050).\n\nWhat a client **sends**, not what a model is shown: the kernel resolves each part into [`ContentBlock`]s before the turn runs (text inline, an image as an image block where the provider reads images) and refuses the rest by name. A file's name rides in `metadata.filename`.",
+      "oneOf": [
+        {
+          "description": "Text.",
+          "type": "object",
+          "required": [
+            "text",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "description": "Identifies this part within its message.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "metadata": {
+              "description": "Anything else about it."
+            },
+            "text": {
+              "description": "The text.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            }
+          }
+        },
+        {
+          "description": "An image.",
+          "type": "object",
+          "required": [
+            "source",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "description": "Identifies this part within its message.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "metadata": {
+              "description": "Anything else about it: `filename`."
+            },
+            "source": {
+              "description": "Where its bytes are.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PartSource"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "image"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Audio.",
+          "type": "object",
+          "required": [
+            "source",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "description": "Identifies this part within its message.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "metadata": {
+              "description": "Anything else about it: `filename`."
+            },
+            "source": {
+              "description": "Where its bytes are.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PartSource"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "audio"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Video.",
+          "type": "object",
+          "required": [
+            "source",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "description": "Identifies this part within its message.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "metadata": {
+              "description": "Anything else about it: `filename`."
+            },
+            "source": {
+              "description": "Where its bytes are.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PartSource"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "video"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A document: any file that is not one of the above.",
+          "type": "object",
+          "required": [
+            "source",
+            "type"
+          ],
+          "properties": {
+            "id": {
+              "description": "Identifies this part within its message.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "metadata": {
+              "description": "Anything else about it: `filename`."
+            },
+            "source": {
+              "description": "Where its bytes are.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PartSource"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "document"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "ContextUse": {
+      "description": "How full the context window is.",
+      "type": "object",
+      "required": [
+        "limit",
+        "used"
+      ],
+      "properties": {
+        "limit": {
+          "description": "Tokens it holds.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "used": {
+          "description": "Tokens in it.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "Contribution": {
+      "description": "What an extension added to the session.\n\n`kind` is a plain enum here. The derive macro that keeps it in step with the extension's manifest — so that a manifest promising a tool and a crate contributing a renderer is a build error rather than a surprise — is the extension host's (plan 06).",
+      "type": "object",
+      "required": [
+        "kind",
+        "name"
+      ],
+      "properties": {
+        "kind": {
+          "description": "What kind of thing it is.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ContributionKind"
+            }
+          ]
+        },
+        "name": {
+          "description": "Its name, unqualified: the extension is already known.",
+          "type": "string"
+        }
+      }
+    },
+    "ContributionKind": {
+      "description": "The kinds of thing an extension can contribute.",
+      "oneOf": [
+        {
+          "description": "A tool the model can call.",
+          "type": "string",
+          "enum": [
+            "tool"
+          ]
+        },
+        {
+          "description": "A model provider.",
+          "type": "string",
+          "enum": [
+            "provider"
+          ]
+        },
+        {
+          "description": "A renderer for a custom surface kind.",
+          "type": "string",
+          "enum": [
+            "renderer"
+          ]
+        },
+        {
+          "description": "A slash command.",
+          "type": "string",
+          "enum": [
+            "command"
+          ]
+        },
+        {
+          "description": "A skill.",
+          "type": "string",
+          "enum": [
+            "skill"
+          ]
+        },
+        {
+          "description": "A memory store.",
+          "type": "string",
+          "enum": [
+            "memory"
+          ]
+        },
+        {
+          "description": "A grader for the eval runner.",
+          "type": "string",
+          "enum": [
+            "grader"
+          ]
+        },
+        {
+          "description": "A routing policy.",
+          "type": "string",
+          "enum": [
+            "router"
+          ]
+        },
+        {
+          "description": "A session store.",
+          "type": "string",
+          "enum": [
+            "session-store"
+          ]
+        },
+        {
+          "description": "A mode.",
+          "type": "string",
+          "enum": [
+            "mode"
+          ]
+        },
+        {
+          "description": "A named view over the session.",
+          "type": "string",
+          "enum": [
+            "view"
+          ]
+        },
+        {
+          "description": "A sub-agent definition.",
+          "type": "string",
+          "enum": [
+            "agent"
+          ]
+        },
+        {
+          "description": "A multi-step workflow.",
+          "type": "string",
+          "enum": [
+            "workflow"
+          ]
+        },
+        {
+          "description": "An interceptor on one of the kernel's phases (plan 05).\n\nThe name is the phase it is registered for, so a ledger line reads `interceptor: tool.before` — which is the question a person asks when a call was rewritten and they want to know by whom.",
+          "type": "string",
+          "enum": [
+            "interceptor"
+          ]
+        },
+        {
+          "description": "A lifecycle handler (plan 05).\n\nThe name is the lifecycle point it fires at, spelled as it is written in a manifest: `turn.end`.",
+          "type": "string",
+          "enum": [
+            "lifecycle"
+          ]
+        },
+        {
+          "description": "A permission handler.",
+          "type": "string",
+          "enum": [
+            "permissions"
+          ]
+        },
+        {
+          "description": "An MCP server, reached as the extension `mcp.<name>`.",
+          "type": "string",
+          "enum": [
+            "mcp"
+          ]
+        }
+      ]
+    },
+    "DiffLine": {
+      "description": "One line inside a [`Hunk`].",
+      "type": "object",
+      "required": [
+        "kind",
+        "text"
+      ],
+      "properties": {
+        "kind": {
+          "description": "Added, removed or unchanged.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/DiffLineKind"
+            }
+          ]
+        },
+        "text": {
+          "description": "The line itself, without its leading marker.",
+          "type": "string"
+        }
+      }
+    },
+    "DiffLineKind": {
+      "description": "What a line of a diff is.",
+      "oneOf": [
+        {
+          "description": "Unchanged.",
+          "type": "string",
+          "enum": [
+            "context"
+          ]
+        },
+        {
+          "description": "Added.",
+          "type": "string",
+          "enum": [
+            "add"
+          ]
+        },
+        {
+          "description": "Removed.",
+          "type": "string",
+          "enum": [
+            "remove"
+          ]
+        }
+      ]
+    },
+    "ErrorDetail": {
+      "description": "What went wrong.",
+      "type": "object",
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "properties": {
+        "code": {
+          "description": "A stable, machine-readable code: `provider.unavailable`, `ext.crashed`.",
+          "type": "string"
+        },
+        "data": {
+          "description": "Anything structured a client could use."
+        },
+        "message": {
+          "description": "What went wrong, in words.",
+          "type": "string"
+        },
+        "retryable": {
+          "description": "Whether the same thing, tried again, might work.",
+          "type": "boolean"
+        }
+      }
+    },
+    "ErrorScope": {
+      "description": "How far an error reaches.",
+      "oneOf": [
+        {
+          "description": "The connection. Nothing else will arrive.",
+          "type": "string",
+          "enum": [
+            "transport"
+          ]
+        },
+        {
+          "description": "The session. Other sessions are fine.",
+          "type": "string",
+          "enum": [
+            "session"
+          ]
+        },
+        {
+          "description": "This turn. The session survives.",
+          "type": "string",
+          "enum": [
+            "turn"
+          ]
+        },
+        {
+          "description": "This call. The turn survives.",
+          "type": "string",
+          "enum": [
+            "tool"
+          ]
+        },
+        {
+          "description": "One extension. Everything else survives.",
+          "type": "string",
+          "enum": [
+            "ext"
+          ]
+        }
+      ]
+    },
+    "Event": {
+      "description": "Kernel to client.\n\nEvery variant carries a `seq`: a client detects a gap by arithmetic and re-attaches with `since`, which is only possible if the ordering is on the frame rather than implied by the transport.",
+      "oneOf": [
+        {
+          "description": "A turn began.",
+          "type": "object",
+          "required": [
+            "seq",
+            "t",
+            "turn"
+          ],
+          "properties": {
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "turn.started"
+              ]
+            },
+            "turn": {
+              "description": "Which turn.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TurnId"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "A surface changed.",
+          "type": "object",
+          "required": [
+            "patch",
+            "seq",
+            "surface",
+            "t"
+          ],
+          "properties": {
+            "patch": {
+              "description": "How it changed.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SurfacePatch"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "surface": {
+              "description": "Which surface.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SurfaceId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "delta"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A tool call began.",
+          "type": "object",
+          "required": [
+            "call",
+            "ref",
+            "seq",
+            "t"
+          ],
+          "properties": {
+            "call": {
+              "description": "Which call.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CallId"
+                }
+              ]
+            },
+            "ref": {
+              "description": "Which tool.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ToolRef"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "tool.started"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A tool call ended, one way or another.",
+          "type": "object",
+          "required": [
+            "call",
+            "outcome",
+            "seq",
+            "t"
+          ],
+          "properties": {
+            "call": {
+              "description": "Which call.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CallId"
+                }
+              ]
+            },
+            "outcome": {
+              "description": "How it went.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Outcome"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "tool.settled"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Something needs permission.",
+          "type": "object",
+          "required": [
+            "deadline_ms",
+            "prompt",
+            "seq",
+            "t"
+          ],
+          "properties": {
+            "deadline_ms": {
+              "description": "How long there is to answer before the default applies.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "prompt": {
+              "description": "The question.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ConsentPrompt"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "consent.request"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A turn ended.",
+          "type": "object",
+          "required": [
+            "seq",
+            "t",
+            "turn",
+            "usage"
+          ],
+          "properties": {
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "turn.settled"
+              ]
+            },
+            "turn": {
+              "description": "Which turn.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TurnId"
+                }
+              ]
+            },
+            "usage": {
+              "description": "What it cost.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Usage"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "Something went wrong.",
+          "type": "object",
+          "required": [
+            "detail",
+            "scope",
+            "seq",
+            "t"
+          ],
+          "properties": {
+            "detail": {
+              "description": "What went wrong.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ErrorDetail"
+                }
+              ]
+            },
+            "scope": {
+              "description": "How far it reaches.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ErrorScope"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "error"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A run of the model's reasoning (decision 0005). Every client folds it under one line until a person opens it.",
+          "type": "object",
+          "required": [
+            "at_ms",
+            "seq",
+            "t",
+            "text",
+            "turn"
+          ],
+          "properties": {
+            "at_ms": {
+              "description": "When it was produced, on the host's clock.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "reasoning"
+              ]
+            },
+            "text": {
+              "description": "The text.",
+              "type": "string"
+            },
+            "turn": {
+              "description": "Which turn is thinking.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TurnId"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "The reasoning in progress is complete: the answer, a tool call or the end of the turn came next.",
+          "type": "object",
+          "required": [
+            "at_ms",
+            "seq",
+            "t",
+            "turn"
+          ],
+          "properties": {
+            "at_ms": {
+              "description": "When it ended, on the host's clock.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "reasoning.end"
+              ]
+            },
+            "turn": {
+              "description": "Which turn.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TurnId"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "A turn was stopped rather than finished (decision 0005). The partial answer stays; a client marks it interrupted.",
+          "type": "object",
+          "required": [
+            "reason",
+            "seq",
+            "t",
+            "turn"
+          ],
+          "properties": {
+            "reason": {
+              "description": "Why.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CancelReason"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "turn.cancelled"
+              ]
+            },
+            "turn": {
+              "description": "Which turn.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TurnId"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "The whole UI document (decision 0002). Sent when a client attaches, and whenever a patch could not be trusted to land on what it has.",
+          "type": "object",
+          "required": [
+            "doc",
+            "seq",
+            "t"
+          ],
+          "properties": {
+            "doc": {
+              "description": "The document.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/UiDoc"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "ui.snapshot"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A change to the UI document, as ops under `/ui`, applied in order.",
+          "type": "object",
+          "required": [
+            "ops",
+            "seq",
+            "t"
+          ],
+          "properties": {
+            "ops": {
+              "description": "The ops.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/UiOp"
+              }
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "ui"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A key a client watches changed (decision 0016). The client that made the watch recognises its id; any other ignores it.",
+          "type": "object",
+          "required": [
+            "ext",
+            "key",
+            "seq",
+            "t",
+            "value",
+            "watch"
+          ],
+          "properties": {
+            "ext": {
+              "description": "The extension.",
+              "type": "string"
+            },
+            "key": {
+              "description": "The key.",
+              "type": "string"
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "state.changed"
+              ]
+            },
+            "value": {
+              "description": "Its new value."
+            },
+            "watch": {
+              "description": "The watch, as `state.watch` answered.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            }
+          }
+        },
+        {
+          "description": "A task started or changed (decision 0027): the whole row, every time.",
+          "type": "object",
+          "required": [
+            "seq",
+            "t",
+            "task"
+          ],
+          "properties": {
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "task.changed"
+              ]
+            },
+            "task": {
+              "description": "The task, now.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TaskInfo"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "ExtId": {
+      "type": "string",
+      "pattern": "^(mcp\\.)?[a-z0-9-]+$"
+    },
+    "Field": {
+      "description": "One input of a [`SurfaceKind::Form`].",
+      "type": "object",
+      "required": [
+        "kind",
+        "label",
+        "name",
+        "required"
+      ],
+      "properties": {
+        "default": {
+          "description": "What it starts as.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "What it collects.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/FieldKind"
+            }
+          ]
+        },
+        "label": {
+          "description": "What is shown next to it.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The key this field's value is submitted under.",
+          "type": "string"
+        },
+        "required": {
+          "description": "Whether the form can be submitted without it.",
+          "type": "boolean"
+        }
+      }
+    },
+    "FieldKind": {
+      "description": "What a [`Field`] collects.",
+      "oneOf": [
+        {
+          "description": "A line of text.",
+          "type": "object",
+          "required": [
+            "t"
+          ],
+          "properties": {
+            "t": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A line of text that must not be echoed, logged or stored.",
+          "type": "object",
+          "required": [
+            "t"
+          ],
+          "properties": {
+            "t": {
+              "type": "string",
+              "enum": [
+                "secret"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A number, collected as text and parsed by whoever declared the field.",
+          "type": "object",
+          "required": [
+            "t"
+          ],
+          "properties": {
+            "t": {
+              "type": "string",
+              "enum": [
+                "number"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A checkbox.",
+          "type": "object",
+          "required": [
+            "t"
+          ],
+          "properties": {
+            "t": {
+              "type": "string",
+              "enum": [
+                "bool"
+              ]
+            }
+          }
+        },
+        {
+          "description": "One of a fixed set.",
+          "type": "object",
+          "required": [
+            "choices",
+            "t"
+          ],
+          "properties": {
+            "choices": {
+              "description": "The options.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Choice"
+              }
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "choice"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "FileChange": {
+      "description": "One file's change, relative to the git index.",
+      "type": "object",
+      "required": [
+        "add",
+        "del",
+        "kind",
+        "path"
+      ],
+      "properties": {
+        "add": {
+          "description": "Lines added.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "binary": {
+          "description": "Binary content: no line counts.",
+          "type": "boolean"
+        },
+        "del": {
+          "description": "Lines removed.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "kind": {
+          "description": "How it differs.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ChangeKind"
+            }
+          ]
+        },
+        "path": {
+          "description": "Path relative to the workspace root, `/`-separated.",
+          "type": "string"
+        }
+      }
+    },
+    "Grant": {
+      "description": "What a subject is allowed to do.",
+      "type": "object",
+      "required": [
+        "consent"
+      ],
+      "properties": {
+        "capabilities": {
+          "description": "The capabilities, one entry per aspect-and-scope.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/Capability"
+          }
+        },
+        "consent": {
+          "description": "How often to ask.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Consent"
+            }
+          ]
+        }
+      }
+    },
+    "Hunk": {
+      "description": "One changed region of a file.",
+      "type": "object",
+      "required": [
+        "new_lines",
+        "new_start",
+        "old_lines",
+        "old_start"
+      ],
+      "properties": {
+        "lines": {
+          "description": "The lines.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DiffLine"
+          }
+        },
+        "new_lines": {
+          "description": "How many lines it covers.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "new_start": {
+          "description": "First line of the region in the new file, 1-based.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "old_lines": {
+          "description": "How many lines it covered.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "old_start": {
+          "description": "First line of the region in the old file, 1-based.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "InputMode": {
+      "description": "What the input box is for right now.",
+      "oneOf": [
+        {
+          "description": "A message or a command.",
+          "type": "string",
+          "enum": [
+            "prompt"
+          ]
+        },
+        {
+          "description": "A secret: masked as typed, never kept in history.",
+          "type": "string",
+          "enum": [
+            "secret"
+          ]
+        },
+        {
+          "description": "The answer to the question on screen.",
+          "type": "string",
+          "enum": [
+            "answer"
+          ]
+        },
+        {
+          "description": "Nothing can be typed.",
+          "type": "string",
+          "enum": [
+            "disabled"
+          ]
+        }
+      ]
+    },
+    "LayoutMode": {
+      "description": "How the screen is laid out. Declared by the host; every client implements every mode.",
+      "oneOf": [
+        {
+          "description": "The client owns the whole screen: the banner on top, the thread under it, the dock and the input at its foot, the footer at the bottom. The thread scrolls in the client, virtualized.",
+          "type": "string",
+          "enum": [
+            "fullscreen"
+          ]
+        }
+      ]
+    },
+    "ListItem": {
+      "description": "One entry of a [`NodeKind::List`].",
+      "type": "object",
+      "required": [
+        "label",
+        "value"
+      ],
+      "properties": {
+        "detail": {
+          "description": "A second, dimmer line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "disabled": {
+          "description": "Shown, but cannot be chosen.",
+          "type": "boolean"
+        },
+        "label": {
+          "description": "What is shown.",
+          "type": "string"
+        },
+        "value": {
+          "description": "What comes back when it is chosen.",
+          "type": "string"
+        }
+      }
+    },
+    "LoadOutcome": {
+      "description": "The result of trying to load one extension.",
+      "oneOf": [
+        {
+          "description": "It loaded and did everything it promised.",
+          "type": "object",
+          "required": [
+            "ext",
+            "ms",
+            "status"
+          ],
+          "properties": {
+            "contributions": {
+              "description": "What it added.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Contribution"
+              }
+            },
+            "ext": {
+              "description": "Which extension.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ExtId"
+                }
+              ]
+            },
+            "ms": {
+              "description": "How long it took.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "ok"
+              ]
+            }
+          }
+        },
+        {
+          "description": "It loaded, and something it promised is missing.\n\nThe interesting case, and the reason this is an enum rather than a `Result`: half an extension is usable, and saying which half is what stops a user hunting for a tool that quietly never registered.",
+          "type": "object",
+          "required": [
+            "ext",
+            "ms",
+            "status"
+          ],
+          "properties": {
+            "contributions": {
+              "description": "What it did add.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Contribution"
+              }
+            },
+            "ext": {
+              "description": "Which extension.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ExtId"
+                }
+              ]
+            },
+            "ms": {
+              "description": "How long it took.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "problems": {
+              "description": "What is missing, in words a person can act on.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "degraded"
+              ]
+            }
+          }
+        },
+        {
+          "description": "It was not tried.",
+          "type": "object",
+          "required": [
+            "ext",
+            "reason",
+            "status"
+          ],
+          "properties": {
+            "ext": {
+              "description": "Which extension.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ExtId"
+                }
+              ]
+            },
+            "reason": {
+              "description": "Why not.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SkipReason"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "skipped"
+              ]
+            }
+          }
+        },
+        {
+          "description": "It was tried and it did not work.",
+          "type": "object",
+          "required": [
+            "ext",
+            "message",
+            "stage",
+            "status"
+          ],
+          "properties": {
+            "ext": {
+              "description": "Which extension.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ExtId"
+                }
+              ]
+            },
+            "message": {
+              "description": "What went wrong.",
+              "type": "string"
+            },
+            "stage": {
+              "description": "How far it got.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/LoadStage"
+                }
+              ]
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "failed"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "LoadStage": {
+      "description": "How far loading got before it stopped.",
+      "oneOf": [
+        {
+          "description": "Reading and parsing the manifest.",
+          "type": "string",
+          "enum": [
+            "manifest"
+          ]
+        },
+        {
+          "description": "Resolving its dependencies and its version requirements.",
+          "type": "string",
+          "enum": [
+            "resolve"
+          ]
+        },
+        {
+          "description": "Linking the code: dynamic library, wasm module, child process.",
+          "type": "string",
+          "enum": [
+            "link"
+          ]
+        },
+        {
+          "description": "Running its activation.",
+          "type": "string",
+          "enum": [
+            "activate"
+          ]
+        },
+        {
+          "description": "Registering what it contributes.",
+          "type": "string",
+          "enum": [
+            "contribute"
+          ]
+        }
+      ]
+    },
+    "Message": {
+      "description": "One turn of the conversation.",
+      "type": "object",
+      "required": [
+        "role"
+      ],
+      "properties": {
+        "content": {
+          "description": "What they said.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ContentBlock"
+          }
+        },
+        "role": {
+          "description": "Who said it.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/MessageRole"
+            }
+          ]
+        }
+      }
+    },
+    "MessageRole": {
+      "description": "Who said it.",
+      "oneOf": [
+        {
+          "description": "The harness, setting the frame.",
+          "type": "string",
+          "enum": [
+            "system"
+          ]
+        },
+        {
+          "description": "The person, or a tool result being handed back.",
+          "type": "string",
+          "enum": [
+            "user"
+          ]
+        },
+        {
+          "description": "The model.",
+          "type": "string",
+          "enum": [
+            "assistant"
+          ]
+        }
+      ]
+    },
+    "Node": {
+      "description": "A node: what it is, and its children by id.",
+      "type": "object",
+      "oneOf": [
+        {
+          "description": "The root: how its children are arranged.",
+          "type": "object",
+          "required": [
+            "mode",
+            "type"
+          ],
+          "properties": {
+            "mode": {
+              "description": "Which arrangement.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/LayoutMode"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "layout"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Who is talking to whom: the product, its version, the workspace and the model.",
+          "type": "object",
+          "required": [
+            "name",
+            "trusted",
+            "type",
+            "version",
+            "workspace"
+          ],
+          "properties": {
+            "branch": {
+              "description": "The workspace's git branch.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "error": {
+              "description": "What failed, ending with what fixes it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "harness": {
+              "description": "The harness running, by name (decision 0007).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "logo": {
+              "description": "A logo, by URL or a client-known name (`orrery`).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model": {
+              "description": "The model in use, when there is one.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "The product's name.",
+              "type": "string"
+            },
+            "provider": {
+              "description": "The model's provider.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "session": {
+              "description": "The session's id: what `orrery --resume <id>` takes, which the exit summary prints (decision 0019).",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "state": {
+              "description": "`loading` while the model resolves, `error` when the harness failed to load; idle otherwise.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/AgentState"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "trusted": {
+              "description": "Whether that workspace's own configuration is in force.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "banner"
+              ]
+            },
+            "version": {
+              "description": "Its version.",
+              "type": "string"
+            },
+            "workspace": {
+              "description": "The workspace the session runs in.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Where the conversation goes. Its items are the session's turns; its own children are the host's notices.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "thread"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Where a question waits for its answer, directly above the input (decision 0004). While a flow asks something — the live run's pending question or form, or a node waiting on an action — a client draws it here, under its title, instead of in the thread; once answered it goes back to the thread as one line. Its own children, when the host puts any there, are drawn here too.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "dock"
+              ]
+            }
+          }
+        },
+        {
+          "description": "The input box.",
+          "type": "object",
+          "required": [
+            "mode",
+            "placeholder",
+            "type"
+          ],
+          "properties": {
+            "commands": {
+              "description": "What `/` completes.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/CommandSpec"
+              }
+            },
+            "hint": {
+              "description": "A line under the box: what to type or paste, and what the keys do.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "label": {
+              "description": "What is being typed, drawn in the box before the value: `API key ›` (decision 0004). `None` is a plain prompt.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "mode": {
+              "description": "What it is for.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/InputMode"
+                }
+              ]
+            },
+            "placeholder": {
+              "description": "What the empty box says: what the keys do right now.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "input"
+              ]
+            }
+          }
+        },
+        {
+          "description": "The bottom row: the permission mode, the key hints of whatever has focus (the client's), tokens and cost, the model (decision 0007).",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "agents": {
+              "description": "Agents running, attached ones included (decision 0031): the indicator's `2 agents`. Absent at none.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            "context": {
+              "description": "How full the context window is, when the limit is known.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ContextUse"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "micro_usd": {
+              "description": "What this session cost, in micro-USD, when the provider says.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "mode": {
+              "description": "The permission mode: `default`, `accept`, `plan`, `bypass`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model": {
+              "description": "The model.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model_error": {
+              "description": "The model cannot be reached.",
+              "type": "boolean"
+            },
+            "slots": {
+              "description": "The status line the user declared (`ui.statusline`), in order.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "tasks": {
+              "description": "Background tasks running (decision 0027): processes, by kind since decision 0031. Absent at none, so the count is hidden.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            "tokens": {
+              "description": "Tokens used this session.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "footer"
+              ]
+            },
+            "view": {
+              "description": "The view on screen, one of `views`; absent on main's.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "view_states": {
+              "description": "How each view but main's is doing (decision 0033 §2), by name: the switcher draws `running` plain, `done` green, `failed` red, `stopped` dim. A view missing here is running.",
+              "type": "object",
+              "additionalProperties": {
+                "$ref": "#/definitions/ViewState"
+              }
+            },
+            "views": {
+              "description": "The views a person can switch between (decisions 0031 §4, 0033 §1): `main`, then each agent that runs, and the view on screen — a finished agent, a process's log — while it is open. Absent while there is only main's, so the switcher is hidden.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        {
+          "description": "The agent's state, pinned by the client to the thread's newest item.",
+          "type": "object",
+          "required": [
+            "state",
+            "title",
+            "type"
+          ],
+          "properties": {
+            "detail": {
+              "description": "A dimmer line under it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "since_ms": {
+              "description": "When the state began, in milliseconds on the host's session clock, so a client can count the seconds without a patch per second.",
+              "default": 0,
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "state": {
+              "description": "Which state.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/AgentState"
+                }
+              ]
+            },
+            "title": {
+              "description": "What it is doing: `thinking · 3s` is drawn from this and `since_ms`.",
+              "type": "string"
+            },
+            "tokens_in": {
+              "description": "Tokens sent so far in this turn.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "tokens_out": {
+              "description": "Tokens received so far in this turn.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "status"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Where an element that covers the thread is drawn: a picker, the help sheet, the palette (decision 0007). Its children draw their own box over the foot of the thread, which dims under them.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "type": {
+              "type": "string",
+              "enum": [
+                "overlay"
+              ]
+            }
+          }
+        },
+        {
+          "description": "One of the surface library's.",
+          "type": "object",
+          "required": [
+            "surface",
+            "type"
+          ],
+          "properties": {
+            "surface": {
+              "description": "The surface.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Surface"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "surface"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A navigable list; choosing an item sends `action` with its value.",
+          "type": "object",
+          "required": [
+            "items",
+            "type"
+          ],
+          "properties": {
+            "action": {
+              "description": "What choosing sends. `None` is a list to read, not to choose from.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "items": {
+              "description": "The entries.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ListItem"
+              }
+            },
+            "selected": {
+              "description": "The value the cursor starts on.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "list"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A button.",
+          "type": "object",
+          "required": [
+            "action",
+            "label",
+            "type"
+          ],
+          "properties": {
+            "action": {
+              "description": "What pressing it sends.",
+              "type": "string"
+            },
+            "label": {
+              "description": "What it says.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "button"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A command line, its output, and how it ended.",
+          "type": "object",
+          "required": [
+            "line",
+            "status",
+            "type"
+          ],
+          "properties": {
+            "exit": {
+              "description": "Its exit code, once it has one.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            },
+            "line": {
+              "description": "What was run.",
+              "type": "string"
+            },
+            "output": {
+              "description": "What it printed so far.",
+              "default": "",
+              "type": "string"
+            },
+            "status": {
+              "description": "How far along it is.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Status"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "command"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A titled group that opens and closes.",
+          "type": "object",
+          "required": [
+            "open",
+            "title",
+            "type"
+          ],
+          "properties": {
+            "open": {
+              "description": "Whether its children are shown.",
+              "type": "boolean"
+            },
+            "title": {
+              "description": "Its title.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "collapsible"
+              ]
+            }
+          }
+        },
+        {
+          "description": "One of the design's elements, by id, with its view model (decision 0007): `models`, `resume`, `plan`, `todos`, `consent`, `toast` … The props are the element's view model as `orrery-cells` and `@orrery/cells` define it; `clients/conformance/design/props/` holds one for every state. The Tier 1 elements ([`TIER1_ELEMENTS`]) are the host's alone.",
+          "type": "object",
+          "required": [
+            "el",
+            "type"
+          ],
+          "properties": {
+            "el": {
+              "description": "The element's id.",
+              "type": "string"
+            },
+            "props": {
+              "description": "Its view model.",
+              "default": null
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "element"
+              ]
+            }
+          }
+        }
+      ],
+      "properties": {
+        "children": {
+          "description": "Its children, in order.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "Outcome": {
+      "description": "How something turned out.\n\nThe type that makes \"a denial is a value\" real at every layer: the tool registry returns it, the transcript stores it, the wire carries it, the renderer draws it. Nothing anywhere raises a denial as an error, because an error would have to be rendered by whoever caught it, and then two layers would be describing the same refusal in two different ways.",
+      "oneOf": [
+        {
+          "description": "It worked.",
+          "type": "object",
+          "required": [
+            "t"
+          ],
+          "properties": {
+            "surface": {
+              "description": "What to show, when there is something to show.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Surface"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "ok"
+              ]
+            },
+            "value": {
+              "description": "What to feed back to the model, when that differs from what is shown."
+            }
+          }
+        },
+        {
+          "description": "Policy said no. The rule is named so the refusal can be explained and argued with, rather than being an opaque \"not allowed\".",
+          "type": "object",
+          "required": [
+            "reason",
+            "rule",
+            "t"
+          ],
+          "properties": {
+            "reason": {
+              "description": "Why, in words a person can act on.",
+              "type": "string"
+            },
+            "rule": {
+              "description": "Which rule.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/RuleId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "denied"
+              ]
+            }
+          }
+        },
+        {
+          "description": "It worked, but produced more than it was allowed to emit.",
+          "type": "object",
+          "required": [
+            "bytes_emitted",
+            "limit",
+            "t"
+          ],
+          "properties": {
+            "bytes_emitted": {
+              "description": "How much was produced.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "limit": {
+              "description": "How much was allowed.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "surface": {
+              "description": "What there is of it.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Surface"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "truncated"
+              ]
+            }
+          }
+        },
+        {
+          "description": "It was stopped.",
+          "type": "object",
+          "required": [
+            "reason",
+            "t"
+          ],
+          "properties": {
+            "reason": {
+              "description": "Why.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CancelReason"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "cancelled"
+              ]
+            }
+          }
+        },
+        {
+          "description": "The extension that owns it is no longer loaded.",
+          "type": "object",
+          "required": [
+            "ext",
+            "t"
+          ],
+          "properties": {
+            "ext": {
+              "description": "Which extension.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ExtId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "unloaded"
+              ]
+            }
+          }
+        },
+        {
+          "description": "It ran and went wrong.",
+          "type": "object",
+          "required": [
+            "code",
+            "message",
+            "t"
+          ],
+          "properties": {
+            "code": {
+              "description": "A stable, machine-readable code.",
+              "type": "string"
+            },
+            "message": {
+              "description": "What went wrong, in words.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "failed"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "PartSource": {
+      "description": "Where a media part's bytes are: AG-UI 1.0's `PartSource`.",
+      "oneOf": [
+        {
+          "description": "Carried inline.",
+          "type": "object",
+          "required": [
+            "mimeType",
+            "type",
+            "value"
+          ],
+          "properties": {
+            "mimeType": {
+              "description": "What they are.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "data"
+              ]
+            },
+            "value": {
+              "description": "The bytes, base64.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Referenced by URL. The kernel never fetches one (decision 0050 §3).",
+          "type": "object",
+          "required": [
+            "type",
+            "value"
+          ],
+          "properties": {
+            "mimeType": {
+              "description": "What it is, when known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "url"
+              ]
+            },
+            "value": {
+              "description": "The URL.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "A handle a provider issued.",
+          "type": "object",
+          "required": [
+            "type",
+            "value"
+          ],
+          "properties": {
+            "mimeType": {
+              "description": "What it is, when known.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "provider": {
+              "description": "Who issued it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "file"
+              ]
+            },
+            "value": {
+              "description": "The handle, opaque.",
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "PromptId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "Pushed": {
+      "description": "What the session pushed: set once a `git.push` (or `git.pr`) succeeded, and carried by every later `orrery.session.changes`.",
+      "type": "object",
+      "required": [
+        "branch"
+      ],
+      "properties": {
+        "branch": {
+          "description": "The branch that was pushed (`agent/<session>`).",
+          "type": "string"
+        },
+        "pr_url": {
+          "description": "The pull request `git.pr` opened, when it did.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "QueryOf": {
+      "description": "What a [`Request::Query`] is asking about.",
+      "oneOf": [
+        {
+          "description": "Every session.",
+          "type": "object",
+          "required": [
+            "t"
+          ],
+          "properties": {
+            "t": {
+              "type": "string",
+              "enum": [
+                "sessions"
+              ]
+            }
+          }
+        },
+        {
+          "description": "One session's state.",
+          "type": "object",
+          "required": [
+            "session",
+            "t"
+          ],
+          "properties": {
+            "session": {
+              "description": "Which one.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "session"
+              ]
+            }
+          }
+        },
+        {
+          "description": "The tools visible in a session.",
+          "type": "object",
+          "required": [
+            "session",
+            "t"
+          ],
+          "properties": {
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "tools"
+              ]
+            }
+          }
+        },
+        {
+          "description": "What is loaded, and how it went — see [`crate::load::LoadOutcome`].",
+          "type": "object",
+          "required": [
+            "t"
+          ],
+          "properties": {
+            "t": {
+              "type": "string",
+              "enum": [
+                "extensions"
+              ]
+            }
+          }
+        },
+        {
+          "description": "The profiles a session can be created from.",
+          "type": "object",
+          "required": [
+            "t"
+          ],
+          "properties": {
+            "t": {
+              "type": "string",
+              "enum": [
+                "profiles"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "ReqId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "Request": {
+      "description": "Client to kernel.\n\nEvery variant carries an `id`, because every response has to name what it is answering. It is repeated per variant rather than lifted to a struct field because serde cannot express a struct-level field alongside an internally tagged enum — a test asserts that no variant lost it.\n\nThe tags are **dotted** and spelled out one by one. No `rename_all` rule produces a dot, so an added variant without an explicit `rename` would show up as `turn-submit` instead of `turn.submit`; the tag test catches exactly that.",
+      "oneOf": [
+        {
+          "description": "Start a session.",
+          "type": "object",
+          "required": [
+            "id",
+            "profile",
+            "t",
+            "workspace"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "profile": {
+              "description": "Which profile to build it from.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "session.create"
+              ]
+            },
+            "workspace": {
+              "description": "The workspace root.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Attach to an existing session, optionally replaying from a sequence number the client already has.",
+          "type": "object",
+          "required": [
+            "id",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "since": {
+              "description": "Replay from just after this. Absent means from the start.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "session.attach"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Submit a turn.",
+          "type": "object",
+          "required": [
+            "id",
+            "input",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "input": {
+              "description": "What was submitted.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/UserInput"
+                }
+              ]
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "turn.submit"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Send input to the session's run (decision 0008): it joins a busy run at `target`, or starts a run when none is going. `turn.submit` is the same request with the default target.",
+          "type": "object",
+          "required": [
+            "id",
+            "input",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "input": {
+              "description": "What was sent.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/UserInput"
+                }
+              ]
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "run.send"
+              ]
+            },
+            "target": {
+              "description": "Where it lands in a busy run. Absent means `steer`.",
+              "default": "steer",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SendTarget"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "Watch one state key of one extension (decision 0016): the answer is `{ \"watch\": <id>, \"value\": <now> }`, then every later value arrives as a `state.changed` event carrying that id. Refused, naming the key, when it does not exist or is private.",
+          "type": "object",
+          "required": [
+            "ext",
+            "id",
+            "key",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "ext": {
+              "description": "The extension.",
+              "type": "string"
+            },
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "key": {
+              "description": "The key.",
+              "type": "string"
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "state.watch"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Stop a watch `state.watch` answered with.",
+          "type": "object",
+          "required": [
+            "id",
+            "session",
+            "t",
+            "watch"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "state.unwatch"
+              ]
+            },
+            "watch": {
+              "description": "The watch.",
+              "type": "integer",
+              "format": "uint64",
+              "minimum": 0.0
+            }
+          }
+        },
+        {
+          "description": "Cancel a turn in flight.",
+          "type": "object",
+          "required": [
+            "id",
+            "session",
+            "t",
+            "turn"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "turn.cancel"
+              ]
+            },
+            "turn": {
+              "description": "Which turn.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TurnId"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "Answer a surface: a form submitted, a choice picked.",
+          "type": "object",
+          "required": [
+            "id",
+            "session",
+            "surface",
+            "t",
+            "value"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "surface": {
+              "description": "Which surface.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SurfaceId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "intent"
+              ]
+            },
+            "value": {
+              "description": "What the surface produced."
+            }
+          }
+        },
+        {
+          "description": "Act on a node of the UI document (decision 0002): a list item chosen, a button pressed. Addressed to the node and the action it declared.",
+          "type": "object",
+          "required": [
+            "action",
+            "id",
+            "node",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "action": {
+              "description": "Which of its actions.",
+              "type": "string"
+            },
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "node": {
+              "description": "Which node.",
+              "type": "string"
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "ui.intent"
+              ]
+            },
+            "value": {
+              "description": "What it carries: the chosen item's value, or null.",
+              "default": null
+            }
+          }
+        },
+        {
+          "description": "Answer a consent prompt.",
+          "type": "object",
+          "required": [
+            "answer",
+            "id",
+            "prompt",
+            "t"
+          ],
+          "properties": {
+            "answer": {
+              "description": "The answer.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ConsentAnswerKind"
+                }
+              ]
+            },
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "prompt": {
+              "description": "Which prompt.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/PromptId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "consent.answer"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Run a command.",
+          "type": "object",
+          "required": [
+            "id",
+            "name",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "args": {
+              "description": "Its arguments."
+            },
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "name": {
+              "description": "The command's name.",
+              "type": "string"
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "command"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Move the session to another machine of the account (platform decision 0014 §8). Needs the `handoff` client grant. The move runs as the session's `/handoff` flow, so every client sees its progress; the old node then closes its clients with an `orrery.moved` event (`{ machine, epoch, by, at }`) and they re-attach to the session id.",
+          "type": "object",
+          "required": [
+            "id",
+            "session",
+            "t",
+            "to"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "session": {
+              "description": "Which session.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SessionId"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "session.handoff"
+              ]
+            },
+            "to": {
+              "description": "The machine to move to: its id or its name on the account.",
+              "type": "string"
+            },
+            "turn": {
+              "description": "A turn is running: `wait` for it, or `cancel` it. Absent: refused with `turn_running`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "untracked": {
+              "description": "The untracked files: `include` or `skip`. Absent: `[handoff] untracked` decides (`ask` asks the requester).",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Ask about state.",
+          "type": "object",
+          "required": [
+            "id",
+            "of",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request id.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ReqId"
+                }
+              ]
+            },
+            "of": {
+              "description": "What is being asked about.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/QueryOf"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "query"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "Requester": {
+      "description": "Who a flow's question belongs to: the connection that sent the `command` (decision 0058 §5). A client whose own connection is another draws the question read-only, as \"<client> is choosing…\".",
+      "type": "object",
+      "required": [
+        "conn"
+      ],
+      "properties": {
+        "client": {
+          "description": "What that client calls itself, for the read-only line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "conn": {
+          "description": "The connection that asked.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "RuleId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "SendTarget": {
+      "description": "Where input sent to a busy run lands.\n\n`steer`, `queue` and `inject` are one `send` with three targets, not three paths (the DeepSeek harness's `followup` / `steer` / `inject`).",
+      "oneOf": [
+        {
+          "description": "Folded into the agent's next step. What a person typing while the agent works means, and the default.",
+          "type": "string",
+          "enum": [
+            "steer"
+          ]
+        },
+        {
+          "description": "Runs after the current task, as its own task in the same run.",
+          "type": "string",
+          "enum": [
+            "queue"
+          ]
+        },
+        {
+          "description": "Added to the context of the next step without waking an idle agent.",
+          "type": "string",
+          "enum": [
+            "inject"
+          ]
+        }
+      ]
+    },
+    "Seq": {
+      "type": "integer",
+      "format": "uint64"
+    },
+    "SessionChanges": {
+      "description": "The body of `orrery.session.changes`.",
+      "type": "object",
+      "required": [
+        "changed",
+        "files",
+        "totals"
+      ],
+      "properties": {
+        "changed": {
+          "description": "The files that changed in this flush.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FileChange"
+          }
+        },
+        "files": {
+          "description": "The whole set after it.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/FileChange"
+          }
+        },
+        "pushed": {
+          "description": "The branch pushed (and its pull request), once a push succeeded. Absent before; additive: a client that does not know it ignores it.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Pushed"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "totals": {
+          "description": "Totals of the whole set.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/ChangeTotals"
+            }
+          ]
+        }
+      }
+    },
+    "SessionId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "SkipReason": {
+      "description": "Why an extension was not loaded at all.\n\nA **closed** set. \"It did not load\" is a thing a user has to be able to act on, and free text cannot be grouped, counted or matched against a rule.",
+      "oneOf": [
+        {
+          "description": "Turned off by configuration.",
+          "type": "string",
+          "enum": [
+            "disabled"
+          ]
+        },
+        {
+          "description": "Not built for this platform or this harness version.",
+          "type": "string",
+          "enum": [
+            "unsupported"
+          ]
+        },
+        {
+          "description": "Something it depends on is not there.",
+          "type": "string",
+          "enum": [
+            "dependency-missing"
+          ]
+        },
+        {
+          "description": "Policy refused it.",
+          "type": "string",
+          "enum": [
+            "policy-denied"
+          ]
+        },
+        {
+          "description": "Another copy is already loaded.",
+          "type": "string",
+          "enum": [
+            "already-loaded"
+          ]
+        }
+      ]
+    },
+    "StackDir": {
+      "description": "Which way a [`SurfaceKind::Stack`] lays its children out.",
+      "oneOf": [
+        {
+          "description": "Left to right.",
+          "type": "string",
+          "enum": [
+            "row"
+          ]
+        },
+        {
+          "description": "Top to bottom.",
+          "type": "string",
+          "enum": [
+            "column"
+          ]
+        }
+      ]
+    },
+    "Status": {
+      "description": "How far along whatever produced this surface is.",
+      "oneOf": [
+        {
+          "description": "Not started.",
+          "type": "string",
+          "enum": [
+            "pending"
+          ]
+        },
+        {
+          "description": "In flight; more patches are coming.",
+          "type": "string",
+          "enum": [
+            "running"
+          ]
+        },
+        {
+          "description": "Finished, successfully.",
+          "type": "string",
+          "enum": [
+            "done"
+          ]
+        },
+        {
+          "description": "Finished, unsuccessfully.",
+          "type": "string",
+          "enum": [
+            "failed"
+          ]
+        },
+        {
+          "description": "Stopped before it finished.",
+          "type": "string",
+          "enum": [
+            "cancelled"
+          ]
+        }
+      ]
+    },
+    "Subject": {
+      "type": "string",
+      "pattern": "^(agent|person|client|ext:[a-z0-9.-]+|agent:.+)$"
+    },
+    "Surface": {
+      "description": "A surface, with the handle a patch addresses it by and how far along it is.",
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "id": {
+          "description": "The handle. Absent for a surface nothing will ever patch.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SurfaceId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "description": "What it is.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/SurfaceKind"
+            }
+          ]
+        },
+        "requester": {
+          "description": "Who a flow's question belongs to (decision 0058 §5): a client on another connection draws it read-only. Absent: anyone answers.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Requester"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "status": {
+          "description": "How far along it is.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Status"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "SurfaceId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "SurfaceKind": {
+      "description": "What a surface *is*.",
+      "oneOf": [
+        {
+          "description": "A run of text.",
+          "type": "object",
+          "required": [
+            "t",
+            "value"
+          ],
+          "properties": {
+            "style": {
+              "description": "How it is meant.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/TextStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            },
+            "value": {
+              "description": "The text.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Rows under headers.",
+          "type": "object",
+          "required": [
+            "columns",
+            "t"
+          ],
+          "properties": {
+            "columns": {
+              "description": "The header row.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "rows": {
+              "description": "The body. Every row is expected to be `columns.len()` long.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/definitions/Cell"
+                }
+              }
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "table"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A hierarchy.",
+          "type": "object",
+          "required": [
+            "t"
+          ],
+          "properties": {
+            "nodes": {
+              "description": "The roots.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/TreeNode"
+              }
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "tree"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A change to one file.",
+          "type": "object",
+          "required": [
+            "path",
+            "t"
+          ],
+          "properties": {
+            "hunks": {
+              "description": "The changed regions.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Hunk"
+              }
+            },
+            "path": {
+              "description": "The file.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "diff"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Something taking a while. `done`/`total` absent means indeterminate.",
+          "type": "object",
+          "required": [
+            "label",
+            "t"
+          ],
+          "properties": {
+            "done": {
+              "description": "How much is done.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "label": {
+              "description": "What is happening.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "progress"
+              ]
+            },
+            "total": {
+              "description": "How much there is.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            }
+          }
+        },
+        {
+          "description": "An append-only channel. The content arrives as [`SurfacePatch::Append`], which is the hot path.",
+          "type": "object",
+          "required": [
+            "id",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "Which channel: `stdout`, `stderr`, a log name.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "stream"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A checklist.",
+          "type": "object",
+          "required": [
+            "t"
+          ],
+          "properties": {
+            "items": {
+              "description": "The entries.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/TaskItem"
+              }
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "task"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A question the run is blocked on.",
+          "type": "object",
+          "required": [
+            "free",
+            "multi",
+            "prompt",
+            "t"
+          ],
+          "properties": {
+            "choices": {
+              "description": "The offered answers.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Choice"
+              }
+            },
+            "deadline_ms": {
+              "description": "How long there is to answer.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "default": {
+              "description": "What is used if the deadline passes.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "free": {
+              "description": "Whether an answer outside `choices` is accepted.",
+              "type": "boolean"
+            },
+            "multi": {
+              "description": "Whether more than one may be picked.",
+              "type": "boolean"
+            },
+            "prompt": {
+              "description": "What is being asked.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "question"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Several values collected at once.",
+          "type": "object",
+          "required": [
+            "submit",
+            "t"
+          ],
+          "properties": {
+            "fields": {
+              "description": "The inputs.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Field"
+              }
+            },
+            "submit": {
+              "description": "The submit button's label.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "form"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Other surfaces, arranged.",
+          "type": "object",
+          "required": [
+            "collapsed",
+            "dir",
+            "t"
+          ],
+          "properties": {
+            "children": {
+              "description": "The contents.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Surface"
+              }
+            },
+            "collapsed": {
+              "description": "Whether it starts folded.",
+              "type": "boolean"
+            },
+            "dir": {
+              "description": "Which way.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StackDir"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "stack"
+              ]
+            },
+            "title": {
+              "description": "An optional heading.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Markdown. `complete` is false while it is still streaming, so a client knows not to trust a half-open code fence.",
+          "type": "object",
+          "required": [
+            "complete",
+            "t",
+            "value"
+          ],
+          "properties": {
+            "complete": {
+              "description": "Whether the last patch has arrived.",
+              "type": "boolean"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "markdown"
+              ]
+            },
+            "value": {
+              "description": "The source.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Anything an extension brought its own renderer for.",
+          "type": "object",
+          "required": [
+            "fallback",
+            "kind",
+            "payload",
+            "t"
+          ],
+          "properties": {
+            "fallback": {
+              "description": "What to show instead, for a client that has no such renderer.\n\nMandatory, and a `Box<Surface>` rather than an `Option`: a custom surface nobody can draw is a blank hole in a transcript, so the type refuses to express one.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Surface"
+                }
+              ]
+            },
+            "kind": {
+              "description": "`<ext>.<name>`, so two extensions cannot claim one renderer.",
+              "type": "string"
+            },
+            "payload": {
+              "description": "Whatever that renderer needs."
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "custom"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "SurfacePatch": {
+      "description": "A change to a surface already on screen.\n\nThe whole point of the surface protocol: a streaming tool sends one [`SurfacePatch::Append`] per chunk rather than a whole new surface, so the hot path is a string and not a tree.",
+      "oneOf": [
+        {
+          "description": "Swap the whole surface.",
+          "type": "object",
+          "required": [
+            "id",
+            "op",
+            "value"
+          ],
+          "properties": {
+            "id": {
+              "description": "Which surface.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SurfaceId"
+                }
+              ]
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "replace"
+              ]
+            },
+            "value": {
+              "description": "What it becomes.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Surface"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "Add to the end of a stream or a markdown body.",
+          "type": "object",
+          "required": [
+            "id",
+            "op",
+            "text"
+          ],
+          "properties": {
+            "id": {
+              "description": "Which surface.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SurfaceId"
+                }
+              ]
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "append"
+              ]
+            },
+            "text": {
+              "description": "What to add.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Set one field, addressed by a path of keys.",
+          "type": "object",
+          "required": [
+            "id",
+            "op",
+            "path",
+            "value"
+          ],
+          "properties": {
+            "id": {
+              "description": "Which surface.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SurfaceId"
+                }
+              ]
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "set"
+              ]
+            },
+            "path": {
+              "description": "The path from the surface's root to the field.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "value": {
+              "description": "The new value."
+            }
+          }
+        },
+        {
+          "description": "Take the surface away.",
+          "type": "object",
+          "required": [
+            "id",
+            "op"
+          ],
+          "properties": {
+            "id": {
+              "description": "Which surface.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/SurfaceId"
+                }
+              ]
+            },
+            "op": {
+              "type": "string",
+              "enum": [
+                "remove"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "TaskInfo": {
+      "description": "One task, as the registry holds it and the wire carries it.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "started_ms",
+        "state"
+      ],
+      "properties": {
+        "agent": {
+          "description": "The agent it is, for an agent task.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "attached": {
+          "description": "Whether the main thread waits on it (an attached task) rather than working beside it (a background task).",
+          "type": "boolean"
+        },
+        "exit": {
+          "description": "How a process ended, when it did by itself.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "id": {
+          "description": "Its id in the session: `t1`, `t2`, …",
+          "type": "string"
+        },
+        "kind": {
+          "description": "What it is.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/TaskKind"
+            }
+          ]
+        },
+        "label": {
+          "description": "What a person reads: the agent's id, or the command.",
+          "type": "string"
+        },
+        "log": {
+          "description": "Where its output goes, for a process task.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pid": {
+          "description": "Its process id, for a process task.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "port": {
+          "description": "The port it serves on, when it was started with one.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "minimum": 0.0
+        },
+        "started_ms": {
+          "description": "When it started, in unix milliseconds.",
+          "type": "integer",
+          "format": "int64"
+        },
+        "state": {
+          "description": "Where it stands.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/TaskState"
+            }
+          ]
+        }
+      }
+    },
+    "TaskItem": {
+      "description": "One entry of a [`SurfaceKind::Task`] list.",
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "description": "A stable handle, so a patch can update one item.",
+          "type": "string"
+        },
+        "label": {
+          "description": "What to show.",
+          "type": "string"
+        },
+        "status": {
+          "description": "How far along it is.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Status"
+            }
+          ]
+        }
+      }
+    },
+    "TaskKind": {
+      "description": "What a task is.",
+      "oneOf": [
+        {
+          "description": "An agent of the tree.",
+          "type": "string",
+          "enum": [
+            "agent"
+          ]
+        },
+        {
+          "description": "A process core started.",
+          "type": "string",
+          "enum": [
+            "process"
+          ]
+        }
+      ]
+    },
+    "TaskState": {
+      "description": "Where a task stands.",
+      "oneOf": [
+        {
+          "description": "Working.",
+          "type": "string",
+          "enum": [
+            "running"
+          ]
+        },
+        {
+          "description": "An agent finished its task.",
+          "type": "string",
+          "enum": [
+            "done"
+          ]
+        },
+        {
+          "description": "Stopped by whoever may: the person, the main thread, Esc.",
+          "type": "string",
+          "enum": [
+            "stopped"
+          ]
+        },
+        {
+          "description": "Ended by the session going away.",
+          "type": "string",
+          "enum": [
+            "killed"
+          ]
+        },
+        {
+          "description": "An agent failed, or a process exited with a failure code.",
+          "type": "string",
+          "enum": [
+            "failed"
+          ]
+        },
+        {
+          "description": "A process ended by itself, successfully.",
+          "type": "string",
+          "enum": [
+            "exited"
+          ]
+        },
+        {
+          "description": "A process that was running when the session last closed: its pid is gone, and it is not restarted (decision 0027).",
+          "type": "string",
+          "enum": [
+            "lost"
+          ]
+        }
+      ]
+    },
+    "TextStyle": {
+      "description": "A hint about how a run of text is meant, never a colour.",
+      "oneOf": [
+        {
+          "description": "Ordinary prose.",
+          "type": "string",
+          "enum": [
+            "plain"
+          ]
+        },
+        {
+          "description": "Secondary: a count, a path, a timing.",
+          "type": "string",
+          "enum": [
+            "muted"
+          ]
+        },
+        {
+          "description": "Worth noticing.",
+          "type": "string",
+          "enum": [
+            "emphasis"
+          ]
+        },
+        {
+          "description": "Monospace: an identifier, a command.",
+          "type": "string",
+          "enum": [
+            "code"
+          ]
+        },
+        {
+          "description": "Something went wrong.",
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        },
+        {
+          "description": "Something went right.",
+          "type": "string",
+          "enum": [
+            "success"
+          ]
+        },
+        {
+          "description": "Something might go wrong.",
+          "type": "string",
+          "enum": [
+            "warning"
+          ]
+        }
+      ]
+    },
+    "ToolDescriptor": {
+      "description": "One tool, as it appears in a model request.\n\nA wire type, and therefore this crate's: the registry produces it from [`AgentScope`](crate::AgentScope), a provider serialises it into the prompt, and the model is shown it. Both sides naming the same struct is what stops the two halves drifting — there used to be a copy in `orrery-provider` and a second in `orrery-tools`, with no conversion between them.\n\nIt is produced only by `Registry::visible`, so the list the model sees is a real subset of what exists rather than a promise in a prompt.",
+      "type": "object",
+      "required": [
+        "atomic",
+        "description",
+        "input_schema",
+        "name"
+      ],
+      "properties": {
+        "atomic": {
+          "description": "Whether the tool's effect is all-or-nothing.",
+          "type": "boolean"
+        },
+        "description": {
+          "description": "What it does, in the model's context window.",
+          "type": "string"
+        },
+        "input_schema": {
+          "description": "JSON Schema for the input. Validated at the dispatch boundary, never by the provider."
+        },
+        "name": {
+          "description": "The form the model should emit: the short name where it is unambiguous within this scope, the full `ext.name` where it is not.",
+          "type": "string"
+        }
+      }
+    },
+    "ToolRef": {
+      "type": "string",
+      "pattern": "^(mcp\\.)?[a-z0-9-]+\\.[A-Za-z0-9_-]+$"
+    },
+    "TreeNode": {
+      "description": "One node of a [`SurfaceKind::Tree`].",
+      "type": "object",
+      "required": [
+        "expanded",
+        "label"
+      ],
+      "properties": {
+        "children": {
+          "description": "Its children. A leaf has none.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TreeNode"
+          }
+        },
+        "expanded": {
+          "description": "Whether the node starts open.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "A stable handle, when the client needs to address this node.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "description": "What to show.",
+          "type": "string"
+        }
+      }
+    },
+    "TurnId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "TurnMeta": {
+      "description": "What the host knows about one turn that its events do not say.",
+      "type": "object",
+      "properties": {
+        "echo": {
+          "description": "The line that started it, echoed above it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "micro_usd": {
+          "description": "What it cost, in micro-USD, when the provider says.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "ms": {
+          "description": "How long it took, once settled.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "steerable": {
+          "description": "Whether input typed while it runs joins it (decision 0008): a kernel run, as opposed to a flow such as a picker. A client sends a prompt at once to a steerable run, and holds it until any other run ends.",
+          "type": "boolean"
+        },
+        "tokens": {
+          "description": "Tokens it used.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "tools": {
+          "description": "How many tools it called.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0.0
+        }
+      }
+    },
+    "UiDoc": {
+      "description": "The whole screen.",
+      "type": "object",
+      "required": [
+        "nodes",
+        "root"
+      ],
+      "properties": {
+        "nodes": {
+          "description": "Every node, by id.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/Node"
+          }
+        },
+        "root": {
+          "description": "The root node, a [`NodeKind::Layout`].",
+          "type": "string"
+        },
+        "turns": {
+          "description": "What the host adds to each turn, by run id.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/TurnMeta"
+          }
+        }
+      }
+    },
+    "UiOp": {
+      "description": "One change to the UI document: RFC 6902, with paths relative to `/ui`.\n\n`/nodes/<id>` adds, swaps or removes a node; `/nodes/<id>/<field>` changes one prop; `/nodes/<id>/children` swaps the child list, and `/nodes/<id>/children/-` appends one child.",
+      "oneOf": [
+        {
+          "description": "Put a value where there was none, or append to an array with `/-`.",
+          "type": "object",
+          "required": [
+            "op",
+            "path",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "add"
+              ]
+            },
+            "path": {
+              "description": "A JSON Pointer, relative to `/ui`.",
+              "type": "string"
+            },
+            "value": {
+              "description": "What to add."
+            }
+          }
+        },
+        {
+          "description": "Swap the value at `path`.",
+          "type": "object",
+          "required": [
+            "op",
+            "path",
+            "value"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "replace"
+              ]
+            },
+            "path": {
+              "description": "A JSON Pointer, relative to `/ui`.",
+              "type": "string"
+            },
+            "value": {
+              "description": "What it becomes."
+            }
+          }
+        },
+        {
+          "description": "Take the value at `path` away.",
+          "type": "object",
+          "required": [
+            "op",
+            "path"
+          ],
+          "properties": {
+            "op": {
+              "type": "string",
+              "enum": [
+                "remove"
+              ]
+            },
+            "path": {
+              "description": "A JSON Pointer, relative to `/ui`.",
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "Usage": {
+      "description": "What was actually spent.",
+      "type": "object",
+      "required": [
+        "cache_hits",
+        "input_tokens",
+        "output_tokens"
+      ],
+      "properties": {
+        "cache_hits": {
+          "description": "Tokens served from a provider-side prompt cache.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "input_tokens": {
+          "description": "Tokens sent.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "micro_usd": {
+          "description": "Cost in micro-USD, when the provider reports one.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "output_tokens": {
+          "description": "Tokens received.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
+    },
+    "UserInput": {
+      "description": "What a person submitted.",
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "attachments": {
+          "description": "Anything else they attached, resolved: what the model is shown (text inline, image blocks). Filled by the kernel from [`Self::parts`]; what a stored turn records.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ContentBlock"
+          }
+        },
+        "branch": {
+          "description": "Which branch of the turn tree to submit on. Absent means the current one; present means \"re-run from here\", which is how an edited turn forks rather than overwrites.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BranchId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parts": {
+          "description": "Files as a client sends them: AG-UI 1.0 content parts (decision 0050). The kernel resolves them into [`Self::attachments`] before the turn runs, refusing what it cannot show the model.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ContentPart"
+          }
+        },
+        "text": {
+          "description": "What they typed.",
+          "type": "string"
+        }
+      }
+    },
+    "ViewState": {
+      "description": "How a view in the footer's switcher is doing (decision 0033 §2): running is drawn plain, done green (`name ✓`), failed red (`name ✗`), stopped dim (`name ■`).",
+      "oneOf": [
+        {
+          "description": "Working.",
+          "type": "string",
+          "enum": [
+            "running"
+          ]
+        },
+        {
+          "description": "Finished: an agent's report, a process that exited by itself.",
+          "type": "string",
+          "enum": [
+            "done"
+          ]
+        },
+        {
+          "description": "Failed, stopped by a budget, killed, or lost.",
+          "type": "string",
+          "enum": [
+            "failed"
+          ]
+        },
+        {
+          "description": "Stopped by a person.",
+          "type": "string",
+          "enum": [
+            "stopped"
+          ]
+        }
+      ]
+    },
+    "WorkspaceCommitted": {
+      "description": "The answer to `workspace.commit`.",
+      "type": "object",
+      "required": [
+        "sha"
+      ],
+      "properties": {
+        "sha": {
+          "description": "The new commit, in full.",
+          "type": "string"
+        }
+      }
+    },
+    "WorkspaceErrorCode": {
+      "description": "Why a workspace request was refused: stable, for a client to branch on.",
+      "oneOf": [
+        {
+          "description": "A field is missing or empty.",
+          "type": "string",
+          "enum": [
+            "bad_request"
+          ]
+        },
+        {
+          "description": "The node holds no such session.",
+          "type": "string",
+          "enum": [
+            "no_session"
+          ]
+        },
+        {
+          "description": "The session has no workspace on this node.",
+          "type": "string",
+          "enum": [
+            "no_workspace"
+          ]
+        },
+        {
+          "description": "This listener or build does not do workspace actions.",
+          "type": "string",
+          "enum": [
+            "unavailable"
+          ]
+        },
+        {
+          "description": "The path is outside the session's workspace.",
+          "type": "string",
+          "enum": [
+            "outside_workspace"
+          ]
+        },
+        {
+          "description": "No file there.",
+          "type": "string",
+          "enum": [
+            "not_found"
+          ]
+        },
+        {
+          "description": "A directory, not a file.",
+          "type": "string",
+          "enum": [
+            "not_a_file"
+          ]
+        },
+        {
+          "description": "Larger than [`READ_CAP_BYTES`].",
+          "type": "string",
+          "enum": [
+            "too_large"
+          ]
+        },
+        {
+          "description": "Not UTF-8 text.",
+          "type": "string",
+          "enum": [
+            "binary"
+          ]
+        },
+        {
+          "description": "The workspace is not a git repository.",
+          "type": "string",
+          "enum": [
+            "not_a_repository"
+          ]
+        },
+        {
+          "description": "No change to commit.",
+          "type": "string",
+          "enum": [
+            "nothing_to_commit"
+          ]
+        },
+        {
+          "description": "git does not know who is committing.",
+          "type": "string",
+          "enum": [
+            "no_identity"
+          ]
+        },
+        {
+          "description": "The workspace has no remote to push to.",
+          "type": "string",
+          "enum": [
+            "no_remote"
+          ]
+        },
+        {
+          "description": "git is not installed on the node's machine.",
+          "type": "string",
+          "enum": [
+            "git_missing"
+          ]
+        },
+        {
+          "description": "git refused, for a reason in the message.",
+          "type": "string",
+          "enum": [
+            "git"
+          ]
+        },
+        {
+          "description": "The file system refused.",
+          "type": "string",
+          "enum": [
+            "io"
+          ]
+        }
+      ]
+    },
+    "WorkspaceFailure": {
+      "description": "A refused workspace request: its code and what to do.",
+      "type": "object",
+      "required": [
+        "code",
+        "message"
+      ],
+      "properties": {
+        "code": {
+          "description": "Why, for a program.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/WorkspaceErrorCode"
+            }
+          ]
+        },
+        "message": {
+          "description": "Why, for a person, with the fix.",
+          "type": "string"
+        }
+      }
+    },
+    "WorkspaceFile": {
+      "description": "The answer to `workspace.read`.",
+      "type": "object",
+      "required": [
+        "bytes",
+        "path",
+        "text"
+      ],
+      "properties": {
+        "base": {
+          "description": "The index side (asked with `base`, decision 0057). A node older than decision 0056 never sets it: it ignores `base` and answers with the working file.",
+          "type": "boolean"
+        },
+        "bytes": {
+          "description": "Its size on disk, in bytes.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "path": {
+          "description": "The path as asked.",
+          "type": "string"
+        },
+        "text": {
+          "description": "The file's text (UTF-8).",
+          "type": "string"
+        }
+      }
+    },
+    "WorkspacePushed": {
+      "description": "The answer to `workspace.push`: git ran, and this is what it said.",
+      "type": "object",
+      "required": [
+        "ok",
+        "output"
+      ],
+      "properties": {
+        "ok": {
+          "description": "Whether the push went through. `false` when the remote refused it (rejected, no access, timed out): `output` says why.",
+          "type": "boolean"
+        },
+        "output": {
+          "description": "What `git push` printed.",
+          "type": "string"
+        }
+      }
+    },
+    "WorkspaceRequest": {
+      "description": "A request on a session's workspace (module docs).",
+      "oneOf": [
+        {
+          "description": "One file's text.",
+          "type": "object",
+          "required": [
+            "path",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "base": {
+              "description": "Read the file as git's index holds it — what the live changes (`orrery.session.changes`) are measured against — instead of the disk (harness decision 0056). Not in the index: `not_found`.",
+              "type": "boolean"
+            },
+            "id": {
+              "description": "The request's id, echoed as the reply's `reqId`.",
+              "default": "",
+              "type": "string"
+            },
+            "path": {
+              "description": "The file, relative to the workspace (an absolute path inside it is taken too). Never outside it.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session whose workspace it reads.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "workspace.read"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Commit the workspace's changes.",
+          "type": "object",
+          "required": [
+            "message",
+            "session",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request's id.",
+              "default": "",
+              "type": "string"
+            },
+            "message": {
+              "description": "The commit message.",
+              "type": "string"
+            },
+            "paths": {
+              "description": "Only these paths, relative to the workspace. Absent: every change (new, modified and deleted files).",
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "type": "string"
+              }
+            },
+            "session": {
+              "description": "The session whose workspace it commits.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "workspace.commit"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Push the workspace's branch to its remote.",
+          "type": "object",
+          "required": [
+            "session",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "The request's id.",
+              "default": "",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session whose workspace it pushes.",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "workspace.push"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

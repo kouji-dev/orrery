@@ -1,23 +1,61 @@
 # Orrery landing site
 
-Zero-dependency static site implementing the **Orrery Home** + **Changelog**
-designs from the Claude Design handoff. No build step — what's in this folder
-is what ships.
+Zero-dependency static site implementing the Orrery site designs (Home, ADE, Compare, Docs, Changelog)
+designs from the Claude Design handoff. The only build step is
+copying the shared design system into `css/` (see "Design system").
 
 | File | Purpose |
 |---|---|
-| `index.html` | Home / landing page. Self-contains the design CSS; loads the two scripts below. |
-| `home.js` | Interactions — nav, mobile menu, scroll reveals, the epicycle rosette logo, and mounting/scaling the console mock. |
-| `console-mock.js` | Data-driven, faithful static render of the app's "Orchestrator" view (the product showcase). |
-| `agents.js` | `<orrery-agent>` — native custom element rendering an AI-tool brand mark + label (registry-driven; used in the hero orbit and tool strip). New agents = one sprite `<symbol>` in `index.html` + one registry entry. |
+| `index.html` | Home, the **Landing-01** design (desktop and phone are one responsive page, breakpoint 820 px). Page CSS is inline; tokens and `.o-*` come from `css/`. |
+| `home.js` | Home interactions: install tabs, the replaying hero terminal, the levels picker. Data and the terminal frame are in `home.data.js`, generated from the mockup. |
+| `compare.html` · `compare.js` | **Landing-07** Compare. `compare.js` renders the table from `compare.data.js` (generated from the mockup): five columns wide, Orrery beside one rival when narrow. |
+| `ade.html` · `ade.js` | **Landing-08** ADE. The mockup embeds the live app; the site shows the two screenshots in `img/` behind the same IDE / Agent tabs. |
+| `site.js` · `site.icons.js` | Shared: the phone menu, the copy buttons, the inline icons the scripts draw. Brand marks the pages use are in `brand/`, screenshots and the mark in `img/`. |
 | `dl-button.js` | `<orrery-download>` — native custom element (light DOM) for the split download button + installer dropdown, reused in the nav (`size="sm"`), hero and bottom CTA band. |
 | `version.js` | Resolves the latest release via one GitHub API call, updates `.js-ver` labels and feeds every `<orrery-download>` its direct installer URLs (`-setup.exe` CTA, `.msi` in the dropdown; the `.dmg` is passed along but not offered while macOS is "coming soon"), falling back to the releases page when offline/rate-limited. |
 | `changelog.html` | Self-contained changelog page, populated from real Orrery releases (`git log` on `origin/main`). |
 | `404.html` | Branded not-found page listing every URL the site publishes, plus the same links as a markdown block for agents. Render static sites have no custom-404 hook, so this only takes effect if the host ever honours a root `404.html` — see "Agent readiness" below. |
 | `llms.txt` | [llmstxt.org](https://llmstxt.org/) file: what Orrery is, **when an agent should reach for it**, and links to the other machine-readable files. |
 | `robots.txt` | Crawl permissions (wildcard + explicit AI-crawler groups) and the `Sitemap:` pointer. |
-| `sitemap.xml` | Generated — `node scripts/landing/gen-sitemap.mjs`. Lists every page except `404.html`, with `lastmod` from git. |
+| `sitemap.xml` | Generated — `node scripts/landing/gen-sitemap.mjs`. Lists every page except `404.html`, and every docs page (read from `docs-site/`, so no build is needed first), with `lastmod` from git. |
+| `install.sh` | The harness installer (`curl -fsSL https://orrery.kouji.dev/install.sh \| sh`): POSIX sh, reads `harness-latest.json` from `kouji-dev/orrery-releases`, verifies the sha256, installs `orrery`; `ORRERY_JOIN_ENV` / `ORRERY_RELAY` also join a relay. Cloud-init on Orrery Cloud instances fetches it (`CLOUD_INSTALL_URL`). Not a page: the sitemap generator only lists `.html`. Tested by `harness/install/test/fake-release.sh`. |
+| `install.ps1` | The same for Windows (`irm https://orrery.kouji.dev/install.ps1 \| iex`), into `~\.orrery\bin`. Tested by `harness/install/test/fake-release.ps1`. |
 | `og.png` | Generated — `node scripts/landing/gen-og.mjs`. 1200x630 Open Graph card, same tokens and epicycle mark as the site. |
+| `docs/` | Generated — the user docs, rendered from `docs-site/` by `scripts/site/build-docs.mjs` (see "Docs"). Git-ignored except `docs/docs.css` (layout and skin) and `docs/docs.js` (search, drawer, scrollspy). |
+
+## Docs
+
+The user docs (`/docs/`, platform decision 0020 §4) are Markdown in `docs-site/<section>/<page>.md`, each
+with front matter (`title`, `section`, `order`). One script renders them, with `marked`, the root package's
+only dependency:
+
+```bash
+pnpm install                          # once, for marked
+node scripts/site/build-docs.mjs      # docs-site/ -> landing/docs/
+node --test scripts/site/build-docs.test.mjs
+```
+
+It writes `docs/<section>/<page>/index.html` (sidebar, content, table of contents, previous / next,
+"Edit on GitHub"), `docs/index.html` and `docs/search.json`, the client-side search index (title, section,
+headings, text). The build fails, writing nothing, on a broken internal link or anchor, and on a page the
+sidebar does not hold: a folder that is not one of the sections in `SECTIONS`, or front matter that is
+missing or names another section. Link between pages with relative `.md` paths
+(`../use/providers.md#pick-a-model`); the script turns them into `/docs/...` URLs.
+
+Layout and skin live in `docs/docs.css`; colours, type and components come from `css/*.css`.
+The page follows `Landing-02-Docs` and `02b-Docs-phone` (one template, breakpoint 860 px).
+
+## Design system
+
+Every page links `css/tokens.css`, `css/base.css` and `css/components.css`: generated copies of
+`ui/styles/` (`@orrery/styles`, decision 0010), each headed with its source. They are not committed:
+Render runs `node scripts/landing-styles.mjs` as its build command, and `landing/css/` is git-ignored.
+Never edit them by hand. Pages define no tokens and
+no buttons/chips/cards of their own, only page layout; use the `.o-*` classes.
+
+```bash
+node scripts/landing-styles.mjs           # write landing/css from ui/styles (--check is a no-op)
+```
 
 Brand: Space Grotesk + JetBrains Mono, on the app's own purple `#a855f7` /
 cyan `#22d3ee` tokens. The mark is the epicycle (rosette) shared with the app splash.
@@ -26,7 +64,9 @@ cyan `#22d3ee` tokens. The mark is the epicycle (rosette) shared with the app sp
 
 ```bash
 # from the repo root
-npx serve landing      # or: python -m http.server -d landing 8080
+node scripts/landing-styles.mjs   # css/ is generated, not committed
+node scripts/site/build-docs.mjs  # docs/ likewise
+pnpm dlx serve landing  # or: python -m http.server -d landing 8080
 ```
 
 ## Updating the changelog
@@ -41,11 +81,13 @@ Unchanged from the original setup — see `render.yaml` (repo root) and
 `.github/workflows/deploy-landing.yml`:
 
 - `render.yaml` defines the `orrery-landing` **static site** serving this
-  folder. `autoDeploy` is off; `buildFilter` is scoped to `landing/**`. It's a
-  multi-page site (no SPA rewrite), so `/` serves `index.html` and
+  folder. `autoDeploy` is off; `buildFilter` is scoped to `landing/**`, `ui/styles/**`,
+  `docs-site/**` and the scripts that build them. Its build command installs the root package
+  (`pnpm install --frozen-lockfile --filter orrery-root`, i.e. `marked`), then writes `css/` and
+  `docs/`. It's a multi-page site (no SPA rewrite), so `/` serves `index.html` and
   `/changelog.html` serves the changelog directly.
 - The GitHub workflow fires Render API deploys via the `RENDER_API_KEY` secret,
-  **only** when files under `landing/` change.
+  **only** when those same paths change.
 
 ## Agent readiness
 

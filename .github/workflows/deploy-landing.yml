@@ -9,6 +9,10 @@ on:
     branches: [main]
     paths:
       - "landing/**"
+      - "ui/styles/**"
+      - "scripts/landing-styles.mjs"
+      - "docs-site/**"
+      - "scripts/site/**"
       - "render.yaml"
       - ".github/workflows/deploy-landing.yml"
   workflow_dispatch: {}

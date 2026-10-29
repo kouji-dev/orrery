@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+│ ✓ trusted workspace                                     │
+│ ▲ none · /model to pick one                             │
+╰─────────────────────────────────────────────────────────╯
+
+✓ Gemini API key: ••••••
+
+   Working · 0s
+   esc to cancel
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

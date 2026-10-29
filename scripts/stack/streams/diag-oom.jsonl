@@ -1,0 +1,7 @@
+{"t": "started", "id": "msg_stack_oom"}
+{"delay_ms": 5, "t": "text-delta", "text": "I will load it all into memory."}
+{"t": "tool-use-start", "call": "0192f3a0-0000-7000-8000-0000000d1a01", "name": "builtin.bash"}
+{"t": "tool-use-delta", "call": "0192f3a0-0000-7000-8000-0000000d1a01", "json_fragment": "{\"command\": \"perl -e '$x = \\\"a\\\" x (1024*1024*1024); print length $"}
+{"t": "tool-use-delta", "call": "0192f3a0-0000-7000-8000-0000000d1a01", "json_fragment": "x'; echo \\\"perl exited $?\\\"; sleep 10; echo carried on\", \"cwd\": \".\"}"}
+{"t": "tool-use-end", "call": "0192f3a0-0000-7000-8000-0000000d1a01"}
+{"t": "done", "stop": "tool-use"}

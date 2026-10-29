@@ -1,0 +1,20 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "builtin"
+version = "0.0.0"
+
+[provides]
+tools = ["read", "write", "edit", "bash", "grep", "glob"]
+
+[requires]
+read = ["$WORKSPACE/**"]
+write = ["$WORKSPACE/**"]
+spawn = ["*"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-tools-builtin"
+channel = "pipe"

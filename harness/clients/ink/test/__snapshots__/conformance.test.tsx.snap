@@ -1,0 +1,277 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the conformance fixtures > cancel-midturn: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-9
+⊘ Working on it
+⨯ interrupted
+"
+`;
+
+exports[`the conformance fixtures > consent-cancelled: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-4
+⊘ builtin.shell
+  {"command":"rm -rf target","cwd":"."}
+⨯ interrupted
+"
+`;
+
+exports[`the conformance fixtures > consent-prompt: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-4
+✓ I will remove the build directory.
+✓ builtin.shell
+  {"command":"rm -rf target","cwd":"."}
+  ok
+"
+`;
+
+exports[`the conformance fixtures > custom-with-fallback: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-10
+✓ buildgraph.dag (no renderer)
+  proto -> agui -> kernel
+"
+`;
+
+exports[`the conformance fixtures > diff-surface: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-21
+✓ src/lib.rs +2 -1
+  @@ -1,2 +1,3 @@
+   fn main() {
+  +    println!("hi");
+   }
+  @@ -40,1 +41,1 @@
+  -let x = 1;
+  +let x = 2;
+"
+`;
+
+exports[`the conformance fixtures > form-surface: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-25
+✓   Branch         * main
+    Token          * ••••
+    Depth            1
+    Push when done   no
+    Remote         * origin
+  [Create branch] · required fields empty
+"
+`;
+
+exports[`the conformance fixtures > progress-surface: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-22
+✓ ████████████████████ 9/9 indexing the workspace
+"
+`;
+
+exports[`the conformance fixtures > question-foreign-requester: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-5
+✓ ✓ Which model? model-b
+"
+`;
+
+exports[`the conformance fixtures > question-surface: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-5
+✓ Which crate?
+    orrery-proto
+  ❯ orrery-kernel
+  ↑↓ enter · default kernel · 60s
+"
+`;
+
+exports[`the conformance fixtures > reasoning-folded: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-9
+✻ Thought for 3s ▸
+
+✓ builtin.read
+  ok
+✓ Done.
+
+── turn-10
+✻ Thought (1 line) ▸
+
+"
+`;
+
+exports[`the conformance fixtures > reattach-since: the store agrees at every checkpoint, then draws 1`] = `
+"── (detached)
+✓ resumed
+"
+`;
+
+exports[`the conformance fixtures > seq-gap: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-7 …
+▸ one four
+"
+`;
+
+exports[`the conformance fixtures > stream-surface: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-23
+✓ ⟨stderr⟩ closed
+"
+`;
+
+exports[`the conformance fixtures > streaming-markdown: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-3
+✓ Here is the fix:
+    fn main() {
+        println!("hi");
+    }
+"
+`;
+
+exports[`the conformance fixtures > table-then-resort: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-6
+✓ crate        lines
+  orrery-agui  612
+  orrery-proto 2358
+"
+`;
+
+exports[`the conformance fixtures > task-surface: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-24
+✓ 2/4 done
+  ✓ read the plan
+  ✓ write the differ
+  · run the tests
+  · tick the plan
+"
+`;
+
+exports[`the conformance fixtures > text-only: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1
+✓ The workspace has three crates: proto, provider and kernel.
+"
+`;
+
+exports[`the conformance fixtures > tool-args-interleaved: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-4
+✓ builtin.read
+  {"path":"Cargo.toml"}
+  name = "orrery"
+✓ builtin.grep
+  {"pattern":"TODO"}
+  src/lib.rs:1: TODO
+"
+`;
+
+exports[`the conformance fixtures > tool-call: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-2
+✓ Let me look at the manifest.
+✓ builtin.read
+  {"path":"Cargo.toml"}
+  name = "orrery"
+"
+`;
+
+exports[`the conformance fixtures > tool-output-folded: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-9
+✓ builtin.read
+  {"path":"notes.txt"}
+  The secret word is marmalade.
+"
+`;
+
+exports[`the conformance fixtures > tree-surface: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-20
+✓ └▾ harness
+    ├· core
+    └· clients
+"
+`;
+
+exports[`the conformance fixtures > ui-agent-block: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1
+✓ agents.spawn
+  {"name":"code-reviewer","task":"review the diff"}
+  orrery.agent-result (no renderer)
+  Two findings.
+  1. retry loop never backs off
+
+── turn-2
+  orrery.agent-result (no renderer)
+
+── turn-3
+"
+`;
+
+exports[`the conformance fixtures > ui-agent-result: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-3
+✓ agents.spawn
+  {"name":"code-reviewer","task":"review the last commit"}
+  orrery.agent-result (no renderer)
+  Two findings.
+  1. retry loop never backs off
+  2. the error is swallowed
+"
+`;
+
+exports[`the conformance fixtures > ui-agent-view: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-anim: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-9
+"
+`;
+
+exports[`the conformance fixtures > ui-ask-kinds: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1
+✓ ✓ Which checks? lint, test
+✓ ✓ Force-push fix/retry? No
+✓ ✓ Commit message? fix: retry webhooks
+✓ ✓ Title: Retry webhooks · Draft: true · Base: main
+"
+`;
+
+exports[`the conformance fixtures > ui-changes: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1
+
+── turn-2
+✓ git.push
+  {"branch":"agent/sess-1"}
+  git push: done
+✓ git.pr
+  {"title":"add new.rs"}
+  https://github.com/o/r/pull/12
+"
+`;
+
+exports[`the conformance fixtures > ui-consent: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-9
+✓ builtin.write
+  {"path":"docs/a.md","content":"hello"}
+  ok
+"
+`;
+
+exports[`the conformance fixtures > ui-dock: the store agrees at every checkpoint, then draws 1`] = `
+"── flow-1
+✓ ✓ Gemini API key: ••••••
+"
+`;
+
+exports[`the conformance fixtures > ui-element: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-ext-segment: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1
+✓ Retry webhooks on 5xx.
+"
+`;
+
+exports[`the conformance fixtures > ui-ext-status: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-notify: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-reattach: the store agrees at every checkpoint, then draws 1`] = `
+"── turn-1 …
+▸ Hi.
+"
+`;
+
+exports[`the conformance fixtures > ui-screen: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-status-states: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-task-indicator: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-tasks: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-tier2: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > ui-view-switcher-states: the store agrees at every checkpoint, then draws 1`] = `""`;

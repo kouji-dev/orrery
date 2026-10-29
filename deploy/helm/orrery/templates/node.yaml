@@ -1,0 +1,179 @@
+{{- if .Values.node.enabled }}
+{{- $c := dict "root" . "component" "node" -}}
+{{- $ns := .Values.sessions.namespace -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "orrery.name" $c }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+---
+# What the node's session runner does in the sessions namespace, and only
+# there: pods (and exec into them), their volumes, env Secrets and
+# NetworkPolicies, and read their metrics.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "orrery.name" $c }}
+  namespace: {{ $ns }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, create, patch, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create, get]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list, create, patch, delete, deletecollection]
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, create, update, patch, delete, deletecollection]
+  - apiGroups: [networking.k8s.io]
+    resources: [networkpolicies]
+    verbs: [get, list, create, update, delete, deletecollection]
+  - apiGroups: [metrics.k8s.io]
+    resources: [pods]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "orrery.name" $c }}
+  namespace: {{ $ns }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "orrery.name" $c }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "orrery.name" $c }}
+    namespace: {{ .Release.Namespace }}
+---
+# The node's config.toml: every value here is a key (harness decision 0003),
+# and writing the file by hand does the same.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "orrery.name" $c }}-config
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+data:
+  config.toml: |
+    [node]
+    sessions = "k8s"
+    image = {{ .Values.node.sessionImage | quote }}
+
+    [node.k8s]
+    namespace = {{ $ns | quote }}
+    {{- with .Values.sessions.runtimeClass }}
+    runtime_class = {{ . | quote }}
+    {{- end }}
+    pool_size = {{ .Values.sessions.poolSize | int }}
+    hibernate_hours = {{ .Values.sessions.hibernateHours | int }}
+    {{- with .Values.sessions.storageClass }}
+    storage_class = {{ . | quote }}
+    {{- end }}
+    # What each session pod copies `orrery` from: this node's own image.
+    orrery_image = {{ include "orrery.image" .Values.node.image | quote }}
+    {{- with .Values.sessions.packageCache }}
+    package_cache = {{ . | quote }}
+    {{- end }}
+    {{- with .Values.sessions.extensionCache }}
+    extension_cache = {{ . | quote }}
+    extension_cache_dir = "/var/lib/orrery/ext"
+    {{- end }}
+    {{- with .Values.node.extraConfig }}
+
+    {{- . | nindent 4 }}
+    {{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "orrery.name" $c }}-data
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.node.storage.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.node.storage.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "orrery.name" $c }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+    app.kubernetes.io/component: node
+spec:
+  # One node per key pair: the old pod stops before the new one opens it.
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: {{- include "orrery.selector" $c | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "orrery.selector" $c | nindent 8 }}
+      annotations:
+        checksum/config: {{ toYaml (list .Values.sessions .Values.node.sessionImage .Values.node.extraConfig .Values.node.image) | sha256sum | trunc 16 }}
+    spec:
+      serviceAccountName: {{ include "orrery.name" $c }}
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: node
+          image: {{ include "orrery.image" .Values.node.image }}
+          imagePullPolicy: {{ .Values.node.image.pullPolicy }}
+          command: [orrery]
+          args: [node, run]
+          env:
+            - { name: HOME, value: /home/orrery }
+          readinessProbe:
+            exec: { command: [orrery, node, status] }
+            periodSeconds: 10
+          livenessProbe:
+            exec: { command: [orrery, node, status] }
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            failureThreshold: 3
+          resources: {{- toYaml .Values.node.resources | nindent 12 }}
+          securityContext: {{- include "orrery.securityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: home, mountPath: /home/orrery/.orrery }
+            - { name: config, mountPath: /home/orrery/.orrery/config.toml, subPath: config.toml, readOnly: true }
+            - { name: data, mountPath: /home/orrery/.orrery/node }
+            - { name: tmp, mountPath: /tmp }
+            {{- if .Values.sessions.extensionCache }}
+            # The node fills it by profile hash; session pods mount it read-only.
+            - { name: extensions, mountPath: /var/lib/orrery/ext }
+            {{- end }}
+      volumes:
+        {{- with .Values.sessions.extensionCache }}
+        - name: extensions
+          persistentVolumeClaim: { claimName: {{ . }} }
+        {{- end }}
+        - { name: home, emptyDir: {} }
+        - name: config
+          configMap: { name: {{ include "orrery.name" $c }}-config }
+        - name: data
+          persistentVolumeClaim: { claimName: {{ include "orrery.name" $c }}-data }
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "orrery.name" $c }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: {{ .Values.node.pdb.maxUnavailable }}
+  selector:
+    matchLabels: {{- include "orrery.selector" $c | nindent 6 }}
+{{- end }}

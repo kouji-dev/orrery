@@ -1,0 +1,21 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── scrollback ──
+✓ stream stderr
+── live ──
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit            no model — /providers

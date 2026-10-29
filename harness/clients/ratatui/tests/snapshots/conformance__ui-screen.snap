@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+╭─ ⠶⡷ orrery ────────────────────────── v0.1.0 · ratatui ─╮
+│ orrery                                                  │
+│ ~/projects/app                                          │
+│ ✓ trusted workspace                                     │
+│ model qwen3:4b · ollama                                 │
+╰─────────────────────────────────────────────────────────╯
+
+
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               qwen3:4b

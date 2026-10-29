@@ -1,0 +1,23 @@
+{
+ "base": {
+  "focus": true,
+  "text": "add retries to the stripe handler",
+  "vim": "INSERT",
+  "hint": "esc normal|enter send"
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "vim": "NORMAL",
+   "hint": "i insert|dw delete word|: command"
+  },
+  "error": {
+   "vim": "NORMAL",
+   "hint": "i insert|dw delete word|: command",
+   "error": ":wq is not a command here. esc, then enter to send; ctrl+c to quit."
+  },
+  "disabled": {
+   "hint": "vim keys are off in secret fields|enter save"
+  }
+ }
+}

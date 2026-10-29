@@ -1,0 +1,23 @@
+{
+  "name": "Orrery Cloud",
+  "short_name": "Orrery",
+  "description": "Your machines and sessions on every screen: follow an agent and answer it from your phone.",
+  "id": "/",
+  "start_url": "/sessions",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#121315",
+  "theme_color": "#17181a",
+  "categories": ["developer", "productivity"],
+  "icons": [
+    { "src": "/icons/orrery.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/icons/orrery-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/orrery-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/orrery-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Sessions", "url": "/sessions" },
+    { "name": "Machines", "url": "/machines" }
+  ]
+}

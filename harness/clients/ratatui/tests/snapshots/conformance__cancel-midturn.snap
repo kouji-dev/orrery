@@ -1,0 +1,22 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── scrollback ──
+⏺ Working on it
+⨯ interrupted
+── live ──
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit            no model — /providers

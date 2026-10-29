@@ -1,0 +1,20 @@
+---
+source: harness/clients/ratatui/tests/consent.rs
+expression: question
+---
+     ? asked by q-1
+     Which crate?
+     > orrery-proto
+       orrery-kernel (default)
+⠶⣾⡿⡄ thinking · 0s
+⠛⠻⠿⠁ esc to interrupt
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────╮
+│ > type to queue a message · esc to interrupt             │
+╰──────────────────────────────────────────────────────────╯
+  esc to interrupt · ^C cancel        no model — /providers

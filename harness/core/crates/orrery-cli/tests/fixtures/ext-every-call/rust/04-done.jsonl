@@ -1,0 +1,4 @@
+# Every pass after.
+{"t":"started","id":"msg_every_r4"}
+{"t":"text-delta","text":"SHOWCASE-DONE"}
+{"t":"done","stop":"end-turn"}

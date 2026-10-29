@@ -1,0 +1,45 @@
+[package]
+name = "orrery-client-ratatui"
+version = "0.0.0"
+description = "The default Orrery TUI: a ratatui renderer, linked into the orrery binary and run as its own `orrery-ratatui` client process."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+orrery-proto = { workspace = true }
+orrery-cells = { path = "../cells" }
+orrery-anim = { path = "../anim" }
+orrery-agui = { version = "0.1.0", path = "../../core/crates/orrery-agui" }
+orrery-client = { workspace = true }
+orrery-client-host = { workspace = true }
+ratatui = { workspace = true }
+crossterm = { workspace = true }
+serde_json = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+tokio = { workspace = true }
+# The `orrery-ratatui` executable (plan 39 P6): it dials the host's channel and
+# attaches over `orrery-client/1`.
+orrery-ext-api = { workspace = true }
+orrery-jsonrpc = { workspace = true }
+interprocess = { workspace = true }
+
+[[bin]]
+name = "orrery-ratatui"
+path = "src/bin/orrery-ratatui.rs"
+
+[build-dependencies]
+serde_json = { workspace = true }
+
+[dev-dependencies]
+orrery-ext-api = { workspace = true }
+insta = { workspace = true }
+# Phase 4: the three ported extensions, run for real. A dev-dependency, so no
+# renderer links an extension outside its tests.
+orrery-ported = { path = "../ported" }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }
+schemars = { workspace = true }

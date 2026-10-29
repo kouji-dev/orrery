@@ -1,0 +1,93 @@
+{
+ "base": {
+  "turns": [
+   [
+    "3 add withRetry()",
+    "opus-4.1",
+    "18.2k",
+    "$0.21"
+   ],
+   [
+    "4 run tests",
+    "opus-4.1",
+    "9.6k",
+    "$0.11"
+   ],
+   [
+    "5 summarise",
+    "haiku-4.5",
+    "4.1k",
+    "$0.01"
+   ]
+  ],
+  "models": [
+   [
+    "opus-4.1",
+    "",
+    "27.8k",
+    "$0.32"
+   ],
+   [
+    "haiku-4.5",
+    "",
+    "4.1k",
+    "$0.01"
+   ]
+  ],
+  "session": "1h 12m · 31.9k tok",
+  "total": "$0.33"
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 0
+  },
+  "loading": {
+   "state": "loading"
+  },
+  "empty": {
+   "state": "empty"
+  },
+  "error": {
+   "turns": [
+    [
+     "3 add withRetry()",
+     "opus-4.1",
+     "18.2k",
+     "$0.21"
+    ],
+    [
+     "4 run tests",
+     "opus-4.1",
+     "9.6k",
+     "$0.11"
+    ],
+    [
+     "5 summarise",
+     "haiku-4.5",
+     "4.1k",
+     [
+      "—",
+      "d"
+     ]
+    ]
+   ],
+   "models": [
+    [
+     "opus-4.1",
+     "",
+     "27.8k",
+     "$0.32"
+    ],
+    [
+     "haiku-4.5",
+     "",
+     "4.1k",
+     "—"
+    ]
+   ],
+   "total": "≥ $0.33",
+   "warn": "No price for haiku-4.5 on OpenRouter; its cost is excluded. /providers refresh to retry."
+  }
+ }
+}

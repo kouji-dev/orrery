@@ -1,0 +1,6 @@
+# Pass 1: the model calls `showcase.demo`.
+{"t":"started","id":"msg_every_r1"}
+{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-000000000411","name":"showcase.demo"}
+{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-000000000411","json_fragment":"{\"topic\":\"the test\"}"}
+{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-000000000411"}
+{"t":"done","stop":"tool-use"}

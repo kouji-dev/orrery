@@ -1,0 +1,36 @@
+{{- if .Values.ingress.enabled }}
+# Two hosts, no rewriting: any ingress controller routes this. The relay's
+# `/hint` is reachable but needs RELAY_TOKEN.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tlsSecret }}
+  tls:
+    - hosts: [{{ $.Values.domain }}, {{ $.Values.relayDomain }}]
+      secretName: {{ . }}
+  {{- end }}
+  rules:
+    - host: {{ .Values.domain }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: {{ .Release.Name }}-cloud, port: { name: http } }
+    - host: {{ .Values.relayDomain }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: { name: {{ .Release.Name }}-relay, port: { name: http } }
+{{- end }}

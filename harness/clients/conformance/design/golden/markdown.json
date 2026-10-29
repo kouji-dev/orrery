@@ -1,0 +1,2075 @@
+{
+ "id": "markdown",
+ "list": 1,
+ "no": "13",
+ "name": "markdown",
+ "group": "Content · Tier 2",
+ "desc": "Streaming markdown. Headings bold with a dim #, lists with •, inline code tinted, fenced code under a │ gutter with its language. A half-open fence renders as code immediately, so closing it later changes nothing above.",
+ "node": {
+  "type": "markdown",
+  "props": {
+   "source": "string",
+   "streaming": "boolean",
+   "links": "\"inline\" | \"footnote\""
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "—",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        11,
+        "code"
+       ],
+       [
+        25,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e),",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    5)",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        2,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries",
+      "c": [
+       [
+        4,
+        "i"
+       ],
+       [
+        22,
+        "u ac"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        11,
+        "code"
+       ],
+       [
+        25,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e), 5)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        37,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries (stripe.com/docs/webhooks)",
+      "c": [
+       [
+        4,
+        "i"
+       ],
+       [
+        22,
+        "u ac"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        36,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e), 5)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        37,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries (stripe.com/docs/webhooks)",
+      "c": [
+       [
+        4,
+        "i"
+       ],
+       [
+        22,
+        "u ac"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        36,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e),",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    5)",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        2,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries",
+      "c": [
+       [
+        4,
+        "i"
+       ],
+       [
+        22,
+        "u ac"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "tab next link|enter open|c copy url",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        11,
+        "code"
+       ],
+       [
+        25,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e),",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    5)",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        2,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries",
+      "c": [
+       [
+        4,
+        "i"
+       ],
+       [
+        22,
+        "u b sel"
+       ]
+      ]
+     },
+     {
+      "t": "  enter open · c copy url",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        11,
+        "code"
+       ],
+       [
+        25,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e), 5)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        37,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries (stripe.com/docs/webhooks)",
+      "c": [
+       [
+        4,
+        "i"
+       ],
+       [
+        22,
+        "u b sel"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  enter open · c copy url",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        36,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e), 5)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        37,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries (stripe.com/docs/webhooks)",
+      "c": [
+       [
+        4,
+        "i"
+       ],
+       [
+        22,
+        "u b sel"
+       ],
+       [
+        27,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  enter open · c copy url",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        36,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e),",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    5)",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        2,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries",
+      "c": [
+       [
+        4,
+        "i"
+       ],
+       [
+        22,
+        "u b sel"
+       ]
+      ]
+     },
+     {
+      "t": "  enter open · c copy url",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        5,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "esc stop",
+   "note": "Half-open fence: body renders as code now; └ lands when the fence closes.",
+   "props": {
+    "v": "stream"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        11,
+        "code"
+       ],
+       [
+        25,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e),",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    5)",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        2,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  │ // rethrows on ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        14,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        11,
+        "code"
+       ],
+       [
+        25,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e), 5)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        37,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  │ // rethrows on ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        14,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        36,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e), 5)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        37,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  │ // rethrows on ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        14,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        12,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        19,
+        "i"
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        14,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        36,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        4,
+        "d"
+       ],
+       [
+        24,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e),",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    5)",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        2,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  │ // rethrows on ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        14,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "",
+   "note": "Empty source renders nothing.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "error",
+   "keys": "—",
+   "note": "Malformed structures fall back to literal text with one dim notice line.",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "# Files",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        5,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "| file | + | - |",
+      "c": [
+       [
+        16,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "| retry.ts | 24 |",
+      "c": [
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "▲ table has uneven rows; shown as text",
+      "c": [
+       [
+        1,
+        "at"
+       ],
+       [
+        37,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "# Files",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        5,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "| file | + | - |",
+      "c": [
+       [
+        16,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "| retry.ts | 24 |",
+      "c": [
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "▲ table has uneven rows; shown as text",
+      "c": [
+       [
+        1,
+        "at"
+       ],
+       [
+        37,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "# Files",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        5,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "| file | + | - |",
+      "c": [
+       [
+        16,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "| retry.ts | 24 |",
+      "c": [
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "[warn] table has uneven rows; shown as text",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        37,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "# Files",
+      "c": [
+       [
+        2,
+        "dd"
+       ],
+       [
+        5,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "| file | + | - |",
+      "c": [
+       [
+        16,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "| retry.ts | 24 |",
+      "c": [
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "[warn] table has uneven rows; shown as",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "text",
+      "c": [
+       [
+        4,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "—",
+   "note": "Dim when its turn is rewound.",
+   "props": {
+    "v": "dis"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        14,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        28,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        6,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e),",
+      "c": [
+       [
+        38,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "    5)",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries",
+      "c": [
+       [
+        26,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        14,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        28,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        6,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e), 5)",
+      "c": [
+       [
+        41,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries (stripe.com/docs/webhooks)",
+      "c": [
+       [
+        53,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        14,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        28,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        6,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e), 5)",
+      "c": [
+       [
+        41,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries (stripe.com/docs/webhooks)",
+      "c": [
+       [
+        53,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "# Retry policy",
+      "c": [
+       [
+        14,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "Webhooks now retry 5 times with backoff.",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  • withRetry() in src/webhooks/retry.ts",
+      "c": [
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  • full jitter, base 200 ms",
+      "c": [
+       [
+        28,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ┌ ts",
+      "c": [
+       [
+        6,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  │ await withRetry(() => dispatch(e),",
+      "c": [
+       [
+        38,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "    5)",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        2,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  └",
+      "c": [
+       [
+        3,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "See Stripe webhook retries",
+      "c": [
+       [
+        26,
+        "dd"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

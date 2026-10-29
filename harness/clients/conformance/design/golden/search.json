@@ -1,0 +1,1521 @@
+{
+ "id": "search",
+ "list": 2,
+ "no": "4",
+ "name": "History & transcript search",
+ "group": "Input & navigation",
+ "desc": "ctrl+r searches prompt history inside the input (label \"history ›\"). / in the thread opens a search row in place of the input; matches highlight in the thread, n/N step, the count is fixed-width.",
+ "node": {
+  "type": "search",
+  "props": {
+   "scope": "\"history\" | \"transcript\"",
+   "query": "string",
+   "regex": "boolean",
+   "matches": "number",
+   "index": "number",
+   "state": "\"ready\" | \"searching\" | \"error\""
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "ctrl+r older|enter use|esc cancel",
+   "note": "",
+   "props": {
+    "v": "hist"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "╭──────────────────────────── 3 of 12 ─╮",
+      "c": [
+       [
+        30,
+        "ac"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "ac"
+       ]
+      ]
+     },
+     {
+      "t": "│ history › add retries to the stripe  │",
+      "c": [
+       [
+        2,
+        "ac"
+       ],
+       [
+        10,
+        "b ac"
+       ],
+       [
+        4,
+        "i"
+       ],
+       [
+        4,
+        "hl"
+       ],
+       [
+        17,
+        "i"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "ac"
+       ]
+      ]
+     },
+     {
+      "t": "│ webhook                              │",
+      "c": [
+       [
+        2,
+        "ac"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        28,
+        ""
+       ],
+       [
+        2,
+        "ac"
+       ]
+      ]
+     },
+     {
+      "t": "╰──────────────────────────────────────╯",
+      "c": [
+       [
+        40,
+        "ac"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+r older · enter use · esc cancel",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        4,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "╭──────────────────────────────────────────────────────────────────── 3 of 12 ─╮",
+      "c": [
+       [
+        70,
+        "ac"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "ac"
+       ]
+      ]
+     },
+     {
+      "t": "│ history › add retries to the stripe webhook                                  │",
+      "c": [
+       [
+        2,
+        "ac"
+       ],
+       [
+        10,
+        "b ac"
+       ],
+       [
+        4,
+        "i"
+       ],
+       [
+        4,
+        "hl"
+       ],
+       [
+        25,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        32,
+        ""
+       ],
+       [
+        2,
+        "ac"
+       ]
+      ]
+     },
+     {
+      "t": "╰──────────────────────────────────────────────────────────────────────────────╯",
+      "c": [
+       [
+        80,
+        "ac"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+r older · enter use · esc cancel",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        4,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 of 12 ━┓",
+      "c": [
+       [
+        70,
+        "i"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "┃ history › add retries to the stripe webhook                                  ┃",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        10,
+        "b ac"
+       ],
+       [
+        4,
+        "i"
+       ],
+       [
+        4,
+        "inv"
+       ],
+       [
+        25,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        32,
+        ""
+       ],
+       [
+        2,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛",
+      "c": [
+       [
+        80,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+r older · enter use · esc cancel",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        4,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "┏━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 3 of 12 ━┓",
+      "c": [
+       [
+        30,
+        "i"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "┃ history › add retries to the stripe  ┃",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        10,
+        "b ac"
+       ],
+       [
+        4,
+        "i"
+       ],
+       [
+        4,
+        "inv"
+       ],
+       [
+        17,
+        "i"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        2,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "┃ webhook                              ┃",
+      "c": [
+       [
+        9,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        28,
+        ""
+       ],
+       [
+        2,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "┗━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┛",
+      "c": [
+       [
+        40,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ctrl+r older · enter use · esc cancel",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        5,
+        "d2"
+       ],
+       [
+        4,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        3,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "n next|N prev|enter jump|esc close",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        21,
+        "i"
+       ],
+       [
+        5,
+        "hl2"
+       ],
+       [
+        13,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        17,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        6,
+        "i"
+       ],
+       [
+        5,
+        "hl"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "/ retry            2/12  n next · N prev",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        5,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        11,
+        ""
+       ],
+       [
+        4,
+        "d2"
+       ],
+       [
+        17,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        21,
+        "i"
+       ],
+       [
+        5,
+        "hl2"
+       ],
+       [
+        13,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        17,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        6,
+        "i"
+       ],
+       [
+        5,
+        "hl"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "/ retry                                                    2/12  n next · N prev",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        5,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        51,
+        ""
+       ],
+       [
+        4,
+        "d2"
+       ],
+       [
+        17,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        21,
+        "i"
+       ],
+       [
+        5,
+        "hl2"
+       ],
+       [
+        13,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        17,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        6,
+        "i"
+       ],
+       [
+        5,
+        "hl"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "/ retry                                                    2/12  n next · N prev",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        5,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        51,
+        ""
+       ],
+       [
+        4,
+        "d2"
+       ],
+       [
+        17,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        21,
+        "i"
+       ],
+       [
+        5,
+        "hl2"
+       ],
+       [
+        13,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        17,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        6,
+        "i"
+       ],
+       [
+        5,
+        "hl"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "/ retry            2/12  n next · N prev",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        5,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        11,
+        ""
+       ],
+       [
+        4,
+        "d2"
+       ],
+       [
+        17,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "esc cancel",
+   "note": "",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        39,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        21,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "/ retry           searching 2,400 turns",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        5,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        9,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        22,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        39,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        21,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "/ retry                                                   searching 2,400 turns",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        5,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        49,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        22,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        39,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        21,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "/ retry                                                   searching 2,400 turns",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        5,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        49,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        22,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        39,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        21,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "/ retry           searching 2,400 turns",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        5,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        9,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        22,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "ctrl+e regex|esc close",
+   "note": "",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        39,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        21,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "/ retires                     no matches",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  esc closes · ctrl+e toggles regex",
+      "c": [
+       [
+        35,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        39,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        21,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "/ retires                                                             no matches",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        60,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  esc closes · ctrl+e toggles regex",
+      "c": [
+       [
+        35,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        39,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        21,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "/ retires                                                             no matches",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        60,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  esc closes · ctrl+e toggles regex",
+      "c": [
+       [
+        35,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● wrap dispatch in a retry with backoff",
+      "c": [
+       [
+        39,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ added withRetry()",
+      "c": [
+       [
+        21,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "● the retry loop makes 6 calls",
+      "c": [
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "/ retires                     no matches",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        7,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        20,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  esc closes · ctrl+e toggles regex",
+      "c": [
+       [
+        35,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "ctrl+e plain text|esc close",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "/ retry(                               ✗",
+      "c": [
+       [
+        2,
+        "b er"
+       ],
+       [
+        6,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        30,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  Unclosed ( at 6. Escape it as \\( or",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  press ctrl+e to search as plain text.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        37,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "/ retry(                                                                       ✗",
+      "c": [
+       [
+        2,
+        "b er"
+       ],
+       [
+        6,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        70,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  Unclosed ( at 6. Escape it as \\( or press ctrl+e to search as plain text.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        73,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "/ retry(                                                                 [regex]",
+      "c": [
+       [
+        2,
+        "b er"
+       ],
+       [
+        6,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        64,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  Unclosed ( at 6. Escape it as \\( or press ctrl+e to search as plain text.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        73,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "/ retry(                         [regex]",
+      "c": [
+       [
+        2,
+        "b er"
+       ],
+       [
+        6,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ],
+       [
+        24,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  Unclosed ( at 6. Escape it as \\( or",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  press ctrl+e to search as plain text.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        37,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "",
+   "note": "Never disabled: search works during turns; matches in streaming blocks update as text arrives.",
+   "props": null,
+   "na": true
+  }
+ ]
+}

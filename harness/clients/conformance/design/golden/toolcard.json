@@ -1,0 +1,1523 @@
+{
+ "id": "toolcard",
+ "list": 2,
+ "no": "13",
+ "name": "Tool call card",
+ "group": "Agent work & control",
+ "desc": "Tool name (bold), argument summary, duration on the right, a result preview under ⎿ capped at 3 rows, \"+N lines · ctrl+o\" for the rest. The gutter ● carries state by colour; mono adds [running]/[ok]/[error] at the right edge.",
+ "node": {
+  "type": "tool",
+  "props": {
+   "name": "string",
+   "server": "string?",
+   "args": "string (summary)",
+   "state": "\"running\" | \"ok\" | \"error\" | \"denied\"",
+   "ms": "number",
+   "preview": "Node",
+   "full": "Node (lazy)",
+   "collapsed": "boolean"
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "ctrl+o expand",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "● Bash npm test -- webhooks         2.4s",
+      "c": [
+       [
+        2,
+        "ok"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        9,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 20 passed (20)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    +34 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● Bash npm test -- webhooks                                                 2.4s",
+      "c": [
+       [
+        2,
+        "ok"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        49,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 20 passed (20)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    +34 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● Bash npm test -- webhooks                                            [ok] 2.4s",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        44,
+        ""
+       ],
+       [
+        4,
+        "i"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 20 passed (20)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    +34 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● Bash npm test -- webhooks    [ok] 2.4s",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "i"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 20 passed (20)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    +34 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "ctrl+o expand|c copy|r rerun",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "● Bash npm test -- webhooks         2.4s",
+      "c": [
+       [
+        2,
+        "ok sel"
+       ],
+       [
+        4,
+        "b sel"
+       ],
+       [
+        21,
+        "d sel"
+       ],
+       [
+        9,
+        "sel"
+       ],
+       [
+        4,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 20 passed (20)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    +34 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    ctrl+o expand · c copy output",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● Bash npm test -- webhooks                                                 2.4s",
+      "c": [
+       [
+        2,
+        "ok sel"
+       ],
+       [
+        4,
+        "b sel"
+       ],
+       [
+        21,
+        "d sel"
+       ],
+       [
+        49,
+        "sel"
+       ],
+       [
+        4,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 20 passed (20)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    +34 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    ctrl+o expand · c copy output · r rerun",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● Bash npm test -- webhooks                                            [ok] 2.4s",
+      "c": [
+       [
+        2,
+        "i sel"
+       ],
+       [
+        4,
+        "b sel"
+       ],
+       [
+        21,
+        "d sel"
+       ],
+       [
+        44,
+        "sel"
+       ],
+       [
+        4,
+        "i sel"
+       ],
+       [
+        1,
+        "sel"
+       ],
+       [
+        4,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 20 passed (20)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    +34 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    ctrl+o expand · c copy output · r rerun",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● Bash npm test -- webhooks    [ok] 2.4s",
+      "c": [
+       [
+        2,
+        "i sel"
+       ],
+       [
+        4,
+        "b sel"
+       ],
+       [
+        21,
+        "d sel"
+       ],
+       [
+        4,
+        "sel"
+       ],
+       [
+        4,
+        "i sel"
+       ],
+       [
+        1,
+        "sel"
+       ],
+       [
+        4,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 20 passed (20)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        20,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    +34 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    ctrl+o expand · c copy output",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        6,
+        "d2"
+       ],
+       [
+        7,
+        "d"
+       ],
+       [
+        3,
+        "dd"
+       ],
+       [
+        1,
+        "d2"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "esc stop|ctrl+b background",
+   "note": "",
+   "props": {
+    "st": "run",
+    "dur": "1.2s"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "● Bash npm test -- webhooks         1.2s",
+      "c": [
+       [
+        2,
+        "lv blink"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        9,
+        ""
+       ],
+       [
+        4,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "    webhooks/stripe.test.ts ",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        23,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● Bash npm test -- webhooks                                                 1.2s",
+      "c": [
+       [
+        2,
+        "lv blink"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        49,
+        ""
+       ],
+       [
+        4,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "    webhooks/stripe.test.ts ",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        23,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● Bash npm test -- webhooks                                       [running] 1.2s",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        39,
+        ""
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        4,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "    webhooks/stripe.test.ts ",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        23,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● Bash npm test -- webho… [running] 1.2s",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        19,
+        "d"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        4,
+        "lv"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ ✓ webhooks/signature.test.ts (6)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        32,
+        "d2"
+       ]
+      ]
+     },
+     {
+      "t": "    webhooks/stripe.test.ts ",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        23,
+        "d2"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "● Bash npm test -- webhooks         2.4s",
+      "c": [
+       [
+        2,
+        "ok"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        9,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ (no output)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        11,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● Bash npm test -- webhooks                                                 2.4s",
+      "c": [
+       [
+        2,
+        "ok"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        49,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ (no output)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        11,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● Bash npm test -- webhooks                                            [ok] 2.4s",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        44,
+        ""
+       ],
+       [
+        4,
+        "i"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ (no output)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        11,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● Bash npm test -- webhooks    [ok] 2.4s",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "i"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ (no output)",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        11,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "ctrl+o full output",
+   "note": "",
+   "props": {
+    "st": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "● Bash npm test -- webhooks         2.4s",
+      "c": [
+       [
+        2,
+        "er"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        9,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 1 failed | 19 passed",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        26,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    × gives up after 5 attempts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        27,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    +31 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● Bash npm test -- webhooks                                                 2.4s",
+      "c": [
+       [
+        2,
+        "er"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        49,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 1 failed | 19 passed",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        26,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    × gives up after 5 attempts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        27,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    +31 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● Bash npm test -- webhooks                                         [error] 2.4s",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        41,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 1 failed | 19 passed",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        26,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    × gives up after 5 attempts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        27,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    +31 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● Bash npm test -- webhooks [error] 2.4s",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        4,
+        "b"
+       ],
+       [
+        21,
+        "d"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ Tests 1 failed | 19 passed",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        26,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    × gives up after 5 attempts",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        27,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    +31 lines · ctrl+o",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "st": "deny"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "● Bash rm -rf dist/                     ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        21,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ denied by you · the agent was told",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "● Bash rm -rf dist/                                                             ",
+      "c": [
+       [
+        6,
+        "dd"
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        61,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ denied by you · the agent was told",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "● Bash rm -rf dist/                                                     [denied]",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        4,
+        "dd"
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        53,
+        ""
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ denied by you · the agent was told",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "● Bash rm -rf dist/             [denied]",
+      "c": [
+       [
+        2,
+        "i"
+       ],
+       [
+        4,
+        "dd"
+       ],
+       [
+        13,
+        "d"
+       ],
+       [
+        13,
+        ""
+       ],
+       [
+        8,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ⎿ denied by you · the agent was told",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

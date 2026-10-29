@@ -1,0 +1,33 @@
+# ratatui as its own process (plan 39 P6, decision 0066): the same client as
+# `../orrery.toml`, run as the `orrery-ratatui` executable instead of linked.
+#
+# Install it from a folder holding this file and the built executable:
+#
+#     cargo build -p orrery-client-ratatui --bin orrery-ratatui
+#     # copy this orrery.toml and target/<profile>/orrery-ratatui[.exe] into one folder
+#     orrery install <that folder>
+#
+# Bare `orrery`, `attach`, `replay`, `kept` and the trust prompt start it as a
+# child with the terminal, on a per-spawn pipe named in ORRERY_ENDPOINT and
+# proved by ORRERY_TOKEN. `cargo xtask dev-extensions --shipped` stages it as
+# the shipped `ratatui/`; `orrery` links no renderer.
+
+[extension]
+api = "orrery-ext/1"
+name = "ratatui"
+version = "0.1.0"
+runtime = "process"
+
+[process]
+command = "./orrery-ratatui"
+
+[[provides.clients]]
+id = "ratatui"
+label = "the built-in TUI"
+role = "human"
+entry = "orrery-ratatui"
+draws = ["layout", "banner", "thread", "message", "dock", "input", "footer", "status", "fullscreen", "overlay",
+         "consent", "trust", "exit", "toast", "notify", "retry", "update", "mode"]
+
+[grants]
+client = ["draw", "consent", "tty"]

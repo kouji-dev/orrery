@@ -1,0 +1,48 @@
+Write a starter configuration into the workspace
+
+Usage: orrery init [OPTIONS]
+
+Options:
+      --profile <NAME>
+          Which profile to scaffold
+
+      --workspace <PATH>
+          The workspace root. Defaults to the current directory
+
+      --ui <UI>
+          Which client renders. Drawing on a tty, events otherwise; `--ui <id>` names any client this build registered or a `[ui.<id>]` table describes
+
+      --json
+          Shorthand for `--ui json`
+
+      --consent <MODE>
+          What an `ask` rule does: `once` asks the person (default at a terminal), `always` allows, `never` denies (default under `run`). Overrides the profile's `consent`, within the managed clamp
+
+          Possible values:
+          - always: Never ask: every `ask` rule is allowed. For a run whose operator has already decided
+          - once:   Ask the person; `allow always` and `deny always` are remembered for the session. The default at a terminal
+          - never:  Never ask: deny instead, so CI cannot hang. The default under `run`
+
+  -v...
+          Log level on stderr. Never mixed into `--json` stdout. Repeatable
+
+      --provider <SPEC>
+          Where the model comes from, as `<id>:<model>[@<url>]`. The ids are whatever this build registered, and naming one it has not lists them — `--provider ? run -p x` is the quickest way to ask. Only `fixture:` repeats, one stream per pass, the last repeating. Without it, a `[provider]` table decides
+
+      --state-dir <PATH>
+          Where the session database lives. Defaults to `<workspace>/.orrery`
+
+      --continue
+          Continue this workspace's latest session: its conversation, and a run the last process was cut off in, agents and all (decision 0011)
+
+      --resume <ID>
+          Continue the session with this id, or an unambiguous prefix of it (`orrery session list` shows them)
+
+      --max-turns <N>
+          Stop the main agent after this many model passes in a run. Unset: no limit (decision 0029). Same as `[budget] maxTurns`
+
+      --budget <USD>
+          Stop the main agent once a run has cost this many US dollars (`--budget 3.5` is $3.50), priced from the provider's usage. Unset: no limit. Same as `[budget] maxUsd`
+
+  -h, --help
+          Print help (see a summary with '-h')

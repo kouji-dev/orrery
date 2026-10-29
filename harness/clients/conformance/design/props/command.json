@@ -1,0 +1,55 @@
+{
+ "base": {
+  "cmd": "npm test -- webhooks",
+  "state": "ok",
+  "status": "exit 0 · 2.4s",
+  "output": [
+   "✓ webhooks/signature.test.ts (6)",
+   "✓ webhooks/stripe.test.ts (9)",
+   "✓ webhooks/retry.test.ts (5)",
+   [
+    "Tests 20 passed (20)",
+    "i"
+   ]
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": true
+  },
+  "loading": {
+   "state": "running",
+   "status": "2.1s",
+   "output": [
+    "✓ webhooks/signature.test.ts (6)",
+    "✓ webhooks/stripe.test.ts (9)",
+    "webhooks/retry.test.ts"
+   ]
+  },
+  "empty": {
+   "output": []
+  },
+  "error": {
+   "state": "error",
+   "status": "exit 1 · 2.4s",
+   "output": [
+    "✓ webhooks/signature.test.ts (6)",
+    "✓ webhooks/stripe.test.ts (9)",
+    [
+     "✗ retry.test.ts › gives up after 5 attempts",
+     "er"
+    ],
+    [
+     "Tests 1 failed | 19 passed",
+     "i"
+    ]
+   ]
+  },
+  "disabled": {
+   "state": "blocked",
+   "status": "blocked",
+   "note": "Network is off in this sandbox. Allow it with /sandbox net on, or run it yourself with !."
+  }
+ }
+}

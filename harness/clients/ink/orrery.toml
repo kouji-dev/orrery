@@ -1,0 +1,37 @@
+# Ink, the React terminal client, as a package (plan 36 task 6, decision 0037).
+#
+# Install it like any extension, from a checkout (`package` builds the
+# bundle and assembles `pkg/`, which is what an install copies):
+#
+#     pnpm -C harness/clients/ink run package
+#     orrery install ./harness/clients/ink/pkg
+#
+# then `orrery --ui ink`, or `[ui] default = "ink"` in config.toml. There is
+# nothing privileged in here: this is the file a stranger's client is, with
+# different words in it. The host starts `node dist/index.js` contained, hands it
+# the terminal (`tty`), and names the channel in ORRERY_ENDPOINT with a one-time
+# secret in ORRERY_TOKEN; the client speaks `orrery-client/1` over it
+# (`@orrery/client`'s `connectClient`).
+#
+# `role = "named"`: only `--ui ink` or `[ui] default` picks it, never the
+# automatic pick, so installing Ink does not change what bare `orrery` opens.
+
+[extension]
+api = "orrery-ext/1"
+name = "ink"
+version = "0.1.0"
+runtime = "node"
+
+[[provides.clients]]
+id = "ink"
+label = "Ink"
+role = "named"
+entry = "dist/index.js"
+# Every element it draws: every Tier 1 element is required (a client missing
+# one is refused), and its own test suite proves each claim from the design's
+# props fixtures.
+draws = ["layout", "banner", "thread", "message", "dock", "input", "footer", "status", "fullscreen", "overlay",
+         "consent", "trust", "exit", "toast", "notify", "retry", "update", "mode"]
+
+[grants]
+client = ["draw", "consent", "tty"]

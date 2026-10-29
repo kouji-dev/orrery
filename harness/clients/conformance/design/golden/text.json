@@ -1,0 +1,573 @@
+{
+ "id": "text",
+ "list": 1,
+ "no": "12",
+ "name": "text",
+ "group": "Content · Tier 2",
+ "desc": "Plain text with six style modes. In monochrome, success/warning/error gain a [word] prefix and accent becomes bold, so no meaning rides on hue.",
+ "node": {
+  "type": "text",
+  "props": {
+   "value": "string",
+   "style": "\"normal\" | \"dim\" | \"success\" | \"warning\" | \"error\" | \"accent\"",
+   "wrap": "\"word\" | \"none\"",
+   "action": "string? (error: what to do)"
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "—",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "Plain body text",
+      "c": [
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "Secondary detail · 2 files",
+      "c": [
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "20 tests passed",
+      "c": [
+       [
+        15,
+        "ok"
+       ]
+      ]
+     },
+     {
+      "t": "Context at 82%; compaction at 95%",
+      "c": [
+       [
+        33,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "Push rejected: run git pull first",
+      "c": [
+       [
+        33,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "fix/stripe-retry",
+      "c": [
+       [
+        16,
+        "ac"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Plain body text",
+      "c": [
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "Secondary detail · 2 files",
+      "c": [
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "20 tests passed",
+      "c": [
+       [
+        15,
+        "ok"
+       ]
+      ]
+     },
+     {
+      "t": "Context at 82%; compaction at 95%",
+      "c": [
+       [
+        33,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "Push rejected: run git pull first",
+      "c": [
+       [
+        33,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "fix/stripe-retry",
+      "c": [
+       [
+        16,
+        "ac"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Plain body text",
+      "c": [
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "Secondary detail · 2 files",
+      "c": [
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[ok] 20 tests passed",
+      "c": [
+       [
+        5,
+        "b"
+       ],
+       [
+        15,
+        "ok"
+       ]
+      ]
+     },
+     {
+      "t": "[warn] Context at 82%; compaction at 95%",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        33,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "[error] Push rejected: run git pull first",
+      "c": [
+       [
+        8,
+        "b"
+       ],
+       [
+        33,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "fix/stripe-retry",
+      "c": [
+       [
+        16,
+        "b"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Plain body text",
+      "c": [
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "Secondary detail · 2 files",
+      "c": [
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "[ok] 20 tests passed",
+      "c": [
+       [
+        5,
+        "b"
+       ],
+       [
+        15,
+        "ok"
+       ]
+      ]
+     },
+     {
+      "t": "[warn] Context at 82%; compaction at 95%",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        33,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "[error] Push rejected: run git pull",
+      "c": [
+       [
+        8,
+        "b"
+       ],
+       [
+        27,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "fix/stripe-retry",
+      "c": [
+       [
+        16,
+        "b"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "",
+   "note": "Not focusable.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "loading",
+   "keys": "—",
+   "note": "Appends at the caret; earlier characters never move.",
+   "props": {
+    "v": "stream"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Reading 3 files in src/webhooks ",
+      "c": [
+       [
+        31,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Reading 3 files in src/webhooks ",
+      "c": [
+       [
+        31,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Reading 3 files in src/webhooks ",
+      "c": [
+       [
+        31,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Reading 3 files in src/webhooks ",
+      "c": [
+       [
+        31,
+        "i"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "",
+   "note": "An empty value renders zero rows; no blank line is reserved.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "error",
+   "keys": "r retry",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Could not write src/webhooks/retry.ts:",
+      "c": [
+       [
+        38,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "file is read-only. Run chmod u+w on it,",
+      "c": [
+       [
+        39,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "then r to retry.",
+      "c": [
+       [
+        16,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Could not write src/webhooks/retry.ts: file is read-only. Run chmod u+w on it,",
+      "c": [
+       [
+        78,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "then r to retry.",
+      "c": [
+       [
+        16,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[error] Could not write src/webhooks/retry.ts: file is read-only. Run chmod u+w",
+      "c": [
+       [
+        8,
+        "b"
+       ],
+       [
+        71,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        on it, then r to retry.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        23,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[error] Could not write",
+      "c": [
+       [
+        8,
+        "b"
+       ],
+       [
+        15,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        src/webhooks/retry.ts: file is",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        30,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        read-only. Run chmod u+w on it,",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        31,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        then r to retry.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        16,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "dis"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Skipped: sentry server is disabled in",
+      "c": [
+       [
+        37,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": ".orrery/mcp.toml",
+      "c": [
+       [
+        16,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Skipped: sentry server is disabled in .orrery/mcp.toml",
+      "c": [
+       [
+        54,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Skipped: sentry server is disabled in .orrery/mcp.toml",
+      "c": [
+       [
+        54,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Skipped: sentry server is disabled in",
+      "c": [
+       [
+        37,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": ".orrery/mcp.toml",
+      "c": [
+       [
+        16,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

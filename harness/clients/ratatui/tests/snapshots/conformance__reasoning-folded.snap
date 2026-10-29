@@ -1,0 +1,28 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── scrollback ──
+✻ Thought for 3s ▸
+
+▾ ✓ builtin.read
+
+ok
+⏺ Done.
+✻ Thought (1 line) ▸
+
+── live ──
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit · ctrl+o thinking

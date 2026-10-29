@@ -1,0 +1,51 @@
+{
+ "base": {
+  "title": "claude-opus-4.1 · 62% used",
+  "parts": [
+   {
+    "label": "system",
+    "letter": "S",
+    "class": "ch",
+    "k": 3.1
+   },
+   {
+    "label": "tools",
+    "letter": "T",
+    "class": "lv",
+    "k": 12.4
+   },
+   {
+    "label": "memory",
+    "letter": "M",
+    "class": "at",
+    "k": 4.2
+   },
+   {
+    "label": "messages",
+    "letter": "H",
+    "class": "ac",
+    "k": 104.3
+   },
+   {
+    "label": "free",
+    "letter": "·",
+    "class": "dd",
+    "k": 76
+   }
+  ],
+  "total": "124.0k / 200k"
+ },
+ "states": {
+  "default": {},
+  "loading": {
+   "state": "loading"
+  },
+  "empty": {
+   "filled": 8
+  },
+  "error": {
+   "state": "error",
+   "error": "Token count unavailable for this provider. Figures are estimates from characters; /model to switch."
+  }
+ }
+}

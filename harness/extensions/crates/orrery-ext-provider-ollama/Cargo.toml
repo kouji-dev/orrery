@@ -1,0 +1,35 @@
+[package]
+name = "orrery-ext-provider-ollama"
+version = "0.0.0"
+description = "Ollama, as an Orrery provider: localhost:11434, no credential, and a grant that asks for nothing else."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The real HTTP transport, forwarded to the wire crate that holds it. On by
+# default, because a provider that cannot dial is not a provider.
+default = ["http"]
+http = ["orrery-openai-wire/http"]
+
+# The wire is a sibling in `extensions/`, not a core crate: it contributes
+# nothing, ships no `orrery.toml` and is never loaded. Dependencies on core
+# name BOTH halves: `version` makes this crate publishable, `path` makes it
+# build in-tree. See harness/extensions/README.md.
+[dependencies]
+orrery-openai-wire = { version = "0.1", path = "../orrery-openai-wire" }
+orrery-provider = { version = "0.1", path = "../../../core/crates/orrery-provider" }
+orrery-proto = { version = "0.1", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-ext-sdk = { workspace = true }
+async-trait = { workspace = true }
+serde_json = { workspace = true }
+futures-core = { workspace = true }
+futures-util = { workspace = true }
+tokio = { workspace = true, features = ["sync", "rt", "macros"] }
+tokio-util = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

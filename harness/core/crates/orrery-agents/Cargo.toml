@@ -1,0 +1,31 @@
+[package]
+name = "orrery-agents"
+version = "0.0.0"
+description = "The agent tree of a run: spawn with narrowing, messaging and routers, locks, waits, internal agent tools."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Core (decision 0009, invariant 13): whoever spawns an agent — the built-in
+# sub-agent extension or anyone else's — spawns it through here, so a child can
+# never hold more than its parent. No extension crate is named.
+[dependencies]
+orrery-proto = { workspace = true }
+orrery-session = { workspace = true }
+orrery-ext-api = { workspace = true }
+# By path, not `workspace = true`: both are `publish = false`.
+orrery-kernel = { path = "../orrery-kernel" }
+orrery-tools = { path = "../orrery-tools" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+parking_lot = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

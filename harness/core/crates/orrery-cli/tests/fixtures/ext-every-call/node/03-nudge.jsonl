@@ -1,0 +1,6 @@
+# Pass 2: a timer, one second.
+{"t":"started","id":"msg_every_n3"}
+{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-000000000403","name":"every-call.nudge"}
+{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-000000000403","json_fragment":"{\"seconds\":1}"}
+{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-000000000403"}
+{"t":"done","stop":"tool-use"}

@@ -1,0 +1,1506 @@
+{
+ "id": "list",
+ "list": 1,
+ "no": "23",
+ "name": "list",
+ "group": "Content · Tier 2",
+ "desc": "Navigable, selectable list. ❯ plus a selection band marks the row; disabled rows dim, state their reason and are skipped by ↑↓.",
+ "node": {
+  "type": "list",
+  "props": {
+   "items": "{ id, label, detail?, disabled?, reason? }[]",
+   "selected": "id",
+   "multi": "boolean",
+   "state": "\"ready\" | \"loading\" | \"error\""
+  }
+ },
+ "base": {
+  "s": 0
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "↑↓ move|enter choose|esc cancel",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "❯ Anthropic    Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        13,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI       ChatGPT Plus / Pro ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Google       Gemini API key",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        31,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "❯ Anthropic       Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        16,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI          ChatGPT Plus / Pro · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Google          Gemini API key",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI    needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "❯ Anthropic       Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        16,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI          ChatGPT Plus / Pro · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Google          Gemini API key",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI    needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "❯ Anthropic    Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        13,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI       ChatGPT Plus / Pro ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Google       Gemini API key",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        31,
+        "dd"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "↑↓ move|enter choose|/ filter",
+   "note": "",
+   "props": {
+    "s": 2
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "  Anthropic    Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI       ChatGPT Plus / Pro ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ Google       Gemini API key",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        13,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        31,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "  Anthropic       Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI          ChatGPT Plus / Pro · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ Google          Gemini API key",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        16,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI    needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "  Anthropic       Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI          ChatGPT Plus / Pro · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ Google          Gemini API key",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        16,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI    needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "  Anthropic    Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI       ChatGPT Plus / Pro ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "❯ Google       Gemini API key",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        13,
+        "b sel"
+       ],
+       [
+        14,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        31,
+        "dd"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "↑↓ move|esc cancel",
+   "note": "",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "❯ Anthropic    Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        13,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI       ChatGPT Plus / Pro ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   detecting local models…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "❯ Anthropic       Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        16,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI          ChatGPT Plus / Pro · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   detecting local models…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "❯ Anthropic       Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        16,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI          ChatGPT Plus / Pro · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   detecting local models…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "❯ Anthropic    Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        13,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI       ChatGPT Plus / Pro ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "   detecting local models…",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "spin d"
+       ],
+       [
+        24,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "esc close",
+   "note": "",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "  no providers installed · /providers",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "     add",
+      "c": [
+       [
+        5,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "  no providers installed · /providers add",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "  no providers installed · /providers add",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "  no providers installed · /providers",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        35,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "     add",
+      "c": [
+       [
+        5,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "r retry|esc close",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "❯ Anthropic    Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        13,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI       ChatGPT Plus / Pro ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ Could not read providers.toml line",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        34,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    7. Fix it, then r.",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        18,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "❯ Anthropic       Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        16,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI          ChatGPT Plus / Pro · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ Could not read providers.toml line 7. Fix it, then r.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        53,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "❯ Anthropic       Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        16,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI          ChatGPT Plus / Pro · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        16,
+        "i"
+       ],
+       [
+        26,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [error] Could not read providers.toml line 7. Fix it, then r.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        53,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "❯ Anthropic    Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        13,
+        "b sel"
+       ],
+       [
+        24,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI       ChatGPT Plus / Pro ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "i"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  [error] Could not read providers.toml",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        29,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "          line 7. Fix it, then r.",
+      "c": [
+       [
+        10,
+        ""
+       ],
+       [
+        23,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "esc close",
+   "note": "Whole list disabled while a request is in flight.",
+   "props": {
+    "v": "dis"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "  Anthropic    Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        37,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI       ChatGPT Plus / Pro ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        33,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  Google       Gemini API key",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        27,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        31,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "  Anthropic       Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI          ChatGPT Plus / Pro · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        42,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  Google          Gemini API key",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI    needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "  Anthropic       Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        40,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI          ChatGPT Plus / Pro · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        42,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  Google          Gemini API key",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        30,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI    needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        34,
+        "dd"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "  Anthropic    Claude Pro / Max · oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        37,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  OpenAI       ChatGPT Plus / Pro ·",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        33,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  oauth",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        5,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  Google       Gemini API key",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        27,
+        "dd"
+       ]
+      ]
+     },
+     {
+      "t": "  Azure OpenAI needs an org admin",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        31,
+        "dd"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

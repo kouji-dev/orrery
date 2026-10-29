@@ -1,0 +1,92 @@
+{
+ "base": {
+  "path": "src/webhooks/stripe.ts",
+  "add": 3,
+  "del": 1,
+  "hunks": [
+   {
+    "header": "@@ -58,4 +58,5 @@",
+    "context": "handleStripe",
+    "lines": [
+     {
+      "n": "58",
+      "sign": " ",
+      "text": "const event = verifySignature(req);"
+     },
+     {
+      "n": "59",
+      "sign": "-",
+      "text": "await dispatchEvent(event);"
+     },
+     {
+      "n": "59",
+      "sign": "+",
+      "text": "await withRetry(() => dispatchEvent(event), 5, 200);"
+     },
+     {
+      "n": "60",
+      "sign": "+",
+      "text": "// rethrows on exhaustion; Stripe retries on 500"
+     }
+    ]
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 0
+  },
+  "loading": {
+   "state": "streaming",
+   "hunks": [
+    {
+     "header": "@@ -58,4 +58,5 @@",
+     "context": "handleStripe",
+     "lines": [
+      {
+       "n": "58",
+       "sign": " ",
+       "text": "const event = verifySignature(req);"
+      },
+      {
+       "n": "59",
+       "sign": "-",
+       "text": "await dispatchEvent(event);"
+      },
+      {
+       "n": "59",
+       "sign": "+",
+       "text": "await withRetry(() => dispatchEvent(event), 5, 200);"
+      },
+      {
+       "n": "60",
+       "sign": "+",
+       "text": "// rethrows on"
+      }
+     ]
+    }
+   ]
+  },
+  "empty": {
+   "state": "empty"
+  },
+  "error": {
+   "state": "error",
+   "error": "Hunk 2 did not apply: stripe.ts changed on disk. r reloads the file and re-diffs."
+  },
+  "disabled": {
+   "state": "summary",
+   "summaries": [
+    {
+     "path": "assets/logo.png",
+     "note": "binary · 48 KB → 51 KB"
+    },
+    {
+     "path": "yarn.lock",
+     "note": "4,812 lines · enter opens in pager"
+    }
+   ]
+  }
+ }
+}

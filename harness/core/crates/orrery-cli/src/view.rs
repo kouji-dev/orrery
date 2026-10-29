@@ -1,0 +1,1087 @@
+//! The screen, as the host declares it (decision 0002).
+//!
+//! One [`View`] per session owns the [`UiDoc`] — layout, banner, thread,
+//! dock, input, footer, the agent's state — and turns every change into the ops a
+//! client applies. The harness never draws: it says what is on screen, the
+//! [`Publisher`](crate::session::Publisher) puts it on the hub, and every
+//! client renders the same document.
+//!
+//! Each mutation returns the ops it produced, and nothing when nothing
+//! changed, so a status set to what it already says costs no frame.
+
+use std::collections::BTreeMap;
+
+use orrery_proto::ui::node_path;
+use orrery_proto::{
+    AgentState, CommandSpec, InputMode, LayoutMode, Node, NodeId, NodeKind, TurnMeta, UiDoc, UiOp,
+};
+
+/// The root: how the screen is laid out.
+pub const ROOT: &str = "root";
+/// The banner node.
+pub const BANNER: &str = "banner";
+/// The thread node.
+pub const THREAD: &str = "thread";
+/// The dock: where a question waits, directly above the input (decision 0004).
+pub const DOCK: &str = "dock";
+/// The input node.
+pub const INPUT: &str = "input";
+/// The footer node.
+pub const FOOTER: &str = "footer";
+/// The agent's state.
+pub const STATUS: &str = "status";
+/// Where a picker, the help sheet or the palette covers the thread
+/// (decision 0007).
+pub const OVERLAY: &str = "overlay";
+/// The welcome under the banner on an empty thread (element L2·28).
+pub const WELCOME: &str = "welcome";
+
+/// What an empty thread offers to start with, from the workspace itself:
+/// its branch, its README, its tests. Three at most, and the tips.
+#[must_use]
+pub fn welcome(workspace: &std::path::Path) -> serde_json::Value {
+    let mut suggestions = Vec::new();
+    if let Some(branch) =
+        git_branch(workspace).filter(|b| !matches!(b.as_str(), "main" | "master" | "trunk"))
+    {
+        suggestions.push(format!("Pick up the work on {branch}: what is left to do?"));
+    }
+    let readme = ["README.md", "README", "readme.md"]
+        .iter()
+        .any(|f| workspace.join(f).exists());
+    if readme {
+        suggestions.push("Explain what this project does and how it is laid out".to_owned());
+    }
+    let tests = ["tests", "test", "__tests__", "spec"]
+        .iter()
+        .any(|d| workspace.join(d).is_dir());
+    suggestions.push(if tests {
+        "Run the tests and fix what fails".to_owned()
+    } else {
+        "Find the riskiest code here and review it".to_owned()
+    });
+    suggestions.truncate(3);
+    let empty = std::fs::read_dir(workspace).map_or(true, |mut d| d.next().is_none());
+    serde_json::json!({
+        "suggestions": suggestions,
+        "tips": ["/ commands · ! shell · ? keys", "shift+enter adds a line · esc stops a turn · ctrl+o opens reasoning"],
+        "state": if empty { "empty" } else { "ready" },
+    })
+}
+
+/// The footer's facts, to change one of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FooterFacts {
+    /// The permission mode.
+    pub mode: Option<String>,
+    /// Tokens this session.
+    pub tokens: Option<u64>,
+    /// Cost this session, micro-USD.
+    pub micro_usd: Option<u64>,
+    /// The model.
+    pub model: Option<String>,
+    /// The model cannot be reached.
+    pub model_error: bool,
+    /// How full the context window is.
+    pub context: Option<orrery_proto::ContextUse>,
+    /// The status line's slots.
+    pub slots: Vec<String>,
+    /// Background tasks running (decision 0027): processes since decision
+    /// 0031; `None` hides the count.
+    pub tasks: Option<u32>,
+    /// Agents running, attached ones included (decision 0031).
+    pub agents: Option<u32>,
+    /// The views the switcher offers (decision 0031 §4); empty hides it.
+    pub views: Vec<String>,
+    /// The view on screen; `None` is main's.
+    pub view: Option<String>,
+    /// How each view but main's is doing (decision 0033 §2).
+    pub view_states: std::collections::BTreeMap<String, orrery_proto::ViewState>,
+    /// Extensions' status segments (decision 0083 §3).
+    pub ext_status: Vec<orrery_proto::ui::ExtStatus>,
+}
+
+/// How many notices the host keeps on screen at once.
+const MAX_NOTICES: usize = 5;
+
+/// What the empty input box says when a message can be typed.
+pub const PROMPT_PLACEHOLDER: &str = "Type a message, or / for commands";
+
+/// The facts the banner states.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Banner {
+    /// The product's name.
+    pub name: String,
+    /// Its version.
+    pub version: String,
+    /// The workspace the session runs in.
+    pub workspace: String,
+    /// Whether that workspace's own configuration is in force.
+    pub trusted: bool,
+    /// The model in use, as `provider · model`.
+    pub model: Option<String>,
+    /// The harness running, by name.
+    pub harness: Option<String>,
+    /// The workspace's git branch.
+    pub branch: Option<String>,
+    /// The session's id, for `orrery --resume` (decision 0019).
+    pub session: Option<String>,
+}
+
+/// The branch a workspace has checked out, from its `HEAD` — `.git` a
+/// directory, or a worktree's `.git` file pointing at one. `None` outside git
+/// or on a detached head.
+#[must_use]
+pub fn git_branch(workspace: &std::path::Path) -> Option<String> {
+    let mut dir = workspace.to_path_buf();
+    loop {
+        let dot = dir.join(".git");
+        let gitdir = if dot.is_dir() {
+            Some(dot)
+        } else if dot.is_file() {
+            let text = std::fs::read_to_string(&dot).ok()?;
+            let at = text.trim().strip_prefix("gitdir:")?.trim();
+            let p = std::path::PathBuf::from(at);
+            Some(if p.is_absolute() { p } else { dir.join(p) })
+        } else {
+            None
+        };
+        if let Some(g) = gitdir {
+            let head = std::fs::read_to_string(g.join("HEAD")).ok()?;
+            return head
+                .trim()
+                .strip_prefix("ref: refs/heads/")
+                .map(str::to_owned);
+        }
+        if !dir.pop() {
+            return None;
+        }
+    }
+}
+
+/// The host's copy of the screen.
+#[derive(Clone, Debug)]
+pub struct View {
+    doc: UiDoc,
+}
+
+fn id(s: &str) -> NodeId {
+    NodeId::new(s)
+}
+
+impl View {
+    /// The screen a session opens on: the banner, an empty thread, the dock
+    /// (empty until something asks), the input ready for a message, and the
+    /// footer saying the agent is idle.
+    #[must_use]
+    pub fn new(banner: Banner, commands: Vec<CommandSpec>) -> Self {
+        let mut nodes = BTreeMap::new();
+        nodes.insert(
+            id(ROOT),
+            Node::new(NodeKind::Layout {
+                mode: LayoutMode::Fullscreen,
+            })
+            .with_children([
+                id(BANNER),
+                id(THREAD),
+                id(OVERLAY),
+                id(DOCK),
+                id(INPUT),
+                id(FOOTER),
+            ]),
+        );
+        nodes.insert(
+            id(BANNER),
+            Node::new(NodeKind::Banner {
+                name: banner.name,
+                version: banner.version,
+                logo: Some("orrery".to_owned()),
+                workspace: banner.workspace,
+                trusted: banner.trusted,
+                model: banner.model.clone(),
+                harness: banner.harness,
+                branch: banner.branch,
+                provider: banner
+                    .model
+                    .as_deref()
+                    .and_then(|m| m.split_once(" · "))
+                    .map(|(p, _)| p.to_owned()),
+                state: None,
+                error: None,
+                session: banner.session,
+            }),
+        );
+        nodes.insert(id(THREAD), Node::new(NodeKind::Thread {}));
+        nodes.insert(id(OVERLAY), Node::new(NodeKind::Overlay {}));
+        nodes.insert(id(DOCK), Node::new(NodeKind::Dock {}));
+        nodes.insert(
+            id(INPUT),
+            Node::new(NodeKind::Input {
+                placeholder: PROMPT_PLACEHOLDER.to_owned(),
+                mode: InputMode::Prompt,
+                commands,
+                label: None,
+                hint: None,
+                multiline: false,
+                keys: Vec::new(),
+            }),
+        );
+        nodes.insert(
+            id(FOOTER),
+            Node::new(NodeKind::Footer {
+                mode: Some("default".to_owned()),
+                tokens: None,
+                micro_usd: None,
+                model: banner
+                    .model
+                    .as_deref()
+                    .map(|m| m.split_once(" · ").map_or(m, |(_, m)| m).to_owned()),
+                model_error: false,
+                context: None,
+                slots: Vec::new(),
+                tasks: None,
+                agents: None,
+                views: Vec::new(),
+                view: None,
+                view_states: std::collections::BTreeMap::new(),
+                ext_status: Vec::new(),
+            })
+            .with_children([id(STATUS)]),
+        );
+        nodes.insert(
+            id(STATUS),
+            Node::new(NodeKind::Status {
+                state: AgentState::Idle,
+                title: "ready".to_owned(),
+                detail: None,
+                since_ms: 0,
+                tokens_in: None,
+                tokens_out: None,
+            }),
+        );
+        Self {
+            doc: UiDoc {
+                root: id(ROOT),
+                nodes,
+                turns: BTreeMap::new(),
+            },
+        }
+    }
+
+    /// The document as it stands: what a snapshot sends.
+    #[must_use]
+    pub fn doc(&self) -> &UiDoc {
+        &self.doc
+    }
+
+    /// Swap one node's kind, keeping its children. Nothing if unchanged.
+    fn set(&mut self, node: &str, kind: NodeKind) -> Vec<UiOp> {
+        let key = id(node);
+        let children = self
+            .doc
+            .nodes
+            .get(&key)
+            .map(|n| n.children.clone())
+            .unwrap_or_default();
+        let next = Node::new(kind).with_children(children);
+        if self.doc.nodes.get(&key) == Some(&next) {
+            return Vec::new();
+        }
+        let value = serde_json::to_value(&next).unwrap_or(serde_json::Value::Null);
+        self.doc.nodes.insert(key.clone(), next);
+        vec![UiOp::Replace {
+            path: node_path(&key),
+            value,
+        }]
+    }
+
+    /// The node's kind, to change one field of it.
+    fn kind(&self, node: &str) -> Option<NodeKind> {
+        self.doc.nodes.get(&id(node)).map(|n| n.kind.clone())
+    }
+
+    /// What the agent is doing now. `since_ms` is the hub's clock, so a client
+    /// counts the seconds itself.
+    pub fn status(
+        &mut self,
+        state: AgentState,
+        title: &str,
+        detail: Option<&str>,
+        since_ms: u64,
+    ) -> Vec<UiOp> {
+        // The same state again is not a new state: keep when it began, and
+        // the turn's tokens so far.
+        let (since_ms, tokens_in, tokens_out) = match self.kind(STATUS) {
+            Some(NodeKind::Status {
+                state: was,
+                title: said,
+                since_ms: began,
+                tokens_in,
+                tokens_out,
+                ..
+            }) if was == state && said == title => (began, tokens_in, tokens_out),
+            Some(NodeKind::Status {
+                tokens_in,
+                tokens_out,
+                ..
+            }) if state != AgentState::Idle => (since_ms, tokens_in, tokens_out),
+            _ => (since_ms, None, None),
+        };
+        self.set(
+            STATUS,
+            NodeKind::Status {
+                state,
+                title: title.to_owned(),
+                detail: detail.map(str::to_owned),
+                since_ms,
+                tokens_in,
+                tokens_out,
+            },
+        )
+    }
+
+    /// The model the banner names, and its provider (decision 0007): named
+    /// `provider · model`, the banner shows them apart.
+    pub fn model(&mut self, model: Option<String>) -> Vec<UiOp> {
+        let (provider, bare) = match model.as_deref().and_then(|m| m.split_once(" · ")) {
+            Some((p, m)) => (Some(p.to_owned()), Some(m.to_owned())),
+            None => (None, model.clone()),
+        };
+        let mut ops = match self.kind(BANNER) {
+            Some(NodeKind::Banner {
+                name,
+                version,
+                logo,
+                workspace,
+                trusted,
+                harness,
+                branch,
+                state,
+                error,
+                session,
+                ..
+            }) => self.set(
+                BANNER,
+                NodeKind::Banner {
+                    name,
+                    version,
+                    logo,
+                    workspace,
+                    trusted,
+                    model,
+                    harness,
+                    branch,
+                    provider,
+                    state,
+                    error,
+                    session,
+                },
+            ),
+            _ => Vec::new(),
+        };
+        ops.extend(self.footer_with(|f| f.model = bare));
+        ops
+    }
+
+    /// The session turns go to changed (`/new`): the exit summary names the
+    /// new one (decision 0019).
+    pub fn session(&mut self, session: String) -> Vec<UiOp> {
+        match self.kind(BANNER) {
+            Some(NodeKind::Banner {
+                session: Some(now), ..
+            }) if now == session => Vec::new(),
+            Some(NodeKind::Banner { .. }) => {
+                if let Some(Node {
+                    kind: NodeKind::Banner { session: s, .. },
+                    ..
+                }) = self.doc.nodes.get_mut(&id(BANNER))
+                {
+                    *s = Some(session.clone());
+                }
+                vec![UiOp::Add {
+                    path: orrery_proto::ui::field_path(&id(BANNER), "session"),
+                    value: serde_json::Value::String(session),
+                }]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Change the footer's facts.
+    pub fn footer_with(&mut self, edit: impl FnOnce(&mut FooterFacts)) -> Vec<UiOp> {
+        let Some(NodeKind::Footer {
+            mode,
+            tokens,
+            micro_usd,
+            model,
+            model_error,
+            context,
+            slots,
+            tasks,
+            agents,
+            views,
+            view,
+            view_states,
+            ext_status,
+        }) = self.kind(FOOTER)
+        else {
+            return Vec::new();
+        };
+        let mut f = FooterFacts {
+            mode,
+            tokens,
+            micro_usd,
+            model,
+            model_error,
+            context,
+            slots,
+            tasks,
+            agents,
+            views,
+            view,
+            view_states,
+            ext_status,
+        };
+        edit(&mut f);
+        self.set(
+            FOOTER,
+            NodeKind::Footer {
+                mode: f.mode,
+                tokens: f.tokens,
+                micro_usd: f.micro_usd,
+                model: f.model,
+                model_error: f.model_error,
+                context: f.context,
+                slots: f.slots,
+                tasks: f.tasks,
+                agents: f.agents,
+                views: f.views,
+                view: f.view,
+                view_states: f.view_states,
+                ext_status: f.ext_status,
+            },
+        )
+    }
+
+    /// Set (`Some`) or clear one extension's status segment (decision 0083
+    /// §3): latest text only, in the order segments were first set.
+    pub fn ext_status(&mut self, ext: &str, key: &str, text: Option<&str>) -> Vec<UiOp> {
+        self.footer_with(|f| {
+            let at = f.ext_status.iter().position(|s| s.ext == ext && s.key == key);
+            match (at, text) {
+                (Some(at), Some(text)) => text.clone_into(&mut f.ext_status[at].text),
+                (None, Some(text)) => f.ext_status.push(orrery_proto::ui::ExtStatus {
+                    ext: ext.to_owned(),
+                    key: key.to_owned(),
+                    text: text.to_owned(),
+                }),
+                (Some(at), None) => {
+                    f.ext_status.remove(at);
+                }
+                (None, None) => {}
+            }
+        })
+    }
+
+    /// The host's notice an extension asked for (decision 0083 §2): newest
+    /// first in the `toast` element under [`orrery_proto::ui::NOTICES`], a
+    /// child of the root while any is left.
+    pub fn notify(&mut self, notice: orrery_proto::ui::Notice) -> Vec<UiOp> {
+        let mut notices = self.notices();
+        notices.toasts.insert(0, notice);
+        // shortcut: the newest few are kept, older ones dropped unseen; expiry is the client's.
+        notices.toasts.truncate(MAX_NOTICES);
+        self.put_notices(notices)
+    }
+
+    /// A person dismissed a notice: `false` when there was none by that id.
+    pub fn dismiss(&mut self, notice: &str) -> (bool, Vec<UiOp>) {
+        let mut notices = self.notices();
+        let before = notices.toasts.len();
+        notices.toasts.retain(|n| n.id != notice);
+        if notices.toasts.len() == before {
+            return (false, Vec::new());
+        }
+        (true, self.put_notices(notices))
+    }
+
+    fn notices(&self) -> orrery_proto::ui::Notices {
+        match self.kind(orrery_proto::ui::NOTICES) {
+            Some(NodeKind::Element { props, .. }) => serde_json::from_value(props).unwrap_or_default(),
+            _ => orrery_proto::ui::Notices::default(),
+        }
+    }
+
+    fn put_notices(&mut self, notices: orrery_proto::ui::Notices) -> Vec<UiOp> {
+        if notices.toasts.is_empty() {
+            return self.take(ROOT, orrery_proto::ui::NOTICES);
+        }
+        let node = Node::new(NodeKind::Element {
+            el: "toast".to_owned(),
+            props: serde_json::to_value(&notices).unwrap_or_default(),
+        });
+        self.put(ROOT, orrery_proto::ui::NOTICES, node)
+    }
+
+    /// The keys bound to commands (decision 0083 §4), on the input.
+    pub fn keys(&mut self, keys: Vec<orrery_proto::ui::KeyBinding>) -> Vec<UiOp> {
+        match self.kind(INPUT) {
+            Some(NodeKind::Input {
+                placeholder,
+                mode,
+                commands,
+                label,
+                hint,
+                multiline,
+                ..
+            }) => self.set(
+                INPUT,
+                NodeKind::Input {
+                    placeholder,
+                    mode,
+                    commands,
+                    label,
+                    hint,
+                    multiline,
+                    keys,
+                },
+            ),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether the answer being typed may span lines (an extension's
+    /// multiline `text` ask); back to one line with the next prompt.
+    pub fn multiline(&mut self, on: bool) -> Vec<UiOp> {
+        match self.kind(INPUT) {
+            Some(NodeKind::Input {
+                placeholder,
+                mode,
+                commands,
+                label,
+                hint,
+                keys,
+                ..
+            }) => self.set(
+                INPUT,
+                NodeKind::Input {
+                    placeholder,
+                    mode,
+                    commands,
+                    label,
+                    hint,
+                    multiline: on,
+                    keys,
+                },
+            ),
+            _ => Vec::new(),
+        }
+    }
+
+    /// How full the context is, in the footer. `used` is the newest prompt's
+    /// size, `None` to keep the last one; `limit` the model's window, `None`
+    /// when unknown — then there is no meter at all rather than a guessed one.
+    pub fn context(&mut self, used: Option<u64>, limit: Option<u64>) -> Vec<UiOp> {
+        self.footer_with(|f| {
+            let used = used.or(f.context.map(|c| c.used));
+            f.context = match (used, limit.filter(|l| *l > 0)) {
+                (Some(used), Some(limit)) => Some(orrery_proto::ContextUse { used, limit }),
+                _ => None,
+            };
+        })
+    }
+
+    /// A turn ended: what it took, on its outcome line, and the session's
+    /// running totals in the footer.
+    pub fn settled(
+        &mut self,
+        turn: &str,
+        ms: u64,
+        tools: u32,
+        tokens: u64,
+        micro_usd: Option<u64>,
+    ) -> Vec<UiOp> {
+        let mut meta = self.doc.turns.get(turn).cloned().unwrap_or_default();
+        meta.ms = Some(ms);
+        meta.tools = Some(tools);
+        meta.tokens = Some(tokens);
+        meta.micro_usd = micro_usd;
+        let mut ops = self.put_turn(turn, meta);
+        ops.extend(self.footer_with(|f| {
+            f.tokens = Some(f.tokens.unwrap_or(0).saturating_add(tokens));
+            if let Some(c) = micro_usd {
+                f.micro_usd = Some(f.micro_usd.unwrap_or(0).saturating_add(c));
+            }
+        }));
+        ops
+    }
+
+    /// Put an element in a region (the overlay, the dock), after what is
+    /// there; an element already there is swapped in place.
+    pub fn put(&mut self, region: &str, node: &str, value: Node) -> Vec<UiOp> {
+        let key = id(node);
+        let json = serde_json::to_value(&value).unwrap_or(serde_json::Value::Null);
+        let known = self.doc.nodes.insert(key.clone(), value).is_some();
+        let mut ops = vec![UiOp::Add {
+            path: node_path(&key),
+            value: json,
+        }];
+        if known {
+            return ops;
+        }
+        let Some(parent) = self.doc.nodes.get_mut(&id(region)) else {
+            return ops;
+        };
+        ops.push(if parent.children.is_empty() {
+            UiOp::Add {
+                path: format!("{}/children", node_path(&id(region))),
+                value: serde_json::json!([node]),
+            }
+        } else {
+            UiOp::Add {
+                path: format!("{}/children/-", node_path(&id(region))),
+                value: serde_json::json!(node),
+            }
+        });
+        parent.children.push(key);
+        ops
+    }
+
+    /// Take an element out of a region.
+    pub fn take(&mut self, region: &str, node: &str) -> Vec<UiOp> {
+        let key = id(node);
+        if self.doc.nodes.remove(&key).is_none() {
+            return Vec::new();
+        }
+        let mut ops = Vec::new();
+        if let Some(parent) = self.doc.nodes.get_mut(&id(region))
+            && let Some(at) = parent.children.iter().position(|c| c == &key)
+        {
+            parent.children.remove(at);
+            ops.push(UiOp::Remove {
+                path: format!("{}/children/{at}", node_path(&id(region))),
+            });
+        }
+        ops.push(UiOp::Remove {
+            path: node_path(&key),
+        });
+        ops
+    }
+
+    /// What the input box is for, and what it says while empty. No label and
+    /// no hint: see [`View::input_labelled`].
+    pub fn input(&mut self, mode: InputMode, placeholder: &str) -> Vec<UiOp> {
+        self.input_labelled(mode, placeholder, None, None)
+    }
+
+    /// The same, saying what is being typed — `label`, drawn in the box
+    /// before the value — and what to do — `hint`, a line under the box
+    /// (decision 0004).
+    pub fn input_labelled(
+        &mut self,
+        mode: InputMode,
+        placeholder: &str,
+        label: Option<&str>,
+        hint: Option<&str>,
+    ) -> Vec<UiOp> {
+        match self.kind(INPUT) {
+            Some(NodeKind::Input { commands, keys, .. }) => self.set(
+                INPUT,
+                NodeKind::Input {
+                    placeholder: placeholder.to_owned(),
+                    mode,
+                    commands,
+                    label: label.map(str::to_owned),
+                    hint: hint.map(str::to_owned),
+                    multiline: false,
+                    keys,
+                },
+            ),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The commands the input offers, everything else about it kept.
+    pub fn commands(&mut self, commands: Vec<CommandSpec>) -> Vec<UiOp> {
+        match self.kind(INPUT) {
+            Some(NodeKind::Input {
+                placeholder,
+                mode,
+                label,
+                hint,
+                multiline,
+                keys,
+                ..
+            }) => self.set(
+                INPUT,
+                NodeKind::Input {
+                    placeholder,
+                    mode,
+                    commands,
+                    label,
+                    hint,
+                    multiline,
+                    keys,
+                },
+            ),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Put a node in the thread, after what is there: the node, then its id
+    /// among the thread's children. A node already there is swapped in place.
+    pub fn notice(&mut self, node: &str, value: Node) -> Vec<UiOp> {
+        let key = id(node);
+        let json = serde_json::to_value(&value).unwrap_or(serde_json::Value::Null);
+        let known = self.doc.nodes.insert(key.clone(), value).is_some();
+        let mut ops = vec![UiOp::Add {
+            path: node_path(&key),
+            value: json,
+        }];
+        if known {
+            return ops;
+        }
+        let thread = self
+            .doc
+            .nodes
+            .get_mut(&id(THREAD))
+            .expect("every screen has a thread");
+        // An empty child list is not on the wire at all, so the first child
+        // brings the list with it.
+        ops.push(if thread.children.is_empty() {
+            UiOp::Add {
+                path: format!("{}/children", node_path(&id(THREAD))),
+                value: serde_json::json!([node]),
+            }
+        } else {
+            UiOp::Add {
+                path: format!("{}/children/-", node_path(&id(THREAD))),
+                value: serde_json::json!(node),
+            }
+        });
+        thread.children.push(key);
+        ops
+    }
+
+    /// Take a notice out of the thread: out of the children, then the node.
+    pub fn drop_notice(&mut self, node: &str) -> Vec<UiOp> {
+        let key = id(node);
+        if self.doc.nodes.remove(&key).is_none() {
+            return Vec::new();
+        }
+        let thread = self
+            .doc
+            .nodes
+            .get_mut(&id(THREAD))
+            .expect("every screen has a thread");
+        let mut ops = Vec::new();
+        if let Some(at) = thread.children.iter().position(|c| c == &key) {
+            thread.children.remove(at);
+            ops.push(UiOp::Remove {
+                path: format!("{}/children/{at}", node_path(&id(THREAD))),
+            });
+        }
+        ops.push(UiOp::Remove {
+            path: node_path(&key),
+        });
+        ops
+    }
+
+    /// Back to taking a message: no label, no hint.
+    pub fn input_prompt(&mut self) -> Vec<UiOp> {
+        self.input(InputMode::Prompt, PROMPT_PLACEHOLDER)
+    }
+
+    /// The line a turn was started by, echoed above it.
+    pub fn echo(&mut self, turn: &str, line: &str) -> Vec<UiOp> {
+        let mut meta = self.doc.turns.get(turn).cloned().unwrap_or_default();
+        meta.echo = Some(line.to_owned());
+        self.put_turn(turn, meta)
+    }
+
+    /// Mark a run as one that input joins (decision 0008).
+    pub fn steerable(&mut self, turn: &str) -> Vec<UiOp> {
+        let mut meta = self.doc.turns.get(turn).cloned().unwrap_or_default();
+        meta.steerable = true;
+        self.put_turn(turn, meta)
+    }
+
+    fn put_turn(&mut self, turn: &str, meta: TurnMeta) -> Vec<UiOp> {
+        if self.doc.turns.get(turn) == Some(&meta) {
+            return Vec::new();
+        }
+        let first = self.doc.turns.is_empty();
+        self.doc.turns.insert(turn.to_owned(), meta.clone());
+        let meta = serde_json::to_value(&meta).unwrap_or(serde_json::Value::Null);
+        // An empty `turns` is not on the wire at all, so the first one brings
+        // the map with it.
+        if first {
+            vec![UiOp::Add {
+                path: "/turns".to_owned(),
+                value: serde_json::json!({ turn: meta }),
+            }]
+        } else {
+            vec![UiOp::Add {
+                path: format!("/turns/{}", orrery_proto::ui::escape(turn)),
+                value: meta,
+            }]
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view() -> View {
+        View::new(
+            Banner {
+                name: "Orrery".into(),
+                version: "0.1.0".into(),
+                workspace: "~/w".into(),
+                trusted: true,
+                model: None,
+                harness: None,
+                branch: None,
+                session: None,
+            },
+            vec![CommandSpec {
+                name: "/model".into(),
+                args: String::new(),
+                summary: "pick a model".into(),
+            }],
+        )
+    }
+
+    /// Apply ops the way a client does, to prove the host's copy and the
+    /// client's agree.
+    fn client_copy(view: &View, ops: &[UiOp], mut doc: serde_json::Value) -> serde_json::Value {
+        for op in ops {
+            let wire = match op {
+                UiOp::Add { path, value } => orrery_agui::PatchOp::Add {
+                    path: path.clone(),
+                    value: value.clone(),
+                },
+                UiOp::Replace { path, value } => orrery_agui::PatchOp::Replace {
+                    path: path.clone(),
+                    value: value.clone(),
+                },
+                UiOp::Remove { path } => orrery_agui::PatchOp::Remove { path: path.clone() },
+                _ => unreachable!(),
+            };
+            orrery_agui::apply_patch(&mut doc, &wire, op.path()).expect("applies");
+        }
+        assert_eq!(doc, serde_json::to_value(view.doc()).unwrap());
+        doc
+    }
+
+    #[test]
+    fn the_context_meter_needs_a_known_window_and_keeps_its_last_reading() {
+        let mut v = view();
+        let wire = serde_json::to_value(v.doc()).unwrap();
+        let context = |v: &View| match &v.doc().nodes[&id(FOOTER)].kind {
+            NodeKind::Footer { context, .. } => *context,
+            _ => unreachable!(),
+        };
+        assert!(
+            v.context(Some(812), None).is_empty(),
+            "no window: no meter, nothing sent"
+        );
+        assert_eq!(context(&v), None);
+        let ops = v.context(Some(50_000), Some(200_000));
+        let wire = client_copy(&v, &ops, wire);
+        assert_eq!(
+            context(&v),
+            Some(orrery_proto::ContextUse {
+                used: 50_000,
+                limit: 200_000
+            })
+        );
+        // A turn with no pass keeps the reading; a new model's window moves it.
+        let ops = v.context(None, Some(100_000));
+        client_copy(&v, &ops, wire);
+        assert_eq!(
+            context(&v),
+            Some(orrery_proto::ContextUse {
+                used: 50_000,
+                limit: 100_000
+            })
+        );
+        // A model nothing lists drops the meter rather than keep a stale limit.
+        v.context(Some(1), None);
+        assert_eq!(context(&v), None);
+    }
+
+    #[test]
+    fn the_branch_is_read_from_head_in_a_worktree_too() {
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+        assert!(git_branch(&dir).is_some(), "this checkout has a branch");
+        let tmp = std::env::temp_dir().join(format!("orrery-git-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(tmp.join("real/.git"));
+        std::fs::write(
+            tmp.join("real/.git/HEAD"),
+            "ref: refs/heads/fix/stripe-retry
+",
+        )
+        .unwrap();
+        let _ = std::fs::create_dir_all(tmp.join("wt"));
+        std::fs::write(
+            tmp.join("wt/.git"),
+            format!("gitdir: {}", tmp.join("real/.git").display()),
+        )
+        .unwrap();
+        assert_eq!(
+            git_branch(&tmp.join("wt")).as_deref(),
+            Some("fix/stripe-retry")
+        );
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_session_opens_on_the_whole_screen() {
+        let v = view();
+        v.doc().validate().expect("a well-formed screen");
+        let json = serde_json::to_value(v.doc()).unwrap();
+        assert_eq!(
+            json["nodes"]["root"]["children"],
+            serde_json::json!(["banner", "thread", "overlay", "dock", "input", "footer"]),
+            "the overlay covers the thread's foot, the dock sits between it and the input (decisions 0004, 0007)"
+        );
+        assert_eq!(json["nodes"]["dock"]["type"], "dock");
+        assert_eq!(json["nodes"]["status"]["state"], "idle");
+        assert_eq!(json["nodes"]["input"]["commands"][0]["name"], "/model");
+    }
+
+    #[test]
+    fn a_change_is_one_op_and_no_change_is_none() {
+        let mut v = view();
+        let base = serde_json::to_value(v.doc()).unwrap();
+        let ops = v.status(
+            AgentState::Thinking,
+            "thinking",
+            Some("esc to interrupt"),
+            10,
+        );
+        assert_eq!(ops.len(), 1);
+        let base = client_copy(&v, &ops, base);
+        assert!(
+            v.status(
+                AgentState::Thinking,
+                "thinking",
+                Some("esc to interrupt"),
+                99
+            )
+            .is_empty(),
+            "the same state again is not a frame"
+        );
+        let ops = v.model(Some("localco · small-1".into()));
+        let base = client_copy(&v, &ops, base);
+        let ops = v.input_labelled(
+            InputMode::Secret,
+            "paste the key",
+            Some("Example API key"),
+            Some("paste the key · enter to save · esc cancel"),
+        );
+        assert_eq!(ops.len(), 1);
+        let base = client_copy(&v, &ops, base);
+        let Some(NodeKind::Input { label, hint, .. }) = v.kind(INPUT) else {
+            panic!("an input");
+        };
+        assert_eq!(label.as_deref(), Some("Example API key"));
+        assert!(hint.is_some());
+        let ops = v.input_prompt();
+        let base = client_copy(&v, &ops, base);
+        assert!(
+            matches!(
+                v.kind(INPUT),
+                Some(NodeKind::Input {
+                    label: None,
+                    hint: None,
+                    ..
+                })
+            ),
+            "back to a message, the label and hint go"
+        );
+        let mut ops = v.echo("run-1", "hello");
+        ops.extend(v.echo("run-2", "again"));
+        client_copy(&v, &ops, base);
+    }
+
+    #[test]
+    fn a_notice_goes_into_the_thread_and_out_again() {
+        let mut v = view();
+        let base = serde_json::to_value(v.doc()).unwrap();
+        let pick = Node::new(NodeKind::List {
+            items: Vec::new(),
+            selected: None,
+            action: Some(orrery_proto::ActionId::new("select")),
+        });
+        let ops = v.notice("pick", pick.clone());
+        let base = client_copy(&v, &ops, base);
+        let ops = v.notice("pick-2", pick);
+        let base = client_copy(&v, &ops, base);
+        assert_eq!(
+            v.doc().nodes[&id(THREAD)].children,
+            [id("pick"), id("pick-2")]
+        );
+        v.doc().validate().expect("still a tree");
+        let ops = v.drop_notice("pick");
+        client_copy(&v, &ops, base);
+        assert_eq!(v.doc().nodes[&id(THREAD)].children, [id("pick-2")]);
+        assert!(v.drop_notice("pick").is_empty(), "gone is gone");
+    }
+
+    #[test]
+    fn a_state_keeps_when_it_began_until_it_changes() {
+        let mut v = view();
+        v.status(AgentState::Executing, "running  shell", None, 100);
+        v.status(AgentState::Executing, "running  shell", Some("dir"), 900);
+        let Some(NodeKind::Status { since_ms, .. }) = v.kind(STATUS) else {
+            panic!("a status");
+        };
+        assert_eq!(since_ms, 100, "the same state, re-said, still began at 100");
+        v.status(AgentState::Thinking, "thinking", None, 1000);
+        let Some(NodeKind::Status { since_ms, .. }) = v.kind(STATUS) else {
+            panic!("a status");
+        };
+        assert_eq!(since_ms, 1000);
+    }
+
+    /// Decision 0083 §2–4: notices, status segments and keys travel as ops
+    /// a client applies to the same document.
+    #[test]
+    fn notices_status_and_keys_are_ops_a_client_applies() {
+        let mut v = view();
+        let base = serde_json::to_value(v.doc()).unwrap();
+        let notice = |id: &str| orrery_proto::ui::Notice {
+            id: id.into(),
+            level: orrery_proto::ui::NoticeLevel::Info,
+            text: "hi".into(),
+            source: "git".into(),
+        };
+        let ops = v.notify(notice("n-1"));
+        let base = client_copy(&v, &ops, base);
+        let ops = v.notify(notice("n-2"));
+        let base = client_copy(&v, &ops, base);
+        let ops = v.ext_status("git", "branch", Some("main"));
+        let base = client_copy(&v, &ops, base);
+        let ops = v.keys(vec![orrery_proto::ui::KeyBinding {
+            key: "ctrl+g".into(),
+            command: "git.status".into(),
+        }]);
+        let base = client_copy(&v, &ops, base);
+        let ops = v.multiline(true);
+        let base = client_copy(&v, &ops, base);
+        let ops = v.input_prompt();
+        let base = client_copy(&v, &ops, base);
+        assert!(
+            matches!(&v.doc().nodes[&id(INPUT)].kind, NodeKind::Input { multiline: false, keys, .. } if keys.len() == 1),
+            "the next prompt is one line again, and keeps its keys"
+        );
+        let (_, ops) = v.dismiss("n-1");
+        let base = client_copy(&v, &ops, base);
+        let (_, ops) = v.dismiss("n-2");
+        client_copy(&v, &ops, base);
+        assert!(!v.doc().nodes.contains_key(&id(orrery_proto::ui::NOTICES)));
+    }
+}

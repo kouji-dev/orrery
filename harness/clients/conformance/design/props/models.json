@@ -1,0 +1,155 @@
+{
+ "base": {
+  "groups": [
+   {
+    "provider": "anthropic",
+    "status": "Claude Max",
+    "models": [
+     {
+      "id": "claude-opus-4.1",
+      "caps": "TVR",
+      "ctx": "200k",
+      "price": "sub"
+     },
+     {
+      "id": "claude-sonnet-4.5",
+      "caps": "TVR",
+      "ctx": "200k",
+      "price": "sub"
+     }
+    ]
+   },
+   {
+    "provider": "openai",
+    "status": "api key",
+    "models": [
+     {
+      "id": "gpt-5-codex",
+      "caps": "T R",
+      "ctx": "400k",
+      "price": "1.25/10"
+     },
+     {
+      "id": "gpt-5-mini",
+      "caps": "TVR",
+      "ctx": "400k",
+      "price": "0.25/2"
+     }
+    ]
+   },
+   {
+    "provider": "google",
+    "status": "not signed in · /providers",
+    "attention": true
+   }
+  ],
+  "selected": 1,
+  "effort": 1
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 0,
+   "effort": 2
+  },
+  "loading": {
+   "groups": [
+    {
+     "provider": "anthropic",
+     "status": "Claude Max",
+     "models": [
+      {
+       "id": "claude-opus-4.1",
+       "caps": "TVR",
+       "ctx": "200k",
+       "price": "sub"
+      },
+      {
+       "id": "claude-sonnet-4.5",
+       "caps": "TVR",
+       "ctx": "200k",
+       "price": "sub"
+      }
+     ]
+    },
+    {
+     "provider": "openai",
+     "status": "api key",
+     "models": [
+      {
+       "id": "gpt-5-codex",
+       "caps": "T R",
+       "ctx": "400k",
+       "price": "1.25/10"
+      },
+      {
+       "id": "gpt-5-mini",
+       "caps": "TVR",
+       "ctx": "400k",
+       "price": "0.25/2"
+      }
+     ],
+     "loading": "loading openai models…"
+    },
+    {
+     "provider": "google",
+     "status": "not signed in · /providers",
+     "attention": true
+    }
+   ]
+  },
+  "empty": {
+   "groups": []
+  },
+  "error": {
+   "error": "openai /models returned 401. Your key was revoked; /providers openai to re-enter it."
+  },
+  "disabled": {
+   "groups": [
+    {
+     "provider": "anthropic",
+     "status": "Claude Max",
+     "models": [
+      {
+       "id": "claude-opus-4.1",
+       "caps": "TVR",
+       "ctx": "200k",
+       "price": "sub"
+      },
+      {
+       "id": "claude-sonnet-4.5",
+       "caps": "TVR",
+       "ctx": "200k",
+       "price": "sub"
+      }
+     ]
+    },
+    {
+     "provider": "openai",
+     "status": "api key",
+     "models": [
+      {
+       "id": "gpt-5-codex",
+       "caps": "T R",
+       "ctx": "400k",
+       "price": "1.25/10",
+       "blocked": "org blocked"
+      },
+      {
+       "id": "gpt-5-mini",
+       "caps": "TVR",
+       "ctx": "400k",
+       "price": "0.25/2"
+      }
+     ]
+    },
+    {
+     "provider": "google",
+     "status": "not signed in · /providers",
+     "attention": true
+    }
+   ],
+   "selected": 0
+  }
+ }
+}

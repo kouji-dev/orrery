@@ -1,0 +1,34 @@
+# reasoning-folded - a turn thinks, calls a tool, thinks again, then answers
+# (decision 0005). The reasoning is the turn's, not the answer's: it is held
+# apart from every surface, and every client draws it folded as one line
+# ("Thought for 3s") until a person opens it. The gap between the two blocks -
+# the tool's time - is not counted as thinking. A turn that settles with its
+# reasoning still open closes it.
+{"ev":{"seq":1,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-9"}}
+{"ev":{"seq":2,"type":"REASONING_START","messageId":"turn-9:reasoning:1","timestamp":1000}}
+{"ev":{"seq":3,"type":"REASONING_MESSAGE_START","messageId":"turn-9:reasoning:1","role":"assistant"}}
+{"ev":{"seq":4,"type":"REASONING_MESSAGE_CONTENT","messageId":"turn-9:reasoning:1","delta":"The user wants the "}}
+{"ev":{"seq":5,"type":"REASONING_MESSAGE_CONTENT","messageId":"turn-9:reasoning:1","delta":"file read."}}
+{"expect":{"last_seq":5,"live":"turn-9","gaps":[],"turns":[{"id":"turn-9","settled":false,"cancelled":false,"error":null,"surfaces":[],"prompts":[],"reasoning":{"text":"The user wants the file read.","started_ms":1000,"ended_ms":null,"complete":false}}]}}
+{"ev":{"seq":6,"type":"REASONING_MESSAGE_END","messageId":"turn-9:reasoning:1"}}
+{"ev":{"seq":7,"type":"REASONING_END","messageId":"turn-9:reasoning:1","timestamp":3000}}
+{"ev":{"seq":8,"type":"TOOL_CALL_START","toolCallId":"call-1","toolCallName":"builtin.read"}}
+{"ev":{"seq":9,"type":"TOOL_CALL_END","toolCallId":"call-1"}}
+{"ev":{"seq":10,"type":"TOOL_CALL_RESULT","messageId":"call-1:result","toolCallId":"call-1","content":"ok","outcome":{"t":"ok"}}}
+# Ten seconds of tool later, it thinks again for one second.
+{"ev":{"seq":11,"type":"REASONING_START","messageId":"turn-9:reasoning:2","timestamp":13000}}
+{"ev":{"seq":12,"type":"REASONING_MESSAGE_START","messageId":"turn-9:reasoning:2","role":"assistant"}}
+{"ev":{"seq":13,"type":"REASONING_MESSAGE_CONTENT","messageId":"turn-9:reasoning:2","delta":"Now answer."}}
+{"ev":{"seq":14,"type":"REASONING_MESSAGE_END","messageId":"turn-9:reasoning:2"}}
+{"ev":{"seq":15,"type":"REASONING_END","messageId":"turn-9:reasoning:2","timestamp":14000}}
+{"ev":{"seq":16,"type":"TEXT_MESSAGE_START","messageId":"msg-1","role":"assistant"}}
+{"ev":{"seq":17,"type":"TEXT_MESSAGE_CONTENT","messageId":"msg-1","delta":"Done."}}
+{"ev":{"seq":18,"type":"TEXT_MESSAGE_END","messageId":"msg-1"}}
+{"ev":{"seq":19,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-9"}}
+{"expect":{"last_seq":19,"live":null,"gaps":[],"turns":[{"id":"turn-9","settled":true,"cancelled":false,"error":null,"surfaces":[{"id":"call-1","status":"done","kind":{"t":"stack","dir":"column","title":"builtin.read","collapsed":false,"children":[{"kind":{"t":"text","value":"","style":"code"}},{"kind":{"t":"text","value":"ok"}}]}},{"id":"msg-1","status":"done","kind":{"t":"markdown","value":"Done.","complete":true}}],"prompts":[],"reasoning":{"text":"The user wants the file read.\n\nNow answer.","started_ms":11000,"ended_ms":14000,"complete":true}}]}}
+{"ev":{"seq":20,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-10"}}
+{"ev":{"seq":21,"type":"REASONING_START","messageId":"turn-10:reasoning:3","timestamp":20000}}
+{"ev":{"seq":22,"type":"REASONING_MESSAGE_START","messageId":"turn-10:reasoning:3","role":"assistant"}}
+{"ev":{"seq":23,"type":"REASONING_MESSAGE_CONTENT","messageId":"turn-10:reasoning:3","delta":"Hm"}}
+{"ev":{"seq":24,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-10"}}
+{"expect":{"last_seq":24,"live":null,"gaps":[],"turns":[{"id":"turn-9","settled":true,"cancelled":false,"error":null,"surfaces":[{"id":"call-1","status":"done","kind":{"t":"stack","dir":"column","title":"builtin.read","collapsed":false,"children":[{"kind":{"t":"text","value":"","style":"code"}},{"kind":{"t":"text","value":"ok"}}]}},{"id":"msg-1","status":"done","kind":{"t":"markdown","value":"Done.","complete":true}}],"prompts":[],"reasoning":{"text":"The user wants the file read.\n\nNow answer.","started_ms":11000,"ended_ms":14000,"complete":true}},{"id":"turn-10","settled":true,"cancelled":false,"error":null,"surfaces":[],"prompts":[],"reasoning":{"text":"Hm","started_ms":20000,"ended_ms":20000,"complete":true}}]}}

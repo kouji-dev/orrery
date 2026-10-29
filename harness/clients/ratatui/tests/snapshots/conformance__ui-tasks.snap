@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+│ ✓ trusted workspace                                     │
+│ ▲ none · /model to pick one                             │
+╰─────────────────────────────────────────────────────────╯
+
+── Tasks 3 ──────────────────────────────────── esc close ──
+❯ ■ agent sub-1 · count the crates                    13s
+  ● proc  pnpm dev                            :5173    3m  ✕
+  ✓ agent sub-2 · read the tests                      40s
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ↑↓ move · enter view · x stop · esc close
+1bg  — tok                                          no model

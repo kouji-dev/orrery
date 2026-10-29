@@ -1,0 +1,48 @@
+{
+  "name": "@orrery/styles",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The Orrery design system as CSS: tokens (Graphite + Paper), base, layout, the .o-* component classes and the kouji-ui theme + overrides. Also the token values for JS (tokens.ts / tokens.json) and the syntax highlighter (syntax.ts). Source-only, no build step.",
+  "type": "module",
+  "main": "index.ts",
+  "types": "index.ts",
+  "style": "index.css",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    ".": {
+      "types": "./index.ts",
+      "style": "./index.css",
+      "default": "./index.ts"
+    },
+    "./index.css": "./index.css",
+    "./tokens.css": "./tokens.css",
+    "./base.css": "./base.css",
+    "./layout.css": "./layout.css",
+    "./components.css": "./components.css",
+    "./kouji.css": "./kouji.css",
+    "./tokens": "./tokens.ts",
+    "./tokens.json": "./tokens.json",
+    "./syntax": "./syntax.ts",
+    "./package.json": "./package.json"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kouji-dev/orrery",
+    "directory": "ui/styles"
+  },
+  "scripts": {
+    "gen": "node scripts/gen-tokens.mjs",
+    "check": "node scripts/gen-tokens.mjs --check && node scripts/sync-design.mjs --check",
+    "sync-design": "node scripts/sync-design.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.3",
+    "typescript": "~6.0.3",
+    "vitest": "^4.1.8"
+  }
+}

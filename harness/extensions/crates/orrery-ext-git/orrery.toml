@@ -1,0 +1,28 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "git"
+version = "0.1.0"
+
+# Five read verbs over gitoxide, three write verbs over the system `git` / `gh`.
+# `commit`, `push` and `pr` are asked by default and allowed only when a
+# permission layer names them (`tool(git.commit)`, ...); the gate runs before
+# this extension is called.
+[provides]
+tools = ["status", "log", "show", "diff", "blame", "commit", "push", "pr"]
+
+# Read for the verbs that open the repository. Write is the repository's own
+# `.git` and nothing else: the worktree stays unwritable here, that is
+# `builtin.write`'s job. Spawn is `git` (commit, push) and `gh` (pull requests),
+# argv only, never through a shell.
+[requires]
+read = ["$WORKSPACE/**"]
+write = ["$WORKSPACE/.git/**"]
+spawn = ["git", "gh"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-git"
+channel = "pipe"

@@ -1,0 +1,35 @@
+[package]
+name = "orrery-orchestrator"
+version = "0.0.0"
+description = "Steps, branch runs on leases, the workflow machine, and load-time dataflow typechecking."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# **No kernel.** The orchestrator runs steps; a step's passes are run through
+# [`StepExecutor`], which the facade implements over `orrery-kernel`. That
+# keeps the direction one-way.
+#
+# **An extension now** (decision 0009, plan 27 risk review A): it names only
+# published core crates, each with `version` + `path` (deps-check rule 2).
+# `RoleAgentDef` and `bind_scope` moved into `orrery-proto` for exactly this.
+[dependencies]
+orrery-proto = { workspace = true }
+orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-session = { version = "0.1", path = "../../../core/crates/orrery-session" }
+# The bin: the engine as its own process (plan 39 P8).
+orrery-ext-sdk = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+futures-util = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

@@ -1,0 +1,22 @@
+{
+  "models": [
+    {
+      "name": "models/gemini-2.5-flash",
+      "displayName": "Gemini 2.5 Flash",
+      "inputTokenLimit": 1048576,
+      "outputTokenLimit": 65536,
+      "supportedGenerationMethods": ["generateContent", "countTokens", "createCachedContent", "batchGenerateContent"]
+    },
+    {
+      "name": "models/gemini-3-pro-preview",
+      "displayName": "Gemini 3 Pro Preview",
+      "supportedGenerationMethods": ["generateContent", "countTokens"]
+    },
+    {
+      "name": "models/gemini-embedding-001",
+      "displayName": "Gemini Embedding 001",
+      "supportedGenerationMethods": ["embedContent", "countTextTokens"]
+    }
+  ],
+  "nextPageToken": ""
+}

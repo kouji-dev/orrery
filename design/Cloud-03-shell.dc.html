@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery Cloud spec — 03 Shell</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; min-height: 1080px; box-sizing: border-box; padding: 0 162px 72px; background-color: var(--bg); background-image: linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px); background-size: 34px 34px; color: var(--ink); font-family: var(--font-ui); font-size: 14px; letter-spacing: -0.14px; -webkit-font-smoothing: antialiased"><section style="padding-top: 58px">
+<div style="color: var(--ink-4); font-size: 12px; letter-spacing: 2.64px; text-transform: uppercase">04</div>
+<h2 style="margin: 9px 0 0; font-size: 28px; font-weight: 600; letter-spacing: -0.56px">Shell</h2>
+<p style="margin: 11px 0 0; max-width: 654px; color: var(--ink-2); line-height: 24.5px; text-wrap: pretty">The ADE shell, in a browser: 44 px top bar, 252 px sidebar, 24 px status bar. What changes is what sits in them.</p>
+<div style="margin-top: 26px; display: grid; gap: 14px; grid-template-columns: repeat(1, minmax(0, 1fr))"><div class="o-card" style="padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; ">
+<div style="color: var(--ink-3); font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase">anatomy · 1440 × 908</div>
+<div style="display: flex; flex-direction: column; gap: 6px">
+<div style="width: 100%; height: 44px; box-sizing: border-box; padding: 6px 8px; border: 1px dashed var(--hair-2); border-radius: 4px; background: var(--panel-2); color: var(--ink-3); font: 12px var(--font-mono); ">top bar · 44 · brand cell 252 · breadcrumb · search Ctrl K · needs-you pill · action pills · account</div>
+<div style="display: flex; gap: 6px; height: 260px"><div style="width: 252px; height: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px dashed var(--hair-2); border-radius: 4px; background: var(--panel-2); color: var(--ink-3); font: 12px var(--font-mono); ">sidebar · 252<br><br>nav: Machines · Sessions · Extensions &amp; agents · Settings<br><br>MACHINES · presence + session count<br><br>SESSIONS · agent rows<br><br>+ Add a machine</div><div style="width: 100%; height: 100%; box-sizing: border-box; padding: 6px 8px; border: 1px dashed var(--hair-2); border-radius: 4px; background: var(--panel-2); color: var(--ink-3); font: 12px var(--font-mono); ">main · page head (20 / 500) · hairline · content</div></div>
+<div style="width: 100%; height: 24px; box-sizing: border-box; padding: 6px 8px; border: 1px dashed var(--hair-2); border-radius: 4px; background: var(--panel-2); color: var(--ink-3); font: 12px var(--font-mono); ">status bar · 24 · relay · machines online · plan · version</div>
+</div>
+
+</div></div>
+</section><section style="padding-top: 58px">
+<div style="color: var(--ink-4); font-size: 12px; letter-spacing: 2.64px; text-transform: uppercase">05</div>
+<h2 style="margin: 9px 0 0; font-size: 28px; font-weight: 600; letter-spacing: -0.56px">Differences from the ADE shell</h2>
+<p style="margin: 11px 0 0; max-width: 654px; color: var(--ink-2); line-height: 24.5px; text-wrap: pretty">Everything else is identical.</p>
+<div style="margin-top: 26px; display: grid; gap: 14px; grid-template-columns: repeat(3, minmax(0, 1fr))"><div class="o-card" style="padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; ">
+<div style="color: var(--ink-3); font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase">removed</div>
+<div style="display: flex; flex-direction: column; gap: 8px; color: var(--ink-2)"><span>Window controls (the browser owns them)</span><span>Agent tabs in the top bar (sessions live in the sidebar)</span><span>Deck / Full IDE switch</span></div>
+
+</div><div class="o-card" style="padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; ">
+<div style="color: var(--ink-3); font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase">added</div>
+<div style="display: flex; flex-direction: column; gap: 8px; color: var(--ink-2)"><span>Needs-you pill in the top bar</span><span>Machines group in the sidebar</span><span>Relay and plan in the status bar</span></div>
+
+</div><div class="o-card" style="padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; ">
+<div style="color: var(--ink-3); font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase">kept</div>
+<div style="display: flex; flex-direction: column; gap: 8px; color: var(--ink-2)"><span>Brand cell, mark and wordmark</span><span>Search with <orr-kbd>Ctrl K</orr-kbd></span><span>Action-pill group, nav rows with the 2.5 px indicator</span></div>
+
+</div></div>
+</section></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

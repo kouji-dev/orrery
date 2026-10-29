@@ -1,0 +1,4 @@
+# Pass 5: slow, so the timer fires while the run is in flight.
+{"t":"started","id":"msg_every_n6","delay_ms":3000}
+{"t":"text-delta","text":"waited for the timer"}
+{"t":"done","stop":"end-turn"}

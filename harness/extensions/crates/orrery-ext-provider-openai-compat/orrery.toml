@@ -1,0 +1,33 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "openai-compat"
+version = "0.0.0"
+
+[provides]
+providers = ["openai-compat"]
+
+# The generic one, and the only one left that cannot name its endpoint: it
+# exists for "whatever you are running", so the address is configuration and
+# is not known here. `https://**` is the honest cost of that, and it is now the
+# cost of *this id alone* — ollama, vllm and gemini each carry their own host,
+# so nobody gets blanket outbound HTTPS by asking for a model on localhost.
+#
+# It also has no default base URL, so this grant covers nothing until somebody
+# types `--provider openai-compat:<model>@<url>`. Pin the host in policy, where
+# the address is actually known.
+#
+# `creds` because a hosted gateway wants a bearer token. Optional: a local
+# server that wants none is `Anonymous`, not a login prompt.
+[requires]
+net = ["http://localhost/**", "https://**"]
+# A plain name: it signs for whatever `net` allows, since the endpoint is
+# whatever a person configures.
+creds = ["openai-compat"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-provider-openai-compat"
+channel = "pipe"

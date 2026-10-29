@@ -1,0 +1,125 @@
+/* Orrery design system — layout: the app frame and flow primitives.
+   Surface roles: main --bg; topbar, sidebar --panel; status bar --panel. */
+
+/* .o-app: topbar across, sidebar + main below, optional status bar at the foot.
+   <div class="o-app"><header class="o-topbar"/><nav class="o-sidebar"/><main class="o-main"/><footer class="o-status"/></div> */
+.o-app {
+  display: grid;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr) auto;
+  grid-template-areas: "top top" "side main" "status status";
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-body);
+  overflow: hidden;
+}
+.o-app--rail { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
+.o-app--nosidebar { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main" "status"; }
+.o-app--right { grid-template-columns: var(--sidebar-w) minmax(0, 1fr) var(--right-w); grid-template-areas: "top top top" "side main right" "status status status"; }
+
+.o-topbar {
+  grid-area: top;
+  display: flex; align-items: center; gap: var(--sp-4);
+  height: var(--topbar-h);
+  padding: 0 var(--sp-6);
+  background: var(--panel);
+  border-bottom: 1px solid var(--hair);
+  min-width: 0;
+}
+.o-topbar__title { font-weight: var(--fw-medium); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.o-topbar__spacer { flex: 1; }
+
+.o-sidebar {
+  grid-area: side;
+  display: flex; flex-direction: column;
+  min-height: 0; min-width: 0;
+  background: var(--panel);
+  border-right: 1px solid var(--hair);
+  overflow: auto;
+}
+.o-sidebar__head { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-5) var(--sp-6) var(--sp-3); }
+.o-sidebar__section { padding: var(--sp-3) var(--sp-4); display: flex; flex-direction: column; gap: 1px; }
+.o-sidebar__label { padding: var(--sp-4) var(--sp-4) var(--sp-2); font-size: var(--fs-badge); letter-spacing: 1.2px; text-transform: uppercase; color: var(--ink-4); font-weight: var(--fw-medium); }
+.o-sidebar__foot { margin-top: auto; padding: var(--sp-4) var(--sp-6); border-top: 1px solid var(--hair); display: flex; align-items: center; gap: var(--sp-4); }
+
+.o-main {
+  grid-area: main;
+  display: flex; flex-direction: column;
+  min-width: 0; min-height: 0;
+  background: var(--bg);
+  overflow: auto;
+}
+.o-right { grid-area: right; min-height: 0; background: var(--panel); border-left: 1px solid var(--hair); overflow: auto; }
+.o-app > .o-status { grid-area: status; }
+
+/* split panes: children share the row; .o-split--v stacks. Dividers are hairlines. */
+.o-split { display: flex; min-width: 0; min-height: 0; flex: 1; }
+.o-split > * { min-width: 0; min-height: 0; }
+.o-split > * + * { border-left: 1px solid var(--hair); }
+.o-split--v { flex-direction: column; }
+.o-split--v > * + * { border-left: 0; border-top: 1px solid var(--hair); }
+.o-split__pane { flex: 1; overflow: auto; }
+.o-split__fixed { flex: 0 0 auto; }
+
+/* flow primitives — gap defaults to --sp-4, override with --gap */
+.o-col { display: flex; flex-direction: column; gap: var(--gap, var(--sp-4)); min-width: 0; }
+.o-row { display: flex; flex-direction: row; align-items: center; gap: var(--gap, var(--sp-4)); min-width: 0; }
+.o-row--wrap { flex-wrap: wrap; }
+.o-row--between { justify-content: space-between; }
+.o-row--end { justify-content: flex-end; }
+.o-stack { display: flex; flex-direction: column; gap: var(--gap, var(--sp-6)); min-width: 0; }
+.o-stack--sm { --gap: var(--sp-3); }
+.o-stack--lg { --gap: var(--sp-9); }
+.o-grid { display: grid; grid-template-columns: repeat(var(--cols, 3), minmax(0, 1fr)); gap: var(--gap, 14px); }
+.o-pad { padding: var(--sp-7) var(--page-x); }
+.o-container { max-width: 1120px; margin: 0 auto; padding: var(--sp-9) var(--page-x); width: 100%; }
+
+/* .o-page: the phone frame (390 wide). Header 56, content scrolls, tap targets 44. */
+.o-page {
+  position: relative;
+  width: var(--phone-w);
+  height: 844px;
+  display: flex; flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: var(--fs-phone);
+  overflow: hidden;
+}
+.o-page--fluid { width: 100%; max-width: var(--phone-w); }
+.o-page__head {
+  flex: 0 0 var(--phone-head-h);
+  display: flex; align-items: center; gap: var(--sp-4);
+  padding: 0 var(--sp-4);
+  background: var(--panel);
+  border-bottom: 1px solid var(--hair);
+}
+.o-page__title { flex: 1; min-width: 0; font-size: var(--fs-phone-title); font-weight: var(--fw-strong); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.o-page__body { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-7); display: flex; flex-direction: column; gap: 14px; }
+.o-page__foot { flex: 0 0 auto; padding: var(--sp-4) var(--sp-7) max(var(--sp-7), env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--hair); }
+
+/* .o-sheet-host: positioning context for an .o-sheet / .o-scrim inside a frame (not the viewport) */
+.o-sheet-host { position: relative; overflow: hidden; isolation: isolate; }
+.o-sheet-host > .o-scrim { position: absolute; }
+
+@media (max-width: 720px) {
+  .o-app, .o-app--right { grid-template-columns: minmax(0, 1fr); grid-template-areas: "top" "main" "status"; }
+  .o-app > .o-sidebar, .o-app > .o-right { display: none; }
+  .o-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* page header: title + subtitle + meta row (artboard / screen / settings page heads) */
+.o-page-head { display: flex; flex-direction: column; gap: var(--sp-3); padding-bottom: var(--sp-7); min-width: 0; }
+.o-page-head--rule { border-bottom: 1px solid var(--hair); margin-bottom: var(--sp-7); }
+.o-page-head__eyebrow { font-size: var(--fs-badge); letter-spacing: 1.44px; text-transform: uppercase; color: var(--ink-3); font-weight: var(--fw-medium); }
+.o-page-head__row { display: flex; align-items: center; gap: var(--sp-6); min-width: 0; flex-wrap: wrap; }
+.o-page-head__title { margin: 0; font-size: var(--fs-xl); font-weight: var(--fw-medium); letter-spacing: -0.4px; line-height: 1.2; color: var(--ink); min-width: 0; }
+.o-page-head__title--sm { font-size: var(--fs-lg); letter-spacing: -0.2px; }
+.o-page-head__title--display { font-size: var(--fs-2xl); font-family: var(--font-brand); font-weight: var(--fw-strong); letter-spacing: -0.6px; }
+.o-page-head__sub { margin: 0; font-size: var(--fs-body); line-height: 1.5; color: var(--ink-2); max-width: 760px; }
+.o-page-head__meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-4) var(--sp-6); font-size: var(--fs-meta); color: var(--ink-3); }
+.o-page-head__meta > * { display: inline-flex; align-items: center; gap: var(--sp-3); }
+.o-page-head__actions { margin-left: auto; display: flex; align-items: center; gap: var(--sp-4); }

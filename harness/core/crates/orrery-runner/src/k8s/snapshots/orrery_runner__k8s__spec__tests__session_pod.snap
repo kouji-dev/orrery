@@ -1,0 +1,213 @@
+---
+source: harness/core/crates/orrery-runner/src/k8s/spec.rs
+expression: "serde_json::to_string_pretty(&session_pod()).unwrap()"
+---
+{
+  "apiVersion": "v1",
+  "kind": "Pod",
+  "metadata": {
+    "annotations": {
+      "orrery.network": "open",
+      "orrery.services": "{\"postgres\":\"svc-postgres\"}",
+      "orrery.session": "s1"
+    },
+    "labels": {
+      "app.kubernetes.io/component": "session",
+      "app.kubernetes.io/managed-by": "orrery",
+      "orrery.limits": "3a1a01c05e3d5f0d",
+      "orrery.role": "session",
+      "orrery.session": "s1"
+    },
+    "name": "orrery-s1",
+    "namespace": "orrery-sessions"
+  },
+  "spec": {
+    "automountServiceAccountToken": false,
+    "containers": [
+      {
+        "command": [
+          "sleep",
+          "infinity"
+        ],
+        "env": [],
+        "image": "ghcr.io/kouji-dev/orrery-universal:2026.10",
+        "imagePullPolicy": "IfNotPresent",
+        "name": "session",
+        "ports": [
+          {
+            "containerPort": 7700,
+            "name": "serve",
+            "protocol": "TCP"
+          }
+        ],
+        "resources": {
+          "limits": {
+            "cpu": "2000m",
+            "ephemeral-storage": "10737418240",
+            "memory": "2147483648"
+          },
+          "requests": {
+            "cpu": "250m",
+            "memory": "2147483648"
+          }
+        },
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "privileged": false,
+          "runAsGroup": 1000,
+          "runAsNonRoot": true,
+          "runAsUser": 1000
+        },
+        "volumeMounts": [
+          {
+            "mountPath": "/work",
+            "name": "work",
+            "subPath": "work"
+          },
+          {
+            "mountPath": "/orrery-state",
+            "name": "work",
+            "subPath": "state"
+          },
+          {
+            "mountPath": "/tmp",
+            "name": "tmp"
+          },
+          {
+            "mountPath": "/opt/orrery",
+            "name": "orrery",
+            "readOnly": true
+          },
+          {
+            "mountPath": "/run/orrery/env",
+            "name": "env",
+            "readOnly": true
+          }
+        ],
+        "workingDir": "/work"
+      }
+    ],
+    "enableServiceLinks": false,
+    "hostname": "s-s1",
+    "initContainers": [
+      {
+        "command": [
+          "sh",
+          "-c",
+          "cp /usr/local/bin/orrery /opt/orrery/orrery && cp -R /home/orrery/.orrery/extensions /opt/orrery/extensions && mkdir -p /vol/work /vol/state"
+        ],
+        "image": "ghcr.io/kouji-dev/orrery:latest",
+        "imagePullPolicy": "IfNotPresent",
+        "name": "orrery",
+        "resources": {
+          "limits": {
+            "cpu": "100m",
+            "memory": "64Mi"
+          }
+        },
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "ALL"
+            ]
+          },
+          "privileged": false,
+          "runAsGroup": 1000,
+          "runAsNonRoot": true,
+          "runAsUser": 1000
+        },
+        "volumeMounts": [
+          {
+            "mountPath": "/opt/orrery",
+            "name": "orrery"
+          },
+          {
+            "mountPath": "/vol",
+            "name": "work"
+          }
+        ]
+      },
+      {
+        "env": [
+          {
+            "name": "POSTGRES_PASSWORD",
+            "value": "dev"
+          }
+        ],
+        "image": "postgres:16",
+        "imagePullPolicy": "IfNotPresent",
+        "name": "svc-postgres",
+        "resources": {
+          "limits": {
+            "cpu": "500m",
+            "memory": "536870912"
+          },
+          "requests": {
+            "cpu": "50m",
+            "memory": "536870912"
+          }
+        },
+        "restartPolicy": "Always",
+        "securityContext": {
+          "allowPrivilegeEscalation": false,
+          "capabilities": {
+            "drop": [
+              "NET_RAW",
+              "MKNOD",
+              "SYS_CHROOT",
+              "AUDIT_WRITE",
+              "SETFCAP"
+            ]
+          },
+          "privileged": false
+        }
+      }
+    ],
+    "restartPolicy": "Never",
+    "runtimeClassName": "gvisor",
+    "securityContext": {
+      "fsGroup": 1000,
+      "fsGroupChangePolicy": "OnRootMismatch",
+      "seccompProfile": {
+        "type": "RuntimeDefault"
+      }
+    },
+    "shareProcessNamespace": true,
+    "terminationGracePeriodSeconds": 5,
+    "volumes": [
+      {
+        "name": "work",
+        "persistentVolumeClaim": {
+          "claimName": "orrery-s1-work"
+        }
+      },
+      {
+        "emptyDir": {
+          "medium": "Memory",
+          "sizeLimit": "1073741824"
+        },
+        "name": "tmp"
+      },
+      {
+        "emptyDir": {
+          "sizeLimit": "512Mi"
+        },
+        "name": "orrery"
+      },
+      {
+        "name": "env",
+        "secret": {
+          "defaultMode": 288,
+          "optional": true,
+          "secretName": "orrery-s1-env"
+        }
+      }
+    ]
+  }
+}

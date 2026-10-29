@@ -1,0 +1,20 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "agents-default"
+version = "0.0.0"
+
+[provides]
+agents = ["planner", "executor", "verifier", "compactor", "summariser"]
+
+# Role agents run turns through the kernel; they hold no capability of their own.
+# What each one asks for is declared on the agent and intersected with the
+# step's grant, which is a narrowing and never a request for more.
+[requires]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-agents-default"
+channel = "pipe"

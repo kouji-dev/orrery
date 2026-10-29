@@ -1,0 +1,28 @@
+---
+source: harness/clients/ratatui/tests/requester.rs
+expression: s
+---
+╭─ ⠶⡷ orrery ────── v0.1.0 · ratatui ─╮
+│ orrery                              │
+│ ~/w                                 │
+│ ✓ trusted workspace                 │
+│ model m · local                     │
+╰─────────────────────────────────────╯
+
+
+
+
+
+
+
+╭─ Models ─────────────────────────────╮
+│ local  on this machine               │
+│   qwen3-coder:30b    in use          │
+│   qwen3:8b                           │
+╰──────────────────────────────────────╯
+╭──────────────────────────────────────╮
+│ ›  Type to queue a message           │
+╰──────────────────────────────────────╯
+  ink is choosing…
+default  enter queue
+— tok                                  m

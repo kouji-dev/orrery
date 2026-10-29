@@ -1,0 +1,27 @@
+[package]
+name = "orrery-router"
+version = "0.0.0"
+description = "Roles, bindings, declarative rules, and the sync signals-to-decision function. Returns data, acts on nothing."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# **No kernel, and no orchestrator.** `Router::decide` is a sync `fn` that
+# returns data, and this dependency list is what keeps that honest: there is
+# nothing here to run a turn with, so a decision cannot quietly become an
+# action. That cut is what makes the kernel/orchestrator graph acyclic.
+[dependencies]
+orrery-proto = { workspace = true }
+orrery-policy = { workspace = true }
+orrery-audit = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = { workspace = true }
+dunce = { workspace = true }

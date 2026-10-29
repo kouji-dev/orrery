@@ -1,0 +1,30 @@
+{
+ "base": {
+  "label": "Indexing",
+  "done": 62,
+  "total": 100
+ },
+ "states": {
+  "default": {},
+  "loading": {
+   "total": null,
+   "note": "scanning"
+  },
+  "empty": {
+   "state": "empty",
+   "done": 0,
+   "total": 0,
+   "note": "nothing to index · workspace is empty"
+  },
+  "error": {
+   "done": 41,
+   "state": "error",
+   "error": "Stopped at 41/100: disk full. Free space, then r resumes from 41."
+  },
+  "disabled": {
+   "done": 41,
+   "state": "paused",
+   "note": "paused · p resume"
+  }
+ }
+}

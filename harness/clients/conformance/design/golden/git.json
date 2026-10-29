@@ -1,0 +1,417 @@
+{
+ "id": "git",
+ "list": 2,
+ "no": "33",
+ "name": "Git status slot",
+ "group": "System feedback",
+ "desc": "Footer/status slot: branch, dirty count, ahead/behind. Plain text marks (* ↑ ↓) so it reads identically in mono. Refreshes after each tool call, not on a timer.",
+ "node": {
+  "type": "status.git",
+  "props": {
+   "branch": "string | null",
+   "detached": "sha?",
+   "dirty": "number",
+   "ahead": "number",
+   "behind": "number",
+   "state": "\"ok\" | \"loading\" | \"error\" | \"none\""
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "—",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "⎇ fix/stripe-retry *3 ↑2 ↓0",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        16,
+        "d2"
+       ],
+       [
+        3,
+        "at"
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⎇ fix/stripe-retry *3 ↑2 ↓0",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        16,
+        "d2"
+       ],
+       [
+        3,
+        "at"
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "⎇ fix/stripe-retry *3 ↑2 ↓0",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        16,
+        "d2"
+       ],
+       [
+        3,
+        "at"
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "⎇ fix/stripe-retry *3 ↑2 ↓0",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        16,
+        "d2"
+       ],
+       [
+        3,
+        "at"
+       ],
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "",
+   "note": "Not focusable.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "loading",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "⎇ fix/stripe-retry ",
+      "c": [
+       [
+        19,
+        "d"
+       ],
+       [
+        1,
+        "spin d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⎇ fix/stripe-retry ",
+      "c": [
+       [
+        19,
+        "d"
+       ],
+       [
+        1,
+        "spin d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "⎇ fix/stripe-retry ",
+      "c": [
+       [
+        19,
+        "d"
+       ],
+       [
+        1,
+        "spin d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "⎇ fix/stripe-retry ",
+      "c": [
+       [
+        19,
+        "d"
+       ],
+       [
+        1,
+        "spin d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "none"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "no git",
+      "c": [
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "no git",
+      "c": [
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "no git",
+      "c": [
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "no git",
+      "c": [
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "✗ index.lock exists · rm .git/index.lock",
+      "c": [
+       [
+        40,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "✗ index.lock exists · rm .git/index.lock",
+      "c": [
+       [
+        40,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[git] index.lock exists · rm .git/index.lock",
+      "c": [
+       [
+        5,
+        "b"
+       ],
+       [
+        39,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[git] index.lock exists · rm",
+      "c": [
+       [
+        5,
+        "b"
+       ],
+       [
+        23,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": ".git/index.lock",
+      "c": [
+       [
+        15,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "detached",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "det"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "⎇ @a1b2c3d detached",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        8,
+        "at"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "⎇ @a1b2c3d detached",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        8,
+        "at"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "⎇ @a1b2c3d detached",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        8,
+        "at"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "⎇ @a1b2c3d detached",
+      "c": [
+       [
+        2,
+        "d"
+       ],
+       [
+        8,
+        "at"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "",
+   "note": "statusline slot removed: nothing renders.",
+   "props": null,
+   "na": true
+  }
+ ]
+}

@@ -1,0 +1,27 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "ollama"
+version = "0.0.0"
+
+[provides]
+providers = ["ollama"]
+
+# One port on this machine, and nothing else. Ollama ships on 11434 and this
+# extension's provider defaults to it; a person who moved it narrows or widens
+# this line knowingly, which is the whole difference from the `https://**` the
+# four ids used to share.
+#
+# No `creds`. A model on your own laptop wants no key, so a missing one is
+# `Anonymous` rather than a login prompt nobody can satisfy — and asking for a
+# credential grant "just in case" is how an ollama user came to hold a Gemini
+# key.
+[requires]
+net = ["http://localhost:11434/**"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-provider-ollama"
+channel = "pipe"

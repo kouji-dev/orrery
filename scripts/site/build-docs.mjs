@@ -1,0 +1,294 @@
+#!/usr/bin/env node
+// Renders the Orrery user docs (docs-site/**/*.md) into the static site, per platform decision 0020 §4:
+// Markdown in the repository, one small Node script, no docs framework.
+//
+//   node scripts/site/build-docs.mjs                      docs-site/ -> landing/docs/
+//   node scripts/site/build-docs.mjs --src <dir> --out <dir>
+//
+// Writes landing/docs/<section>/<page>/index.html, landing/docs/index.html and landing/docs/search.json
+// (the client-side search index). landing/docs/ is git-ignored except docs.css, the layout stylesheet.
+// Fails, writing nothing, on a broken internal link or anchor, or a page the sidebar does not hold
+// (a folder that is not a section, or front matter that is missing or names another section).
+
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { Marked } from 'marked';
+
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+
+/** The sidebar, in order. A page lives in docs-site/<slug>/ and says `section: <title>`. */
+export const SECTIONS = [
+  { slug: 'start', title: 'Start' },
+  { slug: 'use', title: 'Use' },
+  { slug: 'ade', title: 'ADE' },
+  { slug: 'extend', title: 'Extend' },
+  { slug: 'automate', title: 'Automate' },
+  { slug: 'reference', title: 'Reference' },
+  { slug: 'work-safely', title: 'Work safely' },
+];
+
+const EDIT_BASE = 'https://github.com/kouji-dev/orrery/edit/main/docs-site';
+const ORIGIN = 'https://orrery.kouji.dev';
+const KEEP = new Set(['docs.css', 'docs.js']); // committed beside the generated pages
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const plain = (html) => html.replace(/<\/?(?:p|li|td|th|h\d|pre|div|tr|br|ul|ol|table|blockquote|section|article)\b[^>]*>/g, ' ').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+const slugify = (text) => plain(text).toLowerCase().replace(/[^a-z0-9 _-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-') || 'section';
+
+/** `---\nkey: value\n---` front matter; values are plain strings, `order` a number. */
+function frontMatter(src, file, problems) {
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(src);
+  if (!m) { problems.push(`${file}: no front matter (title, section, order)`); return { meta: {}, body: src }; }
+  const meta = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    const kv = /^(\w+):\s*(.*)$/.exec(line.trim());
+    if (kv) meta[kv[1]] = kv[2].replace(/^["']|["']$/g, '');
+  }
+  for (const k of ['title', 'section', 'order']) if (!meta[k]) problems.push(`${file}: front matter has no \`${k}\``);
+  meta.order = Number(meta.order);
+  return { meta, body: src.slice(m[0].length) };
+}
+
+/** Every page under `src`, in sidebar order. */
+function collect(src, problems) {
+  const pages = [];
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    if (!entry.isDirectory()) {
+      if (entry.name.endsWith('.md')) problems.push(`${entry.name}: not in a section folder, so not in the sidebar (sections: ${SECTIONS.map((s) => s.slug).join(', ')})`);
+      continue;
+    }
+    const section = SECTIONS.find((s) => s.slug === entry.name);
+    for (const f of fs.readdirSync(path.join(src, entry.name)).filter((f) => f.endsWith('.md'))) {
+      const rel = `${entry.name}/${f}`;
+      if (!section) { problems.push(`${rel}: \`${entry.name}/\` is not a sidebar section (add it to SECTIONS in scripts/site/build-docs.mjs)`); continue; }
+      const { meta, body } = frontMatter(fs.readFileSync(path.join(src, rel), 'utf8'), rel, problems);
+      if (meta.section && meta.section !== section.title) problems.push(`${rel}: says \`section: ${meta.section}\` but lives in the \`${section.title}\` section`);
+      const slug = f.slice(0, -3);
+      pages.push({ rel, section, slug, meta, body, url: `/docs/${section.slug}/${slug}/` });
+    }
+  }
+  const at = (p) => SECTIONS.indexOf(p.section);
+  return pages.sort((a, b) => at(a) - at(b) || a.meta.order - b.meta.order || a.slug.localeCompare(b.slug));
+}
+
+/** Markdown -> HTML with heading ids, rewritten .md links (checked later) and escaped code. */
+function render(page, byRel) {
+  const ids = new Set();
+  const headings = [];
+  const links = [];
+  let h1 = esc(page.meta.title);
+  const marked = new Marked({
+    gfm: true,
+    renderer: {
+      heading({ tokens, depth }) {
+        const inner = this.parser.parseInline(tokens);
+        if (depth === 1) { h1 = inner; return ''; } // the template draws the h1
+        let id = slugify(inner);
+        for (let n = 2; ids.has(id); n++) id = `${slugify(inner)}-${n}`;
+        ids.add(id);
+        if (depth <= 3) headings.push({ depth, id, text: plain(inner) });
+        return `<h${depth} id="${id}"><a class="docs-anchor" href="#${id}" aria-hidden="true" tabindex="-1">#</a>${inner}</h${depth}>\n`;
+      },
+      link({ href, title: t, tokens }) {
+        const inner = this.parser.parseInline(tokens);
+        let out = href;
+        if (!/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+          const [target, anchor] = href.split('#');
+          if (!target) links.push({ url: page.url, anchor, href });
+          else if (target.startsWith('/')) links.push({ url: target, anchor, href });
+          else {
+            const rel = path.posix.normalize(path.posix.join(path.posix.dirname(page.rel), target));
+            const to = byRel.get(rel);
+            out = to ? to.url + (anchor ? `#${anchor}` : '') : href;
+            links.push({ url: to ? to.url : null, anchor, href });
+          }
+        }
+        return `<a href="${esc(out)}"${t ? ` title="${esc(t)}"` : ''}>${inner}</a>`;
+      },
+      table(token) {
+        const cell = (c, tag) => `<${tag}${c.align ? ` style="text-align:${c.align}"` : ''}>${this.parser.parseInline(c.tokens)}</${tag}>`;
+        const head = token.header.map((c) => cell(c, 'th')).join('');
+        const body = token.rows.map((r) => `<tr>${r.map((c) => cell(c, 'td')).join('')}</tr>`).join('');
+        return `<div class="tbl"><table class="o-table"><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></div>\n`;
+      },
+      code({ text, lang }) {
+        const cls = lang ? ` class="language-${esc(lang.split(/\s/)[0])}"` : '';
+        return `<div class="o-code"><pre><code${cls}>${esc(text)}</code></pre></div>\n`;
+      },
+    },
+  });
+  const html = marked.parse(page.body);
+  const first = /<p>([\s\S]*?)<\/p>/.exec(html);
+  return { html, title: page.meta.title, h1, headings, links, ids, description: first ? plain(first[1]).slice(0, 200) : page.meta.title };
+}
+
+const ICONS = {
+  edit: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  'arrow-left': '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
+  'arrow-right': '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
+  menu: '<path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/>',
+  'panel-left': '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/>',
+  'chevron-down': '<path d="m6 9 6 6 6-6"/>',
+};
+const icon = (name, px = 14) => `<span class="o-icon" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg></span>`;
+
+/** The site bar, as in the Landing-02 mockup; the phone gets the burger and its menu (02b). */
+const SOON = '<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span>';
+const CLOUD = `Cloud${SOON} ↗`;
+const SITE_LINKS = [['Harness', '/#harness'], ['ADE', '/ade.html'], ['Docs', '/docs/'], ['Extensions', '/extensions/'], ['Changelog', '/changelog.html'], [CLOUD, 'https://cloud.orrery.kouji.dev/']];
+const siteBar = `<header class="nav"><div class="nav-in">
+  <a class="nav-brand" href="/"><img src="/img/mark.svg" width="24" height="24" alt=""><span class="wm"><span class="o">O</span>rrery</span></a>
+  <nav class="nav-links">
+    ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : t === CLOUD ? ' class="ext"' : ''}>${t}</a>`).join('\n    ')}
+  </nav>
+  <div class="nav-r">
+    <a class="gh" href="https://github.com/kouji-dev/orrery">GitHub</a>
+    <a class="lp-btn lp-btn--fill lp-btn--sm" href="/#install">Install</a>
+    <button class="burger" type="button" id="docs-burger" aria-label="Menu" aria-expanded="false" aria-controls="docs-menu">${icon('menu')}</button>
+  </div>
+</div>
+<nav class="nav-menu" id="docs-menu" aria-label="Site" hidden>
+  ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : ''}>${t}</a>`).join('')}<a href="https://github.com/kouji-dev/orrery">GitHub</a>
+</nav></header>`;
+
+const siteFoot = `<footer class="foot"><div class="foot-in">
+  <span class="l"><img src="/img/mark.svg" width="18" height="18" alt="">Orrery</span>
+  <nav><a href="/docs/">Docs</a><a href="/extensions/">Extensions</a><a href="/changelog.html">Changelog</a><a href="/cloud/">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
+  <span class="r">© 2026 Orrery</span>
+</div></footer>`;
+
+function sidebar(pages, current) {
+  const search = `<div class="sbox">${icon('search')}<input class="o-input" type="search" id="docs-q" placeholder="Search docs" aria-label="Search docs" autocomplete="off"><span class="hint">⌘ K</span></div>`;
+  const ver = '<div class="ver"><span>orrery <b class="js-ver">latest</b> · latest</span></div>';
+  const secs = SECTIONS.map((s) => {
+    const items = pages.filter((p) => p.section === s).map((p) =>
+      `<a href="${p.url}"${p === current ? ' class="on" aria-current="page"' : ''}>${esc(p.title)}</a>`).join('');
+    return items ? `<div class="dsec"><h4>${esc(s.title)}</h4>${items}</div>` : '';
+  }).join('\n');
+  return `${search}${ver}${secs}<p class="nomatch" id="docs-none" hidden></p>`;
+}
+
+function shell({ title, description, canonical, sidebarHtml, main, toc = '', mobileTitle = 'Docs' }) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
+<link rel="canonical" href="${ORIGIN}${canonical}">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:url" content="${ORIGIN}${canonical}">
+<meta property="og:image" content="${ORIGIN}/og.png">
+<link rel="icon" type="image/svg+xml" href="/img/mark.svg">
+<link rel="stylesheet" href="/css/tokens.css">
+<link rel="stylesheet" href="/css/base.css">
+<link rel="stylesheet" href="/css/components.css">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/docs/docs.css">
+</head>
+<body>
+<div class="lp site app" data-theme="graphite" data-preset="nebula">
+<div class="lp-glow"></div>
+${siteBar}
+<div class="dbar"><button class="o-btn o-btn--outline o-btn--sm" type="button" id="docs-open">${icon('panel-left')}Docs</button><span class="t">${esc(mobileTitle)}</span></div>
+<div class="scrim" id="docs-scrim"></div>
+<div class="docs">
+<aside class="dside" aria-label="Documentation">
+${sidebarHtml}
+</aside>
+<main class="dmain">
+${main}
+${siteFoot}
+</main>
+${toc}
+</div>
+</div>
+<script src="/version.js" defer></script>
+<script src="/docs/docs.js" defer></script>
+</body>
+</html>
+`;
+}
+
+/** Build the docs. Throws, having written nothing, when any page or link is wrong. */
+export function build({ src = path.join(repo, 'docs-site'), out = path.join(repo, 'landing', 'docs') } = {}) {
+  const problems = [];
+  const pages = collect(src, problems);
+  const byRel = new Map(pages.map((p) => [p.rel, p]));
+  for (const p of pages) Object.assign(p, render(p, byRel));
+
+  const byUrl = new Map(pages.map((p) => [p.url, p]));
+  for (const p of pages) {
+    for (const l of p.links) {
+      if (l.url === null) { problems.push(`${p.rel}: broken link \`${l.href}\`: no such page`); continue; }
+      if (!l.url.startsWith('/docs/')) continue; // the rest of the site is not ours to check
+      const to = byUrl.get(l.url.endsWith('/') ? l.url : `${l.url}/`);
+      if (l.url !== '/docs/' && !to) problems.push(`${p.rel}: broken link \`${l.href}\`: no such page`);
+      else if (to && l.anchor && !to.ids.has(l.anchor)) problems.push(`${p.rel}: broken link \`${l.href}\`: ${to.rel} has no heading #${l.anchor}`);
+    }
+  }
+  if (problems.length) throw new Error(`docs build failed:\n  ${problems.join('\n  ')}`);
+
+  // Clean what an earlier build wrote, keep the committed stylesheet.
+  fs.mkdirSync(out, { recursive: true });
+  for (const e of fs.readdirSync(out)) if (!KEEP.has(e)) fs.rmSync(path.join(out, e), { recursive: true, force: true });
+
+  pages.forEach((p, i) => {
+    const prev = pages[i - 1];
+    const next = pages[i + 1];
+    const links = p.headings.map((h) => `<a class="l${h.depth}" href="#${h.id}">${esc(h.text)}</a>`).join('');
+    const toc = p.headings.length ? `<aside class="toc" aria-label="On this page"><div class="toc-in"><h4>On this page</h4>${links}</div></aside>` : '';
+    const onpage = p.headings.length
+      ? `<button class="onpage" type="button" id="docs-onpage" aria-expanded="false">${icon('menu')}On this page${icon('chevron-down')}</button><div class="toclist" id="docs-toclist" hidden>${links}</div>\n`
+      : '';
+    const pager = `<div class="pn">${
+      prev ? `<a rel="prev" href="${prev.url}"><div class="k">${icon('arrow-left', 12)}Previous</div><div class="t">${esc(prev.title)}</div></a>` : '<span></span>'}${
+      next ? `<a class="nx" rel="next" href="${next.url}"><div class="k">Next${icon('arrow-right', 12)}</div><div class="t">${esc(next.title)}</div></a>` : ''}</div>`;
+    const main = `<div class="crumb"><a href="/docs/">Docs</a><span class="sep">/</span><a href="/docs/#${p.section.slug}">${esc(p.section.title)}</a><span class="sep">/</span><span class="cur">${esc(p.title)}</span></div>
+<div class="dhead"><h1 class="h1">${p.h1}</h1><a class="lp-btn lp-btn--ghost lp-btn--sm" href="${EDIT_BASE}/${p.rel}">${icon('edit')}Edit on GitHub</a></div>
+<div class="dmeta"><span>docs-site/${p.rel}</span></div>
+${onpage}<div class="prose">
+${p.html}</div>
+${pager}`;
+    const dir = path.join(out, p.section.slug, p.slug);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'index.html'), shell({
+      title: `${p.title} · Orrery docs`, description: p.description, canonical: p.url,
+      sidebarHtml: sidebar(pages, p), main, toc, mobileTitle: p.title,
+    }));
+  });
+
+  const home = SECTIONS.map((s) => {
+    const items = pages.filter((p) => p.section === s);
+    return items.length ? `<section><h2 id="${s.slug}">${esc(s.title)}</h2><ul>${items.map((p) =>
+      `<li><a href="${p.url}">${esc(p.title)}</a> <span>${esc(p.description)}</span></li>`).join('')}</ul></section>` : '';
+  }).join('\n');
+  fs.writeFileSync(path.join(out, 'index.html'), shell({
+    title: 'Orrery docs', canonical: '/docs/',
+    description: 'How to install, use, extend and automate Orrery, the harness you shape, and its desktop app.',
+    sidebarHtml: sidebar(pages, null),
+    main: `<div class="dhead"><h1 class="h1">Orrery docs</h1></div>\n<div class="prose docs-index">\n<p>Orrery is a harness you install and shape at every level. Start with <a href="${pages[0]?.url ?? '/docs/'}">${esc(pages[0]?.title ?? '')}</a>.</p>\n${home}</div>`,
+  }));
+
+  const search = pages.map((p) => ({
+    title: p.title, section: p.section.title, url: p.url,
+    headings: p.headings.map((h) => h.text), text: plain(p.html),
+  }));
+  fs.writeFileSync(path.join(out, 'search.json'), JSON.stringify(search));
+  return pages.map((p) => ({ url: p.url, rel: p.rel, title: p.title }));
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? path.resolve(process.argv[i + 1]) : undefined; };
+  try {
+    const pages = build({ src: arg('--src'), out: arg('--out') });
+    console.log(`docs: ${pages.length} pages -> ${path.relative(repo, arg('--out') ?? path.join(repo, 'landing', 'docs')) || '.'}`);
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
+  }
+}

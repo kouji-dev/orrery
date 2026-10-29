@@ -1,0 +1,500 @@
+//! `orrery run` - one turn, print the final text, exit.
+//!
+//! The non-interactive mode §5.5 is about. Two shapes, one kernel:
+//!
+//! - the default prints the assistant's final text on stdout, and
+//! - `--json` prints the AG-UI frames the turn produced, one per line.
+//!
+//! **stdout is data, stderr is narration.** Every log line goes to stderr, so
+//! `-vv` does not stop `--json` stdout parsing as JSONL.
+//!
+//! Implementation plan: `harness/docs/plans/17-cli.md` task 3.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use orrery_client_host::{NoControl, RenderCtx};
+use orrery_proto::{ContentPart, RunStop, TurnId, UserInput};
+use tokio_util::sync::CancellationToken;
+
+use crate::args::Cli;
+use crate::exit::{Exit, fail};
+use crate::render::HubFrames;
+use crate::session::{Completed, Session};
+use crate::style::Report;
+use crate::ui;
+
+/// Run one turn against the resolved profile.
+pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
+    // The files are read before anything starts: a path that is not there is
+    // a usage mistake, said before a session is opened for nothing.
+    let input = input(prompt, attach).unwrap_or_else(|e| fail(Exit::Usage, e));
+    let session = crate::cmd::session(cli);
+    // `None` means "print the final text": the person did not ask for events,
+    // so no renderer is opened at all and `report` below does the talking.
+    let catalog = crate::cmd::layers::clients(cli);
+    let streaming = ui::for_run(
+        cli.ui.as_deref(),
+        crate::cmd::layers::ui_default(cli).as_deref(),
+        cli.json,
+        &catalog,
+    )
+    .unwrap_or_else(|e| fail(Exit::Usage, e));
+    let json = streaming.is_some();
+    // A package's machine client is started as a process and served the run
+    // (plan 39 P6); the kernel's json is linked and stays so (decision 0040 §3).
+    let mut renderer = streaming.map(|def| match def.factory() {
+        Some(factory) => Streaming::Linked(
+            factory
+                .open(RenderCtx {
+                    tty: ui::stdout_is_tty(),
+                    interactive: false,
+                    conn: orrery_proto::ConnId::LOCAL,
+                })
+                .unwrap_or_else(|e| {
+                    fail(Exit::Kernel, format!("could not start the renderer: {e}"))
+                }),
+        ),
+        None => {
+            let admitted = ui::admit(&def, &catalog)
+                .unwrap_or_else(|e| fail(Exit::Usage, e))
+                .unwrap_or_else(|| {
+                    fail(Exit::Usage, format!("`{}` has no renderer to draw with", def.label()))
+                });
+            Streaming::Spawned(def, admitted)
+        }
+    });
+
+    let harness = session.harness();
+    let session_id = harness.session().to_string();
+    let client_session = session_id.clone();
+    let priced = harness.priced();
+    let publisher = session.publisher();
+    let hub = session.hub();
+    let turn = TurnId::new();
+
+    let completed = session.harness().block_on(async move {
+        // Subscribe *before* submitting, so nothing the turn emits between the
+        // two is lost. A tick of zero means no coalescing: `run` is not drawing
+        // at a frame budget, and a merged frame would be a frame a `--json`
+        // reader never saw.
+        let stream = hub.subscribe(Duration::ZERO);
+        // ^C or the terminal closing is leaving, not cancelling (decision
+        // 0028): the run ends `closed`, and `--continue` carries it on.
+        let closer = {
+            let harness = Arc::clone(&harness);
+            tokio::spawn(async move {
+                crate::cmd::interactive::quit_signal(true).await;
+                harness.close();
+            })
+        };
+        let log = harness.recorder().clone();
+        let ending = Arc::clone(&harness);
+        // What extensions reach (plan 40 W3.3): this run's inbox, and no
+        // screen — a notice goes to stderr and the frames. The prompt is the
+        // person's input; subscribers start before it so they see the run.
+        let ports = harness.ports();
+        ports.set_ui(publisher.clone());
+        ports.set_run(Arc::new(OneRun(Arc::clone(&harness))));
+        ports.person_input();
+        harness.start_subscribers().await;
+        // Sub-agents run in the background (decision 0032): each report
+        // that reaches an idle main starts another run, and the frames end
+        // after the last one.
+        let (wakes_tx, wakes) = tokio::sync::mpsc::unbounded_channel();
+        harness
+            .agents()
+            .set_main_waker(Arc::new(move |wake| wakes_tx.send(wake.clone()).is_ok()));
+        // `/mcp.<server>.<prompt> args` is filled in by its server, as the
+        // TUI does; anything else is sent as typed.
+        let input = expand_mcp(&harness, input)
+            .await
+            .unwrap_or_else(|e| fail(Exit::Usage, e));
+        let (total_tx, total) = tokio::sync::watch::channel(None);
+        let running = tokio::spawn(runs(
+            harness,
+            Arc::clone(&publisher),
+            turn,
+            input,
+            wakes,
+            total_tx,
+        ));
+        if let Some(Streaming::Spawned(def, admitted)) = &renderer {
+            let declared = def.declared().expect("a spawned client is a package's");
+            let status = crate::cmd::interactive::spawned(
+                &def.id,
+                declared,
+                admitted.opts(Arc::clone(publisher.answerers())),
+                &client_session,
+                false,
+                Box::new(HubFrames::runs(stream, total)),
+                Arc::new(NoControl),
+            )
+            .await;
+            match status {
+                Ok(s) if s.success() => {}
+                Ok(s) => fail(Exit::Kernel, format!("client \"{}\" exited ({s})", def.id)),
+                Err((code, e)) => fail(code, e),
+            }
+        } else if let Some(Streaming::Linked(renderer)) = &mut renderer {
+            let mut frames = HubFrames::runs(stream, total);
+            if let Err(e) = renderer.render(&mut frames, &NoControl).await {
+                fail(Exit::Kernel, format!("could not write events: {e}"));
+            }
+        }
+        let completed = running.await;
+        closer.abort();
+        // The session ends with the run: the processes it started go with it
+        // (decision 0027 §4), recorded `killed`.
+        ending.end_tasks(Duration::from_secs(2)).await;
+        // The process exits next: the session log gets everything first.
+        log.flush().await;
+        completed
+    });
+
+    let (completed, usage) = match completed {
+        Ok(Ok(completed)) => completed,
+        Ok(Err(e)) => fail(Exit::Kernel, e),
+        Err(e) => fail(Exit::Kernel, format!("the turn panicked: {e}")),
+    };
+
+    let spent = Spent {
+        session: session_id,
+        usage,
+        unpriced: priced.err(),
+    };
+    // stdout stays the answer, or pure AG-UI with `--json` (whose
+    // `RUN_FINISHED.result` already carries the priced usage): the session
+    // and how to resume it are narration, on stderr, either way.
+    if !json {
+        report(&completed);
+    }
+    spent.eprint();
+    Exit::from_run(&completed.stop, &completed.tools).exit()
+}
+
+/// `run`'s run, as an extension's `run.send` reaches it: input joins the run
+/// in flight; a run of its own is refused, saying why.
+struct OneRun(Arc<orrery_harness::Harness>);
+
+impl orrery_harness::facades::RunPort for OneRun {
+    fn send(
+        &self,
+        input: UserInput,
+        source: orrery_proto::InputSource,
+        target: orrery_proto::SendTarget,
+    ) -> bool {
+        self.0.send(input, source, target)
+    }
+
+    fn inbox(&self) -> Option<Arc<orrery_kernel::Inbox>> {
+        self.0.inbox()
+    }
+
+    fn start(
+        &self,
+        _input: UserInput,
+        _source: orrery_proto::InputSource,
+        _shown: &orrery_ext_api::wire::Shown,
+    ) -> Result<(), String> {
+        Err(ONE_RUN.to_owned())
+    }
+}
+
+/// `/mcp.<server>.<prompt> args` as its name and what was typed after it.
+fn mcp_line(text: &str) -> Option<(&str, &str)> {
+    let line = text.trim().strip_prefix('/')?;
+    let (name, typed) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    name.starts_with("mcp.").then(|| (name, typed.trim()))
+}
+
+/// The prompt, filled in by its MCP server when it names one; a name no
+/// server offers is refused rather than sent to the model as text.
+async fn expand_mcp(harness: &orrery_harness::Harness, input: UserInput) -> Result<UserInput, String> {
+    let Some((name, typed)) = mcp_line(&input.text) else {
+        return Ok(input);
+    };
+    let Some(command) = harness.mcp_prompts().await.into_iter().find(|p| p.name == name) else {
+        return Err(format!(
+            "`/{name}`: no MCP server offers that prompt (`orrery mcp list` shows the servers; in `orrery`, type `/mcp.` to see their prompts)"
+        ));
+    };
+    let arguments = command.arguments(typed).map_err(|usage| format!("`/{name}`: {usage}"))?;
+    let filled = harness
+        .mcp_prompt(&command.server, &command.prompt.name, arguments)
+        .await
+        .map_err(|why| format!("`/{name}`: {why}"))?;
+    Ok(UserInput {
+        text: crate::control::prompt_text(&filled),
+        ..input
+    })
+}
+
+/// Why `run` starts no run for an extension.
+pub(crate) const ONE_RUN: &str = "`orrery run` answers the one prompt it was given, and no run is taking input now: an extension starts a run of its own under `orrery` or `orrery serve`";
+
+/// What draws `run`'s events: a linked renderer, or a package's client started
+/// as a process.
+enum Streaming {
+    Linked(Box<dyn orrery_client_host::Renderer>),
+    Spawned(Arc<orrery_client_host::ClientDef>, ui::Admitted),
+}
+
+/// The prompt and the files `--attach` named, as AG-UI content parts
+/// (decision 0050). The kernel decides what the model is shown; this only
+/// reads the files and refuses one over the limit before sending it.
+///
+/// # Errors
+///
+/// What to fix, naming the file: not there, not readable, too big.
+fn input(prompt: &str, attach: &[std::path::PathBuf]) -> Result<UserInput, String> {
+    use base64::Engine as _;
+    use orrery_kernel::attach::{MAX_FILE_BYTES, size};
+    let mut input = UserInput::text(prompt);
+    for path in attach {
+        let shown = path.display();
+        let bytes =
+            std::fs::read(path).map_err(|e| format!("--attach {shown}: cannot read it ({e})"))?;
+        if bytes.len() > MAX_FILE_BYTES {
+            return Err(format!(
+                "--attach {shown} is {}: files up to {} can be attached",
+                size(bytes.len()),
+                size(MAX_FILE_BYTES)
+            ));
+        }
+        let name = path
+            .file_name()
+            .map_or_else(|| shown.to_string(), |n| n.to_string_lossy().into_owned());
+        let mime = mime_of(path, &bytes);
+        input.parts.push(ContentPart::file(
+            &name,
+            mime,
+            base64::engine::general_purpose::STANDARD.encode(&bytes),
+        ));
+    }
+    Ok(input)
+}
+
+/// A media type from the extension, else `text/plain` for UTF-8 and
+/// `application/octet-stream` for the rest.
+fn mime_of(path: &std::path::Path, bytes: &[u8]) -> &'static str {
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_ascii_lowercase())
+        .unwrap_or_default();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "md" | "markdown" => "text/markdown",
+        "json" => "application/json",
+        "pdf" => "application/pdf",
+        _ if std::str::from_utf8(bytes).is_ok() => "text/plain",
+        _ => "application/octet-stream",
+    }
+}
+
+/// The prompt's run, then one run per report that reaches main while it is
+/// idle (decision 0032 §1), until no sub-agent works and none has a report
+/// on its way: every child has reported and main has answered. Each child
+/// is capped (16 turns by default, decision 0029), so this ends. The last
+/// run is the answer; the usage is every run's. `total` says how many runs
+/// there were once that is known, so the frames end after the last.
+async fn runs(
+    harness: Arc<orrery_harness::Harness>,
+    publisher: Arc<crate::session::Publisher>,
+    turn: TurnId,
+    input: UserInput,
+    mut wakes: tokio::sync::mpsc::UnboundedReceiver<orrery_agents::Wake>,
+    total: tokio::sync::watch::Sender<Option<usize>>,
+) -> Result<(Completed, orrery_proto::Usage), orrery_kernel::KernelError> {
+    let mut completed = Session::submit(
+        Arc::clone(&harness),
+        Arc::clone(&publisher),
+        turn,
+        input,
+        CancellationToken::new(),
+    )
+    .await?;
+    let mut usage = completed.stop.usage();
+    let mut count = 1;
+    // A run that did not complete (a cap, a refusal, ^C) ends `run` there.
+    while matches!(completed.stop, RunStop::Completed { .. }) {
+        let Some(wake) = next_wake(harness.agents(), &mut wakes).await else {
+            break;
+        };
+        completed = Session::submit_led(
+            Arc::clone(&harness),
+            Arc::clone(&publisher),
+            TurnId::new(),
+            UserInput::text(wake.text),
+            CancellationToken::new(),
+            Some(wake.headline),
+        )
+        .await?;
+        usage += completed.stop.usage();
+        count += 1;
+    }
+    let _ = total.send(Some(count));
+    Ok((completed, usage))
+}
+
+/// The next report for main, or `None` once nothing in the tree works and
+/// nothing is on its way to main.
+async fn next_wake(
+    agents: &orrery_agents::Agents,
+    wakes: &mut tokio::sync::mpsc::UnboundedReceiver<orrery_agents::Wake>,
+) -> Option<orrery_agents::Wake> {
+    let mut changes = agents.changes();
+    loop {
+        if let Ok(wake) = wakes.try_recv() {
+            return Some(wake);
+        }
+        if !agents.has_background() {
+            return None;
+        }
+        tokio::select! {
+            wake = wakes.recv() => return wake,
+            changed = changes.changed() => if changed.is_err() { return None },
+        }
+    }
+}
+
+/// What a person sees when they did not ask for events.
+///
+/// The final text on stdout; anything that is not the answer on stderr, so
+/// `orrery run -p … > answer.txt` contains the answer and nothing else.
+fn report(completed: &Completed) {
+    match &completed.stop {
+        RunStop::Completed { text, .. } => println!("{text}"),
+        RunStop::BudgetExhausted { budget: kind, .. } => {
+            // Decision 0029: say which limit, and the flag and key that set it.
+            let (what, flag, key) = match kind {
+                orrery_proto::BudgetKind::Turns => (
+                    "turns",
+                    "orrery --max-turns <n> run -p …",
+                    "[budget] maxTurns",
+                ),
+                orrery_proto::BudgetKind::Usd => {
+                    ("cost", "orrery --budget <usd> run -p …", "[budget] maxUsd")
+                }
+                orrery_proto::BudgetKind::Tokens => {
+                    ("tokens", "raise it in config", "[budget] maxTokens")
+                }
+                _ => ("time", "raise it in config", "[budget] wallClockMs"),
+            };
+            Report::warning(format!("stopped by the {what} limit"))
+                .step("raise it for one run", flag)
+                .step("or set it once", format!("{key} in ~/.orrery/config.toml"))
+                .eprint();
+        }
+        RunStop::Cancelled { reason, .. } => {
+            Report::warning(format!("cancelled ({reason:?})")).eprint();
+        }
+        RunStop::Closed { .. } => {
+            Report::warning("closed before it finished")
+                .step("carry it on", "orrery --continue run -p \"continue\"")
+                .eprint();
+        }
+        // The one ending a person can do something about without reading a
+        // stack trace, so it is the one that gets the list.
+        RunStop::NeedsLogin { reason } => {
+            Report::failure(format!("sign in first — {reason}"))
+                .step(
+                    "set a key",
+                    "orrery providers add <provider> --api-key <KEY|$VAR>",
+                )
+                .step("or in a session", "/providers <provider>")
+                .step("see where each one stands", "orrery providers status")
+                .eprint();
+        }
+        RunStop::LimitExceeded {
+            key, asked, limit, ..
+        } => {
+            Report::failure(format!("stopped: asked for {asked}, the limit is {limit}"))
+                .step("raise it", format!("{key} in config.toml"))
+                .step("or ask for less", format!("{limit} or fewer"))
+                .eprint();
+        }
+        RunStop::Denied { reason, .. } => {
+            Report::failure(format!("stopped by a denial: {reason}")).eprint();
+        }
+        RunStop::Failed { code, message, .. } => {
+            // The message, not `{code}: {message}`. `code` is the machine tag
+            // - `connection`, `no_such_model` - and it goes out on the `--json`
+            // path where a parser wants it. Printing both gave a person
+            // `connection: connection: error sending request`, because the
+            // Display already says in words what the tag says in a token.
+            let mut report = Report::failure(message.clone());
+            report = match code.as_str() {
+                "connection" => report
+                    .step("is it running?", "curl <base-url>/v1/models")
+                    .note(
+                        "a local server answers on its own port; nothing was reached on this one",
+                    ),
+                "no_such_model" => report.step("what it serves", "curl <base-url>/v1/models"),
+                "auth" => report.step(
+                    "change its key",
+                    "orrery providers add <provider> --api-key <KEY|$VAR>",
+                ),
+                _ => report,
+            };
+            report.eprint();
+        }
+        other => {
+            Report::failure(format!(
+                "the turn ended in a way this build does not print: {other:?}"
+            ))
+            .eprint();
+        }
+    }
+}
+
+/// What a run spent, and how to come back to its session (decision 0019).
+struct Spent {
+    session: String,
+    usage: orrery_proto::Usage,
+    /// Why the model has no price, when it has none.
+    unpriced: Option<String>,
+}
+
+impl Spent {
+    fn cost(&self) -> String {
+        match self.usage.micro_usd {
+            Some(m) => crate::cmd::usd(m),
+            None if self.usage.total_tokens() == 0 => crate::cmd::usd(0),
+            None => "$ —".to_owned(),
+        }
+    }
+
+    /// On stderr, so stdout stays the answer.
+    fn eprint(&self) {
+        eprintln!(
+            "session {} · {} · {} tokens · resume: orrery --resume {}",
+            self.session,
+            self.cost(),
+            self.usage.total_tokens(),
+            self.session
+        );
+        if self.usage.micro_usd.is_none()
+            && self.usage.total_tokens() > 0
+            && let Some(why) = &self.unpriced
+        {
+            eprintln!("  cost —: {why}");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mcp_line;
+
+    #[test]
+    fn an_mcp_prompt_line_is_its_name_and_arguments() {
+        assert_eq!(mcp_line("/mcp.github.review 42 be brief"), Some(("mcp.github.review", "42 be brief")));
+        assert_eq!(mcp_line("  /mcp.docs.summary"), Some(("mcp.docs.summary", "")));
+        assert_eq!(mcp_line("/model opus"), None, "only MCP prompts expand");
+        assert_eq!(mcp_line("explain /mcp.x.y"), None, "not a command unless it leads");
+    }
+}

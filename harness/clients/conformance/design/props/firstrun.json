@@ -1,0 +1,28 @@
+{
+ "base": {
+  "suggestions": [
+   "Explain how webhooks are handled in src/webhooks",
+   "Finish PAY-412 on fix/stripe-retry",
+   "Why does test/retry.test.ts fail?"
+  ],
+  "tips": [
+   "/ commands · @ files · ! shell · ? keys",
+   "shift+tab changes how much Orrery asks first"
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 1
+  },
+  "loading": {
+   "state": "scanning"
+  },
+  "empty": {
+   "state": "empty"
+  },
+  "error": {
+   "warn": "No provider yet. /providers to sign in before your first prompt."
+  }
+ }
+}

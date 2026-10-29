@@ -1,0 +1,55 @@
+# A self-hosted relay: orrery-relay behind Caddy (Let's Encrypt over
+# TLS-ALPN, so only 443 is open). Runbook: README.md.
+#
+#   cp .env.example .env    # then fill it in
+#   docker compose up -d
+#
+# The image is built by .github/workflows/relay.yml on every harness-v* tag;
+# `docker compose up -d --build` builds it here from the repo instead.
+
+name: orrery-relay
+
+services:
+  relay:
+    image: ghcr.io/kouji-dev/orrery-relay:${ORRERY_RELAY_TAG:-latest}
+    build:
+      context: ../../..
+      dockerfile: cloud/deploy/relay/Dockerfile
+    restart: unless-stopped
+    environment:
+      CLOUD_URL: ${CLOUD_URL:?set CLOUD_URL in .env}
+      RELAY_TOKEN: ${RELAY_TOKEN:?set RELAY_TOKEN in .env}
+      # Behind Caddy: count sockets per client address, not per proxy.
+      RELAY_TRUST_FORWARDED: "1"
+      RELAY_LISTEN: 0.0.0.0:8790
+      RUST_LOG: ${RUST_LOG:-orrery_relay=info}
+    expose: ["8790"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "443:443"
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?set RELAY_DOMAIN in .env}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - relay
+    logging:
+      driver: json-file
+      options: { max-size: "20m", max-file: "5" }
+
+volumes:
+  caddy-data:
+  caddy-config:

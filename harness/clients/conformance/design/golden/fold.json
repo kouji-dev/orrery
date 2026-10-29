@@ -1,0 +1,1360 @@
+{
+ "id": "fold",
+ "list": 1,
+ "no": "5",
+ "name": "Reasoning fold",
+ "group": "Chrome · Tier 1",
+ "desc": "One line while reasoning streams (\"✻ Thinking… Ns ▸\"), then \"✻ Thought for Ns ▸\". Expands to the reasoning text under a │ rule. ctrl+o toggles the newest fold; click toggles any.",
+ "node": {
+  "type": "reasoning",
+  "props": {
+   "state": "\"streaming\" | \"done\" | \"hidden\" | \"redacted\" | \"cut\"",
+   "text": "string",
+   "seconds": "number",
+   "open": "boolean"
+  }
+ },
+ "base": {
+  "st": "done",
+  "s": 6,
+  "open": 0
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "ctrl+o expand|click expand",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "✻ Thought for 6s ▸",
+      "c": [
+       [
+        1,
+        "ac"
+       ],
+       [
+        15,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "✻ Thought for 6s ▸",
+      "c": [
+       [
+        1,
+        "ac"
+       ],
+       [
+        15,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[thought] Thought for 6s ▸",
+      "c": [
+       [
+        9,
+        "i"
+       ],
+       [
+        15,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[thought] Thought for 6s ▸",
+      "c": [
+       [
+        9,
+        "i"
+       ],
+       [
+        15,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "enter toggle|ctrl+o toggle",
+   "note": "",
+   "props": {
+    "sel": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "✻ Thought for 6s ▸                ctrl+o",
+      "c": [
+       [
+        1,
+        "ac sel"
+       ],
+       [
+        15,
+        "it d sel"
+       ],
+       [
+        2,
+        "d sel"
+       ],
+       [
+        16,
+        "sel"
+       ],
+       [
+        6,
+        "d2 sel"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "✻ Thought for 6s ▸                                                        ctrl+o",
+      "c": [
+       [
+        1,
+        "ac sel"
+       ],
+       [
+        15,
+        "it d sel"
+       ],
+       [
+        2,
+        "d sel"
+       ],
+       [
+        56,
+        "sel"
+       ],
+       [
+        6,
+        "d2 sel"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[thought] Thought for 6s ▸                                                ctrl+o",
+      "c": [
+       [
+        9,
+        "i sel"
+       ],
+       [
+        15,
+        "it d sel"
+       ],
+       [
+        2,
+        "d sel"
+       ],
+       [
+        48,
+        "sel"
+       ],
+       [
+        6,
+        "d2 sel"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[thought] Thought for 6s ▸        ctrl+o",
+      "c": [
+       [
+        9,
+        "i sel"
+       ],
+       [
+        15,
+        "it d sel"
+       ],
+       [
+        2,
+        "d sel"
+       ],
+       [
+        8,
+        "sel"
+       ],
+       [
+        6,
+        "d2 sel"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "ctrl+o expand|esc stop",
+   "note": "Seconds tick in place; the line width only grows by one digit.",
+   "props": {
+    "st": "stream",
+    "s": 4
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " Thinking… 4s ▸",
+      "c": [
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        13,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Thinking… 4s ▸",
+      "c": [
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        13,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[thinking] Thinking… 4s ▸",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        13,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[thinking] Thinking… 4s ▸",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        13,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "expanded",
+   "keys": "ctrl+o collapse|esc stop",
+   "note": "",
+   "props": {
+    "st": "stream",
+    "s": 4,
+    "open": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " Thinking… 4s ▾",
+      "c": [
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        13,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw.",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Stripe retries hourly, so a blip",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        32,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ loses minutes. Retry locally: 5 ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        31,
+        "it d"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": " Thinking… 4s ▾",
+      "c": [
+       [
+        1,
+        "spin ac"
+       ],
+       [
+        13,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw. Stripe retries hourly, so a blip loses",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        72,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ minutes. Retry locally: 5 attempts, base 200 ms, full jitter; keep 500 as",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        73,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ the last resort. ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        16,
+        "it d"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[thinking] Thinking… 4s ▾",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        13,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw. Stripe retries hourly, so a blip loses",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        72,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ minutes. Retry locally: 5 attempts, base 200 ms, full jitter; keep 500 as",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        73,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ the last resort. ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        16,
+        "it d"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[thinking] Thinking… 4s ▾",
+      "c": [
+       [
+        10,
+        "b"
+       ],
+       [
+        13,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw.",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Stripe retries hourly, so a blip",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        32,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ loses minutes. Retry locally: 5 ",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        31,
+        "it d"
+       ],
+       [
+        1,
+        "cur"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "done open",
+   "keys": "ctrl+o collapse",
+   "note": "",
+   "props": {
+    "open": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "✻ Thought for 6s ▾",
+      "c": [
+       [
+        1,
+        "ac"
+       ],
+       [
+        15,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw.",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Stripe retries hourly, so a blip",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        32,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ loses minutes. Retry locally: 5",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        31,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ attempts, base 200 ms, full jitter;",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        35,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "✻ Thought for 6s ▾",
+      "c": [
+       [
+        1,
+        "ac"
+       ],
+       [
+        15,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw. Stripe retries hourly, so a blip loses",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        72,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ minutes. Retry locally: 5 attempts, base 200 ms, full jitter; keep 500 as",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        73,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ the last resort.",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        16,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[thought] Thought for 6s ▾",
+      "c": [
+       [
+        9,
+        "i"
+       ],
+       [
+        15,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw. Stripe retries hourly, so a blip loses",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        72,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ minutes. Retry locally: 5 attempts, base 200 ms, full jitter; keep 500 as",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        73,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ the last resort.",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        16,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[thought] Thought for 6s ▾",
+      "c": [
+       [
+        9,
+        "i"
+       ],
+       [
+        15,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw.",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Stripe retries hourly, so a blip",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        32,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ loses minutes. Retry locally: 5",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        31,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ attempts, base 200 ms, full jitter;",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        35,
+        "it d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "—",
+   "note": "Provider returns no reasoning text: no arrow, nothing to expand.",
+   "props": {
+    "st": "hidden"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "✻ Thought for 6s · provider hides",
+      "c": [
+       [
+        1,
+        "ac"
+       ],
+       [
+        32,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  reasoning",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        9,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "✻ Thought for 6s · provider hides reasoning",
+      "c": [
+       [
+        1,
+        "ac"
+       ],
+       [
+        42,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[thought] Thought for 6s · provider hides reasoning",
+      "c": [
+       [
+        9,
+        "i"
+       ],
+       [
+        42,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[thought] Thought for 6s · provider",
+      "c": [
+       [
+        9,
+        "i"
+       ],
+       [
+        26,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "hides reasoning",
+      "c": [
+       [
+        15,
+        "it d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "r retry|ctrl+o collapse",
+   "note": "",
+   "props": {
+    "st": "cut",
+    "s": 3,
+    "open": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "✻ Thinking stopped at 3s · stream cut ▾",
+      "c": [
+       [
+        1,
+        "ac"
+       ],
+       [
+        36,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw.",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Stripe retries hourly, so a blip",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        32,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ loses minutes. Retry locally: 5",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        31,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ attempts, base 200 ms, full jitter;",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        35,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  network dropped; the turn will retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        36,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · r retry now",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "✻ Thinking stopped at 3s · stream cut ▾",
+      "c": [
+       [
+        1,
+        "ac"
+       ],
+       [
+        36,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw. Stripe retries hourly, so a blip loses",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        72,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ minutes. Retry locally: 5 attempts, base 200 ms, full jitter; keep 500 as",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        73,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ the last resort.",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        16,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  network dropped; the turn will retry · r retry now",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        50,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[thought] Thinking stopped at 3s · stream cut ▾",
+      "c": [
+       [
+        9,
+        "i"
+       ],
+       [
+        36,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw. Stripe retries hourly, so a blip loses",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        72,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ minutes. Retry locally: 5 attempts, base 200 ms, full jitter; keep 500 as",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        73,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ the last resort.",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        16,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  network dropped; the turn will retry · r retry now",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        50,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[thought] Thinking stopped at 3s ·",
+      "c": [
+       [
+        9,
+        "i"
+       ],
+       [
+        25,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "stream cut ▾",
+      "c": [
+       [
+        10,
+        "it d"
+       ],
+       [
+        2,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Handler returns 500 on any throw.",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ Stripe retries hourly, so a blip",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        32,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ loses minutes. Retry locally: 5",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        31,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  │ attempts, base 200 ms, full jitter;",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        35,
+        "it d"
+       ]
+      ]
+     },
+     {
+      "t": "  network dropped; the turn will retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        36,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · r retry now",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "st": "red"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "✻ Reasoning redacted by provider",
+      "c": [
+       [
+        1,
+        "ac"
+       ],
+       [
+        31,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "✻ Reasoning redacted by provider",
+      "c": [
+       [
+        1,
+        "ac"
+       ],
+       [
+        31,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[thought] Reasoning redacted by provider",
+      "c": [
+       [
+        9,
+        "i"
+       ],
+       [
+        31,
+        "it d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[thought] Reasoning redacted by provider",
+      "c": [
+       [
+        9,
+        "i"
+       ],
+       [
+        31,
+        "it d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

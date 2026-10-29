@@ -1,0 +1,24 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "graders"
+version = "0.0.0"
+
+[provides]
+graders = ["command", "assertion", "model"]
+
+# The `command` grader runs a suite's own script, and the `assertion` grader
+# shells out to git for its diff checks — both through the broker, never around
+# it. Reads are brokered too, so a `file-contains` check is subject to the same
+# grant as anything else. The `model` grader calls a provider the eval runner
+# binds, so it needs no net grant of its own.
+[requires]
+spawn = ["*"]
+read = ["$WORKSPACE/**"]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-graders"
+channel = "pipe"

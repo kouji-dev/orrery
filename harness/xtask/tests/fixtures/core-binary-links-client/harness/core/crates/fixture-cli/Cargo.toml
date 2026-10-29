@@ -1,0 +1,14 @@
+[package]
+name = "fixture-cli"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# No `[lib]`: this crate is a binary. That used to excuse it — a binary was
+# read as a composition root — and no longer does. Only `orrery-harness` is.
+[[bin]]
+name = "fixture-cli"
+path = "src/main.rs"
+
+[dependencies]
+fixture-client-renderer = { path = "../../../clients/renderer" }

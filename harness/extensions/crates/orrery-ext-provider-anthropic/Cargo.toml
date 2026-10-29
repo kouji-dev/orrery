@@ -1,0 +1,40 @@
+[package]
+name = "orrery-ext-provider-anthropic"
+version = "0.0.0"
+description = "The Anthropic Messages provider: request builder, SSE parser, tool-use blocks, cache_control and usage."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+# Dependencies on core name BOTH halves: `version` makes this crate
+# publishable, `path` makes it build in-tree. At split time the path goes and
+# nothing else changes. See harness/extensions/README.md.
+[dependencies]
+orrery-provider = { version = "0.1", path = "../../../core/crates/orrery-provider" }
+orrery-proto = { version = "0.1", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-oauth = { version = "0.1", path = "../../../core/crates/orrery-oauth" }
+orrery-ext-sdk = { workspace = true }
+async-trait = { workspace = true }
+bytes = { workspace = true }
+futures-core = { workspace = true }
+futures-util = { workspace = true }
+parking_lot = { workspace = true }
+# `stream` for `Response::bytes_stream`. The TLS setup is the workspace's:
+# rustls + ring, installed once by this crate rather than by reqwest, so the
+# ADE and the harness link one crypto stack.
+reqwest = { workspace = true, features = ["stream"] }
+rustls = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+uuid = { workspace = true }
+
+[dev-dependencies]
+futures-util = { workspace = true }
+# `net` for the loopback server the cancellation test needs.
+tokio = { workspace = true, features = ["net"] }

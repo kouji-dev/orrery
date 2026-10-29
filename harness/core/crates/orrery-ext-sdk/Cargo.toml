@@ -1,0 +1,30 @@
+[package]
+name = "orrery-ext-sdk"
+version = "0.1.0"
+description = "Serve an orrery-ext-api extension as its own process: a one-line main, the broker as an RPC client (decision 0066)."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = true
+
+[dependencies]
+orrery-ext-api = { workspace = true }
+orrery-jsonrpc = { workspace = true }
+orrery-proto = { workspace = true }
+orrery-grader = { workspace = true }
+orrery-provider = { workspace = true }
+orrery-session = { workspace = true }
+futures-core = { workspace = true }
+futures-util = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "io-std", "io-util", "time", "macros"] }
+tokio-util = { workspace = true }
+interprocess = { workspace = true }
+
+[dev-dependencies]
+# The host's half of the workflow wire, for the round trip in tests/workflow.rs.
+orrery-host-rpc = { path = "../orrery-host-rpc" }
+tokio = { workspace = true, features = ["rt", "rt-multi-thread", "macros", "time", "io-util"] }

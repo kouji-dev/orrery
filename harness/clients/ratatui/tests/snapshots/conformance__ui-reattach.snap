@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+╰─────────────────────────────────────────────────────────╯
+
+> hello
+
+● Hi.
+
+⠶⡷ Thinking · 0s
+   esc to interrupt
+╭──────────────────────────────────────────────────────────╮
+│ ›  Turn running · enter queues                           │
+╰──────────────────────────────────────────────────────────╯
+  enter queue · esc stop
+default  esc stop · ctrl+c interrupt
+— tok                                               no model

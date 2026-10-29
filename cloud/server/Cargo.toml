@@ -1,0 +1,63 @@
+[package]
+name = "orrery-cloud"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Orrery Cloud: the control plane that is also the web app (platform plan 03)"
+
+[lib]
+name = "orrery_cloud"
+path = "src/lib.rs"
+
+[[bin]]
+name = "orrery-cloud"
+path = "src/main.rs"
+
+[dependencies]
+axum = { workspace = true }
+tokio = { workspace = true, features = ["net", "signal"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+toml = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+uuid = { workspace = true }
+base64 = { workspace = true }
+sha2 = { workspace = true }
+getrandom = { workspace = true }
+reqwest = { workspace = true, features = ["json"] }
+rustls = { workspace = true }
+# SQLite through the workspace's rusqlite pin. sqlx cannot join this workspace:
+# its libsqlite3-sys range (<0.38) conflicts with rusqlite 0.40's (links = "sqlite3").
+rusqlite = { workspace = true }
+# Postgres for a control plane of several replicas (plan 13). rusqlite's API
+# is kept over both (`sql.rs`), so the queries are written once.
+tokio-postgres = "0.7"
+bytes = { workspace = true }
+# The event stream's body (`GET /events`).
+futures-util = { workspace = true }
+# Local pins: not in [workspace.dependencies].
+aes-gcm = "0.10"
+hkdf = "0.12"
+ed25519-dalek = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+hmac = "0.12"
+# Web Push (RFC 8291 payload encryption, RFC 8292 VAPID): ECDH + ES256, pure Rust.
+p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }
+# The built web app (`CLOUD_WEB_DIST`), served with an index.html fallback.
+tower-http = { version = "0.6", features = ["fs"] }
+tower = { workspace = true, features = ["util"] }
+# SMTP for magic links; TLS through the rustls + ring stack already in the tree.
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "webpki-roots", "hostname"] }
+
+[dev-dependencies]
+wiremock = "0.6"
+# A relay serving TLS from a dev CA, for the `CLOUD_TLS_CA` test.
+orrery-relay = { path = "../../harness/core/crates/orrery-relay" }
+tempfile = { workspace = true }
+# The cloud-init test parses the user data.
+serde_yaml_ng = { workspace = true }

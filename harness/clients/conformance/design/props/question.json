@@ -1,0 +1,41 @@
+{
+ "base": {
+  "prompt": "Push fix/stripe-retry to origin?",
+  "choices": [
+   {
+    "label": "Yes, push",
+    "hint": "default"
+   },
+   {
+    "label": "No, keep it local"
+   },
+   {
+    "label": "Open a draft PR"
+   }
+  ],
+  "selected": 0
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 2
+  },
+  "loading": {
+   "countdown": "enter picks \"Yes, push\" in 24s"
+  },
+  "empty": {
+   "prompt": "What should the PR title be?",
+   "choices": []
+  },
+  "error": {
+   "error": "\"4\" is not a choice · press 1–3"
+  },
+  "disabled": {
+   "answered": {
+    "prompt": "Push to origin?",
+    "answer": "No",
+    "note": "answered by policy (never push)"
+   }
+  }
+ }
+}

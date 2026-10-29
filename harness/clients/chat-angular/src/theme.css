@@ -1,0 +1,10 @@
+/*
+ * @orrery/chat — the page ground behind the chat, on the shared tokens.
+ * The chat defines no colours: load @orrery/styles first (its index.css, or
+ * tokens.css alone) and pick the theme on the page with data-theme="graphite"
+ * or "paper" (decision 0010). This only paints the page the chat sits on.
+ */
+[data-theme="graphite"], [data-theme="paper"], [data-theme="orrery"], [data-theme="orrery-light"] {
+  background: var(--bg);
+  color: var(--ink);
+}

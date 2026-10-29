@@ -1,0 +1,103 @@
+{
+  "$schema": "./node_modules/@angular/cli/lib/config/schema.json",
+  "version": 1,
+  "newProjectRoot": "projects",
+  "cli": {
+    "analytics": false,
+    "packageManager": "pnpm"
+  },
+  "projects": {
+    "cloud-web": {
+      "projectType": "application",
+      "schematics": {
+        "@schematics/angular:component": {
+          "style": "css",
+          "inlineTemplate": true,
+          "inlineStyle": true
+        }
+      },
+      "root": "",
+      "sourceRoot": "src",
+      "prefix": "cw",
+      "architect": {
+        "build": {
+          "builder": "@angular/build:application",
+          "options": {
+            "outputPath": "dist/cloud-web",
+            "browser": "src/main.ts",
+            "tsConfig": "tsconfig.app.json",
+            "inlineStyleLanguage": "css",
+            "loader": {
+              ".ttf": "file"
+            },
+            "styles": [
+              "node_modules/@kouji-ui/themes/src/base.css",
+              "node_modules/@kouji-ui/themes/src/density.css",
+              "node_modules/@kouji-ui/core/overlay/overlay.css",
+              "node_modules/@kouji-ui/core/icon/icon.css",
+              "node_modules/@kouji-ui/components/src/overlay/overlay.css",
+              "node_modules/@orrery/styles/index.css",
+              "src/styles.css",
+              {
+                "input": "node_modules/monaco-editor/min/vs/editor/editor.main.css",
+                "inject": false,
+                "bundleName": "monaco"
+              }
+            ],
+            "assets": [
+              {
+                "glob": "**/*",
+                "input": "public"
+              }
+            ],
+            "externalDependencies": [
+              "echarts",
+              "@lexical/markdown",
+              "@monaco-editor/loader"
+            ]
+          },
+          "configurations": {
+            "production": {
+              "budgets": [
+                {
+                  "type": "initial",
+                  "maximumWarning": "2.5MB",
+                  "maximumError": "3MB"
+                },
+                {
+                  "type": "anyComponentStyle",
+                  "maximumWarning": "12kB",
+                  "maximumError": "16kB"
+                }
+              ],
+              "outputHashing": "all"
+            },
+            "development": {
+              "optimization": false,
+              "extractLicenses": false,
+              "sourceMap": true
+            }
+          },
+          "defaultConfiguration": "production"
+        },
+        "serve": {
+          "builder": "@angular/build:dev-server",
+          "options": {
+            "port": 4310,
+            "proxyConfig": "proxy.conf.mjs",
+            "prebundle": false
+          },
+          "configurations": {
+            "production": {
+              "buildTarget": "cloud-web:build:production"
+            },
+            "development": {
+              "buildTarget": "cloud-web:build:development"
+            }
+          },
+          "defaultConfiguration": "development"
+        }
+      }
+    }
+  }
+}

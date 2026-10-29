@@ -1,0 +1,207 @@
+//! The `orrery` command tree. It links no renderer: the facade does that,
+//! behind features, and this binary reaches whichever ones registered.
+//!
+//! Implementation plan: `harness/docs/plans/17-cli.md`
+//!
+//! The tree is complete: every subcommand parses, and the ones that have not
+//! landed yet exit 2 naming the plan file that will implement them. `run`,
+//! `serve` and `attach` are wired to a real kernel.
+//!
+//! # stdout is data, stderr is narration
+//!
+//! Logging is installed on **stderr**, always, whatever `-v` says. That is what
+//! makes `orrery run --json -vv | jq` a working line rather than a trap, and
+//! there is a test for it.
+//!
+//! # Nothing here is a back door
+//!
+//! The interactive path builds a kernel, puts a [`Hub`](orrery_transport::Hub)
+//! in front of it and subscribes a renderer to that hub. `orrery attach` does
+//! the same thing over a pipe. Neither can reach the kernel except through
+//! frames and the control RPC.
+
+#![deny(missing_docs)]
+#![forbid(unsafe_code)]
+// The node's reporting to Cloud is only called from the `cloud` feature's code.
+#![cfg_attr(not(feature = "cloud"), allow(dead_code))]
+
+mod agent_view;
+mod args;
+mod ask;
+mod cmd;
+mod control;
+mod exit;
+mod ext_view;
+mod flows;
+mod logging;
+mod render;
+mod session;
+mod style;
+mod ui;
+mod view;
+
+use clap::Parser;
+
+use args::{Cli, Command};
+
+fn main() {
+    // `orrery --version --json`: clap answers `--version` before `--json` is
+    // read, so it is looked for first. One JSON object on stdout.
+    {
+        let args: Vec<String> = std::env::args().skip(1).collect();
+        if args.iter().any(|a| a == "--version" || a == "-V") && args.iter().any(|a| a == "--json")
+        {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "name": "orrery",
+                    "version": env!("CARGO_PKG_VERSION"),
+                    "os": std::env::consts::OS,
+                    "arch": std::env::consts::ARCH,
+                    "providers": cmd::declared_providers(),
+                })
+            );
+            return;
+        }
+    }
+    let cli = Cli::parse();
+    logging::install(cli.verbose);
+    // Every child this process ever starts is held by one job and ends with
+    // it: none is orphaned to show up on its own in the task manager.
+    // Except `node up`, whose one child is the node: it must outlive this
+    // process, which a job that kills on close would not let it do.
+    let starting_a_node = matches!(
+        &cli.command,
+        Some(Command::Node {
+            command: args::NodeCommand::Up { .. }
+        })
+    );
+    if !starting_a_node && let Err(e) = orrery_broker::contain::contain_self() {
+        tracing::debug!("children are not held by a job: {e}");
+    }
+    // Before anything writes. `--json` stdout is a stream somebody is parsing,
+    // and an escape sequence in the middle of a JSON line is a parse error
+    // rather than a nicety.
+    //
+    // Not "the json branches happen not to call `style`" - that was true and it
+    // is not a guarantee: it holds until the first person adds a coloured word
+    // to one, and then it holds for nobody. Latching the decision here makes it
+    // structural, so a slip is invisible instead of breaking a pipeline.
+    if cli.json || cli.ui.as_deref() == Some("json") {
+        style::suppress();
+    }
+
+    match &cli.command {
+        // Bare `orrery` starts an interactive session: the kernel in-process,
+        // with a renderer attached over the in-process transport.
+        None => cmd::interactive::dispatch(&cli),
+        Some(Command::Run { prompt, attach }) => cmd::run::dispatch(&cli, prompt, attach),
+        Some(Command::Serve { listen }) => cmd::serve::dispatch(&cli, listen.as_deref()),
+        Some(Command::Attach {
+            endpoint,
+            token,
+            since,
+            submit,
+        }) => cmd::attach::dispatch(
+            &cli,
+            endpoint.as_deref(),
+            token.as_deref(),
+            *since,
+            submit.as_deref(),
+        ),
+        Some(Command::Node { command }) => cmd::node::dispatch(&cli, command),
+        #[cfg(feature = "cloud")]
+        Some(Command::Login { relay, cloud, name }) => {
+            cmd::cloud::login(&cli, relay, cloud.as_deref(), name.as_deref())
+        }
+        #[cfg(feature = "cloud")]
+        Some(Command::Logout) => cmd::cloud::logout(),
+        #[cfg(feature = "cloud")]
+        Some(Command::Machines) => cmd::cloud::machines(&cli),
+        #[cfg(feature = "cloud")]
+        Some(Command::Sessions) => cmd::cloud::sessions(&cli),
+        #[cfg(not(feature = "cloud"))]
+        Some(Command::Login { .. }) => cmd::no_cloud("orrery login"),
+        #[cfg(not(feature = "cloud"))]
+        Some(Command::Logout) => cmd::no_cloud("orrery logout"),
+        #[cfg(not(feature = "cloud"))]
+        Some(Command::Machines) => cmd::no_cloud("orrery machines"),
+        #[cfg(not(feature = "cloud"))]
+        Some(Command::Sessions) => cmd::no_cloud("orrery sessions"),
+        #[cfg(feature = "cloud")]
+        Some(Command::Handoff {
+            session,
+            to,
+            include_untracked,
+            skip_untracked,
+        }) => {
+            use cmd::handoff::Untracked;
+            let untracked = match (*include_untracked, *skip_untracked) {
+                (true, _) => Some(Untracked::Include),
+                (_, true) => Some(Untracked::Skip),
+                _ => None,
+            };
+            cmd::handoff::command(&cli, session, to, untracked)
+        }
+        #[cfg(not(feature = "cloud"))]
+        Some(Command::Handoff { .. }) => cmd::no_cloud("orrery handoff"),
+        Some(Command::Replay { session }) => cmd::replay::dispatch(&cli, session),
+        Some(Command::Session { command }) => cmd::session::dispatch(&cli, command),
+        Some(Command::Install {
+            source,
+            to,
+            user,
+            link,
+            yes,
+            force,
+            index,
+        }) => cmd::install::install(
+            &cli,
+            source,
+            to.or(user.then_some(args::Layer::User)),
+            *link,
+            *yes,
+            *force,
+            index.as_deref(),
+        ),
+        Some(Command::Remove { name, from, user }) => {
+            cmd::install::remove(&cli, name, from.or(user.then_some(args::Layer::User)))
+        }
+        Some(Command::Registry { command }) => cmd::registry::dispatch(&cli, command),
+        Some(Command::Publish { path, dry_run }) => {
+            cmd::publish::publish(&cli, path.as_deref(), *dry_run)
+        }
+        Some(Command::Ext { command }) => cmd::ext::dispatch(&cli, command),
+        Some(Command::Permissions { command }) => cmd::permissions::dispatch(&cli, command),
+        Some(Command::Config { command }) => cmd::config::dispatch(&cli, command),
+        Some(Command::Trust { command }) => cmd::trust::dispatch(&cli, command),
+        Some(Command::Init { profile }) => cmd::init::dispatch(&cli, profile.as_deref()),
+        Some(Command::Import { from }) => cmd::import::dispatch(&cli, from.clone()),
+        Some(Command::Mcp { command }) => cmd::mcp::dispatch(&cli, command),
+        Some(Command::Providers { command, .. }) => {
+            cmd::providers::dispatch(&cli, command.as_ref())
+        }
+        Some(Command::Models { command }) => cmd::models::dispatch(&cli, command.as_ref()),
+        Some(Command::Profile { command }) => cmd::profile::dispatch(&cli, command),
+        Some(Command::Skills { command }) => cmd::skills::dispatch(&cli, command),
+        Some(Command::Workflow { command }) => cmd::workflow::dispatch(&cli, command),
+        Some(Command::Eval { command }) => cmd::eval::dispatch(&cli, command),
+        Some(Command::Ledger {
+            session,
+            subject,
+            rule,
+            stream,
+            limit,
+        }) => cmd::ledger::ledger(
+            &cli,
+            session.as_deref(),
+            subject.as_deref(),
+            rule.as_deref(),
+            *stream,
+            *limit,
+        ),
+        Some(Command::Telemetry { session, limit }) => {
+            cmd::ledger::telemetry(&cli, session.as_deref(), *limit)
+        }
+    }
+}

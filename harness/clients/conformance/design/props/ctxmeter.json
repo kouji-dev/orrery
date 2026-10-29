@@ -1,0 +1,76 @@
+{
+ "base": {
+  "footer": {
+   "mode": "accept",
+   "hints": "esc stop",
+   "tokens": "124k",
+   "cost": "$1.82",
+   "model": "claude-opus-4.1",
+   "ctx": 62
+  }
+ },
+ "states": {
+  "default": {},
+  "warn 82%": {
+   "footer": {
+    "mode": "accept",
+    "hints": "esc stop",
+    "tokens": "124k",
+    "cost": "$1.82",
+    "model": "claude-opus-4.1",
+    "ctx": 82
+   }
+  },
+  "near limit": {
+   "footer": {
+    "mode": "accept",
+    "hints": "esc stop",
+    "tokens": "124k",
+    "cost": "$1.82",
+    "model": "claude-opus-4.1",
+    "ctx": 92
+   },
+   "notice": {
+    "kind": "warn",
+    "text": "Context 92%. Auto-compact runs at 95%; /compact now keeps you in control."
+   }
+  },
+  "loading": {
+   "footer": {
+    "mode": "accept",
+    "hints": "esc stop",
+    "tokens": "124k",
+    "cost": "$1.82",
+    "model": "claude-opus-4.1",
+    "ctx": 95
+   },
+   "notice": {
+    "kind": "busy",
+    "text": "compacting 14 turns…"
+   }
+  },
+  "empty": {
+   "footer": {
+    "mode": "accept",
+    "hints": "esc stop",
+    "tokens": "124k",
+    "cost": "$1.82",
+    "model": "qwen3-coder:30b"
+   }
+  },
+  "error": {
+   "footer": {
+    "mode": "accept",
+    "hints": "esc stop",
+    "tokens": "124k",
+    "cost": "$1.82",
+    "model": "claude-opus-4.1",
+    "ctx": 96
+   },
+   "notice": {
+    "kind": "error",
+    "text": "Compaction failed: summary exceeded the model limit. /new starts fresh; /compact 8 keeps only the last 8 turns."
+   }
+  }
+ }
+}

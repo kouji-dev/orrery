@@ -1,0 +1,57 @@
+{
+ "base": {
+  "items": [
+   {
+    "value": "Plain body text",
+    "style": "normal"
+   },
+   {
+    "value": "Secondary detail · 2 files",
+    "style": "dim"
+   },
+   {
+    "value": "20 tests passed",
+    "style": "success"
+   },
+   {
+    "value": "Context at 82%; compaction at 95%",
+    "style": "warning"
+   },
+   {
+    "value": "Push rejected: run git pull first",
+    "style": "error"
+   },
+   {
+    "value": "fix/stripe-retry",
+    "style": "accent"
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "loading": {
+   "items": [
+    {
+     "value": "Reading 3 files in src/webhooks"
+    }
+   ],
+   "caret": true
+  },
+  "error": {
+   "items": [
+    {
+     "value": "Could not write src/webhooks/retry.ts: file is read-only. Run chmod u+w on it, then r to retry.",
+     "style": "error"
+    }
+   ]
+  },
+  "disabled": {
+   "items": [
+    {
+     "value": "Skipped: sentry server is disabled in .orrery/mcp.toml",
+     "style": "dim"
+    }
+   ]
+  }
+ }
+}

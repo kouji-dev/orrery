@@ -1,0 +1,131 @@
+{
+ "base": {
+  "title": "Investigate",
+  "count": "2 calls",
+  "blocks": [
+   {
+    "b": "tool",
+    "name": "Read",
+    "args": "src/webhooks/stripe.ts",
+    "dur": "0.2s"
+   },
+   {
+    "b": "res",
+    "text": "Read 142 lines"
+   },
+   {
+    "b": "tool",
+    "name": "Grep",
+    "args": "\"dispatchEvent\" src/",
+    "dur": "0.1s"
+   },
+   {
+    "b": "res",
+    "text": "4 matches in 3 files"
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "blocks": [
+    {
+     "b": "tool",
+     "name": "Read",
+     "args": "src/webhooks/stripe.ts",
+     "dur": "0.2s",
+     "sel": true
+    },
+    {
+     "b": "res",
+     "text": "Read 142 lines"
+    },
+    {
+     "b": "tool",
+     "name": "Grep",
+     "args": "\"dispatchEvent\" src/",
+     "dur": "0.1s"
+    },
+    {
+     "b": "res",
+     "text": "4 matches in 3 files"
+    }
+   ]
+  },
+  "loading": {
+   "blocks": [
+    {
+     "b": "tool",
+     "name": "Read",
+     "args": "src/webhooks/stripe.ts",
+     "dur": "0.2s"
+    },
+    {
+     "b": "res",
+     "text": "Read 142 lines"
+    },
+    {
+     "b": "tool",
+     "name": "Grep",
+     "args": "\"dispatchEvent\" src/",
+     "st": "run",
+     "dur": "1s"
+    }
+   ]
+  },
+  "empty": {
+   "title": "Tests",
+   "count": null,
+   "blocks": []
+  },
+  "error": {
+   "blocks": [
+    {
+     "b": "tool",
+     "name": "Read",
+     "args": "src/webhooks/stripe.ts",
+     "dur": "0.2s"
+    },
+    {
+     "b": "res",
+     "text": "Read 142 lines"
+    },
+    {
+     "b": "tool",
+     "name": "Grep",
+     "args": "\"dispatchEvent\" src/",
+     "st": "err"
+    },
+    {
+     "b": "res",
+     "text": "ripgrep not found. Install rg or set tools.grep = \"grep\".",
+     "c": "er"
+    }
+   ]
+  },
+  "disabled": {
+   "blocks": [
+    {
+     "b": "tool",
+     "name": "Read",
+     "args": "src/webhooks/stripe.ts",
+     "dur": "0.2s"
+    },
+    {
+     "b": "res",
+     "text": "Read 142 lines"
+    },
+    {
+     "b": "tool",
+     "name": "Grep",
+     "args": "\"dispatchEvent\" src/",
+     "st": "deny"
+    },
+    {
+     "b": "res",
+     "text": "denied by you"
+    }
+   ]
+  }
+ }
+}

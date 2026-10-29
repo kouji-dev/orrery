@@ -1,0 +1,587 @@
+//! This renderer, as a contribution.
+//!
+//! # Why the loops live here
+//!
+//! They used to live in the binary: one in `interactive`, one in `attach`, one
+//! in `replay`, each opening a terminal, driving an [`App`] and printing the
+//! headless fallback by hand. That is what made the composition root link
+//! `ratatui` — and it meant a third-party renderer could never be reached the
+//! way this one was, because reaching this one was three hand-written
+//! functions rather than a trait.
+//!
+//! So the loops are here, behind [`orrery_client_host::Renderer`]. The host
+//! hands over frames and a control channel and learns nothing about terminals.
+//!
+//! # One renderer, three situations
+//!
+//! - **A terminal, with a person at it.** Raw mode, keys, the live region
+//!   redrawn at a frame budget. An interactive session.
+//! - **A terminal, watching.** Raw mode and scrollback, no keyboard: `attach`
+//!   and `replay` must not take `^C` away from the shell for a session they
+//!   cannot submit to.
+//! - **No terminal.** Draw into a buffer and print what the TUI would have
+//!   shown, so a piped `attach` and a CI log still see the turn.
+//!
+//! Which one is decided by [`RenderCtx`], not by the caller picking a function.
+
+use std::io::Write;
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use orrery_client_host::{Control, Frames, RenderCtx, RenderError, Renderer, RendererFactory};
+
+use crate::app::App;
+use crate::event::Outgoing;
+use crate::scrollback::HeadlessScrollback;
+use crate::terminal;
+
+/// The entry its package's manifest names: what `orrery.toml`'s
+/// `[[provides.clients]] entry` looks the linked renderer up by.
+pub const ENTRY: &str = "ratatui";
+
+/// This client's package: the `orrery.toml` that installs it (plan 36 task 6).
+/// `orrery` writes it into the user layer on first run and on `orrery install
+/// ratatui`; nothing else about the client is registered by hand.
+pub const MANIFEST: &str = include_str!("../orrery.toml");
+
+/// How wide to draw when there is no terminal to ask.
+const HEADLESS_WIDTH: u16 = 80;
+
+/// The renderer the package's `entry` names, for the host to link.
+#[must_use]
+pub fn factory() -> Arc<dyn RendererFactory> {
+    Arc::new(Factory)
+}
+
+/// Opens the TUI, or its headless twin when there is no terminal.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Factory;
+
+impl RendererFactory for Factory {
+    fn open(&self, ctx: RenderCtx) -> Result<Box<dyn Renderer>, RenderError> {
+        if ctx.tty {
+            // `setup` installs the panic hook, so a widget that panics cannot
+            // leave somebody's shell in raw mode. A terminal that refuses is
+            // not an error: it is the cue to draw into a buffer instead, which
+            // is what a piped session has always done.
+            // A person at the keyboard gets the whole screen, the layout the
+            // host declares (decision 0002); somebody watching keeps the
+            // primary screen and its scrollback.
+            let opened = if ctx.interactive {
+                terminal::setup_fullscreen()
+            } else {
+                terminal::setup()
+            };
+            if let Ok(terminal) = opened {
+                // Before the key reader exists: the replies are for us.
+                if ctx.interactive {
+                    terminal::probe_graphics();
+                }
+                let width = terminal.size().map_or(HEADLESS_WIDTH, |s| s.width);
+                let app = if ctx.interactive {
+                    App::new(width)
+                        .with_conn(ctx.conn)
+                        .with_theme_kind(detect_theme())
+                        .with_theme_named(
+                            std::env::var("ORRERY_THEME").is_ok_and(|v| !v.is_empty()),
+                        )
+                } else {
+                    App::new(width).inline_only()
+                };
+                return Ok(Box::new(Tui {
+                    terminal,
+                    app,
+                    width,
+                    interactive: ctx.interactive,
+                    _guard: terminal::guard(),
+                }));
+            }
+        }
+        Ok(Box::new(Headless {
+            app: App::new(HEADLESS_WIDTH).inline_only(),
+            sink: HeadlessScrollback::new(HEADLESS_WIDTH),
+        }))
+    }
+}
+
+/// The palette this terminal gets (decision 0007): `ORRERY_THEME` when set;
+/// mono under `NO_COLOR` or `TERM=dumb`; the design's truecolor graphite
+/// where the terminal says it has truecolor; its own sixteen colours
+/// otherwise.
+#[must_use]
+pub fn detect_theme() -> crate::paint::ThemeKind {
+    use crate::paint::ThemeKind;
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    if let Some(named) = var("ORRERY_THEME").and_then(|t| ThemeKind::named(&t)) {
+        return named;
+    }
+    if var("NO_COLOR").is_some() || var("TERM").as_deref() == Some("dumb") {
+        return ThemeKind::Mono;
+    }
+    let truecolor = var("COLORTERM").is_some_and(|c| c == "truecolor" || c == "24bit")
+        || var("WT_SESSION").is_some()
+        || var("TERM_PROGRAM").is_some()
+        || cfg!(windows);
+    if truecolor {
+        ThemeKind::Graphite
+    } else {
+        ThemeKind::Ansi16
+    }
+}
+
+/// The TUI on a real terminal.
+struct Tui {
+    terminal: ratatui::Terminal<ratatui::backend::CrosstermBackend<std::io::Stdout>>,
+    app: App,
+    width: u16,
+    interactive: bool,
+    /// Restores raw mode on the way out, panic or not.
+    _guard: crate::RestoreGuard<fn()>,
+}
+
+impl Tui {
+    /// Settled turns into the terminal's own scrollback.
+    fn flush(&mut self) -> Result<(), RenderError> {
+        let mut sink = terminal::TerminalScrollback::new(&mut self.terminal, self.width);
+        self.app.flush_scrollback(&mut sink)?;
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl Renderer for Tui {
+    async fn render(
+        &mut self,
+        frames: &mut dyn Frames,
+        control: &dyn Control,
+    ) -> Result<(), RenderError> {
+        let outcome = if self.interactive {
+            self.converse(frames, control).await
+        } else {
+            self.watch(frames).await
+        };
+        // Everything settled is in scrollback already; what is left in the
+        // live region is chrome, and leaving it would sit under whatever
+        // prints next.
+        let _ = self.terminal.clear();
+        terminal::restore();
+        // Back on the normal screen: what the session came to, so it stays in
+        // scrollback once the alternate screen is gone (element L2·35).
+        if self.interactive
+            && let Some(lines) = self.app.exit_summary(usize::from(self.width.max(20)))
+        {
+            let paint = crate::paint::Paint::new(self.app.theme_kind(), 0);
+            let mut out = std::io::stdout();
+            // From the first column, whatever the normal screen left the
+            // cursor on.
+            let _ = std::io::Write::write_all(&mut out, b"\r");
+            for l in &lines {
+                let _ = std::io::Write::write_all(
+                    &mut out,
+                    format!("{}\r\n", crate::paint::ansi(&paint, l)).as_bytes(),
+                );
+            }
+            let _ = std::io::Write::flush(&mut out);
+        }
+        outcome
+    }
+}
+
+impl Tui {
+    /// A person at the keyboard: frames in, intents out.
+    // `next = None` below is read by nobody and is not dead: it ends the borrow
+    // of `frames` so the next read can take it.
+    #[allow(unused_assignments)]
+    async fn converse(
+        &mut self,
+        frames: &mut dyn Frames,
+        control: &dyn Control,
+    ) -> Result<(), RenderError> {
+        let mut keys = key_reader();
+        // The clock the spinner and the consent countdown run on. A tick only
+        // redraws when something on screen moved.
+        let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        // **One** pending read of the frames, kept across iterations. A fresh
+        // `next_batch()` per `select!` is dropped whenever the tick or a key
+        // wins, and a source that coalesces a burst drops the frames it had
+        // already taken with it: a run's `RUN_STARTED` went missing that way,
+        // and the question it put up took no keys.
+        let mut next = Some(frames.next_batch());
+        // The context API's `watch`, the same call an extension makes
+        // (decision 0016): the theme extension's `current`. Refused when no
+        // theme extension is declared, which means there is none to follow.
+        let mut watches = orrery_client_host::Watches::default();
+        let theme: Arc<std::sync::Mutex<Option<Option<String>>>> = Arc::default();
+        let heard = theme.clone();
+        let _theme_watch = watches
+            .watch(control, "theme", "current", move |v| {
+                *heard.lock().expect("theme") = Some(v.as_str().map(str::to_owned));
+            })
+            .ok();
+        let follow = |app: &mut crate::app::App| {
+            if let Some(now) = theme.lock().expect("theme").take() {
+                app.follow_ext_theme(now);
+            }
+        };
+        follow(&mut self.app);
+        loop {
+            let mut ended = None;
+            let mut inputs = Vec::new();
+            // Input first: a key or a wheel notch never waits behind a frame
+            // or a tick.
+            tokio::select! {
+                biased;
+                input = keys.recv() => {
+                    let Some(input) = input else { break };
+                    inputs.push(input);
+                    // Everything already waiting goes into this one frame: a
+                    // flick of the wheel is thirty events and must cost one
+                    // draw, not thirty.
+                    while let Ok(more) = keys.try_recv() {
+                        inputs.push(more);
+                    }
+                }
+                _ = tick.tick() => {
+                    for out in self.app.advance(50) {
+                        send(control, out);
+                    }
+                    if !self.app.is_dirty() {
+                        continue;
+                    }
+                }
+                batch = next.as_mut().expect("a read is always pending") => {
+                    ended = Some(batch);
+                }
+            }
+            let mut exit = false;
+            let mut rows = 0i32;
+            for input in inputs {
+                let outs = match input {
+                    Input::Scroll(n) => {
+                        rows += n;
+                        Vec::new()
+                    }
+                    Input::Click(col, row) => self.app.click_at(col, row),
+                    Input::Drag(col, row) => {
+                        self.app.drag(col, row);
+                        Vec::new()
+                    }
+                    Input::Release => {
+                        self.app.release();
+                        Vec::new()
+                    }
+                    Input::Focus(on) => {
+                        self.app.focus(on);
+                        Vec::new()
+                    }
+                    Input::Key(key) => {
+                        if rows != 0 {
+                            self.app.scroll_by(std::mem::take(&mut rows));
+                        }
+                        self.app.key(key)
+                    }
+                    // Bracketed paste arrives whole. Dropping it is how a
+                    // pasted API key never reached the form asking for it.
+                    Input::Paste(text) => {
+                        self.app.paste(&text);
+                        Vec::new()
+                    }
+                };
+                for out in outs {
+                    if matches!(out, Outgoing::Exit) {
+                        exit = true;
+                    } else {
+                        send(control, out);
+                    }
+                }
+                if exit {
+                    break;
+                }
+            }
+            if rows != 0 {
+                self.app.scroll_by(rows);
+            }
+            if exit {
+                // ^D, `/quit` (decision 0028): leaving is not cancelling.
+                // Nothing is stopped from here; the host closes what runs,
+                // waits for it to settle, and a continued session carries it
+                // on.
+                watches.unwatch_all(control);
+                self.flush()?;
+                return Ok(());
+            }
+            if let Some(batch) = ended {
+                // The read finished: take what it brought, then start the next.
+                next = None;
+                if batch.is_empty() {
+                    break;
+                }
+                for frame in &batch {
+                    if let orrery_agui::AguiEvent::Custom { name, value } = &frame.event {
+                        watches.dispatch(name, value);
+                    }
+                    for out in self.app.apply(frame) {
+                        send(control, out);
+                    }
+                }
+                follow(&mut self.app);
+                next = Some(frames.next_batch());
+            }
+            for effect in self.app.take_effects() {
+                effect_out(&effect);
+            }
+            if !self.app.is_dirty() {
+                continue;
+            }
+            self.flush()?;
+            // Paper is the terminal's own background too (decision 0017).
+            terminal::follow_palette(self.app.theme_kind());
+            let app = &mut self.app;
+            // Where typing goes (decision 0004): the terminal's own cursor,
+            // a steady block (0018), after what is typed, shown only once the
+            // frame is written (0033 §3). No caret hides it, which is right
+            // while the keys answer a list.
+            terminal::draw_frame(&mut self.terminal, |buf| {
+                app.draw(buf);
+                app.caret()
+            })?;
+        }
+        watches.unwatch_all(control);
+        self.flush()?;
+        Ok(())
+    }
+
+    /// Watching a session somebody else is driving. No keyboard.
+    async fn watch(&mut self, frames: &mut dyn Frames) -> Result<(), RenderError> {
+        loop {
+            let batch = frames.next_batch().await;
+            if batch.is_empty() {
+                break;
+            }
+            for frame in &batch {
+                self.app.apply(frame);
+            }
+            self.flush()?;
+        }
+        self.flush()
+    }
+}
+
+/// No terminal: draw into a buffer and print what the TUI would have shown.
+struct Headless {
+    app: App,
+    sink: HeadlessScrollback,
+}
+
+#[async_trait]
+impl Renderer for Headless {
+    async fn render(
+        &mut self,
+        frames: &mut dyn Frames,
+        _control: &dyn Control,
+    ) -> Result<(), RenderError> {
+        loop {
+            let batch = frames.next_batch().await;
+            if batch.is_empty() {
+                break;
+            }
+            for frame in &batch {
+                self.app.apply(frame);
+            }
+            self.app.flush_scrollback(&mut self.sink)?;
+        }
+        self.app.flush_scrollback(&mut self.sink)?;
+
+        let stdout = std::io::stdout();
+        let mut out = stdout.lock();
+        for line in &self.sink.lines {
+            writeln!(out, "{line}")?;
+        }
+        out.flush()?;
+        Ok(())
+    }
+}
+
+/// One [`Outgoing`] onto the host's control channel.
+///
+/// `Exit` never arrives here: it ends the loop rather than reaching the kernel,
+/// because "I am done looking at this" is not something to ask a kernel for.
+fn send(control: &dyn Control, out: Outgoing) {
+    match out {
+        Outgoing::Submit(text) => control.submit(text),
+        Outgoing::Cancel => control.cancel(),
+        Outgoing::Consent { prompt, answer } => control.consent(&prompt, answer),
+        Outgoing::Intent { surface, value } => control.intent(&surface, value),
+        Outgoing::UiIntent {
+            node,
+            action,
+            value,
+        } => control.ui_intent(&node, &action, value),
+        Outgoing::Command { name, args } => control.command(&name, args),
+        Outgoing::Reattach { since } => control.reattach(since),
+        Outgoing::Exit => {}
+    }
+}
+
+/// What the keyboard produced.
+enum Input {
+    /// One key.
+    Key(crossterm::event::KeyEvent),
+    /// A pasted block, whole.
+    Paste(String),
+    /// The wheel: rows up (positive) or down.
+    Scroll(i32),
+    /// A left click, at a column and row: it opens or folds a block, or
+    /// grabs the scrollbar.
+    Click(u16, u16),
+    /// The left button moved while held: a drag on the scrollbar.
+    Drag(u16, u16),
+    /// The left button came up.
+    Release,
+    /// The window gained (`true`) or lost focus.
+    Focus(bool),
+}
+
+/// Do what the app asked of the terminal: the clipboard (OSC 52), the
+/// window title (OSC 0), the bell, a notification (OSC 9). A terminal that
+/// does not know a sequence ignores it.
+fn effect_out(effect: &crate::app::Effect) {
+    use std::io::Write;
+    let mut out = std::io::stdout();
+    let seq = match effect {
+        crate::app::Effect::Copy(text) => format!("\x1b]52;c;{}\x07", base64(text.as_bytes())),
+        crate::app::Effect::Title(t) => format!("\x1b]0;{t}\x07"),
+        crate::app::Effect::Bell => "\x07".to_owned(),
+        crate::app::Effect::Notify(body) => format!("\x1b]9;{body}\x07"),
+    };
+    let _ = out.write_all(seq.as_bytes());
+    let _ = out.flush();
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut o = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= c.len() {
+                o.push(A[((n >> (18 - 6 * i)) & 63) as usize] as char);
+            } else {
+                o.push('=');
+            }
+        }
+    }
+    o
+}
+
+/// Keys and pastes, off the blocking reader `crossterm` gives and onto the loop.
+fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel::<Input>();
+    std::thread::spawn(move || {
+        loop {
+            // Polled, and stopped as soon as nobody is listening. A reader
+            // blocked in `read` outlives the renderer that started it and
+            // swallows the next key: the trust prompt's reader took the first
+            // keystroke of the session that opened after it.
+            if tx.is_closed() {
+                return;
+            }
+            match crossterm::event::poll(std::time::Duration::from_millis(50)) {
+                Ok(true) => {}
+                Ok(false) => continue,
+                Err(_) => return,
+            }
+            let Ok(event) = crossterm::event::read() else {
+                return;
+            };
+            let input = match event {
+                // Windows reports a press and a release for every key; only the
+                // press is a keystroke.
+                crossterm::event::Event::Key(key)
+                    if key.kind != crossterm::event::KeyEventKind::Release =>
+                {
+                    Input::Key(key)
+                }
+                crossterm::event::Event::Paste(text) => Input::Paste(text),
+                crossterm::event::Event::FocusGained => Input::Focus(true),
+                crossterm::event::Event::FocusLost => Input::Focus(false),
+                crossterm::event::Event::Mouse(mouse) => match mouse.kind {
+                    crossterm::event::MouseEventKind::ScrollUp => Input::Scroll(3),
+                    crossterm::event::MouseEventKind::ScrollDown => Input::Scroll(-3),
+                    crossterm::event::MouseEventKind::Down(crossterm::event::MouseButton::Left) => {
+                        Input::Click(mouse.column, mouse.row)
+                    }
+                    crossterm::event::MouseEventKind::Drag(crossterm::event::MouseButton::Left) => {
+                        Input::Drag(mouse.column, mouse.row)
+                    }
+                    crossterm::event::MouseEventKind::Up(crossterm::event::MouseButton::Left) => {
+                        Input::Release
+                    }
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            if tx.send(input).is_err() {
+                return;
+            }
+        }
+    });
+    rx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use orrery_client_host::NoControl;
+
+    /// Frames already in hand.
+    struct Vecs(std::collections::VecDeque<orrery_agui::Frame>);
+
+    #[async_trait]
+    impl Frames for Vecs {
+        async fn next_frame(&mut self) -> Option<orrery_agui::Frame> {
+            self.0.pop_front()
+        }
+    }
+
+    /// The package names the entry this crate links, and says what it is for.
+    #[test]
+    fn its_manifest_names_the_entry_it_links() {
+        assert!(
+            MANIFEST.contains(&format!("entry = \"{ENTRY}\"")),
+            "{MANIFEST}"
+        );
+        assert!(MANIFEST.contains("role = \"human\""));
+        assert!(MANIFEST.contains("runtime = \"native\""));
+        assert!(
+            factory()
+                .open(RenderCtx {
+                    tty: false,
+                    interactive: false,
+                    conn: orrery_proto::ConnId::LOCAL,
+                })
+                .is_ok()
+        );
+    }
+
+    /// With no terminal, opening still succeeds: a piped session is meant to
+    /// show the turn, not to fail.
+    #[tokio::test]
+    async fn without_a_terminal_it_draws_headlessly() {
+        let mut renderer = Factory
+            .open(RenderCtx {
+                tty: false,
+                interactive: false,
+                conn: orrery_proto::ConnId::LOCAL,
+            })
+            .expect("a headless renderer always opens");
+        let mut frames = Vecs(std::collections::VecDeque::new());
+        renderer
+            .render(&mut frames, &NoControl)
+            .await
+            .expect("an empty session draws nothing and succeeds");
+    }
+}

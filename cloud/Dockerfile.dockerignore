@@ -1,0 +1,29 @@
+# Context for cloud/Dockerfile (the repo root). Keep sources and lockfiles;
+# drop build output, dependencies, local databases and anything secret.
+**/node_modules
+**/target
+**/target-test
+**/dist
+**/.angular
+**/test-results
+**/playwright-report
+.git
+.github
+.claude
+.cache
+design
+landing
+*.db
+*.db-wal
+*.db-shm
+**/.env
+**/.env.*
+cloud/image
+# Local dev stacks (scripts/stack) and tool state: binaries, databases, workspaces.
+.stack
+.stack-*
+.orrery
+rtk
+.rtk
+ade/src-tauri/binaries
+ade/out-tsc

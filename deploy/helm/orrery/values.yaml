@@ -1,0 +1,168 @@
+# Orrery on Kubernetes. Every value is described where it is set; the
+# runbook is deploy/README.md.
+#
+#   helm install orrery deploy/helm/orrery -n orrery --create-namespace \
+#     --set domain=cloud.example.com --set secrets.existingSecret=orrery-env
+
+# The public host names: the web app and the API; the relay on a host of its
+# own, so a plain Ingress routes both with no path rewriting (nodes dial
+# wss://<relayDomain>/node, clients wss://<relayDomain>/client/...).
+domain: cloud.example.com
+relayDomain: relay.cloud.example.com
+
+# Secrets the control plane and the relay read as environment variables:
+# CLOUD_MASTER_KEY and RELAY_TOKEN are required; the rest as in
+# cloud/.env.example (GITHUB_CLIENT_ID, SMTP_URL, STRIPE_SECRET_KEY, ...).
+secrets:
+  # The name of a Secret you made (`kubectl create secret generic orrery-env
+  # --from-env-file=cloud/.env`). Preferred: nothing secret goes through values.
+  existingSecret: ""
+  # Or let the chart make one from these (keep this file out of git then).
+  values: {}
+  #   CLOUD_MASTER_KEY: "<openssl rand -base64 32>"
+  #   RELAY_TOKEN: "<openssl rand -base64 32>"
+  #   RELAY_PEER_SECRET: "<openssl rand -base64 32>"   # optional
+
+cloud:
+  image:
+    repository: ghcr.io/kouji-dev/orrery-cloud
+    tag: latest
+    pullPolicy: IfNotPresent
+  # Replicas of the control plane once its store is Postgres (plan 13): any
+  # number, the jobs and leases are shared through the store. On SQLite the
+  # chart runs one, whatever this says (one writer, on a volume).
+  replicas: 2
+  # The store: SQLite (the default, one replica) or a `postgres://` URL here;
+  # better, a Postgres URL from a Secret (`databaseUrlSecret`) or the bundled
+  # Postgres (`postgres.enabled`). Moving an existing SQLite store over:
+  # `orrery-cloud migrate-to-postgres` (deploy/README.md "Postgres").
+  databaseUrl: sqlite:///data/orrery-cloud.db
+  # A Secret key holding CLOUD_DATABASE_URL (`postgres://user:pw@host:5432/db`).
+  # Set `name` to use it; it wins over `databaseUrl` and `postgres.enabled`.
+  databaseUrlSecret:
+    name: ""
+    key: CLOUD_DATABASE_URL
+  # The SQLite volume (none on Postgres).
+  storage:
+    size: 5Gi
+    storageClass: ""
+  env: {}
+  #   CLOUD_RATE_LIMIT: "20"   # per replica: each pod counts in its own memory
+  #   CLOUD_DB_POOL: "10"                 # Postgres connections per replica
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  pdb:
+    maxUnavailable: 1
+
+# A Postgres in the release, for a trial or a small cluster: one pod on a
+# volume, its password made once and kept in the Secret `<release>-postgres`.
+# Off by default: production points `cloud.databaseUrlSecret` at a Postgres
+# it runs (an operator such as CloudNativePG, or a managed one on a private
+# network: the connection has no TLS of its own).
+postgres:
+  enabled: false
+  image: postgres:16-alpine
+  database: orrery
+  user: orrery
+  storage:
+    size: 10Gi
+    storageClass: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+relay:
+  # The relay is in the control plane's image (cloud/Dockerfile).
+  image:
+    repository: ghcr.io/kouji-dev/orrery-cloud
+    tag: latest
+    pullPolicy: IfNotPresent
+  # Any number: a replica carries a client to the replica holding its node
+  # (presence in the control plane; `RELAY_PEER_SECRET` in the Secret signs
+  # what replicas send each other, else RELAY_TOKEN does).
+  replicas: 2
+  env: {}
+  #   RELAY_MAX_CONNECTIONS_PER_IP: "64"
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+  pdb:
+    maxUnavailable: 1
+
+# A node in the cluster: `orrery node run` with `node.sessions = "k8s"`. It
+# starts a pod per session in `sessions.namespace` and reaches each one's
+# `orrery serve` at the pod's IP.
+node:
+  enabled: true
+  image:
+    # An image with `orrery` at /usr/local/bin/orrery, `sh`, `cp` and `mkdir`: it is also
+    # what each session pod copies `orrery` from (node.k8s orrery_image).
+    repository: ghcr.io/kouji-dev/orrery
+    tag: latest
+    pullPolicy: IfNotPresent
+  # Its key pair and enrolment live on this volume (~/.orrery/node).
+  storage:
+    size: 1Gi
+    storageClass: ""
+  # The universal image session pods start from (`node.image`).
+  sessionImage: ghcr.io/kouji-dev/orrery-universal:latest
+  # More of the node's config.toml, written as TOML ([session], [budget], ...).
+  extraConfig: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+  pdb:
+    maxUnavailable: 1
+
+# Where sessions run: `[node.k8s]` in the node's config.toml.
+sessions:
+  # `node.k8s.namespace`. The chart makes it unless `create: false`.
+  namespace: orrery-sessions
+  create: true
+  # `node.k8s.runtime_class`: gVisor's RuntimeClass (deploy/README.md
+  # "gVisor"). Empty: the cluster's default runtime.
+  runtimeClass: gvisor
+  # Make the RuntimeClass too (handler `runsc`), when the cluster has none.
+  createRuntimeClass: false
+  # `node.k8s.pool_size`: warm pods waiting for a session. 0: none.
+  poolSize: 2
+  # `node.k8s.hibernate_hours`: a hibernated session's volume is kept this
+  # long, then saved as a bundle and removed.
+  hibernateHours: 72
+  # `node.k8s.storage_class`: workspace volumes. Empty: the default class.
+  storageClass: ""
+  # `node.k8s.package_cache`: a PVC in the sessions namespace holding
+  # pnpm/, cargo-registry/, m2/ and pip/, mounted read-only at /caches/* in
+  # every session pod. ReadOnlyMany (or ReadWriteMany). Empty: none.
+  packageCache: ""
+  # `node.k8s.extension_cache`: a ReadWriteMany PVC the node fills with its
+  # extensions by profile hash (mounted at /var/lib/orrery/ext in the node,
+  # read-only at /opt/orrery-ext in each session pod), so a session installs
+  # nothing. A claim is namespaced: make one of this name in each namespace,
+  # bound to the same ReadWriteMany volume (an NFS export, say). Empty: none.
+  extensionCache: ""
+  # A ResourceQuota on the namespace, from the size limits (decision 0009).
+  # Empty: none.
+  quota: {}
+  #   pods: "40"
+  #   requests.memory: 80Gi
+  #   limits.memory: 80Gi
+  #   requests.storage: 400Gi
+
+# Network defaults. Session pods each get a NetworkPolicy from the node (in:
+# only the node; out: `session.network`); these are the namespaces' floors.
+networkPolicy:
+  enabled: true
+  # Who may reach the control plane and the relay: the ingress controller's
+  # namespace. Empty: any namespace (the policy still keeps sessions and the
+  # node out of everything else).
+  ingressNamespace: ""
+
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}
+  #   cert-manager.io/cluster-issuer: letsencrypt
+  # The TLS Secret for `domain` (cert-manager fills it with the annotation).
+  tlsSecret: orrery-tls

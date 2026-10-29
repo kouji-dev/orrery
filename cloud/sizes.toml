@@ -1,0 +1,60 @@
+# Orrery Cloud size catalogue: the sizes `POST /instances` may create.
+#
+# `orrery-cloud` serves its built-in table (these same rows) unless
+# CLOUD_SIZES names a file in this format; a bad file stops it at start with
+# the size and the field to fix. Edit, restart: a provider rename or price
+# change is never a release.
+#
+#   name            what the web app sends and an instance row stores; STRIPE_PRICES keys it
+#   label           shown to the person
+#   server_type     the provider's server type the VPS is created as (Hetzner API name)
+#   vcpu, ram, disk shown; ram/disk in GB as the provider advertises them
+#   provider_cents  the provider's monthly price, IPv4 included, VAT excluded (EUR cents)
+#   fee_cents       our monthly fee; the price is provider + fee (platform decision 0005)
+#   max_sessions    `[node] max_sessions` cloud-init writes (decision 0009 §2)
+#   reserve_memory  `[node] reserve_memory` cloud-init writes
+#   session_memory  optional, shown; default floor((ram − 0.3 − reserve) / max_sessions) to 0.25 GiB
+#   fits            optional, shown; default "up to N agents at once · M memory each"
+#   aliases         optional older names still accepted (instances made before a rename)
+#
+# Prices: Hetzner CX Gen3, Germany/Finland, from 15 June 2026, +€0.50 primary IPv4;
+# verified 2026-10-13 (docs/limits.md §1).
+
+[[size]]
+name = "cx23"
+label = "Small"
+server_type = "cx23"
+vcpu = 2
+ram = 4
+disk = 40
+provider_cents = 599
+fee_cents = 400
+max_sessions = 2
+reserve_memory = "1g"
+aliases = ["cx22"]
+
+[[size]]
+name = "cx33"
+label = "Medium"
+server_type = "cx33"
+vcpu = 4
+ram = 8
+disk = 80
+provider_cents = 899
+fee_cents = 600
+max_sessions = 3
+reserve_memory = "1.5g"
+aliases = ["cx32"]
+
+[[size]]
+name = "cx43"
+label = "Large"
+server_type = "cx43"
+vcpu = 8
+ram = 16
+disk = 160
+provider_cents = 1649
+fee_cents = 900
+max_sessions = 5
+reserve_memory = "2g"
+aliases = ["cx42"]

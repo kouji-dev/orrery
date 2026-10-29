@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery phone spec — cover and principles</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 1440px; min-height: 560px; box-sizing: border-box; padding: 0 162px 72px; background-color: var(--bg); background-image: linear-gradient(rgba(255, 255, 255, 0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.02) 1px, transparent 1px); background-size: 34px 34px; color: var(--ink); font-family: var(--font-ui); font-size: 14px; letter-spacing: -0.14px; -webkit-font-smoothing: antialiased"><header style="padding: 74px 0 60px; display: flex; flex-direction: column; gap: 22px">
+<div style="color: var(--ink-4); font-size: 12px; letter-spacing: 2.64px; text-transform: uppercase">Orrery on your phone · design system · product spec · draft</div>
+<div style="display: flex; align-items: center; gap: 22px"><orr-mark size="72" plate=""></orr-mark><h1 style="margin: 0; max-width: 700px; font-size: 48px; font-weight: 600; line-height: 50.4px; letter-spacing: -1.44px">Answer your agents<br><span style="background-image: linear-gradient(100deg, var(--accent), var(--brand-3)); background-clip: text; -webkit-background-clip: text; color: transparent">from anywhere</span></h1></div>
+<p style="margin: 11px 0 0; max-width: 654px; color: var(--ink-2); line-height: 24.5px; text-wrap: pretty">The phone is Orrery Cloud installed as a web app. It does three jobs: tell you a session needs you, let you answer, and let you follow or steer a session. It uses the same tokens, type, colour and components as the ADE and Cloud, resized for a thumb.</p>
+<div style="display: flex; flex-wrap: wrap; gap: 8px"><span class="o-pill"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0"><path d="M8 2h8a2 2 0 012 2v16a2 2 0 01-2 2H8a2 2 0 01-2-2V4a2 2 0 012-2zM11 18h2"></path></svg>installed web app</span><span class="o-pill"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0"><path d="M6 16V11a6 6 0 1112 0v5l2 2H4l2-2zM10 21h4"></path></svg>push says who, not what</span><span class="o-pill"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0"><path d="M12 3l7 4v5c0 4.4-3 7.6-7 9-4-1.4-7-4.6-7-9V7l7-4z"></path></svg>consent in two taps</span><span class="o-pill"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex-shrink: 0"><path d="M4 6h16M4 12h16M4 18h10"></path></svg>same session as every screen</span></div>
+</header><section style="padding-top: 58px">
+<div style="color: var(--ink-4); font-size: 12px; letter-spacing: 2.64px; text-transform: uppercase">01</div>
+<h2 style="margin: 9px 0 0; font-size: 28px; font-weight: 600; letter-spacing: -0.56px">Principles</h2>
+<p style="margin: 11px 0 0; max-width: 654px; color: var(--ink-2); line-height: 24.5px; text-wrap: pretty">The ADE and Cloud principles hold. Four more are specific to a phone.</p>
+<div style="margin-top: 26px; display: grid; gap: 14px; grid-template-columns: repeat(2, minmax(0, 1fr))"><div class="o-card" style="padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; "><span style="color: var(--accent-ink); font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase">principle</span><strong style="font-size: 18px; font-weight: 600">Same system, touch sizes</strong><span style="color: var(--ink-2); font-size: 13px; line-height: 22.1px">Tokens, hues, type families and recipes are the ADE's. Only sizes move: targets ≥ 44 px, list rows 52, body 15, primary buttons 48 and full width.</span></div><div class="o-card" style="padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; "><span style="color: var(--accent-ink); font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase">principle</span><strong style="font-size: 18px; font-weight: 600">Push says who, not what</strong><span style="color: var(--ink-2); font-size: 13px; line-height: 22.1px">A notification names the session and nothing else. The command, the code and the reason load from the machine when the app opens, so nothing sensitive goes through Apple or Google.</span></div><div class="o-card" style="padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; "><span style="color: var(--accent-ink); font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase">principle</span><strong style="font-size: 18px; font-weight: 600">One thumb</strong><span style="color: var(--ink-2); font-size: 13px; line-height: 22.1px">Actions sit at the bottom: the consent sheet, the message box, the tab bar. The top bar only names where you are.</span></div><div class="o-card" style="padding: 18px; display: flex; flex-direction: column; gap: 14px; min-width: 0; "><span style="color: var(--accent-ink); font-size: 10.5px; letter-spacing: 1.68px; text-transform: uppercase">principle</span><strong style="font-size: 18px; font-weight: 600">Follow, don’t edit</strong><span style="color: var(--ink-2); font-size: 13px; line-height: 22.1px">The phone reads, answers and steers. Editing extensions, agents and machines stays on the web app, linked from Settings.</span></div></div>
+</section></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1240}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

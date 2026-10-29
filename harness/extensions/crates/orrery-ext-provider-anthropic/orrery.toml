@@ -1,0 +1,26 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "anthropic"
+version = "0.0.0"
+
+[provides]
+providers = ["anthropic"]
+
+[requires]
+net = ["https://api.anthropic.com/**", "https://console.anthropic.com/v1/oauth/token"]
+# The API key, the auth token (sent as Bearer) and the OAuth record, by name.
+# The host signs with them and renews the OAuth record at the token URL above;
+# none of them reaches this process.
+creds = [
+  { name = "anthropic", domains = ["api.anthropic.com"] },
+  { name = "anthropic.token", domains = ["api.anthropic.com"] },
+  { name = "anthropic.oauth", domains = ["api.anthropic.com"] },
+]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-provider-anthropic"
+channel = "pipe"

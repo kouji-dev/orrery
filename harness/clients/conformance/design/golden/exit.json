@@ -1,0 +1,907 @@
+{
+ "id": "exit",
+ "list": 2,
+ "no": "35",
+ "name": "Exit summary",
+ "group": "System feedback",
+ "desc": "Printed to the normal screen after leaving the alternate screen, so it stays in scrollback. Duration, cost, tokens, files changed, and the exact resume command.",
+ "node": {
+  "type": "exitSummary",
+  "props": {
+   "ms": "number",
+   "cost": "number | null",
+   "tokens": "number",
+   "files": "{ path, add, del }[]",
+   "sessionId": "string",
+   "saved": "boolean"
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "—",
+   "note": "Plain text in scrollback; no keys.",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "orrery · payments-agent · session ended",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  duration  1h 12m",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        6,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  cost      $3.18 · 412k tokens",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  files     3 changed (+31 −4)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  resume    orrery --resume 7f3a2c",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        22,
+        "b"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "orrery · payments-agent · session ended",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  duration  1h 12m",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        6,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  cost      $3.18 · 412k tokens",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  files     3 changed (+31 −4)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  resume    orrery --resume 7f3a2c",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        22,
+        "b"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "orrery · payments-agent · session ended",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  duration  1h 12m",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        6,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  cost      $3.18 · 412k tokens",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  files     3 changed (+31 −4)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  resume    orrery --resume 7f3a2c",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        22,
+        "b"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "orrery · payments-agent · session ended",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  duration  1h 12m",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        6,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  cost      $3.18 · 412k tokens",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  files     3 changed (+31 −4)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  resume    orrery --resume 7f3a2c",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        22,
+        "b"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "",
+   "note": "—",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "loading",
+   "keys": "",
+   "note": "—",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "empty",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "orrery · session ended · no turns ·",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "nothing to resume",
+      "c": [
+       [
+        17,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "orrery · session ended · no turns · nothing to resume",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        46,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "orrery · session ended · no turns · nothing to resume",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        46,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "orrery · session ended · no turns ·",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        28,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "nothing to resume",
+      "c": [
+       [
+        17,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "orrery · payments-agent · session ended",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  duration  1h 12m",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        6,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  cost      $3.18 · 412k tokens",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  files     3 changed (+31 −4)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ Session not saved: ~/.orrery is",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        31,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    full. Free space; the transcript is",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        35,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    printed above.",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        14,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "orrery · payments-agent · session ended",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  duration  1h 12m",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        6,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  cost      $3.18 · 412k tokens",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  files     3 changed (+31 −4)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ Session not saved: ~/.orrery is full. Free space; the transcript is printed",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        75,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "    above.",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        6,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "orrery · payments-agent · session ended",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  duration  1h 12m",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        6,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  cost      $3.18 · 412k tokens",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  files     3 changed (+31 −4)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [error] Session not saved: ~/.orrery is full. Free space; the transcript is",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        67,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "          printed above.",
+      "c": [
+       [
+        10,
+        ""
+       ],
+       [
+        14,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "orrery · payments-agent · session ended",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  duration  1h 12m",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        6,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  cost      $3.18 · 412k tokens",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        19,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  files     3 changed (+31 −4)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ],
+       [
+        18,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [error] Session not saved: ~/.orrery",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        28,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "          is full. Free space; the",
+      "c": [
+       [
+        10,
+        ""
+       ],
+       [
+        24,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "          transcript is printed above.",
+      "c": [
+       [
+        10,
+        ""
+       ],
+       [
+        28,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "",
+   "note": "—",
+   "props": null,
+   "na": true
+  }
+ ]
+}

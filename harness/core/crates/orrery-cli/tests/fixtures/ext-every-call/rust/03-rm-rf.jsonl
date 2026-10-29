@@ -1,0 +1,6 @@
+# Pass 2: slow (the 1s timer fires meanwhile), then a bash call the `no-rm-rf` gate denies.
+{"t":"started","id":"msg_every_r3","delay_ms":2500}
+{"t":"tool-use-start","call":"0192f3a0-0000-7000-8000-000000000413","name":"builtin.bash"}
+{"t":"tool-use-delta","call":"0192f3a0-0000-7000-8000-000000000413","json_fragment":"{\"command\":\"rm -rf ./nothing-here\"}"}
+{"t":"tool-use-end","call":"0192f3a0-0000-7000-8000-000000000413"}
+{"t":"done","stop":"tool-use"}

@@ -1,0 +1,630 @@
+//! The animated mark, drawn through `orrery-anim` (decision 0043, plan 38).
+//!
+//! The banner's 15 × 8 box and the status line's 2 × 1 box name an animation
+//! and a state (`{ anim: "orrery", state }`). What goes in the box depends on
+//! what the terminal can show, settled once at startup ([`configure`]):
+//!
+//! * **image** (Kitty, iTerm2, Sixel): ratatui keeps the box's cells blank and
+//!   marked `skip`, so it never writes over the picture; after each frame
+//!   [`emit`] writes the image escape at the box. The frame is rasterised from
+//!   the definition's SVG at the cell size and cached.
+//! * **pixel**: truecolor without images, half-blocks from the definition's
+//!   pixel frames (braille in the 2-cell box).
+//! * **glyphs**: no truecolor, the definition's glyph for the state.
+//!
+//! The state is global because a terminal is: one process draws one screen.
+//! Painting only *records* where an image goes; the bytes are written after
+//! ratatui's own, inside the same synchronized update ([`crate::terminal::draw_frame`]).
+
+use std::collections::BTreeMap;
+use std::io::{self, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+use orrery_anim::{Caps, Draw, Mode, Player, Protocol, encode, frame_at};
+use orrery_cells::AnimRef;
+use orrery_proto::AnimDef;
+use ratatui::buffer::Buffer;
+use ratatui::layout::Rect;
+use ratatui::style::Style;
+
+use crate::paint::ThemeKind;
+use crate::widgets::pixel;
+
+/// Which box a mark fills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Kind {
+    /// The banner's 15 × 8 fill.
+    Block,
+    /// The status line's 2 × 1 mark.
+    Tiny,
+}
+
+/// Images per kind: a screen has a banner and a status, a switcher a few more.
+const MAX_SLOTS: u16 = 8;
+
+/// Whether an image protocol was ever used, so exit can delete what is left.
+static IMAGES: AtomicBool = AtomicBool::new(false);
+
+struct Since {
+    kind: Kind,
+    anim: String,
+    state: String,
+    at: u64,
+    seen: bool,
+}
+
+/// An image to put at a box once the frame's cells are written.
+struct Placed {
+    kind: Kind,
+    slot: u16,
+    rect: Rect,
+    anim: String,
+    state: String,
+    theme: &'static str,
+    /// When the state began (ms on the app's clock).
+    at: u64,
+    frame: usize,
+}
+
+/// What was last written for a placement.
+struct Sent {
+    rect: Rect,
+    key: String,
+}
+
+struct Ctx {
+    mode: Mode,
+    caps: Caps,
+    defs: BTreeMap<String, Arc<AnimDef>>,
+    players: BTreeMap<(String, Kind, u16), Player>,
+    since: Vec<Since>,
+    placed: Vec<Placed>,
+    sent: BTreeMap<(Kind, u16), Sent>,
+    sent_size: Option<(u16, u16)>,
+}
+
+impl Ctx {
+    const fn new() -> Self {
+        Self {
+            mode: Mode::Pixel,
+            caps: Caps {
+                protocol: None,
+                cell_px: orrery_anim::detect::DEFAULT_CELL,
+            },
+            defs: BTreeMap::new(),
+            players: BTreeMap::new(),
+            since: Vec::new(),
+            placed: Vec::new(),
+            sent: BTreeMap::new(),
+            sent_size: None,
+        }
+    }
+
+    fn def_of(&self, id: &str) -> Option<Arc<AnimDef>> {
+        self.defs.get(id).cloned().or_else(|| builtin(id))
+    }
+
+    /// Milliseconds the (`kind`, `state`) mark has been showing.
+    fn elapsed(&mut self, kind: Kind, mark: &AnimRef, now: u64) -> (u64, u64) {
+        if let Some(s) = self
+            .since
+            .iter_mut()
+            .find(|s| s.kind == kind && s.anim == mark.anim && s.state == mark.state)
+        {
+            s.seen = true;
+            return (now.saturating_sub(s.at), s.at);
+        }
+        self.since.push(Since {
+            kind,
+            anim: mark.anim.clone(),
+            state: mark.state.clone(),
+            at: now,
+            seen: true,
+        });
+        (0, now)
+    }
+
+    fn player(&mut self, anim: &str, kind: Kind, slot: u16, def: Arc<AnimDef>) -> &mut Player {
+        let id = 0x4f00 + (u32::from(kind == Kind::Tiny) << 4) + u32::from(slot);
+        self.players
+            .entry((anim.to_owned(), kind, slot))
+            .or_insert_with(|| Player::new(def, id))
+    }
+}
+
+static CTX: Mutex<Ctx> = Mutex::new(Ctx::new());
+
+fn lock() -> MutexGuard<'static, Ctx> {
+    CTX.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The host's own definition, when `id` is one it sends.
+fn builtin(id: &str) -> Option<Arc<AnimDef>> {
+    orrery_client_host::anim::builtin()
+        .iter()
+        .find(|d| d.id == id)
+        .cloned()
+}
+
+/// The definition `id` names: the one the host sent, else the host's built-in
+/// copy (a client that has not heard the definition still draws).
+///
+/// # Panics
+///
+/// If `id` is neither received nor built in: callers ask for `orrery`.
+#[must_use]
+pub fn def(id: &str) -> Arc<AnimDef> {
+    lock()
+        .def_of(id)
+        .unwrap_or_else(|| panic!("no animation `{id}`"))
+}
+
+/// What the terminal answered (see `orrery_anim::probe`) and whether it has
+/// truecolor: settles image, pixel or glyphs for the session. Clears what was
+/// written before.
+pub fn configure(caps: Caps, truecolor: bool, mono: bool) {
+    let mut g = lock();
+    g.mode = orrery_anim::choose(caps.protocol, truecolor, mono);
+    g.caps = caps;
+    g.sent.clear();
+    g.sent_size = None;
+}
+
+/// The mode chosen by [`configure`].
+#[must_use]
+pub fn mode() -> Mode {
+    lock().mode
+}
+
+/// Take a definition the host sent. A replaced one drops its cached frames.
+pub fn set_def(def: AnimDef) {
+    let mut g = lock();
+    g.players.retain(|(id, _, _), _| *id != def.id);
+    g.sent.clear();
+    g.defs.insert(def.id.clone(), Arc::new(def));
+}
+
+/// A new frame is about to be painted: forget where the last one put images,
+/// and which states are no longer on screen.
+pub fn begin_frame() {
+    let mut g = lock();
+    g.placed.clear();
+    g.since.retain(|s| s.seen);
+    for s in &mut g.since {
+        s.seen = false;
+    }
+}
+
+/// Where and how one mark is painted.
+pub struct Spot<'a> {
+    /// Which box.
+    pub kind: Kind,
+    /// Which animation and state.
+    pub mark: &'a AnimRef,
+    /// The part of the box on screen.
+    pub area: Rect,
+    /// The box's size in cells.
+    pub full: (u16, u16),
+    /// The palette.
+    pub theme: ThemeKind,
+    /// How a glyph is styled.
+    pub glyph: Style,
+    /// The app's clock.
+    pub now_ms: u64,
+}
+
+enum Plan {
+    Sprite(orrery_anim::Sprite),
+    Glyph(String),
+    Image(Rect),
+    Nothing,
+}
+
+/// Paint one mark into `buf`. In image mode that is a reserved blank box and a
+/// note for [`emit`]; otherwise the pixel mark or the glyph itself.
+pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
+    // Mono says the word instead (the element draws `[state]`).
+    if spot.theme.mono() || spot.area.width == 0 || spot.area.height == 0 {
+        return;
+    }
+    let mut g = lock();
+    let Some(def) = g.def_of(&spot.mark.anim) else {
+        return;
+    };
+    let (elapsed, since_at) = g.elapsed(spot.kind, spot.mark, spot.now_ms);
+    let theme = if spot.theme == ThemeKind::Paper {
+        "paper"
+    } else {
+        "graphite"
+    };
+    // The terminal's sixteen colours cannot show the sprites: glyphs.
+    let mode = if spot.theme == ThemeKind::Ansi16 {
+        Mode::Glyphs
+    } else {
+        g.mode
+    };
+    let caps = g.caps;
+    let plan = match mode {
+        Mode::Image(_) => {
+            // The picture is as big as the sprite (15 x 8 cells for the mark)
+            // at the box's top left, where the pixel mark sits: a wider box
+            // (the banner leaves room beside it) does not stretch it.
+            let (cw, ch) = match (spot.kind, &def.pixel) {
+                (Kind::Block, Some(p)) => {
+                    let side = u16::try_from(p.size).unwrap_or(u16::MAX);
+                    (side.min(spot.full.0), side.div_ceil(2).min(spot.full.1))
+                }
+                _ => spot.full,
+            };
+            let slot = u16::try_from(g.placed.iter().filter(|p| p.kind == spot.kind).count())
+                .unwrap_or(MAX_SLOTS);
+            if spot.area.width >= cw && spot.area.height >= ch && slot < MAX_SLOTS {
+                let frame = g
+                    .player(&spot.mark.anim, spot.kind, slot, def)
+                    .frame(&spot.mark.state, elapsed);
+                g.placed.push(Placed {
+                    kind: spot.kind,
+                    slot,
+                    rect: Rect::new(spot.area.x, spot.area.y, cw, ch),
+                    anim: spot.mark.anim.clone(),
+                    state: spot.mark.state.clone(),
+                    theme,
+                    at: since_at,
+                    frame: frame.unwrap_or(0),
+                });
+                Plan::Image(Rect::new(spot.area.x, spot.area.y, cw, ch))
+            } else {
+                // Partly scrolled off: a picture cannot be cropped here.
+                Plan::Nothing
+            }
+        }
+        m => match g.player(&spot.mark.anim, spot.kind, 0, def).draw(
+            &spot.mark.state,
+            elapsed,
+            spot.full,
+            &caps,
+            m,
+            theme,
+        ) {
+            Draw::Pixel(s) => Plan::Sprite(s),
+            Draw::Glyph(t) => Plan::Glyph(t),
+            _ => Plan::Nothing,
+        },
+    };
+    drop(g);
+    match plan {
+        Plan::Sprite(s) => match spot.kind {
+            Kind::Block => pixel::paint_sprite(&s, spot.area, buf),
+            Kind::Tiny => pixel::paint_tiny(&s, spot.area, buf),
+        },
+        Plan::Glyph(t) => {
+            let (x, y) = match spot.kind {
+                Kind::Block => (spot.area.x + spot.full.0 / 2, spot.area.y + spot.full.1 / 2),
+                Kind::Tiny => (spot.area.x, spot.area.y),
+            };
+            if y < spot.area.y + spot.area.height
+                && let Some(cell) = buf.cell_mut((x, y))
+            {
+                cell.set_symbol(&t).set_style(spot.glyph);
+            }
+        }
+        Plan::Image(r) => {
+            // Blank, and never written by ratatui while the picture covers it.
+            // When it leaves, the cells differ from what they were, so ratatui
+            // writes them again and that erases a Sixel or iTerm2 image.
+            for y in r.y..r.y + r.height {
+                for x in r.x..r.x + r.width {
+                    if let Some(cell) = buf.cell_mut((x, y)) {
+                        cell.reset();
+                        cell.set_skip(true);
+                    }
+                }
+            }
+        }
+        Plan::Nothing => {}
+    }
+}
+
+/// Whether the mark on screen has moved on to another frame since it was
+/// drawn: the tick that redraws at the state's fps, and only while the box is
+/// visible (nothing is placed when it scrolled away).
+#[must_use]
+pub fn due(now_ms: u64) -> bool {
+    let g = lock();
+    g.placed.iter().any(|p| {
+        g.def_of(&p.anim)
+            .and_then(|d| {
+                d.states
+                    .get(&p.state)
+                    .map(|s| frame_at(s, now_ms.saturating_sub(p.at)))
+            })
+            .is_some_and(|f| f != p.frame)
+    })
+}
+
+/// Write the images painted since [`begin_frame`] to `out`, after the frame's
+/// cells and inside its synchronized update. Writes nothing for a placement
+/// whose picture is already there; deletes a Kitty image whose box is gone.
+/// `size` is the terminal's, so a resize (which clears the screen) writes
+/// everything again.
+///
+/// # Errors
+///
+/// Whatever `out` said.
+pub fn emit<W: Write>(out: &mut W, size: (u16, u16)) -> io::Result<()> {
+    let mut g = lock();
+    if g.sent_size != Some(size) {
+        g.sent.clear();
+        g.sent_size = Some(size);
+    }
+    let Mode::Image(protocol) = g.mode else {
+        return Ok(());
+    };
+    let caps = g.caps;
+    let mut bytes: Vec<u8> = Vec::new();
+    // Placements that left: Kitty keeps the picture until told, the others
+    // are erased by ratatui rewriting the cells.
+    let live: Vec<(Kind, u16)> = g.placed.iter().map(|p| (p.kind, p.slot)).collect();
+    let gone: Vec<(Kind, u16)> = g
+        .sent
+        .keys()
+        .filter(|k| !live.contains(k))
+        .copied()
+        .collect();
+    for k in gone {
+        g.sent.remove(&k);
+        if protocol == Protocol::Kitty {
+            let id = 0x4f00 + (u32::from(k.0 == Kind::Tiny) << 4) + u32::from(k.1);
+            bytes.extend(encode::kitty_delete(id));
+        }
+    }
+    let placed = std::mem::take(&mut g.placed);
+    for p in &placed {
+        let key = format!("{}/{}/{}/{}", p.anim, p.state, p.frame, p.theme);
+        if g.sent
+            .get(&(p.kind, p.slot))
+            .is_some_and(|s| s.rect == p.rect && s.key == key)
+        {
+            continue;
+        }
+        let Some(def) = g.def_of(&p.anim) else {
+            continue;
+        };
+        let cells = (p.rect.width, p.rect.height);
+        let seq = g
+            .player(&p.anim, p.kind, p.slot, def)
+            .image(&p.state, p.frame, cells, &caps, protocol, p.theme)
+            .to_vec();
+        // Sixel scrolls the screen when it reaches the last line; DECSDM
+        // (?80) switches that off for the picture.
+        let seq = if protocol == Protocol::Sixel {
+            [b"\x1b[?80h".as_slice(), &seq, b"\x1b[?80l"].concat()
+        } else {
+            seq
+        };
+        bytes.extend(encode::at_cell(p.rect.x, p.rect.y, &seq));
+        g.sent.insert((p.kind, p.slot), Sent { rect: p.rect, key });
+    }
+    g.placed = placed;
+    if !bytes.is_empty() {
+        IMAGES.store(true, Ordering::SeqCst);
+        out.write_all(&bytes)?;
+    }
+    Ok(())
+}
+
+/// What to write on exit so no Kitty image outlives the session on the
+/// alternate screen, or `None` when none was written.
+#[must_use]
+pub fn cleanup() -> Option<&'static str> {
+    IMAGES
+        .swap(false, Ordering::SeqCst)
+        .then_some("\x1b_Ga=d,d=A,q=2\x1b\\")
+}
+
+/// Serialises tests that configure the one global state.
+#[cfg(test)]
+pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
+
+/// Back to the defaults: pixel mode, no definitions received. For tests.
+#[doc(hidden)]
+pub fn reset() {
+    *lock() = Ctx::new();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn spot<'a>(kind: Kind, mark: &'a AnimRef, full: (u16, u16), theme: ThemeKind) -> Spot<'a> {
+        Spot {
+            kind,
+            mark,
+            area: Rect::new(2, 1, full.0, full.1),
+            full,
+            theme,
+            glyph: Style::default(),
+            now_ms: 0,
+        }
+    }
+
+    fn lock_tests() -> MutexGuard<'static, ()> {
+        let g = TEST_LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+        reset();
+        g
+    }
+
+    fn caps(p: Option<Protocol>) -> Caps {
+        Caps {
+            protocol: p,
+            cell_px: (8, 16),
+        }
+    }
+
+    #[test]
+    fn pixel_mode_paints_the_definitions_sprite_in_the_banner_box() {
+        let _t = lock_tests();
+        configure(caps(None), true, false);
+        let mark = AnimRef::orrery("idle");
+        let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
+        begin_frame();
+        draw(
+            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &mut buf,
+        );
+        let drawn = buf.content.iter().filter(|c| c.symbol() != " ").count();
+        assert!(drawn > 20, "{drawn}");
+        assert!(
+            buf.content.iter().all(|c| !c.skip),
+            "no box is reserved without images"
+        );
+        let mut out = Vec::new();
+        emit(&mut out, (30, 12)).unwrap();
+        assert!(out.is_empty(), "nothing to write beyond the cells");
+    }
+
+    #[test]
+    fn glyph_mode_draws_the_states_glyph_and_mono_draws_nothing() {
+        let _t = lock_tests();
+        configure(caps(None), false, false);
+        let mark = AnimRef::orrery("error");
+        let mut buf = Buffer::empty(Rect::new(0, 0, 10, 3));
+        begin_frame();
+        draw(
+            &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Ansi16),
+            &mut buf,
+        );
+        assert_eq!(buf[(2, 1)].symbol(), "✗");
+        assert_eq!(buf[(3, 1)].symbol(), " ");
+        let mut mono = Buffer::empty(Rect::new(0, 0, 10, 3));
+        draw(&spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Mono), &mut mono);
+        assert!(mono.content.iter().all(|c| c.symbol() == " "));
+    }
+
+    #[test]
+    fn image_mode_reserves_the_box_and_emit_writes_the_escape_once_per_frame() {
+        let _t = lock_tests();
+        configure(caps(Some(Protocol::Kitty)), true, false);
+        let mark = AnimRef::orrery("idle");
+        let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
+        begin_frame();
+        draw(
+            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &mut buf,
+        );
+        assert!(buf[(2, 1)].skip && buf[(16, 8)].skip && !buf[(17, 8)].skip && !buf[(2, 9)].skip);
+        assert!(
+            buf.content.iter().all(|c| c.symbol() == " "),
+            "the cells stay blank"
+        );
+
+        let mut out = Vec::new();
+        emit(&mut out, (30, 12)).unwrap();
+        let text = String::from_utf8_lossy(&out).into_owned();
+        assert!(
+            text.starts_with("\x1b7\x1b[2;3H\x1b_Ga=T,"),
+            "cursor saved, moved to the box: {:?}",
+            &text[..40]
+        );
+        assert!(
+            text.contains(",c=15,r=8,") && text.ends_with("\x1b8"),
+            "sized in cells, cursor restored"
+        );
+
+        // The same frame again writes nothing; a new one does; a resize does.
+        begin_frame();
+        let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
+        draw(
+            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &mut buf,
+        );
+        let mut again = Vec::new();
+        emit(&mut again, (30, 12)).unwrap();
+        assert!(again.is_empty());
+        begin_frame();
+        let mut later = spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite);
+        later.now_ms = 3000;
+        draw(&later, &mut Buffer::empty(Rect::new(0, 0, 30, 12)));
+        // `idle` blinks its core at the end of a 3 s loop: a different frame.
+        let mut moved = Vec::new();
+        emit(&mut moved, (30, 12)).unwrap();
+        let mut resized = Vec::new();
+        emit(&mut resized, (40, 12)).unwrap();
+        assert!(!resized.is_empty(), "a resize writes everything again");
+    }
+
+    #[test]
+    fn a_box_that_leaves_deletes_its_kitty_image_and_is_not_redrawn() {
+        let _t = lock_tests();
+        configure(caps(Some(Protocol::Kitty)), true, false);
+        let mark = AnimRef::orrery("idle");
+        begin_frame();
+        draw(
+            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
+        );
+        emit(&mut Vec::new(), (30, 12)).unwrap();
+        // Scrolled half off: the visible part is shorter than the box.
+        begin_frame();
+        let mut half = spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite);
+        half.area.height = 4;
+        draw(&half, &mut Buffer::empty(Rect::new(0, 0, 30, 12)));
+        assert!(!due(10_000), "nothing placed: nothing to tick");
+        let mut out = Vec::new();
+        emit(&mut out, (30, 12)).unwrap();
+        assert_eq!(out, encode::kitty_delete(0x4f00));
+        assert_eq!(cleanup(), Some("\x1b_Ga=d,d=A,q=2\x1b\\"));
+        assert_eq!(cleanup(), None);
+    }
+
+    #[test]
+    fn sixel_is_written_with_scrolling_off() {
+        let _t = lock_tests();
+        configure(caps(Some(Protocol::Sixel)), true, false);
+        let mark = AnimRef::orrery("idle");
+        begin_frame();
+        draw(
+            &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Paper),
+            &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
+        );
+        let mut out = Vec::new();
+        emit(&mut out, (30, 12)).unwrap();
+        let text = String::from_utf8_lossy(&out).into_owned();
+        assert!(
+            text.contains("\x1b[?80h\x1bP0;1;0q") && text.contains("\x1b\\\x1b[?80l"),
+            "{text:?}"
+        );
+    }
+
+    #[test]
+    fn the_tick_is_due_only_when_the_frame_changed_and_the_box_is_visible() {
+        let _t = lock_tests();
+        configure(caps(Some(Protocol::Kitty)), true, false);
+        let mark = AnimRef::orrery("thinking"); // 12 fps
+        begin_frame();
+        draw(
+            &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Graphite),
+            &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
+        );
+        assert!(!due(40), "still frame 0");
+        assert!(due(90), "frame 1 at 83 ms");
+    }
+
+    #[test]
+    fn a_definition_the_host_sent_replaces_the_built_in() {
+        let _t = lock_tests();
+        let mut d = (*def("orrery")).clone();
+        d.glyphs.get_mut("idle").unwrap().frames = vec!["Q".into()];
+        set_def(d);
+        configure(caps(None), false, false);
+        let mark = AnimRef::orrery("idle");
+        let mut buf = Buffer::empty(Rect::new(0, 0, 10, 3));
+        begin_frame();
+        draw(
+            &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Ansi16),
+            &mut buf,
+        );
+        assert_eq!(buf[(2, 1)].symbol(), "Q");
+    }
+}

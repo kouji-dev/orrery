@@ -1,0 +1,32 @@
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "gemini"
+version = "0.0.0"
+
+[provides]
+providers = ["gemini"]
+
+# One host, because there is exactly one: Google serves the Gemini API
+# (`/v1beta/models/{model}:streamGenerateContent`, `/v1beta/models`) at
+# `generativelanguage.googleapis.com` and nowhere else. This used to be covered
+# by `https://**`, which is the same grant as "every server on the internet".
+#
+# `creds` is asked for here and only here. The key is **required** — the API
+# refuses a request without one, so a missing key is `NeedsLogin` rather than
+# the `Anonymous` a local server reports.
+[requires]
+net = ["https://generativelanguage.googleapis.com/**", "https://oauth2.googleapis.com/token"]
+# Each credential signs for the API host only: the OAuth renewal at
+# oauth2.googleapis.com is the host's own request, under `net`.
+creds = [
+  { name = "gemini", domains = ["generativelanguage.googleapis.com"] },
+  { name = "gemini.oauth", domains = ["generativelanguage.googleapis.com"] },
+]
+
+# Its own process (decision 0066 §1): the executable beside this file, on the
+# per-spawn pipe.
+[process]
+command = "./orrery-ext-provider-gemini"
+channel = "pipe"

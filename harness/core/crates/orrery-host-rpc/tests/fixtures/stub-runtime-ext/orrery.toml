@@ -1,0 +1,16 @@
+# An extension for a runtime this build has never heard of.
+#
+# Nothing in `orrery-ext-api` or `orrery-host-rpc` contains the string `stub`.
+# The manifest names a runtime, the registry is asked for it, and the answer
+# came from a `[runtime]` table somebody wrote — see `runtime.toml` beside this
+# file. That is the whole of task D: a third party adds a runtime without
+# editing a core crate.
+api     = "orrery-ext/1"
+runtime = "stub"
+
+[extension]
+id      = "stubext"
+version = "0.1.0"
+
+[provides]
+tools = ["ping"]

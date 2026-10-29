@@ -1,0 +1,30 @@
+# ratatui, the default terminal client, as the package it is (plan 36 task 6,
+# decisions 0037 and 0040 §1).
+#
+# `runtime = "native"`: the code is compiled into `orrery`, so there is nothing
+# to spawn — `entry` names the renderer the binary links, and the host draws it
+# through the in-process client channel (decision 0038 §5). A package like any
+# other otherwise: installed by `orrery install ratatui` (and by the first run),
+# removed by `orrery remove ratatui`, listed by `orrery ext list`.
+#
+# `tty`: it is handed the terminal. `consent`: it answers permission prompts.
+
+[extension]
+api = "orrery-ext/1"
+name = "ratatui"
+version = "0.1.0"
+runtime = "native"
+
+[[provides.clients]]
+id = "ratatui"
+label = "the built-in TUI"
+role = "human"
+entry = "ratatui"
+# Every element it draws: every Tier 1 element is required (a client missing
+# one is refused), and its own test suite proves each claim from the design's
+# props fixtures.
+draws = ["layout", "banner", "thread", "message", "dock", "input", "footer", "status", "fullscreen", "overlay",
+         "consent", "trust", "exit", "toast", "notify", "retry", "update", "mode"]
+
+[grants]
+client = ["draw", "consent", "tty"]

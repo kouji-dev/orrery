@@ -1,0 +1,23 @@
+# Context for cloud/deploy/relay/Dockerfile (the repo root). Every Cargo
+# workspace member must be present for `--locked` to resolve; little else.
+**/node_modules
+**/target
+**/target-test
+**/dist
+**/.angular
+**/test-results
+**/playwright-report
+.git
+.github
+.claude
+.cache
+design
+landing
+docs
+*.db
+*.db-wal
+*.db-shm
+**/.env
+**/.env.*
+cloud/image
+cloud/web

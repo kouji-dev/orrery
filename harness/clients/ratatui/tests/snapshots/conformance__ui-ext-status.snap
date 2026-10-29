@@ -1,0 +1,20 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+assertion_line: 47
+expression: screen
+---
+── live ──
+╭─ ⠶⡷ orrery ────────────────────────── v0.1.0 · ratatui ─╮
+│ orrery                                                  │
+│ ~/projects/app                                          │
+│ ✓ trusted workspace                                     │
+│ ▲ none · /model to pick one                             │
+╰─────────────────────────────────────────────────────────╯
+
+
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

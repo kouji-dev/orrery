@@ -1,0 +1,87 @@
+{{- $ns := .Values.sessions.namespace -}}
+{{- if .Values.sessions.create }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $ns }}
+  labels:
+    {{- include "orrery.labels" . | nindent 4 }}
+    # Sidecars run their image's own user (a database starts as root), so
+    # `baseline`; session pods themselves meet `restricted`.
+    pod-security.kubernetes.io/enforce: baseline
+    pod-security.kubernetes.io/warn: restricted
+---
+{{- end }}
+{{- if and .Values.sessions.runtimeClass .Values.sessions.createRuntimeClass }}
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata:
+  name: {{ .Values.sessions.runtimeClass }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+handler: runsc
+---
+{{- end }}
+{{- with .Values.sessions.quota }}
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: orrery-sessions
+  namespace: {{ $ns }}
+  labels: {{- include "orrery.labels" $ | nindent 4 }}
+spec:
+  hard: {{- toYaml . | nindent 4 }}
+---
+{{- end }}
+{{- if .Values.networkPolicy.enabled }}
+# The sessions namespace's floor: nothing comes in but the node, on `serve`'s
+# port. Warm pool pods (no session yet, no policy of their own) are held to
+# it too. Each session's own policy adds its egress rules.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: orrery-sessions-default
+  namespace: {{ $ns }}
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ .Release.Namespace }} }
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: orrery
+              app.kubernetes.io/component: node
+      ports:
+        - { protocol: TCP, port: 7700 }
+---
+# The control plane's namespace: the web app, the API and the relay take
+# traffic from the ingress controller and from each other; the node takes
+# none (it dials out).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-default
+  labels: {{- include "orrery.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }} }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        {{- if .Values.networkPolicy.ingressNamespace }}
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressNamespace }} }
+        {{- else }}
+        - namespaceSelector: {}
+          podSelector:
+            matchExpressions:
+              - { key: app.kubernetes.io/component, operator: NotIn, values: [session] }
+        {{- end }}
+        - podSelector:
+            matchLabels: { app.kubernetes.io/instance: {{ .Release.Name }} }
+      ports:
+        - { protocol: TCP, port: 8787 }
+        - { protocol: TCP, port: 8790 }
+{{- end }}

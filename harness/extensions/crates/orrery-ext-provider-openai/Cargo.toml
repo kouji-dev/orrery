@@ -1,0 +1,38 @@
+[package]
+name = "orrery-ext-provider-openai"
+version = "0.0.0"
+description = "OpenAI on its native Responses API, as an Orrery provider: one host, one credential, reasoning replayed."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[features]
+# The real HTTP transport, forwarded to the wire crate that holds it. On by
+# default, because a provider that cannot dial is not a provider; off, the crate
+# is the request builder, the mapper and `RecordedTransport`.
+default = ["http"]
+http = ["orrery-openai-wire/http"]
+
+# `orrery-openai-wire` is borrowed for its transport seam, its SSE splitter and
+# its status classification - not its chat-completions body, which this crate
+# does not speak. Dependencies on core name BOTH halves: `version` makes this
+# crate publishable, `path` makes it build in-tree. See
+# harness/extensions/README.md.
+[dependencies]
+orrery-openai-wire = { version = "0.1", path = "../orrery-openai-wire", default-features = false }
+orrery-provider = { version = "0.1", path = "../../../core/crates/orrery-provider" }
+orrery-proto = { version = "0.1", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-ext-sdk = { workspace = true }
+async-trait = { workspace = true }
+futures-core = { workspace = true }
+futures-util = { workspace = true }
+parking_lot = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros"] }

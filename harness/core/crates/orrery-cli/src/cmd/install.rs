@@ -1,0 +1,813 @@
+//! `orrery install <source>` and `orrery remove <name>` — bare top-level verbs.
+//!
+//! # Why they are top level
+//!
+//! Decided with the user and written into plan 15's Architecture section:
+//! installing an extension is an everyday action, Pi-style, so it gets a verb of
+//! its own. `orrery ext list` and `orrery ext test` stay under `ext`, because
+//! they are not everyday actions.
+//!
+//! # `--to`, and why it is not spelled `--workspace`
+//!
+//! Plan 15 writes the layer flag as `--workspace`. It cannot be, in this
+//! binary: `--workspace <PATH>` is already a **global** flag that says which
+//! directory the workspace root is, and clap will not let one long name mean
+//! two things. So the layer is `--to <user|workspace>`, with `--user` as the
+//! bare shorthand the plan also asks for, and the default is still the user
+//! layer. The plan is amended in place rather than caveated here.
+//!
+//! # Where the index comes from
+//!
+//! `--index <path>`; else the managed layer's `[registry] index`; else the
+//! user's (`~/.orrery/config.toml`); else Orrery's public index
+//! (`orrery_registry::PUBLIC_INDEX`) - unless the managed layer sets
+//! `public = false` (decision 0065 section 4). A path is read off disk; a URL
+//! is fetched **by this command**, not through the broker: installing is the
+//! person's own act at their terminal (the reasoning of decision 0051). The
+//! signature is checked before the document is read, the copy is cached by
+//! ETag under `<state-dir>/registry/index-cache/`, and the fetch is written to
+//! the audit stream as a `person.action` `registry.fetch`. Only a bare name
+//! fetches; every other source works offline as before.
+//!
+//! What it must never say is that it looked when it did not: a fetch that
+//! fails says so and names the URL, never "not in the registry index".
+//!
+//! # A refused install is written down
+//!
+//! Section 8 phase 3 is "every decision is logged". A refused **load** reached
+//! `orrery ledger` in round 9; a refused *install* exited 4 with a good message
+//! and left nothing behind — `ledger`, `ledger --stream load` and
+//! `ledger --subject ext:<name>` all answered "nothing recorded". [`install`]
+//! now writes the same `ext.load` / `skipped` event a refused load writes, into
+//! `<state-dir>/audit/install.jsonl`, so one question has one answer wherever
+//! the refusal happened.
+//!
+//! The index itself is made by [`crate::cmd::registry`]: `orrery registry
+//! init|add|sign|verify`. Until round 7 it was made by nothing at all, which
+//! made "an admin pins a version set" a sentence about a file nobody here could
+//! produce. `registry add` stages from [`mirror_dir`] - the same directory this
+//! command's fetcher reads - so the hash an admin pins is the hash an install
+//! computes.
+//!
+//! Implementation plan: `harness/docs/plans/15-registry-supply-chain.md`.
+
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
+use std::str::FromStr;
+
+use orrery_proto::{LoadOutcome, SurfaceKind};
+use orrery_registry::{
+    Chosen, Decision, GrantDiff, Hosts, Http, Index, InstallOptions, Installer, Keyring, Layout,
+    ManagedRegistry, PackageHooks, RegistryError, Reply, Source, SystemGit, Target, Timestamp,
+    UserRegistry,
+};
+
+use crate::args::{Cli, Layer};
+use crate::cmd::layers;
+use crate::exit::{Exit, fail, fail_with};
+use crate::style::{self, Report};
+
+/// `orrery install <source>`.
+pub fn install(
+    cli: &Cli,
+    source: &str,
+    to: Option<Layer>,
+    link: bool,
+    yes: bool,
+    force: bool,
+    index: Option<&Path>,
+) -> ! {
+    let source = Source::from_str(source).unwrap_or_else(|e| fail(Exit::Usage, e));
+    // A bare name that is turned off comes back on by the key `remove` writes,
+    // not by a fetch: an installed or shipped extension is one, not a download.
+    if source.is_registry()
+        && let id = source.provisional_id().to_string()
+        && let Some(file) = turned_off_at(cli, &id)
+    {
+        set_enabled(&file, &id, true);
+        println!(
+            "{} {} {} {}",
+            style::good("turned on"),
+            style::id(&id),
+            style::quiet("in"),
+            style::path(&file.display().to_string())
+        );
+        Exit::Ok.exit();
+    }
+    let layout = layout(cli);
+    let managed = managed_registry();
+    let state = state_dir(cli);
+    let chosen = chosen_index(managed.as_ref(), index);
+    let keyring = chosen.keyring().unwrap_or_else(|e| fail(Exit::Usage, e));
+    let index_doc = match local_index(&chosen.index) {
+        Some(path) => Some(read_index(&path, &keyring)),
+        // Only a bare name needs the index; nothing else touches the network.
+        None if source.is_registry() => {
+            Some(fetch_remote(&state, &layout, &chosen.index, &keyring))
+        }
+        None => None,
+    };
+    let index_url = chosen.index.clone();
+
+    let hooks = ClientProbe;
+    let git = SystemGit;
+    let fetcher = orrery_registry::HttpFetcher {
+        http: &Https,
+        hosts: hosts(),
+        mirror: orrery_registry::DirFetcher::new(mirror_dir(&state)),
+    };
+
+    let installer = Installer {
+        layout: layout.clone(),
+        index: index_doc.as_ref(),
+        index_url,
+        keyring: &keyring,
+        now: now(),
+        managed: managed.as_ref(),
+        user_unpinned: None,
+        fetcher: &fetcher,
+        git: &git,
+        hooks: &hooks,
+        cache: state.join("registry/cache"),
+        quarantine: state.join("registry/quarantine"),
+    };
+
+    // The grant diff has to be shown before anything is granted, and the
+    // answers have to come from somewhere. On a terminal that is the person; in
+    // CI it is the defaults, which deny.
+    let options = InstallOptions {
+        target: match to.unwrap_or(Layer::User) {
+            Layer::User => Target::User,
+            Layer::Workspace => Target::Workspace,
+        },
+        link,
+        answers: Vec::new(),
+        force,
+        allow_all: yes,
+    };
+
+    let record = match installer.install(&source, &options) {
+        Ok(record) => record,
+        // A refusal to install is a **decision**, and section 8 phase 3 is
+        // that every decision is logged. It used to exit 4 with a good message
+        // and leave no trace at all: `ledger`, `ledger --stream load` and
+        // `ledger --subject ext:<name>` all answered "nothing recorded" for an
+        // install the managed layer had just refused.
+        Err(
+            e @ (RegistryError::Unpinned { .. }
+            | RegistryError::RequiresMismatch { .. }
+            | RegistryError::Revoked { .. }),
+        ) => {
+            record_refusal(&state, &source, &e);
+            fail(Exit::Denied, e)
+        }
+        Err(e) => fail(Exit::Usage, e),
+    };
+
+    print_diff(&record.diff, yes);
+    // What was installed, what version, and where it landed — in that order,
+    // with the name and the path in their own colours. It was one sentence with
+    // four facts buried in it.
+    println!(
+        "{} {} {} {} {}",
+        style::good("installed"),
+        style::id(&record.ext.to_string()),
+        style::strong(&record.version.to_string()),
+        style::quiet(&format!("into the {} layer at", record.target.as_str())),
+        style::path(&record.path.display().to_string())
+    );
+    // The supply-chain receipt, verbatim: it is a record, and a record is read
+    // by whoever is auditing rather than by whoever is installing.
+    println!("{}", style::quiet(&record.record.line()));
+    if let Some(warning) = &record.pin.warning {
+        Report::warning(warning.clone()).eprint();
+    }
+    // What the install found short of a refusal: a claim nothing defines, or
+    // one that failed its fixture, counted as not drawn.
+    for warning in &record.warnings {
+        Report::warning(warning.clone())
+            .note("the package is installed; the claim is not counted (orrery ext show)")
+            .eprint();
+    }
+    if let Some(sha) = &record.resolved {
+        println!("{} {}", style::quiet("resolved commit"), style::id(sha));
+    }
+    if let Err(why) = capture_offers(&record.path) {
+        Report::warning(format!("could not learn what {} offers", record.ext))
+            .note(why)
+            .note("the package is installed; its first session starts it to find out")
+            .eprint();
+    }
+
+    match &record.outcome {
+        LoadOutcome::Degraded { problems, .. } => {
+            // One heading and a line per problem, rather than N lines each
+            // re-announcing the program's own name. `degraded` is the fact;
+            // the problems are what it consists of.
+            let report = problems.iter().fold(
+                Report::warning(format!("{} loaded, with what it could not do", record.ext)),
+                |report, problem| report.note(problem.clone()),
+            );
+            report.eprint();
+            // Degraded is not a failure: the rest of the extension works.
+            Exit::Ok.exit()
+        }
+        _ => Exit::Ok.exit(),
+    }
+}
+
+/// Run the installed extension once, through the host a session uses, so what
+/// it offers is cached by its executable's hash and a session need not start
+/// it to know (decision 0066 §8). A package with nothing to start (a client, or
+/// a runtime this build has no host for) has nothing to capture.
+fn capture_offers(dir: &Path) -> Result<(), String> {
+    let manifest = orrery_ext_api::ExtensionManifest::from_path(
+        dir.join(orrery_registry::install::MANIFEST_FILE),
+    )
+    .map_err(|e| e.to_string())?;
+    if manifest.is_client_only() {
+        return Ok(());
+    }
+    let ext = manifest.name.clone();
+    let broker: std::sync::Arc<dyn orrery_ext_api::BrokerFacade> =
+        std::sync::Arc::new(orrery_ext_api::DeniesEverything);
+    let Some(host) = orrery_harness::features::host_for(&manifest.runtime, &ext, dir, broker, None)
+    else {
+        return Ok(());
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()
+        .map_err(|e| format!("no runtime to start it in: {e}"))?;
+    runtime.block_on(async {
+        // No cache entry yet for this executable, so the load starts it once
+        // and writes one; the grant only decides which tools are disabled.
+        let outcome = host
+            .load(
+                std::sync::Arc::new(manifest),
+                orrery_proto::Grant::nothing(),
+            )
+            .await;
+        let _ = host.unload(&ext).await;
+        match outcome {
+            LoadOutcome::Failed { stage, message, .. } => Err(format!("{stage:?}: {message}")),
+            _ => Ok(()),
+        }
+    })
+}
+
+/// What an install may run once a package is verified and placed: nothing
+/// from `post_install` (a download is not a `cargo install`), and the fixtures
+/// of a client that ships some, in probe mode (plan 36 gap 2).
+struct ClientProbe;
+
+impl PackageHooks for ClientProbe {
+    fn post_install(&self, _id: &str, _dir: &Path) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn probe_clients(
+        &self,
+        manifest: &orrery_ext_api::ExtensionManifest,
+        dir: &Path,
+    ) -> Result<std::collections::BTreeMap<String, orrery_ext_api::elements::Proof>, String> {
+        let mut proofs = std::collections::BTreeMap::new();
+        for client in manifest
+            .provides
+            .clients
+            .iter()
+            .filter(|c| c.fixtures.is_some())
+        {
+            let cases = orrery_ext_api::elements::probe_cases(client, dir)?;
+            let proof = orrery_harness::client::probe_client(manifest, dir, client, &cases)?;
+            proofs.insert(client.id.clone(), proof);
+        }
+        Ok(proofs)
+    }
+}
+
+/// Write a refused install into the load stream, where `orrery ledger` reads.
+///
+/// The same event a refused **load** writes — `ext.load` with
+/// `status: "skipped"` — because they are the same kind of fact and an operator
+/// asking "what did this harness decide about `buildgraph`" should not have to
+/// know which command was running when it was decided. Best effort: a refusal
+/// that cannot be written down is still a refusal, so nothing here can turn
+/// exit 4 into exit 1.
+fn record_refusal(state: &Path, source: &Source, why: &RegistryError) {
+    let Ok(ext) = source.provisional_id().parse::<orrery_proto::ExtId>() else {
+        return;
+    };
+    let dir = crate::session::audit_dir(state);
+    // Not named after a session, because there is no session: an install is a
+    // command, not a turn. `ledger` scans every `*.jsonl` in this directory.
+    let Ok(sink) = orrery_audit::FileSink::open(dir.join("install.jsonl")) else {
+        return;
+    };
+    orrery_audit::AuditSink::append(
+        &sink,
+        orrery_audit::AuditEvent::ExtensionLoad {
+            ext,
+            status: "skipped".to_owned(),
+            contributions: Vec::new(),
+            problems: vec![why.to_string()],
+        },
+    );
+}
+
+/// Extensions the binary cannot run a session without. Removing one is refused,
+/// because the next command would fail with nothing to draw or run with.
+const REQUIRED_SHIPPED: &[&str] = &["ratatui"];
+
+/// `orrery remove <name>`.
+///
+/// One of ours in `~/.orrery/extensions` is not deleted: the installer put it
+/// there and would only put it back. Removing it turns it off instead, by the
+/// same `enabled = false` key a hand edit writes (decisions 0003, 0069 §6).
+pub fn remove(cli: &Cli, name: &str, from: Option<Layer>) -> ! {
+    let layout = layout(cli);
+    let target = from.map(|l| match l {
+        Layer::User => Target::User,
+        Layer::Workspace => Target::Workspace,
+    });
+    let ours = ours_folder(&layout, name);
+    if ours.is_some()
+        && !layout
+            .installed(name)
+            .iter()
+            .any(|(t, _)| *t != Target::User && target.is_none_or(|w| w == *t))
+    {
+        turn_off_shipped(cli, name, target);
+    }
+    let mut removed = orrery_registry::remove(&layout, name, target);
+    // On Windows a running session's guest holds the directory (its working
+    // directory). Without its manifest it is no extension any more, so every
+    // session unloads it at its next look (decision 0060 §5) and lets go.
+    if cfg!(windows) && matches!(removed, Err(RegistryError::Io { .. })) {
+        for (_, dir) in layout
+            .installed(name)
+            .iter()
+            .filter(|(t, _)| target.is_none_or(|w| w == *t))
+        {
+            let _ = std::fs::remove_file(dir.join("orrery.toml"));
+        }
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while matches!(removed, Err(RegistryError::Io { .. })) && std::time::Instant::now() < until
+        {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            removed = orrery_registry::remove(&layout, name, target);
+        }
+    }
+    match removed {
+        Ok(path) => {
+            println!(
+                "{} {} {} {}",
+                style::good("removed"),
+                style::id(name),
+                style::quiet("from"),
+                style::path(&path.display().to_string())
+            );
+            // Our copy shows again under the one that shadowed it, unless it
+            // is turned off, which is the one thing that keeps it out.
+            if ours.is_some() {
+                let off = layers::resolve(cli)
+                    .manifest
+                    .disabled
+                    .iter()
+                    .any(|d| d.name == name);
+                println!(
+                    "{} {} {}",
+                    style::quiet("our"),
+                    style::id(name),
+                    style::quiet(if off {
+                        "stays turned off"
+                    } else {
+                        "is in use again"
+                    })
+                );
+            }
+            Exit::Ok.exit()
+        }
+        // Installed at two layers is a question, not a preference: it names
+        // both and refuses rather than guessing.
+        Err(e) => fail(Exit::Usage, e),
+    }
+}
+
+/// `orrery remove <one of ours>` with no other install at that layer: turn it off.
+fn turn_off_shipped(cli: &Cli, name: &str, target: Option<Target>) -> ! {
+    if REQUIRED_SHIPPED.contains(&name) {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!(
+                "`{name}` is not removed: it is the terminal client, and bare `orrery` has nothing to draw with without it"
+            ))
+            .note("to use a replacement, install one with the same id in a workspace: it shadows ours")
+            .step("see what is loaded", "orrery ext list"),
+        );
+    }
+    let path = config_file(cli, target.unwrap_or(Target::User));
+    let changed = set_enabled(&path, name, false);
+    println!(
+        "{} {} {} {}",
+        style::good(if changed { "turned off" } else { "already off" }),
+        style::id(name),
+        style::quiet("in"),
+        style::path(&path.display().to_string())
+    );
+    println!(
+        "{}",
+        style::quiet(&format!(
+            "the folder is not deleted; `orrery install {name}` turns it back on"
+        ))
+    );
+    Exit::Ok.exit()
+}
+
+/// The user-layer folder of one of ours (decision 0069 §5), when it is there.
+fn ours_folder(layout: &Layout, name: &str) -> Option<PathBuf> {
+    Some(layout.dir_for(Target::User, name))
+        .filter(|_| orrery_config::layer::is_ours(name))
+        .filter(|dir| dir.join(orrery_registry::install::MANIFEST_FILE).is_file())
+}
+
+/// The config file a layer writes its keys to.
+fn config_file(cli: &Cli, to: Target) -> PathBuf {
+    layout(cli).layer_root(to).join(orrery_config::CONFIG_FILE)
+}
+
+/// The file holding the `enabled = false` that turns `id` off: the layer that
+/// wins for the key, so turning it back on writes where it is read. `None`
+/// when `id` is not turned off.
+fn turned_off_at(cli: &Cli, id: &str) -> Option<PathBuf> {
+    let resolved = layers::resolve(cli);
+    if !resolved.manifest.disabled.iter().any(|d| d.name == id) {
+        return None;
+    }
+    resolved
+        .values
+        .winner(&format!("extensions.{id}.enabled"))
+        .map(|slot| slot.origin.file.clone())
+}
+
+/// `[extensions.<id>] enabled` in one config file: the key that turns an
+/// extension off or on, whichever flow or hand wrote it (decision 0003). Returns
+/// whether the file changed.
+fn set_enabled(path: &Path, id: &str, on: bool) -> bool {
+    let key = format!("extensions.{id}.enabled");
+    let value = if on { "true" } else { "false" };
+    let mut user = orrery_config::UserConfig::open(path)
+        .unwrap_or_else(|e| fail(Exit::Kernel, e))
+        .tagged(orrery_config::journal::FLOW);
+    if user.get_key(&key).as_deref() == Some(value) {
+        return false;
+    }
+    user.set_key(&key, value)
+        .unwrap_or_else(|e| fail(Exit::Kernel, e));
+    user.save().unwrap_or_else(|e| fail(Exit::Kernel, e));
+    true
+}
+
+/// Print the grant diff the way §4.7 writes it, from the surface itself.
+///
+/// Rendering the `Surface` rather than the rows keeps one description of the
+/// prompt: what a ratatui client draws and what this prints come from the same
+/// value.
+fn print_diff(diff: &GrantDiff, granted: bool) {
+    let surface = diff.surface();
+    let SurfaceKind::Stack { children, .. } = &surface.kind else {
+        return;
+    };
+    for child in children {
+        match &child.kind {
+            SurfaceKind::Text { value, .. } => println!("{value}"),
+            // The one line in the diff that is a question rather than a fact.
+            SurfaceKind::Question { prompt, .. } => println!("{}", style::strong(prompt)),
+            _ => {}
+        }
+    }
+    // `--yes` is `allow_all`: the defaults were not what decided anything, so
+    // saying they denied something is a sentence about a code path that did not
+    // run. It read "pass --yes to grant them" **after** --yes was passed, which
+    // is the kind of line that makes a person doubt the install that just
+    // succeeded.
+    let denied = if granted {
+        0
+    } else {
+        diff.defaults()
+            .into_iter()
+            .filter(|(_, d)| *d == Decision::Deny)
+            .count()
+    };
+    if denied > 0 && !std::io::stdin().is_terminal() {
+        let _ = std::io::stdout().flush();
+        Report::warning(format!(
+            "{denied} capability request(s) were denied by default"
+        ))
+        .step("grant them", "orrery install <source> --yes")
+        .note("the extension is installed either way; it can do less")
+        .eprint();
+    }
+}
+
+fn layout(cli: &Cli) -> Layout {
+    let workspace = cli
+        .workspace
+        .clone()
+        .unwrap_or_else(|| std::env::current_dir().unwrap_or_else(|e| fail(Exit::Usage, e)));
+    let user_dir = orrery_config::layer::user_dir().unwrap_or_else(|| {
+        fail_with(
+            Exit::Usage,
+            &Report::failure("no home directory, so there is no user layer to install into").step(
+                "install into this workspace",
+                "orrery install <source> --to workspace",
+            ),
+        )
+    });
+    Layout::new(user_dir, workspace)
+}
+
+/// The mirror a package's bytes are staged from.
+///
+/// **One answer**, asked by the installer and by `orrery registry add`. An
+/// admin pinning a hash computed from a directory the installer never reads
+/// would be pinning nothing, and that is exactly the shape of defect this
+/// round is about.
+pub fn mirror_dir(state: &Path) -> PathBuf {
+    state.join("registry/mirror")
+}
+
+pub fn state_dir(cli: &Cli) -> PathBuf {
+    cli.state_dir.clone().unwrap_or_else(|| {
+        orrery_config::layer::user_dir().unwrap_or_else(|| PathBuf::from(".orrery"))
+    })
+}
+
+/// The keys the managed layer distributes, for a command with no managed
+/// registry of its own in hand. `orrery registry verify` checks against the
+/// very keyring an install would.
+pub fn managed_keyring() -> Keyring {
+    keyring(managed_registry().as_ref())
+}
+
+fn managed_registry() -> Option<ManagedRegistry> {
+    let path = orrery_config::layer::managed_path();
+    match ManagedRegistry::read(&path) {
+        Ok(found) => found,
+        Err(e) => fail(Exit::Usage, e),
+    }
+}
+
+/// The keys the managed layer distributes.
+///
+/// One key, hex, with no window of its own: the index's `expires` is what
+/// bounds it. Two keys with an overlap is what plan 15 open question 1 settles
+/// on, and lands with a managed schema that can express one.
+fn keyring(managed: Option<&ManagedRegistry>) -> Keyring {
+    let Some(key) = managed.and_then(|m| m.key.as_deref()) else {
+        return Keyring::default();
+    };
+    orrery_registry::remote::configured_keyring("managed", key)
+        .unwrap_or_else(|e| fail(Exit::Usage, e))
+}
+
+/// `[registry]` in the user layer's `config.toml`. Never a workspace layer: a
+/// cloned repository must not redirect what a bare name resolves to.
+fn user_registry() -> UserRegistry {
+    let Some(file) = orrery_config::layer::user_dir().map(|d| d.join("config.toml")) else {
+        return UserRegistry::default();
+    };
+    match std::fs::read_to_string(&file) {
+        Ok(text) => UserRegistry::from_toml(&text, &file).unwrap_or_else(|e| fail(Exit::Usage, e)),
+        Err(_) => UserRegistry::default(),
+    }
+}
+
+/// `--index <path>` (with the managed or user key), else
+/// [`orrery_registry::choose_index`].
+fn chosen_index(managed: Option<&ManagedRegistry>, flag: Option<&Path>) -> Chosen {
+    let user = user_registry();
+    match flag {
+        Some(path) => Chosen {
+            index: path.display().to_string(),
+            key: managed.and_then(|m| m.key.clone()).or(user.key),
+        },
+        None => {
+            orrery_registry::choose_index(managed, &user).unwrap_or_else(|e| fail(Exit::Usage, e))
+        }
+    }
+}
+
+/// The index URL, when it names a file this build reads off disk.
+///
+/// "Remote" is [`orrery_registry::is_remote`] and not a second `contains`:
+/// the installer asks the same question.
+fn local_index(url: &str) -> Option<PathBuf> {
+    if url.is_empty() || orrery_registry::is_remote(url) {
+        return None;
+    }
+    Some(PathBuf::from(url))
+}
+
+fn read_index(path: &Path, keyring: &Keyring) -> Index {
+    let text = std::fs::read_to_string(path)
+        .unwrap_or_else(|e| fail(Exit::Usage, format!("{}: {e}", path.display())));
+    let index =
+        Index::parse(&text, path.display().to_string()).unwrap_or_else(|e| fail(Exit::Usage, e));
+    // The document signature is checked when one is next to it. An index with
+    // no `.sig` is usable only for what it pins per entry, and the entry
+    // signatures are checked regardless.
+    let sig_path = path.with_extension("toml.sig");
+    if let Ok(sig) = std::fs::read_to_string(&sig_path)
+        && let Err(e) = orrery_registry::verify::verify_index(
+            &index,
+            &text,
+            sig.trim(),
+            keyring,
+            &now(),
+            &path.display().to_string(),
+            &path.display().to_string(),
+        )
+    {
+        fail(Exit::Denied, e);
+    }
+    index
+}
+
+/// Fetch, verify and cache the remote index; record the fetch; hand its
+/// revocations to the load path. A failure exits, naming the URL.
+fn fetch_remote(state: &Path, layout: &Layout, url: &str, keyring: &Keyring) -> Index {
+    let fetched = orrery_registry::fetch_index(
+        &Https,
+        url,
+        keyring,
+        &now(),
+        &state.join("registry/index-cache"),
+    );
+    record_fetch(state, url, &fetched);
+    let fetched = fetched.unwrap_or_else(|e| match e {
+        RegistryError::BadSignature { .. } | RegistryError::UnknownKey { .. } => {
+            fail(Exit::Denied, e)
+        }
+        RegistryError::IndexFetch { .. } => fail(Exit::Kernel, e),
+        other => fail(Exit::Usage, other),
+    });
+    if let Some(why) = &fetched.offline {
+        Report::warning(format!("{url} could not be reached ({why})"))
+            .note("using the copy fetched and verified earlier")
+            .eprint();
+    }
+    // The load path reads revocations beside each layer's extensions.
+    let workspace = layout.layer_root(Target::Workspace);
+    let roots = std::iter::once(layout.layer_root(Target::User))
+        .chain(workspace.join("extensions").is_dir().then_some(workspace));
+    for root in roots {
+        if let Err(e) = orrery_registry::write_revoked(&root, &fetched.index, url) {
+            Report::warning(e.to_string()).eprint();
+        }
+    }
+    fetched.index
+}
+
+/// The fetch, in the audit stream `orrery ledger` reads: the person's own
+/// action (decision 0051), with a digest of what was received.
+fn record_fetch(
+    state: &Path,
+    url: &str,
+    fetched: &Result<orrery_registry::Fetched, RegistryError>,
+) {
+    let dir = crate::session::audit_dir(state);
+    let Ok(sink) = orrery_audit::FileSink::open(dir.join("install.jsonl")) else {
+        return;
+    };
+    let (input, outcome, code) = match fetched {
+        Ok(f) => (
+            orrery_audit::Digest::of_bytes(f.text.as_bytes()),
+            orrery_audit::CallOutcome::Ok,
+            None,
+        ),
+        Err(e) => (
+            orrery_audit::Digest::of_bytes(url.as_bytes()),
+            orrery_audit::CallOutcome::Failed,
+            Some(e.to_string()),
+        ),
+    };
+    orrery_audit::AuditSink::append(
+        &sink,
+        orrery_audit::AuditEvent::PersonAction {
+            action: "registry.fetch".to_owned(),
+            // No session: an install is a command. The index it fetched.
+            session: url.to_owned(),
+            input,
+            outcome,
+            code,
+        },
+    );
+}
+
+/// npm and crates.io, or a mirror named by `ORRERY_NPM_REGISTRY` /
+/// `ORRERY_CRATES_DOWNLOAD`.
+pub fn hosts() -> Hosts {
+    let mut hosts = Hosts::default();
+    if let Ok(npm) = std::env::var("ORRERY_NPM_REGISTRY") {
+        hosts.npm = npm;
+    }
+    if let Ok(crates) = std::env::var("ORRERY_CRATES_DOWNLOAD") {
+        hosts.crates = crates;
+    }
+    hosts
+}
+
+/// A blocking GET over the tree's one TLS stack (the client Cloud uses, with
+/// its extra CA).
+pub struct Https;
+
+impl Http for Https {
+    fn get(&self, url: &str, etag: Option<&str>) -> Result<Reply, String> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        runtime.block_on(async {
+            let mut request = orrery_relay::cloud::http_client().get(url);
+            if let Some(tag) = etag {
+                request = request.header("If-None-Match", tag);
+            }
+            let response = request.send().await.map_err(|e| e.to_string())?;
+            match response.status().as_u16() {
+                304 => Ok(Reply::NotModified),
+                200 => {
+                    let etag = response
+                        .headers()
+                        .get("etag")
+                        .and_then(|v| v.to_str().ok())
+                        .map(ToOwned::to_owned);
+                    let bytes = response.bytes().await.map_err(|e| e.to_string())?;
+                    Ok(Reply::Body {
+                        bytes: bytes.to_vec(),
+                        etag,
+                    })
+                }
+                status => Err(format!("HTTP {status}")),
+            }
+        })
+    }
+}
+
+/// The instant every expiry is checked against.
+///
+/// The one place in this crate that reads a clock: everything under
+/// `orrery-registry` takes the instant as an argument, which is what lets its
+/// tests pin an expiry with a literal.
+pub fn now() -> Timestamp {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    Timestamp::parse("now", &rfc3339(secs)).unwrap_or_else(|e| fail(Exit::Kernel, e))
+}
+
+/// Seconds since the epoch, as `YYYY-MM-DDTHH:MM:SSZ`.
+///
+/// Written out rather than taken from a date crate, because one conversion in
+/// one direction is not worth a dependency, and `orrery-registry` deliberately
+/// has no clock of its own to borrow.
+pub fn rfc3339(secs: u64) -> String {
+    let days = secs / 86_400;
+    let rest = secs % 86_400;
+    let (h, m, s) = (rest / 3600, (rest % 3600) / 60, rest % 60);
+
+    // Civil-from-days, the standard algorithm, with the era shifted so the
+    // arithmetic is unsigned for every date this program can see.
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = if month <= 2 { y + 1 } else { y };
+    format!("{year:04}-{month:02}-{d:02}T{h:02}:{m:02}:{s:02}Z")
+}
+
+/// That same instant, a number of days on. What `orrery registry init` gives a
+/// fresh index for its validity window, through the one clock this crate has.
+pub fn plus_days(days: u64) -> String {
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    rfc3339(secs.saturating_add(days.saturating_mul(86_400)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::rfc3339;
+
+    #[test]
+    fn the_epoch_and_a_known_instant() {
+        assert_eq!(rfc3339(0), "1970-01-01T00:00:00Z");
+        // 2026-09-18T12:00:00Z
+        assert_eq!(rfc3339(1_789_732_800), "2026-09-18T12:00:00Z");
+    }
+}

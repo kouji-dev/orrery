@@ -1,0 +1,25 @@
+{
+ "base": {
+  "title": "Sign in to OpenAI",
+  "step": "1/2",
+  "url": "https://auth.openai.com/device",
+  "code": "K7F2-QX9A",
+  "note": "waiting for approval · expires 14:32"
+ },
+ "states": {
+  "default": {},
+  "loading": {},
+  "approved": {
+   "state": "approved",
+   "note": "Signed in as maya@northwind.dev"
+  },
+  "error": {
+   "state": "error",
+   "note": "OpenAI returned access_denied. Approve on the device page, or esc and pick API key."
+  },
+  "disabled": {
+   "state": "expired",
+   "note": "Code expired · r gets a new one"
+  }
+ }
+}

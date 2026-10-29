@@ -1,0 +1,1617 @@
+{
+ "id": "question",
+ "list": 1,
+ "no": "20",
+ "name": "question",
+ "group": "Content · Tier 2",
+ "desc": "A prompt with choices and a default. Numbers pick directly; enter takes the default. Optional timeout counts down on the default.",
+ "node": {
+  "type": "question",
+  "props": {
+   "prompt": "string",
+   "choices": "{ key, label, hint? }[]",
+   "default": "key",
+   "timeoutMs": "number?",
+   "state": "\"asking\" | \"answered\" | \"invalid\"",
+   "answer": "key?"
+  }
+ },
+ "base": {
+  "s": 0
+ },
+ "states": [
+  {
+   "name": "default",
+   "keys": "1-3 pick|enter default|esc skip",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "↑↓ move|enter choose|esc skip",
+   "note": "",
+   "props": {
+    "s": 2
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    1. Yes, push  default",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 3. Open a draft PR",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        15,
+        "b sel"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    1. Yes, push  default",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 3. Open a draft PR",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        15,
+        "b sel"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    1. Yes, push  default",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 3. Open a draft PR",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        15,
+        "b sel"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "    1. Yes, push  default",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        9,
+        "i"
+       ],
+       [
+        9,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 3. Open a draft PR",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        15,
+        "b sel"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "loading",
+   "keys": "any key stop timer|enter choose",
+   "note": "",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    enter picks \"Yes, push\" in 24s",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    enter picks \"Yes, push\" in 24s",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    enter picks \"Yes, push\" in 24s",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    enter picks \"Yes, push\" in 24s",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        30,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "enter answer|esc skip",
+   "note": "No choices: the input switches to answer mode.",
+   "props": {
+    "v": "empty"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "? What should the PR title be?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        28,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  type an answer in the input below",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "? What should the PR title be?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        28,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  type an answer in the input below",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "? What should the PR title be?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        28,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  type an answer in the input below",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "? What should the PR title be?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        28,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  type an answer in the input below",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "error",
+   "keys": "1-3 pick",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ \"4\" is not a choice · press 1–3",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        33,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  ✗ \"4\" is not a choice · press 1–3",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        33,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [error] \"4\" is not a choice · press 1–3",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "? Push fix/stripe-retry to origin?",
+      "c": [
+       [
+        2,
+        "b ac"
+       ],
+       [
+        32,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  ❯ 1. Yes, push  default",
+      "c": [
+       [
+        2,
+        "sel"
+       ],
+       [
+        2,
+        "ac sel"
+       ],
+       [
+        3,
+        "d sel"
+       ],
+       [
+        9,
+        "b sel"
+       ],
+       [
+        9,
+        "d sel"
+       ]
+      ]
+     },
+     {
+      "t": "    2. No, keep it local",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        17,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    3. Open a draft PR",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        3,
+        "d"
+       ],
+       [
+        15,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  [error] \"4\" is not a choice · press",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        7,
+        "b"
+       ],
+       [
+        28,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  1–3",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "—",
+   "note": "",
+   "props": {
+    "v": "dis"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "✓ Push to origin? No  · answered by",
+      "c": [
+       [
+        1,
+        "ok"
+       ],
+       [
+        17,
+        "d"
+       ],
+       [
+        2,
+        "i"
+       ],
+       [
+        15,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  policy (never push)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        19,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "✓ Push to origin? No  · answered by policy (never push)",
+      "c": [
+       [
+        1,
+        "ok"
+       ],
+       [
+        17,
+        "d"
+       ],
+       [
+        2,
+        "i"
+       ],
+       [
+        35,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[done] Push to origin? No  · answered by policy (never push)",
+      "c": [
+       [
+        6,
+        "i"
+       ],
+       [
+        17,
+        "d"
+       ],
+       [
+        2,
+        "i"
+       ],
+       [
+        35,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[done] Push to origin? No  · answered",
+      "c": [
+       [
+        6,
+        "i"
+       ],
+       [
+        17,
+        "d"
+       ],
+       [
+        2,
+        "i"
+       ],
+       [
+        12,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "by policy (never push)",
+      "c": [
+       [
+        22,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  }
+ ]
+}

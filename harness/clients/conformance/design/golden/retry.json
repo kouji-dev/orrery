@@ -1,0 +1,625 @@
+{
+ "id": "retry",
+ "list": 2,
+ "no": "31",
+ "name": "Retry banner",
+ "group": "System feedback",
+ "desc": "One row plus a draining bar above the input when a request is backing off (rate limit, 5xx, network). Countdown is fixed-width. r retries now, esc cancels and ends the turn.",
+ "node": {
+  "type": "retry",
+  "props": {
+   "reason": "\"rate_limit\" | \"overloaded\" | \"network\"",
+   "provider": "string",
+   "attempt": "number",
+   "max": "number",
+   "retryAt": "epoch ms",
+   "state": "\"waiting\" | \"retrying\" | \"gave_up\""
+  }
+ },
+ "base": {},
+ "states": [
+  {
+   "name": "default",
+   "keys": "r retry now|esc cancel turn",
+   "note": "",
+   "props": {},
+   "renders": {
+    "40": [
+     {
+      "t": "▲ network unreachable · retry 2/5 in  8s",
+      "c": [
+       [
+        37,
+        "at"
+       ],
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "━━━━━━━━━━━━━━━━━━━━  r now · esc cancel",
+      "c": [
+       [
+        8,
+        "at"
+       ],
+       [
+        12,
+        "dd"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "▲ network unreachable · retry 2/5 in  8s",
+      "c": [
+       [
+        37,
+        "at"
+       ],
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "━━━━━━━━━━━━━━━━━━━━  r now · esc cancel",
+      "c": [
+       [
+        8,
+        "at"
+       ],
+       [
+        12,
+        "dd"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[retry] network unreachable · retry 2/5 in  8s",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        36,
+        "at"
+       ],
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "[########............]  r now · esc cancel",
+      "c": [
+       [
+        22,
+        "i"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[retry] network unreachable · retry 2/5",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        32,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "in  8s",
+      "c": [
+       [
+        3,
+        "at"
+       ],
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "[########............]  r now · esc",
+      "c": [
+       [
+        22,
+        "i"
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "cancel",
+      "c": [
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "rate limit",
+   "keys": "r retry now|esc cancel",
+   "note": "",
+   "props": {
+    "v": "sel"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "▲ anthropic rate limit · retry 2/5 in",
+      "c": [
+       [
+        37,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "  12s",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "━━━━━━━━━━━━━━━━━━━━  r now · esc cancel",
+      "c": [
+       [
+        12,
+        "at"
+       ],
+       [
+        8,
+        "dd"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "▲ anthropic rate limit · retry 2/5 in 12s",
+      "c": [
+       [
+        38,
+        "at"
+       ],
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "━━━━━━━━━━━━━━━━━━━━  r now · esc cancel",
+      "c": [
+       [
+        12,
+        "at"
+       ],
+       [
+        8,
+        "dd"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[rate limit] anthropic rate limit · retry 2/5 in 12s",
+      "c": [
+       [
+        12,
+        "b"
+       ],
+       [
+        37,
+        "at"
+       ],
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "[############........]  r now · esc cancel",
+      "c": [
+       [
+        22,
+        "i"
+       ],
+       [
+        20,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[rate limit] anthropic rate limit ·",
+      "c": [
+       [
+        12,
+        "b"
+       ],
+       [
+        23,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "retry 2/5 in 12s",
+      "c": [
+       [
+        13,
+        "at"
+       ],
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "[############........]  r now · esc",
+      "c": [
+       [
+        22,
+        "i"
+       ],
+       [
+        13,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "cancel",
+      "c": [
+       [
+        6,
+        "d"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "focused",
+   "keys": "",
+   "note": "Keys are global while it shows.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "loading",
+   "keys": "esc cancel",
+   "note": "",
+   "props": {
+    "v": "load"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": " retrying anthropic · attempt 3/5",
+      "c": [
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     }
+    ],
+    "80": [
+     {
+      "t": " retrying anthropic · attempt 3/5",
+      "c": [
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     }
+    ],
+    "80m": [
+     {
+      "t": " retrying anthropic · attempt 3/5",
+      "c": [
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     }
+    ],
+    "40m": [
+     {
+      "t": " retrying anthropic · attempt 3/5",
+      "c": [
+       [
+        1,
+        "spin lv"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     }
+    ]
+   }
+  },
+  {
+   "name": "empty",
+   "keys": "",
+   "note": "Absent when nothing is retrying.",
+   "props": null,
+   "na": true
+  },
+  {
+   "name": "error",
+   "keys": "r try again|/model",
+   "note": "",
+   "props": {
+    "v": "err"
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "✗ Gave up after 5 attempts (network",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        33,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  unreachable). Check your connection; r",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  tries again, /model switches provider.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        38,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "✗ Gave up after 5 attempts (network unreachable). Check your connection; r tries",
+      "c": [
+       [
+        1,
+        "er"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        78,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "  again, /model switches provider.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        32,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "[error] Gave up after 5 attempts (network unreachable). Check your connection; r",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        72,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        tries again, /model switches provider.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        38,
+        "er"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "[error] Gave up after 5 attempts",
+      "c": [
+       [
+        7,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        24,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        (network unreachable). Check",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        28,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        your connection; r tries again,",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        31,
+        "er"
+       ]
+      ]
+     },
+     {
+      "t": "        /model switches provider.",
+      "c": [
+       [
+        8,
+        ""
+       ],
+       [
+        25,
+        "er"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "disabled",
+   "keys": "",
+   "note": "—",
+   "props": null,
+   "na": true
+  }
+ ]
+}

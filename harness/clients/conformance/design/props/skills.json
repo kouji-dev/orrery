@@ -1,0 +1,94 @@
+{
+ "base": {
+  "items": [
+   {
+    "name": "payments-conventions",
+    "version": "1.2.0",
+    "state": "on"
+   },
+   {
+    "name": "deploy-check",
+    "version": "0.4.1",
+    "state": "update",
+    "latest": "0.5.0"
+   },
+   {
+    "name": "db-migrations",
+    "version": "2.0.0",
+    "state": "on"
+   },
+   {
+    "name": "pdf",
+    "version": "1.0.0",
+    "state": "on"
+   }
+  ],
+  "selected": 0
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "selected": 1
+  },
+  "loading": {
+   "items": [
+    {
+     "name": "payments-conventions",
+     "version": "1.2.0",
+     "state": "on"
+    },
+    {
+     "name": "deploy-check",
+     "version": "0.4.1",
+     "state": "update",
+     "latest": "0.5.0"
+    },
+    {
+     "name": "db-migrations",
+     "version": "2.0.0",
+     "state": "installing",
+     "progress": 60
+    },
+    {
+     "name": "pdf",
+     "version": "1.0.0",
+     "state": "on"
+    }
+   ],
+   "selected": 2
+  },
+  "empty": {
+   "items": []
+  },
+  "error": {
+   "selected": 1,
+   "error": "deploy-check 0.5.0 needs orrery ≥ 0.10. /update first, then u."
+  },
+  "disabled": {
+   "items": [
+    {
+     "name": "payments-conventions",
+     "version": "1.2.0",
+     "state": "on"
+    },
+    {
+     "name": "deploy-check",
+     "version": "0.4.1",
+     "state": "update",
+     "latest": "0.5.0"
+    },
+    {
+     "name": "db-migrations",
+     "version": "2.0.0",
+     "state": "on"
+    },
+    {
+     "name": "pdf",
+     "version": "1.0.0",
+     "state": "off"
+    }
+   ],
+   "selected": 3
+  }
+ }
+}

@@ -1,0 +1,36 @@
+[package]
+name = "orrery-ext-api"
+version = "0.2.0"
+description = "The extension-facing API: manifest, instance, tool definitions, call context, and the mock broker extension authors test against."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = true
+
+[dependencies]
+orrery-proto = { workspace = true }
+orrery-provider = { workspace = true }
+# The two traits a contributed session store and a contributed grader are
+# handed back as. Both depend on `orrery-proto` and nothing else, so there
+# is no cycle and no weight: what they buy is a `StoreDef` and a `GraderDef`
+# beside `ProviderDef`, in the one crate that is the door.
+orrery-session = { workspace = true }
+orrery-grader = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+base64 = { workspace = true }
+thiserror = { workspace = true }
+async-trait = { workspace = true }
+semver = { workspace = true, features = ["serde"] }
+toml = { workspace = true }
+globset = { workspace = true }
+parking_lot = { workspace = true }
+tokio-util = { workspace = true }
+# `ByteStream`: the body of `BrokerFacade::fetch_stream`.
+futures-core = { workspace = true }
+# The event bus (decision 0014 §5): a broadcast channel, nothing else.
+tokio = { workspace = true, features = ["sync", "process"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }

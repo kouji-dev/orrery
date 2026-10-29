@@ -1,0 +1,4 @@
+# rust-analyzer checks into its own subdirectory of the target dir, so it never
+# holds cargo's lock or rebuilds with different flags under a running build.
+[cargo]
+targetDir = true

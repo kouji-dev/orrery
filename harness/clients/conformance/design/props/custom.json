@@ -1,0 +1,54 @@
+{
+ "base": {
+  "ns": "linear.issue",
+  "fallback": [
+   [
+    [
+     "PAY-412 ",
+     "b"
+    ],
+    [
+     "Stripe webhooks drop events",
+     "i"
+    ]
+   ],
+   [
+    [
+     "In Progress · @maya · 3 comments",
+     "d"
+    ]
+   ]
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "keys": "enter open in Linear|c copy id"
+  },
+  "loading": {
+   "state": "loading",
+   "note": "linear extension loading"
+  },
+  "empty": {
+   "fallback": [],
+   "props": [
+    [
+     "id",
+     "PAY-412"
+    ],
+    [
+     "state",
+     "in_progress"
+    ]
+   ]
+  },
+  "error": {
+   "state": "error",
+   "note": "extension crashed: TypeError at render. /skills reload linear"
+  },
+  "disabled": {
+   "state": "disabled",
+   "note": "extension disabled · /skills enable linear"
+  }
+ }
+}

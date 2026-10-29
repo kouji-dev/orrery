@@ -1,0 +1,136 @@
+{
+ "base": {
+  "query": "",
+  "groups": [
+   {
+    "label": "commands",
+    "items": [
+     {
+      "label": "/model",
+      "detail": "switch model"
+     },
+     {
+      "label": "/mcp",
+      "detail": "MCP servers",
+      "disabled": false
+     }
+    ]
+   },
+   {
+    "label": "settings",
+    "items": [
+     {
+      "label": "model.effort",
+      "detail": "medium"
+     }
+    ]
+   },
+   {
+    "label": "sessions",
+    "items": [
+     {
+      "label": "add retries to stripe webhook",
+      "detail": "2h"
+     }
+    ]
+   }
+  ],
+  "selected": "/model"
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "query": "mo",
+   "selected": "model.effort"
+  },
+  "loading": {
+   "groups": [
+    {
+     "label": "commands",
+     "items": [
+      {
+       "label": "/model",
+       "detail": "switch model"
+      },
+      {
+       "label": "/mcp",
+       "detail": "MCP servers",
+       "disabled": false
+      }
+     ]
+    },
+    {
+     "label": "settings",
+     "items": [
+      {
+       "label": "model.effort",
+       "detail": "medium"
+      }
+     ]
+    },
+    {
+     "label": "sessions",
+     "items": [],
+     "loading": "loading sessions…"
+    }
+   ]
+  },
+  "empty": {
+   "query": "zzz",
+   "groups": []
+  },
+  "error": {
+   "groups": [
+    {
+     "label": "commands",
+     "items": [
+      {
+       "label": "/model",
+       "detail": "switch model"
+      }
+     ]
+    },
+    {
+     "label": "sessions",
+     "error": "Session index is locked by another orrery. Close it, then r."
+    }
+   ]
+  },
+  "disabled": {
+   "groups": [
+    {
+     "label": "commands",
+     "items": [
+      {
+       "label": "/model",
+       "detail": "switch model"
+      },
+      {
+       "label": "/mcp",
+       "detail": "MCP servers",
+       "disabled": true
+      }
+     ]
+    },
+    {
+     "label": "settings",
+     "items": [
+      {
+       "label": "model.effort",
+       "detail": "medium"
+      }
+     ]
+    },
+    {
+     "label": "sessions",
+     "items": [
+      {
+       "label": "add retries to stripe webhook",
+       "detail": "2h"
+      }
+     ]
+    }
+   ]
+  }
+ }
+}

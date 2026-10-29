@@ -1,13 +1,15 @@
 # See https://docs.github.com/get-started/getting-started-with-git/ignoring-files for more about ignoring files.
 
 # Compiled output
-/dist
-/tmp
-/out-tsc
-/bazel-out
+dist/
+target/
+target-test/
+tmp/
+out-tsc/
+bazel-out/
 
 # Node
-/node_modules
+node_modules/
 npm-debug.log
 yarn-error.log
 
@@ -29,10 +31,10 @@ yarn-error.log
 .history/*
 
 # Miscellaneous
-/.angular/cache
+.angular/cache/
 .sass-cache/
-/connect.lock
-/coverage
+connect.lock
+coverage/
 /libpeerconnection.log
 testem.log
 /typings
@@ -52,7 +54,13 @@ graphify-out/
 
 # local env & tooling
 .env
+# rtk writes its savings database to `rtk/` here and `.rtk/` elsewhere; both are
+# local tool state, never source.
 .rtk/
+rtk/
+
+# The clean-artefacts script's run output, not its input.
+ade/scripts/.clean-list.txt
 
 # transient build/dev logs
 .cargobuild.log
@@ -65,3 +73,48 @@ playwright-report/
 # extension packs (registry build pipeline)
 dist-ext/
 .ext-build/
+
+# Orrery Harness runtime state (sessions.db, trust answers, installed extensions)
+.orrery/
+
+# ── Junk that actually turned up while building the harness ──────────────
+# Cygwin/Git-Bash crash dumps (rtk shells them out; these reappeared repeatedly)
+*.stackdump
+
+# Rejected/backup hunks from patch and merge tools
+*.orig
+*.rej
+
+# insta snapshot drafts — review then `cargo insta accept`, never commit the .new
+*.snap.new
+*.pending-snap
+
+# Coverage instrumentation
+*.profraw
+*.profdata
+
+# Ad-hoc dev/build logs (the named ones above stay for clarity)
+dev.log
+*.local.log
+
+# Angular's whole cache dir, not just cache/ — it also writes .angular/ at ade/
+.angular/
+
+# Claude Code: personal, machine-specific settings (CARGO_TARGET_DIR etc.)
+.claude/settings.local.json
+
+# Python bytecode caches
+__pycache__/
+*.pyc
+.stack/
+.stack-*/
+
+# Landing: generated at deploy by scripts/landing-styles.mjs
+landing/css/
+# Docs: rendered at deploy by scripts/site/build-docs.mjs from docs-site/; only the layout CSS is source
+landing/docs/*
+!landing/docs/docs.css
+!landing/docs/docs.js
+
+# Dev ADE: isolated harness home
+.dev/

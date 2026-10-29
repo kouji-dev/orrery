@@ -1,0 +1,4 @@
+# The demo's own `model.complete`.
+{"t":"started","id":"msg_every_r2"}
+{"t":"text-delta","text":"SUMMARY-LINE a test session"}
+{"t":"done","stop":"end-turn"}

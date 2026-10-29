@@ -1,0 +1,54 @@
+[package]
+name = "orrery-runner"
+version = "0.0.0"
+description = "The session runner: one Docker container per session from the universal image, environment detection, .orrery/environment.toml, the per-repo cache layer, sidecars, live file changes."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "orrery-runner"
+path = "src/main.rs"
+
+[dependencies]
+serde = { workspace = true }
+orrery-proto = { path = "../orrery-proto" }
+orrery-config = { path = "../orrery-config" }
+serde_json = { workspace = true }
+orrery-policy = { workspace = true }
+thiserror = { workspace = true }
+toml = { workspace = true }
+serde_yaml_ng = { workspace = true }
+blake3 = { workspace = true }
+gix = { workspace = true }
+tokio = { workspace = true, features = ["signal"] }
+futures-util = { workspace = true }
+clap = { workspace = true }
+async-trait = { workspace = true }
+# The cluster runner (platform plan 13), only with `--features k8s`.
+kube = { workspace = true, optional = true }
+k8s-openapi = { workspace = true, optional = true }
+http = { version = "1", optional = true }
+# Local pins: only this crate talks to Docker. `notify` is the version the ADE
+# already resolves, so the tree links one copy.
+bollard = "0.19"
+notify = "6.1.1"
+
+[features]
+# One pod per session on Kubernetes, and the warm pool (decision 0015).
+k8s = ["dep:kube", "dep:k8s-openapi", "dep:http"]
+
+[target.'cfg(unix)'.dependencies]
+# `O_NOFOLLOW | O_NONBLOCK` for the watcher's reads (security review M6).
+libc = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+orrery-agui = { path = "../orrery-agui" }
+# The k8s runner's tests answer as a fake API server, in process.
+http = "1"
+tower = { workspace = true, features = ["util"] }
+insta = { workspace = true }
+

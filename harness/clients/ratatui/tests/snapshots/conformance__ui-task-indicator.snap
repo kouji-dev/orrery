@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+│ ✓ trusted workspace                                     │
+│ ▲ none · /model to pick one                             │
+╰─────────────────────────────────────────────────────────╯
+
+── Tasks 3 ──────────────────────────────────── esc close ──
+❯ ● agent code-reviewer-1                             20s  ✕
+  ✓ agent dir-finder-1 · find the top 3 folders       14s
+  ● proc  pnpm dev                            :5173    3m  ✕
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ↑↓ move · enter view · x stop · esc close
+1a · 1bg  — tok                                     no model

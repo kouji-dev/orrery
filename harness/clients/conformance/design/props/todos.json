@@ -1,0 +1,92 @@
+{
+ "base": {
+  "items": [
+   {
+    "text": "Read PAY-412 and the handler",
+    "state": "done"
+   },
+   {
+    "text": "Add withRetry() with jitter",
+    "state": "done"
+   },
+   {
+    "text": "Wrap dispatchEvent",
+    "state": "active"
+   },
+   {
+    "text": "Run webhook tests",
+    "state": "pending"
+   },
+   {
+    "text": "Summarise changes",
+    "state": "pending"
+   }
+  ],
+  "open": true
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "focused": true
+  },
+  "collapsed": {
+   "open": false
+  },
+  "loading": {
+   "working": "12s"
+  },
+  "empty": {
+   "items": []
+  },
+  "error": {
+   "items": [
+    {
+     "text": "Read PAY-412 and the handler",
+     "state": "done"
+    },
+    {
+     "text": "Add withRetry() with jitter",
+     "state": "done"
+    },
+    {
+     "text": "Wrap dispatchEvent",
+     "state": "failed",
+     "note": "failed"
+    },
+    {
+     "text": "Run webhook tests",
+     "state": "pending"
+    },
+    {
+     "text": "Summarise changes",
+     "state": "pending"
+    }
+   ]
+  },
+  "disabled": {
+   "open": false,
+   "items": [
+    {
+     "text": "Read PAY-412 and the handler",
+     "state": "done"
+    },
+    {
+     "text": "Add withRetry() with jitter",
+     "state": "done"
+    },
+    {
+     "text": "Wrap dispatchEvent",
+     "state": "done"
+    },
+    {
+     "text": "Run webhook tests",
+     "state": "done"
+    },
+    {
+     "text": "Summarise changes",
+     "state": "done"
+    }
+   ]
+  }
+ }
+}
