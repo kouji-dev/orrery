@@ -195,6 +195,11 @@ jobs:
           --title "v${{ needs.prepare.outputs.version }}"
           --notes-file notes.md
           artifacts/*-setup.exe artifacts/*.msi artifacts/latest.json
+      # The release holds the files now; the hand-off copies only cost Actions storage.
+      - uses: geekyeggo/delete-artifact@v6
+        with:
+          name: release-files-*
+          failOnError: false
 
   # release => changelog. After the app is published, append this release's entry
   # to changelog.json in the PUBLIC orrery-releases repo (orrery is private). Both

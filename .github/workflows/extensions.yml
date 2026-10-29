@@ -73,6 +73,7 @@ jobs:
         if: steps.langs.outputs.langs != ''
         with:
           name: ext-packs-${{ matrix.target }}
+          retention-days: 1
           path: ade/dist-ext/*.zip
           if-no-files-found: error
 
@@ -122,6 +123,7 @@ jobs:
         if: steps.runtimes.outputs.only != ''
         with:
           name: ext-packs-runtimes-${{ matrix.target }}
+          retention-days: 1
           path: ade/dist-ext/*.zip
           if-no-files-found: error
 
@@ -180,6 +182,7 @@ jobs:
         if: steps.servers.outputs.only != ''
         with:
           name: ext-packs-servers-${{ matrix.target }}
+          retention-days: 1
           path: ade/dist-ext/*.zip
           if-no-files-found: ignore
 
@@ -243,9 +246,15 @@ jobs:
               --notes "Rolling release: index.json is the Orrery extension registry. Packs live in ext-* releases."
           fi
           gh release upload extensions artifacts/index.json --clobber --repo "$RELEASES_REPO"
+      # The ext-* releases hold the packs now; the hand-off copies only cost Actions storage.
+      - uses: geekyeggo/delete-artifact@v6
+        with:
+          name: ext-packs-*
+          failOnError: false
       - uses: actions/upload-artifact@v7
         with:
           name: ext-index
+          retention-days: 1
           path: |
             artifacts/index.json
             releases.json

@@ -227,7 +227,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: harness-${{ matrix.target }}
-          retention-days: 3
+          retention-days: 1
           path: dist/
 
   publish:
@@ -272,7 +272,9 @@ jobs:
             sh landing/install.sh
           ./bin/orrery --version
           rm dist/local.json
+      # Only a dry run needs this copy; a published run has the release itself.
       - uses: actions/upload-artifact@v7
+        if: needs.prepare.outputs.publish != 'true'
         with:
           name: harness-release-${{ env.VERSION }}
           retention-days: 7
@@ -304,3 +306,9 @@ jobs:
           git add harness-latest.json
           git commit -m "chore(harness): $TAG"
           git push
+      # The release holds the files now; the hand-off copies only cost Actions storage.
+      - uses: geekyeggo/delete-artifact@v6
+        if: needs.prepare.outputs.publish == 'true'
+        with:
+          name: harness-*
+          failOnError: false
