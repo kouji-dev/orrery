@@ -335,6 +335,14 @@ a{color:#c39afc}a:hover{color:#dee0e2}
 .plan-btn--ghost:hover,.plan-btn--tint:hover{color:var(--ink)}
 .plan-btn--fill{background:var(--pc);color:#0d0d0f;box-shadow:0 12px 30px -12px rgba(var(--pcr),.9),inset 0 1px 0 rgba(255,255,255,.3)}
 .plan-btn--fill:hover{color:#0d0d0f}
+/* ── the waitlist button: the extensions shader field (the same one as <orr-logo shader>) ── */
+.wl-shader{background:url(brand/shader/streaks.jpg) 0 0/420px 210px,linear-gradient(100deg,#ff5d9e,#c26cf5,#8b6cf8,#6d6af8,#d9a441,#57c98a,#3fb6c4,#22d3ee,#ff8a5c);background-blend-mode:overlay;color:#0b0b10;border-color:transparent;box-shadow:0 12px 30px -12px rgba(168,85,247,.85),inset 0 1px 0 rgba(255,255,255,.35);animation:wl-drift 14s ease-in-out infinite alternate}
+.wl-shader:hover{color:#0b0b10;filter:brightness(1.08) saturate(1.08)}
+.wl-line{border:1.5px solid transparent;background:linear-gradient(var(--panel),var(--panel)) padding-box,url(brand/shader/streaks.jpg) 0 0/420px 210px border-box,linear-gradient(100deg,#ff5d9e,#c26cf5,#8b6cf8,#6d6af8,#d9a441,#57c98a,#3fb6c4,#22d3ee,#ff8a5c) border-box;background-blend-mode:normal,overlay,normal;color:var(--ink);animation:wl-drift3 14s ease-in-out infinite alternate}
+.wl-line:hover{color:#0b0b10;background:url(brand/shader/streaks.jpg) 0 0/420px 210px,linear-gradient(100deg,#ff5d9e,#c26cf5,#8b6cf8,#6d6af8,#d9a441,#57c98a,#3fb6c4,#22d3ee,#ff8a5c);background-blend-mode:overlay;border-color:transparent}
+@keyframes wl-drift{to{background-position:-180px 0,0 0}}
+@keyframes wl-drift3{to{background-position:0 0,-180px 0,0 0}}
+@media (prefers-reduced-motion:reduce){.wl-shader,.wl-line{animation:none}}
 .mp-assure{display:flex;flex-direction:column;gap:9px;margin-top:16px;font-size:13px;color:var(--ink-3)}
 .mp-assure span{display:flex;align-items:center;gap:8px}
 .mp-assure svg{width:15px;height:15px;color:var(--accent-ink);flex:none}
@@ -389,10 +397,11 @@ a{color:#c39afc}a:hover{color:#dee0e2}
 .mp-vlink span{font-family:var(--font-mono);font-size:11px;line-height:1.5;color:var(--ink-4)}
 .mp-vlink span b{display:block;font-weight:500;color:var(--ink)}
 .mp-relay{padding:18px 16px;border-radius:17px;border:1px solid var(--ui-line);background:radial-gradient(90% 70% at 50% 0%,rgba(168,85,247,.2),transparent 70%),var(--panel);box-shadow:var(--sh-3),0 0 0 5px rgba(168,85,247,.06);display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;align-items:center}
-.mp-relay svg.mark{width:46px;height:46px;grid-row:span 2}
+.mp-relay orr-logo{width:46px;height:46px;grid-row:span 2}
 .mp-relay svg.mark .plan-ros{animation:o-spin 40s linear infinite}
 .mp-relay h3{font-family:var(--font-brand);font-size:18px;font-weight:600}
-.mp-relay p{font-size:12.5px;line-height:1.45;color:var(--ink-2)}
+.mp-relay ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:3px}
+.mp-relay li{font-size:12.5px;line-height:1.45;color:var(--ink-2);white-space:nowrap}
 .mp-notes{display:flex;flex-direction:column;gap:18px;margin-top:30px}
 .mp-notes div{padding-top:14px;border-top:1px solid var(--hair-2)}
 .mp-notes small{font-family:var(--font-mono);font-size:10.5px;color:var(--accent-ink)}
@@ -1403,7 +1412,7 @@ a{color:#c39afc}a:hover{color:#dee0e2}
     <a href="Landing-02b-Docs-phone.dc.html" onClick="{{closeMenu}}">Docs<span>IX</span></a>
     <a href="CloudLanding-03-Changelog.dc.html" onClick="{{closeMenu}}">Changelog<span>0.1</span></a>
     <a href="Landing-01b-Home-phone.dc.html" onClick="{{closeMenu}}">Orrery<span>↗</span></a>
-    <a class="mp-btn mp-btn--fill" href="#waitlist" onClick="{{closeMenu}}" style="border-top: 0">Join the waitlist</a>
+    <a class="mp-btn mp-btn--fill wl-shader" href="#waitlist" onClick="{{closeMenu}}" style="border-top: 0">Join the waitlist</a>
   </nav>
 </sc-if>
 
@@ -1420,7 +1429,7 @@ a{color:#c39afc}a:hover{color:#dee0e2}
       </sc-if>
       <button type="button" class="{{copyClass}}" onClick="{{copyInstall}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>{{copyLabel}}</button>
     </div><div class="mp-meta"><b>v0.1 beta</b><span>Linux · Windows</span><span>macOS<em>early access</em></span><span>Cloud<em>soon</em></span></div><div class="mp-ctas">
-      <a class="mp-btn mp-btn--fill" href="#waitlist">Join the waitlist<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
+      <a class="mp-btn mp-btn--fill wl-shader" href="#waitlist">Join the waitlist<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></a>
       <a class="mp-btn mp-btn--ghost" href="#demo">Book a demo</a>
     </div><div class="mp-works">
       <em>Any model</em>
@@ -1480,9 +1489,9 @@ a{color:#c39afc}a:hover{color:#dee0e2}
       </div>
       <div class="mp-vlink" aria-hidden="true"><div class="line"></div><span class="pk"></span><span><b>Outbound only</b>no inbound ports · key proven on every connect</span></div>
       <div class="mp-relay rv">
-        <orr-logo class="mark" size="fill" state="running"></orr-logo>
+        <orr-logo class="mark" size="fill" state="thinking" shader></orr-logo>
         <h3>Relay</h3>
-        <p>Carries the live stream, keeps no prompts, code or diffs. Run by Orrery Cloud.</p>
+        <ul><li>Carries the live stream</li><li>Keeps no prompts, code or diffs</li><li>Run by Orrery Cloud</li></ul>
       </div>
       <div class="mp-vlink" aria-hidden="true"><div class="line"></div><span class="pk"></span><span class="pk r"></span><span><b>One stream</b>asked everywhere · first answer wins</span></div>
       <div class="mp-node rv">
@@ -1665,19 +1674,19 @@ a{color:#c39afc}a:hover{color:#dee0e2}
     <div class="mp-prices">
       <div class="mp-price rv pop" style="--pc: #a855f7; --pcr: 168,85,247">
         <span class="pop-tag"><orr-logo size="11" color="#0d0d0f"></orr-logo>Most picked</span>
-        <div class="mp-price-hd"><span class="plan-orb" style="width: 46px; height: 46px"><orr-logo class="plan-mark" size="34" color="var(--pc)"></orr-logo></span><div style="flex: 1; min-width: 0"><h3>Medium</h3><div class="spec">4 vCPU · 8 GB · 80 GB</div></div><strong>€14.99<small> /mo</small></strong></div>
-        <a class="mp-btn plan-btn plan-btn--fill" href="#waitlist" onClick="{{wantMedium}}">Join the waitlist</a>
+        <div class="mp-price-hd"><span class="plan-orb" style="width: 46px; height: 46px"><orr-logo class="plan-mark" size="34" shader></orr-logo></span><div style="flex: 1; min-width: 0"><h3>Medium</h3><div class="spec">4 vCPU · 8 GB · 80 GB</div></div><strong>€14.99<small> /mo</small></strong></div>
+        <a class="mp-btn plan-btn wl-shader" href="#waitlist" onClick="{{wantMedium}}">Join the waitlist</a>
       </div>
       <div class="mp-price rv" style="--pc: #ff5d9e; --pcr: 255,93,158">
-        <div class="mp-price-hd"><span class="plan-orb" style="width: 39px; height: 39px"><orr-logo class="plan-mark" size="27" color="var(--pc)"></orr-logo></span><div style="flex: 1; min-width: 0"><h3>Small</h3><div class="spec">2 vCPU · 4 GB · 40 GB</div></div><strong>€9.99<small> /mo</small></strong></div>
-        <a class="mp-btn plan-btn plan-btn--tint" href="#waitlist" onClick="{{wantSmall}}">Join the waitlist</a>
+        <div class="mp-price-hd"><span class="plan-orb" style="width: 39px; height: 39px"><orr-logo class="plan-mark" size="27" color="var(--pc)" shader></orr-logo></span><div style="flex: 1; min-width: 0"><h3>Small</h3><div class="spec">2 vCPU · 4 GB · 40 GB</div></div><strong>€9.99<small> /mo</small></strong></div>
+        <a class="mp-btn plan-btn wl-line" href="#waitlist" onClick="{{wantSmall}}">Join the waitlist</a>
       </div>
       <div class="mp-price rv" style="--pc: #6f93f2; --pcr: 111,147,242">
-        <div class="mp-price-hd"><span class="plan-orb" style="width: 53px; height: 53px"><orr-logo class="plan-mark" size="41" color="var(--pc)"></orr-logo></span><div style="flex: 1; min-width: 0"><h3>Large</h3><div class="spec">8 vCPU · 16 GB · 160 GB</div></div><strong>€25.49<small> /mo</small></strong></div>
-        <a class="mp-btn plan-btn plan-btn--tint" href="#waitlist" onClick="{{wantLarge}}">Join the waitlist</a>
+        <div class="mp-price-hd"><span class="plan-orb" style="width: 53px; height: 53px"><orr-logo class="plan-mark" size="41" color="var(--pc)" shader></orr-logo></span><div style="flex: 1; min-width: 0"><h3>Large</h3><div class="spec">8 vCPU · 16 GB · 160 GB</div></div><strong>€25.49<small> /mo</small></strong></div>
+        <a class="mp-btn plan-btn wl-line" href="#waitlist" onClick="{{wantLarge}}">Join the waitlist</a>
       </div>
       <div class="mp-price rv" style="--pc: #22d3ee; --pcr: 34,211,238">
-        <div class="mp-price-hd"><span class="plan-orb" style="width: 33px; height: 33px"><orr-logo class="plan-mark" size="21" color="var(--pc)"></orr-logo></span><div style="flex: 1; min-width: 0"><h3>Your machines</h3><div class="spec">harness · TUI · desktop app</div></div><strong>€0<small></small></strong></div>
+        <div class="mp-price-hd"><span class="plan-orb" style="width: 33px; height: 33px"><orr-logo class="plan-mark" size="21" color="var(--pc)" shader></orr-logo></span><div style="flex: 1; min-width: 0"><h3>Your machines</h3><div class="spec">harness · TUI · desktop app</div></div><strong>€0<small></small></strong></div>
         <a class="mp-btn plan-btn plan-btn--ghost" href="#how">Install free</a>
       </div>
     </div>
@@ -1787,7 +1796,7 @@ a{color:#c39afc}a:hover{color:#dee0e2}
             <p>One email when Cloud opens, and early access for the first on the list.</p>
             <div class="wl-plans"><small>The plan you'd start with</small><sc-for list="{{wPlans}}" as="p" hint-placeholder-count="4"><button type="button" class="{{p.cls}}" aria-pressed="{{p.on}}" onClick="{{p.pick}}">{{p.n}}</button></sc-for></div>
             <sc-if value="{{wOpen}}" hint-placeholder-val="{{ true }}">
-              <div class="mp-form"><input type="email" class="{{wCls}}" placeholder="you@company.com" aria-label="Email for the waitlist" value="{{wEmail}}" onInput="{{onWEmail}}"><button type="button" class="mp-btn mp-btn--fill" onClick="{{submitWait}}">Join the waitlist</button></div>
+              <div class="mp-form"><input type="email" class="{{wCls}}" placeholder="you@company.com" aria-label="Email for the waitlist" value="{{wEmail}}" onInput="{{onWEmail}}"><button type="button" class="mp-btn mp-btn--fill wl-shader" onClick="{{submitWait}}">Join the waitlist</button></div>
               <sc-if value="{{wErr}}" hint-placeholder-val="{{ false }}"><div class="mp-form-err">Enter an email address, like you@company.com</div></sc-if>
             </sc-if>
             <sc-if value="{{wDone}}" hint-placeholder-val="{{ false }}"><div class="mp-form-ok"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>{{wDoneText}}</div></sc-if>
@@ -1820,7 +1829,7 @@ a{color:#c39afc}a:hover{color:#dee0e2}
 </footer>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":14344}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":14087}}'>
 class Component extends DCLogic {
   // ── the isometric hero (oi-), carried over from the proposal board ──
   isoHero(c) { clearTimeout(this.isoTh); this.setState({ isoC: c }); this.isoTh = setTimeout(() => this.isoHero((c + 1) % 6), 6500); }
