@@ -37,6 +37,8 @@ export interface LogoOptions {
   label?: string;
   color?: string | null;
   light?: boolean;
+  /** The extensions finish: painted with the level colours (or `color`) under the light-streak texture. Vector only. */
+  shader?: boolean;
 }
 
 /** The shadow-root markup of one `<orr-logo>`: the design's render, as a function. */
@@ -60,7 +62,7 @@ export function logoMarkup(o: LogoOptions): string {
     const w = OrrLogo.word(logo, state, light, color), u = 0.053; // one font pixel = 0.053em, so the O is one x-height
     html = `<style>${w.css}</style><span class="pw" role="img" aria-label="${esc(label)}" style="width:${(w.W * u).toFixed(3)}em;height:${(w.H * u).toFixed(3)}em"><svg viewBox="0 0 ${w.W} ${w.H}" width="100%" height="100%">${w.svg}</svg></span>`;
   } else {
-    const d = OrrLogo.draw(logo, state, type, light, color);
+    const d = OrrLogo.draw(logo, state, type, light, color, !!o.shader);
     if (o.wordmark) {
       html = `<style>${d.css}</style><span class="w" role="img" aria-label="${esc(label)}"><span class="m"><svg viewBox="26 26 148 148" fill="none"><defs>${d.defs}</defs>${d.body}</svg></span><span aria-hidden="true">rrery</span></span>`;
     } else {
@@ -76,7 +78,8 @@ export function logoMarkup(o: LogoOptions): string {
 /**
  * `<orr-logo>`: the Orrery mark in every agent state, as vector or pixel art, the same generator as
  * the design (`scripts/design/sync-logo.mjs`). `wordmark` writes "Orrery" with the mark as its O;
- * `plate` is the app-icon form; `size="fill"` fills the parent. Which mark: `logo`, else ORRERY_LOGO.
+ * `plate` is the app-icon form; `size="fill"` fills the parent; `shader` paints it with the extensions
+ * colour field. Which mark: `logo`, else ORRERY_LOGO.
  */
 @Component({
   selector: "orr-logo",
@@ -100,6 +103,8 @@ export class OrrLogoComponent {
   readonly color = input<string | null>(null);
   /** Paper surfaces; unset, the nearest `data-theme` ancestor decides ("paper" = light). */
   readonly light = input<boolean | undefined>(undefined);
+  /** The extensions finish: every level's colour (or `color`) under the light-streak texture. Vector only. */
+  readonly shader = input(false, { transform: booleanAttribute });
 
   constructor() {
     const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
@@ -111,7 +116,7 @@ export class OrrLogoComponent {
       const light = this.light() ?? host.closest("[data-theme]")?.getAttribute("data-theme") === "paper";
       root.innerHTML = logoMarkup({
         logo: this.logo(), type: this.type(), state: this.state(), size, wordmark: this.wordmark(),
-        plate: this.plate(), label: this.label(), color: this.color(), light,
+        plate: this.plate(), label: this.label(), color: this.color(), light, shader: this.shader(),
       });
     });
   }
