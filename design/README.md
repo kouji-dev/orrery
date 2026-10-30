@@ -37,6 +37,6 @@ Claude Design export (2026-10-11):
 
 When a generator moves to reading the canvas, its frozen copy goes.
 
-Synced 2026-10-30 from canvas version `1793383810-280e`. The baked `Landing-02-Home-phone`, `Landing-03-Changelog`,
+Synced 2026-10-30 from canvas version `1793386149-aa57`. The baked `Landing-02-Home-phone`, `Landing-03-Changelog`,
 `Landing-04-404` and `Landing-05-Platform` are gone from the canvas, so they are gone here; `tools/landing/bake.mjs`
 still names them (and would overwrite the designed `Landing-01-Home`), so it is not run against this snapshot.
