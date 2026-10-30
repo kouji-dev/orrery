@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
-import { OrrIconComponent, OrrMarkComponent, OrrSpinnerComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrLogoComponent, OrrSpinnerComponent } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import { rememberNext } from "../state/auth";
@@ -13,11 +13,11 @@ import { rememberNext } from "../state/auth";
 @Component({
   selector: "cw-sign-in-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrSpinnerComponent, OrrIconComponent, OrrMarkComponent, KjButtonComponent, KjInput],
+  imports: [OrrSpinnerComponent, OrrIconComponent, OrrLogoComponent, KjButtonComponent, KjInput],
   host: { class: "auth-page" },
   template: `
     <main class="auth-card cw-card" aria-labelledby="si-title">
-      <div class="auth-brand"><orr-mark [size]="32" plate /><span class="word big"><span class="o">O</span>rrery</span><span class="sub">Cloud</span></div>
+      <div class="auth-brand"><orr-logo wordmark class="word big" /><span class="sub">Cloud</span></div>
       @if (sent()) {
         <h1 id="si-title">Check your inbox</h1>
         <p class="muted lh">We sent a sign-in link to <b class="ink">{{ email() }}</b>. It works once and expires in 15 minutes. You can close this tab.</p>

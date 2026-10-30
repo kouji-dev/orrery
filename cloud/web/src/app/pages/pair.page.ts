@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untr
 import { RouterLink } from "@angular/router";
 import { KjButtonComponent, KjCheckboxComponent } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
-import { OrrIconComponent, OrrMarkComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrLogoComponent } from "@orrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import { ago } from "../lib/format";
@@ -19,11 +19,11 @@ type Phase = "enter" | "checking" | "confirm" | "approved" | "denied" | "failed"
 @Component({
   selector: "cw-pair-page",
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [OrrIconComponent, OrrMarkComponent, RouterLink, KjButtonComponent, KjCheckboxComponent, KjInput],
+  imports: [OrrIconComponent, OrrLogoComponent, RouterLink, KjButtonComponent, KjCheckboxComponent, KjInput],
   host: { class: "auth-page" },
   template: `
     <main class="auth-card cw-card" aria-labelledby="pair-title">
-      <div class="auth-brand"><orr-mark [size]="32" plate /><span class="word big"><span class="o">O</span>rrery</span><span class="sub">Cloud</span></div>
+      <div class="auth-brand"><orr-logo wordmark class="word big" /><span class="sub">Cloud</span></div>
       <h1 id="pair-title">Pair a device</h1>
       @switch (phase()) {
         @case ("confirm") {

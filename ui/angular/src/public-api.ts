@@ -25,7 +25,6 @@ export {
   OrrBadgeComponent,
   OrrChipComponent,
   OrrDotComponent,
-  OrrMarkComponent,
   OrrMeterComponent,
   OrrPillComponent,
   OrrRingComponent,
@@ -37,7 +36,6 @@ export {
 } from "./lib/status/status.components";
 export { KBD_INLINE_CONTEXT, OrrKbdComponent, splitKeys } from "./lib/status/kbd.component";
 export { OrrToolBadgeComponent, TOOL_GLYPHS, TOOL_ICONS } from "./lib/status/tool-badge.component";
-export { MARK_PATH } from "./lib/status/mark-path";
 
 // containers
 export {
@@ -116,3 +114,5 @@ export {
 export { ChangesReview, type ReviewFile, sameReviewFiles } from "./lib/changes/changes-review";
 export { type ChangesExpandContext, OrrChangesExpandComponent, isTyping, newSideLine } from "./lib/changes/changes-expand.component";
 export { type ChangesState, OrrChangesPanelComponent, nextChangesState } from "./lib/changes/changes-panel.component";
+export { ORRERY_LOGO, type LogoOptions, OrrLogoComponent, type OrrLogoName, type OrrLogoState, type OrrLogoType, logoMarkup } from "./lib/logo/logo.component";
+export { OrrLogo } from "./lib/logo/logo-art";
