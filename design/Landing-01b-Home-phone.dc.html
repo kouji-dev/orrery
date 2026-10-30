@@ -1224,6 +1224,12 @@ a{color:#c39afc}
 .isoh--ph .isoh-install .ctas{justify-content:flex-start}
 .isoh--ph .mp-pad.isoh-after{margin-top:26px}
 
+
+/* ── the waitlist button: the extensions shader field (the same one as <orr-logo shader>) ── */
+.pg .lp-btn.wl-shader{background:url(brand/shader/streaks.jpg) 0 0/420px 210px,linear-gradient(100deg,#ff5d9e,#c26cf5,#8b6cf8,#6d6af8,#d9a441,#57c98a,#3fb6c4,#22d3ee,#ff8a5c);background-blend-mode:overlay;color:#0b0b10;border-color:transparent;box-shadow:0 12px 30px -12px rgba(168,85,247,.85),inset 0 1px 0 rgba(255,255,255,.35);animation:wl-drift 14s ease-in-out infinite alternate}
+.pg .lp-btn.wl-shader:hover{color:#0b0b10;border-color:transparent;filter:brightness(1.08) saturate(1.08)}
+@keyframes wl-drift{to{background-position:-180px 0,0 0}}
+@media (prefers-reduced-motion:reduce){.pg .lp-btn.wl-shader{animation:none}}
 </style>
 </helmet>
 <div class="lp pg pg--m" data-theme="graphite" data-preset="nebula" style="width: 100%;">
@@ -1452,7 +1458,7 @@ a{color:#c39afc}
         <p>Your computers and cloud instances on one list, every session followed and answered from the browser, your phone, the ADE or a terminal. Your machines dial out; nothing opens a port.</p>
         <div class="screens"><span class="o-chip">Web</span><span class="o-chip">Phone</span><span class="o-chip">ADE</span><span class="o-chip">TUI</span></div>
       </div>
-      <a class="lp-btn lp-btn--ghost" href="CloudLanding-02-Home-phone.dc.html#waitlist">Join the waitlist →</a>
+      <a class="lp-btn wl-shader" href="CloudLanding-02-Home-phone.dc.html#waitlist">Join the waitlist →</a>
     </div>
   </div>
 </section>

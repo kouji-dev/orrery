@@ -409,6 +409,12 @@ a:not(.live *){color:#c39afc}
 .pg .price-note{margin-top:var(--sp-10);text-align:center;color:var(--ink-3);font-size:var(--fs-meta);}
 .pg--m .tgrid,.pg--m .prices{grid-template-columns:minmax(0,1fr);}
 .pg .dl .ctas{justify-content:center;margin-top:0;}
+
+/* ── the waitlist button: the extensions shader field (the same one as <orr-logo shader>) ── */
+.pg .lp-btn.wl-shader{background:url(brand/shader/streaks.jpg) 0 0/420px 210px,linear-gradient(100deg,#ff5d9e,#c26cf5,#8b6cf8,#6d6af8,#d9a441,#57c98a,#3fb6c4,#22d3ee,#ff8a5c);background-blend-mode:overlay;color:#0b0b10;border-color:transparent;box-shadow:0 12px 30px -12px rgba(168,85,247,.85),inset 0 1px 0 rgba(255,255,255,.35);animation:wl-drift 14s ease-in-out infinite alternate}
+.pg .lp-btn.wl-shader:hover{color:#0b0b10;border-color:transparent;filter:brightness(1.08) saturate(1.08)}
+@keyframes wl-drift{to{background-position:-180px 0,0 0}}
+@media (prefers-reduced-motion:reduce){.pg .lp-btn.wl-shader{animation:none}}
 </style>
 </helmet>
 <div class="lp pg pg--d" data-theme="graphite" data-preset="nebula" style="width: 100%;">
@@ -495,15 +501,15 @@ a:not(.live *){color:#c39afc}
     <h2 class="h2">Free on your machine.</h2>
     <div class="prices">
       <div class="price" style="--pc: #22d3ee; --pcr: 34,211,238">
-        <div class="price-top"><div><h3>The ADE</h3><div class="p">€0<small> forever</small></div><div class="spec">on your machine · Windows 10/11</div></div><span class="orb" style="width: 54px; height: 54px"><orr-logo size="38"></orr-logo></span></div>
+        <div class="price-top"><div><h3>The ADE</h3><div class="p">€0<small> forever</small></div><div class="spec">on your machine · Windows 10/11</div></div><span class="orb" style="width: 54px; height: 54px"><orr-logo size="38" color="var(--pc)" shader></orr-logo></span></div>
         <ul><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>The desktop app, with the harness inside</li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Every agent and repository on this machine</li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Any model, on your own keys</li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Updates itself</li></ul>
         <a class="lp-btn pb-ghost" href="https://github.com/kouji-dev/orrery-releases/releases/latest">Download free</a>
       </div>
       <div class="price pop" style="--pc: #a855f7; --pcr: 168,85,247">
         <span class="tag"><orr-logo size="12"></orr-logo>Coming soon</span>
-        <div class="price-top"><div><h3>With Orrery Cloud</h3><div class="p">Soon<small> paid plans</small></div><div class="spec">join the waitlist to hear first</div></div><span class="orb" style="width: 64px; height: 64px"><orr-logo size="48"></orr-logo></span></div>
+        <div class="price-top"><div><h3>With Orrery Cloud</h3><div class="p">Soon<small> paid plans</small></div><div class="spec">join the waitlist to hear first</div></div><span class="orb" style="width: 64px; height: 64px"><orr-logo size="48" shader></orr-logo></span></div>
         <ul><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Sessions on your other machines, in the same sidebar</li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Follow and answer them from the web and your phone, with push</li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Isolated cloud sessions when you need more room</li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Self-hosting on the Teams plan</li></ul>
-        <a class="lp-btn pb-fill" href="CloudLanding-01-Home.dc.html#waitlist">Join the waitlist</a>
+        <a class="lp-btn wl-shader" href="CloudLanding-01-Home.dc.html#waitlist">Join the waitlist</a>
       </div>
     </div>
     <p class="price-note">The ADE never needs Cloud. When Cloud opens, it adds the machines, browsers and phones beyond this one.</p>
