@@ -3,7 +3,7 @@
 The ordered steps that turn the 12 🟡 rows of [`release-readiness.md`](release-readiness.md) into ✅.
 Every step needs an account, a decision or a run only the owner can make. Each step says what you need,
 what to do, what to set in `cloud/.env` on the server, the check that proves it, and the row it moves.
-Placeholders: `<your-domain>` (the hosted cloud; the `/next/` landing assumes `cloud.orrery.kouji.dev`),
+Placeholders: `<your-domain>` (the hosted cloud; the site's Cloud links assume `cloud.orrery.kouji.dev`),
 `<server>` (the VPS), `C="docker compose -f cloud/docker-compose.yml"` on the server.
 
 **Order.** The steps are numbered by area, but run them in this order: A1–A3 → B1, B2 → C1 → D3 (0.24.10, then the merge) →
@@ -179,10 +179,10 @@ the next instance (B3) installs the published harness.
 Also fix `docs/limits.md` §1/§2 (old cx22 prices). Check: `grep -rn "OWNER\|DRAFT" docs/pricing.md docs/legal/` prints nothing; `/legal/terms` shows no banner.
 Moves: **Pricing and sizes confirmed; Terms, privacy, refund text** → ✅.
 
-**D2 · Landing `/next/` → `/`.** Review `landing/next/` (entry 143's open choices: no web fonts, draft price chip, placeholder screenshot,
-legal links to `https://cloud.orrery.kouji.dev/legal/*` → `<your-domain>`, no repo link). Then move `next/index.html` + `next/img/` over `index.html`,
-drop `noindex`, run `node scripts/landing/gen-sitemap.mjs`, keep `install.sh`/`install.ps1`/`changelog.html` at their URLs; replace the price chip with D1's prices.
-Check: `cd landing && node check-next.mjs --online` OK (adjusted to `/`) with the legal links now requested; after C5, the live site shows it.
+**D2 · The Cloud landing at `/cloud/`.** Build `landing/cloud/` from the `CloudLanding-01` (desktop) and `CloudLanding-02` (phone) mockups
+(platform decisions 0020 §2, 0021): sign-in and legal links to `https://cloud.orrery.kouji.dev` → `<your-domain>`, prices from D1.
+Then run `node scripts/landing/gen-sitemap.mjs`; `/`, `install.sh`, `install.ps1` and `changelog.html` stay at their URLs.
+Check: `/cloud/` at 360 and 1440 px has no console error and no sideways scroll, and every link on it resolves; after C5, the live site shows it.
 Moves: **Landing page reworked to the platform** → ✅.
 
 **D3 · 0.24.10 bridge, then the merge.** Order agreed: 0.24.10 (already on `main`) is released first, then this branch is merged.

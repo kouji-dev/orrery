@@ -139,7 +139,7 @@ const SOON = '<span style="margin-left: 6px; padding: 1px 6px; border-radius: 99
 const CLOUD = `Cloud${SOON} ↗`;
 const SITE_LINKS = [['Harness', '/#harness'], ['ADE', '/ade.html'], ['Docs', '/docs/'], ['Extensions', '/extensions/'], ['Changelog', '/changelog.html'], [CLOUD, 'https://cloud.orrery.kouji.dev/']];
 const siteBar = `<header class="nav"><div class="nav-in">
-  <a class="nav-brand" href="/"><img src="/img/mark.svg" width="24" height="24" alt=""><span class="wm"><span class="o">O</span>rrery</span></a>
+  <a class="nav-brand" href="/"><orr-logo wordmark style="font-family:var(--font-brand);font-weight:600;font-size:18px;letter-spacing:-.01em;color:var(--ink)"></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
   <nav class="nav-links">
     ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : t === CLOUD ? ' class="ext"' : ''}>${t}</a>`).join('\n    ')}
   </nav>
@@ -154,7 +154,7 @@ const siteBar = `<header class="nav"><div class="nav-in">
 </nav></header>`;
 
 const siteFoot = `<footer class="foot"><div class="foot-in">
-  <span class="l"><img src="/img/mark.svg" width="18" height="18" alt="">Orrery</span>
+  <span class="l"><orr-logo wordmark></orr-logo></span>
   <nav><a href="/docs/">Docs</a><a href="/extensions/">Extensions</a><a href="/changelog.html">Changelog</a><a href="/cloud/">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
   <span class="r">© 2026 Orrery</span>
 </div></footer>`;
@@ -207,6 +207,7 @@ ${siteFoot}
 ${toc}
 </div>
 </div>
+<script src="/orr-logo.js" defer></script>
 <script src="/version.js" defer></script>
 <script src="/docs/docs.js" defer></script>
 </body>

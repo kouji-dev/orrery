@@ -1,5 +1,5 @@
-/* Home: install tabs, the replaying hero terminal, the levels picker.
-   Data and the terminal frame come from home.data.js (generated from the design). */
+/* Home: install tabs, the isometric hero, the levels picker.
+   Level data comes from home.data.js (generated from the design). */
 (function () {
   "use strict";
   var esc = function (s) { return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;"); };
@@ -20,24 +20,50 @@
     });
   });
 
-  // hero terminal: a 15.5 s loop; one still frame under reduced motion
-  var pre = document.getElementById("tui");
-  var narrow = window.matchMedia("(max-width:820px)");
-  var last = "";
-  function draw(t) {
-    var lines = window.ORRERY_TUI(t, narrow.matches ? 27 : 47);
-    var h = lines.map(function (l) {
-      return '<span class="' + l.k + '">' + l.s.map(function (g) { return '<span class="' + g.c + '">' + esc(g.t) + "</span>"; }).join("") + "</span>";
-    }).join("");
-    if (h !== last) { pre.innerHTML = h; last = h; }
-  }
-  if (pre) {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) draw(11500);
-    else {
-      var t0 = Date.now();
-      draw(0);
-      setInterval(function () { if (!document.hidden) draw((Date.now() - t0) % 15500); }, 45);
-    }
+  // isometric hero: all levels, then each one (blink, then hold), extensions, any language; a pick jumps there
+  var stack = document.getElementById("iso-stack");
+  if (stack) {
+    var sec = stack.closest(".isoh");
+    var fit = stack.querySelector(".isoh-fit");
+    var scaler = fit.querySelector(".isoh-scale");
+    var stage = fit.querySelector(".oi-iso-stage");
+    var phone = window.matchMedia("(max-width:820px)");
+    var still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var timer;
+    var go = function (lv, ph) {
+      clearTimeout(timer);
+      stack.className = "oi-iso-lv oi-lv-" + lv + " oi-p" + ph;
+      var next = lv === "all" ? [0, "b", 6400] : lv === "ext" ? ["lang", "b", 8000] : lv === "lang" ? ["all", "b", 8500]
+        : ph === "b" ? [lv, "y", 3400] : [lv === 8 ? "ext" : lv + 1, "b", 4600];
+      if (!still) timer = setTimeout(function () { go(next[0], next[1]); }, next[2]);
+    };
+    stack.addEventListener("click", function (e) {
+      var b = e.target.closest("[data-iso-pick]");
+      if (b) { var k = b.getAttribute("data-iso-pick"); go(/^\d$/.test(k) ? +k : k, "b"); }
+    });
+    stage.addEventListener("mousemove", function (e) {
+      var r = stage.getBoundingClientRect();
+      stage.style.setProperty("--mx", ((e.clientX - r.left) / r.width - 0.5) * 2);
+      stage.style.setProperty("--my", ((e.clientY - r.top) / r.height - 0.5) * 2);
+    });
+    stage.addEventListener("mouseleave", function () { stage.style.setProperty("--mx", 0); stage.style.setProperty("--my", 0); });
+    // the stage is drawn at 1400 x 690; the phone shows the design's 358 x 481 crop of it, scaled to the width
+    var size = function () {
+      sec.classList.toggle("isoh--ph", phone.matches);
+      var W = stack.clientWidth, k;
+      if (phone.matches) {
+        k = W / 358;
+        fit.style.cssText = "width:" + W + "px;height:" + 481 * k + "px";
+        scaler.style.transform = "translate(" + -314.3 * k + "px," + 4.2 * k + "px) scale(" + 0.7047 * k + ")";
+      } else {
+        W = Math.min(W, 1400); k = W / 1400;
+        fit.style.cssText = "width:" + W + "px;height:" + 690 * k + "px";
+        scaler.style.transform = "scale(" + k + ")";
+      }
+    };
+    new ResizeObserver(size).observe(stack);
+    size();
+    go("all", "b");
   }
 
   // levels

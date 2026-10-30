@@ -7,10 +7,10 @@ copying the shared design system into `css/` (see "Design system").
 | File | Purpose |
 |---|---|
 | `index.html` | Home, the **Landing-01** design (desktop and phone are one responsive page, breakpoint 820 px). Page CSS is inline; tokens and `.o-*` come from `css/`. |
-| `home.js` | Home interactions: install tabs, the replaying hero terminal, the levels picker. Data and the terminal frame are in `home.data.js`, generated from the mockup. |
+| `home.js` | Home interactions: install tabs, the isometric hero (the levels cycle, picks, tilt, the fit to the width), the levels picker. Level data is in `home.data.js`, generated from the mockup. |
 | `compare.html` · `compare.js` | **Landing-07** Compare. `compare.js` renders the table from `compare.data.js` (generated from the mockup): five columns wide, Orrery beside one rival when narrow. |
 | `ade.html` · `ade.js` | **Landing-08** ADE. The mockup embeds the live app; the site shows the two screenshots in `img/` behind the same IDE / Agent tabs. |
-| `site.js` · `site.icons.js` | Shared: the phone menu, the copy buttons, the inline icons the scripts draw. Brand marks the pages use are in `brand/`, screenshots and the mark in `img/`. |
+| `site.js` · `site.icons.js` | Shared: the phone menu, the copy buttons, the inline icons the scripts draw. Brand marks the pages use are in `brand/`, screenshots and the mark in `img/`. `brand/shader/streaks.jpg` is the overlay texture of the home hero's tags and layers, the Design canvas's own file (same as `design/brand/shader/`). |
 | `dl-button.js` | `<orrery-download>` — native custom element (light DOM) for the split download button + installer dropdown, reused in the nav (`size="sm"`), hero and bottom CTA band. |
 | `version.js` | Resolves the latest release via one GitHub API call, updates `.js-ver` labels and feeds every `<orrery-download>` its direct installer URLs (`-setup.exe` CTA, `.msi` in the dropdown; the `.dmg` is passed along but not offered while macOS is "coming soon"), falling back to the releases page when offline/rate-limited. |
 | `changelog.html` | Self-contained changelog page, populated from real Orrery releases (`git log` on `origin/main`). |
