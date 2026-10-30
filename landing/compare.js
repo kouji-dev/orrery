@@ -17,7 +17,7 @@
     var name = D.TOOLS[k], l = D.LOGO[name], pic = "";
     if (k === 0) pic = D.MARK;
     else if (/\.svg$/.test(l)) pic = '<img class="hl" src="' + l + '" alt="" width="16" height="16">';
-    else if (l) pic = '<span class="hl hg" aria-hidden="true">' + esc(l) + "</span>";
+    else if (l) pic = '<span class="hl hk ' + esc(l) + '" aria-hidden="true"></span>';   // hk-*: a one-colour mark, drawn as a mask
     return '<div class="' + (k === 0 ? "us" : "") + '" role="columnheader"><span class="hn">' + pic + esc(name) + '</span><span class="wins">' + wins[k] + " best</span></div>";
   }
   function render() {
