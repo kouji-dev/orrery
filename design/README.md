@@ -15,8 +15,8 @@ a snapshot of it, refreshed on request.
 - `brand/`: the logo motion set (`brand/motion/<mark>/<state>.svg` and `<state>-pixel.svg`, five marks ×
   ten states) and `brand/shader/streaks.jpg`, the light-streak texture under the landing colour fields.
 - `landing-brand/`, `landing-platform/`: images the landing artboards use (model logos, marks, screenshots).
-  `landing-brand/agent-*.svg` are the compared agents' own marks (Claude Code, Codex, OpenCode, Pi), from
-  `@lobehub/icons` (MIT); the same files are in `landing/brand/`.
+  The compare page draws the agents' own marks (Claude Code, Codex, OpenCode, Pi, from `@lobehub/icons`, MIT)
+  inline, so they need no file on the canvas; the site keeps them as `landing/brand/agent-*.svg`.
 - `harness/tui-sheet.js`: the TUI sheet the `H1`/`H2`/`HS` artboards render with.
 
 | Prefix | What |
@@ -41,6 +41,6 @@ Claude Design export (2026-10-11):
 
 When a generator moves to reading the canvas, its frozen copy goes.
 
-Synced 2026-10-30 from canvas version `1793392496-d54e`. The baked `Landing-02-Home-phone`, `Landing-03-Changelog`,
+Synced 2026-10-30 from canvas version `1793392784-1de7`. The baked `Landing-02-Home-phone`, `Landing-03-Changelog`,
 `Landing-04-404` and `Landing-05-Platform` are gone from the canvas, so they are gone here; `tools/landing/bake.mjs`
 still names them (and would overwrite the designed `Landing-01-Home`), so it is not run against this snapshot.
