@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · blocked"><style>
+.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
+.o .o-self{transform-box:fill-box;transform-origin:center}
+@keyframes o-lift {
+0%, 100% { transform: translate(9px,-3px) }
+30%, 70% { transform: translate(9px,-12px) }
+}
+.o .o-t { transform: translate(9px,-3px) }
+.o .o-b { transform: translate(-9px,3px) }
+.o .o-t { animation: o-lift 1.4s cubic-bezier(.2,.7,.2,1) infinite }
+@media (prefers-reduced-motion: reduce) {
+.o * { animation: none !important }
+}
+</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><linearGradient id="os" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#eb9fa9"/><stop offset=".5" stop-color="#e06c7a"/><stop offset="1" stop-color="#af545f"/></linearGradient></defs><g class="o-mark" opacity="1"><g class="o-t"><path d="M44.00 100.00 A56 56 0 0 1 156.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g><g class="o-b"><path d="M156.00 100.00 A56 56 0 0 1 44.00 100.00" stroke="url(#os)" stroke-width="30" stroke-linecap="butt"/></g></g></svg>

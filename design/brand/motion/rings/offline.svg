@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · offline"><style>
+.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
+.o .o-self{transform-box:fill-box;transform-origin:center}
+@media (prefers-reduced-motion: reduce) {
+.o * { animation: none !important }
+}
+</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient></defs><g class="o-mark" opacity="1"><g class="o-go o-rot"><path class="o-ao" d="M163.90 76.74 A68 68 0 1 1 123.26 36.10" stroke="#68696b" stroke-width="18" stroke-linecap="round" style="--len:367.9px" stroke-dasharray="367.9 999"/><circle class="o-pd o-self" cx="148.08" cy="51.92" r="9" fill="#68696b"/></g><g class="o-gm o-rot"><path class="o-am" d="M62.41 113.68 A40 40 0 1 1 93.05 139.39" stroke="#68696b" stroke-width="16" stroke-linecap="round" style="--len:209.4px" stroke-dasharray="209.4 999"/></g></g><g class="o-mark"><circle cx="100" cy="100" r="10" fill="none" stroke="#68696b" stroke-width="4"/></g></svg>

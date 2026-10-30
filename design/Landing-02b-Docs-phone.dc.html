@@ -341,7 +341,7 @@ a{color:#c39afc}
 <div class="lp-glow"></div>
 
 <header class="nav"><div class="nav-in">
-  <a class="nav-brand" href="Landing-01b-Home-phone.dc.html"><orr-mark size="22"></orr-mark><span class="wm"><span class="o">O</span>rrery</span></a>
+  <a class="nav-brand" href="Landing-01b-Home-phone.dc.html"><orr-logo size="22"></orr-logo><span class="wm"><span class="o">O</span>rrery</span></a>
   <div class="nav-r">
     <a class="lp-btn lp-btn--fill lp-btn--sm" href="Landing-01b-Home-phone.dc.html#install">Install</a>
     <button class="burger" type="button" aria-label="Menu" onClick="{{toggleMenu}}"><orr-icon name="menu" size="sm"></orr-icon></button>
@@ -3347,7 +3347,7 @@ unpinned = "refuse"     # refuse | warn | allow</pre></orr-code>
 <div class="dfoot"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/work-safely/supply-chain.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/issues/new"><orr-icon name="alert" size="sm"></orr-icon>Report a problem with this page</a><span class="r">28 of 28</span></div>
 </div>
 </sc-if></main><footer class="foot"><div class="foot-in">
-  <span class="l"><orr-mark size="18"></orr-mark>Orrery</span>
+  <span class="l"><orr-logo wordmark></orr-logo></span>
   <nav><a href="Landing-02b-Docs-phone.dc.html">Docs</a><a href="Landing-03b-Extensions-phone.dc.html">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-02-Home-phone.dc.html">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
   <span class="r">© 2026 Orrery</span>
 </div></footer></div>
@@ -3356,7 +3356,7 @@ unpinned = "refuse"     # refuse | warn | allow</pre></orr-code>
 <sc-if value="{{drawer}}" hint-placeholder-val="{{ false }}">
 <div class="drawer-scrim" onClick="{{closeDrawer}}"></div>
 <aside class="drawer" aria-label="Docs">
-<div class="dh"><orr-mark size="20"></orr-mark><span class="wm"><span class="o">O</span>rrery docs</span><button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Close" onClick="{{closeDrawer}}"><orr-icon name="x" size="sm"></orr-icon></button></div>
+<div class="dh"><orr-logo size="20"></orr-logo><span class="wm"><span class="o">O</span>rrery docs</span><button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Close" onClick="{{closeDrawer}}"><orr-icon name="x" size="sm"></orr-icon></button></div>
 <div class="sbox"><orr-icon name="search" size="sm"></orr-icon><input class="o-input" type="search" placeholder="Search docs" value="{{query}}" onChange="{{onQuery}}" aria-label="Search docs"></div><div class="ver"><span>orrery <b>[x.y.z]</b> · latest</span><orr-icon name="chevron-down" size="xs"></orr-icon></div><sc-if value="{{sec_0}}" hint-placeholder-val="{{ true }}"><div class="dsec"><h4>Start</h4><sc-if value="{{show_start_install}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_start_install}}" onClick="{{go_start_install}}">Install</a></sc-if><sc-if value="{{show_start_quickstart}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_start_quickstart}}" onClick="{{go_start_quickstart}}">Quickstart</a></sc-if><sc-if value="{{show_start_first_session}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_start_first_session}}" onClick="{{go_start_first_session}}">Your first session</a></sc-if></div></sc-if>
 <sc-if value="{{sec_1}}" hint-placeholder-val="{{ true }}"><div class="dsec"><h4>Use</h4><sc-if value="{{show_use_sessions}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_sessions}}" onClick="{{go_use_sessions}}">Sessions and resume</a></sc-if><sc-if value="{{show_use_providers}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_providers}}" onClick="{{go_use_providers}}">Providers and models</a></sc-if><sc-if value="{{show_use_config}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_config}}" onClick="{{go_use_config}}">config.toml and layers</a></sc-if><sc-if value="{{show_use_profiles}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_profiles}}" onClick="{{go_use_profiles}}">Profiles</a></sc-if><sc-if value="{{show_use_permissions}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_permissions}}" onClick="{{go_use_permissions}}">Permissions and consent</a></sc-if><sc-if value="{{show_use_tui}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_tui}}" onClick="{{go_use_tui}}">The TUI and its keys</a></sc-if></div></sc-if>
 <sc-if value="{{sec_2}}" hint-placeholder-val="{{ true }}"><div class="dsec"><h4>ADE</h4><sc-if value="{{show_ade_agent_mode}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_ade_agent_mode}}" onClick="{{go_ade_agent_mode}}">Agent mode</a></sc-if><sc-if value="{{show_ade_ide_mode}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_ade_ide_mode}}" onClick="{{go_ade_ide_mode}}">IDE mode</a></sc-if></div></sc-if>

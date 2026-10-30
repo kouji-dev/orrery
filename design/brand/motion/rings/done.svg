@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · done"><style>
+.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
+.o .o-self{transform-box:fill-box;transform-origin:center}
+@keyframes o-close_o {
+0%, 15% { stroke-dasharray: 367.9 59.3 }
+50%, 100% { stroke-dasharray: 427.3 0 }
+}
+@keyframes o-close_m {
+0%, 15% { stroke-dasharray: 209.4 41.9 }
+50%, 100% { stroke-dasharray: 251.3 0 }
+}
+@keyframes o-ripone {
+0%, 44% { transform: scale(1); opacity: 0 }
+46% { opacity: .8 }
+80%, 100% { transform: scale(2.6); opacity: 0 }
+}
+.o .o-ao { animation: o-close_o 3s cubic-bezier(.2,.7,.2,1) infinite }
+.o .o-am { animation: o-close_m 3s cubic-bezier(.2,.7,.2,1) infinite }
+.o .o-rip { animation: o-ripone 3s ease-out infinite }
+@media (prefers-reduced-motion: reduce) {
+.o * { animation: none !important }
+}
+</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><linearGradient id="os" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#92dcb3"/><stop offset=".5" stop-color="#57c98a"/><stop offset="1" stop-color="#449d6c"/></linearGradient></defs><g class="o-mark" opacity="1"><g class="o-go o-rot"><circle class="o-ao" cx="100" cy="100" r="68" stroke="url(#os)" stroke-width="18" stroke-dasharray="367.9 59.3" transform="rotate(-20 100 100)"/></g><g class="o-gm o-rot"><circle class="o-am" cx="100" cy="100" r="40" stroke="url(#os)" stroke-width="16" stroke-dasharray="209.4 41.9" transform="rotate(160 100 100)"/></g></g><g class="o-mark"><circle class="o-rip o-self" cx="100" cy="100" r="12" fill="none" stroke="#57c98a" stroke-width="3"/><circle class="o-sun o-self" cx="100" cy="100" r="12" fill="#ffffff"/></g></svg>

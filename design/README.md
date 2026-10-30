@@ -7,8 +7,13 @@ a snapshot of it, refreshed on request.
 - `*.dc.html`: one file per artboard (a Design Component page). They render inside the canvas
   editor; on their own they lack its `support.js` runtime.
 - `system/`: the shared design system every artboard links: `tokens.css`, `base.css`, `layout.css`,
-  `components.css` and `components.js`. `components.css` is the master; after editing it, run
-  `node system/embed-css.mjs` to re-embed it into `components.js`.
+  `components.css` and `components.js` (plus `sessions.js`, the demo sessions the prototypes share).
+  The four CSS files mirror `@orrery/styles` (`pnpm -C ui/styles sync-design`), not the canvas: a sync
+  takes the canvas's `components.js` (its elements, e.g. `<orr-logo>`) and re-embeds the package CSS.
+- `brand/`: the logo motion set (`brand/motion/<mark>/<state>.svg` and `<state>-pixel.svg`, five marks ×
+  ten states) and `brand/shader/streaks.jpg`, the light-streak texture under the landing colour fields.
+- `landing-brand/`, `landing-platform/`: images the landing artboards use (model logos, marks, screenshots).
+- `harness/tui-sheet.js`: the TUI sheet the `H1`/`H2`/`HS` artboards render with.
 
 | Prefix | What |
 |---|---|
@@ -20,8 +25,10 @@ a snapshot of it, refreshed on request.
 | `HS-Screen-*`, `HX-*` | Full TUI screens; light and system themes |
 | `Cloud-00…03`, `CloudApp-00…15` | Orrery Cloud (control plane = web app): spec on the ADE system; `CloudApp-00-Prototype` is interactive (instances with a monthly price, providers configured centrally, sessions by repo, live changes, commit/push through permissions), `01…15` mount it at each state |
 | `Phone-00…01`, `PhoneApp-00…15` | Phone (Orrery Cloud as a PWA): sizes and components; `PhoneApp-00-Prototype` is interactive, `01…15` mount it at each state |
-| `Landing-01…04` | The live landing site (home at 1440 and 390, changelog, 404), rendered headlessly from `landing/` and baked |
-| `Landing-05-Platform` | The platform landing draft (`landing/next/`) on the shared system: desktop 1440 and a 390 phone frame side by side; images in `landing-platform/` (Graphite) |
+| `Landing-01…08` (`b` = 390 phone) | The harness site: home (hero = the levels stack from `CloudLanding-07`), docs, extensions, extension, changelog, 404, compare, ADE |
+| `CloudLanding-01…07` | The Orrery Cloud site: home 1440 and 390 (hero = the orbit story from `CloudLanding-07`), changelog, 404, social card; `07-Hero-iso` is the isometric hero and levels story, dark and light |
+| `Harness-00` | The TUI prototype |
+| `Logo-*`, `Motion-01…05` | Logo explorations (rounds 1–3) and the motion sheets: every agent state plus loading, vector and pixel, per mark |
 
 **Generator inputs are not here.** The scripts the generators run headless were frozen from the old
 Claude Design export (2026-10-11):
@@ -30,4 +37,6 @@ Claude Design export (2026-10-11):
 
 When a generator moves to reading the canvas, its frozen copy goes.
 
-Synced 2026-10-14 from canvas version `1791968079-551c` (`Landing-05-Platform` added; the index `canvas.json` is unchanged and does not list it).
+Synced 2026-10-30 from canvas version `1793383810-280e`. The baked `Landing-02-Home-phone`, `Landing-03-Changelog`,
+`Landing-04-404` and `Landing-05-Platform` are gone from the canvas, so they are gone here; `tools/landing/bake.mjs`
+still names them (and would overwrite the designed `Landing-01-Home`), so it is not run against this snapshot.
