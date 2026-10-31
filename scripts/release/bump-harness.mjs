@@ -3,8 +3,22 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { nextVersion } from '../../ade/scripts/release/bump.mjs';
-import { setCargoVersion, setLockVersion } from '../../ade/scripts/release/stamp-version.mjs';
+
+// The ADE left this repository (decision 0027), so its bump helpers are inlined here.
+/** Next version for a bump kind: release → next minor, patch → next patch. */
+export function nextVersion(current, kind) {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(current);
+  if (!m) throw new Error(`current version "${current}" is not plain semver`);
+  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (kind === 'release') return `${major}.${minor + 1}.0`;
+  if (kind === 'patch') return `${major}.${minor}.${patch + 1}`;
+  throw new Error(`unknown bump kind "${kind}" (use release | patch)`);
+}
+/** The [package] `version = "x"` line, anchored so dependency versions are not matched. */
+const setCargoVersion = (content, version) => content.replace(/^version = "[^"]*"/m, `version = "${version}"`);
+/** A crate's own entry in Cargo.lock. */
+const setLockVersion = (content, crate, version) =>
+  content.replace(new RegExp(`(name = "${crate}"\\r?\\nversion = )"[^"]*"`), `$1"${version}"`);
 
 // The harness's release flow, mirroring the ADE's `pnpm release`:
 //

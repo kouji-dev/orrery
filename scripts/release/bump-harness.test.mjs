@@ -36,3 +36,10 @@ test('a lockfile without the crate fails loudly', () => {
   };
   assert.throws(() => stamp(files, '0.2.0'), /no entry for orrery-cli/);
 });
+
+test('next version: release bumps the minor, patch the patch', async () => {
+  const { nextVersion } = await import('./bump-harness.mjs');
+  assert.equal(nextVersion('0.1.4', 'release'), '0.2.0');
+  assert.equal(nextVersion('0.1.4', 'patch'), '0.1.5');
+  assert.throws(() => nextVersion('0.1', 'patch'));
+});
