@@ -4202,7 +4202,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-cli"
-version = "0.0.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "axum",
@@ -5124,7 +5124,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-relay"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "base64 0.22.1",

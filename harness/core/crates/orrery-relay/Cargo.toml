@@ -1,6 +1,6 @@
 [package]
 name = "orrery-relay"
-version = "0.1.0"
+version = "0.2.0"
 description = "The relay that joins any client to any session on any enrolled machine (platform plan 02), the node's end of it, and the Orrery Cloud client a node and a person use."
 edition.workspace = true
 rust-version.workspace = true
