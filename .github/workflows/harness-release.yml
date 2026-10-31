@@ -145,7 +145,7 @@ jobs:
             os: windows-latest
             rustflags: "-C target-feature=+crt-static"
           - target: aarch64-apple-darwin
-            os: macos-14
+            os: macos-15
     runs-on: ${{ matrix.os }}
     env:
       SOURCE_DATE_EPOCH: ${{ needs.prepare.outputs.epoch }}
