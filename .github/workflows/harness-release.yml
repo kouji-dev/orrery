@@ -109,7 +109,7 @@ jobs:
             echo "(Windows: ${bt}irm https://getorrery.dev/install.ps1 | iex${bt})."
             echo
             range="$TAG"; [ -n "$prev" ] && range="$prev..$TAG"
-            git log --no-merges --format='- %s' "$range" -- harness | head -n 200
+            git log -n 200 --no-merges --format='- %s' "$range" -- harness
           } > notes.md
           cat notes.md
       - name: Open the draft release in orrery-releases
