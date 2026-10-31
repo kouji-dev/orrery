@@ -19,6 +19,12 @@ Cloud, phone) keeps its own in `docs/`, under the same rules. The ADE lives in
 - **Abstract UI, one experience.** The harness declares layout, order, keys and states; every
   client honours them, proven by conformance fixtures. Abstract never means "each client does
   what it likes".
+- **Every UI change starts from the ground rules** in
+  [decision 0091](harness/docs/decisions/0091-ui-ground-rules.md):
+  - the TUI first;
+  - extensions compose catalog components and never draw;
+  - new component types only in a person's own client;
+  - one fallback order everywhere.
 - **Defaults cost nothing.** A part nobody uses adds no work, no round trip, no token.
 - **Fail loudly, with the fix.** Every error says what to do next.
 

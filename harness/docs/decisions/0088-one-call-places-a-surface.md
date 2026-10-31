@@ -1,6 +1,6 @@
 # 0088 · One call places a surface: for the person, an extension and the agent
 
-**Status.** accepted · 2026-10-31 (the user, in session)
+**Status.** accepted · 2026-10-31 (the user, in session) — §6 amended by [0092](0092-components-are-structures-bound-to-data.md) (data bound to a structure, updated by patches)
 **Date.** 2026-10-31
 **Amends.** the `ui/surface` call (only during a tool call); `architecture.md` §6.7 (view
 bindings, specified and never wired); decision [0083](0083-asking-and-telling-the-person.md)
