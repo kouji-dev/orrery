@@ -1,0 +1,222 @@
+#!/usr/bin/env node
+// Bake the open-UI boards (plan 41: designed, not built) from the design's TUI sheet.
+//
+//   node design/tools/harness/bake.mjs [File …]     (no argument: every board below)
+//
+// Loads design/harness/tui-sheet.js and tui-sheet-next.js in a vm, as the conformance
+// generator does, renders every state with the sheet's own renderer (TUI.html) and writes
+// design/<File>.dc.html in the house layout: page head, state badges, node card, one section
+// per state (80 cols in colour; the default also at 40 cols in colour and in mono). Screen
+// boards are 1472 wide. No dependencies.
+//
+// h is the board's height in px, measured from the baked page (playwright screenshot
+// --full-page with h = 0). Re-measure after changing a def: it sizes the canvas frame.
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+
+const design = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const ctx = { console, setInterval: () => 0, document: { querySelectorAll: () => [] } };
+ctx.window = ctx;
+vm.createContext(ctx);
+for (const f of ['tui-sheet.js', 'tui-sheet-next.js']) vm.runInContext(fs.readFileSync(path.join(design, 'harness', f), 'utf8'), ctx, { filename: f });
+const T = ctx.TUI;
+
+const BOARDS = [
+  ['H1-Chrome-31-pane', 'pane', 4113],
+  ['H1-Chrome-32-band', 'band', 3038],
+  ['H1-Content-28-chart', 'chart', 3773],
+  ['H1-Content-29-raster', 'raster', 2186],
+  ['H1-Content-30-image', 'image', 2478],
+  ['H2-Feedback-37-placements', 'placements', 2957],
+  ['HS-Screen-panes', 'panes', 867],
+  ['HS-Screen-panes-narrow', 'panes-narrow', 867],
+];
+
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const MARK = '<span class="o-badge o-badge--attn">designed · not built · plan 41</span>';
+const STD = ['default', 'focused', 'loading', 'empty', 'error', 'disabled'];
+const label = (s) => (s === 'loading' ? 'loading / streaming' : s);
+
+// Box drawing, block elements and braille are drawn, not typed (Harness-00's .bx technique): web
+// JetBrains Mono has none of them, and a fallback font's advance breaks the grid. Any other glyph
+// is a 1ch .g cell already (TUI.html).
+const BX = {
+  '─': 'h', '━': 'h hv', '┄': 'h ds', '│': 'v', '┃': 'v hv', '┆': 'v ds', '┤': 'vl',
+  '╭': 'tl rd', '╮': 'tr rd', '╰': 'bl rd', '╯': 'br rd', '┌': 'tl', '┐': 'tr', '└': 'bl', '┘': 'br',
+  '┏': 'tl hv', '┓': 'tr hv', '┗': 'bl hv', '┛': 'br hv',
+};
+const BK = { '█': '', '▀': 'background-size:100% 50%;background-position:top', '▐': 'background-size:50% 100%;background-position:right', '░': 'background:radial-gradient(currentColor .8px,transparent 1px) 0 0/3px 3px', '▒': 'background:repeating-conic-gradient(currentColor 0 25%,transparent 0 50%) 0 0/2px 2px', '▓': 'background:radial-gradient(transparent .8px,currentColor 1px) 0 0/3px 3px' };
+for (let i = 1; i < 8; i++) {
+  BK[' ▏▎▍▌▋▊▉'[i]] = 'background-size:' + i * 12.5 + '% 100%';
+  BK[' ▁▂▃▄▅▆▇'[i]] = 'background-size:100% ' + i * 12.5 + '%';
+}
+const TILE = new Set([...'─━┄█░▒▓']); // a run of one of these is one element, n cells wide
+const DOT = [[1, 1], [1, 5], [1, 9], [5, 1], [5, 5], [5, 9], [1, 13], [5, 13]]; // braille bit → dot (px in its cell)
+let dots = new Set(); // the braille patterns a board uses: one CSS rule each
+
+function run(r) {
+  const c = r[0], n = [...r].length, tile = TILE.has(c);
+  if (BX[c]) return tile ? `<i class="bx ${BX[c]}" style="width:${n * 8}px">${r}</i>` : `<i class="bx ${BX[c]}">${c}</i>`.repeat(n);
+  if (BK[c] != null) return tile ? `<i class="bk" style="width:${n * 8}px;${BK[c]}">${r}</i>` : `<i class="bk" style="${BK[c]}">${c}</i>`.repeat(n);
+  return `<i class="g">${c}</i>`.repeat(n);
+}
+const cells = (html) => html
+  .replace(/<i class="g">([⠀-⣿])<\/i>/g, (_, c) => {
+    const b = c.charCodeAt(0) - 0x2800;
+    dots.add(b);
+    return `<i class="bd p${b.toString(16)}">${c}</i>`;
+  })
+  .replace(/>([^<]+)</g, (_, t) => '>' + t.replace(/([─-▟])\1*/g, run) + '<');
+const dotCss = () => [...dots].sort((a, b) => a - b)
+  .map((b) => `.t .bd.p${b.toString(16)}::before{box-shadow:${DOT.filter((_, i) => (b >> i) & 1).map(([x, y]) => x + 'px ' + y + 'px').join(',')}}`).join('\n');
+
+// one terminal, drawn by the sheet: every row padded to W cells, its marks the design system's <orr-logo>
+function term(lines, W, M) {
+  const fill = (l) => (!l || l.skip ? l : l.blk ? { ...l, lines: (l.lines || []).map((x) => T.pad(x, W - l.blk.w)) } : T.pad(l, W));
+  return cells(T.html(lines.map(fill), W, M))
+    .replace(/width:1ch;/g, 'width:8px;') // the {html} cells the sheet sizes in ch
+    .replace(/<orrery-mark size="(\d+)" state="([\w-]+)"><\/orrery-mark>/g, (_, s, st) => `<orr-logo state="${st}"${s > 16 ? ' type="pixel"' : ''} size="${s}"></orr-logo>`)
+    .replace(/<orrery-pixel [^>]*state="([\w-]+)"[^>]*><\/orrery-pixel>/g, '<orr-logo state="$1" type="pixel" size="16"></orr-logo>');
+}
+const figure = (cap, lines, W, M) =>
+  `<figure class="o-col" style="--gap: 5px; margin: 0; flex: none; width: calc(${W}ch + 26px); font-family: var(--font-mono); font-size: 13.333px">` +
+  `<figcaption class="meta mono" style="font-size: var(--fs-micro)">${esc(cap)}</figcaption>` +
+  `<div data-theme="graphite" style="box-sizing: border-box; background-color: var(--term-bg); border: 1px solid var(--hair); border-radius: 6px; padding: 10px 12px; overflow: hidden">${term(lines, W, M)}</div></figure>`;
+const cap = (W, M, H) => `${W} cols · ${M ? 'mono' : 'colour'}${H ? ` · ${W}×${H}` : ''}`;
+
+function keyRow(k) {
+  if (!k) return '';
+  if (k === '—') return '<span class="faint">no keys</span>';
+  return k.split('|').map((p) => {
+    if (p === 'TBD') return '<span class="o-badge o-badge--attn">keys TBD</span>';
+    const i = p.indexOf(' ');
+    return `<span class="o-row" style="--gap: 4px"><kbd class="o-kbd__key">${esc(i < 0 ? p : p.slice(0, i))}</kbd>${esc(i < 0 ? '' : p.slice(i))}</span>`;
+  }).join('');
+}
+
+function section(d, [name, props, keys, note, o = {}]) {
+  const tag = o.tag || (STD.includes(name) ? '' : 'variant');
+  const badge = tag ? `<span class="o-badge${tag === 'open' ? ' o-badge--attn' : ''} mono">${tag}</span>` : '';
+  const figs = props === null
+    ? `<div class="o-empty o-empty--line" style="max-width: 480px">${esc(note)}</div>`
+    : (o.figs || (name === 'default' ? [[80, 0], [40, 0], [40, 1]] : [[80, 0]]))
+      .map(([W, M]) => figure(cap(W, M), d.fn({ ...d.base, ...props }, W, M), W, M)).join('');
+  return `<section style="display: grid; grid-template-columns: 200px 940px; gap: 16px; padding: 14px 0; border-top: 1px solid var(--hair)">` +
+    `<div><div class="o-row" style="--gap: 6px; font-weight: 500">${esc(label(name))}${badge}</div>` +
+    `<div class="o-row o-row--wrap meta" style="--gap: 4px 8px; margin-top: 8px">${keyRow(keys)}</div>` +
+    (note ? `<p class="meta" style="margin-top: 8px">${esc(note)}</p>` : '') +
+    `</div><div class="o-row o-row--wrap" style="--gap: 14px; align-items: flex-start">${figs}</div></section>`;
+}
+
+function elementBoard(d) {
+  const has = (s) => d.st.some((x) => x[0] === s && x[1] !== null);
+  return `<header class="o-page-head" style="max-width: 880px"><div class="o-page-head__eyebrow">List ${d.list} · ${d.no} · ${esc(d.grp)}</div>` +
+    `<div class="o-page-head__row"><h2 class="o-page-head__title">${esc(d.name)}</h2>${MARK}</div>` +
+    `<p class="o-page-head__sub" style="max-width: 880px">${esc(d.desc)}</p>` +
+    `<p class="o-page-head__sub" style="max-width: 880px; display: grid; grid-template-columns: 120px 1fr; gap: 12px; border-top: 1px solid var(--hair); padding-top: 8px"><span class="meta mono" style="padding-top: 2px">vs other CLIs</span>${esc(d.vs)}</p></header>\n` +
+    `<div class="o-row o-row--wrap" style="--gap: 4px; margin-bottom: 14px">${STD.map((s) => `<span class="o-badge${has(s) ? ' o-badge--add' : ''}">${label(s)}</span>`).join('')}</div>\n` +
+    `<div class="o-card" style="max-width: 880px; margin-bottom: 18px"><div class="o-card__head meta"><span style="box-sizing: border-box">node</span><code>{ type: "${d.node[0]}", props }</code></div>` +
+    `<table class="o-table" style="border-block: 0"><tbody>${Object.entries(d.node[1]).map(([k, v]) => `<tr><td class="o-table__key"><code>${esc(k)}</code></td><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>\n` +
+    d.st.map((s) => section(d, s)).join('\n');
+}
+
+const screenBoard = ([, , , desc, figs, fn]) =>
+  `<p class="ink2" style="max-width: 1400px; margin-bottom: 8px; line-height: 1.55; text-wrap: pretty">${MARK} ${esc(desc)}</p>\n` +
+  `<div class="o-row o-row--wrap" style="--gap: 14px; align-items: flex-start">${figs.map(([W, H, M]) => figure(cap(W, M, H), fn(W, H, M), W, M)).join('')}</div>`;
+
+// the cell classes the sheet writes, as the baked boards draw them, plus the drawn cells above.
+// A one-cell element is 8px, JetBrains Mono's advance at 13.333px: 1ch would floor to 7.984px and drift.
+const CSS = `.t{box-shadow:color-mix(in oklch,var(--ink),transparent 90%) 1px 0 0 0;line-height:16px;font-variant-ligatures:none}
+.t .ln{height:16px;white-space:pre;overflow:hidden}
+.t .lnb{display:flex}
+.t .g{display:inline-block;width:8px;height:16px;vertical-align:top;overflow:visible;text-align:center;font-style:normal}
+.t .px{display:inline-flex;width:16px;height:16px;vertical-align:top;align-items:center;justify-content:center}
+.t orr-logo{display:block;line-height:0}
+.t .d{color:var(--ink-3)}.t .d2{color:var(--ink-2)}.t .dd{color:var(--ink-4)}.t .b{font-weight:600}
+.t .ac{color:var(--accent-ink)}.t .lv{color:var(--sem-live)}.t .ok{color:var(--sem-add)}.t .at{color:var(--sem-attn)}.t .er{color:var(--sem-del)}.t .ch{color:var(--sem-change)}
+.t .it{font-style:italic}.t .u{text-decoration:underline}
+.t .bgp{background:var(--panel-2)}.t .sel{background:var(--ui-sel)}.t .chip,.t .btn{background:var(--panel-3)}
+.t .code{color:var(--accent-ink);background:var(--panel-3)}
+.t .addb{background:var(--code-add-bg);color:var(--code-add-ink)}.t .delb{background:var(--code-del-bg);color:var(--code-del-ink)}
+.t .cur{display:inline-block;width:8px;height:16px;vertical-align:top;background:var(--ink-2);animation:blink 1.06s steps(2) infinite}
+.t .blink{animation:blink 1s steps(2) infinite}
+.t .bx,.t .bk,.t .bd{display:inline-block;position:relative;width:8px;height:16px;vertical-align:top;font-style:normal;overflow:hidden;-webkit-text-fill-color:transparent}
+.t .bx::before,.t .bx::after{content:"";position:absolute;border:0 solid currentColor;box-sizing:border-box}
+.t .bx.h::before{left:0;right:0;top:7px;border-top-width:1px}
+.t .bx.v::before,.t .bx.vl::before{top:0;bottom:0;left:calc(50% - .5px);border-left-width:1px}
+.t .bx.vl::after{left:0;right:50%;top:7px;border-top-width:1px}
+.t .bx.tl::before{left:calc(50% - .5px);right:0;top:7px;bottom:0;border-top-width:1px;border-left-width:1px}
+.t .bx.tr::before{left:0;right:calc(50% - .5px);top:7px;bottom:0;border-top-width:1px;border-right-width:1px}
+.t .bx.bl::before{left:calc(50% - .5px);right:0;top:0;bottom:8px;border-bottom-width:1px;border-left-width:1px}
+.t .bx.br::before{left:0;right:calc(50% - .5px);top:0;bottom:8px;border-bottom-width:1px;border-right-width:1px}
+.t .bx.rd.tl::before{border-top-left-radius:5px}.t .bx.rd.tr::before{border-top-right-radius:5px}.t .bx.rd.bl::before{border-bottom-left-radius:5px}.t .bx.rd.br::before{border-bottom-right-radius:5px}
+.t .bx.hv.h::before,.t .bx.hv.tl::before,.t .bx.hv.tr::before{border-top-width:2px}
+.t .bx.hv.v::before,.t .bx.hv.tl::before,.t .bx.hv.bl::before{border-left-width:2px;left:calc(50% - 1px)}
+.t .bx.hv.tr::before,.t .bx.hv.br::before{border-right-width:2px;right:calc(50% - 1px)}
+.t .bx.hv.bl::before,.t .bx.hv.br::before{border-bottom-width:2px;bottom:7px}
+.t .bx.ds::before{border-style:dashed}
+.t .bk{background:linear-gradient(currentColor,currentColor) left bottom/100% 100% no-repeat}
+.t .bd::before{content:"";position:absolute;left:0;top:0;width:2px;height:2px;border-radius:1px}
+.t.m *{color:var(--ink)!important;background-color:transparent!important;font-weight:400}
+.t.m .b{font-weight:600}
+.t.m .cur,.t.m .sel{background-color:var(--ink-4)!important}
+@keyframes blink{50%{opacity:.25}}`;
+
+function page(title, w, h, body) {
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>${esc(title)}</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:var(--ui-link)}a:hover{color:var(--ink)}
+${CSS}
+${dotCss()}
+</style>
+</helmet>
+<div data-theme="graphite" style="width: ${w}px; min-height: ${h}px; box-sizing: border-box; padding: 40px 0 40px; padding-left: 32px; padding-right: 32px; background-color: var(--bg); background-image: linear-gradient(var(--bg-grid) 1px, transparent 1px), linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px); background-size: 34px 34px; color: var(--ink); font-family: var(--font-ui); font-size: 14px; letter-spacing: -0.14px; -webkit-font-smoothing: antialiased">
+<div style="box-sizing: border-box; padding: 4px 4px 64px; color: var(--ink); font-family: var(--font-ui); font-size: 14px; line-height: normal; letter-spacing: normal">
+${body}
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":${w},"height":${h}}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>
+`;
+}
+
+const only = process.argv.slice(2);
+for (const [file, id, h] of BOARDS) {
+  if (only.length && !only.includes(file)) continue;
+  dots = new Set();
+  const sc = (T.NEXT_SCREENS || []).find((s) => s[0] === id);
+  const d = sc ? null : T.get(id);
+  if (!sc && !d) throw new Error(`${file}: no def or screen "${id}" in the sheet`);
+  const body = sc ? screenBoard(sc) : elementBoard(d); // first: it collects the braille patterns page() writes
+  const doc = sc
+    ? page(`Orrery harness — ${sc[1]} · ${sc[2]}`, 1472, h, body)
+    : page(`Orrery harness — ${d.list}.${d.no} ${d.name}`, 1228, h, body);
+  fs.writeFileSync(path.join(design, file + '.dc.html'), doc);
+  console.log(`${file}.dc.html  ${sc ? 1472 : 1228}×${h}  ${(doc.length / 1024).toFixed(0)} KB`);
+}

@@ -1495,6 +1495,126 @@
       "h": 4597,
       "page": "cloud-landing",
       "title": "Cloud landing · isometric hero & levels, told as a story (proposal)"
+    },
+    "H1-Chrome-31-pane.dc.html": {
+      "h": 4113,
+      "page": "harness-list1",
+      "title": "Harness · 1.31 Pane (pane.left / pane.right)",
+      "w": 1228,
+      "x": 7848,
+      "y": 0
+    },
+    "H1-Chrome-32-band.dc.html": {
+      "h": 3038,
+      "page": "harness-list1",
+      "title": "Harness · 1.32 Band (above the input)",
+      "w": 1228,
+      "x": 9156,
+      "y": 0
+    },
+    "H1-Content-28-chart.dc.html": {
+      "h": 3773,
+      "page": "harness-list1",
+      "title": "Harness · 1.28 chart",
+      "w": 1228,
+      "x": 5232,
+      "y": 10225
+    },
+    "H1-Content-29-raster.dc.html": {
+      "h": 2186,
+      "page": "harness-list1",
+      "title": "Harness · 1.29 raster",
+      "w": 1228,
+      "x": 6540,
+      "y": 10225
+    },
+    "H1-Content-30-image.dc.html": {
+      "h": 2478,
+      "page": "harness-list1",
+      "title": "Harness · 1.30 image",
+      "w": 1228,
+      "x": 7848,
+      "y": 10225
+    },
+    "H2-Feedback-37-placements.dc.html": {
+      "h": 2957,
+      "page": "harness-list2",
+      "title": "Harness · 2.37 /ui — placements",
+      "w": 1228,
+      "x": 1308,
+      "y": 18215
+    },
+    "HS-Screen-panes.dc.html": {
+      "h": 867,
+      "page": "harness-system",
+      "title": "Harness screen · 10 · Pane, band and a chart",
+      "w": 1472,
+      "x": 7760,
+      "y": 7397
+    },
+    "HS-Screen-panes-narrow.dc.html": {
+      "h": 867,
+      "page": "harness-system",
+      "title": "Harness screen · 11 · Narrow: the pane folds into the band",
+      "w": 1472,
+      "x": 9312,
+      "y": 7397
+    },
+    "ADE-15-placements.dc.html": {
+      "h": 8309,
+      "page": "ade-components",
+      "title": "Spec 15 · Placements: panes, band, chart, raster, image",
+      "w": 1440,
+      "x": 12160,
+      "y": 0
+    },
+    "Cloud-04-placements.dc.html": {
+      "h": 11957,
+      "page": "cloud-system",
+      "title": "Cloud spec 04 · Placements",
+      "w": 1440,
+      "x": 6080,
+      "y": 0
+    },
+    "Phone-02-placements.dc.html": {
+      "h": 9019,
+      "page": "phone-system",
+      "title": "Phone spec 03 · Placements",
+      "w": 1440,
+      "x": 3040,
+      "y": 0
+    },
+    "App-11-Placements.dc.html": {
+      "h": 948,
+      "page": "ade-screens",
+      "title": "Agent mode · placements: pane, band, chart (not built)",
+      "w": 1440,
+      "x": 6080,
+      "y": 1028
+    },
+    "CloudApp-16-Placements.dc.html": {
+      "h": 908,
+      "page": "cloud-screens",
+      "title": "Cloud · Session with placements (not built)",
+      "w": 1440,
+      "x": 0,
+      "y": 6540
+    },
+    "PhoneApp-16-Placements.dc.html": {
+      "h": 844,
+      "page": "phone-screens",
+      "title": "Phone · Chat with placements (not built)",
+      "w": 390,
+      "x": 3290,
+      "y": 2264
+    },
+    "PhoneApp-17-Placements-sheet.dc.html": {
+      "h": 844,
+      "page": "phone-screens",
+      "title": "Phone · Placements: the pane as a sheet (not built)",
+      "w": 390,
+      "x": 3760,
+      "y": 2264
     }
   },
   "createdOnFiles": {
@@ -1667,6 +1787,30 @@
       "x": 0,
       "y": 7445
     },
+    "open-ui-hs": {
+      "color": "purple",
+      "page": "harness-system",
+      "text": "Open UI · plan 41 — designed, not built. Placements (pane.left, pane.right, band), chart, raster, image, /ui. One client draws; extensions and the agent place surfaces through one checked call.",
+      "w": 420,
+      "x": 7760,
+      "y": 7177
+    },
+    "open-ui-l1": {
+      "color": "purple",
+      "page": "harness-list1",
+      "text": "Open UI · plan 41 — designed, not built. Placements (pane.left, pane.right, band), chart, raster, image, /ui. One client draws; extensions and the agent place surfaces through one checked call.",
+      "w": 420,
+      "x": 7848,
+      "y": -300
+    },
+    "open-ui-l2": {
+      "color": "purple",
+      "page": "harness-list2",
+      "text": "Open UI · plan 41 — designed, not built. Placements (pane.left, pane.right, band), chart, raster, image, /ui. One client draws; extensions and the agent place surfaces through one checked call.",
+      "w": 420,
+      "x": 1308,
+      "y": 17995
+    },
     "phone-proto-how": {
       "color": "purple",
       "page": "phone-screens",
@@ -1724,6 +1868,7 @@
     "ADE-13-ext-1.dc.html",
     "ADE-13-ext-2.dc.html",
     "ADE-14-app.dc.html",
+    "ADE-15-placements.dc.html",
     "App-00-Agent-mode-prototype.dc.html",
     "App-01-Agent-mode.dc.html",
     "App-02-IDE-mode.dc.html",
@@ -1734,6 +1879,7 @@
     "App-08-Dev-console.dc.html",
     "App-09-Feedback.dc.html",
     "App-10-Light-theme.dc.html",
+    "App-11-Placements.dc.html",
     "HX-System.dc.html",
     "HX-Light.dc.html",
     "HS-Screen-first.dc.html",
@@ -1745,6 +1891,8 @@
     "HS-Screen-scrolled.dc.html",
     "HS-Screen-error.dc.html",
     "HS-Screen-agents.dc.html",
+    "HS-Screen-panes.dc.html",
+    "HS-Screen-panes-narrow.dc.html",
     "H1-Chrome-01-banner.dc.html",
     "H1-Chrome-02-thread.dc.html",
     "H1-Chrome-03-message.dc.html",
@@ -1756,6 +1904,8 @@
     "H1-Chrome-09-slash.dc.html",
     "H1-Chrome-10-queue.dc.html",
     "H1-Chrome-11-footer.dc.html",
+    "H1-Chrome-31-pane.dc.html",
+    "H1-Chrome-32-band.dc.html",
     "H1-Content-12-text.dc.html",
     "H1-Content-13-markdown.dc.html",
     "H1-Content-14-table.dc.html",
@@ -1772,6 +1922,9 @@
     "H1-Content-25-command.dc.html",
     "H1-Content-26-collapsible.dc.html",
     "H1-Content-27-custom.dc.html",
+    "H1-Content-28-chart.dc.html",
+    "H1-Content-29-raster.dc.html",
+    "H1-Content-30-image.dc.html",
     "H2-Input-01-mention.dc.html",
     "H2-Input-02-attach.dc.html",
     "H2-Input-03-palette.dc.html",
@@ -1808,12 +1961,15 @@
     "H2-Feedback-34-statusline.dc.html",
     "H2-Feedback-35-exit.dc.html",
     "H2-Feedback-36-notify.dc.html",
+    "H2-Feedback-37-placements.dc.html",
     "Cloud-00-Cover.dc.html",
     "Cloud-01-principles.dc.html",
     "Cloud-02-components.dc.html",
     "Cloud-03-shell.dc.html",
+    "Cloud-04-placements.dc.html",
     "Phone-00-Cover.dc.html",
     "Phone-01-components.dc.html",
+    "Phone-02-placements.dc.html",
     "Landing-05-Changelog.dc.html",
     "Landing-06-404.dc.html",
     "Landing-07-Compare.dc.html",
@@ -1836,6 +1992,7 @@
     "CloudApp-13-Settings.dc.html",
     "CloudApp-14-Search.dc.html",
     "CloudApp-15-New-session.dc.html",
+    "CloudApp-16-Placements.dc.html",
     "PhoneApp-00-Prototype.dc.html",
     "PhoneApp-01-Boot.dc.html",
     "PhoneApp-02-Home.dc.html",
@@ -1845,6 +2002,8 @@
     "PhoneApp-06-Chat-details.dc.html",
     "PhoneApp-07-Push-consent.dc.html",
     "PhoneApp-15-Chat-done.dc.html",
+    "PhoneApp-16-Placements.dc.html",
+    "PhoneApp-17-Placements-sheet.dc.html",
     "PhoneApp-08-Chat-running.dc.html",
     "PhoneApp-09-Session-info.dc.html",
     "PhoneApp-10-Commands.dc.html",
