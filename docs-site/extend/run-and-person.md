@@ -123,6 +123,12 @@ await ctx.ui.status("ci", null);                     // clear it
 - `notify` is the host's own toast, labelled with the extension. With no screen (`orrery run`), it goes to stderr as `<id>: <text>` (`warning:` or `error:` before the text by level) and, with `--json`, as the event `CUSTOM orrery.notice {ext, level, text}`.
 - `status` sets one segment of the status line, labelled with the extension. Only the latest text shows.
 
+### Limits
+
+- **An extension never draws.** The client in use draws what it sends, with that client's own elements. There is one client per screen; an extension is never a second one.
+- **A segment outlives its writer.** It stays until the extension clears it, also after the extension is parked or has crashed, when nothing updates it any more. Clear it before you stop.
+- **An idle extension is parked.** After 10 minutes with no call in flight, no open stream and no event subscription or watch, its process is stopped, and the next call starts it again. An extension that keeps a segment current should subscribe to the events it reflects, or set a timer: a timer wakes a parked extension.
+
 ## Keys
 
 An extension may bind a key to one of its commands. Declare it in the manifest:
