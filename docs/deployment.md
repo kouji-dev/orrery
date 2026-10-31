@@ -35,6 +35,11 @@ the owner's runbook [`go-live.md`](go-live.md).
 - **Roll forward by default; roll back by pointer.** Each part has one file or tag that says what is
   current; moving it back is the rollback.
 - **macOS minutes cost ten times Linux ones:** macOS builds only on a release that ships macOS.
+- **No Actions artifacts in a release.** The free Actions storage (500 MB, counted per hour over the
+  month) ran out on two installer hand-offs in October 2026 and blocked every workflow. A release
+  opens a **draft** on `orrery-releases` first; each build job uploads its files into it, and the last
+  job downloads them, adds the manifest and un-drafts it. Drafts are visible only to the repository's
+  writers; release storage is free.
 
 ## 1 · Harness
 
@@ -48,10 +53,12 @@ the owner's runbook [`go-live.md`](go-live.md).
    `harness-vX.Y.Z` and pushes.
 2. The tag builds every target reproducibly (pinned Rust and Zig, `--locked`, `SOURCE_DATE_EPOCH`),
    with the shipped extensions (`cargo xtask dev-extensions --shipped`).
-3. It writes `SHA256SUMS` and `harness-latest.json`, then runs the real `landing/install.sh` against
-   the real archive served locally.
-4. It creates the release `harness-vX.Y.Z` on `orrery-releases` (never marked "latest": that is the
-   ADE's) and commits `harness-latest.json` to `orrery-releases` `main`.
+3. Each build uploads its archive into the draft release `harness-vX.Y.Z` that `prepare` opened.
+4. `publish` downloads them, writes `SHA256SUMS` and `harness-latest.json`, runs the real
+   `landing/install.sh` against the real archive served locally, adds both files to the draft, then
+   publishes it (never marked "latest": that is the ADE's) and commits `harness-latest.json` to
+   `orrery-releases` `main`. A dry run (`publish: false`) stops before publishing and leaves the draft;
+   the next run of the same tag replaces it, and a tag already published is refused.
 5. The relay image is built from the same tag (`relay.yml`, by hand while Cloud is parked).
 
 **Install.** `curl -fsSL https://getorrery.dev/install.sh | sh` and
@@ -78,10 +85,11 @@ Apple identity; Linux not built yet (plan 16 adds AppImage and .deb).
 **Pipeline** (`orrery-ade/.github/workflows/release.yml`):
 1. `pnpm release` / `pnpm release:patch` (`scripts/release/bump.mjs`) bumps `package.json` and
    `tauri.conf.json`, commits and tags `vX.Y.Z`; a dispatch does the same on `main`.
-2. One build per OS with `TAURI_SIGNING_PRIVATE_KEY` (the updater signature); artifacts kept one day.
-3. `make-latest-json.mjs` writes `latest.json` (Windows; macOS optional).
-4. It creates the release `vX.Y.Z` on `orrery-releases` with the installers and `latest.json`, marked
-   "latest", and appends `changelog.json`.
+2. `prepare` opens the draft release `vX.Y.Z` on `orrery-releases` with the notes; one build per OS
+   with `TAURI_SIGNING_PRIVATE_KEY` (the updater signature) uploads its installers and `.sig` files into it.
+3. `publish` downloads them, `make-latest-json.mjs` writes `latest.json` (Windows; macOS optional).
+4. It adds `latest.json`, publishes the release marked "latest", and appends `changelog.json`. The
+   `.sig` files stay on the release: they are the same signatures `latest.json` carries.
 5. `publish-changelog.yml` (by hand) bakes the changelog into the site and redeploys Render.
 
 **Update.** Installed apps read `orrery-releases/releases/latest/download/latest.json`; that path never
