@@ -1,6 +1,6 @@
 # 0002 · The UI is a declarative tree the host owns; fullscreen is the first layout
 
-**Status.** accepted — §2 "every renderer must draw both" and §5 "Clients **must** implement every declared mode" amended by [0040](0040-choosing-a-client-and-what-it-must-draw.md) (required to run vs required for a capability)
+**Status.** accepted — §2 "every renderer must draw both" and §5 "Clients **must** implement every declared mode" amended by [0040](0040-choosing-a-client-and-what-it-must-draw.md) (required to run vs required for a capability); §2's core vocabulary grown by [0090](0090-chart-raster-and-image.md) (chart, raster, image); §5's fixed regions by [0087](0087-placements-panes-and-the-band.md) (panes and the band)
 **Date.** 2026-09-24
 **Amends.** `architecture.md` §6.2 (vocabulary), §6.4 (who owns the screen), §6.7 (client-owned chrome); `plans/09-surfaces.md`, `plans/09b-client-ratatui.md`
 
