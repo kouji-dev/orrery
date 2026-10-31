@@ -98,6 +98,9 @@ What every part keeps. Changing one takes a decision that names it.
 | [0026](decisions/0026-hosts-machines-sessions.md) | Host → machines → sessions: a host (own computer or booked instance) runs one or more machines (node homes); power and billing per host; an instance's limits shared, optional cap per machine | accepted |
 | [0027](decisions/0027-repositories-and-builds.md) | Two private repositories (`orrery`: harness, Cloud, site, mockups; `orrery-ade`: the ADE) plus public `orrery-releases` and `orrery-registry`; builds on GitHub-hosted runners inside the free allowance; the ADE carries a stamped copy of the shared TypeScript packages; ADE packs downloaded from upstream by one generic installer | accepted |
 | [0028](decisions/0028-gopls-installs-with-the-projects-go.md) | gopls installs with the user's own Go (`go install`, a clear error without it); grammars are the only ADE packs we build | accepted |
+| [0029](decisions/0029-getorrery-dev-three-hosts.md) | The domain is getorrery.dev: the site at getorrery.dev, the Cloud landing at cloud.getorrery.dev, the Cloud app, API, relay and PWA at app.getorrery.dev; orrery.kouji.dev redirects (amends 0020) | accepted |
+| [0030](decisions/0030-pooled-tier-by-default-dedicated-machines-paid.md) | The pooled tier is Cloud's default: people see agents, not machines; hosts shared, sandboxes never; a dedicated machine is a separate paid option; guards (allowlist, budgets, audit, abuse, image scans) before selling (amends 0005, 0015) | accepted |
+| [0031](decisions/0031-billed-by-agent-time.md) | Cloud is billed by agent time, by the minute, on top of a small plan (Free, Pro with included hours); budgets on by default; own computers free; dedicated machines monthly (amends 0005 §2) | accepted; prices proposed |
 
 ## 6 · Open questions
 

@@ -1,6 +1,6 @@
 # 0020 · Two products, two sites: Orrery (harness + ADE) and Orrery Cloud
 
-**Status.** accepted, settled with the user on 2026-10-19; §2–§3 amended by [0021](0021-the-cloud-landing-is-the-landing-draft.md) (the Cloud landing is the LandingDraft design)
+**Status.** accepted, settled with the user on 2026-10-19; §2–§3 amended by [0021](0021-the-cloud-landing-is-the-landing-draft.md) (the Cloud landing is the LandingDraft design); §1–§2 addresses amended by [0029](0029-getorrery-dev-three-hosts.md) (getorrery.dev)
 **Date.** 2026-10-19
 **Amends.** [0003](0003-products-hosting-plans.md) (how the products are presented); the landing
 site (`landing/`, its README, `render.yaml`); the Landing artboards in `design/` and on the canvas.

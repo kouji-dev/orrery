@@ -1,7 +1,7 @@
 # 0015 · A pooled cluster tier, later: one fresh pod per session
 
 **Status.** accepted, settled with the user on 2026-10-17. It takes effect when the pool ships;
-until then 0005 and 0009 stand as written. §6 amended by [0019](0019-cloud-store-postgres-or-sqlite.md) (Postgres beside SQLite).
+until then 0005 and 0009 stand as written. §6 amended by [0019](0019-cloud-store-postgres-or-sqlite.md) (Postgres beside SQLite). Made the default tier by [0030](0030-pooled-tier-by-default-dedicated-machines-paid.md); priced by [0031](0031-billed-by-agent-time.md).
 **Date.** 2026-10-17
 **Amends.** from the day the pool ships: [0005](0005-instances-and-pricing.md) §1, §3 and §5 (own VPS,
 the same one every time, users isolated by instance; "no scheduler across hosts"), and

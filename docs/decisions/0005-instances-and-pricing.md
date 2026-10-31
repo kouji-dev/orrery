@@ -1,6 +1,6 @@
 # 0005 · Cloud instances: provisioned VPSes, priced monthly
 
-**Status.** accepted, settled with the user on 2026-10-12; §1, §3 and §5 superseded by [0015](0015-a-pooled-cluster-later.md) for the pooled tier, once it ships
+**Status.** accepted, settled with the user on 2026-10-12; §1, §3 and §5 superseded by [0015](0015-a-pooled-cluster-later.md) for the pooled tier, once it ships; §1–§3 made the dedicated option by [0030](0030-pooled-tier-by-default-dedicated-machines-paid.md); §2 superseded by [0031](0031-billed-by-agent-time.md) (billed by agent time)
 **Date.** 2026-10-12
 **Amends.** [0003](0003-products-hosting-plans.md) §4 (plans limit counts) and the "bring your own cloud" default of `vision.md` §6.2; plan [03](../plans/03-cloud.md) (provisioner, plans).
 

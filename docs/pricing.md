@@ -3,6 +3,8 @@
 
 # Orrery Cloud pricing
 
+> **Superseded in part:** Cloud is now billed by agent time ([decision 0031](decisions/0031-billed-by-agent-time.md)); the per-instance table below applies to dedicated machines ([0030](decisions/0030-pooled-tier-by-default-dedicated-machines-paid.md) §4). Rewrite tracked in [plan 17](plans/17-metering-and-guards.md).
+
 The model is [decision 0005](decisions/0005-instances-and-pricing.md) §2: **each cloud instance is
 priced monthly — the provider's price plus our fee.** Nothing else is billed today.
 
