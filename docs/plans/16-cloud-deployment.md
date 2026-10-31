@@ -3,7 +3,8 @@
 Decisions [0029](../decisions/0029-getorrery-dev-three-hosts.md),
 [0030](../decisions/0030-pooled-tier-by-default-dedicated-machines-paid.md) and
 [0031](../decisions/0031-billed-by-agent-time.md), settled with the owner on 2026-10-31. The owner's
-step-by-step runbook stays [`go-live.md`](../go-live.md); this plan is the order and the hosting.
+step-by-step runbook stays [`go-live.md`](../go-live.md); how each part ships (harness, ADE, sites,
+Cloud) is [`deployment.md`](../deployment.md); this plan is the order and the hosting.
 
 ## Target
 
