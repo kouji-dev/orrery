@@ -15,7 +15,7 @@ import { NgTemplateOutlet } from "@angular/common";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from "@angular/router";
 import { KjButtonComponent, KjToastComponent, KjToastViewportComponent } from "@kouji-ui/components";
-import { OrrAvatarComponent, OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrMarkComponent, OrrPillComponent, OrrSearchPillComponent } from "@orrery/ui";
+import { OrrAvatarComponent, OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrLogoComponent, OrrPillComponent, OrrSearchPillComponent } from "@orrery/ui";
 import { filter, map } from "rxjs";
 
 import { type DotState, dotPulses, orrDot } from "../lib/views";
@@ -50,7 +50,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
     OrrBadgeComponent,
     OrrDotComponent,
     OrrIconComponent,
-    OrrMarkComponent,
+    OrrLogoComponent,
     OrrPillComponent,
     OrrSearchPillComponent,
     PaletteComponent,
@@ -80,7 +80,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
     @if (layout.phone()) {
       @if (booting()) {
         <button type="button" class="boot" aria-label="Skip" (click)="skipBoot()">
-          <orr-mark [size]="132" />
+          <orr-logo [size]="132" state="loading" />
           <div class="boot-word"><span class="o">O</span>rrery</div>
           <div class="boot-bar" role="progressbar" aria-label="Loading" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="bootPercent()"><span [style.width.%]="bootPercent()"></span></div>
           <div class="boot-stage">{{ bootStage() }}</div>
@@ -91,7 +91,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
         @if (phoneHead().back; as back) {
           <a class="p-icon" [routerLink]="back" aria-label="Back"><orr-icon name="chevron-left" size="lg" /></a>
         } @else {
-          <span class="p-mark"><orr-mark [size]="26" plate /></span>
+          <span class="p-mark"><orr-logo [size]="26" plate /></span>
         }
         <div class="p-title"><h1>{{ phoneHead().title }}</h1><span>{{ phoneHead().sub }}</span></div>
         @if (phoneHead().state; as st) {
@@ -114,7 +114,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
       @if (push(); as p) {
         <div class="push-banner" role="status">
           <a class="pb-main" [routerLink]="['/sessions', p.machine, p.id]" [queryParams]="{ review: 1 }" (click)="push.set(null)">
-            <orr-mark [size]="34" plate />
+            <orr-logo [size]="34" plate />
             <span class="pb-text"><span class="pb-top"><b>Orrery</b><span class="push">now</span></span><span>{{ p.id }} needs you</span><span class="pb-sub">Tap to review</span></span>
           </a>
           <kj-button kjVariant="ghost" kjSize="icon" class="kj-icon" kjAriaLabel="Dismiss" (click)="push.set(null)"><orr-icon name="x" size="sm" /></kj-button>
@@ -123,8 +123,7 @@ type NavId = "machines" | "sessions" | "extensions" | "settings";
     } @else {
     <header class="o-topbar cw-top">
       <div class="brand">
-        <orr-mark [size]="24" plate />
-        <span class="word"><span class="o">O</span>rrery</span>
+        <orr-logo wordmark class="word" />
         <span class="sub">Cloud</span>
       </div>
       <nav class="crumbs" aria-label="Breadcrumb">

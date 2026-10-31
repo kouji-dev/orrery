@@ -23,11 +23,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use async_trait::async_trait;
+use orrery_host::LifeEvent;
 use orrery_jsonrpc::{Handler, Id, RpcError, StderrRing};
 use orrery_proto::{ExtId, LoadStage};
 use parking_lot::Mutex;
 use serde_json::Value;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -334,6 +335,8 @@ struct Shared {
     last_exit: Option<String>,
     stderr: Option<Arc<StderrRing>>,
     activity: Option<Arc<Activity>>,
+    /// Where a crash is announced, once [`Supervisor::report_to`] set it.
+    events: Option<broadcast::Sender<LifeEvent>>,
 }
 
 /// The handle to one extension's actor. Dropping it stops the actor and the
@@ -393,6 +396,7 @@ impl Supervisor {
             last_exit: None,
             stderr: None,
             activity: None,
+            events: None,
         }));
         let in_flight = Arc::new(AtomicUsize::new(0));
         let actor = Actor {
@@ -421,6 +425,12 @@ impl Supervisor {
             timers: Mutex::new(std::collections::HashMap::new()),
             task,
         }
+    }
+
+    /// Announce each crash on `events` as a [`LifeEvent::Crashed`], once per
+    /// crash. A supervisor that was never told is silent.
+    pub fn report_to(&self, events: broadcast::Sender<LifeEvent>) {
+        self.shared.lock().events = Some(events);
     }
 
     /// At most `cap` calls in flight at once (`limits.inFlight`, decision
@@ -720,7 +730,9 @@ impl Actor {
                 self.stop(SupervisorState::NotStarted).await;
                 self.crashes.clear();
                 self.retry_at = None;
-                self.recovering = false;
+                // Its next start is a recovery: `Restarted` flips what it
+                // placed back to live (decision 0089 §2).
+                self.recovering = true;
                 let _ = reply.send(());
             }
             Msg::Shutdown(_) => unreachable!("handled in run"),
@@ -808,6 +820,9 @@ impl Actor {
             let mut s = self.shared.lock();
             if std::mem::take(&mut self.recovering) {
                 s.restarts += 1;
+                if let Some(events) = &s.events {
+                    let _ = events.send(LifeEvent::Restarted { ext: self.ext.clone() });
+                }
             }
             s.state = SupervisorState::Ready;
             s.pid = running.guest.as_ref().and_then(|g| g.pid());
@@ -875,6 +890,14 @@ impl Actor {
         } else {
             SupervisorState::Crashed
         };
+        // Sent under the same lock that makes the state visible, so a reader
+        // that sees `Crashed` finds the event already waiting.
+        if let Some(events) = &s.events {
+            let _ = events.send(LifeEvent::Crashed {
+                ext: self.ext.clone(),
+                why: last_exit.clone(),
+            });
+        }
         s.last_exit = Some(last_exit);
         s.pid = None;
         s.started_at = None;

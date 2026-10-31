@@ -17,6 +17,7 @@ use crate::{Item, Line, flow_items, items, soft};
 
 pub mod agent;
 pub mod block;
+pub mod chart;
 pub mod chrome;
 pub mod content;
 pub mod context;
@@ -45,6 +46,12 @@ pub const ELEMENTS: &[&str] = &[
     "resume", "tree2", "oauth", "mcp", "skills", "trust", "firstrun", "theme",
     // List 2 · system feedback
     "toast", "retry", "update", "git", "statusline", "exit", "notify",
+    // Host chrome the design sheet does not draw (decisions 0027, 0031 §4,
+    // plan 39 T3.5): drawn from their props, with no golden.
+    "tasks", "agentview", "extensions",
+    // Decision 0090, drawn ahead of the sheet (plan 41 W3.1): no golden until
+    // `tui-sheet-next.js` moves into the conformance source (W4.4).
+    "chart", "raster", "image",
 ];
 
 /// An element's props did not match its view model.
@@ -141,8 +148,11 @@ pub fn render(id: &str, v: Value, w: usize, m: bool) -> Result<Vec<Item>, BadPro
         "statusline" => el!(feedback::statusline),
         "exit" => el!(feedback::exit),
         "notify" => el!(feedback::notify),
+        "chart" => el!(chart::chart),
+        "raster" => el!(chart::raster),
+        "image" => el!(chart::image),
         // Host chrome from decision 0027, which the design sheet does not
-        // draw (so not in [`ELEMENTS`]): the background tasks, `/tasks`.
+        // draw (no golden): the background tasks, `/tasks`.
         "tasks" => el!(agent::tasks),
         // `/extensions` (plan 39 T3.5): the extensions and their processes, live.
         "extensions" => el!(extensions::extensions),

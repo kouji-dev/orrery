@@ -26,7 +26,7 @@ One argument, in seven forms:
 
 **The registry is how you trust an extension; the other sources are how you try one.** A bare name resolves through a signed index that pins a `sha256` and lists what the extension asks for. Every other source installs `pinned: false`, and says so in the ledger.
 
-A bare name resolves against the first index it finds: `--index <path>`, then `[registry] index` in the managed layer, then in your user layer, then Orrery's public index, `https://orrery.kouji.dev/registry/index.toml`. A URL is fetched by `orrery install` itself; its signature is checked before the document is read, the copy is cached, and the fetch is recorded in the audit stream. A managed `[registry] public = false` turns the public index off.
+A bare name resolves against the first index it finds: `--index <path>`, then `[registry] index` in the managed layer, then in your user layer, then Orrery's public index, `https://getorrery.dev/registry/index.toml`. A URL is fetched by `orrery install` itself; its signature is checked before the document is read, the copy is cached, and the fetch is recorded in the audit stream. A managed `[registry] public = false` turns the public index off.
 
 > **Not live yet:** Orrery's public index has no signing key and no entries yet, so a bare name with no index of your own fails and says why. Until it is live, install community extensions by source (`npm:`, `crate:`, `github:`).
 

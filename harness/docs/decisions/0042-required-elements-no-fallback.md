@@ -1,6 +1,6 @@
 # 0042 · Every Tier 1 element is required; a client missing one is an error
 
-**Status.** accepted — settled with the user on 2026-09-30
+**Status.** accepted — settled with the user on 2026-09-30; its open question settled by [0086](0086-tier-2-fallback-then-text.md)
 **Date.** 2026-09-30
 **Amends.** decision [0040](0040-choosing-a-client-and-what-it-must-draw.md) §4–5 (the capability tier and its safe defaults are withdrawn); decision [0039](0039-extensions-provide-elements.md) §2 and §5 for Tier 1 (no fallback, install refuses); decision [0041](0041-consent-as-built-and-who-answers.md) §3 (a client without consent cannot be installed or attached, so "nobody able to answer" is only a headless case)
 

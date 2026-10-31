@@ -404,12 +404,15 @@ impl Ctx {
                     (Some(was_hash), Some(now_hash)) if was_hash.hash == now_hash.hash => {
                         self.cost.subtrees_skipped += 1;
                     }
+                    // A hash child exists only for a fallback that is there.
                     (Some(was_hash), Some(now_hash)) => {
-                        let base = path.len();
-                        path.push("kind".to_owned());
-                        path.push("fallback".to_owned());
-                        self.walk(was_fallback, was_hash, now_fallback, now_hash, path);
-                        path.truncate(base);
+                        if let (Some(was), Some(now)) = (was_fallback, now_fallback) {
+                            let base = path.len();
+                            path.push("kind".to_owned());
+                            path.push("fallback".to_owned());
+                            self.walk(was, was_hash, now, now_hash, path);
+                            path.truncate(base);
+                        }
                     }
                     _ => {
                         if was_fallback != now_fallback {

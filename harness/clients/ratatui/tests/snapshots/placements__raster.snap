@@ -1,0 +1,10 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: colour
+---
+            Oct 18  Oct 31
+▀ webhooks  ▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▄ checkout
+▀ auth      ▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▄ search
+▀ billing   ▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▄ sync
+▀ export    ▀▀▀▀▀▀▀▀▀▀▀▀▀▀  ▄ admin
+            ■ 0  ■ 2  ■ 5+

@@ -163,3 +163,37 @@ async fn a_deferred_servers_tools_are_searchable_and_callable_once_found() {
     assert!(!core.search("main", "note").is_empty());
     assert!(core.check("main", &find).is_ok(), "found this turn");
 }
+
+struct NoScreen;
+
+impl orrery_tools::UiTools for NoScreen {
+    fn show(&self, _: &orrery_tools::CallCtx, _: orrery_tools::ShowRequest) -> Result<(), String> {
+        Ok(())
+    }
+    fn hide(&self, _: &orrery_tools::CallCtx, _: String) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+/// Decision 0088 §8 (0082): `ui.show` and `ui.hide` are never declared; they
+/// are found through `tools.search`, and callable once found in the turn.
+#[tokio::test]
+async fn the_ui_tools_are_searchable_not_declared() {
+    let core = Arc::new(CoreTools::new());
+    core.bind_ui(Some(Arc::new(NoScreen)));
+    let gate = Arc::new(OfferGate::new(core.clone(), [orrery_tools::core_tools::UI_EXT.to_owned()]));
+    let mut registry = Registry::new().with_offer(gate.clone());
+    CoreTools::register(&mut registry);
+    let names = |r: &Registry| r.visible(&scope()).into_iter().map(|d| d.name).collect::<Vec<_>>();
+
+    gate.begin_turn(&registry, &scope(), &DeclareAll).await;
+    let offered = names(&registry);
+    assert!(offered.iter().any(|n| n == "search"), "{offered:?}");
+    assert!(!offered.iter().any(|n| n.contains("show") || n.contains("hide")), "not declared: {offered:?}");
+    let show = "ui.show".parse().unwrap();
+    let refused = core.check("main", &show).unwrap_err();
+    assert!(refused.contains("tools.search"), "{refused}");
+    let found = core.search("main", "show surface pane");
+    assert!(found.iter().any(|(n, _)| n.contains("show")), "{found:?}");
+    assert!(core.check("main", &show).is_ok(), "found this turn");
+}

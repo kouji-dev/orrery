@@ -107,3 +107,27 @@ export function render(element, props) {
   }
   return draw(props ?? {});
 }
+
+/**
+ * One placed surface (decisions 0086-0088), from `CUSTOM orrery.placed`: a line
+ * client has no panes or band, so each placement is a plain section, headed by
+ * where it is, its title and its owner. The body is the host's `text` (its text
+ * form), which is how this client shows every kind it does not draw - chart,
+ * raster, image, custom - and never nothing. `hidden` draws nothing.
+ * @param {Record<string, any>} placed
+ * @returns {string}
+ */
+export function renderPlaced(placed) {
+  if (placed.placement === "hidden") return "";
+  const where = { "pane.left": "left", "pane.right": "right" }[placed.placement] ?? placed.placement;
+  const state = placed.state && placed.state !== "live" ? placed.state : "";
+  const head = `-- ${join(where, placed.title ?? placed.id, placed.owner, state)} --`;
+  const fix = placed.state === "stopped" && placed.owner?.startsWith("ext:") ? `\n  /ext restart ${placed.owner.slice(4)}` : "";
+  return `${head}\n${placed.text ?? ""}${fix}`;
+}
+
+/**
+ * A placement taken away, from `CUSTOM orrery.unplaced`.
+ * @param {{id: string, owner: string}} gone
+ */
+export const renderUnplaced = (gone) => `-- ${join(gone.id, gone.owner)} closed --`;

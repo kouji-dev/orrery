@@ -1,0 +1,37 @@
+{
+ "base": {
+  "items": [
+   {
+    "id": "t1",
+    "kind": "agent",
+    "label": "dir-finder · find the config loader",
+    "state": "running",
+    "age": "3m"
+   },
+   {
+    "id": "t2",
+    "kind": "process",
+    "label": "pnpm dev",
+    "state": "running",
+    "age": "12m",
+    "port": 3000
+   },
+   {
+    "id": "t3",
+    "kind": "process",
+    "label": "cargo test -p orrery-cells",
+    "state": "exited",
+    "age": "1m"
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "cursor": 1
+  },
+  "empty": {
+   "items": []
+  }
+ }
+}

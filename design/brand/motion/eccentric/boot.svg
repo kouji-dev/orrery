@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · boot"><style>
+.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
+.o .o-self{transform-box:fill-box;transform-origin:center}
+@keyframes o-disc {
+0% { transform: scale(.4); opacity: 0 }
+14%, 100% { transform: scale(1); opacity: 1 }
+}
+@keyframes o-grow {
+0%, 10% { transform: scale(0) }
+40%, 100% { transform: scale(1) }
+}
+@keyframes o-bootorb {
+0%, 46% { transform: rotate(0deg) }
+86%, 100% { transform: rotate(360deg) }
+}
+.o .o-disc { animation: o-disc 3.2s cubic-bezier(.2,.7,.2,1) infinite }
+.o .o-ct { animation: o-grow 3.2s cubic-bezier(.2,.7,.2,1) infinite }
+.o .o-orb { animation: o-bootorb 3.2s cubic-bezier(.65,0,.35,1) infinite }
+@media (prefers-reduced-motion: reduce) {
+.o * { animation: none !important }
+}
+</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient><mask id="om" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/><g class="o-orb o-rot"><g class="o-cn"><circle class="o-ct o-self" cx="112" cy="88" r="42" fill="#000"/></g></g></mask></defs><g class="o-mark"><circle class="o-disc o-self" cx="100" cy="100" r="72" fill="url(#og)" opacity="1" mask="url(#om)"/></g></svg>

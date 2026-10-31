@@ -384,7 +384,7 @@
       }
     },
     "Aspect": {
-      "description": "What a capability is *about*.\n\nThe wire names are pinned per variant rather than derived, because two of them (`mem.read`, `mem.write`) are dotted and no `rename_all` rule produces a dot.",
+      "description": "What a capability is *about*.\n\nThe wire names are pinned per variant rather than derived where they are dotted (`mem.read`, `run.send`, `session.read`, ...), because no `rename_all` rule produces a dot.",
       "oneOf": [
         {
           "description": "Calling a named tool.",
@@ -482,6 +482,41 @@
           "type": "string",
           "enum": [
             "mem.write"
+          ]
+        },
+        {
+          "description": "Calling a model through the host (decision 0075).",
+          "type": "string",
+          "enum": [
+            "model"
+          ]
+        },
+        {
+          "description": "Sending input to the main run (decision 0078).",
+          "type": "string",
+          "enum": [
+            "run.send"
+          ]
+        },
+        {
+          "description": "Reading the session (decision 0079).",
+          "type": "string",
+          "enum": [
+            "session.read"
+          ]
+        },
+        {
+          "description": "Appending to the session (decision 0079).",
+          "type": "string",
+          "enum": [
+            "session.write"
+          ]
+        },
+        {
+          "description": "Seeing or changing calls at an interception point (decision 0081).",
+          "type": "string",
+          "enum": [
+            "intercept"
           ]
         }
       ]
@@ -681,6 +716,74 @@
           "minimum": 0.0
         }
       }
+    },
+    "ChartKind": {
+      "description": "Which chart a [`SurfaceKind::Chart`] is (decision 0090).",
+      "oneOf": [
+        {
+          "description": "One value per label, across.",
+          "type": "string",
+          "enum": [
+            "bars"
+          ]
+        },
+        {
+          "description": "One value per label, upright (a histogram).",
+          "type": "string",
+          "enum": [
+            "columns"
+          ]
+        },
+        {
+          "description": "Parts of a whole per label.",
+          "type": "string",
+          "enum": [
+            "stacked"
+          ]
+        },
+        {
+          "description": "One or more series over the labels.",
+          "type": "string",
+          "enum": [
+            "line"
+          ]
+        },
+        {
+          "description": "A line, filled under.",
+          "type": "string",
+          "enum": [
+            "area"
+          ]
+        },
+        {
+          "description": "Points: `values` read as x, y pairs.",
+          "type": "string",
+          "enum": [
+            "scatter"
+          ]
+        },
+        {
+          "description": "One series in one row, no axes.",
+          "type": "string",
+          "enum": [
+            "sparkline"
+          ]
+        },
+        {
+          "description": "Parts of one whole, with a legend.",
+          "type": "string",
+          "enum": [
+            "donut"
+          ]
+        },
+        {
+          "description": "One value against its maximum.",
+          "type": "string",
+          "enum": [
+            "gauge"
+          ]
+        }
+      ]
     },
     "Choice": {
       "description": "One option of a [`SurfaceKind::Question`] or of a choice [`Field`].",
@@ -1956,6 +2059,49 @@
           }
         },
         {
+          "description": "An extension's `ui.notify` with no screen to draw it on (decision 0083 §2): `orrery run`, `--json`, a headless `serve`. A client that draws the host's toast gets it as the `notices` node instead.",
+          "type": "object",
+          "required": [
+            "ext",
+            "level",
+            "seq",
+            "t",
+            "text"
+          ],
+          "properties": {
+            "ext": {
+              "description": "Who asked: the extension's id (`[extension] id` in its `orrery.toml`).",
+              "type": "string"
+            },
+            "level": {
+              "description": "How loud.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/NoticeLevel"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "notice"
+              ]
+            },
+            "text": {
+              "description": "What it says.",
+              "type": "string"
+            }
+          }
+        },
+        {
           "description": "A task started or changed (decision 0027): the whole row, every time.",
           "type": "object",
           "required": [
@@ -1987,12 +2133,160 @@
               ]
             }
           }
+        },
+        {
+          "description": "An extension called a model or ran an agent (decision 0076): its own segment, parented to the call or turn that caused it. What it streams arrives between this and [`Event::ExtSegmentSettled`] with the same `id`.",
+          "type": "object",
+          "required": [
+            "ext",
+            "id",
+            "seq",
+            "t",
+            "via"
+          ],
+          "properties": {
+            "ext": {
+              "description": "Which extension (`[extension] id` in its `orrery.toml`).",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ExtId"
+                }
+              ]
+            },
+            "id": {
+              "description": "The segment's handle: AG-UI's `subagentRunId`.",
+              "type": "string"
+            },
+            "parent_call": {
+              "description": "The tool call that caused it, when one did.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/CallId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "parent_turn": {
+              "description": "The turn that caused it, when no call did.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/TurnId"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "prompt": {
+              "description": "What it was asked, shortened for display.",
+              "default": "",
+              "type": "string"
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "ext.segment.started"
+              ]
+            },
+            "via": {
+              "description": "A model it called or an agent it ran.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Via"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "description": "An extension's segment ended, one way or another.",
+          "type": "object",
+          "required": [
+            "id",
+            "outcome",
+            "seq",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "Which segment.",
+              "type": "string"
+            },
+            "outcome": {
+              "description": "How it went.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Outcome"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "ext.segment.settled"
+              ]
+            },
+            "usage": {
+              "description": "What it cost.",
+              "default": {
+                "cache_hits": 0,
+                "input_tokens": 0,
+                "output_tokens": 0
+              },
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Usage"
+                }
+              ]
+            }
+          }
         }
       ]
     },
     "ExtId": {
       "type": "string",
       "pattern": "^(mcp\\.)?[a-z0-9-]+$"
+    },
+    "ExtStatus": {
+      "description": "One extension's segment of the status line.",
+      "type": "object",
+      "required": [
+        "ext",
+        "key",
+        "text"
+      ],
+      "properties": {
+        "ext": {
+          "description": "The extension.",
+          "type": "string"
+        },
+        "key": {
+          "description": "Which of its segments.",
+          "type": "string"
+        },
+        "text": {
+          "description": "What it says now.",
+          "type": "string"
+        }
+      }
     },
     "Field": {
       "description": "One input of a [`SurfaceKind::Form`].",
@@ -2263,6 +2557,24 @@
         }
       ]
     },
+    "KeyBinding": {
+      "description": "A key bound to a command (decision 0083 §4).",
+      "type": "object",
+      "required": [
+        "command",
+        "key"
+      ],
+      "properties": {
+        "command": {
+          "description": "The command it runs, without the slash: `git.status`.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The key as written: `ctrl+g`, `f5`, `alt+r`.",
+          "type": "string"
+        }
+      }
+    },
     "LayoutMode": {
       "description": "How the screen is laid out. Declared by the host; every client implements every mode.",
       "oneOf": [
@@ -2274,6 +2586,26 @@
           ]
         }
       ]
+    },
+    "LegendItem": {
+      "description": "One step of a [`SurfaceKind::Raster`]'s legend.",
+      "type": "object",
+      "required": [
+        "colour",
+        "label"
+      ],
+      "properties": {
+        "colour": {
+          "description": "The colour, packed `0xRRGGBB`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0.0
+        },
+        "label": {
+          "description": "What it means.",
+          "type": "string"
+        }
+      }
     },
     "ListItem": {
       "description": "One entry of a [`NodeKind::List`].",
@@ -2569,6 +2901,13 @@
             "type"
           ],
           "properties": {
+            "left": {
+              "description": "The left pane's placed surfaces, stacked in arrival order: a full-height column beside the thread (decision 0087).",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "mode": {
               "description": "Which arrangement.",
               "allOf": [
@@ -2576,6 +2915,13 @@
                   "$ref": "#/definitions/LayoutMode"
                 }
               ]
+            },
+            "right": {
+              "description": "The right pane's, likewise.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             },
             "type": {
               "type": "string",
@@ -2702,6 +3048,13 @@
             "type"
           ],
           "properties": {
+            "band": {
+              "description": "The band: placed surfaces drawn as rows above the input, in arrival order (decision 0087).",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "type": {
               "type": "string",
               "enum": [
@@ -2734,6 +3087,13 @@
                 "null"
               ]
             },
+            "keys": {
+              "description": "Keys bound to commands (decision 0083 §4): a client sends the `command` when the key is pressed at the prompt. Never one of [`RESERVED_KEYS`].",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/KeyBinding"
+              }
+            },
             "label": {
               "description": "What is being typed, drawn in the box before the value: `API key ›` (decision 0004). `None` is a plain prompt.",
               "type": [
@@ -2748,6 +3108,10 @@
                   "$ref": "#/definitions/InputMode"
                 }
               ]
+            },
+            "multiline": {
+              "description": "The answer may span lines (an extension's `text` ask with `multiline`, decision 0083): Enter adds a line, and the client's own submit chord sends it.",
+              "type": "boolean"
             },
             "placeholder": {
               "description": "What the empty box says: what the keys do right now.",
@@ -2787,6 +3151,13 @@
                   "type": "null"
                 }
               ]
+            },
+            "ext_status": {
+              "description": "Segments extensions set on the status line (`ui.status`, decision 0083 §3), in the order they were first set: latest text only, one per `(ext, key)`, gone once cleared.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ExtStatus"
+              }
             },
             "micro_usd": {
               "description": "What this session cost, in micro-USD, when the provider says.",
@@ -3133,6 +3504,32 @@
         }
       }
     },
+    "NoticeLevel": {
+      "description": "How loud a notice is.",
+      "oneOf": [
+        {
+          "description": "For information.",
+          "type": "string",
+          "enum": [
+            "info"
+          ]
+        },
+        {
+          "description": "Worth a look.",
+          "type": "string",
+          "enum": [
+            "warn"
+          ]
+        },
+        {
+          "description": "Something failed.",
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        }
+      ]
+    },
     "Outcome": {
       "description": "How something turned out.\n\nThe type that makes \"a denial is a value\" real at every layer: the tool registry returns it, the transcript stores it, the wire carries it, the renderer draws it. Nothing anywhere raises a denial as an error, because an error would have to be rendered by whoever caught it, and then two layers would be describing the same refusal in two different ways.",
       "oneOf": [
@@ -3400,6 +3797,132 @@
         }
       ]
     },
+    "Placed": {
+      "description": "What the host knows about a placed node beyond the node itself.",
+      "type": "object",
+      "required": [
+        "id",
+        "owner",
+        "placement"
+      ],
+      "properties": {
+        "fallback": {
+          "description": "What a client that cannot draw the node draws instead (decision 0086): core kinds only, checked when it was sent.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Surface"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "description": "The id its owner gave it (`ui.show {id}`); one per owner.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "Who placed it, drawn with it: `ext:<id>`, `agent` or `config`.",
+          "type": "string"
+        },
+        "placement": {
+          "description": "Where it is.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Placement"
+            }
+          ]
+        },
+        "state": {
+          "description": "How it is doing; absent is live.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/PlacedState"
+            }
+          ]
+        },
+        "title": {
+          "description": "A title for its pane or band row, when the owner gave one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "PlacedState": {
+      "description": "How a placed surface is doing.",
+      "oneOf": [
+        {
+          "description": "Showing what its owner last sent.",
+          "type": "string",
+          "enum": [
+            "live"
+          ]
+        },
+        {
+          "description": "Declared by a manifest (`[[provides.placements]]`), its extension not up yet: drawn as loading rows in the owner's name.",
+          "type": "string",
+          "enum": [
+            "loading"
+          ]
+        },
+        {
+          "description": "Its extension crashed: drawn dimmed, with the fix (`/ext restart <id>`).",
+          "type": "string",
+          "enum": [
+            "stopped"
+          ]
+        }
+      ]
+    },
+    "Placement": {
+      "description": "Where a surface goes.",
+      "oneOf": [
+        {
+          "description": "In the thread, in order.",
+          "type": "string",
+          "enum": [
+            "inline"
+          ]
+        },
+        {
+          "description": "One status segment, latest only (what `ui.status` sets).",
+          "type": "string",
+          "enum": [
+            "footer"
+          ]
+        },
+        {
+          "description": "Rows above the input, under the dock.",
+          "type": "string",
+          "enum": [
+            "band"
+          ]
+        },
+        {
+          "description": "A column left of the thread, from the top of the screen to the footer.",
+          "type": "string",
+          "enum": [
+            "pane.left"
+          ]
+        },
+        {
+          "description": "A column right of the thread, from the top of the screen to the footer.",
+          "type": "string",
+          "enum": [
+            "pane.right"
+          ]
+        },
+        {
+          "description": "Not drawn. The event still happened and is still in the audit.",
+          "type": "string",
+          "enum": [
+            "hidden"
+          ]
+        }
+      ]
+    },
     "PromptId": {
       "type": "string",
       "format": "uuid"
@@ -3521,6 +4044,28 @@
           }
         }
       ]
+    },
+    "RasterLabels": {
+      "description": "The names of a [`SurfaceKind::Raster`]'s rows and columns.",
+      "type": "object",
+      "properties": {
+        "cols": {
+          "description": "Column names, left first; may be fewer than the columns (ends only).",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "description": "One per row, top first.",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
     },
     "ReqId": {
       "type": "string",
@@ -4144,6 +4689,28 @@
       "type": "integer",
       "format": "uint64"
     },
+    "Series": {
+      "description": "One series of a [`SurfaceKind::Chart`].",
+      "type": "object",
+      "required": [
+        "label"
+      ],
+      "properties": {
+        "label": {
+          "description": "What it is, in the legend.",
+          "type": "string"
+        },
+        "values": {
+          "description": "Its values, one per label (x, y pairs for `scatter`).",
+          "default": [],
+          "type": "array",
+          "items": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      }
+    },
     "SessionChanges": {
       "description": "The body of `orrery.session.changes`.",
       "type": "object",
@@ -4704,17 +5271,19 @@
           "description": "Anything an extension brought its own renderer for.",
           "type": "object",
           "required": [
-            "fallback",
             "kind",
             "payload",
             "t"
           ],
           "properties": {
             "fallback": {
-              "description": "What to show instead, for a client that has no such renderer.\n\nMandatory, and a `Box<Surface>` rather than an `Option`: a custom surface nobody can draw is a blank hole in a transcript, so the type refuses to express one.",
-              "allOf": [
+              "description": "What to show instead, for a client that has no such renderer: core kinds only. Without one, a client draws the payload as text, one `key value` line each (decision 0086).",
+              "anyOf": [
                 {
                   "$ref": "#/definitions/Surface"
+                },
+                {
+                  "type": "null"
                 }
               ]
             },
@@ -4730,6 +5299,179 @@
               "enum": [
                 "custom"
               ]
+            }
+          }
+        },
+        {
+          "description": "Numbers, drawn (decision 0090). Its text form is its values.",
+          "type": "object",
+          "required": [
+            "kind",
+            "series",
+            "t"
+          ],
+          "properties": {
+            "kind": {
+              "description": "Which chart.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ChartKind"
+                }
+              ]
+            },
+            "labels": {
+              "description": "What each value is, in order.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "series": {
+              "description": "The series.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Series"
+              }
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "chart"
+              ]
+            },
+            "title": {
+              "description": "A heading.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "unit": {
+              "description": "The values' unit: `ms`, `%`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A grid of colours, at most [`RASTER_MAX_W`] × [`RASTER_MAX_H`] (decision 0090). Its text form is `alt`.",
+          "type": "object",
+          "required": [
+            "alt",
+            "cells",
+            "h",
+            "t",
+            "w"
+          ],
+          "properties": {
+            "alt": {
+              "description": "What it shows, in words: drawn where it cannot be.",
+              "type": "string"
+            },
+            "cells": {
+              "description": "`w * h` colours, row by row, each packed `0xRRGGBB`.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0.0
+              }
+            },
+            "h": {
+              "description": "Its height, in cells.",
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0.0
+            },
+            "labels": {
+              "description": "The names of its rows and columns.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/RasterLabels"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "legend": {
+              "description": "What its colours mean, in order.",
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/definitions/LegendItem"
+              }
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "raster"
+              ]
+            },
+            "w": {
+              "description": "Its width, in cells.",
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0.0
+            }
+          }
+        },
+        {
+          "description": "A picture, inline and never a path (decision 0090), under decision 0050's limits. Its text form is `alt`.",
+          "type": "object",
+          "required": [
+            "alt",
+            "data",
+            "mime",
+            "t"
+          ],
+          "properties": {
+            "alt": {
+              "description": "What it shows, in words: drawn where it cannot be.",
+              "type": "string"
+            },
+            "data": {
+              "description": "The file's bytes, base64.",
+              "type": "string"
+            },
+            "h": {
+              "description": "Its height in pixels, when known.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            "mime": {
+              "description": "`image/png`, `image/jpeg`, …",
+              "type": "string"
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "image"
+              ]
+            },
+            "title": {
+              "description": "A caption.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "w": {
+              "description": "Its width in pixels, when known.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
             }
           }
         }
@@ -5238,6 +5980,13 @@
             "$ref": "#/definitions/Node"
           }
         },
+        "placed": {
+          "description": "The placed surfaces, by node id: who placed each and how it is doing (decisions 0087 and 0088). Every node in a pane or the band is here.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/definitions/Placed"
+          }
+        },
         "root": {
           "description": "The root node, a [`NodeKind::Layout`].",
           "type": "string"
@@ -5399,6 +6148,32 @@
           "type": "string"
         }
       }
+    },
+    "Via": {
+      "description": "How an extension produced a message (decision 0076).",
+      "oneOf": [
+        {
+          "description": "Input it sent to a run (decision 0078).",
+          "type": "string",
+          "enum": [
+            "input"
+          ]
+        },
+        {
+          "description": "A model it called (decision 0075).",
+          "type": "string",
+          "enum": [
+            "model"
+          ]
+        },
+        {
+          "description": "An agent it ran (decision 0075).",
+          "type": "string",
+          "enum": [
+            "agent"
+          ]
+        }
+      ]
     },
     "ViewState": {
       "description": "How a view in the footer's switcher is doing (decision 0033 §2): running is drawn plain, done green (`name ✓`), failed red (`name ✗`), stopped dim (`name ■`).",

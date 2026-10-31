@@ -418,6 +418,7 @@ provides! {
         clients:  ClientDecl,
         elements: ElementDecl,
         keys:     KeyDecl,
+        placements: PlacementDecl,
     }
 }
 
@@ -543,6 +544,20 @@ pub struct KeyDecl {
     pub key: String,
     /// The command it runs: `git.status`.
     pub command: String,
+}
+
+/// `[[provides.placements]]`: a surface the host draws at once, in its loading
+/// state, before the extension is up; the extension fills it with `ui/show`
+/// and the same id after `ext/load` (decision 0088 §5).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementDecl {
+    /// The id `ui/show` fills it by.
+    pub id: String,
+    /// Where it goes: `band`, `pane.left`, `pane.right` or `footer`.
+    pub placement: crate::Placement,
+    /// The label drawn while it loads, and above it after.
+    pub title: String,
 }
 
 /// What a client may be handed (decision 0037 §5).
@@ -747,6 +762,8 @@ pub struct ExtensionManifest {
     pub grants: Grants,
     /// What the gallery shows: `[listing]` (decision 0065).
     pub listing: ExtensionListing,
+    /// `[extension] resident`: the supervisor never parks it (decision 0089).
+    pub resident: bool,
 }
 
 impl ExtensionManifest {
@@ -772,6 +789,21 @@ impl ExtensionManifest {
                 ext = self.name
             )
         })
+    }
+
+    /// What loading this manifest should tell its author, without refusing
+    /// it: fields that still parse but no longer do anything.
+    #[must_use]
+    pub fn notes(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if !self.provides.renderers.is_empty() {
+            out.push(
+                "renderers is unused: an extension never draws (decision 0085); \
+                 declare [[provides.elements]] with a fallback instead"
+                    .to_owned(),
+            );
+        }
+        out
     }
 
     /// Whether `[requires] creds` asks for credential `name`.
@@ -985,6 +1017,8 @@ struct RawExtension {
     /// The scaffolded spelling.
     id: Option<String>,
     version: semver::Version,
+    #[serde(default)]
+    resident: bool,
 }
 
 impl RawManifest {
@@ -1023,6 +1057,7 @@ impl RawManifest {
 
         let grants = validate_clients(&file, &name, &self.provides, &self.grants)?;
         validate_keys(&file, &self.provides.keys)?;
+        validate_placements(&file, &self.provides.placements)?;
         validate_listing(&file, &self.listing)?;
 
         let mut requires = BTreeMap::new();
@@ -1066,6 +1101,7 @@ impl RawManifest {
             process: self.process,
             grants,
             listing: self.listing,
+            resident: self.extension.resident,
         })
     }
 }
@@ -1130,6 +1166,34 @@ fn validate_keys(file: &str, keys: &[KeyDecl]) -> Result<(), ManifestError> {
             file: file.to_owned(),
             message,
         });
+    }
+    Ok(())
+}
+
+/// `[[provides.placements]]`: unique ids, a title, and a placement that is a
+/// region of its own (inline is a turn's, hidden draws nothing).
+fn validate_placements(file: &str, placements: &[PlacementDecl]) -> Result<(), ManifestError> {
+    let bad = |message: String| ManifestError::Invalid {
+        file: file.to_owned(),
+        message,
+    };
+    let mut seen = std::collections::BTreeSet::new();
+    for p in placements {
+        if p.id.trim().is_empty() || p.title.trim().is_empty() {
+            return Err(bad("`[[provides.placements]]` needs `id`, `placement` and `title`".to_owned()));
+        }
+        if !seen.insert(p.id.as_str()) {
+            return Err(bad(format!(
+                "`[[provides.placements]]` declares `{}` twice: give each placement its own id",
+                p.id
+            )));
+        }
+        if matches!(p.placement, crate::Placement::Inline | crate::Placement::Hidden) {
+            return Err(bad(format!(
+                "`[[provides.placements]]` `{}` uses `placement = \"{}\"`, which a manifest cannot declare: use band, pane.left, pane.right or footer",
+                p.id, p.placement
+            )));
+        }
     }
     Ok(())
 }

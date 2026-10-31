@@ -326,12 +326,14 @@ pub fn retired_tables(resolved: &orrery_config::ResolvedConfig) -> Vec<String> {
     )
 }
 
-/// The sub-tables of a `[ui]` table: `default` is a key, the rest are clients.
+/// The sub-tables of a `[ui]` table: `default` is a key, `placements` and a
+/// Tier 1 element's `show` are chrome config (decision 0087), the rest are clients.
 fn tables_in(ui: Option<&toml::Table>) -> Vec<String> {
     ui.into_iter()
         .flatten()
         .filter(|(_, v)| v.is_table())
         .map(|(id, _)| id.clone())
+        .filter(|id| id != "placements" && !orrery_proto::TIER1_ELEMENTS.contains(&id.as_str()))
         .collect()
 }
 

@@ -345,7 +345,7 @@ a{color:#c39afc}
 <div class="lp-glow"></div>
 
 <header class="nav"><div class="nav-in">
-  <a class="nav-brand" href="Landing-01-Home.dc.html"><orr-mark size="24"></orr-mark><span class="wm"><span class="o">O</span>rrery</span></a>
+  <a class="nav-brand" href="Landing-01-Home.dc.html"><orr-logo wordmark style="font-family:var(--font-brand);font-weight:600;font-size:18px;letter-spacing:-.01em;color:var(--ink)"></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
   <nav class="nav-links">
     <a href="Landing-01-Home.dc.html#harness">Harness</a>
     <a href="Landing-08-ADE.dc.html">ADE</a>
@@ -382,9 +382,9 @@ a{color:#c39afc}
 <p>You only need the ADE if you want the desktop app. Everything in these docs works with <code>orrery</code> alone.</p>
 <h2 id="start-install--install-orrery">Install <code>orrery</code></h2>
 <p>On Linux, macOS (Apple silicon) or Git Bash:</p>
-<orr-code nonum><pre>curl -fsSL https://orrery.kouji.dev/install.sh | sh</pre></orr-code>
+<orr-code nonum><pre>curl -fsSL https://getorrery.dev/install.sh | sh</pre></orr-code>
 <p>On Windows, in PowerShell:</p>
-<orr-code nonum><pre>irm https://orrery.kouji.dev/install.ps1 | iex</pre></orr-code>
+<orr-code nonum><pre>irm https://getorrery.dev/install.ps1 | iex</pre></orr-code>
 <p>The installer reads the release manifest (<code>harness-latest.json</code> in <code>kouji-dev/orrery-releases</code>), downloads the archive for your machine and <strong>checks its sha256 before it writes anything</strong>.</p>
 <p>It installs <code>orrery</code> to:</p>
 <ul>
@@ -426,7 +426,7 @@ a{color:#c39afc}
 <td>Read another release manifest (a mirror, a test).</td>
 </tr>
 </tbody></table></div>
-<orr-code nonum><pre>curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_VERSION=0.2.0 sh</pre></orr-code>
+<orr-code nonum><pre>curl -fsSL https://getorrery.dev/install.sh | ORRERY_VERSION=0.2.0 sh</pre></orr-code>
 <h3 id="start-install--check-it">Check it</h3>
 <orr-code nonum><pre>orrery --version
 orrery providers</pre></orr-code>
@@ -1399,7 +1399,7 @@ orrery ext show theme    # what one registered: tools, commands, state</pre></or
 </tr>
 </tbody></table></div>
 <p><strong>The registry is how you trust an extension; the other sources are how you try one.</strong> A bare name resolves through a signed index that pins a <code>sha256</code> and lists what the extension asks for. Every other source installs <code>pinned: false</code>, and says so in the ledger.</p>
-<p>A bare name resolves against the first index it finds: <code>--index &lt;path&gt;</code>, then <code>[registry] index</code> in the managed layer, then in your user layer, then Orrery&#39;s public index, <code>https://orrery.kouji.dev/registry/index.toml</code>. A URL is fetched by <code>orrery install</code> itself; its signature is checked before the document is read, the copy is cached, and the fetch is recorded in the audit stream. A managed <code>[registry] public = false</code> turns the public index off.</p>
+<p>A bare name resolves against the first index it finds: <code>--index &lt;path&gt;</code>, then <code>[registry] index</code> in the managed layer, then in your user layer, then Orrery&#39;s public index, <code>https://getorrery.dev/registry/index.toml</code>. A URL is fetched by <code>orrery install</code> itself; its signature is checked before the document is read, the copy is cached, and the fetch is recorded in the audit stream. A managed <code>[registry] public = false</code> turns the public index off.</p>
 <blockquote>
 <p><strong>Not live yet:</strong> Orrery&#39;s public index has no signing key and no entries yet, so a bare name with no index of your own fails and says why. Until it is live, install community extensions by source (<code>npm:</code>, <code>crate:</code>, <code>github:</code>).</p>
 </blockquote>
@@ -2067,7 +2067,7 @@ orrery publish ./my-ext      # another folder</pre></orr-code>
 <li>hashes it the way an install will, and builds the entry: name, version, source, sha256, grants, author;</li>
 <li>opens a pull request to <code>kouji-dev/orrery-registry</code> with the <a href="https://cli.github.com">GitHub CLI</a> (<code>gh</code>, signed in), adding <code>entries/&lt;id&gt;/&lt;version&gt;.toml</code>.</li>
 </ol>
-<p>The index repository&#39;s CI fetches the package again, re-checks the hash and the conformance run, and diffs the grants against the previous version. A maintainer merges, and the index is re-signed and published at <code>https://orrery.kouji.dev/registry/index.toml</code>.</p>
+<p>The index repository&#39;s CI fetches the package again, re-checks the hash and the conformance run, and diffs the grants against the previous version. A maintainer merges, and the index is re-signed and published at <code>https://getorrery.dev/registry/index.toml</code>.</p>
 <blockquote>
 <p><strong>Not live yet:</strong> the index repository&#39;s signing key and its first entries are still being set up. Until they are, <code>--dry-run</code> is the useful form, and a bare-name install of your extension will not resolve.</p>
 </blockquote>
@@ -3336,7 +3336,7 @@ orrery trust list               # every stored answer, and this workspace's</pre
 </tbody></table></div>
 <p><strong>The registry is how you trust an extension; the other sources are how you try one.</strong> A mismatch between what the index says an extension asks for and what its manifest asks for is a hard failure: it is a sign of tampering.</p>
 <blockquote>
-<p><strong>Not live yet:</strong> Orrery&#39;s public signed index, <code>https://orrery.kouji.dev/registry/index.toml</code>, has no signing key and no entries yet. Until it does, every extension in the gallery is listed, not verified: no one has reviewed it. Read the code, and the grants it asks for, before you install.</p>
+<p><strong>Not live yet:</strong> Orrery&#39;s public signed index, <code>https://getorrery.dev/registry/index.toml</code>, has no signing key and no entries yet. Until it does, every extension in the gallery is listed, not verified: no one has reviewed it. Read the code, and the grants it asks for, before you install.</p>
 </blockquote>
 <h2 id="work-safely-supply-chain--what-a-pin-does-not-cover">What a pin does not cover</h2>
 <p><strong>A verified pin does not cover an extension&#39;s transitive dependencies.</strong> The index pins the extension&#39;s own package by hash. The npm packages or crates it depends on are pinned only by its own lockfile, which is not part of the review. A malicious dependency deep in that tree is still a hole.</p>
@@ -3361,7 +3361,7 @@ unpinned = "refuse"     # refuse | warn | allow</pre></orr-code>
 <div class="dfoot"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/work-safely/supply-chain.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/issues/new"><orr-icon name="alert" size="sm"></orr-icon>Report a problem with this page</a><span class="r">28 of 28</span></div>
 </div>
 </sc-if><footer class="foot"><div class="foot-in">
-  <span class="l"><orr-mark size="18"></orr-mark>Orrery</span>
+  <span class="l"><orr-logo wordmark></orr-logo></span>
   <nav><a href="Landing-02-Docs.dc.html">Docs</a><a href="Landing-03-Extensions.dc.html">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-01-Home.dc.html">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
   <span class="r">© 2026 Orrery</span>
 </div></footer></main>

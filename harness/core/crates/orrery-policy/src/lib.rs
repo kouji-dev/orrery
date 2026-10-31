@@ -17,6 +17,10 @@
 //! deny  = ["creds(*)"]
 //! ```
 //!
+//! `ui(<placement>)` decides where a surface may go (`ui(pane.right)`,
+//! `ui(band)`, `ui(*)`). Unlike a tool call, a placement with no rule is
+//! allowed; see [`PolicyEngine::check_placement`].
+//!
 //! A subject's effective set is its own rules **intersected with its parent's**:
 //! a rule file narrows a sub-agent, it never widens one. Across config layers,
 //! **deny is a union and the managed layer's deny cannot be relaxed**; allow and

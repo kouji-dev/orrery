@@ -22,7 +22,7 @@ One package can provide several things at once. Many extensions may contribute t
 | `skills` | Prompt-level capabilities. |
 | `mcp` | MCP servers exposed as tools. |
 | `clients` · `elements` | A UI, and UI elements. |
-| `views` · `renderers` · `graders` | Surface bindings, custom drawing, eval verdicts. |
+| `views` · `graders` | Surface bindings for loop events, and eval verdicts. Show things with `ctx.ui.show` and the other `ctx.ui.*` calls ([Show things: placements](placements.md), [Tell the person](run-and-person.md#tell-the-person)). `renderers` is accepted and unused: an extension never draws. |
 
 Exactly one extension may hold each of these: `memory`, `session`, `permissions`, `router`. A second claim is a load error, not a silent override.
 

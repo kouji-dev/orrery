@@ -5,12 +5,14 @@
  * A question or a form answers through `intent`, never by writing state.
  */
 
-import { ChangeDetectionStrategy, Component, InjectionToken, type Signal, computed, inject, input, output, signal } from "@angular/core";
-import { KjButtonComponent, KjCheckboxComponent, KjProgressBarComponent, KjTextareaComponent } from "@kouji-ui/components";
+import { ChangeDetectionStrategy, Component, ElementRef, InjectionToken, type Signal, computed, inject, input, output, signal } from "@angular/core";
+import { KjButtonComponent, KjChartComponent, KjCheckboxComponent, KjProgressBarComponent, KjTextareaComponent } from "@kouji-ui/components";
 import { choosingLine } from "@orrery/client";
 import type { Surface, SurfaceKind, TreeNode } from "@orrery/protocol";
 
+import { type ChartInk, type ChartSurface, chartHeight, chartOption } from "./chart";
 import { OrreryMarkdownComponent } from "./markdown.component";
+import { textForm } from "./text-form";
 
 /** A surface's id and kind: a store `SurfaceView` or a protocol `Surface`. */
 export interface SurfaceLike {
@@ -61,7 +63,7 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
 @Component({
   selector: "orrery-surface",
   standalone: true,
-  imports: [OrreryMarkdownComponent, KjButtonComponent, KjCheckboxComponent, KjProgressBarComponent, KjTextareaComponent],
+  imports: [OrreryMarkdownComponent, KjButtonComponent, KjChartComponent, KjCheckboxComponent, KjProgressBarComponent, KjTextareaComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "[attr.data-kind]": "k().t", "[attr.data-held]": "choosing() !== null ? '' : null" },
   template: `
@@ -203,8 +205,50 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
         @if (fallback(); as fb) {
           <orrery-surface [surface]="fb" [held]="choosing()" (intent)="intent.emit($event)" />
         } @else {
-          <span class="text" data-style="muted">{{ custom().kind }}</span>
+          <!-- no renderer here and no fallback: the payload as text (decision 0086) -->
+          <pre class="textform">{{ customText() }}</pre>
         }
+      }
+      @case ("chart") {
+        <figure class="chart" [attr.data-chart]="chart().kind">
+          @if (chart().title && !row()) {
+            <figcaption class="chart-title">{{ chart().title }}</figcaption>
+          }
+          <kj-chart [option]="chartOpt()" [height]="chartH()" [ariaLabel]="chart().title || chart().kind + ' chart'" [caption]="formText()" />
+        </figure>
+      }
+      @case ("raster") {
+        <figure class="raster" role="img" [attr.aria-label]="raster().alt">
+          <div class="grid" [style.grid-template-columns]="rasterCols()" aria-hidden="true">
+            @if (raster().labels?.cols?.length) {
+              @if (raster().labels?.rows?.length) {<span></span>}
+              @for (c of rasterColLabels(); track $index) {<span class="rl col">{{ c }}</span>}
+            }
+            @for (r of rasterRows(); track $index) {
+              @if (raster().labels?.rows?.length) {<span class="rl">{{ raster().labels?.rows?.[$index] ?? "" }}</span>}
+              @for (c of r; track $index) {<span class="px" [style.background]="c.css" [attr.title]="c.label">{{ c.glyph }}</span>}
+            }
+          </div>
+          @if (raster().legend?.length) {
+            <figcaption class="legend">
+              @for (l of raster().legend ?? []; track $index) {
+                <span><span class="px" [style.background]="hex(l.colour)">{{ glyphAt($index) }}</span>{{ l.label }}</span>
+              }
+            </figcaption>
+          }
+        </figure>
+      }
+      @case ("image") {
+        <figure class="image">
+          @if (imageSrc(); as src) {
+            <img [src]="src" [alt]="image().alt" [attr.width]="image().w ?? null" [attr.height]="image().h ?? null" />
+          } @else {
+            <span class="text" data-style="muted">{{ image().alt }}</span>
+          }
+          @if (image().title && !row()) {
+            <figcaption class="chart-title">{{ image().title }}</figcaption>
+          }
+        </figure>
       }
     }
   `,
@@ -252,6 +296,16 @@ const TASK_GLYPH: Record<string, string> = { done: "✓", running: "●", failed
       .stack { display: flex; flex-direction: column; gap: 6px; }
       .stack[data-dir="row"] { flex-direction: row; flex-wrap: wrap; }
       .stack-title { font-size: 12px; color: var(--ink-3); }
+      .textform { margin: 0; font: 12px/18px var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); }
+      figure { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+      .chart-title { font-size: 12px; color: var(--ink-3); }
+      .grid { display: grid; gap: 1px; width: max-content; max-width: 100%; overflow-x: auto; }
+      .px { display: inline-grid; place-items: center; width: 10px; height: 10px; font: 8px/1 var(--font-mono); color: color-mix(in oklch, var(--ink), transparent 40%); }
+      .rl { font: 10px var(--font-mono); color: var(--ink-3); padding-right: 6px; white-space: nowrap; }
+      .rl.col { padding: 0; overflow: visible; }
+      .legend { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--ink-2); }
+      .legend > span { display: inline-flex; align-items: center; gap: 6px; }
+      .image img { max-width: 100%; height: auto; border-radius: var(--r-sm); }
       @keyframes oc-pulse { 0%, 100% { opacity: 1 } 50% { opacity: .55 } }
     `,
   ],
@@ -260,6 +314,8 @@ export class OrrerySurfaceComponent {
   readonly surface = input.required<SurfaceLike>();
   /** Set by the surface this one sits in (a Stack's child): that question's read-only line. */
   readonly held = input<string | null>(null);
+  /** Drawn as one band row: charts a row tall, no captions. */
+  readonly row = input(false);
   /** What the surface produced: `{ surface, value }`, for `ChatConnection.intent`. */
   readonly intent = output<{ surface: string; value: unknown }>();
 
@@ -293,6 +349,62 @@ export class OrrerySurfaceComponent {
     const fb = this.custom().fallback as Surface | null | undefined;
     return fb && typeof fb === "object" && "kind" in fb ? fb : null;
   });
+
+  private readonly host = inject(ElementRef<HTMLElement>);
+  protected readonly formText = computed(() => textForm(this.surface()));
+  protected readonly customText = computed(() => textForm({ kind: this.custom() }));
+  protected readonly chart = computed(() => this.k() as ChartSurface);
+  protected readonly chartH = computed(() => chartHeight(this.chart().kind, this.row()));
+  protected readonly chartOpt = computed(() => chartOption(this.chart(), this.ink()));
+  protected readonly raster = computed(() => this.k() as Extract<SurfaceKind, { t: "raster" }>);
+  protected readonly image = computed(() => this.k() as Extract<SurfaceKind, { t: "image" }>);
+  /** Inline data only (decision 0090), and only an image type: anything else draws its `alt`. */
+  protected readonly imageSrc = computed(() => {
+    const i = this.image();
+    return /^image\/[\w.+-]+$/.test(i.mime) && i.data ? `data:${i.mime};base64,${i.data}` : null;
+  });
+  protected readonly rasterCols = computed(() => `${this.raster().labels?.rows?.length ? "auto " : ""}repeat(${this.raster().w}, 10px)`);
+  /** Column names sit at the ends: the first at the left, the rest against the right edge. */
+  protected readonly rasterColLabels = computed(() => {
+    const r = this.raster();
+    const cols = r.labels?.cols ?? [];
+    const out: string[] = Array.from({ length: r.w }, () => "");
+    cols.forEach((c, i) => (out[i === 0 ? 0 : Math.max(0, r.w - cols.length + i)] = c));
+    return out;
+  });
+  /** Each cell's colour, and its legend step's glyph and name: the grid reads without colour. */
+  protected readonly rasterRows = computed(() => {
+    const r = this.raster();
+    const legend = new Map((r.legend ?? []).map((l, i) => [l.colour, { glyph: this.glyphAt(i), label: l.label }]));
+    const rows: { css: string; glyph: string; label: string | null }[][] = [];
+    for (let y = 0; y < r.h; y++) {
+      const row: { css: string; glyph: string; label: string | null }[] = [];
+      for (let x = 0; x < r.w; x++) {
+        const c = r.cells[y * r.w + x] ?? 0;
+        const l = legend.get(c);
+        row.push({ css: this.hex(c), glyph: l?.glyph ?? "", label: l?.label ?? null });
+      }
+      rows.push(row);
+    }
+    return rows;
+  });
+
+  protected hex(c: number): string {
+    return `#${(c & 0xffffff).toString(16).padStart(6, "0")}`;
+  }
+
+  /** A legend step's pattern, in order (decision 0090 §5). */
+  protected glyphAt(i: number): string {
+    return "░▒▓█·×+o"[i % 8]!;
+  }
+
+  /** The theme's chart colours, read from the host's tokens: the accent first, then the semantic inks. */
+  private ink(): ChartInk {
+    const el = this.host.nativeElement as HTMLElement;
+    const css = typeof getComputedStyle === "function" && el.isConnected ? getComputedStyle(el) : null;
+    const v = (name: string) => css?.getPropertyValue(name).trim() ?? "";
+    return { palette: ["--accent", "--sem-add", "--sem-attn", "--sem-live", "--sem-del"].map(v).filter(Boolean), text: v("--ink-3") || undefined };
+  }
 
   protected glyph(status: string): string {
     return TASK_GLYPH[status] ?? "○";

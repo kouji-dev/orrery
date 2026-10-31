@@ -1,0 +1,8 @@
+# custom-without-fallback - decision 0086: `fallback` is optional. With none, a client that
+# has no renderer for the kind draws the payload as text, one `key value` line each, keys
+# sorted: `branch main`, `runs 3`, `state red`. Never a blank and never raw JSON.
+{"ev":{"seq":1,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-41"}}
+{"ev":{"seq":2,"type":"STATE_DELTA","delta":[{"op":"replace","path":"/surfaces/run-1","value":{"id":"run-1","status":"done","kind":{"t":"custom","kind":"ci-watch.run","payload":{"state":"red","branch":"main","runs":3}}}}]}}
+{"expect":{"gaps":[],"last_seq":2,"live":"turn-41","turns":[{"cancelled":false,"error":null,"id":"turn-41","prompts":[],"settled":false,"surfaces":[{"id":"run-1","kind":{"kind":"ci-watch.run","payload":{"branch":"main","runs":3,"state":"red"},"t":"custom"},"status":"done"}]}]}}
+{"ev":{"seq":3,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-41","result":null}}
+{"expect":{"gaps":[],"last_seq":3,"live":null,"turns":[{"cancelled":false,"error":null,"id":"turn-41","prompts":[],"settled":true,"surfaces":[{"id":"run-1","kind":{"kind":"ci-watch.run","payload":{"branch":"main","runs":3,"state":"red"},"t":"custom"},"status":"done"}]}]}}

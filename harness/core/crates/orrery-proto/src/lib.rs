@@ -33,6 +33,7 @@ pub mod grant;
 pub mod ids;
 pub mod load;
 pub mod message;
+pub mod placement;
 pub mod roles;
 pub mod run;
 pub mod scope;
@@ -59,6 +60,7 @@ pub use ids::{
 };
 pub use load::{Contribution, ContributionKind, LoadOutcome, LoadStage, SkipReason};
 pub use message::{ContentBlock, ContentPart, Message, MessageRole, PartSource};
+pub use placement::{Placed, PlacedState, Placement};
 pub use roles::{RoleAgentDef, bind_scope, covers};
 pub use run::{
     AgentInfo, AgentStatus, Availability, InputSource, MessageMode, Origin, RunStop, SendResult,
@@ -67,14 +69,15 @@ pub use run::{
 pub use scope::{AgentScope, Layer, Role, Subject, SubjectError};
 pub use sender::{ConnId, Requester, Sender};
 pub use surface::{
-    Cell, Choice, DiffLine, DiffLineKind, Field, FieldKind, Hunk, StackDir, Status, Surface,
+    Cell, ChartKind, Choice, DiffLine, DiffLineKind, Field, FieldKind, Hunk, IMAGE_MAX_BYTES,
+    LegendItem, RASTER_MAX_H, RASTER_MAX_W, RasterLabels, Series, StackDir, Status, Surface,
     SurfaceError, SurfaceKind, SurfacePatch, TaskItem, TextStyle, TreeNode,
 };
 pub use task::{TaskInfo, TaskKind, TaskState};
 pub use tool::ToolDescriptor;
 pub use ui::{
-    ActionId, AgentState, AnimDef, AnimGlyphs, AnimPixel, AnimPixelState, AnimSize, AnimState, AnimTheme, CommandSpec, ContextUse, ELEMENTS, InputMode, LayoutMode, ListItem, Node,
-    NodeId, NodeKind, TIER1_ELEMENTS, TurnMeta, UiDoc, UiError, UiOp, ViewState,
+    ActionId, AgentState, AnimDef, AnimGlyphs, AnimPixel, AnimPixelState, AnimSize, AnimState, AnimTheme, CommandSpec, ContextUse, CORE_IDS, ELEMENTS, InputMode, LayoutMode, ListItem, Node,
+    NodeId, NodeKind, STRUCTURE_IDS, TIER1_ELEMENTS, TurnMeta, UiDoc, UiError, UiOp, ViewState,
 };
 pub use verdict::Verdict;
 pub use workspace::{

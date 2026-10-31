@@ -1,0 +1,10 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: "widget(&s, 60, Theme::colour())"
+---
+bars
+  Mon  █████████████████████████▌                14
+  Tue  ████████████████████████████████▊         18
+  Wed  ████████████████████                      11
+  Thu  ████████████████████████████████████████  22
+  Fri  █████████████████████████████▏            16

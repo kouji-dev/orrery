@@ -452,6 +452,58 @@ fn a_notice_is_the_custom_event() {
     }
 }
 
+/// A placement is `orrery.placed` with its text form beside the node, and its
+/// removal `orrery.unplaced` (decisions 0086, 0088).
+#[test]
+fn a_placement_is_the_custom_event_with_its_text() {
+    let surface = Surface::new(SurfaceKind::Custom {
+        kind: "ci.run".into(),
+        payload: serde_json::json!({ "state": "red" }),
+        fallback: None,
+    });
+    let placed = orrery_proto::Placed {
+        id: "ci".into(),
+        placement: orrery_proto::Placement::Band,
+        owner: "ext:ci".into(),
+        title: Some("CI".into()),
+        state: orrery_proto::PlacedState::Loading,
+        fallback: None,
+    };
+    let out = enc().encode(&Event::Placed { seq: orrery_proto::Seq(1), placed: placed.clone(), surface: surface.clone() });
+    match &out[..] {
+        [AguiEvent::Custom { name, value }] => {
+            assert_eq!(name, orrery_agui::PLACED);
+            assert_eq!(
+                value,
+                &serde_json::json!({ "id": "ci", "placement": "band", "owner": "ext:ci", "title": "CI",
+                    "state": "loading", "surface": surface, "text": "state red" })
+            );
+        }
+        other => panic!("expected one custom event, got {other:?}"),
+    }
+
+    // Live and untitled: neither key; the placement's fallback is the text.
+    let placed = orrery_proto::Placed {
+        title: None,
+        state: orrery_proto::PlacedState::Live,
+        fallback: Some(Surface::new(SurfaceKind::Text { value: "CI red".into(), style: None })),
+        ..placed
+    };
+    let out = enc().encode(&Event::Placed { seq: orrery_proto::Seq(2), placed, surface });
+    let [AguiEvent::Custom { value, .. }] = &out[..] else { panic!("{out:?}") };
+    assert_eq!(value["text"], "CI red");
+    assert!(value.get("title").is_none() && value.get("state").is_none());
+
+    let out = enc().encode(&Event::Unplaced { seq: orrery_proto::Seq(3), id: "ci".into(), owner: "ext:ci".into() });
+    match &out[..] {
+        [AguiEvent::Custom { name, value }] => {
+            assert_eq!(name, orrery_agui::UNPLACED);
+            assert_eq!(value, &serde_json::json!({ "id": "ci", "owner": "ext:ci" }));
+        }
+        other => panic!("expected one custom event, got {other:?}"),
+    }
+}
+
 /// An extension's model call is AG-UI's own sub-agent segment (decision 0076):
 /// opened, its messages attributed, closed.
 #[test]

@@ -680,6 +680,30 @@ pub enum Event {
         /// What it says.
         text: String,
     },
+    /// A surface placed outside the thread, or placed again (decisions 0087,
+    /// 0088): in a pane, the band, the footer or hidden. Session content: it
+    /// is in the session's log, so a resume shows it again. A `stopped`
+    /// state is the same event with `placed.state` set.
+    #[serde(rename = "ui.placed")]
+    Placed {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// Where it is, who placed it, its fallback.
+        placed: crate::placement::Placed,
+        /// What it shows.
+        surface: crate::surface::Surface,
+    },
+    /// A placed surface removed: its owner hid it, the person closed it, or
+    /// its extension was unloaded.
+    #[serde(rename = "ui.unplaced")]
+    Unplaced {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// The id its owner gave it.
+        id: String,
+        /// Who placed it: `ext:<id>`, `agent` or `config`.
+        owner: String,
+    },
     /// A task started or changed (decision 0027): the whole row, every time.
     #[serde(rename = "task.changed")]
     TaskChanged {
@@ -745,6 +769,8 @@ impl Event {
             | Event::Ui { seq, .. }
             | Event::StateChanged { seq, .. }
             | Event::Notice { seq, .. }
+            | Event::Placed { seq, .. }
+            | Event::Unplaced { seq, .. }
             | Event::TaskChanged { seq, .. }
             | Event::ExtSegmentStarted { seq, .. }
             | Event::ExtSegmentSettled { seq, .. } => *seq,

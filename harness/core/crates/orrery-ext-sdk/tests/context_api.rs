@@ -52,6 +52,8 @@ const BINDING: &[(&str, &str)] = &[
     // Plan 40: the host's facades on the guest's registry, each a request.
     ("ui.notify", "wire::UI_NOTIFY"),
     ("ui.status", "wire::UI_STATUS"),
+    ("ui.show", "wire::UI_SHOW"),
+    ("ui.hide", "wire::UI_HIDE"),
     ("session.info", "wire::SESSION_INFO"),
     ("session.append", "wire::SESSION_APPEND"),
     ("model.complete", "wire::MODEL_COMPLETE"),

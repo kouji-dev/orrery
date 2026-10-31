@@ -49,6 +49,31 @@ pub fn iterm2(img: &RgbaImage, cols: u16, rows: u16) -> Vec<u8> {
     .into_bytes()
 }
 
+/// Kitty graphics from a PNG file already in base64 (`f=100`, decision 0090's
+/// `image`): chunked as [`kitty`] chunks, no decode on this side.
+pub fn kitty_png_b64(png_b64: &str, id: u32, cols: u16, rows: u16) -> Vec<u8> {
+    let chunks: Vec<&[u8]> = png_b64.as_bytes().chunks(4096).collect();
+    let mut out = Vec::with_capacity(png_b64.len() + 64 * chunks.len());
+    for (i, c) in chunks.iter().enumerate() {
+        let more = u8::from(i + 1 < chunks.len());
+        if i == 0 {
+            out.extend_from_slice(format!("{ESC}_Ga=T,f=100,i={id},p=1,c={cols},r={rows},C=1,q=2,m={more};").as_bytes());
+        } else {
+            out.extend_from_slice(format!("{ESC}_Gm={more},q=2;").as_bytes());
+        }
+        out.extend_from_slice(c);
+        out.extend_from_slice(format!("{ESC}\\").as_bytes());
+    }
+    out
+}
+
+/// iTerm2 inline image from any file already in base64 (PNG, JPEG, GIF …),
+/// sized in cells.
+pub fn iterm2_b64(file_b64: &str, cols: u16, rows: u16) -> Vec<u8> {
+    let size = file_b64.trim_end_matches('=').len() * 3 / 4;
+    format!("{ESC}]1337;File=inline=1;size={size};width={cols};height={rows};preserveAspectRatio=1:{file_b64}\x07").into_bytes()
+}
+
 /// The most colours a sixel image defines: the common terminal palette size.
 const SIXEL_COLOURS: usize = 255;
 
@@ -194,6 +219,15 @@ pub fn at_cell(col: u16, row: u16, seq: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn png_data_goes_to_kitty_and_iterm2_as_it_came() {
+        let b64 = "iVBORw0KGgo=";
+        let k = String::from_utf8(kitty_png_b64(b64, 7, 4, 2)).unwrap();
+        assert!(k.starts_with("\x1b_Ga=T,f=100,i=7,p=1,c=4,r=2") && k.contains(b64) && k.ends_with("\x1b\\"), "{k:?}");
+        let i = String::from_utf8(iterm2_b64(b64, 4, 2)).unwrap();
+        assert!(i.starts_with("\x1b]1337;File=inline=1;size=8;width=4;height=2") && i.ends_with(":iVBORw0KGgo=\x07"), "{i:?}");
+    }
     use crate::raster::rasterize;
 
     fn solid(w: u32, h: u32, px: [u8; 4]) -> RgbaImage {

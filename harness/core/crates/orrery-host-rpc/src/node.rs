@@ -12,7 +12,7 @@
 //! not a guarantee and must never be described as one. The wasm path (plan 14)
 //! is the one with a real boundary.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
@@ -23,12 +23,13 @@ use orrery_ext_api::runtime::{LaunchCtx, RuntimeDef};
 use orrery_ext_api::{
     BrokerFacade, CallCtx, DeniesEverything, ExtensionManifest, HostError, RuntimeKind, ToolDef,
 };
-use orrery_host::{ExtStatus, ExtensionHost, Health};
+use orrery_host::{ExtStatus, ExtensionHost, Health, LifeEvent, resident_of};
 use orrery_jsonrpc::{Framing, RpcError};
 use orrery_proto::{CancelReason, ContributionKind, ExtId, Grant, LoadOutcome, LoadStage, Outcome};
 use parking_lot::RwLock;
 use serde_json::Value;
 use tokio::process::Command;
+use tokio::sync::broadcast;
 
 use crate::broker_bridge::BrokerBridge;
 use crate::protocol;
@@ -109,7 +110,15 @@ pub struct RpcHost {
     env: Arc<crate::runtime::HookEnv>,
     /// The timers its guests set, when the harness keeps them here.
     timers: Option<Arc<crate::supervisor::HostTimers>>,
+    /// `[extensions.<id>] resident` from config, by id: overrides the manifest
+    /// (decision 0089 §1). Read at each load.
+    resident: RwLock<BTreeMap<String, bool>>,
+    /// Crashes and unloads of every guest, to [`ExtensionHost::life_events`].
+    events: broadcast::Sender<LifeEvent>,
 }
+
+/// How many life events a slow subscriber may fall behind by.
+const EVENTS_BUFFER: usize = 64;
 
 /// How many declared subscribers start at once (decision 0074 §4).
 pub const SUBSCRIBER_STARTS: usize = 4;
@@ -145,7 +154,16 @@ impl RpcHost {
             ours: |_, _| false,
             env: Arc::default(),
             timers: None,
+            resident: RwLock::new(BTreeMap::new()),
+            events: broadcast::channel(EVENTS_BUFFER).0,
         }
+    }
+
+    /// The `[extensions.<id>] resident` settings from config (decision 0089
+    /// §1). A guest loaded after this call takes them; one already up keeps
+    /// the setting it loaded with.
+    pub fn set_resident(&self, overrides: BTreeMap<String, bool>) {
+        *self.resident.write() = overrides;
     }
 
     /// Keep its guests' timers in `timers`, which the harness also gives the
@@ -362,17 +380,14 @@ impl RpcHost {
         self.loaded.read().values().map(|l| l.sup.status()).collect()
     }
 
-    /// Stop an extension's process and forget its crashes, so a broken one is
-    /// reachable again; the next call starts it. `false` when it is not loaded.
-    pub async fn restart(&self, ext: &ExtId) -> bool {
-        let loaded = self.loaded.read().get(ext).cloned();
-        match loaded {
-            Some(loaded) => {
-                loaded.sup.restart().await;
-                true
-            }
-            None => false,
-        }
+    /// Stop an extension's process, forget its crashes, and start it again,
+    /// so a broken one is reachable and what it placed is live (`/ext
+    /// restart`, decision 0089). `None` when it is not loaded; `Some(Err)`
+    /// with why when it did not come back up.
+    pub async fn restart(&self, ext: &ExtId) -> Option<Result<(), String>> {
+        let loaded = self.loaded.read().get(ext).cloned()?;
+        loaded.sup.restart().await;
+        Some(loaded.sup.start().await.map(|_| ()).map_err(|f| f.message))
     }
 
     /// Where an extension's files are.
@@ -604,11 +619,17 @@ impl ExtensionHost for RpcHost {
             });
         let (runs, gradings) = (crate::workflow::WorkflowRuns::new(), crate::grader::Gradings::new());
         let door = crate::runtime::Door::sharing(self.env.clone());
+        // A resident guest is never parked (decision 0089 §1).
+        let mut supervision = self.supervision.clone();
+        if resident_of(ext.as_str(), manifest.resident, &self.resident.read()) {
+            supervision.idle_after = None;
+        }
         let sup = Arc::new(Supervisor::spawn(
             ext.clone(),
             self.starter(manifest.clone(), root, data_dir, runs.clone(), gradings.clone(), door.clone()),
-            self.supervision.clone(),
+            supervision,
         ));
+        sup.report_to(self.events.clone());
         door.open(&(sup.clone() as Arc<dyn crate::workflow::GuestCalls>));
         sup.set_max_in_flight(self.env.limits().in_flight);
         if let Some(timers) = &self.timers {
@@ -658,7 +679,9 @@ impl ExtensionHost for RpcHost {
         };
 
         let offered = reply.offers;
-        let subscribes = !offered.subscribes.is_empty();
+        // A declared placement is filled by its extension (decision 0088 §5), so
+        // it starts with the session like a subscriber, never on first use.
+        let subscribes = !offered.subscribes.is_empty() || !manifest.provides.placements.is_empty();
         let (workflow_engine, graders) = (reply.workflow_engine, reply.graders);
         let providers = reply.providers;
         let mut tools: Vec<ToolDef> = reply
@@ -865,11 +888,16 @@ impl ExtensionHost for RpcHost {
             timers.detach(ext.as_str());
         }
         if let Some(loaded) = loaded {
+            let _ = self.events.send(LifeEvent::Unloaded { ext: ext.clone() });
             // Asked nicely, briefly; a guest that will not go is killed with
             // its whole tree.
             loaded.sup.shutdown().await;
         }
         Ok(())
+    }
+
+    fn life_events(&self) -> Option<broadcast::Receiver<LifeEvent>> {
+        Some(self.events.subscribe())
     }
 
     fn health(&self, ext: &ExtId) -> Option<Health> {

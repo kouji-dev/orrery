@@ -196,9 +196,23 @@ function truecolor(p: Rgb, cls: string, now: number): Look {
   // The caret, drawn because this client has no terminal cursor to put
   // there. Steady: a blinking one redraws the input every second (decision 0018).
   if (has(cls, "cur")) bg = p.ink2;
+  // A raster's pixels (decision 0090): their own colours, whatever the theme.
+  const px = pixel(cls);
+  if (px.fg !== undefined) fg = px.fg;
+  if (px.bg !== undefined) bg = px.bg;
   st.color = hex(fg);
   if (bg !== null) st.backgroundColor = hex(bg);
   return st;
+}
+
+/** `fg#rrggbb` and `bg#rrggbb`: a colour the sender chose, as a raster's pixels carry. */
+function pixel(cls: string): { fg?: number; bg?: number } {
+  const out: { fg?: number; bg?: number } = {};
+  for (const c of cls.split(/\s+/)) {
+    if (c.startsWith("fg#")) out.fg = Number.parseInt(c.slice(3), 16);
+    else if (c.startsWith("bg#")) out.bg = Number.parseInt(c.slice(3), 16);
+  }
+  return out;
 }
 
 function ansi(cls: string, now: number): Look {
@@ -240,6 +254,10 @@ function ansi(cls: string, now: number): Look {
   if (has(cls, "hl2")) st.underline = true;
   if (has(cls, "inv") || has(cls, "cur")) st.inverse = true;
   if (has(cls, "blink") && !lit(now, 1000)) st.dimColor = true;
+  // Pixels keep their colour: the terminal maps it to its sixteen.
+  const px = pixel(cls);
+  if (px.fg !== undefined) fg = hex(px.fg);
+  if (px.bg !== undefined) bg = hex(px.bg);
   if (fg !== undefined) st.color = fg;
   if (bg !== undefined) st.backgroundColor = bg;
   return st;

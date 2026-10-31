@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, numberAttribute, output } from "@angular/core";
 
 import { OrrIconComponent } from "../icon/icon.component";
-import { MARK_PATH } from "./mark-path";
 
 /** Session / agent / machine states. `queued` (ADE) draws as idle. */
 export type DotState = "running" | "waiting" | "blocked" | "done" | "idle" | "online" | "offline" | "queued";
@@ -128,46 +127,6 @@ export class OrrAvatarComponent {
     const s = this.size();
     return `o-avatar o-avatar--${tone}${s !== "md" ? " o-avatar--" + s : ""}${this.square() ? " o-avatar--sq" : ""}`;
   });
-}
-
-let markSeq = 0;
-
-/**
- * `<orr-mark size="32" plate wordmark />`: the static Orrery mark (`.o-mark`); `plate` is the app-icon
- * form on `--brand-plate`. The animated mark the harness sends stays `@orrery/chat`'s `orrery-mark`.
- */
-@Component({
-  selector: "orr-mark",
-  standalone: true,
-  changeDetection: ChangeDetectionStrategy.OnPush,
-  host: { style: "display:inline-flex;align-items:center;gap:8px;vertical-align:middle" },
-  template: `
-    <span class="o-mark" [class.o-mark--plate]="plate()" [style.width.px]="size()" [style.height.px]="size()">
-      <svg [attr.width]="size()" [attr.height]="size()" viewBox="0 0 100 100" fill="none" role="img" [attr.aria-label]="label()">
-        @if (plate()) { <rect width="100" height="100" rx="22" fill="var(--brand-plate)" /> }
-        <defs>
-          <linearGradient [attr.id]="uid + 'r'" x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stop-color="var(--brand-1)" /><stop offset="0.5" stop-color="var(--brand-2)" /><stop offset="1" stop-color="var(--brand-3)" />
-          </linearGradient>
-          <radialGradient [attr.id]="uid + 'c'" cx="50%" cy="50%">
-            <stop offset="0" stop-color="var(--brand-core)" stop-opacity="0.95" /><stop offset="0.4" stop-color="var(--brand-2)" />
-            <stop offset="1" stop-color="var(--brand-2)" stop-opacity="0.2" />
-          </radialGradient>
-        </defs>
-        <path [attr.d]="d" fill="none" [attr.stroke]="'url(#' + uid + 'r)'" stroke-width="4.6" stroke-linejoin="round" />
-        <circle cx="50" cy="50" r="12" [attr.fill]="'url(#' + uid + 'c)'" />
-      </svg>
-    </span>
-    @if (wordmark()) { <span class="o-wordmark">Orrery</span> }
-  `,
-})
-export class OrrMarkComponent {
-  readonly size = input(24, { transform: numberAttribute });
-  readonly plate = input(false, { transform: booleanAttribute });
-  readonly wordmark = input(false, { transform: booleanAttribute });
-  readonly label = input("Orrery");
-  protected readonly d = MARK_PATH;
-  protected readonly uid = `orr-mark-${(markSeq += 1)}`;
 }
 
 export type MeterTone = "ok" | "attn" | "danger";

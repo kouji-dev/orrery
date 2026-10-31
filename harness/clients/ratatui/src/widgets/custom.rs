@@ -4,7 +4,7 @@
 //! Allowing them in Rust means dynamically loading a renderer into this process
 //! — libloading, an ABI, a version-skew story, and a crash in somebody's
 //! extension taking the terminal with it — for a payoff of at most a nicer box
-//! in eighty columns. So this widget draws the mandatory `fallback` and nothing
+//! in eighty columns. So this widget draws the `fallback` (or the payload as text) and nothing
 //! else, and names the kind it is standing in for, which puts a lazy fallback in
 //! front of the reader rather than hiding it.
 //!
@@ -18,9 +18,18 @@ use orrery_proto::{Surface, SurfaceKind};
 
 use crate::theme::Theme;
 
-fn parts(surface: &Surface) -> Option<(&String, &Surface)> {
+/// The kind and what to draw for it: the fallback, else the payload as text
+/// (decision 0086).
+fn parts(surface: &Surface) -> Option<(&String, std::borrow::Cow<'_, Surface>)> {
     match &surface.kind {
-        SurfaceKind::Custom { kind, fallback, .. } => Some((kind, fallback)),
+        SurfaceKind::Custom { kind, fallback: Some(fallback), .. } => Some((kind, std::borrow::Cow::Borrowed(&**fallback))),
+        SurfaceKind::Custom { kind, payload, fallback: None } => Some((
+            kind,
+            std::borrow::Cow::Owned(Surface::new(SurfaceKind::Text {
+                value: orrery_proto::surface::props_text(payload),
+                style: None,
+            })),
+        )),
         _ => None,
     }
 }
@@ -52,7 +61,7 @@ pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
     // A sub-agent's block, or an extension's segment: its fallback is the
     // drawing, so it is not labelled as a stand-in.
     if kind == orrery_cells::from::AGENT_RESULT_KIND {
-        return super::render(fallback, area, buf, theme);
+        return super::render(&fallback, area, buf, theme);
     }
     super::put(
         buf,
@@ -63,7 +72,7 @@ pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
     );
     if area.height > 1 {
         super::render(
-            fallback,
+            &fallback,
             Rect {
                 x: area.x,
                 y: area.y + 1,
@@ -88,7 +97,7 @@ pub fn measure(surface: &Surface, width: u16) -> u16 {
         return 0;
     };
     if kind == orrery_cells::from::AGENT_RESULT_KIND {
-        return super::measure(fallback, width);
+        return super::measure(&fallback, width);
     }
-    super::measure(fallback, width).saturating_add(1)
+    super::measure(&fallback, width).saturating_add(1)
 }

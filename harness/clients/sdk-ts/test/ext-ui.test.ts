@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { conformance, SurfaceStore, type Frame } from "../src/node.js";
+import { conformance, PLACED, SurfaceStore, UNPLACED, type Frame } from "../src/node.js";
 
 const scenario = (name: string) => conformance.loadAll().find((s) => s.name === name)!;
 
@@ -67,6 +67,32 @@ describe("status segments (ui-ext-status)", () => {
       { ext: "ci", key: "run", text: "ci ✓" },
     ]);
     expect(conformance.replay(scenario("ui-ext-status")).extStatus()).toEqual([]);
+  });
+});
+
+describe("placements (ui-placements, fallback-order)", () => {
+  const customs = (name: string, which: string) =>
+    conformance.framesOf(scenario(name)).flatMap((f) => (f.type === "CUSTOM" && f.name === which ? [f.value as Record<string, unknown>] : []));
+
+  it("names the events the host sends", () => {
+    expect([PLACED, UNPLACED]).toEqual(["orrery.placed", "orrery.unplaced"]);
+    expect(customs("ui-placements", PLACED).map((v) => v.placement)).toEqual([
+      "pane.left", "pane.right", "band", "band", "band", "band", "footer", "hidden", "pane.left", "band",
+    ]);
+    expect(customs("ui-placements", UNPLACED)).toEqual([{ id: "r3", owner: "ext:ci-watch" }]);
+  });
+
+  it("carries the text form in the fallback order", () => {
+    expect(customs("fallback-order", PLACED).map((v) => v.text)).toEqual(["lint → test → build", "3 runs · 1 red", "red 1\nruns 3\nstate failing"]);
+  });
+
+  it("holds the placements in the UI document, and ignores the events", () => {
+    const store = conformance.replay(scenario("ui-placements"));
+    const ui = store.state().ui!;
+    expect(ui.nodes.root).toMatchObject({ left: ["placed:agent:flaky", "placed:ext:ci-watch:ci"] });
+    expect(ui.nodes.dock).toMatchObject({ band: ["placed:ext:ci-watch:r1", "placed:ext:ci-watch:r2", "placed:ext:ci-watch:r4"] });
+    const changes = new SurfaceStore().apply({ seq: 1, type: "CUSTOM", name: PLACED, value: {} } as Frame);
+    expect(changes.some((c) => c.kind !== "ignored")).toBe(false);
   });
 });
 

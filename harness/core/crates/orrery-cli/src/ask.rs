@@ -423,9 +423,7 @@ fn screen(
     }
     nodes.insert(
         id("root"),
-        Node::new(NodeKind::Layout {
-            mode: LayoutMode::Fullscreen,
-        })
+        Node::new(NodeKind::layout(LayoutMode::Fullscreen))
         .with_children([id("thread"), id("input"), id("footer")]),
     );
     nodes.insert(
@@ -463,6 +461,7 @@ fn screen(
         root: id("root"),
         nodes,
         turns: std::collections::BTreeMap::new(),
+        placed: std::collections::BTreeMap::new(),
     })
 }
 

@@ -17,6 +17,14 @@ export const CONSENT_REQUEST = "orrery.consent.request";
 export const CONSENT_RESOLVED = "orrery.consent.resolved";
 /** The `Custom` name a turn's cancellation rides under. */
 export const TURN_CANCELLED = "orrery.turn.cancelled";
+/**
+ * The `Custom` name a placement rides under (decisions 0086, 0088): the
+ * `Placed` fields, its `surface`, and `text`, its text form, for a client that
+ * draws no panes. The store does not keep it; the UI document holds the same.
+ */
+export const PLACED = "orrery.placed";
+/** The `Custom` name a placement's removal rides under: `{id, owner}`. */
+export const UNPLACED = "orrery.unplaced";
 
 /**
  * One RFC 6902 op, and nothing else (harness decision 0072): a stock AG-UI

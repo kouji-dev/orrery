@@ -1,0 +1,24 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── scrollback ──
+<ci-watch.run>
+branch main
+runs 3
+state red
+── live ──
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit            no model — /providers

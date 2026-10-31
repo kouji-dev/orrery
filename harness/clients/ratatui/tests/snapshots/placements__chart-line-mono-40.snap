@@ -1,0 +1,13 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: "widget(&s, 40, Theme::monochrome())"
+---
+line                              Fri 16
+22 ┤                         ⢀⡼⠓⢦⣀
+   │                        ⣠⠏   ⠈⠓⢦⡀
+   │      ⣀⡤⠖⠒⢦⡀          ⢀⡞⠁       ⠉⠳⢤⡀
+15 ┤ ⢀⣠⠴⠚⠉⠁    ⠙⠦⣄       ⣰⠋            ⠙
+   │⠚⠉           ⠈⠳⢤⡀  ⢠⠞⠁
+11 ┤                ⠙⢦⡴⠋
+   └────────────────────────────────────
+    Mon                              Fri

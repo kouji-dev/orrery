@@ -25,6 +25,7 @@ import {
   pad,
   plain,
   rule,
+  open,
   session,
   sp,
   soft,
@@ -73,7 +74,7 @@ export function keyMatches(spec: string, k: Key): boolean {
 
 /** A key, as the screen reads it. */
 export interface Key {
-  code: "char" | "up" | "down" | "left" | "right" | "enter" | "esc" | "tab" | "backspace" | "pgup" | "pgdn" | "home" | "end" | "none";
+  code: "char" | "up" | "down" | "left" | "right" | "enter" | "esc" | "tab" | "backspace" | "pgup" | "pgdn" | "home" | "end" | "f6" | "none";
   /** The character typed, for `char`. */
   ch?: string;
   ctrl?: boolean;
@@ -217,6 +218,17 @@ export class Screen {
   selectedTurn: number | null = null;
   /** Rows up from the bottom the thread is scrolled; 0 follows. */
   scroll = 0;
+  /** The pane with the keys (F6 in, F6 past the last out; decision 0087, W0.2), or none. */
+  paneFocus: "left" | "right" | null = null;
+  /** Placed surfaces closed for this session (Esc or x on one; decision 0088 §1): this client's own. */
+  readonly dismissed = new Set<string>();
+  /** Rows each pane is scrolled from its top: its own, never the thread's. */
+  paneScroll = { left: 0, right: 0 };
+  /** The panes drawn last, and their height: what F6 cycles through and a page. */
+  private paneSides: ("left" | "right")[] = [];
+  /** The surfaces each pane drew last: what closing it dismisses. */
+  private paneIds: Record<"left" | "right", string[]> = { left: [], right: [] };
+  private paneRows = 1;
   threadFocus = false;
   /** Rows the thread had at the last draw: a page. */
   threadRows = 1;
@@ -892,6 +904,69 @@ export class Screen {
   }
 
   /**
+   * F6 moves the keys into the next pane drawn, then back to the input; while
+   * a pane has them, ↑↓, PgUp/PgDn, Home and End scroll it, and Esc or x
+   * close it for this session (decision 0088 §1) and give the keys
+   * back. Every other key goes where it always does: Enter, Tab, ^C and ^D
+   * stay the host's (W0.2), and typing still reaches the prompt.
+   */
+  private paneKey(k: Key): Out[] | null {
+    if (k.code === "f6") {
+      const sides = this.paneSides;
+      const at = this.paneFocus === null ? -1 : sides.indexOf(this.paneFocus);
+      this.paneFocus = sides[at + 1] ?? null;
+      return [];
+    }
+    const side = this.paneFocus;
+    if (side === null) return null;
+    if (!this.paneSides.includes(side)) {
+      this.paneFocus = null;
+      return null;
+    }
+    const page = Math.max(this.paneRows - 2, 1);
+    const by = (n: number): Out[] => {
+      this.paneScroll[side] = Math.max(this.paneScroll[side] + n, 0);
+      return [];
+    };
+    if (k.code === "esc" || (k.code === "char" && k.ch === "x" && !k.ctrl)) {
+      // shortcut: focus is per pane, so closing one closes every surface stacked in it; per surface when a pane holds more than one.
+      for (const v of this.paneIds[side]) this.dismissed.add(v);
+      this.paneFocus = null;
+      return [];
+    }
+    switch (k.code) {
+      case "up":
+        return by(-1);
+      case "down":
+        return by(1);
+      case "pgup":
+        return by(-page);
+      case "pgdn":
+        return by(page);
+      case "home":
+        return by(-0xffff);
+      case "end":
+        return by(0xffff);
+      default:
+        return null;
+    }
+  }
+
+  /** What is placed in the panes and the band (decision 0087): `hidden` is not drawn, and neither is an empty placement. */
+  placedViews(doc: UiDoc): { left: open.PlacedView[]; right: open.PlacedView[]; band: open.PlacedView[] } {
+    const view = (id: string): open.PlacedView | null => {
+      const placed = doc.placed?.[id];
+      const node = doc.nodes[id];
+      if (!placed || placed.placement === "hidden" || this.dismissed.has(id)) return null;
+      return { node: id, placed, surface: node?.type === "surface" ? (node.surface as Surface) : null };
+    };
+    const ids = (xs: string[] | undefined) => (xs ?? []).map(view).filter((v): v is open.PlacedView => v !== null);
+    const root = doc.nodes[doc.root];
+    const layout = root?.type === "layout" ? root : null;
+    return { left: ids(layout?.left), right: ids(layout?.right), band: ids(nodeOf(doc, "dock")?.band) };
+  }
+
+  /**
    * Open or fold the last expandable item in the thread: a tool call's line, an
    * agent's result, or reasoning — whichever comes last (decision 0024). In a
    * turn the calls and results follow its reasoning, so the newest turn's last
@@ -1044,6 +1119,8 @@ export class Screen {
       this.armedAt = null;
     }
     if (this.overlay) return this.overlayKey(k);
+    const paned = this.paneKey(k);
+    if (paned) return paned;
     // ctrl+k: the palette; ctrl+r: history, searched in the input.
     if (k.ctrl && k.ch === "k" && this.takesTyping()) {
       this.overlay = { t: "palette", query: "", at: 0 };
@@ -1930,6 +2007,7 @@ export class Screen {
       default:
     }
     if (consent) return "y allow|a always|n deny|d never|esc deny & stop";
+    if (this.paneFocus !== null) return "esc close|F6 next|↑↓ scroll";
     if (this.threadFocus || this.scroll > 0) return "pgup/pgdn scroll|end follow|esc input";
     if (this.selectedTurn !== null) return "c copy|r retry|e edit|esc";
     const tasks = this.tasksNode();
@@ -2102,6 +2180,20 @@ export class Screen {
     const doc = this.doc();
     if (!doc) return [];
     const m = this.mono();
+    // Panes (decision 0087, W0.2): a column at 25% beside everything but the
+    // footer, folded into a band row when it or the thread would be too narrow.
+    const pl = this.placedViews(doc);
+    const sides = (["left", "right"] as const).filter((x) => pl[x].length > 0);
+    const folded = sides.length > 0 && open.panesFold(w, sides.length);
+    const pw = sides.length > 0 && !folded ? open.paneWidth(w) : 0;
+    this.paneSides = pw > 0 ? [...sides] : [];
+    this.paneIds = { left: pl.left.map((v) => v.node), right: pl.right.map((v) => v.node) };
+    if (this.paneFocus !== null && !this.paneSides.includes(this.paneFocus)) this.paneFocus = null;
+    const fw = w;
+    // From here, `w` is the thread column's width.
+    w = pw > 0 ? w - sides.length * (pw + 1) : w;
+    const ox = pl.left.length > 0 && pw > 0 ? pw + 1 : 0;
+    const drawSurface: open.Draw = (s, sw) => from.surfaceLines(s, {}, sw, m);
     const now = this.now;
     this.toasts = this.toasts.filter(([, , at]) => now - at < 3100);
     if (this.armedAt !== null && now - this.armedAt >= 2000) this.armedAt = null;
@@ -2125,18 +2217,23 @@ export class Screen {
       inputRows = linesOf(soft(() => el.input.search(v, w, m)));
     } else if (sv) inputRows = linesOf(soft(() => el.chrome.slash(sv, w, m)));
     else inputRows = el.chrome.inputLines(this.inputView(consent), w, m);
-    const footer = el.chrome.footerLines(this.footerView(doc, consent, docked), w, m);
+    const footer = el.chrome.footerLines(this.footerView(doc, consent, docked), fw, m);
     // Extensions' status segments (decision 0083 §3): dim, labelled, after the
     // host's own row, dropped from the right so the host's mode and model stay.
-    const ext = extStatusRow(this.store.extStatus(), w);
+    const ext = extStatusRow(this.store.extStatus(), fw);
     if (ext !== "") footer.push([t(ext, "d")]);
     const overlay = this.overlayRows(doc, w);
+    // The band: under the dock, right above the input; a folded pane is one of its rows.
+    const band = open.bandLines(
+      [...(folded ? sides.map((x) => open.foldedRow(pl[x], m)) : []), ...pl.band.map((v) => open.bandRow(v, m, drawSurface))],
+      w,
+    );
     const own = this.sessionRows(w, h);
 
     // An agent's view pins its header over the thread (decision 0031 §4): the thread's rows start under it.
     const av = this.agentView();
     const head = av !== null ? el.agent.agentViewHead(av, w, m).slice(0, Math.max(h - 1, 0)) : [];
-    const below = own.length + dock.length + consentRows.length + inputRows.length + footer.length + head.length;
+    const below = own.length + dock.length + band.length + consentRows.length + inputRows.length + footer.length + head.length;
     const th = Math.min(Math.max(h - below, 1), h);
     this.threadRows = th;
 
@@ -2214,7 +2311,7 @@ export class Screen {
         view.unshift([]);
         lead += 1;
       }
-    this.bar = { x: cw, y: head.length, th, scrollable: scrolled || !reachedTop };
+    this.bar = { x: cw + ox, y: head.length, th, scrollable: scrolled || !reachedTop };
     // Where each foldable row landed — a tool call's line, an agent's result
     // header — by the mark that names its surface (decision 0024).
     this.foldRows = [];
@@ -2241,17 +2338,39 @@ export class Screen {
     this.stopRows = [];
     dock.forEach((l, i) => {
       const hit = el.agent.stopMark(l);
-      if (hit) this.stopRows.push([out.length + i, hit[0], hit[1]]);
+      if (hit) this.stopRows.push([out.length + i, hit[0] + ox, hit[1]]);
     });
     // Where the task indicator lands, for a click on it (decision 0031).
     this.indicatorAt = null;
-    const footTop = out.length + dock.length + consentRows.length + inputRows.length;
+    const footTop = out.length + dock.length + band.length + consentRows.length + inputRows.length;
     footer.forEach((l, i) => {
       const at = el.chrome.indicatorMark(l);
       if (at) this.indicatorAt = [footTop + i, at[0], at[1]];
     });
-    out.push(...dock, ...consentRows, ...inputRows, ...footer);
-    return out.slice(0, Math.max(h, 1));
+    out.push(...dock, ...band, ...consentRows, ...inputRows);
+    if (pw === 0) return [...out, ...footer].slice(0, Math.max(h, 1));
+    // Each pane from the top row down to the footer, scrolled on its own.
+    const ph = Math.max(h - footer.length, 1);
+    this.paneRows = ph;
+    const iw = pw - 2;
+    const pane = (side: "left" | "right"): Line[] => {
+      if (pl[side].length === 0) return [];
+      const rows = open.paneLines(pl[side], iw, m, drawSurface);
+      const top = Math.min(this.paneScroll[side], Math.max(rows.length - ph, 0));
+      this.paneScroll[side] = top;
+      const lit = this.paneFocus === side;
+      const bar = t(lit ? "┃" : "│", lit ? (m ? "i" : "ac") : "dd");
+      return Array.from({ length: ph }, (_, i) => {
+        const r = pad(rows[top + i] ?? [], iw);
+        const l = side === "left" ? [...r, sp(1), bar] : [bar, sp(1), ...r];
+        return dimmed ? dim(l) : l;
+      });
+    };
+    const [left, right] = [pane("left"), pane("right")];
+    const col = out.slice(0, ph);
+    while (col.length < ph) col.push([]);
+    const merged = col.map((l, i) => [...(left[i] ?? []), ...(left.length ? [sp(1)] : []), ...pad(l, w), ...(right.length ? [sp(1)] : []), ...(right[i] ?? [])]);
+    return [...merged, ...footer].slice(0, Math.max(h, 1));
   }
 
   /** Whether the input takes several lines (a multiline `text` ask). */

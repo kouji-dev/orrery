@@ -9,3 +9,9 @@ Generators for the artboards that are built rather than drawn. Each writes `.dc.
 | `landing/` | The live landing site rendered headlessly (Playwright from `ade/`) and baked as `Landing-*` artboards | `node design/tools/landing/bake.mjs <repo root> <out>/project` |
 
 `proto.mjs` also checks every start state: each `{{hole}}` and `sc-if`/`sc-for` must resolve.
+
+**`cloud/` is stale (found 2026-10-31).** `proto.mjs` crashes on today's `design/`: `lib.mjs` looks for
+an old mark path in `Main.dc.html`. Fed the `Main.dc.html` of its own commit, it rebuilds all 32 files
+differently from the canvas copies. The canvas copies in `design/` (`CloudApp-*`, `PhoneApp-*`,
+`Cloud-0*`, `Phone-0*`) are the source now: edit them directly, and never write the generator's
+output over them. `harness/tui-sheet-next.js` and `tools/harness/bake.mjs` bake the plan 41 TUI boards.

@@ -103,6 +103,7 @@ brokered. Nothing in it is a handle — there is no `open`, no `Child`, no socke
 | `ctx.timer.set(afterMs, tag, { hold })` · `.cancel(id)` | A timer the host holds → its id; `onTimer(tag, host)` runs when it fires, starting a parked extension. |
 | `ctx.tools.hide(globs)` · `.show(globs)` | Hide tools from this session's visible set, or lift its own hides → the visible set (decision 0082). |
 | `ctx.ui.notify(text, level?)` · `ctx.ui.status(key, text?)` | The host's toast (`info`, `warn`, `error`) and one status-line segment, labelled with the extension; no text clears it (decision 0083). |
+| `ctx.ui.show({ id, placement, surface, fallback?, title? })` · `ctx.ui.hide({ id })` | Place a surface in a placement (`inline`, `footer`, `band`, `pane.left`, `pane.right`, `hidden`), or replace the one placed under `id`; `hide` removes it. Labelled with the extension. Refused, naming the rule, when the person or policy denies it (decision 0088). |
 | `ctx.at` | Where it runs: `{ session, branch, turn?, agent }` (decision 0074). |
 | `ctx.callTool("<ext>.<tool>", input)` | Another extension's tool (or its own) through the host, checked as a call by `ext:<id>`; a parked callee is started. Resolves to its value; a refusal throws `BrokerDenied`, anything else `ExtCallError` (`kind`: `no-such` with `hint`, `bad-argument` with `field`, `failed`). `ctx.call` stays this call's id. |
 | `ctx.register(offers)` | Register more while loaded (`ext/register`): resolves to a disposer that unregisters all of it (`ext/unregister`). Lives as long as the process. |

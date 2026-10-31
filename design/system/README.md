@@ -172,7 +172,8 @@ Showcase: artboard `System-00-Components.dc.html` (every component, every state,
 | `orr-row` / `orr-set-group` | `.o-set-row` (`--wide`, `--dis`) with `__text __label __key __hint __ctl`; `.o-set-group` + `__head` | row: `label`, `hint`, `config` (mono key), `wide`, `disabled`; group: `heading` | default (the control), `hint` | none | `<orr-row label="Density" hint="…"><orr-seg>…</orr-seg></orr-row>` |
 | `orr-list` / `orr-item` | `.o-list` (`--boxed`, `--rows`) `> .o-item[aria-selected]` with `__text __title __sub __meta`, `--tap` | list: `boxed`, `rows`, `label`, `static`, `bar` (nav look: panel-3 + hair-2 ring + 2.5px accent bar, `.o-item--bar`); item: `bar`, `selected`, `icon`, `meta`, `sub`, `value`, `disabled`, `size` (tap) | item: default, `start`, `end` | list: `orr-select {value}`; ↑ ↓ | `<orr-list boxed><orr-item icon="bot" meta="2m">planner</orr-item></orr-list>` |
 | `orr-avatar` | `.o-avatar .o-avatar--{1..7}` `--{sm,lg,sq}` | `name`, `tone` (1–7 → `--id-*`; hashed from the name when absent), `size`, `square` | none | none | `<orr-avatar name="Driss Najih" tone="1"></orr-avatar>` |
-| `orr-mark` | `.o-mark` (+ `.o-wordmark`, `.o-mark--plate`) | `size` (px, default 24), `wordmark`, `plate` (app-icon form: rounded `--brand-plate` square, rx 22/100) | none | none | `<orr-mark size="32" wordmark></orr-mark>` |
+| `orr-logo` | shadow DOM, native SVG | `state` (static · idle · thinking · running · needs-you · waiting · done · error · offline · loading · loader; aliases blocked, executing, boot, queued), `type` (default · pixel), `size` (px, default 24; with `wordmark` it is the font size), `wordmark` (the mark is the O of "rrery"), `plate`, `label` | none | none | `<orr-logo state="running" type="pixel" size="24"></orr-logo>` |
+| `orr-mark` | — | kept for old markup: same as `<orr-logo>` with the static state | none | none | prefer `orr-logo` |
 | `orr-meter` | `.o-meter` with `--v: 40%` (`--attn`, `--danger`, `--ok`, `--lg`) | `value`, `max`, `tone` (auto: attn ≥ 75%, danger ≥ 90%), `label`, `size` | none | none | `<orr-meter value="82" max="100"></orr-meter>` |
 | `orr-filetree` | quiet tree: `.o-tree > .o-tree__row[aria-selected][data-status]` with `__chev __ico __name __add __del __status`, `.o-tree__dir[aria-expanded]`. Changes list (`mode`): `.o-changes` with `__head __title __list __row(--dir, --gone) __ico __name __dir(--from) __dname __counts`, `.o-state[data-state]`, `.o-addel` (`__add __del`), `.o-seg--xs` | `files` JSON `[{path, status: A/M/D/R, add, del, from}]`, `selected`, `flat`, `label`; `mode` (tree / flat) switches to the ADE changes list with `heading` (default Changed); `nohead` drops its head row (the host draws title and Tree / Flat, as the session rail does) | `empty` | `orr-select {path}`; with `mode`: `orr-change {mode}` from the Tree / Flat pills; ↑ ↓ ← → Enter Space Home End | `<orr-filetree mode="tree" heading="Changed" files="{{filesJson}}" selected="src/a.ts"></orr-filetree>` |
 | `orr-diff` | `.o-diff > .o-diff__line--{add,del,ctx,hunk}` with `__num __sign __text`, `[data-current=1]`, `.o-diff__file`, `.o-diff__fold`, `.o-diff__comment`, `.o-diff--split` | `lines` JSON `[{t: add/del/ctx/hunk, a, b, text}]` or a slotted `<pre>` with unified diff text, `mode` (unified/split), `whole`, `file`, `context` (3), `nonum` (no gutters: sign and text only) | `<pre>` | `orr-select {line, index}` on a line click, `orr-change {value}` on a jump; n/j next change, p/k previous change, Enter opens a fold | `<orr-diff mode="split"><pre>@@ -1,2 +1,2 @@ …</pre></orr-diff>` |
@@ -199,3 +200,23 @@ git-pull-request file folder folder-open play pause square stop bell settings la
 external more user cloud server relay phone sun moon maximize minimize arrow-{up,down,left,right} alert info
 check-circle x-circle trash edit refresh clock lock eye download upload menu filter sparkle bot cpu globe link
 key help home paperclip at zap puzzle history panel-left panel-right grip monitor repo. An unknown name logs a warning that lists them.
+
+
+## Logo · orr-logo
+
+One element draws the Orrery mark everywhere — in every agent state, as vector or pixel art.
+
+- **Which mark** is not an attribute of the element: it is the nearest ancestor's `data-logo`
+  (`monogram` · `eccentric` · `rings` · `parallel` · `stencil`). `components.js` puts
+  `data-logo` on `<html>` from `OrrLogo.fallback`, so changing that one line (or the attribute)
+  switches every board; any section can override it with its own `data-logo`. `OrrLogo.use('rings')`
+  does the same at runtime, and every live logo redraws.
+- **State** is the element's `state`: colour is the state token (`--st-running`, `--st-blocked`,
+  `--st-waiting`, `--st-done`, `--st-idle`, `--st-offline`, `--sem-del`), motion is what the agent is doing.
+  `loading` is the app splash, `loader` replaces a spinner, `static` (default) is the plain logo.
+- **Type** `pixel` draws it on a 20 × 20 grid with stepped frames (terminals, the Cloud landing).
+- **Light surfaces** are read from the nearest `data-theme="paper"`: the planet takes the band's colour.
+- **Text**: `wordmark` draws the name with the mark as its O (brand rule); vector uses the inherited
+  font, pixel uses a matching pixel font.
+- Motion stops under `prefers-reduced-motion`. Unknown `data-logo`, `state` or `type` warn once in the
+  console with the valid values and fall back to the default.

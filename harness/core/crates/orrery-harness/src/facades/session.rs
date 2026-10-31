@@ -88,7 +88,18 @@ impl SessionFacade for HostFacades {
                 orrery_session::materialise(std::slice::from_ref(r), None, whole, &orrery_session::CharsOverFour)
                     .messages
             })
-            .collect();
+            .collect::<Vec<_>>();
+        let mut messages = messages;
+        // The last page ends with what is placed now (decision 0088), as its
+        // text form: a reader sees what the person sees.
+        if next.is_none() {
+            let session = self.deps.conversation.read().0;
+            if let Ok(log) = self.deps.store.entries(session, None).await {
+                if let Some(placed) = placed_text(&crate::resume::placements_of(&log)) {
+                    messages.push(placed);
+                }
+            }
+        }
         Ok(SessionReadReply { messages, next })
     }
 
@@ -181,4 +192,22 @@ fn since_compaction(rows: Vec<TurnRow>) -> Vec<TurnRow> {
         .partition(|r| matches!(r.kind, TurnKind::Summary { .. }));
     head.extend(tail);
     head
+}
+
+/// One message holding every shown placed surface's text form, or `None`
+/// with nothing shown (`hidden` is not drawn, so not read either).
+fn placed_text(placed: &[(orrery_proto::Placed, orrery_proto::Surface)]) -> Option<orrery_proto::Message> {
+    let shown: Vec<_> = placed.iter().filter(|(p, _)| p.placement != orrery_proto::Placement::Hidden).collect();
+    if shown.is_empty() {
+        return None;
+    }
+    let body = shown
+        .iter()
+        .map(|(p, s)| format!("[placed {} · {} · {}]
+{}", p.id, p.placement, p.owner, orrery_proto::surface::text_form(s)))
+        .collect::<Vec<_>>()
+        .join("
+
+");
+    Some(orrery_proto::Message::text(orrery_proto::MessageRole::User, body))
 }

@@ -1,0 +1,24 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: s
+---
+                                                                                          │ ci title                   ✕
+                                                                                          │ ci-watch
+                                                                                          │
+                                                                                          │ Flaky tests
+                                                                                          │   webhooks.retry  ██████   7
+                                                                                          │   checkout.e2e    ███▍     4
+                                                                                          │   auth.refresh    █▊       2
+                                                                                          │
+                                                                                          │
+                                                                                          │
+                                                                                          │
+                                                                                          │
+                                                                                          │
+                                                                                          │
+                                                                                          │
+╭───────────────────────────────────────────────────────────────────────────────────────╮ │
+│ ›  Say something                                                                      │ │
+╰───────────────────────────────────────────────────────────────────────────────────────╯ │
+  enter send · shift+enter newline · ↑ history                                            │
+default  ? keys · / commands · shift+tab mode                                                      — tok · $ —  no model

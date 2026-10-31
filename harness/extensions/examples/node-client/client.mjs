@@ -16,7 +16,7 @@ import readline from "node:readline";
 
 import { defineClient } from "@orrery/ext";
 
-import { DRAWS, render } from "./render.mjs";
+import { DRAWS, render, renderPlaced, renderUnplaced } from "./render.mjs";
 
 /** The keys the consent element offers, and what each answers. */
 const ANSWERS = { y: "allow-once", a: "allow-always", n: "deny", d: "deny-always" };
@@ -69,6 +69,12 @@ export default defineClient({
         asking = prompt.id;
         out(`\n${render("consent", { tool: prompt.rule ?? "ask", command: prompt.reason, choices: CHOICES })}`);
       }
+      // Placements (panes, band, footer) are sections in a line client.
+      if (frame.type === "CUSTOM" && frame.name === "orrery.placed") {
+        const text = renderPlaced(frame.value ?? {});
+        if (text) out(`\n${text}`);
+      }
+      if (frame.type === "CUSTOM" && frame.name === "orrery.unplaced") out(`\n${renderUnplaced(frame.value ?? {})}`);
       if (frame.type === "RUN_FINISHED" || frame.type === "RUN_ERROR") {
         process.stdout.write("\n");
         inFlight = Math.max(0, inFlight - 1);

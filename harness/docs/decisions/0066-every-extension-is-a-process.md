@@ -1,6 +1,6 @@
 # 0066 · Every extension runs in its own process, reached only through a supervisor
 
-**Status.** accepted, settled with the user on 2026-10-21 and 2026-10-22
+**Status.** accepted, settled with the user on 2026-10-21 and 2026-10-22; §2 (Idle) amended by [0089](0089-extensions-that-show-ui-stay-resident.md) (`resident`)
 **Date.** 2026-10-22
 **Amends.** [plan 20](../plans/20-every-kind-on-the-wire.md) (its tasks move into
 [plan 39](../plans/39-every-extension-a-process.md); its open questions 1, 3 and 4 are answered

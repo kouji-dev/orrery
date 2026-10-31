@@ -3,7 +3,7 @@
 //! # Why
 //!
 //! WIT has no recursive types. [`Surface`] has two recursive shapes:
-//! `stack.children: Vec<Surface>` and `custom.fallback: Box<Surface>`. Neither
+//! `stack.children: Vec<Surface>` and `custom.fallback: Option<Box<Surface>>`. Neither
 //! survives a `.wit` definition, so across the wasm boundary a surface is a
 //! **flat arena**: a `list<surface-node>` plus child indices, rebuilt host-side
 //! into the real tree.
@@ -25,8 +25,9 @@
 //!    guest can walk it without a visited set.
 //! 5. Nodes are written **parent first, depth first**, so a guest may stream
 //!    them and a reader always sees a parent before its children.
-//! 6. Only `stack` (any number) and `custom` (exactly one, the fallback) carry
-//!    children. Every other kind carries none.
+//! 6. Only `stack` (any number) and `custom` (at most one, the fallback,
+//!    which decision 0086 made optional) carry children. Every other kind
+//!    carries none.
 //!
 //! [`rebuild`] enforces all of it. It is the trust boundary: the arena arrives
 //! from guest memory, so nothing about it is assumed.
@@ -73,7 +74,7 @@ pub enum NodeKind {
     Stack,
     /// [`SurfaceKind::Markdown`].
     Markdown,
-    /// [`SurfaceKind::Custom`] — carries exactly one child, its fallback.
+    /// [`SurfaceKind::Custom`] — carries at most one child, its fallback.
     Custom,
 }
 
@@ -121,7 +122,7 @@ impl NodeKind {
     const fn child_rule(self) -> ChildRule {
         match self {
             NodeKind::Stack => ChildRule::Any,
-            NodeKind::Custom => ChildRule::ExactlyOne,
+            NodeKind::Custom => ChildRule::AtMostOne,
             _ => ChildRule::None,
         }
     }
@@ -129,7 +130,7 @@ impl NodeKind {
 
 enum ChildRule {
     None,
-    ExactlyOne,
+    AtMostOne,
     Any,
 }
 
@@ -206,12 +207,12 @@ pub enum ArenaError {
         /// How many it named.
         count: usize,
     },
-    /// A `custom` node did not carry exactly one fallback.
+    /// A `custom` node carried more than one fallback.
     #[error(
-        "node {node} is `custom`, which must carry exactly one child — its \
-         fallback — but it names {count}"
+        "node {node} is `custom`, which carries at most one child — its \
+         fallback — but it names {count}: send one fallback, or none"
     )]
-    CustomNeedsOneFallback {
+    CustomManyFallbacks {
         /// Which node.
         node: usize,
         /// How many it named.
@@ -305,7 +306,12 @@ fn split(kind: &SurfaceKind) -> (NodeKind, Vec<&Surface>) {
         SurfaceKind::Form { .. } => (NodeKind::Form, Vec::new()),
         SurfaceKind::Markdown { .. } => (NodeKind::Markdown, Vec::new()),
         SurfaceKind::Stack { children, .. } => (NodeKind::Stack, children.iter().collect()),
-        SurfaceKind::Custom { fallback, .. } => (NodeKind::Custom, vec![fallback.as_ref()]),
+        SurfaceKind::Custom { fallback, .. } => (NodeKind::Custom, fallback.as_deref().into_iter().collect()),
+        // Kinds newer than the frozen WIT ride as a childless `custom` node;
+        // the payload keeps their real `t`, which `build` accepts (see LEAF_EXTRAS).
+        SurfaceKind::Chart { .. } | SurfaceKind::Raster { .. } | SurfaceKind::Image { .. } => {
+            (NodeKind::Custom, Vec::new())
+        }
         // `SurfaceKind` is `#[non_exhaustive]`. A variant added upstream
         // without a case here would silently lose its payload, so stop loudly:
         // this is a compile-time omission, not a runtime input.
@@ -380,8 +386,8 @@ pub fn rebuild(arena: &SurfaceArena) -> Result<Surface, ArenaError> {
                     count: node.children.len(),
                 });
             }
-            ChildRule::ExactlyOne if node.children.len() != 1 => {
-                return Err(ArenaError::CustomNeedsOneFallback {
+            ChildRule::AtMostOne if node.children.len() > 1 => {
+                return Err(ArenaError::CustomManyFallbacks {
                     node: i,
                     count: node.children.len(),
                 });
@@ -392,6 +398,10 @@ pub fn rebuild(arena: &SurfaceArena) -> Result<Surface, ArenaError> {
 
     build(arena, arena.root as usize, 0)
 }
+
+/// Surface kinds added after the WIT froze (decision 0090): carried as a
+/// `custom` node with no children, told apart by their payload's `t`.
+const LEAF_EXTRAS: &[&str] = &["chart", "raster", "image"];
 
 fn build(arena: &SurfaceArena, index: usize, depth: usize) -> Result<Surface, ArenaError> {
     if depth >= MAX_DEPTH {
@@ -419,7 +429,15 @@ fn build(arena: &SurfaceArena, index: usize, depth: usize) -> Result<Surface, Ar
             reason: "a node payload carries a `t` tag".to_owned(),
         })?
         .to_owned();
-    if NodeKind::from_tag(&tag) != Some(node.kind) {
+    let extra = node.kind == NodeKind::Custom && LEAF_EXTRAS.contains(&tag.as_str());
+    if extra && !node.children.is_empty() {
+        return Err(ArenaError::LeafWithChildren {
+            node: index,
+            kind: node.kind.tag(),
+            count: node.children.len(),
+        });
+    }
+    if !extra && NodeKind::from_tag(&tag) != Some(node.kind) {
         return Err(ArenaError::KindDisagreesWithPayload {
             node: index,
             kind: node.kind.tag(),
@@ -440,12 +458,14 @@ fn build(arena: &SurfaceArena, index: usize, depth: usize) -> Result<Surface, Ar
                 serde_json::to_value(children).expect("a Surface always serialises"),
             );
         }
-        NodeKind::Custom => {
-            let fallback = build(arena, node.children[0] as usize, depth + 1)?;
-            map.insert(
-                "fallback".to_owned(),
-                serde_json::to_value(fallback).expect("a Surface always serialises"),
-            );
+        NodeKind::Custom if !extra => {
+            if let Some(&child) = node.children.first() {
+                let fallback = build(arena, child as usize, depth + 1)?;
+                map.insert(
+                    "fallback".to_owned(),
+                    serde_json::to_value(fallback).expect("a Surface always serialises"),
+                );
+            }
         }
         _ => {}
     }

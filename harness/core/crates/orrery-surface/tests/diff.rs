@@ -364,7 +364,7 @@ fn arb_surface() -> impl Strategy<Value = Surface> {
             inner.prop_map(|fallback| Surface::new(SurfaceKind::Custom {
                 kind: "test.thing".into(),
                 payload: serde_json::json!({ "n": 1 }),
-                fallback: Box::new(fallback),
+                fallback: Some(Box::new(fallback)),
             })),
         ]
     })

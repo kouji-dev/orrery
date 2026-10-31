@@ -30,6 +30,7 @@ Type `/` to list them. Tab completes.
 | `/mcp.<server>.<prompt> [args]` | Send an MCP server's prompt, filled in by the server ([MCP servers](../extend/mcp.md#prompts-and-resources)). |
 | `/skills [add]` | The skills the model is given, and adding one. |
 | `/profile [new \| edit <name> \| use <name>]` | The profiles, and writing one. |
+| `/ui [move <id> <placement> \| hide <id> \| save <id>]` | What is placed on screen (id, placement, owner, state), and moving, hiding or keeping one as config ([CLI reference](../reference/cli.md#slash-commands)). |
 | `/new` | A fresh conversation: same model, no history. |
 | `/handoff [machine]` | Move this session to another machine on your Orrery Cloud account. |
 | `!<command>` | Run a shell command; its output goes with your next message. |
@@ -54,7 +55,10 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 | `ctrl+o` · a click | Open or fold the last tool call, agent result or reasoning. |
 | `pgup` · `pgdn` · `end` | Scroll the thread · follow again. |
 | `y` · `a` · `n` · `d` · `e` | The consent bar: allow once, always, deny, deny always, show the request. |
-| `esc` | Stop the turn, or close a question. On an empty input with nothing running, dismiss the newest notice. |
+| `f6` | Move the keys into the placed surfaces, one at a time, then back to the input. |
+| `↑↓` · `pgup` · `pgdn` (a placed surface focused) | Scroll its pane, or move along the band. |
+| `x` · `delete` (a placed surface focused) | Dismiss it for this session. |
+| `esc` | Stop the turn, or close a question. With a placed surface focused, close it for this session and give the keys back. On an empty input with nothing running, dismiss the newest notice. |
 | `ctrl+c` | Stop the run, clear the input or close what is open. Pressed again within two seconds: quit, whatever is going on (`press ctrl+c again to quit` shows in between). |
 | `ctrl+d` | Stop and quit. |
 
@@ -63,6 +67,24 @@ Whatever a command asks, a list, a question or a form, is drawn in the **dock**,
 Under the newest line, the agent's state: `thinking · 3s`, `running  shell · 5s`, `needs approval`, `needs your answer`. Every tool call is one folded line with its state, name and main argument, for example `● bash git diff --stat`. Its output stays folded until you open it.
 
 Reasoning is streamed and folded by default.
+
+## Placed surfaces
+
+Something shown with a placement (by an extension, by the agent, or by your config) is drawn where it was placed: a column beside the thread (`pane.left`, `pane.right`), rows above the input (`band`), or the status line (`footer`). Each one is labelled with its owner. See [Show things: placements](../extend/placements.md).
+
+- A pane is a quarter of the width. It folds into one band row when that would be under 18 columns, or when the thread would be under 40.
+- The band shows at most 3 rows. The rest are counted in `+N more`.
+- `F6` moves the keys into the placed surfaces, one at a time; `F6` past the last gives them back to the input without closing anything.
+- Esc closes the focused one for this session and gives the keys back. `x` (or Delete in the Rust TUI) is its ✕: it closes it and moves to the next.
+- `/ui` lists what is placed and moves, hides or saves it ([CLI reference](../reference/cli.md#slash-commands)).
+
+**Limits**
+
+- Dismissing is this client's own. Another client attached to the same session still draws the surface, and it comes back in a new session.
+- The Ink client focuses a whole pane, not one surface: closing it closes every surface stacked in that pane. It has no Delete key and `F6` does not reach the band.
+- A pane takes its width from the thread, so the fold rule above decides how many screens get a pane at all.
+- A surface that stopped (its extension crashed) is drawn dimmed, labelled `stopped`, with the fix the screen names: `/ext restart <id>` ([CLI reference](../reference/cli.md#slash-commands)).
+- A terminal with no graphics protocol shows an image as its text alternative.
 
 ## Look
 

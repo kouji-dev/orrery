@@ -1,0 +1,54 @@
+{
+ "base": {
+  "view": "extensions",
+  "rows": [
+   {
+    "id": "ci-watch",
+    "runtime": "python",
+    "from": "user",
+    "state": "running",
+    "pid": "4120",
+    "mem": "18 MB",
+    "cpu": "0%",
+    "up": "12m",
+    "restarts": "0"
+   },
+   {
+    "id": "deploy-bot",
+    "runtime": "node",
+    "from": "user",
+    "state": "crashed",
+    "pid": "—",
+    "mem": "—",
+    "cpu": "—",
+    "up": "—",
+    "restarts": "3",
+    "failed": true
+   }
+  ],
+  "totals": "2 extensions · 1 process · 18 MB"
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "cursor": 1
+  },
+  "processes": {
+   "view": "processes",
+   "procs": [
+    {
+     "pid": "4120",
+     "runtime": "python",
+     "mem": "18 MB",
+     "cpu": "0%",
+     "up": "12m",
+     "hosts": "ci-watch"
+    }
+   ]
+  },
+  "empty": {
+   "rows": [],
+   "totals": ""
+  }
+ }
+}

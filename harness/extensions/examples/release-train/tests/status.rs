@@ -77,7 +77,7 @@ async fn describes_a_task_list_a_progress_bar_and_a_custom_surface() {
 
     // 6.2: the fallback is not optional and it is not a shrug. Every stage the
     // payload carries is named in the thing a client without a renderer draws.
-    let text = flatten(fallback);
+    let text = flatten(fallback.as_deref().expect("the timeline sends a fallback"));
     for stage in [
         "surface schema",
         "kernel differ",

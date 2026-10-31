@@ -415,20 +415,43 @@ impl UserConfig {
         crate::merge::merge(&[file]).map(|_| ())
     }
 
+    /// A dotted key's parts. A part in double quotes may hold anything but a
+    /// quote, dots included: `ui.placements."ci.watch".placement`.
     fn key_parts(&self, key: &str) -> Result<Vec<String>, ConfigError> {
-        let parts: Vec<String> = key.split('.').map(str::to_owned).collect();
-        let plain = |p: &String| {
-            !p.is_empty()
-                && p.chars()
-                    .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        let mut parts = Vec::new();
+        let mut rest = key;
+        let bad = || {
+            self.invalid(format!(
+                "`{key}` is not a key: use dotted words such as `budget.maxTurns`                  (letters, digits, `-` and `_`), quoting a part that holds anything else:                  `ui.placements.\"ci.watch\".placement`"
+            ))
         };
-        if parts.iter().all(plain) {
-            Ok(parts)
-        } else {
-            Err(self.invalid(format!(
-                "`{key}` is not a key: use dotted words such as `budget.maxTurns` \
-                 (letters, digits, `-` and `_`)"
-            )))
+        loop {
+            let (part, after) = match rest.strip_prefix('"') {
+                Some(quoted) => {
+                    let end = quoted.find('"').ok_or_else(bad)?;
+                    let part = &quoted[..end];
+                    if part.is_empty() {
+                        return Err(bad());
+                    }
+                    (part, &quoted[end + 1..])
+                }
+                None => {
+                    let end = rest.find('.').unwrap_or(rest.len());
+                    let part = &rest[..end];
+                    let plain = !part.is_empty()
+                        && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+                    if !plain {
+                        return Err(bad());
+                    }
+                    (part, &rest[end..])
+                }
+            };
+            parts.push(part.to_owned());
+            match after.strip_prefix('.') {
+                Some(next) => rest = next,
+                None if after.is_empty() => return Ok(parts),
+                None => return Err(bad()),
+            }
         }
     }
 
@@ -571,6 +594,22 @@ fn parse_value(raw: &str, as_string: bool) -> toml_edit::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Plan 41 W2.3: `/ui` writes `[ui.placements."<id>"] placement` for an
+    /// id with dots, and the file alone reproduces it.
+    #[test]
+    fn a_quoted_part_holds_dots_and_the_file_reproduces_the_placement() {
+        let (_dir, mut cfg) = open("");
+        cfg.set_key("ui.placements.\"ci.watch\".placement", "\"pane.left\"").unwrap();
+        cfg.save().unwrap();
+        let text = std::fs::read_to_string(cfg.path()).unwrap();
+        let files = [crate::layer::LayerFile::new(orrery_proto::Layer::User, "config.toml", &text)];
+        let values = crate::merge::merge(&files).unwrap().values;
+        let placed = crate::placements::read(&values).unwrap().placed;
+        assert_eq!(placed["ci.watch"], orrery_proto::Placement::PaneLeft, "{text}");
+        assert!(cfg.set_key("ui.placements.\"ci.watch.placement", "1").is_err(), "an unclosed quote");
+        assert!(cfg.set_key("ui..x", "1").is_err(), "an empty part");
+    }
 
     fn open(text: &str) -> (tempfile::TempDir, UserConfig) {
         let dir = tempfile::tempdir().unwrap();

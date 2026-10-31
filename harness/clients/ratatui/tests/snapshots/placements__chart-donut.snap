@@ -1,0 +1,11 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: "widget(&s, 60, Theme::colour())"
+---
+donut
+    ⣠⣶⣾⣿⣿⣷⣶⣄
+  ⢠⣾⣿⠟⠉⠉⠉⠉⠻⣿⣷⡄   ■ test    62%
+  ⣾⣿⡇      ⢸⣿⣷   ■ build   21%
+  ⢿⣿⡇      ⢸⣿⡿   ■ deploy  11%
+  ⠘⢿⣿⣦⣀⣀⣀⣀⣴⣿⡿⠃   ■ lint     6%
+    ⠙⠿⢿⣿⣿⡿⠿⠋

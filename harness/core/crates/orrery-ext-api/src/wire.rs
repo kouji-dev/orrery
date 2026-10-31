@@ -257,6 +257,14 @@ pub const UI_NOTIFY: &str = "ui/notify";
 /// Guest → host: set one segment of the host's status line, latest only,
 /// [`UiStatusParams`]. Answers `{}`.
 pub const UI_STATUS: &str = "ui/status";
+/// Guest → host, any time after `ext/load`: place a surface in one of the
+/// host's placements, [`UiShowParams`] (decision 0088). The same id replaces it
+/// in place; a new placement moves it. Unlike [`UI_SURFACE`] it is not tied to
+/// a call: it belongs to the session. Answers `{}`.
+pub const UI_SHOW: &str = "ui/show";
+/// Guest → host, any time after `ext/load`: remove a surface it placed,
+/// [`UiHideParams`]. Answers `{}`.
+pub const UI_HIDE: &str = "ui/hide";
 
 /// Host → guest: one of its interceptors (decision 0081),
 /// [`InterceptorRunParams`] → [`InterceptorRunReply`].
@@ -2039,6 +2047,30 @@ pub struct UiStatusParams {
     pub text: Option<String>,
 }
 
+/// What `ui/show` is given.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct UiShowParams {
+    /// Its id: the same id replaces in place.
+    pub id: String,
+    /// Where it goes.
+    pub placement: crate::Placement,
+    /// What it shows.
+    pub surface: orrery_proto::Surface,
+    /// What a client that cannot draw `surface` draws instead (decision 0086).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback: Option<orrery_proto::Surface>,
+    /// The label drawn above it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+/// What `ui/hide` is given.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UiHideParams {
+    /// The id it was shown with.
+    pub id: String,
+}
+
 /// What `interceptor/run` is given.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct InterceptorRunParams {
@@ -2627,6 +2659,19 @@ mod tests {
         let notify = round_trip(&super::UiNotifyParams { level: super::NotifyLevel::Warn, text: "slow".into() });
         assert_eq!(notify["level"], "warn");
         round_trip(&super::UiStatusParams { key: "git".into(), text: None });
+        let show = round_trip(&super::UiShowParams {
+            id: "todo".into(),
+            placement: crate::Placement::PaneRight,
+            surface: orrery_proto::Surface::new(orrery_proto::SurfaceKind::Markdown {
+                value: "- [ ] ship".into(),
+                complete: true,
+            }),
+            fallback: None,
+            title: Some("Todo".into()),
+        });
+        assert_eq!(show["placement"], "pane.right");
+        assert!(show.get("fallback").is_none());
+        round_trip(&super::UiHideParams { id: "todo".into() });
     }
 
     /// Decisions 0080 and 0081: the host's hooks.

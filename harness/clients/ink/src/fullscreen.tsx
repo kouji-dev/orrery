@@ -108,6 +108,11 @@ export function homeEnd(data: string): Key | null {
   return { code: letter === "H" ? "home" : "end", ctrl: (mods & 4) !== 0, shift: (mods & 1) !== 0 };
 }
 
+/** F6, from a raw escape sequence (Ink reads it as no key): it moves focus into a pane (decision 0087, W0.2). */
+export function isF6(data: string): boolean {
+  return /^\u001B\[17(?:;\d+)?~$/.test(data);
+}
+
 /** A read carrying several keys, as the keys: text runs, and each control character as its chord. */
 export function splitKeys(input: string): Key[] {
   const out: Key[] = [];
@@ -248,7 +253,7 @@ export function Fullscreen({
         bump((n) => n + 1);
         return;
       }
-      const k = homeEnd(String(data));
+      const k = homeEnd(String(data)) ?? (isF6(String(data)) ? ({ code: "f6" } as Key) : null);
       if (!k) return;
       send(screen.key(k));
       bump((n) => n + 1);

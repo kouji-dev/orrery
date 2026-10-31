@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Orrery app — Placements (designed, plan 41)</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="system/tokens.css">
+<link rel="stylesheet" href="system/base.css">
+<link rel="stylesheet" href="system/layout.css">
+<link rel="stylesheet" href="system/components.css">
+<script src="system/components.js"></script>
+<script src="system/sessions.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&amp;family=Space+Grotesk:wght@400;500;600;700&amp;display=swap">
+<style>
+body{margin:0}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+@keyframes blink{50%{opacity:0}}
+@keyframes rise{0%{transform:translateY(7px)}100%{transform:none}}
+@keyframes draw{to{stroke-dashoffset:0}}
+@keyframes bootpulse{0%,100%{opacity:.9}50%{opacity:.55}}
+@media (prefers-reduced-motion: reduce){*{animation:none!important;transition:none!important}}
+.pl-note{display:flex;align-items:center;gap:14px;box-sizing:border-box;height:40px;padding:0 16px;background:var(--bg);border-bottom:1px solid var(--hair);color:var(--ink-3);font:13px var(--font-ui);white-space:nowrap}
+.pl-built{display:inline-flex;align-items:center;gap:8px;height:24px;padding:0 11px;border:1px solid var(--attn-line);border-radius:var(--r-pill);background:var(--attn-fill);color:var(--sem-attn);font:500 12px/1 var(--font-mono)}
+.pl-built::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+</style>
+</helmet>
+<div style="width: 1440px; background: var(--bg)" data-theme="graphite">
+<div class="pl-note"><span class="pl-built">designed · not built · plan 41</span><span>The open UI in agent mode: ci-watch in pane.right, band rows above the composer, the agent's chart inline, and the CI 2/4 status segment. Every state is on ADE-15.</span></div>
+<div style="width: 1440px; height: 908px; overflow: hidden"><dc-import name="App-00-Agent-mode-prototype" start="placements" still="{{ true }}" hint-size="1440px,908px"></dc-import></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":948}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

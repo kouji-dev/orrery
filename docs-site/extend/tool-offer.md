@@ -46,6 +46,8 @@ The selector returns two lists, both subsets of the visible set. Anything else i
 
 When some tools are searchable, the model finds them with the core tool `tools.search`. The search answers the tools that match within its own visible set. A call to a searchable tool must follow a search that found it, in the same turn.
 
+The core tools `ui.show` and `ui.hide` are searchable as well, so their schema is not in every prompt. What the agent places stays in its history, and costs tokens on later turns ([The agent's route](placements.md#the-agents-route)).
+
 An MCP server can be made searchable from its own table, so a large server does not fill every prompt:
 
 ```toml

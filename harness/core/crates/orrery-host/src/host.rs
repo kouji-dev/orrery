@@ -1,7 +1,7 @@
 //! The trait every runtime implements, and the one conversion the boundary
 //! needs.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -9,6 +9,7 @@ use orrery_ext_api::manifest::covers;
 use orrery_ext_api::{CallCtx, ExtensionManifest, HostError, RuntimeKind, ToolDef};
 use orrery_proto::{ContributionKind, ExtId, Grant, LoadOutcome, Outcome};
 use serde_json::Value;
+use tokio::sync::broadcast;
 
 /// One way of reaching extension code.
 ///
@@ -90,6 +91,47 @@ pub trait ExtensionHost: Send + Sync {
         let _ = ext;
         Vec::new()
     }
+
+    /// What happens to an extension's process that the host must act on: a
+    /// crash, an unload (decision 0089 §2). `None`: this host sends none. A
+    /// subscriber gets the events sent after it subscribed, and a slow one
+    /// gets `RecvError::Lagged` rather than blocking the host.
+    fn life_events(&self) -> Option<broadcast::Receiver<LifeEvent>> {
+        None
+    }
+}
+
+/// A change to an extension's process that the host acts on (decision 0089
+/// §2): a placed surface of a crashed extension is marked `stopped`, and one
+/// of an unloaded extension is removed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LifeEvent {
+    /// Its process ended without being asked to, or it could not start. Sent
+    /// once per crash, and again for each later one.
+    Crashed {
+        /// Which extension.
+        ext: ExtId,
+        /// Why, for a person: the exit, and the stderr tail.
+        why: String,
+    },
+    /// It is up again after a crash: what it placed is live again.
+    Restarted {
+        /// Which extension.
+        ext: ExtId,
+    },
+    /// It was taken down by [`ExtensionHost::unload`]; it will not come back
+    /// on its own.
+    Unloaded {
+        /// Which extension.
+        ext: ExtId,
+    },
+}
+
+/// Whether an extension is resident (decision 0089 §1): `[extensions.<id>]
+/// resident` in config when it sets one, else the manifest's `resident`.
+#[must_use]
+pub fn resident_of(ext: &str, manifest: bool, overrides: &BTreeMap<String, bool>) -> bool {
+    overrides.get(ext).copied().unwrap_or(manifest)
 }
 
 /// One extension's row in `extensions/status` (decision 0066 §9). The field
@@ -300,12 +342,28 @@ fn kind_word(kind: ContributionKind) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{budget_of, ceiling_of};
+    use std::collections::BTreeMap;
+
+    use super::{budget_of, ceiling_of, resident_of};
 
     #[test]
     fn the_two_ceilings_are_the_same_three_numbers() {
         let registry_side = orrery_tools::ToolBudget::new(10, 20).with_memory(30);
         let round_tripped = budget_of(ceiling_of(registry_side));
         assert_eq!(round_tripped, registry_side);
+    }
+
+    /// Decision 0089 §1: the manifest's `resident` holds unless config says otherwise.
+    #[test]
+    fn config_overrides_the_manifest_either_way() {
+        let none = BTreeMap::new();
+        assert!(!resident_of("ci-watch", false, &none), "no override: the manifest's false");
+        assert!(resident_of("ci-watch", true, &none), "no override: the manifest's true");
+
+        let off: BTreeMap<String, bool> = [("ci-watch".to_owned(), false)].into();
+        assert!(!resident_of("ci-watch", true, &off), "config false beats manifest true");
+        let on: BTreeMap<String, bool> = [("ci-watch".to_owned(), true)].into();
+        assert!(resident_of("ci-watch", false, &on), "config true beats manifest false");
+        assert!(!resident_of("other", false, &on), "an override names one extension");
     }
 }

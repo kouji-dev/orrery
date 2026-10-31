@@ -1,0 +1,10 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: "widget(&s, 40, Theme::monochrome())"
+---
+          Oct 18                Oct 31
+webhooks  · ░ ▒ · ░ ▒ · ░ ▒ · ░ ▒ · ░
+checkout  ▒ · ░ ▒ · ░ ▒ · ░ ▒ · ░ ▒ ·
+auth      ░ ▒ · ░ ▒ · ░ ▒ · ░ ▒ · ░ ▒
+search    · ░ ▒ · ░ ▒ · ░ ▒ · ░ ▒ · ░
+billing   ▒ · ░ ▒ · ░ ▒ · ░ ▒ · ░ ▒ ·

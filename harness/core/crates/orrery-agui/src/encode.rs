@@ -263,6 +263,34 @@ impl Encoder {
                 name: map::NOTICE.to_owned(),
                 value: serde_json::json!({ "ext": ext, "level": level, "text": text }),
             }],
+            Event::Placed {
+                placed, surface, ..
+            } => {
+                // A custom node with no fallback of its own reads as the
+                // placement's fallback, when the sender gave one (decision 0086).
+                let text = match (&surface.kind, &placed.fallback) {
+                    (orrery_proto::SurfaceKind::Custom { fallback: None, .. }, Some(f)) => {
+                        orrery_proto::surface::text_form(f)
+                    }
+                    _ => orrery_proto::surface::text_form(surface),
+                };
+                let mut value = serde_json::to_value(placed).unwrap_or(serde_json::Value::Null);
+                if let Some(map) = value.as_object_mut() {
+                    map.insert(
+                        "surface".into(),
+                        serde_json::to_value(surface).unwrap_or_default(),
+                    );
+                    map.insert("text".into(), text.into());
+                }
+                vec![AguiEvent::Custom {
+                    name: map::PLACED.to_owned(),
+                    value,
+                }]
+            }
+            Event::Unplaced { id, owner, .. } => vec![AguiEvent::Custom {
+                name: map::UNPLACED.to_owned(),
+                value: serde_json::json!({ "id": id, "owner": owner }),
+            }],
             Event::TaskChanged { task, .. } => vec![AguiEvent::Custom {
                 name: map::TASK.to_owned(),
                 value: serde_json::to_value(task).unwrap_or(serde_json::Value::Null),

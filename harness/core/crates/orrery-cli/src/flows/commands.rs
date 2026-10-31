@@ -76,6 +76,8 @@ impl CommandRegistry {
         registry.register(Arc::new(Shell));
         registry.register(Arc::new(Handoff));
         registry.register(Arc::new(Extensions));
+        registry.register(Arc::new(Ui));
+        registry.register(Arc::new(Ext));
         registry.register(Arc::new(Help));
         registry.register(Arc::new(Quit));
         registry
@@ -261,6 +263,40 @@ impl Command for Extensions {
     async fn run(&self, _flows: &Flows, _arg: Option<&str>) -> Result<String, FlowError> {
         Ok("`orrery ext list` prints the extensions; `orrery ext ps` the processes.
 ".to_owned())
+    }
+}
+
+struct Ui;
+#[async_trait]
+impl Command for Ui {
+    fn name(&self) -> &'static str {
+        "/ui"
+    }
+    fn args(&self) -> &'static str {
+        "[move <id> <placement> | hide <id> | save <id>]"
+    }
+    fn summary(&self) -> &'static str {
+        "what is placed on screen, and moving, hiding or keeping one (written to config)"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.ui(arg).await
+    }
+}
+
+struct Ext;
+#[async_trait]
+impl Command for Ext {
+    fn name(&self) -> &'static str {
+        "/ext"
+    }
+    fn args(&self) -> &'static str {
+        "restart <id>"
+    }
+    fn summary(&self) -> &'static str {
+        "restart a stopped extension: what it placed is live again"
+    }
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        flows.ext(arg).await
     }
 }
 

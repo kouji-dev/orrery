@@ -102,3 +102,58 @@ async fn search_tool_answers_names_and_descriptions() {
     let out = call(&reg, "tools.search", json!({ "query": "anything" })).await;
     assert_eq!(out, Outcome::Ok { surface: None, value: Some(json!({ "tools": [] })) });
 }
+
+/// Records what reached it; refuses the id `input` as the host does.
+#[derive(Default)]
+struct Board(parking_lot::Mutex<Vec<String>>);
+
+impl orrery_tools::UiTools for Board {
+    fn show(&self, _: &CallCtx, r: orrery_tools::ShowRequest) -> Result<(), String> {
+        if r.id == "input" {
+            return Err("ui.show `input`: the host's alone: show it under another id".into());
+        }
+        self.0.lock().push(format!("show {} {}", r.id, r.placement));
+        Ok(())
+    }
+    fn hide(&self, _: &CallCtx, id: String) -> Result<(), String> {
+        self.0.lock().push(format!("hide {id}"));
+        Ok(())
+    }
+}
+
+/// Decision 0088 §1, §8: `ui.show`'s schema carries the surface's own, so a
+/// malformed surface is refused before the host; the result text is short.
+#[tokio::test]
+async fn ui_show_checks_the_surface_and_answers_briefly() {
+    let (reg, core) = setup();
+    let names = |reg: &Registry| reg.visible(&wide_scope()).into_iter().map(|d| d.name).collect::<Vec<_>>();
+    assert!(!names(&reg).contains(&"show".to_owned()), "unbound: not offered");
+    let board = Arc::new(Board::default());
+    core.bind_ui(Some(board.clone()));
+    assert!(names(&reg).contains(&"show".to_owned()), "bound: offered");
+
+    let entry = reg.entry(&"ui.show".parse().unwrap()).expect("registered");
+    let schema = entry.spec.input_schema.to_string();
+    for part in ["\"surface\"", "\"placement\"", "pane.left", "\"required\""] {
+        assert!(schema.contains(part), "{part} missing from {schema}");
+    }
+
+    let text = json!({ "kind": { "t": "text", "value": "3 green" } });
+    let shown = call(&reg, "ui.show", json!({ "id": "ci", "placement": "band", "surface": text })).await;
+    assert_eq!(shown, Outcome::Ok { surface: None, value: Some(json!("shown `ci` on band")) });
+
+    let bad = reg
+        .dispatch(&"ui.show".parse().unwrap(), json!({ "id": "ci", "placement": "sideways", "surface": text }), ctx())
+        .await;
+    assert!(bad.is_err() || matches!(bad, Ok(Outcome::Failed { .. })), "an unknown placement is refused: {bad:?}");
+
+    let refused = call(&reg, "ui.show", json!({ "id": "input", "placement": "band", "surface": text })).await;
+    assert!(
+        matches!(&refused, Outcome::Failed { code, message } if code == "ui" && message.contains("another id")),
+        "{refused:?}"
+    );
+
+    let hidden = call(&reg, "ui.hide", json!({ "id": "ci" })).await;
+    assert_eq!(hidden, Outcome::Ok { surface: None, value: Some(json!("hidden `ci`")) });
+    assert_eq!(*board.0.lock(), ["show ci band", "hide ci"]);
+}

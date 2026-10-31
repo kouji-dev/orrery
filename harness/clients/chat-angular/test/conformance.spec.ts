@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { conformance } from "@orrery/client";
 
 import { ChatState, FixtureConnection, OrreryChatComponent, TIER1_ELEMENTS, type ChatConnection } from "../src/public-api";
-import { FIXTURES, scenario, settle } from "./fixtures";
+import { FIXTURES, scenario, settle, stubChart } from "./fixtures";
 
 const names = readdirSync(FIXTURES)
   .filter((f) => f.endsWith(".jsonl"))
@@ -59,6 +59,7 @@ describe("conformance fixtures through the chat", () => {
       const sc = scenario(name);
       // Unknown frames are skipped by the store either way; play the known ones.
       const conn = new FixtureConnection(conformance.framesOf(sc));
+      stubChart();
       const fixture = TestBed.createComponent(Host);
       fixture.componentInstance.connection.set(conn);
       fixture.detectChanges();

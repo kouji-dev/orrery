@@ -1,0 +1,16 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: s
+---
+
+
+
+
+
+ci-watch  ▸ ci title
+╭──────────────────────────────────────╮
+│ ›  Say something                     │
+╰──────────────────────────────────────╯
+  enter send · shift+enter newline
+default  ? keys · / commands
+— tok                           no model

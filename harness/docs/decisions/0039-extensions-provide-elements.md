@@ -1,6 +1,6 @@
 # 0039 · Extensions provide elements; a client that cannot draw one falls back
 
-**Status.** accepted — settled with the user on 2026-09-30; §5 amended by [0040](0040-choosing-a-client-and-what-it-must-draw.md) (install refuses only what a client needs to run); for Tier 1, §2 and §5 by [0042](0042-required-elements-no-fallback.md) (no fallback, refused)
+**Status.** accepted — settled with the user on 2026-09-30; §5 amended by [0040](0040-choosing-a-client-and-what-it-must-draw.md) (install refuses only what a client needs to run); for Tier 1, §2 and §5 by [0042](0042-required-elements-no-fallback.md) (no fallback, refused); §1–§3 by [0085](0085-the-client-draws-extensions-place.md) (no extension drawing code); §2 for Tier 2 by [0086](0086-tier-2-fallback-then-text.md) (the client resolves the fallback, then the text form)
 **Date.** 2026-09-30
 **Amends.** decision [0007](0007-design-elements-are-the-contract.md) §Tier 2 elements (who may add one, how a client learns it); `architecture.md` §6.3 (custom renderers per client); plan 27's "not built: a UI-element registry"
 

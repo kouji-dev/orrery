@@ -15,7 +15,8 @@
  * | `status` | the working line, with the mark in the host's state |
  * | `consent` | `orrery-consent`, keys `Y` `A` `N` |
  * | `overlay` | a panel over the thread while it has children |
- * | `dock` | above the input while it has children |
+ * | `dock` | above the input while it has children; its `band` as rows above the composer, three at most, then `+N more` |
+ * | placed panes | `layout.left` / `layout.right`: a column beside the thread (25%); on the phone, a chip above the composer opens it as a sheet |
  * | `input` | `kj-prompt-input`: placeholder, label, hint, `/` commands; masked for a secret; drawn as the design's composer for the `variant` |
  * | `footer` | model · tokens · cost · context · mode, the views, the queue note |
  * | `trust` `toast` `retry` `update` `exit` `notify` `mode` | `orrery-ui-node`, wherever the host puts them |
@@ -48,6 +49,7 @@ import {
   KjPasswordInputComponent,
   KjPromptInput,
   KjSelectComponent,
+  KjSheetService,
 } from "@kouji-ui/components";
 import type { KjSlashCommand } from "@kouji-ui/core";
 import { from } from "@orrery/cells";
@@ -62,6 +64,7 @@ import { boundCommand, boundHints, hintParts } from "./keys";
 import { OrreryMarkComponent } from "./mark.component";
 import { type ChatReview, OrreryReviewCardComponent } from "./review-card.component";
 import { ANSWER_INPUT, OWN_CONN } from "./surface.component";
+import { OrreryPlacedComponent, OrreryPlacedSheetComponent, type PlacedSheetData, ownerLabel } from "./placed.component";
 import { chatHead } from "./head";
 import { footerNode } from "./rail";
 import { type ChatTheme, TOKENS_CSS, animTheme, hostTheme, pageTheme } from "./theme";
@@ -69,6 +72,9 @@ import { type ChatVariant, type MessageAction, OrreryTranscriptItemComponent } f
 import { OrreryUiNodeComponent, type UiAction } from "./ui-node.component";
 
 type Banner = Extract<Node, { type: "banner" }>;
+
+/** The band's rows before `+N more` (plan 41 W0.2). */
+export const BAND_ROWS = 3;
 
 /** A file waiting to go with the next message. */
 interface AttachedFile {
@@ -120,6 +126,7 @@ export function looksLikeId(text: string): boolean {
     OrreryMarkComponent,
     OrreryTranscriptItemComponent,
     OrreryUiNodeComponent,
+    OrreryPlacedComponent,
     OrreryReviewCardComponent,
     OrrIconComponent,
     OrrKbdComponent,
@@ -179,6 +186,13 @@ export function looksLikeId(text: string): boolean {
       }
 
       <div class="body">
+        @if (look() !== "phone" && paneLeft().length > 0 && s.ui(); as doc) {
+          <aside class="pane left" aria-label="Left pane">
+            @for (id of paneLeft(); track id) {
+              <orrery-placed [doc]="doc" [id]="id" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" />
+            }
+          </aside>
+        }
         <div class="main">
           <div class="thread" #thread role="log" tabindex="0" aria-label="Transcript" aria-live="off" [attr.data-empty]="s.items().length === 0" (scroll)="onScroll()">
             <div class="column">
@@ -287,6 +301,25 @@ export function looksLikeId(text: string): boolean {
                 }
                 @for (id of dock(); track id) {
                   <orrery-ui-node class="dock" [doc]="doc" [id]="id" (act)="onAct($event)" (intent)="onIntent($event)" />
+                }
+                @if (band().length > 0) {
+                  <!-- the band (decision 0087): one row per placed surface, in arrival order; three, then +N more -->
+                  <section class="band" aria-label="Band">
+                    @for (id of bandShown(); track id) {
+                      <orrery-placed [doc]="doc" [id]="id" [row]="true" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" />
+                    }
+                    @if (bandMore() > 0) {
+                      <button type="button" class="band-more" [attr.aria-expanded]="false" (click)="bandOpen.set(true)">+{{ bandMore() }} more</button>
+                    }
+                  </section>
+                }
+                @if (look() === "phone" && (paneLeft().length > 0 || paneRight().length > 0)) {
+                  <!-- Phone-02: each pane folds into a chip; a tap opens it as a sheet -->
+                  <div class="pane-chips" role="list" aria-label="Panes">
+                    @for (id of paneLeft().concat(paneRight()); track id) {
+                      <kj-button role="listitem" class="pane-chip" kjVariant="outline" kjSize="sm" [kjAriaLabel]="'Open ' + chipLabel(doc, id)" (click)="openPane(id)"><span aria-hidden="true">◧</span> {{ chipLabel(doc, id) }}</kj-button>
+                    }
+                  </div>
                 }
               }
               @if (s.queue().length > 0) {
@@ -432,6 +465,13 @@ export function looksLikeId(text: string): boolean {
             </div>
           </div>
         </div>
+        @if (look() !== "phone" && paneRight().length > 0 && s.ui(); as doc) {
+          <aside class="pane right" aria-label="Right pane">
+            @for (id of paneRight(); track id) {
+              <orrery-placed [doc]="doc" [id]="id" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" />
+            }
+          </aside>
+        }
         <ng-content />
       </div>
     }
@@ -457,6 +497,15 @@ export function looksLikeId(text: string): boolean {
       .banner-error { padding: 6px 20px; font-size: 13px; color: var(--sem-del); border-bottom: 1px solid var(--hair); }
       .body { flex: 1; min-height: 0; display: flex; }
       .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+      .pane { flex: 0 0 25%; min-width: 0; display: flex; flex-direction: column; overflow-y: auto; background: var(--panel); }
+      .pane.left { border-right: 1px solid var(--hair); }
+      .pane.right { border-left: 1px solid var(--hair); }
+      .pane > orrery-placed + orrery-placed { border-top: 1px solid var(--hair); }
+      .band { border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--panel-2); overflow: hidden; }
+      .band > * + * { border-top: 1px solid var(--hair); }
+      .band-more { display: block; width: 100%; height: 30px; padding: 0 10px; border: 0; background: transparent; color: var(--ink-3); font: 12px var(--font-mono); text-align: left; cursor: pointer; }
+      .band-more:hover { color: var(--ink); }
+      .pane-chips { display: flex; gap: 6px; overflow-x: auto; }
       .thread { flex: 1; overflow: auto; padding: 18px 40px 24px; overscroll-behavior: contain; }
       .column { max-width: 768px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
       .state-note { padding: 24px 0; text-align: center; color: var(--ink-3); font-size: 13px; }
@@ -658,6 +707,17 @@ export class OrreryChatComponent {
     return null;
   });
   protected readonly dock = computed(() => this.byType("dock")?.[1].children ?? []);
+  /** Placed surfaces closed with ✕: gone for this session, nothing written (decision 0087). */
+  private readonly dismissed = signal<ReadonlySet<string>>(new Set());
+  private readonly live = (ids: string[] | undefined): string[] => (ids ?? []).filter((id) => !this.dismissed().has(id) && this.nodes()[id] !== undefined);
+  protected readonly paneLeft = computed(() => this.live((this.root() as { left?: string[] } | undefined)?.left));
+  protected readonly paneRight = computed(() => this.live((this.root() as { right?: string[] } | undefined)?.right));
+  protected readonly band = computed(() => this.live(this.byType("dock")?.[1].band));
+  /** `+N more` was pressed: every band row shows. */
+  protected readonly bandOpen = signal(false);
+  protected readonly bandShown = computed(() => (this.bandOpen() ? this.band() : this.band().slice(0, BAND_ROWS)));
+  protected readonly bandMore = computed(() => this.band().length - this.bandShown().length);
+  private readonly sheets = inject(KjSheetService);
   /** Root children no region claims: elements the host placed at the top level (an update notice, a toast). */
   protected readonly notices = computed(() => {
     const root = this.root();
@@ -1008,6 +1068,22 @@ export class OrreryChatComponent {
 
   protected onIntent(e: { surface: string; value: unknown }): void {
     void this._state()?.intent(e.surface, e.value);
+  }
+
+  protected dismissPlaced(id: string): void {
+    this.dismissed.set(new Set([...this.dismissed(), id]));
+  }
+
+  /** A phone pane chip's words: the pane's title, else who placed it. */
+  protected chipLabel(doc: UiDoc, id: string): string {
+    const p = doc.placed?.[id];
+    return p?.title || (p ? ownerLabel(p.owner) : id);
+  }
+
+  /** The phone: a pane opens as a bottom sheet over the chat; it follows the live document. */
+  protected openPane(id: string): void {
+    const data: PlacedSheetData = { doc: this.ui, id, theme: hostTheme(this.theme()), intent: (e) => this.onIntent(e) };
+    this.sheets.open(OrreryPlacedSheetComponent, { data, detent: "half", ariaLabel: this.chipLabel(this.ui()!, id) });
   }
 
   /** A welcome suggestion: into the composer, to edit or send. */

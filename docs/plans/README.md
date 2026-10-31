@@ -27,6 +27,8 @@ same sections:
 | [13](13-pooled-cluster.md) | Pooled cluster tier: fresh pod per session (decisions 0015, 0019) | built, verified on kind (2026-10-18); not deployed |
 | [14](14-machines-sessions-live.md) | Machines come back, sessions continue, every screen in step; hosts and identity (decisions 0022–0026) | built, specs pass (2026-10-24); live run left |
 | [15](15-ade-in-its-own-repository.md) | The ADE in its own repository, `orrery-ade` (decision 0027) | cut done (2026-10-29); secrets, releases left |
+| [16](16-cloud-deployment.md) | Deploy everything on getorrery.dev: sites, releases, control plane, pooled tier, dedicated machines (decisions 0029–0031) | not started |
+| [17](17-metering-and-guards.md) | Agent-time metering, budgets, outbound allowlist, audit log, abuse checks (decisions 0030 §5, 0031) | not started |
 
 Release readiness and the log of decisions taken during the build: [`../release-readiness.md`](../release-readiness.md).
 

@@ -175,6 +175,24 @@ fn named_models(sources: &[ExtensionSource]) -> std::collections::BTreeMap<Strin
         .collect()
 }
 
+/// Each manifest's `[[provides.placements]]`, by extension id (decision
+/// 0088 §5). A manifest that does not read has none here; its load says why.
+fn default_placements(
+    sources: &[ExtensionSource],
+) -> Vec<(String, orrery_ext_api::manifest::PlacementDecl)> {
+    sources
+        .iter()
+        .filter_map(|s| {
+            let text = std::fs::read_to_string(&s.manifest_path).ok()?;
+            ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string()).ok()
+        })
+        .flat_map(|m| {
+            let ext = m.name.to_string();
+            m.provides.placements.into_iter().map(move |d| (ext.clone(), d))
+        })
+        .collect()
+}
+
 /// Every extension discovery found, in the shape a host wants.
 ///
 /// Public because the composition root needs it too: `orrery-cli` builds its
@@ -328,6 +346,9 @@ pub struct ResolvedConfig {
     pub max_usd: std::collections::BTreeMap<String, u64>,
     /// `[limits]` (decision 0077).
     pub limits: orrery_config::Limits,
+    /// `[ui.placements]`, `[ui.<element>] show`, `[views]` (decisions 0087,
+    /// 0088).
+    pub placements: orrery_config::Placements,
     /// Where to record what happened.
     pub audit: Audit,
     /// What an `ask` rule does: ask the person (`once`, the default), allow
@@ -422,6 +443,7 @@ impl ResolvedConfig {
                 .filter_map(|id| Some((id.clone(), resolved.extension_max_micro_usd(id).ok()??)))
                 .collect(),
             limits: resolved.limits.clone(),
+            placements: resolved.placements.clone(),
             audit: orrery_audit::null(),
             consent: resolved.profile.consent,
         }
@@ -461,6 +483,7 @@ impl ResolvedConfig {
             summariser: None,
             role_models: std::collections::BTreeMap::new(),
             max_usd: std::collections::BTreeMap::new(),
+            placements: orrery_config::Placements::default(),
             limits: orrery_config::Limits::default(),
             audit: orrery_audit::null(),
             consent: orrery_policy::ConsentMode::default(),
@@ -873,6 +896,8 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         hides: Arc::new(orrery_tools::Hides::new()),
         core: Arc::new(orrery_tools::CoreTools::new()),
         offer_gate: None,
+        screen: crate::facades::Screen::default(),
+        resident: config.placements.resident.clone(),
         connector: None,
         mcp_net: None,
         state_dir: config.state_dir.clone(),
@@ -954,15 +979,16 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             Arc::clone(&conversation),
         )));
     }
+    // `ui.show` and `ui.hide` are searchable, never declared (decision 0088
+    // §8), so the gate is always there; deferred servers join them.
     let deferred: Vec<String> = config
         .mcp_servers
         .iter()
         .filter(|s| s.deferred)
         .filter_map(|s| orrery_mcp::ext_id(&s.name).ok().map(|e| e.to_string()))
+        .chain([orrery_tools::core_tools::UI_EXT.to_owned()])
         .collect();
-    if selector.is_some() || !deferred.is_empty() {
-        tools.offer_gate = Some(Arc::new(crate::core_tools::OfferGate::new(tools.core.clone(), deferred)));
-    }
+    tools.offer_gate = Some(Arc::new(crate::core_tools::OfferGate::new(tools.core.clone(), deferred)));
     // What `features::providers` lists from here on: the set this session serves.
     if !tools.providers.is_empty() {
         crate::features::serve_providers(tools.providers.clone());
@@ -1070,6 +1096,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     };
     kernel = kernel.with_compactor(Arc::new(crate::events::CompactWatch { bus: bus.clone(), inner: compactor }));
     tools.core.bind_compact(Some(Arc::new(crate::core_tools::KernelCompact)));
+    tools.core.bind_ui(Some(Arc::new(crate::core_tools::AgentUi(tools.screen.clone()))));
     // Memory: the tools are offered only once one is chosen.
     if let Some(name) = &config.memory {
         let handler = chosen(offers.memory(name), "memory", name)?;
@@ -1194,8 +1221,13 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             named_models: named_models(&config.extensions),
             audit: config.audit.clone(),
             window_of: None,
+            placements: config.placements.clone(),
+            policy: Some(engine.clone()),
         },
     );
+    let _ = tools.screen.set(Arc::downgrade(&ports));
+    // What extensions drew while they loaded, before the UI was wired.
+    offers.replay_early_ui().await;
     #[cfg(feature = "rpc-extensions")]
     {
         ports.set_timers(Arc::new(RpcTimers(tools.timers.clone())));
@@ -1273,6 +1305,12 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     } else {
         None
     };
+    // Placements (decision 0088 §4-5): a resumed session's as the log left
+    // them, then each manifest's defaults, loading until their extension is up.
+    if let Some(plan) = &plan {
+        ports.restore(plan.placements.clone());
+    }
+    ports.loading(default_placements(&config.extensions));
 
     let hosts = tools.hosts.clone();
     let timers = tools.timers.clone();
@@ -1335,8 +1373,15 @@ pub(crate) struct Tools {
     pub(crate) hides: Arc<orrery_tools::Hides>,
     /// Core's tools: `tools.search`, `memory.*`, `context.compact`.
     pub(crate) core: Arc<orrery_tools::CoreTools>,
-    /// The per-turn offer, when a selector or a deferred server splits it.
+    /// The per-turn offer: `ui.*` and deferred servers behind the search, or
+    /// a selector's split.
     offer_gate: Option<Arc<crate::core_tools::OfferGate>>,
+    /// The session's ports once they exist, for the agent's `ui.*` tools and
+    /// each process host's life events (decisions 0088, 0089).
+    screen: crate::facades::Screen,
+    /// `[extensions.<id>] resident`, handed to every process host before it
+    /// loads anything (decision 0089 §1).
+    resident: std::collections::BTreeMap<String, bool>,
     /// `[mcp] connector`, in place of core's.
     connector: Option<Arc<dyn orrery_mcp::McpConnector>>,
     /// How servers reached by `url` reach the network.
@@ -1573,6 +1618,11 @@ impl Tools {
             let conversation = Arc::clone(&self.conversation);
             host.set_at(Arc::new(move |agent: &str| Some(crate::stage::call_at(&conversation, agent, None))));
             host.set_limits(ext_limits(&self.limits));
+            host.set_resident(self.resident.clone());
+            // Ends with the host, or with the session's ports.
+            if let Some(events) = orrery_host::ExtensionHost::life_events(&host) {
+                tokio::spawn(crate::facades::follow_life(events, self.screen.clone()));
+            }
             let host = Arc::new(host);
             self.hosts.lock().push(host.clone());
             return Some(host);

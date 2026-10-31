@@ -151,19 +151,9 @@ impl LoopEvent {
     }
 }
 
-/// Where a bound surface goes.
-#[non_exhaustive]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Placement {
-    /// In the transcript, in order.
-    #[default]
-    Inline,
-    /// In the client's status area, latest only.
-    Footer,
-    /// Not shown. The event still happened and is still in the audit.
-    Hidden,
-}
+/// Where a bound surface goes: the host's placements (decision 0087), one
+/// vocabulary for view bindings, `ui/show` and config.
+pub use orrery_proto::Placement;
 
 /// A condition on a binding: it fires only when this says so.
 #[derive(Clone)]

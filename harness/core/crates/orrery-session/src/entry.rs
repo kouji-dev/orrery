@@ -333,6 +333,23 @@ pub enum EntryKind {
         /// source kept its workspace).
         via: String,
     },
+    /// A surface was placed or replaced at runtime by an extension or the
+    /// agent (decision 0088 §4): session content, shown again on resume.
+    #[serde(rename = "ui.placed")]
+    UiPlaced {
+        /// Where it is, who placed it, its fallback.
+        placed: orrery_proto::Placed,
+        /// What it shows.
+        surface: orrery_proto::Surface,
+    },
+    /// A placed surface its owner hid.
+    #[serde(rename = "ui.unplaced")]
+    UiUnplaced {
+        /// The id its owner gave it.
+        id: String,
+        /// Who placed it.
+        owner: String,
+    },
 }
 
 impl EntryKind {
@@ -362,6 +379,8 @@ impl EntryKind {
             EntryKind::TaskStarted { .. } => "task.started",
             EntryKind::TaskStatus { .. } => "task.status",
             EntryKind::Handoff { .. } => "handoff",
+            EntryKind::UiPlaced { .. } => "ui.placed",
+            EntryKind::UiUnplaced { .. } => "ui.unplaced",
         }
     }
 
@@ -518,6 +537,24 @@ mod tests {
                 id: "t1".into(),
                 state: "lost".into(),
                 exit: None,
+            },
+            EntryKind::UiPlaced {
+                placed: orrery_proto::Placed {
+                    id: "ci".into(),
+                    placement: orrery_proto::Placement::PaneRight,
+                    owner: "ext:ci-watch".into(),
+                    title: Some("CI".into()),
+                    state: orrery_proto::PlacedState::Live,
+                    fallback: None,
+                },
+                surface: orrery_proto::Surface::new(orrery_proto::SurfaceKind::Text {
+                    value: "3 green".into(),
+                    style: None,
+                }),
+            },
+            EntryKind::UiUnplaced {
+                id: "ci".into(),
+                owner: "ext:ci-watch".into(),
             },
         ]
     }

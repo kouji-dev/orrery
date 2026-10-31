@@ -13,7 +13,8 @@ use std::collections::BTreeMap;
 
 use orrery_proto::ui::node_path;
 use orrery_proto::{
-    AgentState, CommandSpec, InputMode, LayoutMode, Node, NodeId, NodeKind, TurnMeta, UiDoc, UiOp,
+    AgentState, CommandSpec, InputMode, LayoutMode, Node, NodeId, NodeKind, Placed, PlacedState,
+    Placement, Surface, TurnMeta, UiDoc, UiOp,
 };
 
 /// The root: how the screen is laid out.
@@ -35,6 +36,24 @@ pub const STATUS: &str = "status";
 pub const OVERLAY: &str = "overlay";
 /// The welcome under the banner on an empty thread (element L2·28).
 pub const WELCOME: &str = "welcome";
+
+/// What a stopped extension's status segment ends with (decision 0089 §2).
+// shortcut: a text mark, as `ExtStatus` has no state field; give it one when
+// the clients draw `stopped` segments themselves (plan 41 W3).
+pub const STOPPED_MARK: &str = " · stopped · /ext restart";
+
+/// The node a placed surface takes: one per owner and id, so two owners
+/// never touch each other's.
+#[must_use]
+pub fn placed_node(owner: &str, id: &str) -> String {
+    format!("placed:{owner}:{id}")
+}
+
+/// The name a footer segment is filed under: an extension's id, or the
+/// owner itself (`agent`, `config`).
+fn segment_owner(owner: &str) -> &str {
+    owner.strip_prefix("ext:").unwrap_or(owner)
+}
 
 /// What an empty thread offers to start with, from the workspace itself:
 /// its branch, its README, its tests. Three at most, and the tips.
@@ -163,6 +182,11 @@ pub fn git_branch(workspace: &std::path::Path) -> Option<String> {
 #[derive(Clone, Debug)]
 pub struct View {
     doc: UiDoc,
+    /// Where each placed surface is, by `(owner, id)`: the document holds the
+    /// drawn ones, this the `footer` and `hidden` ones too (decision 0087).
+    placements: BTreeMap<(String, String), Placement>,
+    /// `[ui.toast] show = false`: notices are not drawn.
+    no_toasts: bool,
 }
 
 fn id(s: &str) -> NodeId {
@@ -178,9 +202,7 @@ impl View {
         let mut nodes = BTreeMap::new();
         nodes.insert(
             id(ROOT),
-            Node::new(NodeKind::Layout {
-                mode: LayoutMode::Fullscreen,
-            })
+            Node::new(NodeKind::layout(LayoutMode::Fullscreen))
             .with_children([
                 id(BANNER),
                 id(THREAD),
@@ -213,7 +235,7 @@ impl View {
         );
         nodes.insert(id(THREAD), Node::new(NodeKind::Thread {}));
         nodes.insert(id(OVERLAY), Node::new(NodeKind::Overlay {}));
-        nodes.insert(id(DOCK), Node::new(NodeKind::Dock {}));
+        nodes.insert(id(DOCK), Node::new(NodeKind::dock()));
         nodes.insert(
             id(INPUT),
             Node::new(NodeKind::Input {
@@ -264,7 +286,10 @@ impl View {
                 root: id(ROOT),
                 nodes,
                 turns: BTreeMap::new(),
+                placed: BTreeMap::new(),
             },
+            placements: BTreeMap::new(),
+            no_toasts: false,
         }
     }
 
@@ -487,6 +512,9 @@ impl View {
     /// first in the `toast` element under [`orrery_proto::ui::NOTICES`], a
     /// child of the root while any is left.
     pub fn notify(&mut self, notice: orrery_proto::ui::Notice) -> Vec<UiOp> {
+        if self.no_toasts {
+            return Vec::new();
+        }
         let mut notices = self.notices();
         notices.toasts.insert(0, notice);
         // shortcut: the newest few are kept, older ones dropped unseen; expiry is the client's.
@@ -777,9 +805,13 @@ impl View {
         let mut ops = Vec::new();
         if let Some(at) = thread.children.iter().position(|c| c == &key) {
             thread.children.remove(at);
-            ops.push(UiOp::Remove {
-                path: format!("{}/children/{at}", node_path(&id(THREAD))),
-            });
+            // The last one takes the list with it: the host's copy omits an empty `children`.
+            let path = if thread.children.is_empty() {
+                format!("{}/children", node_path(&id(THREAD)))
+            } else {
+                format!("{}/children/{at}", node_path(&id(THREAD)))
+            };
+            ops.push(UiOp::Remove { path });
         }
         ops.push(UiOp::Remove {
             path: node_path(&key),
@@ -827,6 +859,252 @@ impl View {
             }]
         }
     }
+}
+
+
+/// Placed surfaces (decisions 0087 to 0089): beside the thread, above the
+/// input, in the footer, in the thread, or nowhere. They belong to the
+/// session, not a turn: nothing here is sealed, and the thread's own
+/// children (and so its scroll) move only for `inline`.
+impl View {
+    /// Place `surface`, or replace the one `placed.owner` placed under
+    /// `placed.id`: in place when the placement is the same, at the end of
+    /// the new placement's stack when it moved.
+    pub fn place(&mut self, placed: Placed, surface: Surface) -> Vec<UiOp> {
+        let key = (placed.owner.clone(), placed.id.clone());
+        let mut ops = Vec::new();
+        if self.placements.get(&key).is_some_and(|was| *was != placed.placement) {
+            ops.extend(self.unplace(&placed.owner, &placed.id));
+        }
+        let node = placed_node(&placed.owner, &placed.id);
+        let placement = placed.placement;
+        match placement {
+            Placement::Hidden => {}
+            Placement::Footer => {
+                let text = orrery_proto::surface::text_form(&surface);
+                let line = text.lines().next().unwrap_or_default().to_owned();
+                let line = if placed.state == PlacedState::Stopped {
+                    format!("{line}{STOPPED_MARK}")
+                } else {
+                    line
+                };
+                ops.extend(self.ext_status(segment_owner(&placed.owner), &placed.id, Some(&line)));
+            }
+            Placement::Inline => {
+                ops.extend(self.notice(&node, Node::new(NodeKind::Surface { surface })));
+                ops.extend(self.put_placed(&node, Some(placed)));
+            }
+            _ => {
+                let key = id(&node);
+                let value = Node::new(NodeKind::Surface { surface });
+                let json = serde_json::to_value(&value).unwrap_or(serde_json::Value::Null);
+                let fresh = self.doc.nodes.insert(key.clone(), value).is_none();
+                ops.push(UiOp::Add {
+                    path: node_path(&key),
+                    value: json,
+                });
+                ops.extend(self.put_placed(&node, Some(placed)));
+                if fresh {
+                    let container = container_of(placement);
+                    if let Some(n) = self.doc.nodes.get_mut(&id(container)) {
+                        match (&mut n.kind, placement) {
+                            (NodeKind::Layout { left, .. }, Placement::PaneLeft) => left.push(key),
+                            (NodeKind::Layout { right, .. }, Placement::PaneRight) => right.push(key),
+                            (NodeKind::Dock { band }, Placement::Band) => band.push(key),
+                            _ => {}
+                        }
+                    }
+                    ops.extend(self.reput(container));
+                }
+            }
+        }
+        self.placements.insert(key, placement);
+        ops
+    }
+
+    /// Take away what `owner` placed under `placed_id`; nothing when it
+    /// placed nothing there.
+    pub fn unplace(&mut self, owner: &str, placed_id: &str) -> Vec<UiOp> {
+        let Some(placement) = self
+            .placements
+            .remove(&(owner.to_owned(), placed_id.to_owned()))
+        else {
+            return Vec::new();
+        };
+        let node = placed_node(owner, placed_id);
+        match placement {
+            Placement::Hidden => Vec::new(),
+            Placement::Footer => self.ext_status(segment_owner(owner), placed_id, None),
+            Placement::Inline => {
+                let mut ops = self.put_placed(&node, None);
+                ops.extend(self.drop_notice(&node));
+                ops
+            }
+            _ => {
+                let key = id(&node);
+                let container = container_of(placement);
+                if let Some(n) = self.doc.nodes.get_mut(&id(container)) {
+                    match &mut n.kind {
+                        NodeKind::Layout { left, right, .. } => {
+                            left.retain(|c| c != &key);
+                            right.retain(|c| c != &key);
+                        }
+                        NodeKind::Dock { band } => band.retain(|c| c != &key),
+                        _ => {}
+                    }
+                }
+                let mut ops = self.reput(container);
+                ops.extend(self.put_placed(&node, None));
+                if self.doc.nodes.remove(&key).is_some() {
+                    ops.push(UiOp::Remove {
+                        path: node_path(&key),
+                    });
+                }
+                ops
+            }
+        }
+    }
+
+    /// An extension crashed (`Stopped`) or came back (`Live`): every
+    /// surface it placed and every status segment it set says so
+    /// (decision 0089 §2).
+    pub fn set_state_for_ext(&mut self, ext: &str, state: PlacedState) -> Vec<UiOp> {
+        let owner = format!("ext:{ext}");
+        let nodes: Vec<String> = self
+            .doc
+            .placed
+            .iter()
+            .filter(|(_, p)| p.owner == owner && p.state != state)
+            .map(|(k, _)| k.as_str().to_owned())
+            .collect();
+        let mut ops = Vec::new();
+        for node in nodes {
+            if let Some(mut placed) = self.doc.placed.get(&id(&node)).cloned() {
+                placed.state = state;
+                ops.extend(self.put_placed(&node, Some(placed)));
+            }
+        }
+        ops.extend(self.footer_with(|f| {
+            for s in f.ext_status.iter_mut().filter(|s| s.ext == ext) {
+                let bare = s
+                    .text
+                    .strip_suffix(STOPPED_MARK)
+                    .unwrap_or(&s.text)
+                    .to_owned();
+                s.text = if state == PlacedState::Stopped {
+                    format!("{bare}{STOPPED_MARK}")
+                } else {
+                    bare
+                };
+            }
+        }));
+        ops
+    }
+
+    /// An extension was unloaded or uninstalled: what it placed and its
+    /// status segments go (decision 0089 §2). Returns the ids it had placed,
+    /// for the `ui.unplaced` frames, and the ops.
+    pub fn remove_ext(&mut self, ext: &str) -> (Vec<String>, Vec<UiOp>) {
+        let owner = format!("ext:{ext}");
+        let ids: Vec<String> = self
+            .placements
+            .keys()
+            .filter(|(o, _)| *o == owner)
+            .map(|(_, i)| i.clone())
+            .collect();
+        let mut ops = Vec::new();
+        for i in &ids {
+            ops.extend(self.unplace(&owner, i));
+        }
+        ops.extend(self.footer_with(|f| f.ext_status.retain(|s| s.ext != ext)));
+        (ids, ops)
+    }
+
+    /// `[ui.<element>] show = false` (decision 0087 §5): the element leaves
+    /// the screen. Its node stays in the document, so the host's later
+    /// changes to it still apply; it is no one's child.
+    pub fn hide_chrome(&mut self, hidden: &[String]) -> Vec<UiOp> {
+        let mut ops = Vec::new();
+        for element in hidden {
+            let (parent, node) = match element.as_str() {
+                "banner" => (ROOT, BANNER),
+                "thread" => (ROOT, THREAD),
+                "dock" => (ROOT, DOCK),
+                "footer" => (ROOT, FOOTER),
+                "status" => (FOOTER, STATUS),
+                "toast" => {
+                    self.no_toasts = true;
+                    ops.extend(self.take(ROOT, orrery_proto::ui::NOTICES));
+                    continue;
+                }
+                // shortcut: the other Tier 1 elements are drawn inside a turn or a flow,
+                // not as nodes of this document; hiding them waits on the clients (plan 41 W3).
+                _ => continue,
+            };
+            let gone = self.doc.nodes.get_mut(&id(parent)).is_some_and(|n| {
+                let before = n.children.len();
+                n.children.retain(|c| c.as_str() != node);
+                before != n.children.len()
+            });
+            if gone {
+                ops.extend(self.reput(parent));
+            }
+        }
+        ops
+    }
+
+    /// The whole node again, as it stands: one op.
+    fn reput(&self, node: &str) -> Vec<UiOp> {
+        let key = id(node);
+        self.doc.nodes.get(&key).map_or_else(Vec::new, |n| {
+            vec![UiOp::Replace {
+                path: node_path(&key),
+                value: serde_json::to_value(n).unwrap_or(serde_json::Value::Null),
+            }]
+        })
+    }
+
+    /// Set (`Some`) or drop the `placed` entry for a node.
+    fn put_placed(&mut self, node: &str, placed: Option<Placed>) -> Vec<UiOp> {
+        let key = id(node);
+        let path = format!("/placed/{}", orrery_proto::ui::escape(node));
+        match placed {
+            Some(placed) => {
+                if self.doc.placed.get(&key) == Some(&placed) {
+                    return Vec::new();
+                }
+                let first = self.doc.placed.is_empty();
+                let value = serde_json::to_value(&placed).unwrap_or(serde_json::Value::Null);
+                self.doc.placed.insert(key, placed);
+                // An empty `placed` is not on the wire, so the first brings the map.
+                vec![if first {
+                    UiOp::Add {
+                        path: "/placed".to_owned(),
+                        value: serde_json::json!({ node: value }),
+                    }
+                } else {
+                    UiOp::Add { path, value }
+                }]
+            }
+            None => {
+                if self.doc.placed.remove(&key).is_none() {
+                    return Vec::new();
+                }
+                vec![UiOp::Remove {
+                    path: if self.doc.placed.is_empty() {
+                        "/placed".to_owned()
+                    } else {
+                        path
+                    },
+                }]
+            }
+        }
+    }
+}
+
+/// The node a pane or band placement hangs under.
+fn container_of(placement: Placement) -> &'static str {
+    if placement == Placement::Band { DOCK } else { ROOT }
 }
 
 #[cfg(test)]
@@ -1083,5 +1361,184 @@ mod tests {
         let (_, ops) = v.dismiss("n-2");
         client_copy(&v, &ops, base);
         assert!(!v.doc().nodes.contains_key(&id(orrery_proto::ui::NOTICES)));
+    }
+
+    fn placed(owner: &str, at: &str, placement: Placement) -> Placed {
+        Placed {
+            id: at.into(),
+            placement,
+            owner: owner.into(),
+            title: None,
+            state: PlacedState::Live,
+            fallback: None,
+        }
+    }
+
+    fn text(value: &str) -> Surface {
+        Surface::new(orrery_proto::SurfaceKind::Text {
+            value: value.into(),
+            style: None,
+        })
+    }
+
+    fn right(v: &View) -> Vec<NodeId> {
+        match &v.doc().nodes[&id(ROOT)].kind {
+            NodeKind::Layout { right, .. } => right.clone(),
+            _ => unreachable!(),
+        }
+    }
+
+    fn band(v: &View) -> Vec<NodeId> {
+        match &v.doc().nodes[&id(DOCK)].kind {
+            NodeKind::Dock { band } => band.clone(),
+            _ => unreachable!(),
+        }
+    }
+
+    fn segments(v: &View) -> Vec<orrery_proto::ui::ExtStatus> {
+        match &v.doc().nodes[&id(FOOTER)].kind {
+            NodeKind::Footer { ext_status, .. } => ext_status.clone(),
+            _ => unreachable!(),
+        }
+    }
+
+    /// Decision 0087 §4 and 0088 §1: several in one placement stack in
+    /// arrival order, the same id replaces in place, a new placement moves
+    /// it to the end of the other stack; the client's copy agrees and the
+    /// document stays well-formed.
+    #[test]
+    fn placed_surfaces_stack_replace_in_place_and_move() {
+        let mut v = view();
+        let base = serde_json::to_value(v.doc()).unwrap();
+        let thread_before = v.doc().nodes[&id(THREAD)].children.clone();
+        let ops = v.place(placed("ext:ci", "ci", Placement::PaneRight), text("3 green"));
+        let base = client_copy(&v, &ops, base);
+        let ops = v.place(placed("agent", "plan", Placement::PaneRight), text("step 1"));
+        let base = client_copy(&v, &ops, base);
+        assert_eq!(
+            right(&v),
+            [id(&placed_node("ext:ci", "ci")), id(&placed_node("agent", "plan"))]
+        );
+        v.doc().validate().expect("well-formed with two in a pane");
+
+        let ops = v.place(placed("ext:ci", "ci", Placement::PaneRight), text("1 red"));
+        let base = client_copy(&v, &ops, base);
+        assert_eq!(right(&v)[0], id(&placed_node("ext:ci", "ci")), "replaced in place");
+        let node = &v.doc().nodes[&id(&placed_node("ext:ci", "ci"))];
+        assert!(matches!(&node.kind, NodeKind::Surface { surface } if surface == &text("1 red")));
+
+        let ops = v.place(placed("ext:ci", "ci", Placement::Band), text("1 red"));
+        let base = client_copy(&v, &ops, base);
+        assert_eq!(right(&v), [id(&placed_node("agent", "plan"))], "moved out of the pane");
+        assert_eq!(band(&v), [id(&placed_node("ext:ci", "ci"))]);
+        assert_eq!(
+            v.doc().placed[&id(&placed_node("ext:ci", "ci"))].placement,
+            Placement::Band
+        );
+        v.doc().validate().expect("still well-formed after a move");
+
+        let ops = v.unplace("ext:ci", "ci");
+        let base = client_copy(&v, &ops, base);
+        assert!(band(&v).is_empty());
+        assert!(v.unplace("ext:ci", "ci").is_empty(), "gone is gone");
+        assert!(
+            v.unplace("ext:other", "plan").is_empty(),
+            "an owner changes only what it placed"
+        );
+        let ops = v.unplace("agent", "plan");
+        client_copy(&v, &ops, base);
+        assert!(v.doc().placed.is_empty());
+        assert_eq!(
+            v.doc().nodes[&id(THREAD)].children, thread_before,
+            "the thread is untouched"
+        );
+        v.doc().validate().expect("well-formed when empty again");
+    }
+
+    /// `inline` is a thread surface; `footer` a status segment; `hidden`
+    /// is recorded and not drawn.
+    #[test]
+    fn inline_footer_and_hidden_placements() {
+        let mut v = view();
+        let base = serde_json::to_value(v.doc()).unwrap();
+        let ops = v.place(placed("agent", "chart", Placement::Inline), text("a chart"));
+        let base = client_copy(&v, &ops, base);
+        assert_eq!(
+            v.doc().nodes[&id(THREAD)].children,
+            [id(&placed_node("agent", "chart"))]
+        );
+        let ops = v.place(placed("ext:ci", "ci", Placement::Footer), text("3 green\nmore"));
+        let base = client_copy(&v, &ops, base);
+        assert_eq!(segments(&v)[0].ext, "ci");
+        assert_eq!(segments(&v)[0].text, "3 green", "one line");
+        let ops = v.place(placed("ext:ci", "quiet", Placement::Hidden), text("x"));
+        assert!(ops.is_empty(), "hidden draws nothing");
+        assert!(!v.doc().nodes.contains_key(&id(&placed_node("ext:ci", "quiet"))));
+        v.doc().validate().expect("well-formed");
+        let mut ops = v.unplace("ext:ci", "ci");
+        ops.extend(v.unplace("agent", "chart"));
+        client_copy(&v, &ops, base);
+        assert!(segments(&v).is_empty());
+        assert!(v.doc().nodes[&id(THREAD)].children.is_empty());
+    }
+
+    /// Decision 0089 §2: a crash marks what the extension placed and its
+    /// segments stopped; unloading removes them.
+    #[test]
+    fn a_crash_stops_and_an_unload_removes_an_extensions_placements() {
+        let mut v = view();
+        let base = serde_json::to_value(v.doc()).unwrap();
+        let mut ops = v.place(placed("ext:ci", "ci", Placement::PaneLeft), text("3 green"));
+        ops.extend(v.place(placed("agent", "plan", Placement::Band), text("step 1")));
+        ops.extend(v.ext_status("ci", "branch", Some("main")));
+        let base = client_copy(&v, &ops, base);
+
+        let ops = v.set_state_for_ext("ci", PlacedState::Stopped);
+        let base = client_copy(&v, &ops, base);
+        assert_eq!(
+            v.doc().placed[&id(&placed_node("ext:ci", "ci"))].state,
+            PlacedState::Stopped
+        );
+        assert_eq!(
+            v.doc().placed[&id(&placed_node("agent", "plan"))].state,
+            PlacedState::Live,
+            "only the extension's"
+        );
+        assert_eq!(segments(&v)[0].text, format!("main{STOPPED_MARK}"));
+        assert!(
+            v.set_state_for_ext("ci", PlacedState::Stopped).is_empty(),
+            "stopped twice is one change"
+        );
+        let ops = v.set_state_for_ext("ci", PlacedState::Live);
+        let base = client_copy(&v, &ops, base);
+        assert_eq!(segments(&v)[0].text, "main", "back up, the mark goes");
+
+        let (ids, ops) = v.remove_ext("ci");
+        client_copy(&v, &ops, base);
+        assert_eq!(ids, ["ci"]);
+        assert!(segments(&v).is_empty());
+        assert_eq!(v.doc().placed.len(), 1, "the agent's stays");
+        v.doc().validate().expect("well-formed");
+    }
+
+    /// `[ui.<element>] show = false` takes the element off the screen.
+    #[test]
+    fn hidden_chrome_leaves_the_screen() {
+        let mut v = view();
+        let base = serde_json::to_value(v.doc()).unwrap();
+        let ops = v.hide_chrome(&["banner".to_owned(), "toast".to_owned(), "status".to_owned()]);
+        client_copy(&v, &ops, base);
+        assert!(!v.doc().nodes[&id(ROOT)].children.contains(&id(BANNER)));
+        assert!(v.doc().nodes[&id(FOOTER)].children.is_empty());
+        assert!(
+            v.notify(orrery_proto::ui::Notice {
+                id: "n".into(),
+                level: orrery_proto::ui::NoticeLevel::Info,
+                text: "hi".into(),
+                source: "git".into(),
+            })
+            .is_empty()
+        );
+        v.doc().validate().expect("well-formed");
     }
 }

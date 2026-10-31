@@ -75,13 +75,18 @@ fn deviations() -> Vec<Deviation> {
 }
 
 fn check(id: &str, misses: &mut Vec<Miss>, passed: &mut usize) {
-    let g = load(dir().join("golden").join(format!("{id}.json")));
     let pf = dir().join("props").join(format!("{id}.json"));
     if !pf.exists() {
         misses.push(Miss { what: id.into(), why: "no props fixture".into(), key: (id.into(), String::new(), String::new()) });
         return;
     }
     let props = load(pf);
+    let gf = dir().join("golden").join(format!("{id}.json"));
+    if !gf.exists() {
+        drawn_without_golden(id, &props, misses, passed);
+        return;
+    }
+    let g = load(gf);
     for st in g["states"].as_array().expect("states") {
         if st.get("na").is_some() {
             continue;
@@ -106,6 +111,38 @@ fn check(id: &str, misses: &mut Vec<Miss>, passed: &mut usize) {
                     match d {
                         None => *passed += 1,
                         Some(why) => misses.push(Miss { what, why, key: key3 }),
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// An element with no golden yet (host chrome the sheet does not draw, and
+/// plan 41's kinds until `tui-sheet-next.js` joins the conformance source):
+/// every state of its props draws, at 80 and 40, in colour and mono, and no
+/// row runs past the width.
+fn drawn_without_golden(id: &str, props: &Value, misses: &mut Vec<Miss>, passed: &mut usize) {
+    let states = props["states"].as_object().cloned().unwrap_or_default();
+    if states.is_empty() {
+        misses.push(Miss { what: id.into(), why: "no golden and no states in its props".into(), key: (id.into(), String::new(), String::new()) });
+    }
+    for (name, over) in &states {
+        let p = merge(&props["base"], over);
+        for (w, m) in [(80, false), (80, true), (40, false), (40, true)] {
+            let what = format!("{id} · {name} · {w}{}", if m { " mono" } else { "" });
+            let key3 = (id.to_owned(), name.clone(), format!("{w}{}", if m { "m" } else { "" }));
+            match render(id, p.clone(), w, m) {
+                Err(e) => misses.push(Miss { what, why: e.to_string(), key: key3 }),
+                Ok(items) => {
+                    let wide = items.iter().find_map(|i| match i {
+                        orrery_cells::Item::Line(l) if orrery_cells::len(l) > w => Some(orrery_cells::plain(l)),
+                        _ => None,
+                    });
+                    match wide {
+                        Some(r) => misses.push(Miss { what, why: format!("a row runs past {w}: {r}"), key: key3 }),
+                        None if items.is_empty() => misses.push(Miss { what, why: "draws nothing".into(), key: key3 }),
+                        None => *passed += 1,
                     }
                 }
             }

@@ -71,7 +71,7 @@ client detects a lost frame by arithmetic.
 
 Every client asserts the **same** count, from one named constant per language —
 `orrery_client::conformance::SCENARIO_COUNT` and `@orrery/client`'s
-`conformance.SCENARIO_COUNT`, both currently **40**. It is an equality, not a floor.
+`conformance.SCENARIO_COUNT`, both currently **47**. It is an equality, not a floor.
 Floors were how this drifted: ratatui asked for at least 16 and Ink for at least 10, so
 deleting six fixtures would have turned one suite red and left the other quiet. Adding a
 scenario means adding a row below and bumping both constants in the same commit; the set is
@@ -132,6 +132,13 @@ events alone.
 | `ui-ask-kinds` | `text-turn` (decision 0083 §1) | `person.ask` kinds on the question surface in the dock: `choose` (`multi` for `many`), `confirm` (prompt `question
 detail`, Yes/No), `text` (`free`, the input's own `placeholder` and `multiline: true`), `form` (a titled stack holding the form surface). Each closes to one muted line. |
 | `ui-ext-segment` | `text-turn` (decision 0076) | An extension's model call as AG-UI's own attribution: `SUBAGENT_STARTED {subagentRunId, name:"<ext>.model", description, parentToolCallId}`, its message's `subagentRunId`, `SUBAGENT_FINISHED`. The store keeps the message among the turn's surfaces; the client draws it nested, `<ext> · model`, never as main's or the person's. |
+| `ui-placements` | — (decisions 0087, 0088) | Placed surfaces in the UI document, outside any turn: `pane.left` / `pane.right` (the layout's `left` / `right`), a band of 4 (the dock's `band`, arrival order), `footer` (an `ext_status` segment), `hidden` (no op); a move (out of one pane, to the end of the other), a replace by id (one op on the node), an unplace. Each is followed by `CUSTOM orrery.placed` (with `text`, its text form) or `orrery.unplaced`, which the store ignores. |
+| `ui-placed-states` | — (decision 0089) | A placed surface's `state` in `placed`: `loading` (the host's muted `<title> · loading`, before the extension is up), then live (absent), replaced in place, then `stopped` (one op on `/ui/placed/<node>`; the content stays). |
+| `fallback-order` | — (decision 0086) | What draws for an unknown custom kind, first that exists: the node's own `fallback`, the placement's `fallback`, the payload as sorted `key value` lines. |
+| `chart-surface` | `tool-call` (decision 0090) | `chart`, all nine kinds; `gauge` is `series[0].values = [value, max]`, max 100 by default. Text form: the values. |
+| `raster-surface` | `tool-call` (decision 0090) | `raster` with row and column names and a legend; one changed cell is one op on `/kind/cells/<i>`. Text form: `alt`. |
+| `image-surface` | `tool-call` (decision 0090) | `image`, inline base64. Text form: `alt`. |
+| `custom-without-fallback` | `tool-call` (decision 0086) | A custom surface with no `fallback`: a client without its renderer draws the payload as sorted `key value` lines. |
 
 ### One scenario per core surface
 
@@ -153,7 +160,10 @@ here is a surface two TUIs can quietly disagree about.
 | `question` | `question-surface` |
 | `form` | `form-surface` |
 | `stack` | `tool-call` — a call and its result are children of one stack |
-| `custom` | `custom-with-fallback` |
+| `custom` | `custom-with-fallback`, `custom-without-fallback`, `fallback-order` |
+| `chart` | `chart-surface` |
+| `raster` | `raster-surface` |
+| `image` | `image-surface` |
 
 `table-then-resort` and `streaming-markdown` are called out because they are the two cases
 renderers get wrong: the first tempts a full rebuild on every sort, and the second tempts a
@@ -167,6 +177,12 @@ else about a stream. Closing it means a protocol change, not a fixture.
 Adding one: give it a name that says what it pins, add a row here, and make sure it is
 derivable from a stream — a scenario nothing can drive end-to-end is a scenario that will
 quietly stop describing the harness.
+
+Write the `ev` lines and put `{"expect":"bless"}` where each checkpoint goes, then
+`ORRERY_BLESS=1 cargo test -p orrery-client --test conformance bless_expectations` writes the
+states the Rust store reaches there. Only files holding a placeholder are touched; to
+re-bless a checkpoint, put the placeholder back. Read what it wrote before committing it:
+blessing records what the store does, not what it should do.
 
 Drawing snapshots (ratatui `TestBackend` + `insta`, Ink `lastFrame()`) live with each client
 and are a second layer on top of this one.

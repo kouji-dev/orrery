@@ -217,7 +217,7 @@ impl SurfaceBuilders for SurfaceSink {
         self.emit(Surface::new(SurfaceKind::Custom {
             kind: kind.into(),
             payload,
-            fallback: Box::new(fallback),
+            fallback: Some(Box::new(fallback)),
         }))
     }
 

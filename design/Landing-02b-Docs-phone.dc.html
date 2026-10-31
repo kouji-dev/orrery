@@ -341,7 +341,7 @@ a{color:#c39afc}
 <div class="lp-glow"></div>
 
 <header class="nav"><div class="nav-in">
-  <a class="nav-brand" href="Landing-01b-Home-phone.dc.html"><orr-mark size="22"></orr-mark><span class="wm"><span class="o">O</span>rrery</span></a>
+  <a class="nav-brand" href="Landing-01b-Home-phone.dc.html"><orr-logo wordmark style="font-family:var(--font-brand);font-weight:600;font-size:18px;letter-spacing:-.01em;color:var(--ink)"></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
   <div class="nav-r">
     <a class="lp-btn lp-btn--fill lp-btn--sm" href="Landing-01b-Home-phone.dc.html#install">Install</a>
     <button class="burger" type="button" aria-label="Menu" onClick="{{toggleMenu}}"><orr-icon name="menu" size="sm"></orr-icon></button>
@@ -368,9 +368,9 @@ a{color:#c39afc}
 <p>You only need the ADE if you want the desktop app. Everything in these docs works with <code>orrery</code> alone.</p>
 <h2 id="start-install--install-orrery">Install <code>orrery</code></h2>
 <p>On Linux, macOS (Apple silicon) or Git Bash:</p>
-<orr-code nonum><pre>curl -fsSL https://orrery.kouji.dev/install.sh | sh</pre></orr-code>
+<orr-code nonum><pre>curl -fsSL https://getorrery.dev/install.sh | sh</pre></orr-code>
 <p>On Windows, in PowerShell:</p>
-<orr-code nonum><pre>irm https://orrery.kouji.dev/install.ps1 | iex</pre></orr-code>
+<orr-code nonum><pre>irm https://getorrery.dev/install.ps1 | iex</pre></orr-code>
 <p>The installer reads the release manifest (<code>harness-latest.json</code> in <code>kouji-dev/orrery-releases</code>), downloads the archive for your machine and <strong>checks its sha256 before it writes anything</strong>.</p>
 <p>It installs <code>orrery</code> to:</p>
 <ul>
@@ -412,7 +412,7 @@ a{color:#c39afc}
 <td>Read another release manifest (a mirror, a test).</td>
 </tr>
 </tbody></table></div>
-<orr-code nonum><pre>curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_VERSION=0.2.0 sh</pre></orr-code>
+<orr-code nonum><pre>curl -fsSL https://getorrery.dev/install.sh | ORRERY_VERSION=0.2.0 sh</pre></orr-code>
 <h3 id="start-install--check-it">Check it</h3>
 <orr-code nonum><pre>orrery --version
 orrery providers</pre></orr-code>
@@ -1385,7 +1385,7 @@ orrery ext show theme    # what one registered: tools, commands, state</pre></or
 </tr>
 </tbody></table></div>
 <p><strong>The registry is how you trust an extension; the other sources are how you try one.</strong> A bare name resolves through a signed index that pins a <code>sha256</code> and lists what the extension asks for. Every other source installs <code>pinned: false</code>, and says so in the ledger.</p>
-<p>A bare name resolves against the first index it finds: <code>--index &lt;path&gt;</code>, then <code>[registry] index</code> in the managed layer, then in your user layer, then Orrery&#39;s public index, <code>https://orrery.kouji.dev/registry/index.toml</code>. A URL is fetched by <code>orrery install</code> itself; its signature is checked before the document is read, the copy is cached, and the fetch is recorded in the audit stream. A managed <code>[registry] public = false</code> turns the public index off.</p>
+<p>A bare name resolves against the first index it finds: <code>--index &lt;path&gt;</code>, then <code>[registry] index</code> in the managed layer, then in your user layer, then Orrery&#39;s public index, <code>https://getorrery.dev/registry/index.toml</code>. A URL is fetched by <code>orrery install</code> itself; its signature is checked before the document is read, the copy is cached, and the fetch is recorded in the audit stream. A managed <code>[registry] public = false</code> turns the public index off.</p>
 <blockquote>
 <p><strong>Not live yet:</strong> Orrery&#39;s public index has no signing key and no entries yet, so a bare name with no index of your own fails and says why. Until it is live, install community extensions by source (<code>npm:</code>, <code>crate:</code>, <code>github:</code>).</p>
 </blockquote>
@@ -2053,7 +2053,7 @@ orrery publish ./my-ext      # another folder</pre></orr-code>
 <li>hashes it the way an install will, and builds the entry: name, version, source, sha256, grants, author;</li>
 <li>opens a pull request to <code>kouji-dev/orrery-registry</code> with the <a href="https://cli.github.com">GitHub CLI</a> (<code>gh</code>, signed in), adding <code>entries/&lt;id&gt;/&lt;version&gt;.toml</code>.</li>
 </ol>
-<p>The index repository&#39;s CI fetches the package again, re-checks the hash and the conformance run, and diffs the grants against the previous version. A maintainer merges, and the index is re-signed and published at <code>https://orrery.kouji.dev/registry/index.toml</code>.</p>
+<p>The index repository&#39;s CI fetches the package again, re-checks the hash and the conformance run, and diffs the grants against the previous version. A maintainer merges, and the index is re-signed and published at <code>https://getorrery.dev/registry/index.toml</code>.</p>
 <blockquote>
 <p><strong>Not live yet:</strong> the index repository&#39;s signing key and its first entries are still being set up. Until they are, <code>--dry-run</code> is the useful form, and a bare-name install of your extension will not resolve.</p>
 </blockquote>
@@ -3322,7 +3322,7 @@ orrery trust list               # every stored answer, and this workspace's</pre
 </tbody></table></div>
 <p><strong>The registry is how you trust an extension; the other sources are how you try one.</strong> A mismatch between what the index says an extension asks for and what its manifest asks for is a hard failure: it is a sign of tampering.</p>
 <blockquote>
-<p><strong>Not live yet:</strong> Orrery&#39;s public signed index, <code>https://orrery.kouji.dev/registry/index.toml</code>, has no signing key and no entries yet. Until it does, every extension in the gallery is listed, not verified: no one has reviewed it. Read the code, and the grants it asks for, before you install.</p>
+<p><strong>Not live yet:</strong> Orrery&#39;s public signed index, <code>https://getorrery.dev/registry/index.toml</code>, has no signing key and no entries yet. Until it does, every extension in the gallery is listed, not verified: no one has reviewed it. Read the code, and the grants it asks for, before you install.</p>
 </blockquote>
 <h2 id="work-safely-supply-chain--what-a-pin-does-not-cover">What a pin does not cover</h2>
 <p><strong>A verified pin does not cover an extension&#39;s transitive dependencies.</strong> The index pins the extension&#39;s own package by hash. The npm packages or crates it depends on are pinned only by its own lockfile, which is not part of the review. A malicious dependency deep in that tree is still a hole.</p>
@@ -3347,7 +3347,7 @@ unpinned = "refuse"     # refuse | warn | allow</pre></orr-code>
 <div class="dfoot"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/work-safely/supply-chain.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/issues/new"><orr-icon name="alert" size="sm"></orr-icon>Report a problem with this page</a><span class="r">28 of 28</span></div>
 </div>
 </sc-if></main><footer class="foot"><div class="foot-in">
-  <span class="l"><orr-mark size="18"></orr-mark>Orrery</span>
+  <span class="l"><orr-logo wordmark></orr-logo></span>
   <nav><a href="Landing-02b-Docs-phone.dc.html">Docs</a><a href="Landing-03b-Extensions-phone.dc.html">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-02-Home-phone.dc.html">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
   <span class="r">© 2026 Orrery</span>
 </div></footer></div>
@@ -3356,7 +3356,7 @@ unpinned = "refuse"     # refuse | warn | allow</pre></orr-code>
 <sc-if value="{{drawer}}" hint-placeholder-val="{{ false }}">
 <div class="drawer-scrim" onClick="{{closeDrawer}}"></div>
 <aside class="drawer" aria-label="Docs">
-<div class="dh"><orr-mark size="20"></orr-mark><span class="wm"><span class="o">O</span>rrery docs</span><button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Close" onClick="{{closeDrawer}}"><orr-icon name="x" size="sm"></orr-icon></button></div>
+<div class="dh"><orr-logo size="20"></orr-logo><span class="wm"><span class="o">O</span>rrery docs</span><button class="o-btn o-btn--ghost o-btn--icon" type="button" aria-label="Close" onClick="{{closeDrawer}}"><orr-icon name="x" size="sm"></orr-icon></button></div>
 <div class="sbox"><orr-icon name="search" size="sm"></orr-icon><input class="o-input" type="search" placeholder="Search docs" value="{{query}}" onChange="{{onQuery}}" aria-label="Search docs"></div><div class="ver"><span>orrery <b>[x.y.z]</b> · latest</span><orr-icon name="chevron-down" size="xs"></orr-icon></div><sc-if value="{{sec_0}}" hint-placeholder-val="{{ true }}"><div class="dsec"><h4>Start</h4><sc-if value="{{show_start_install}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_start_install}}" onClick="{{go_start_install}}">Install</a></sc-if><sc-if value="{{show_start_quickstart}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_start_quickstart}}" onClick="{{go_start_quickstart}}">Quickstart</a></sc-if><sc-if value="{{show_start_first_session}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_start_first_session}}" onClick="{{go_start_first_session}}">Your first session</a></sc-if></div></sc-if>
 <sc-if value="{{sec_1}}" hint-placeholder-val="{{ true }}"><div class="dsec"><h4>Use</h4><sc-if value="{{show_use_sessions}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_sessions}}" onClick="{{go_use_sessions}}">Sessions and resume</a></sc-if><sc-if value="{{show_use_providers}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_providers}}" onClick="{{go_use_providers}}">Providers and models</a></sc-if><sc-if value="{{show_use_config}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_config}}" onClick="{{go_use_config}}">config.toml and layers</a></sc-if><sc-if value="{{show_use_profiles}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_profiles}}" onClick="{{go_use_profiles}}">Profiles</a></sc-if><sc-if value="{{show_use_permissions}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_permissions}}" onClick="{{go_use_permissions}}">Permissions and consent</a></sc-if><sc-if value="{{show_use_tui}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_use_tui}}" onClick="{{go_use_tui}}">The TUI and its keys</a></sc-if></div></sc-if>
 <sc-if value="{{sec_2}}" hint-placeholder-val="{{ true }}"><div class="dsec"><h4>ADE</h4><sc-if value="{{show_ade_agent_mode}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_ade_agent_mode}}" onClick="{{go_ade_agent_mode}}">Agent mode</a></sc-if><sc-if value="{{show_ade_ide_mode}}" hint-placeholder-val="{{ true }}"><a href="#doc-top" class="{{cls_ade_ide_mode}}" onClick="{{go_ade_ide_mode}}">IDE mode</a></sc-if></div></sc-if>

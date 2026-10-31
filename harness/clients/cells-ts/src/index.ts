@@ -10,5 +10,6 @@ export { compose, thumb, threadRows, type Part, type ScreenView } from "./screen
 export { BadProps, ELEMENTS, render } from "./el/mod";
 export * as el from "./el/mod";
 export * as from from "./from";
+export * as open from "./open";
 export * as pixelFrames from "./pixel_frames";
 export * as session from "./session";

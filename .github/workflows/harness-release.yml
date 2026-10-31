@@ -99,8 +99,8 @@ jobs:
             echo "Orrery harness ${TAG#harness-}: the \`orrery\` CLI and \`orrery-relay\`."
             echo
             bt='`'
-            echo "Install: ${bt}curl -fsSL https://orrery.kouji.dev/install.sh | sh${bt}"
-            echo "(Windows: ${bt}irm https://orrery.kouji.dev/install.ps1 | iex${bt})."
+            echo "Install: ${bt}curl -fsSL https://getorrery.dev/install.sh | sh${bt}"
+            echo "(Windows: ${bt}irm https://getorrery.dev/install.ps1 | iex${bt})."
             echo
             range="$TAG"; [ -n "$prev" ] && range="$prev..$TAG"
             git log --no-merges --format='- %s' "$range" -- harness | head -n 200

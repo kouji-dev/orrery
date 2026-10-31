@@ -1,0 +1,13 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: "widget(&s, 40, Theme::monochrome())"
+---
+scatter
+7 ┤                             ⣀      ⠛
+  │                     ⢠⡄      ⠉
+  │              ⢀⡀
+5 ┤              ⠈⠁
+  │       ⠶
+3 ┤⣤
+  └─────────────────────────────────────
+   2                                  17

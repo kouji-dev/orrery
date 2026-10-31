@@ -36,6 +36,7 @@ image    = "docs/card.png"
 | `name` | Yes | The extension id: the namespace of every tool it provides. |
 | `version` | Yes | Its own semver version. |
 | `runtime` | Yes | `native`, `wasm`, `node`, `python` or `process`. Another name is looked up among the runtimes an extension registered. |
+| `resident` | No | `true` keeps its process running for the whole session, so it is never parked. Default `false`. `[extensions.<id>] resident` in config overrides it. Costs one process while the session lasts ([Show things: placements](placements.md#limits)). |
 
 An older spelling, with `api` and `runtime` at the top level and `id` instead of `name` under `[extension]`, is also accepted.
 
@@ -54,7 +55,7 @@ Lists of names. Each tool becomes `<name>.<tool>`.
 | `graders` | Eval verdicts. |
 | `commands` | CLI subcommands. |
 | `views` | Loop event to surface bindings. |
-| `renderers` | Client-side drawing of a custom surface. |
+| `renderers` | Deprecated, and unused: an extension never draws. Still accepted, so no manifest stops loading, and `orrery install` warns that it is ignored. Use `[[provides.elements]]` with a `fallback`, or place a surface with `ui.show` ([Show things: placements](placements.md)). |
 | `skills` | Prompt-level capabilities. |
 | `mcp` | MCP servers exposed as tools. |
 
@@ -71,6 +72,7 @@ Tables, for UI packages (see [Clients](clients.md)):
 
 - `[[provides.clients]]`: `id`, `label`, `role` (`human`, `machine` or `named`), `entry`, `draws`, `fixtures`.
 - `[[provides.elements]]`: `id`, `props` (a JSON schema path), `fallback`, `fixture`.
+- `[[provides.placements]]`: `id`, `placement` (`band`, `pane.left`, `pane.right` or `footer`), `title`. The host draws each one in its loading state before the extension is up, and the extension fills it with `ui.show` under the same id ([Show things: placements](placements.md#default-placements-and-resident)).
 
 ## `[requires]`
 

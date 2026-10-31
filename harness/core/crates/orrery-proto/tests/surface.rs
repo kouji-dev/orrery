@@ -43,14 +43,13 @@ mod surface {
     }
 
     #[test]
-    fn custom_requires_fallback() {
+    fn custom_fallback_is_optional() {
         let no_fallback = serde_json::json!({
             "kind": { "t": "custom", "kind": "buildgraph.graph", "payload": {} }
         });
-        assert!(
-            serde_json::from_value::<Surface>(no_fallback).is_err(),
-            "`custom` without a fallback must not deserialize"
-        );
+        // Decision 0086: the fallback is optional; with none, the text form draws.
+        let surface: Surface = serde_json::from_value(no_fallback).expect("parses without a fallback");
+        assert!(surface.validate().is_ok());
     }
 
     #[test]

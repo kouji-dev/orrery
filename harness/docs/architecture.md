@@ -1184,6 +1184,10 @@ Extensions never draw. They emit a surface tree; the attached client renders it 
 
 ### 6.1 · The pipeline
 
+> **Amended by [decision 0087](decisions/0087-placements-panes-and-the-band.md):** a surface placed outside the thread (a pane, the band, the status line) belongs to the session, not a turn, and is not sealed at `turn.settled`.
+
+> **Amended by [decision 0092](decisions/0092-components-are-structures-bound-to-data.md):** a component is a structure of catalog components and its data. The structure is sent once; after that the extension sets or patches the data, the kernel diffs it, and clients get `STATE_DELTA` on `/data/<owner>/<id>`, then bind it to the structure themselves.
+
 ```mermaid
 flowchart LR
   E["Extension<br/>ctx.ui.*"] --> V["Kernel<br/>validate + policy"]
@@ -1205,6 +1209,10 @@ The kernel diffs, not the client. An extension re-emits its whole surface; the k
 ### 6.2 · Surface vocabulary
 
 > **Amended by [decision 0002](decisions/0002-declarative-ui-tree.md):** the vocabulary has two tiers — Tier 1 structure (layout, banner, thread, message, input, footer, status) declared only by the host, Tier 2 content (this library plus list, button, command, collapsible) — and every renderer draws both. "Compose rather than extend" still binds extensions.
+
+> **Amended by [decision 0086](decisions/0086-tier-2-fallback-then-text.md):** a custom surface's fallback is optional; with none, a client draws the text form, the same in every client. **And by [0090](decisions/0090-chart-raster-and-image.md):** `chart`, `raster` and `image` join the core kinds.
+
+> **Amended by [decisions 0091](decisions/0091-ui-ground-rules.md)–[0094](decisions/0094-the-catalog-orrery-1.md):** what an extension describes is a structure made only of catalog components (`orrery/1`), bound to its data by JSON Pointer; it never ships drawing code. A new component type exists only in a person's own client built from our ratatui or Ink library, with a fallback made of catalog components.
 
 **Two tiers.** The core surfaces are a standard library: typed, shipped, and implemented by every renderer — which is what makes them usable as a fallback. Most extensions need nothing else.
 
@@ -1253,6 +1261,10 @@ The fallback must be informative, not `text("open the web UI")`. `--json` emits 
 
 ### 6.3 · Renderer contract
 
+> **Amended by [decision 0085](decisions/0085-the-client-draws-extensions-place.md):** custom renderers shipped with an extension, and the `render` grant, are withdrawn: an extension never draws, and an element it provides is drawn natively only by a client that implements it. **And by [0086](decisions/0086-tier-2-fallback-then-text.md):** the client picks the fallback; the host sends one document to every client.
+
+> **Amended by [decision 0093](decisions/0093-your-own-client-from-our-libraries.md):** ratatui and Ink are libraries a person builds their own client from, adding components by element id, compiled in or bundled and never loaded at runtime.
+
 ```ts
 interface Renderer {
   kind: "tui" | "web" | "json";
@@ -1299,6 +1311,8 @@ Child processes get pipes, never the frame. Output is read incrementally, trunca
 ### 6.7 · Every loop event is a view
 
 > **Amended by [decision 0002](decisions/0002-declarative-ui-tree.md):** chrome is no longer the client's. The banner, input, footer and the agent's state are Tier 1 nodes the host declares and keeps in sync; view bindings still decide which loop events appear.
+
+> **Amended by [decision 0087](decisions/0087-placements-panes-and-the-band.md):** `placement` also takes `pane.left`, `pane.right` and `band`. **And by [0088](decisions/0088-one-call-places-a-surface.md):** the host wires view bindings in, and the person, an extension and the agent place a surface directly with `ui.show`.
 
 **The catalogue already exists.** The `Event` frames in §5.2 and the three streams in §4.12 are the full list of what happens in a loop: a tool settled, a skill loaded, a command ran, policy denied a call, the router escalated, a sub-agent returned, compaction fired. Making the loop legible is not a matter of inventing a surface per concept — it is binding what already exists to the nine primitives already defined.
 

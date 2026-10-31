@@ -34,6 +34,7 @@ use std::cell::Cell;
 pub mod el;
 pub mod from;
 pub mod golden;
+pub mod placed;
 pub mod screen;
 pub mod session;
 

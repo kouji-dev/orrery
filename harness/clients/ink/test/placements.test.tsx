@@ -1,0 +1,190 @@
+/**
+ * Plan 41 W3.3 in the fullscreen screen (decision 0087, W0.2): a pane is a
+ * column at 25% from the top row down to the footer, folds into a band row
+ * when narrow, F6 moves the keys into it and Esc closes it; the band sits right
+ * above the input, at most three rows.
+ */
+
+import { describe, expect, it } from "vitest";
+
+import { type Frame, SurfaceStore } from "@orrery/client/node";
+import type { Placed, Surface, UiDoc } from "@orrery/protocol";
+
+import { Screen } from "../src/screen.js";
+import { frames } from "./fake.js";
+
+const CI = "placed:ext:ci-watch:ci";
+const text = (value: string): Surface => ({ kind: { t: "text", value } });
+
+interface Opts {
+  right?: [Placed, Surface | null][];
+  left?: [Placed, Surface | null][];
+  band?: [Placed, Surface | null][];
+  kind?: "graphite" | "mono";
+}
+
+/** The ui-notify layout, with what `o` places. */
+function screen(o: Opts = {}): Screen {
+  const snap = structuredClone(frames("ui-notify")[0]!) as Frame & { snapshot: { ui: UiDoc } };
+  const doc = snap.snapshot.ui;
+  doc.placed = {};
+  const put = (list: [Placed, Surface | null][] | undefined): string[] =>
+    (list ?? []).map(([p, s]) => {
+      const id = `placed:${p.owner}:${p.id}`;
+      doc.nodes[id] = s ? { type: "surface", surface: s } : { type: "surface", surface: text("") };
+      doc.placed![id] = p;
+      return id;
+    });
+  const root = doc.nodes[doc.root] as { left?: string[]; right?: string[] };
+  root.right = put(o.right);
+  root.left = put(o.left);
+  (doc.nodes["dock"] as { band?: string[] }).band = put(o.band);
+  const store = new SurfaceStore();
+  store.apply(snap);
+  return new Screen(store, o.kind ?? "graphite", () => 1_000);
+}
+
+const ci = (o: Partial<Placed> = {}): Placed => ({ id: "ci", owner: "ext:ci-watch", placement: "pane.right", title: "CI · feat/retry", ...o });
+const jobs = text("✓ lint 0:42\n✓ unit 3:10\n● e2e running\n✗ preview failed");
+const lines = (s: Screen, w: number, h = 30) => Screen.text(s.draw(w, h)).split("\n");
+
+describe("a pane", () => {
+  for (const [w, pw] of [
+    [120, 30],
+    [80, 20],
+  ] as const) {
+    it(`is 25% of ${w} columns, from the top row down to the footer`, () => {
+      const s = screen({ right: [[ci(), jobs]] });
+      const out = lines(s, w);
+      const bar = w - pw;
+      for (const l of out) expect(l.length).toBeLessThanOrEqual(w);
+      expect(out[0]!.indexOf("CI · feat/retry")).toBe(bar + 2);
+      expect(out[0]![bar]).toBe("│");
+      expect(out.find((l) => l.includes("ci-watch"))!.indexOf("ci-watch")).toBe(bar + 2);
+      expect(out.some((l) => l.includes("✗ preview failed"))).toBe(true);
+      // The footer runs under both, full width: no rule in it.
+      expect(out.at(-1)![bar]).not.toBe("│");
+      // Rows above the footer all carry the pane's rule.
+      expect(out.filter((l) => l[bar] === "│").length).toBeGreaterThan(20);
+    });
+  }
+
+  it("on the left puts the thread to its right", () => {
+    const out = lines(screen({ left: [[ci({ placement: "pane.left" }), jobs]] }), 120);
+    expect(out[0]!.indexOf("CI · feat/retry")).toBe(0);
+    expect(out[0]![29]).toBe("│");
+  });
+
+  it("at 40 columns folds into one band row: owner, ▸, title", () => {
+    const out = lines(screen({ right: [[ci(), jobs]] }), 40);
+    expect(out.some((l) => l.startsWith("ci-watch  ▸ CI · feat/retry"))).toBe(true);
+    expect(out.some((l) => l.includes("✓ lint"))).toBe(false);
+    for (const l of out) expect(l.length).toBeLessThanOrEqual(40);
+  });
+
+  it("draws loading in its owner's name, and stopped with the fix", () => {
+    expect(lines(screen({ right: [[ci({ state: "loading" }), null]] }), 120).join("\n")).toContain("ci-watch starting");
+    const stopped = lines(screen({ right: [[ci({ state: "stopped" }), jobs]] }), 120).join("\n");
+    expect(stopped).toContain("✗ ci-watch stopped");
+    expect(stopped).toContain("/ext restart ci-watch");
+  });
+
+  it("is not drawn when nothing is placed, nor when hidden", () => {
+    const bare = lines(screen(), 120).join("\n");
+    expect(lines(screen({ right: [[ci({ placement: "hidden" }), jobs]] }), 120).join("\n")).toBe(bare);
+    expect(bare).not.toContain("ci-watch");
+  });
+
+  it("reads the same without colour", () => {
+    const out = lines(screen({ right: [[ci(), jobs]], kind: "mono" }), 80);
+    expect(out[0]![60]).toBe("│");
+    expect(out.join("\n")).toContain("✓ lint 0:42");
+  });
+});
+
+describe("focus", () => {
+  it("F6 moves into the pane, Esc closes it for the session; the thread keeps its scroll", () => {
+    const s = screen({ right: [[ci(), jobs]] });
+    s.draw(120, 30);
+    expect(s.key({ code: "f6" })).toEqual([]);
+    expect(s.paneFocus).toBe("right");
+    expect(lines(s, 120)[0]![90]).toBe("┃");
+    expect(Screen.text(s.draw(120, 30))).toContain("esc close");
+    s.key({ code: "esc" });
+    expect(s.paneFocus).toBeNull();
+    expect(s.scroll).toBe(0);
+    expect(lines(s, 120).join("\n")).not.toContain("✓ lint 0:42");
+  });
+
+  it("x closes the focused pane too; F6 past the last leaves it drawn", () => {
+    const s = screen({ left: [[ci({ id: "l", placement: "pane.left", title: "Left" }), jobs]], right: [[ci(), text("right body")]] });
+    s.draw(160, 30);
+    s.key({ code: "f6" });
+    s.key({ code: "char", ch: "x" });
+    expect(s.paneFocus).toBeNull();
+    const out = lines(s, 160).join("\n");
+    expect(out).not.toContain("✓ lint 0:42");
+    expect(out).toContain("right body");
+    s.key({ code: "f6" });
+    s.key({ code: "f6" });
+    expect(s.paneFocus).toBeNull();
+    expect(lines(s, 160).join("\n")).toContain("right body");
+  });
+
+  it("F6 cycles left, right, then the input", () => {
+    const s = screen({ left: [[ci({ id: "l", placement: "pane.left" }), jobs]], right: [[ci(), jobs]] });
+    s.draw(160, 30);
+    s.key({ code: "f6" });
+    expect(s.paneFocus).toBe("left");
+    s.key({ code: "f6" });
+    expect(s.paneFocus).toBe("right");
+    s.key({ code: "f6" });
+    expect(s.paneFocus).toBeNull();
+  });
+
+  it("scrolls the pane on its own, never the thread", () => {
+    const long = text(Array.from({ length: 60 }, (_, i) => `job ${i}`).join("\n"));
+    const s = screen({ right: [[ci(), long]] });
+    s.draw(120, 20);
+    s.key({ code: "f6" });
+    for (let i = 0; i < 3; i++) s.key({ code: "down" });
+    const out = lines(s, 120, 20);
+    expect(s.paneScroll.right).toBe(3);
+    expect(s.scroll).toBe(0);
+    // Three rows down: the head is gone and `job 0` sits on the top row.
+    expect(out[0]).toContain("job 0");
+    s.key({ code: "end" });
+    s.draw(120, 20);
+    expect(s.paneScroll.right).toBeGreaterThan(3);
+  });
+
+  it("F6 does nothing when the pane is folded", () => {
+    const s = screen({ right: [[ci(), jobs]] });
+    s.draw(40, 30);
+    s.key({ code: "f6" });
+    expect(s.paneFocus).toBeNull();
+  });
+});
+
+describe("the band", () => {
+  const row = (owner: string, id: string): [Placed, Surface] => [{ id, owner: `ext:${owner}`, placement: "band" }, text(`${id} running`)];
+
+  for (const w of [120, 80, 40]) {
+    it(`draws a row each above the input at ${w} columns, at most 3, then +N more`, () => {
+      const out = lines(screen({ band: [row("deploy-bot", "staging"), row("ci-watch", "e2e"), row("pr-bot", "review"), row("ci-watch", "lint")] }), w);
+      const at = out.findIndex((l) => l.startsWith("deploy-bot  staging running"));
+      expect(at).toBeGreaterThan(0);
+      expect(out[at + 1]).toMatch(/^ci-watch {4}e2e running/);
+      expect(out[at + 2]).toMatch(/^pr-bot {6}review running/);
+      expect(out[at + 3]).toBe("+1 more · /ui lists every placement");
+      for (const l of out) expect(l.length).toBeLessThanOrEqual(w);
+    });
+  }
+
+  it("folds a pane into its rows when narrow, the band's own after", () => {
+    const out = lines(screen({ right: [[ci(), jobs]], band: [row("deploy-bot", "staging")] }), 40);
+    const fold = out.findIndex((l) => l.includes("▸ CI · feat/retry"));
+    expect(fold).toBeGreaterThan(0);
+    expect(out[fold + 1]).toContain("staging running");
+  });
+});

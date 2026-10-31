@@ -57,7 +57,7 @@ orrery publish ./my-ext      # another folder
 3. hashes it the way an install will, and builds the entry: name, version, source, sha256, grants, author;
 4. opens a pull request to `kouji-dev/orrery-registry` with the [GitHub CLI](https://cli.github.com) (`gh`, signed in), adding `entries/<id>/<version>.toml`.
 
-The index repository's CI fetches the package again, re-checks the hash and the conformance run, and diffs the grants against the previous version. A maintainer merges, and the index is re-signed and published at `https://orrery.kouji.dev/registry/index.toml`.
+The index repository's CI fetches the package again, re-checks the hash and the conformance run, and diffs the grants against the previous version. A maintainer merges, and the index is re-signed and published at `https://getorrery.dev/registry/index.toml`.
 
 > **Not live yet:** the index repository's signing key and its first entries are still being set up. Until they are, `--dry-run` is the useful form, and a bare-name install of your extension will not resolve.
 

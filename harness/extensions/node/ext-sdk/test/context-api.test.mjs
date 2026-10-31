@@ -39,6 +39,8 @@ const BINDING = {
   // Plan 40 W3.5 (decisions 0074–0083).
   "ui.notify": "ui.notify",
   "ui.status": "ui.status",
+  "ui.show": "ui.show",
+  "ui.hide": "ui.hide",
   "session.info": "session.info",
   "session.read": "session.read",
   "session.append": "session.append",

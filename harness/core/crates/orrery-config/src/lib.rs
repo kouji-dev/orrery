@@ -34,6 +34,7 @@ pub mod layer;
 pub mod limits;
 pub mod merge;
 pub mod node;
+pub mod placements;
 pub mod profile;
 pub mod provenance;
 pub mod session;
@@ -56,6 +57,7 @@ pub use explain::Explanation;
 pub use import::{ImportFn, Imported, ImporterDef, Importers};
 pub use layer::{CONFIG_DIR, CONFIG_FILE, ConfigPaths, LayerFile};
 pub use limits::Limits;
+pub use placements::Placements;
 pub use merge::{
     DEFAULT_PERMISSIONS, DEFAULT_PERMISSIONS_SOURCE, IgnoredClaim, MergeReport, Relaxation,
 };
@@ -181,6 +183,8 @@ pub struct ResolvedConfig {
     pub validation: Validation,
     /// The `[limits]` in force (decision 0077).
     pub limits: Limits,
+    /// Where surfaces go and which chrome is shown (decisions 0087 to 0089).
+    pub placements: Placements,
     /// The workspace root everything resolved against.
     pub root: PathBuf,
     steps: Vec<Step>,
@@ -368,6 +372,7 @@ pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError> {
     steps.push(Step::Validate);
     let validation = validate::validate(&merged.values, &manifest)?;
     let limits = limits::read(&merged.values)?;
+    let placements = placements::read(&merged.values)?;
 
     // 5 · session.start. The frame itself is the kernel's to send; what is
     // fixed here is that nothing above may run after this point.
@@ -387,6 +392,7 @@ pub fn resolve(ctx: &StartupCtx) -> Result<ResolvedConfig, ConfigError> {
         rules,
         validation,
         limits,
+        placements,
         root: ctx.paths.workspace_root.clone(),
         steps,
     })

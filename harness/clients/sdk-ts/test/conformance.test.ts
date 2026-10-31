@@ -84,7 +84,7 @@ describe("the store", () => {
     expect(surface.kind.t).toBe("custom");
     if (surface.kind.t !== "custom") throw new Error("unreachable");
     expect(surface.kind.kind).toBe("buildgraph.dag");
-    expect(surface.kind.fallback.kind.t).toBe("text");
+    expect(surface.kind.fallback?.kind.t).toBe("text");
   });
 
   it("closes a cancelled turn's message as cancelled, never as done", () => {

@@ -21,6 +21,8 @@
     { "name": "ui.surface", "extension": true, "client": false, "host": false, "does": "draw one surface during a tool call, through the host's sink for that call" },
     { "name": "ui.notify", "extension": true, "client": false, "host": false, "does": "show the host's own toast, labelled with the extension: info, warn, error (decision 0083)" },
     { "name": "ui.status", "extension": true, "client": false, "host": false, "does": "set one segment of the host's status line, labelled with the extension; no text clears it" },
+    { "name": "ui.show", "extension": true, "client": false, "host": false, "does": "place a surface in one of the host's placements (band, pane.left, pane.right, footer, inline, hidden), labelled with the extension, any time after ext/load; the same id replaces it, a new placement moves it (decision 0088)" },
+    { "name": "ui.hide", "extension": true, "client": false, "host": false, "does": "remove a surface it placed, by id (decision 0088)" },
     { "name": "session.info", "extension": true, "client": false, "host": false, "does": "what session this is: session, branch, workspace, profile, model, its window, what the last pass used (decision 0074)" },
     { "name": "session.read", "extension": true, "client": false, "host": false, "does": "read this session's current branch, read-only and paged from the last compaction, or a graded case's transcript (decision 0079)" },
     { "name": "session.append", "extension": true, "client": false, "host": false, "does": "add an `ext.message` the model sees from the next pass, written by the kernel under `session.write` (decision 0079)" },

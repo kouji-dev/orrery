@@ -27,6 +27,14 @@ pub const STATE_CHANGED: &str = "orrery.state.changed";
 /// `{ ext, level, text }`. A drawing client gets the `notices` node instead.
 pub const NOTICE: &str = "orrery.notice";
 
+/// A surface placed or replaced (decision 0088): `{ id, placement, owner,
+/// surface, text }`, plus `title`, `state` and `fallback` when set. `text` is
+/// its text form (decision 0086), for a reader that draws nothing.
+pub const PLACED: &str = "orrery.placed";
+
+/// A placed surface removed (decision 0088): `{ id, owner }`.
+pub const UNPLACED: &str = "orrery.unplaced";
+
 /// A task started or changed (decision 0027): the whole row, as `value`.
 pub const TASK: &str = "orrery.task";
 

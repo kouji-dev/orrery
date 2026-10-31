@@ -281,10 +281,12 @@ async fn a_missing_aspect_is_refused_naming_it_and_how_to_grant_it() {
 #[tokio::test]
 async fn an_unwired_facade_says_which_setter_is_missing() {
     let r = rig(ALL, false);
-    match r.call(protocol::UI_NOTIFY, json!({ "text": "hey" })).await {
-        Err(RpcError::Rpc { message, .. }) => assert!(message.contains("set_ui"), "{message}"),
+    match r.call(protocol::TOOLS_HIDE, json!({ "tools": ["x"] })).await {
+        Err(RpcError::Rpc { message, .. }) => assert!(message.contains("set_tools"), "{message}"),
         other => panic!("expected an error, got {other:?}"),
     }
+    // `ui/*` before the UI is wired is held for it, not refused (decision 0088 §5).
+    assert!(r.call(protocol::UI_NOTIFY, json!({ "text": "hey" })).await.is_ok());
 }
 
 #[tokio::test]

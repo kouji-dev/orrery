@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="200" height="200" fill="none" class="o" role="img" aria-label="Orrery · offline"><style>
+.o .o-rot{transform-box:view-box;transform-origin:100px 100px}
+.o .o-self{transform-box:fill-box;transform-origin:center}
+@media (prefers-reduced-motion: reduce) {
+.o * { animation: none !important }
+}
+</style><defs><linearGradient id="og" gradientUnits="userSpaceOnUse" x1="30" y1="30" x2="170" y2="170"><stop offset="0" stop-color="#ff5d9e"/><stop offset="0.55" stop-color="#a855f7"/><stop offset="1" stop-color="#6d6af8"/></linearGradient></defs><g class="o-mark" opacity="0.6"><g class="o-t"><path d="M29 100 L29 100 A71 71 0 0 1 171 100 L141 100 A41 41 0 0 0 59 100 Z" transform="translate(16 -6)" stroke="#68696b" stroke-width="4" stroke-linejoin="round"/></g><g class="o-b"><path d="M171 100 A71 71 0 0 1 29 100 L59 100 A41 41 0 0 0 141 100 Z" transform="translate(-16 6)" stroke="#68696b" stroke-width="4" stroke-linejoin="round"/></g></g></svg>

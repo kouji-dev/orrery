@@ -86,6 +86,7 @@ summariser = "summariser"
 | `permissions.shell` | `allow`, `ask` or `deny` for `tool(builtin.bash)`. |
 | `permissions.network` | The same, for `net(domain: *)`. |
 | `permissions.commit` · `push` · `pr` | The same, for `tool(git.commit)`, `tool(git.push)`, `tool(git.pr)`. |
+| `permissions.deny` · `ask` · `allow` as `"ui(<placement>)"` | Where a surface may go: `ui(pane.right)`, `ui(band)`, or `ui(*)` for all. The placements are `inline`, `footer`, `band`, `pane.left`, `pane.right`, `hidden`; any other name fails at start. With no rule, a placement is allowed. Also written under `[permissions."ext:<id>"]`. |
 
 ## `[budget]`
 
@@ -164,6 +165,13 @@ Declaring the table loads the extension; its keys are settings that extension re
 |---|---|
 | `extensions.<id>.model` | The model an extension's `{ config: "model" }` model call uses ([Models and sessions](../extend/models-and-session.md#which-model)). |
 | `extensions.<id>.maxUsd` | Dollars the extension may spend when no run pays. See [Limits](#limits). |
+| `extensions.<id>.resident` | `true` keeps the extension's process running for the whole session; `false` lets it park after a quiet spell. Default: the manifest's `resident` (false unless it says otherwise). Must be `true` or `false`. |
+
+**Limits of `resident`:**
+
+- A resident extension keeps one process for the session. It costs memory even when idle (about 1 to 16 MB, by language).
+- A parked extension's surfaces stop updating without saying so. Resident keeps them current.
+- An extension that holds a subscription or a watch is never parked, resident or not.
 
 ## `[mcp_servers.<name>]`
 
@@ -213,6 +221,29 @@ Usually in the managed layer.
 |---|---|
 | `ui.default` | The client to use, by id. |
 | `ui.refuse_grants` | Client grants no client may hold, such as `["consent"]`. |
+| `ui.placements."<id>".placement` | Moves the surface with that id to a placement: `inline`, `footer`, `band`, `pane.left`, `pane.right` or `hidden`. Default: where the surface's owner put it. |
+| `ui.<element>.show` | `false` hides a Tier 1 element (for example `ui.toast.show = false`); `true` shows it. Default `true`. |
+
+**Limits of the chrome keys:**
+
+- A placement moves only a surface that exists. An id nothing has placed does nothing, and says nothing.
+- `input`, `consent` and `trust` cannot be shown, hidden or moved from config. The host draws them alone (decision 0087); a key naming one fails at start.
+- Only Tier 1 elements take `show`. Any other name fails at start and lists the ones that do.
+- Every placed surface is labelled with its owner on screen. Config can move it, but cannot remove that label.
+
+## `[views."<event>"]`
+
+Where the surface an event produces goes. Each event kind has one binding; this table moves it (decision 0088 §7).
+
+| Key | Meaning |
+|---|---|
+| `views."<event>".placement` | `inline`, `footer`, `band`, `pane.left`, `pane.right` or `hidden`. The event kinds are `run`, `agent`, `message`, `wait`, `lock`, `state`, `session`, `turn`, `tool` and `context`. |
+
+**Limits of `[views]`:**
+
+- Only the placement can be set here. Which surface an event shows, and when, stays in the code that bound it.
+- The event name is not checked at load. A misspelt name matches no event, so its binding keeps the default placement.
+- A placement written here is still subject to `ui(<placement>)` rules: a deny wins.
 
 ## `[node]` and `[session]`
 
