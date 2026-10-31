@@ -120,6 +120,7 @@ export function surfaceFrom(name: string, id: string): Drawable {
   if (!found) throw new Error(`${name} has no surface ${surfaceId}`);
   if (part === "fallback") {
     if (found.kind.t !== "custom") throw new Error(`${surfaceId} is not a custom surface`);
+    if (!found.kind.fallback) throw new Error(`${surfaceId} carries no fallback`);
     return drawable(found.kind.fallback);
   }
   return found;

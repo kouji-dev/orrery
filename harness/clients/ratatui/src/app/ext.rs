@@ -484,7 +484,7 @@ fn segment_view(seg: &Segment, members: &[&SurfaceView]) -> SurfaceView {
                 "state": state,
                 "text": text.join("\n"),
             }),
-            fallback: Box::new(fallback),
+            fallback: Some(Box::new(fallback)),
         },
         requester: None,
     }

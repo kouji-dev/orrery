@@ -24,7 +24,7 @@ entry = "ratatui"
 # one is refused), and its own test suite proves each claim from the design's
 # props fixtures.
 draws = ["layout", "banner", "thread", "message", "dock", "input", "footer", "status", "fullscreen", "overlay",
-         "consent", "trust", "exit", "toast", "notify", "retry", "update", "mode"]
+         "consent", "trust", "exit", "toast", "notify", "retry", "update", "mode", "chart", "raster", "image"]
 
 [grants]
 client = ["draw", "consent", "tty"]

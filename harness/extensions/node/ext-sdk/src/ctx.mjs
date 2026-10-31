@@ -65,6 +65,8 @@ export const METHOD = {
   toolsShow: "tools/show",
   uiNotify: "ui/notify",
   uiStatus: "ui/status",
+  uiShow: "ui/show",
+  uiHide: "ui/hide",
 };
 
 /** The `broker/fetchStream` bodies being read, by the stream id this process picked. */
@@ -250,6 +252,10 @@ export function hostOver(peer, { call = null, at = null } = {}) {
       notify: (text, level = "info") => req(METHOD.uiNotify, { level, text: String(text) }),
       /** One segment of the host's status line, latest only; no text clears it. */
       status: (key, text) => req(METHOD.uiStatus, text == null ? { key } : { key, text: String(text) }),
+      /** Place a surface, or replace the one it placed under `id`; a new placement moves it (decision 0088). */
+      show: (params) => req(METHOD.uiShow, params),
+      /** Remove what it placed under `id` (decision 0088). */
+      hide: ({ id }) => req(METHOD.uiHide, { id: String(id) }),
     },
     person: {
       /**
@@ -373,6 +379,9 @@ class Ui {
     this.notify = host.notify;
     /** One segment of the host's status line. */
     this.status = host.status;
+    /** Placements (decision 0088). */
+    this.show = host.show;
+    this.hide = host.hide;
   }
 
   /** Rows under headers. */

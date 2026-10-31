@@ -308,10 +308,10 @@ pub fn agent_result_surface(name: &str, state: &str, ms: u64, text: &str) -> orr
     Surface::new(SurfaceKind::Custom {
         kind: AGENT_RESULT_KIND.to_owned(),
         payload: json!({ "name": name, "state": state, "ms": ms, "text": text }),
-        fallback: Box::new(Surface::new(SurfaceKind::Markdown {
+        fallback: Some(Box::new(Surface::new(SurfaceKind::Markdown {
             value: text.to_owned(),
             complete: true,
-        })),
+        }))),
     })
 }
 

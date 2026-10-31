@@ -78,15 +78,18 @@ fn every_claim_renders_from_its_fixture() {
     }
 }
 
-/// The host's core set (what a fallback may name) is the design's element list,
-/// plus the screen's own `layout`, `fullscreen` and `overlay`.
+/// The host's core set (what a fallback may name) is the cells crate's element
+/// list, plus the screen's own `layout`, `fullscreen` and `overlay`, and
+/// `agents`: the footer's agent count (decision 0031), drawn by the footer and
+/// never an element with props.
 #[test]
 fn the_core_element_set_is_the_designs() {
     use std::collections::BTreeSet;
     let core: BTreeSet<&str> = orrery_ext_api::elements::CORE
         .iter()
         .copied()
-        .filter(|id| !matches!(*id, "layout" | "fullscreen" | "overlay"))
+        .filter(|id| !orrery_proto::STRUCTURE_IDS.contains(id))
+        .filter(|id| *id != "agents")
         .collect();
     let cells: BTreeSet<&str> = ELEMENTS.iter().copied().collect();
     assert_eq!(

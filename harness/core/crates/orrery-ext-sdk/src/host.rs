@@ -212,6 +212,14 @@ impl UiFacade for RpcHost {
     async fn status(&self, _ext: &str, params: wire::UiStatusParams) -> Result<(), String> {
         self.request::<Value>(wire::UI_STATUS, json!(params)).await.map(|_| ())
     }
+
+    async fn show(&self, _ext: &str, params: wire::UiShowParams) -> Result<(), String> {
+        self.request::<Value>(wire::UI_SHOW, json!(params)).await.map(|_| ())
+    }
+
+    async fn hide(&self, _ext: &str, params: wire::UiHideParams) -> Result<(), String> {
+        self.request::<Value>(wire::UI_HIDE, json!(params)).await.map(|_| ())
+    }
 }
 
 #[async_trait]

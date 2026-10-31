@@ -57,6 +57,7 @@ use orrery_session::SessionStore;
 use parking_lot::{Mutex, RwLock};
 
 pub use timers::TimerHost;
+pub use ui::{Screen, follow_life};
 
 /// What the facades are built over.
 pub struct FacadeDeps {
@@ -86,6 +87,12 @@ pub struct FacadeDeps {
     pub audit: orrery_audit::Audit,
     /// A model's window, over the provider's (decision 0070).
     pub window_of: Option<orrery_kernel::WindowOf>,
+    /// `[ui.placements]`, `[ui.<element>] show`, `[views]` (decisions 0087,
+    /// 0088).
+    pub placements: orrery_config::Placements,
+    /// Where `ui(<placement>)` is decided (decision 0088 §2). `None` allows
+    /// every placement, as the default rules do.
+    pub policy: Option<Arc<orrery_policy::PolicyEngine>>,
 }
 
 /// The session's run, as the client that owns it reaches it.
@@ -114,7 +121,42 @@ pub trait UiPort: Send + Sync {
     fn shown(&self, ext: &str, text: &str, shown: &Shown);
     /// A frame event (`ext.segment.*`): the client stamps its own `seq`.
     fn event(&self, event: orrery_proto::Event);
+    /// Place a surface, or replace the one `placed.owner` placed under
+    /// `placed.id` (decision 0088). Already checked: draw it, publish
+    /// `ui.placed`.
+    fn place(&self, placed: orrery_proto::Placed, surface: orrery_proto::Surface) {
+        let _ = (placed, surface);
+    }
+    /// Remove what `owner` placed under `id`, and publish `ui.unplaced`.
+    fn unplace(&self, owner: &str, id: &str) {
+        let _ = (owner, id);
+    }
+    /// An extension crashed (`Stopped`) or came back (`Live`): what it
+    /// placed and its status segments say so (decision 0089 §2).
+    fn ext_state(&self, ext: &str, state: orrery_proto::PlacedState) {
+        let _ = (ext, state);
+    }
+    /// An extension was unloaded or uninstalled: what it placed and its
+    /// status segments go (decision 0089 §2).
+    fn ext_removed(&self, ext: &str) {
+        let _ = ext;
+    }
+    /// `[ui.<element>] show = false`: these Tier 1 elements are not drawn.
+    fn chrome(&self, hidden: &[String]) {
+        let _ = hidden;
+    }
+    /// Bound loop events whose placement is outside the thread
+    /// (`architecture.md` §6.7): each frame the client publishes goes
+    /// through `project`, and what comes back is placed.
+    fn views(&self, project: Projector) {
+        let _ = project;
+    }
 }
+
+/// A loop event, projected through the view bindings into what to place
+/// outside the thread. Empty for nearly every event.
+pub type Projector =
+    Arc<dyn Fn(&orrery_proto::Event) -> Vec<(orrery_proto::Placed, orrery_proto::Surface)> + Send + Sync>;
 
 /// What the facades reach late: set once the client and the supervisor
 /// exist. Unset, a call that needs one fails naming it, never hangs.
@@ -127,6 +169,11 @@ pub struct Ports {
     runs: Mutex<HashMap<String, u64>>,
     /// The order segment events are put on the wire in.
     seq: std::sync::atomic::AtomicU64,
+    /// Status segments set before a client existed, latest per `(ext, key)`;
+    /// handed over by [`Ports::set_ui`].
+    early_status: Mutex<Vec<(String, String, Option<String>)>>,
+    /// Placements: config, the policy, the log, and what waits for a client.
+    pub(crate) placing: ui::Placing,
 }
 
 impl Ports {
@@ -136,7 +183,23 @@ impl Ports {
     }
     /// The client's screen.
     pub fn set_ui(&self, port: Arc<dyn UiPort>) {
-        *self.ui.write() = Some(port);
+        *self.ui.write() = Some(port.clone());
+        // What was placed before a client existed: hidden chrome, a resumed
+        // session's placements, the manifests' loading placements.
+        self.placing.attach(&*port);
+        for (ext, key, text) in std::mem::take(&mut *self.early_status.lock()) {
+            port.status(&ext, &key, text.as_deref());
+        }
+    }
+
+    /// A status segment, or held until a client exists (latest per key).
+    pub(crate) fn status(&self, ext: &str, key: &str, text: Option<&str>) {
+        if let Some(ui) = self.ui() {
+            return ui.status(ext, key, text);
+        }
+        let mut held = self.early_status.lock();
+        held.retain(|(e, k, _)| !(e == ext && k == key));
+        held.push((ext.to_owned(), key.to_owned(), text.map(str::to_owned)));
     }
     /// The supervisor's timers.
     pub fn set_timers(&self, host: Arc<dyn TimerHost>) {
@@ -189,7 +252,15 @@ pub struct HostFacades {
 
 /// Set every facade on `offers`; the ports to wire later.
 pub fn install(offers: &Arc<ExtRegistry>, deps: FacadeDeps) -> Arc<Ports> {
-    let ports = Arc::new(Ports::default());
+    let ports = Arc::new(Ports {
+        placing: ui::Placing::new(
+            deps.placements.clone(),
+            deps.policy.clone(),
+            Some(deps.recorder.clone()),
+            Arc::downgrade(offers),
+        ),
+        ..Ports::default()
+    });
     let host = Arc::new(HostFacades {
         deps,
         offers: Arc::downgrade(offers),

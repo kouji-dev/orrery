@@ -1,0 +1,8 @@
+# image-surface - decision 0090: `image`, inline base64 and never a path, under decision
+# 0050's limits. Its text form is `alt`: a terminal with no graphics protocol draws
+# `[image] <alt>`, and so does any client that does not draw images.
+{"ev":{"seq":1,"type":"RUN_STARTED","threadId":"sess-1","runId":"turn-41"}}
+{"ev":{"seq":2,"type":"STATE_DELTA","delta":[{"op":"replace","path":"/surfaces/img-1","value":{"id":"img-1","status":"done","kind":{"t":"image","mime":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","alt":"one green pixel","title":"Pixel","w":1,"h":1}}}]}}
+{"expect":{"gaps":[],"last_seq":2,"live":"turn-41","turns":[{"cancelled":false,"error":null,"id":"turn-41","prompts":[],"settled":false,"surfaces":[{"id":"img-1","kind":{"alt":"one green pixel","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","h":1,"mime":"image/png","t":"image","title":"Pixel","w":1},"status":"done"}]}]}}
+{"ev":{"seq":3,"type":"RUN_FINISHED","threadId":"sess-1","runId":"turn-41","result":null}}
+{"expect":{"gaps":[],"last_seq":3,"live":null,"turns":[{"cancelled":false,"error":null,"id":"turn-41","prompts":[],"settled":true,"surfaces":[{"id":"img-1","kind":{"alt":"one green pixel","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","h":1,"mime":"image/png","t":"image","title":"Pixel","w":1},"status":"done"}]}]}}

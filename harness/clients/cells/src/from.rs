@@ -492,8 +492,21 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             };
             items(blocks(&[block], w, m))
         }
-        SurfaceKind::Custom { kind, fallback, .. } => {
-            let rows = surface_lines(fallback, local, w.saturating_sub(4), m)
+        SurfaceKind::Custom { kind, fallback, payload } => {
+            // Without a fallback, the payload's props as `key value` lines
+            // (decision 0086).
+            let mut props: Vec<(String, String)> = match (fallback, payload) {
+                (None, serde_json::Value::Object(map)) => map
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_owned)))
+                    .collect(),
+                _ => vec![],
+            };
+            props.sort();
+            let rows = fallback
+                .as_deref()
+                .map(|f| surface_lines(f, local, w.saturating_sub(4), m))
+                .unwrap_or_default()
                 .into_iter()
                 .map(|l| {
                     l.into_iter()
@@ -505,12 +518,51 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
                 })
                 .collect();
             content::custom(
-                &CustomView { ns: kind.clone(), fallback: rows, props: vec![], state: "fallback".into(), note: None, keys: None },
+                &CustomView { ns: kind.clone(), fallback: rows, props, state: "fallback".into(), note: None, keys: None },
                 w,
                 m,
             )
         }
-        _ => items(vec![vec![t("(a surface this build has no element for)", "at")]]),
+        SurfaceKind::Chart { kind, title, unit, series, labels } => crate::el::chart::chart(
+            &crate::el::chart::ChartView {
+                kind: *kind,
+                title: title.clone(),
+                unit: unit.clone(),
+                series: series.clone(),
+                labels: labels.clone(),
+                dim: false,
+            },
+            w,
+            m,
+        ),
+        SurfaceKind::Raster { w: pw, h: ph, cells, labels, legend, alt } => crate::el::chart::raster(
+            &crate::el::chart::RasterView {
+                w: *pw,
+                h: *ph,
+                cells: cells.clone(),
+                labels: labels.clone(),
+                legend: legend.clone(),
+                alt: alt.clone(),
+                dim: false,
+            },
+            w,
+            m,
+        ),
+        SurfaceKind::Image { mime, data, alt, title, w: pw, h: ph } => crate::el::chart::image(
+            &crate::el::chart::ImageView {
+                mime: mime.clone(),
+                data: data.clone(),
+                alt: alt.clone(),
+                title: title.clone(),
+                w: *pw,
+                h: *ph,
+                dim: false,
+            },
+            w,
+            m,
+        ),
+        // A kind newer than this build: its text form (decision 0086).
+        _ => items(orrery_proto::surface::text_form(s).lines().map(|l| vec![t(l, "i")]).collect()),
     }
 }
 

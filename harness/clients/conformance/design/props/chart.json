@@ -1,0 +1,421 @@
+{
+ "base": {
+  "kind": "bars",
+  "title": "Flaky tests, last 20 runs",
+  "labels": [
+   "webhooks.retry",
+   "checkout.e2e",
+   "auth.refresh",
+   "search.index"
+  ],
+  "series": [
+   {
+    "label": "flaked",
+    "values": [
+     7,
+     4,
+     2,
+     1
+    ]
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "empty": {
+   "series": [
+    {
+     "label": "flaked",
+     "values": []
+    }
+   ],
+   "labels": []
+  },
+  "disabled": {
+   "dim": true
+  },
+  "columns": {
+   "kind": "columns",
+   "title": "CI runs per day, this week",
+   "labels": [
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri",
+    "Sat",
+    "Sun"
+   ],
+   "series": [
+    {
+     "label": "runs",
+     "values": [
+      14,
+      18,
+      11,
+      22,
+      16,
+      4,
+      3
+     ]
+    }
+   ]
+  },
+  "histogram": {
+   "kind": "columns",
+   "title": "e2e duration, last 50 runs",
+   "labels": [
+    "2m",
+    "3m",
+    "4m",
+    "5m",
+    "6m",
+    "7m"
+   ],
+   "series": [
+    {
+     "label": "runs",
+     "values": [
+      4,
+      12,
+      19,
+      10,
+      4,
+      1
+     ]
+    }
+   ]
+  },
+  "stacked": {
+   "kind": "stacked",
+   "title": "Runs by outcome, this week",
+   "labels": [
+    "Mon",
+    "Tue",
+    "Wed",
+    "Thu",
+    "Fri"
+   ],
+   "series": [
+    {
+     "label": "pass",
+     "values": [
+      12,
+      14,
+      8,
+      17,
+      12
+     ]
+    },
+    {
+     "label": "flaky",
+     "values": [
+      2,
+      3,
+      2,
+      4,
+      3
+     ]
+    },
+    {
+     "label": "fail",
+     "values": [
+      0,
+      1,
+      1,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  "line": {
+   "kind": "line",
+   "title": "Requests/min, last hour",
+   "labels": [
+    "−60m",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "now"
+   ],
+   "series": [
+    {
+     "label": "requests",
+     "values": [
+      820,
+      840,
+      835,
+      860,
+      900,
+      880,
+      910,
+      950,
+      1010,
+      990,
+      1040,
+      1120,
+      1180,
+      1240,
+      1210,
+      1160,
+      1190,
+      1230,
+      1280,
+      1260,
+      1200,
+      1150,
+      1110,
+      1080,
+      1050,
+      1020,
+      990,
+      1010,
+      980,
+      960,
+      940
+     ]
+    }
+   ]
+  },
+  "area": {
+   "kind": "area",
+   "title": "Webhook backlog, last hour",
+   "labels": [
+    "−60m",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "",
+    "now"
+   ],
+   "series": [
+    {
+     "label": "backlog",
+     "values": [
+      2,
+      3,
+      2,
+      4,
+      6,
+      9,
+      14,
+      22,
+      31,
+      38,
+      35,
+      28,
+      20,
+      14,
+      9,
+      6,
+      5,
+      4,
+      6,
+      8,
+      7,
+      5,
+      4,
+      3,
+      2,
+      2,
+      3,
+      2,
+      1,
+      1
+     ]
+    }
+   ]
+  },
+  "scatter": {
+   "kind": "scatter",
+   "title": "Test minutes by files changed, last 24 runs",
+   "labels": [],
+   "series": [
+    {
+     "label": "runs",
+     "values": [
+      2,
+      3,
+      3,
+      2.5,
+      5,
+      4,
+      6,
+      3.5,
+      8,
+      5,
+      9,
+      4,
+      11,
+      6,
+      12,
+      5,
+      14,
+      6.5,
+      15,
+      5.5,
+      17,
+      7,
+      19,
+      6,
+      21,
+      8,
+      22,
+      7.5,
+      24,
+      8,
+      26,
+      9,
+      28,
+      8.5,
+      30,
+      10,
+      31,
+      9,
+      33,
+      11,
+      35,
+      10.5,
+      36,
+      12,
+      38,
+      11,
+      40,
+      12
+     ]
+    }
+   ]
+  },
+  "sparkline": {
+   "kind": "sparkline",
+   "unit": "ms",
+   "title": "Webhook handler, last 10 minutes",
+   "labels": [],
+   "series": [
+    {
+     "label": "p95 latency",
+     "values": [
+      120,
+      180,
+      160,
+      240,
+      380,
+      520,
+      460,
+      300,
+      260,
+      210
+     ]
+    },
+    {
+     "label": "p50 latency",
+     "values": [
+      60,
+      70,
+      65,
+      90,
+      140,
+      180,
+      150,
+      110,
+      95,
+      85
+     ]
+    }
+   ]
+  },
+  "donut": {
+   "kind": "donut",
+   "title": "Where CI time goes, this week",
+   "labels": [
+    "test",
+    "build",
+    "deploy",
+    "lint"
+   ],
+   "series": [
+    {
+     "label": "share",
+     "values": [
+      62,
+      21,
+      11,
+      6
+     ]
+    }
+   ]
+  },
+  "gauge": {
+   "kind": "gauge",
+   "title": null,
+   "labels": [],
+   "series": [
+    {
+     "label": "CI minutes, this month",
+     "values": [
+      1240,
+      2000
+     ]
+    },
+    {
+     "label": "Error budget used, 30 days",
+     "values": [
+      38,
+      100
+     ]
+    }
+   ]
+  }
+ }
+}

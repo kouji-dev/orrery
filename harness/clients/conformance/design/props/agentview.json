@@ -1,0 +1,46 @@
+{
+ "base": {
+  "kind": "agent",
+  "name": "dir-finder-1",
+  "state": "running",
+  "age": "3m",
+  "turns": 8,
+  "items": [
+   {
+    "t": "brief",
+    "text": "find where config is loaded"
+   },
+   {
+    "t": "tool",
+    "name": "builtin.grep",
+    "arg": "fn load",
+    "state": "ok"
+   },
+   {
+    "t": "text",
+    "text": "Config loads in `orrery-config/src/lib.rs`."
+   }
+  ]
+ },
+ "states": {
+  "default": {},
+  "process": {
+   "kind": "process",
+   "name": "pnpm dev",
+   "port": 3000,
+   "turns": null,
+   "items": [
+    {
+     "t": "log",
+     "text": "ready on :3000"
+    }
+   ]
+  },
+  "empty": {
+   "items": []
+  },
+  "done": {
+   "state": "done"
+  }
+ }
+}

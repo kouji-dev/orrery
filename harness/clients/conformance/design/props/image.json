@@ -1,0 +1,19 @@
+{
+ "base": {
+  "mime": "image/png",
+  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "alt": "Checkout page with the Pay button disabled",
+  "title": "checkout-page.png",
+  "w": 1280,
+  "h": 800
+ },
+ "states": {
+  "default": {},
+  "alt-only": {
+   "title": null
+  },
+  "disabled": {
+   "dim": true
+  }
+ }
+}

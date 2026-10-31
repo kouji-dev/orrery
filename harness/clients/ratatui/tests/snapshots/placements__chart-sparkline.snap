@@ -1,0 +1,6 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: "widget(&s, 60, Theme::colour())"
+---
+sparkline
+  p95 latency  ▁▂▂▃▆█▇▄                                  300

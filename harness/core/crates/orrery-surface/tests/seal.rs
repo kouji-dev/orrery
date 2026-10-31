@@ -122,7 +122,7 @@ fn a_malformed_surface_is_refused_before_it_is_stored() {
     let bad = Surface::new(SurfaceKind::Custom {
         kind: "flamegraph".into(),
         payload: serde_json::json!({}),
-        fallback: Box::new(text("the build took 41s, mostly in codegen")),
+        fallback: Some(Box::new(text("the build took 41s, mostly in codegen"))),
     });
     assert!(matches!(
         store.emit(turn, id, bad),

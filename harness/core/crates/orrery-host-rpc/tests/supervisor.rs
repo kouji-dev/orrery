@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use orrery_host::LifeEvent;
 use orrery_host_rpc::supervisor::{Activity, CallError, Running, Start, StartFailed};
 use orrery_host_rpc::{Supervisor, SupervisorConfig, SupervisorState};
 use orrery_jsonrpc::framing::{read_frame, write_frame};
@@ -298,4 +299,31 @@ async fn the_first_start_hands_back_the_load_answer() {
     let load = sup.start().await.expect("it starts");
     assert_eq!(load, json!({}));
     assert_eq!(sup.state(), SupervisorState::Ready);
+}
+
+/// Decision 0089 §2: a crash is announced once, each later crash once more,
+/// and each restart after one.
+#[tokio::test]
+async fn a_crash_is_announced_once_per_crash() {
+    let (sup, _script) = supervise(quick());
+    let (events, mut heard) = tokio::sync::broadcast::channel(16);
+    sup.report_to(events);
+    call(&sup, "echo").await.unwrap();
+
+    // The guest hangs up on `crash`: that is one crash.
+    assert!(call(&sup, "crash").await.is_err());
+    until(&sup, SupervisorState::Crashed).await;
+    let first = heard.try_recv().expect("the crash is announced");
+    assert!(matches!(&first, LifeEvent::Crashed { ext, .. } if ext.as_str() == "fake"), "{first:?}");
+    assert!(heard.try_recv().is_err(), "one crash, one announcement");
+
+    // The next call restarts it, which is announced; a second crash is a
+    // second announcement.
+    call(&sup, "echo").await.expect("the next call restarts it");
+    assert!(matches!(heard.try_recv(), Ok(LifeEvent::Restarted { ext }) if ext.as_str() == "fake"));
+    assert!(call(&sup, "crash").await.is_err());
+    until(&sup, SupervisorState::Crashed).await;
+    assert!(matches!(heard.try_recv(), Ok(LifeEvent::Crashed { .. })));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(heard.try_recv().is_err(), "nothing more is said until the next crash");
 }

@@ -140,6 +140,19 @@ pub struct Publisher {
     answerers: Arc<orrery_client_host::Answerers>,
     /// Notices raised so far, which numbers each one's id.
     notices: AtomicU64,
+    /// What is placed (decision 0088), in arrival order: drawn into every
+    /// view this publisher declares, the first or a later one.
+    placed: std::sync::Mutex<Vec<(orrery_proto::Placed, Surface)>>,
+    /// What `/ui` moved this session, by id: wins over its owner's placement,
+    /// as the config key it also wrote does from the next session on.
+    moved: std::sync::Mutex<std::collections::HashMap<String, orrery_proto::Placement>>,
+    /// `[ui.<element>] show = false`.
+    chrome_hidden: std::sync::Mutex<Vec<String>>,
+    /// Extensions' status segments, latest per `(ext, key)`: one set before
+    /// the screen is declared is drawn when it is.
+    segments: std::sync::Mutex<Vec<(String, String, String)>>,
+    /// The view bindings' projector (`architecture.md` §6.7), once set.
+    views: std::sync::OnceLock<orrery_harness::facades::Projector>,
 }
 
 /// Puts an `ask` in front of whoever is attached, and waits (plan 37,
@@ -341,6 +354,22 @@ impl std::fmt::Debug for Publisher {
 }
 
 impl Publisher {
+    /// What is placed now, in arrival order (`/ui`).
+    pub(crate) fn placements(&self) -> Vec<orrery_proto::Placed> {
+        self.placed.lock().expect("placed").iter().map(|(p, _)| p.clone()).collect()
+    }
+
+    /// `/ui move` and `/ui hide`: every surface under `id` goes to `to` now,
+    /// and whatever its owner shows under `id` later goes there too.
+    pub(crate) fn move_placement(&self, id: &str, to: orrery_proto::Placement) {
+        self.moved.lock().expect("moved").insert(id.to_owned(), to);
+        let again: Vec<(orrery_proto::Placed, Surface)> =
+            self.placed.lock().expect("placed").iter().filter(|(p, _)| p.id == id).cloned().collect();
+        for (placed, surface) in again {
+            orrery_harness::facades::UiPort::place(self, placed, surface);
+        }
+    }
+
     /// A publisher over one session's hub.
     #[must_use]
     pub fn new(hub: Hub) -> Self {
@@ -355,6 +384,11 @@ impl Publisher {
             view_flushed: tokio::sync::watch::channel(0).0,
             answerers: orrery_client_host::Answerers::new(),
             notices: AtomicU64::new(0),
+            placed: std::sync::Mutex::default(),
+            moved: std::sync::Mutex::default(),
+            chrome_hidden: std::sync::Mutex::default(),
+            segments: std::sync::Mutex::default(),
+            views: std::sync::OnceLock::new(),
         }
     }
 
@@ -376,6 +410,15 @@ impl Publisher {
 
     fn publish(&self, event: Event) {
         self.hub.publish(&event);
+        // A bound loop event placed outside the thread (§6.7); nothing for
+        // the frames a binding cannot name, so a delta costs one check.
+        if let Some(project) = self.views.get()
+            && !matches!(event, Event::Delta { .. } | Event::Ui { .. } | Event::Placed { .. } | Event::Unplaced { .. })
+        {
+            for (placed, surface) in project(&event) {
+                orrery_harness::facades::UiPort::place(self, placed, surface);
+            }
+        }
     }
 
     /// Put a consent question on the wire (plan 37). The hub stamps its
@@ -396,7 +439,14 @@ impl Publisher {
 
     /// Declare the screen: the whole document goes out as a snapshot, and
     /// every change after it as ops.
-    pub fn declare(&self, view: crate::view::View) {
+    pub fn declare(&self, mut view: crate::view::View) {
+        view.hide_chrome(&self.chrome_hidden.lock().expect("chrome"));
+        for (placed, surface) in self.placed.lock().expect("placed").iter() {
+            view.place(placed.clone(), surface.clone());
+        }
+        for (ext, key, text) in self.segments.lock().expect("segments").iter() {
+            view.ext_status(ext, key, Some(text));
+        }
         let doc = view.doc().clone();
         *self.view.lock().expect("view") = Some(view);
         self.publish(Event::UiSnapshot {
@@ -1292,10 +1342,10 @@ impl Publisher {
         let mut surface = Surface::new(SurfaceKind::Custom {
             kind: "orrery.steer".to_owned(),
             payload: serde_json::json!({ "text": text, "target": target }),
-            fallback: Box::new(Surface::new(SurfaceKind::Text {
+            fallback: Some(Box::new(Surface::new(SurfaceKind::Text {
                 value: format!("{word}: {text}"),
                 style: Some(orrery_proto::TextStyle::Muted),
-            })),
+            }))),
         });
         surface.id = Some(SurfaceId::new());
         surface.status = Some(orrery_proto::Status::Done);
@@ -1483,6 +1533,17 @@ impl orrery_harness::facades::UiPort for Publisher {
     }
 
     fn status(&self, ext: &str, key: &str, text: Option<&str>) {
+        {
+            let mut kept = self.segments.lock().expect("segments");
+            match (kept.iter().position(|(e, k, _)| e == ext && k == key), text) {
+                (Some(at), Some(text)) => text.clone_into(&mut kept[at].2),
+                (None, Some(text)) => kept.push((ext.to_owned(), key.to_owned(), text.to_owned())),
+                (Some(at), None) => {
+                    kept.remove(at);
+                }
+                (None, None) => {}
+            }
+        }
         self.ui(|v| v.ext_status(ext, key, text));
     }
 
@@ -1494,6 +1555,100 @@ impl orrery_harness::facades::UiPort for Publisher {
             // Drawn as the extension's, named: never as the person's.
             _ => self.note(&format!("{ext} · {text}")),
         }
+    }
+
+    fn place(&self, mut placed: orrery_proto::Placed, surface: Surface) {
+        if let Some(to) = self.moved.lock().expect("moved").get(&placed.id) {
+            placed.placement = *to;
+        }
+        {
+            let mut list = self.placed.lock().expect("placed");
+            let at = list.iter().position(|(p, _)| p.owner == placed.owner && p.id == placed.id);
+            match at {
+                Some(at) if list[at].0.placement == placed.placement => {
+                    list[at] = (placed.clone(), surface.clone());
+                }
+                Some(at) => {
+                    list.remove(at);
+                    list.push((placed.clone(), surface.clone()));
+                }
+                None => list.push((placed.clone(), surface.clone())),
+            }
+        }
+        self.ui(|v| v.place(placed.clone(), surface.clone()));
+        self.publish(Event::Placed {
+            seq: self.next(),
+            placed,
+            surface,
+        });
+    }
+
+    fn unplace(&self, owner: &str, id: &str) {
+        {
+            let mut list = self.placed.lock().expect("placed");
+            let before = list.len();
+            list.retain(|(p, _)| !(p.owner == owner && p.id == id));
+            if list.len() == before {
+                return;
+            }
+        }
+        self.ui(|v| v.unplace(owner, id));
+        self.publish(Event::Unplaced {
+            seq: self.next(),
+            id: id.to_owned(),
+            owner: owner.to_owned(),
+        });
+    }
+
+    fn ext_state(&self, ext: &str, state: orrery_proto::PlacedState) {
+        let owner = format!("ext:{ext}");
+        let changed: Vec<(orrery_proto::Placed, Surface)> = {
+            let mut list = self.placed.lock().expect("placed");
+            list.iter_mut()
+                .filter(|(p, _)| p.owner == owner && p.state != state)
+                .map(|(p, s)| {
+                    p.state = state;
+                    (p.clone(), s.clone())
+                })
+                .collect()
+        };
+        self.ui(|v| v.set_state_for_ext(ext, state));
+        // A machine client hears it as the same placement, its state changed.
+        for (placed, surface) in changed {
+            self.publish(Event::Placed {
+                seq: self.next(),
+                placed,
+                surface,
+            });
+        }
+    }
+
+    fn ext_removed(&self, ext: &str) {
+        let owner = format!("ext:{ext}");
+        let gone: Vec<String> = {
+            let mut list = self.placed.lock().expect("placed");
+            let gone = list.iter().filter(|(p, _)| p.owner == owner).map(|(p, _)| p.id.clone()).collect();
+            list.retain(|(p, _)| p.owner != owner);
+            gone
+        };
+        self.segments.lock().expect("segments").retain(|(e, _, _)| e != ext);
+        self.ui(|v| v.remove_ext(ext).1);
+        for id in gone {
+            self.publish(Event::Unplaced {
+                seq: self.next(),
+                id,
+                owner: owner.clone(),
+            });
+        }
+    }
+
+    fn chrome(&self, hidden: &[String]) {
+        hidden.clone_into(&mut self.chrome_hidden.lock().expect("chrome"));
+        self.ui(|v| v.hide_chrome(hidden));
+    }
+
+    fn views(&self, project: orrery_harness::facades::Projector) {
+        let _ = self.views.set(project);
     }
 
     fn event(&self, event: Event) {
@@ -2042,6 +2197,9 @@ pub struct Setup {
     pub routing_toml: Option<String>,
     /// The extensions discovery found, beyond the compiled-in set.
     pub extensions: Vec<orrery_harness::ExtensionSource>,
+    /// `[ui.placements]`, `[ui.<element>] show`, `[views]`, `[extensions.<id>]
+    /// resident` (decisions 0087 to 0089).
+    pub placements: orrery_config::Placements,
     /// The MCP servers configuration declares.
     ///
     /// The same list `orrery mcp list` prints, read once in `cmd::setup`. A
@@ -2318,6 +2476,7 @@ impl Session {
         config.driver = setup.driver.clone();
         config.router = setup.router.clone();
         config.extensions = setup.extensions.clone();
+        config.placements = setup.placements.clone();
         // Plan 13 on the run path: the declared servers' tools go into the same
         // registry, behind the same gate, and the discovered `SKILL.md`s into
         // the same system prompt. Both were reachable only from an inspection
@@ -3496,6 +3655,21 @@ mod ext_ui {
             !doc(&publisher).nodes.contains_key(&NodeId::new("notices")),
             "the last one dismissed takes the node out"
         );
+    }
+
+    #[test]
+    fn a_status_segment_set_before_the_screen_is_drawn_when_it_is_declared() {
+        // An extension's first `ext/load` runs before the client declares its screen.
+        let early = Publisher::new(Hub::new("test"));
+        early.status("ci", "run", Some("passing"));
+        let (_hub, declared) = declared();
+        let view = declared.view.lock().unwrap().take().unwrap();
+        early.declare(view);
+        let segments = doc(&early).nodes.values().find_map(|n| match &n.kind {
+            orrery_proto::NodeKind::Footer { ext_status, .. } => Some(ext_status.clone()),
+            _ => None,
+        });
+        assert_eq!(segments.expect("a footer")[0].text, "passing");
     }
 
     #[test]

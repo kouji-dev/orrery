@@ -217,6 +217,26 @@ export type Event =
     }
   | {
       /**
+       * Who asked: the extension's id (`[extension] id` in its `orrery.toml`).
+       */
+      ext: string;
+      /**
+       * How loud.
+       */
+      level: NoticeLevel;
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "notice";
+      /**
+       * What it says.
+       */
+      text: string;
+      [k: string]: unknown;
+    }
+  | {
+      /**
        * Where this sits in the session's order.
        */
       seq: Seq;
@@ -225,6 +245,58 @@ export type Event =
        * The task, now.
        */
       task: TaskInfo;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Which extension (`[extension] id` in its `orrery.toml`).
+       */
+      ext: ExtId;
+      /**
+       * The segment's handle: AG-UI's `subagentRunId`.
+       */
+      id: string;
+      /**
+       * The tool call that caused it, when one did.
+       */
+      parent_call?: CallId | null;
+      /**
+       * The turn that caused it, when no call did.
+       */
+      parent_turn?: TurnId | null;
+      /**
+       * What it was asked, shortened for display.
+       */
+      prompt?: string;
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "ext.segment.started";
+      /**
+       * A model it called or an agent it ran.
+       */
+      via: Via;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Which segment.
+       */
+      id: string;
+      /**
+       * How it went.
+       */
+      outcome: Outcome;
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "ext.segment.settled";
+      /**
+       * What it cost.
+       */
+      usage?: Usage;
       [k: string]: unknown;
     };
 export type Seq = number;
@@ -440,11 +512,9 @@ export type SurfaceKind =
     }
   | {
       /**
-       * What to show instead, for a client that has no such renderer.
-       *
-       * Mandatory, and a `Box<Surface>` rather than an `Option`: a custom surface nobody can draw is a blank hole in a transcript, so the type refuses to express one.
+       * What to show instead, for a client that has no such renderer: core kinds only. Without one, a client draws the payload as text, one `key value` line each (decision 0086).
        */
-      fallback: Surface;
+      fallback?: Surface | null;
       /**
        * `<ext>.<name>`, so two extensions cannot claim one renderer.
        */
@@ -456,6 +526,86 @@ export type SurfaceKind =
         [k: string]: unknown;
       };
       t: "custom";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Which chart.
+       */
+      kind: ChartKind;
+      /**
+       * What each value is, in order.
+       */
+      labels?: string[];
+      /**
+       * The series.
+       */
+      series: Series[];
+      t: "chart";
+      /**
+       * A heading.
+       */
+      title?: string | null;
+      /**
+       * The values' unit: `ms`, `%`.
+       */
+      unit?: string | null;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What it shows, in words: drawn where it cannot be.
+       */
+      alt: string;
+      /**
+       * `w * h` colours, row by row, each packed `0xRRGGBB`.
+       */
+      cells: number[];
+      /**
+       * Its height, in cells.
+       */
+      h: number;
+      /**
+       * The names of its rows and columns.
+       */
+      labels?: RasterLabels | null;
+      /**
+       * What its colours mean, in order.
+       */
+      legend?: LegendItem[] | null;
+      t: "raster";
+      /**
+       * Its width, in cells.
+       */
+      w: number;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What it shows, in words: drawn where it cannot be.
+       */
+      alt: string;
+      /**
+       * The file's bytes, base64.
+       */
+      data: string;
+      /**
+       * Its height in pixels, when known.
+       */
+      h?: number | null;
+      /**
+       * `image/png`, `image/jpeg`, …
+       */
+      mime: string;
+      t: "image";
+      /**
+       * A caption.
+       */
+      title?: string | null;
+      /**
+       * Its width in pixels, when known.
+       */
+      w?: number | null;
       [k: string]: unknown;
     };
 /**
@@ -502,6 +652,10 @@ export type FieldKind =
  * Which way a [`SurfaceKind::Stack`] lays its children out.
  */
 export type StackDir = "row" | "column";
+/**
+ * Which chart a [`SurfaceKind::Chart`] is (decision 0090).
+ */
+export type ChartKind = "bars" | "columns" | "stacked" | "line" | "area" | "scatter" | "sparkline" | "donut" | "gauge";
 export type CallId = string;
 export type ToolRef = string;
 /**
@@ -589,7 +743,7 @@ export type ExtId = string;
 /**
  * What a capability is *about*.
  *
- * The wire names are pinned per variant rather than derived, because two of them (`mem.read`, `mem.write`) are dotted and no `rename_all` rule produces a dot.
+ * The wire names are pinned per variant rather than derived where they are dotted (`mem.read`, `run.send`, `session.read`, ...), because no `rename_all` rule produces a dot.
  */
 export type Aspect =
   | "tool"
@@ -605,7 +759,12 @@ export type Aspect =
   | "ui"
   | "render"
   | "mem.read"
-  | "mem.write";
+  | "mem.write"
+  | "model"
+  | "run.send"
+  | "session.read"
+  | "session.write"
+  | "intercept";
 export type PromptId = string;
 export type Subject = string;
 /**
@@ -625,9 +784,17 @@ export type Node = {
 export type Node1 =
   | {
       /**
+       * The left pane's placed surfaces, stacked in arrival order: a full-height column beside the thread (decision 0087).
+       */
+      left?: string[];
+      /**
        * Which arrangement.
        */
       mode: LayoutMode;
+      /**
+       * The right pane's, likewise.
+       */
+      right?: string[];
       type: "layout";
       [k: string]: unknown;
     }
@@ -688,6 +855,10 @@ export type Node1 =
       [k: string]: unknown;
     }
   | {
+      /**
+       * The band: placed surfaces drawn as rows above the input, in arrival order (decision 0087).
+       */
+      band?: string[];
       type: "dock";
       [k: string]: unknown;
     }
@@ -701,6 +872,10 @@ export type Node1 =
        */
       hint?: string | null;
       /**
+       * Keys bound to commands (decision 0083 §4): a client sends the `command` when the key is pressed at the prompt. Never one of [`RESERVED_KEYS`].
+       */
+      keys?: KeyBinding[];
+      /**
        * What is being typed, drawn in the box before the value: `API key ›` (decision 0004). `None` is a plain prompt.
        */
       label?: string | null;
@@ -708,6 +883,10 @@ export type Node1 =
        * What it is for.
        */
       mode: InputMode;
+      /**
+       * The answer may span lines (an extension's `text` ask with `multiline`, decision 0083): Enter adds a line, and the client's own submit chord sends it.
+       */
+      multiline?: boolean;
       /**
        * What the empty box says: what the keys do right now.
        */
@@ -724,6 +903,10 @@ export type Node1 =
        * How full the context window is, when the limit is known.
        */
       context?: ContextUse | null;
+      /**
+       * Segments extensions set on the status line (`ui.status`, decision 0083 §3), in the order they were first set: latest text only, one per `(ext, key)`, gone once cleared.
+       */
+      ext_status?: ExtStatus[];
       /**
        * What this session cost, in micro-USD, when the provider says.
        */
@@ -900,6 +1083,14 @@ export type InputMode = "prompt" | "secret" | "answer" | "disabled";
  */
 export type ViewState = "running" | "done" | "failed" | "stopped";
 /**
+ * Where a surface goes.
+ */
+export type Placement = "inline" | "footer" | "band" | "pane.left" | "pane.right" | "hidden";
+/**
+ * How a placed surface is doing.
+ */
+export type PlacedState = "live" | "loading" | "stopped";
+/**
  * One change to the UI document: RFC 6902, with paths relative to `/ui`.
  *
  * `/nodes/<id>` adds, swaps or removes a node; `/nodes/<id>/<field>` changes one prop; `/nodes/<id>/children` swaps the child list, and `/nodes/<id>/children/-` appends one child.
@@ -942,6 +1133,10 @@ export type UiOp =
       [k: string]: unknown;
     };
 /**
+ * How loud a notice is.
+ */
+export type NoticeLevel = "info" | "warn" | "error";
+/**
  * What a task is.
  */
 export type TaskKind = "agent" | "process";
@@ -949,6 +1144,10 @@ export type TaskKind = "agent" | "process";
  * Where a task stands.
  */
 export type TaskState = "running" | "done" | "stopped" | "killed" | "failed" | "exited" | "lost";
+/**
+ * How an extension produced a message (decision 0076).
+ */
+export type Via = "input" | "model" | "agent";
 /**
  * How often the user has to be asked.
  *
@@ -2002,6 +2201,48 @@ export interface Field {
   [k: string]: unknown;
 }
 /**
+ * One series of a [`SurfaceKind::Chart`].
+ */
+export interface Series {
+  /**
+   * What it is, in the legend.
+   */
+  label: string;
+  /**
+   * Its values, one per label (x, y pairs for `scatter`).
+   */
+  values?: number[];
+  [k: string]: unknown;
+}
+/**
+ * The names of a [`SurfaceKind::Raster`]'s rows and columns.
+ */
+export interface RasterLabels {
+  /**
+   * Column names, left first; may be fewer than the columns (ends only).
+   */
+  cols?: string[];
+  /**
+   * One per row, top first.
+   */
+  rows?: string[];
+  [k: string]: unknown;
+}
+/**
+ * One step of a [`SurfaceKind::Raster`]'s legend.
+ */
+export interface LegendItem {
+  /**
+   * The colour, packed `0xRRGGBB`.
+   */
+  colour: number;
+  /**
+   * What it means.
+   */
+  label: string;
+  [k: string]: unknown;
+}
+/**
  * Who a flow's question belongs to: the connection that sent the `command` (decision 0058 §5). A client whose own connection is another draws the question read-only, as "<client> is choosing…".
  */
 export interface Requester {
@@ -2118,6 +2359,12 @@ export interface UiDoc {
     [k: string]: Node;
   };
   /**
+   * The placed surfaces, by node id: who placed each and how it is doing (decisions 0087 and 0088). Every node in a pane or the band is here.
+   */
+  placed?: {
+    [k: string]: Placed;
+  };
+  /**
    * The root node, a [`NodeKind::Layout`].
    */
   root: string;
@@ -2148,6 +2395,20 @@ export interface CommandSpec {
   [k: string]: unknown;
 }
 /**
+ * A key bound to a command (decision 0083 §4).
+ */
+export interface KeyBinding {
+  /**
+   * The command it runs, without the slash: `git.status`.
+   */
+  command: string;
+  /**
+   * The key as written: `ctrl+g`, `f5`, `alt+r`.
+   */
+  key: string;
+  [k: string]: unknown;
+}
+/**
  * How full the context window is.
  */
 export interface ContextUse {
@@ -2159,6 +2420,24 @@ export interface ContextUse {
    * Tokens in it.
    */
   used: number;
+  [k: string]: unknown;
+}
+/**
+ * One extension's segment of the status line.
+ */
+export interface ExtStatus {
+  /**
+   * The extension.
+   */
+  ext: string;
+  /**
+   * Which of its segments.
+   */
+  key: string;
+  /**
+   * What it says now.
+   */
+  text: string;
   [k: string]: unknown;
 }
 /**
@@ -2181,6 +2460,36 @@ export interface ListItem {
    * What comes back when it is chosen.
    */
   value: string;
+  [k: string]: unknown;
+}
+/**
+ * What the host knows about a placed node beyond the node itself.
+ */
+export interface Placed {
+  /**
+   * What a client that cannot draw the node draws instead (decision 0086): core kinds only, checked when it was sent.
+   */
+  fallback?: Surface | null;
+  /**
+   * The id its owner gave it (`ui.show {id}`); one per owner.
+   */
+  id: string;
+  /**
+   * Who placed it, drawn with it: `ext:<id>`, `agent` or `config`.
+   */
+  owner: string;
+  /**
+   * Where it is.
+   */
+  placement: Placement;
+  /**
+   * How it is doing; absent is live.
+   */
+  state?: PlacedState;
+  /**
+   * A title for its pane or band row, when the owner gave one.
+   */
+  title?: string | null;
   [k: string]: unknown;
 }
 /**

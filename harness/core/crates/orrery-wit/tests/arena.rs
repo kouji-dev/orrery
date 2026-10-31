@@ -138,11 +138,11 @@ fn any_surface() -> impl Strategy<Value = Surface> {
                     collapsed,
                     children,
                 })),
-            (inner, "[a-z]{1,4}", "[a-z]{1,4}").prop_map(|(fallback, ext, name)| Surface::new(
+            (proptest::option::of(inner), "[a-z]{1,4}", "[a-z]{1,4}").prop_map(|(fallback, ext, name)| Surface::new(
                 SurfaceKind::Custom {
                     kind: format!("{ext}.{name}"),
                     payload: serde_json::json!({ "n": 1, "s": name }),
-                    fallback: Box::new(fallback),
+                    fallback: fallback.map(Box::new),
                 }
             )),
         ]
@@ -264,20 +264,30 @@ fn rejects_a_kind_tag_that_disagrees_with_the_payload() {
 }
 
 #[test]
-fn custom_must_carry_exactly_one_fallback_child() {
-    let arena = SurfaceArena {
-        nodes: vec![SurfaceNode {
-            kind: NodeKind::Custom,
-            id: None,
-            status: None,
-            payload: r#"{"t":"custom","kind":"x.y","payload":null}"#.into(),
-            children: vec![],
-        }],
-        root: 0,
+fn custom_carries_at_most_one_fallback_child() {
+    let node = |children: Vec<u32>| SurfaceNode {
+        kind: NodeKind::Custom,
+        id: None,
+        status: None,
+        payload: r#"{"t":"custom","kind":"x.y","payload":null}"#.into(),
+        children,
     };
+    let text = SurfaceNode {
+        kind: NodeKind::Text,
+        id: None,
+        status: None,
+        payload: r#"{"t":"text","value":"hi"}"#.into(),
+        children: vec![],
+    };
+    let none = SurfaceArena { nodes: vec![node(vec![])], root: 0 };
     assert!(matches!(
-        rebuild(&arena),
-        Err(ArenaError::CustomNeedsOneFallback { .. })
+        rebuild(&none).expect("a custom without a fallback (decision 0086)").kind,
+        SurfaceKind::Custom { fallback: None, .. }
+    ));
+    let two = SurfaceArena { nodes: vec![node(vec![1, 2]), text.clone(), text], root: 0 };
+    assert!(matches!(
+        rebuild(&two),
+        Err(ArenaError::CustomManyFallbacks { count: 2, .. })
     ));
 }
 
@@ -369,4 +379,25 @@ fn nodes_are_written_parent_first_depth_first() {
     );
     assert_eq!(arena.nodes[0].children, vec![1, 4]);
     assert_eq!(arena.nodes[1].children, vec![2, 3]);
+}
+
+#[test]
+fn kinds_newer_than_the_wit_round_trip_as_custom_leaves() {
+    let chart: Surface = serde_json::from_value(serde_json::json!({"kind": {
+        "t": "chart", "kind": "bars", "series": [{"label": "ms", "values": [1.0, 2.5]}], "labels": ["a", "b"]
+    }}))
+    .unwrap();
+    let raster: Surface = serde_json::from_value(serde_json::json!({"kind": {
+        "t": "raster", "w": 2, "h": 1, "cells": [0xff0000, 0x00ff00], "alt": "two pixels"
+    }}))
+    .unwrap();
+    let image: Surface = serde_json::from_value(serde_json::json!({"kind": {
+        "t": "image", "mime": "image/png", "data": "iVBORw0KGgo=", "alt": "a logo"
+    }}))
+    .unwrap();
+    for surface in [chart, raster, image] {
+        let arena = flatten(&surface);
+        assert_eq!(arena.nodes[arena.root as usize].kind, NodeKind::Custom);
+        assert_eq!(rebuild(&arena).unwrap(), surface);
+    }
 }

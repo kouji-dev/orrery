@@ -17,6 +17,7 @@ import { type Block, type OutcomeKind, type ToolSt, blocks } from "./el/block";
 import { type FoldView, fold } from "./el/chrome";
 import * as content from "./el/content";
 import { render as renderMarkdown } from "./el/markdown";
+import * as open from "./open";
 import { BadProps, render } from "./el/mod";
 
 /**
@@ -280,6 +281,8 @@ function agentResult(payload: unknown, expanded: boolean, w: number): Line[] {
 }
 
 /** A surface as the element that draws its kind. */
+export { propsEntries, propsText, textForm } from "./open";
+
 export function surfaceLines(s: Surface, local: Local, w: number, m: boolean): Line[] {
   return soft(() => linesOf(flowItems(surfaceItems(s, local, w, m), w)));
 }
@@ -436,15 +439,25 @@ function surfaceItems(s: Surface, local: Local, w: number, m: boolean): Item[] {
         const b: Block = p.target === "queue" ? { b: "queued", text } : { b: "steer", text, pending: false };
         return items(blocks([b], w, m));
       }
-      const rows = surfaceLines(k.fallback, local, Math.max(w - 4, 0), m).map((l) => {
+      // Without a fallback, the payload's props as `key value` lines
+      // (decision 0086).
+      const rows = (k.fallback ? surfaceLines(k.fallback, local, Math.max(w - 4, 0), m) : []).map((l) => {
         const r: [string, string][] = [];
         for (const s of l) if (s.k === "t") r.push([s.text, s.cls]);
         return r;
       });
-      return content.custom({ ns: k.kind, fallback: rows, props: [], state: "fallback", note: null, keys: null }, w, m);
+      const props = k.fallback ? [] : open.propsEntries(k.payload);
+      return content.custom({ ns: k.kind, fallback: rows, props, state: "fallback", note: null, keys: null }, w, m);
     }
+    case "chart":
+      return items(open.chart(k, w, m));
+    case "raster":
+      return items(open.raster(k, w, m));
+    case "image":
+      return items(open.image(k, w, m));
     default:
-      return items([[t("(a surface this build has no element for)", "at")]]);
+      // A kind newer than this build: its text form (decision 0086).
+      return items(open.textForm(s).split("\n").map((l): Line => [t(l, "i")]));
   }
 }
 

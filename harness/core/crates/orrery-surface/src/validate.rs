@@ -81,7 +81,7 @@ fn walk(
                 path.truncate(base);
             }
         }
-        SurfaceKind::Custom { fallback, .. } => {
+        SurfaceKind::Custom { fallback: Some(fallback), .. } => {
             if let Some(message) = trivial_fallback(fallback) {
                 warnings.push(Warning {
                     path: format!("{path}/fallback"),
@@ -144,7 +144,7 @@ mod tests {
         Surface::new(SurfaceKind::Custom {
             kind: kind.to_owned(),
             payload: serde_json::json!({}),
-            fallback: Box::new(fallback),
+            fallback: Some(Box::new(fallback)),
         })
     }
 

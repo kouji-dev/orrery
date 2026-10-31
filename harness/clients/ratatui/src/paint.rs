@@ -315,6 +315,14 @@ impl Paint {
     /// The style of a set of classes.
     #[must_use]
     pub fn style(&self, cls: &str) -> Style {
+        // A raster's pixels carry their own colours (`rgb:top:bottom`).
+        if cls.contains("rgb:")
+            && self.kind != ThemeKind::Mono
+            && let Some((fg, bg)) = orrery_cells::el::chart::parse_rgb(cls)
+        {
+            let st = Style::default().fg(rgb(fg));
+            return bg.map_or(st, |b| st.bg(rgb(b)));
+        }
         match self.kind {
             ThemeKind::Graphite => self.truecolor(&GRAPHITE, cls),
             ThemeKind::Paper => self.truecolor(&PAPER, cls),

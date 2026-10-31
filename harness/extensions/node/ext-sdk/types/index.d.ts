@@ -70,12 +70,30 @@ export interface Ui extends UiNotices {
   readonly last: Surface | null;
 }
 
+/** Where a placed surface goes (decision 0088). */
+export type Placement = "inline" | "footer" | "band" | "pane.left" | "pane.right" | "hidden";
+
+/** What `ui.show` is given (decision 0088). The same `id` replaces in place. */
+export interface UiShowParams {
+  id: string;
+  placement: Placement;
+  surface: Surface;
+  /** What a client that cannot draw `surface` draws instead. */
+  fallback?: Surface;
+  /** The label drawn above it. */
+  title?: string;
+}
+
 /** The host's own notices (decision 0083), labelled with the extension. */
 export interface UiNotices {
   /** A toast. With no screen it goes to stderr and the json stream. */
   notify(text: string, level?: "info" | "warn" | "error"): Promise<unknown>;
   /** One segment of the status line, latest only; no `text` clears it. */
   status(key: string, text?: string | null): Promise<unknown>;
+  /** Place a surface, or replace the one it placed under `id` (decision 0088). Refused naming the rule or the path. */
+  show(params: UiShowParams): Promise<unknown>;
+  /** Remove what it placed under `id`; a missing id is not an error (decision 0088). */
+  hide(params: { id: string }): Promise<unknown>;
 }
 
 /** Where a call or a hook runs (decision 0074). */

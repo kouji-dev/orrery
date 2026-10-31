@@ -28,6 +28,7 @@
     "@orrery/protocol": "workspace:*",
     "@orrery/styles": "workspace:*",
     "@orrery/ui": "workspace:*",
+    "echarts": "^6.1.0",
     "tslib": "^2.8.1"
   },
   "devDependencies": {

@@ -230,6 +230,25 @@ impl Harness {
         }
     }
 
+    /// Restart a process extension (`/ext restart`, decision 0089): stopped,
+    /// its crashes forgotten, started again. `None` when no process host has
+    /// it loaded; `Some(Err)` with why when it did not come back up.
+    pub async fn restart_extension(&self, ext: &str) -> Option<Result<(), String>> {
+        #[cfg(feature = "rpc-extensions")]
+        {
+            let ext = orrery_proto::ExtId::new(ext).ok()?;
+            let hosts = self.hosts.lock().clone();
+            for host in hosts {
+                if let Some(done) = host.restart(&ext).await {
+                    return Some(done);
+                }
+            }
+        }
+        #[cfg(not(feature = "rpc-extensions"))]
+        let _ = ext;
+        None
+    }
+
     /// The prompts every MCP server offers, as commands (decision 0084 §4).
     /// Connects to each server to ask; one that does not answer adds none.
     pub async fn mcp_prompts(&self) -> Vec<orrery_mcp::PromptCommand> {

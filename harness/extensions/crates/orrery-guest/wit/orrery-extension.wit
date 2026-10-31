@@ -123,7 +123,7 @@ interface broker {
 ///
 /// TRANSLATION #9, and the largest single impedance mismatch in the design:
 /// WIT has no recursive types, but `Surface` has `stack.children: Vec<Surface>`
-/// and `custom.fallback: Box<Surface>`. Across this boundary a surface is a
+/// and `custom.fallback: Option<Box<Surface>>`. Across this boundary a surface is a
 /// flat arena — a `list<surface-node>` plus child indices — rebuilt host-side
 /// into the real `Surface`.
 ///
@@ -134,7 +134,7 @@ interface broker {
 ///   2. Every index in `children` is STRICTLY GREATER than the node's own
 ///      index, so the arena cannot loop and can be walked without a visited set.
 ///   3. Nodes are written parent-first, depth-first.
-///   4. Only `stack` (any number) and `custom` (exactly one — its fallback)
+///   4. Only `stack` (any number) and `custom` (at most one — its fallback)
 ///      carry children. Every other kind carries none.
 interface surfaces {
     /// How far along whatever produced a node is.
@@ -178,9 +178,9 @@ interface surfaces {
         stack,
         /// Markdown.
         markdown,
-        /// An extension-defined node. Carries exactly one child: the fallback
-        /// to draw instead, which is mandatory — a custom node nobody can draw
-        /// is a blank hole in a transcript.
+        /// An extension-defined node. Carries at most one child: the fallback
+        /// to draw instead. Without one, a client draws the payload as text
+        /// (decision 0086).
         custom,
     }
 

@@ -74,7 +74,7 @@ pub fn hash_tree_counted(surface: &Surface, counter: &HashCounter) -> HashTree {
             .iter()
             .map(|c| hash_tree_counted(c, counter))
             .collect(),
-        SurfaceKind::Custom { fallback, .. } => vec![hash_tree_counted(fallback, counter)],
+        SurfaceKind::Custom { fallback, .. } => fallback.iter().map(|f| hash_tree_counted(f, counter)).collect(),
         _ => Vec::new(),
     };
 

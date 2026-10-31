@@ -184,7 +184,7 @@ fn:(p,W,M)=>{const input=inBox(M,!p.focus);
   body:p.v==='load'?w=>[[spin('lv'),[' ci-watch starting','d']]]:p.sel!=null?w=>JOBS.map((j,i)=>i===p.sel?sel(job(j,w)):job(j,w)):null});
  return frame(W,M,{thread:w=>(p.v==='stale'?later:pushed)(w,M),input,pane:{w:Pw,focus:p.focus,rows:paneRows(pane)}})},
 st:[['default',{},'—','25% of the terminal (20 of 80 cols), from the top row down to the footer; the input ends at its rule. At 40 cols that is 10: it folds into one band row (open, see narrow collapse).'],
-['focused',{focus:1,sel:2},'TBD|esc dismiss · this session','Focus moves in: the rule turns heavy and accent, a row is selected. Esc or ✕ dismisses it for this session only (decision 0088); the keys that move focus in are open.'],
+['focused',{focus:1,sel:2},'esc close|F6 next','F6 moves focus in: the rule turns heavy and accent, a row is selected. Esc or ✕ (x, Delete) dismisses it for this session only (decision 0088); F6 past the last surface returns to the input without closing.'],
 ['loading',{v:'load'},'—','ci-watch\'s manifest declares this placement, so the host draws it at once, loading, before ci-watch is up (decision 0088 §5).'],
 ['empty',null,'','A placement with nothing in it is not drawn: no pane, the thread keeps the full width (plan 41).'],
 ['error',{v:'err'},'/ext restart','ci-watch crashed: what it placed stays, marked stopped, dimmed, with the fix (decision 0089).'],
@@ -211,7 +211,7 @@ fn:(p,W,M)=>{const thread=w=>[...tool('Bash','git push origin '+BR,w,M,{dur:'1.2
  const b=w=>p.v==='fold'?[fit([['▸ ','d'],['2 rows · ','d'],['ci-watch','d'],[' e2e 4:05','i'],['  ·  ','dd'],['deploy-bot','d'],[' staging 62%','i']],w)]:[...band(rows,w,M,{sel:p.sel}),...(p.v==='over'?[fit([['+2 more · ','d'],['/ui','b'],[' lists every placement','d']],w)]:[])];
  return frame(W,M,{thread,band:b,input:inBox(M,p.sel==null)})},
 st:[['default',{},'—','A status line with a glyph (ci-watch) and progress (deploy-bot). At 40 cols the progress bar drops first; owner and lifetime stay.'],
-['focused',{sel:1},'TBD|esc dismiss · this session','A row takes focus (the keys that reach the band are open); Esc dismisses it for this session only.'],
+['focused',{sel:1},'esc close|F6 next','F6 reaches a row after the panes; Esc dismisses it for this session only, F6 past the last returns to the input.'],
 ['loading',{v:'load'},'—','A declared row is drawn at once, loading, in its owner\'s name; its body follows when deploy-bot is up.'],
 ['empty',null,'','Nothing placed in the band: zero rows, the input sits right under the thread.'],
 ['error',{v:'err'},'/ext restart','ci-watch crashed: its row stays, dimmed, with the fix (decision 0089).'],

@@ -24,6 +24,7 @@ import { StreamSurface } from "./Stream.js";
 import { TableSurface } from "./Table.js";
 import { TaskSurface } from "./Task.js";
 import { TextSurface } from "./Text.js";
+import { CellsSurface } from "./Cells.js";
 import { TreeSurface } from "./Tree.js";
 import type { Drawable, SurfaceProps } from "./kinds.js";
 
@@ -46,6 +47,9 @@ export const COMPONENTS: {
   form: FormSurface,
   stack: StackSurface,
   custom: CustomSurface,
+  chart: CellsSurface,
+  raster: CellsSurface,
+  image: CellsSurface,
 };
 
 /** Draw one surface. */
@@ -101,6 +105,10 @@ export function SurfaceNode(props: SurfaceProps): ReactElement {
       const C = COMPONENTS.custom;
       return <C {...props} node={{ ...node, kind }} />;
     }
+    case "chart":
+    case "raster":
+    case "image":
+      return <CellsSurface {...props} node={{ ...node, kind }} />;
     default: {
       // Adding a variant to `SurfaceKind` fails to compile right here.
       const unreachable: never = kind;

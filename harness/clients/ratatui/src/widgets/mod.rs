@@ -30,6 +30,7 @@ use crate::theme::Theme;
 pub mod banner;
 pub mod custom;
 pub mod diff;
+pub mod drawn;
 pub mod form;
 pub mod markdown;
 pub mod node;
@@ -49,7 +50,7 @@ pub mod tree;
 /// against. Kept in declaration order so a diff reads like the enum.
 pub const HANDLED: &[&str] = &[
     "text", "table", "tree", "diff", "progress", "stream", "task", "question", "form", "stack",
-    "markdown", "custom",
+    "markdown", "custom", "chart", "raster", "image",
 ];
 
 /// Draw a surface.
@@ -77,6 +78,9 @@ fn dispatch(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
         SurfaceKind::Stack { .. } => stack::render(surface, area, buf, theme),
         SurfaceKind::Markdown { .. } => markdown::render(surface, area, buf, theme),
         SurfaceKind::Custom { .. } => custom::render(surface, area, buf, theme),
+        SurfaceKind::Chart { .. } | SurfaceKind::Raster { .. } | SurfaceKind::Image { .. } => {
+            drawn::render(surface, area, buf, theme);
+        }
         // Required by `#[non_exhaustive]`; see the module docs. Loud, because a
         // blank hole in a transcript is the failure mode this is guarding.
         _ => unhandled(area, buf, theme),
@@ -105,6 +109,9 @@ pub fn measure(surface: &Surface, width: u16) -> u16 {
         SurfaceKind::Stack { .. } => stack::measure(surface, width),
         SurfaceKind::Markdown { .. } => markdown::measure(surface, width),
         SurfaceKind::Custom { .. } => custom::measure(surface, width),
+        SurfaceKind::Chart { .. } | SurfaceKind::Raster { .. } | SurfaceKind::Image { .. } => {
+            drawn::measure(surface, width)
+        }
         _ => 1,
     }
 }

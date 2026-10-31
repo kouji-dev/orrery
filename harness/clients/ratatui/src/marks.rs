@@ -80,6 +80,10 @@ struct Ctx {
     players: BTreeMap<(String, Kind, u16), Player>,
     since: Vec<Since>,
     placed: Vec<Placed>,
+    /// Images (decision 0090) painted this frame: where, and their key.
+    pictures: Vec<(Rect, String)>,
+    /// What was last written for each image box, by slot.
+    sent_pics: BTreeMap<u16, Sent>,
     sent: BTreeMap<(Kind, u16), Sent>,
     sent_size: Option<(u16, u16)>,
 }
@@ -96,6 +100,8 @@ impl Ctx {
             players: BTreeMap::new(),
             since: Vec::new(),
             placed: Vec::new(),
+            pictures: Vec::new(),
+            sent_pics: BTreeMap::new(),
             sent: BTreeMap::new(),
             sent_size: None,
         }
@@ -166,6 +172,13 @@ pub fn def(id: &str) -> Arc<AnimDef> {
 pub fn configure(caps: Caps, truecolor: bool, mono: bool) {
     let mut g = lock();
     g.mode = orrery_anim::choose(caps.protocol, truecolor, mono);
+    // What an `image` can be drawn as: Kitty takes PNG as it came, iTerm2 any
+    // file; Sixel needs pixels this build cannot decode, so it shows `alt`.
+    orrery_cells::el::chart::show_images(match g.mode {
+        Mode::Image(Protocol::Kitty) => &["image/png"],
+        Mode::Image(Protocol::Iterm2) => &["image/"],
+        _ => &[],
+    });
     g.caps = caps;
     g.sent.clear();
     g.sent_size = None;
@@ -190,6 +203,7 @@ pub fn set_def(def: AnimDef) {
 pub fn begin_frame() {
     let mut g = lock();
     g.placed.clear();
+    g.pictures.clear();
     g.since.retain(|s| s.seen);
     for s in &mut g.since {
         s.seen = false;
@@ -326,6 +340,26 @@ pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
     }
 }
 
+/// An image's box was painted at `rect` (decision 0090): keep its cells
+/// blank and skipped, and have [`emit`] write the picture there. Only in
+/// image mode, and only a box wholly on screen.
+pub fn picture(rect: Rect, key: &str, buf: &mut Buffer) {
+    let mut g = lock();
+    if !matches!(g.mode, Mode::Image(_)) || g.pictures.len() >= usize::from(MAX_SLOTS) {
+        return;
+    }
+    g.pictures.push((rect, key.to_owned()));
+    drop(g);
+    for y in rect.y..rect.y + rect.height {
+        for x in rect.x..rect.x + rect.width {
+            if let Some(cell) = buf.cell_mut((x, y)) {
+                cell.reset();
+                cell.set_skip(true);
+            }
+        }
+    }
+}
+
 /// Whether the mark on screen has moved on to another frame since it was
 /// drawn: the tick that redraws at the state's fps, and only while the box is
 /// visible (nothing is placed when it scrolled away).
@@ -356,6 +390,7 @@ pub fn emit<W: Write>(out: &mut W, size: (u16, u16)) -> io::Result<()> {
     let mut g = lock();
     if g.sent_size != Some(size) {
         g.sent.clear();
+        g.sent_pics.clear();
         g.sent_size = Some(size);
     }
     let Mode::Image(protocol) = g.mode else {
@@ -407,6 +442,35 @@ pub fn emit<W: Write>(out: &mut W, size: (u16, u16)) -> io::Result<()> {
         g.sent.insert((p.kind, p.slot), Sent { rect: p.rect, key });
     }
     g.placed = placed;
+    // Images: written once per box and key; a Kitty one whose box left is
+    // deleted (ids from 0x4f40, one per box on screen).
+    let pictures = std::mem::take(&mut g.pictures);
+    let n = u16::try_from(pictures.len()).unwrap_or(MAX_SLOTS);
+    let gone: Vec<u16> = g.sent_pics.keys().filter(|k| **k >= n).copied().collect();
+    for k in gone {
+        g.sent_pics.remove(&k);
+        if protocol == Protocol::Kitty {
+            bytes.extend(encode::kitty_delete(0x4f40 + u32::from(k)));
+        }
+    }
+    for (slot, (rect, key)) in pictures.iter().enumerate() {
+        let slot = u16::try_from(slot).unwrap_or(MAX_SLOTS);
+        let id = 0x4f40 + u32::from(slot);
+        if g.sent_pics.get(&slot).is_some_and(|s| s.rect == *rect && s.key == *key) {
+            continue;
+        }
+        let Some((_, data)) = orrery_cells::el::chart::picture(key) else {
+            continue;
+        };
+        let seq = match protocol {
+            Protocol::Kitty => encode::kitty_png_b64(&data, id, rect.width, rect.height),
+            Protocol::Iterm2 => encode::iterm2_b64(&data, rect.width, rect.height),
+            Protocol::Sixel => continue,
+        };
+        bytes.extend(encode::at_cell(rect.x, rect.y, &seq));
+        g.sent_pics.insert(slot, Sent { rect: *rect, key: key.clone() });
+    }
+    g.pictures = pictures;
     if !bytes.is_empty() {
         IMAGES.store(true, Ordering::SeqCst);
         out.write_all(&bytes)?;

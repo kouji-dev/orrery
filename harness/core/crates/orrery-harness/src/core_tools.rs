@@ -87,6 +87,39 @@ impl CompactTool for KernelCompact {
     }
 }
 
+/// `ui.show` and `ui.hide` for the agent (owner `agent`), through the one
+/// checked placement path, [`Ports::show`](crate::facades::Ports::show).
+pub struct AgentUi(pub crate::facades::Screen);
+
+impl AgentUi {
+    fn ports(&self) -> Result<Arc<crate::facades::Ports>, String> {
+        self.0
+            .get()
+            .and_then(Weak::upgrade)
+            .ok_or_else(|| "this session has no screen yet: call `ui.show` again once it is open".to_owned())
+    }
+}
+
+impl orrery_tools::UiTools for AgentUi {
+    fn show(&self, _ctx: &CallCtx, r: orrery_tools::ShowRequest) -> Result<(), String> {
+        self.ports()?.show(
+            "agent",
+            orrery_ext_api::wire::UiShowParams {
+                id: r.id,
+                placement: r.placement,
+                surface: r.surface,
+                fallback: r.fallback,
+                title: r.title,
+            },
+        )
+    }
+
+    fn hide(&self, _ctx: &CallCtx, id: String) -> Result<(), String> {
+        self.ports()?.hide("agent", &id);
+        Ok(())
+    }
+}
+
 /// `[tools] selector = "<name>"`: an extension's selector.
 pub struct ExtSelector {
     handler: Arc<dyn ToolSelectorHandler>,

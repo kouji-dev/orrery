@@ -339,6 +339,7 @@ pub fn setup(cli: &Cli) -> Setup {
         // What `orrery ext list` prints and what a turn can actually call have
         // to be the same set, or installing an extension is theatre.
         extensions: orrery_harness::extension_sources(&resolved),
+        placements: resolved.placements.clone(),
         // Same argument again, for plan 13: `orrery mcp tools <server>` did a
         // real handshake and listed real tools, and a turn calling one of them
         // got `no-such-tool` - because `orrery-cli` depended on `orrery-mcp`

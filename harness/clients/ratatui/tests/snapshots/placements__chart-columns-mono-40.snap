@@ -1,0 +1,13 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: "widget(&s, 40, Theme::monochrome())"
+---
+columns
+                 ███
+       ▇▇▇       ███  ▃▃▃
+  ▇▇▇  ███       ███  ███
+  ███  ███  ███  ███  ███
+  ███  ███  ███  ███  ███
+  ███  ███  ███  ███  ███
+  Mon  Tue  Wed  Thu  Fri
+   14   18   11   22   16

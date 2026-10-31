@@ -6,8 +6,8 @@ use std::sync::Arc;
 use arc_swap::ArcSwap;
 use orrery_audit::{Audit, AuditEvent};
 use orrery_proto::{
-    AgentScope, Aspect, CallId, Capability, ConsentAnswerKind, ConsentPrompt, Layer, PromptId,
-    RuleId, Subject,
+    AgentScope, Aspect, CallId, Capability, ConsentAnswerKind, ConsentPrompt, Layer, Placement,
+    PromptId, RuleId, Subject,
 };
 
 use crate::call::PendingCall;
@@ -505,8 +505,27 @@ impl PolicyEngine {
     /// permission system whose default is "yes" is a permission system in name.
     #[must_use]
     pub fn check(&self, call: &PendingCall, subject: &Subject, scope: &AgentScope) -> Decision {
+        self.decide(call, subject, Some(scope))
+    }
+
+    /// Whether `subject` may put a surface on `placement` (`ui(<placement>)`,
+    /// decision 0088 §2).
+    ///
+    /// Asked like any call, so `deny` and `ask` rules, consent and the audit
+    /// all apply. The difference is the default: with no rule that names the
+    /// placement, the answer is **allow** (see [`outcome`]). The decision's
+    /// [`Decision::verdict`] and [`Decision::rule`] say what decided it; the
+    /// rule is [`no_rule`] when nothing did.
+    #[must_use]
+    pub fn check_placement(&self, placement: Placement, subject: &Subject) -> Decision {
+        self.decide(&PendingCall::new(Aspect::Ui, placement.as_str()), subject, None)
+    }
+
+    /// The decision behind [`check`](Self::check) and
+    /// [`check_placement`](Self::check_placement).
+    fn decide(&self, call: &PendingCall, subject: &Subject, scope: Option<&AgentScope>) -> Decision {
         let rules = self.rules.load();
-        let mut decision = self.dress(&rules, call, &outcome(&rules, call, subject, Some(scope)));
+        let mut decision = self.dress(&rules, call, &outcome(&rules, call, subject, scope));
 
         if matches!(decision, Decision::Ask { .. }) {
             match self.consent {
@@ -756,6 +775,9 @@ impl PolicyEngine {
             (Some(rule), None) => {
                 format!("`{}` in the {} list", rule.text, rule.list.keyword())
             }
+            (None, None) if outcome.verdict == Verdict::Allow => {
+                "no rule names this placement, and a placement is allowed by default".to_owned()
+            }
             (None, None) => "no rule matched, and the default is to refuse".to_owned(),
         };
         Explanation {
@@ -776,6 +798,13 @@ impl PolicyEngine {
     /// Nothing here chooses anything — the choosing happened in [`outcome`].
     fn dress(&self, rules: &ResolvedRules, call: &PendingCall, outcome: &Outcome<'_>) -> Decision {
         let Some(matched) = outcome.rule else {
+            if outcome.verdict == Verdict::Allow {
+                // The `ui` default: allowed with no rule behind it.
+                return Decision::Allow {
+                    token: self.minter.mint(call.call, call.aspect, resolved_scope(call, rules), no_rule()),
+                    rule: no_rule(),
+                };
+            }
             return Decision::denied(
                 outcome
                     .refusal
@@ -894,6 +923,14 @@ fn outcome<'r>(
                 subject,
                 rule: Some(&matched.rule),
                 verdict: Verdict::from(matched.rule.list),
+                refusal: None,
+            },
+            // A placement with no rule is allowed: placing a surface is how the
+            // screen is used, and only a rule should stop it (decision 0088 §2).
+            None if call.aspect == Aspect::Ui => Outcome {
+                subject,
+                rule: None,
+                verdict: Verdict::Allow,
                 refusal: None,
             },
             None => Outcome {

@@ -19,7 +19,7 @@ use crate::context::EntryId;
 use crate::offer::{ExtCtx, ExtRegistry};
 use crate::wire::{
     CallAt, ModelCallParams, ModelCallReply, RunSendParams, RunStatusReply, SessionAppendParams, SessionInfo,
-    SessionReadParams, SessionReadReply, TimerSetParams, UiNotifyParams, UiStatusParams,
+    SessionReadParams, SessionReadReply, TimerSetParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
 };
 
 /// The session's run: send it input, read its state.
@@ -84,6 +84,17 @@ pub trait UiFacade: Send + Sync {
     async fn notify(&self, ext: &str, params: UiNotifyParams) -> Result<(), String>;
     /// Set or clear one status segment.
     async fn status(&self, ext: &str, params: UiStatusParams) -> Result<(), String>;
+    /// Place a surface, or replace the one `ext` placed under that id
+    /// (decision 0088). Refused naming the rule, the bad fallback or the path.
+    async fn show(&self, ext: &str, params: UiShowParams) -> Result<(), String> {
+        let _ = (ext, params);
+        Err("ui.show is not wired in this host: placements need a client (decision 0088)".to_owned())
+    }
+    /// Remove what `ext` placed under that id; a missing id is not an error.
+    async fn hide(&self, ext: &str, params: UiHideParams) -> Result<(), String> {
+        let _ = (ext, params);
+        Err("ui.hide is not wired in this host: placements need a client (decision 0088)".to_owned())
+    }
 }
 
 /// Timers the host holds. When one fires the host tells the extension
@@ -105,6 +116,54 @@ pub(crate) struct Facades {
     tools: RwLock<Option<Arc<dyn ToolsFacade>>>,
     ui: RwLock<Option<Arc<dyn UiFacade>>>,
     timers: RwLock<Option<Arc<dyn TimerFacade>>>,
+    /// `ui/*` calls made before the harness wired the UI (an extension's first
+    /// `ext/load` runs while the session is still being built), replayed by
+    /// [`ExtRegistry::replay_early_ui`].
+    early_ui: Arc<EarlyUi>,
+}
+
+/// How many early `ui/*` calls are held before one is refused.
+const EARLY_UI_MAX: usize = 256;
+
+/// One `ui/*` call held until the UI is wired.
+enum EarlyCall {
+    Notify(UiNotifyParams),
+    Status(UiStatusParams),
+    Show(UiShowParams),
+    Hide(UiHideParams),
+}
+
+/// The UI facade before the harness has one: it keeps each call, in order.
+#[derive(Default)]
+struct EarlyUi(parking_lot::Mutex<Vec<(String, EarlyCall)>>);
+
+impl EarlyUi {
+    fn hold(&self, ext: &str, call: EarlyCall) -> Result<(), String> {
+        let mut held = self.0.lock();
+        if held.len() >= EARLY_UI_MAX {
+            return Err(format!(
+                "the screen is not up yet and {EARLY_UI_MAX} ui calls already wait for it:                  call ui/* from a `session` event or after `ext/load` has been answered"
+            ));
+        }
+        held.push((ext.to_owned(), call));
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl UiFacade for EarlyUi {
+    async fn notify(&self, ext: &str, params: UiNotifyParams) -> Result<(), String> {
+        self.hold(ext, EarlyCall::Notify(params))
+    }
+    async fn status(&self, ext: &str, params: UiStatusParams) -> Result<(), String> {
+        self.hold(ext, EarlyCall::Status(params))
+    }
+    async fn show(&self, ext: &str, params: UiShowParams) -> Result<(), String> {
+        self.hold(ext, EarlyCall::Show(params))
+    }
+    async fn hide(&self, ext: &str, params: UiHideParams) -> Result<(), String> {
+        self.hold(ext, EarlyCall::Hide(params))
+    }
 }
 
 fn wired<T: ?Sized>(slot: &RwLock<Option<Arc<T>>>, what: &str, setter: &str) -> Result<Arc<T>, String> {
@@ -177,7 +236,30 @@ impl ExtRegistry {
     ///
     /// When none is wired, naming the setter.
     pub fn ui_facade(&self) -> Result<Arc<dyn UiFacade>, String> {
-        wired(&self.facades.ui, "`ui/notify` and `ui/status`", "set_ui")
+        // Before the harness wires the UI the calls are held, not refused:
+        // `ext/load` may run before the session's screen exists (decision 0088 §5).
+        Ok(self.facades.ui.read().clone().unwrap_or_else(|| self.facades.early_ui.clone()))
+    }
+
+    /// Hand the `ui/*` calls made before [`set_ui`](Self::set_ui) to the UI
+    /// now wired, in the order they came. A call it refuses is logged: its
+    /// sender was answered `{}` long ago.
+    pub async fn replay_early_ui(&self) {
+        let Some(ui) = self.facades.ui.read().clone() else {
+            return;
+        };
+        let held = std::mem::take(&mut *self.facades.early_ui.0.lock());
+        for (ext, call) in held {
+            let done = match call {
+                EarlyCall::Notify(p) => ui.notify(&ext, p).await,
+                EarlyCall::Status(p) => ui.status(&ext, p).await,
+                EarlyCall::Show(p) => ui.show(&ext, p).await,
+                EarlyCall::Hide(p) => ui.hide(&ext, p).await,
+            };
+            if let Err(why) = done {
+                eprintln!("{ext}: an early ui call was refused: {why}");
+            }
+        }
     }
     /// The timer facade.
     ///
@@ -295,6 +377,26 @@ impl ExtCtx {
     /// Nothing wired.
     pub async fn ui_status(&self, params: UiStatusParams) -> Result<(), String> {
         self.registry.ui_facade()?.status(&self.ext, params).await
+    }
+
+    /// Place a surface beside the thread, in the band or the footer, or
+    /// replace the one it placed under that id (decision 0088).
+    ///
+    /// # Errors
+    ///
+    /// Nothing wired, or the host's refusal: a denied placement (with the
+    /// rule), a fallback that is not core, a surface that fails its schema.
+    pub async fn ui_show(&self, params: UiShowParams) -> Result<(), String> {
+        self.registry.ui_facade()?.show(&self.ext, params).await
+    }
+
+    /// Remove what it placed under that id.
+    ///
+    /// # Errors
+    ///
+    /// Nothing wired.
+    pub async fn ui_hide(&self, params: UiHideParams) -> Result<(), String> {
+        self.registry.ui_facade()?.hide(&self.ext, params).await
     }
 
     /// Start a timer; its id.

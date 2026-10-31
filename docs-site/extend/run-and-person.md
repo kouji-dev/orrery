@@ -123,10 +123,20 @@ await ctx.ui.status("ci", null);                     // clear it
 - `notify` is the host's own toast, labelled with the extension. With no screen (`orrery run`), it goes to stderr as `<id>: <text>` (`warning:` or `error:` before the text by level) and, with `--json`, as the event `CUSTOM orrery.notice {ext, level, text}`.
 - `status` sets one segment of the status line, labelled with the extension. Only the latest text shows.
 
+To show something larger, place a surface in a band row, a pane beside the thread, or the footer. The same id replaces it in place; `hide` takes it away:
+
+```ts
+await ctx.ui.show({ id: "ci", placement: "band", title: "CI", surface: ctx.ui.text("3 of 5 green") });
+await ctx.ui.hide({ id: "ci" });
+```
+
+The agent has the same two calls as the core tools `ui.show` and `ui.hide`, and the person places with config or `/ui`. The placements, the fallback a client uses when it cannot draw a surface, and the surface kinds (charts, rasters, images) are in [Show things: placements](placements.md).
+
 ### Limits
 
 - **An extension never draws.** The client in use draws what it sends, with that client's own elements. There is one client per screen; an extension is never a second one.
 - **A segment outlives its writer.** It stays until the extension clears it, also after the extension is parked or has crashed, when nothing updates it any more. Clear it before you stop.
+- **A placed surface is session content, not a notice.** It stays until its owner replaces or hides it, or the extension is unloaded. A placement that a `ui(<placement>)` rule denies is refused, naming the rule. An `ask` rule is refused too: a placement cannot wait for an answer, so use `allow` or `deny`.
 - **An idle extension is parked.** After 10 minutes with no call in flight, no open stream and no event subscription or watch, its process is stopped, and the next call starts it again. An extension that keeps a segment current should subscribe to the events it reflects, or set a timer: a timer wakes a parked extension.
 
 ## Keys

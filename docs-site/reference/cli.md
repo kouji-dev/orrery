@@ -93,7 +93,7 @@ These work on every subcommand.
 |---|---|
 | `orrery install <source> [--to user\|workspace] [--user] [--link] [--yes] [--force] [--index <path>]` | Install an extension. |
 | `orrery remove <name> [--from user\|workspace] [--user]` | Remove one. One of Orrery's own (`git`, `builtin`, a provider…) is turned off with `[extensions.<id>] enabled = false` instead, its folder kept; `orrery install <id>` turns it back on. `ratatui` is refused. |
-| `orrery ext list [--watch] [--json]` | Every extension in `~/.orrery/extensions` and the project's `.orrery/extensions`: ID, FROM, RUNTIME, STATE, PID, MEM, CPU, UP, RESTARTS, and a totals line. A copy hidden by the project's is listed as `shadowed` under it. `--watch` redraws every second. |
+| `orrery ext list [--watch] [--json]` | Every extension in `~/.orrery/extensions` and the project's `.orrery/extensions`: ID, FROM, RUNTIME, STATE, PID, MEM, CPU, UP, RESTARTS, RESIDENT (from 90 columns; `--json` always has it), and a totals line. Under 90 columns, CPU, UP and RESIDENT are dropped. A copy hidden by the project's is listed as `shadowed` under it. `--watch` redraws every second. |
 | `orrery ext ps [--watch] [--json]` | One row per running process, the kernel first (with `orrery node up`). |
 | `orrery ext show <name>` | Its folder, the copy it shadows, and what it registered. |
 | `orrery ext test [<name\|path>]` | Run an extension's tests against the mock broker. |
@@ -124,6 +124,39 @@ These work on every subcommand.
 | `orrery eval run <suite> [--profile <a,b>] [--model <a,b>] [--format <f>]` | Run an evaluation suite. |
 | `orrery eval compare <run-a> <run-b>` | Compare two runs. |
 | `orrery eval replay <run> --case <id>` | Re-open one case. |
+
+## Slash commands
+
+Typed in a session; [The TUI](../use/tui.md#commands) lists them all.
+
+| Command | What it does |
+|---|---|
+| `/ext restart <id>` | Stops the extension's process, forgets its crashes and starts it again. What it placed, marked `stopped`, is live again. `/ext` alone prints the usage. |
+
+**Limits**
+- Only a process extension loaded in this session: a linked one runs in the harness and has no process, and an unknown id is refused, naming `orrery ext list`.
+- If it crashes again while starting, the reply says why and the surfaces stay `stopped`; `orrery ext show <id>` has its output.
+- `restart` is the only subcommand.
+- Down a pipe (`orrery run -p`) slash commands are not run: restart from a session (the TUI, or `serve` + `attach`).
+
+The ones that write configuration:
+
+| Command | What it does |
+|---|---|
+| `/ui` | Lists what is placed now: id, placement (`inline`, `footer`, `band`, `pane.left`, `pane.right`, `hidden`), owner (`ext:<id>`, `agent`, `config`) and state (`live`, `loading`, `stopped`). |
+| `/ui move <id> <placement>` | Writes `[ui.placements."<id>"] placement = "<placement>"` to the user `config.toml`, and moves it in this session at once. |
+| `/ui hide <id>` | The same with `placement = "hidden"`. |
+| `/ui save <id>` | Writes where `<id>` is now, so the next session places it there too. |
+
+Writing the key by hand does the same from the next session on (decision 0003).
+
+**Limits**
+- Text subcommands only: the `m`, `h` and `s` keys of the designed list are not built yet.
+- An id is a config key per id, not per owner: two owners using the same id both move.
+- An id holding a `"` cannot be written, and is refused with that reason.
+- `save` needs the id placed now; `move` and `hide` take an id that is not placed yet.
+- The move in this session lasts until the session ends; the key is what persists. Remove the key (`orrery config unset 'ui.placements."<id>".placement'`) to give the owner its choice back.
+- Closing one surface for this session only (dismiss) is not a `/ui` subcommand.
 
 ## Exit codes
 

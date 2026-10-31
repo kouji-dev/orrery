@@ -33,6 +33,70 @@ fn all_scenarios() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// `ORRERY_BLESS=1`: in every fixture holding a `{"expect":"bless"}` placeholder,
+/// write each `expect` line the store disagrees with as the state the store
+/// actually holds there. To re-bless an expectation, replace it with the
+/// placeholder. Fixtures without one are never touched, so a failing scenario
+/// is not quietly "fixed". Without the variable it does nothing; `all_scenarios`
+/// is the check.
+#[test]
+fn bless_expectations() {
+    if std::env::var_os("ORRERY_BLESS").is_none() {
+        return;
+    }
+    let dir = conformance::fixtures_dir();
+    for entry in std::fs::read_dir(&dir).expect("the fixtures dir") {
+        let path = entry.expect("an entry").path();
+        if path.extension().is_none_or(|e| e != "jsonl") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("reads");
+        if !text.contains(r#"{"expect":"bless"}"#) {
+            continue;
+        }
+        let mut store = SurfaceStore::new();
+        let mut out = String::new();
+        let mut changed = false;
+        for (n, raw) in text.lines().enumerate() {
+            let line = raw.trim();
+            let mut keep = true;
+            if !line.is_empty() && !line.starts_with('#') {
+                let value: serde_json::Value = serde_json::from_str(line)
+                    .unwrap_or_else(|e| panic!("{}:{}: {e}", path.display(), n + 1));
+                if let Some(ev) = value.get("ev") {
+                    match serde_json::from_value::<Frame>(ev.clone()) {
+                        Ok(frame) => {
+                            store.apply(&frame);
+                        }
+                        Err(_) => {
+                            let seq = ev["seq"].as_u64().expect("an event with a seq");
+                            store.apply_unknown(seq, ev["type"].as_str().unwrap_or("?"));
+                        }
+                    }
+                } else if let Some(expect) = value.get("expect") {
+                    let same = serde_json::from_value::<orrery_client::StoreState>(expect.clone())
+                        .is_ok_and(|e| &e == store.state());
+                    if !same {
+                        let state = serde_json::json!({ "expect": store.state() });
+                        out.push_str(&serde_json::to_string(&state).expect("serialises"));
+                        out.push('\n');
+                        keep = false;
+                        changed = true;
+                    }
+                }
+            }
+            if keep {
+                out.push_str(raw);
+                out.push('\n');
+            }
+        }
+        if changed {
+            std::fs::write(&path, out).expect("writes");
+            eprintln!("blessed {}", path.display());
+        }
+    }
+}
+
 fn scenario(name: &str) -> conformance::Scenario {
     conformance::load(&conformance::fixtures_dir().join(format!("{name}.jsonl")))
         .expect("the fixture loads")
@@ -173,7 +237,7 @@ fn custom_keeps_payload_and_fallback() {
     };
     assert_eq!(kind, "buildgraph.dag");
     assert!(payload.get("nodes").is_some());
-    assert!(matches!(fallback.kind, SurfaceKind::Text { .. }));
+    assert!(matches!(fallback.as_deref().map(|f| &f.kind), Some(SurfaceKind::Text { .. })));
 }
 
 /// A notice with no screen (`orrery.notice`, decision 0083 §2) is reported, not

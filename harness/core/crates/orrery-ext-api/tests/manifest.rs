@@ -445,3 +445,49 @@ fn listing_is_optional_and_checked() {
         assert!(err.to_string().contains(needle), "{table}: {err}");
     }
 }
+
+/// Plan 41 W1.2: `[[provides.placements]]` (decision 0088 §5).
+#[test]
+fn placements_parse_and_inline_or_hidden_is_refused() {
+    let with = |placement: &str| {
+        format!(
+            "{CANONICAL}\n[[provides.placements]]\nid = \"todo\"\nplacement = \"{placement}\"\ntitle = \"Todo\"\n"
+        )
+    };
+    let m = ExtensionManifest::from_toml_str(&with("pane.right"), "x/orrery.toml").unwrap();
+    assert_eq!(m.provides.placements.len(), 1);
+    assert_eq!(m.provides.placements[0].placement, orrery_proto::Placement::PaneRight);
+    assert_eq!(m.provides.placements[0].title, "Todo");
+
+    for bad in ["inline", "hidden"] {
+        let err = ExtensionManifest::from_toml_str(&with(bad), "x/orrery.toml").unwrap_err();
+        assert!(err.to_string().contains("band, pane.left, pane.right or footer"), "{err}");
+    }
+
+    let twice = format!("{}[[provides.placements]]\nid = \"todo\"\nplacement = \"band\"\ntitle = \"T\"\n", with("band"));
+    let err = ExtensionManifest::from_toml_str(&twice, "x/orrery.toml").unwrap_err();
+    assert!(err.to_string().contains("twice"), "{err}");
+
+    let untitled = format!("{CANONICAL}\n[[provides.placements]]\nid = \"todo\"\nplacement = \"band\"\n");
+    assert!(ExtensionManifest::from_toml_str(&untitled, "x/orrery.toml").is_err(), "title is required");
+}
+
+/// Decision 0089: `[extension] resident`, false unless written.
+#[test]
+fn resident_defaults_to_false() {
+    assert!(!ExtensionManifest::from_toml_str(CANONICAL, "x/orrery.toml").unwrap().resident);
+    let src = CANONICAL.replace("runtime = \"native\"", "runtime = \"native\"\nresident = true");
+    assert!(ExtensionManifest::from_toml_str(&src, "x/orrery.toml").unwrap().resident);
+}
+
+/// Decision 0085: `renderers` still parses, and says it does nothing.
+#[test]
+fn renderers_parse_with_a_note() {
+    assert!(ExtensionManifest::from_toml_str(CANONICAL, "x/orrery.toml").unwrap().notes().is_empty());
+    let src = CANONICAL.replace("tools = [\"impacted\", \"deps\"]", "tools = [\"impacted\"]\nrenderers = [\"chart\"]");
+    let m = ExtensionManifest::from_toml_str(&src, "x/orrery.toml").unwrap();
+    assert_eq!(m.provides.renderers, ["chart"]);
+    let notes = m.notes();
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].starts_with("renderers is unused"), "{}", notes[0]);
+}

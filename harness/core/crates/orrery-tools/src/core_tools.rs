@@ -1,5 +1,7 @@
 //! Core's own tools: `tools.search` (decision 0082 §3), `memory.save`,
-//! `memory.search`, `memory.forget` and `context.compact` (decision 0080).
+//! `memory.search`, `memory.forget` and `context.compact` (decision 0080),
+//! `ui.show` and `ui.hide` (decision 0088: searchable, never declared; the
+//! harness puts [`UI_EXT`] behind the search).
 //!
 //! Core owns their names and inputs, so a prompt or a skill does not change
 //! when the implementation does (invariant 4). The memory tools are answered
@@ -23,7 +25,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_proto::{
-    AgentScope, Aspect, Capability, ExtId, Layer, Outcome, ToolDescriptor, ToolRef,
+    AgentScope, Aspect, Capability, ExtId, Layer, Outcome, Placement, Surface, ToolDescriptor, ToolRef,
 };
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -43,6 +45,9 @@ pub const TOOLS_EXT: &str = "tools";
 pub const MEMORY_EXT: &str = "memory";
 /// The extension id `context.compact` is registered under.
 pub const CONTEXT_EXT: &str = "context";
+
+/// The extension id `ui.show` and `ui.hide` are registered under.
+pub const UI_EXT: &str = "ui";
 
 /// `tools.search`.
 #[must_use]
@@ -108,6 +113,40 @@ pub trait CompactTool: Send + Sync {
     async fn compact(&self, ctx: &CallCtx, request: CompactRequest) -> Result<String, String>;
 }
 
+/// What `ui.show` is given (decision 0088 §1).
+#[derive(Clone, Debug, PartialEq, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShowRequest {
+    /// Its id: the same id replaces in place, a new placement moves it.
+    pub id: String,
+    /// Where it goes: `inline`, `footer`, `band`, `pane.left`, `pane.right` or `hidden`.
+    pub placement: Placement,
+    /// What it shows.
+    pub surface: Surface,
+    /// What a client that cannot draw `surface` draws instead: core kinds only.
+    #[serde(default)]
+    pub fallback: Option<Surface>,
+    /// The label drawn above it.
+    #[serde(default)]
+    pub title: Option<String>,
+}
+
+/// `ui.show` and `ui.hide`, answered by the host's one placement path.
+pub trait UiTools: Send + Sync {
+    /// Place `request` for the agent.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, worded for the model with the fix.
+    fn show(&self, ctx: &CallCtx, request: ShowRequest) -> Result<(), String>;
+    /// Remove what the agent placed under `id`.
+    ///
+    /// # Errors
+    ///
+    /// The refusal, worded for the model with the fix.
+    fn hide(&self, ctx: &CallCtx, id: String) -> Result<(), String>;
+}
+
 /// What one agent's turn offered behind the search, and what it found.
 #[derive(Debug, Default)]
 struct Turn {
@@ -120,6 +159,7 @@ struct Turn {
 pub struct CoreTools {
     memory: RwLock<Option<Arc<dyn MemoryTools>>>,
     compact: RwLock<Option<Arc<dyn CompactTool>>>,
+    ui: RwLock<Option<Arc<dyn UiTools>>>,
     /// Per agent: a sub-agent's turn is not its parent's.
     turns: Mutex<IndexMap<String, Turn>>,
 }
@@ -129,6 +169,7 @@ impl std::fmt::Debug for CoreTools {
         f.debug_struct("CoreTools")
             .field("memory", &self.memory.read().is_some())
             .field("compact", &self.compact.read().is_some())
+            .field("ui", &self.ui.read().is_some())
             .finish_non_exhaustive()
     }
 }
@@ -212,6 +253,25 @@ impl CoreTools {
                         "additionalProperties": false
                     })),
             ),
+            (
+                ext(UI_EXT),
+                ToolSpec::new("show")
+                    .described("Put a surface on the person's screen: in the thread, a pane, the band above the input, or the status line. The same id replaces it. Keep it small: it stays in your history.")
+                    .with_schema(show_schema())
+                    .atomic(true),
+            ),
+            (
+                ext(UI_EXT),
+                ToolSpec::new("hide")
+                    .described("Take away a surface you placed with ui.show, by its id.")
+                    .with_schema(json!({
+                        "type": "object",
+                        "properties": { "id": { "type": "string", "minLength": 1 } },
+                        "required": ["id"],
+                        "additionalProperties": false
+                    }))
+                    .atomic(true),
+            ),
         ]
     }
 
@@ -232,6 +292,11 @@ impl CoreTools {
     /// Bind the compactor, or unbind with `None`.
     pub fn bind_compact(&self, compact: Option<Arc<dyn CompactTool>>) {
         *self.compact.write() = compact;
+    }
+
+    /// Bind `ui.show` and `ui.hide`, or unbind with `None`.
+    pub fn bind_ui(&self, ui: Option<Arc<dyn UiTools>>) {
+        *self.ui.write() = ui;
     }
 
     /// `host` with core's tools answered here first.
@@ -381,6 +446,30 @@ impl CoreTools {
                     .await
                     .map_or_else(|e| failed("compact", e), |s| ok(Value::String(s)))
             }
+            (UI_EXT, name) => {
+                let ui = self.ui.read().clone();
+                let Some(ui) = ui else {
+                    return Some(failed("unbound", "this host draws nothing: `ui.show` needs a client"));
+                };
+                match name {
+                    "show" => match serde_json::from_value::<ShowRequest>(input) {
+                        Ok(request) => {
+                            let said = format!("shown `{}` on {}", request.id, request.placement);
+                            ui.show(ctx, request).map_or_else(|e| failed("ui", e), |()| ok(Value::String(said)))
+                        }
+                        Err(e) => failed(
+                            "ui",
+                            format!("ui.show: {e}. Send {{id, placement, surface, fallback?, title?}}; `surface` is {{\"kind\": {{\"t\": \"text\", \"value\": \"...\"}}}}"),
+                        ),
+                    },
+                    "hide" => {
+                        let id = str_of("id").unwrap_or_default();
+                        let said = format!("hidden `{id}`");
+                        ui.hide(ctx, id).map_or_else(|e| failed("ui", e), |()| ok(Value::String(said)))
+                    }
+                    _ => return None,
+                }
+            }
             _ => return None,
         };
         Some(outcome)
@@ -394,6 +483,7 @@ impl OfferFilter for CoreTools {
             TOOLS_EXT => r#ref.name != "search",
             MEMORY_EXT => self.memory.read().is_some(),
             CONTEXT_EXT if r#ref.name == "compact" => self.compact.read().is_some(),
+            UI_EXT => self.ui.read().is_some(),
             _ => true,
         }
     }
@@ -407,7 +497,7 @@ struct WithCoreTools {
 #[async_trait]
 impl ToolHost for WithCoreTools {
     async fn call(&self, r#ref: &ToolRef, input: Value, ctx: &CallCtx) -> Result<Outcome, ToolError> {
-        let core = matches!(r#ref.ext.as_str(), TOOLS_EXT | MEMORY_EXT | CONTEXT_EXT);
+        let core = matches!(r#ref.ext.as_str(), TOOLS_EXT | MEMORY_EXT | CONTEXT_EXT | UI_EXT);
         if core {
             if let Some(outcome) = self.core.call(r#ref, input.clone(), ctx).await {
                 return Ok(outcome);
@@ -415,6 +505,17 @@ impl ToolHost for WithCoreTools {
         }
         self.inner.call(r#ref, input, ctx).await
     }
+}
+
+/// `ui.show`'s input schema, the surface's from its type (schemars), so
+/// dispatch checks every element's props before the host sees it.
+fn show_schema() -> Value {
+    let mut schema = serde_json::to_value(schemars::schema_for!(ShowRequest)).expect("a schema serialises");
+    if let Some(map) = schema.as_object_mut() {
+        map.remove("$schema");
+        map.remove("title");
+    }
+    schema
 }
 
 fn ok(value: Value) -> Outcome {

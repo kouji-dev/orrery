@@ -9,6 +9,7 @@
 //!            | "param:" KEY "=" GLOB
 //!            | "domain:" GLOB | "url:" GLOB   -- net only
 //!            | ID ":" GLOB                    -- tool, mcp and spawn only
+//!            | PLACEMENT | "*"                -- ui only (decision 0088)
 //!            | GLOB
 //! ```
 //!
@@ -16,11 +17,12 @@
 //! `spawn`, `net`, `creds`, `ui`, `render`, `mem.read`, `mem.write`.
 //!
 //! A path never splits on `:`, so a Windows `C:\src\**` is one pattern and not
-//! a prefix and a glob.
+//! a prefix and a glob. A `ui` term must be a placement name (`pane.right`,
+//! `band`, ...) or `*`; anything else is refused here, naming the valid ones.
 
 use std::path::{Path, PathBuf};
 
-use orrery_proto::{Aspect, Layer, RuleId, Subject};
+use orrery_proto::{Aspect, Layer, Placement, RuleId, Subject};
 use serde::Deserialize;
 
 use crate::error::{ParseError, Warning};
@@ -170,6 +172,15 @@ fn terms(aspect: Aspect, inner: &str, whole: &str) -> Result<Selector, ParseErro
                 continue;
             }
         }
+        if aspect == Aspect::Ui && term != "*" && Placement::parse(term).is_none() {
+            return Err(ParseError::bare(
+                format!(
+                    "`{term}` is not a placement: write one of {}, or `*` for all of them",
+                    placement_names()
+                ),
+                whole,
+            ));
+        }
         if selector.primary.is_some() {
             return Err(ParseError::bare(
                 "a rule has one main pattern; write a second rule",
@@ -179,6 +190,11 @@ fn terms(aspect: Aspect, inner: &str, whole: &str) -> Result<Selector, ParseErro
         selector.primary = Some(term.to_owned());
     }
     Ok(selector)
+}
+
+/// The placement names a `ui(<placement>)` rule takes, for a refusal to list.
+fn placement_names() -> String {
+    Placement::ALL.map(Placement::as_str).join(", ")
 }
 
 /// `shell.exec: npm run *` splits; `C:\src` and `*.corp.internal` do not.

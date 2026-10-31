@@ -26,7 +26,9 @@ pub mod table;
 pub mod unload;
 
 pub use consent::grant_diff;
-pub use host::{ExtStatus, ExtensionHost, Health, budget_of, ceiling_of, disabled_by_grant};
+pub use host::{
+    ExtStatus, ExtensionHost, Health, LifeEvent, budget_of, ceiling_of, disabled_by_grant, resident_of,
+};
 #[cfg(feature = "in-process-extensions")]
 pub use native::{NativeHost, NativeRegistry};
 pub use state::{CallGuard, InFlight, StateCell};

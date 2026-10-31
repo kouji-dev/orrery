@@ -35,6 +35,7 @@ use crate::widgets::pixel::AgentState;
 mod ext;
 mod fullscreen;
 mod keys;
+mod placed;
 mod screen;
 mod session;
 
@@ -198,6 +199,15 @@ pub struct App {
     expanded_tools: HashSet<String>,
     /// Fullscreen: the keys go to the thread (scrolling), not the input.
     thread_focus: bool,
+    /// Fullscreen: the placed surface with the keys (F6), plan 41.
+    pane_focus: Option<orrery_proto::NodeId>,
+    /// Fullscreen: each pane's scroll, left then right, kept while focus moves.
+    pane_scroll: [usize; 2],
+    /// Fullscreen: placed surfaces dismissed for this session (x on one).
+    dismissed: HashSet<orrery_proto::NodeId>,
+    /// Fullscreen: what F6 cycles through, as last drawn: id and region
+    /// (0 left pane, 1 right pane, 2 band).
+    placed_order: Vec<(orrery_proto::NodeId, u8)>,
     /// Fullscreen: an overlay this client opened (help, the theme picker).
     overlay: Option<screen::Overlay>,
     /// Fullscreen: the command under the cursor in the slash popup.
@@ -339,6 +349,10 @@ impl App {
             selected_turn: None,
             expanded_tools: HashSet::new(),
             thread_focus: false,
+            pane_focus: None,
+            pane_scroll: [0; 2],
+            dismissed: HashSet::new(),
+            placed_order: Vec::new(),
             overlay: None,
             slash_at: 0,
             armed_at: None,
@@ -1697,6 +1711,9 @@ impl App {
     /// Feed one key.
     pub fn key(&mut self, key: KeyEvent) -> Vec<Outgoing> {
         self.dirty = true;
+        if let Some(out) = self.placed_key(key) {
+            return out;
+        }
         if let Some(out) = self.ext_key(key) {
             return out;
         }

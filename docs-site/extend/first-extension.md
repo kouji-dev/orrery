@@ -112,7 +112,7 @@ A linked install is always unpinned and marked `Development` in the ledger.
 | `ctx.proc.run(program, args, { cwd, timeoutMs })` | Run a program, contained and time-limited. |
 | `ctx.net.fetch(url, { method, headers, body })` | One HTTP request, policy-checked. |
 | `ctx.creds.get(name)` | A named credential. |
-| `ctx.ui.table` · `.text` · `.markdown` | Describe a surface. |
+| `ctx.ui.table` · `.text` · `.markdown` | Describe a surface. There is no `.chart`, `.raster` or `.image`: write those as objects ([surface kinds](placements.md#surface-kinds)). |
 | `ctx.config` · `ctx.config.get(key)` | The extension's `[extensions.<id>]` table, live; `get` reads one key. |
 | `ctx.agents.spawn({ task, name, tools, model, maxTurns, attached, … })` | Start an agent under the calling one; answers its id. |
 | `ctx.agents.join(id)` | Wait for one of its agents to end; answers its report. |
@@ -125,6 +125,7 @@ A linked install is always unpinned and marked `Development` in the ledger.
 | `ctx.timer.set(ms, tag)` · `.cancel(id)` | A timer the host holds; `onTimer(tag, host)` in the definition runs when it fires. |
 | `ctx.tools.hide(globs)` · `.show(globs)` | Hide tools from this session, or lift its own hides. |
 | `ctx.ui.notify(text, level)` · `ctx.ui.status(key, text)` | The host's own toast, and one segment of its status line, labelled with the extension. |
+| `ctx.ui.show({ id, placement, surface, fallback?, title? })` · `ctx.ui.hide({ id })` | Place a surface in the thread's band, a pane or the footer, or take it away ([Show things: placements](placements.md)). |
 | `ctx.signal` | An `AbortSignal` that fires when the call is cancelled. |
 
 A denied call throws `BrokerDenied`. Catch it if the tool can do something better; otherwise let it through and the client shows a `denied` outcome.

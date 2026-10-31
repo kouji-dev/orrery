@@ -165,6 +165,8 @@ const NOT_HERE: &[&str] = &[
     "ext.unregister", "ext.call", "workflow.step", "provider.event", "ui.surface",
     "agents.spawn", "agents.join", "agents.list", "agents.limit", "person.ask",
     "judge.complete",
+    // Plan 41: the wire shape is here; the host's facade is W2.2, the SDKs W2.6.
+    "ui.show", "ui.hide",
 ];
 
 #[tokio::test]

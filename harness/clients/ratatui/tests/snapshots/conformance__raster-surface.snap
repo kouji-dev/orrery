@@ -1,0 +1,24 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── scrollback ──
+            #1    #8
+▀ lint      ▀▀▀▀▀▀▀▀  ▄ test
+▀ build     ▀▀▀▀▀▀▀▀
+            ■ pass  ■ fail  ■ not run
+── live ──
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────╮
+│ > Type a message, or / for commands                      │
+╰──────────────────────────────────────────────────────────╯
+  / for commands · ^D exit            no model — /providers

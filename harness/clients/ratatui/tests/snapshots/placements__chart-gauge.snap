@@ -1,0 +1,7 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: "widget(&s, 60, Theme::colour())"
+---
+gauge
+  CI minutes
+  ████████████████████████▏░░░░░░░░░░░░░░  1240 / 2000   62%

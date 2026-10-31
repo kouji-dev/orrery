@@ -183,7 +183,7 @@ async fn the_fallback_is_informative() {
     };
     assert_eq!(kind, "example-release-train.timeline");
 
-    let text = orrery_client_json::render_text(fallback);
+    let text = orrery_client_json::render_text(fallback.as_deref().expect("the timeline sends a fallback"));
     for stage in payload["stages"].as_array().expect("stages") {
         let label = stage["label"].as_str().expect("a label");
         assert!(

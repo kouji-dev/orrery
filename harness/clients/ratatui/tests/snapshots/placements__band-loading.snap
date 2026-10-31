@@ -1,0 +1,14 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: s
+---
+
+
+
+
+deploy-bot  ✽ deploy-bot starting
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ ›  Say something                                                             │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode              — tok · $ —  no model

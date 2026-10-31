@@ -60,6 +60,7 @@ use crate::session::{Publisher, Switcher};
 mod commands;
 mod handoff;
 mod manage;
+mod placements;
 mod setup;
 
 pub use commands::{Command, CommandRegistry};
@@ -1441,12 +1442,12 @@ impl Flows {
         let mut said = Surface::new(SurfaceKind::Custom {
             kind: SESSION.to_owned(),
             payload: serde_json::json!({ "model": model_line, "saved": saved }),
-            fallback: Box::new(Surface::new(SurfaceKind::Markdown {
+            fallback: Some(Box::new(Surface::new(SurfaceKind::Markdown {
                 value: format!(
                     "Using **{model_line}** from the next message. Saved to `{saved}`.\n"
                 ),
                 complete: true,
-            })),
+            }))),
         });
         said.id = Some(SurfaceId::new());
         said.status = Some(Status::Done);

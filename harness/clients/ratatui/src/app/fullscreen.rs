@@ -158,7 +158,7 @@ impl App {
         doc.nodes.get(&doc.root).is_some_and(|root| {
             root.children
                 .iter()
-                .any(|id| matches!(doc.nodes.get(id).map(|n| &n.kind), Some(NodeKind::Dock {})))
+                .any(|id| matches!(doc.nodes.get(id).map(|n| &n.kind), Some(NodeKind::Dock { .. })))
         })
     }
 
@@ -166,7 +166,7 @@ impl App {
     pub(super) fn dock_children(doc: &UiDoc) -> Vec<NodeId> {
         doc.nodes
             .values()
-            .find(|n| matches!(n.kind, NodeKind::Dock {}))
+            .find(|n| matches!(n.kind, NodeKind::Dock { .. }))
             .map(|n| n.children.clone())
             .unwrap_or_default()
     }

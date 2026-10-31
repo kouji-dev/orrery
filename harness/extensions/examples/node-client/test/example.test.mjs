@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
-import { DRAWS, render } from "../render.mjs";
+import { DRAWS, render, renderPlaced, renderUnplaced } from "../render.mjs";
 import { tools } from "../tools.mjs";
 
 const here = new URL("../", import.meta.url);
@@ -80,4 +80,39 @@ test("word_count counts words", async () => {
 
 test("slug makes a slug", async () => {
   assert.equal(await tools.slug.run({ title: "Hello, World! It's 2026" }, ctx), "hello-world-it-s-2026");
+});
+
+/** The `CUSTOM` frames named `name` in one of the harness's conformance fixtures. */
+function customs(fixture, name) {
+  const text = readFileSync(new URL(`../../../clients/conformance/${fixture}.jsonl`, here), "utf8");
+  return text
+    .split("\n")
+    .filter((l) => l.startsWith('{"ev"'))
+    .map((l) => JSON.parse(l).ev)
+    .filter((e) => e.type === "CUSTOM" && e.name === name)
+    .map((e) => e.value);
+}
+
+test("each placement is a plain section, hidden is nothing", () => {
+  const drawn = customs("ui-placements", "orrery.placed").map(renderPlaced);
+  assert.equal(drawn[0], "-- left · Flaky tests · agent --\n7 flaky · test_retry, test_sync");
+  assert.equal(drawn[1], "-- right · CI · main · ext:ci-watch --\nlint ✓  test ●  build ○");
+  assert.equal(drawn[2], "-- band · r1 · ext:ci-watch --\ndeploy staging ✓");
+  assert.equal(drawn[6], "-- footer · branch · ext:git --\n⎇ main");
+  assert.equal(drawn[7], "", "hidden draws nothing");
+  const [gone] = customs("ui-placements", "orrery.unplaced");
+  assert.equal(renderUnplaced(gone), "-- r3 · ext:ci-watch closed --");
+});
+
+test("a kind it does not draw shows its text form, in the fallback order", () => {
+  const bodies = customs("fallback-order", "orrery.placed").map((p) => renderPlaced(p).split("\n").slice(1).join("\n"));
+  assert.deepEqual(bodies, ["lint → test → build", "3 runs · 1 red", "red 1\nruns 3\nstate failing"]);
+  const chart = { id: "lat", placement: "band", owner: "agent", text: "p50: w1 120ms, w2 110ms" };
+  assert.equal(renderPlaced(chart), "-- band · lat · agent --\np50: w1 120ms, w2 110ms");
+});
+
+test("loading and stopped say so, stopped with the fix", () => {
+  const [loading, , stopped] = customs("ui-placed-states", "orrery.placed").map(renderPlaced);
+  assert.equal(loading, "-- right · CI · ext:ci-watch · loading --\nCI · loading");
+  assert.equal(stopped, "-- right · CI · ext:ci-watch · stopped --\nlint ✓  test ✓  build ●\n  /ext restart ci-watch");
 });

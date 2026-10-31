@@ -69,6 +69,7 @@
 //! ledger and the test harness, `harness/docs/plans/15-registry-supply-chain.md`
 //! for the registry itself.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use std::sync::Arc;
@@ -146,13 +147,15 @@ fn static_rows(cli: &Cli) -> Vec<ExtRow> {
     // command a person runs to find that out.
     let engine = engine(cli);
     let managed = orrery_harness::plan::managed_registry();
+    // `[extensions.<id>] resident` from config, which overrides the manifest.
+    let overrides = layers::resolve(cli).placements.resident;
     let mut rows: Vec<ExtRow> = compiled_in()
         .iter()
         // A compiled-in bundle has no disk root to gate and no runtime to find
         // a host for, but policy still decides what it is granted.
         .map(|m| ExtRow {
             from: Some("built-in".to_owned()),
-            ..static_row(m, &engine, None, false)
+            ..static_row(m, &engine, None, false, &overrides)
         })
         .collect();
     for found in installed(cli) {
@@ -171,6 +174,7 @@ fn static_rows(cli: &Cli) -> Vec<ExtRow> {
                     &engine,
                     None,
                     orrery_config::layer::trusted_as_ours(found.at, found.manifest.name.as_str()),
+                    &overrides,
                 )
             },
             None => static_row(
@@ -178,6 +182,7 @@ fn static_rows(cli: &Cli) -> Vec<ExtRow> {
                 &engine,
                 skip.as_ref(),
                 orrery_config::layer::trusted_as_ours(found.at, found.manifest.name.as_str()),
+                &overrides,
             ),
         };
         // A copy a closer one hides is not loaded, whatever its manifest says.
@@ -202,6 +207,7 @@ fn static_row(
     granting: &dyn Granting,
     skip: Option<&Skip>,
     shipped: bool,
+    overrides: &BTreeMap<String, bool>,
 ) -> ExtRow {
     let cut = orrery_ext_api::testing::missing(manifest, &granting.granted(manifest, shipped));
     let state = if skip.is_some() {
@@ -221,6 +227,7 @@ fn static_row(
         runtime: manifest.runtime.to_string(),
         state: state.to_owned(),
         reason,
+        resident: orrery_host::resident_of(manifest.name.as_str(), manifest.resident, overrides),
         ..ExtRow::default()
     }
 }
@@ -451,6 +458,9 @@ struct ExtRow {
     cpu_percent: Option<f32>,
     uptime_secs: Option<u64>,
     restarts: Option<u32>,
+    /// Kept up while idle, never parked (decision 0089): config's `resident`, else the manifest's.
+    #[serde(default)]
+    resident: bool,
     /// Why it is skipped, degraded or disabled, said under the table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
@@ -484,11 +494,11 @@ const NONE: &str = "—";
 const ID_W: usize = 16;
 /// The `ext list` columns, the same table `/extensions` draws (decision 0066
 /// §9, decision 0069 §2). Which ones a width keeps is [`list_columns`].
-const LIST_HEAD: [&str; 9] = [
-    "ID", "FROM", "RUNTIME", "STATE", "PID", "MEM", "CPU", "UP", "RESTARTS",
+const LIST_HEAD: [&str; 10] = [
+    "ID", "FROM", "RUNTIME", "STATE", "PID", "MEM", "CPU", "UP", "RESTARTS", "RESIDENT",
 ];
-const LIST_ALL: [usize; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
-/// 60 to 89 columns: CPU and UP go.
+const LIST_ALL: [usize; 10] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9];
+/// 60 to 89 columns: CPU, UP and RESIDENT go (`--json` always says resident).
 const LIST_MID: [usize; 7] = [0, 1, 2, 3, 4, 5, 8];
 /// Under 60 columns: ID, STATE and MEM.
 const LIST_NARROW: [usize; 3] = [0, 3, 5];
@@ -616,11 +626,13 @@ fn list_frame(known: &[ExtRow], live: Option<&Live>, width: usize) -> (String, s
     // say where a row is from, so a live row takes its layer from the listing.
     let in_use: Vec<&ExtRow> = known.iter().filter(|k| !k.shadowed).collect();
     let from = |id: &str| in_use.iter().find(|k| k.id == id).and_then(|k| k.from.clone());
+    // Resident is config or manifest, which the node does not say: taken from the listing too.
+    let resident = |id: &str| in_use.iter().find(|k| k.id == id).is_some_and(|k| k.resident);
     let rows: Vec<ExtRow> = match live {
         Some(l) => l
             .extensions
             .iter()
-            .map(|e| ExtRow { from: from(&e.id), ..e.clone() })
+            .map(|e| ExtRow { from: from(&e.id), resident: resident(&e.id), ..e.clone() })
             .chain(
                 in_use
                     .iter()
@@ -719,6 +731,7 @@ fn ext_cells(r: &ExtRow) -> Vec<String> {
         cpu(r.cpu_percent),
         up(r.uptime_secs),
         dash(r.restarts),
+        if r.resident { "yes" } else { "no" }.to_owned(),
     ]
 }
 
@@ -1610,6 +1623,7 @@ mod tests {
         }
         assert!(!head.contains("CPU") && !head.contains("UP "), "{head}");
         assert!(head.contains("FROM") && head.contains("RESTARTS"), "{head}");
+        assert!(!head.contains("RESIDENT"), "{head}");
     }
 
     #[test]
@@ -1637,6 +1651,34 @@ mod tests {
             text.contains("lsp is crashed: `orrery ext show lsp`"),
             "{text}"
         );
+    }
+
+    /// Decision 0089: a resident row says so (a column from 90, always in `--json`),
+    /// and a live row takes it from the listing.
+    #[test]
+    fn resident_is_a_wide_column_and_always_in_json() {
+        let known = vec![
+            ExtRow { resident: true, ..ext("git", "stopped", None, None) },
+            ext("lsp", "skipped", None, None),
+            ExtRow {
+                resident: true,
+                from: Some("workspace".to_owned()),
+                ..ext("ci-watch-pane-long", "stopped", None, None)
+            },
+        ];
+        let (text, json) = list_frame(&known, Some(&live()), 80);
+        for line in text.lines() {
+            assert!(line.chars().count() <= 80, "too wide: {line}");
+        }
+        let head = text.lines().next().expect("a header");
+        assert!(!head.contains("RESIDENT"), "80 columns keep RESTARTS: {head}");
+        let (wide, _) = list_frame(&known, Some(&live()), 140);
+        assert!(wide.lines().next().expect("a header").contains("RESIDENT"), "{wide}");
+        let rows = json["extensions"].as_array().expect("rows");
+        let by_id = |id: &str| rows.iter().find(|r| r["id"] == id).expect("the row");
+        assert_eq!(by_id("ci-watch-pane-long")["resident"], true);
+        assert_eq!(by_id("lsp")["resident"], false);
+        assert_eq!(by_id("git")["resident"], true, "a live row takes it from the listing");
     }
 
     #[test]

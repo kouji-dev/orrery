@@ -83,10 +83,10 @@ fn the_two_copies_of_the_arena_do_not_drift() {
             Surface::new(SurfaceKind::Custom {
                 kind: "demo.thing".into(),
                 payload: serde_json::json!({ "n": 3 }),
-                fallback: Box::new(Surface::new(SurfaceKind::Text {
+                fallback: Some(Box::new(Surface::new(SurfaceKind::Text {
                     value: "a thing".into(),
                     style: None,
-                })),
+                }))),
             }),
         ],
     });

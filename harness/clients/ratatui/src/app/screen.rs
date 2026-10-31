@@ -822,6 +822,9 @@ impl App {
         if consent {
             return "y allow|a always|n deny|d never|esc deny & stop".into();
         }
+        if self.pane_focus.is_some() {
+            return "esc close|F6 next|↑↓ scroll|x close".into();
+        }
         if self.thread_focus || self.scroll > 0 {
             return "pgup/pgdn scroll|end follow|esc input".into();
         }
@@ -1284,13 +1287,40 @@ impl App {
 
     /// Draw the whole screen.
     pub(super) fn draw_fullscreen(&mut self, buf: &mut Buffer) {
-        let area = buf.area;
-        let w = usize::from(area.width);
+        let screen = buf.area;
+        let fw = usize::from(screen.width);
         let paint = Paint::new(self.kind(), self.now_ms);
         let Some(doc) = self.store.ui().cloned() else {
             return;
         };
         let consent = self.prompt().is_some();
+        // Placed surfaces (plan 41): panes beside the thread column, from the
+        // top row to the footer; folded into band rows when narrow.
+        let dismissed = self.dismissed.clone();
+        let (lp, rp, bp) = orrery_cells::placed::regions(&doc, &|id| dismissed.contains(id));
+        let split = orrery_cells::placed::split(fw, !lp.is_empty(), !rp.is_empty());
+        let folded: Vec<Vec<orrery_proto::NodeId>> = if split.folded {
+            [lp.clone(), rp.clone()].into_iter().filter(|p| !p.is_empty()).collect()
+        } else {
+            Vec::new()
+        };
+        self.placed_order = if split.folded {
+            folded.iter().filter_map(|p| p.first().map(|id| (id.clone(), 2))).collect()
+        } else {
+            lp.iter().map(|id| (id.clone(), 0)).chain(rp.iter().map(|id| (id.clone(), 1))).collect()
+        };
+        self.placed_order.extend(bp.iter().map(|id| (id.clone(), 2)));
+        if self.pane_focus.as_ref().is_some_and(|f| !self.placed_order.iter().any(|(id, _)| id == f)) {
+            self.pane_focus = None;
+        }
+        let lx = if split.left > 0 { split.left + 1 } else { 0 };
+        let area = Rect {
+            x: screen.x + u16::try_from(lx).unwrap_or(0),
+            width: u16::try_from(split.thread).unwrap_or(screen.width),
+            ..screen
+        };
+        let w = usize::from(area.width);
+        let band = orrery_cells::placed::band_rows(&doc, &folded, &bp, w, self.pane_focus.as_ref(), self.mono());
 
         let (dock, hidden, docked_node) = self.dock_rows(&doc, w);
         // Keys go to the dock only when it asks something: a question, or the
@@ -1346,7 +1376,7 @@ impl App {
             (_, Some(sv)) => lines_of(orrery_cells::soft(|| chrome::slash(&sv, w, m))),
             _ => chrome::input_lines(&self.input_view(consent), w, m),
         };
-        let mut footer = chrome::footer_lines(&self.footer_view(&doc, consent, docked), w, m);
+        let mut footer = chrome::footer_lines(&self.footer_view(&doc, consent, docked), fw, m);
         super::ext::splice_status(&mut footer, &self.ext_status());
         let overlay = self.overlay_rows(&doc, w);
 
@@ -1391,7 +1421,7 @@ impl App {
             height: full.height - hh,
             ..full
         };
-        let chrome_h = dock.len() + consent_rows.len() + input_rows.len() + footer.len();
+        let chrome_h = dock.len() + band.len() + consent_rows.len() + input_rows.len() + footer.len();
         // A cloud session's setup and changes, between the thread and the dock.
         let session = self.session_rows(
             w,
@@ -1652,6 +1682,11 @@ impl App {
             self.paint_row(&paint, l, area.x, y, area.width, buf);
             y += 1;
         }
+        // The band: under the dock, above the input (decision 0087).
+        for l in &band {
+            self.paint_row(&paint, l, area.x, y, area.width, buf);
+            y += 1;
+        }
         for l in &consent_rows {
             self.paint_row(&paint, l, area.x, y, area.width, buf);
             y += 1;
@@ -1673,12 +1708,64 @@ impl App {
                     u16::try_from(w).unwrap_or(0),
                 ));
             }
-            self.paint_row(&paint, l, area.x, y, area.width, buf);
+            self.paint_row(&paint, l, screen.x, y, screen.width, buf);
             y += 1;
+        }
+        // The panes: sticky columns from the top row down to the footer.
+        let ph = usize::from(screen.height).saturating_sub(footer.len());
+        for (left, ids, pw) in [(true, &lp, split.left), (false, &rp, split.right)] {
+            if pw == 0 {
+                continue;
+            }
+            let iw = pw - 2;
+            let focus = self.pane_focus.as_ref().filter(|f| ids.contains(f));
+            let rows = orrery_cells::placed::pane_rows(&doc, ids, iw, focus, m);
+            let k = usize::from(!left);
+            self.pane_scroll[k] = self.pane_scroll[k].min(rows.len().saturating_sub(ph));
+            let top = self.pane_scroll[k];
+            let x = if left { screen.x } else { area.x + area.width + 1 };
+            for (i, y) in (screen.y..).take(ph).enumerate() {
+                let row = rows.get(top + i);
+                let mut l = orrery_cells::placed::pane_side(row, iw, focus.is_some(), left, m);
+                if !overlay.is_empty() {
+                    l = dim(l);
+                }
+                self.paint_row(&paint, &l, x, y, u16::try_from(pw).unwrap_or(0), buf);
+                if let Some(r) = row {
+                    self.picture_at(r, x + if left { 0 } else { 2 }, y, screen.y + u16::try_from(ph).unwrap_or(0), buf);
+                }
+            }
+        }
+        // Images in the thread, where their whole box is in view.
+        let bottom = area.y + u16::try_from(th).unwrap_or(0);
+        if overlay.is_empty() {
+            for (i, l) in view.iter().enumerate() {
+                self.picture_at(l, area.x, area.y + u16::try_from(i).unwrap_or(0), bottom, buf);
+            }
         }
         self.caret = self
             .input_caret(input_top, area, caret)
             .filter(|_| self.takes_typing() && self.overlay.is_none() && !self.thread_focus);
+    }
+
+    /// An image box opening on row `l` at (`x`, `y`): reserved for the picture
+    /// when the whole box is above `bottom` (decision 0090).
+    fn picture_at(&self, l: &Line, x: u16, y: u16, bottom: u16, buf: &mut Buffer) {
+        let mut col = 0usize;
+        for s in l {
+            if let orrery_cells::Seg::T(_, c) = s
+                && let Some(spec) = c.strip_prefix(orrery_cells::el::chart::IMAGE_MARK)
+                && let Some((size, key)) = spec.split_once(':')
+                && let Some((cols, rows)) = size.split_once('x')
+                && let (Ok(cols), Ok(rows)) = (cols.parse::<u16>(), rows.parse::<u16>())
+                && y + rows <= bottom
+            {
+                let rect = Rect::new(x + u16::try_from(col).unwrap_or(0), y, cols, rows);
+                crate::marks::picture(rect, key, buf);
+                return;
+            }
+            col += s.width();
+        }
     }
 
     /// Paint one row; the private-use markers stand for what the element

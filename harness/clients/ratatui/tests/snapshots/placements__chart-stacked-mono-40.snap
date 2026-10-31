@@ -1,0 +1,12 @@
+---
+source: harness/clients/ratatui/tests/placements.rs
+expression: "widget(&s, 40, Theme::monochrome())"
+---
+stacked
+                        pass flaky  fail
+  Mon  ████████▓          12     2     0
+  Tue  █████████▓▓        14     3     1
+  Wed  █████▓▒             8     2     1
+  Thu  ███████████▓▓▒     17     4     1
+  Fri  ████████▓▓         12     3     1
+       █ pass   ▓ flaky   ▒ fail

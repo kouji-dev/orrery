@@ -2,10 +2,11 @@
  * `custom` — an extension's own surface.
  *
  * With a registered renderer, that renderer draws it. Without one, the
- * fallback does — and the fallback is mandatory on the wire precisely so this
- * branch is never a blank hole in a transcript.
+ * fallback does, or else the payload as `key value` lines (decision 0086), so
+ * this branch is never a blank hole in a transcript.
  */
 
+import { from } from "@orrery/cells";
 import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 
@@ -33,7 +34,11 @@ export function CustomSurface({
   return (
     <Box width={width} flexDirection="column">
       <Text dimColor>{clip(`${kind} (no renderer)`, width)}</Text>
-      <SurfaceNode node={drawable(fallback)} width={width} active={active} onIntent={onIntent} />
+      {fallback ? (
+        <SurfaceNode node={drawable(fallback)} width={width} active={active} onIntent={onIntent} />
+      ) : (
+        <Text wrap="wrap">{from.propsText(payload)}</Text>
+      )}
     </Box>
   );
 }

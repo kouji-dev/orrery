@@ -33,6 +33,14 @@
 //! [`NodeKind::Thread`] node says where turns go; its own children are only the
 //! host's notices. What the host knows about a turn that the events do not say
 //! — the line that started it — rides in [`UiDoc::turns`].
+//!
+//! # Placed surfaces
+//!
+//! Beside the thread, the layout has two pane regions (`left`, `right`) and
+//! the dock has band rows (`band`) (decision 0087). They hold Tier 2 nodes by
+//! id, as `children` does, and each one is a key of [`UiDoc::placed`], which
+//! says who placed it and how it is doing. With nothing placed, all three are
+//! empty and absent from the wire.
 
 use std::collections::BTreeMap;
 
@@ -209,6 +217,13 @@ pub enum NodeKind {
     Layout {
         /// Which arrangement.
         mode: LayoutMode,
+        /// The left pane's placed surfaces, stacked in arrival order: a
+        /// full-height column beside the thread (decision 0087).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left: Vec<NodeId>,
+        /// The right pane's, likewise.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        right: Vec<NodeId>,
     },
     /// Who is talking to whom: the product, its version, the workspace and
     /// the model.
@@ -257,7 +272,12 @@ pub enum NodeKind {
     /// here, under its title, instead of in the thread; once answered it goes
     /// back to the thread as one line. Its own children, when the host puts
     /// any there, are drawn here too.
-    Dock {},
+    Dock {
+        /// The band: placed surfaces drawn as rows above the input, in
+        /// arrival order (decision 0087).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        band: Vec<NodeId>,
+    },
     /// The input box.
     Input {
         /// What the empty box says: what the keys do right now.
@@ -427,17 +447,28 @@ pub const TIER1_ELEMENTS: &[&str] = &[
     "update", "exit", "notify", "mode", "agentview",
 ];
 
-/// Every element the design names, Tier 1 and 2. An `Element` naming
-/// anything else is drawn as the custom fallback.
-pub const ELEMENTS: &[&str] = &[
+/// The one list of core ids: the screen's own structure first (`layout`, its
+/// `fullscreen` mode, `overlay`: nodes, not elements with props), then
+/// [`ELEMENTS`]. What every client draws and what a fallback may name;
+/// `orrery-ext-api` re-exports it as `elements::CORE`.
+pub const CORE_IDS: &[&str] = &[
+    "layout", "fullscreen", "overlay",
     "banner", "thread", "message", "status", "fold", "dock", "consent", "input", "slash", "queue", "footer",
     "text", "markdown", "table", "tree", "diff", "progress", "stream", "task", "question", "form", "stack", "list",
     "button", "command", "collapsible", "custom", "mention", "attach", "palette", "search", "help", "vim", "actions",
     "rewind", "mode", "plan", "todos", "editapprove", "toolcard", "agents", "bg", "steer", "ctxmeter", "context",
     "cost", "models", "compact", "resume", "tree2", "oauth", "mcp", "skills", "trust", "firstrun", "theme", "toast",
     "retry", "update", "git", "statusline", "exit", "notify", "tasks", "agentview",
-    "extensions",
+    "extensions", "chart", "raster", "image",
 ];
+
+/// The screen's structure ids at the head of [`CORE_IDS`]: Tier 1, drawn by
+/// every client, never an element with props.
+pub const STRUCTURE_IDS: &[&str] = CORE_IDS.split_at(3).0;
+
+/// Every element the design names, Tier 1 and 2. An `Element` naming
+/// anything else is drawn as the custom fallback.
+pub const ELEMENTS: &[&str] = CORE_IDS.split_at(3).1;
 
 /// The node the host's notices live in (decision 0083 §2): a
 /// [`NodeKind::Element`] `toast` whose props are [`Notices`], a child of the
@@ -531,7 +562,30 @@ pub struct ContextUse {
 }
 
 impl NodeKind {
-    /// Whether only the host may declare a node of this kind.
+    /// A layout with nothing placed beside the thread.
+    #[must_use]
+    pub fn layout(mode: LayoutMode) -> Self {
+        NodeKind::Layout { mode, left: Vec::new(), right: Vec::new() }
+    }
+
+    /// A dock with no band rows.
+    #[must_use]
+    pub fn dock() -> Self {
+        NodeKind::Dock { band: Vec::new() }
+    }
+
+    /// The placed surfaces this node holds by id, outside `children`: a
+    /// layout's panes, left then right, and a dock's band rows.
+    pub fn placed_ids(&self) -> impl Iterator<Item = &NodeId> {
+        let (a, b): (&[NodeId], &[NodeId]) = match self {
+            NodeKind::Layout { left, right, .. } => (left, right),
+            NodeKind::Dock { band } => (band, &[]),
+            _ => (&[], &[]),
+        };
+        a.iter().chain(b)
+    }
+
+    /// An empty footer.
     #[must_use]
     pub fn footer() -> Self {
         NodeKind::Footer {
@@ -559,7 +613,7 @@ impl NodeKind {
             NodeKind::Layout { .. }
             | NodeKind::Banner { .. }
             | NodeKind::Thread {}
-            | NodeKind::Dock {}
+            | NodeKind::Dock { .. }
             | NodeKind::Overlay {}
             | NodeKind::Input { .. }
             | NodeKind::Footer { .. }
@@ -633,6 +687,10 @@ pub struct UiDoc {
     /// What the host adds to each turn, by run id.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub turns: BTreeMap<String, TurnMeta>,
+    /// The placed surfaces, by node id: who placed each and how it is doing
+    /// (decisions 0087 and 0088). Every node in a pane or the band is here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub placed: BTreeMap<NodeId, crate::Placed>,
 }
 
 /// One change to the UI document: RFC 6902, with paths relative to `/ui`.
@@ -720,11 +778,28 @@ pub enum UiError {
          only the host declares it, so an extension cannot fake the chrome"
     )]
     StructureNotHost(NodeId),
+    /// A pane or the band holds a structure node.
+    #[error(
+        "node `{0}` is structure and sits in a pane or the band: place a Tier 2 node \
+         there (a surface, a list, an element other than the chrome)"
+    )]
+    StructureInPlacement(NodeId),
+    /// A pane or the band holds a node `placed` does not list.
+    #[error(
+        "node `{0}` is in a pane or the band but not in `placed`: add it to `placed` \
+         with its owner and placement, or take it out of the region"
+    )]
+    NotPlaced(NodeId),
+    /// `placed` names a node that is not in the document.
+    #[error("`placed` names node `{0}`, which is not in the document: add the node, or drop the entry")]
+    MissingPlaced(NodeId),
 }
 
 impl UiDoc {
     /// Check that the document is a tree rooted at a layout, every child
-    /// exists, and no node has two parents.
+    /// exists, and no node has two parents. A node in a pane or the band
+    /// counts as a child of the layout or the dock, is not structure, and is
+    /// listed in `placed`; every entry of `placed` is a node.
     ///
     /// # Errors
     ///
@@ -739,17 +814,28 @@ impl UiDoc {
         }
         let mut seen = std::collections::BTreeSet::new();
         for (id, node) in &self.nodes {
-            for child in &node.children {
-                if !self.nodes.contains_key(child) {
+            for child in node.children.iter().chain(node.kind.placed_ids()) {
+                let Some(found) = self.nodes.get(child) else {
                     return Err(UiError::MissingChild {
                         parent: id.clone(),
                         child: child.clone(),
                     });
-                }
+                };
                 if !seen.insert(child.clone()) {
                     return Err(UiError::SharedChild(child.clone()));
                 }
+                if node.kind.placed_ids().any(|p| p == child) {
+                    if found.kind.is_structure() {
+                        return Err(UiError::StructureInPlacement(child.clone()));
+                    }
+                    if !self.placed.contains_key(child) {
+                        return Err(UiError::NotPlaced(child.clone()));
+                    }
+                }
             }
+        }
+        if let Some(ghost) = self.placed.keys().find(|id| !self.nodes.contains_key(*id)) {
+            return Err(UiError::MissingPlaced(ghost.clone()));
         }
         Ok(())
     }
@@ -948,9 +1034,7 @@ mod tests {
         let mut nodes = BTreeMap::new();
         nodes.insert(
             id("root"),
-            Node::new(NodeKind::Layout {
-                mode: LayoutMode::Fullscreen,
-            })
+            Node::new(NodeKind::layout(LayoutMode::Fullscreen))
             .with_children([id("banner"), id("thread"), id("dock"), id("input"), id("footer")]),
         );
         nodes.insert(
@@ -971,7 +1055,7 @@ mod tests {
             }),
         );
         nodes.insert(id("thread"), Node::new(NodeKind::Thread {}));
-        nodes.insert(id("dock"), Node::new(NodeKind::Dock {}));
+        nodes.insert(id("dock"), Node::new(NodeKind::dock()));
         nodes.insert(
             id("input"),
             Node::new(NodeKind::Input {
@@ -1007,6 +1091,117 @@ mod tests {
             root: id("root"),
             nodes,
             turns: BTreeMap::new(),
+            placed: BTreeMap::new(),
+        }
+    }
+
+    fn surface(text: &str) -> Node {
+        Node::new(NodeKind::Surface {
+            surface: Surface::new(SurfaceKind::Text { value: text.into(), style: None }),
+        })
+    }
+
+    fn placed(id: &str, placement: crate::Placement) -> crate::Placed {
+        crate::Placed {
+            id: id.into(),
+            placement,
+            owner: "ext:ci-watch".into(),
+            title: None,
+            state: crate::PlacedState::Live,
+            fallback: None,
+        }
+    }
+
+    /// A screen with a right pane and a band row, both placed.
+    fn placed_screen() -> UiDoc {
+        let mut doc = screen();
+        doc.nodes.insert(id("ci"), surface("3 green"));
+        doc.nodes.insert(id("deploy"), surface("deploying"));
+        if let NodeKind::Layout { right, .. } = &mut doc.nodes.get_mut(&id("root")).unwrap().kind {
+            right.push(id("ci"));
+        }
+        if let NodeKind::Dock { band } = &mut doc.nodes.get_mut(&id("dock")).unwrap().kind {
+            band.push(id("deploy"));
+        }
+        doc.placed.insert(id("ci"), placed("ci", crate::Placement::PaneRight));
+        doc.placed.insert(id("deploy"), placed("deploy", crate::Placement::Band));
+        doc
+    }
+
+    /// Decision 0087 is additive: a document from before it goes out byte
+    /// for byte as it came in.
+    #[test]
+    fn an_old_document_round_trips_byte_identical() {
+        let old = serde_json::to_string(&screen()).unwrap();
+        assert!(!old.contains("left") && !old.contains("band") && !old.contains("placed"), "{old}");
+        let back: UiDoc = serde_json::from_str(&old).unwrap();
+        assert_eq!(serde_json::to_string(&back).unwrap(), old);
+        let dock: Node = serde_json::from_str(r#"{"type":"dock"}"#).unwrap();
+        assert_eq!(dock.kind, NodeKind::dock());
+        assert_eq!(serde_json::to_string(&dock).unwrap(), r#"{"type":"dock"}"#);
+        let layout: Node = serde_json::from_str(r#"{"type":"layout","mode":"fullscreen"}"#).unwrap();
+        assert_eq!(layout.kind, NodeKind::layout(LayoutMode::Fullscreen));
+    }
+
+    #[test]
+    fn panes_and_the_band_hold_placed_nodes() {
+        let doc = placed_screen();
+        doc.validate().expect("well-formed");
+        let json = serde_json::to_value(&doc).unwrap();
+        assert_eq!(json["nodes"]["root"]["right"][0], "ci");
+        assert_eq!(json["nodes"]["dock"]["band"][0], "deploy");
+        assert_eq!(json["placed"]["ci"]["placement"], "pane.right");
+        assert_eq!(serde_json::from_value::<UiDoc>(json).unwrap(), doc);
+    }
+
+    #[test]
+    fn a_broken_placement_says_where_and_how_to_fix_it() {
+        let mut doc = placed_screen();
+        doc.placed.remove(&id("ci"));
+        let e = doc.validate().unwrap_err();
+        assert_eq!(e, UiError::NotPlaced(id("ci")));
+        assert!(e.to_string().contains("add it to `placed`"));
+
+        let mut doc = placed_screen();
+        if let NodeKind::Layout { left, .. } = &mut doc.nodes.get_mut(&id("root")).unwrap().kind {
+            left.push(id("ghost"));
+        }
+        assert!(matches!(doc.validate(), Err(UiError::MissingChild { .. })));
+
+        let mut doc = placed_screen();
+        if let NodeKind::Layout { left, .. } = &mut doc.nodes.get_mut(&id("root")).unwrap().kind {
+            left.push(id("deploy"));
+        }
+        assert_eq!(doc.validate(), Err(UiError::SharedChild(id("deploy"))));
+
+        let mut doc = placed_screen();
+        doc.nodes.get_mut(&id("thread")).unwrap().children.push(id("ci"));
+        assert_eq!(doc.validate(), Err(UiError::SharedChild(id("ci"))));
+
+        let mut doc = placed_screen();
+        doc.nodes.get_mut(&id("root")).unwrap().children.retain(|c| c != &id("input"));
+        if let NodeKind::Dock { band } = &mut doc.nodes.get_mut(&id("dock")).unwrap().kind {
+            band.push(id("input"));
+        }
+        doc.placed.insert(id("input"), placed("input", crate::Placement::Band));
+        let e = doc.validate().unwrap_err();
+        assert_eq!(e, UiError::StructureInPlacement(id("input")));
+        assert!(e.to_string().contains("Tier 2"));
+
+        let mut doc = placed_screen();
+        doc.placed.insert(id("gone"), placed("gone", crate::Placement::PaneLeft));
+        assert_eq!(doc.validate(), Err(UiError::MissingPlaced(id("gone"))));
+    }
+
+    #[test]
+    fn one_element_list() {
+        assert_eq!(STRUCTURE_IDS, ["layout", "fullscreen", "overlay"]);
+        assert_eq!(STRUCTURE_IDS.len() + ELEMENTS.len(), CORE_IDS.len());
+        for el in ["chart", "raster", "image", "agents", "tasks", "agentview", "extensions"] {
+            assert!(ELEMENTS.contains(&el), "{el}");
+        }
+        for el in TIER1_ELEMENTS {
+            assert!(ELEMENTS.contains(el), "{el}");
         }
     }
 
@@ -1067,7 +1262,7 @@ mod tests {
             check_contributed([(&id("f"), &fake)]),
             Err(UiError::StructureNotHost(_))
         ));
-        let dock = Node::new(NodeKind::Dock {});
+        let dock = Node::new(NodeKind::dock());
         assert!(matches!(
             check_contributed([(&id("d"), &dock)]),
             Err(UiError::StructureNotHost(_))
@@ -1103,7 +1298,7 @@ mod tests {
         assert_eq!(json["label"], "Example API key");
         assert_eq!(json["hint"], "paste the key · enter to save · esc back");
         assert_eq!(serde_json::from_value::<Node>(json).expect("parses"), new);
-        assert!(Node::new(NodeKind::Dock {}).kind.is_structure());
+        assert!(Node::new(NodeKind::dock()).kind.is_structure());
     }
 
     #[test]

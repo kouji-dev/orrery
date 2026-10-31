@@ -6,6 +6,10 @@ import { fileURLToPath } from "node:url";
 
 import { type Frame, SurfaceStore, conformance } from "@orrery/client";
 import type { AnimDef } from "@orrery/protocol";
+import { Component, input } from "@angular/core";
+import { TestBed } from "@angular/core/testing";
+import { KjChartComponent } from "@kouji-ui/components";
+import { OrrerySurfaceComponent } from "../src/public-api";
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const FIXTURES = join(here, "../../conformance");
@@ -35,4 +39,17 @@ export async function settle(ms = 0): Promise<void> {
   for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, ms));
   await new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => r()) : setTimeout(r, 16)));
   for (let i = 0; i < 2; i += 1) await new Promise((r) => setTimeout(r, ms));
+}
+
+/** kj-chart draws on a canvas through ECharts, which jsdom has not: a stand-in that keeps its inputs. */
+@Component({ selector: "kj-chart", standalone: true, template: "", host: { role: "img", "[attr.aria-label]": "ariaLabel()" } })
+class StubChart {
+  readonly option = input<unknown>();
+  readonly height = input<string | number>(280);
+  readonly ariaLabel = input("");
+  readonly caption = input("");
+}
+
+export function stubChart(): void {
+  TestBed.overrideComponent(OrrerySurfaceComponent, { remove: { imports: [KjChartComponent] }, add: { imports: [StubChart] } });
 }

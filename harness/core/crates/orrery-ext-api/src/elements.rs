@@ -21,37 +21,26 @@ use serde_json::Value;
 
 use crate::manifest::{ClientGrant, ElementDecl, ExtensionManifest};
 
-/// What a client must draw (decision 0042 §1): every Tier 1 node and element.
-/// A client missing one is refused at install, registration and attach.
+/// What a client must draw (decision 0042 §1): every Tier 1 node and element
+/// but `fullscreen` (a mode of `layout`) and `agentview` (a client without
+/// agent views still runs). A client missing one is refused at install,
+/// registration and attach.
 pub const REQUIRED_TO_RUN: &[&str] = &[
     "layout", "banner", "thread", "message", "input", "footer", "status", "overlay", "dock",
     "consent", "trust", "toast", "retry", "update", "exit", "notify", "mode",
 ];
 
-/// Every element the host itself draws through: an extension may not provide
-/// one of these (invariant 12, decision 0039 §4). The required set, and the
-/// screen's `fullscreen` mode.
-const TIER_1: &[&str] = &[
-    "layout", "banner", "thread", "message", "input", "footer", "status", "overlay", "dock",
-    "consent", "trust", "toast", "retry", "update", "exit", "notify", "mode", "fullscreen",
-];
-
 /// The core element set: what every client draws, and what a fallback may
-/// name. Mirrors the design's element ids (`clients/cells`).
-pub const CORE: &[&str] = &[
-    "layout", "fullscreen", "overlay", "banner", "thread", "message", "status", "fold", "dock",
-    "consent", "input", "slash", "queue", "footer", "text", "markdown", "table", "tree", "diff",
-    "progress", "stream", "task", "question", "form", "stack", "list", "button", "command",
-    "collapsible", "custom", "mention", "attach", "palette", "search", "help", "vim", "actions",
-    "rewind", "mode", "plan", "todos", "editapprove", "toolcard", "bg", "steer", "ctxmeter",
-    "context", "cost", "models", "compact", "resume", "tree2", "oauth", "mcp", "skills", "trust",
-    "firstrun", "theme", "toast", "retry", "update", "git", "statusline", "exit", "notify",
-];
+/// name. The one list lives in `orrery-proto` (`CORE_IDS`): the screen's
+/// structure (`layout`, `fullscreen`, `overlay`), then the design's elements.
+pub use orrery_proto::ui::CORE_IDS as CORE;
 
-/// Whether `id` is chrome the host alone provides.
+/// Whether `id` is chrome the host alone provides (invariant 12, decision
+/// 0039 §4): the screen's structure and the Tier 1 elements, so an extension
+/// may not provide one.
 #[must_use]
 pub fn is_tier1(id: &str) -> bool {
-    TIER_1.contains(&id)
+    orrery_proto::STRUCTURE_IDS.contains(&id) || orrery_proto::TIER1_ELEMENTS.contains(&id)
 }
 
 /// Whether `id` is in the core set.
@@ -207,7 +196,8 @@ pub fn check_package(manifest: &ExtensionManifest, dir: &Path) -> Result<Vec<Str
         check_element(&manifest.name.to_string(), decl, dir)?;
         own.insert(decl.id.clone());
     }
-    let mut warnings = Vec::new();
+    // Fields that parse but do nothing (`renderers`) warn at install, never degrade a load.
+    let mut warnings = manifest.notes();
     for client in &manifest.provides.clients {
         let a = assess(&client.draws, &own);
         if let Some(why) = a.refusal(&client.id) {
