@@ -16,7 +16,7 @@ the overview and the procedures that span both. Threats and mitigations: [`secur
 | Universal session image | `ghcr.io/kouji-dev/orrery-universal:<YYYY.MM>` | `.github/workflows/universal-image.yml` | pulled by every instance |
 | ADE | `kouji-dev/orrery-releases` release `vX.Y.Z` | `.github/workflows/release.yml` | desktops |
 
-Install URLs: `https://orrery.kouji.dev/install.sh` and `/install.ps1` (the landing site);
+Install URLs: `https://getorrery.dev/install.sh` and `/install.ps1` (the landing site);
 `https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/harness-latest.json` (latest
 manifest); `…/releases/download/harness-vX.Y.Z/harness-latest.json` (one version).
 
@@ -28,23 +28,23 @@ manifest); `…/releases/download/harness-vX.Y.Z/harness-latest.json` (one versi
 then `curl https://<domain>/readyz` and `curl https://<domain>/relay/info`. The relay is under
 `/relay`: machines join and terminals sign in with `https://<domain>/relay`. A test deployment
 without a public name (`CLOUD_TLS=internal`, other ports, clients trusting Caddy's root through
-`[cloud] tls_ca`) is in the README, "A test deployment"; it was run end to end on 2026-10-13. Set `CLOUD_INSTALL_URL=https://orrery.kouji.dev/install.sh`
+`[cloud] tls_ca`) is in the README, "A test deployment"; it was run end to end on 2026-10-13. Set `CLOUD_INSTALL_URL=https://getorrery.dev/install.sh`
 (the default, `<base>/install.sh`, is the cloud's own origin, which serves the web app there).
 
 **A relay of its own.** Follow `cloud/deploy/relay/README.md`: DNS for the relay, only 443 open,
 `.env` with `CLOUD_URL` and the cloud's `RELAY_TOKEN`, `docker compose up -d`, then point the cloud
 at it (`CLOUD_RELAY_URL=wss://<relay>`, `CLOUD_RELAY_HTTP_URL=https://<relay>`).
 
-**A machine.** `curl -fsSL https://orrery.kouji.dev/install.sh | sh`, then
+**A machine.** `curl -fsSL https://getorrery.dev/install.sh | sh`, then
 `orrery node join https://<relay>` (device code) and `orrery node up --install`. In one line:
-`curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_RELAY=https://<relay> sh`.
+`curl -fsSL https://getorrery.dev/install.sh | ORRERY_RELAY=https://<relay> sh`.
 
 **A cloud instance.** Cloud-init installs and joins. With the install script it needs one line
 (the join file is shredded by the script after a successful join):
 
 ```yaml
 runcmd:
-  - curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_JOIN_ENV=/etc/orrery/join.env sh
+  - curl -fsSL https://getorrery.dev/install.sh | ORRERY_JOIN_ENV=/etc/orrery/join.env sh
 ```
 
 ## 3 · Releases
@@ -160,7 +160,7 @@ Relays hold nothing. Machines hold their own sessions (`~/.orrery/`), which are 
 | Cloud | `git pull && docker compose -f cloud/docker-compose.yml pull && … up -d` (migrations run at start; backup first) | restore the backup, pin the previous `ORRERY_CLOUD_TAG` |
 | Relay | pin `ORRERY_RELAY_TAG`, `docker compose pull relay && docker compose up -d relay` | pin the previous tag |
 | Cloud on a host | backup (§5), `systemctl stop orrery-cloud`, replace the binary, `systemctl start orrery-cloud` (migrations run at start) | restore the backup, the previous binary |
-| A machine | `curl -fsSL https://orrery.kouji.dev/install.sh \| sh`, then `orrery node down && orrery node up` (host sessions come back **hibernated**, see below) | `ORRERY_VERSION=<previous>` |
+| A machine | `curl -fsSL https://getorrery.dev/install.sh \| sh`, then `orrery node down && orrery node up` (host sessions come back **hibernated**, see below) | `ORRERY_VERSION=<previous>` |
 | An instance | same as a machine, over SSH (when the owner set keys); otherwise recreate | — |
 
 A relay restart drops every socket; nodes reconnect with backoff and clients re-attach with `since`.

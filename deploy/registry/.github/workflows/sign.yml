@@ -44,7 +44,7 @@ jobs:
       - name: Commit
         run: |
           git config user.name "orrery-registry"
-          git config user.email "registry@orrery.kouji.dev"
+          git config user.email "registry@getorrery.dev"
           git add index.toml index.toml.sig
           git commit -m "sign index [skip ci]" || exit 0
           git push

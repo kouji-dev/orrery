@@ -113,8 +113,9 @@ release the harness first.
 runs `deploy-landing.yml`, which calls the Render API; Render builds with
 `node scripts/landing-styles.mjs && node scripts/site/build-docs.mjs` (fails on a broken link).
 
-**Hosting.** Render static sites: served from a CDN, never asleep, free. `orrery.kouji.dev` redirects
-to `getorrery.dev` (decision 0029 §3).
+**Hosting.** Render static sites: served from a CDN, never asleep, free. `orrery.kouji.dev` serves
+the same site as `getorrery.dev` (a 301 would need a third custom domain; plan 16 §1), so old install
+commands keep working.
 
 **Secrets.** `RENDER_API_KEY`.
 

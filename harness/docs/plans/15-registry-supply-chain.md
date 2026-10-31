@@ -8,7 +8,7 @@
 
 **Depends on.** [`06`](06-extension-host.md) (manifests and the ledger), [`07`](07-policy-broker-audit.md) (the grant diff), [`10`](10-config-layers.md) (the managed and org layers).
 
-**Amended by decision [0065](../decisions/0065-extensions-listed-and-verified.md)** (2026-10-19): a public signed index at `https://orrery.kouji.dev/registry/index.toml`, the install fetching it over HTTPS itself, `orrery publish`, a `revoked` list, and the open "listed" tier crawled from npm/crates.io.
+**Amended by decision [0065](../decisions/0065-extensions-listed-and-verified.md)** (2026-10-19): a public signed index at `https://getorrery.dev/registry/index.toml`, the install fetching it over HTTPS itself, `orrery publish`, a `revoked` list, and the open "listed" tier crawled from npm/crates.io.
 
 ---
 
@@ -99,7 +99,7 @@ not a session's tool call, so it fetches without the broker (the reasoning of
 decision 0051) and records the fetch in the audit stream instead.
 `orrery install <bare-name>` resolves `--index <path>`, else the managed
 `[registry] index`, else the user's (`~/.orrery/config.toml`), else
-`https://orrery.kouji.dev/registry/index.toml` — refused when managed sets
+`https://getorrery.dev/registry/index.toml` — refused when managed sets
 `public = false`. `orrery publish` is the author's side: it produces the entry
 a PR to `kouji-dev/orrery-registry` adds (`deploy/registry/` holds that
 repository's files until it exists).
@@ -349,7 +349,7 @@ Files: `src/{remote,artifact}.rs`, `src/index.rs` (schema 2),
 - [ ] **The Orrery signing key.** `remote::ORRERY_KEYS` is empty until the
   registry repository's key is made; until then the public index refuses with
   "no key to verify", and `[registry] key` stands in.
-- [ ] **Serving.** Copying `index.toml(.sig)` to `orrery.kouji.dev/registry/`
+- [ ] **Serving.** Copying `index.toml(.sig)` to `getorrery.dev/registry/`
   and running the crawl nightly are site wiring (`render.yaml`), not done here.
 
 ---

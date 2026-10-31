@@ -41,7 +41,7 @@ If you are choosing a runtime because you do not trust the code, choose `wasm`.
 
 **The registry is how you trust an extension; the other sources are how you try one.** A mismatch between what the index says an extension asks for and what its manifest asks for is a hard failure: it is a sign of tampering.
 
-> **Not live yet:** Orrery's public signed index, `https://orrery.kouji.dev/registry/index.toml`, has no signing key and no entries yet. Until it does, every extension in the gallery is listed, not verified: no one has reviewed it. Read the code, and the grants it asks for, before you install.
+> **Not live yet:** Orrery's public signed index, `https://getorrery.dev/registry/index.toml`, has no signing key and no entries yet. Until it does, every extension in the gallery is listed, not verified: no one has reviewed it. Read the code, and the grants it asks for, before you install.
 
 ## What a pin does not cover
 

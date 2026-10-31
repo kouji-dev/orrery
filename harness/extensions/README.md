@@ -309,7 +309,7 @@ Which index a bare name uses — all keys under `[registry]`:
 
 | Where | Key | Effect |
 |---|---|---|
-| `~/.orrery/config.toml` | `index = "<https URL or path>"` | another index instead of `https://orrery.kouji.dev/registry/index.toml` |
+| `~/.orrery/config.toml` | `index = "<https URL or path>"` | another index instead of `https://getorrery.dev/registry/index.toml` |
 | `~/.orrery/config.toml` | `key = "<hex>"` | the ed25519 public key that index is signed with |
 | managed layer | `index`, `key` | replaces both; the user's are not consulted |
 | managed layer | `public = false` | forbids the public index; bare names then need `index` |

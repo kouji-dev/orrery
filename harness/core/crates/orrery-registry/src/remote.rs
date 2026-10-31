@@ -27,7 +27,7 @@ use crate::pin::ManagedRegistry;
 use crate::verify::{Keyring, PublicKey, verify_detached};
 
 /// Orrery's public index: the verified tier.
-pub const PUBLIC_INDEX: &str = "https://orrery.kouji.dev/registry/index.toml";
+pub const PUBLIC_INDEX: &str = "https://getorrery.dev/registry/index.toml";
 
 /// Orrery's index keys: `(id, public hex, valid from, valid until)`, with
 /// overlapping windows when one rotates (plan 15's keyring).

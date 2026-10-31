@@ -9,14 +9,14 @@
 <meta property="og:title" content="Orrery — The agent harness you shape at every level" />
 <meta property="og:description" content="Swap any part of your agent harness, down to the loop itself. Orrery's own harness is built from the same parts, and yours runs in the orrery CLI the same way." />
 <meta property="og:type" content="website" />
-<meta property="og:url" content="https://orrery.kouji.dev/" />
+<meta property="og:url" content="https://getorrery.dev/" />
 <meta property="og:site_name" content="Orrery" />
-<meta property="og:image" content="https://orrery.kouji.dev/og.png" />
+<meta property="og:image" content="https://getorrery.dev/og.png" />
 <meta property="og:image:width" content="1200" />
 <meta property="og:image:height" content="630" />
 <meta property="og:image:alt" content="Orrery, the agent harness you shape at every level." />
 <meta name="twitter:card" content="summary_large_image" />
-<link rel="canonical" href="https://orrery.kouji.dev/" />
+<link rel="canonical" href="https://getorrery.dev/" />
 <!-- Machine-readable identity for AI agents / search. Keep in sync with the copy above and with llms.txt.
      No softwareVersion on purpose: version.js resolves the live version at runtime. -->
 <script type="application/ld+json">
@@ -25,13 +25,13 @@
   "@type": "SoftwareApplication",
   "name": "Orrery",
   "description": "Orrery is a harness creator: an agent harness you shape at every level, from providers and tools to the loop itself. Yours runs in the orrery CLI the same way the built-in one does.",
-  "url": "https://orrery.kouji.dev/",
+  "url": "https://getorrery.dev/",
   "applicationCategory": "DeveloperApplication",
   "operatingSystem": "Windows, macOS, Linux",
   "downloadUrl": "https://github.com/kouji-dev/orrery-releases/releases",
-  "releaseNotes": "https://orrery.kouji.dev/changelog.html",
-  "image": "https://orrery.kouji.dev/og.png",
-  "screenshot": "https://orrery.kouji.dev/og.png",
+  "releaseNotes": "https://getorrery.dev/changelog.html",
+  "image": "https://getorrery.dev/og.png",
+  "screenshot": "https://getorrery.dev/og.png",
   "isAccessibleForFree": true,
   "featureList": [
     "Swap any part of the harness: providers, tools, memory, permissions, commands, the UI, orchestration and the loop",
@@ -39,10 +39,10 @@
     "Any model, local or remote, on your own keys",
     "Every tool call passes one policy, asks before it acts and lands in the audit log"
   ],
-  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "availability": "https://schema.org/InStock", "url": "https://orrery.kouji.dev/" },
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD", "availability": "https://schema.org/InStock", "url": "https://getorrery.dev/" },
   "sameAs": ["https://github.com/kouji-dev/orrery", "https://github.com/kouji-dev/orrery-releases/releases"],
   "author": { "@type": "Organization", "name": "Kouji.dev", "url": "https://kouji.dev" },
-  "publisher": { "@type": "Organization", "name": "Kouji.dev", "url": "https://kouji.dev", "logo": "https://orrery.kouji.dev/og.png", "sameAs": ["https://github.com/kouji-dev"] }
+  "publisher": { "@type": "Organization", "name": "Kouji.dev", "url": "https://kouji.dev", "logo": "https://getorrery.dev/og.png", "sameAs": ["https://github.com/kouji-dev"] }
 }
 </script>
 <link rel="icon" type="image/svg+xml" href="img/mark.svg" />
@@ -1287,12 +1287,12 @@ a{color:#c39afc}
           <button class="o-tab" type="button" role="tab" aria-selected="false" data-os="win">Windows</button>
         </div>
         <div data-os-panel="unix">
-        <div class="cmd"><code>curl -fsSL https://orrery.kouji.dev/install.sh | sh</code><button class="o-btn o-btn--outline o-btn--sm" type="button" data-copy><span class="o-icon o-icon--sm" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="lbl">Copy</span></button></div>
-        <p class="foot">Checks the release's sha256 before it writes anything. Read it first: <a href="https://orrery.kouji.dev/install.sh">install.sh</a></p>
+        <div class="cmd"><code>curl -fsSL https://getorrery.dev/install.sh | sh</code><button class="o-btn o-btn--outline o-btn--sm" type="button" data-copy><span class="o-icon o-icon--sm" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="lbl">Copy</span></button></div>
+        <p class="foot">Checks the release's sha256 before it writes anything. Read it first: <a href="https://getorrery.dev/install.sh">install.sh</a></p>
         </div>
         <div data-os-panel="win" hidden>
-        <div class="cmd ps"><code>irm https://orrery.kouji.dev/install.ps1 | iex</code><button class="o-btn o-btn--outline o-btn--sm" type="button" data-copy><span class="o-icon o-icon--sm" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="lbl">Copy</span></button></div>
-        <p class="foot">In PowerShell. Checks the release's sha256 before it writes anything. Read it first: <a href="https://orrery.kouji.dev/install.ps1">install.ps1</a></p>
+        <div class="cmd ps"><code>irm https://getorrery.dev/install.ps1 | iex</code><button class="o-btn o-btn--outline o-btn--sm" type="button" data-copy><span class="o-icon o-icon--sm" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="lbl">Copy</span></button></div>
+        <p class="foot">In PowerShell. Checks the release's sha256 before it writes anything. Read it first: <a href="https://getorrery.dev/install.ps1">install.ps1</a></p>
         </div>
       </div>
       <div class="ctas">

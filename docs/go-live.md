@@ -3,7 +3,7 @@
 The ordered steps that turn the 12 🟡 rows of [`release-readiness.md`](release-readiness.md) into ✅.
 Every step needs an account, a decision or a run only the owner can make. Each step says what you need,
 what to do, what to set in `cloud/.env` on the server, the check that proves it, and the row it moves.
-Placeholders: `<your-domain>` (the hosted cloud; the site's Cloud links assume `cloud.orrery.kouji.dev`),
+Placeholders: `<your-domain>` (the hosted cloud; the site's Cloud links assume `app.getorrery.dev`),
 `<server>` (the VPS), `C="docker compose -f cloud/docker-compose.yml"` on the server.
 
 **Order.** The steps are numbered by area, but run them in this order: A1–A3 → B1, B2 → C1 → D3 (0.24.10, then the merge) →
@@ -25,7 +25,7 @@ openssl rand -base64 32   # → RELAY_TOKEN
 openssl rand -hex 32      # → CLOUD_METRICS_TOKEN
 ```
 `cloud/.env`: `CLOUD_DOMAIN=<your-domain>`, `CLOUD_MASTER_KEY`, `RELAY_TOKEN`, `CLOUD_METRICS_TOKEN`,
-`CLOUD_INSTALL_URL=https://orrery.kouji.dev/install.sh` (explicit, the default), leave `CLOUD_TLS` unset (`acme`).
+`CLOUD_INSTALL_URL=https://getorrery.dev/install.sh` (explicit, the default), leave `CLOUD_TLS` unset (`acme`).
 Compose derives `CLOUD_BASE_URL`, `CLOUD_RELAY_URL` and the relay's `RELAY_PUBLIC_CLOUD_URL` from the domain.
 Until C4 publishes `ghcr.io/kouji-dev/orrery-cloud`, build on the server:
 ```bash
@@ -149,7 +149,7 @@ pnpm release:harness release               # stamps orrery-cli + orrery-relay, c
 (A pipeline rehearsal first: `--no-push`, push the tag, `gh workflow run harness-release.yml -f tag=harness-vX.Y.Z -f publish=false`.)
 Check: `gh run watch` green; `gh release view harness-vX.Y.Z -R kouji-dev/orrery-releases` lists the four archives, `SHA256SUMS`, `harness-latest.json`;
 `curl -s https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/harness-latest.json` names vX.Y.Z; on a clean Linux box
-`curl -fsSL https://orrery.kouji.dev/install.sh | sh && orrery --version --json`; same on a Mac if you have one (closes the macOS caveat).
+`curl -fsSL https://getorrery.dev/install.sh | sh && orrery --version --json`; same on a Mac if you have one (closes the macOS caveat).
 Moves: **Release: `harness-v*` builds …** → ✅.
 
 **C3 · Universal image.** `gh workflow run universal-image.yml -f tag=$(date +%Y.%m)` (it also runs on a `main` push touching `cloud/image/**`).
@@ -162,7 +162,7 @@ the merge to `main` runs `cloud.yml` → `ghcr.io/kouji-dev/orrery-cloud:latest`
 Switch the server from `--build` to pulling: `$C pull && $C up -d --wait`, then A2's checks again.
 
 **C5 · Landing deploy.** A `main` push touching `landing/**` runs `deploy-landing.yml` (or `gh workflow run deploy-landing.yml`).
-Check: `curl -fsSL https://orrery.kouji.dev/install.sh | head -5` is the current script. `CLOUD_INSTALL_URL` (A2) already points there:
+Check: `curl -fsSL https://getorrery.dev/install.sh | head -5` is the current script. `CLOUD_INSTALL_URL` (A2) already points there:
 the next instance (B3) installs the published harness.
 
 ## D · Decisions
@@ -180,7 +180,7 @@ Also fix `docs/limits.md` §1/§2 (old cx22 prices). Check: `grep -rn "OWNER\|DR
 Moves: **Pricing and sizes confirmed; Terms, privacy, refund text** → ✅.
 
 **D2 · The Cloud landing at `/cloud/`.** Build `landing/cloud/` from the `CloudLanding-01` (desktop) and `CloudLanding-02` (phone) mockups
-(platform decisions 0020 §2, 0021): sign-in and legal links to `https://cloud.orrery.kouji.dev` → `<your-domain>`, prices from D1.
+(platform decisions 0020 §2, 0021): sign-in and legal links to `https://app.getorrery.dev` → `<your-domain>`, prices from D1.
 Then run `node scripts/landing/gen-sitemap.mjs`; `/`, `install.sh`, `install.ps1` and `changelog.html` stay at their URLs.
 Check: `/cloud/` at 360 and 1440 px has no console error and no sideways scroll, and every link on it resolves; after C5, the live site shows it.
 Moves: **Landing page reworked to the platform** → ✅.

@@ -18,13 +18,13 @@ You only need the ADE if you want the desktop app. Everything in these docs work
 On Linux, macOS (Apple silicon) or Git Bash:
 
 ```bash
-curl -fsSL https://orrery.kouji.dev/install.sh | sh
+curl -fsSL https://getorrery.dev/install.sh | sh
 ```
 
 On Windows, in PowerShell:
 
 ```powershell
-irm https://orrery.kouji.dev/install.ps1 | iex
+irm https://getorrery.dev/install.ps1 | iex
 ```
 
 The installer reads the release manifest (`harness-latest.json` in `kouji-dev/orrery-releases`), downloads the archive for your machine and **checks its sha256 before it writes anything**.
@@ -50,7 +50,7 @@ All optional, as environment variables:
 | `ORRERY_MANIFEST_URL=URL` | Read another release manifest (a mirror, a test). |
 
 ```bash
-curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_VERSION=0.2.0 sh
+curl -fsSL https://getorrery.dev/install.sh | ORRERY_VERSION=0.2.0 sh
 ```
 
 ### Check it

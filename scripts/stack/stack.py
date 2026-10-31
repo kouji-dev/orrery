@@ -977,7 +977,7 @@ def main():
     ap.add_argument("--instance-host", default="host.docker.internal",
                     help="instance: the host name the instance reaches this stack by")
     ap.add_argument("--size", default="cx22", help="instance: the size id (picks the [node] limits)")
-    ap.add_argument("--install-url", default="https://orrery.kouji.dev/install.sh", help="instance: CLOUD_INSTALL_URL")
+    ap.add_argument("--install-url", default="https://getorrery.dev/install.sh", help="instance: CLOUD_INSTALL_URL")
     ap.add_argument("--image", default="ghcr.io/kouji-dev/orrery-universal:latest", help="instance: CLOUD_IMAGE")
     ap.add_argument("--out", default=None, help="instance: where join.env, params.json, user-data go")
     a = ap.parse_args()

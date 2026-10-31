@@ -45,10 +45,14 @@ Cloud) is [`deployment.md`](../deployment.md); this plan is the order and the ho
 ### 1 · Domain and sites (decision 0029)
 - [ ] DNS for getorrery.dev: apex and `cloud.` → Render; `app.` → the Cloud deployment; SPF, DKIM,
       DMARC for mail.
-- [ ] Render: custom domains `getorrery.dev` and `cloud.getorrery.dev`; `orrery.kouji.dev` redirects
-      (301, path kept).
-- [ ] `landing/install.sh`, `landing/install.ps1`, `CLOUD_INSTALL_URL`, the site and `docs-site/` links
-      move to getorrery.dev; `node scripts/site/build-docs.mjs` passes.
+- [x] Render: custom domain `getorrery.dev` (+ `www`, redirected to the apex) on `orrery-landing`
+      (2026-10-31). `orrery.kouji.dev` stays on the same site and serves the same files rather than a
+      301: the workspace's two included custom domains are used, a redirect site would need a third.
+      Canonical links already name getorrery.dev. `cloud.getorrery.dev` waits for the Cloud landing.
+- [x] `landing/install.sh`, `landing/install.ps1`, the site, `docs-site/`, the mockups and the registry
+      index URL move to getorrery.dev; `node scripts/site/build-docs.mjs` passes. `cloud/`
+      (`CLOUD_INSTALL_URL`, the web app's install commands and their tests) still names
+      orrery.kouji.dev, which keeps serving: it moves when Cloud work resumes.
 - [ ] The Cloud landing at `cloud.getorrery.dev` from the CloudLanding mockups (go-live D2).
 
 ### 2 · Releases
