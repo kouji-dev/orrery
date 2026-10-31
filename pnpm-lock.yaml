@@ -36,11 +36,11 @@ importers:
         specifier: ^22.1.3
         version: 22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2)
       '@kouji-ui/components':
-        specifier: ^0.9.4
-        version: 0.9.4(adf2e6ec66677b4b7d599d2c631cd8fd)
+        specifier: ^0.12.2
+        version: 0.12.2(582abc95ed43267a007af1b232c1ea1f)
       '@kouji-ui/core':
-        specifier: ^0.8.5
-        version: 0.8.5(db99afa79f37a6b0acee32b3694562e7)
+        specifier: ^0.11.0
+        version: 0.11.0(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/forms@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2))(echarts@6.1.0)(monaco-editor@0.55.1)(rxjs@7.8.2)
       '@kouji-ui/themes':
         specifier: ^0.1.2
         version: 0.1.2
@@ -178,11 +178,11 @@ importers:
         specifier: ^22.1.3
         version: 22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))
       '@kouji-ui/components':
-        specifier: ^0.9.4
-        version: 0.9.4(adf2e6ec66677b4b7d599d2c631cd8fd)
+        specifier: ^0.12.2
+        version: 0.12.2(582abc95ed43267a007af1b232c1ea1f)
       '@kouji-ui/core':
-        specifier: ^0.8.5
-        version: 0.8.5(db99afa79f37a6b0acee32b3694562e7)
+        specifier: ^0.11.0
+        version: 0.11.0(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/forms@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2))(echarts@6.1.0)(monaco-editor@0.55.1)(rxjs@7.8.2)
       '@kouji-ui/themes':
         specifier: ^0.1.2
         version: 0.1.2
@@ -314,11 +314,11 @@ importers:
         specifier: ^22.1.3
         version: 22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))
       '@kouji-ui/components':
-        specifier: ^0.9.4
-        version: 0.9.4(adf2e6ec66677b4b7d599d2c631cd8fd)
+        specifier: ^0.12.2
+        version: 0.12.2(582abc95ed43267a007af1b232c1ea1f)
       '@kouji-ui/core':
-        specifier: ^0.8.5
-        version: 0.8.5(db99afa79f37a6b0acee32b3694562e7)
+        specifier: ^0.11.0
+        version: 0.11.0(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/forms@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2))(echarts@6.1.0)(monaco-editor@0.55.1)(rxjs@7.8.2)
       '@kouji-ui/themes':
         specifier: ^0.1.2
         version: 0.1.2
@@ -1234,14 +1234,13 @@ packages:
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
 
-  '@kouji-ui/components@0.9.4':
-    resolution: {integrity: sha512-oXd0vivwpXL3K8X6JhpZcHePymW1GfCW8WRvL5hp32eEjbFP1roXT14eZCobvAIfBliWx8PKSZWEFqez8R3qCw==}
+  '@kouji-ui/components@0.12.2':
+    resolution: {integrity: sha512-FGvVdLi01z5iwubZtAnJ/BuFIfG0eezypPKGrMgEc0wx3Cf5gkEEzjpUAgp11TeI/9sEkx0Do7U1oOQtGsf3Ag==}
     peerDependencies:
-      '@angular/cdk': ^22.0.0
       '@angular/common': ^22.0.0
       '@angular/core': ^22.0.0
       '@angular/forms': ^22.0.0
-      '@kouji-ui/core': '>=0.3.0'
+      '@kouji-ui/core': '>=0.11.0'
       '@lexical/code': ^0.38.0
       '@lexical/history': ^0.38.0
       '@lexical/html': ^0.38.0
@@ -1250,6 +1249,8 @@ packages:
       '@lexical/markdown': ^0.38.0
       '@lexical/rich-text': ^0.38.0
       '@lexical/selection': ^0.38.0
+      '@tanstack/virtual-core': ^3.14.0
+      echarts: ^6.0.0
       lexical: ^0.38.0
       lucide-static: ^1.14.0
       rxjs: ^7.8.0
@@ -1270,13 +1271,18 @@ packages:
         optional: true
       '@lexical/selection':
         optional: true
+      '@tanstack/virtual-core':
+        optional: true
+      echarts:
+        optional: true
       lexical:
         optional: true
+      lucide-static:
+        optional: true
 
-  '@kouji-ui/core@0.8.5':
-    resolution: {integrity: sha512-Xq7OwfMIR+zTGnVCzLHGZUsiZfXMFn1NjUOBGfzpqwQ4E8x61YwTcgLoYEwUL+kC4Twl3guYwwzVk0xoS19upA==}
+  '@kouji-ui/core@0.11.0':
+    resolution: {integrity: sha512-GIpcjVPuoGGoS2Er8yp4bBhmnRn1pm8CWXbbsMmoh8wEAQwNaTtY9OIgKRhdEhfWsI2162kGKStwVaJQ5uAE3w==}
     peerDependencies:
-      '@angular/cdk': ^22.0.0
       '@angular/common': ^22.0.0
       '@angular/core': ^22.0.0
       '@angular/forms': ^22.0.0
@@ -4855,22 +4861,22 @@ snapshots:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
 
-  '@kouji-ui/components@0.9.4(adf2e6ec66677b4b7d599d2c631cd8fd)':
+  '@kouji-ui/components@0.12.2(582abc95ed43267a007af1b232c1ea1f)':
     dependencies:
-      '@angular/cdk': 22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2)
       '@angular/common': 22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2)
       '@angular/core': 22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)
       '@angular/forms': 22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2)
-      '@kouji-ui/core': 0.8.5(db99afa79f37a6b0acee32b3694562e7)
-      '@tanstack/virtual-core': 3.17.8
-      lucide-static: 1.33.0
+      '@kouji-ui/core': 0.11.0(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/forms@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2))(echarts@6.1.0)(monaco-editor@0.55.1)(rxjs@7.8.2)
       marked: 18.0.12
       rxjs: 7.8.2
       tslib: 2.8.1
+    optionalDependencies:
+      '@tanstack/virtual-core': 3.17.8
+      echarts: 6.1.0
+      lucide-static: 1.33.0
 
-  '@kouji-ui/core@0.8.5(db99afa79f37a6b0acee32b3694562e7)':
+  '@kouji-ui/core@0.11.0(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/forms@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2))(echarts@6.1.0)(monaco-editor@0.55.1)(rxjs@7.8.2)':
     dependencies:
-      '@angular/cdk': 22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2)
       '@angular/common': 22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2)
       '@angular/core': 22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)
       '@angular/forms': 22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(@angular/platform-browser@22.1.3(@angular/common@22.1.3(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2))(rxjs@7.8.2))(@angular/core@22.1.3(@angular/compiler@22.1.3)(rxjs@7.8.2)(zone.js@0.16.2)))(rxjs@7.8.2)
@@ -5420,7 +5426,8 @@ snapshots:
 
   '@tanstack/table-core@8.21.3': {}
 
-  '@tanstack/virtual-core@3.17.8': {}
+  '@tanstack/virtual-core@3.17.8':
+    optional: true
 
   '@tybys/wasm-util@0.10.3':
     dependencies:
@@ -6372,7 +6379,8 @@ snapshots:
       yallist: 3.1.1
     optional: true
 
-  lucide-static@1.33.0: {}
+  lucide-static@1.33.0:
+    optional: true
 
   magic-string@0.30.21:
     dependencies:
