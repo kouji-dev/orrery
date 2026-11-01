@@ -176,7 +176,8 @@ a{color:#c39afc}
 .card{display:flex;flex-direction:column;gap:12px;background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:18px 18px 14px;min-width:0;}
 .card .top{display:flex;align-items:center;gap:8px;min-width:0;}
 .card .nm{font-family:var(--font-mono);font-size:15px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
-.card .top .kind{margin-left:auto;flex:none;}
+.card .kinds{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.card .kinds .kind,.xhead .tt .kind{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;border:1px solid var(--hair);background:var(--panel-2);color:var(--ink-2);font-family:var(--font-mono);font-size:11px;}
 .card .desc{font-size:13.5px;line-height:1.55;color:var(--ink-2);min-height:42px;}
 .card .meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-3);flex-wrap:wrap;}
 .card .meta .by{color:var(--ink-2);}
@@ -329,10 +330,26 @@ a{color:#c39afc}
 .vrow.rev + .vmore{background:color-mix(in oklch,var(--sem-del),transparent 94%);}
 .ph .vmore{grid-template-columns:1fr;gap:2px;}
 .ph .vmore dd{margin-bottom:6px;}
+
+/* states, as landing/extensions/ draws them */
+.chips .o-chip .c{margin-left:6px;}
+.o-empty-s{line-height:1.6;}
+.o-empty-s p{max-width:60ch;margin-inline:auto;}
+.o-empty-s code{font-family:var(--font-mono);font-size:.9em;color:var(--ink);}
+.o-empty-s .acts{margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;}
+.o-empty-s .acts .o-btn{margin-top:0;}
+.o-empty-s a:not(.o-btn){color:var(--ui-link);overflow-wrap:anywhere;}
+.skel{min-height:236px;background:linear-gradient(90deg,var(--panel) 0,var(--panel-2) 50%,var(--panel) 100%) 0 0/200% 100%;animation:skel 1.4s linear infinite;}
+@keyframes skel{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skel{animation:none}}
+.bstate{position:relative;z-index:6;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px var(--gx);border-bottom:1px dashed var(--hair-2);background:var(--well);font-family:var(--font-mono);font-size:11.5px;color:var(--ink-3);}
+.bstate .o-chip{height:26px;padding:0 10px;font:inherit;font-size:12px;cursor:pointer;}
+.bstate .o-badge{margin-left:auto;}
 </style>
 </helmet>
 <div class="lp site ph" data-theme="graphite" data-preset="nebula" style="width: 100%; min-height: 844px">
 <div class="lp-glow"></div>
+<div class="bstate" role="group" aria-label="Board state">state<sc-for list="{{states}}" as="t" hint-placeholder-count="5"><button class="o-chip" type="button" aria-selected="{{t.sel}}" onClick="{{t.pick}}">{{t.label}}</button></sc-for><span class="o-badge o-badge--add">built · landing/extensions/ · decision 0097</span></div>
 
 <header class="nav"><div class="nav-in">
   <a class="nav-brand" href="Landing-01b-Home-phone.dc.html"><orr-logo wordmark style="font-family:var(--font-brand);font-weight:600;font-size:18px;letter-spacing:-.01em;color:var(--ink)"></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
@@ -343,59 +360,61 @@ a{color:#c39afc}
 </div>
 <sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
 <nav class="nav-menu" aria-label="Site">
-  <a href="Landing-01b-Home-phone.dc.html#harness">Harness</a><a href="Landing-08b-ADE-phone.dc.html">ADE</a><a href="Landing-02b-Docs-phone.dc.html">Docs</a><a href="Landing-03b-Extensions-phone.dc.html" class="on">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-02-Home-phone.dc.html">Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span> ↗</a><a href="https://github.com/kouji-dev/orrery">GitHub</a>
+  <a href="Landing-01b-Home-phone.dc.html#harness">Harness</a><a href="Landing-08b-ADE-phone.dc.html">ADE</a><a href="Landing-02b-Docs-phone.dc.html">Docs</a><a href="Landing-03b-Extensions-phone.dc.html" class="on">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-02-Home-phone.dc.html">Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span> ↗</a><a href="https://github.com/kouji-dev/orrery-releases">GitHub</a>
 </nav>
 </sc-if></header>
 <div class="wrap">
 <section class="ghead"><div>
 <span class="eyebrow-s">Community</span>
 <h1 class="h1" style="margin-top:12px">Extensions</h1>
-<p class="lede">Tools, providers, agents, skills, MCP servers and clients for the <code class="mono">orrery</code> harness. Anything published to npm or crates.io with the keyword <code class="mono">orrery-extension</code> is listed here. Verified ones are in Orrery’s signed index; built-in ones ship inside <code class="mono">orrery</code> itself.</p>
+<p class="lede">Clients, providers, session stores, tools, commands, UI and agents for the <code class="mono">orrery</code> harness. Each one is an entry in <a class="lnk" href="https://github.com/kouji-dev/orrery-releases/blob/main/extensions.json">extensions.json</a>, added by a pull request a maintainer merged.</p>
 </div>
-<div class="stats"><div><b>[N]</b>built in</div><div><b>[N]</b>verified</div><div><b>[N]</b>listed</div><div><b>nightly</b>last crawl [time]</div></div>
+<div class="stats"><div><b>{{nExt}}</b>extensions</div><div><b>{{nAuth}}</b>authors</div></div>
 </section>
-<div class="notice"><div class="o-banner o-banner--attn"><orr-icon name="shield" size="sm"></orr-icon><div class="o-banner__body"><b>Extensions run code on your machine.</b> <span>Read the source and the grants before you install. <b>Verified</b> means this version and its hash are in Orrery’s signed index, not that its dependencies were reviewed. <b>Built in</b> means it ships in the orrery binary and updates with it. <b>Listed</b> means it is on npm or crates.io and nobody has checked it.</span> <a class="lnk" href="Landing-02b-Docs-phone.dc.html#p-work-safely-supply-chain">Threat model</a></div></div></div>
+<div class="notice"><div class="o-banner o-banner--attn"><orr-icon name="shield" size="sm"></orr-icon><div class="o-banner__body"><b>Extensions run code on your machine.</b> <span>Read the source and what it asks for before you install. <b>Listed</b> means a maintainer merged its entry, not that its code or its dependencies were reviewed.</span> <a class="lnk" href="Landing-02b-Docs-phone.dc.html#p-work-safely-supply-chain">Threat model</a></div></div></div>
 <div class="tools">
-<div class="sbox"><orr-icon name="search" size="sm"></orr-icon><input class="o-input" type="search" placeholder="Search extensions and plugins" value="{{q}}" onChange="{{onQ}}" aria-label="Search extensions"></div>
+<div class="sbox"><orr-icon name="search" size="sm"></orr-icon><input class="o-input" type="search" placeholder="Search extensions" value="{{q}}" onChange="{{onQ}}" aria-label="Search extensions"></div>
 <div class="right">
-<select class="o-select" value="{{sort}}" onChange="{{onSort}}" aria-label="Sort"><option value="downloads">Most downloads</option><option value="recent">Recently published</option><option value="az">A–Z</option></select>
-<label class="o-switch"><input type="checkbox" checked="{{vonly}}" onChange="{{onVonly}}">Verified only</label>
+<select class="o-select" value="{{sort}}" onChange="{{onSort}}" aria-label="Sort"><option value="updated">Recently updated</option><option value="added">Recently added</option><option value="name">Name (A–Z)</option></select>
 </div>
 </div>
-<div class="chips"><sc-for list="{{chips}}" as="k" hint-placeholder-count="5"><button class="o-chip" type="button" aria-selected="{{k.sel}}" onClick="{{k.pick}}">{{k.label}}</button><sc-if value="{{k.div}}" hint-placeholder-val="{{ false }}"><span class="div"></span></sc-if></sc-for></div>
-<div class="rescount"><span>Showing {{shown}} of {{total}} extensions</span></div>
-<div class="grid"><sc-for list="{{cards}}" as="c" hint-placeholder-count="6">
+<sc-if value="{{hasChips}}" hint-placeholder-val="{{ true }}"><div class="chips" role="group" aria-label="Category"><sc-for list="{{chips}}" as="k" hint-placeholder-count="5"><button class="o-chip" type="button" aria-selected="{{k.sel}}" onClick="{{k.pick}}">{{k.label}}<span class="c">{{k.n}}</span></button></sc-for></div></sc-if>
+<div class="rescount"><span>{{countText}}</span></div>
+<div class="grid"><sc-for list="{{cards}}" as="c" hint-placeholder-count="4">
 <article class="card">
-<div class="top"><a class="nm" href="Landing-04b-Extension-phone.dc.html">{{c.n}}</a><sc-if value="{{c.b}}" hint-placeholder-val="{{ true }}"><span class="o-badge o-badge--accent">Built in</span></sc-if><sc-if value="{{c.v}}" hint-placeholder-val="{{ false }}"><span class="o-badge o-badge--add badge-v"><orr-icon name="check" size="xs"></orr-icon>Verified</span></sc-if><sc-if value="{{c.l}}" hint-placeholder-val="{{ false }}"><span class="o-badge o-badge--neutral">Listed</span></sc-if><span class="kind">{{c.k}}</span></div>
-<p class="desc"><sc-if value="{{c.sample}}" hint-placeholder-val="{{ false }}"><span class="sample">Sample listing. </span></sc-if>{{c.d}}</p>
-<div class="meta"><span class="by">{{c.a}}</span><span class="sep">·</span><span>{{c.m}}</span></div>
-<div class="grs"><span class="lab">Asks for</span><sc-for list="{{c.grants}}" as="g" hint-placeholder-count="2"><span class="gr">{{g.n}}</span></sc-for><sc-if value="{{c.none}}" hint-placeholder-val="{{ false }}"><span class="gr none">nothing</span></sc-if><sc-if value="{{c.l}}" hint-placeholder-val="{{ false }}"><span class="unp"><orr-icon name="alert" size="xs"></orr-icon>unpinned</span></sc-if></div>
-<sc-if value="{{c.b}}" hint-placeholder-val="{{ true }}"><div class="shipped"><b>Ships with orrery</b> · nothing to install</div></sc-if>
-<sc-if value="{{c.inst}}" hint-placeholder-val="{{ false }}"><div class="cmd"><span class="p">$</span><span class="t">{{c.cmd}}</span><button class="{{c.copyCls}}" type="button" aria-label="Copy" onClick="{{c.copy}}"><sc-if value="{{c.copied}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{c.notCopied}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div></sc-if>
-<div class="bot"><a href="Landing-04b-Extension-phone.dc.html">Details<orr-icon name="arrow-right" size="xs"></orr-icon></a><a class="rep" href="https://github.com/kouji-dev/orrery-registry/issues/new?template=report.yml"><orr-icon name="alert" size="xs"></orr-icon>Report</a></div>
+<div class="top"><a class="nm" href="Landing-04b-Extension-phone.dc.html">{{c.n}}</a><span class="o-badge o-badge--neutral">Listed</span><sc-if value="{{c.builtin}}" hint-placeholder-val="{{ false }}"><span class="o-badge o-badge--add">Comes with Orrery</span></sc-if></div>
+<sc-if value="{{c.hasK}}" hint-placeholder-val="{{ true }}"><div class="kinds" aria-label="Kinds"><sc-for list="{{c.kinds}}" as="k" hint-placeholder-count="2"><span class="kind">{{k.n}}</span></sc-for></div></sc-if>
+<p class="desc"><span class="sample">Sample entry. </span>{{c.d}}</p>
+<div class="meta"><span class="by">{{c.a}}</span><span class="sep">·</span><span>{{c.ver}}</span><sc-if value="{{c.hasWhen}}" hint-placeholder-val="{{ true }}"><span class="sep">·</span><span>{{c.when}}</span></sc-if><sc-if value="{{c.hasDl}}" hint-placeholder-val="{{ false }}"><span class="sep">·</span><span>{{c.dl}} downloads</span></sc-if></div>
+<div class="grs"><span class="lab">Asks for</span><sc-for list="{{c.grants}}" as="g" hint-placeholder-count="2"><span class="gr">{{g.n}}</span></sc-for><sc-if value="{{c.none}}" hint-placeholder-val="{{ false }}"><span class="gr none">nothing</span></sc-if></div>
+<div class="cmd"><span class="p">$</span><span class="t">{{c.cmd}}</span><button class="{{c.copyCls}}" type="button" aria-label="Copy" onClick="{{c.copy}}"><sc-if value="{{c.copied}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{c.notCopied}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div>
+<div class="bot"><a href="Landing-04b-Extension-phone.dc.html">Details<orr-icon name="arrow-right" size="xs"></orr-icon></a><a class="rep" href="{{c.rep}}"><orr-icon name="alert" size="xs"></orr-icon>Report</a></div>
 </article>
 </sc-for>
-<sc-if value="{{empty}}" hint-placeholder-val="{{ false }}"><div class="o-empty-s"><b>No extension matches</b>Nothing matches “{{q}}” with these filters. Try another word, or clear the filters.<br><button class="o-btn o-btn--outline o-btn--sm" type="button" onClick="{{reset}}">Clear filters</button></div></sc-if></div>
-<nav class="pager" aria-label="Pages"><a class="pg" href="Landing-03b-Extensions-phone.dc.html"><orr-icon name="chevron-left" size="sm"></orr-icon></a><a class="pg on" href="Landing-03b-Extensions-phone.dc.html">1</a><a class="pg" href="Landing-03b-Extensions-phone.dc.html">2</a><a class="pg hide" href="Landing-03b-Extensions-phone.dc.html">3</a><span class="pg">…</span><a class="pg" href="Landing-03b-Extensions-phone.dc.html">[N]</a><a class="pg" href="Landing-03b-Extensions-phone.dc.html"><orr-icon name="chevron-right" size="sm"></orr-icon></a></nav>
+<sc-if value="{{loading}}" hint-placeholder-val="{{ false }}"><div class="card skel" aria-hidden="true"></div><div class="card skel" aria-hidden="true"></div><div class="card skel" aria-hidden="true"></div></sc-if>
+<sc-if value="{{emptyList}}" hint-placeholder-val="{{ false }}"><div class="o-empty-s"><b>No extensions listed yet</b><p>The list is empty for now. Publish an extension, then open a pull request on <code>kouji-dev/orrery-releases</code> adding its entry to <code>extensions.json</code>. It shows here once a maintainer merges it.</p><div class="acts"><a class="o-btn o-btn--outline o-btn--sm" href="Landing-02b-Docs-phone.dc.html#p-extend-publish">How to list one</a><a class="o-btn o-btn--ghost o-btn--sm" href="https://github.com/kouji-dev/orrery-releases/edit/main/extensions.json">Open a pull request</a></div></div></sc-if>
+<sc-if value="{{noMatch}}" hint-placeholder-val="{{ false }}"><div class="o-empty-s"><b>No extension matches</b><p>Nothing matches “{{q}}” with these filters. Try another word, or clear the filters.</p><div class="acts"><button class="o-btn o-btn--outline o-btn--sm" type="button" onClick="{{reset}}">Clear filters</button></div></div></sc-if>
+<sc-if value="{{failed}}" hint-placeholder-val="{{ false }}"><div class="o-empty-s" role="alert"><b>Could not load the extension list</b><p>The server answered 503. Check your connection and try again, or open the file itself: <a href="https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json">https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json</a></p><div class="acts"><button class="o-btn o-btn--outline o-btn--sm" type="button" onClick="{{retry}}">Try again</button></div></div></sc-if></div>
+<sc-if value="{{pager}}" hint-placeholder-val="{{ false }}"><nav class="pager" aria-label="Pages"><a class="pg" href="Landing-03b-Extensions-phone.dc.html"><orr-icon name="chevron-left" size="sm"></orr-icon></a><a class="pg on" href="Landing-03b-Extensions-phone.dc.html">1</a><a class="pg" href="Landing-03b-Extensions-phone.dc.html">2</a><a class="pg hide" href="Landing-03b-Extensions-phone.dc.html">3</a><span class="pg">…</span><a class="pg" href="Landing-03b-Extensions-phone.dc.html">[N]</a><a class="pg" href="Landing-03b-Extensions-phone.dc.html"><orr-icon name="chevron-right" size="sm"></orr-icon></a></nav></sc-if>
 
 <section class="pub">
 <div>
-<span class="eyebrow-s">Publish yours</span>
-<h2 style="margin-top:10px">Listed tonight. Verified when you ask.</h2>
-<p class="lede">No account and no submission form. Publish your package with the keyword and the crawl lists it. Run <code>orrery publish</code> to have a version signed into the index, so people can install it by name.</p>
+<span class="eyebrow-s">List yours</span>
+<h2 style="margin-top:10px">One pull request, and it is here.</h2>
+<p class="lede">No account and no submission form. Publish your extension, then add its entry to <code>extensions.json</code> on <code>kouji-dev/orrery-releases</code>. A maintainer merges it and this page shows it.</p>
 <div class="ctas"><a class="lp-btn lp-btn--fill" href="Landing-02b-Docs-phone.dc.html#p-extend-first-extension">Write your first extension</a><a class="lp-btn lp-btn--ghost" href="Landing-02b-Docs-phone.dc.html#p-extend-publish">Publish an extension</a></div>
 </div>
 <div class="steps">
-<div class="step"><span class="n">1</span><div><p class="s">Put an <b>orrery.toml</b> at the package root and add the keyword <code>orrery-extension</code>.</p></div></div>
-<div class="step"><span class="n">2</span><div><p class="s">Publish to <b>npm</b> or <b>crates.io</b>. The nightly crawl checks the manifest and lists it.</p><div class="cmd"><span class="p">$</span><span class="t">npm publish</span><button class="{{copycls_npm}}" type="button" aria-label="Copy" onClick="{{copy_npm}}"><sc-if value="{{copied_npm}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{notcopied_npm}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div></div></div>
-<div class="step"><span class="n">3</span><div><p class="s">For the <b>verified</b> badge, open a pull request to <code>kouji-dev/orrery-registry</code>. A maintainer merges it and the index is re-signed.</p><div class="cmd"><span class="p">$</span><span class="t">orrery publish</span><button class="{{copycls_pub}}" type="button" aria-label="Copy" onClick="{{copy_pub}}"><sc-if value="{{copied_pub}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{notcopied_pub}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div></div></div>
+<div class="step"><span class="n">1</span><div><p class="s">Put an <b>orrery.toml</b> at the root of your package or repository.</p></div></div>
+<div class="step"><span class="n">2</span><div><p class="s">Publish it to <b>npm</b>, <b>crates.io</b> or a public <b>git</b> repository.</p><div class="cmd"><span class="p">$</span><span class="t">npm publish</span><button class="{{copycls_npm}}" type="button" aria-label="Copy" onClick="{{copy_npm}}"><sc-if value="{{copied_npm}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{notcopied_npm}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div></div></div>
+<div class="step"><span class="n">3</span><div><p class="s">Open a pull request on <a class="lnk" href="https://github.com/kouji-dev/orrery-releases">kouji-dev/orrery-releases</a> adding your entry to <b>extensions.json</b>: id, name, description, author, source, repository, version, keywords, capabilities and kinds. Optional: npm, builtin, added and updated.</p></div></div>
 </div>
 </section>
 </div>
 
 <footer class="foot"><div class="foot-in">
   <span class="l"><orr-logo wordmark></orr-logo></span>
-  <nav><a href="Landing-02b-Docs-phone.dc.html">Docs</a><a href="Landing-03b-Extensions-phone.dc.html">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-02-Home-phone.dc.html">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
+  <nav><a href="Landing-02b-Docs-phone.dc.html">Docs</a><a href="Landing-03b-Extensions-phone.dc.html">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-02-Home-phone.dc.html">Cloud</a><a href="https://github.com/kouji-dev/orrery-releases">GitHub</a></nav>
   <span class="r">© 2026 Orrery</span>
 </div></footer>
 </div>
@@ -403,10 +422,10 @@ a{color:#c39afc}
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":5107}}'>
 class Component extends DCLogic {
 renderVals() {
-const S = Object.assign({"q":"","kind":"All","sort":"downloads","vonly":false,"menu":false,"copied":""}, this.props.start || {}, this.state || {});
+const S = Object.assign({"q":"","kind":"all","sort":"updated","view":"list","menu":false,"copied":""}, this.props.start || {}, this.state || {});
 const set = (p) => this.setState(p);
 const v = { menu: !!S.menu, toggleMenu: () => set({ menu: !S.menu }) };
-const COPY = {"npm":"npm publish","pub":"orrery publish"};
+const COPY = {"npm":"npm publish"};
 for (const k of Object.keys(COPY)) {
   v['copy_' + k] = () => {
     try { navigator.clipboard && navigator.clipboard.writeText(COPY[k]).catch(() => {}); } catch (e) {}
@@ -418,39 +437,53 @@ for (const k of Object.keys(COPY)) {
   v['notcopied_' + k] = S.copied !== k;
   v['copycls_' + k] = S.copied === k ? 'o-btn o-btn--ghost o-btn--sm copied' : 'o-btn o-btn--ghost o-btn--sm o-btn--icon';
 }
-const EXT = [{"n":"git","b":true,"k":"tools","d":"Status, log, show, diff and blame over gitoxide; commit, push and pull requests through the system git and gh.","g":["read","write","spawn"],"rank":0,"ts":20261015,"cmd":""},{"n":"lsp","b":true,"k":"tools","d":"Hover, definition, references and diagnostics from the language servers you already have installed.","g":["read","spawn"],"rank":1,"ts":20261015,"cmd":""},{"n":"builtin","b":true,"k":"tools","d":"The six everyday tools: read, write, edit, bash, grep and glob, inside the workspace.","g":["read","write","spawn"],"rank":2,"ts":20261015,"cmd":""},{"n":"anthropic","b":true,"k":"providers","d":"Claude models through the Anthropic API.","g":["net","creds"],"rank":3,"ts":20261015,"cmd":""},{"n":"openai","b":true,"k":"providers","d":"GPT models through the OpenAI API with your key.","g":["net","creds"],"rank":4,"ts":20261015,"cmd":""},{"n":"ollama","b":true,"k":"providers","d":"Local models from Ollama on this machine. One port, localhost:11434, and no key.","g":["net"],"rank":5,"ts":20261015,"cmd":""},{"n":"subagents","b":true,"k":"tools","d":"spawn_agents: start sub-agents that inherit the parent’s grant, narrowed, with caps on depth, turns and cost.","g":[],"rank":6,"ts":20261015,"cmd":""},{"n":"theme","b":true,"k":"tools","d":"Dark and light themes for the terminal UI, with /theme and /theme toggle.","g":[],"rank":7,"ts":20261015,"cmd":""},{"n":"memory-file","b":true,"k":"memory","d":"The reference memory backend: memory kept as files in the state directory.","g":["read","write"],"rank":8,"ts":20261015,"cmd":""},{"n":"buildgraph","v":true,"k":"tools","d":"Which modules a change touches, from your build graph.","a":"example","sample":true,"g":["read","spawn","net"],"u":"Oct 18","ts":20261018,"rank":9,"cmd":"orrery install buildgraph"},{"n":"@example/orrery-ext-jira","src":"npm:@example/orrery-ext-jira","k":"mcp","d":"Jira issues as tools through a bundled MCP server.","a":"example","sample":true,"g":["net","creds","spawn"],"u":"Oct 17","ts":20261017,"rank":10,"cmd":"orrery install npm:@example/orrery-ext-jira"},{"n":"@example/orrery-skill-changelog","src":"npm:@example/orrery-skill-changelog","k":"skills","d":"Writes a changelog entry from the commits since the last tag.","a":"example","sample":true,"g":["read","write"],"u":"Oct 2","ts":20261002,"rank":11,"cmd":"orrery install npm:@example/orrery-skill-changelog"}];
-const KINDS = ["Tools","Providers","Agents","Workflows","Skills","MCP","Clients","Views","Graders","Memory","Session"];
-const q = (S.q || '').trim().toLowerCase();
-let list = EXT.filter((e) =>
-  (S.kind === 'All' || (S.kind === 'Built in' ? e.b : e.k === S.kind.toLowerCase())) &&
-  (!S.vonly || e.b || e.v) &&
-  (!q || (e.n + ' ' + e.d + ' ' + (e.a || 'orrery') + ' ' + e.k).toLowerCase().includes(q)));
-const by = { downloads: (a, b) => a.rank - b.rank, recent: (a, b) => b.ts - a.ts || a.rank - b.rank, az: (a, b) => a.n.replace(/^@[^/]+\//, '').localeCompare(b.n.replace(/^@[^/]+\//, '')) }[S.sort] || ((a, b) => a.rank - b.rank);
-list = list.slice().sort(by);
+// Sample entries: scripts/site/fixtures/extensions/several.json, as the built page draws them.
+const SAMPLE = [{"id":"buildgraph","n":"buildgraph","kinds":["tools","commands"],"d":"Which modules a change touches, from your build graph: buildgraph.impacted and buildgraph.deps.","a":"example","ver":"1.3.0","g":["read","spawn","net"],"kw":["orrery-extension","build"],"added":"2026-09-02","updated":"2026-10-28","dl":"1,234"},{"id":"jira","n":"@example/orrery-ext-jira","kinds":["tools"],"d":"Jira issues as tools through a bundled MCP server.","a":"example","ver":"0.4.2","g":["net","creds","spawn"],"kw":["orrery-extension","mcp"],"added":"2026-08-15","updated":"2026-08-15","dl":"56"},{"id":"changelog","n":"changelog","kinds":["commands"],"d":"Writes a changelog entry from the commits since the last tag.","a":"someone-else","ver":"2.0.0","g":["read","write"],"kw":["orrery-extension","skill"],"added":"2026-10-01"},{"id":"zen-theme","n":"zen-theme","kinds":["ui"],"d":"A quiet theme for the terminal UI.","a":"third","ver":"0.1.0","g":[],"kw":["orrery-extension","theme"],"added":"2026-07-20","updated":"2026-10-30"},{"id":"sqlite-sessions","n":"sqlite-sessions","kinds":["session-store"],"d":"The session store on SQLite, the one Orrery ships with.","a":"orrery","ver":"0.24.11","g":["write"],"kw":["orrery-extension","session"],"added":"2026-06-01","updated":"2026-10-29","builtin":true}];
+const VIEWS = [["list","List"],["loading","Loading"],["empty","Empty list"],["nomatch","No match"],["failed","Failed"]];
+const cur = S.view === 'list' && S.q === 'nothing-like-this' ? 'nomatch' : S.view;
+v.states = VIEWS.map(([id, label]) => ({ label, sel: cur === id ? 'true' : 'false', pick: () => set(id === 'nomatch' ? { view: 'list', q: 'nothing-like-this', kind: 'all' } : { view: id, q: '', kind: 'all' }) }));
+const loaded = S.view === 'list';
+const EXT = loaded ? SAMPLE : [];
+const KINDS = ['client', 'provider', 'session-store', 'tools', 'commands', 'ui', 'agents'];
+const LABEL = (k) => ({ ui: 'UI' })[k] || k.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+const words = (S.q || '').toLowerCase().split(/\s+/).filter(Boolean);
+let list = EXT.filter((e) => (S.kind === 'all' || e.kinds.includes(S.kind)) &&
+  words.every((w) => [e.id, e.n, e.d, e.a, ...e.kw].join(' ').toLowerCase().includes(w)));
+const when = (e) => (S.sort === 'added' ? e.added : e.updated || e.added) || '';
+if (S.sort === 'name') list = list.slice().sort((a, b) => a.n.replace(/^@[^/]+\//, '').localeCompare(b.n.replace(/^@[^/]+\//, '')));
+else list = list.slice().sort((a, b) => when(b).localeCompare(when(a)));
 v.cards = list.map((e) => ({
-  n: e.n, k: e.k, d: e.d, b: !!e.b, v: !!e.v, l: !e.b && !e.v, sample: !!e.sample,
-  a: e.b ? 'Orrery' : e.a, m: e.b ? 'in every release binary' : '[N]/mo · updated ' + e.u,
-  grants: e.g.map((n) => ({ n })), none: !e.g.length, inst: !e.b, cmd: e.cmd,
-  copied: S.copied === e.n, notCopied: S.copied !== e.n,
-  copyCls: S.copied === e.n ? 'o-btn o-btn--ghost o-btn--sm copied' : 'o-btn o-btn--ghost o-btn--sm o-btn--icon',
+  n: e.n, kinds: e.kinds.map((k) => ({ n: LABEL(k) })), hasK: e.kinds.length > 0, builtin: !!e.builtin, when: e.updated ? 'updated ' + e.updated : e.added ? 'added ' + e.added : '', hasWhen: !!(e.updated || e.added), dl: e.dl, hasDl: !!e.dl, d: e.d, a: e.a, ver: e.ver,
+  grants: e.g.map((n) => ({ n })), none: !e.g.length, cmd: 'orrery install ' + e.id,
+  rep: 'https://github.com/kouji-dev/orrery-releases/issues/new?title=' + encodeURIComponent('Report: ' + e.id + ' ' + e.ver),
+  copied: S.copied === e.id, notCopied: S.copied !== e.id,
+  copyCls: S.copied === e.id ? 'o-btn o-btn--ghost o-btn--sm copied' : 'o-btn o-btn--ghost o-btn--sm o-btn--icon',
   copy: () => {
-    try { navigator.clipboard && navigator.clipboard.writeText(e.cmd).catch(() => {}); } catch (err) {}
-    set({ copied: e.n });
+    try { navigator.clipboard && navigator.clipboard.writeText('orrery install ' + e.id).catch(() => {}); } catch (err) {}
+    set({ copied: e.id });
     clearTimeout(this._copyT);
     this._copyT = setTimeout(() => this.setState({ copied: '' }), 1500);
   },
 }));
-v.chips = ['All', 'Built in'].concat(KINDS).map((label) => ({ label, sel: S.kind === label ? 'true' : 'false', div: label === 'Built in', pick: () => set({ kind: label }) }));
+const kinds = KINDS.filter((k) => EXT.some((e) => e.kinds.includes(k)));
+v.hasChips = kinds.length > 0;
+v.chips = ['all', ...kinds].map((k) => ({ label: k === 'all' ? 'All' : LABEL(k), n: k === 'all' ? EXT.length : EXT.filter((e) => e.kinds.includes(k)).length, sel: S.kind === k ? 'true' : 'false', pick: () => set({ kind: k }) }));
 v.q = S.q || '';
 v.onQ = (e) => set({ q: e.target.value });
 v.sort = S.sort;
 v.onSort = (e) => set({ sort: e.target.value });
-v.vonly = !!S.vonly;
-v.onVonly = (e) => set({ vonly: e.target.checked });
-v.shown = list.length;
-v.total = EXT.length;
-v.empty = !list.length;
-v.reset = () => set({ q: '', kind: 'All', vonly: false });
+v.loading = S.view === 'loading';
+v.failed = S.view === 'failed';
+v.emptyList = S.view === 'empty';
+v.noMatch = loaded && !list.length;
+v.pager = false; // the built page shows the pager from 13 entries; the sample has 4
+v.nExt = loaded || v.emptyList ? String(EXT.length) : '–';
+v.nAuth = loaded || v.emptyList ? String(new Set(EXT.map((e) => e.a)).size) : '–';
+v.countText = v.loading ? 'Loading extensions…' : v.failed ? 'The extension list did not load' : v.emptyList ? 'No extensions listed yet'
+  : !list.length ? 'Showing 0 of ' + EXT.length + ' extensions'
+  : 'Showing ' + list.length + ' of ' + list.length + ' extension' + (list.length === 1 ? '' : 's') + (list.length < EXT.length ? ' · ' + EXT.length + ' in all' : '');
+v.reset = () => set({ q: '', kind: 'all' });
+v.retry = () => set({ view: 'list' });
 return v;
 }
 }

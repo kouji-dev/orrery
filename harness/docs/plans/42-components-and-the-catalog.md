@@ -290,7 +290,7 @@ is done; a deviation is either fixed or settled by the user.
 - [x] **kouji-ui `KjTree` and `KjStat`** (the user, 2026-10-31): a minor release; then the web shell draws `tree` and `stat` with them. `stream` and `diff` stay in Orrery (dev-tool specific; `diff` is `@getorrery/surface`'s).
 - [x] **Own components in Ink:** keep their colours in the full screen and draw on the first frame (not the fallback until the next tick); the Ink example declares its own id (`acme-ink.gantt`) so both examples install side by side.
 - [x] **Own components inline in Ink:** a registered component shown in the thread draws natively (a draw hook in `@getorrery/cells`' TypeScript renderer, as `cells/src/catalog.rs` has), not its fallback.
-- [ ] **Found while proving (predates plan 42):** a `timer/set` sent during `ext/load` can be refused ("timer/* is not wired"): timers are wired after extensions load. Hold early timer calls as early `ui/*` calls are held, or wire timers first.
+- [x] **Found while proving (predates plan 42):** a `timer/set` sent during `ext/load` can be refused ("timer/* is not wired"): timers are wired after extensions load. Hold early timer calls as early `ui/*` calls are held, or wire timers first.
 - [x] **Both modes, through the binary:** ConPTY at 80 and 40, `run -p --json` with data deltas, a
   declared pane through the binary.
 

@@ -1,0 +1,38 @@
+---
+source: harness/clients/ratatui/tests/extensions.rs
+expression: three(&state(name))
+---
+── 80 ──
+── Extensions ───────────────────────────────────────────────────── esc close ──
+   All 10    Installed 6    Updates 2                      tab filter · / search
+  / mcp                                                                  1 of 10
+  ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
+
+❯   ○ jira
+      tools · example · Jira issues as tools through a bundled MCP server.
+
+  1 of 10 match "mcp"
+  ↑↓ move · enter details · tab filter · esc clear the search
+── 40 ──
+── Extensions ───────────── esc close ──
+   All 10   Installed 6   Updates 2
+  / mcp                          1 of 10
+  ✓ session store  ✓ provider  ✓ client
+
+❯   ○ jira
+      tools · example · Jira issues as …
+
+  1 of 10 match "mcp"
+  enter details · esc clear
+── 40 mono ──
+── Extensions ───────────── esc close ──
+  [All 10]  Installed 6   Updates 2
+  / mcp                          1 of 10
+  [ok] session store  [ok] provider
+  [ok] client
+
+❯   ○ jira
+      tools · example · Jira issues as …
+
+  1 of 10 match "mcp"
+  enter details · esc clear

@@ -1,0 +1,32 @@
+---
+source: harness/clients/ratatui/tests/extensions.rs
+expression: three(&state(name))
+---
+── 80 ──
+── Extensions ───────────────────────────────────────────────────── esc close ──
+   All —    Installed 0    Updates —                       tab filter · / search
+
+  No extensions in ~\.orrery\extensions or .orrery\extensions
+  orrery install <source>
+
+  ↑↓ move · tab filter · / search · enter details · p processes · esc close
+── 40 ──
+── Extensions ───────────── esc close ──
+   All —   Installed 0   Updates —
+
+  No extensions in ~\.orrery\extensions
+  or .orrery\extensions
+  orrery install <source>
+
+  enter details · esc close
+  tab filter · / search · p processes
+── 40 mono ──
+── Extensions ───────────── esc close ──
+  [All —]  Installed 0   Updates —
+
+  No extensions in ~\.orrery\extensions
+  or .orrery\extensions
+  orrery install <source>
+
+  enter details · esc close
+  tab filter · / search · p processes

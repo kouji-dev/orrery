@@ -1,6 +1,0 @@
-# Versions removed from the index. Clients refuse to install or load them.
-#
-# [[revoked]]
-# id = "buildgraph"
-# version = "1.1.0"
-# reason = "sends the workspace to a third party (#42)"

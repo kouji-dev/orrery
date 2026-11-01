@@ -33,6 +33,35 @@ pub enum RegistryError {
         supported: u32,
     },
 
+    /// A list entry names a `kinds` value this build does not know.
+    #[error("{id}: kind {found} is not one of client, provider, session-store, tools, commands, ui, agents; fix its `kinds` in extensions.json")]
+    UnknownKind {
+        /// The entry.
+        id: String,
+        /// What it held, as JSON.
+        found: String,
+    },
+
+    /// A list entry's `added` or `updated` is not a `YYYY-MM-DD` date.
+    #[error("{id}: `{field}` is `{value}`, not a date; write it as YYYY-MM-DD, for example 2026-11-01")]
+    BadDate {
+        /// The entry.
+        id: String,
+        /// `added` or `updated`.
+        field: String,
+        /// What it held.
+        value: String,
+    },
+
+    /// The list names one id twice, and an install could not tell them apart.
+    #[error("{file}: the id `{id}` is listed twice; ids are unique - remove or rename one of the entries")]
+    DuplicateId {
+        /// Where it came from.
+        file: String,
+        /// The id.
+        id: String,
+    },
+
     /// The index's validity window has closed.
     #[error("{file}: the index expired at {expires} (now {now}); fetch a fresh one from {index}")]
     Expired {

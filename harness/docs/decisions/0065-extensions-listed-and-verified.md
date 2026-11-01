@@ -1,7 +1,9 @@
 # 0065 · Extensions are listed by keyword and verified through the signed index; `orrery publish`
 
 **Status.** accepted, settled with the user on 2026-10-19 (the two tiers); the details below were
-chosen while writing it
+chosen while writing it. §1, §2, §3 and §5 superseded for the public index by
+[0097](0097-the-index-lives-in-orrery-releases.md) (2026-11-01): one unsigned `extensions.json`
+in `orrery-releases`, listed by pull request; §4 stands, amended by [0098](0098-install-by-runtime-and-managing-extensions.md) (a declared build step may run after consent)
 **Date.** 2026-10-19
 **Amends.** [plan 15](../plans/15-registry-supply-chain.md) (the registry gains a public index, a
 remote fetch, and a publish path); platform decision

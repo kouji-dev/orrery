@@ -31,7 +31,6 @@ pub mod node_sessions;
 pub mod permissions;
 pub mod profile;
 pub mod providers;
-pub mod publish;
 pub mod registry;
 pub mod replay;
 pub mod run;

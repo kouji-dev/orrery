@@ -54,7 +54,7 @@ detect_target() {
           echo "aarch64-apple-darwin"
           return
         fi
-        die "no build for Intel macOS yet (built: Apple silicon). From source: cargo install --git https://github.com/kouji-dev/orrery orrery-cli"
+        die "no build for Intel macOS yet (built: Apple silicon). Ask for one: https://github.com/kouji-dev/orrery-releases/issues"
       fi
       echo "aarch64-apple-darwin"
       ;;

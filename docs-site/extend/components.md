@@ -98,8 +98,8 @@ The same folder is the test fixture `harness/extensions/fixtures/ci-watch-declar
 
 The worked examples draw one panel both ways: the workflow, `N failed of M`, the jobs as a list (choose one to rerun it, its name sent through `${value}`) and an `Explain` button.
 
-- [`harness/extensions/examples/ci-watch-toml`](https://github.com/kouji-dev/orrery/tree/main/harness/extensions/examples/ci-watch-toml): declared, fed from `.ci/status.json`.
-- [`harness/extensions/examples/ci-watch`](https://github.com/kouji-dev/orrery/tree/main/harness/extensions/examples/ci-watch): code mode in Python with raw JSON-RPC, `ui/show {component}`, `ui/data` and `ui/event`.
+- [`harness/extensions/examples/ci-watch-toml`](https://github.com/kouji-dev/orrery-releases/tree/main/examples/ci-watch-toml): declared, fed from `.ci/status.json`.
+- [`harness/extensions/examples/ci-watch`](https://github.com/kouji-dev/orrery-releases/tree/main/examples/ci-watch): code mode in Python with raw JSON-RPC, `ui/show {component}`, `ui/data` and `ui/event`.
 
 ## Data sources
 

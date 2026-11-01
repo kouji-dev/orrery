@@ -5,7 +5,7 @@
 //! `~/.orrery`, and nothing here touches the network: the only sources
 //! exercised from the binary are a local path and a bare registry name whose
 //! index is on a closed loopback port. The remote index itself is driven in
-//! `tests/publish.rs`, against a local HTTP server.
+//! `tests/index_fetch.rs`, against a local HTTP server.
 
 mod common;
 

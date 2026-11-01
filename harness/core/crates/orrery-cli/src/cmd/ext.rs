@@ -106,6 +106,10 @@ const ORIGIN_W: usize = 9;
 pub fn dispatch(cli: &Cli, command: &ExtCommand) -> ! {
     match command {
         ExtCommand::List { watch } => list(cli, *watch),
+        ExtCommand::Browse { query, updates, kind, tag, sort } => browse(
+            cli,
+            &Pick { query: query.as_deref(), updates: *updates, kind: kind.as_deref(), tag: tag.as_deref(), sort: sort.as_deref() },
+        ),
         ExtCommand::Ps { watch } => ps(cli, *watch),
         ExtCommand::Show { name } => show(cli, name),
         ExtCommand::Test { path } => test(cli, path.as_deref()),
@@ -130,6 +134,170 @@ fn list(cli: &Cli, watch: bool) -> ! {
         Exit::Ok.exit();
     }
     ticks(cli, watch, |live, width| list_frame(&rows, live, width))
+}
+
+/// `orrery ext browse [--updates]` (decision 0100 §6): one list of every
+/// extension, installed or not, the same rows `/extensions` draws. The list
+/// is read once (cached by ETag; offline, the cached copy, said so); with no
+/// list at all it fails with the way that needs none.
+/// What `orrery ext browse` was asked to show.
+struct Pick<'a> {
+    query: Option<&'a str>,
+    updates: bool,
+    kind: Option<&'a str>,
+    tag: Option<&'a str>,
+    sort: Option<&'a str>,
+}
+
+impl Pick<'_> {
+    fn keeps(&self, r: &orrery_registry::browse::Row) -> bool {
+        (!self.updates || r.update.is_some())
+            && self.query.is_none_or(|q| orrery_registry::browse::matches(r, q))
+            && self.kind.is_none_or(|k| r.kinds.iter().any(|have| have.eq_ignore_ascii_case(k)))
+            && self.tag.is_none_or(|t| r.keywords.iter().any(|have| have.eq_ignore_ascii_case(t)))
+    }
+}
+
+fn browse(cli: &Cli, pick: &Pick) -> ! {
+    let updates = pick.updates;
+    if let Some(k) = pick.kind
+        && !["client", "provider", "session-store", "tools", "commands", "ui", "agents"].contains(&k)
+    {
+        fail(
+            Exit::Usage,
+            format!("no kind `{k}`: use client, provider, session-store, tools, commands, ui or agents"),
+        );
+    }
+    use orrery_registry::browse::{self, Have};
+    let url = crate::ext_view::list_url().unwrap_or_else(|e| fail(Exit::Usage, e));
+    let state = crate::cmd::install::state_dir(cli);
+    let loaded = browse::load(&crate::cmd::install::Https, &url, &crate::ext_view::list_cache(&state));
+    if loaded.list.is_none() {
+        let why = loaded.failed.clone().unwrap_or_else(|| "unreachable".to_owned());
+        crate::exit::fail_with(
+            Exit::Kernel,
+            &style::Report::failure(format!("No list: {url} could not be read ({why}), and no copy is cached"))
+                .step("try again once online", "orrery ext browse")
+                .step("install without the list", "orrery install <git URL | folder | npm:<package>>"),
+        );
+    }
+    let mut have: Vec<Have> = compiled_in()
+        .iter()
+        .map(|m| Have {
+            id: m.name.to_string(),
+            version: m.version.to_string(),
+            kinds: crate::ext_view::kinds_of(m),
+            loaded: true,
+            builtin: true,
+        })
+        .collect();
+    for found in installed(cli).into_iter().filter(|f| !f.shadowed) {
+        have.push(Have {
+            id: found.manifest.name.to_string(),
+            version: found.manifest.version.to_string(),
+            kinds: crate::ext_view::kinds_of(&found.manifest),
+            loaded: found.off.is_none(),
+            builtin: found.layer == "shipped",
+        });
+    }
+    let all = browse::rows(&have, loaded.list.as_ref());
+    let counts = browse::counts(&all);
+    let mut rows: Vec<&browse::Row> = all.iter().filter(|r| pick.keeps(r)).collect();
+    match pick.sort {
+        // Newest first; ISO dates order as text; undated last.
+        Some("added") => rows.sort_by(|a, b| b.added.cmp(&a.added)),
+        Some("updated") => rows.sort_by(|a, b| b.updated.cmp(&a.updated)),
+        _ => {}
+    }
+    if cli.json {
+        let json = serde_json::json!({
+            "list": {
+                "source": url,
+                "age_secs": loaded.age_secs,
+                "offline": loaded.offline,
+                "failed": loaded.failed,
+            },
+            "extensions": rows,
+            "totals": counts,
+        });
+        println!("{json}");
+        Exit::Ok.exit();
+    }
+    print!("{}", browse_frame(&rows, &counts, &loaded, updates, width()));
+    Exit::Ok.exit()
+}
+
+/// The `ext browse` text: a mark and its word per row (● installed, ○
+/// available, ↑ update), the totals, and where the list came from when it is
+/// not fresh. Width-aware as `ext list`: from 90 columns every column, 60 to
+/// 89 without KINDS, under 60 ID and STATE.
+fn browse_frame(
+    rows: &[&orrery_registry::browse::Row],
+    counts: &orrery_registry::browse::Counts,
+    loaded: &orrery_registry::browse::Loaded,
+    updates: bool,
+    width: usize,
+) -> String {
+    use orrery_registry::browse::age_words;
+    let mut text = Vec::new();
+    if rows.is_empty() {
+        text.push(if updates {
+            "No updates: every installed extension is on its listed version. Built-ins update with Orrery.".to_owned()
+        } else {
+            "The list is empty and nothing is installed: `orrery install <source>` adds one.".to_owned()
+        });
+    } else {
+        const HEAD: [&str; 5] = ["ID", "VERSION", "STATE", "KINDS", "ABOUT"];
+        let keep: &[usize] = match width {
+            90.. => &[0, 1, 2, 3, 4],
+            60..90 => &[0, 1, 2, 4],
+            _ => &[0, 2],
+        };
+        let mut cells: Vec<Vec<String>> = rows
+            .iter()
+            .map(|r| {
+                let state = match (&r.update, r.installed, r.loaded) {
+                    (Some(v), _, _) => format!("↑ update {v}"),
+                    (None, true, true) => "● installed".to_owned(),
+                    (None, true, false) => "● unloaded".to_owned(),
+                    (None, false, _) => "○ available".to_owned(),
+                };
+                let by = if r.builtin { Some("comes with Orrery") } else { r.author.as_deref() };
+                let about = [by, r.description.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+                let kinds = r.kinds.iter().map(|k| k.replace('-', " ")).collect::<Vec<_>>().join(", ");
+                vec![r.id.clone(), r.version.clone(), state, kinds, about]
+            })
+            .collect();
+        // ABOUT is last and the only cell cut: the rest of a row stays whole.
+        if keep.contains(&4) {
+            let used: usize = keep
+                .iter()
+                .filter(|&&c| c != 4)
+                .map(|&c| cells.iter().map(|r| r[c].chars().count()).chain([HEAD[c].len()]).max().unwrap_or(0) + 2)
+                .sum();
+            let room = width.saturating_sub(used).max(10);
+            for r in &mut cells {
+                r[4] = clip(&r[4], room);
+            }
+        }
+        let quiet: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].installed && !rows[i].loaded).collect();
+        text.push(table(&HEAD, &cells, keep, &quiet, width));
+    }
+    let mut totals = format!("{} listed · {} installed", counts.all, counts.installed);
+    if counts.updates > 0 {
+        totals.push_str(&format!(" · {} update{}", counts.updates, if counts.updates == 1 { "" } else { "s" }));
+    }
+    if counts.unloaded > 0 {
+        totals.push_str(&format!(" · {} unloaded", counts.unloaded));
+    }
+    text.push(totals);
+    let age = loaded.age_secs.map(age_words).unwrap_or_default();
+    if let Some(why) = &loaded.failed {
+        text.push(format!("the list failed ({why}): showing the copy from {age} ago · `orrery ext browse` tries again"));
+    } else if loaded.offline {
+        text.push(format!("offline: showing the list from {age} ago · installing and updating need the network"));
+    }
+    text.join("\n") + "\n"
 }
 
 /// Every process: the kernel's, then each extension's, with what it hosts.

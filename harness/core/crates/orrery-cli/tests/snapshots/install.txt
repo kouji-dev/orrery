@@ -1,4 +1,4 @@
-Install an extension. A bare name is the signed registry.
+Install an extension. A bare name is looked up in Orrery's extension list.
 
 Seven source forms, disambiguated by prefix, in the one vocabulary `orrery registry add --source` also speaks: `name`, `name@1.2.0`, `github:owner/repo#ref`, a git URL, `crates-io:<name>` (also spelled `crate:<name>`), `npm:<name>`, and a path — `./path`, `../path`, `file:path` or an absolute one.
 
@@ -51,7 +51,7 @@ Options:
           Replace an existing install rather than refusing
 
       --index <PATH>
-          A signed index file to resolve registry names against
+          An index file to resolve bare names against: an `extensions.json` list or a signed `index.toml`
 
   -v...
           Log level on stderr. Never mixed into `--json` stdout. Repeatable

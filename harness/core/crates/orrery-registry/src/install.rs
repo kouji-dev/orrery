@@ -642,8 +642,19 @@ impl Installer<'_> {
                     _ => crate::index::EntrySource::npm(name.clone()),
                 };
                 std::fs::create_dir_all(&scratch).map_err(|e| RegistryError::io(&scratch, &e))?;
-                self.fetcher
-                    .stage(&source.provisional_id(), &entry_source, &scratch)?;
+                // An exact version is downloaded when the mirror lacks it (a
+                // bare name from a list always names one, decision 0097).
+                // shortcut: no version (or an npm range) is the mirror only; resolve `latest` if asked.
+                let version = match source {
+                    Source::Crate { version, .. } => version.clone(),
+                    Source::Npm { version, .. } => version.as_deref().and_then(|v| v.parse().ok()),
+                    _ => None,
+                };
+                let id = source.provisional_id();
+                match version {
+                    Some(v) => self.fetcher.stage_version(&id, &entry_source, &v, &scratch)?,
+                    None => self.fetcher.stage(&id, &entry_source, &scratch)?,
+                }
                 Ok(Staged {
                     dir: scratch,
                     verified: None,

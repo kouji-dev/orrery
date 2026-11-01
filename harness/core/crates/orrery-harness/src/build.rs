@@ -951,6 +951,13 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         #[cfg(not(feature = "rpc-extensions"))]
         timers: (),
     };
+    // Timers before any extension loads: a `timer/set` in `ext/load` is
+    // answered, not refused. The facades take this over once installed.
+    #[cfg(feature = "rpc-extensions")]
+    {
+        tools.timers.set_hold_ms(config.limits.hold_ms);
+        offers.set_timers(tools.timers.clone());
+    }
     // Servers reached by `url` go through the broker under their declared
     // grant (decision 0084 §3); their OAuth tokens are the host's.
     tools.mcp_net = Some(crate::mcp::net_access(
@@ -1268,6 +1275,9 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         },
     );
     let _ = tools.screen.set(Arc::downgrade(&ports));
+    // Before anything awaits, so `timer/*` never finds the facades unwired.
+    #[cfg(feature = "rpc-extensions")]
+    ports.set_timers(Arc::new(RpcTimers(tools.timers.clone())));
     // Declared components before anything shows one (decision 0092 §3).
     let (decls, refused) = default_components(&config.extensions);
     ports.declare_components(decls);
@@ -1277,11 +1287,8 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     // What extensions drew while they loaded, before the UI was wired.
     offers.replay_early_ui().await;
     #[cfg(feature = "rpc-extensions")]
-    let events: Option<Arc<dyn crate::facades::ExtEvents>> = {
-        ports.set_timers(Arc::new(RpcTimers(tools.timers.clone())));
-        tools.timers.set_hold_ms(config.limits.hold_ms);
-        Some(Arc::new(RpcEvents(tools.hosts.clone())))
-    };
+    let events: Option<Arc<dyn crate::facades::ExtEvents>> =
+        Some(Arc::new(RpcEvents(tools.hosts.clone())));
     #[cfg(not(feature = "rpc-extensions"))]
     let events: Option<Arc<dyn crate::facades::ExtEvents>> = None;
     offers.bus().publish(crate::events::session(if resumed { "resumed" } else { "opened" }, session));

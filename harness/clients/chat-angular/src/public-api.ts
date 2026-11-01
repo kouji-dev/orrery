@@ -34,6 +34,7 @@ export { HANDOFF_REQUEST, OrreryKeptSessionComponent, keptItems } from "./lib/ke
 export { sameData, share, shareByKey } from "./lib/share";
 export { OrrerySurfaceComponent, type SurfaceLike } from "./lib/surface.component";
 export { OrreryUiNodeComponent, type UiAction } from "./lib/ui-node.component";
+export { OrreryExtensionsComponent, type ExtensionsProps } from "./lib/extensions.component";
 export { OrreryPlacedComponent, OrreryPlacedSheetComponent, type PlacedSheetData, ownerLabel } from "./lib/placed.component";
 export {
   type Bound,

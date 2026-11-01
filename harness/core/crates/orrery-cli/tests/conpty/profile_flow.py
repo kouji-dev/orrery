@@ -5,6 +5,7 @@ marked in use, with the flow's choices; Esc closes it and the TUI stays up.
 `orrery profile list` then marks `work` in use.
 
     pip install pywinpty pyte
+    cargo xtask dev-extensions --shipped
     python harness/core/crates/orrery-cli/tests/conpty/profile_flow.py --bin <orrery.exe>
 
 Fixture provider only. The binary is copied first; the TUI is stopped by its
@@ -29,7 +30,9 @@ def scenario(out, exe, cols, fails):
     with open(os.path.join(home, ".orrery", "config.toml"), "w") as f:
         f.write('[profile.work]\nmodel = "fixture"\nenv = { GH = "$GH" }\n')
     env = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"), COLUMNS=str(cols))
-    subprocess.run([exe, "install", "ratatui"], env=env, capture_output=True, check=False)
+    staged = os.path.join(os.path.dirname(BIN), "extensions")
+    for ext in sorted(os.listdir(staged)):
+        subprocess.run([exe, "install", os.path.join(staged, ext), "--yes"], env=env, capture_output=True, check=False)
     args = [exe, "--workspace", ws, "--state-dir", os.path.join(d, "state"),
             "--provider", "fixture:" + os.path.join(STREAMS, "text-turn.jsonl")]
     tui = Tui(args, env, cols, 30)
@@ -78,6 +81,8 @@ def main():
     ap.add_argument("--bin", required=True)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
+    global BIN
+    BIN = a.bin
     out = a.out or tempfile.mkdtemp(prefix="orrery-profile-")
     os.makedirs(out, exist_ok=True)
     exe = os.path.join(out, "orrery-profile.exe")

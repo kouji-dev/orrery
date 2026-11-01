@@ -19,9 +19,12 @@
 //! # Where the index comes from
 //!
 //! `--index <path>`; else the managed layer's `[registry] index`; else the
-//! user's (`~/.orrery/config.toml`); else Orrery's public index
-//! (`orrery_registry::PUBLIC_INDEX`) - unless the managed layer sets
-//! `public = false` (decision 0065 section 4). A path is read off disk; a URL
+//! user's (`~/.orrery/config.toml`); else Orrery's public list
+//! (`orrery_registry::PUBLIC_INDEX`, unsigned JSON on `orrery-releases`,
+//! decision 0097) - unless the managed layer sets `public = false` (decision
+//! 0065 section 4). A `.json` index is a list: the bare name becomes the source
+//! its entry names, and installs unpinned. Otherwise it is a signed index.
+//! A path is read off disk; a URL
 //! is fetched **by this command**, not through the broker: installing is the
 //! person's own act at their terminal (the reasoning of decision 0051). The
 //! signature is checked before the document is read, the copy is cached by
@@ -98,6 +101,13 @@ pub fn install(
     let managed = managed_registry();
     let state = state_dir(cli);
     let chosen = chosen_index(managed.as_ref(), index);
+    // A list (Orrery's public one, or any `.json` index) names a source: the
+    // bare name becomes that source and installs as it would (decision 0097).
+    let source = if source.is_registry() && orrery_registry::is_list(&chosen.index) {
+        resolve_listed(&state, &source, &chosen.index)
+    } else {
+        source
+    };
     let keyring = chosen.keyring().unwrap_or_else(|e| fail(Exit::Usage, e));
     let index_doc = match local_index(&chosen.index) {
         Some(path) => Some(read_index(&path, &keyring)),
@@ -634,6 +644,43 @@ fn read_index(path: &Path, keyring: &Keyring) -> Index {
     index
 }
 
+/// Look a bare name up in a list (a file, or fetched and cached by ETag), and
+/// return the source its entry names. A failure exits, naming the list.
+fn resolve_listed(state: &Path, source: &Source, url: &str) -> Source {
+    let list = match local_index(url) {
+        Some(path) => {
+            let text = std::fs::read_to_string(&path)
+                .unwrap_or_else(|e| fail(Exit::Usage, format!("{}: {e}", path.display())));
+            orrery_registry::List::parse(&text, &path.display().to_string())
+                .unwrap_or_else(|e| fail(Exit::Usage, e))
+        }
+        None => {
+            let fetched =
+                orrery_registry::fetch_list(&Https, url, &state.join("registry/index-cache"));
+            record_fetch(state, url, fetched.as_ref().map(|(_, text, _)| text.as_str()));
+            let (list, _, offline) = fetched.unwrap_or_else(|e| match e {
+                RegistryError::IndexFetch { .. } => fail(Exit::Kernel, e),
+                other => fail(Exit::Usage, other),
+            });
+            if let Some(why) = offline {
+                Report::warning(format!("{url} could not be reached ({why})"))
+                    .note("using the copy fetched earlier")
+                    .eprint();
+            }
+            list
+        }
+    };
+    let resolved = list.resolve(source, url).unwrap_or_else(|e| fail(Exit::Usage, e));
+    println!(
+        "{} {} {} {}",
+        style::id(&source.label()),
+        style::quiet("is listed as"),
+        style::id(&resolved.label()),
+        style::quiet(&format!("in {url}"))
+    );
+    resolved
+}
+
 /// Fetch, verify and cache the remote index; record the fetch; hand its
 /// revocations to the load path. A failure exits, naming the URL.
 fn fetch_remote(state: &Path, layout: &Layout, url: &str, keyring: &Keyring) -> Index {
@@ -644,7 +691,7 @@ fn fetch_remote(state: &Path, layout: &Layout, url: &str, keyring: &Keyring) -> 
         &now(),
         &state.join("registry/index-cache"),
     );
-    record_fetch(state, url, &fetched);
+    record_fetch(state, url, fetched.as_ref().map(|f| f.text.as_str()));
     let fetched = fetched.unwrap_or_else(|e| match e {
         RegistryError::BadSignature { .. } | RegistryError::UnknownKey { .. } => {
             fail(Exit::Denied, e)
@@ -671,18 +718,14 @@ fn fetch_remote(state: &Path, layout: &Layout, url: &str, keyring: &Keyring) -> 
 
 /// The fetch, in the audit stream `orrery ledger` reads: the person's own
 /// action (decision 0051), with a digest of what was received.
-fn record_fetch(
-    state: &Path,
-    url: &str,
-    fetched: &Result<orrery_registry::Fetched, RegistryError>,
-) {
+fn record_fetch(state: &Path, url: &str, fetched: Result<&str, &RegistryError>) {
     let dir = crate::session::audit_dir(state);
     let Ok(sink) = orrery_audit::FileSink::open(dir.join("install.jsonl")) else {
         return;
     };
     let (input, outcome, code) = match fetched {
-        Ok(f) => (
-            orrery_audit::Digest::of_bytes(f.text.as_bytes()),
+        Ok(text) => (
+            orrery_audit::Digest::of_bytes(text.as_bytes()),
             orrery_audit::CallOutcome::Ok,
             None,
         ),

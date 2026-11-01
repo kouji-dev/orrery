@@ -300,6 +300,8 @@ export class Screen {
   private switcherFocus: number | null = null;
   /** Where this client moved a node's cursor, by node id. */
   nodeCursor = new Map<string, string>();
+  /** The `/extensions` search as typed here, sent whole on every key so fast typing loses nothing; null when no search is on. */
+  private extQuery: string | null = null;
   /** Each catalog component's local state (the focused control, the selected tab, open, a list's cursor), by node id. Never sent (decision 0092 §6). */
   readonly catalogViews = new Map<string, catalog.View>();
   toasts: [string, string, number][] = [];
@@ -454,8 +456,8 @@ export class Screen {
   }
 
   /** A node's rows, and under them who is choosing when another connection asked (decision 0058). */
-  private nodeRows(doc: UiDoc, id: string, cursor: string | null, w: number, m: boolean): Line[] {
-    const rows = this.anyNode(doc, id, cursor, w, m);
+  private nodeRows(doc: UiDoc, id: string, cursor: string | null, w: number, m: boolean, h?: number): Line[] {
+    const rows = this.anyNode(doc, id, cursor, w, m, h);
     const line = choosingLine(propsOf(doc.nodes[id])["requester"], this.conn);
     if (line !== null && rows.length > 0) rows.push([sp(2), t(line, "d")]);
     return rows;
@@ -691,32 +693,66 @@ export class Screen {
     return [];
   }
 
-  /** The `/extensions` element in the overlay, while the list is open (plan 39 T3.5). */
-  private extensionsNode(): string | null {
+  /** The `/extensions` element in the overlay, while the list is open (plan 39 T3.5), and whether it shows the list (not the processes or a detail). */
+  private extensionsNode(): [string, boolean] | null {
     const doc = this.doc();
     if (!doc) return null;
     for (const id of nodeOf(doc, "overlay")?.children ?? []) {
       const n = doc.nodes[id];
-      if (n?.type === "element" && n.el === "extensions") return id;
+      if (n?.type === "element" && n.el === "extensions") {
+        const p = (n.props ?? {}) as { view?: string; detail?: unknown };
+        return [id, p.detail == null && p.view !== "processes"];
+      }
     }
     return null;
   }
 
   /**
-   * Keys while `/extensions` is open (plan 39 T3.5): `p` switches to the other
-   * table, Esc closes the list. ↑↓ and Enter are the element's own (`nodeKey`).
+   * Keys while `/extensions` is open (plan 39 T3.5, decision 0100 §1): on the
+   * list, Tab asks for the next filter, `/` starts the search and typing (and
+   * Backspace) sends the whole query, `r` retries the list, `p` the
+   * processes; Esc asks to close, which the host reads as back from a detail,
+   * then out of the search, then close. ↑↓ and Enter are the element's own
+   * (`nodeKey`) — as ratatui's `extensions_key`.
    */
   private extensionsKey(k: Key): Out[] | null {
-    const id = this.extensionsNode();
-    if (!id || k.ctrl) return null;
+    const open = this.extensionsNode();
+    if (!open) {
+      // Closed: a search typed into an earlier list is gone with it.
+      this.extQuery = null;
+      return null;
+    }
+    if (k.ctrl) return null;
+    const [id, onList] = open;
+    const send = (action: string, value: unknown): Out[] => [{ t: "ui", node: id, action, value }];
+    if (k.code === "esc") {
+      this.extQuery = null;
+      this.nodeCursor.delete(id);
+      return send("close", null);
+    }
+    if (onList && this.extQuery !== null) {
+      if (k.code === "char" && k.ch) this.extQuery += k.ch;
+      else if (k.code === "backspace") this.extQuery = [...this.extQuery].slice(0, -1).join("");
+      else if (k.code === "tab") return send("filter", null);
+      else return null;
+      this.nodeCursor.delete(id);
+      return send("search", this.extQuery);
+    }
     if (k.code === "char" && k.ch === "p") {
       this.nodeCursor.delete(id);
-      return [{ t: "ui", node: id, action: "view", value: null }];
+      return send("view", null);
     }
-    if (k.code === "esc") {
+    if (onList && k.code === "char" && k.ch === "/") {
+      this.extQuery = "";
+      return send("search", "");
+    }
+    if (onList && k.code === "tab") {
       this.nodeCursor.delete(id);
-      return [{ t: "ui", node: id, action: "close", value: null }];
+      return send("filter", null);
     }
+    if (onList && k.code === "char" && k.ch === "r") return send("retry", null);
+    // Not this view's: swallowed, never the prompt's completion.
+    if (k.code === "tab" || (k.code === "char" && k.ch === "/")) return [];
     return null;
   }
 
@@ -922,7 +958,7 @@ export class Screen {
     // The tasks list has the keys while it is open (decision 0027).
     const tasked = this.tasksKey(k);
     if (tasked) return tasked;
-    // `/extensions` has `p` and Esc (plan 39 T3.5); its rows move as any element's.
+    // `/extensions` has its filter, search, `r`, `p` and Esc (decision 0100); its rows move as any element's.
     const listed = this.extensionsKey(k);
     if (listed) return listed;
     // The task indicator, focused or reached from the input (decision 0031 §2).
@@ -1008,10 +1044,12 @@ export class Screen {
   }
 
   /** A node's rows: a catalog component here, any other through `@getorrery/cells`. */
-  private anyNode(doc: UiDoc, id: string, cursor: string | null, w: number, m: boolean): Line[] {
+  private anyNode(doc: UiDoc, id: string, cursor: string | null, w: number, m: boolean, h?: number): Line[] {
     const n = doc.nodes[id];
     if (n?.type === "component") return this.componentRows(doc, id, w, m);
-    return (n?.type === "element" ? catalog.element(n.el, n.props, w, m) : null) ?? from.node(doc, id, cursor, w, m);
+    // `h`: the rows an overlay has, for an element that windows its rows.
+    const rest = () => (h === undefined ? from.node(doc, id, cursor, w, m) : from.overlayNode(doc, id, cursor, h, w, m));
+    return (n?.type === "element" ? catalog.element(n.el, n.props, w, m) : null) ?? rest();
   }
 
   private viewOf(id: string): catalog.View {
@@ -2222,7 +2260,7 @@ export class Screen {
     };
   }
 
-  private overlayRows(doc: UiDoc, w: number): Line[] {
+  private overlayRows(doc: UiDoc, w: number, h: number): Line[] {
     const m = this.mono();
     const o = this.overlay;
     if (o?.t === "help") {
@@ -2269,7 +2307,7 @@ export class Screen {
         const n = doc.nodes[id];
         return !(n?.type === "element" && n.el === "agentview");
       })
-      .flatMap((id) => this.nodeRows(doc, id, this.nodeCursor.get(id) ?? null, w, m));
+      .flatMap((id) => this.nodeRows(doc, id, this.nodeCursor.get(id) ?? null, w, m, h));
   }
 
   /** `/cost` from what the host counted per turn. */
@@ -2384,7 +2422,6 @@ export class Screen {
     // host's own row, dropped from the right so the host's mode and model stay.
     const ext = extStatusRow(this.store.extStatus(), fw);
     if (ext !== "") footer.push([t(ext, "d")]);
-    const overlay = this.overlayRows(doc, w);
     // The band: under the dock, right above the input; a folded pane is one of its rows.
     // A component in the band takes its first rows, then `+N more` (W0.2).
     const one = (r: open.BandRow): BandRows => ({ owner: r.owner, body: (iw) => [r.body(iw)] });
@@ -2403,6 +2440,8 @@ export class Screen {
     const below = own.length + dock.length + band.length + consentRows.length + inputRows.length + footer.length + head.length;
     const th = Math.min(Math.max(h - below, 1), h);
     this.threadRows = th;
+    // The overlay draws over the thread's rows: a list taller windows itself.
+    const overlay = this.overlayRows(doc, w, th);
 
     // The thread: rows from the bottom up until the view, plus the offset, is full.
     const cw = Math.max(w - 1, 1);

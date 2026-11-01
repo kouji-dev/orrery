@@ -173,9 +173,9 @@
       "y": 0
     },
     "App-05-Extensions.dc.html": {
-      "h": 908,
+      "h": 8440,
       "page": "ade-screens",
-      "title": "App · Extensions",
+      "title": "App · Add-ons — Extensions and IDE add-ons (plan 43, not built)",
       "w": 1440,
       "x": 6080,
       "y": 0
@@ -1831,6 +1831,38 @@
       "w": 1440,
       "x": 6080,
       "y": 0
+    },
+    "H2-Sessions-40-extensions-manage.dc.html": {
+      "h": 11775,
+      "page": "harness-list2",
+      "title": "Harness · 2.40 /extensions — browse, install, manage (plan 43, not built)",
+      "w": 1228,
+      "x": 5232,
+      "y": 18215
+    },
+    "ADE-18-chat-extensions.dc.html": {
+      "h": 4300,
+      "page": "ade-components",
+      "title": "Spec 18 · Browse and install from the chat, agent view and Cloud web (plan 43, not built)",
+      "w": 1440,
+      "x": 16720,
+      "y": 0
+    },
+    "Phone-05-chat-extensions.dc.html": {
+      "h": 2220,
+      "page": "phone-system",
+      "title": "Phone spec 06 · Browse and install from the chat (plan 43, not built)",
+      "w": 1440,
+      "x": 7600,
+      "y": 0
+    },
+    "ADE-19-first-run-roles.dc.html": {
+      "h": 3000,
+      "page": "ade-components",
+      "title": "Spec 19 · First run: the required roles (plan 43, not built)",
+      "w": 1440,
+      "x": 18320,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -2087,6 +2119,8 @@
     "ADE-15-placements.dc.html",
     "ADE-16-catalog.dc.html",
     "ADE-17-catalog-data.dc.html",
+    "ADE-18-chat-extensions.dc.html",
+    "ADE-19-first-run-roles.dc.html",
     "App-00-Agent-mode-prototype.dc.html",
     "App-01-Agent-mode.dc.html",
     "App-02-IDE-mode.dc.html",
@@ -2203,6 +2237,7 @@
     "H2-Feedback-37-placements.dc.html",
     "H2-Input-38-keys.dc.html",
     "H2-Feedback-39-states.dc.html",
+    "H2-Sessions-40-extensions-manage.dc.html",
     "Cloud-00-Cover.dc.html",
     "Cloud-01-principles.dc.html",
     "Cloud-02-components.dc.html",
@@ -2213,6 +2248,7 @@
     "Phone-02-placements.dc.html",
     "Phone-03-catalog.dc.html",
     "Phone-04-catalog-data.dc.html",
+    "Phone-05-chat-extensions.dc.html",
     "Landing-05-Changelog.dc.html",
     "Landing-06-404.dc.html",
     "Landing-07-Compare.dc.html",

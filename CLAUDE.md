@@ -15,6 +15,19 @@ Cloud, phone) keeps its own in `docs/`, under the same rules. The ADE lives in
 ## Ideals
 
 - **Everything is customizable; the boundary is not.** An invariant changes only by a decision.
+- **Everything that runs is an extension; the core is the boundary**
+  ([decision 0099](harness/docs/decisions/0099-everything-that-runs-is-an-extension.md)). Where new
+  code goes:
+  - host code, never published: `harness/core/crates` (the policy engine, consent and trust stay
+    here, never an extension);
+  - what creators build with, published to crates.io or npm: the SDK;
+  - what a person installs (clients and the session store included): an extension with an
+    `orrery.toml`, published as release zips;
+  - samples: examples, never published.
+
+  The folders become `core`, `sdk`, `extensions`, `examples` in
+  [plan 44](harness/docs/plans/44-everything-that-runs-is-an-extension.md); until then, follow
+  the rule inside today's folders.
 - **UX and DX are the product.** They are checked before building, never after.
 - **Abstract UI, one experience.** The harness declares layout, order, keys and states; every
   client honours them, proven by conformance fixtures. Abstract never means "each client does
@@ -29,6 +42,10 @@ Cloud, phone) keeps its own in `docs/`, under the same rules. The ADE lives in
   change to what ratatui draws, its keys or its states lands in Ink in the same change, and Ink
   matches ratatui's snapshots frame for frame (`clients/ink/test/catalog.test.tsx`). Neither ships
   ahead of the other ([decision 0096](harness/docs/decisions/0096-ink-moves-with-ratatui.md)).
+  On extensions and tools, `@getorrery/chat` (`clients/chat-angular`, Cloud web and the ADE) moves
+  with them too, state by state ([decision 0101](harness/docs/decisions/0101-the-ade-and-the-chat-manage-extensions-as-the-harness-does.md)).
+- **The ADE's Add-ons: IDE add-ons and Extensions never mix.** IDE add-ons (LSP, grammars, code
+  servers) are the ADE's own; Extensions are the harness's, managed only through the harness.
 - **Defaults cost nothing.** A part nobody uses adds no work, no round trip, no token.
 - **Fail loudly, with the fix.** Every error says what to do next.
 
@@ -139,4 +156,7 @@ None, not even a WIP commit, until the user has reviewed the working tree.
 - `ui/`: the shared design system. `landing/`, `docs-site/`: the site. `design/`: the mockups.
   `docs/`: the platform docs.
 - The ADE is in `kouji-dev/orrery-ade`. It carries a stamped copy of `ui/` and the harness
-  TypeScript clients, refreshed by its `scripts/sync-orrery.mjs`.
+  TypeScript clients, refreshed by its `scripts/sync-orrery.mjs`, until the `@getorrery/*`
+  packages are on npm; then it depends on them by version, like any package.
+- Extensions are found in `extensions.json` on `kouji-dev/orrery-releases` (public), added to by
+  pull request; release zips of Orrery's own extensions are published there too.

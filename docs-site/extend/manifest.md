@@ -181,7 +181,7 @@ It may provide only what the host draws or runs itself: `[[provides.components]]
 
 ## `[listing]`
 
-Optional. Only the extension gallery reads it.
+Optional, and not read yet: the [gallery](https://getorrery.dev/extensions/) shows the fields of your `extensions.json` entry (see [Publish an extension](publish.md)).
 
 | Key | Meaning |
 |---|---|

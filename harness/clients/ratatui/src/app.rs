@@ -139,6 +139,9 @@ pub struct App {
     thread_rows: u16,
     /// Fullscreen: where this client has moved a list's cursor, by node id.
     node_cursor: HashMap<String, String>,
+    /// Fullscreen: the `/extensions` search as typed here, sent whole on
+    /// every key so fast typing loses nothing; `None` when no search is on.
+    ext_query: Option<String>,
     /// Fullscreen: each catalog component's local state (the focused control,
     /// the selected tab, open, a list's cursor), by node id. Never sent
     /// (decision 0092 §6).
@@ -337,6 +340,7 @@ impl App {
             ui_at: None,
             thread_rows: 0,
             node_cursor: HashMap::new(),
+            ext_query: None,
             catalog_views: orrery_cells::catalog::Views::new(),
             data_root: serde_json::Value::Object(serde_json::Map::new()),
             data_good: std::collections::BTreeMap::new(),
@@ -1884,7 +1888,7 @@ impl App {
         if let Some(out) = self.answer_key(key) {
             return out;
         }
-        // `/extensions` (plan 39 T3.5): `p` and Esc, before the list's own keys.
+        // `/extensions` (decision 0100): its keys and its search, before the list's own keys.
         if self.fullscreen()
             && let Some(out) = self.extensions_key(key)
         {

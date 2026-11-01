@@ -1,0 +1,229 @@
+{
+ "schema": 1,
+ "extensions": [
+  {
+   "id": "ext-01",
+   "name": "ext-01",
+   "description": "Fixture extension 1.",
+   "author": "a0",
+   "source": "npm:ext-1",
+   "repository": "https://github.com/a/ext-1",
+   "version": "1.0.0",
+   "keywords": [
+    "orrery-extension",
+    "tools"
+   ],
+   "capabilities": []
+  },
+  {
+   "id": "ext-02",
+   "name": "ext-02",
+   "description": "Fixture extension 2.",
+   "author": "a1",
+   "source": "npm:ext-2",
+   "repository": "https://github.com/a/ext-2",
+   "version": "1.0.1",
+   "keywords": [
+    "orrery-extension",
+    "providers"
+   ],
+   "capabilities": [
+    "read"
+   ]
+  },
+  {
+   "id": "ext-03",
+   "name": "ext-03",
+   "description": "Fixture extension 3.",
+   "author": "a2",
+   "source": "npm:ext-3",
+   "repository": "https://github.com/a/ext-3",
+   "version": "1.0.2",
+   "keywords": [
+    "orrery-extension",
+    "agents"
+   ],
+   "capabilities": []
+  },
+  {
+   "id": "ext-04",
+   "name": "ext-04",
+   "description": "Fixture extension 4.",
+   "author": "a0",
+   "source": "npm:ext-4",
+   "repository": "https://github.com/a/ext-4",
+   "version": "1.0.3",
+   "keywords": [
+    "orrery-extension",
+    "tools"
+   ],
+   "capabilities": [
+    "read"
+   ]
+  },
+  {
+   "id": "ext-05",
+   "name": "ext-05",
+   "description": "Fixture extension 5.",
+   "author": "a1",
+   "source": "npm:ext-5",
+   "repository": "https://github.com/a/ext-5",
+   "version": "1.0.4",
+   "keywords": [
+    "orrery-extension",
+    "providers"
+   ],
+   "capabilities": []
+  },
+  {
+   "id": "ext-06",
+   "name": "ext-06",
+   "description": "Fixture extension 6.",
+   "author": "a2",
+   "source": "npm:ext-6",
+   "repository": "https://github.com/a/ext-6",
+   "version": "1.0.5",
+   "keywords": [
+    "orrery-extension",
+    "agents"
+   ],
+   "capabilities": [
+    "read"
+   ]
+  },
+  {
+   "id": "ext-07",
+   "name": "ext-07",
+   "description": "Fixture extension 7.",
+   "author": "a0",
+   "source": "npm:ext-7",
+   "repository": "https://github.com/a/ext-7",
+   "version": "1.0.6",
+   "keywords": [
+    "orrery-extension",
+    "tools"
+   ],
+   "capabilities": []
+  },
+  {
+   "id": "ext-08",
+   "name": "ext-08",
+   "description": "Fixture extension 8.",
+   "author": "a1",
+   "source": "npm:ext-8",
+   "repository": "https://github.com/a/ext-8",
+   "version": "1.0.7",
+   "keywords": [
+    "orrery-extension",
+    "providers"
+   ],
+   "capabilities": [
+    "read"
+   ]
+  },
+  {
+   "id": "ext-09",
+   "name": "ext-09",
+   "description": "Fixture extension 9.",
+   "author": "a2",
+   "source": "npm:ext-9",
+   "repository": "https://github.com/a/ext-9",
+   "version": "1.0.8",
+   "keywords": [
+    "orrery-extension",
+    "agents"
+   ],
+   "capabilities": []
+  },
+  {
+   "id": "ext-10",
+   "name": "ext-10",
+   "description": "Fixture extension 10.",
+   "author": "a0",
+   "source": "npm:ext-10",
+   "repository": "https://github.com/a/ext-10",
+   "version": "1.0.9",
+   "keywords": [
+    "orrery-extension",
+    "tools"
+   ],
+   "capabilities": [
+    "read"
+   ]
+  },
+  {
+   "id": "ext-11",
+   "name": "ext-11",
+   "description": "Fixture extension 11.",
+   "author": "a1",
+   "source": "npm:ext-11",
+   "repository": "https://github.com/a/ext-11",
+   "version": "1.0.10",
+   "keywords": [
+    "orrery-extension",
+    "providers"
+   ],
+   "capabilities": []
+  },
+  {
+   "id": "ext-12",
+   "name": "ext-12",
+   "description": "Fixture extension 12.",
+   "author": "a2",
+   "source": "npm:ext-12",
+   "repository": "https://github.com/a/ext-12",
+   "version": "1.0.11",
+   "keywords": [
+    "orrery-extension",
+    "agents"
+   ],
+   "capabilities": [
+    "read"
+   ]
+  },
+  {
+   "id": "ext-13",
+   "name": "ext-13",
+   "description": "Fixture extension 13.",
+   "author": "a0",
+   "source": "npm:ext-13",
+   "repository": "https://github.com/a/ext-13",
+   "version": "1.0.12",
+   "keywords": [
+    "orrery-extension",
+    "tools"
+   ],
+   "capabilities": []
+  },
+  {
+   "id": "ext-14",
+   "name": "ext-14",
+   "description": "Fixture extension 14.",
+   "author": "a1",
+   "source": "npm:ext-14",
+   "repository": "https://github.com/a/ext-14",
+   "version": "1.0.13",
+   "keywords": [
+    "orrery-extension",
+    "providers"
+   ],
+   "capabilities": [
+    "read"
+   ]
+  },
+  {
+   "id": "ext-15",
+   "name": "ext-15",
+   "description": "Fixture extension 15.",
+   "author": "a2",
+   "source": "npm:ext-15",
+   "repository": "https://github.com/a/ext-15",
+   "version": "1.0.14",
+   "keywords": [
+    "orrery-extension",
+    "agents"
+   ],
+   "capabilities": []
+  }
+ ]
+}

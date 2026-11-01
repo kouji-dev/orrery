@@ -28,7 +28,7 @@ export const SECTIONS = [
   { slug: 'work-safely', title: 'Work safely' },
 ];
 
-const EDIT_BASE = 'https://github.com/kouji-dev/orrery/edit/main/docs-site';
+const REPO_URL = 'https://github.com/kouji-dev/orrery-releases'; // public; the private repo is not linked
 const ORIGIN = 'https://getorrery.dev';
 const KEEP = new Set(['docs.css', 'docs.js']); // committed beside the generated pages
 
@@ -124,7 +124,6 @@ function render(page, byRel) {
 }
 
 const ICONS = {
-  edit: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   'arrow-left': '<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>',
   'arrow-right': '<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>',
@@ -137,26 +136,25 @@ const icon = (name, px = 14) => `<span class="o-icon" style="width:auto;height:a
 /** The site bar, as in the Landing-02 mockup; the phone gets the burger and its menu (02b). */
 const SOON = '<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span>';
 const CLOUD = `Cloud${SOON} ↗`;
-// TODO(extensions): add ['Extensions', '/extensions/'] back once the gallery page is built (Landing-03/04 mockups).
-const SITE_LINKS = [['Harness', '/#harness'], ['ADE', '/ade.html'], ['Docs', '/docs/'], ['Changelog', '/changelog.html'], [CLOUD, 'https://cloud.getorrery.dev/']];
+const SITE_LINKS = [['Harness', '/#harness'], ['ADE', '/ade.html'], ['Docs', '/docs/'], ['Extensions', '/extensions/'], ['Changelog', '/changelog.html'], [CLOUD, 'https://cloud.getorrery.dev/']];
 const siteBar = `<header class="nav"><div class="nav-in">
   <a class="nav-brand" href="/"><orr-logo wordmark style="font-family:var(--font-brand);font-weight:600;font-size:18px;letter-spacing:-.01em;color:var(--ink)"></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
   <nav class="nav-links">
     ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : t === CLOUD ? ' class="ext"' : ''}>${t}</a>`).join('\n    ')}
   </nav>
   <div class="nav-r">
-    <a class="gh" href="https://github.com/kouji-dev/orrery">GitHub</a>
+    <a class="gh" href="${REPO_URL}">GitHub</a>
     <a class="lp-btn lp-btn--fill lp-btn--sm" href="/#install">Install</a>
     <button class="burger" type="button" id="docs-burger" aria-label="Menu" aria-expanded="false" aria-controls="docs-menu">${icon('menu')}</button>
   </div>
 </div>
 <nav class="nav-menu" id="docs-menu" aria-label="Site" hidden>
-  ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : ''}>${t}</a>`).join('')}<a href="https://github.com/kouji-dev/orrery">GitHub</a>
+  ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : ''}>${t}</a>`).join('')}<a href="${REPO_URL}">GitHub</a>
 </nav></header>`;
 
 const siteFoot = `<footer class="foot"><div class="foot-in">
   <span class="l"><orr-logo wordmark></orr-logo></span>
-  <nav><a href="/docs/">Docs</a><!-- TODO(extensions): link /extensions/ again once the gallery page is built (Landing-03/04 mockups) --><a href="/changelog.html">Changelog</a><a href="/cloud/">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
+  <nav><a href="/docs/">Docs</a><a href="/extensions/">Extensions</a><a href="/changelog.html">Changelog</a><a href="/cloud/">Cloud</a><a href="${REPO_URL}">GitHub</a></nav>
   <span class="r">© 2026 Orrery</span>
 </div></footer>`;
 
@@ -251,7 +249,7 @@ export function build({ src = path.join(repo, 'docs-site'), out = path.join(repo
       prev ? `<a rel="prev" href="${prev.url}"><div class="k">${icon('arrow-left', 12)}Previous</div><div class="t">${esc(prev.title)}</div></a>` : '<span></span>'}${
       next ? `<a class="nx" rel="next" href="${next.url}"><div class="k">Next${icon('arrow-right', 12)}</div><div class="t">${esc(next.title)}</div></a>` : ''}</div>`;
     const main = `<div class="crumb"><a href="/docs/">Docs</a><span class="sep">/</span><a href="/docs/#${p.section.slug}">${esc(p.section.title)}</a><span class="sep">/</span><span class="cur">${esc(p.title)}</span></div>
-<div class="dhead"><h1 class="h1">${p.h1}</h1><a class="lp-btn lp-btn--ghost lp-btn--sm" href="${EDIT_BASE}/${p.rel}">${icon('edit')}Edit on GitHub</a></div>
+<div class="dhead"><h1 class="h1">${p.h1}</h1><a class="lp-btn lp-btn--ghost lp-btn--sm" href="${REPO_URL}">GitHub</a></div>
 <div class="dmeta"><span>docs-site/${p.rel}</span></div>
 ${onpage}<div class="prose">
 ${p.html}</div>

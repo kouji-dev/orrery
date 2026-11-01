@@ -1,31 +1,40 @@
-/** `/extensions` in the Ink client (plan 39 T3.5, decision 0069): the keys, and the table drawn at 100, 80 and 40 columns with a shadowed copy. */
+/**
+ * `/extensions` in the Ink client (decision 0100 §1, decision 0096): the keys
+ * ask the host as ratatui's do, and every state of the shared props fixture
+ * (`conformance/design/props/extensions.json`, board H2·40) draws at 80, 40
+ * and 40 without colour exactly as ratatui's snapshot of it
+ * (`ratatui/tests/snapshots/extensions__extensions-<state>.snap`; the pending
+ * `.snap.new` when none was accepted yet).
+ */
+
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
 import { type Frame, SurfaceStore } from "@getorrery/client/node";
-import { type Item, plain, render } from "@getorrery/cells";
+import { len, plain, render } from "@getorrery/cells";
 
 import { Screen } from "../src/screen.js";
 
-const extensions = {
-  view: "extensions",
-  rows: [
-    { id: "git", from: "user", runtime: "rust", state: "running", pid: "4321", mem: "1.4 MB", cpu: "0.2%", up: "12m05s", restarts: "0" },
-    { id: "git", from: "workspace", runtime: "rust", state: "stopped", pid: "—", mem: "—", cpu: "—", up: "—", restarts: "0" },
-    { id: "git", from: "user", runtime: "rust", state: "shadowed", pid: "—", mem: "—", cpu: "—", up: "—", restarts: "—", shadowed: true },
-  ],
-  procs: [],
-  totals: "3 extensions · 1 shadowed · 1 running · 1.4 MB",
-  detail: null,
+const here = dirname(fileURLToPath(import.meta.url));
+const clients = join(here, "../..");
+
+const fixture = JSON.parse(readFileSync(join(clients, "conformance", "design", "props", "extensions.json"), "utf8")) as {
+  base: Record<string, unknown>;
+  states: Record<string, Record<string, unknown>>;
 };
 
-function open(): Screen {
+const state = (name: string) => ({ ...fixture.base, ...fixture.states[name] });
+
+function open(props: object): [Screen, SurfaceStore] {
   const nodes = {
     root: { type: "layout", mode: "fullscreen", children: ["banner", "thread", "overlay", "input", "footer"] },
     banner: { type: "banner", name: "Orrery", version: "0.1.0", workspace: "~/w", trusted: true, model: "local · m" },
     thread: { type: "thread" },
     overlay: { type: "overlay", children: ["extensions"] },
-    extensions: { type: "element", el: "extensions", props: extensions },
+    extensions: { type: "element", el: "extensions", props },
     input: { type: "input", placeholder: "Type a message", mode: "prompt", commands: [] },
     footer: { type: "footer", mode: "default", children: [] },
   };
@@ -33,63 +42,95 @@ function open(): Screen {
   store.apply({ type: "STATE_SNAPSHOT", snapshot: { ui: { root: "root", nodes } }, seq: 1 } as unknown as Frame);
   const s = new Screen(store, "graphite");
   s.sync();
-  return s;
+  return [s, store];
 }
 
-/** The overlay's drawn text, one string per line, as the cells package draws the element. */
-function drawn(props: object, width: number): string[] {
-  const items: Item[] = render("extensions", props, width, true);
-  return items.flatMap((i) => (i.k === "line" ? [plain(i.line)] : []));
+function swap(s: Screen, store: SurfaceStore, props: object, seq: number): void {
+  store.apply({ type: "STATE_DELTA", delta: [{ op: "replace", path: "/ui/nodes/extensions/props", value: props }], seq } as unknown as Frame);
+  s.sync();
 }
+
+const ui = (action: string, value: unknown) => [{ t: "ui", node: "extensions", action, value }];
 
 describe("the extensions list's keys", () => {
-  it("p asks for the other table, Esc closes the list, Enter asks for the row", () => {
-    const s = open();
-    expect(s.key({ code: "char", ch: "p" })).toEqual([{ t: "ui", node: "extensions", action: "view", value: null }]);
-    expect(s.key({ code: "enter" })).toEqual([{ t: "ui", node: "extensions", action: "choose", value: 0 }]);
-    expect(s.key({ code: "esc" })).toEqual([{ t: "ui", node: "extensions", action: "close", value: null }]);
+  it("Tab asks for the next filter, r retries, Enter asks for the row, p the processes, Esc closes", () => {
+    const [s, store] = open(state("default"));
+    expect(s.key({ code: "tab" })).toEqual(ui("filter", null));
+    expect(s.key({ code: "char", ch: "r" })).toEqual(ui("retry", null));
+    expect(s.key({ code: "enter" })).toEqual(ui("choose", 0));
+    expect(s.key({ code: "char", ch: "p" })).toEqual(ui("view", null));
+    swap(s, store, state("processes"), 2);
+    expect(s.key({ code: "tab" })).toEqual([]);
+    expect(s.key({ code: "esc" })).toEqual(ui("close", null));
+  });
+
+  it("/ starts the search, each key sends the whole query (p is typed), Esc leaves it", () => {
+    const [s, store] = open(state("default"));
+    expect(s.key({ code: "char", ch: "/" })).toEqual(ui("search", ""));
+    expect(s.key({ code: "char", ch: "m" })).toEqual(ui("search", "m"));
+    expect(s.key({ code: "char", ch: "c" })).toEqual(ui("search", "mc"));
+    expect(s.key({ code: "char", ch: "p" })).toEqual(ui("search", "mcp"));
+    expect(s.key({ code: "backspace" })).toEqual(ui("search", "mc"));
+    expect(s.key({ code: "esc" })).toEqual(ui("close", null));
+    swap(s, store, state("default"), 2);
+    expect(s.key({ code: "char", ch: "p" })).toEqual(ui("view", null));
   });
 });
 
-describe("the extensions table at each width, with a shadowed copy", () => {
-  it("at 100 columns every column shows, the shadowed row under the one in use", () => {
-    const l = drawn(extensions, 100);
-    expect(l[1]).toContain("ID");
-    expect(l[1]).toContain("FROM");
-    expect(l[1]).toContain("CPU");
-    expect(l[1]).toContain("UP");
-    expect(l[4]).toContain("shadowed");
-    expect(l[4]).toContain("user");
-    expect(l.every((s) => s.length <= 100)).toBe(true);
+/** 80, 40 and 40 without colour, one text: the ratatui test's `three`. */
+function three(props: object): string {
+  let out = "";
+  for (const [w, m] of [[80, false], [40, false], [40, true]] as const) {
+    out += `── ${w}${m ? " mono" : ""} ──\n`;
+    for (const i of render("extensions", props, w, m)) {
+      if (i.k !== "line") continue;
+      expect(len(i.line), `a row runs past ${w}: ${plain(i.line)}`).toBeLessThanOrEqual(w);
+      out += `${plain(i.line).replace(/\s+$/, "")}\n`;
+    }
+  }
+  return out.trimEnd();
+}
+
+/** A ratatui snapshot's body: everything after the insta header's closing `---`; the pending `.snap.new` when none was accepted. */
+function snap(name: string): string {
+  const file = join(clients, "ratatui", "tests", "snapshots", `extensions__${name}.snap`);
+  const text = readFileSync(existsSync(file) ? file : `${file}.new`, "utf8").replace(/\r\n/g, "\n");
+  const end = text.indexOf("\n---\n", 4);
+  return text.slice(end + 5).trimEnd();
+}
+
+describe("every state of the list matches ratatui", () => {
+  for (const name of Object.keys(fixture.states)) {
+    it(name, () => {
+      expect(three(state(name))).toBe(snap(`extensions-${name.replace(/ /g, "-")}`));
+    });
+  }
+});
+
+/** More rows than the screen has: the default rows twice, the cursor mid-list — ratatui's `overflow()`. */
+function overflow(): Record<string, unknown> {
+  const p = state("default");
+  const rows = p["rows"] as unknown[];
+  return { ...p, rows: [...rows, ...rows], cursor: 10 };
+}
+
+describe("a list taller than the screen", () => {
+  it("windows its rows around the cursor as ratatui's overflow snapshot", () => {
+    expect(three({ ...overflow(), height: 20 })).toBe(snap("extensions-overflow"));
   });
 
-  it("at 80 columns CPU and UP go, the shadowed row stays", () => {
-    const l = drawn(extensions, 80);
-    expect(l[1]).toContain("FROM");
-    expect(l[1]).not.toContain("CPU");
-    expect(l[1]).not.toContain("UP");
-    expect(l[4]).toContain("shadowed");
-    expect(l.every((s) => s.length <= 80)).toBe(true);
-  });
-
-  it("at 40 columns only ID, STATE and MEM stay, the shadowed row among them", () => {
-    const l = drawn(extensions, 40);
-    expect(l[1]).toContain("STATE");
-    expect(l[1]).not.toContain("FROM");
-    expect(l[4]).toContain("shadowed");
-    expect(l.every((s) => s.length <= 40)).toBe(true);
-  });
-
-  it("a copy with no from or shadowed still draws, as an older host sends it", () => {
-    const old = {
-      view: "extensions",
-      rows: [{ id: "git", runtime: "rust", state: "running", pid: "4321", mem: "1.4 MB", cpu: "0.2%", up: "12m05s", restarts: "0" }],
-      procs: [],
-      totals: "1 extension · 1 running · 1.4 MB",
-      detail: null,
-    };
-    const l = drawn(old, 80);
-    expect(l[2]).toContain("git");
-    expect(l[2]).toContain("running");
+  it("in the overlay at 80x24: the totals and keys stay, ↓ moves the window", () => {
+    // The host sends no cursor: the client's starts on the first row.
+    const { cursor: _, ...props } = overflow();
+    const [s] = open(props);
+    const screen = Screen.text(s.draw(80, 24));
+    expect(screen).toContain("10 listed · 6 installed");
+    expect(screen).toContain("p processes");
+    expect(screen).toMatch(/\d+ more below/);
+    expect(screen).not.toMatch(/\d+ more above/);
+    for (let i = 0; i < 12; i++) s.key({ code: "down" });
+    const after = Screen.text(s.draw(80, 24));
+    expect(after).toMatch(/\d+ more above/);
+    expect(after).toContain("p processes");
   });
 });

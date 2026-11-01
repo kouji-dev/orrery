@@ -4,6 +4,7 @@ next message calls its tool, `/hi` runs it as a command, and after
 `orrery remove` from that shell `/hi` is no command any more. No restart.
 
     pip install pywinpty pyte
+    cargo xtask dev-extensions --shipped
     python harness/core/crates/orrery-cli/tests/conpty/install_reload.py --bin <orrery.exe>
 
 Needs `node`. Fixture provider only. The binary is copied first; the TUI is
@@ -43,7 +44,9 @@ def scenario(out, exe, cols, fails):
                 f'{{"t":"tool-use-end","call":"{CALL}"}}\n'
                 '{"t":"done","stop":"tool-use"}\n')
     env = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"), COLUMNS=str(cols))
-    subprocess.run([exe, "install", "ratatui"], env=env, capture_output=True, check=False)
+    staged = os.path.join(os.path.dirname(BIN), "extensions")
+    for ext in sorted(os.listdir(staged)):
+        subprocess.run([exe, "install", os.path.join(staged, ext), "--yes"], env=env, capture_output=True, check=False)
     args = [exe, "--workspace", ws, "--state-dir", os.path.join(d, "state"),
             "--provider", "fixture:" + call,
             "--provider", "fixture:" + os.path.join(STREAMS, "text-turn.jsonl")]
@@ -98,6 +101,8 @@ def main():
     ap.add_argument("--bin", required=True)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
+    global BIN
+    BIN = a.bin
     if shutil.which("node") is None:
         print("skipped: no `node` on PATH")
         sys.exit(0)

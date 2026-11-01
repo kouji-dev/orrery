@@ -1,0 +1,39 @@
+---
+source: harness/clients/ratatui/tests/extensions.rs
+expression: three(&state(name))
+---
+── 80 ──
+── jira ──────────────────────────────────────────────────────────── esc back ──
+  version    0.4.2 · by example · not installed
+  kinds      tools
+  about      Jira issues as tools through a bundled MCP server.
+  source     npm:orrery-ext-jira
+  repository https://github.com/example/orrery-ext-jira
+
+  esc back
+── 40 ──
+── jira ──────────────────── esc back ──
+  version    0.4.2 · by example · not
+             installed
+  kinds      tools
+  about      Jira issues as tools
+             through a bundled MCP
+             server.
+  source     npm:orrery-ext-jira
+  repository https://github.com/example/
+             orrery-ext-jira
+
+  esc back
+── 40 mono ──
+── jira ──────────────────── esc back ──
+  version    0.4.2 · by example · not
+             installed
+  kinds      tools
+  about      Jira issues as tools
+             through a bundled MCP
+             server.
+  source     npm:orrery-ext-jira
+  repository https://github.com/example/
+             orrery-ext-jira
+
+  esc back

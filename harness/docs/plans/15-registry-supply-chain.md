@@ -10,6 +10,8 @@
 
 **Amended by decision [0065](../decisions/0065-extensions-listed-and-verified.md)** (2026-10-19): a public signed index at `https://getorrery.dev/registry/index.toml`, the install fetching it over HTTPS itself, `orrery publish`, a `revoked` list, and the open "listed" tier crawled from npm/crates.io.
 
+**Amended by decision [0097](../decisions/0097-the-index-lives-in-orrery-releases.md)** (2026-11-01): the public index is one unsigned `extensions.json` in `kouji-dev/orrery-releases`, listed by pull request; `orrery publish`, `ORRERY_KEYS` and `deploy/registry/` are gone. The signed index below is what an organisation configures.
+
 ---
 
 ## Constraints
@@ -304,7 +306,7 @@ This is the task that keeps the ergonomics honest.
 Files: `src/{remote,artifact}.rs`, `src/index.rs` (schema 2),
 `orrery-cli/src/cmd/{install,publish}.rs`, `orrery-ext-api` (`[listing]`),
 `orrery-harness/src/plan.rs` (load-time revocation), `deploy/registry/`,
-`scripts/site/crawl-extensions.mjs`.
+~~`scripts/site/crawl-extensions.mjs`~~ (deleted by decision 0097).
 
 - [x] **Schema 2**: an entry's optional `author` and a `[[revoked]]` list
   (`id`, `version`, `reason`); schema 1 still reads, and a schema-1 document
@@ -344,12 +346,15 @@ Files: `src/{remote,artifact}.rs`, `src/index.rs` (schema 2),
 - [x] `deploy/registry/`: README (publish, verify, report, revoke, keys), CI
   (`check.yml` re-fetch + hash + conformance + author + grant diff,
   `comment.yml`, `sign.yml` signs on merge and weekly), report issue template.
-- [x] The gallery crawl writes `landing/extensions/extensions.json`
-  (`node --test scripts/site/crawl-extensions.test.mjs`, fixtures, offline).
-- [ ] **The Orrery signing key.** `remote::ORRERY_KEYS` is empty until the
+- [x] ~~**The gallery crawl.**~~ Dropped by decision 0097: the gallery reads `extensions.json`
+  from `orrery-releases` in the browser; `scripts/site/crawl-extensions.mjs`, its test and
+  fixtures are deleted. Was: the crawl writes `landing/extensions/extensions.json`.
+- [x] ~~**The Orrery signing key.**~~ Dropped by decision 0097: the public list is unsigned.
+  Was: `remote::ORRERY_KEYS` is empty until the
   registry repository's key is made; until then the public index refuses with
   "no key to verify", and `[registry] key` stands in.
-- [ ] **Serving.** Copying `index.toml(.sig)` to `getorrery.dev/registry/`
+- [x] ~~**Serving.**~~ Dropped by decision 0097: the list is read raw from `orrery-releases`.
+  Was: Copying `index.toml(.sig)` to `getorrery.dev/registry/`
   and running the crawl nightly are site wiring (`render.yaml`), not done here.
 
 ---

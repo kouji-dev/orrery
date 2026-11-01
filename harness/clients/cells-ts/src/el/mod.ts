@@ -143,7 +143,7 @@ export function render(id: string, props: unknown, w: number, m: boolean): Item[
   return flowItems(items, w);
 }
 
-export { agent, chrome, content, context, feedback, input, sessions };
+export { agent, chrome, content, context, extensions, feedback, input, sessions };
 export { type Block, blocks } from "./block";
 export * as markdown from "./markdown";
 export { arrow, errLines, flag, hl, ov, panelHead, warnLines } from "./helpers";

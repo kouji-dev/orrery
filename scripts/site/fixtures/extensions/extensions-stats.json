@@ -1,0 +1,7 @@
+{
+  "schema": 1,
+  "extensions": {
+    "buildgraph": { "downloads": 1234, "released": "2026-10-28" },
+    "jira": { "downloads": 56 }
+  }
+}

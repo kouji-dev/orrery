@@ -139,7 +139,7 @@ $C run --rm cloud vapid-keys     # prints VAPID_PRIVATE_KEY=… and the public k
 
 **C1 · Unpark GitHub Actions.** The quota blocks every workflow. GitHub → Settings → Billing and plans → raise the Actions spending limit
 (or wait for the monthly reset). `gh workflow list --all` → enable anything disabled (`gh workflow enable <name>`). Secrets present:
-`gh secret list` shows `RELEASES_TOKEN` (write to `kouji-dev/orrery-releases`) and `RENDER_API_KEY`. Check: `gh run list -L 5` shows new runs succeeding.
+`gh secret list` shows `ORRERY_GH_TOKEN` (write to `kouji-dev/orrery-releases`) and `RENDER_API_KEY`. Check: `gh run list -L 5` shows new runs succeeding.
 
 **C2 · Harness release.** Need: C1; on `main` after D3's merge, clean tree.
 ```bash

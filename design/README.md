@@ -46,16 +46,37 @@ at 80 and 40 columns and in mono, drawn bare as the snapshots are. The widened k
 no snapshot when drawn: they follow `harness/clients/cells/src/catalog.rs` and the nodes in `tests/catalog.rs`. Their defs are in
 `harness/tui-sheet-next.js`.
 
+**Built (harness decision 0097, `landing/extensions/`):** `Landing-03-Extensions`, `-03b`, `Landing-04-Extension`, `-04b`.
+One list, `extensions.json` on `kouji-dev/orrery-releases`; every entry `Listed`, no verified or built-in tier, no download
+counts, listing is a pull request. A `state` strip above each board switches the states the pages draw (gallery: list, loading,
+empty list, no match, failed; extension: found, loading, not found, failed). Sample entries are
+`scripts/site/fixtures/extensions/several.json`. Not yet synced to the Design canvas.
+
+**Designed, not built (plan 43, decisions 0098, 0099 §2 and 0100: finding, installing and updating extensions):** `H2-Sessions-40-extensions-manage`
+(the TUI's `/extensions` as one list: ● ○ ↑ marks and subtitles, filters All · Installed · Updates, `/` search, Space selection, one
+consent for a batch, per-extension progress and the summary, the required roles, remove keeping the configuration, loading,
+offline, a failed list and every refusal with its fix; def `ext-manage`), `H2-Feedback-38-ext-updates` (the update notice at open:
+update all, review, updating, a loaded extension restarting, failed, dismissed; def `ext-updates`), `H2-Sessions-41-required-roles`
+(the plain-text new-install question, the provider pick, yes, no with the commands, offline, and `orrery run -p` refusing with a
+role missing; def `required-roles`); all three at 80, 40 and mono, in `harness/tui-sheet-next.js`, baked by
+`tools/harness/bake.mjs`; board 2.31 stays as built. Also `App-05-Extensions` (now the ADE's
+**Add-ons** page: Extensions and IDE add-ons, light and dark; it no longer mounts the prototype, whose dialog is still the built
+Extensions one), `ADE-18-chat-extensions` (browse and install from the chat: `/extensions` and an agent's suggestion, agent view
+and Cloud web) and `Phone-05-chat-extensions` (the same on the phone). The last three are hand-written boards, not baked.
+`CloudApp-07-Extensions` (Cloud's per-machine page) is unchanged. Not yet synced to the Design canvas.
+
+**Designed, not built (plan 43, decisions 0100/0101: one list, two tabs):** `App-05-Extensions` (Add-ons: two separate tabs, **Extensions**, the harness's only, every act through the harness, "via the harness · <machine>", and **IDE add-ons**, the ADE's own language servers, grammars and code servers with their own install and update, never mixed; Extensions: the ● ○ ↑ list, filters, search, a batch bar for several, one consent with untick, progress for each and a summary, `kinds` chips, the Comes-with-Orrery badge, both install commands, the required-roles strip; light and dark), `ADE-12-updates` §13 (the extension-updates toast beside the app update), `ADE-18-chat-extensions` §01b and `Phone-05-chat-extensions` §03 (the same list, several selected, one consent, batch progress), `ADE-19-first-run-roles` (new: the ADE's first run for a session store and a picked provider, the ADE being the client; installing, ready, offline with the commands, declined). Hand-written boards, not baked.
+
 | Prefix | What |
 |---|---|
 | `Main`, `Tokens-*`, `System-00` | Overview, tokens, shared components |
-| `ADE-00…17` | ADE design system: principles, color, type, shape, motion, brand, components, shell, keys, git, updates, extensions, placements, the catalog (16: rows 1–16, 17: rows 17–30) |
+| `ADE-00…19` | ADE design system: principles, color, type, shape, motion, brand, components, shell, keys, git, updates, extensions, placements, the catalog (16: rows 1–16, 17: rows 17–30), browse and install from the chat (18), first run: the required roles (19) |
 | `App-*` | ADE screens (`App-00` Agent mode prototype, `App-01` Agent mode, `App-02` IDE mode, …) |
 | `H1-Chrome-*`, `H1-Content-*` | Harness Tier 1 elements (TUI) |
 | `H2-*` | Harness interactions: agent, context, sessions, input, feedback |
 | `HS-Screen-*`, `HX-*` | Full TUI screens; light and system themes |
 | `Cloud-00…04`, `CloudApp-00…15` | Orrery Cloud (control plane = web app): spec on the ADE system; `CloudApp-00-Prototype` is interactive (instances with a monthly price, providers configured centrally, sessions by repo, live changes, commit/push through permissions), `01…15` mount it at each state |
-| `Phone-00…04`, `PhoneApp-00…15` | Phone (Orrery Cloud as a PWA): sizes, components, placements and the catalog; `PhoneApp-00-Prototype` is interactive, `01…15` mount it at each state |
+| `Phone-00…05`, `PhoneApp-00…15` | Phone (Orrery Cloud as a PWA): sizes, components, placements, the catalog and installing from the chat; `PhoneApp-00-Prototype` is interactive, `01…15` mount it at each state |
 | `Landing-01…08` (`b` = 390 phone) | The harness site: home (hero = the levels stack from `CloudLanding-07`), docs, extensions, extension, changelog, 404, compare, ADE |
 | `CloudLanding-01…07` | The Orrery Cloud site: home 1440 and 390 (hero = the orbit story from `CloudLanding-07`), changelog, 404, social card; `07-Hero-iso` is the isometric hero and levels story, dark and light |
 | `Harness-00` | The TUI prototype |

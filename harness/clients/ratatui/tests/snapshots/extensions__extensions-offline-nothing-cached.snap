@@ -1,0 +1,76 @@
+---
+source: harness/clients/ratatui/tests/extensions.rs
+expression: three(&state(name))
+---
+── 80 ──
+── Extensions ─────────────────────────────────────────────────────── offline ──
+   All —    Installed 6    Updates —                       tab filter · / search
+  ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
+
+  ! No list: offline, and no copy cached yet. r tries again. orrery install
+    <source> needs no list: a git URL, a folder or npm:<package>.
+
+❯   ● ci-watch
+      1.2.0 · ui, tools · loaded
+    ● mail
+      0.4.0 · tools · unloaded
+    ● anthropic
+      comes with Orrery · provider · loaded
+    ● git
+      comes with Orrery · tools · loaded
+    ● ratatui
+      comes with Orrery · client · loaded
+    ● session-sqlite
+      comes with Orrery · session store · loaded
+
+  6 installed · 1 unloaded
+  r retry the list · ↑↓ move · tab filter · / search · enter details
+── 40 ──
+── Extensions ─────────────── offline ──
+   All —   Installed 6   Updates —
+  ✓ session store  ✓ provider  ✓ client
+
+  ! No list: offline, nothing cached. r
+    retries.
+
+❯   ● ci-watch
+      1.2.0 · ui, tools · loaded
+    ● mail
+      0.4.0 · tools · unloaded
+    ● anthropic
+      comes with Orrery · provider · lo…
+    ● git
+      comes with Orrery · tools · loaded
+    ● ratatui
+      comes with Orrery · client · load…
+    ● session-sqlite
+      comes with Orrery · session store…
+
+  6 installed · 1 unloaded
+  r retry · enter details · esc close
+  tab filter · / search · p processes
+── 40 mono ──
+── Extensions ─────────────── offline ──
+  [All —]  Installed 6   Updates —
+  [ok] session store  [ok] provider
+  [ok] client
+
+  [warn] No list: offline, nothing
+         cached. r retries.
+
+❯   ● ci-watch
+      1.2.0 · ui, tools · loaded
+    ● mail
+      0.4.0 · tools · unloaded
+    ● anthropic
+      comes with Orrery · provider · lo…
+    ● git
+      comes with Orrery · tools · loaded
+    ● ratatui
+      comes with Orrery · client · load…
+    ● session-sqlite
+      comes with Orrery · session store…
+
+  6 installed · 1 unloaded
+  r retry · enter details · esc close
+  tab filter · / search · p processes

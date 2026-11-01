@@ -1,0 +1,79 @@
+{
+  "schema": 1,
+  "extensions": [
+    {
+      "id": "buildgraph",
+      "name": "buildgraph",
+      "description": "Which modules a change touches, from your build graph: buildgraph.impacted and buildgraph.deps.",
+      "author": "example",
+      "source": "npm:@example/orrery-ext-buildgraph",
+      "repository": "https://github.com/example/buildgraph",
+      "version": "1.3.0",
+      "keywords": ["orrery-extension", "build"],
+      "capabilities": ["read($WORKSPACE/**)", "spawn(java)", "net(api.buildgraph.io)"],
+      "sha256": "abababababababababababababababababababababababababababababababab",
+      "kinds": ["tools", "commands"],
+      "npm": "@example/orrery-ext-buildgraph",
+      "added": "2026-09-02",
+      "updated": "2026-10-28"
+    },
+    {
+      "id": "jira",
+      "name": "@example/orrery-ext-jira",
+      "description": "Jira issues as tools through a bundled MCP server.",
+      "author": "example",
+      "source": "npm:@example/orrery-ext-jira",
+      "repository": "https://github.com/example/orrery-ext-jira",
+      "version": "0.4.2",
+      "keywords": ["orrery-extension", "mcp"],
+      "capabilities": ["net(*.atlassian.net)", "creds(jira)", "spawn(node)"],
+      "kinds": ["tools"],
+      "npm": "@example/orrery-ext-jira",
+      "added": "2026-08-15",
+      "updated": "2026-08-15"
+    },
+    {
+      "id": "changelog",
+      "name": "changelog",
+      "description": "Writes a changelog entry from the commits since the last tag.",
+      "author": "someone-else",
+      "source": "crate:orrery-skill-changelog",
+      "repository": "https://github.com/someone-else/orrery-skill-changelog",
+      "version": "2.0.0",
+      "keywords": ["orrery-extension", "skill"],
+      "capabilities": ["read", "write($WORKSPACE/CHANGELOG.md)"],
+      "kinds": ["commands"],
+      "added": "2026-10-01"
+    },
+    {
+      "id": "zen-theme",
+      "name": "zen-theme",
+      "description": "A quiet theme for the terminal UI. <script>alert('escaped')</script>",
+      "author": "third",
+      "source": "https://github.com/third/zen-theme.git",
+      "repository": "javascript:alert(1)",
+      "version": "0.1.0",
+      "keywords": ["orrery-extension", "theme"],
+      "capabilities": [],
+      "kinds": ["ui", "bogus-kind"],
+      "added": "2026-07-20",
+      "updated": "2026-10-30"
+    },
+    {
+      "id": "sqlite-sessions",
+      "name": "sqlite-sessions",
+      "description": "The session store on SQLite, the one Orrery ships with.",
+      "author": "orrery",
+      "source": "github:kouji-dev/orrery-releases",
+      "repository": "https://github.com/kouji-dev/orrery-releases",
+      "version": "0.24.11",
+      "keywords": ["orrery-extension", "session"],
+      "capabilities": ["write($ORRERY_HOME/sessions.db)"],
+      "kinds": ["session-store"],
+      "builtin": true,
+      "added": "2026-06-01",
+      "updated": "2026-10-29"
+    },
+    { "name": "no id, skipped", "source": "npm:x" }
+  ]
+}

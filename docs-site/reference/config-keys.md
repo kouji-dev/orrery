@@ -223,9 +223,9 @@ Usually in the managed layer.
 
 | Key | Meaning |
 |---|---|
-| `registry.index` | The signed index bare names resolve against: a path or an `https://` URL. Default: Orrery's public index. |
-| `registry.key` | The public key the index is signed with, as hex. |
-| `registry.public` | `false` (managed) forbids Orrery's public index. |
+| `registry.index` | The index bare names resolve against: a path or an `https://` URL. Ending in `.json`, a list like Orrery's (unsigned, names a source); otherwise a signed `index.toml`. Default: Orrery's list, `https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json`. |
+| `registry.key` | The public key a signed index is signed with, as hex. Required for a signed index; not used for a list. |
+| `registry.public` | `false` (managed) forbids Orrery's list. |
 | `registry.unpinned` | `allow` (default), `warn` or `refuse` for extensions not in the index. |
 
 ## `[ui]`

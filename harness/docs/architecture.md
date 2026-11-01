@@ -198,6 +198,8 @@ interface LifecycleHandler {
 
 ### 4.2 · Session
 
+> **Amended by [decision 0099](decisions/0099-everything-that-runs-is-an-extension.md):** the session store is an extension (kind `session-store`), no longer compiled into `orrery`: `session-sqlite` is the default, installable and replaceable. Orrery checks one is installed before an agent runs; a new install offers it. The move waits on a measure of the per-turn cost over a process boundary ([`plans/44`](plans/44-everything-that-runs-is-an-extension.md) W3).
+
 **What it is.** History, and the only place it lives. A turn tree rather than a flat transcript: branches for sub-agents, retries and speculative work, persisted per turn so a crash loses at most one turn.
 
 **How it should work.** Four operations, and everything else is built on them. `append` records a turn, `branch` forks one, `materialise` renders a branch into messages under a token budget, `compact` shrinks a branch. The tree is canonical — what the model sees is derived from it on every pass and never kept beside it, which is what makes a session replayable and a failed eval case openable.
@@ -499,6 +501,12 @@ That also settles the open question above: a model router is simply the `router`
 ### 4.7 · Extension host
 
 > **Amended by [decisions 0009](decisions/0009-core-owns-the-boundary.md) and [0010](decisions/0010-extensions-register-at-runtime.md):** core owns the boundary and everything else is an extension; an extension is declared in one line of `config.toml` and registers what it offers — tools, commands, actions, state — at runtime, each registration returning a disposer.
+
+> **Amended by [decisions 0097](decisions/0097-the-index-lives-in-orrery-releases.md)–[0099](decisions/0099-everything-that-runs-is-an-extension.md):** extensions are found in one list, `extensions.json` on `kouji-dev/orrery-releases` `main`, added to by pull request; `orrery install <name>` resolves a bare name there. Each extension has one root `orrery.toml` with a `[lang.<name>]` table per language, and installs by language through one installer trait: a compiled one from a per-target zip on its release (checked against `checksums.txt`), a Node one from a bundle by release zip or npm, a repository with no release by a sparse clone with a required lockfile; consent comes after download and verify. **Everything that runs and can be swapped is an extension, ours included** (the session store, the clients); the policy engine, consent and trust stay the core's. A session store, a provider and, interactively, a client are required roles: a new install asks to install the defaults from `orrery-releases`; the archive carries no extension. Browse, install, load/unload, remove (configuration kept unless asked) and update are one workflow in the CLI, `/extensions`, the ADE (its **Add-ons** page) and the chat; the agent may suggest an extension (`ext.suggest`), never install one. Libraries creators build with are the SDK, published as packages, never extensions ([`plans/43`](plans/43-installing-and-managing-extensions.md), [`plans/44`](plans/44-everything-that-runs-is-an-extension.md)).
+
+> **Amended by [decision 0100](decisions/0100-finding-installing-and-updating-from-the-harness.md):** `/extensions` is one list of every extension, installed or not (● ○ ↑ markers, a subtitle, filters, search); several are selected with Space and installed, updated or removed as one batch, with one consent listing each one's asks and progress for each. When the harness opens it checks for updates in the background (at most daily, `[extensions] checkUpdates`) and offers to update them all; built-ins update with Orrery.
+
+> **Amended by [decision 0101](decisions/0101-the-ade-and-the-chat-manage-extensions-as-the-harness-does.md):** the ADE manages extensions only through the harness it is attached to (no installer of its own; IDE add-ons stay apart), and `@getorrery/chat` draws every extension and tool state with ratatui and Ink.
 
 **What it owns.** Process lifecycle for every extension, the RPC bridge, the load ledger.
 
@@ -902,6 +910,8 @@ Three decisions:
 
 ### 4.13 · Polyglot extensions
 
+> **Amended by [decisions 0098](decisions/0098-install-by-runtime-and-managing-extensions.md) and [0099](decisions/0099-everything-that-runs-is-an-extension.md):** one extension may ship several languages from one root `orrery.toml` (`[lang.rust]`, `[lang.node]`, …, sharing id, version, provides and grants); `--lang` picks one, else the compiled build for this machine, then Node, then Python. Distribution is the extension's GitHub release (a zip per language and target, the manifest beside them) or npm/crates; the table's "Distribution" column describes what a language allows, not how Orrery installs it.
+
 The kernel is Rust. An extension can be written in any language, and the team picks based on what they are already good at — not on what the harness author chose.
 
 | Path | Languages | Startup | Distribution | Best for |
@@ -1264,6 +1274,8 @@ The fallback must be informative, not `text("open the web UI")`. `--json` emits 
 > **Amended by [decision 0085](decisions/0085-the-client-draws-extensions-place.md):** custom renderers shipped with an extension, and the `render` grant, are withdrawn: an extension never draws, and an element it provides is drawn natively only by a client that implements it. **And by [0086](decisions/0086-tier-2-fallback-then-text.md):** the client picks the fallback; the host sends one document to every client.
 
 > **Amended by [decision 0093](decisions/0093-your-own-client-from-our-libraries.md):** ratatui and Ink are libraries a person builds their own client from, adding components by element id, compiled in or bundled and never loaded at runtime.
+
+> **Amended by [decision 0099](decisions/0099-everything-that-runs-is-an-extension.md):** ratatui and Ink are installed like any extension (kind `client`): each is a library in the SDK and a thin installable client. A client is a required role for interactive use; `--json` output stays built into the CLI. Ink ships as a bundle (release zip and npm) with no native code.
 
 ```ts
 interface Renderer {
