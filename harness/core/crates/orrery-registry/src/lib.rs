@@ -13,8 +13,9 @@
 //! # Seven sources, one of them verified
 //!
 //! ```text
-//! orrery install buildgraph                  the signed index — the only verified path
-//! orrery install buildgraph@1.2.0            the same, pinned to a version
+//! orrery install buildgraph                  a configured signed index (pinned), else
+//!                                            Orrery's public list (resolves to a source below)
+//! orrery install buildgraph@1.2.0            the same, at a version
 //! orrery install github:owner/repo#sha       a git host
 //! orrery install https://…/repo.git          any git URL
 //! orrery install crate:orrery-ext-buildgraph crates.io
@@ -46,13 +47,15 @@
 //! the admin a file made by a tool that does not exist here". Offline, like
 //! everything else in this crate.
 //!
-//! # The public index, fetched (decision 0065)
+//! # The public list, and a signed index fetched (decisions 0065, 0097)
 //!
-//! [`remote`] fetches an index over HTTPS through a transport the caller
-//! supplies (this crate links no TLS stack), checks its signature before
-//! parsing, caches it by ETag, and carries its `revoked` list to the load path.
-//! [`artifact`] downloads and unpacks a published npm / crates.io version for
-//! an install and for `orrery publish`.
+//! [`list`] is Orrery's public extension list: one unsigned JSON file on
+//! `kouji-dev/orrery-releases`, whose entries name a source a bare name
+//! resolves to. [`remote`] fetches an organisation's **signed** index over
+//! HTTPS through a transport the caller supplies (this crate links no TLS
+//! stack), checks its signature before parsing, caches it by ETag, and carries
+//! its `revoked` list to the load path. [`artifact`] downloads and unpacks a
+//! published npm / crates.io version for an install.
 //!
 //! # Nothing executes before its signature is verified
 //!
@@ -70,6 +73,7 @@ pub mod error;
 pub mod fetch;
 pub mod index;
 pub mod install;
+pub mod list;
 pub mod pin;
 pub mod remote;
 pub mod source;
@@ -83,6 +87,7 @@ pub use error::RegistryError;
 pub use fetch::{DirFetcher, NoHooks, PackageFetcher, PackageHooks, Verified, tree_sha256};
 pub use artifact::{Hosts, HttpFetcher, stage_published, unpack_tgz};
 pub use index::{Entry, EntrySource, Index, Revoked, SCHEMA, Timestamp};
+pub use list::{List, Listed, PUBLIC_LIST, fetch_list, is_list};
 pub use remote::{
     Chosen, Fetched, Http, PUBLIC_INDEX, Reply, UserRegistry, choose_index, fetch_index,
     revoked_refusal, write_revoked,

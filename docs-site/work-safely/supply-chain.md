@@ -36,16 +36,17 @@ If you are choosing a runtime because you do not trust the code, choose `wasm`.
 
 | Source | Checked |
 |---|---|
-| A bare name from a signed index | Index signature, then the pinned sha256, then the manifest's requests against the index's copy. Nothing runs before the signature check. |
+| A bare name from your organisation's signed index | Index signature, then the pinned sha256, then the manifest's requests against the index's copy. Nothing runs before the signature check. |
+| A bare name from Orrery's extension list | The list is fetched over HTTPS from `kouji-dev/orrery-releases`, where only maintainers can push. It is not signed and pins nothing: the name becomes the entry's source, below. |
 | `npm:`, `crate:`, `github:`, a git URL, a local path, `--link` | No signature and no hash. Installed `pinned: false`, and the ledger says so. |
 
-**The registry is how you trust an extension; the other sources are how you try one.** A mismatch between what the index says an extension asks for and what its manifest asks for is a hard failure: it is a sign of tampering.
+**A signed index is how an organisation trusts an extension; the other sources are how you try one.** A mismatch between what a signed index says an extension asks for and what its manifest asks for is a hard failure: it is a sign of tampering.
 
-> **Not live yet:** Orrery's public signed index, `https://getorrery.dev/registry/index.toml`, has no signing key and no entries yet. Until it does, every extension in the gallery is listed, not verified: no one has reviewed it. Read the code, and the grants it asks for, before you install.
+Orrery's list (`https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json`) is a directory, not a review: an author lists an extension with a pull request, and the check reads the file's shape, not the code. Read the code, and the grants it asks for, before you install.
 
 ## What a pin does not cover
 
-**A verified pin does not cover an extension's transitive dependencies.** The index pins the extension's own package by hash. The npm packages or crates it depends on are pinned only by its own lockfile, which is not part of the review. A malicious dependency deep in that tree is still a hole.
+**A pin does not cover an extension's transitive dependencies.** A signed index pins the extension's own package by hash. The npm packages or crates it depends on are pinned only by its own lockfile, which is not part of the review. A malicious dependency deep in that tree is still a hole.
 
 The `wasm` runtime closes it, because the dependency runs inside the same sandbox. `node`, `python`, `process` and `native` do not.
 
@@ -69,4 +70,12 @@ Make and sign the index with `orrery registry init`, `add`, `sign` and `verify`;
 
 ## Report a problem
 
-When the gallery ships, every card links to an issue template in the index repository, `kouji-dev/orrery-registry`. A revoked version is removed from the index and listed as revoked; clients refuse to load it after their next index fetch.
+Open an issue on [`kouji-dev/orrery-releases`](https://github.com/kouji-dev/orrery-releases/issues). A listed extension that should not be is removed from `extensions.json` by a pull request; a bare name then no longer resolves to it. In your organisation's signed index, a revoked version goes in its `revoked` list, and clients refuse to load it after their next index fetch.
+
+## Limits
+
+- **Orrery's list is unsigned.** A compromised maintainer account, or GitHub itself, could change what a name resolves to. If that is in your threat model, run your own signed index with `[registry] index` and `key`, and set `public = false`.
+- **Removing an entry does not reach installed copies.** Only a signed index's `revoked` list stops one from loading.
+- **No pin from the list.** An npm or crates.io version cannot be republished; a git branch or tag can move.
+- **Dependencies are not reviewed**, by the list or by a signed index.
+- **A gallery category is the author's own keyword.** `tools` or `mcp` in `keywords` files an entry under that chip; nobody checks that it fits.

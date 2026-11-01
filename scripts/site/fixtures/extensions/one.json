@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "extensions": [
+    {
+      "id": "buildgraph",
+      "name": "buildgraph",
+      "description": "Which modules a change touches, from your build graph.",
+      "author": "example",
+      "source": "npm:@example/orrery-ext-buildgraph",
+      "repository": "https://github.com/example/buildgraph",
+      "version": "1.3.0",
+      "keywords": ["orrery-extension", "tools"],
+      "capabilities": ["read($WORKSPACE/**)", "spawn(java)"]
+    }
+  ]
+}

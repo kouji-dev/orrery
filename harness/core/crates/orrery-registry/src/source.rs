@@ -99,7 +99,8 @@ impl fmt::Display for GitRef {
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
-    /// The signed registry index. The default, and the only verified path.
+    /// A bare name: pinned by a configured signed index, else looked up in
+    /// Orrery's public list, which names one of the other sources.
     Registry {
         /// The extension id.
         name: String,

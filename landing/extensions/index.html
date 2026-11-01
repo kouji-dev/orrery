@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Extensions — Orrery</title>
+<meta name="description" content="Tools, providers, agents, skills, MCP servers and clients for the orrery harness: search the list, read what each asks for, and install it." />
+<meta name="theme-color" content="#07080d" />
+<meta property="og:title" content="Extensions — Orrery" />
+<meta property="og:description" content="Tools, providers, agents, skills, MCP servers and clients for the orrery harness: search the list, read what each asks for, and install it." />
+<meta property="og:type" content="website" />
+<meta property="og:url" content="https://getorrery.dev/extensions/" />
+<meta property="og:site_name" content="Orrery" />
+<meta property="og:image" content="https://getorrery.dev/og.png" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta property="og:image:alt" content="Orrery, the agent harness you shape at every level." />
+<meta name="twitter:card" content="summary_large_image" />
+<link rel="canonical" href="https://getorrery.dev/extensions/" />
+<link rel="icon" type="image/svg+xml" href="/img/mark.svg" />
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-XJLNTCMR4P"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-XJLNTCMR4P');
+</script>
+<link rel="stylesheet" href="/css/tokens.css" />
+<link rel="stylesheet" href="/css/base.css" />
+<link rel="stylesheet" href="/css/components.css" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Space+Grotesk:wght@400;500;600;700&display=swap" />
+<link rel="stylesheet" href="/extensions/extensions.css" />
+</head>
+<body>
+<div class="lp pg" data-theme="graphite" data-preset="nebula">
+<div class="lp-glow"></div>
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="/"><orr-logo wordmark></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
+    <nav class="nav-links" aria-label="Site">
+      <a href="/#harness">Harness</a>
+      <a href="/ade.html">ADE</a>
+      <a href="/docs/">Docs</a>
+      <a href="/extensions/" class="on" aria-current="page">Extensions</a>
+      <a href="/compare.html">Compare</a>
+      <a href="/changelog.html">Changelog</a>
+      <a href="/cloud/">Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span><span class="arr">↗</span></a>
+    </nav>
+    <div class="nav-r">
+      <a class="gh" href="https://github.com/kouji-dev/orrery"><span class="o-icon o-icon--sm" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg></span>GitHub</a>
+      <a class="lp-btn lp-btn--fill lp-btn--sm" href="/#install">Install</a>
+      <button class="o-btn o-btn--ghost o-btn--icon menu-btn" type="button" aria-label="Menu" aria-expanded="false" aria-controls="mnav"><span class="i-menu"><span class="o-icon o-icon--md" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16"/><path d="M4 12h16"/><path d="M4 18h16"/></svg></span></span><span class="i-x" hidden><span class="o-icon o-icon--md" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span></span></button>
+    </div>
+  </div>
+</header>
+<nav class="mnav" id="mnav" aria-label="Menu" hidden>
+  <a href="/#harness">Harness<span class="arr">→</span></a>
+  <a href="/ade.html">ADE<span class="arr">→</span></a>
+  <a href="/docs/">Docs<span class="arr">→</span></a>
+  <a href="/extensions/">Extensions<span class="arr">→</span></a>
+  <a href="/compare.html">Compare<span class="arr">→</span></a>
+  <a href="/changelog.html">Changelog<span class="arr">→</span></a>
+  <a href="/cloud/">Orrery Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span><span class="arr">↗</span></a>
+  <a href="https://github.com/kouji-dev/orrery">GitHub<span class="arr">↗</span></a>
+  <a class="lp-btn lp-btn--fill" href="/#install">Install</a>
+</nav>
+<main class="wrap" id="main">
+<section class="ghead"><div>
+<span class="eyebrow-s">Community</span>
+<h1 class="h1">Extensions</h1>
+<p class="lede">Tools, providers, agents, skills, MCP servers and clients for the <code>orrery</code> harness. Each one is an entry in <a class="lnk" href="https://github.com/kouji-dev/orrery-releases/blob/main/extensions.json">extensions.json</a>, added by a pull request a maintainer merged.</p>
+</div>
+<div class="stats" id="x-stats" aria-live="polite"><div><b id="x-n">–</b>extensions</div><div><b id="x-a">–</b>authors</div></div>
+</section>
+<div class="notice"><div class="o-banner o-banner--attn" role="note"><span class="o-icon o-icon--sm" data-icon="shield"></span><div class="o-banner__body"><b>Extensions run code on your machine.</b> <span>Read the source and what it asks for before you install. <b>Listed</b> means a maintainer merged its entry, not that its code or its dependencies were reviewed.</span> <a class="lnk" href="/docs/work-safely/supply-chain/">Threat model</a></div></div></div>
+<div class="tools">
+<div class="sbox"><span class="o-icon o-icon--sm" data-icon="search"></span><input class="o-input" id="x-q" type="search" placeholder="Search extensions" aria-label="Search extensions" autocomplete="off"></div>
+<div class="right">
+<select class="o-select" id="x-sort" aria-label="Sort"><option value="listed">Listed order</option><option value="az">A–Z</option></select>
+</div>
+</div>
+<div class="chips" id="x-chips" role="group" aria-label="Category" hidden></div>
+<div class="rescount"><span id="x-count" aria-live="polite">Loading extensions…</span><span class="r"><a id="x-src" href="https://github.com/kouji-dev/orrery-releases/blob/main/extensions.json">extensions.json · orrery-releases</a></span></div>
+<div class="grid" id="x-grid" aria-busy="true"><div class="card skel" aria-hidden="true"></div><div class="card skel" aria-hidden="true"></div><div class="card skel" aria-hidden="true"></div></div>
+<nav class="pager" id="x-pager" aria-label="Pages" hidden></nav>
+
+<section class="pub" aria-labelledby="pub-h">
+<div>
+<span class="eyebrow-s">List yours</span>
+<h2 id="pub-h">One pull request, and it is here.</h2>
+<p class="lede">No account and no submission form. Publish your extension, then add its entry to <code>extensions.json</code> on <code>kouji-dev/orrery-releases</code>. A maintainer merges it and this page shows it.</p>
+<div class="ctas"><a class="lp-btn lp-btn--fill" href="/docs/extend/first-extension/">Write your first extension</a><a class="lp-btn lp-btn--ghost" href="/docs/extend/publish/">Publish an extension</a></div>
+</div>
+<div class="steps">
+<div class="step"><span class="n">1</span><div><p class="s">Put an <b>orrery.toml</b> at the root of your package or repository.</p></div></div>
+<div class="step"><span class="n">2</span><div><p class="s">Publish it to <b>npm</b>, <b>crates.io</b> or a public <b>git</b> repository.</p><div class="cmd"><span class="p">$</span><span class="t">npm publish</span><button class="o-btn o-btn--ghost o-btn--sm o-btn--icon" type="button" aria-label="Copy npm publish" data-copy="npm publish"><span class="o-icon" data-icon="copy"></span><span class="lbl">Copy</span></button></div></div></div>
+<div class="step"><span class="n">3</span><div><p class="s">Open a pull request on <a class="lnk" href="https://github.com/kouji-dev/orrery-releases">kouji-dev/orrery-releases</a> adding your entry to <b>extensions.json</b>: id, name, description, author, source, repository, version, keywords and capabilities.</p></div></div>
+</div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <a class="brand" href="/"><orr-logo wordmark></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
+      <p style="margin-top: var(--sp-4); max-width: 30ch">The agent harness you shape at every level.</p>
+    </div>
+    <nav class="cols" aria-label="Footer">
+      <div><b>Product</b><a href="/#harness">Harness</a><a href="/ade.html">ADE</a><a href="/extensions/">Extensions</a><a href="/compare.html">Compare</a><a href="/cloud/">Orrery Cloud</a></div>
+      <div><b>Docs</b><a href="/docs/#start">Start</a><a href="/docs/#use">Use</a><a href="/docs/#extend">Extend</a><a href="/docs/#automate">Automate</a><a href="/docs/#work-safely">Work safely</a></div>
+      <div><b>Project</b><a href="https://github.com/kouji-dev/orrery">GitHub</a><a href="https://github.com/kouji-dev/orrery-releases/releases">Releases</a><a href="/changelog.html">Changelog</a><a href="/llms.txt">llms.txt</a></div>
+    </nav>
+    <div class="legal"><span>© 2026 Orrery · <a href="https://kouji.dev">Kouji.dev</a></span><span class="js-ver">latest</span></div>
+  </div>
+</footer>
+</div>
+<script src="/analytics.js" defer></script>
+<script src="/orr-logo.js" defer></script>
+<script src="/site.icons.js" defer></script>
+<script src="/site.js" defer></script>
+<script src="/version.js" defer></script>
+<!-- The list is extensions.json on kouji-dev/orrery-releases, fetched here in the browser.
+     On localhost only, ?index=<url> reads another file instead. Fixtures stay out of the deployed tree:
+     pnpm dlx serve --cors -l 4401 scripts/site/fixtures/extensions, then ?index=http://localhost:4401/several.json -->
+<script type="module">import { boot } from '/extensions/extensions.mjs'; boot('gallery');</script>
+</body>
+</html>

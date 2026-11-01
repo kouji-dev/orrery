@@ -301,7 +301,7 @@ pub enum Command {
         #[command(subcommand)]
         command: SessionCommand,
     },
-    /// Install an extension. A bare name is the signed registry.
+    /// Install an extension. A bare name is looked up in Orrery's extension list.
     ///
     /// Seven source forms, disambiguated by prefix, in the one vocabulary
     /// `orrery registry add --source` also speaks: `name`, `name@1.2.0`,
@@ -330,7 +330,7 @@ pub enum Command {
         /// Replace an existing install rather than refusing.
         #[arg(long)]
         force: bool,
-        /// A signed index file to resolve registry names against.
+        /// An index file to resolve bare names against: an `extensions.json` list or a signed `index.toml`.
         #[arg(long, value_name = "PATH")]
         index: Option<std::path::PathBuf>,
     },
@@ -346,20 +346,6 @@ pub enum Command {
         /// Shorthand for `--from user`.
         #[arg(long, conflicts_with = "from")]
         user: bool,
-    },
-    /// Ask for a verified listing in Orrery's public index (decision 0065).
-    ///
-    /// Checks `orrery.toml`, runs `orrery ext test`, hashes the version already
-    /// published to npm or crates.io, and opens a pull request to
-    /// `kouji-dev/orrery-registry` with `gh`. `--dry-run` prints the entry
-    /// instead; `--json` prints it as JSON.
-    Publish {
-        /// The extension's directory. Defaults to the workspace directory.
-        #[arg(value_name = "PATH")]
-        path: Option<std::path::PathBuf>,
-        /// Build and print the entry; open no pull request.
-        #[arg(long = "dry-run")]
-        dry_run: bool,
     },
     /// Author a signed registry index: the pin set an organisation enforces.
     ///

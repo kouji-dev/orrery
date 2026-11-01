@@ -168,9 +168,6 @@ fn main() {
             cmd::install::remove(&cli, name, from.or(user.then_some(args::Layer::User)))
         }
         Some(Command::Registry { command }) => cmd::registry::dispatch(&cli, command),
-        Some(Command::Publish { path, dry_run }) => {
-            cmd::publish::publish(&cli, path.as_deref(), *dry_run)
-        }
         Some(Command::Ext { command }) => cmd::ext::dispatch(&cli, command),
         Some(Command::Client { command }) => cmd::client::dispatch(&cli, command),
         Some(Command::Ui { command }) => cmd::ui::dispatch(&cli, command),

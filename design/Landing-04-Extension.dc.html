@@ -329,10 +329,31 @@ a{color:#c39afc}
 .vrow.rev + .vmore{background:color-mix(in oklch,var(--sem-del),transparent 94%);}
 .ph .vmore{grid-template-columns:1fr;gap:2px;}
 .ph .vmore dd{margin-bottom:6px;}
+
+/* states, as landing/extensions/ draws them */
+.chips .o-chip .c{margin-left:6px;}
+.o-empty-s{line-height:1.6;}
+.o-empty-s p{max-width:60ch;margin-inline:auto;}
+.o-empty-s code{font-family:var(--font-mono);font-size:.9em;color:var(--ink);}
+.o-empty-s .acts{margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap;}
+.o-empty-s .acts .o-btn{margin-top:0;}
+.o-empty-s a:not(.o-btn){color:var(--ui-link);overflow-wrap:anywhere;}
+.skel{min-height:236px;background:linear-gradient(90deg,var(--panel) 0,var(--panel-2) 50%,var(--panel) 100%) 0 0/200% 100%;animation:skel 1.4s linear infinite;}
+@keyframes skel{to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.skel{animation:none}}
+.bstate{position:relative;z-index:6;display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px var(--gx);border-bottom:1px dashed var(--hair-2);background:var(--well);font-family:var(--font-mono);font-size:11.5px;color:var(--ink-3);}
+.bstate .o-chip{height:26px;padding:0 10px;font:inherit;font-size:12px;cursor:pointer;}
+.bstate .o-badge{margin-left:auto;}
+.vrow{grid-template-columns:110px 1fr auto;}
+.ph .vrow{grid-template-columns:auto 1fr;}
+.ph .vrow > span:nth-child(3){grid-column:auto;}
+.readme .rb .tags{margin-top:14px;display:flex;gap:6px;flex-wrap:wrap;}
+.xcrumb .cur{color:var(--ink-2);}
 </style>
 </helmet>
 <div class="lp site" data-theme="graphite" data-preset="nebula" style="width: 100%; min-height: 900px">
 <div class="lp-glow"></div>
+<div class="bstate" role="group" aria-label="Board state">state<sc-for list="{{states}}" as="t" hint-placeholder-count="5"><button class="o-chip" type="button" aria-selected="{{t.sel}}" onClick="{{t.pick}}">{{t.label}}</button></sc-for><span class="o-badge o-badge--add">built · landing/extensions/ · decision 0097</span></div>
 
 <header class="nav"><div class="nav-in">
   <a class="nav-brand" href="Landing-01-Home.dc.html"><orr-logo wordmark style="font-family:var(--font-brand);font-weight:600;font-size:18px;letter-spacing:-.01em;color:var(--ink)"></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
@@ -350,80 +371,57 @@ a{color:#c39afc}
   </div>
 </div></header>
 <div class="wrap">
-<div class="xcrumb"><a href="Landing-03-Extensions.dc.html">Extensions</a><span class="sep">/</span><a href="Landing-04-Extension.dc.html">buildgraph</a></div>
+<div class="xcrumb"><a href="Landing-03-Extensions.dc.html">Extensions</a><span class="sep">/</span><span class="cur">{{crumb}}</span></div>
+<sc-if value="{{found}}" hint-placeholder-val="{{ true }}">
 <section class="xhead">
 <div class="ic"><orr-icon name="layers" size="xl"></orr-icon></div>
 <div style="min-width:0">
-<div class="tt"><h1 class="h1">buildgraph</h1><span class="o-badge o-badge--add badge-v"><orr-icon name="check" size="xs"></orr-icon>Verified</span><span class="kind">tools</span></div>
-<p class="lede"><span class="sample">Sample listing.</span> Which modules a change touches, from your build graph: <code class="mono">buildgraph.impacted</code> and <code class="mono">buildgraph.deps</code>.</p>
-<div class="by"><span>by <b>example</b></span><span class="sep">·</span><span class="mono">1.3.0</span><span class="sep">·</span><span>published [date]</span><span class="sep">·</span><span>[N]/mo</span></div>
+<div class="tt"><h1 class="h1">buildgraph</h1><span class="o-badge o-badge--neutral">Listed</span><span class="kind">tools</span></div>
+<p class="lede"><span class="sample">Sample entry.</span> Which modules a change touches, from your build graph: buildgraph.impacted and buildgraph.deps.</p>
+<div class="by"><span>by <b><a href="https://github.com/example">example</a></b></span><span class="sep">·</span><span class="mono">1.3.0</span><span class="sep">·</span><span class="mono" style="overflow-wrap:anywhere">npm:@example/orrery-ext-buildgraph</span></div>
 </div>
 </section>
-
 <div class="xgrid">
 <div class="xd">
-<h2>What it asks for, and why</h2>
+<h2>What it asks for</h2>
 <p class="sub">This is what <code>orrery install buildgraph</code> shows you before anything runs. You decide each line; denying one disables the tools that need it and the rest keep working.</p>
 <div class="tblx"><table class="o-table o-table--flush grants">
-<thead><tr><th>Grant</th><th>Scope</th><th>Why</th><th>Used by</th></tr></thead>
+<thead><tr><th>Grant</th><th>Scope</th></tr></thead>
 <tbody>
-<tr><td class="gk">read</td><td class="sc">$WORKSPACE/**</td><td class="why">Reads the build files to know which module a path belongs to.</td><td class="mono">deps impacted</td></tr>
-<tr><td class="gk">spawn</td><td class="sc">java</td><td class="why">Runs the build graph CLI, <code>java -jar bg.jar</code>. Argv only, never a shell.</td><td class="mono">impacted</td></tr>
-<tr class="newrow"><td class="gk">net</td><td class="sc">api.buildgraph.io <span class="o-badge o-badge--attn">new in 1.3.0</span></td><td class="why">Fetches the shared remote graph cache. <b>Denied by default</b> until you allow it.</td><td class="mono">impacted</td></tr>
-<tr><td class="gk">write</td><td class="sc o-table__muted">none</td><td class="why o-table__muted">It changes no files.</td><td></td></tr>
-<tr><td class="gk">creds</td><td class="sc o-table__muted">none</td><td class="why o-table__muted">No stored credential is read.</td><td></td></tr>
+<tr><td class="gk">read</td><td class="sc">$WORKSPACE/**</td></tr>
+<tr><td class="gk">spawn</td><td class="sc">java</td></tr>
+<tr><td class="gk">net</td><td class="sc">api.buildgraph.io</td></tr>
 </tbody></table></div>
-<div class="cap" style="margin-top:20px"><orr-icon name="refresh" size="xs"></orr-icon>Upgrading from 1.2.0, the diff is against what you already allowed</div>
-<orr-terminal><div class="o-term__line"> buildgraph 1.2.0 → 1.3.0 changes:</div><div class="o-term__line o-term__line--warn"> + net      api.buildgraph.io    [allow] [deny]        ← NEW</div><div class="o-term__line o-term__line--sys">   read     $WORKSPACE/**        (already allowed)</div><div class="o-term__line o-term__line--sys">   spawn    java                 (already allowed)</div></orr-terminal>
-
-<h2>README</h2>
-<div class="readme"><div class="rh"><orr-icon name="file" size="xs"></orr-icon>README.md · from npm, version 1.3.0</div><div class="rb">
-<h3>buildgraph</h3>
-<p>Ask which modules a diff touches before you run the tests. A <code>node</code> extension over your existing build graph CLI.</p>
-<h4>Tools</h4>
-<div class="tblx"><table class="o-table o-table--flush">
-<thead><tr><th>Tool</th><th>Input</th><th>Returns</th></tr></thead>
-<tbody>
-<tr><td class="o-table__key">buildgraph.impacted</td><td><code>since?</code> (default <code>HEAD~1</code>)</td><td>a table: module, reason</td></tr>
-<tr><td class="o-table__key">buildgraph.deps</td><td><code>module</code></td><td>a table: what it depends on</td></tr>
-</tbody></table></div>
-<h4>Configure</h4>
-<orr-code lang="toml" nonum><pre>[extensions.buildgraph]
-jar = "tools/bg.jar"      # where your build graph CLI lives</pre></orr-code>
-<p>With <code>net</code> denied, <code>impacted</code> works from the local graph only and says so.</p>
+<h2>About</h2>
+<div class="readme"><div class="rh"><orr-icon name="file" size="xs"></orr-icon>extensions.json · buildgraph</div><div class="rb">
+<p>The README, its tools and how to configure it are in <a class="lnk" href="https://github.com/example/buildgraph">its repository</a>.</p>
+<div class="tags"><span class="gr">orrery-extension</span><span class="gr">tools</span></div>
 </div></div>
-
-<h2>Versions</h2>
-<p class="sub">Open a version for its hash, grants and source.</p>
+<h2>Version</h2>
+<p class="sub">The version the list names, and its hash when the entry pins one.</p>
 <div class="vers">
-<div class="vrow" role="button" aria-expanded="{{open_v130}}" onClick="{{toggle_v130}}"><span class="v"><span class="chev"><sc-if value="{{isopen_v130}}" hint-placeholder-val="{{ false }}"><orr-icon name="chevron-down" size="xs"></orr-icon></sc-if><sc-if value="{{isclosed_v130}}" hint-placeholder-val="{{ true }}"><orr-icon name="chevron-right" size="xs"></orr-icon></sc-if></span> 1.3.0</span><span class="d">[date]</span><span><span class="o-badge o-badge--add badge-v"><orr-icon name="check" size="xs"></orr-icon>Verified</span> <span style="margin-left:6px">latest · asks for <code>net</code></span></span><span class="sha">sha256 [hash]</span></div>
-<sc-if value="{{isopen_v130}}" hint-placeholder-val="{{ false }}"><dl class="vmore"><dt>Published</dt><dd>[date]</dd><dt>sha256</dt><dd>[64 hex]</dd><dt>Grants</dt><dd>read $WORKSPACE/** · spawn java · net api.buildgraph.io (new)</dd><dt>Source</dt><dd>npm:@example/buildgraph@1.3.0</dd></dl></sc-if>
-<div class="vrow" role="button" aria-expanded="{{open_v120}}" onClick="{{toggle_v120}}"><span class="v"><span class="chev"><sc-if value="{{isopen_v120}}" hint-placeholder-val="{{ false }}"><orr-icon name="chevron-down" size="xs"></orr-icon></sc-if><sc-if value="{{isclosed_v120}}" hint-placeholder-val="{{ true }}"><orr-icon name="chevron-right" size="xs"></orr-icon></sc-if></span> 1.2.0</span><span class="d">[date]</span><span><span class="o-badge o-badge--add badge-v"><orr-icon name="check" size="xs"></orr-icon>Verified</span></span><span class="sha">sha256 [hash]</span></div>
-<sc-if value="{{isopen_v120}}" hint-placeholder-val="{{ false }}"><dl class="vmore"><dt>Published</dt><dd>[date]</dd><dt>sha256</dt><dd>[64 hex]</dd><dt>Grants</dt><dd>read $WORKSPACE/** · spawn java</dd><dt>Source</dt><dd>npm:@example/buildgraph@1.2.0</dd></dl></sc-if>
-<div class="vrow rev" role="button" aria-expanded="{{open_v110}}" onClick="{{toggle_v110}}"><span class="v"><span class="chev"><sc-if value="{{isopen_v110}}" hint-placeholder-val="{{ false }}"><orr-icon name="chevron-down" size="xs"></orr-icon></sc-if><sc-if value="{{isclosed_v110}}" hint-placeholder-val="{{ true }}"><orr-icon name="chevron-right" size="xs"></orr-icon></sc-if></span> 1.1.0</span><span class="d">[date]</span><span><span class="o-badge o-badge--del"><orr-icon name="x-circle" size="xs"></orr-icon>Revoked</span> <span style="margin-left:6px">clients refuse to load it</span></span><span class="sha">removed from the index</span></div>
-<sc-if value="{{isopen_v110}}" hint-placeholder-val="{{ false }}"><dl class="vmore"><dt>Revoked</dt><dd>[date], after a report (sample)</dd><dt>Index</dt><dd>listed under revoked; the next index fetch refuses it</dd><dt>If installed</dt><dd>it stops loading and orrery says why; upgrade to 1.3.0</dd><dt>Report</dt><dd>kouji-dev/orrery-registry issue [N]</dd></dl></sc-if>
+<div class="vrow"><span class="v">1.3.0</span><span><span class="o-badge o-badge--neutral">Listed</span> <span style="margin-left:6px">latest</span></span><span class="sha">sha256 abababababab…</span></div>
+<dl class="vmore"><dt>sha256</dt><dd>abababababababababababababababababababababababababababababababab</dd><dt>Asks for</dt><dd>read($WORKSPACE/**) · spawn(java) · net(api.buildgraph.io)</dd><dt>Source</dt><dd>npm:@example/orrery-ext-buildgraph</dd></dl>
 </div>
 </div>
 <aside class="aside">
 <div class="box"><h3>Install</h3>
 <div class="cmd"><span class="p">$</span><span class="t">orrery install buildgraph</span><button class="{{copycls_i1}}" type="button" aria-label="Copy" onClick="{{copy_i1}}"><sc-if value="{{copied_i1}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{notcopied_i1}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div>
 <div style="height:8px"></div>
-<div class="cmd"><span class="p">$</span><span class="t">orrery install buildgraph@1.3.0</span><button class="{{copycls_i2}}" type="button" aria-label="Copy" onClick="{{copy_i2}}"><sc-if value="{{copied_i2}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{notcopied_i2}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div>
-<p class="note">Resolves through the signed index; the hash is checked before anything runs. Lands in <code>~/.orrery/extensions/buildgraph/</code>, or add <code>--to workspace</code>.</p></div>
-<div class="box"><h3>Compatibility</h3><dl class="kv">
-<dt>Extension API</dt><dd class="m">orrery-ext/1</dd>
-<dt>Harness</dt><dd class="m">[x.y] and later</dd>
-<dt>Runtime</dt><dd class="m">node</dd>
-<dt>Needs</dt><dd class="m">java on PATH</dd>
-</dl></div>
+<div class="cmd"><span class="p">$</span><span class="t">orrery install npm:@example/orrery-ext-buildgraph</span><button class="{{copycls_i2}}" type="button" aria-label="Copy" onClick="{{copy_i2}}"><sc-if value="{{copied_i2}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{notcopied_i2}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div>
+<p class="note">By name, or straight from its source. Lands in <code>~/.orrery/extensions/buildgraph/</code>, or add <code>--to workspace</code>. You are asked about each grant first.</p></div>
 <div class="box links"><h3>Source</h3>
-<a href="https://www.npmjs.com/package/@example/buildgraph"><orr-icon name="layers" size="sm"></orr-icon>npm<span class="u">@example/buildgraph</span></a>
-<a href="https://github.com/example/buildgraph"><orr-icon name="repo" size="sm"></orr-icon>Repository<span class="u">example/buildgraph</span></a>
-<a href="https://github.com/kouji-dev/orrery-registry"><orr-icon name="lock" size="sm"></orr-icon>Index entry<span class="u">orrery-registry</span></a>
-<a href="https://github.com/kouji-dev/orrery-registry/issues/new?template=report.yml"><orr-icon name="alert" size="sm"></orr-icon>Report this extension<span class="u"></span></a>
+<a href="https://www.npmjs.com/package/@example/orrery-ext-buildgraph"><orr-icon name="layers" size="sm"></orr-icon>npm<span class="u">@example/orrery-ext-buildgraph</span></a>
+<a href="https://github.com/example/buildgraph"><orr-icon name="repo" size="sm"></orr-icon>Repository<span class="u">github.com/example/buildgraph</span></a>
+<a href="https://github.com/kouji-dev/orrery-releases/blob/main/extensions.json"><orr-icon name="file" size="sm"></orr-icon>Entry<span class="u">extensions.json</span></a>
+<a href="https://github.com/kouji-dev/orrery-releases/issues/new?title=Report%3A%20buildgraph%201.3.0"><orr-icon name="alert" size="sm"></orr-icon>Report this extension<span class="u"></span></a>
 </div>
 </aside>
 </div>
+</sc-if>
+<sc-if value="{{loading}}" hint-placeholder-val="{{ false }}"><div class="xhead"><div class="ic"><orr-icon name="layers" size="xl"></orr-icon></div><div><p class="lede">Loading the extension…</p></div></div></sc-if>
+<sc-if value="{{notFound}}" hint-placeholder-val="{{ false }}"><div class="o-empty-s" style="margin-top:28px"><b>No extension called “nope”</b><p>It is not in the list. It may have been renamed or removed, or the link has a typo. Browse the gallery instead.</p><div class="acts"><a class="o-btn o-btn--outline o-btn--sm" href="Landing-03-Extensions.dc.html">All extensions</a></div></div></sc-if>
+<sc-if value="{{failed}}" hint-placeholder-val="{{ false }}"><div style="margin-top:28px"><div class="o-empty-s" role="alert"><b>Could not load the extension list</b><p>The server answered 503. Check your connection and try again, or open the file itself: <a href="https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json">https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json</a></p><div class="acts"><button class="o-btn o-btn--outline o-btn--sm" type="button" onClick="{{retry}}">Try again</button></div></div></div></sc-if>
 </div>
 
 <footer class="foot"><div class="foot-in">
@@ -436,10 +434,10 @@ jar = "tools/bg.jar"      # where your build graph CLI lives</pre></orr-code>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1863}}'>
 class Component extends DCLogic {
 renderVals() {
-const S = Object.assign({"open":{"v130":true},"menu":false,"copied":""}, this.props.start || {}, this.state || {});
+const S = Object.assign({"view":"found","menu":false,"copied":""}, this.props.start || {}, this.state || {});
 const set = (p) => this.setState(p);
 const v = { menu: !!S.menu, toggleMenu: () => set({ menu: !S.menu }) };
-const COPY = {"i1":"orrery install buildgraph","i2":"orrery install buildgraph@1.3.0"};
+const COPY = {"i1":"orrery install buildgraph","i2":"orrery install npm:@example/orrery-ext-buildgraph"};
 for (const k of Object.keys(COPY)) {
   v['copy_' + k] = () => {
     try { navigator.clipboard && navigator.clipboard.writeText(COPY[k]).catch(() => {}); } catch (e) {}
@@ -451,13 +449,14 @@ for (const k of Object.keys(COPY)) {
   v['notcopied_' + k] = S.copied !== k;
   v['copycls_' + k] = S.copied === k ? 'o-btn o-btn--ghost o-btn--sm copied' : 'o-btn o-btn--ghost o-btn--sm o-btn--icon';
 }
-for (const h of ["v130","v120","v110"]) {
-  const o = !!(S.open || {})[h];
-  v['isopen_' + h] = o;
-  v['isclosed_' + h] = !o;
-  v['open_' + h] = o ? 'true' : 'false';
-  v['toggle_' + h] = () => set({ open: Object.assign({}, S.open, { [h]: !o }) });
-}
+const VIEWS = [["found","Found"],["loading","Loading"],["notfound","Not found"],["failed","Failed"]];
+v.states = VIEWS.map(([id, label]) => ({ label, sel: S.view === id ? 'true' : 'false', pick: () => set({ view: id }) }));
+v.found = S.view === 'found';
+v.loading = S.view === 'loading';
+v.notFound = S.view === 'notfound';
+v.failed = S.view === 'failed';
+v.crumb = v.found ? 'buildgraph' : v.notFound ? 'nope' : v.loading ? '…' : 'buildgraph';
+v.retry = () => set({ view: 'found' });
 return v;
 }
 }

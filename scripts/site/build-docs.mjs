@@ -137,8 +137,7 @@ const icon = (name, px = 14) => `<span class="o-icon" style="width:auto;height:a
 /** The site bar, as in the Landing-02 mockup; the phone gets the burger and its menu (02b). */
 const SOON = '<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span>';
 const CLOUD = `Cloud${SOON} ↗`;
-// TODO(extensions): add ['Extensions', '/extensions/'] back once the gallery page is built (Landing-03/04 mockups).
-const SITE_LINKS = [['Harness', '/#harness'], ['ADE', '/ade.html'], ['Docs', '/docs/'], ['Changelog', '/changelog.html'], [CLOUD, 'https://cloud.getorrery.dev/']];
+const SITE_LINKS = [['Harness', '/#harness'], ['ADE', '/ade.html'], ['Docs', '/docs/'], ['Extensions', '/extensions/'], ['Changelog', '/changelog.html'], [CLOUD, 'https://cloud.getorrery.dev/']];
 const siteBar = `<header class="nav"><div class="nav-in">
   <a class="nav-brand" href="/"><orr-logo wordmark style="font-family:var(--font-brand);font-weight:600;font-size:18px;letter-spacing:-.01em;color:var(--ink)"></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
   <nav class="nav-links">
@@ -156,7 +155,7 @@ const siteBar = `<header class="nav"><div class="nav-in">
 
 const siteFoot = `<footer class="foot"><div class="foot-in">
   <span class="l"><orr-logo wordmark></orr-logo></span>
-  <nav><a href="/docs/">Docs</a><!-- TODO(extensions): link /extensions/ again once the gallery page is built (Landing-03/04 mockups) --><a href="/changelog.html">Changelog</a><a href="/cloud/">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
+  <nav><a href="/docs/">Docs</a><a href="/extensions/">Extensions</a><a href="/changelog.html">Changelog</a><a href="/cloud/">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
   <span class="r">© 2026 Orrery</span>
 </div></footer>`;
 

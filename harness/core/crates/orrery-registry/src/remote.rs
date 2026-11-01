@@ -1,5 +1,7 @@
-//! Fetching the index over HTTPS, and the revocations it carries
-//! (decision 0065 §4–5).
+//! Fetching a signed index over HTTPS, and the revocations it carries
+//! (decision 0065 §4–5). Orrery's own public index is the unsigned JSON list
+//! in [`crate::list`] (decision 0097); this is for an index an organisation
+//! configures with `[registry] index` and `key`.
 //!
 //! # Not through the broker
 //!
@@ -26,28 +28,10 @@ use crate::index::{Index, Timestamp};
 use crate::pin::ManagedRegistry;
 use crate::verify::{Keyring, PublicKey, verify_detached};
 
-/// Orrery's public index: the verified tier.
-pub const PUBLIC_INDEX: &str = "https://getorrery.dev/registry/index.toml";
-
-/// Orrery's index keys: `(id, public hex, valid from, valid until)`, with
-/// overlapping windows when one rotates (plan 15's keyring).
-///
-/// shortcut: empty until the `kouji-dev/orrery-registry` signing key is made
-/// (`orrery registry init`, see `deploy/registry/README.md`); paste its public
-/// half here. Until then the public index refuses with [`RegistryError::NoIndexKey`]
-/// before any fetch, and `[registry] key` in `~/.orrery/config.toml` stands in.
-pub const ORRERY_KEYS: &[(&str, &str, &str, &str)] = &[];
-
-/// The keys Orrery signs its public index with.
-#[must_use]
-pub fn orrery_keyring() -> Keyring {
-    Keyring::new(
-        ORRERY_KEYS
-            .iter()
-            .filter_map(|(id, hex, from, until)| PublicKey::new(*id, hex, from, until).ok())
-            .collect(),
-    )
-}
+/// Orrery's public index: the extension list on `orrery-releases` `main`,
+/// unsigned (decision 0097). A bare name resolves through it unless
+/// `[registry] index` names another.
+pub const PUBLIC_INDEX: &str = crate::list::PUBLIC_LIST;
 
 /// One key from configuration, in force for as long as the index is.
 ///
@@ -137,7 +121,8 @@ pub struct Chosen {
 }
 
 impl Chosen {
-    /// The keyring this index is checked against.
+    /// The keyring this index is checked against: the configured key, else
+    /// none (the public list is not signed; a signed index needs a key).
     ///
     /// # Errors
     ///
@@ -145,7 +130,6 @@ impl Chosen {
     pub fn keyring(&self) -> Result<Keyring, RegistryError> {
         match &self.key {
             Some(hex) => configured_keyring("managed", hex),
-            None if self.index == PUBLIC_INDEX => Ok(orrery_keyring()),
             None => Ok(Keyring::default()),
         }
     }

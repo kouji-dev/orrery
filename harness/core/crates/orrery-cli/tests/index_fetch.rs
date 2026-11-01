@@ -1,9 +1,9 @@
-//! Decision 0065 through the built binary: `orrery install <bare-name>`
-//! fetching a signed index over HTTP, and `orrery publish`.
+//! Decisions 0065 and 0097 through the built binary: `orrery install
+//! <bare-name>` fetching a signed index, or an unsigned `extensions.json`
+//! list, over HTTP.
 //!
 //! **No network.** A local HTTP server on 127.0.0.1 plays the index host and
-//! the npm registry (`ORRERY_NPM_REGISTRY`). Nothing is pushed: `publish` runs
-//! with `--dry-run`, or with no `gh` on `PATH`.
+//! the npm registry (`ORRERY_NPM_REGISTRY`).
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -341,115 +341,54 @@ fn a_tampered_index_is_refused() {
     assert!(!home.path().join(".orrery/extensions/buildgraph").exists());
 }
 
-/// `orrery publish --dry-run --json` on a fixture: conformance passes, the
-/// published npm artifact is hashed, the entry comes back and nothing is sent.
+/// Decision 0097: a bare name looked up in an unsigned `extensions.json` list
+/// installs from the source its entry names, unpinned, and the fetch is
+/// audited; an unlisted name says which list it looked in.
 #[test]
-fn publish_dry_run_prints_the_entry_as_json() {
-    let node = Command::new("node")
-        .arg("--version")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    if !node {
-        eprintln!("skipped: no `node` on PATH (the fixture is a node extension)");
-        return;
-    }
+fn a_bare_name_resolves_through_the_unsigned_list() {
     let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
     let registry = Registry::new(home.path());
-    let pkg = work.path().join("hello");
-    let example =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/examples/node-hello");
-    for file in ["orrery.toml", "index.mjs"] {
-        std::fs::create_dir_all(&pkg).unwrap();
-        std::fs::copy(example.join(file), pkg.join(file)).unwrap();
-    }
+    let pkg = package(work.path(), "pkg", "buildgraph", "1.2.0");
+    // Serves the npm metadata and tarball; the signed index it also serves is unused.
+    registry.publish(&pkg, "orrery-ext-buildgraph", "buildgraph", "1.2.0", Vec::new());
+    route(
+        &registry.routes,
+        "/extensions.json",
+        r#"{"schema":1,"extensions":[{"id":"buildgraph","name":"Buildgraph","description":"The build graph.","author":"kouji-dev","source":"npm:orrery-ext-buildgraph","repository":"https://github.com/kouji-dev/buildgraph","version":"1.2.0","keywords":["build"],"capabilities":["read"]}]}"#,
+        Some("\"l1\""),
+    );
     std::fs::write(
-        pkg.join("package.json"),
-        r#"{"name":"orrery-ext-hello","version":"0.1.0","keywords":["orrery-extension"]}"#,
+        home.path().join(".orrery/config.toml"),
+        format!("[registry]
+index = \"{}/extensions.json\"
+", registry.base),
     )
     .unwrap();
-    registry.publish(&pkg, "orrery-ext-hello", "hello", "0.1.0", Vec::new());
-    // Before `ext test` runs: the node host vendors `node_modules` into the
-    // directory it starts, which the published tarball does not carry.
-    let published = orrery_registry::tree_sha256(&pkg).unwrap();
-
     let npm = registry.base.clone();
-    let out = orrery(
-        home.path(),
-        work.path(),
-        &npm,
-        &["--json", "publish", &pkg.display().to_string(), "--dry-run"],
-    );
+
+    let out = orrery(home.path(), work.path(), &npm, &["install", "buildgraph", "--yes"]);
     assert!(out.status.success(), "{}", say(&out));
-    let json: serde_json::Value =
-        serde_json::from_slice(&out.stdout).unwrap_or_else(|e| panic!("{e}: {}", say(&out)));
-    let entry = &json["entry"];
-    assert_eq!(entry["id"], "hello");
-    assert_eq!(entry["version"], "0.1.0");
-    assert_eq!(entry["source"]["kind"], "npm");
-    assert_eq!(entry["source"]["name"], "orrery-ext-hello");
-    assert_eq!(
-        entry["sha256"], published,
-        "the hash of the published tree, as an install computes it"
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        stdout.contains("is listed as") && stdout.contains("npm:orrery-ext-buildgraph@1.2.0"),
+        "{}",
+        say(&out)
     );
     assert!(
-        entry["requires"].to_string().contains("read"),
-        "the grants come from the published manifest: {entry}"
+        home.path()
+            .join(".orrery/extensions/buildgraph/orrery.toml")
+            .is_file()
     );
-    assert!(json["pr"].is_null() && json["dry_run"] == true, "{json}");
-    assert!(
-        json["entry_toml"]
-            .as_str()
-            .unwrap()
-            .contains("[[extension]]"),
-        "{json}"
-    );
-}
+    let audit = std::fs::read_to_string(home.path().join(".orrery/audit/install.jsonl"))
+        .expect("the install audit stream");
+    assert!(audit.contains("registry.fetch"), "the fetch is recorded: {audit}");
 
-/// Without `gh`, `publish` says how to get it — before any work — and names
-/// `--dry-run`. With a failing `ext test`, it refuses.
-#[test]
-fn publish_names_the_fix_when_gh_is_missing_or_the_test_fails() {
-    let home = tempfile::tempdir().unwrap();
-    let work = tempfile::tempdir().unwrap();
-    std::fs::create_dir_all(home.path().join("ProgramData")).unwrap();
-    let pkg = package(work.path(), "pkg", "buildgraph", "1.2.0");
-    let empty = tempfile::tempdir().unwrap();
-
-    let out = Command::new(env!("CARGO_BIN_EXE_orrery"))
-        .env("ORRERY_SHIPPED_DIR", shipped())
-        .args(["publish", &pkg.display().to_string()])
-        .current_dir(work.path())
-        .env("NO_COLOR", "1")
-        .env("HOME", home.path())
-        .env("USERPROFILE", home.path())
-        .env("ProgramData", home.path().join("ProgramData"))
-        .env("PATH", empty.path())
-        .stdin(Stdio::null())
-        .output()
-        .expect("the orrery binary runs");
+    let out = orrery(home.path(), work.path(), &npm, &["install", "nothere", "--yes"]);
     assert_eq!(out.status.code(), Some(2), "{}", say(&out));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
-        stderr.contains("`gh` was not found")
-            && stderr.contains("cli.github.com")
-            && stderr.contains("--dry-run"),
+        stderr.contains("nothere") && stderr.contains("extensions.json"),
         "{stderr}"
-    );
-
-    // A native extension on disk does not pass `ext test`: not verifiable.
-    let out = orrery(
-        home.path(),
-        work.path(),
-        "http://127.0.0.1:1",
-        &["publish", &pkg.display().to_string(), "--dry-run"],
-    );
-    assert_eq!(out.status.code(), Some(1), "{}", say(&out));
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("ext test"),
-        "{}",
-        say(&out)
     );
 }

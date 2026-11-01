@@ -1354,88 +1354,16 @@ orrery ext show theme    # what one registered: tools, commands, state</pre></or
 <h2 id="extend-install--install">Install</h2>
 <orr-code nonum><pre>orrery install &lt;source&gt;</pre></orr-code>
 <p>One argument, in seven forms:</p>
-<div class="tbl"><table class="o-table o-table--flush">
-<thead>
-<tr>
-<th>Form</th>
-<th>Installs from</th>
-<th>Pinned</th>
-</tr>
-</thead>
-<tbody><tr>
-<td><code>buildgraph</code> · <code>buildgraph@1.2.0</code></td>
-<td>A signed registry index.</td>
-<td>Yes</td>
-</tr>
-<tr>
-<td><code>github:owner/repo</code> · <code>…#tag</code> · <code>…#sha</code></td>
-<td>A git host. Only a <code>sha</code> is reproducible.</td>
-<td>No</td>
-</tr>
-<tr>
-<td><code>https://host/repo.git</code></td>
-<td>Any git URL.</td>
-<td>No</td>
-</tr>
-<tr>
-<td><code>crate:orrery-ext-x</code> (also <code>crates-io:</code>)</td>
-<td>crates.io.</td>
-<td>No</td>
-</tr>
-<tr>
-<td><code>npm:@scope/orrery-ext-x</code></td>
-<td>npm.</td>
-<td>No</td>
-</tr>
-<tr>
-<td><code>./path</code> · <code>../path</code> · <code>file:path</code> · <code>/abs/path</code></td>
-<td>A local folder.</td>
-<td>No</td>
-</tr>
-<tr>
-<td><code>./path --link</code></td>
-<td>A symlink to a local folder, for development.</td>
-<td>No</td>
-</tr>
-</tbody></table></div>
-<p><strong>The registry is how you trust an extension; the other sources are how you try one.</strong> A bare name resolves through a signed index that pins a <code>sha256</code> and lists what the extension asks for. Every other source installs <code>pinned: false</code>, and says so in the ledger.</p>
-<p>A bare name resolves against the first index it finds: <code>--index &lt;path&gt;</code>, then <code>[registry] index</code> in the managed layer, then in your user layer, then Orrery&#39;s public index, <code>https://getorrery.dev/registry/index.toml</code>. A URL is fetched by <code>orrery install</code> itself; its signature is checked before the document is read, the copy is cached, and the fetch is recorded in the audit stream. A managed <code>[registry] public = false</code> turns the public index off.</p>
-<blockquote>
-<p><strong>Not live yet:</strong> Orrery&#39;s public index has no signing key and no entries yet, so a bare name with no index of your own fails and says why. Until it is live, install community extensions by source (<code>npm:</code>, <code>crate:</code>, <code>github:</code>).</p>
-</blockquote>
+<div class="tbl"><table class="o-table o-table--flush"><thead><tr><th>Form</th><th>Installs from</th><th>Pinned</th></tr></thead><tbody><tr><td><code>buildgraph</code> · <code>buildgraph@1.2.0</code></td><td>Orrery&#39;s extension list, which names one of the sources below; or your organisation&#39;s signed index.</td><td>Only from a signed index</td></tr><tr><td><code>github:owner/repo</code> · <code>…#tag</code> · <code>…#sha</code></td><td>A git host. Only a <code>sha</code> is reproducible.</td><td>No</td></tr><tr><td><code>https://host/repo.git</code></td><td>Any git URL.</td><td>No</td></tr><tr><td><code>crate:orrery-ext-x</code> (also <code>crates-io:</code>)</td><td>crates.io.</td><td>No</td></tr><tr><td><code>npm:@scope/orrery-ext-x</code></td><td>npm.</td><td>No</td></tr><tr><td><code>./path</code> · <code>../path</code> · <code>file:path</code> · <code>/abs/path</code></td><td>A local folder.</td><td>No</td></tr><tr><td><code>./path --link</code></td><td>A symlink to a local folder, for development.</td><td>No</td></tr></tbody></table></div>
+<p>A bare name resolves against the first index it finds: <code>--index &lt;path&gt;</code>, then <code>[registry] index</code> in the managed layer, then in your user layer, then Orrery&#39;s extension list:</p>
+<orr-code nonum><pre>https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json</pre></orr-code>
+<ul>
+<li><strong>A list</strong> (any index ending in <code>.json</code>, Orrery&#39;s included) names a source for each extension. <code>orrery install buildgraph</code> prints <code>buildgraph is listed as npm:orrery-ext-buildgraph@1.2.0</code> and installs that, exactly as if you had typed it: unpinned, grants asked. How to get listed: <a href="#doc-top" onClick="{{go_extend_publish}}">Publish an extension</a>.</li>
+<li><strong>A signed index</strong> (<code>index.toml</code>, with <code>[registry] key</code>) pins a version and a <code>sha256</code> and lists what the extension asks for. It is what an organisation uses to say &quot;these versions and nothing else&quot;; see <a href="#doc-top" onClick="{{go_work_safely_supply_chain}}">Grants and the supply chain</a>.</li>
+</ul>
+<p>A URL is fetched by <code>orrery install</code> itself over HTTPS, cached by ETag under <code>&lt;state-dir&gt;/registry/index-cache/</code>, and the fetch is recorded in the audit stream. Offline, the cached copy is used, with a warning. A managed <code>[registry] public = false</code> turns Orrery&#39;s list off.</p>
 <h3 id="extend-install--flags">Flags</h3>
-<div class="tbl"><table class="o-table o-table--flush">
-<thead>
-<tr>
-<th>Flag</th>
-<th>Meaning</th>
-</tr>
-</thead>
-<tbody><tr>
-<td><code>--to user|workspace</code></td>
-<td>Which layer. <code>user</code> (<code>~/.orrery/extensions/</code>) by default.</td>
-</tr>
-<tr>
-<td><code>--user</code></td>
-<td>Same as <code>--to user</code>.</td>
-</tr>
-<tr>
-<td><code>--link</code></td>
-<td>Symlink a local folder instead of copying it.</td>
-</tr>
-<tr>
-<td><code>--yes</code></td>
-<td>Grant everything the extension asks for, without asking.</td>
-</tr>
-<tr>
-<td><code>--force</code></td>
-<td>Replace an existing install.</td>
-</tr>
-<tr>
-<td><code>--index &lt;path&gt;</code></td>
-<td>A signed index file to resolve bare names against.</td>
-</tr>
-</tbody></table></div>
+<div class="tbl"><table class="o-table o-table--flush"><thead><tr><th>Flag</th><th>Meaning</th></tr></thead><tbody><tr><td><code>--to user|workspace</code></td><td>Which layer. <code>user</code> (<code>~/.orrery/extensions/</code>) by default.</td></tr><tr><td><code>--user</code></td><td>Same as <code>--to user</code>.</td></tr><tr><td><code>--link</code></td><td>Symlink a local folder instead of copying it.</td></tr><tr><td><code>--yes</code></td><td>Grant everything the extension asks for, without asking.</td></tr><tr><td><code>--force</code></td><td>Replace an existing install.</td></tr><tr><td><code>--index &lt;path&gt;</code></td><td>An index file to resolve bare names against: an <code>extensions.json</code> list or a signed <code>index.toml</code>.</td></tr></tbody></table></div>
 <h3 id="extend-install--grants">Grants</h3>
 <p>Installing shows what the extension asks for, as a list of capabilities:</p>
 <orr-code nonum><pre> buildgraph 1.2.0 requests:
@@ -1448,14 +1376,22 @@ orrery ext show theme    # what one registered: tools, commands, state</pre></or
 orrery remove buildgraph --from workspace</pre></orr-code>
 <p>When it is installed at both layers, <code>remove</code> asks which instead of guessing.</p>
 <h2 id="extend-install--inspect">Inspect</h2>
-<orr-code nonum><pre>orrery ext list                  # every extension: version, status, layer, what it contributes
-orrery ext show buildgraph       # its tools, commands and state
+<orr-code nonum><pre>orrery ext list                  # every extension: where it comes from (FROM), its process, state and memory
+orrery ext show buildgraph       # its folder, the copy it shadows, its tools, commands and state
 orrery ext test ./my-extension   # run its tests against the mock broker</pre></orr-code>
-<p><code>ext list</code> reads manifests without starting anything, so an extension with its own process reports <code>unchecked</code>; <code>ext test</code> actually starts one.</p>
+<p>Extensions load from <code>~/.orrery/extensions</code> (<code>FROM</code> <code>user</code>) and the project&#39;s <code>.orrery/extensions</code> (<code>workspace</code>). Both are listed; for one id the workspace copy is used, and the user copy it hides is listed as <code>shadowed</code> right under it. <code>ext list</code> reads what each offers from the cache filled at install, so listing starts nothing; <code>ext test</code> actually starts one.</p>
 <h2 id="extend-install--in-a-session">In a session</h2>
 <p><code>/mcp</code> and <code>/skills</code> add and remove MCP servers and skills from the TUI. A change applies from the next turn.</p>
 <h2 id="extend-install--when-an-organisation-pins-versions">When an organisation pins versions</h2>
 <p>Under a managed <code>[registry] unpinned = &quot;refuse&quot;</code>, every unpinned source is refused, and the ledger says why. See <a href="#doc-top" onClick="{{go_work_safely_supply_chain}}">Grants and the supply chain</a>.</p>
+<h2 id="extend-install--limits">Limits</h2>
+<ul>
+<li><strong>Orrery&#39;s list is not signed and not reviewed.</strong> It is trusted because only maintainers push to <code>kouji-dev/orrery-releases</code> <code>main</code>, and it is read over HTTPS. A listed extension is as trusted as its source: read the grants before you say yes.</li>
+<li><strong>A bare name from the list is unpinned.</strong> It installs the entry&#39;s source; nothing checks a hash. A git source on a branch or tag can change under the same name.</li>
+<li><strong>Delisting does not uninstall.</strong> An extension removed from the list keeps working where it is installed.</li>
+<li><strong>The first fetch needs the network.</strong> With no cached copy, a bare name fails offline and names the URL; install by source instead.</li>
+<li><strong>A git source ignores <code>@version</code>.</strong> The entry&#39;s <code>#ref</code> decides.</li>
+</ul>
 
 <div class="pn"><a href="#doc-top" onClick="{{go_extend_overview}}"><div class="k"><orr-icon name="arrow-left" size="xs"></orr-icon>Previous</div><div class="t">Extensions</div></a><a href="#doc-top" class="nx" onClick="{{go_extend_first_extension}}"><div class="k">Next<orr-icon name="arrow-right" size="xs"></orr-icon></div><div class="t">Write your first extension</div></a></div>
 <div class="dfoot"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/extend/install.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/issues/new"><orr-icon name="alert" size="sm"></orr-icon>Report a problem with this page</a><span class="r">13 of 28</span></div>
@@ -2006,80 +1942,51 @@ orrery --ui example</pre></orr-code>
 <div class="dmeta"><span>docs-site/extend/publish.md</span></div>
 
 <div class="prose">
-<p>There are two tiers: <strong>listed</strong> and <strong>verified</strong>.</p>
-<div class="tbl"><table class="o-table o-table--flush">
-<thead>
-<tr>
-<th></th>
-<th>Listed</th>
-<th>Verified</th>
-</tr>
-</thead>
-<tbody><tr>
-<td>How</td>
-<td>Publish to npm or crates.io with a keyword.</td>
-<td>A pull request to the public index, reviewed.</td>
-</tr>
-<tr>
-<td>Review</td>
-<td>None.</td>
-<td>Hash, conformance run and grant diff checked; a maintainer merges.</td>
-</tr>
-<tr>
-<td>Installs as</td>
-<td><code>orrery install npm:…</code> or <code>crate:…</code></td>
-<td><code>orrery install &lt;name&gt;</code></td>
-</tr>
-<tr>
-<td>Pinned</td>
-<td>No</td>
-<td>Yes: the index pins version and sha256.</td>
-</tr>
-</tbody></table></div>
-<h2 id="extend-publish--listed-open-no-account">Listed: open, no account</h2>
-<p>An extension is listed in the gallery when its package:</p>
-<ol>
-<li>is published to <strong>npm</strong> or <strong>crates.io</strong>;</li>
-<li>carries the keyword <strong><code>orrery-extension</code></strong>;</li>
-<li>has a valid <strong><code>orrery.toml</code></strong> at the package root.</li>
-</ol>
+<p>Orrery&#39;s extension list is one file, <code>extensions.json</code>, at the root of
+<a href="https://github.com/kouji-dev/orrery-releases"><code>kouji-dev/orrery-releases</code></a>. The gallery reads it, and <code>orrery install &lt;name&gt;</code> looks names up in it:</p>
+<orr-code nonum><pre>https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json</pre></orr-code>
+<p>To be listed, publish your extension somewhere <code>orrery install</code> can fetch it, then open a pull request that adds your entry. That is the whole process.</p>
+<h2 id="extend-publish--1-publish-the-package">1. Publish the package</h2>
+<p>Anywhere <code>orrery install</code> takes:</p>
+<div class="tbl"><table class="o-table o-table--flush"><thead><tr><th>Source</th><th>Example</th></tr></thead><tbody><tr><td>npm</td><td><code>npm:orrery-ext-buildgraph</code></td></tr><tr><td>crates.io</td><td><code>crate:orrery-ext-buildgraph</code></td></tr><tr><td>a git URL</td><td><code>https://github.com/you/buildgraph.git</code> (add <code>#&lt;tag&gt;</code> or <code>#&lt;sha&gt;</code> to fix a version)</td></tr></tbody></table></div>
+<p><code>orrery.toml</code> must be at the package root. Check it first:</p>
+<orr-code nonum><pre>orrery ext test ./buildgraph
+orrery install npm:orrery-ext-buildgraph   # what a bare-name install will run</pre></orr-code>
+<h2 id="extend-publish--2-add-your-entry">2. Add your entry</h2>
+<p>Fork <code>kouji-dev/orrery-releases</code>, add one object to the <code>extensions</code> array of <code>extensions.json</code>, and open a pull request into <code>main</code>:</p>
 <orr-code lang="json" nonum><pre>{
-  "name": "orrery-ext-buildgraph",
-  "version": "1.2.0",
-  "keywords": ["orrery-extension"],
-  "files": ["orrery.toml", "index.mjs"]
+  &quot;id&quot;: &quot;buildgraph&quot;,
+  &quot;name&quot;: &quot;Buildgraph&quot;,
+  &quot;description&quot;: &quot;Answers which targets a change rebuilds, from the build graph.&quot;,
+  &quot;author&quot;: &quot;your-github-login&quot;,
+  &quot;source&quot;: &quot;npm:orrery-ext-buildgraph&quot;,
+  &quot;repository&quot;: &quot;https://github.com/you/buildgraph&quot;,
+  &quot;version&quot;: &quot;1.2.0&quot;,
+  &quot;keywords&quot;: [&quot;build&quot;, &quot;bazel&quot;],
+  &quot;capabilities&quot;: [&quot;read&quot;, &quot;spawn&quot;]
 }</pre></orr-code>
-<p>For a crate, put the keyword in <code>Cargo.toml</code>&#39;s <code>keywords</code> and make sure <code>orrery.toml</code> is in the packaged files.</p>
-<p>A nightly job crawls both registries and checks each manifest. A package whose manifest fails is skipped and the reason is logged. Listed extensions stay unpinned, and the gallery says so next to the grants they ask for.</p>
-<p>Add an optional <code>[listing]</code> table for the gallery card (see <a href="#doc-top" onClick="{{go_extend_manifest}}">Manifest reference</a>).</p>
-<blockquote>
-<p><strong>Status:</strong> the crawl and the gallery are being built. Publishing with the keyword now is enough to be picked up when they ship.</p>
-</blockquote>
-<h2 id="extend-publish--verified-the-signed-index">Verified: the signed index</h2>
-<p>Publish to npm or crates.io first, then, from the extension&#39;s folder:</p>
-<orr-code nonum><pre>orrery publish --dry-run     # build the index entry and print it; --json prints it as JSON
-orrery publish               # open the pull request
-orrery publish ./my-ext      # another folder</pre></orr-code>
-<p><code>orrery publish</code>:</p>
-<ol>
-<li>checks <code>orrery.toml</code> and runs <code>orrery ext test</code> on the package;</li>
-<li>downloads the version you already published to npm or crates.io, and refuses if it is not the manifest&#39;s version;</li>
-<li>hashes it the way an install will, and builds the entry: name, version, source, sha256, grants, author;</li>
-<li>opens a pull request to <code>kouji-dev/orrery-registry</code> with the <a href="https://cli.github.com">GitHub CLI</a> (<code>gh</code>, signed in), adding <code>entries/&lt;id&gt;/&lt;version&gt;.toml</code>.</li>
-</ol>
-<p>The index repository&#39;s CI fetches the package again, re-checks the hash and the conformance run, and diffs the grants against the previous version. A maintainer merges, and the index is re-signed and published at <code>https://getorrery.dev/registry/index.toml</code>.</p>
-<blockquote>
-<p><strong>Not live yet:</strong> the index repository&#39;s signing key and its first entries are still being set up. Until they are, <code>--dry-run</code> is the useful form, and a bare-name install of your extension will not resolve.</p>
-</blockquote>
-<ul>
-<li><strong>A bare name is a verified name.</strong> It belongs to whoever first verifies it, and later versions must come from the same author. Listed-only packages never take a bare name.</li>
-<li><strong>Report and revoke.</strong> Every gallery card links to an issue template in the index repository. A revoked version is removed from the index and added to its <code>revoked</code> list, and clients refuse to load it after their next index fetch.</li>
-</ul>
+<div class="tbl"><table class="o-table o-table--flush"><thead><tr><th>Field</th><th>Required</th><th>What</th></tr></thead><tbody><tr><td><code>id</code></td><td>yes</td><td>The bare name: <code>orrery install buildgraph</code>. The <code>id</code> in your <code>orrery.toml</code>. Lowercase letters, digits and <code>-</code>; unique in the list.</td></tr><tr><td><code>name</code></td><td>yes</td><td>The name the gallery shows.</td></tr><tr><td><code>description</code></td><td>yes</td><td>One or two sentences, your own words.</td></tr><tr><td><code>author</code></td><td>yes</td><td>Your GitHub login.</td></tr><tr><td><code>source</code></td><td>yes</td><td>What <code>orrery install</code> takes: <code>npm:&lt;pkg&gt;</code>, <code>crate:&lt;name&gt;</code>, or a git URL.</td></tr><tr><td><code>repository</code></td><td>yes</td><td>Where the code is read.</td></tr><tr><td><code>version</code></td><td>yes</td><td>The version a bare name installs (for npm and crates.io).</td></tr><tr><td><code>keywords</code></td><td>no</td><td>Words the gallery searches.</td></tr><tr><td><code>capabilities</code></td><td>no</td><td>What your manifest&#39;s <code>[requires]</code> asks for, as the gallery shows it.</td></tr></tbody></table></div>
+<p>The pull request&#39;s check validates the file: valid JSON, <code>schema</code> 1, every required field a non-empty string, a unique <code>id</code>, a <code>source</code> in one of the three forms. A maintainer merges it.</p>
+<p>A new version is a pull request that changes <code>version</code>. Delisting is one that removes the entry.</p>
+<h2 id="extend-publish--how-a-listed-extension-installs">How a listed extension installs</h2>
+<p><code>orrery install buildgraph</code> fetches the list, finds <code>buildgraph</code>, and installs <code>npm:orrery-ext-buildgraph@1.2.0</code>, exactly as if the person had typed it: the grants are asked for, and the install is recorded <code>pinned: false</code>. <code>buildgraph@1.3.0</code> installs that version from the same source instead.</p>
 <h2 id="extend-publish--before-you-publish">Before you publish</h2>
 <ul>
 <li>Run <code>orrery ext test ./your-extension</code>. No model, no network.</li>
 <li>Ask only for what you need, and say why in your README. An install prompt is only meaningful if someone could have said no.</li>
-<li>Commit a lockfile. Your dependencies are not reviewed, even for a verified extension. See <a href="#doc-top" onClick="{{go_work_safely_supply_chain}}">Grants and the supply chain</a>.</li>
+<li>Commit a lockfile. Your dependencies are not reviewed. See <a href="#doc-top" onClick="{{go_work_safely_supply_chain}}">Grants and the supply chain</a>.</li>
+</ul>
+<h2 id="extend-publish--limits">Limits</h2>
+<ul>
+<li><strong>Listed is not reviewed.</strong> The check reads the file&#39;s shape, not your code. The grant prompt and the runtime are what protect a person who installs it.</li>
+<li><strong>Not signed, not pinned.</strong> The list is trusted because only maintainers can push to <code>orrery-releases</code> <code>main</code>, and it is read over HTTPS. An entry names a source, not a hash.</li>
+<li><strong>A git source can move.</strong> npm and crates.io never reuse a published version; a branch or tag can change. Use <code>#&lt;sha&gt;</code> in <code>source</code> for a reproducible install.</li>
+<li><strong>A git source ignores <code>@version</code>.</strong> <code>orrery install notes@2.0.0</code> installs whatever the entry&#39;s <code>source</code> names.</li>
+<li><strong>Not instant.</strong> GitHub caches raw files for a few minutes after a merge.</li>
+<li><strong>Conflicts.</strong> Two pull requests that both append an entry conflict; rebase yours on <code>main</code>.</li>
+<li><strong>Delisting does not uninstall.</strong> A person keeps an installed copy until they <code>orrery remove</code> it.</li>
+<li><strong>First come, first listed.</strong> A maintainer refuses an <code>id</code> that takes another project&#39;s name.</li>
+<li><strong>No <code>orrery publish</code>.</strong> It was removed with the signed public index (decision 0097). Open the pull request yourself.</li>
 </ul>
 
 <div class="pn"><a href="#doc-top" onClick="{{go_extend_clients}}"><div class="k"><orr-icon name="arrow-left" size="xs"></orr-icon>Previous</div><div class="t">Clients</div></a><a href="#doc-top" class="nx" onClick="{{go_automate_run}}"><div class="k">Next<orr-icon name="arrow-right" size="xs"></orr-icon></div><div class="t">One-shot runs</div></a></div>
@@ -2664,10 +2571,6 @@ orrery handoff &lt;session&gt; --to &lt;machine&gt;   # move a session, with its
 <td>Run an extension&#39;s tests against the mock broker.</td>
 </tr>
 <tr>
-<td><code>orrery publish [&lt;path&gt;] [--dry-run]</code></td>
-<td>Ask for a verified listing: check, test, hash the published version, open a pull request to the public index.</td>
-</tr>
-<tr>
 <td><code>orrery mcp list</code></td>
 <td>Declared MCP servers. Starts nothing.</td>
 </tr>
@@ -3043,15 +2946,15 @@ cachedPerMillion = 50000      # cache hits; otherwise billed as input</pre></orr
 </thead>
 <tbody><tr>
 <td><code>registry.index</code></td>
-<td>The signed index bare names resolve against: a path or an <code>https://</code> URL. Default: Orrery&#39;s public index.</td>
+<td>The index bare names resolve against: a path or an <code>https://</code> URL. Ending in <code>.json</code>, a list like Orrery&#39;s (unsigned, names a source); otherwise a signed <code>index.toml</code>. Default: Orrery&#39;s list, <code>https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json</code>.</td>
 </tr>
 <tr>
 <td><code>registry.key</code></td>
-<td>The public key the index is signed with, as hex.</td>
+<td>The public key a signed index is signed with, as hex. Required for a signed index; not used for a list.</td>
 </tr>
 <tr>
 <td><code>registry.public</code></td>
-<td><code>false</code> (managed) forbids Orrery&#39;s public index.</td>
+<td><code>false</code> (managed) forbids Orrery&#39;s list.</td>
 </tr>
 <tr>
 <td><code>registry.unpinned</code></td>
@@ -3296,58 +3199,22 @@ orrery trust list               # every stored answer, and this workspace's</pre
 <li><strong>Every call is checked and audited.</strong> File, process, network and credential access go through <code>ctx</code>, under your permission rules. <code>orrery ledger --subject ext:&lt;id&gt;</code> shows what an extension did and what was refused.</li>
 </ul>
 <h2 id="work-safely-supply-chain--the-runtime-is-the-boundary">The runtime is the boundary</h2>
-<div class="tbl"><table class="o-table o-table--flush">
-<thead>
-<tr>
-<th>Runtime</th>
-<th>What actually contains it</th>
-</tr>
-</thead>
-<tbody><tr>
-<td><code>wasm</code></td>
-<td>A real sandbox. No file access except through the host, which the policy engine answers.</td>
-</tr>
-<tr>
-<td><code>node</code> · <code>python</code> · <code>process</code></td>
-<td>Capabilities are withheld, not sandboxed. The extension runs as a child process with no handles, but a determined one can reach around the SDK: a native addon, a subprocess of its own.</td>
-</tr>
-<tr>
-<td><code>native</code></td>
-<td>Compiled into the harness. No boundary.</td>
-</tr>
-</tbody></table></div>
+<div class="tbl"><table class="o-table o-table--flush"><thead><tr><th>Runtime</th><th>What actually contains it</th></tr></thead><tbody><tr><td><code>wasm</code></td><td>A real sandbox. No file access except through the host, which the policy engine answers.</td></tr><tr><td><code>node</code> · <code>python</code> · <code>process</code></td><td>Capabilities are withheld, not sandboxed. The extension runs as a child process with no handles, but a determined one can reach around the SDK: a native addon, a subprocess of its own.</td></tr><tr><td><code>native</code></td><td>Compiled into the harness. No boundary.</td></tr></tbody></table></div>
 <p>If you are choosing a runtime because you do not trust the code, choose <code>wasm</code>.</p>
 <h2 id="work-safely-supply-chain--pinned-and-unpinned">Pinned and unpinned</h2>
-<div class="tbl"><table class="o-table o-table--flush">
-<thead>
-<tr>
-<th>Source</th>
-<th>Checked</th>
-</tr>
-</thead>
-<tbody><tr>
-<td>A bare name from a signed index</td>
-<td>Index signature, then the pinned sha256, then the manifest&#39;s requests against the index&#39;s copy. Nothing runs before the signature check.</td>
-</tr>
-<tr>
-<td><code>npm:</code>, <code>crate:</code>, <code>github:</code>, a git URL, a local path, <code>--link</code></td>
-<td>No signature and no hash. Installed <code>pinned: false</code>, and the ledger says so.</td>
-</tr>
-</tbody></table></div>
-<p><strong>The registry is how you trust an extension; the other sources are how you try one.</strong> A mismatch between what the index says an extension asks for and what its manifest asks for is a hard failure: it is a sign of tampering.</p>
-<blockquote>
-<p><strong>Not live yet:</strong> Orrery&#39;s public signed index, <code>https://getorrery.dev/registry/index.toml</code>, has no signing key and no entries yet. Until it does, every extension in the gallery is listed, not verified: no one has reviewed it. Read the code, and the grants it asks for, before you install.</p>
-</blockquote>
+<div class="tbl"><table class="o-table o-table--flush"><thead><tr><th>Source</th><th>Checked</th></tr></thead><tbody><tr><td>A bare name from your organisation&#39;s signed index</td><td>Index signature, then the pinned sha256, then the manifest&#39;s requests against the index&#39;s copy. Nothing runs before the signature check.</td></tr><tr><td>A bare name from Orrery&#39;s extension list</td><td>The list is fetched over HTTPS from <code>kouji-dev/orrery-releases</code>, where only maintainers can push. It is not signed and pins nothing: the name becomes the entry&#39;s source, below.</td></tr><tr><td><code>npm:</code>, <code>crate:</code>, <code>github:</code>, a git URL, a local path, <code>--link</code></td><td>No signature and no hash. Installed <code>pinned: false</code>, and the ledger says so.</td></tr></tbody></table></div>
+<p><strong>A signed index is how an organisation trusts an extension; the other sources are how you try one.</strong> A mismatch between what a signed index says an extension asks for and what its manifest asks for is a hard failure: it is a sign of tampering.</p>
+<p>Orrery&#39;s list (<code>https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json</code>) is a directory, not a review: an author lists an extension with a pull request, and the check reads the file&#39;s shape, not the code. Read the code, and the grants it asks for, before you install.</p>
 <h2 id="work-safely-supply-chain--what-a-pin-does-not-cover">What a pin does not cover</h2>
-<p><strong>A verified pin does not cover an extension&#39;s transitive dependencies.</strong> The index pins the extension&#39;s own package by hash. The npm packages or crates it depends on are pinned only by its own lockfile, which is not part of the review. A malicious dependency deep in that tree is still a hole.</p>
+<p><strong>A pin does not cover an extension&#39;s transitive dependencies.</strong> A signed index pins the extension&#39;s own package by hash. The npm packages or crates it depends on are pinned only by its own lockfile, which is not part of the review. A malicious dependency deep in that tree is still a hole.</p>
 <p>The <code>wasm</code> runtime closes it, because the dependency runs inside the same sandbox. <code>node</code>, <code>python</code>, <code>process</code> and <code>native</code> do not.</p>
 <h2 id="work-safely-supply-chain--for-an-organisation">For an organisation</h2>
 <p>An administrator pins a version set with a signed index and turns everything else off, in the managed layer:</p>
 <orr-code lang="toml" nonum><pre># managed.toml — not overridable by users
 [registry]
-index    = "https://registry.corp.internal/orrery/index.toml"   # or a path
-key      = "&lt;public key, hex&gt;"
-unpinned = "refuse"     # refuse | warn | allow</pre></orr-code>
+index    = &quot;https://registry.corp.internal/orrery/index.toml&quot;   # or a path
+key      = &quot;&lt;public key, hex&gt;&quot;
+unpinned = &quot;refuse&quot;     # refuse | warn | allow</pre></orr-code>
 <ul>
 <li><code>refuse</code>: anything not in the index is refused at install and skipped at load, with the reason and the index in the ledger.</li>
 <li><code>warn</code>: installs, with a loud ledger entry.</li>
@@ -3355,7 +3222,14 @@ unpinned = "refuse"     # refuse | warn | allow</pre></orr-code>
 </ul>
 <p>Make and sign the index with <code>orrery registry init</code>, <code>add</code>, <code>sign</code> and <code>verify</code>; all of them work offline. The signing key is a file and a secret.</p>
 <h2 id="work-safely-supply-chain--report-a-problem">Report a problem</h2>
-<p>When the gallery ships, every card links to an issue template in the index repository, <code>kouji-dev/orrery-registry</code>. A revoked version is removed from the index and listed as revoked; clients refuse to load it after their next index fetch.</p>
+<p>Open an issue on <a href="https://github.com/kouji-dev/orrery-releases/issues"><code>kouji-dev/orrery-releases</code></a>. A listed extension that should not be is removed from <code>extensions.json</code> by a pull request; a bare name then no longer resolves to it. In your organisation&#39;s signed index, a revoked version goes in its <code>revoked</code> list, and clients refuse to load it after their next index fetch.</p>
+<h2 id="work-safely-supply-chain--limits">Limits</h2>
+<ul>
+<li><strong>Orrery&#39;s list is unsigned.</strong> A compromised maintainer account, or GitHub itself, could change what a name resolves to. If that is in your threat model, run your own signed index with <code>[registry] index</code> and <code>key</code>, and set <code>public = false</code>.</li>
+<li><strong>Removing an entry does not reach installed copies.</strong> Only a signed index&#39;s <code>revoked</code> list stops one from loading.</li>
+<li><strong>No pin from the list.</strong> An npm or crates.io version cannot be republished; a git branch or tag can move.</li>
+<li><strong>Dependencies are not reviewed</strong>, by the list or by a signed index.</li>
+</ul>
 
 <div class="pn"><a href="#doc-top" onClick="{{go_work_safely_trust}}"><div class="k"><orr-icon name="arrow-left" size="xs"></orr-icon>Previous</div><div class="t">Workspace trust</div></a></div>
 <div class="dfoot"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/work-safely/supply-chain.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/issues/new"><orr-icon name="alert" size="sm"></orr-icon>Report a problem with this page</a><span class="r">28 of 28</span></div>
@@ -3389,7 +3263,7 @@ unpinned = "refuse"     # refuse | warn | allow</pre></orr-code>
 <div class="act"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/ade/ide-mode.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/discussions"><orr-icon name="message" size="sm"></orr-icon>Ask in Discussions</a><a href="#doc-top"><orr-icon name="arrow-up" size="sm"></orr-icon>Back to top</a></div></sc-if>
 <sc-if value="{{is_extend_overview}}" hint-placeholder-val="{{ false }}"><h4>On this page</h4><a class="l2 {{spy_extend_overview__what_an_extension_can_provide}}" href="#extend-overview--what-an-extension-can-provide">What an extension can provide</a><a class="l2 {{spy_extend_overview__runtimes}}" href="#extend-overview--runtimes">Runtimes</a><a class="l2 {{spy_extend_overview__tools_are_namespaced}}" href="#extend-overview--tools-are-namespaced">Tools are namespaced</a><a class="l2 {{spy_extend_overview__where_extensions_live}}" href="#extend-overview--where-extensions-live">Where extensions live</a><a class="l2 {{spy_extend_overview__see_what_loaded}}" href="#extend-overview--see-what-loaded">See what loaded</a><a class="l2 {{spy_extend_overview__next}}" href="#extend-overview--next">Next</a>
 <div class="act"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/extend/overview.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/discussions"><orr-icon name="message" size="sm"></orr-icon>Ask in Discussions</a><a href="#doc-top"><orr-icon name="arrow-up" size="sm"></orr-icon>Back to top</a></div></sc-if>
-<sc-if value="{{is_extend_install}}" hint-placeholder-val="{{ false }}"><h4>On this page</h4><a class="l2 {{spy_extend_install__install}}" href="#extend-install--install">Install</a><a class="l3 {{spy_extend_install__flags}}" href="#extend-install--flags">Flags</a><a class="l3 {{spy_extend_install__grants}}" href="#extend-install--grants">Grants</a><a class="l2 {{spy_extend_install__remove}}" href="#extend-install--remove">Remove</a><a class="l2 {{spy_extend_install__inspect}}" href="#extend-install--inspect">Inspect</a><a class="l2 {{spy_extend_install__in_a_session}}" href="#extend-install--in-a-session">In a session</a><a class="l2 {{spy_extend_install__when_an_organisation_pins_versions}}" href="#extend-install--when-an-organisation-pins-versions">When an organisation pins versions</a>
+<sc-if value="{{is_extend_install}}" hint-placeholder-val="{{ false }}"><h4>On this page</h4><a class="l2 {{spy_extend_install__install}}" href="#extend-install--install">Install</a><a class="l3 {{spy_extend_install__flags}}" href="#extend-install--flags">Flags</a><a class="l3 {{spy_extend_install__grants}}" href="#extend-install--grants">Grants</a><a class="l2 {{spy_extend_install__remove}}" href="#extend-install--remove">Remove</a><a class="l2 {{spy_extend_install__inspect}}" href="#extend-install--inspect">Inspect</a><a class="l2 {{spy_extend_install__in_a_session}}" href="#extend-install--in-a-session">In a session</a><a class="l2 {{spy_extend_install__when_an_organisation_pins_versions}}" href="#extend-install--when-an-organisation-pins-versions">When an organisation pins versions</a><a class="l2 {{spy_extend_install__limits}}" href="#extend-install--limits">Limits</a>
 <div class="act"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/extend/install.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/discussions"><orr-icon name="message" size="sm"></orr-icon>Ask in Discussions</a><a href="#doc-top"><orr-icon name="arrow-up" size="sm"></orr-icon>Back to top</a></div></sc-if>
 <sc-if value="{{is_extend_first_extension}}" hint-placeholder-val="{{ true }}"><h4>On this page</h4><a class="l2 {{spy_extend_first_extension__1_declare_it}}" href="#extend-first-extension--1-declare-it">1. Declare it</a><a class="l2 {{spy_extend_first_extension__2_implement_it}}" href="#extend-first-extension--2-implement-it">2. Implement it</a><a class="l2 {{spy_extend_first_extension__3_test_it}}" href="#extend-first-extension--3-test-it">3. Test it</a><a class="l2 {{spy_extend_first_extension__4_install_it}}" href="#extend-first-extension--4-install-it">4. Install it</a><a class="l2 {{spy_extend_first_extension__what_ctx_offers}}" href="#extend-first-extension--what-ctx-offers">What ctx offers</a><a class="l2 {{spy_extend_first_extension__other_languages}}" href="#extend-first-extension--other-languages">Other languages</a><a class="l2 {{spy_extend_first_extension__next}}" href="#extend-first-extension--next">Next</a>
 <div class="act"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/extend/first-extension.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/discussions"><orr-icon name="message" size="sm"></orr-icon>Ask in Discussions</a><a href="#doc-top"><orr-icon name="arrow-up" size="sm"></orr-icon>Back to top</a></div></sc-if>
@@ -3401,7 +3275,7 @@ unpinned = "refuse"     # refuse | warn | allow</pre></orr-code>
 <div class="act"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/extend/skills.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/discussions"><orr-icon name="message" size="sm"></orr-icon>Ask in Discussions</a><a href="#doc-top"><orr-icon name="arrow-up" size="sm"></orr-icon>Back to top</a></div></sc-if>
 <sc-if value="{{is_extend_clients}}" hint-placeholder-val="{{ false }}"><h4>On this page</h4><a class="l2 {{spy_extend_clients__choosing_a_client}}" href="#extend-clients--choosing-a-client">Choosing a client</a><a class="l2 {{spy_extend_clients__write_one}}" href="#extend-clients--write-one">Write one</a><a class="l2 {{spy_extend_clients__what_a_client_must_draw}}" href="#extend-clients--what-a-client-must-draw">What a client must draw</a><a class="l2 {{spy_extend_clients__prove_it_with_fixtures}}" href="#extend-clients--prove-it-with-fixtures">Prove it with fixtures</a><a class="l2 {{spy_extend_clients__grants}}" href="#extend-clients--grants">Grants</a><a class="l2 {{spy_extend_clients__a_client_over_the_network}}" href="#extend-clients--a-client-over-the-network">A client over the network</a>
 <div class="act"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/extend/clients.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/discussions"><orr-icon name="message" size="sm"></orr-icon>Ask in Discussions</a><a href="#doc-top"><orr-icon name="arrow-up" size="sm"></orr-icon>Back to top</a></div></sc-if>
-<sc-if value="{{is_extend_publish}}" hint-placeholder-val="{{ false }}"><h4>On this page</h4><a class="l2 {{spy_extend_publish__listed_open_no_account}}" href="#extend-publish--listed-open-no-account">Listed: open, no account</a><a class="l2 {{spy_extend_publish__verified_the_signed_index}}" href="#extend-publish--verified-the-signed-index">Verified: the signed index</a><a class="l2 {{spy_extend_publish__before_you_publish}}" href="#extend-publish--before-you-publish">Before you publish</a>
+<sc-if value="{{is_extend_publish}}" hint-placeholder-val="{{ false }}"><h4>On this page</h4><a class="l2 {{spy_extend_publish__1_publish_the_package}}" href="#extend-publish--1-publish-the-package">1. Publish the package</a><a class="l2 {{spy_extend_publish__2_add_your_entry}}" href="#extend-publish--2-add-your-entry">2. Add your entry</a><a class="l2 {{spy_extend_publish__how_a_listed_extension_installs}}" href="#extend-publish--how-a-listed-extension-installs">How a listed extension installs</a><a class="l2 {{spy_extend_publish__before_you_publish}}" href="#extend-publish--before-you-publish">Before you publish</a><a class="l2 {{spy_extend_publish__limits}}" href="#extend-publish--limits">Limits</a>
 <div class="act"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/extend/publish.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/discussions"><orr-icon name="message" size="sm"></orr-icon>Ask in Discussions</a><a href="#doc-top"><orr-icon name="arrow-up" size="sm"></orr-icon>Back to top</a></div></sc-if>
 <sc-if value="{{is_automate_run}}" hint-placeholder-val="{{ false }}"><h4>On this page</h4><a class="l2 {{spy_automate_run__attach_files}}" href="#automate-run--attach-files">Attach files</a><a class="l2 {{spy_automate_run__machine_readable_output}}" href="#automate-run--machine-readable-output">Machine-readable output</a><a class="l2 {{spy_automate_run__exit_codes}}" href="#automate-run--exit-codes">Exit codes</a><a class="l2 {{spy_automate_run__a_conversation_down_a_pipe}}" href="#automate-run--a-conversation-down-a-pipe">A conversation down a pipe</a><a class="l2 {{spy_automate_run__in_ci}}" href="#automate-run--in-ci">In CI</a>
 <div class="act"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/automate/run.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/discussions"><orr-icon name="message" size="sm"></orr-icon>Ask in Discussions</a><a href="#doc-top"><orr-icon name="arrow-up" size="sm"></orr-icon>Back to top</a></div></sc-if>
@@ -3419,7 +3293,7 @@ unpinned = "refuse"     # refuse | warn | allow</pre></orr-code>
 <div class="act"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/reference/environment.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/discussions"><orr-icon name="message" size="sm"></orr-icon>Ask in Discussions</a><a href="#doc-top"><orr-icon name="arrow-up" size="sm"></orr-icon>Back to top</a></div></sc-if>
 <sc-if value="{{is_work_safely_trust}}" hint-placeholder-val="{{ false }}"><h4>On this page</h4><a class="l2 {{spy_work_safely_trust__decide}}" href="#work-safely-trust--decide">Decide</a><a class="l2 {{spy_work_safely_trust__how_the_answer_is_reached}}" href="#work-safely-trust--how-the-answer-is-reached">How the answer is reached</a><a class="l2 {{spy_work_safely_trust__what_still_works_untrusted}}" href="#work-safely-trust--what-still-works-untrusted">What still works untrusted</a><a class="l2 {{spy_work_safely_trust__secrets_in_a_workspace_file}}" href="#work-safely-trust--secrets-in-a-workspace-file">Secrets in a workspace file</a>
 <div class="act"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/work-safely/trust.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/discussions"><orr-icon name="message" size="sm"></orr-icon>Ask in Discussions</a><a href="#doc-top"><orr-icon name="arrow-up" size="sm"></orr-icon>Back to top</a></div></sc-if>
-<sc-if value="{{is_work_safely_supply_chain}}" hint-placeholder-val="{{ false }}"><h4>On this page</h4><a class="l2 {{spy_work_safely_supply_chain__grants}}" href="#work-safely-supply-chain--grants">Grants</a><a class="l2 {{spy_work_safely_supply_chain__the_runtime_is_the_boundary}}" href="#work-safely-supply-chain--the-runtime-is-the-boundary">The runtime is the boundary</a><a class="l2 {{spy_work_safely_supply_chain__pinned_and_unpinned}}" href="#work-safely-supply-chain--pinned-and-unpinned">Pinned and unpinned</a><a class="l2 {{spy_work_safely_supply_chain__what_a_pin_does_not_cover}}" href="#work-safely-supply-chain--what-a-pin-does-not-cover">What a pin does not cover</a><a class="l2 {{spy_work_safely_supply_chain__for_an_organisation}}" href="#work-safely-supply-chain--for-an-organisation">For an organisation</a><a class="l2 {{spy_work_safely_supply_chain__report_a_problem}}" href="#work-safely-supply-chain--report-a-problem">Report a problem</a>
+<sc-if value="{{is_work_safely_supply_chain}}" hint-placeholder-val="{{ false }}"><h4>On this page</h4><a class="l2 {{spy_work_safely_supply_chain__grants}}" href="#work-safely-supply-chain--grants">Grants</a><a class="l2 {{spy_work_safely_supply_chain__the_runtime_is_the_boundary}}" href="#work-safely-supply-chain--the-runtime-is-the-boundary">The runtime is the boundary</a><a class="l2 {{spy_work_safely_supply_chain__pinned_and_unpinned}}" href="#work-safely-supply-chain--pinned-and-unpinned">Pinned and unpinned</a><a class="l2 {{spy_work_safely_supply_chain__what_a_pin_does_not_cover}}" href="#work-safely-supply-chain--what-a-pin-does-not-cover">What a pin does not cover</a><a class="l2 {{spy_work_safely_supply_chain__for_an_organisation}}" href="#work-safely-supply-chain--for-an-organisation">For an organisation</a><a class="l2 {{spy_work_safely_supply_chain__report_a_problem}}" href="#work-safely-supply-chain--report-a-problem">Report a problem</a><a class="l2 {{spy_work_safely_supply_chain__limits}}" href="#work-safely-supply-chain--limits">Limits</a>
 <div class="act"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/work-safely/supply-chain.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/discussions"><orr-icon name="message" size="sm"></orr-icon>Ask in Discussions</a><a href="#doc-top"><orr-icon name="arrow-up" size="sm"></orr-icon>Back to top</a></div></sc-if></div></aside>
 </div>
 
@@ -3460,10 +3334,10 @@ for (const k of Object.keys(COPY)) {
   v['notcopied_' + k] = S.copied !== k;
   v['copycls_' + k] = S.copied === k ? 'o-btn o-btn--ghost o-btn--sm copied' : 'o-btn o-btn--ghost o-btn--sm o-btn--icon';
 }
-const DOCS = [{"id":"start-install","h":"start_install","t":"Install","s":"Start","k":"install start install orrery installer settings check it build from source install the ade next"},{"id":"start-quickstart","h":"start_quickstart","t":"Quickstart","s":"Start","k":"quickstart start 1. pick a model 2. ask once 3. open the tui try it without any model next"},{"id":"start-first-session","h":"start_first_session","t":"Your first session","s":"Start","k":"your first session start open it trust the workspace talk to it answer a permission prompt leave and come back next"},{"id":"use-sessions","h":"use_sessions","t":"Sessions and resume","s":"Use","k":"sessions and resume use come back to one list and inspect replay what it cost budgets the node keeps sessions running"},{"id":"use-providers","h":"use_providers","t":"Providers and models","s":"Use","k":"providers and models use set one up where a key comes from pick a model how hard it thinks rate limits"},{"id":"use-config","h":"use_config","t":"config.toml and layers","s":"Use","k":"config.toml and layers use the layers ask where a value came from write a key a starter file mistakes fail loudly import from another harness every key"},{"id":"use-profiles","h":"use_profiles","t":"Profiles","s":"Use","k":"profiles use write one use one inspect"},{"id":"use-permissions","h":"use_permissions","t":"Permissions and consent","s":"Use","k":"permissions and consent use rules per-action keys ask why consent consent mode the record"},{"id":"use-tui","h":"use_tui","t":"The TUI and its keys","s":"Use","k":"the tui and its keys use commands keys what you see while it works look down a pipe"},{"id":"ade-agent-mode","h":"ade_agent_mode","t":"Agent mode","s":"ADE","k":"agent mode ade first open the rail start a session work in it keys"},{"id":"ade-ide-mode","h":"ade_ide_mode","t":"IDE mode","s":"ADE","k":"ide mode ade the sidebar files and changes switching modes keys"},{"id":"extend-overview","h":"extend_overview","t":"Extensions","s":"Extend","k":"extensions extend what an extension can provide runtimes tools are namespaced where extensions live see what loaded next"},{"id":"extend-install","h":"extend_install","t":"Install and manage","s":"Extend","k":"install and manage extend install flags grants remove inspect in a session when an organisation pins versions"},{"id":"extend-first-extension","h":"extend_first_extension","t":"Write your first extension","s":"Extend","k":"write your first extension extend 1. declare it 2. implement it 3. test it 4. install it what ctx offers other languages next"},{"id":"extend-manifest","h":"extend_manifest","t":"Manifest reference","s":"Extend","k":"manifest reference extend [extension] [provides] [requires] [grants] [process] [listing] errors"},{"id":"extend-mcp","h":"extend_mcp","t":"MCP servers","s":"Extend","k":"mcp servers extend declare one check it limit which servers a profile runs keep secrets out of the file"},{"id":"extend-skills","h":"extend_skills","t":"Skills","s":"Extend","k":"skills extend add one check them scope and scripts in a profile"},{"id":"extend-clients","h":"extend_clients","t":"Clients","s":"Extend","k":"clients extend choosing a client write one what a client must draw prove it with fixtures grants a client over the network"},{"id":"extend-publish","h":"extend_publish","t":"Publish an extension","s":"Extend","k":"publish an extension extend listed: open, no account verified: the signed index before you publish"},{"id":"automate-run","h":"automate_run","t":"One-shot runs","s":"Automate","k":"one-shot runs automate attach files machine-readable output exit codes a conversation down a pipe in ci"},{"id":"automate-serve-attach","h":"automate_serve_attach","t":"serve and attach","s":"Automate","k":"serve and attach automate orrery serve orrery node: one per machine orrery attach other machines next"},{"id":"automate-wire","h":"automate_wire","t":"The wire protocol","s":"Automate","k":"the wire protocol automate transports requests resuming orrery&#39;s own events declaring what a client draws the schema"},{"id":"automate-sdk","h":"automate_sdk","t":"The SDK","s":"Automate","k":"the sdk automate send files a client never writes state rust extensions are a different sdk"},{"id":"reference-cli","h":"reference_cli","t":"CLI","s":"Reference","k":"cli reference global flags sessions and runs the node orrery cloud providers, models, profiles configuration and trust extensions registry (administrators) records, workflows, evals exit codes"},{"id":"reference-config-keys","h":"reference_config_keys","t":"Config keys","s":"Reference","k":"config keys reference top level [providers] [profile.&lt;name&gt;] and [profiles] [permissions] [budget] [retry] [prices] agents and sub-agents [extensions.&lt;id&gt;] [mcp_servers.&lt;name&gt;] [skills.&lt;name&gt;] [trust] [registry] [ui] [node] and [session] [cloud] and [handoff]"},{"id":"reference-environment","h":"reference_environment","t":"Environment variables","s":"Reference","k":"environment variables reference using orrery provider keys the installer set by orrery for what it starts"},{"id":"work-safely-trust","h":"work_safely_trust","t":"Workspace trust","s":"Work safely","k":"workspace trust work safely decide how the answer is reached what still works untrusted secrets in a workspace file"},{"id":"work-safely-supply-chain","h":"work_safely_supply_chain","t":"Grants and the supply chain","s":"Work safely","k":"grants and the supply chain work safely grants the runtime is the boundary pinned and unpinned what a pin does not cover for an organisation report a problem"}];
+const DOCS = [{"id":"start-install","h":"start_install","t":"Install","s":"Start","k":"install start install orrery installer settings check it build from source install the ade next"},{"id":"start-quickstart","h":"start_quickstart","t":"Quickstart","s":"Start","k":"quickstart start 1. pick a model 2. ask once 3. open the tui try it without any model next"},{"id":"start-first-session","h":"start_first_session","t":"Your first session","s":"Start","k":"your first session start open it trust the workspace talk to it answer a permission prompt leave and come back next"},{"id":"use-sessions","h":"use_sessions","t":"Sessions and resume","s":"Use","k":"sessions and resume use come back to one list and inspect replay what it cost budgets the node keeps sessions running"},{"id":"use-providers","h":"use_providers","t":"Providers and models","s":"Use","k":"providers and models use set one up where a key comes from pick a model how hard it thinks rate limits"},{"id":"use-config","h":"use_config","t":"config.toml and layers","s":"Use","k":"config.toml and layers use the layers ask where a value came from write a key a starter file mistakes fail loudly import from another harness every key"},{"id":"use-profiles","h":"use_profiles","t":"Profiles","s":"Use","k":"profiles use write one use one inspect"},{"id":"use-permissions","h":"use_permissions","t":"Permissions and consent","s":"Use","k":"permissions and consent use rules per-action keys ask why consent consent mode the record"},{"id":"use-tui","h":"use_tui","t":"The TUI and its keys","s":"Use","k":"the tui and its keys use commands keys what you see while it works look down a pipe"},{"id":"ade-agent-mode","h":"ade_agent_mode","t":"Agent mode","s":"ADE","k":"agent mode ade first open the rail start a session work in it keys"},{"id":"ade-ide-mode","h":"ade_ide_mode","t":"IDE mode","s":"ADE","k":"ide mode ade the sidebar files and changes switching modes keys"},{"id":"extend-overview","h":"extend_overview","t":"Extensions","s":"Extend","k":"extensions extend what an extension can provide runtimes tools are namespaced where extensions live see what loaded next"},{"id":"extend-install","h":"extend_install","t":"Install and manage","s":"Extend","k":"install and manage extend install flags grants remove inspect in a session when an organisation pins versions limits"},{"id":"extend-first-extension","h":"extend_first_extension","t":"Write your first extension","s":"Extend","k":"write your first extension extend 1. declare it 2. implement it 3. test it 4. install it what ctx offers other languages next"},{"id":"extend-manifest","h":"extend_manifest","t":"Manifest reference","s":"Extend","k":"manifest reference extend [extension] [provides] [requires] [grants] [process] [listing] errors"},{"id":"extend-mcp","h":"extend_mcp","t":"MCP servers","s":"Extend","k":"mcp servers extend declare one check it limit which servers a profile runs keep secrets out of the file"},{"id":"extend-skills","h":"extend_skills","t":"Skills","s":"Extend","k":"skills extend add one check them scope and scripts in a profile"},{"id":"extend-clients","h":"extend_clients","t":"Clients","s":"Extend","k":"clients extend choosing a client write one what a client must draw prove it with fixtures grants a client over the network"},{"id":"extend-publish","h":"extend_publish","t":"Publish an extension","s":"Extend","k":"publish an extension extend 1. publish the package 2. add your entry how a listed extension installs before you publish limits"},{"id":"automate-run","h":"automate_run","t":"One-shot runs","s":"Automate","k":"one-shot runs automate attach files machine-readable output exit codes a conversation down a pipe in ci"},{"id":"automate-serve-attach","h":"automate_serve_attach","t":"serve and attach","s":"Automate","k":"serve and attach automate orrery serve orrery node: one per machine orrery attach other machines next"},{"id":"automate-wire","h":"automate_wire","t":"The wire protocol","s":"Automate","k":"the wire protocol automate transports requests resuming orrery&#39;s own events declaring what a client draws the schema"},{"id":"automate-sdk","h":"automate_sdk","t":"The SDK","s":"Automate","k":"the sdk automate send files a client never writes state rust extensions are a different sdk"},{"id":"reference-cli","h":"reference_cli","t":"CLI","s":"Reference","k":"cli reference global flags sessions and runs the node orrery cloud providers, models, profiles configuration and trust extensions registry (administrators) records, workflows, evals exit codes"},{"id":"reference-config-keys","h":"reference_config_keys","t":"Config keys","s":"Reference","k":"config keys reference top level [providers] [profile.&lt;name&gt;] and [profiles] [permissions] [budget] [retry] [prices] agents and sub-agents [extensions.&lt;id&gt;] [mcp_servers.&lt;name&gt;] [skills.&lt;name&gt;] [trust] [registry] [ui] [node] and [session] [cloud] and [handoff]"},{"id":"reference-environment","h":"reference_environment","t":"Environment variables","s":"Reference","k":"environment variables reference using orrery provider keys the installer set by orrery for what it starts"},{"id":"work-safely-trust","h":"work_safely_trust","t":"Workspace trust","s":"Work safely","k":"workspace trust work safely decide how the answer is reached what still works untrusted secrets in a workspace file"},{"id":"work-safely-supply-chain","h":"work_safely_supply_chain","t":"Grants and the supply chain","s":"Work safely","k":"grants and the supply chain work safely grants the runtime is the boundary pinned and unpinned what a pin does not cover for an organisation report a problem limits"}];
 const SECS = ["Start","Use","ADE","Extend","Automate","Reference","Work safely"];
 const page = DOCS.some((d) => d.id === S.page) ? S.page : DOCS[0].id;
-const TOC = {"start-install": ["start-install--install-orrery", "start-install--installer-settings", "start-install--check-it", "start-install--build-from-source", "start-install--install-the-ade", "start-install--next"], "start-quickstart": ["start-quickstart--1-pick-a-model", "start-quickstart--2-ask-once", "start-quickstart--3-open-the-tui", "start-quickstart--try-it-without-any-model", "start-quickstart--next"], "start-first-session": ["start-first-session--open-it", "start-first-session--trust-the-workspace", "start-first-session--talk-to-it", "start-first-session--answer-a-permission-prompt", "start-first-session--leave-and-come-back", "start-first-session--next"], "use-sessions": ["use-sessions--come-back-to-one", "use-sessions--list-and-inspect", "use-sessions--replay", "use-sessions--what-it-cost", "use-sessions--budgets", "use-sessions--the-node-keeps-sessions-running"], "use-providers": ["use-providers--set-one-up", "use-providers--where-a-key-comes-from", "use-providers--pick-a-model", "use-providers--how-hard-it-thinks", "use-providers--rate-limits"], "use-config": ["use-config--the-layers", "use-config--ask-where-a-value-came-from", "use-config--write-a-key", "use-config--a-starter-file", "use-config--mistakes-fail-loudly", "use-config--import-from-another-harness", "use-config--every-key"], "use-profiles": ["use-profiles--write-one", "use-profiles--use-one", "use-profiles--inspect"], "use-permissions": ["use-permissions--rules", "use-permissions--per-action-keys", "use-permissions--ask-why", "use-permissions--consent", "use-permissions--consent-mode", "use-permissions--the-record"], "use-tui": ["use-tui--commands", "use-tui--keys", "use-tui--what-you-see-while-it-works", "use-tui--look", "use-tui--down-a-pipe"], "ade-agent-mode": ["ade-agent-mode--first-open", "ade-agent-mode--the-rail", "ade-agent-mode--start-a-session", "ade-agent-mode--work-in-it", "ade-agent-mode--keys"], "ade-ide-mode": ["ade-ide-mode--the-sidebar", "ade-ide-mode--files-and-changes", "ade-ide-mode--switching-modes", "ade-ide-mode--keys"], "extend-overview": ["extend-overview--what-an-extension-can-provide", "extend-overview--runtimes", "extend-overview--tools-are-namespaced", "extend-overview--where-extensions-live", "extend-overview--see-what-loaded", "extend-overview--next"], "extend-install": ["extend-install--install", "extend-install--flags", "extend-install--grants", "extend-install--remove", "extend-install--inspect", "extend-install--in-a-session", "extend-install--when-an-organisation-pins-versions"], "extend-first-extension": ["extend-first-extension--1-declare-it", "extend-first-extension--2-implement-it", "extend-first-extension--3-test-it", "extend-first-extension--4-install-it", "extend-first-extension--what-ctx-offers", "extend-first-extension--other-languages", "extend-first-extension--next"], "extend-manifest": ["extend-manifest--extension", "extend-manifest--provides", "extend-manifest--requires", "extend-manifest--grants", "extend-manifest--process", "extend-manifest--listing", "extend-manifest--errors"], "extend-mcp": ["extend-mcp--declare-one", "extend-mcp--check-it", "extend-mcp--limit-which-servers-a-profile-runs", "extend-mcp--keep-secrets-out-of-the-file"], "extend-skills": ["extend-skills--add-one", "extend-skills--check-them", "extend-skills--scope-and-scripts", "extend-skills--in-a-profile"], "extend-clients": ["extend-clients--choosing-a-client", "extend-clients--write-one", "extend-clients--what-a-client-must-draw", "extend-clients--prove-it-with-fixtures", "extend-clients--grants", "extend-clients--a-client-over-the-network"], "extend-publish": ["extend-publish--listed-open-no-account", "extend-publish--verified-the-signed-index", "extend-publish--before-you-publish"], "automate-run": ["automate-run--attach-files", "automate-run--machine-readable-output", "automate-run--exit-codes", "automate-run--a-conversation-down-a-pipe", "automate-run--in-ci"], "automate-serve-attach": ["automate-serve-attach--orrery-serve", "automate-serve-attach--orrery-node-one-per-machine", "automate-serve-attach--orrery-attach", "automate-serve-attach--other-machines", "automate-serve-attach--next"], "automate-wire": ["automate-wire--transports", "automate-wire--requests", "automate-wire--resuming", "automate-wire--orrerys-own-events", "automate-wire--declaring-what-a-client-draws", "automate-wire--the-schema"], "automate-sdk": ["automate-sdk--send-files", "automate-sdk--a-client-never-writes-state", "automate-sdk--rust", "automate-sdk--extensions-are-a-different-sdk"], "reference-cli": ["reference-cli--global-flags", "reference-cli--sessions-and-runs", "reference-cli--the-node", "reference-cli--orrery-cloud", "reference-cli--providers-models-profiles", "reference-cli--configuration-and-trust", "reference-cli--extensions", "reference-cli--registry-administrators", "reference-cli--records-workflows-evals", "reference-cli--exit-codes"], "reference-config-keys": ["reference-config-keys--top-level", "reference-config-keys--providers", "reference-config-keys--profile-name-and-profiles", "reference-config-keys--permissions", "reference-config-keys--budget", "reference-config-keys--retry", "reference-config-keys--prices", "reference-config-keys--agents-and-sub-agents", "reference-config-keys--extensions-id", "reference-config-keys--mcp-servers-name", "reference-config-keys--skills-name", "reference-config-keys--trust", "reference-config-keys--registry", "reference-config-keys--ui", "reference-config-keys--node-and-session", "reference-config-keys--cloud-and-handoff"], "reference-environment": ["reference-environment--using-orrery", "reference-environment--provider-keys", "reference-environment--the-installer", "reference-environment--set-by-orrery-for-what-it-starts"], "work-safely-trust": ["work-safely-trust--decide", "work-safely-trust--how-the-answer-is-reached", "work-safely-trust--what-still-works-untrusted", "work-safely-trust--secrets-in-a-workspace-file"], "work-safely-supply-chain": ["work-safely-supply-chain--grants", "work-safely-supply-chain--the-runtime-is-the-boundary", "work-safely-supply-chain--pinned-and-unpinned", "work-safely-supply-chain--what-a-pin-does-not-cover", "work-safely-supply-chain--for-an-organisation", "work-safely-supply-chain--report-a-problem"]};
+const TOC = {"start-install": ["start-install--install-orrery", "start-install--installer-settings", "start-install--check-it", "start-install--build-from-source", "start-install--install-the-ade", "start-install--next"], "start-quickstart": ["start-quickstart--1-pick-a-model", "start-quickstart--2-ask-once", "start-quickstart--3-open-the-tui", "start-quickstart--try-it-without-any-model", "start-quickstart--next"], "start-first-session": ["start-first-session--open-it", "start-first-session--trust-the-workspace", "start-first-session--talk-to-it", "start-first-session--answer-a-permission-prompt", "start-first-session--leave-and-come-back", "start-first-session--next"], "use-sessions": ["use-sessions--come-back-to-one", "use-sessions--list-and-inspect", "use-sessions--replay", "use-sessions--what-it-cost", "use-sessions--budgets", "use-sessions--the-node-keeps-sessions-running"], "use-providers": ["use-providers--set-one-up", "use-providers--where-a-key-comes-from", "use-providers--pick-a-model", "use-providers--how-hard-it-thinks", "use-providers--rate-limits"], "use-config": ["use-config--the-layers", "use-config--ask-where-a-value-came-from", "use-config--write-a-key", "use-config--a-starter-file", "use-config--mistakes-fail-loudly", "use-config--import-from-another-harness", "use-config--every-key"], "use-profiles": ["use-profiles--write-one", "use-profiles--use-one", "use-profiles--inspect"], "use-permissions": ["use-permissions--rules", "use-permissions--per-action-keys", "use-permissions--ask-why", "use-permissions--consent", "use-permissions--consent-mode", "use-permissions--the-record"], "use-tui": ["use-tui--commands", "use-tui--keys", "use-tui--what-you-see-while-it-works", "use-tui--look", "use-tui--down-a-pipe"], "ade-agent-mode": ["ade-agent-mode--first-open", "ade-agent-mode--the-rail", "ade-agent-mode--start-a-session", "ade-agent-mode--work-in-it", "ade-agent-mode--keys"], "ade-ide-mode": ["ade-ide-mode--the-sidebar", "ade-ide-mode--files-and-changes", "ade-ide-mode--switching-modes", "ade-ide-mode--keys"], "extend-overview": ["extend-overview--what-an-extension-can-provide", "extend-overview--runtimes", "extend-overview--tools-are-namespaced", "extend-overview--where-extensions-live", "extend-overview--see-what-loaded", "extend-overview--next"], "extend-install": ["extend-install--install", "extend-install--flags", "extend-install--grants", "extend-install--remove", "extend-install--inspect", "extend-install--in-a-session", "extend-install--when-an-organisation-pins-versions", "extend-install--limits"], "extend-first-extension": ["extend-first-extension--1-declare-it", "extend-first-extension--2-implement-it", "extend-first-extension--3-test-it", "extend-first-extension--4-install-it", "extend-first-extension--what-ctx-offers", "extend-first-extension--other-languages", "extend-first-extension--next"], "extend-manifest": ["extend-manifest--extension", "extend-manifest--provides", "extend-manifest--requires", "extend-manifest--grants", "extend-manifest--process", "extend-manifest--listing", "extend-manifest--errors"], "extend-mcp": ["extend-mcp--declare-one", "extend-mcp--check-it", "extend-mcp--limit-which-servers-a-profile-runs", "extend-mcp--keep-secrets-out-of-the-file"], "extend-skills": ["extend-skills--add-one", "extend-skills--check-them", "extend-skills--scope-and-scripts", "extend-skills--in-a-profile"], "extend-clients": ["extend-clients--choosing-a-client", "extend-clients--write-one", "extend-clients--what-a-client-must-draw", "extend-clients--prove-it-with-fixtures", "extend-clients--grants", "extend-clients--a-client-over-the-network"], "extend-publish": ["extend-publish--1-publish-the-package", "extend-publish--2-add-your-entry", "extend-publish--how-a-listed-extension-installs", "extend-publish--before-you-publish", "extend-publish--limits"], "automate-run": ["automate-run--attach-files", "automate-run--machine-readable-output", "automate-run--exit-codes", "automate-run--a-conversation-down-a-pipe", "automate-run--in-ci"], "automate-serve-attach": ["automate-serve-attach--orrery-serve", "automate-serve-attach--orrery-node-one-per-machine", "automate-serve-attach--orrery-attach", "automate-serve-attach--other-machines", "automate-serve-attach--next"], "automate-wire": ["automate-wire--transports", "automate-wire--requests", "automate-wire--resuming", "automate-wire--orrerys-own-events", "automate-wire--declaring-what-a-client-draws", "automate-wire--the-schema"], "automate-sdk": ["automate-sdk--send-files", "automate-sdk--a-client-never-writes-state", "automate-sdk--rust", "automate-sdk--extensions-are-a-different-sdk"], "reference-cli": ["reference-cli--global-flags", "reference-cli--sessions-and-runs", "reference-cli--the-node", "reference-cli--orrery-cloud", "reference-cli--providers-models-profiles", "reference-cli--configuration-and-trust", "reference-cli--extensions", "reference-cli--registry-administrators", "reference-cli--records-workflows-evals", "reference-cli--exit-codes"], "reference-config-keys": ["reference-config-keys--top-level", "reference-config-keys--providers", "reference-config-keys--profile-name-and-profiles", "reference-config-keys--permissions", "reference-config-keys--budget", "reference-config-keys--retry", "reference-config-keys--prices", "reference-config-keys--agents-and-sub-agents", "reference-config-keys--extensions-id", "reference-config-keys--mcp-servers-name", "reference-config-keys--skills-name", "reference-config-keys--trust", "reference-config-keys--registry", "reference-config-keys--ui", "reference-config-keys--node-and-session", "reference-config-keys--cloud-and-handoff"], "reference-environment": ["reference-environment--using-orrery", "reference-environment--provider-keys", "reference-environment--the-installer", "reference-environment--set-by-orrery-for-what-it-starts"], "work-safely-trust": ["work-safely-trust--decide", "work-safely-trust--how-the-answer-is-reached", "work-safely-trust--what-still-works-untrusted", "work-safely-trust--secrets-in-a-workspace-file"], "work-safely-supply-chain": ["work-safely-supply-chain--grants", "work-safely-supply-chain--the-runtime-is-the-boundary", "work-safely-supply-chain--pinned-and-unpinned", "work-safely-supply-chain--what-a-pin-does-not-cover", "work-safely-supply-chain--for-an-organisation", "work-safely-supply-chain--report-a-problem", "work-safely-supply-chain--limits"]};
 this.TOC = TOC; this._page = page;
 const ids = TOC[page] || [];
 const spy = ids.includes(S.spy) ? S.spy : ids[0];

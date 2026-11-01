@@ -166,28 +166,14 @@ decides between two extensions that claim the same thing.
 
 ### 5 · Distribute
 
-Two tiers ([decision 0065](../docs/decisions/0065-extensions-listed-and-verified.md)):
-
-- **Listed** — open, no account, no review. Publish to npm or crates.io with the
-  keyword `orrery-extension` and `orrery.toml` at the package root. The nightly
-  crawl (`scripts/site/crawl-extensions.mjs`) puts it in the gallery; it installs
-  as `orrery install npm:<name>` / `crate:<name>`, **unpinned**.
-- **Verified** — a pin in Orrery's signed public index, which is what a bare
-  name resolves to (`orrery install <name>[@version]`):
-
-  ```sh
-  npm publish                    # or: cargo publish — the version must already be out
-  orrery publish --dry-run       # check the manifest, run `orrery ext test`, hash the
-                                 # published version, print the index entry
-  orrery publish                 # …and open a PR to kouji-dev/orrery-registry (needs `gh`)
-  orrery publish --json          # the same, as JSON for a script
-  ```
-
-  The registry's CI re-fetches the artifact, re-checks the hash and the
-  conformance run, and diffs the grants against the previous version; a
-  maintainer merges and the index is re-signed. A bare name belongs to whoever
-  verifies it first. `publish` is a CLI verb only: it is an author's act at a
-  terminal, so the TUI has no flow for it.
+Publish the package (npm, crates.io or a git repository), then open a pull
+request on [`kouji-dev/orrery-releases`](https://github.com/kouji-dev/orrery-releases)
+adding your entry to `extensions.json`
+([decision 0097](../docs/decisions/0097-the-index-lives-in-orrery-releases.md);
+how: `docs-site/extend/publish.md`). The gallery reads that file, and
+`orrery install <id>` resolves the name to the entry's `source` and installs it
+**unpinned**, as if the source had been typed. The list is not signed: trust is
+who can push to that `main`, and HTTPS.
 
 An organisation runs its own signed index instead (`orrery registry
 init|add|sign|verify`) and pins it in the managed layer; the harness refuses to
@@ -295,9 +281,11 @@ their own test suites prove them.
 ## Installing one, and what the registry does not cover
 
 `orrery install <source>` takes seven forms (plan 15's Architecture table).
-**Only one of them is verified**: a bare registry name resolves against a signed
-index, which pins a `sha256` and mirrors the manifest's `requires` so a capability
-change is visible without downloading the package. The other six — `github:`, a
+**Only one of them can be verified**: a bare name resolved against an
+organisation's signed index, which pins a `sha256` and mirrors the manifest's
+`requires` so a capability change is visible without downloading the package.
+Against Orrery's unsigned list, a bare name is only a lookup: it becomes the
+entry's source and installs unpinned. The other six — `github:`, a
 git URL, `crate:`, `npm:`, a local path, and `--link` — have no signature and no
 hash to check against, so they install `pinned: false`, say so in the supply-chain
 ledger, and are refused outright under a managed `registry.unpinned = "refuse"`.
@@ -309,8 +297,8 @@ Which index a bare name uses — all keys under `[registry]`:
 
 | Where | Key | Effect |
 |---|---|---|
-| `~/.orrery/config.toml` | `index = "<https URL or path>"` | another index instead of `https://getorrery.dev/registry/index.toml` |
-| `~/.orrery/config.toml` | `key = "<hex>"` | the ed25519 public key that index is signed with |
+| `~/.orrery/config.toml` | `index = "<https URL or path>"` | another index instead of Orrery's list, `https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json` (`.json` = a list, else a signed `index.toml`) |
+| `~/.orrery/config.toml` | `key = "<hex>"` | the ed25519 public key a signed index is signed with |
 | managed layer | `index`, `key` | replaces both; the user's are not consulted |
 | managed layer | `public = false` | forbids the public index; bare names then need `index` |
 | managed layer | `unpinned = "refuse"` | refuses every non-registry source |
