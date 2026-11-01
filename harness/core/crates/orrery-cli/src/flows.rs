@@ -132,18 +132,20 @@ impl ConfigSource {
     /// FROM and `shadowed`. Empty when the layers will not resolve.
     fn placements(&self) -> Vec<crate::ext_view::Placement> {
         let Ok(resolved) = self.resolve() else { return Vec::new() };
-        let place = |found: &orrery_config::discover::Discovered, shadowed: bool| {
+        let place = |found: &orrery_config::discover::Discovered, shadowed: bool, loaded: bool| {
             let file = if found.source.is_dir() { found.source.join("orrery.toml") } else { found.source.clone() };
-            let runtime = std::fs::read_to_string(&file)
+            let manifest = std::fs::read_to_string(&file)
                 .ok()
-                .and_then(|src| orrery_ext_api::ExtensionManifest::from_toml_str(&src, file.display().to_string()).ok())
-                .map_or_else(|| "—".to_owned(), |m| m.runtime.to_string());
+                .and_then(|src| orrery_ext_api::ExtensionManifest::from_toml_str(&src, file.display().to_string()).ok());
             crate::ext_view::Placement {
                 id: found.name.clone(),
-                runtime,
+                runtime: manifest.as_ref().map_or_else(|| "—".to_owned(), |m| m.runtime.to_string()),
                 from: format!("{:?}", found.layer).to_lowercase(),
                 path: found.source.display().to_string(),
                 shadowed,
+                version: manifest.as_ref().map_or_else(|| "—".to_owned(), |m| m.version.to_string()),
+                kinds: manifest.as_ref().map(crate::ext_view::kinds_of).unwrap_or_default(),
+                loaded,
             }
         };
         // Compiled into `orrery` (the session store): no folder, as `ext list` says.
@@ -153,11 +155,16 @@ impl ConfigSource {
             from: "built-in".to_owned(),
             path: "inside orrery".to_owned(),
             shadowed: false,
+            version: m.version.to_string(),
+            kinds: crate::ext_view::kinds_of(&m),
+            loaded: true,
         });
         let manifest = &resolved.manifest;
         built_in
-            .chain(manifest.extensions.iter().map(|f| place(f, false)))
-            .chain(manifest.shadowed.iter().map(|f| place(f, true)))
+            .chain(manifest.extensions.iter().map(|f| place(f, false, true)))
+            // Turned off by `enabled = false`: installed, listed unloaded.
+            .chain(manifest.disabled.iter().map(|f| place(f, false, false)))
+            .chain(manifest.shadowed.iter().map(|f| place(f, true, true)))
             .collect()
     }
 

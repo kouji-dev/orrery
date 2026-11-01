@@ -1,7 +1,11 @@
-//! `/extensions` on the screen (plan 39 T3.5, decision 0066 §9): the rows
-//! `orrery ext list` and `ext ps` print, live in the overlay. The host formats
-//! every cell and declares the `extensions` element; the clients draw it and
-//! send `p`, Enter (`choose`) and Esc (`close`) back as intents.
+//! `/extensions` on the screen (plan 39 T3.5, decision 0100 §1): one list of
+//! every extension, installed or not (what is installed here merged with
+//! `extensions.json` by [`orrery_registry::browse`], the same rows `orrery ext
+//! browse` prints), and the processes `ext ps` prints. The host formats every
+//! row and declares the `extensions` element; the clients draw it and send
+//! `p` (`view`), Tab (`filter`), `/` and typing (`search`), `r` (`retry`),
+//! Enter (`choose`) and Esc (`close`) back as intents. Read-only for now: no
+//! install, update, remove or load from the list (plan 43 W3).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -9,6 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use orrery_harness::status::ExtensionsStatus;
+use orrery_registry::browse::{self, Filter, Have, Loaded, Row as ListRow};
 use serde_json::{Value, json};
 
 /// The overlay node the list lives in, and its element.
@@ -62,15 +67,58 @@ impl Shown {
 #[derive(Default)]
 pub struct Screen {
     open: Mutex<Option<(u64, Shown)>>,
+    browse: Mutex<Browse>,
     next: AtomicU64,
 }
 
+/// The list part of the overlay: the filter, the search, and the list as
+/// last read (decision 0100 §1).
+#[derive(Clone, Debug, Default)]
+pub struct Browse {
+    /// All · Installed · Updates.
+    pub filter: Filter,
+    /// The search, while `/` is on.
+    pub query: Option<String>,
+    /// The list, fresh or cached, and why the network was not used.
+    pub loaded: Loaded,
+    /// A fetch is running: the rows on screen may change when it lands.
+    pub refreshing: bool,
+}
+
 impl Screen {
-    /// Open the list on the extensions table. Its id, for the redraws.
+    /// Open the list on the extensions table, its filter on All and no
+    /// search. Its id, for the redraws.
     pub fn open(&self) -> u64 {
         let open_id = self.next.fetch_add(1, Ordering::Relaxed) + 1;
         *self.open.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some((open_id, Shown::Extensions));
+        *self.browse.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Browse::default();
         open_id
+    }
+
+    /// The list part as it is now.
+    #[must_use]
+    pub fn browse(&self) -> Browse {
+        self.browse.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
+    }
+
+    /// Change the list part of the open list `open_id`; a closed one is left alone.
+    pub fn edit(&self, open_id: u64, f: impl FnOnce(&mut Browse)) {
+        if self.current().is_some_and(|(g, _)| g == open_id) {
+            f(&mut self.browse.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+        }
+    }
+
+    /// A fetch landed for `open_id`: the list it read, keeping the copy on
+    /// screen when it read none.
+    pub fn landed(&self, open_id: u64, mut loaded: Loaded) {
+        self.edit(open_id, |b| {
+            if loaded.list.is_none() && b.loaded.list.is_some() {
+                loaded.list = b.loaded.list.take();
+                loaded.age_secs = b.loaded.age_secs;
+            }
+            b.loaded = loaded;
+            b.refreshing = false;
+        });
     }
 
     /// Close it: the redraws stop.
@@ -114,6 +162,171 @@ pub struct Placement {
     pub path: String,
     /// A closer layer hides it.
     pub shadowed: bool,
+    /// Its manifest's version, `—` when it would not read.
+    pub version: String,
+    /// What it is, from its manifest, as the list spells kinds.
+    pub kinds: Vec<String>,
+    /// Not turned off by `[extensions.<id>] enabled = false`.
+    pub loaded: bool,
+}
+
+/// What a manifest is, as the list spells kinds (decision 0099): a
+/// provider, a session store, a client, tools, commands, UI, agents.
+#[must_use]
+pub fn kinds_of(m: &orrery_ext_api::ExtensionManifest) -> Vec<String> {
+    let p = &m.provides;
+    let ui = !p.views.is_empty()
+        || !p.renderers.is_empty()
+        || !p.elements.is_empty()
+        || !p.components.is_empty()
+        || !p.placements.is_empty();
+    let has = [
+        ("provider", !p.providers.is_empty()),
+        ("session-store", p.session.is_some()),
+        ("client", !p.clients.is_empty()),
+        ("tools", !p.tools.is_empty() || !p.mcp.is_empty()),
+        ("commands", !p.commands.is_empty()),
+        ("ui", ui),
+        ("agents", !p.agents.is_empty()),
+    ];
+    has.into_iter().filter(|(_, on)| *on).map(|(k, _)| k.to_owned()).collect()
+}
+
+/// The list `/extensions` and `orrery ext browse` read: the managed or user
+/// `[registry] index` when it is a `.json` list, else Orrery's public one.
+///
+/// # Errors
+///
+/// A sentence with the fix, when the managed layer forbids the public list
+/// and names no list of its own, or a registry file will not read.
+// shortcut: a signed TOML index has no descriptions to browse, so browse falls back to the public list; read the index's entries when an organisation needs it.
+pub fn list_url() -> Result<String, String> {
+    let managed = orrery_registry::ManagedRegistry::read(&orrery_config::layer::managed_path()).map_err(|e| e.to_string())?;
+    let user = match orrery_config::layer::user_dir().map(|d| d.join("config.toml")) {
+        Some(file) => match std::fs::read_to_string(&file) {
+            Ok(text) => orrery_registry::UserRegistry::from_toml(&text, &file).map_err(|e| e.to_string())?,
+            Err(_) => orrery_registry::UserRegistry::default(),
+        },
+        None => orrery_registry::UserRegistry::default(),
+    };
+    let chosen = orrery_registry::choose_index(managed.as_ref(), &user).map_err(|e| e.to_string())?;
+    if orrery_registry::is_list(&chosen.index) {
+        return Ok(chosen.index);
+    }
+    if managed.as_ref().is_some_and(|m| !m.public) {
+        return Err(format!(
+            "{} is a signed index, not a list, and the managed layer forbids the public one: ask its administrator for a `.json` list",
+            chosen.index
+        ));
+    }
+    Ok(orrery_registry::PUBLIC_LIST.to_owned())
+}
+
+/// Where fetched lists are cached, under the state directory.
+#[must_use]
+pub fn list_cache(state: &std::path::Path) -> std::path::PathBuf {
+    state.join("registry").join("index-cache")
+}
+
+/// What is installed, from the copies on disk (the ones in use), or from the
+/// live rows when no copy is known.
+fn haves(status: &ExtensionsStatus, placements: &[Placement]) -> Vec<Have> {
+    let mut out: Vec<Have> = Vec::new();
+    for p in placements.iter().filter(|p| !p.shadowed) {
+        if out.iter().any(|h| h.id == p.id) {
+            continue;
+        }
+        out.push(Have {
+            id: p.id.clone(),
+            version: if p.version == NONE { String::new() } else { p.version.clone() },
+            kinds: p.kinds.clone(),
+            loaded: p.loaded,
+            builtin: matches!(p.from.as_str(), "built-in" | "shipped"),
+        });
+    }
+    for r in &status.extensions {
+        let id = r.id.to_string();
+        if !out.iter().any(|h| h.id == id) {
+            out.push(Have { id, loaded: true, ..Have::default() });
+        }
+    }
+    out
+}
+
+/// Every row of the list: installed merged with the list, a live row that
+/// crashed or broke saying so in its subtitle.
+fn list_rows(status: &ExtensionsStatus, placements: &[Placement], b: &Browse) -> Vec<ListRow> {
+    let mut rows = browse::rows(&haves(status, placements), b.loaded.list.as_ref());
+    for row in &mut rows {
+        if let Some(s) = status.extensions.iter().find(|s| s.id.to_string() == row.id)
+            && is_failed(&s.state)
+        {
+            row.failed = true;
+            let kinds = row.kinds.iter().map(|k| k.replace('-', " ")).collect::<Vec<_>>().join(", ");
+            let fix = format!("orrery ext show {}", row.id);
+            row.subtitle = [row.version.as_str(), kinds.as_str(), s.state.as_str(), fix.as_str()]
+                .iter()
+                .filter(|p| !p.is_empty())
+                .copied()
+                .collect::<Vec<_>>()
+                .join(" · ");
+        }
+    }
+    rows
+}
+
+/// The rows the filter and the search keep.
+fn shown_rows<'a>(all: &'a [ListRow], b: &Browse) -> Vec<&'a ListRow> {
+    all.iter()
+        .filter(|r| b.filter.keeps(r) && browse::matches(r, b.query.as_deref().unwrap_or("")))
+        .collect()
+}
+
+/// `n thing` or `n things`.
+fn count(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
+/// The line under the list, by filter and search; whole parts drop from the
+/// right when narrow.
+fn list_totals(all: &[ListRow], shown: usize, b: &Browse) -> String {
+    let c = browse::counts(all);
+    if let Some(q) = b.query.as_deref().filter(|q| !q.trim().is_empty()) {
+        return format!("{shown} of {} match \"{q}\"", c.all);
+    }
+    if b.loaded.list.is_none() && b.refreshing {
+        return format!("{} installed · fetching the list from orrery-releases", c.installed);
+    }
+    match b.filter {
+        Filter::Installed => {
+            let loaded = all.iter().filter(|r| r.installed && r.loaded).count();
+            let builtin = all.iter().filter(|r| r.installed && r.builtin).count();
+            format!("{} installed · {loaded} loaded · {builtin} come with Orrery", c.installed)
+        }
+        Filter::Updates => format!("{} · built-ins update with Orrery (/update)", count(c.updates, "update", "updates")),
+        Filter::All => {
+            let mut parts = Vec::new();
+            if b.loaded.list.is_some() {
+                parts.push(format!("{} listed", c.all));
+            }
+            parts.push(format!("{} installed", c.installed));
+            if c.updates > 0 {
+                parts.push(count(c.updates, "update", "updates"));
+            }
+            if c.unloaded > 0 {
+                parts.push(format!("{} unloaded", c.unloaded));
+            }
+            parts.join(" · ")
+        }
+    }
+}
+
+/// The id of the `i`-th row the list draws, under its filter and search:
+/// what Enter on that row opens.
+#[must_use]
+pub fn list_id_at(status: &ExtensionsStatus, placements: &[Placement], b: &Browse, i: usize) -> Option<String> {
+    let all = list_rows(status, placements, b);
+    shown_rows(&all, b).get(i).map(|r| r.id.clone())
 }
 
 /// The overlay's props for `status`, shown as `shown`, with the copies on
@@ -121,9 +334,10 @@ pub struct Placement {
 /// the row in use. `detail` is null unless a row is open; without placements
 /// every row's `from` is `—`.
 #[must_use]
-pub fn props_with(status: &ExtensionsStatus, shown: &Shown, placements: &[Placement]) -> Value {
+pub fn props_with(status: &ExtensionsStatus, shown: &Shown, placements: &[Placement], b: &Browse) -> Value {
+    let all = list_rows(status, placements, b);
     let detail = match shown {
-        Shown::Detail(row) => detail(status, row, placements),
+        Shown::Detail(row) => detail(status, row, placements, &all),
         _ => None,
     };
     let view = match (&detail, shown) {
@@ -131,11 +345,31 @@ pub fn props_with(status: &ExtensionsStatus, shown: &Shown, placements: &[Placem
         (None, Shown::Processes) => "processes",
         _ => "extensions",
     };
+    let rows = shown_rows(&all, b);
+    let c = browse::counts(&all);
+    // Roles only when something is known installed: nothing known is not "missing".
+    let roles = (c.installed > 0).then(|| {
+        browse::roles(&all)
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), json!(v)))
+            .collect::<serde_json::Map<_, _>>()
+    });
+    let totals = if view == "processes" { totals(status, placements) } else { list_totals(&all, rows.len(), b) };
     json!({
         "view": view,
-        "rows": ext_rows(status, placements),
+        "filter": b.filter.as_str(),
+        "query": b.query,
+        "rows": rows,
+        "counts": c,
+        "list": {
+            "age": b.loaded.age_secs.filter(|_| b.loaded.list.is_some()).map(browse::age_words),
+            "refreshing": b.refreshing,
+            "offline": b.loaded.offline,
+            "failed": b.loaded.failed,
+        },
+        "roles": roles,
         "procs": procs(status).iter().map(proc_json).collect::<Vec<_>>(),
-        "totals": totals(status, placements),
+        "totals": totals,
         "detail": detail,
     })
 }
@@ -205,55 +439,6 @@ fn proc_json(p: &Proc) -> Value {
     })
 }
 
-fn ext_rows(status: &ExtensionsStatus, placements: &[Placement]) -> Vec<Value> {
-    let mut out = Vec::new();
-    for r in &status.extensions {
-        let id = r.id.to_string();
-        out.push(json!({
-            "id": id,
-            "runtime": r.runtime,
-            "state": r.state,
-            "pid": dash(r.pid),
-            "mem": mem(r.memory_bytes),
-            "cpu": cpu(r.cpu_percent),
-            "up": up(r.uptime_secs),
-            "restarts": dash(r.restarts),
-            "failed": is_failed(&r.state),
-            "from": placements.iter().find(|p| !p.shadowed && p.id == id).map_or_else(|| NONE.to_owned(), |p| p.from.clone()),
-            "shadowed": false,
-        }));
-        // A hidden copy sits directly under the row in use for its id.
-        out.extend(placements.iter().filter(|p| p.shadowed && p.id == id).map(hidden_row));
-    }
-    // A hidden copy with no row in use for its id is still listed, last.
-    let used: Vec<String> = status.extensions.iter().map(|r| r.id.to_string()).collect();
-    out.extend(placements.iter().filter(|p| p.shadowed && !used.contains(&p.id)).map(hidden_row));
-    out
-}
-
-/// The id of the `i`-th row the table draws, hidden copies counted: what
-/// Enter on that row opens.
-pub fn row_id_at(status: &ExtensionsStatus, placements: &[Placement], i: usize) -> Option<String> {
-    ext_rows(status, placements).get(i)?["id"].as_str().map(str::to_owned)
-}
-
-/// A copy a closer layer hides: its own layer, and nothing it has no process for.
-fn hidden_row(p: &Placement) -> Value {
-    json!({
-        "id": p.id,
-        "runtime": p.runtime,
-        "state": "shadowed",
-        "pid": NONE,
-        "mem": NONE,
-        "cpu": NONE,
-        "up": NONE,
-        "restarts": NONE,
-        "failed": false,
-        "from": p.from,
-        "shadowed": true,
-    })
-}
-
 /// A row that crashed, broke or was skipped: its fix is `orrery ext show`.
 fn is_failed(state: &str) -> bool {
     matches!(state, "crashed" | "broken" | "failed" | "skipped")
@@ -276,32 +461,75 @@ fn totals(status: &ExtensionsStatus, placements: &[Placement]) -> String {
     format!("{n} {noun}{hiding} · {running} running · {}", mem(all))
 }
 
-/// The details of one row, as `ext show` lists them; `None` when the row is gone.
-fn detail(status: &ExtensionsStatus, row: &Row, placements: &[Placement]) -> Option<Value> {
+/// The details of one row: what the list says of it, then, when installed,
+/// where it is from and what `ext show` lists of its process. `None` when the
+/// row is gone.
+fn detail(status: &ExtensionsStatus, row: &Row, placements: &[Placement], all: &[ListRow]) -> Option<Value> {
     match row {
         Row::Ext(id) => {
-            let r = status.extensions.iter().find(|r| r.id.to_string() == *id)?;
-            // The copy in use first, then the one a closer layer hides, dimmed (style class `d`).
-            let from = placements
-                .iter()
-                .find(|p| !p.shadowed && p.id == *id)
-                .map_or_else(|| NONE.to_owned(), |p| format!("{} · {}", p.from, p.path));
-            let mut lines = vec![json!(["from", from])];
-            if let Some(h) = placements.iter().find(|p| p.shadowed && p.id == *id) {
-                lines.push(json!(["shadows", format!("{} · {}", h.from, h.path), "d"]));
+            let r = status.extensions.iter().find(|r| r.id.to_string() == *id);
+            let listed = all.iter().find(|l| l.id == *id);
+            if r.is_none() && listed.is_none() {
+                return None;
             }
-            lines.extend([
-                json!(["runtime", r.runtime]),
-                json!(["state", r.state]),
-                json!(["pid", dash(r.pid)]),
-                json!(["memory", mem(r.memory_bytes)]),
-                json!(["cpu", cpu(r.cpu_percent)]),
-                json!(["up", up(r.uptime_secs)]),
-                json!(["restarts", dash(r.restarts)]),
-            ]);
+            let mut lines = Vec::new();
+            if r.is_some() || listed.is_some_and(|l| l.installed) {
+                // The copy in use first, then the one a closer layer hides, dimmed (style class `d`).
+                let from = placements
+                    .iter()
+                    .find(|p| !p.shadowed && p.id == *id)
+                    .map_or_else(|| NONE.to_owned(), |p| format!("{} · {}", p.from, p.path));
+                lines.push(json!(["from", from]));
+                if let Some(h) = placements.iter().find(|p| p.shadowed && p.id == *id) {
+                    lines.push(json!(["shadows", format!("{} · {}", h.from, h.path), "d"]));
+                }
+            }
+            if let Some(r) = r {
+                lines.extend([
+                    json!(["runtime", r.runtime]),
+                    json!(["state", r.state]),
+                    json!(["pid", dash(r.pid)]),
+                    json!(["memory", mem(r.memory_bytes)]),
+                    json!(["cpu", cpu(r.cpu_percent)]),
+                    json!(["up", up(r.uptime_secs)]),
+                    json!(["restarts", dash(r.restarts)]),
+                ]);
+            }
+            if let Some(l) = listed {
+                let by = l.author.as_deref().map(|a| format!("by {a}")).unwrap_or_default();
+                let state = match (l.installed, l.builtin, l.loaded) {
+                    (false, _, _) => "not installed",
+                    (true, true, _) => "comes with Orrery",
+                    (true, false, true) => "installed · loaded",
+                    (true, false, false) => "installed · unloaded",
+                };
+                let version = [l.version.as_str(), by.as_str(), state]
+                    .iter()
+                    .filter(|p| !p.is_empty())
+                    .copied()
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                lines.push(json!(["version", version]));
+                if let Some(u) = &l.update {
+                    lines.push(json!(["update", format!("{u} in the list")]));
+                }
+                if !l.kinds.is_empty() {
+                    let kinds = l.kinds.iter().map(|k| k.replace('-', " ")).collect::<Vec<_>>().join(", ");
+                    lines.push(json!(["kinds", kinds]));
+                }
+                if let Some(d) = &l.description {
+                    lines.push(json!(["about", d]));
+                }
+                if let Some(s) = &l.source {
+                    lines.push(json!(["source", s]));
+                }
+                if let Some(s) = &l.repository {
+                    lines.push(json!(["repository", s, "d"]));
+                }
+            }
             Some(json!({
                 "title": id,
-                "failed": is_failed(&r.state),
+                "failed": r.is_some_and(|r| is_failed(&r.state)),
                 "lines": lines,
             }))
         }
@@ -356,7 +584,7 @@ mod tests {
 
     /// The props with no copies on disk known.
     fn props(status: &ExtensionsStatus, shown: &Shown) -> Value {
-        props_with(status, shown, &[])
+        props_with(status, shown, &[], &Browse::default())
     }
 
     fn status() -> ExtensionsStatus {
@@ -384,16 +612,78 @@ mod tests {
         }
     }
 
-    /// The table is the rows, a failed row says so, and the totals count them.
+    /// With no list yet, the installed rows stand alone, by id; a crashed one
+    /// names its fix in its subtitle; the processes keep their own totals.
     #[test]
     fn the_props_carry_the_rows_the_fix_and_the_totals() {
         let p = props(&status(), &Shown::Extensions);
         assert_eq!(p["view"], "extensions");
+        assert_eq!(p["filter"], "all");
         assert_eq!(p["rows"][0]["id"], "git");
-        assert_eq!(p["rows"][1]["failed"], true);
-        assert_eq!(p["rows"][1]["pid"], NONE);
-        assert_eq!(p["totals"], "3 extensions · 2 running · 4.3 MB");
+        assert_eq!(p["rows"][0]["mark"], "installed");
+        assert_eq!(p["rows"][2]["id"], "mail");
+        assert_eq!(p["rows"][2]["failed"], true);
+        assert!(p["rows"][2]["subtitle"].as_str().unwrap().ends_with("crashed · orrery ext show mail"), "{p}");
+        assert_eq!(p["totals"], "3 installed");
+        assert!(p["list"]["age"].is_null());
         assert!(p["detail"].is_null());
+        let procs = props(&status(), &Shown::Processes);
+        assert_eq!(procs["totals"], "3 extensions · 2 running · 4.3 MB");
+    }
+
+    fn listed() -> orrery_registry::List {
+        orrery_registry::List::parse(
+            r#"{ "schema": 1, "extensions": [
+              { "id": "git", "name": "git", "description": "Git tools.", "author": "orrery", "source": "crate:git",
+                "repository": "https://github.com/kouji-dev/orrery", "version": "0.5.0", "kinds": ["tools"] },
+              { "id": "jira", "name": "Jira", "description": "Jira issues as tools.", "author": "example", "source": "npm:jira",
+                "repository": "https://github.com/example/jira", "version": "0.4.2", "kinds": ["tools"], "keywords": ["mcp"] }
+            ] }"#,
+            "test",
+        )
+        .unwrap()
+    }
+
+    fn with_list(filter: Filter, query: Option<&str>) -> Browse {
+        Browse {
+            filter,
+            query: query.map(str::to_owned),
+            loaded: Loaded { list: Some(listed()), age_secs: Some(7200), ..Loaded::default() },
+            refreshing: false,
+        }
+    }
+
+    /// The list merged in: an update, a row not installed, the filters, the
+    /// search, and Enter's row under the search.
+    #[test]
+    fn the_list_merges_filters_and_searches() {
+        let placements = [Placement { version: "0.4.0".into(), ..placed("git", "user", false) }];
+        let all = props_with(&status(), &Shown::Extensions, &placements, &with_list(Filter::All, None));
+        assert_eq!(all["rows"][0]["mark"], "update", "{all}");
+        assert_eq!(all["rows"][0]["update"], "0.5.0", "{all}");
+        assert_eq!(all["rows"][3]["id"], "jira", "{all}");
+        assert_eq!(all["rows"][3]["mark"], "available", "{all}");
+        assert_eq!(all["list"]["age"], "2h", "{all}");
+        assert_eq!(all["counts"]["updates"], 1, "{all}");
+        assert_eq!(all["totals"], "4 listed · 3 installed · 1 update", "{all}");
+        let updates = props_with(&status(), &Shown::Extensions, &placements, &with_list(Filter::Updates, None));
+        assert_eq!(updates["rows"].as_array().unwrap().len(), 1, "{updates}");
+        let search = with_list(Filter::All, Some("mcp"));
+        let found = props_with(&status(), &Shown::Extensions, &placements, &search);
+        assert_eq!(found["rows"].as_array().unwrap().len(), 1, "{found}");
+        assert_eq!(found["totals"], "1 of 4 match \"mcp\"", "{found}");
+        assert_eq!(list_id_at(&status(), &placements, &search, 0).as_deref(), Some("jira"));
+        let d = props_with(&status(), &Shown::Detail(Row::Ext("jira".into())), &placements, &search);
+        assert_eq!(d["detail"]["lines"][0], json!(["version", "0.4.2 · by example · not installed"]), "{d}");
+    }
+
+    /// First open with nothing cached: the installed rows, and the fetch named.
+    #[test]
+    fn loading_names_the_fetch() {
+        let b = Browse { refreshing: true, ..Browse::default() };
+        let p = props_with(&status(), &Shown::Extensions, &[], &b);
+        assert_eq!(p["list"]["refreshing"], true);
+        assert_eq!(p["totals"], "3 installed · fetching the list from orrery-releases");
     }
 
     /// `p` switches the table; from a detail it goes to the table of the row.
@@ -429,31 +719,29 @@ mod tests {
             from: from.into(),
             path: format!("/home/u/.orrery/extensions/{id}"),
             shadowed,
+            version: "1.0.0".into(),
+            kinds: vec!["tools".into()],
+            loaded: true,
         }
     }
 
-    /// Each row says where it is from; a copy a closer layer hides sits under
-    /// its row, shadowed, with its dashes, and the totals count it apart.
+    /// A copy a closer layer hides is counted apart in the processes' totals,
+    /// and is not a second row of the list.
     #[test]
-    fn a_hidden_copy_sits_under_its_row_and_the_totals_count_it() {
+    fn a_hidden_copy_is_counted_and_not_listed() {
         let placements = [placed("git", "workspace", false), placed("git", "user", true)];
-        let p = props_with(&status(), &Shown::Extensions, &placements);
-        assert_eq!(p["rows"][0]["from"], "workspace", "{p}");
-        assert_eq!(p["rows"][0]["shadowed"], false, "{p}");
-        assert_eq!(p["rows"][1]["id"], "git", "{p}");
-        assert_eq!(p["rows"][1]["from"], "user", "{p}");
-        assert_eq!(p["rows"][1]["state"], "shadowed", "{p}");
-        assert_eq!(p["rows"][1]["shadowed"], true, "{p}");
-        assert_eq!(p["rows"][1]["pid"], NONE, "{p}");
-        assert_eq!(p["rows"][2]["id"], "mail", "{p}");
+        let p = props_with(&status(), &Shown::Processes, &placements, &Browse::default());
         assert_eq!(p["totals"], "3 extensions · 1 shadowed · 2 running · 4.3 MB", "{p}");
+        let list = props_with(&status(), &Shown::Extensions, &placements, &Browse::default());
+        let gits = list["rows"].as_array().unwrap().iter().filter(|r| r["id"] == "git").count();
+        assert_eq!(gits, 1, "a hidden copy is not a row of the list: {list}");
     }
 
     /// The details name the copy in use and the one it hides.
     #[test]
     fn the_details_name_the_layer_and_what_it_shadows() {
         let placements = [placed("git", "workspace", false), placed("git", "user", true)];
-        let d = props_with(&status(), &Shown::Detail(Row::Ext("git".into())), &placements);
+        let d = props_with(&status(), &Shown::Detail(Row::Ext("git".into())), &placements, &Browse::default());
         assert_eq!(d["detail"]["lines"][0], json!(["from", "workspace · /home/u/.orrery/extensions/git"]));
         assert_eq!(d["detail"]["lines"][1], json!(["shadows", "user · /home/u/.orrery/extensions/git", "d"]));
     }

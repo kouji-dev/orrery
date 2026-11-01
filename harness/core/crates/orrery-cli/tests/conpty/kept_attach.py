@@ -9,6 +9,7 @@ The control plane is a stdlib mock on loopback (the machine offline, one kept
 session); the sign-in is a `~/.orrery/cloud.json` in a temporary home.
 
     pip install pywinpty pyte
+    cargo xtask dev-extensions --shipped
     python harness/core/crates/orrery-cli/tests/conpty/kept_attach.py --bin <orrery.exe>
 
 No provider is called. The binary is copied first; the TUI is stopped by its
@@ -80,7 +81,9 @@ def scenario(out, exe, cols, cloud, fails):
     env = dict(os.environ, HOME=home, USERPROFILE=home, ProgramData=os.path.join(home, "ProgramData"), COLUMNS=str(cols))
     for k in ("ORRERY_ENDPOINT", "ORRERY_TOKEN", "ORRERY_NODE_TOKEN"):
         env.pop(k, None)
-    subprocess.run([exe, "install", "ratatui"], env=env, capture_output=True, check=False)
+    staged = os.path.join(os.path.dirname(BIN), "extensions")
+    for ext in sorted(os.listdir(staged)):
+        subprocess.run([exe, "install", os.path.join(staged, ext), "--yes"], env=env, capture_output=True, check=False)
 
     def check(label, ok, detail=""):
         print(f"{'PASS' if ok else 'FAIL'}  {cols} cols  {label}")
@@ -123,6 +126,8 @@ def main():
     ap.add_argument("--bin", required=True)
     ap.add_argument("--out", default=None)
     a = ap.parse_args()
+    global BIN
+    BIN = a.bin
     out = a.out or tempfile.mkdtemp(prefix="orrery-kept-")
     os.makedirs(out, exist_ok=True)
     exe = os.path.join(out, "orrery-kept.exe")

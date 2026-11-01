@@ -883,7 +883,7 @@ export class OrreryChatComponent {
       const active = document.activeElement;
       const host = this.host.nativeElement;
       if (active && active !== document.body && !host.contains(active)) return;
-      const row = host.querySelector<HTMLElement>(".overlay [aria-selected='true']:not([disabled])") ?? host.querySelector<HTMLElement>(".overlay button:not([disabled])");
+      const row = host.querySelector<HTMLElement>(".overlay [role=option][aria-selected='true']:not([disabled])") ?? host.querySelector<HTMLElement>(".overlay [aria-selected='true']:not([disabled])") ?? host.querySelector<HTMLElement>(".overlay button:not([disabled])");
       row?.focus();
     });
     // The rail asked for a file's diff: bring its edits into view.

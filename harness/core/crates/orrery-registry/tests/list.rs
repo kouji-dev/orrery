@@ -3,8 +3,20 @@
 
 use std::sync::Mutex;
 
+use orrery_registry::list::Kind;
 use orrery_registry::remote::{Http, Reply};
 use orrery_registry::{List, PUBLIC_INDEX, PUBLIC_LIST, RegistryError, Source, fetch_list, is_list};
+
+/// One entry with the required fields, plus `extra` (JSON fields, leading comma).
+fn entry(id: &str, extra: &str) -> String {
+    format!(
+        r#"{{"id":"{id}","name":"N","description":"d","author":"a","source":"npm:x","repository":"https://e.x","version":"1.0.0"{extra}}}"#
+    )
+}
+
+fn list_of(entries: &[String]) -> String {
+    format!(r#"{{"schema":1,"extensions":[{}]}}"#, entries.join(","))
+}
 
 const LIST: &str = r#"{
   "schema": 1,
@@ -110,4 +122,61 @@ fn the_list_is_fetched_cached_by_etag_and_used_offline() {
     assert!(matches!(err, RegistryError::IndexFetch { .. }), "{err:?}");
     let err = fetch_list(&down, "http://example.com/extensions.json", empty.path()).unwrap_err();
     assert!(matches!(err, RegistryError::InsecureIndex { .. }), "{err:?}");
+}
+
+#[test]
+fn an_entry_without_the_new_fields_still_parses_and_writes_none_of_them() {
+    let old = List::parse(&list_of(&[entry("buildgraph", "")]), "l.json").unwrap();
+    let e = &old.extensions[0];
+    assert!(e.kinds.is_empty() && e.npm.is_none() && !e.builtin);
+    assert!(e.added.is_none() && e.updated.is_none());
+    let json = serde_json::to_string(e).unwrap();
+    for field in ["kinds", "npm", "builtin", "added", "updated"] {
+        assert!(!json.contains(&format!("\"{field}\":")), "{field} should be skipped when unset: {json}");
+    }
+}
+
+#[test]
+fn each_new_field_parses() {
+    let extra = r#","kinds":["client","session-store","agents"],"npm":"orrery-ext-b","builtin":true,"added":"2026-10-01","updated":"2026-11-01""#;
+    let list = List::parse(&list_of(&[entry("buildgraph", extra)]), "l.json").unwrap();
+    let e = &list.extensions[0];
+    assert_eq!(e.kinds, vec![Kind::Client, Kind::SessionStore, Kind::Agents]);
+    assert_eq!(e.npm.as_deref(), Some("orrery-ext-b"));
+    assert!(e.builtin);
+    assert_eq!(e.added.as_deref(), Some("2026-10-01"));
+    assert_eq!(e.updated.as_deref(), Some("2026-11-01"));
+    let json = serde_json::to_string(e).unwrap();
+    assert!(json.contains(r#""kinds":["client","session-store","agents"]"#), "{json}");
+}
+
+#[test]
+fn an_unknown_kind_is_refused_and_the_message_names_the_entry_and_the_allowed_kinds() {
+    let text = list_of(&[entry("buildgraph", r#","kinds":["client","toolbox"]"#)]);
+    let err = List::parse(&text, "l.json").unwrap_err();
+    assert!(matches!(&err, RegistryError::UnknownKind { id, .. } if id == "buildgraph"), "{err:?}");
+    let msg = err.to_string();
+    assert!(msg.contains("toolbox") && msg.contains("session-store"), "{msg}");
+}
+
+#[test]
+fn a_date_that_is_not_yyyy_mm_dd_is_refused_and_names_the_entry() {
+    for bad in ["2026-13-01", "11/01/2026", "2026-11-1", "2026-11-01T00:00:00Z"] {
+        let text = list_of(&[entry("lint", &format!(r#","updated":"{bad}""#))]);
+        let err = List::parse(&text, "l.json").unwrap_err();
+        assert!(
+            matches!(&err, RegistryError::BadDate { id, field, .. } if id == "lint" && field == "updated"),
+            "{bad}: {err:?}"
+        );
+    }
+    let text = list_of(&[entry("lint", r#","added":"2026-11-01""#)]);
+    assert!(List::parse(&text, "l.json").is_ok(), "a valid date parses");
+}
+
+#[test]
+fn a_repeated_id_is_refused_and_the_message_names_it() {
+    let text = list_of(&[entry("lint", ""), entry("lint", "")]);
+    let err = List::parse(&text, "l.json").unwrap_err();
+    assert!(matches!(&err, RegistryError::DuplicateId { id, .. } if id == "lint"), "{err:?}");
+    assert!(err.to_string().contains("`lint`"), "{err}");
 }

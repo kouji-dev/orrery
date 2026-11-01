@@ -111,7 +111,8 @@ a{color:#c39afc}
 .pg .card .top{display:flex;align-items:center;gap:8px;min-width:0;}
 .pg .card .nm{font-family:var(--font-mono);font-size:15px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
 .pg .card .nm:hover{text-decoration:underline;text-underline-offset:3px;}
-.pg .card .top .kind{margin-left:auto;flex:none;}
+.pg .kinds{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.pg .kinds .kind,.pg .tt .kind{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;border:1px solid var(--hair);background:var(--panel-2);color:var(--ink-2);}
 .pg .card .desc{font-size:13.5px;line-height:1.55;color:var(--ink-2);min-height:42px;}
 .pg .card .meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-3);flex-wrap:wrap;}
 .pg .card .meta .by{color:var(--ink-2);}

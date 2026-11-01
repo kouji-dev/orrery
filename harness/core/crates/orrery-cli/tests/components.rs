@@ -593,3 +593,77 @@ fn run_p_json_carries_the_last_data_sent_after_show() {
         "the session log holds the last data, drawn on resume: {resumed}"
     );
 }
+
+/// Sets a timer inside `ext/load`, before answering it; says in a status
+/// segment whether the timer was refused or fired.
+const TICKER: &str = r#"import json, sys
+
+def send(message):
+    body = json.dumps(message).encode("utf-8")
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
+    sys.stdout.buffer.flush()
+
+def read():
+    length = None
+    while True:
+        line = sys.stdin.buffer.readline()
+        if not line:
+            return None
+        line = line.strip()
+        if not line:
+            break
+        name, _, value = line.partition(b":")
+        if name.strip().lower() == b"content-length":
+            length = int(value.strip())
+    return json.loads(sys.stdin.buffer.read(length).decode("utf-8"))
+
+def status(text):
+    send({"jsonrpc": "2.0", "id": 900, "method": "ui/status", "params": {"key": "ticker", "text": text}})
+
+while True:
+    msg = read()
+    if msg is None:
+        break
+    method, ident, params = msg.get("method"), msg.get("id"), msg.get("params") or {}
+    if method is None:
+        if ident == 101 and "error" in msg:
+            status("timer refused: %s" % msg["error"].get("message"))
+        continue
+    if method == "ext/load":
+        send({"jsonrpc": "2.0", "id": 101, "method": "timer/set", "params": {"after_ms": 50, "tag": "tick"}})
+        send({"jsonrpc": "2.0", "id": ident, "result": {"tools": [], "problems": []}})
+    elif method == "timer/fired":
+        status("fired %s" % params.get("tag"))
+        if ident is not None:
+            send({"jsonrpc": "2.0", "id": ident, "result": {}})
+    elif method == "ext/shutdown":
+        send({"jsonrpc": "2.0", "id": ident, "result": {}})
+        break
+    elif ident is not None:
+        send({"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": method}})
+"#;
+
+/// Regression (plan 42, carried to plan 43 Phase 0): a `timer/set` sent while
+/// `ext/load` is in flight was refused ("`timer/*` is not wired"), because
+/// the harness wired timers only after extensions loaded.
+#[test]
+fn a_timer_set_inside_ext_load_fires() {
+    if !python_or_skip() {
+        return;
+    }
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = common::workspace();
+    let pkg = work.path().join("ticker");
+    std::fs::create_dir_all(&pkg).expect("the package");
+    std::fs::write(pkg.join("orrery.toml"), MANIFEST.replace(r#"id       = "panel""#, r#"id       = "ticker""#))
+        .expect("the manifest");
+    std::fs::write(pkg.join("main.py"), TICKER).expect("the extension");
+    install(home.path(), work.path(), &pkg, "ticker");
+
+    let served = serve(home.path(), work.path());
+    let (_watcher, printed) = attach(home.path(), work.path(), &served.http);
+    wait_for(&printed, "the timer set in `ext/load` never fired", |p| {
+        assert!(!p.contains("timer refused"), "the timer was refused: {p}");
+        p.contains("fired tick")
+    });
+}

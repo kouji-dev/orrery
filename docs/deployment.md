@@ -71,7 +71,7 @@ the owner's runbook [`go-live.md`](go-live.md).
 `irm https://getorrery.dev/install.ps1 | iex` read `harness-latest.json`, verify the sha256 and
 install into the user's home.
 
-**Secrets.** `RELEASES_TOKEN` (write access to `orrery-releases`), `NPM_TOKEN` (an automation token
+**Secrets.** `ORRERY_GH_TOKEN` (write access to `orrery-releases`), `NPM_TOKEN` (an automation token
 for the `getorrery` npm org), `CARGO_REGISTRY_TOKEN` (crates.io, publish-new and publish-update).
 
 **Checks.** The workflow's own install test; then on a clean machine per OS: install, `orrery --version`,
@@ -106,7 +106,7 @@ moves (decision 0027 §1).
 (`ext-<id>-v<version>`), and merges `index.json` on the rolling `extensions` release. Runtimes and
 language servers point at upstream downloads with our sha256.
 
-**Secrets.** `RELEASES_TOKEN`, `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
+**Secrets.** `ORRERY_GH_TOKEN`, `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`,
 `RENDER_API_KEY`. Lose the Tauri key and installed apps can never update again: keep a copy off GitHub.
 
 **Checks.** Install the new version on a clean Windows; update from the previous version through the

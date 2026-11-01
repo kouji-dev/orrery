@@ -967,7 +967,7 @@ impl App {
     }
 
     /// The overlay's rows, when one is open.
-    fn overlay_rows(&self, doc: &UiDoc, w: usize) -> Vec<Line> {
+    fn overlay_rows(&self, doc: &UiDoc, w: usize, h: usize) -> Vec<Line> {
         let m = self.mono();
         if let Some(o) = &self.overlay {
             return match o {
@@ -1098,7 +1098,7 @@ impl App {
         ov.children
             .iter()
             .filter(|id| !matches!(doc.nodes.get(*id).map(|n| &n.kind), Some(NodeKind::Element { el, .. }) if el == "agentview"))
-            .flat_map(|id| from::node(doc, id, cursor(id), w, m))
+            .flat_map(|id| from::overlay_node(doc, id, cursor(id), h, w, m))
             .collect()
     }
 
@@ -1378,7 +1378,6 @@ impl App {
         };
         let mut footer = chrome::footer_lines(&self.footer_view(&doc, consent, docked), fw, m);
         super::ext::splice_status(&mut footer, &self.ext_status());
-        let overlay = self.overlay_rows(&doc, w);
 
         if let Ok(path) = std::env::var("ORRERY_DEBUG_DOCK") {
             let dump: Vec<String> = dock.iter().map(|l| orrery_cells::plain(l)).collect();
@@ -1431,6 +1430,8 @@ impl App {
         let th = usize::from(area.height).saturating_sub(below).max(1);
         let th = th.min(usize::from(area.height));
         self.thread_rows = u16::try_from(th).unwrap_or(u16::MAX);
+        // The overlay draws over the thread's rows: a list taller windows itself.
+        let overlay = self.overlay_rows(&doc, w, th);
 
         // The thread: rows from the bottom up until the view, plus the
         // offset, is full.

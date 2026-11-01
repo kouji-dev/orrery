@@ -176,7 +176,8 @@ a{color:#c39afc}
 .card{display:flex;flex-direction:column;gap:12px;background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);padding:18px 18px 14px;min-width:0;}
 .card .top{display:flex;align-items:center;gap:8px;min-width:0;}
 .card .nm{font-family:var(--font-mono);font-size:15px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
-.card .top .kind{margin-left:auto;flex:none;}
+.card .kinds{display:flex;gap:6px;flex-wrap:wrap;align-items:center;}
+.card .kinds .kind,.xhead .tt .kind{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;border:1px solid var(--hair);background:var(--panel-2);color:var(--ink-2);font-family:var(--font-mono);font-size:11px;}
 .card .desc{font-size:13.5px;line-height:1.55;color:var(--ink-2);min-height:42px;}
 .card .meta{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--ink-3);flex-wrap:wrap;}
 .card .meta .by{color:var(--ink-2);}
@@ -361,7 +362,7 @@ a{color:#c39afc}
     <a href="CloudLanding-01-Home.dc.html" class="ext">Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span> ↗</a>
   </nav>
   <div class="nav-r">
-    <a class="gh" href="https://github.com/kouji-dev/orrery">GitHub</a>
+    <a class="gh" href="https://github.com/kouji-dev/orrery-releases">GitHub</a>
     <a class="lp-btn lp-btn--fill lp-btn--sm" href="Landing-01-Home.dc.html#install">Install</a>
   </div>
 </div></header>
@@ -369,7 +370,7 @@ a{color:#c39afc}
 <section class="ghead"><div>
 <span class="eyebrow-s">Community</span>
 <h1 class="h1" style="margin-top:12px">Extensions</h1>
-<p class="lede">Tools, providers, agents, skills, MCP servers and clients for the <code class="mono">orrery</code> harness. Each one is an entry in <a class="lnk" href="https://github.com/kouji-dev/orrery-releases/blob/main/extensions.json">extensions.json</a>, added by a pull request a maintainer merged.</p>
+<p class="lede">Clients, providers, session stores, tools, commands, UI and agents for the <code class="mono">orrery</code> harness. Each one is an entry in <a class="lnk" href="https://github.com/kouji-dev/orrery-releases/blob/main/extensions.json">extensions.json</a>, added by a pull request a maintainer merged.</p>
 </div>
 <div class="stats"><div><b>{{nExt}}</b>extensions</div><div><b>{{nAuth}}</b>authors</div></div>
 </section>
@@ -377,16 +378,17 @@ a{color:#c39afc}
 <div class="tools">
 <div class="sbox"><orr-icon name="search" size="sm"></orr-icon><input class="o-input" type="search" placeholder="Search extensions" value="{{q}}" onChange="{{onQ}}" aria-label="Search extensions"></div>
 <div class="right">
-<select class="o-select" value="{{sort}}" onChange="{{onSort}}" aria-label="Sort"><option value="listed">Listed order</option><option value="az">A–Z</option></select>
+<select class="o-select" value="{{sort}}" onChange="{{onSort}}" aria-label="Sort"><option value="updated">Recently updated</option><option value="added">Recently added</option><option value="name">Name (A–Z)</option></select>
 </div>
 </div>
 <sc-if value="{{hasChips}}" hint-placeholder-val="{{ true }}"><div class="chips" role="group" aria-label="Category"><sc-for list="{{chips}}" as="k" hint-placeholder-count="5"><button class="o-chip" type="button" aria-selected="{{k.sel}}" onClick="{{k.pick}}">{{k.label}}<span class="c">{{k.n}}</span></button></sc-for></div></sc-if>
 <div class="rescount"><span>{{countText}}</span><span class="r"><a href="https://github.com/kouji-dev/orrery-releases/blob/main/extensions.json">extensions.json · orrery-releases</a></span></div>
 <div class="grid"><sc-for list="{{cards}}" as="c" hint-placeholder-count="4">
 <article class="card">
-<div class="top"><a class="nm" href="Landing-04-Extension.dc.html">{{c.n}}</a><span class="o-badge o-badge--neutral">Listed</span><sc-if value="{{c.hasK}}" hint-placeholder-val="{{ true }}"><span class="kind">{{c.k}}</span></sc-if></div>
+<div class="top"><a class="nm" href="Landing-04-Extension.dc.html">{{c.n}}</a><span class="o-badge o-badge--neutral">Listed</span><sc-if value="{{c.builtin}}" hint-placeholder-val="{{ false }}"><span class="o-badge o-badge--add">Comes with Orrery</span></sc-if></div>
+<sc-if value="{{c.hasK}}" hint-placeholder-val="{{ true }}"><div class="kinds" aria-label="Kinds"><sc-for list="{{c.kinds}}" as="k" hint-placeholder-count="2"><span class="kind">{{k.n}}</span></sc-for></div></sc-if>
 <p class="desc"><span class="sample">Sample entry. </span>{{c.d}}</p>
-<div class="meta"><span class="by">{{c.a}}</span><span class="sep">·</span><span>{{c.ver}}</span></div>
+<div class="meta"><span class="by">{{c.a}}</span><span class="sep">·</span><span>{{c.ver}}</span><sc-if value="{{c.hasWhen}}" hint-placeholder-val="{{ true }}"><span class="sep">·</span><span>{{c.when}}</span></sc-if><sc-if value="{{c.hasDl}}" hint-placeholder-val="{{ false }}"><span class="sep">·</span><span>{{c.dl}} downloads</span></sc-if></div>
 <div class="grs"><span class="lab">Asks for</span><sc-for list="{{c.grants}}" as="g" hint-placeholder-count="2"><span class="gr">{{g.n}}</span></sc-for><sc-if value="{{c.none}}" hint-placeholder-val="{{ false }}"><span class="gr none">nothing</span></sc-if></div>
 <div class="cmd"><span class="p">$</span><span class="t">{{c.cmd}}</span><button class="{{c.copyCls}}" type="button" aria-label="Copy" onClick="{{c.copy}}"><sc-if value="{{c.copied}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{c.notCopied}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div>
 <div class="bot"><a href="Landing-04-Extension.dc.html">Details<orr-icon name="arrow-right" size="xs"></orr-icon></a><a class="rep" href="{{c.rep}}"><orr-icon name="alert" size="xs"></orr-icon>Report</a></div>
@@ -408,14 +410,14 @@ a{color:#c39afc}
 <div class="steps">
 <div class="step"><span class="n">1</span><div><p class="s">Put an <b>orrery.toml</b> at the root of your package or repository.</p></div></div>
 <div class="step"><span class="n">2</span><div><p class="s">Publish it to <b>npm</b>, <b>crates.io</b> or a public <b>git</b> repository.</p><div class="cmd"><span class="p">$</span><span class="t">npm publish</span><button class="{{copycls_npm}}" type="button" aria-label="Copy" onClick="{{copy_npm}}"><sc-if value="{{copied_npm}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{notcopied_npm}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div></div></div>
-<div class="step"><span class="n">3</span><div><p class="s">Open a pull request on <a class="lnk" href="https://github.com/kouji-dev/orrery-releases">kouji-dev/orrery-releases</a> adding your entry to <b>extensions.json</b>: id, name, description, author, source, repository, version, keywords and capabilities.</p></div></div>
+<div class="step"><span class="n">3</span><div><p class="s">Open a pull request on <a class="lnk" href="https://github.com/kouji-dev/orrery-releases">kouji-dev/orrery-releases</a> adding your entry to <b>extensions.json</b>: id, name, description, author, source, repository, version, keywords, capabilities and kinds. Optional: npm, builtin, added and updated.</p></div></div>
 </div>
 </section>
 </div>
 
 <footer class="foot"><div class="foot-in">
   <span class="l"><orr-logo wordmark></orr-logo></span>
-  <nav><a href="Landing-02-Docs.dc.html">Docs</a><a href="Landing-03-Extensions.dc.html">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-01-Home.dc.html">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
+  <nav><a href="Landing-02-Docs.dc.html">Docs</a><a href="Landing-03-Extensions.dc.html">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-01-Home.dc.html">Cloud</a><a href="https://github.com/kouji-dev/orrery-releases">GitHub</a></nav>
   <span class="r">© 2026 Orrery</span>
 </div></footer>
 </div>
@@ -423,7 +425,7 @@ a{color:#c39afc}
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":2402}}'>
 class Component extends DCLogic {
 renderVals() {
-const S = Object.assign({"q":"","kind":"all","sort":"listed","view":"list","menu":false,"copied":""}, this.props.start || {}, this.state || {});
+const S = Object.assign({"q":"","kind":"all","sort":"updated","view":"list","menu":false,"copied":""}, this.props.start || {}, this.state || {});
 const set = (p) => this.setState(p);
 const v = { menu: !!S.menu, toggleMenu: () => set({ menu: !S.menu }) };
 const COPY = {"npm":"npm publish"};
@@ -439,19 +441,22 @@ for (const k of Object.keys(COPY)) {
   v['copycls_' + k] = S.copied === k ? 'o-btn o-btn--ghost o-btn--sm copied' : 'o-btn o-btn--ghost o-btn--sm o-btn--icon';
 }
 // Sample entries: scripts/site/fixtures/extensions/several.json, as the built page draws them.
-const SAMPLE = [{"id":"buildgraph","n":"buildgraph","k":"tools","d":"Which modules a change touches, from your build graph: buildgraph.impacted and buildgraph.deps.","a":"example","ver":"1.3.0","g":["read","spawn","net"],"kw":["orrery-extension","tools"]},{"id":"jira","n":"@example/orrery-ext-jira","k":"mcp","d":"Jira issues as tools through a bundled MCP server.","a":"example","ver":"0.4.2","g":["net","creds","spawn"],"kw":["orrery-extension","mcp"]},{"id":"changelog","n":"changelog","k":"skills","d":"Writes a changelog entry from the commits since the last tag.","a":"someone-else","ver":"2.0.0","g":["read","write"],"kw":["orrery-extension","skill"]},{"id":"zen-theme","n":"zen-theme","k":"views","d":"A quiet theme for the terminal UI.","a":"third","ver":"0.1.0","g":[],"kw":["orrery-extension","views"]}];
+const SAMPLE = [{"id":"buildgraph","n":"buildgraph","kinds":["tools","commands"],"d":"Which modules a change touches, from your build graph: buildgraph.impacted and buildgraph.deps.","a":"example","ver":"1.3.0","g":["read","spawn","net"],"kw":["orrery-extension","build"],"added":"2026-09-02","updated":"2026-10-28","dl":"1,234"},{"id":"jira","n":"@example/orrery-ext-jira","kinds":["tools"],"d":"Jira issues as tools through a bundled MCP server.","a":"example","ver":"0.4.2","g":["net","creds","spawn"],"kw":["orrery-extension","mcp"],"added":"2026-08-15","updated":"2026-08-15","dl":"56"},{"id":"changelog","n":"changelog","kinds":["commands"],"d":"Writes a changelog entry from the commits since the last tag.","a":"someone-else","ver":"2.0.0","g":["read","write"],"kw":["orrery-extension","skill"],"added":"2026-10-01"},{"id":"zen-theme","n":"zen-theme","kinds":["ui"],"d":"A quiet theme for the terminal UI.","a":"third","ver":"0.1.0","g":[],"kw":["orrery-extension","theme"],"added":"2026-07-20","updated":"2026-10-30"},{"id":"sqlite-sessions","n":"sqlite-sessions","kinds":["session-store"],"d":"The session store on SQLite, the one Orrery ships with.","a":"orrery","ver":"0.24.11","g":["write"],"kw":["orrery-extension","session"],"added":"2026-06-01","updated":"2026-10-29","builtin":true}];
 const VIEWS = [["list","List"],["loading","Loading"],["empty","Empty list"],["nomatch","No match"],["failed","Failed"]];
 const cur = S.view === 'list' && S.q === 'nothing-like-this' ? 'nomatch' : S.view;
 v.states = VIEWS.map(([id, label]) => ({ label, sel: cur === id ? 'true' : 'false', pick: () => set(id === 'nomatch' ? { view: 'list', q: 'nothing-like-this', kind: 'all' } : { view: id, q: '', kind: 'all' }) }));
 const loaded = S.view === 'list';
 const EXT = loaded ? SAMPLE : [];
-const KINDS = ['tools', 'providers', 'agents', 'workflows', 'skills', 'mcp', 'clients', 'views', 'graders', 'memory', 'session'];
+const KINDS = ['client', 'provider', 'session-store', 'tools', 'commands', 'ui', 'agents'];
+const LABEL = (k) => ({ ui: 'UI' })[k] || k.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 const words = (S.q || '').toLowerCase().split(/\s+/).filter(Boolean);
-let list = EXT.filter((e) => (S.kind === 'all' || e.k === S.kind) &&
+let list = EXT.filter((e) => (S.kind === 'all' || e.kinds.includes(S.kind)) &&
   words.every((w) => [e.id, e.n, e.d, e.a, ...e.kw].join(' ').toLowerCase().includes(w)));
-if (S.sort === 'az') list = list.slice().sort((a, b) => a.n.replace(/^@[^/]+\//, '').localeCompare(b.n.replace(/^@[^/]+\//, '')));
+const when = (e) => (S.sort === 'added' ? e.added : e.updated || e.added) || '';
+if (S.sort === 'name') list = list.slice().sort((a, b) => a.n.replace(/^@[^/]+\//, '').localeCompare(b.n.replace(/^@[^/]+\//, '')));
+else list = list.slice().sort((a, b) => when(b).localeCompare(when(a)));
 v.cards = list.map((e) => ({
-  n: e.n, k: e.k, hasK: !!e.k, d: e.d, a: e.a, ver: e.ver,
+  n: e.n, kinds: e.kinds.map((k) => ({ n: LABEL(k) })), hasK: e.kinds.length > 0, builtin: !!e.builtin, when: e.updated ? 'updated ' + e.updated : e.added ? 'added ' + e.added : '', hasWhen: !!(e.updated || e.added), dl: e.dl, hasDl: !!e.dl, d: e.d, a: e.a, ver: e.ver,
   grants: e.g.map((n) => ({ n })), none: !e.g.length, cmd: 'orrery install ' + e.id,
   rep: 'https://github.com/kouji-dev/orrery-releases/issues/new?title=' + encodeURIComponent('Report: ' + e.id + ' ' + e.ver),
   copied: S.copied === e.id, notCopied: S.copied !== e.id,
@@ -463,9 +468,9 @@ v.cards = list.map((e) => ({
     this._copyT = setTimeout(() => this.setState({ copied: '' }), 1500);
   },
 }));
-const kinds = KINDS.filter((k) => EXT.some((e) => e.k === k));
+const kinds = KINDS.filter((k) => EXT.some((e) => e.kinds.includes(k)));
 v.hasChips = kinds.length > 0;
-v.chips = ['all', ...kinds].map((k) => ({ label: k === 'all' ? 'All' : k === 'mcp' ? 'MCP' : k[0].toUpperCase() + k.slice(1), n: k === 'all' ? EXT.length : EXT.filter((e) => e.k === k).length, sel: S.kind === k ? 'true' : 'false', pick: () => set({ kind: k }) }));
+v.chips = ['all', ...kinds].map((k) => ({ label: k === 'all' ? 'All' : LABEL(k), n: k === 'all' ? EXT.length : EXT.filter((e) => e.kinds.includes(k)).length, sel: S.kind === k ? 'true' : 'false', pick: () => set({ kind: k }) }));
 v.q = S.q || '';
 v.onQ = (e) => set({ q: e.target.value });
 v.sort = S.sort;

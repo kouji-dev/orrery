@@ -61,8 +61,13 @@ Fork `kouji-dev/orrery-releases`, add one object to the `extensions` array of `e
 | `version` | yes | The version a bare name installs (for npm and crates.io). |
 | `keywords` | no | Words the gallery searches. A keyword that names a category puts the entry under that gallery chip: `tool(s)`, `provider(s)`, `agent(s)`, `workflow(s)`, `skill(s)`, `mcp` (or `mcp-server`), `client(s)`, `view(s)`, `grader(s)`, `memory`, `session`. The first match wins; with none, the entry shows only under All. |
 | `capabilities` | no | What your manifest's `[requires]` asks for, as the gallery shows it. |
+| `kinds` | no | What it is, for the gallery's filters. Any of `client`, `provider`, `session-store`, `tools`, `commands`, `ui`, `agents`. Unknown values fail the list. |
+| `npm` | no | The npm package, when `source` is a release zip and npm carries the same package too. |
+| `builtin` | no | `true` only for Orrery's own extensions. Orrery's release writes it; you leave it out. |
+| `added` | no | `YYYY-MM-DD`: when the entry was first listed. |
+| `updated` | no | `YYYY-MM-DD`: when the listed version last changed. |
 
-The pull request's check validates the file: valid JSON, `schema` 1, every required field a non-empty string, a unique `id`, a `source` in one of the three forms. A maintainer merges it.
+The pull request's check validates the file: valid JSON, `schema` 1, every required field a non-empty string, a unique `id`, a `source` in one of the three forms, `kinds` from the list above, and `added` / `updated` as `YYYY-MM-DD`. A maintainer merges it.
 
 A new version is a pull request that changes `version`. Delisting is one that removes the entry.
 
@@ -87,3 +92,8 @@ A new version is a pull request that changes `version`. Delisting is one that re
 - **Delisting does not uninstall.** A person keeps an installed copy until they `orrery remove` it.
 - **First come, first listed.** A maintainer refuses an `id` that takes another project's name.
 - **No `orrery publish`.** It was removed with the signed public index (decision 0097). Open the pull request yourself.
+- **One bad entry fails the whole list.** The list is read as one file, so a bad `kinds`, a bad date or a repeated `id` makes every bare-name install fail until the entry is fixed or removed. The pull-request check catches it first.
+- **`kinds` is a fixed set.** A new kind value needs an Orrery release that knows it: an older build refuses the whole list over it. A build from before these fields ignores them.
+- **Dates are checked for shape only.** `YYYY-MM-DD` with a month of 01-12 and a day of 01-31; `2026-02-31` passes.
+- **`npm` is not checked against `source`.** A wrong package name is not caught by the check.
+- **`builtin` is for Orrery's release.** A pull request from an author that sets it is refused by a maintainer.

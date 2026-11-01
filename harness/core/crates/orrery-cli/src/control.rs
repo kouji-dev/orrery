@@ -550,10 +550,13 @@ impl KernelControl {
         orrery_harness::status::aggregate([self.harness.extension_rows()])
     }
 
-    /// `/extensions` on a screen: the table opens and is drawn every tick until
-    /// it closes (plan 39 T3.5). The tick ends when the list is no longer open.
+    /// `/extensions` on a screen: the list opens and is drawn every tick until
+    /// it closes (plan 39 T3.5). The installed rows draw at once; the list
+    /// lands on a later tick (decision 0100 §1). The tick ends when the list
+    /// is no longer open.
     fn extensions_open(&self) {
         let open_id = self.extensions.open();
+        self.extensions_fetch(open_id);
         // Where each comes from is read once per opening: the folders do not
         // move under a running session, the processes do.
         let placements = self.placements();
@@ -561,6 +564,7 @@ impl KernelControl {
             &self.extensions_status(),
             &crate::ext_view::Shown::Extensions,
             &placements,
+            &self.extensions.browse(),
         ));
         let (harness, publisher, screen) = (Arc::clone(&self.harness), Arc::clone(&self.publisher), Arc::clone(&self.extensions));
         self.handle.spawn(async move {
@@ -568,8 +572,42 @@ impl KernelControl {
                 tokio::time::sleep(crate::ext_view::TICK).await;
                 let Some(shown) = screen.shown(open_id) else { return };
                 let status = orrery_harness::status::aggregate([harness.extension_rows()]);
-                publisher.ui_extensions(&crate::ext_view::props_with(&status, &shown, &placements));
+                publisher.ui_extensions(&crate::ext_view::props_with(&status, &shown, &placements, &screen.browse()));
             }
+        });
+    }
+
+    /// Read the list for the open list `open_id` without holding up the
+    /// screen: the cached copy at once, the fetch on a thread of its own; the
+    /// next tick draws what it brings.
+    // shortcut: the cache is under the user directory, not `--state-dir`; pass the state directory in when a session carries one.
+    fn extensions_fetch(&self, open_id: u64) {
+        let state = orrery_config::layer::user_dir().unwrap_or_else(|| std::path::PathBuf::from(".orrery"));
+        let cache = crate::ext_view::list_cache(&state);
+        let url = match crate::ext_view::list_url() {
+            Ok(url) => url,
+            Err(why) => {
+                self.extensions.edit(open_id, |b| {
+                    b.loaded.failed = Some(why);
+                    b.refreshing = false;
+                });
+                return;
+            }
+        };
+        let cached = orrery_registry::browse::cached(&url, &cache);
+        self.extensions.edit(open_id, |b| {
+            if let Some((list, age)) = cached {
+                b.loaded.list = Some(list);
+                b.loaded.age_secs = Some(age);
+            }
+            b.loaded.failed = None;
+            b.loaded.offline = false;
+            b.refreshing = true;
+        });
+        let screen = Arc::clone(&self.extensions);
+        std::thread::spawn(move || {
+            let loaded = orrery_registry::browse::load(&crate::cmd::install::Https, &url, &cache);
+            screen.landed(open_id, loaded);
         });
     }
 
@@ -579,39 +617,72 @@ impl KernelControl {
         self.flows.as_ref().map(|f| f.placements()).unwrap_or_default()
     }
 
-    /// The list's keys: `p` the other table, Enter (`choose`, the row's index)
-    /// its details, Esc (`close`) the list. `false` when no list is open.
+    /// The list's keys: `p` (`view`) the other table, Tab (`filter`) the next
+    /// filter or the one named, `/` and typing (`search`, the whole query, or
+    /// null to end it), `r` (`retry`) the list again, Enter (`choose`, the
+    /// row's index) its details, Esc (`close`) back from a detail, then out of
+    /// the search, then closes. `false` when no list is open.
     fn extensions_intent(&self, action: &str, value: &serde_json::Value) -> bool {
         use crate::ext_view::{Row, Shown};
+        use orrery_registry::browse::Filter;
         let Some((open_id, shown)) = self.extensions.current() else { return false };
-        if action == "close" {
-            self.extensions.close();
-            self.publisher.ui_extensions_close();
-            return true;
-        }
-        let status = self.extensions_status();
-        let placements = self.placements();
+        let browse = self.extensions.browse();
         let next = match (action, &shown) {
+            ("close", Shown::Detail(_)) => shown.toggled(),
+            ("close", Shown::Extensions) if browse.query.is_some() => {
+                self.extensions.edit(open_id, |b| b.query = None);
+                shown.clone()
+            }
+            ("close", _) => {
+                self.extensions.close();
+                self.publisher.ui_extensions_close();
+                return true;
+            }
             ("view", _) => shown.toggled(),
+            ("filter", Shown::Extensions) => {
+                let to = match value.as_str() {
+                    Some("all") => Filter::All,
+                    Some("installed") => Filter::Installed,
+                    Some("updates") => Filter::Updates,
+                    _ => browse.filter.next(),
+                };
+                self.extensions.edit(open_id, |b| b.filter = to);
+                shown.clone()
+            }
+            ("search", Shown::Extensions) => {
+                let q = value.as_str().map(str::to_owned);
+                self.extensions.edit(open_id, |b| b.query = q);
+                shown.clone()
+            }
+            ("retry", _) => {
+                self.extensions_fetch(open_id);
+                shown.clone()
+            }
             ("choose", Shown::Extensions) => {
-                // The index counts the hidden copies drawn under their row.
+                let (status, placements) = (self.extensions_status(), self.placements());
+                // The index is the row's under the filter and the search on screen.
                 let Some(id) = value
                     .as_u64()
-                    .and_then(|i| crate::ext_view::row_id_at(&status, &placements, usize::try_from(i).ok()?))
+                    .and_then(|i| crate::ext_view::list_id_at(&status, &placements, &browse, usize::try_from(i).ok()?))
                 else {
                     return false;
                 };
                 Shown::Detail(Row::Ext(id))
             }
             ("choose", Shown::Processes) => {
-                let procs = crate::ext_view::procs(&status);
+                let procs = crate::ext_view::procs(&self.extensions_status());
                 let Some(p) = value.as_u64().and_then(|i| procs.get(usize::try_from(i).ok()?)) else { return false };
                 Shown::Detail(Row::Proc(p.pid))
             }
             _ => return false,
         };
         self.extensions.set(open_id, next.clone());
-        self.publisher.ui_extensions(&crate::ext_view::props_with(&status, &next, &placements));
+        self.publisher.ui_extensions(&crate::ext_view::props_with(
+            &self.extensions_status(),
+            &next,
+            &self.placements(),
+            &self.extensions.browse(),
+        ));
         true
     }
 

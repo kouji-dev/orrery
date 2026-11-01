@@ -349,6 +349,7 @@ a{color:#c39afc}
 .ph .vrow > span:nth-child(3){grid-column:auto;}
 .readme .rb .tags{margin-top:14px;display:flex;gap:6px;flex-wrap:wrap;}
 .xcrumb .cur{color:var(--ink-2);}
+.xhead .tt .kind{display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:5px;border:1px solid var(--hair);background:var(--panel-2);color:var(--ink-2);font-family:var(--font-mono);font-size:11px;}
 </style>
 </helmet>
 <div class="lp site" data-theme="graphite" data-preset="nebula" style="width: 100%; min-height: 900px">
@@ -366,7 +367,7 @@ a{color:#c39afc}
     <a href="CloudLanding-01-Home.dc.html" class="ext">Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span> ↗</a>
   </nav>
   <div class="nav-r">
-    <a class="gh" href="https://github.com/kouji-dev/orrery">GitHub</a>
+    <a class="gh" href="https://github.com/kouji-dev/orrery-releases">GitHub</a>
     <a class="lp-btn lp-btn--fill lp-btn--sm" href="Landing-01-Home.dc.html#install">Install</a>
   </div>
 </div></header>
@@ -376,45 +377,41 @@ a{color:#c39afc}
 <section class="xhead">
 <div class="ic"><orr-icon name="layers" size="xl"></orr-icon></div>
 <div style="min-width:0">
-<div class="tt"><h1 class="h1">buildgraph</h1><span class="o-badge o-badge--neutral">Listed</span><span class="kind">tools</span></div>
-<p class="lede"><span class="sample">Sample entry.</span> Which modules a change touches, from your build graph: buildgraph.impacted and buildgraph.deps.</p>
-<div class="by"><span>by <b><a href="https://github.com/example">example</a></b></span><span class="sep">·</span><span class="mono">1.3.0</span><span class="sep">·</span><span class="mono" style="overflow-wrap:anywhere">npm:@example/orrery-ext-buildgraph</span></div>
+<div class="tt"><h1 class="h1">{{d.n}}</h1><span class="o-badge o-badge--neutral">Listed</span><sc-if value="{{d.builtin}}" hint-placeholder-val="{{ false }}"><span class="o-badge o-badge--add">Comes with Orrery</span></sc-if><sc-for list="{{d.kinds}}" as="k" hint-placeholder-count="2"><span class="kind">{{k.n}}</span></sc-for></div>
+<p class="lede"><span class="sample">Sample entry.</span> {{d.d}}</p>
+<div class="by"><span>by <b><a href="{{d.authorUrl}}">{{d.a}}</a></b></span><span class="sep">·</span><span class="mono">{{d.ver}}</span><span class="sep">·</span><span>{{d.dates}}</span><sc-if value="{{d.hasDl}}" hint-placeholder-val="{{ false }}"><span class="sep">·</span><span>{{d.dl}} downloads</span></sc-if><span class="sep">·</span><span class="mono" style="overflow-wrap:anywhere">{{d.src}}</span></div>
 </div>
 </section>
 <div class="xgrid">
 <div class="xd">
 <h2>What it asks for</h2>
-<p class="sub">This is what <code>orrery install buildgraph</code> shows you before anything runs. You decide each line; denying one disables the tools that need it and the rest keep working.</p>
+<p class="sub">This is what <code>{{d.cmd1}}</code> shows you before anything runs. You decide each line; denying one disables the tools that need it and the rest keep working.</p>
 <div class="tblx"><table class="o-table o-table--flush grants">
 <thead><tr><th>Grant</th><th>Scope</th></tr></thead>
-<tbody>
-<tr><td class="gk">read</td><td class="sc">$WORKSPACE/**</td></tr>
-<tr><td class="gk">spawn</td><td class="sc">java</td></tr>
-<tr><td class="gk">net</td><td class="sc">api.buildgraph.io</td></tr>
-</tbody></table></div>
+<tbody><sc-for list="{{d.caps}}" as="c" hint-placeholder-count="3"><tr><td class="gk">{{c.g}}</td><td class="sc">{{c.s}}</td></tr></sc-for></tbody>
+</table></div>
 <h2>About</h2>
-<div class="readme"><div class="rh"><orr-icon name="file" size="xs"></orr-icon>extensions.json · buildgraph</div><div class="rb">
-<p>The README, its tools and how to configure it are in <a class="lnk" href="https://github.com/example/buildgraph">its repository</a>.</p>
-<div class="tags"><span class="gr">orrery-extension</span><span class="gr">tools</span></div>
+<div class="readme"><div class="rh"><orr-icon name="file" size="xs"></orr-icon>extensions.json · {{d.id}}</div><div class="rb">
+<p>The README, its tools and how to configure it are in <a class="lnk" href="{{d.repo}}">its repository</a>.</p>
+<div class="tags"><sc-for list="{{d.kw}}" as="t" hint-placeholder-count="2"><span class="gr">{{t.n}}</span></sc-for></div>
 </div></div>
 <h2>Version</h2>
 <p class="sub">The version the list names, and its hash when the entry pins one.</p>
 <div class="vers">
-<div class="vrow"><span class="v">1.3.0</span><span><span class="o-badge o-badge--neutral">Listed</span> <span style="margin-left:6px">latest</span></span><span class="sha">sha256 abababababab…</span></div>
-<dl class="vmore"><dt>sha256</dt><dd>abababababababababababababababababababababababababababababababab</dd><dt>Asks for</dt><dd>read($WORKSPACE/**) · spawn(java) · net(api.buildgraph.io)</dd><dt>Source</dt><dd>npm:@example/orrery-ext-buildgraph</dd></dl>
+<div class="vrow"><span class="v">{{d.ver}}</span><span><span class="o-badge o-badge--neutral">Listed</span> <span style="margin-left:6px">latest</span></span><span class="sha">{{d.shaShort}}</span></div>
+<dl class="vmore"><dt>sha256</dt><dd>{{d.shaFull}}</dd><dt>Asks for</dt><dd>{{d.capsText}}</dd><dt>Source</dt><dd>{{d.src}}</dd><sc-if value="{{d.hasReleased}}" hint-placeholder-val="{{ false }}"><dt>Released</dt><dd>{{d.released}}</dd></sc-if></dl>
 </div>
 </div>
-<aside class="aside">
+<aside class="aside" aria-label="Install and source">
 <div class="box"><h3>Install</h3>
-<div class="cmd"><span class="p">$</span><span class="t">orrery install buildgraph</span><button class="{{copycls_i1}}" type="button" aria-label="Copy" onClick="{{copy_i1}}"><sc-if value="{{copied_i1}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{notcopied_i1}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div>
-<div style="height:8px"></div>
-<div class="cmd"><span class="p">$</span><span class="t">orrery install npm:@example/orrery-ext-buildgraph</span><button class="{{copycls_i2}}" type="button" aria-label="Copy" onClick="{{copy_i2}}"><sc-if value="{{copied_i2}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{notcopied_i2}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div>
-<p class="note">By name, or straight from its source. Lands in <code>~/.orrery/extensions/buildgraph/</code>, or add <code>--to workspace</code>. You are asked about each grant first.</p></div>
+<div class="cmd"><span class="p">$</span><span class="t">{{d.cmd1}}</span><button class="{{copycls_i1}}" type="button" aria-label="Copy" onClick="{{copy_i1}}"><sc-if value="{{copied_i1}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{notcopied_i1}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div>
+<sc-if value="{{d.hasNpm}}" hint-placeholder-val="{{ false }}"><div style="height:8px"></div><div class="cmd"><span class="p">$</span><span class="t">{{d.cmd2}}</span><button class="{{copycls_i2}}" type="button" aria-label="Copy" onClick="{{copy_i2}}"><sc-if value="{{copied_i2}}" hint-placeholder-val="{{ false }}"><orr-icon name="check" size="xs"></orr-icon>Copied</sc-if><sc-if value="{{notcopied_i2}}" hint-placeholder-val="{{ true }}"><orr-icon name="copy" size="sm"></orr-icon></sc-if></button></div></sc-if>
+<p class="note"><sc-if value="{{d.builtin}}" hint-placeholder-val="{{ false }}">Comes with Orrery: it ships in the archive and updates with Orrery. <code>orrery install {{d.id}}</code> restores or reinstalls it.</sc-if><sc-if value="{{d.notBuiltin}}" hint-placeholder-val="{{ true }}">By name{{d.npmNote}}. Lands in <code>~/.orrery/extensions/{{d.id}}/</code>, or add <code>--to workspace</code>. You are asked about each grant first.</sc-if></p></div>
 <div class="box links"><h3>Source</h3>
-<a href="https://www.npmjs.com/package/@example/orrery-ext-buildgraph"><orr-icon name="layers" size="sm"></orr-icon>npm<span class="u">@example/orrery-ext-buildgraph</span></a>
-<a href="https://github.com/example/buildgraph"><orr-icon name="repo" size="sm"></orr-icon>Repository<span class="u">github.com/example/buildgraph</span></a>
+<a href="{{d.srcHref}}"><orr-icon name="layers" size="sm"></orr-icon>{{d.srcLabel}}<span class="u">{{d.srcText}}</span></a>
+<a href="{{d.repo}}"><orr-icon name="repo" size="sm"></orr-icon>Repository<span class="u">{{d.repoText}}</span></a>
 <a href="https://github.com/kouji-dev/orrery-releases/blob/main/extensions.json"><orr-icon name="file" size="sm"></orr-icon>Entry<span class="u">extensions.json</span></a>
-<a href="https://github.com/kouji-dev/orrery-releases/issues/new?title=Report%3A%20buildgraph%201.3.0"><orr-icon name="alert" size="sm"></orr-icon>Report this extension<span class="u"></span></a>
+<a href="{{d.rep}}"><orr-icon name="alert" size="sm"></orr-icon>Report this extension<span class="u"></span></a>
 </div>
 </aside>
 </div>
@@ -426,7 +423,7 @@ a{color:#c39afc}
 
 <footer class="foot"><div class="foot-in">
   <span class="l"><orr-logo wordmark></orr-logo></span>
-  <nav><a href="Landing-02-Docs.dc.html">Docs</a><a href="Landing-03-Extensions.dc.html">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-01-Home.dc.html">Cloud</a><a href="https://github.com/kouji-dev/orrery">GitHub</a></nav>
+  <nav><a href="Landing-02-Docs.dc.html">Docs</a><a href="Landing-03-Extensions.dc.html">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-01-Home.dc.html">Cloud</a><a href="https://github.com/kouji-dev/orrery-releases">GitHub</a></nav>
   <span class="r">© 2026 Orrery</span>
 </div></footer>
 </div>
@@ -437,7 +434,14 @@ renderVals() {
 const S = Object.assign({"view":"found","menu":false,"copied":""}, this.props.start || {}, this.state || {});
 const set = (p) => this.setState(p);
 const v = { menu: !!S.menu, toggleMenu: () => set({ menu: !S.menu }) };
-const COPY = {"i1":"orrery install buildgraph","i2":"orrery install npm:@example/orrery-ext-buildgraph"};
+const LABEL = (k) => ({ ui: 'UI' })[k] || k.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
+// Sample entries: scripts/site/fixtures/extensions/several.json, as the built page draws them.
+const ENT = {
+  found: {"id":"buildgraph","n":"buildgraph","kinds":["tools","commands"],"d":"Which modules a change touches, from your build graph: buildgraph.impacted and buildgraph.deps.","a":"example","ver":"1.3.0","npm":"@example/orrery-ext-buildgraph","src":"npm:@example/orrery-ext-buildgraph","srcHref":"https://www.npmjs.com/package/@example/orrery-ext-buildgraph","srcLabel":"npm","srcText":"@example/orrery-ext-buildgraph","repo":"https://github.com/example/buildgraph","repoText":"github.com/example/buildgraph","kw":["orrery-extension","build"],"caps":[["read","$WORKSPACE/**"],["spawn","java"],["net","api.buildgraph.io"]],"sha":"abababababababababababababababababababababababababababababababab","added":"2026-09-02","updated":"2026-10-28","dl":"1,234","released":"2026-10-28","builtin":false},
+  builtin: {"id":"sqlite-sessions","n":"sqlite-sessions","kinds":["session-store"],"d":"The session store on SQLite, the one Orrery ships with.","a":"orrery","ver":"0.24.11","npm":"","src":"github:kouji-dev/orrery-releases","srcHref":"https://github.com/kouji-dev/orrery-releases","srcLabel":"GitHub","srcText":"kouji-dev/orrery-releases","repo":"https://github.com/kouji-dev/orrery-releases","repoText":"github.com/kouji-dev/orrery-releases","kw":["orrery-extension","session"],"caps":[["write","$ORRERY_HOME/sessions.db"]],"sha":"","added":"2026-06-01","updated":"2026-10-29","dl":"","released":"","builtin":true},
+};
+const D = S.view === 'builtin' ? ENT.builtin : ENT.found;
+const COPY = { i1: 'orrery install ' + D.id, i2: D.npm ? 'orrery install npm:' + D.npm : '' };
 for (const k of Object.keys(COPY)) {
   v['copy_' + k] = () => {
     try { navigator.clipboard && navigator.clipboard.writeText(COPY[k]).catch(() => {}); } catch (e) {}
@@ -449,14 +453,27 @@ for (const k of Object.keys(COPY)) {
   v['notcopied_' + k] = S.copied !== k;
   v['copycls_' + k] = S.copied === k ? 'o-btn o-btn--ghost o-btn--sm copied' : 'o-btn o-btn--ghost o-btn--sm o-btn--icon';
 }
-const VIEWS = [["found","Found"],["loading","Loading"],["notfound","Not found"],["failed","Failed"]];
+const VIEWS = [["found","Found"],["builtin","Built-in"],["loading","Loading"],["notfound","Not found"],["failed","Failed"]];
 v.states = VIEWS.map(([id, label]) => ({ label, sel: S.view === id ? 'true' : 'false', pick: () => set({ view: id }) }));
-v.found = S.view === 'found';
+v.found = S.view === 'found' || S.view === 'builtin';
 v.loading = S.view === 'loading';
 v.notFound = S.view === 'notfound';
 v.failed = S.view === 'failed';
-v.crumb = v.found ? 'buildgraph' : v.notFound ? 'nope' : v.loading ? '…' : 'buildgraph';
+v.crumb = v.found ? D.n : v.notFound ? 'nope' : v.loading ? '…' : 'buildgraph';
 v.retry = () => set({ view: 'found' });
+v.d = {
+  n: D.n, id: D.id, d: D.d, a: D.a, authorUrl: 'https://github.com/' + D.a, ver: D.ver,
+  kinds: D.kinds.map((k) => ({ n: LABEL(k) })), builtin: !!D.builtin, notBuiltin: !D.builtin,
+  dates: [D.updated && 'updated ' + D.updated, D.added && 'added ' + D.added].filter(Boolean).join(' · '),
+  hasDl: !!D.dl, dl: D.dl, src: D.src, srcHref: D.srcHref, srcLabel: D.srcLabel, srcText: D.srcText,
+  repo: D.repo, repoText: D.repoText, kw: D.kw.map((n) => ({ n })),
+  caps: D.caps.map(([g, s]) => ({ g, s })), capsText: D.caps.map(([g, s]) => g + '(' + s + ')').join(' · '),
+  shaShort: D.sha ? 'sha256 ' + D.sha.slice(0, 12) + '…' : 'no sha256 in the entry',
+  shaFull: D.sha || 'none: the install is not checked against a hash',
+  released: D.released, hasReleased: !!D.released,
+  cmd1: COPY.i1, cmd2: COPY.i2, hasNpm: !!D.npm, npmNote: D.npm ? ', or from npm' : '',
+  rep: 'https://github.com/kouji-dev/orrery-releases/issues/new?title=' + encodeURIComponent('Report: ' + D.id + ' ' + D.ver),
+};
 return v;
 }
 }

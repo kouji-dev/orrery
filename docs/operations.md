@@ -59,7 +59,7 @@ tag runs `harness-release.yml` (four targets, `SHA256SUMS`, `harness-latest.json
 ADE's `pnpm release` and its `v*` tags are separate and untouched. A build without publishing:
 dispatch `Harness release` with the tag and `publish` off.
 
-Secrets: `RELEASES_TOKEN` (write to `kouji-dev/orrery-releases`, same as the ADE release);
+Secrets: `ORRERY_GH_TOKEN` (write to `kouji-dev/orrery-releases`, same as the ADE release);
 `GITHUB_TOKEN` (packages: write) for ghcr.io.
 
 **Pull a bad release.** Point `harness-latest.json` on `orrery-releases` main back at the previous

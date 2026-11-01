@@ -52,19 +52,25 @@ counts, listing is a pull request. A `state` strip above each board switches the
 empty list, no match, failed; extension: found, loading, not found, failed). Sample entries are
 `scripts/site/fixtures/extensions/several.json`. Not yet synced to the Design canvas.
 
-**Designed, not built (plan 43, decision 0098: installing and managing extensions):** `H2-Sessions-40-extensions-manage`
-(the TUI's `/extensions` with Installed / Available, the five acts and their keys, install steps, the host's consent with the
-build command, unload, remove keeping the configuration, every refusal with its fix; 80, 40 and mono; def `ext-manage` in
-`harness/tui-sheet-next.js`, baked by `tools/harness/bake.mjs`; board 2.31 stays as built), `App-05-Extensions` (now the ADE's
+**Designed, not built (plan 43, decisions 0098, 0099 §2 and 0100: finding, installing and updating extensions):** `H2-Sessions-40-extensions-manage`
+(the TUI's `/extensions` as one list: ● ○ ↑ marks and subtitles, filters All · Installed · Updates, `/` search, Space selection, one
+consent for a batch, per-extension progress and the summary, the required roles, remove keeping the configuration, loading,
+offline, a failed list and every refusal with its fix; def `ext-manage`), `H2-Feedback-38-ext-updates` (the update notice at open:
+update all, review, updating, a loaded extension restarting, failed, dismissed; def `ext-updates`), `H2-Sessions-41-required-roles`
+(the plain-text new-install question, the provider pick, yes, no with the commands, offline, and `orrery run -p` refusing with a
+role missing; def `required-roles`); all three at 80, 40 and mono, in `harness/tui-sheet-next.js`, baked by
+`tools/harness/bake.mjs`; board 2.31 stays as built. Also `App-05-Extensions` (now the ADE's
 **Add-ons** page: Extensions and IDE add-ons, light and dark; it no longer mounts the prototype, whose dialog is still the built
 Extensions one), `ADE-18-chat-extensions` (browse and install from the chat: `/extensions` and an agent's suggestion, agent view
 and Cloud web) and `Phone-05-chat-extensions` (the same on the phone). The last three are hand-written boards, not baked.
 `CloudApp-07-Extensions` (Cloud's per-machine page) is unchanged. Not yet synced to the Design canvas.
 
+**Designed, not built (plan 43, decisions 0100/0101: one list, two tabs):** `App-05-Extensions` (Add-ons: two separate tabs, **Extensions**, the harness's only, every act through the harness, "via the harness · <machine>", and **IDE add-ons**, the ADE's own language servers, grammars and code servers with their own install and update, never mixed; Extensions: the ● ○ ↑ list, filters, search, a batch bar for several, one consent with untick, progress for each and a summary, `kinds` chips, the Comes-with-Orrery badge, both install commands, the required-roles strip; light and dark), `ADE-12-updates` §13 (the extension-updates toast beside the app update), `ADE-18-chat-extensions` §01b and `Phone-05-chat-extensions` §03 (the same list, several selected, one consent, batch progress), `ADE-19-first-run-roles` (new: the ADE's first run for a session store and a picked provider, the ADE being the client; installing, ready, offline with the commands, declined). Hand-written boards, not baked.
+
 | Prefix | What |
 |---|---|
 | `Main`, `Tokens-*`, `System-00` | Overview, tokens, shared components |
-| `ADE-00…18` | ADE design system: principles, color, type, shape, motion, brand, components, shell, keys, git, updates, extensions, placements, the catalog (16: rows 1–16, 17: rows 17–30), browse and install from the chat (18) |
+| `ADE-00…19` | ADE design system: principles, color, type, shape, motion, brand, components, shell, keys, git, updates, extensions, placements, the catalog (16: rows 1–16, 17: rows 17–30), browse and install from the chat (18), first run: the required roles (19) |
 | `App-*` | ADE screens (`App-00` Agent mode prototype, `App-01` Agent mode, `App-02` IDE mode, …) |
 | `H1-Chrome-*`, `H1-Content-*` | Harness Tier 1 elements (TUI) |
 | `H2-*` | Harness interactions: agent, context, sessions, input, feedback |

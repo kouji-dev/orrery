@@ -40,5 +40,5 @@ inside, for running many agents at once.
 
 - [Releases](https://github.com/kouji-dev/orrery-releases/releases): every published version with its installers and notes
 - [changelog.json](https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/changelog.json): the machine-readable release history the app and the changelog page both read
-- [GitHub](https://github.com/kouji-dev/orrery): project repository
+- [GitHub](https://github.com/kouji-dev/orrery-releases): project repository
 - [Kouji.dev](https://kouji.dev): the publisher

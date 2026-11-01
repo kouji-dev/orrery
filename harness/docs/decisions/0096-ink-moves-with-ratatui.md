@@ -1,6 +1,6 @@
 # 0096 · Ink is first-party and moves with ratatui
 
-**Status.** accepted · 2026-11-01 (the user, in session)
+**Status.** accepted · 2026-11-01 (the user, in session). Amended by [0101](0101-the-ade-and-the-chat-manage-extensions-as-the-harness-does.md): `@getorrery/chat` moves with them on extensions and tools.
 **Date.** 2026-11-01
 **Amends.** nothing. It settles the open question of decision
 [0091](0091-ui-ground-rules.md) (whether Ink stays held to the full catalog).

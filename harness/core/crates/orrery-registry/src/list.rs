@@ -59,12 +59,110 @@ pub struct Listed {
     /// What the manifest asks for, as `orrery.toml` spells it, for the gallery.
     #[serde(default)]
     pub capabilities: Vec<String>,
+    /// What it is, for the gallery's filters.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kinds: Vec<Kind>,
+    /// The npm package, when `source` is a release zip and npm also carries it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub npm: Option<String>,
+    /// Shipped with Orrery: updated with Orrery only.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub builtin: bool,
+    /// `YYYY-MM-DD`: when it was first listed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<String>,
+    /// `YYYY-MM-DD`: when the listed version last changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub updated: Option<String>,
+}
+
+/// What an extension is, as a list entry's `kinds` names it (decision 0099).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Kind {
+    /// A client: a surface a person drives.
+    Client,
+    /// A model provider.
+    Provider,
+    /// Where sessions are kept.
+    SessionStore,
+    /// Tools the model may call.
+    Tools,
+    /// Slash commands.
+    Commands,
+    /// UI components and layouts.
+    Ui,
+    /// Agents and sub-agents.
+    Agents,
+}
+
+/// Only what the schema check needs: read before anything else, so a list
+/// from a newer schema is refused as one, not as bad entries.
+#[derive(Deserialize)]
+struct Head {
+    schema: u32,
 }
 
 /// Whether an index location names a JSON list rather than a signed TOML index.
 #[must_use]
 pub fn is_list(index: &str) -> bool {
     index.trim_end().to_ascii_lowercase().ends_with(".json")
+}
+
+/// Ids unique, `kinds` known, dates dated: each error names the entry.
+/// An entry with no string `id` is left to the typed parse, which names the field.
+fn check_entries(value: &serde_json::Value, file: &str) -> Result<(), RegistryError> {
+    use serde_json::Value;
+    let entries = value.get("extensions").and_then(Value::as_array).into_iter().flatten();
+    let mut seen = std::collections::HashSet::new();
+    for entry in entries {
+        let Some(id) = entry.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if !seen.insert(id) {
+            return Err(RegistryError::DuplicateId {
+                file: file.to_owned(),
+                id: id.to_owned(),
+            });
+        }
+        for kind in entry.get("kinds").and_then(Value::as_array).into_iter().flatten() {
+            if serde_json::from_value::<Kind>(kind.clone()).is_err() {
+                return Err(RegistryError::UnknownKind {
+                    id: id.to_owned(),
+                    found: kind.to_string(),
+                });
+            }
+        }
+        for field in ["added", "updated"] {
+            if let Some(date) = entry.get(field).and_then(Value::as_str) {
+                if !is_date(date) {
+                    return Err(RegistryError::BadDate {
+                        id: id.to_owned(),
+                        field: field.to_owned(),
+                        value: date.to_owned(),
+                    });
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `YYYY-MM-DD` with a month of 01-12 and a day of 01-31. Not checked: that
+/// the day exists in that month (`2026-02-31` passes).
+fn is_date(text: &str) -> bool {
+    let mut parts = text.split('-');
+    let (Some(y), Some(m), Some(d), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    let num = |s: &str, width: usize| {
+        (s.len() == width && s.bytes().all(|c| c.is_ascii_digit()))
+            .then(|| s.parse::<u32>().unwrap_or(0))
+    };
+    matches!(
+        (num(y, 4), num(m, 2), num(d, 2)),
+        (Some(_), Some(1..=12), Some(1..=31))
+    )
 }
 
 impl List {
@@ -74,18 +172,23 @@ impl List {
     ///
     /// [`RegistryError::Syntax`] or [`RegistryError::UnknownSchema`].
     pub fn parse(text: &str, file: &str) -> Result<Self, RegistryError> {
-        let list: List = serde_json::from_str(text).map_err(|e| RegistryError::Syntax {
+        let syntax = |e: serde_json::Error| RegistryError::Syntax {
             file: file.to_owned(),
             message: e.to_string(),
-        })?;
-        if list.schema != LIST_SCHEMA {
+        };
+        let head: Head = serde_json::from_str(text).map_err(syntax)?;
+        if head.schema != LIST_SCHEMA {
             return Err(RegistryError::UnknownSchema {
                 file: file.to_owned(),
-                found: list.schema,
+                found: head.schema,
                 supported: LIST_SCHEMA,
             });
         }
-        Ok(list)
+        // Entries are checked by name before they are typed: serde's own error
+        // for a bad `kinds` would not say which entry it was.
+        let value: serde_json::Value = serde_json::from_str(text).map_err(syntax)?;
+        check_entries(&value, file)?;
+        serde_json::from_value(value).map_err(syntax)
     }
 
     /// The source a bare name installs from: the entry's `source`, at the

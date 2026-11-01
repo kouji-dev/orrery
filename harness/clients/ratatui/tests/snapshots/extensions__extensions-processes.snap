@@ -1,0 +1,25 @@
+---
+source: harness/clients/ratatui/tests/extensions.rs
+expression: three(&state(name))
+---
+── 80 ──
+── Processes 2 ──────────────────────────────────────────────────── esc close ──
+  PID   RUNTIME  MEM      CPU   UP      EXTENSIONS
+❯ 100   kernel   31.0 MB  0.4%  12m05s  session-sqlite
+  4120  python   18.0 MB  0.0%  12m01s  ci-watch
+  6 extensions · 5 running · 49.0 MB
+  p extensions · enter details · esc close
+── 40 ──
+── Processes 2 ──────────── esc close ──
+  PID   MEM
+❯ 100   31.0 MB
+  4120  18.0 MB
+  6 extensions · 5 running · 49.0 MB
+  p extensions · enter · esc
+── 40 mono ──
+── Processes 2 ──────────── esc close ──
+  PID   MEM
+❯ 100   31.0 MB
+  4120  18.0 MB
+  6 extensions · 5 running · 49.0 MB
+  p extensions · enter · esc

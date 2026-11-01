@@ -1,22 +1,43 @@
-//! `/extensions` in the overlay (plan 39 T3.5): `p` asks for the other table,
-//! Enter asks for a row's details, Esc closes the list, and the list draws in
-//! the overlay at 80 and 40 columns.
+//! `/extensions` in the overlay (plan 39 T3.5, decision 0100 §1): one list of
+//! every extension, installed or not. Tab asks for the next filter, `/` and
+//! typing send the search, `r` retries the list, `p` asks for the processes,
+//! Enter for a row's details, Esc to close (the host backs out of a detail
+//! and the search first). Every state of the board (H2·40, read-only for
+//! now) is drawn from the shared props fixture at 80, 40 and 40 without
+//! colour: the snapshots Ink's `extensions.test.tsx` is held to.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use orrery_agui::Frame;
+use orrery_cells::{len, plain};
 use orrery_client_ratatui::app::App;
 use orrery_client_ratatui::event::Outgoing;
 use orrery_client_ratatui::scrollback::lines_of;
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
+use serde_json::Value;
 
-fn frame(seq: u64, value: serde_json::Value) -> Frame {
+fn frame(seq: u64, value: Value) -> Frame {
     let mut value = value;
     value["seq"] = seq.into();
     serde_json::from_value(value).expect("a frame")
 }
 
-fn doc() -> serde_json::Value {
+/// The board's props: `{ base, states }`, merged shallowly.
+fn fixture() -> Value {
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance/design/props/extensions.json");
+    serde_json::from_str(&std::fs::read_to_string(&file).expect("the props fixture")).expect("JSON")
+}
+
+fn state(name: &str) -> Value {
+    let f = fixture();
+    let mut p = f["base"].as_object().cloned().expect("base");
+    for (k, v) in f["states"][name].as_object().unwrap_or_else(|| panic!("no state {name}")) {
+        p.insert(k.clone(), v.clone());
+    }
+    Value::Object(p)
+}
+
+fn doc(props: Value) -> Value {
     serde_json::json!({
         "root": "root",
         "nodes": {
@@ -30,25 +51,8 @@ fn doc() -> serde_json::Value {
             "input": { "type": "input", "placeholder": "Type a message, or / for commands", "mode": "prompt", "commands": [] },
             "footer": { "type": "footer", "mode": "default", "children": ["status"] },
             "status": { "type": "status", "state": "idle", "title": "ready" },
-            "extensions": { "type": "element", "el": "extensions", "props": extensions("extensions") }
+            "extensions": { "type": "element", "el": "extensions", "props": props }
         }
-    })
-}
-
-/// The overlay's props, as the host sends them: the table, or the processes.
-fn extensions(view: &str) -> serde_json::Value {
-    serde_json::json!({
-        "view": view,
-        "rows": [
-            { "id": "git", "runtime": "rust", "state": "running", "pid": "4321", "mem": "1.4 MB", "cpu": "0.2%", "up": "12m05s", "restarts": "0" },
-            { "id": "mail", "runtime": "node", "state": "crashed", "pid": "—", "mem": "—", "cpu": "—", "up": "—", "restarts": "3", "failed": true }
-        ],
-        "procs": [
-            { "pid": "100", "runtime": "kernel", "mem": "3.0 MB", "cpu": "—", "up": "1m30s", "hosts": "—" },
-            { "pid": "4321", "runtime": "rust", "mem": "1.4 MB", "cpu": "0.2%", "up": "12m05s", "hosts": "git" }
-        ],
-        "totals": "2 extensions · 1 running · 4.4 MB",
-        "detail": null
     })
 }
 
@@ -58,146 +62,162 @@ struct S {
 }
 
 impl S {
-    fn new(cols: u16) -> Self {
+    fn new(cols: u16, props: Value) -> Self {
         let mut s = S { app: App::new(cols), seq: 0 };
-        s.send(serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": doc() } }));
+        s.send(serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": doc(props) } }));
         s.app.advance(10_000);
         s
     }
-    fn send(&mut self, v: serde_json::Value) -> Vec<Outgoing> {
+    fn send(&mut self, v: Value) -> Vec<Outgoing> {
         self.seq += 1;
         self.app.apply(&frame(self.seq, v))
+    }
+    fn props(&mut self, props: Value) {
+        self.send(serde_json::json!({ "type": "STATE_DELTA", "delta": [
+            { "op": "replace", "path": "/ui/nodes/extensions/props", "value": props }
+        ]}));
     }
     fn key(&mut self, code: KeyCode) -> Vec<Outgoing> {
         self.app.key(KeyEvent::new(code, KeyModifiers::NONE))
     }
     fn screen(&mut self, cols: u16) -> String {
-        let mut buf = Buffer::empty(Rect::new(0, 0, cols, 32));
+        let mut buf = Buffer::empty(Rect::new(0, 0, cols, 40));
         self.app.draw(&mut buf);
         lines_of(&buf).join("\n")
     }
 }
 
-fn intent(action: &str, value: serde_json::Value) -> Outgoing {
+fn intent(action: &str, value: Value) -> Outgoing {
     Outgoing::UiIntent { node: "extensions".into(), action: action.into(), value }
 }
 
-/// `p` asks the host for the other table, and the host's processes draw in the overlay.
-#[test]
-fn p_asks_for_the_processes_and_the_table_redraws() {
-    let mut s = S::new(80);
-    let screen = s.screen(80);
-    assert!(screen.contains("Extensions 2") && screen.contains("RESTARTS"), "{screen}");
-    assert_eq!(s.key(KeyCode::Char('p')), [intent("view", serde_json::Value::Null)]);
-    s.send(serde_json::json!({ "type": "STATE_DELTA", "delta": [
-        { "op": "replace", "path": "/ui/nodes/extensions/props", "value": extensions("processes") }
-    ]}));
-    assert!(s.screen(80).contains("Processes 2"), "{}", s.screen(80));
-}
-
-/// Enter asks for the row's details; Esc asks the host to close the list.
-#[test]
-fn enter_asks_for_a_row_and_esc_closes_the_list() {
-    let mut s = S::new(80);
-    assert_eq!(s.key(KeyCode::Enter), [intent("choose", serde_json::json!(0))]);
-    assert_eq!(s.key(KeyCode::Esc), [intent("close", serde_json::Value::Null)]);
-}
-
-/// At 40 columns the same list keeps ID, STATE and MEM.
-#[test]
-fn forty_columns_draw_the_narrow_table() {
-    let mut s = S::new(40);
-    let screen = s.screen(40);
-    assert!(screen.contains("STATE") && screen.contains("MEM") && !screen.contains("RESTARTS"), "{screen}");
-}
-
-/// Over the thread, a short overlay row hides what is behind it: the banner's
-/// box does not show past the row's end.
-#[test]
-fn the_overlay_hides_the_thread_behind_its_rows() {
-    let mut s = S::new(40);
-    let mut buf = Buffer::empty(Rect::new(0, 0, 40, 14));
-    s.app.draw(&mut buf);
-    let lines = lines_of(&buf);
-    let row = lines
-        .iter()
-        .find(|l| l.contains("git") && l.contains("running"))
-        .unwrap_or_else(|| panic!("the git row is drawn: {lines:#?}"));
-    assert!(row.trim_end().ends_with("1.4 MB"), "nothing behind the row shows: {row:?}\n{lines:#?}");
-}
-
-/// `git` in use from the workspace, its user copy hidden under it, and a crashed `mail`.
-fn copies(detail: serde_json::Value) -> serde_json::Value {
-    serde_json::json!({
-        "view": if detail.is_null() { "extensions" } else { "detail" },
-        "rows": [
-            { "id": "git", "from": "workspace", "runtime": "rust", "state": "stopped", "pid": "—", "mem": "—", "cpu": "—", "up": "—", "restarts": "0" },
-            { "id": "git", "from": "user", "runtime": "rust", "state": "shadowed", "pid": "—", "mem": "—", "cpu": "—", "up": "—", "restarts": "—", "shadowed": true },
-            { "id": "mail", "from": "user", "runtime": "node", "state": "crashed", "pid": "—", "mem": "—", "cpu": "—", "up": "—", "restarts": "3", "failed": true }
-        ],
-        "procs": [],
-        "totals": "2 extensions · 1 shadowed · 0 running · —",
-        "detail": detail
-    })
-}
-
-/// Show the copies in the open overlay.
-fn show_copies(s: &mut S, detail: serde_json::Value) {
-    s.send(serde_json::json!({ "type": "STATE_DELTA", "delta": [
-        { "op": "replace", "path": "/ui/nodes/extensions/props", "value": copies(detail) }
-    ]}));
-}
-
-/// 100 columns: every column, and the copy under `git` names its layer and reads `shadowed`.
-#[test]
-fn a_hidden_copy_is_listed_under_its_row_at_100_columns() {
-    let mut s = S::new(100);
-    show_copies(&mut s, serde_json::Value::Null);
-    let screen = s.screen(100);
-    let head = screen.lines().find(|l| l.contains("RESTARTS")).expect("the header");
-    for word in ["ID", "FROM", "RUNTIME", "STATE", "PID", "MEM", "CPU", "UP"] {
-        assert!(head.contains(word), "{word} in {head}");
+/// The element alone at 80, 40 and 40 without colour, one text: what the
+/// overlay draws, and what Ink must draw the same.
+fn three(props: &Value) -> String {
+    let mut out = String::new();
+    for (w, m) in [(80, false), (40, false), (40, true)] {
+        out.push_str(&format!("── {w}{} ──\n", if m { " mono" } else { "" }));
+        for item in orrery_cells::el::render("extensions", props.clone(), w, m).expect("it draws") {
+            if let orrery_cells::Item::Line(l) = item {
+                assert!(len(&l) <= w, "a row runs past {w}: {}", plain(&l));
+                out.push_str(plain(&l).trim_end());
+                out.push('\n');
+            }
+        }
     }
-    let copy = screen.lines().find(|l| l.contains("shadowed")).expect("the copy row");
-    assert!(copy.contains("git") && copy.contains("user") && !copy.contains("running"), "{copy}");
-    assert!(screen.contains("2 extensions · 1 shadowed"), "{screen}");
+    out
 }
 
-/// 80 columns: FROM stays; CPU and UP go.
+/// Every state of board H2·40 the read-only list draws.
 #[test]
-fn a_hidden_copy_at_80_columns_drops_cpu_and_up() {
-    let mut s = S::new(80);
-    show_copies(&mut s, serde_json::Value::Null);
+fn every_state_of_the_board_draws() {
+    let f = fixture();
+    for name in f["states"].as_object().expect("states").keys() {
+        insta::assert_snapshot!(format!("extensions-{}", name.replace(' ', "-")), three(&state(name)));
+    }
+}
+
+/// The list draws in the overlay: the filters, the marks, the subtitles.
+#[test]
+fn the_list_draws_in_the_overlay() {
+    let mut s = S::new(80, state("default"));
     let screen = s.screen(80);
-    let head = screen.lines().find(|l| l.contains("RESTARTS")).expect("the header");
-    assert!(head.contains("FROM") && !head.contains("CPU") && !head.contains("UP"), "{head}");
-    assert!(screen.lines().any(|l| l.contains("shadowed") && l.contains("user")), "{screen}");
+    assert!(screen.contains("All 10") && screen.contains("Updates 2"), "{screen}");
+    assert!(screen.contains("↑ ci-watch") && screen.contains("○ jira"), "{screen}");
+    assert!(screen.contains("comes with Orrery"), "{screen}");
 }
 
-/// 40 columns: ID, STATE and MEM; the copy keeps its row.
+/// Tab asks for the next filter; `r` retries the list; `p` the processes; Enter a row; Esc closes.
 #[test]
-fn a_hidden_copy_at_40_columns_keeps_its_row() {
-    let mut s = S::new(40);
-    show_copies(&mut s, serde_json::Value::Null);
+fn the_keys_ask_the_host() {
+    let mut s = S::new(80, state("default"));
+    assert_eq!(s.key(KeyCode::Tab), [intent("filter", Value::Null)]);
+    assert_eq!(s.key(KeyCode::Char('r')), [intent("retry", Value::Null)]);
+    assert_eq!(s.key(KeyCode::Enter), [intent("choose", serde_json::json!(0))]);
+    assert_eq!(s.key(KeyCode::Char('p')), [intent("view", Value::Null)]);
+    s.props(state("processes"));
+    assert!(s.screen(80).contains("Processes 2"), "{}", s.screen(80));
+    assert_eq!(s.key(KeyCode::Tab), [], "Tab on the processes is swallowed, never completion");
+    assert_eq!(s.key(KeyCode::Esc), [intent("close", Value::Null)]);
+}
+
+/// `/` starts the search; each key sends the whole query (`p` is typed, not
+/// the processes); Backspace too; Esc asks to close, which the host reads as
+/// leaving the search; after it, `p` is the processes again.
+#[test]
+fn slash_searches_and_esc_leaves_the_search() {
+    let mut s = S::new(80, state("default"));
+    assert_eq!(s.key(KeyCode::Char('/')), [intent("search", serde_json::json!(""))]);
+    assert_eq!(s.key(KeyCode::Char('m')), [intent("search", serde_json::json!("m"))]);
+    assert_eq!(s.key(KeyCode::Char('c')), [intent("search", serde_json::json!("mc"))]);
+    assert_eq!(s.key(KeyCode::Char('p')), [intent("search", serde_json::json!("mcp"))]);
+    assert_eq!(s.key(KeyCode::Backspace), [intent("search", serde_json::json!("mc"))]);
+    s.props(state("search"));
+    assert!(s.screen(80).contains("/ mcp") && s.screen(80).contains("1 of 10"), "{}", s.screen(80));
+    assert_eq!(s.key(KeyCode::Esc), [intent("close", Value::Null)]);
+    s.props(state("default"));
+    assert_eq!(s.key(KeyCode::Char('p')), [intent("view", Value::Null)]);
+}
+
+/// At 40 columns the list keeps every row within the width, in the overlay.
+#[test]
+fn forty_columns_fit_in_the_overlay() {
+    let mut s = S::new(40, state("default"));
     let screen = s.screen(40);
-    let head = screen.lines().find(|l| l.contains("STATE")).expect("the header");
-    assert!(head.contains("ID") && head.contains("MEM") && !head.contains("FROM"), "{head}");
-    assert!(screen.lines().any(|l| l.contains("shadowed")), "{screen}");
+    assert!(screen.contains("ci-watch") && screen.contains("All 10"), "{screen}");
+    assert!(screen.lines().all(|l| l.chars().count() <= 40), "{screen}");
 }
 
-/// The details name the copy in use and what it shadows.
+/// The details: the facts, and Esc names the way back.
 #[test]
-fn the_details_say_what_the_copy_shadows() {
-    let mut s = S::new(80);
-    show_copies(
-        &mut s,
-        serde_json::json!({
-            "title": "git",
-            "failed": false,
-            "lines": [["from", "workspace · /w/git"], ["shadows", "user · /u/git", "d"]]
-        }),
-    );
+fn the_details_draw_and_name_the_way_back() {
+    let mut s = S::new(80, state("details"));
     let screen = s.screen(80);
-    assert!(screen.contains("from") && screen.contains("workspace · /w/git"), "{screen}");
-    assert!(screen.contains("shadows") && screen.contains("user · /u/git"), "{screen}");
+    assert!(screen.contains("jira") && screen.contains("esc back"), "{screen}");
+    assert!(screen.contains("0.4.2 · by example · not installed"), "{screen}");
+}
+
+/// More rows than the screen has (the ConPTY bug: 19 installed + 2 listed at
+/// 80x36): the default rows twice, the cursor mid-list. Ink builds the same.
+fn overflow() -> Value {
+    let mut p = state("default");
+    let rows = p["rows"].as_array().cloned().expect("rows");
+    p["rows"] = Value::Array([rows.clone(), rows].concat());
+    p["cursor"] = 10.into();
+    p
+}
+
+/// Overflow at 20 rows: the head, totals and keys stay; the rows are a
+/// window around the cursor with `N more above` and `N more below`.
+#[test]
+fn overflow_windows_the_rows() {
+    let mut p = overflow();
+    p["height"] = 20.into();
+    insta::assert_snapshot!("extensions-overflow", three(&p));
+}
+
+/// In the overlay at 80x24: the totals and the keys are on screen, the rows
+/// windowed; ↓ moves the cursor and the window follows it.
+#[test]
+fn the_overlay_windows_to_the_screen_and_scrolls() {
+    // The host sends no cursor: the client's starts on the first row.
+    let mut p = overflow();
+    p.as_object_mut().expect("props").remove("cursor");
+    let mut s = S::new(80, p);
+    let draw = |s: &mut S| {
+        let mut buf = Buffer::empty(Rect::new(0, 0, 80, 24));
+        s.app.draw(&mut buf);
+        lines_of(&buf).join("\n")
+    };
+    let screen = draw(&mut s);
+    assert!(screen.contains("Extensions") && screen.contains("10 listed · 6 installed"), "{screen}");
+    assert!(screen.contains("p processes"), "the keys stay: {screen}");
+    let more = |s: &str, side: &str| s.lines().any(|l| l.trim_end().ends_with(&format!(" more {side}")));
+    assert!(more(&screen, "below") && !more(&screen, "above"), "{screen}");
+    for _ in 0..12 {
+        s.key(KeyCode::Down);
+    }
+    let after = draw(&mut s);
+    assert!(after.contains("❯") && more(&after, "above"), "the window follows the cursor: {after}");
+    assert!(after.contains("10 listed · 6 installed") && after.contains("p processes"), "{after}");
 }

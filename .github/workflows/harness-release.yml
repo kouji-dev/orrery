@@ -114,7 +114,7 @@ jobs:
           cat notes.md
       - name: Open the draft release in orrery-releases
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
           TAG: ${{ steps.ver.outputs.tag }}
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
@@ -245,7 +245,7 @@ jobs:
       - name: Upload to the draft release
         shell: bash
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
         run: gh release upload "$TAG" dist/* --repo kouji-dev/orrery-releases --clobber
 
   publish:
@@ -264,7 +264,7 @@ jobs:
           node-version: 22
       - name: Download the archives from the draft release
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
         run: >
           gh release download "$TAG" --repo kouji-dev/orrery-releases --dir dist
           --pattern '*.tar.gz' --pattern '*.zip'
@@ -292,7 +292,7 @@ jobs:
           rm dist/local.json
       - name: Add SHA256SUMS + harness-latest.json to the draft
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
         run: >
           gh release upload "$TAG" dist/SHA256SUMS dist/harness-latest.json
           --repo kouji-dev/orrery-releases --clobber
@@ -300,12 +300,12 @@ jobs:
       - name: Publish the release (never "latest", that is the ADE's)
         if: needs.prepare.outputs.publish == 'true'
         env:
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
         run: gh release edit "$TAG" --repo kouji-dev/orrery-releases --draft=false --latest=false
       - name: Point harness-latest.json at it (orrery-releases main)
         if: needs.prepare.outputs.publish == 'true'
         env:
-          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          RELEASES_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
         run: |
           set -euo pipefail
           git clone --depth 1 "https://x-access-token:${RELEASES_TOKEN}@github.com/kouji-dev/orrery-releases.git" releases-repo

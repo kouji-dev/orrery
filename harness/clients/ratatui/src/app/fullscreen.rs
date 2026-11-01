@@ -599,30 +599,74 @@ impl App {
         }
     }
 
-    /// `/extensions` (plan 39 T3.5): `p` switches between the extensions and
-    /// the processes, Esc closes the list. ↑↓ and Enter are the element's own
+    /// `/extensions` (plan 39 T3.5, decision 0100 §1): on the list, Tab asks
+    /// for the next filter, `/` starts the search and typing (and Backspace)
+    /// sends the whole query, `r` retries the list, `p` the processes; Esc
+    /// asks to close, which the host reads as back from a detail, then out
+    /// of the search, then close. ↑↓ and Enter are the element's own
     /// (`node_key`).
     pub(super) fn extensions_key(
         &mut self,
         key: crossterm::event::KeyEvent,
     ) -> Option<Vec<crate::event::Outgoing>> {
-        use crossterm::event::KeyCode;
-        let doc = self.store.ui()?;
-        let overlay = doc.nodes.values().find(|n| matches!(n.kind, NodeKind::Overlay {}))?;
-        let id = overlay.children.iter().find(|id| {
-            matches!(doc.nodes.get(id).map(|n| &n.kind), Some(NodeKind::Element { el, .. }) if el == "extensions")
-        })?;
-        let action = match key.code {
-            KeyCode::Char('p') if key.modifiers.is_empty() => "view",
-            KeyCode::Esc => "close",
-            _ => return None,
+        use crossterm::event::{KeyCode, KeyModifiers};
+        let Some((id, on_list)) = self.store.ui().and_then(|doc| {
+            let overlay = doc.nodes.values().find(|n| matches!(n.kind, NodeKind::Overlay {}))?;
+            overlay.children.iter().find_map(|id| match doc.nodes.get(id).map(|n| &n.kind) {
+                Some(NodeKind::Element { el, props }) if el == "extensions" => {
+                    let detail = props.get("detail").is_some_and(|d| !d.is_null());
+                    let procs = props.get("view").and_then(serde_json::Value::as_str) == Some("processes");
+                    Some((id.as_str().to_owned(), !detail && !procs))
+                }
+                _ => None,
+            })
+        }) else {
+            // Closed: a search typed into an earlier list is gone with it.
+            self.ext_query = None;
+            return None;
         };
-        self.node_cursor.remove(id.as_str());
-        Some(vec![crate::event::Outgoing::UiIntent {
-            node: id.as_str().to_owned(),
-            action: action.to_owned(),
-            value: serde_json::Value::Null,
-        }])
+        if key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
+            return None;
+        }
+        let send = |action: &str, value: serde_json::Value| {
+            Some(vec![crate::event::Outgoing::UiIntent { node: id.clone(), action: action.to_owned(), value }])
+        };
+        if key.code == KeyCode::Esc {
+            self.ext_query = None;
+            self.node_cursor.remove(id.as_str());
+            return send("close", serde_json::Value::Null);
+        }
+        if on_list && let Some(q) = self.ext_query.as_mut() {
+            match key.code {
+                KeyCode::Char(c) => q.push(c),
+                KeyCode::Backspace => {
+                    q.pop();
+                }
+                KeyCode::Tab => return send("filter", serde_json::Value::Null),
+                _ => return None,
+            }
+            let q = q.clone();
+            self.node_cursor.remove(id.as_str());
+            return send("search", serde_json::Value::String(q));
+        }
+        match key.code {
+            KeyCode::Char('p') => {
+                self.node_cursor.remove(id.as_str());
+                send("view", serde_json::Value::Null)
+            }
+            KeyCode::Char('/') if on_list => {
+                self.ext_query = Some(String::new());
+                send("search", serde_json::Value::String(String::new()))
+            }
+            KeyCode::Tab if on_list => {
+                self.node_cursor.remove(id.as_str());
+                send("filter", serde_json::Value::Null)
+            }
+            KeyCode::Char('r') if on_list => send("retry", serde_json::Value::Null),
+            // Not this view's: swallowed, never the prompt's completion.
+            KeyCode::Tab | KeyCode::Char('/') => Some(Vec::new()),
+            _ => None,
+        }
     }
 
     /// Keys for the active node: ↑↓ move a list's cursor over what can be

@@ -17,6 +17,7 @@ import { choosingLine } from "@getorrery/client";
 import type { Node, UiDoc } from "@getorrery/protocol";
 
 import { OrreryComponentComponent } from "./catalog.component";
+import { OrreryExtensionsComponent } from "./extensions.component";
 import { OWN_CONN, OrrerySurfaceComponent } from "./surface.component";
 import { TIER1_ELEMENTS } from "./tier1";
 
@@ -50,7 +51,7 @@ function isNotice(t: unknown): t is Notice {
 @Component({
   selector: "orrery-ui-node",
   standalone: true,
-  imports: [OrrerySurfaceComponent, OrreryComponentComponent, KjButtonComponent, KjKbdComponent, KjProgressBarComponent, KjToastComponent],
+  imports: [OrrerySurfaceComponent, OrreryComponentComponent, OrreryExtensionsComponent, KjButtonComponent, KjKbdComponent, KjProgressBarComponent, KjToastComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     "[attr.data-type]": "node()?.type ?? null",
@@ -226,6 +227,10 @@ function isNotice(t: unknown): t is Notice {
                   <div class="muted">no providers set up · /providers to add one</div>
                 }
               </div>
+            }
+            @case ("extensions") {
+              <!-- \`/extensions\` (decision 0100 §1, 0101 §3): the one list, its processes, one row's details -->
+              <orrery-extensions [props]="p()" (act)="act($event.action, $event.value)" />
             }
             @case ("notify") {
               <div class="notify" role="status">

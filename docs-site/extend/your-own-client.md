@@ -108,7 +108,7 @@ createClient({ components: { "acme.gantt": Gantt } }).run();
 | `.run()` | Run as the host's client process (or against `--endpoint`), and answer the install-time fixture probe under `ORRERY_CONFORMANCE=1`. Exits 2 when misconfigured. |
 | `componentLines(id, props, width)` | What your component draws in the full screen, as rows, for a test. |
 
-The element is declared as below, exactly as for ratatui. The worked example is [`harness/extensions/examples/acme-client-ink`](https://github.com/kouji-dev/orrery/tree/main/harness/extensions/examples/acme-client-ink): the same Gantt chart, schema, fallback and fixture, in Ink, declared as `acme-ink.gantt` so it installs beside `acme-client`.
+The element is declared as below, exactly as for ratatui. The worked example is [`harness/extensions/examples/acme-client-ink`](https://github.com/kouji-dev/orrery-releases/tree/main/examples/acme-client-ink): the same Gantt chart, schema, fallback and fixture, in Ink, declared as `acme-ink.gantt` so it installs beside `acme-client`.
 
 ## Declare the element
 
@@ -134,7 +134,7 @@ Your client draws the Gantt chart. Every other client draws the table; one witho
 
 With `fixtures = "fixtures"` in your client's entry, `orrery install` hands it `fixtures/acme.gantt.json` in probe mode and your component answers it. A client missing a required element is refused, as any client is; the library draws all of them, so yours passes from the start.
 
-The worked example is [`harness/extensions/examples/acme-client`](https://github.com/kouji-dev/orrery/tree/main/harness/extensions/examples/acme-client): a Gantt chart, its schema, its fallback and its fixture.
+The worked example is [`harness/extensions/examples/acme-client`](https://github.com/kouji-dev/orrery-releases/tree/main/examples/acme-client): a Gantt chart, its schema, its fallback and its fixture.
 
 ## Typing in a component
 

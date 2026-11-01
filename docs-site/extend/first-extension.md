@@ -164,7 +164,7 @@ Only the `runtime` line and the binding change:
 - **Any program:** `runtime = "process"` and a `[process]` table naming the command.
 - **Rust, as a process:** `runtime = "process"` with the `orrery-ext-sdk` crate and `fn main() { orrery_ext_sdk::serve(MyExtension::default()) }`. The same calls under Rust names: `ctx.agents_handle()` for spawn, join and the rest, `ctx.ask_person(question, choices)`, and `orrery_ext_sdk::config()` / `config_get(key)` for the configuration.
 
-The worked examples, one per runtime, are in [`harness/extensions/examples`](https://github.com/kouji-dev/orrery/tree/main/harness/extensions/examples).
+The worked examples, one per runtime, are in [`harness/extensions/examples`](https://github.com/kouji-dev/orrery-releases/tree/main/examples).
 
 ## Next
 

@@ -94,6 +94,7 @@ These work on every subcommand.
 | `orrery install <source> [--to user\|workspace] [--user] [--link] [--yes] [--force] [--index <path>]` | Install an extension. |
 | `orrery remove <name> [--from user\|workspace] [--user]` | Remove one. One of Orrery's own (`git`, `builtin`, a provider…) is turned off with `[extensions.<id>] enabled = false` instead, its folder kept; `orrery install <id>` turns it back on. `ratatui` is refused. |
 | `orrery ext list [--watch] [--json]` | Every extension in `~/.orrery/extensions` and the project's `.orrery/extensions`: ID, FROM, RUNTIME, STATE, PID, MEM, CPU, UP, RESTARTS, RESIDENT (from 90 columns; `--json` always has it), and a totals line. Under 90 columns, CPU, UP and RESIDENT are dropped. A copy hidden by the project's is listed as `shadowed` under it. `--watch` redraws every second. |
+| `orrery ext browse [query] [--updates] [--kind k] [--tag t] [--sort name|added|updated] [--json]` | One list of every extension, installed or not: what `ext list` knows merged with the list (`extensions.json` from `orrery-releases`, or a `.json` `[registry] index`). Each row is marked in a glyph and a word: `● installed` (or `● unloaded` when turned off), `○ available`, `↑ update <version>` when the list has a newer version. Columns ID, VERSION, STATE, KINDS, ABOUT (author and description, or `comes with Orrery`); 60 to 89 columns drop KINDS, under 60 only ID and STATE. Then the totals, and a line when the list is not fresh. `--updates` keeps only the updates; a query keeps rows whose id, description, author, keywords or kinds contain it; `--kind` (client, provider, session-store, tools, commands, ui, agents; another word is refused) and `--tag` (a keyword, any case) narrow further; `--sort added` or `updated` puts the newest first and undated rows last (default: installed first, then by id). `--json`: `{ list: { source, age_secs, offline, failed }, extensions: [rows], totals: { all, installed, updates, unloaded } }`, each row `{ id, version, kinds, author?, description?, installed, loaded, builtin, update?, mark, subtitle, keywords?, source?, repository?, added?, updated? }`. |
 | `orrery ext ps [--watch] [--json]` | One row per running process, the kernel first (with `orrery node up`). |
 | `orrery ext show <name>` | Its folder, the copy it shadows, and what it registered. |
 | `orrery ext test [<name\|path>]` | Run an extension's tests against the mock broker. |
@@ -104,6 +105,14 @@ These work on every subcommand.
 | `orrery mcp login <server>` | Sign in to a server declared with `oauth = true`: opens the authorization page, catches the answer on a local port, and keeps the token outside the config. |
 | `orrery skills list [--agent <name>]` | Discovered skills. |
 | `orrery skills show <name>` | One skill. |
+
+**`ext browse` limits**
+- Read-only: it installs, updates and removes nothing; `orrery install <id>` does.
+- The list is fetched each time (cached by ETag under `~/.orrery/registry/index-cache/`). Offline, the cached copy is used and a line says how old it is; with nothing cached it exits 6 and names `orrery install <source>`, which needs no list.
+- A built-in (one that comes with Orrery) is never marked `update`: it updates with Orrery.
+- An update is a newer semver in the list than the installed manifest's. An extension installed from a git URL or a folder that the list does not have is listed as installed, never as an update.
+- A signed `.toml` `[registry] index` has no descriptions to list: `ext browse` reads Orrery's public list instead, unless the managed layer forbids it, which is refused with the fix.
+- Kinds of an extension the list does not have come from its manifest (`provides`): a provider, session store, client, tools (MCP included), commands, UI, agents.
 
 ## Registry (administrators)
 

@@ -914,53 +914,73 @@ NA('empty','A panel with no rows draws its empty text in one row.'),
 NA('disabled','An overlay has focus: band rows dim with the thread.'),
 ['with another placement',{two:1},'—','deploy-bot\'s row follows the panel\'s +1 more: each placement keeps its owner and lifetime.',{tag:'variant',figs:F3}]]});
 
-/* ==== Plan 43 (decision 0098): /extensions browses, installs and manages. Designed, not built.
-   Board 2.31 (built) is the overlay this grows from: same rule title, table and totals; it gains
-   the Installed / Available tabs and the five acts. Keys: tab or ←→ switch tab · ↑↓ j k move ·
-   enter details · i install · space load/unload · u update · x remove · / filter · r retry the
-   list · p processes (2.31) · esc back, then close. Consent (install, build step, remove) is the
-   host's box (board 1.7's colours); y/n there, enter/space in the remove box (H2·38). ==== */
-const XI=[{id:'ci-watch',v:'1.2.0',rt:'node',st:'on',up:'1.3.0'},{id:'git',v:'0.3.0',rt:'rust',st:'on',bi:1},{id:'mail',v:'0.4.0',rt:'node',st:'off'},
- {id:'provider-ollama',v:'0.3.0',rt:'rust',st:'off',bi:1},{id:'tools-builtin',v:'0.3.0',rt:'rust',st:'on',bi:1}];
-const XA=[{id:'jira',v:'0.4.2',rt:'node',au:'example',d:'Jira issues as tools through a bundled MCP server.'},
- {id:'buildgraph',v:'1.3.0',rt:'rust',au:'example',d:'Which modules a change touches, from your build graph.'},
- {id:'changelog',v:'2.0.0',rt:'wasm',au:'someone-else',d:'Writes a changelog entry from the commits since the last tag.'},
- {id:'ci-watch',v:'1.3.0',rt:'node',au:'acme',d:'CI runs for this branch, in a pane.',up:1},
- {id:'provider-gemini',v:'0.3.0',rt:'rust',au:'Orrery',d:'Gemini models. Comes with Orrery; removed here, so it can be restored.',bi:1},
- {id:'git',v:'0.3.0',rt:'rust',au:'Orrery',d:'Status, diff and commit tools.',bi:1,inst:1}];
+/* ==== Plan 43 (decisions 0098, 0099 §2, 0100): finding, installing and updating extensions. Designed, not built.
+   /extensions is one list of every extension, installed or not (board 2.31, built, is the overlay it grows from):
+   ● installed · ○ not installed · ↑ an update; an unloaded one is dimmed; a subtitle under each name. Filters
+   All · Installed · Updates (tab), / searches, space selects, i u U x l act, enter details, esc backs out.
+   Consent is the host's box (board 1.7's colours), one for a batch. The marks are glyphs, so they read without colour. ==== */
+const XL=[{id:'ci-watch',v:'1.2.0',up:'1.3.0',k:'pane, tools',on:1,au:'acme'},
+ {id:'mail',v:'0.4.0',up:'0.5.0',k:'tools',on:0,au:'acme'},
+ {id:'anthropic',v:'0.3.0',k:'provider',on:1,bi:1},
+ {id:'git',v:'0.3.0',k:'tools',on:1,bi:1},
+ {id:'ratatui',v:'0.3.0',k:'client',on:1,bi:1},
+ {id:'session-sqlite',v:'0.3.0',k:'session store',on:1,bi:1},
+ {id:'jira',v:'0.4.2',k:'tools, mcp',au:'example',d:'Jira issues as tools through a bundled MCP server.',no:1},
+ {id:'buildgraph',v:'1.3.0',k:'tools',au:'example',d:'Which modules a change touches, from your build graph.',no:1},
+ {id:'changelog',v:'2.0.0',k:'command',au:'someone-else',d:'Writes a changelog entry from the commits since the last tag.',no:1},
+ {id:'ollama',v:'0.3.0',k:'provider',d:'Local models through Ollama; no account.',no:1,bi:1}];
 const xHead=(t,r,W)=>rule(W,[[t,'b']],[[r||'esc close','d']]);
-const xTabs=(t,M,nA,nI)=>[sp(2),...[['Installed',nI==null?XI.length:nI],['Available',nA==null?XA.length:nA]].flatMap(([n,c],i)=>{const lab=n+' '+c;return[...(i?[sp(2)]:[]),i===t?(M?['['+lab+']','b']:[' '+lab+' ','btn b']):[' '+lab+' ','d']]})];
-const XST={on:['● loaded','ok'],off:['○ unloaded','dd'],busy:['✻ updating','lv'],gone:['✗ removed','er']};
-const xNote=r=>r.up&&r.st!=='busy'?['↑ '+r.up,'ac']:r.bi?['built-in','d']:['',''];
-const XIC=[{h:'ID',w:16,flex:1},{h:'VERSION',w:7,p:2},{h:'RUNTIME',w:7,p:3},{h:'STATE',w:10},{h:'',w:8}];
-const xInst=(W,o={})=>table(XIC,XI.filter(r=>!o.only||o.only(r)).map(r0=>{const r={...r0,...(o.over&&o.over[r0.id]||{})};return{c:[r.id,r.v,r.rt,XST[r.st],xNote(r)],dis:r.st==='off'}}),W,{sel:o.sel});
-const XAC=[{h:'ID',w:15,flex:1},{h:'VERSION',w:7,p:2},{h:'RUNTIME',w:7,p:3},{h:'AUTHOR',w:12,p:4},{h:'',w:11}];
-const xAvNote=r=>r.up?['↑ update','ac']:r.inst?['✓ installed','ok']:r.bi?['built-in','d']:['',''];
-const xAvail=(W,o={})=>{const out=table(XAC,XA.map(r=>({c:[r.id,r.v,r.rt,r.au,xAvNote(r)],dis:o.dim})),W,{sel:o.sel});
- if(o.sel!=null&&!o.dim)out.splice(o.sel+2,0,...para([sp(4)],XA[o.sel].d,W,'d'));return out};
 const xKeys=(s,W)=>keys(s,W,2);
-const xTot=(W,s)=>[sp(2),[tr(s||(W<60?'5 installed · 3 loaded · 1 update':'5 installed · 3 loaded · 3 built-in · 1 update'),W-2),'d']];
 const xBox=(rows,W,M,t,r,c)=>box(rows,W,{t:M?[['[ask] ','b'],[t,'b']]:[[t,'b '+(c||'at')]],r:r?[[r,'d']]:null,c:M?'i':(c||'at'),k:M?'h':'r'});
 const xKv=(k,v,W,c,kw)=>para([sp(2),[ps(k,kw||10),'d']],v,W,c||'i');
-// install steps: [state, step, detail]; state ok | run | err | todo
+const xMark=r=>r.up?['↑','ac']:r.no?['○','d']:['●','ok'];
+const xSub=r=>(r.no?[r.k,r.bi?'comes with Orrery':r.au,r.d]:[...(r.bi?['comes with Orrery']:[r.v]),r.k,r.on?'loaded':'unloaded']).join(' · ');
+// a row's install steps: compiled and wasm ones fetch a checked release, so they have no dependencies or build
+const XSTEP={node:['download','verify','consent','dependencies','build'],bin:['download','verify','consent']};
+const xProg=(p,W,M)=>{if(p.s==='ok')return[g(M,'✓','done','ok'),[' '+p.t,'d']];
+ if(p.s==='err')return[g(M,'✗','failed','er'),[' '+p.t,'er']];
+ const st=XSTEP[p.k],now=()=>p.wait?[g(M,'?','waiting','at')]:[spin('lv')];
+ if(W<60)return[...now(),[' '+st[p.at]+(p.t?' · '+p.t:''),'d']];
+ return st.flatMap((n,i)=>[...(i?[[' · ','dd']]:[]),[n+' ',i<p.at?'d':i===p.at?'i':'dd'],...(i<p.at?[g(M,'✓','ok','ok')]:i===p.at?[...now(),...(p.t?[[' '+p.t,'d']]:[])]:[['·','dd']])])};
+const xRow=(r,W,M,o={})=>{const dd=!r.no&&!r.on,mk=xMark(r);
+ let l1=lr([[o.cur?'❯ ':'  ',o.cur?'ac':''],o.pick?['■ ','ac']:sp(2),dd?[mk[0],'dd']:mk,sp(1),[r.id,dd?'dd':'b']],r.up&&!r.p?[['↑ '+r.up,'ac']]:[],W,true);
+ if(o.cur)l1=sel(l1);
+ const l2=fit([sp(6),...(r.p?xProg(r.p,W,M):[[tr(xSub(r),W-6),dd?'dd':'d']])],W);
+ return[l1,l2,...(r.p&&r.p.fix?para([sp(8)],r.p.fix,W,'d'):[])]};
+const xList=(W,M,o={})=>XL.map(r=>({...r,...(o.over&&o.over[r.id]||{})})).filter(r=>!(o.drop||[]).includes(r.id)).filter(o.only||(()=>1))
+ .flatMap(r=>[...xRow(r,W,M,{cur:o.cur===r.id,pick:(o.pick||[]).includes(r.id)}),...(o.after&&o.after[0]===r.id?para([sp(6),o.after[1],sp(1)],o.after[2],W,o.after[3]||'d'):[])]);
+const xFilt=(f,W,M,c={})=>{const n=W<60,F=[['All',c.a==null?10:c.a],['Installed',c.i==null?6:c.i],['Updates',c.u==null?2:c.u]];
+ return lr([sp(2),...F.flatMap(([t,k],i)=>[...(i?[sp(n?1:2)]:[]),i===f?(M?['['+t+' '+k+']','b']:[' '+t+' '+k+' ','btn b']):[' '+t+' '+k+' ','d']])],n?[]:[['tab filter · / search','dd']],W,true)};
+const xSearch=(q,W,r)=>lr([sp(2),['/ ','ac'],[q,'i'],[' ','cur']],r?[[r,'d']]:[],W,true);
+const XR=[['session store','session-sqlite'],['provider','anthropic'],['client','ratatui']];
+const xRoles=(W,M,miss)=>fit([sp(2),...XR.flatMap(([k,v],i)=>{const m=miss===k;return[...(i?[sp(2)]:[]),m?g(M,'✗','missing','er'):g(M,'✓','ok','ok'),[' '+k,m?'er':'d'],...(W<60?[]:[[' '+(m?'none':v),m?'er':'i']])]})],W);
+const XK={80:['space select|i install|u update|U update all|x remove|l load/unload','enter details|/ search|tab filter|esc close'],40:['i install|u update|x remove','l load|enter details|esc close','space select|/ search']};
+const xFoot=(W,k)=>(k||XK[W<60?40:80]).map(s=>xKeys(s,W));
+const xTot=(W,t)=>Array.isArray(t)?fit([sp(2),...t],W):[sp(2),[tr(t||(W<60?'10 · 6 installed · 2 updates':'10 listed · 6 installed · 2 updates · 1 unloaded'),W-2),'d']];
+// the batch the boards install: jira, buildgraph, changelog, ollama
+const XB=[{id:'jira',v:'0.4.2',au:'example',rt:'node',gr:'net *.atlassian.net · creds jira · spawn node',run:['pnpm install --frozen-lockfile --ignore-scripts','pnpm run build']},
+ {id:'buildgraph',v:'1.3.0',au:'example',rt:'compiled',gr:'fs read the workspace · spawn cargo'},
+ {id:'changelog',v:'2.0.0',au:'someone-else',rt:'node',gr:'fs read .git',run:['pnpm install --frozen-lockfile --ignore-scripts','pnpm run build']},
+ {id:'ollama',v:'0.3.0',au:'Orrery',rt:'compiled',gr:'net localhost:11434'}];
+const XBP=['jira','buildgraph','changelog','ollama'];
+const xBatch=(W,M,o={})=>{const n=W<60,iw=W-4,off=o.off||[],b=[...para([],'Downloaded and checked; nothing has run yet. Untick any to leave it out.',iw,'d'),[]];
+ XB.forEach((x,i)=>{const on=!off.includes(x.id),c=i===(o.cur||0),dc=on?'d':'dd';
+  const l=[[c?'❯ ':'  ',c?'ac':''],[on?'■ ':'□ ',on?'ac':'dd'],[x.id+' '+x.v,on?'b':'dd'],...(n?[]:[[' · by '+x.au+' · '+x.rt,dc]])];
+  b.push(c?sel(l):l);if(n)b.push([sp(4),[x.au+' · '+x.rt,dc]]);
+  b.push(...para([sp(4)],'may '+x.gr,iw,on?'i':'dd'));
+  if(x.run)x.run.forEach((cmd,j)=>b.push(...para([sp(4),['$ ','dd']],cmd,iw,on?(j?'b':'i'):'dd')));
+  else b.push(...para([sp(4)],'no build step · a checked release',iw,'dd'));
+  b.push([])});
+ const k=XB.length-off.length;
+ b.push(...para([],'Lines marked $ run once, if you say yes; pnpm run build is the author\'s code.',iw,'d'),[]);
+ b.push(keys('y install '+k+'|n cancel all',iw),keys('space untick|↑↓ move|d details',iw));
+ return xBox(b,W,M,n?'Install '+k+'?':'Install these '+k+' extensions?',n?null:'esc cancel')};
+// install steps for one extension (enter on a row of a batch): [state, step, detail]; state ok | run | err | todo
 const XS={ok:['✓','ok'],run:null,err:['✗','er'],todo:['·','dd'],ask:['?','at']};
 const xStep=([s,n,d],W,M)=>{const gl=s==='run'?spin('lv'):[XS[s][0],XS[s][1]],nc=s==='todo'?'dd':s==='err'?'er b':'i',dc=s==='todo'?'dd':s==='err'?'er':'d';
  return W<60?[[sp(2),gl,sp(1),[n,nc]],...para([sp(4)],d,W,dc)]:para([sp(2),gl,sp(1),[ps(n,13),nc]],d,W,dc)};
 // a step [state, name, detail]; ['+', text, cls, lead] a line under the detail column; ['=', text, cls] a paragraph; [] a blank
 const xSteps=(L,W,M)=>L.flatMap(x=>!x.length?[[]]:x[0]==='+'?para([sp(W<60?4:17),...(x[3]?[[x[3],'dd']]:[])],x[1],W,x[2]||'d'):x[0]==='='?para([sp(2)],x[1],W,x[2]||'d'):xStep(x,W,M));
-const xConsent=(W,M,o={})=>{const narrow=W<60,b=[];
- if(o.agent)b.push(...para([],'The agent suggests it: "jira would let me read PAY-412 directly." Only you can install it.',W-4,'d'),[]);
- b.push(...para([],'github:example/orrery-ext-jira · by example · node',W-4,'d'),[]);
- b.push([['It may','b']]);
- [['net','*.atlassian.net'],['creds','jira'],['spawn','node']].forEach(([k,v])=>b.push([sp(2),[ps(k,7),'d'],[v,'i']]));
- b.push([],[['It runs, if you say yes','b']]);
- b.push(...para([sp(2),['$ ','dd']],'pnpm install --frozen-lockfile --ignore-scripts',W-4,'i'),...para([sp(2),['$ ','dd']],'pnpm run build',W-4,'b'));
- b.push(...para([sp(4)],'[install] build in its orrery.toml: the author\'s code, run once.',W-4,'d'));
- b.push([],...para([],'Downloaded and checked; nothing has run yet.',W-4,'d'),[]);
- const ch=[['y','install'],['n','cancel'],['d','details']];
- if(narrow)ch.forEach(([k,l],i)=>b.push([[i===o.s?'❯ ':'  ',i===o.s?'ac':''],[k,'b'],[' '+l,'i']]));
- else b.push(ch.flatMap(([k,l],i)=>[...(i?[sp(3)]:[]),...(i===o.s?sel([['❯ ','ac'],[k,'b'],[' '+l,'i']]):[sp(2),[k,'b'],[' '+l,'i']])]));
- return xBox(b,W,M,narrow?'Install jira?':'Install jira 0.4.2?',narrow?null:'esc cancel')};
 const xRemove=(W,M,o={})=>{const b=[...para([],'Deletes ~/.orrery/extensions/mail (2.3 MB). Stops it first if it runs.',W-4,'d'),[]];
  const box1=o.tick?(M?'[x]':'■'):(M?'[ ]':'□');
  b.push(sel([['❯ ','ac'],[box1+' ',o.tick?'b':'i'],['also remove its configuration','i']]));
@@ -968,52 +988,127 @@ const xRemove=(W,M,o={})=>{const b=[...para([],'Deletes ~/.orrery/extensions/mai
  b.push(...para([],o.tick?'Its configuration goes too: installing mail again starts from its defaults.':'Kept unless ticked: installing mail again picks it back up.',W-4,o.tick?'at':'d'),[]);
  b.push(keys('enter remove|space tick|esc cancel',W-4));
  return xBox(b,W,M,'Remove mail 0.4.0?',W<60?null:'esc cancel','er')};
-def({id:'ext-manage',list:2,no:'40',name:'/extensions · browse, install, manage',grp:'Sessions & setup',
-desc:'Plan 43 (decision 0098): the /extensions overlay of board 2.31 gains two tabs, Installed (opens first) and Available (extensions.json plus any configured index; the cached copy first, refreshed), and the five acts with the same names as orrery ext: browse, install (i), load / unload (space), remove (x), update (u). Enter shows one extension; Esc goes back, then closes. Every act is a config or file change you could make by hand: unload writes enabled = false, remove deletes the files and keeps [extensions.<id>] unless you tick it. Install shows each step (download, verify, dependencies, build, grants); the host asks before anything runs, showing the grants and the build command. Built-ins say built-in and update with Orrery. States are glyph + word, so they read without colour; under 60 columns VERSION, RUNTIME and AUTHOR drop.',
-vs:'VS Code\'s extensions view and Claude Code\'s /plugin browse and install in place; Claude Code asks no grants and VS Code none before code runs. Here the host asks once, before anything runs, naming every grant and the exact build command, and removing keeps the configuration unless asked.',
-node:['element',{el:'"extensions"','tab':'"installed" | "available"','view':'"list" | "detail" | "install" | "remove"','rows':'{ id, version, runtime, state: "loaded" | "unloaded", builtin, update? } · available: { id, version, runtime, author, description, installed, builtin }','install':'{ id, version, source, steps: { name, state, detail }[], ask?: { grants, run: string[] } }','remove':'{ id, path, size, config: { table, keys }, also: boolean (default false) }','list':'{ age, refreshing, failed?: string } · from extensions.json (decision 0097)','keys':'tab / ←→ tab · ↑↓ j k · enter details · i install · space load/unload · u update · x remove · / filter · r retry list · p processes · esc back/close'}],
+const isI=r=>!r.no,isU=r=>r.up;
+const PDL={jira:{p:{s:'run',k:'node',at:1,t:'tag v0.4.2'}},buildgraph:{p:{s:'run',k:'bin',at:0,t:'1.2 of 2.1 MB'}},changelog:{p:{s:'run',k:'node',at:2,wait:1}},ollama:{p:{s:'run',k:'bin',at:2,wait:1}}};
+const PRUN={jira:{p:{s:'run',k:'node',at:4,t:'6s'}},buildgraph:{no:0,on:1,p:{s:'ok',t:'installed 1.3.0 · loaded'}},changelog:{p:{s:'run',k:'node',at:3,t:'41 packages'}},ollama:{no:0,on:1,p:{s:'ok',t:'installed 0.3.0 · loaded'}}};
+const PEND={jira:{p:{s:'err',t:'build: pnpm run build exited 1',fix:'Nothing of it stayed. enter shows the log · i tries again'}},buildgraph:PRUN.buildgraph,changelog:{no:0,on:1,p:{s:'ok',t:'installed 2.0.0 · loaded'}},ollama:PRUN.ollama};
+def({id:'ext-manage',list:2,no:'40',name:'/extensions · find, install, update, manage',grp:'Sessions & setup',
+desc:'Decision 0100: /extensions is one list of every extension, installed or not (extensions.json plus any configured index, and what is installed here). Each row: a mark (● installed, ○ not, ↑ an update; an unloaded one dimmed), its name, and a subtitle: installed shows version · kinds · loaded or unloaded; not installed shows kinds · author · description; a built-in says comes with Orrery. Filters All · Installed · Updates (tab); / searches name, description, author, tags and kinds. Space selects one or several; i installs, u updates, U updates all, x removes (asking whether to keep the configuration, kept by default), l loads or unloads, enter details; esc leaves the search, then the selection, then closes. A batch gets one consent listing every extension\'s grants and build step, then a progress row per extension while the list stays usable, then one summary line. Under the filters, the three required roles (decision 0099 §2) and what fills them. Every act is a config or file change you could make by hand.',
+vs:'VS Code\'s extensions view and Claude Code\'s /plugin browse and install one at a time and ask no grants. Here one list does both, several install in one batch with one consent that names every grant and build command, a failure stops only its own row, and removing keeps the configuration unless asked.',
+node:['element',{el:'"extensions"','filter':'"all" | "installed" | "updates"','query':'string? · matches id, description, author, tags, kinds','rows':'{ id, version, kinds, author?, description?, installed, loaded, builtin, update?: version, progress?: { step, state: "run" | "wait" | "ok" | "err", detail, fix? } }[]','selection':'id[]','roles':'{ "session-store" | "provider" | "client": id | null }','batch':'{ ids, consent?: { id, grants, run: string[], ticked }[], summary?: { installed, failed } }','remove':'{ id, path, size, config: { table, keys }, also: boolean (default false) }','list':'{ age, refreshing, offline, failed?: string } · extensions.json (decision 0097)','keys':'↑↓ j k move · tab filter · / search · space select · i install · u update · U update all · x remove · l load/unload · enter details · r retry the list · esc search, then selection, then close'}],
 base:{},
-fn:(p,W,M)=>{const n=W<60,v=p.v||'inst';
- if(v==='inst'){const o=[xHead('Extensions',null,W),xTabs(0,M),[],...xInst(W,{sel:p.sel==null?0:p.sel,over:p.over})];
-  if(p.unl)o.push(...para([sp(4)],'unloaded · wrote [extensions.ci-watch] enabled = false to ~/.orrery/config.toml · its pane closed · space loads it',W,'d'));
-  if(p.bi)o.splice(6,0,...para([sp(4),g(M,'!','refused','at'),sp(1)],'git updates with Orrery: 0.3.0 is the version this Orrery ships. /update for a newer Orrery.',W,'at'));
-  return[...o,[],xTot(W,p.tot),xKeys(p.k||(n?'space unload|u update|x remove|tab|esc':'space unload|u update|x remove|enter details|tab Available|esc close'),W)]}
- if(v==='builtins'){const o=[xHead('Extensions',null,W),xTabs(0,M),[],...table(XIC,XI.filter(r=>r.bi).map(r=>({c:[r.id,r.v,r.rt,XST[r.st],xNote(r)],dis:r.st==='off'})),W,{sel:0})];
-  return[...o,[],...para([sp(2)],'Only what comes with Orrery. tab Available to browse the list, or orrery install <source>.',W,'d'),xKeys('tab Available|esc close',W)]}
- if(v==='avail'){const o=[xHead('Extensions',p.load?'refreshing':null,W),xTabs(1,M)];
-  if(p.load)o.push([sp(2),spin('lv'),[n?' list from 2h ago · refreshing':' the list from 2h ago · refreshing extensions.json','d']]);
-  if(p.fail)o.push(...para([sp(2),g(M,'!','warn','at'),sp(1)],n?'list failed (HTTP 503) · copy from 2h ago · r retry':'the list failed: HTTP 503 from github.com · showing the copy from 2h ago · r retries',W,'at'));
-  o.push([],...xAvail(W,{sel:p.sel==null?0:p.sel,dim:p.fail}));
-  return[...o,[],xTot(W,n?'6 listed · 2 installed':'6 listed · 2 installed · 1 update · from orrery-releases'),xKeys(n?'i install|enter|/ filter|esc':'i install|enter details|/ filter|tab Installed|esc close',W)]}
- if(v==='nolist')return[xHead('Extensions',null,W),xTabs(1,M,'—'),[],...para([sp(2),g(M,'!','warn','at'),sp(1)],'No list: offline, and no copy cached yet.',W,'at'),...para([sp(4)],'r tries again. Installing from a source works without it: orrery install github:<owner>/<repo>, a path or npm:<package>.',W,'d'),[],xKeys('r retry|tab Installed|esc close',W)];
- if(v==='detail')return[xHead('jira','esc back',W),...para([sp(2)],XA[0].d,W,'i'),[],...xKv('version','0.4.2 · by example · listed',W),...xKv('source','github:example/orrery-ext-jira',W),...xKv('runtime','node · pnpm-lock.yaml, installed with scripts off',W),...xKv('build','pnpm run build (asked before it runs)',W),...xKv('grants','net(*.atlassian.net) · creds(jira) · spawn(node)',W),...xKv('config','none yet · [extensions.jira] after install',W),[],xKeys('i install|o open repository|esc back',W)];
- if(v==='consent')return[xHead('Extensions',null,W),xTabs(1,M),[],...table(XAC,XA.slice(0,2).map(r=>({c:[r.id,r.v,r.rt,r.au,xAvNote(r)],dis:1})),W,{}),[],...xConsent(W,M,{s:0,agent:p.agent})];
- if(v==='prog'){const L=p.L;return[xHead(p.t?(n?p.t.split(' ').slice(0,2).join(' '):p.t):n?'Installing jira':'Installing jira 0.4.2',p.done?'esc close':p.t?'esc back':'esc cancel',W),[],...xSteps(L,W,M),[],xKeys(p.k||'esc cancel · removes what was written',W)]}
- if(v==='remove')return[xHead('Extensions',null,W),xTabs(0,M),[],...xInst(W,{sel:2}).map(dim),[],...xRemove(W,M,{tick:p.tick})];
- if(v==='removed')return[xHead('Extensions',null,W),xTabs(0,M,null,4),[],...xInst(W,{sel:2,only:r=>r.id!=='mail'}),[],...para([sp(2),g(M,'✓','done','ok'),sp(1)],'mail removed · [extensions.mail] kept in config.toml · i on Available reinstalls it with that configuration',W,'d'),[],xTot(W,'4 installed · 3 loaded · 1 update'),xKeys('space unload|u update|x remove|tab Available|esc close',W)];
+fn:(p,W,M)=>{const n=W<60,v=p.v||'list';
+ const top=()=>[xHead('Extensions',p.hr||(p.pick?p.pick.length+' selected · esc clears':null),W),xFilt(p.f||0,W,M,p.fc),...(p.q!=null?[xSearch(p.q,W,p.qr)]:[]),xRoles(W,M,p.miss)];
+ if(v==='list'){const o=[...top(),[]];
+  if(p.note)o.push(...para([sp(2),...(p.ng?[p.ng(M),sp(1)]:[])],p.note(n),W,p.nc||'d'),[]);
+  if(p.body)o.push(...p.body(W,M));
+  else{const L=xList(W,M,{cur:p.cur===undefined?'ci-watch':p.cur,pick:p.pick,over:p.over,drop:p.drop,only:p.only,after:p.after});o.push(...(p.cut?L.slice(0,p.cut):L))}
+  return[...o,[],xTot(W,p.tot&&p.tot(n,M)),...xFoot(W,p.k&&p.k(n))]}
+ if(v==='consent')return[xHead('Extensions','installing 4',W),[],...xBatch(W,M,{off:p.off,cur:p.cur})];
+ if(v==='detail')return[xHead('jira','esc back',W),...para([sp(2)],XL[6].d,W,'i'),[],...xKv('version','0.4.2 · by example · not installed',W),...xKv('kinds','tools, mcp',W),...xKv('source','github:example/orrery-ext-jira',W),...xKv('runtime','node · pnpm-lock.yaml, installed with scripts off',W),...xKv('build','pnpm run build (asked before it runs)',W),...xKv('grants','net(*.atlassian.net) · creds(jira) · spawn(node)',W),...xKv('config','none yet · [extensions.jira] after install',W),[],xKeys('i install|o open repository|esc back',W)];
+ if(v==='prog'){const L=p.L;return[xHead(p.t?(n?p.t.split(' ').slice(0,2).join(' '):p.t):n?'Installing jira':'Installing jira 0.4.2',p.done?'esc close':'esc back',W),[],...xSteps(L,W,M),[],xKeys(p.k||'esc back to the list',W)]}
+ if(v==='remove')return[...top(),[],...xList(W,M,{cur:'mail'}).slice(0,4).map(dim),[],...xRemove(W,M,{tick:p.tick})];
  return[]},
-st:(()=>{const OK1=['ok','download','github:example/orrery-ext-jira @ v0.4.2 · 184 KB'],OKV=['ok','verify','pnpm-lock.yaml present · tag v0.4.2 = 3f2a91c'],ASK=['ok','allowed','by you · 3 grants and the build step'];
- const D=(s,d)=>['ok'===s?'ok':s,'dependencies',d||'pnpm install --frozen-lockfile --ignore-scripts · 41 packages'];
+st:(()=>{const OK1=['ok','download','github:example/orrery-ext-jira @ v0.4.2 · 184 KB'],OKV=['ok','verify','pnpm-lock.yaml present · tag v0.4.2 = 3f2a91c'],ASK=['ok','consent','by you · in a batch of 4'];
+ const D=['ok','dependencies','pnpm install --frozen-lockfile --ignore-scripts · 41 packages'];
+ const warn=M=>g(M,'!','warn','at');
  return[
- ['default',{},'tab Available|↑↓ j k move|space unload|u update|x remove|enter details|p processes|esc close','Opens on Installed: one row per extension, its state as glyph and word (● loaded, ○ unloaded), built-in or ↑ the newer version in the last column. ci-watch has 1.3.0 in the list.'],
+ ['default',{},'↑↓ j k move|tab filter|/ search|space select|i install|u update|U update all|x remove|l load/unload|enter details|esc close','Opens on All: installed and not, one list. ● installed, ○ not, ↑ an update (the new version on the right); mail is unloaded, so dimmed, and its subtitle says so. Built-ins say comes with Orrery. Under the filters, the three required roles and what fills each. At 40 the role names stay, the ids drop, and the subtitle truncates.',{figs:F3}],
  ['focused',null,'','The overlay holds focus while open (2.31); the prompt keeps its draft.'],
- ['loading',{v:'avail',load:1},'i install|enter details|r retry|esc close','Available opens on the cached copy at once, with a spinner row while extensions.json refreshes; rows never jump: new entries land in place when it arrives.',{figs:[[80,0],[40,0]]}],
- ['empty',{v:'builtins'},'tab Available','Nothing installed beyond the built-ins: they are listed (they are extensions too), with the way to the list and to orrery install.',{figs:[[80,0]]}],
- ['error',{v:'avail',fail:1},'r retry|tab Installed','The list failed to refresh: the cached copy stays, dimmed, with the reason, its age and the fix. Installing from it still works; versions may be old.',{figs:[[80,0],[40,0],[40,1]]}],
- ['disabled',{over:{'ci-watch':{st:'off'}},unl:1,tot:'5 installed · 2 loaded · 3 built-in · 1 update',k:'space load|u update|x remove|enter details|tab Available|esc close'},'space load','Unload (space on ci-watch): it stops for this session and those after; the line under it says which key was written. Its files and configuration stay; space loads it again.',{figs:[[80,0],[80,1]]}],
- ['available',{v:'avail',sel:0},'tab / ←→ tab|↑↓ j k move|i install|enter details|/ filter|esc close','The list (decision 0097): what is installed is marked ✓, a newer version ↑, built-ins built-in. The selected row shows its description. At 40 only ID and the mark stay.',{tag:'variant',figs:F3}],
- ['details · enter',{v:'detail'},'i install|o open repository|esc back','Enter on jira: everything the consent will show, before you ask for it: source, runtime and how it installs, the build step, the grants.',{tag:'variant',figs:[[80,0],[40,0]]}],
- ['install · the host asks',{v:'consent'},'y install|n cancel|d details|esc cancel','i on jira, after download and verify: the host\'s box, not the extension\'s (decision 0083). It lists every grant and the exact commands it will run; the build step is the author\'s code and says so. One answer covers the install; nothing ran before it.',{tag:'variant',figs:F3}],
- ['install · suggested by the agent',{v:'consent',agent:1},'y install|n cancel','The agent asked for jira (its tool call ext.suggest): the same box, with the agent\'s reason quoted above. The agent cannot answer it; n tells the agent no.',{tag:'variant',figs:[[80,0]]}],
- ['install · progress',{v:'prog',L:[OK1,OKV,ASK,D('ok'),['run','build','pnpm run build · 6s'],['+','tsc -p . · dist/index.js','dd'],['todo','grants','record in ~/.orrery/config.toml'],['todo','load','start it for this session']]},'esc cancel','Each step on its own row: download, verify, your answer, dependencies (scripts off), build, grants recorded, loaded. The running step shows its last output line. Esc cancels and removes what was written.',{tag:'variant',figs:F3}],
- ['install · done',{v:'prog',done:1,k:'enter back to the list|esc close',L:[OK1,OKV,ASK,D('ok'),['ok','build','pnpm run build · 9s'],['ok','grants','[extensions.jira] in ~/.orrery/config.toml'],['ok','load','loaded · 3 tools: jira.search, jira.get, jira.comment']]},'enter back','Done: the last row names what it added. A compiled one has no dependencies or build: download, verify (checksums.txt), your answer, grants, load.',{tag:'variant',figs:[[80,0]]}],
- ['refused · no zip for this machine',{v:'prog',t:'Install buildgraph 1.3.0',L:[['err','download','no zip for this machine (aarch64-pc-windows-msvc)'],['+','the release v1.3.0 has:'],['+','x86_64-pc-windows-msvc','i','  '],['+','x86_64-unknown-linux-gnu','i','  '],['+','aarch64-apple-darwin','i','  '],['+','x86_64-apple-darwin','i','  '],[],['=','Nothing was downloaded. Ask example for this target (o opens the repository), or build it yourself and orrery install <folder>.']],k:'o open repository|esc back'},'o open repository','A compiled extension installs from its release, never builds: without a zip for this machine it is refused, naming the targets that exist.',{tag:'variant',figs:[[80,0],[40,0]]}],
- ['refused · checksum mismatch',{v:'prog',t:'Install buildgraph 1.3.0',L:[['ok','download','buildgraph-1.3.0-x86_64-pc-windows-msvc.zip · 2.1 MB'],['err','verify','sha256 differs from the release\'s checksums.txt'],['+','expected 9f2c…41ab · got 03de…77c0'],[],['=','The zip was deleted; nothing was unpacked. r downloads it again; if it still differs, the release changed after it was listed: tell example.']],k:'r retry|o open repository|esc back'},'r retry','A zip that does not match checksums.txt is never unpacked.',{tag:'variant',figs:[[80,0],[80,1]]}],
- ['refused · build failed',{v:'prog',t:'Install jira 0.4.2',L:[OK1,OKV,ASK,D('ok'),['err','build','pnpm run build exited 1 after 4s'],['+','src/index.ts(12,3): error TS2307: Cannot find module \'jira.js\'','er','│ '],[],['=','Nothing recorded: jira is not installed and its files are removed. Log: ~/.orrery/logs/install-jira.log. r retries; o opens its repository.']],k:'r retry|l open log|o open repository|esc back'},'r retry|l open log','The build step failed: its last lines, the log, and what was undone. Nothing half-installed stays.',{tag:'variant',figs:[[80,0],[40,0]]}],
- ['refused · offline, no list',{v:'nolist'},'r retry','Offline and nothing cached: the Available tab says so and gives the way that needs no list.',{tag:'variant',figs:[[80,0],[40,0]]}],
- ['refused · built-in update',{bi:1,sel:1},'/update','u on git: a built-in updates with Orrery (decision 0098 §2), so it is refused in place, with the fix.',{tag:'variant',figs:[[80,0]]}],
+ ['loading',{cur:'ci-watch',fc:{a:'—',u:'—'},only:isI,tot:n=>n?'6 installed · fetching the list':'6 installed · fetching the list from orrery-releases',note:()=>'fetching the list from orrery-releases · the installed rows work meanwhile',ng:()=>spin('lv')},'↑↓ move|l load/unload|x remove|esc close','First open, nothing cached: the installed rows come from disk at once and every act on them works; the not-installed rows land in place when extensions.json arrives. With a cached copy there is no wait: it shows, and refreshes behind.',{figs:[[80,0],[40,0]]}],
+ ['empty',{q:'kubernetes',qr:'0 of 10',cur:null,body:(W)=>[...para([sp(2)],'Nothing matches "kubernetes" in names, descriptions, authors, tags or kinds.',W,'i'),...para([sp(2)],'Esc clears the search. Not in the list? orrery install takes a git URL, a folder or npm:<package>.',W,'d')],tot:()=>'0 of 10 match',k:n=>[n?'esc clear|tab filter':'esc clear the search|tab filter']},'esc clear the search','A search with no match: what was searched, Esc to clear it, and the way to install what the list does not have.',{figs:[[80,0],[40,0]]}],
+ ['error',{hr:'list from 2h ago',note:n=>n?'list failed (HTTP 503) · the copy from 2h ago · r retries':'the list failed: HTTP 503 from github.com · showing the copy from 2h ago · r retries',ng:warn,nc:'at',k:n=>n?['r retry|i install|esc close']:['r retry the list|space select|i install|u update|x remove','enter details|/ search|tab filter|esc close']},'r retry the list','The list failed to refresh: the cached copy stays, with the reason, its age and the fix. Installing from it still works; a newer version may be missing.',{figs:F3}],
+ ['disabled',{over:{'ci-watch':{on:0}},after:['ci-watch',['✓','ok'],'unloaded · wrote [extensions.ci-watch] enabled = false · its pane closed · l loads it'],tot:n=>n?'10 · 6 installed · 2 unloaded':'10 listed · 6 installed · 2 updates · 2 unloaded'},'l load','l on ci-watch: it dims, its subtitle says unloaded, and the line under it says which key was written. Its files and configuration stay; l loads it again.',{figs:[[80,0],[80,1]]}],
+ ['filter · Installed',{f:1,only:isI,tot:()=>'6 installed · 4 loaded · 4 come with Orrery'},'tab Updates','Tab moves the filter: only what is installed, built-ins included.',{tag:'variant',figs:[[80,0]]}],
+ ['filter · Updates',{f:2,only:isU,body:null,tot:n=>n?'2 updates · U updates both':'2 updates · U updates both · built-ins update with Orrery (/update)'},'u update|U update all|tab All','Only rows with a newer version in the list. U updates every one of them; u the cursor\'s row or the selection. Built-ins never show here: they update with Orrery.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['search',{q:'mcp',qr:'1 of 10',cur:'jira',only:r=>/mcp/.test(r.k),tot:()=>'1 of 10 match "mcp"',k:n=>[n?'i install|enter details|esc clear':'i install|enter details|esc clear the search']},'/ search|esc clear','/ then mcp: it matched jira\'s kinds. Results narrow as you type; Esc clears the search before anything else.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['selection',{cur:'changelog',pick:['jira','buildgraph','changelog','ollama'],tot:n=>n?'4 selected · i installs them':'4 selected: jira, buildgraph, changelog, ollama · i installs them',k:n=>n?['i install 4|space unselect','esc clear selection']:['i install 4|space unselect|↑↓ move','esc clear the selection']},'space select|i install|esc clear','Space on four rows: each gets ■, the title counts them, the totals line names them. i acts on the selection; with none, on the cursor\'s row.',{tag:'variant',figs:F3}],
+ ['batch · downloading',{pick:XBP,cur:null,over:PDL,hr:'installing 4',tot:n=>n?'installing 4 · consent after all 4 check':'installing 4 · download and verify first; one consent when all 4 are checked',k:n=>[n?'↑↓ move|enter steps|esc close':'↑↓ move|enter its steps|l load/unload|esc close']},'enter its steps','i on the four: each row\'s subtitle becomes its steps. Download and verify run first, for all four; the consent waits for the last one. The rest of the list stays usable.',{tag:'variant',figs:F3}],
+ ['batch · consent',{v:'consent'},'y install 4|n cancel all|space untick|d details','One box for the batch (decision 0100 §3): each extension with its grants and the exact commands it runs; ticked by default. y installs every ticked one; nothing ran before it.',{tag:'variant',figs:F3}],
+ ['batch · consent, one unticked',{v:'consent',off:['changelog'],cur:2},'space tick|y install 3','Space on changelog: unticked, dimmed, and the count says 3. It is left out, not installed later.',{tag:'variant',figs:[[80,0],[80,1]]}],
+ ['batch · progress',{cur:'git',over:PRUN,hr:'installing 4 · 2 done',tot:n=>n?'2 done · 2 running':'2 done · 2 running · the list is yours meanwhile',k:n=>n?['↑↓ move|enter steps|esc close']:['↑↓ move|enter its steps|l load/unload|x remove|esc close']},'enter its steps','After yes: each row on its own step (dependencies with scripts off, then build). buildgraph and ollama are done and loaded; the cursor moved to git and the list still answers. At 40 only the current step shows.',{tag:'variant',figs:F3}],
+ ['batch · summary',{cur:'jira',over:PEND,fc:{i:9},tot:(n,M)=>[g(M,'✓','done','ok'),[' 3 installed, 1 failed: see its fix','i']],k:n=>n?['enter log|i retry|esc close']:['enter its log|i try again|space select|esc close']},'enter its log|i try again','The batch ends on one line. jira failed at its build: its row says where and what to do; the other three installed. A failure stops only its own row.',{tag:'variant',figs:F3}],
+ ['batch · a failed row\'s steps',{v:'prog',t:'Install jira 0.4.2',L:[OK1,OKV,ASK,D,['err','build','pnpm run build exited 1 after 4s'],['+','src/index.ts(12,3): error TS2307: Cannot find module \'jira.js\'','er','│ '],[],['=','Nothing recorded: jira is not installed and its files are removed. Log: ~/.orrery/logs/install-jira.log. i tries again; o opens its repository.']],k:'i try again|l open log|o open repository|esc back'},'i try again|l open log','Enter on the failed row: its steps, its last output, the log, and what was undone. Nothing half-installed stays.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['offline',{hr:'offline · list from 2h ago',note:n=>n?'offline · the list from 2h ago · installing needs the network':'offline · showing the list from 2h ago · installing and updating need the network',ng:M=>g(M,'○','offline','d'),k:n=>n?['l load|x remove|esc close']:['l load/unload|x remove|enter details|/ search|esc close']},'l load/unload|x remove','No network: the cached list, with its age; load, unload, remove and search still work. i and u say they need the network, in place.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['offline · nothing cached',{only:isI,fc:{a:'—',u:'—'},hr:'offline',note:n=>n?'No list: offline, nothing cached. r retries.':'No list: offline, and no copy cached yet. r tries again. orrery install <source> needs no list: a git URL, a folder or npm:<package>.',ng:warn,nc:'at',k:n=>[n?'r retry|esc close':'r retry|l load/unload|x remove|esc close']},'r retry','Offline on the first open: the installed rows only, and the way that needs no list.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['roles · a provider missing',{q:'provider',qr:'2 of 10',miss:'provider',cur:'anthropic',fc:{i:5},over:{anthropic:{no:1,on:0,d:'Claude models · an API key or sign in.'}},only:r=>/provider/.test(r.k),note:n=>n?'No provider: Orrery cannot answer. i on one below.':'No provider is installed: Orrery cannot answer until one is. i on one below, or orrery install anthropic.',ng:M=>g(M,'✗','missing','er'),nc:'er',tot:()=>'2 of 10 match "provider"',k:n=>[n?'i install|esc clear':'i install|enter details|esc clear the search']},'i install','A required role unfilled (decision 0099 §2): its mark is ✗ in the roles line, the reason and the fix sit above the list, and the search is already on the providers.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['details · enter',{v:'detail'},'i install|o open repository|esc back','Enter on jira: everything the consent will show, before you ask for it: source, runtime, the build step, the grants.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['refused · built-in update',{cur:'git',after:['git',['!','at'],'git updates with Orrery: 0.3.0 is the version this Orrery ships. /update for a newer Orrery.','at']},'/update','u on git: a built-in updates with Orrery (decision 0098 §2), so it is refused in place, with the fix.',{tag:'variant',figs:[[80,0]]}],
  ['remove · keeps configuration',{v:'remove'},'enter remove|space tick|esc cancel','x on mail: the host asks. "also remove its configuration" is unticked: the default keeps [extensions.mail], and the box says what keeping means.',{tag:'variant',figs:F3}],
  ['remove · configuration too',{v:'remove',tick:1},'space untick|enter remove','Space ticked it: the box now says the configuration goes too.',{tag:'variant',figs:[[80,0],[80,1]]}],
- ['removed',{v:'removed'},'tab Available','mail is gone from Installed; the line says its configuration was kept and how to get it back.',{tag:'variant',figs:[[80,0],[40,0]]}]]})()});
+ ['removed',{drop:['mail'],cur:'anthropic',fc:{i:5,u:1,a:9},after:['ci-watch',['✓','ok'],'mail removed · [extensions.mail] kept in config.toml · it comes back as ○ mail when the list has it'],tot:()=>'9 listed · 5 installed · 1 update'},'i reinstall','mail is gone from the installed rows; the line says its configuration was kept and how to get it back.',{tag:'variant',figs:[[80,0],[40,0]]}]]})()});
+
+/* ---- H2·38 the extension update notice at open (decision 0100 §5; the look of 2.32) ---- */
+const UP=(W,M)=>[...T.r('banner',{},W,M),[]];
+const upFrame=(W,M,o)=>frame(W,M,{thread:w=>[...UP(w,M),...o.note(w)],band:o.band,input:inBox(M,!o.sel),hint:o.hint});
+def({id:'ext-updates',list:2,no:'38',name:'Extension updates at open',grp:GF,
+desc:'When the harness opens, after the screen is drawn, it checks in the background from the cached list (refreshed at most once a day; [extensions] checkUpdates = "daily" or "off"). If any installed extension has a newer version in the list, one notice under the banner says how many and which, and offers to update them all (/extensions update, or U in /extensions) or to review them (/extensions, filter Updates). x dismisses it; it does not come back for the same set. Updating shows each one, and a loaded extension restarts: what it placed on screen comes back. Built-ins are never counted here; they update with Orrery (board 2.32). run -p and --json never check.',
+vs:'VS Code updates extensions silently by default; Claude Code\'s plugins update only when asked. Orrery tells you once, never blocks the first prompt, and names what will change; you pick all, review, or not now.',
+node:['notice.extUpdates',{count:'number',items:'{ id, from, to, loaded }[]',state:'"available" | "updating" | "done" | "failed" | "dismissed"',progress:'{ id, step, state }[]?',check:'[extensions] checkUpdates = "daily" | "off"'}],
+base:{},
+fn:(p,W,M)=>{const v=p.v||'av';
+ const L1=w=>w<60?[['↑ ','ac'],['2 extensions can be updated','i']]:[['↑ ','ac'],['2 extensions can be updated','i'],[': ci-watch 1.3.0, mail 0.5.0','d']];
+ const L2=w=>[sp(2),['/extensions update','b'],[' updates all · ','d'],['/extensions','b'],[' reviews · x dismiss','d']];
+ const notes={
+  av:()=>w=>[L1(w),L2(w)],
+  sel:()=>w=>[sel(lr(L1(w),[],w)),xKeys('U update all|r review|x dismiss',w)],
+  up:()=>w=>[[spin('lv'),[' updating 2 extensions','d']],[sp(2),g(M,'✓','done','ok'),[' ci-watch 1.2.0 → 1.3.0','i'],...(w<60?[]:[[' · restarted','d']])],[sp(2),spin('lv'),[' mail 0.4.0 → 0.5.0','i'],[' · build 4s','d']]],
+  rs:()=>w=>[...para([spin('lv'),sp(1)],w<60?'ci-watch restarting with 1.3.0':'ci-watch restarting with 1.3.0 · its pane comes back when it is up',w,'d')],
+  ok:()=>w=>[...para([g(M,'✓','done','ok'),sp(1)],w<60?'2 updated · ci-watch is back':'2 extensions updated: ci-watch 1.3.0 (restarted, its pane is back), mail 0.5.0',w,'d')],
+  err:()=>w=>[[g(M,'✓','done','ok'),[' ci-watch 1.2.0 → 1.3.0','d']],...para([g(M,'✗','error','er'),sp(1)],'mail 0.5.0 failed at its build; 0.4.0 is kept, as it was. /extensions shows the fix.',w,'er')],
+  dis:()=>w=>[...para([['  ','']],'dismissed · not shown again for these 2 updates · /extensions update any time',w,'dd')]};
+ if(v==='review')return T.r('ext-manage',{f:2,only:r=>r.up,tot:n=>n?'2 updates · U updates both':'2 updates · U updates both · built-ins update with Orrery (/update)'},W,M);
+ const band=v==='rs'?w=>band0(w,M,{load:1}):v==='ok'?w=>band0(w,M,{}):null;
+ return upFrame(W,M,{note:notes[v](),sel:v==='sel',band,hint:v==='sel'?'U update all|r review|x dismiss':null})},
+st:[['default',{},'/extensions update|/extensions|x dismiss','The screen first, then the check; the notice lands under the banner when the cached list says 2 can be updated. Keys go to the prompt: the notice never takes focus on its own.',{figs:F3}],
+ ['focused',{v:'sel'},'U update all|r review|x dismiss','Focused (as 2.32): U updates all, r opens /extensions on Updates, x dismisses.',{figs:[[80,0],[40,0]]}],
+ ['loading',{v:'up'},'—','Updating, from U or /extensions update: one row each. ci-watch is done; mail is building. The prompt stays yours.',{figs:F3}],
+ ['restarting',{v:'rs'},'—','ci-watch was loaded: it restarts on its new version. Its band row says so in its own name until it is up.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['done',{v:'ok'},'—','Both updated; ci-watch is back and its band row with it.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['review',{v:'review'},'u update|U update all|esc close','/extensions from the notice: the list on the Updates filter (board 2.40).',{tag:'variant',figs:[[80,0]]}],
+ ['dismissed',{v:'dis'},'—','x: one dim line; at the next open the notice stays away unless a newer version (a different set) appears.',{tag:'variant',figs:[[80,0],[80,1]]}],
+ NA('empty','Nothing to update: nothing renders. Built-ins never count; they come with Orrery\'s own notice (2.32).'),
+ ['error',{v:'err'},'/extensions','One failed: it stays on its old version, as it was, and the line says where the fix is. The others are not undone.',{figs:[[80,0],[40,0],[40,1]]}],
+ NA('disabled','checkUpdates = "off": no check and no notice. /extensions update still checks when asked; run -p and --json never do.')]});
+const band0=(w,M,o)=>band([{owner:'ci-watch',life:'config',body:o.load?()=>[spin('lv'),[' restarting · 1.3.0','d']]:()=>[[JG.run[0],'lv'],[' e2e running 4:05','i'],[' · CI 2/4','d']]}],w,M);
+
+/* ---- H2·41 required roles on a new install (decision 0099 §2): plain text, before any client exists ---- */
+const PV=[['anthropic','Claude · API key or sign in'],['openai','GPT · API key'],['gemini','Gemini · API key'],['ollama','local models · no account'],['openai-compat','any OpenAI-compatible server'],['vllm','your vLLM server']];
+const sh=(c,W)=>para([['$ ','dd']],c,W,'i');
+const rq=(W,M)=>{const n=W<60,o=[...sh('orrery',W),...para([],'Orrery needs three extensions before it can start; none is installed yet.',W,'i'),[]];
+ [['session store','session-sqlite','keeps your sessions on this machine'],['client','ratatui','draws Orrery in this terminal'],['provider','you pick one','the models you talk to']].forEach(([k,id,d])=>{
+  if(n)o.push([sp(2),[ps(k,14),'d'],[id,'b']],[sp(16),[tr(d,W-16),'d']]);else o.push([sp(2),[ps(k,15),'d'],[ps(id,16),'b'],[d,'d']])});
+ return[...o,[],...para([],'From github.com/kouji-dev/orrery-releases, about 9 MB.',W,'d')]};
+const ask=(a,W)=>[[['Install them now? [Y/n] ','i'],...(a?[[a,'b']]:[[' ','cur']])]];
+const cmds=(W,M)=>[[sp(2),['orrery install session-sqlite','b']],[sp(2),['orrery install ratatui','b']],...(W<60?[[sp(2),['orrery install anthropic','b']],[sp(4),['or openai, gemini, ollama, …','d']]]:[[sp(2),['orrery install anthropic','b'],['  or openai, gemini, ollama, openai-compat, vllm','d']]])];
+const pick=(W,a)=>[[],[['Which provider? From the list on orrery-releases:','i']],...PV.map(([id,d],i)=>W<60?[sp(2),[(i+1)+' ','b'],[ps(id,14),'i'],[tr(d,W-18),'d']]:[sp(2),[(i+1)+'  ','b'],[ps(id,15),'i'],[d,'d']]),[['Pick 1-6 [1]: ','i'],...(a?[[a,'b']]:[[' ','cur']])]];
+const rs=(s,id,v,d,W,M)=>{const gl=s==='run'?spin('lv'):s==='ok'?g(M,'✓','done','ok'):s==='err'?g(M,'✗','error','er'):['·','dd'];
+ return W<60?[[sp(2),gl,sp(1),[id,'i']],[sp(4),[tr(d,W-4),s==='err'?'er':'d']]]:[[sp(2),gl,sp(1),[ps(id+' '+v,22),'i'],[d,s==='err'?'er':'d']]]};
+def({id:'required-roles',list:2,no:'41',name:'Required roles · the new-install question',grp:'Sessions & setup',
+desc:'Decision 0099 §2: Orrery needs a session store, a provider and, to be used interactively, a client; the archive carries none. On a new install (none present) bare orrery asks in plain text, before any client exists: install session-sqlite, ratatui and a provider you pick from the list? Yes installs them by the ordinary install flow from orrery-releases, then opens Orrery. No installs nothing and prints the command for each, and the extensions page. Offline it prints the same commands and says to connect and run again. orrery run -p needs no client; with no session store or provider it refuses with the same commands and exits 1.',
+vs:'Claude Code and Codex ship one binary that runs at once. Orrery\'s parts are extensions you can swap, so the first run fetches them: it asks once, in one question, and saying no tells you exactly what to run.',
+node:['cli.firstRun',{missing:'("session-store" | "provider" | "client")[]',defaults:'{ "session-store": "session-sqlite", client: "ratatui" } (fixed in the CLI)',providers:'the list\'s entries with kinds provider',answer:'"yes" | "no"',progress:'{ id, version, step, state }[]',exit:'0 · 1 when run -p refuses or the answer is no'}],
+base:{},
+fn:(p,W,M)=>{const n=W<60,v=p.v||'ask';
+ if(v==='ask')return[...rq(W,M),...ask(null,W)];
+ if(v==='pick')return[...rq(W,M),...ask('y',W),...pick(W)];
+ if(v==='prog'||v==='done'){const o=[...ask('y',W),...pick(W,'4').slice(-1),[],[['Installing 3 extensions','i']]];
+  const D=v==='done';o.push(...rs('ok','session-sqlite','0.3.0','downloaded · verified · installed',W,M),...rs('ok','ratatui','0.3.0','downloaded · verified · installed',W,M),...rs(D?'ok':'run','ollama','0.3.0',D?'downloaded · verified · installed':'verify · checksums.txt',W,M));
+  if(D)o.push([],...para([g(M,'✓','done','ok'),sp(1)],n?'Ready. Opening Orrery…':'Ready: written to ~/.orrery/config.toml. Opening Orrery…',W,'i'));
+  return o}
+ if(v==='no')return[...ask('n',W),[],...para([],'Nothing installed. Orrery needs these before it starts:',W,'i'),...cmds(W,M),[],...para([],'Every extension: https://getorrery.dev/extensions/',W,'d'),...sh('',W).map(l=>[l[0],[' ','cur']])];
+ if(v==='off')return[...sh('orrery',W),...para([],'Orrery needs three extensions before it can start; none is installed yet.',W,'i'),[],...para([g(M,'!','warn','at'),sp(1)],'Cannot reach github.com: offline? Nothing was installed.',W,'at'),[],...para([],'Connect and run orrery again: it asks again. Or install them yourself, once connected:',W,'i'),...cmds(W,M)];
+ if(v==='runp')return[...sh(n?'orrery run -p "summarise PR"':'orrery run -p "summarise the open PR"',W),...para([g(M,'✗','error','er'),sp(1)],'orrery run needs a session store and a provider; neither is installed.',W,'er'),[sp(2),['orrery install session-sqlite','b']],...(W<60?[[sp(2),['orrery install anthropic','b']],[sp(4),['or openai, gemini, ollama, …','d']]]:[[sp(2),['orrery install anthropic','b'],['  or openai, gemini, ollama, openai-compat, vllm','d']]]),...para([sp(2)],'run -p needs no client.',W,'d'),...sh('echo $?',W),[['1','i']]];
+ return[]},
+st:[['default',{v:'ask'},'y yes, the default|n no','Bare orrery on a new install: what is missing, what each one is, where it comes from and how big, then one question. Plain text: no client exists yet, so no screen, no keys beyond the answer. Enter alone is yes.',{figs:F3}],
+ ['provider pick',{v:'pick'},'1-6 then enter','Yes: the providers come from the list (kinds provider). A number picks one; Enter alone takes 1.',{tag:'variant',figs:F3}],
+ ['loading',{v:'prog'},'ctrl+c stop','Ollama picked: the ordinary install flow for each, one line each, in order. Ctrl+C stops and keeps what finished.',{figs:F3}],
+ ['done',{v:'done'},'—','All three in: the choices are written to config.toml, then Orrery opens as usual (board 2.28 is the next screen).',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['no',{v:'no'},'—','No: nothing installed, nothing written. The command for each, the provider choices, and the page. Exit code 1; the next orrery asks again.',{tag:'variant',figs:F3}],
+ ['offline',{v:'off'},'—','No network: nothing can be installed (the archive carries no extension). It says why, to connect and run again, and the commands for later.',{tag:'variant',figs:F3}],
+ ['error · run -p, a role missing',{v:'runp'},'—','orrery run -p never asks: with no session store or provider it refuses, names them, prints the commands and exits 1. No client is needed for run -p, so none is asked for.',{figs:F3}],
+ NA('focused','Plain text before any client: nothing to focus. Only the answer is read.'),
+ NA('empty','Every role filled: nothing is asked; orrery opens.'),
+ NA('disabled','No terminal on stdin (piped, CI): it never asks; it prints the no answer\'s commands and exits 1.')]});
 
 })();

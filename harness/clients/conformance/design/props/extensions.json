@@ -1,53 +1,663 @@
 {
  "base": {
   "view": "extensions",
+  "filter": "all",
+  "query": null,
   "rows": [
    {
     "id": "ci-watch",
-    "runtime": "python",
-    "from": "user",
-    "state": "running",
-    "pid": "4120",
-    "mem": "18 MB",
-    "cpu": "0%",
-    "up": "12m",
-    "restarts": "0"
+    "version": "1.2.0",
+    "kinds": [
+     "ui",
+     "tools"
+    ],
+    "installed": true,
+    "loaded": true,
+    "builtin": false,
+    "mark": "update",
+    "subtitle": "1.2.0 · ui, tools · loaded",
+    "author": "acme",
+    "description": "CI runs in a pane, and tools to read them.",
+    "update": "1.3.0"
    },
    {
-    "id": "deploy-bot",
-    "runtime": "node",
-    "from": "user",
-    "state": "crashed",
-    "pid": "—",
-    "mem": "—",
-    "cpu": "—",
-    "up": "—",
-    "restarts": "3",
-    "failed": true
+    "id": "mail",
+    "version": "0.4.0",
+    "kinds": [
+     "tools"
+    ],
+    "installed": true,
+    "loaded": false,
+    "builtin": false,
+    "mark": "update",
+    "subtitle": "0.4.0 · tools · unloaded",
+    "author": "acme",
+    "description": "Reads and drafts mail.",
+    "update": "0.5.0"
+   },
+   {
+    "id": "anthropic",
+    "version": "0.3.0",
+    "kinds": [
+     "provider"
+    ],
+    "installed": true,
+    "loaded": true,
+    "builtin": true,
+    "mark": "installed",
+    "subtitle": "comes with Orrery · provider · loaded",
+    "description": "Claude models."
+   },
+   {
+    "id": "git",
+    "version": "0.3.0",
+    "kinds": [
+     "tools"
+    ],
+    "installed": true,
+    "loaded": true,
+    "builtin": true,
+    "mark": "installed",
+    "subtitle": "comes with Orrery · tools · loaded",
+    "description": "Git as tools."
+   },
+   {
+    "id": "ratatui",
+    "version": "0.3.0",
+    "kinds": [
+     "client"
+    ],
+    "installed": true,
+    "loaded": true,
+    "builtin": true,
+    "mark": "installed",
+    "subtitle": "comes with Orrery · client · loaded",
+    "description": "The terminal client."
+   },
+   {
+    "id": "session-sqlite",
+    "version": "0.3.0",
+    "kinds": [
+     "session-store"
+    ],
+    "installed": true,
+    "loaded": true,
+    "builtin": true,
+    "mark": "installed",
+    "subtitle": "comes with Orrery · session store · loaded",
+    "description": "Sessions in SQLite."
+   },
+   {
+    "id": "jira",
+    "version": "0.4.2",
+    "kinds": [
+     "tools"
+    ],
+    "installed": false,
+    "loaded": false,
+    "builtin": false,
+    "mark": "available",
+    "subtitle": "tools · example · Jira issues as tools through a bundled MCP server.",
+    "author": "example",
+    "description": "Jira issues as tools through a bundled MCP server.",
+    "keywords": [
+     "mcp"
+    ]
+   },
+   {
+    "id": "buildgraph",
+    "version": "1.3.0",
+    "kinds": [
+     "tools"
+    ],
+    "installed": false,
+    "loaded": false,
+    "builtin": false,
+    "mark": "available",
+    "subtitle": "tools · example · Which modules a change touches, from your build graph.",
+    "author": "example",
+    "description": "Which modules a change touches, from your build graph."
+   },
+   {
+    "id": "changelog",
+    "version": "2.0.0",
+    "kinds": [
+     "commands"
+    ],
+    "installed": false,
+    "loaded": false,
+    "builtin": false,
+    "mark": "available",
+    "subtitle": "commands · someone-else · Writes a changelog entry from the commits since the last tag.",
+    "author": "someone-else",
+    "description": "Writes a changelog entry from the commits since the last tag."
+   },
+   {
+    "id": "ollama",
+    "version": "0.3.0",
+    "kinds": [
+     "provider"
+    ],
+    "installed": false,
+    "loaded": false,
+    "builtin": true,
+    "mark": "available",
+    "subtitle": "provider · comes with Orrery · Local models through Ollama; no account.",
+    "author": "orrery",
+    "description": "Local models through Ollama; no account."
    }
   ],
-  "totals": "2 extensions · 1 process · 18 MB"
+  "counts": {
+   "all": 10,
+   "installed": 6,
+   "updates": 2,
+   "unloaded": 1
+  },
+  "list": {
+   "age": "now",
+   "refreshing": false,
+   "offline": false,
+   "failed": null
+  },
+  "roles": {
+   "session-store": "session-sqlite",
+   "provider": "anthropic",
+   "client": "ratatui"
+  },
+  "procs": [],
+  "totals": "10 listed · 6 installed · 2 updates · 1 unloaded",
+  "detail": null,
+  "cursor": 0
  },
  "states": {
   "default": {},
   "focused": {
+   "cursor": 3
+  },
+  "loading": {
+   "rows": [
+    {
+     "id": "ci-watch",
+     "version": "1.2.0",
+     "kinds": [
+      "ui",
+      "tools"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": false,
+     "mark": "installed",
+     "subtitle": "1.2.0 · ui, tools · loaded",
+     "author": "acme",
+     "description": "CI runs in a pane, and tools to read them."
+    },
+    {
+     "id": "mail",
+     "version": "0.4.0",
+     "kinds": [
+      "tools"
+     ],
+     "installed": true,
+     "loaded": false,
+     "builtin": false,
+     "mark": "installed",
+     "subtitle": "0.4.0 · tools · unloaded",
+     "author": "acme",
+     "description": "Reads and drafts mail."
+    },
+    {
+     "id": "anthropic",
+     "version": "0.3.0",
+     "kinds": [
+      "provider"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · provider · loaded",
+     "description": "Claude models."
+    },
+    {
+     "id": "git",
+     "version": "0.3.0",
+     "kinds": [
+      "tools"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · tools · loaded",
+     "description": "Git as tools."
+    },
+    {
+     "id": "ratatui",
+     "version": "0.3.0",
+     "kinds": [
+      "client"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · client · loaded",
+     "description": "The terminal client."
+    },
+    {
+     "id": "session-sqlite",
+     "version": "0.3.0",
+     "kinds": [
+      "session-store"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · session store · loaded",
+     "description": "Sessions in SQLite."
+    }
+   ],
+   "counts": {
+    "all": 6,
+    "installed": 6,
+    "updates": 0,
+    "unloaded": 1
+   },
+   "list": {
+    "age": null,
+    "refreshing": true,
+    "offline": false,
+    "failed": null
+   },
+   "totals": "6 installed · fetching the list from orrery-releases"
+  },
+  "empty": {
+   "query": "kubernetes",
+   "rows": [],
+   "cursor": null,
+   "totals": "0 of 10 match \"kubernetes\""
+  },
+  "error": {
+   "list": {
+    "age": "2h",
+    "refreshing": false,
+    "offline": false,
+    "failed": "HTTP 503"
+   }
+  },
+  "disabled": {
    "cursor": 1
+  },
+  "filter installed": {
+   "filter": "installed",
+   "rows": [
+    {
+     "id": "ci-watch",
+     "version": "1.2.0",
+     "kinds": [
+      "ui",
+      "tools"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": false,
+     "mark": "update",
+     "subtitle": "1.2.0 · ui, tools · loaded",
+     "author": "acme",
+     "description": "CI runs in a pane, and tools to read them.",
+     "update": "1.3.0"
+    },
+    {
+     "id": "mail",
+     "version": "0.4.0",
+     "kinds": [
+      "tools"
+     ],
+     "installed": true,
+     "loaded": false,
+     "builtin": false,
+     "mark": "update",
+     "subtitle": "0.4.0 · tools · unloaded",
+     "author": "acme",
+     "description": "Reads and drafts mail.",
+     "update": "0.5.0"
+    },
+    {
+     "id": "anthropic",
+     "version": "0.3.0",
+     "kinds": [
+      "provider"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · provider · loaded",
+     "description": "Claude models."
+    },
+    {
+     "id": "git",
+     "version": "0.3.0",
+     "kinds": [
+      "tools"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · tools · loaded",
+     "description": "Git as tools."
+    },
+    {
+     "id": "ratatui",
+     "version": "0.3.0",
+     "kinds": [
+      "client"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · client · loaded",
+     "description": "The terminal client."
+    },
+    {
+     "id": "session-sqlite",
+     "version": "0.3.0",
+     "kinds": [
+      "session-store"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · session store · loaded",
+     "description": "Sessions in SQLite."
+    }
+   ],
+   "totals": "6 installed · 5 loaded · 4 come with Orrery"
+  },
+  "filter updates": {
+   "filter": "updates",
+   "rows": [
+    {
+     "id": "ci-watch",
+     "version": "1.2.0",
+     "kinds": [
+      "ui",
+      "tools"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": false,
+     "mark": "update",
+     "subtitle": "1.2.0 · ui, tools · loaded",
+     "author": "acme",
+     "description": "CI runs in a pane, and tools to read them.",
+     "update": "1.3.0"
+    },
+    {
+     "id": "mail",
+     "version": "0.4.0",
+     "kinds": [
+      "tools"
+     ],
+     "installed": true,
+     "loaded": false,
+     "builtin": false,
+     "mark": "update",
+     "subtitle": "0.4.0 · tools · unloaded",
+     "author": "acme",
+     "description": "Reads and drafts mail.",
+     "update": "0.5.0"
+    }
+   ],
+   "totals": "2 updates · built-ins update with Orrery (/update)"
+  },
+  "search": {
+   "query": "mcp",
+   "rows": [
+    {
+     "id": "jira",
+     "version": "0.4.2",
+     "kinds": [
+      "tools"
+     ],
+     "installed": false,
+     "loaded": false,
+     "builtin": false,
+     "mark": "available",
+     "subtitle": "tools · example · Jira issues as tools through a bundled MCP server.",
+     "author": "example",
+     "description": "Jira issues as tools through a bundled MCP server.",
+     "keywords": [
+      "mcp"
+     ]
+    }
+   ],
+   "totals": "1 of 10 match \"mcp\""
+  },
+  "offline": {
+   "list": {
+    "age": "2h",
+    "refreshing": false,
+    "offline": true,
+    "failed": null
+   }
+  },
+  "offline nothing cached": {
+   "rows": [
+    {
+     "id": "ci-watch",
+     "version": "1.2.0",
+     "kinds": [
+      "ui",
+      "tools"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": false,
+     "mark": "installed",
+     "subtitle": "1.2.0 · ui, tools · loaded",
+     "author": "acme",
+     "description": "CI runs in a pane, and tools to read them."
+    },
+    {
+     "id": "mail",
+     "version": "0.4.0",
+     "kinds": [
+      "tools"
+     ],
+     "installed": true,
+     "loaded": false,
+     "builtin": false,
+     "mark": "installed",
+     "subtitle": "0.4.0 · tools · unloaded",
+     "author": "acme",
+     "description": "Reads and drafts mail."
+    },
+    {
+     "id": "anthropic",
+     "version": "0.3.0",
+     "kinds": [
+      "provider"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · provider · loaded",
+     "description": "Claude models."
+    },
+    {
+     "id": "git",
+     "version": "0.3.0",
+     "kinds": [
+      "tools"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · tools · loaded",
+     "description": "Git as tools."
+    },
+    {
+     "id": "ratatui",
+     "version": "0.3.0",
+     "kinds": [
+      "client"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · client · loaded",
+     "description": "The terminal client."
+    },
+    {
+     "id": "session-sqlite",
+     "version": "0.3.0",
+     "kinds": [
+      "session-store"
+     ],
+     "installed": true,
+     "loaded": true,
+     "builtin": true,
+     "mark": "installed",
+     "subtitle": "comes with Orrery · session store · loaded",
+     "description": "Sessions in SQLite."
+    }
+   ],
+   "counts": {
+    "all": 6,
+    "installed": 6,
+    "updates": 0,
+    "unloaded": 1
+   },
+   "list": {
+    "age": null,
+    "refreshing": false,
+    "offline": true,
+    "failed": "connection refused"
+   },
+   "totals": "6 installed · 1 unloaded"
+  },
+  "provider missing": {
+   "query": "provider",
+   "rows": [
+    {
+     "id": "anthropic",
+     "version": "0.3.0",
+     "kinds": [
+      "provider"
+     ],
+     "installed": false,
+     "loaded": false,
+     "builtin": true,
+     "mark": "available",
+     "subtitle": "provider · comes with Orrery · Claude models · an API key or sign in.",
+     "author": "orrery",
+     "description": "Claude models · an API key or sign in."
+    },
+    {
+     "id": "ollama",
+     "version": "0.3.0",
+     "kinds": [
+      "provider"
+     ],
+     "installed": false,
+     "loaded": false,
+     "builtin": true,
+     "mark": "available",
+     "subtitle": "provider · comes with Orrery · Local models through Ollama; no account.",
+     "author": "orrery",
+     "description": "Local models through Ollama; no account."
+    }
+   ],
+   "counts": {
+    "all": 10,
+    "installed": 5,
+    "updates": 2,
+    "unloaded": 1
+   },
+   "roles": {
+    "session-store": "session-sqlite",
+    "provider": null,
+    "client": "ratatui"
+   },
+   "totals": "2 of 10 match \"provider\""
+  },
+  "details": {
+   "view": "detail",
+   "detail": {
+    "title": "jira",
+    "failed": false,
+    "lines": [
+     [
+      "version",
+      "0.4.2 · by example · not installed"
+     ],
+     [
+      "kinds",
+      "tools"
+     ],
+     [
+      "about",
+      "Jira issues as tools through a bundled MCP server."
+     ],
+     [
+      "source",
+      "npm:orrery-ext-jira"
+     ],
+     [
+      "repository",
+      "https://github.com/example/orrery-ext-jira",
+      "d"
+     ]
+    ]
+   }
   },
   "processes": {
    "view": "processes",
+   "cursor": 0,
    "procs": [
+    {
+     "pid": "100",
+     "runtime": "kernel",
+     "mem": "31.0 MB",
+     "cpu": "0.4%",
+     "up": "12m05s",
+     "hosts": "session-sqlite"
+    },
     {
      "pid": "4120",
      "runtime": "python",
-     "mem": "18 MB",
-     "cpu": "0%",
-     "up": "12m",
+     "mem": "18.0 MB",
+     "cpu": "0.0%",
+     "up": "12m01s",
      "hosts": "ci-watch"
     }
-   ]
+   ],
+   "totals": "6 extensions · 5 running · 49.0 MB"
   },
-  "empty": {
+  "nothing installed": {
    "rows": [],
+   "counts": {
+    "all": 0,
+    "installed": 0,
+    "updates": 0,
+    "unloaded": 0
+   },
+   "roles": null,
+   "list": {
+    "age": null,
+    "refreshing": false,
+    "offline": false,
+    "failed": null
+   },
+   "cursor": null,
    "totals": ""
   }
  }

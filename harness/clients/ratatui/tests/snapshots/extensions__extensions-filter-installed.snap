@@ -1,0 +1,67 @@
+---
+source: harness/clients/ratatui/tests/extensions.rs
+expression: three(&state(name))
+---
+── 80 ──
+── Extensions ───────────────────────────────────────────────────── esc close ──
+   All 10    Installed 6    Updates 2                      tab filter · / search
+  ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
+
+❯   ↑ ci-watch                                                           ↑ 1.3.0
+      1.2.0 · ui, tools · loaded
+    ↑ mail                                                               ↑ 0.5.0
+      0.4.0 · tools · unloaded
+    ● anthropic
+      comes with Orrery · provider · loaded
+    ● git
+      comes with Orrery · tools · loaded
+    ● ratatui
+      comes with Orrery · client · loaded
+    ● session-sqlite
+      comes with Orrery · session store · loaded
+
+  6 installed · 5 loaded · 4 come with Orrery
+  ↑↓ move · tab filter · / search · enter details · p processes · esc close
+── 40 ──
+── Extensions ───────────── esc close ──
+   All 10   Installed 6   Updates 2
+  ✓ session store  ✓ provider  ✓ client
+
+❯   ↑ ci-watch                   ↑ 1.3.0
+      1.2.0 · ui, tools · loaded
+    ↑ mail                       ↑ 0.5.0
+      0.4.0 · tools · unloaded
+    ● anthropic
+      comes with Orrery · provider · lo…
+    ● git
+      comes with Orrery · tools · loaded
+    ● ratatui
+      comes with Orrery · client · load…
+    ● session-sqlite
+      comes with Orrery · session store…
+
+  6 installed · 5 loaded
+  enter details · esc close
+  tab filter · / search · p processes
+── 40 mono ──
+── Extensions ───────────── esc close ──
+   All 10  [Installed 6]  Updates 2
+  [ok] session store  [ok] provider
+  [ok] client
+
+❯   ↑ ci-watch                   ↑ 1.3.0
+      1.2.0 · ui, tools · loaded
+    ↑ mail                       ↑ 0.5.0
+      0.4.0 · tools · unloaded
+    ● anthropic
+      comes with Orrery · provider · lo…
+    ● git
+      comes with Orrery · tools · loaded
+    ● ratatui
+      comes with Orrery · client · load…
+    ● session-sqlite
+      comes with Orrery · session store…
+
+  6 installed · 5 loaded
+  enter details · esc close
+  tab filter · / search · p processes

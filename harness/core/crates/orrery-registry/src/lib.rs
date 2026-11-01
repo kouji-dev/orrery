@@ -68,6 +68,7 @@
 
 pub mod artifact;
 pub mod author;
+pub mod browse;
 pub mod diff;
 pub mod error;
 pub mod fetch;

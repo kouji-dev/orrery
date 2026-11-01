@@ -1855,6 +1855,14 @@
       "w": 1440,
       "x": 7600,
       "y": 0
+    },
+    "ADE-19-first-run-roles.dc.html": {
+      "h": 3000,
+      "page": "ade-components",
+      "title": "Spec 19 · First run: the required roles (plan 43, not built)",
+      "w": 1440,
+      "x": 18320,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -2112,6 +2120,7 @@
     "ADE-16-catalog.dc.html",
     "ADE-17-catalog-data.dc.html",
     "ADE-18-chat-extensions.dc.html",
+    "ADE-19-first-run-roles.dc.html",
     "App-00-Agent-mode-prototype.dc.html",
     "App-01-Agent-mode.dc.html",
     "App-02-IDE-mode.dc.html",

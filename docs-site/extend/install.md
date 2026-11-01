@@ -73,6 +73,7 @@ When it is installed at both layers, `remove` asks which instead of guessing.
 
 ```bash
 orrery ext list                  # every extension: where it comes from (FROM), its process, state and memory
+orrery ext browse                # every extension, installed or not: ● installed, ○ available, ↑ update
 orrery ext show buildgraph       # its folder, the copy it shadows, its tools, commands and state
 orrery ext test ./my-extension   # run its tests against the mock broker
 ```
@@ -80,6 +81,28 @@ orrery ext test ./my-extension   # run its tests against the mock broker
 Extensions load from `~/.orrery/extensions` (`FROM` `user`) and the project's `.orrery/extensions` (`workspace`). Both are listed; for one id the workspace copy is used, and the user copy it hides is listed as `shadowed` right under it. `ext list` reads what each offers from the cache filled at install, so listing starts nothing; `ext test` actually starts one.
 
 ## In a session
+
+`/extensions` opens one list of every extension, installed or not, the same rows `orrery ext browse` prints. Each row has a mark, `●` installed, `○` not installed, `↑` an update (the new version on the right), and a line under its name: installed shows its version, kinds and loaded or unloaded (an unloaded one is dimmed); not installed shows its kinds, author and description; a built-in says "comes with Orrery". Above the rows, the required roles (session store, provider, client) and what fills each, `✗` when none does.
+
+| Key | Does |
+|---|---|
+| ↑ ↓ | Move |
+| Tab | All · Installed · Updates |
+| `/` | Search names, descriptions, authors, tags and kinds as you type |
+| Enter | The row's details: version, kinds, source, repository; for an installed one, where it is from and its process |
+| `r` | Fetch the list again |
+| `p` | The processes, and back |
+| Esc | Back from the details, then out of the search, then close |
+
+The installed rows draw at once; the rest land when the list arrives, and a cached copy shows meanwhile. When the rows do not fit, the list shows the ones around the cursor, with `N more above` and `N more below`; the heading, the roles, the totals and the keys stay on screen.
+
+**Limits**
+- Read-only for now: installing, updating, removing and loading from the list come later; use `orrery install <id>` and `orrery remove <id>`.
+- Offline it shows the cached list and its age; with nothing cached only the installed rows, and `orrery install <source>` (a git URL, a folder or `npm:<package>`) still works.
+- The roles line counts what is installed and loaded by its kinds; a provider named with `--provider` that is not an extension reads as missing.
+- The list is cached under `~/.orrery/registry/index-cache/` even when `--state-dir` points elsewhere.
+
+## Skills and MCP in a session
 
 `/mcp` and `/skills` add and remove MCP servers and skills from the TUI. A change applies from the next turn.
 

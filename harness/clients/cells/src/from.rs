@@ -928,6 +928,25 @@ pub fn with_cursor(el: &str, props: &serde_json::Value, cursor: Option<&str>) ->
     p
 }
 
+/// An overlay's child as rows: as [`node`], and an element that windows its
+/// rows (`/extensions`) is told the `rows` the overlay has.
+#[must_use]
+pub fn overlay_node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, rows: usize, w: usize, m: bool) -> Vec<Line> {
+    if let Some(NodeKind::Element { el, props }) = doc.nodes.get(id).map(|n| &n.kind)
+        && el == "extensions"
+    {
+        let mut p = with_cursor(el, props, cursor);
+        if let Some(o) = p.as_object_mut() {
+            o.insert("height".into(), serde_json::json!(rows));
+        }
+        return match crate::el::render(el, p, w, m) {
+            Ok(i) => lines_of(i),
+            Err(e) => para(vec![crate::g(m, "✗", "error", "er"), sp(1)], &e.to_string(), w, "er", None),
+        };
+    }
+    node(doc, id, cursor, w, m)
+}
+
 /// Blank the rows of a node's children that are drawn by the node itself.
 #[must_use]
 pub fn children_drawn_inline(kind: &NodeKind) -> bool {

@@ -19,6 +19,7 @@ progress (a changed file and an untracked one):
 3. `orrery handoff <s> --to alpha --json` moves it back.
 
     pip install pywinpty pyte
+    cargo xtask dev-extensions --shipped
     cargo build -p orrery-cli -p orrery-cloud -p orrery-relay
     python harness/core/crates/orrery-cli/tests/conpty/handoff_live.py \
         --bin <orrery.exe> --cloud-bin <orrery-cloud.exe> --relay-bin <orrery-relay.exe>
@@ -436,6 +437,8 @@ def main():
     ap.add_argument("--relay-bin", required=True)
     ap.add_argument("--out", default=None, help="the copied binaries, logs and screens")
     a = ap.parse_args()
+    global BIN
+    BIN = a.bin
     out = os.path.abspath(a.out or tempfile.mkdtemp(prefix="orrery-handoff-live-"))
     for sub in ("logs", "c80", "c40"):
         shutil.rmtree(os.path.join(out, sub), ignore_errors=True)
@@ -480,7 +483,9 @@ def main():
         alpha.pair(["node", "join"], relay, cloud, web)
         beta.pair(["node", "join"], relay, cloud, web)
         alpha.pair(["login"], relay, cloud, web)
-        subprocess.run([live.exe["orrery"], "install", "ratatui"], env=alpha.env(), capture_output=True, check=False)
+        staged = os.path.join(os.path.dirname(BIN), "extensions")
+        for ext in sorted(os.listdir(staged)):
+            subprocess.run([live.exe["orrery"], "install", os.path.join(staged, ext), "--yes"], env=alpha.env(), capture_output=True, check=False)
         subprocess.run([live.exe["orrery"], "trust", "grant", alpha.ws], env=alpha.env(), capture_output=True, check=False)
         alpha.run_node(16)
         beta.run_node(16)

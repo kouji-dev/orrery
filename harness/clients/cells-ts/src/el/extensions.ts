@@ -1,32 +1,43 @@
 /**
- * `/extensions` (plan 39 T3.5, decision 0066 §9): the extensions and their
- * processes, live in the overlay — port of `el/extensions.rs`. The host formats
- * every cell; this draws them. Rows are states in words, so mono reads the same.
+ * `/extensions` (plan 39 T3.5, decision 0100 §1): one list of every
+ * extension, installed or not, its filters, its search and the required roles;
+ * the processes behind `p`; one row's details behind Enter — port of
+ * `el/extensions.rs`. The host formats every row (`orrery_registry::browse`);
+ * this draws them. The marks are glyphs (● ○ ↑) and every state is also in
+ * words, so mono reads the same. Read-only for now: no selection, no acts.
  */
 
-import { type Item, type Line, fit, ps, sp, t } from "../cells";
+import { type Item, type Line, type Seg, fit, g, keys, lr, para, ps, sel, sp, spin, t, tr } from "../cells";
 import { arrow, out, panelHead } from "./helpers";
 
-/** Under this many columns only the narrow columns show (decision 0066 §9). */
+/** Under this many columns the narrow layout draws (decision 0066 §9). */
 const WIDE = 60;
-/** From this many columns every extension column shows; 60 to 89 drops CPU and UP. */
-const FULL = 90;
 
+/** One row of the list, as the host formats it (`orrery_registry::browse::Row`). The chat draws the same fields. */
 export interface ExtRowV {
   id: string;
-  /** Where the copy comes from: `user`, `workspace`, `built-in` or `shipped`. */
-  from?: string;
-  runtime: string;
-  state: string;
-  pid: string;
-  mem: string;
-  cpu: string;
-  up: string;
-  restarts: string;
-  /** It crashed, broke or was skipped: the row names `orrery ext show`. */
+  /** The installed version, else the listed one. */
+  version?: string;
+  /** What it is, kebab-case: `tools`, `session-store`. */
+  kinds?: string[];
+  author?: string;
+  description?: string;
+  installed?: boolean;
+  /** Installed and not turned off; an installed row that is not is dimmed. */
+  loaded?: boolean;
+  /** Comes with Orrery: never offered an update here. */
+  builtin?: boolean;
+  /** The newer version the list has. */
+  update?: string | null;
+  /** `installed`, `available` or `update`: the ● ○ ↑ mark in words. */
+  mark?: string;
+  /** The line under the name. */
+  subtitle?: string;
+  keywords?: string[];
+  source?: string;
+  repository?: string;
+  /** It crashed or broke: the subtitle names `orrery ext show`. */
   failed?: boolean;
-  /** A copy a closer one hides: drawn dim, its state `shadowed`. Absent is false. */
-  shadowed?: boolean;
 }
 
 export interface ProcRowV {
@@ -38,23 +49,54 @@ export interface ProcRowV {
   hosts: string;
 }
 
-/** One row's details, as `orrery ext show` lists them. A third item is the value's style class (`d` is dim). */
+/** One row's details. A third item is the value's style class (`d` is dim). */
 export interface DetailV {
   title: string;
   lines: [string, string, string?][];
   failed?: boolean;
 }
 
-/** The overlay's props. `detail` set means the details view; otherwise `view` names the table. */
+/** How the list was read: `age` is absent when there is no list. */
+export interface ListV {
+  age?: string | null;
+  refreshing?: boolean;
+  offline?: boolean;
+  failed?: string | null;
+}
+
+export interface CountsV {
+  all?: number;
+  installed?: number;
+  updates?: number;
+  unloaded?: number;
+}
+
+/** The required roles (decision 0099 §2) and what fills each; null is missing. */
+export interface RolesV {
+  "session-store"?: string | null;
+  provider?: string | null;
+  client?: string | null;
+}
+
+/** The overlay's props. `detail` set means the details view; otherwise `view` names the list or the processes. */
 export interface ExtensionsView {
   view?: string;
+  /** `all`, `installed` or `updates`. */
+  filter?: string;
+  /** The search, while `/` is on. */
+  query?: string | null;
   rows?: ExtRowV[];
+  counts?: CountsV | null;
+  list?: ListV | null;
+  roles?: RolesV | null;
   procs?: ProcRowV[];
   totals?: string;
   detail?: DetailV | null;
   /** The row under the cursor (the client's). */
   cursor?: number | null;
   selected?: number | null;
+  /** The screen rows the client has for the overlay: past it the rows are windowed around the cursor, the head, totals and keys always drawn. */
+  height?: number | null;
 }
 
 /** The totals in `room` cells: whole ` · ` parts from the left, as many as fit. */
@@ -68,61 +110,199 @@ function fitTotals(totals: string, room: number): string {
   return kept;
 }
 
-/** Draw the overlay at `w` cells: the table, its totals, the failed rows' fix, or one row's details. */
+/** Draw the overlay at `w` cells: the list, the processes, or one row's details. */
 export function extensions(p: ExtensionsView, w: number, m: boolean): Item[] {
   if (p.detail) return out(detail(p.detail, w, m));
-  const procs = p.view === "processes";
-  const rows = p.rows ?? [];
-  const procRows = p.procs ?? [];
-  const title = procs ? "Processes" : "Extensions";
-  // Copies in use: a hidden copy is a row, not another extension.
-  const n = procs ? procRows.length : rows.filter((r) => r.shadowed !== true).length;
-  const lines: Line[] = [panelHead(w, title, [t(String(n), "d")], "esc close", true, m)];
+  if (p.view === "processes") return out(processes(p, w, m));
+  return out(list(p, w, m));
+}
+
+function processes(p: ExtensionsView, w: number, m: boolean): Line[] {
   const wide = w >= WIDE;
+  const procs = p.procs ?? [];
   const cursor = p.cursor ?? p.selected ?? null;
-  if (procs) {
-    const cells = procRows.map((r) => [r.pid, r.runtime, r.mem, r.cpu, r.up, r.hosts]);
-    const keep = wide ? [0, 1, 2, 3, 4, 5] : [0, 2];
-    lines.push(...grid(["PID", "RUNTIME", "MEM", "CPU", "UP", "EXTENSIONS"], cells, keep, cursor, [], w));
-    if (procRows.length === 0) lines.push([sp(2), t("no processes", "d")]);
-  } else {
-    if (rows.length === 0) {
+  const lines: Line[] = [panelHead(w, "Processes", [t(String(procs.length), "d")], "esc close", true, m)];
+  const cells = procs.map((r) => [r.pid, r.runtime, r.mem, r.cpu, r.up, r.hosts]);
+  const keep = wide ? [0, 1, 2, 3, 4, 5] : [0, 2];
+  lines.push(...grid(["PID", "RUNTIME", "MEM", "CPU", "UP", "EXTENSIONS"], cells, keep, cursor, w));
+  if (procs.length === 0) lines.push([sp(2), t("no processes", "d")]);
+  if (p.totals) lines.push([sp(2), t(fitTotals(p.totals, w - 2), "d")]);
+  lines.push([sp(2), t(wide ? "p extensions · enter details · esc close" : "p extensions · enter · esc", "d")]);
+  return lines;
+}
+
+/** The list: head, filters, search, roles, what the list's state says, the rows, the totals, the keys (board H2·40). */
+function list(p: ExtensionsView, w: number, m: boolean): Line[] {
+  const narrow = w < WIDE;
+  const l = p.list ?? {};
+  const rows = p.rows ?? [];
+  const cursor = p.cursor ?? p.selected ?? null;
+  const noList = l.age == null;
+  const loading = noList && l.refreshing === true;
+  const lost = noList && l.refreshing !== true && (l.offline === true || l.failed != null);
+  const searching = p.query != null;
+  const c = p.counts ?? {};
+  const age = l.age ?? "";
+  const fail = l.failed ?? "";
+  const head = lost
+    ? l.offline
+      ? "offline"
+      : "no list"
+    : !noList && l.offline
+      ? `offline · list from ${age} ago`
+      : !noList && l.failed != null
+        ? `list from ${age} ago`
+        : "esc close";
+  const lines: Line[] = [panelHead(w, "Extensions", [], head, true, m)];
+  // The filters: what the list does not know yet reads `—`.
+  const unknown = (n: number | undefined) => (noList ? "—" : String(n ?? 0));
+  const tabs: [string, string, string][] = [
+    ["All", unknown(c.all), "all"],
+    ["Installed", String(c.installed ?? 0), "installed"],
+    ["Updates", unknown(c.updates), "updates"],
+  ];
+  const on = p.filter ? p.filter : "all";
+  const f: Line = [sp(2)];
+  tabs.forEach(([name, n, key], i) => {
+    if (i > 0) f.push(sp(narrow ? 1 : 2));
+    f.push(key === on ? (m ? t(`[${name} ${n}]`, "b") : t(` ${name} ${n} `, "btn b")) : t(` ${name} ${n} `, "d"));
+  });
+  lines.push(lr(f, narrow ? [] : [t("tab filter · / search", "dd")], w, true));
+  if (p.query != null) {
+    const total = on === "installed" ? (c.installed ?? 0) : on === "updates" ? (c.updates ?? 0) : (c.all ?? 0);
+    lines.push(lr([sp(2), t("/ ", "ac"), t(p.query, "i"), t(" ", "cur")], [t(`${rows.length} of ${total}`, "d")], w, true));
+  }
+  const missing: string[] = [];
+  if (p.roles) {
+    const r = p.roles;
+    const line: Line = [sp(2)];
+    const each: [string, string | null | undefined][] = [
+      ["session store", r["session-store"]],
+      ["provider", r.provider],
+      ["client", r.client],
+    ];
+    each.forEach(([name, by], i) => {
+      if (i > 0) line.push(sp(2));
+      if (by != null) {
+        line.push(g(m, "✓", "ok", "ok"), t(` ${name}`, "d"));
+        if (!narrow) line.push(t(` ${by}`, "i"));
+      } else {
+        missing.push(name);
+        line.push(g(m, "✗", "missing", "er"), t(` ${name}`, "er"));
+        if (!narrow) line.push(t(" none", "er"));
+      }
+    });
+    lines.push(fit(line, w));
+  }
+  lines.push([]);
+  // What the list's state says, then a missing role, each with its fix.
+  const warn = () => g(m, "!", "warn", "at");
+  let note: [Seg, string, string] | null = null;
+  if (loading) {
+    note = [spin("lv"), "fetching the list from orrery-releases · the installed rows work meanwhile", "d"];
+  } else if (lost) {
+    const text = narrow
+      ? l.offline
+        ? "No list: offline, nothing cached. r retries."
+        : `No list: ${fail}, nothing cached. r retries.`
+      : l.offline
+        ? "No list: offline, and no copy cached yet. r tries again. orrery install <source> needs no list: a git URL, a folder or npm:<package>."
+        : `No list: ${fail}, and no copy cached yet. r tries again. orrery install <source> needs no list: a git URL, a folder or npm:<package>.`;
+    note = [warn(), text, "at"];
+  } else if (l.offline) {
+    const text = narrow
+      ? `offline · the list from ${age} ago · installing needs the network`
+      : `offline · showing the list from ${age} ago · installing and updating need the network`;
+    note = [g(m, "○", "offline", "d"), text, "d"];
+  } else if (l.failed != null) {
+    const text = narrow
+      ? `list failed (${fail}) · the copy from ${age} ago · r retries`
+      : `the list failed: ${fail} · showing the copy from ${age} ago · r retries`;
+    note = [warn(), text, "at"];
+  }
+  if (note) {
+    lines.push(...para([sp(2), note[0], sp(1)], note[1], w, note[2]));
+    lines.push([]);
+  }
+  for (const role of missing) {
+    const [fix, why] =
+      role === "provider"
+        ? ["Orrery cannot answer", "Orrery cannot answer until one is"]
+        : role === "client"
+          ? ["nothing draws Orrery", "nothing draws Orrery until one is"]
+          : ["sessions are not kept", "sessions are not kept until one is"];
+    const text = narrow ? `No ${role}: ${fix}.` : `No ${role} is installed: ${why}. / ${role} finds one; orrery install <id> adds it.`;
+    lines.push(...para([sp(2), g(m, "✗", "missing", "er"), sp(1)], text, w, "er"));
+    lines.push([]);
+  }
+  // The rows, or what an empty list means.
+  if (rows.length === 0) {
+    let first: string;
+    let then: string;
+    if (p.query != null) {
+      first = `Nothing matches "${p.query}" in names, descriptions, authors, tags or kinds.`;
+      then = "Esc clears the search. Not in the list? orrery install takes a git URL, a folder or npm:<package>.";
+    } else if (on === "updates") {
+      first = "No updates: every installed extension is on its listed version.";
+      then = "Built-ins update with Orrery (/update).";
+    } else {
       // cells-ts also runs in browsers, where `process` is absent.
       const platform = (globalThis as { process?: { platform?: string } }).process?.platform;
       const sep = platform === "win32" ? "\\" : "/";
-      lines.push([sp(2), t(`No extensions in ~${sep}.orrery${sep}extensions or .orrery${sep}extensions`, "d")]);
-      lines.push([sp(2), t("orrery install <source>", "d")]);
-      return out(lines);
+      first = `No extensions in ~${sep}.orrery${sep}extensions or .orrery${sep}extensions`;
+      then = "orrery install <source>";
     }
-    const cells = rows.map((r) => {
-      const state = r.shadowed === true ? "shadowed" : r.state;
-      return [r.id, r.from ?? "", r.runtime, state, r.pid, r.mem, r.cpu, r.up, r.restarts];
-    });
-    // ID FROM RUNTIME STATE PID MEM CPU UP RESTARTS; 60–89 drops CPU and UP, under 60 only ID STATE MEM.
-    const keep = w >= FULL ? [0, 1, 2, 3, 4, 5, 6, 7, 8] : wide ? [0, 1, 2, 3, 4, 5, 8] : [0, 3, 5];
-    const flags = rows.map((r) => ({ failed: r.failed === true, dim: r.shadowed === true }));
-    const head = ["ID", "FROM", "RUNTIME", "STATE", "PID", "MEM", "CPU", "UP", "RESTARTS"];
-    lines.push(...grid(head, cells, keep, cursor, flags, w));
-    lines.push([sp(2), t(fitTotals(p.totals ?? "", w - 2), "d")]);
+    lines.push(...para([sp(2)], first, w, "i"));
+    lines.push(...para([sp(2)], then, w, "d"));
   }
-  lines.push([sp(2), t(wide ? "p processes · enter details · esc close" : "p processes · enter · esc", "d")]);
-  return out(lines);
+  const tail: Line[] = [[]];
+  if (p.totals) tail.push([sp(2), t(fitTotals(p.totals, w - 2), "d")]);
+  // The keys of what is built: no selection and no acts yet (plan 43 W3).
+  const retry = lost || (l.failed != null && l.offline !== true);
+  const spec = searching
+    ? narrow
+      ? "enter details|esc clear"
+      : "↑↓ move|enter details|tab filter|esc clear the search"
+    : narrow
+      ? `${retry ? "r retry|" : ""}enter details|esc close`
+      : `${retry ? "r retry the list|" : ""}↑↓ move|tab filter|/ search|enter details|p processes|esc close`;
+  tail.push(keys(spec, w, 2));
+  if (narrow && !searching) tail.push(keys("tab filter|/ search|p processes", w, 2));
+  // Taller than the client's rows: a window of rows around the cursor,
+  // `N more above` / `N more below` for the rest (never ↑, the update mark) (two lines a row, one per marker).
+  const n = rows.length;
+  const room = p.height == null ? Infinity : Math.max(p.height - lines.length - tail.length, 0);
+  let from = 0;
+  let to = n;
+  if (2 * n > room) {
+    const k = Math.min(Math.max(Math.floor(Math.max(room - 2, 0) / 2), 1), n);
+    const cur = Math.min(cursor ?? 0, n - 1);
+    from = Math.min(Math.max(cur - Math.floor(k / 2), 0), n - k);
+    to = from + k;
+  }
+  if (from > 0) lines.push([sp(4), t(`${from} more above`, "d")]);
+  for (let i = from; i < to; i++) lines.push(...row(rows[i]!, cursor === i, w));
+  if (to < n) lines.push([sp(4), t(`${n - to} more below`, "d")]);
+  lines.push(...tail);
+  return lines;
 }
 
-/**
- * Header and rows as plain columns, two spaces apart, the cursor's row marked.
- * Each column is as wide as its widest cell; `keep` picks columns. A failed row
- * is followed by the fix, named by its id (the first cell); a dim row's cells
- * are drawn in the quiet style.
- */
-function grid(
-  head: string[],
-  rows: string[][],
-  keep: number[],
-  cursor: number | null,
-  flags: { failed: boolean; dim: boolean }[],
-  w: number,
-): Line[] {
+/** One row: the cursor, the mark, the name, the new version on the right; the subtitle under it. */
+function row(r: ExtRowV, cur: boolean, w: number): Line[] {
+  const installed = r.installed === true;
+  const dim = installed && r.loaded !== true;
+  const mark = r.update != null ? t("↑", "ac") : !installed ? t("○", "d") : t("●", dim ? "dd" : "ok");
+  const left: Line = [t(cur ? "❯ " : "  ", cur ? "ac" : ""), sp(2), mark, sp(1), t(r.id, dim ? "dd" : "b")];
+  const right: Line = r.update != null ? [t(`↑ ${r.update}`, "ac")] : [];
+  let first = lr(left, right, w, true);
+  if (cur) first = sel(first);
+  const cls = r.failed === true ? "er" : dim ? "dd" : "d";
+  const second = fit([sp(6), t(tr(r.subtitle ?? "", Math.max(w - 6, 0)), cls)], w);
+  return [first, second];
+}
+
+/** Header and rows as plain columns, two spaces apart, the cursor's row marked. */
+function grid(head: string[], rows: string[][], keep: number[], cursor: number | null, w: number): Line[] {
   const widths = keep.map((c) => Math.max(head[c]!.length, ...rows.map((r) => [...r[c]!].length)));
   const line = (cells: string[], cls: string, on: boolean | null): Line => {
     const l: Line = [on === null ? sp(2) : arrow(on)];
@@ -133,18 +313,16 @@ function grid(
     return fit(l, w);
   };
   const lines: Line[] = [line(keep.map((c) => head[c]!), "d", null)];
-  rows.forEach((r, i) => {
-    const f = flags[i];
-    lines.push(line(keep.map((c) => r[c]!), f?.dim ? "d" : "", cursor === i));
-    if (f?.failed) lines.push(fit([sp(4), t(`orrery ext show ${r[0]}`, "er")], w));
-  });
+  rows.forEach((r, i) => lines.push(line(keep.map((c) => r[c]!), "", cursor === i)));
   return lines;
 }
 
-/** One row's details: each fact on its own line, and the fix when the row failed. */
+/** One row's details: each fact on its own line, and the fix when the row failed. Esc goes back to the list. */
 function detail(d: DetailV, w: number, m: boolean): Line[] {
-  const lines: Line[] = [panelHead(w, d.title, [], "esc close", true, m)];
-  for (const [k, v, cls] of d.lines) lines.push([sp(2), t(ps(k, 10), "d"), t(v, cls ?? "")]);
+  const lines: Line[] = [panelHead(w, d.title, [], "esc back", true, m)];
+  for (const [k, v, cls] of d.lines) lines.push(...para([sp(2), t(ps(k, 11), "d")], v, w, cls ?? ""));
   if (d.failed) lines.push([sp(2), t(`orrery ext show ${d.title}`, "er")]);
+  lines.push([]);
+  lines.push(keys("esc back", w, 2));
   return lines.map((l) => fit(l, w));
 }

@@ -705,6 +705,19 @@ export function withCursor(el: string, props: unknown, cursor: string | null | u
   return { ...(props as Record<string, unknown>), selected: Number(cursor) };
 }
 
+/** An overlay's child as rows: as {@link node}, and an element that windows its rows (`/extensions`) is told the `rows` the overlay has. */
+export function overlayNode(doc: UiDoc, id: string, cursor: string | null | undefined, rows: number, w: number, m: boolean): Line[] {
+  const n = doc.nodes[id];
+  if (n?.type !== "element" || n.el !== "extensions") return node(doc, id, cursor, w, m);
+  const p = withCursor(n.el, n.props ?? {}, cursor);
+  try {
+    return linesOf(render(n.el, p !== null && typeof p === "object" ? { ...(p as Record<string, unknown>), height: rows } : p, w, m));
+  } catch (e) {
+    const msg = e instanceof BadProps ? e.message : e instanceof Error ? e.message : String(e);
+    return para([g(m, "✗", "error", "er"), sp(1)], msg, w, "er", null);
+  }
+}
+
 /** A UI node (Tier 2, or an element) as rows. `cursor` is where this client moved a list's cursor. */
 export function node(doc: UiDoc, id: string, cursor: string | null | undefined, w: number, m: boolean): Line[] {
   const n = doc.nodes[id];

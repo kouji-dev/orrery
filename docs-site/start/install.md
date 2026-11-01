@@ -62,15 +62,6 @@ orrery providers
 
 `--version` prints the version. `orrery providers` lists every model provider installed. The installer puts Orrery's own extensions (the tools, the providers, the terminal client) in `~/.orrery/extensions`; running it again updates them.
 
-## Build from source
-
-If no release exists for your machine yet, build it with Rust (stable):
-
-```bash
-cargo install --git https://github.com/kouji-dev/orrery orrery-cli
-```
-
-That builds `orrery` alone. Its extensions — model providers included — load from `~/.orrery/extensions` and the project's `.orrery/extensions`: from a checkout, `cargo xtask dev-extensions --shipped` builds them and copies them into `~/.orrery/extensions`; otherwise add one with `orrery install <source>`.
 
 ## Install the ADE
 

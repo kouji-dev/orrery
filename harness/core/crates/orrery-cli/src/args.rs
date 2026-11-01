@@ -627,6 +627,29 @@ pub enum ExtCommand {
         #[arg(long)]
         watch: bool,
     },
+    /// Every extension, installed or not: what is installed here merged with
+    /// the list (`extensions.json`), each marked installed, available or
+    /// update. Offline, the cached list, said so. `--json` for a script.
+    Browse {
+        /// Only rows matching these words: id, description, author,
+        /// keywords and kinds.
+        query: Option<String>,
+        /// Only the extensions the list has a newer version of. Built-ins
+        /// update with Orrery, never here.
+        #[arg(long)]
+        updates: bool,
+        /// Only this kind: client, provider, session-store, tools, commands,
+        /// ui or agents.
+        #[arg(long, value_name = "KIND")]
+        kind: Option<String>,
+        /// Only extensions with this keyword.
+        #[arg(long, value_name = "TAG")]
+        tag: Option<String>,
+        /// Order: `name` (installed first, the default), `added` or
+        /// `updated` (newest first; undated last).
+        #[arg(long, value_name = "ORDER", value_parser = ["name", "added", "updated"])]
+        sort: Option<String>,
+    },
     /// Every process: the kernel's and each extension's, with memory, CPU,
     /// uptime and the extensions it hosts. `--json` and `--watch` as `list`.
     Ps {

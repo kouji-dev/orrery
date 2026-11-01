@@ -2,6 +2,7 @@
 
 **Status.** accepted · 2026-11-01 (the user, in session). §1 and §5 were settled later the same day,
 before anything was built or committed, and are folded in here rather than in a second decision.
+Amended by [0099](0099-everything-that-runs-is-an-extension.md): §1 (a Node extension installs from a bundle, by release zip or npm; a clone is sparse) and §2 (required roles are checked and offered, not preinstalled). §3 given its shape in `/extensions` by [0100](0100-finding-installing-and-updating-from-the-harness.md). §4 made precise by [0101](0101-the-ade-and-the-chat-manage-extensions-as-the-harness-does.md) (IDE add-ons and Extensions never mix; the ADE manages extensions only through the harness).
 **Date.** 2026-11-01
 **Amends.** decision [0065](0065-extensions-listed-and-verified.md) §4 ("install runs no code":
 a declared build step may run, after consent); decision

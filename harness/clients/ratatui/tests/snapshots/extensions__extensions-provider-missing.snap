@@ -1,0 +1,52 @@
+---
+source: harness/clients/ratatui/tests/extensions.rs
+expression: three(&state(name))
+---
+── 80 ──
+── Extensions ───────────────────────────────────────────────────── esc close ──
+   All 10    Installed 5    Updates 2                      tab filter · / search
+  / provider                                                             2 of 10
+  ✓ session store session-sqlite  ✗ provider none  ✓ client ratatui
+
+  ✗ No provider is installed: Orrery cannot answer until one is. / provider
+    finds one; orrery install <id> adds it.
+
+❯   ○ anthropic
+      provider · comes with Orrery · Claude models · an API key or sign in.
+    ○ ollama
+      provider · comes with Orrery · Local models through Ollama; no account.
+
+  2 of 10 match "provider"
+  ↑↓ move · enter details · tab filter · esc clear the search
+── 40 ──
+── Extensions ───────────── esc close ──
+   All 10   Installed 5   Updates 2
+  / provider                     2 of 10
+  ✓ session store  ✗ provider  ✓ client
+
+  ✗ No provider: Orrery cannot answer.
+
+❯   ○ anthropic
+      provider · comes with Orrery · Cl…
+    ○ ollama
+      provider · comes with Orrery · Lo…
+
+  2 of 10 match "provider"
+  enter details · esc clear
+── 40 mono ──
+── Extensions ───────────── esc close ──
+  [All 10]  Installed 5   Updates 2
+  / provider                     2 of 10
+  [ok] session store  [missing]
+  provider  [ok] client
+
+  [missing] No provider: Orrery cannot
+            answer.
+
+❯   ○ anthropic
+      provider · comes with Orrery · Cl…
+    ○ ollama
+      provider · comes with Orrery · Lo…
+
+  2 of 10 match "provider"
+  enter details · esc clear

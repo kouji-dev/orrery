@@ -3,7 +3,11 @@
 // Data: one JSON file, extensions.json on kouji-dev/orrery-releases (main), fetched in the browser
 // (raw.githubusercontent.com serves `Access-Control-Allow-Origin: *`). Shape, schema 1:
 //   { "schema": 1, "extensions": [ { "id", "name", "description", "author", "source",
-//     "repository", "version", "keywords": [], "capabilities": [], "sha256"? } ] }
+//     "repository", "version", "keywords": [], "capabilities": [], "kinds": [], "npm"?, "builtin"?,
+//     "added"?, "updated"?, "sha256"? } ] }
+// Statistics, optional, beside it (extensions-stats.json, same base URL):
+//   { "schema": 1, "extensions": { "<id>": { "downloads": n, "released": "YYYY-MM-DD" } } }
+// Without that file no numbers show, and nothing is reported.
 // On localhost only, `?index=<url>` reads another file instead (fixtures: scripts/site/fixtures/extensions/).
 //
 // Everything in the file is someone else's text: it is escaped, and only https: URLs become links.
@@ -15,23 +19,40 @@ export const INDEX_EDIT = 'https://github.com/kouji-dev/orrery-releases/edit/mai
 export const PUBLISH_DOCS = '/docs/extend/publish/';
 const PAGE_SIZE = 12;
 
-// Category chips: a keyword names one when it is one of these (singular or plural).
-export const KINDS = ['tools', 'providers', 'agents', 'workflows', 'skills', 'mcp', 'clients', 'views', 'graders', 'memory', 'session'];
+// The kinds an entry may name (decision 0098 §5). Any other word is noted and ignored.
+export const KINDS = ['client', 'provider', 'session-store', 'tools', 'commands', 'ui', 'agents'];
 
 const LOCAL = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+// An id or npm name is copied into a command line: no spaces, no shell characters.
+const SAFE = /^[\w@][\w@./-]*$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The `?index=` the page was opened with, on localhost only; '' elsewhere. */
+export function carriedIndex(loc) {
+  const i = new URLSearchParams(loc.search).get('index');
+  return i && LOCAL.has(loc.hostname) ? i : '';
+}
 
 /** The URL to fetch: the public file, or `?index=` when the page is served from localhost. */
 export function indexUrl(loc) {
-  const override = new URLSearchParams(loc.search).get('index');
-  return override && LOCAL.has(loc.hostname) ? override : INDEX_URL;
+  return carriedIndex(loc) || INDEX_URL;
 }
+
+/** extensions-stats.json beside the list: a localhost `?index=` moves it too. */
+export const statsUrl = (index, base) => new URL('extensions-stats.json', new URL(index, base)).href;
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 const strs = (v) => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
+const day = (v) => {
+  const s = str(v);
+  // Date() is lenient (2026-02-30 is 2 March), so the round trip must give the same text back.
+  return DAY.test(s) && new Date(s).toISOString().slice(0, 10) === s ? s : '';
+};
 
 /**
  * Check the document and keep the entries that can be shown.
- * Throws on a document that is not schema 1; skips (and reports) an entry without an id or a source.
+ * Throws on a document that is not schema 1. An entry without a safe id or a source is skipped;
+ * a kind the page does not know, or an npm name that is not one, is ignored and noted.
  */
 export function normalize(doc) {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error('the file is not a JSON object');
@@ -39,15 +60,21 @@ export function normalize(doc) {
   if (doc.extensions !== undefined && !Array.isArray(doc.extensions)) throw new Error('`extensions` is not an array');
   const seen = new Set();
   const list = [];
-  const skipped = [];
+  const notes = [];
   for (const [i, raw] of (doc.extensions || []).entries()) {
     const e = raw && typeof raw === 'object' ? raw : {};
     const id = str(e.id);
     const source = str(e.source);
-    if (!id || !source) { skipped.push(`entry ${i}: needs an id and a source`); continue; }
-    if (seen.has(id)) { skipped.push(`entry ${i}: id \`${id}\` is listed twice`); continue; }
+    if (!id || !source || !SAFE.test(id)) { notes.push(`entry ${i}: needs an id (letters, digits, - _ . / @) and a source; skipped`); continue; }
+    if (seen.has(id)) { notes.push(`entry ${i}: id \`${id}\` is listed twice; skipped`); continue; }
     seen.add(id);
-    const keywords = strs(e.keywords);
+    const kinds = [];
+    for (const k of strs(e.kinds)) {
+      if (!KINDS.includes(k)) notes.push(`entry ${i}: kind \`${k}\` is not one of ${KINDS.join(', ')}; ignored`);
+      else if (!kinds.includes(k)) kinds.push(k);
+    }
+    const npm = str(e.npm);
+    if (npm && !SAFE.test(npm)) notes.push(`entry ${i}: npm \`${npm}\` is not a package name; no npm command shown`);
     list.push({
       id, source, order: i,
       name: str(e.name) || id,
@@ -55,22 +82,30 @@ export function normalize(doc) {
       author: str(e.author),
       repository: str(e.repository),
       version: str(e.version),
-      keywords,
+      keywords: strs(e.keywords),
       capabilities: strs(e.capabilities),
       sha256: /^[0-9a-f]{64}$/i.test(str(e.sha256)) ? str(e.sha256).toLowerCase() : '',
-      kind: kindOf(keywords),
+      kinds,
+      npm: SAFE.test(npm) ? npm : '',
+      builtin: e.builtin === true,
+      added: day(e.added),
+      updated: day(e.updated),
     });
   }
-  return { list, skipped };
+  return { list, notes };
 }
 
-export function kindOf(keywords) {
-  for (const k of keywords) {
-    const w = k.toLowerCase();
-    const hit = KINDS.find((kind) => kind === w || kind === w + 's' || (kind === 'mcp' && w === 'mcp-server'));
-    if (hit) return hit;
+/** Statistics by id. Anything odd gives none: the numbers are optional. */
+export function normalizeStats(doc) {
+  const out = new Map();
+  if (!doc || typeof doc !== 'object' || doc.schema !== 1 || !doc.extensions || typeof doc.extensions !== 'object' || Array.isArray(doc.extensions)) return out;
+  for (const [id, s] of Object.entries(doc.extensions)) {
+    if (!s || typeof s !== 'object') continue;
+    const downloads = Number.isFinite(s.downloads) && s.downloads >= 0 ? Math.floor(s.downloads) : null;
+    const released = day(s.released);
+    if (downloads !== null || released) out.set(id, { downloads, released });
   }
-  return '';
+  return out;
 }
 
 /** `read($WORKSPACE/**, ./x)` → { grant: 'read', scope: ['$WORKSPACE/**', './x'] }. */
@@ -83,15 +118,24 @@ export function parseCapability(text) {
   };
 }
 
-export function filterSort(list, { q = '', kind = 'all', sort = 'listed' } = {}) {
+const bare = (name) => name.replace(/^@[^/]+\//, '');
+
+/**
+ * Filter, then sort. `sort`: 'updated' (default) and 'added' newest first, 'name' A–Z.
+ * An entry without the date goes last among the dated ones, in the list's own order.
+ */
+export function filterSort(list, { q = '', kind = 'all', sort = 'updated' } = {}) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const out = list.filter((e) => {
-    if (kind !== 'all' && e.kind !== kind) return false;
+    if (kind !== 'all' && !e.kinds.includes(kind)) return false;
     const hay = [e.id, e.name, e.description, e.author, e.source, ...e.keywords].join(' ').toLowerCase();
     return words.every((w) => hay.includes(w));
   });
-  if (sort === 'az') out.sort((a, b) => a.name.replace(/^@[^/]+\//, '').localeCompare(b.name.replace(/^@[^/]+\//, '')));
-  else out.sort((a, b) => a.order - b.order);
+  if (sort === 'name') out.sort((a, b) => bare(a.name).localeCompare(bare(b.name)) || a.order - b.order);
+  else {
+    const when = (e) => (sort === 'added' ? e.added : e.updated || e.added);
+    out.sort((a, b) => when(b).localeCompare(when(a)) || a.order - b.order);
+  }
   return out;
 }
 
@@ -112,7 +156,12 @@ export function sourcePage(source) {
 }
 
 export const installCmd = (e) => `orrery install ${e.id}`;
-export const sourceCmd = (e) => `orrery install ${e.source}`;
+/** The commands a person can run: by id, and from npm when the entry names a package. */
+export const installCommands = (e) => [installCmd(e), ...(e.npm ? [`orrery install npm:${e.npm}`] : [])];
+
+const KIND_LABEL = { ui: 'UI' };
+/** The chip and card label: 'session-store' → 'Session store'. */
+export const kindLabel = (k) => KIND_LABEL[k] || k.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase());
 
 export function reportUrl(e) {
   const title = `Report: ${e.id}${e.version ? ' ' + e.version : ''}`;
@@ -121,6 +170,37 @@ export function reportUrl(e) {
 }
 
 export const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+// ------------------------------------------------------------------ cards (pure: the tests draw them)
+
+const sep = '<span class="sep">·</span>';
+const fmt = (n) => Number(n).toLocaleString('en-US');
+const BUILTIN = '<span class="o-badge o-badge--add">Comes with Orrery</span>';
+const link = (url, inner, cls = '') => (url ? `<a${cls ? ` class="${cls}"` : ''} href="${esc(url)}" rel="noopener">${inner}</a>` : inner);
+const author = (e) => (e.author ? link(safeUrl(`https://github.com/${encodeURIComponent(e.author)}`), esc(e.author)) : 'unknown author');
+const detailHref = (e, index) => `/extensions/extension/?id=${encodeURIComponent(e.id)}${index ? `&index=${encodeURIComponent(index)}` : ''}`;
+
+/** One card of the gallery. `index` carries a localhost `?index=` over to the detail page. */
+export function cardHtml(e, { index = '', stats = new Map() } = {}) {
+  const caps = e.capabilities.map((c) => `<span class="gr" title="${esc(c)}">${esc(parseCapability(c).grant)}</span>`).join('');
+  const href = esc(detailHref(e, index));
+  const s = stats.get(e.id);
+  const when = e.updated ? `updated ${e.updated}` : e.added ? `added ${e.added}` : '';
+  const meta = [
+    e.version && `<span>${esc(e.version)}</span>`,
+    when && `<span>${esc(when)}</span>`,
+    s && s.downloads !== null && `<span>${fmt(s.downloads)} downloads</span>`,
+  ].filter(Boolean);
+  return `<article class="card">
+<div class="top"><a class="nm" href="${href}">${esc(e.name)}</a><span class="o-badge o-badge--neutral">Listed</span>${e.builtin ? BUILTIN : ''}</div>
+${e.kinds.length ? `<div class="kinds" aria-label="Kinds">${e.kinds.map((k) => `<span class="kind">${esc(kindLabel(k))}</span>`).join('')}</div>` : ''}
+<p class="desc">${esc(e.description || 'No description.')}</p>
+<div class="meta"><span class="by">${author(e)}</span>${meta.map((m) => sep + m).join('')}</div>
+<div class="grs"><span class="lab">Asks for</span>${caps || '<span class="gr none">nothing</span>'}</div>
+${cmd(installCmd(e))}
+<div class="bot"><a href="${href}" aria-label="Details of ${esc(e.name)}">Details${ico('arrow-right', 12)}</a><a class="rep" href="${esc(reportUrl(e))}" rel="noopener" aria-label="Report ${esc(e.name)}">${ico('alert', 12)}Report</a></div>
+</article>`;
+}
 
 // ------------------------------------------------------------------ DOM
 
@@ -137,7 +217,7 @@ const ICONS = {
 };
 function icon(name, px = 14) {
   if (ICONS[name]) return `<svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg>`;
-  return window.ORRERY_ICON ? window.ORRERY_ICON(name, px) : '';
+  return typeof window !== 'undefined' && window.ORRERY_ICON ? window.ORRERY_ICON(name, px) : '';
 }
 const ico = (name, px) => `<span class="o-icon" style="width:auto;height:auto;display:inline-flex;line-height:0">${icon(name, px)}</span>`;
 const fillIcons = (root) => root.querySelectorAll('[data-icon]').forEach((el) => {
@@ -148,14 +228,6 @@ const fillIcons = (root) => root.querySelectorAll('[data-icon]').forEach((el) =>
 
 const copyBtn = (text, label) => `<button class="o-btn o-btn--ghost o-btn--sm o-btn--icon" type="button" aria-label="Copy ${esc(label || text)}" data-copy="${esc(text)}">${ico('copy', 14)}<span class="lbl">Copy</span></button>`;
 const cmd = (text) => `<div class="cmd"><span class="p" aria-hidden="true">$</span><span class="t" title="${esc(text)}">${esc(text)}</span>${copyBtn(text)}</div>`;
-const link = (url, inner, cls = '') => (url ? `<a${cls ? ` class="${cls}"` : ''} href="${esc(url)}" rel="noopener">${inner}</a>` : inner);
-const author = (e) => (e.author ? link(safeUrl(`https://github.com/${encodeURIComponent(e.author)}`), esc(e.author)) : 'unknown author');
-const detailUrl = (e) => `/extensions/extension/?id=${encodeURIComponent(e.id)}${keepIndex()}`;
-// On localhost, carry ?index= over to the detail page so a mock file stays in use.
-function keepIndex() {
-  const i = new URLSearchParams(location.search).get('index');
-  return i && LOCAL.has(location.hostname) ? `&index=${encodeURIComponent(i)}` : '';
-}
 
 function wireCopy(root) {
   root.addEventListener('click', (ev) => {
@@ -175,8 +247,16 @@ async function load() {
   let doc;
   try { doc = await res.json(); } catch { throw new Error('the file is not valid JSON'); }
   const out = normalize(doc);
-  if (out.skipped.length) console.warn('extensions.json: skipped', out.skipped);
+  if (out.notes.length) console.warn('extensions.json:', out.notes);
   return { ...out, url };
+}
+
+/** The statistics, or none. A missing, unreadable or odd file shows no numbers and no error. */
+export async function loadStats(url) {
+  try {
+    const res = await fetch(url, { cache: 'no-cache' });
+    return res.ok ? normalizeStats(await res.json()) : new Map();
+  } catch { return new Map(); }
 }
 
 function failure(err, url, retry) {
@@ -191,23 +271,13 @@ function failure(err, url, retry) {
 
 // ------------------------------------------------------------------ gallery
 
-function card(e) {
-  const caps = e.capabilities.map((c) => `<span class="gr" title="${esc(c)}">${esc(parseCapability(c).grant)}</span>`).join('');
-  return `<article class="card">
-<div class="top"><a class="nm" href="${detailUrl(e)}">${esc(e.name)}</a><span class="o-badge o-badge--neutral">Listed</span>${e.kind ? `<span class="kind">${esc(e.kind)}</span>` : ''}</div>
-<p class="desc">${esc(e.description || 'No description.')}</p>
-<div class="meta"><span class="by">${author(e)}</span>${e.version ? `<span class="sep">·</span><span>${esc(e.version)}</span>` : ''}</div>
-<div class="grs"><span class="lab">Asks for</span>${caps || '<span class="gr none">nothing</span>'}</div>
-${cmd(installCmd(e))}
-<div class="bot"><a href="${detailUrl(e)}" aria-label="Details of ${esc(e.name)}">Details${ico('arrow-right', 12)}</a><a class="rep" href="${esc(reportUrl(e))}" rel="noopener" aria-label="Report ${esc(e.name)}">${ico('alert', 12)}Report</a></div>
-</article>`;
-}
-
 function gallery() {
   const $ = (id) => document.getElementById(id);
   const grid = $('x-grid'), count = $('x-count'), chips = $('x-chips'), pager = $('x-pager');
-  const S = { q: '', kind: 'all', sort: 'listed', page: 0 };
+  const S = { q: '', kind: 'all', sort: 'updated', page: 0 };
+  const index = carriedIndex(location);
   let all = [];
+  let stats = new Map();
 
   const empty = (title, body, acts) => `<div class="o-empty-s"><b>${title}</b><p>${body}</p><div class="acts">${acts}</div></div>`;
 
@@ -228,15 +298,14 @@ function gallery() {
         '<button class="o-btn o-btn--outline o-btn--sm" type="button" data-reset>Clear filters</button>');
     } else {
       count.textContent = `Showing ${shown.length} of ${list.length} extension${list.length === 1 ? '' : 's'}${list.length < all.length ? ` · ${all.length} in all` : ''}`;
-      grid.innerHTML = shown.map(card).join('');
+      grid.innerHTML = shown.map((e) => cardHtml(e, { index, stats })).join('');
     }
-    // Chips: All, then only the categories some entry has.
-    const kinds = KINDS.filter((k) => all.some((e) => e.kind === k));
+    // Chips: All, then only the kinds some entry has.
+    const kinds = KINDS.filter((k) => all.some((e) => e.kinds.includes(k)));
     chips.hidden = !kinds.length;
     chips.innerHTML = ['all', ...kinds].map((k) => {
-      const n = k === 'all' ? all.length : all.filter((e) => e.kind === k).length;
-      const label = k === 'all' ? 'All' : k === 'mcp' ? 'MCP' : k[0].toUpperCase() + k.slice(1);
-      return `<button class="o-chip" type="button" aria-pressed="${S.kind === k}" data-kind="${k}">${label}<span class="c">${n}</span></button>`;
+      const n = k === 'all' ? all.length : all.filter((e) => e.kinds.includes(k)).length;
+      return `<button class="o-chip" type="button" aria-pressed="${S.kind === k}" data-kind="${k}">${k === 'all' ? 'All' : kindLabel(k)}<span class="c">${n}</span></button>`;
     }).join('');
     pager.hidden = pages < 2;
     pager.innerHTML = pages < 2 ? '' :
@@ -258,8 +327,9 @@ function gallery() {
     count.textContent = 'Loading extensions…';
     grid.innerHTML = '<div class="card skel" aria-hidden="true"></div>'.repeat(3);
     try {
-      const { list, url } = await load();
+      const [{ list, url }, st] = await Promise.all([load(), loadStats(statsUrl(indexUrl(location), location.href))]);
       all = list;
+      stats = st;
       $('x-n').textContent = String(all.length);
       $('x-a').textContent = String(new Set(all.map((e) => e.author).filter(Boolean)).size);
       if (url !== INDEX_URL) $('x-src').textContent = `local · ${url}`;
@@ -288,20 +358,28 @@ function detail() {
     body.innerHTML = `<div class="o-empty-s" style="margin-top:28px"><b>${id ? `No extension called “${esc(id)}”` : 'No extension given'}</b><p>${id ? 'It is not in the list. It may have been renamed or removed, or the link has a typo.' : 'This page needs <code>?id=&lt;extension id&gt;</code>.'} Browse the gallery instead.</p><div class="acts"><a class="o-btn o-btn--outline o-btn--sm" href="/extensions/">All extensions</a></div></div>`;
   };
 
-  function draw(e) {
+  function draw(e, stats) {
     document.title = `${e.name} — Orrery extensions`;
     crumb.textContent = e.name;
     const page = sourcePage(e.source);
     const repo = safeUrl(e.repository);
     const caps = e.capabilities.map(parseCapability);
+    const s = stats.get(e.id);
     const rows = caps.map((c) => `<tr><td class="gk">${esc(c.grant)}</td><td class="sc">${c.scope.length ? c.scope.map(esc).join(', ') : '<span class="o-table__muted">anything</span>'}</td></tr>`).join('');
+    const facts = [
+      e.version && `<span style="font-family:var(--font-mono)">${esc(e.version)}</span>`,
+      e.updated && `<span>updated ${e.updated}</span>`,
+      e.added && `<span>added ${e.added}</span>`,
+      s && s.downloads !== null && `<span>${fmt(s.downloads)} downloads</span>`,
+      `<span style="font-family:var(--font-mono);overflow-wrap:anywhere">${esc(e.source)}</span>`,
+    ].filter(Boolean);
     body.innerHTML = `
 <section class="xhead">
 <div class="ic">${ico('layers', 24)}</div>
 <div style="min-width:0">
-<div class="tt"><h1 class="h1">${esc(e.name)}</h1><span class="o-badge o-badge--neutral">Listed</span>${e.kind ? `<span class="kind">${esc(e.kind)}</span>` : ''}</div>
+<div class="tt"><h1 class="h1">${esc(e.name)}</h1><span class="o-badge o-badge--neutral">Listed</span>${e.builtin ? BUILTIN : ''}${e.kinds.map((k) => `<span class="kind">${esc(kindLabel(k))}</span>`).join('')}</div>
 <p class="lede">${esc(e.description || 'No description.')}</p>
-<div class="by"><span>by <b>${author(e)}</b></span>${e.version ? `<span class="sep">·</span><span style="font-family:var(--font-mono)">${esc(e.version)}</span>` : ''}<span class="sep">·</span><span style="font-family:var(--font-mono);overflow-wrap:anywhere">${esc(e.source)}</span></div>
+<div class="by"><span>by <b>${author(e)}</b></span>${facts.map((f) => sep + f).join('')}</div>
 </div>
 </section>
 <div class="xgrid">
@@ -318,15 +396,15 @@ ${e.keywords.length ? `<div class="tags" aria-label="Keywords">${e.keywords.map(
 <p class="sub">The version the list names, and its hash when the entry pins one.</p>
 <div class="vers">
 <div class="vrow"><span class="v">${esc(e.version || 'unversioned')}</span><span><span class="o-badge o-badge--neutral">Listed</span> <span style="margin-left:6px">latest</span></span><span class="sha">${e.sha256 ? `sha256 ${esc(e.sha256.slice(0, 12))}…` : 'no sha256 in the entry'}</span></div>
-<dl class="vmore"><dt>sha256</dt><dd>${e.sha256 ? esc(e.sha256) : 'none: the install is not checked against a hash'}</dd><dt>Asks for</dt><dd>${e.capabilities.length ? e.capabilities.map(esc).join(' · ') : 'nothing'}</dd><dt>Source</dt><dd>${esc(e.source)}</dd></dl>
+<dl class="vmore"><dt>sha256</dt><dd>${e.sha256 ? esc(e.sha256) : 'none: the install is not checked against a hash'}</dd><dt>Asks for</dt><dd>${e.capabilities.length ? e.capabilities.map(esc).join(' · ') : 'nothing'}</dd><dt>Source</dt><dd>${esc(e.source)}</dd>${s && s.released ? `<dt>Released</dt><dd>${esc(s.released)}</dd>` : ''}</dl>
 </div>
 </div>
 <aside class="aside" aria-label="Install and source">
 <div class="box"><h3>Install</h3>
-${cmd(installCmd(e))}
-<div style="height:8px"></div>
-${cmd(sourceCmd(e))}
-<p class="note">By name, or straight from its source. Lands in <code>~/.orrery/extensions/${esc(e.id)}/</code>, or add <code>--to workspace</code>. You are asked about each grant first.</p></div>
+${installCommands(e).map((c) => cmd(c)).join('<div style="height:8px"></div>')}
+<p class="note">${e.builtin
+  ? `Comes with Orrery: it ships in the archive and updates with Orrery. <code>orrery install ${esc(e.id)}</code> restores or reinstalls it.`
+  : `By name${e.npm ? ', or from npm' : ''}. Lands in <code>~/.orrery/extensions/${esc(e.id)}/</code>, or add <code>--to workspace</code>. You are asked about each grant first.`}</p></div>
 <div class="box links"><h3>Source</h3>
 ${page && page.url ? `<a href="${esc(page.url)}" rel="noopener">${ico('package', 14)}${esc(page.label)}<span class="u">${esc(e.source.replace(/^(npm|crate|crates-io|github):/, '').replace(/^https:\/\//, ''))}</span></a>` : ''}
 ${repo ? `<a href="${esc(repo)}" rel="noopener">${ico('repo', 14)}Repository<span class="u">${esc(repo.replace(/^https:\/\/(www\.)?/, ''))}</span></a>` : ''}
@@ -341,9 +419,9 @@ ${repo ? `<a href="${esc(repo)}" rel="noopener">${ico('repo', 14)}Repository<spa
     main.setAttribute('aria-busy', 'true');
     if (!id) { main.setAttribute('aria-busy', 'false'); notFound(); return; }
     try {
-      const { list } = await load();
+      const [{ list }, stats] = await Promise.all([load(), loadStats(statsUrl(indexUrl(location), location.href))]);
       const e = list.find((x) => x.id === id);
-      e ? draw(e) : notFound();
+      e ? draw(e, stats) : notFound();
     } catch (err) {
       body.replaceChildren(failure(err, indexUrl(location), start));
       body.firstChild.style.marginTop = '28px';
