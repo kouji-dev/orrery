@@ -1,6 +1,6 @@
 {
   "name": "@getorrery/bind",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "The orrery-bind crate compiled to WebAssembly (decision 0095): puts data into a component structure, for Ink and the web shell. Held to clients/conformance/binding/.",
   "type": "module",
   "main": "src/index.ts",

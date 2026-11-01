@@ -1,6 +1,6 @@
 [package]
 name = "orrery-grader"
-version = "0.2.0"
+version = "0.2.1"
 description = "The Grader trait and its input and score types, published so a grader extension never depends on the runner."
 edition.workspace = true
 rust-version.workspace = true

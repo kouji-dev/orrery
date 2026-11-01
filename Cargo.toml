@@ -125,26 +125,26 @@ proptest = "1"
 tokio-test = "0.4"
 
 # --- harness crates, by path + version (both halves) ----------------------
-orrery-proto = { version = "0.2.0", path = "harness/core/crates/orrery-proto" }
+orrery-proto = { version = "0.2.1", path = "harness/core/crates/orrery-proto" }
 # SDK crates the release stamps (scripts/release/bump-harness.mjs SDK_CRATES); members may still name them by path.
-orrery-wit = { version = "0.2.0", path = "harness/core/crates/orrery-wit" }
-orrery-agui = { version = "0.2.0", path = "harness/core/crates/orrery-agui" }
-orrery-transport = { version = "0.2.0", path = "harness/core/crates/orrery-transport" }
-orrery-config = { version = "0.2.0", path = "harness/core/crates/orrery-config" }
-orrery-ext-api = { version = "0.2.0", path = "harness/core/crates/orrery-ext-api" }
-orrery-jsonrpc = { version = "0.2.0", path = "harness/core/crates/orrery-jsonrpc" }
-orrery-ext-sdk = { version = "0.2.0", path = "harness/core/crates/orrery-ext-sdk" }
-orrery-client = { version = "0.2.0", path = "harness/core/crates/orrery-client" }
+orrery-wit = { version = "0.2.1", path = "harness/core/crates/orrery-wit" }
+orrery-agui = { version = "0.2.1", path = "harness/core/crates/orrery-agui" }
+orrery-transport = { version = "0.2.1", path = "harness/core/crates/orrery-transport" }
+orrery-config = { version = "0.2.1", path = "harness/core/crates/orrery-config" }
+orrery-ext-api = { version = "0.2.1", path = "harness/core/crates/orrery-ext-api" }
+orrery-jsonrpc = { version = "0.2.1", path = "harness/core/crates/orrery-jsonrpc" }
+orrery-ext-sdk = { version = "0.2.1", path = "harness/core/crates/orrery-ext-sdk" }
+orrery-client = { version = "0.2.1", path = "harness/core/crates/orrery-client" }
 orrery-client-host = { version = "0.1.0", path = "harness/core/crates/orrery-client-host" }
-orrery-provider = { version = "0.2.0", path = "harness/core/crates/orrery-provider" }
-orrery-session = { version = "0.2.0", path = "harness/core/crates/orrery-session" }
+orrery-provider = { version = "0.2.1", path = "harness/core/crates/orrery-provider" }
+orrery-session = { version = "0.2.1", path = "harness/core/crates/orrery-session" }
 orrery-memory = { version = "0.1.0", path = "harness/core/crates/orrery-memory" }
-orrery-grader = { version = "0.2.0", path = "harness/core/crates/orrery-grader" }
-orrery-audit = { version = "0.2.0", path = "harness/core/crates/orrery-audit" }
-orrery-policy = { version = "0.2.0", path = "harness/core/crates/orrery-policy" }
+orrery-grader = { version = "0.2.1", path = "harness/core/crates/orrery-grader" }
+orrery-audit = { version = "0.2.1", path = "harness/core/crates/orrery-audit" }
+orrery-policy = { version = "0.2.1", path = "harness/core/crates/orrery-policy" }
 orrery-broker = { version = "0.1.0", path = "harness/core/crates/orrery-broker" }
 orrery-tools = { version = "0.1.0", path = "harness/core/crates/orrery-tools" }
-orrery-oauth = { version = "0.2.0", path = "harness/core/crates/orrery-oauth" }
+orrery-oauth = { version = "0.2.1", path = "harness/core/crates/orrery-oauth" }
 resvg = { version = "0.48.1", default-features = false }
 
 # Dev builds: small debuginfo (faster links, smaller shared target), deps

@@ -4129,7 +4129,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-agui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "orrery-proto",
  "serde",
@@ -4152,7 +4152,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-audit"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "blake3",
  "orrery-proto",
@@ -4217,7 +4217,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-cli"
-version = "0.0.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -4270,7 +4270,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-client"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "bytes",
  "futures-util",
@@ -4387,7 +4387,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-config"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "dunce",
  "indexmap 2.14.0",
@@ -4454,7 +4454,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-ext-api"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -4654,7 +4654,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-ext-sdk"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -4748,7 +4748,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-grader"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "orrery-proto",
@@ -4914,7 +4914,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-jsonrpc"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "parking_lot",
@@ -4993,7 +4993,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-oauth"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5049,7 +5049,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-policy"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "arc-swap",
  "async-trait",
@@ -5095,7 +5095,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-proto"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "ciborium",
  "proptest",
@@ -5108,7 +5108,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-provider"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "futures-core",
@@ -5144,7 +5144,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-relay"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5221,7 +5221,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-session"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "dashmap",
@@ -5291,7 +5291,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-transport"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -5317,7 +5317,7 @@ dependencies = [
 
 [[package]]
 name = "orrery-wit"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "orrery-proto",
  "proptest",
