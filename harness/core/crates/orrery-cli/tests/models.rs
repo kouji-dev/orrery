@@ -49,7 +49,6 @@ fn adding_to_a_provider_that_is_not_set_up_says_how() {
     );
 }
 
-
 mod live {
     use std::io::{Read, Write};
     use std::net::TcpListener;

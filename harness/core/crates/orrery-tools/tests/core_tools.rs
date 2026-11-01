@@ -21,8 +21,17 @@ impl MemoryTools for Mem {
     async fn save(&self, _: &CallCtx, text: String, scope: String) -> Result<String, String> {
         Ok(format!("{scope}:{text}"))
     }
-    async fn search(&self, _: &CallCtx, query: String, _: Option<String>) -> Result<Vec<MemoryHit>, String> {
-        Ok(vec![MemoryHit { id: "1".into(), text: query, scope: "project".into() }])
+    async fn search(
+        &self,
+        _: &CallCtx,
+        query: String,
+        _: Option<String>,
+    ) -> Result<Vec<MemoryHit>, String> {
+        Ok(vec![MemoryHit {
+            id: "1".into(),
+            text: query,
+            scope: "project".into(),
+        }])
     }
     async fn forget(&self, _: &CallCtx, _: String) -> Result<(), String> {
         Err("no such memory".into())
@@ -40,32 +49,61 @@ impl CompactTool for Compact {
 
 fn setup() -> (Registry, Arc<CoreTools>) {
     let core = Arc::new(CoreTools::new());
-    let mut reg = Registry::with_host(core.host(Arc::new(UnavailableHost))).with_offer(core.clone());
+    let mut reg =
+        Registry::with_host(core.host(Arc::new(UnavailableHost))).with_offer(core.clone());
     CoreTools::register(&mut reg);
     (reg, core)
 }
 
 fn ctx() -> CallCtx {
-    CallCtx::new(CallId::new(), Subject::Agent, wide_scope(), ToolBudget::new(1_000, 1 << 16))
+    CallCtx::new(
+        CallId::new(),
+        Subject::Agent,
+        wide_scope(),
+        ToolBudget::new(1_000, 1 << 16),
+    )
 }
 
 async fn call(reg: &Registry, tool: &str, input: serde_json::Value) -> Outcome {
     let r#ref: ToolRef = tool.parse().expect("valid");
-    reg.dispatch(&r#ref, input, ctx()).await.expect("dispatches")
+    reg.dispatch(&r#ref, input, ctx())
+        .await
+        .expect("dispatches")
 }
 
 #[tokio::test]
 async fn bound_memory_answers_and_is_offered() {
     let (reg, core) = setup();
     core.bind_memory(Some(Arc::new(Mem)));
-    let names: Vec<String> = reg.visible(&wide_scope()).into_iter().map(|d| d.name).collect();
-    assert!(names.contains(&"save".to_owned()) && names.contains(&"forget".to_owned()), "{names:?}");
+    let names: Vec<String> = reg
+        .visible(&wide_scope())
+        .into_iter()
+        .map(|d| d.name)
+        .collect();
+    assert!(
+        names.contains(&"save".to_owned()) && names.contains(&"forget".to_owned()),
+        "{names:?}"
+    );
 
-    let saved = call(&reg, "memory.save", json!({ "text": "t", "scope": "project" })).await;
-    assert_eq!(saved, Outcome::Ok { surface: None, value: Some(json!({ "id": "project:t" })) });
+    let saved = call(
+        &reg,
+        "memory.save",
+        json!({ "text": "t", "scope": "project" }),
+    )
+    .await;
+    assert_eq!(
+        saved,
+        Outcome::Ok {
+            surface: None,
+            value: Some(json!({ "id": "project:t" }))
+        }
+    );
 
     let forgot = call(&reg, "memory.forget", json!({ "id": "9" })).await;
-    assert!(matches!(forgot, Outcome::Failed { ref code, .. } if code == "memory"), "{forgot:?}");
+    assert!(
+        matches!(forgot, Outcome::Failed { ref code, .. } if code == "memory"),
+        "{forgot:?}"
+    );
 }
 
 #[tokio::test]
@@ -82,8 +120,16 @@ async fn unbound_memory_fails_with_the_fix() {
 async fn bad_scope_is_refused_at_the_boundary() {
     let (reg, core) = setup();
     core.bind_memory(Some(Arc::new(Mem)));
-    let out = call(&reg, "memory.save", json!({ "text": "t", "scope": "galaxy" })).await;
-    assert!(matches!(&out, Outcome::Failed { code, .. } if code == "invalid-input"), "{out:?}");
+    let out = call(
+        &reg,
+        "memory.save",
+        json!({ "text": "t", "scope": "galaxy" }),
+    )
+    .await;
+    assert!(
+        matches!(&out, Outcome::Failed { code, .. } if code == "invalid-input"),
+        "{out:?}"
+    );
 }
 
 #[tokio::test]
@@ -91,7 +137,13 @@ async fn compact_passes_its_request() {
     let (reg, core) = setup();
     core.bind_compact(Some(Arc::new(Compact)));
     let out = call(&reg, "context.compact", json!({ "focus": "paths" })).await;
-    assert_eq!(out, Outcome::Ok { surface: None, value: Some(json!("kept paths")) });
+    assert_eq!(
+        out,
+        Outcome::Ok {
+            surface: None,
+            value: Some(json!("kept paths"))
+        }
+    );
 }
 
 #[tokio::test]
@@ -100,7 +152,13 @@ async fn search_tool_answers_names_and_descriptions() {
     // Nothing searchable this turn: an empty answer, never an error.
     core.begin_turn("test", &orrery_tools::Offer::default());
     let out = call(&reg, "tools.search", json!({ "query": "anything" })).await;
-    assert_eq!(out, Outcome::Ok { surface: None, value: Some(json!({ "tools": [] })) });
+    assert_eq!(
+        out,
+        Outcome::Ok {
+            surface: None,
+            value: Some(json!({ "tools": [] }))
+        }
+    );
 }
 
 /// Records what reached it; refuses the id `input` as the host does.
@@ -126,8 +184,16 @@ impl orrery_tools::UiTools for Board {
 #[tokio::test]
 async fn ui_show_checks_the_surface_and_answers_briefly() {
     let (reg, core) = setup();
-    let names = |reg: &Registry| reg.visible(&wide_scope()).into_iter().map(|d| d.name).collect::<Vec<_>>();
-    assert!(!names(&reg).contains(&"show".to_owned()), "unbound: not offered");
+    let names = |reg: &Registry| {
+        reg.visible(&wide_scope())
+            .into_iter()
+            .map(|d| d.name)
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        !names(&reg).contains(&"show".to_owned()),
+        "unbound: not offered"
+    );
     let board = Arc::new(Board::default());
     core.bind_ui(Some(board.clone()));
     assert!(names(&reg).contains(&"show".to_owned()), "bound: offered");
@@ -139,22 +205,51 @@ async fn ui_show_checks_the_surface_and_answers_briefly() {
     }
 
     let text = json!({ "kind": { "t": "text", "value": "3 green" } });
-    let shown = call(&reg, "ui.show", json!({ "id": "ci", "placement": "band", "surface": text })).await;
-    assert_eq!(shown, Outcome::Ok { surface: None, value: Some(json!("shown `ci` on band")) });
+    let shown = call(
+        &reg,
+        "ui.show",
+        json!({ "id": "ci", "placement": "band", "surface": text }),
+    )
+    .await;
+    assert_eq!(
+        shown,
+        Outcome::Ok {
+            surface: None,
+            value: Some(json!("shown `ci` on band"))
+        }
+    );
 
     let bad = reg
-        .dispatch(&"ui.show".parse().unwrap(), json!({ "id": "ci", "placement": "sideways", "surface": text }), ctx())
+        .dispatch(
+            &"ui.show".parse().unwrap(),
+            json!({ "id": "ci", "placement": "sideways", "surface": text }),
+            ctx(),
+        )
         .await;
-    assert!(bad.is_err() || matches!(bad, Ok(Outcome::Failed { .. })), "an unknown placement is refused: {bad:?}");
+    assert!(
+        bad.is_err() || matches!(bad, Ok(Outcome::Failed { .. })),
+        "an unknown placement is refused: {bad:?}"
+    );
 
-    let refused = call(&reg, "ui.show", json!({ "id": "input", "placement": "band", "surface": text })).await;
+    let refused = call(
+        &reg,
+        "ui.show",
+        json!({ "id": "input", "placement": "band", "surface": text }),
+    )
+    .await;
     assert!(
         matches!(&refused, Outcome::Failed { code, message } if code == "ui" && message.contains("another id")),
         "{refused:?}"
     );
 
     let hidden = call(&reg, "ui.hide", json!({ "id": "ci" })).await;
-    assert_eq!(hidden, Outcome::Ok { surface: None, value: Some(json!("hidden `ci`")) });
+    assert_eq!(
+        hidden,
+        Outcome::Ok {
+            surface: None,
+            value: Some(json!("hidden `ci`"))
+        }
+    );
     assert_eq!(*board.0.lock(), ["show ci band", "hide ci"]);
 }
 
@@ -167,16 +262,42 @@ async fn ui_show_takes_components_and_its_search_doc_lists_the_catalog() {
     core.bind_ui(Some(board.clone()));
     let entry = reg.entry(&"ui.show".parse().unwrap()).expect("registered");
     let doc = &entry.spec.description;
-    for part in ["`component`", "`structure`", "$data", "list(", "table(", "button("] {
+    for part in [
+        "`component`",
+        "`structure`",
+        "$data",
+        "list(",
+        "table(",
+        "button(",
+    ] {
         assert!(doc.contains(part), "{part} missing from {doc}");
     }
-    assert!(doc.lines().next().unwrap().len() < 200, "the first line stays short: {doc}");
+    assert!(
+        doc.lines().next().unwrap().len() < 200,
+        "the first line stays short: {doc}"
+    );
 
     let data = json!({ "failed": 2 });
-    let shown = call(&reg, "ui.show", json!({ "id": "ci", "placement": "band", "component": "ci.runs", "data": data })).await;
-    assert_eq!(shown, Outcome::Ok { surface: None, value: Some(json!("shown `ci` on band")) });
+    let shown = call(
+        &reg,
+        "ui.show",
+        json!({ "id": "ci", "placement": "band", "component": "ci.runs", "data": data }),
+    )
+    .await;
+    assert_eq!(
+        shown,
+        Outcome::Ok {
+            surface: None,
+            value: Some(json!("shown `ci` on band"))
+        }
+    );
     let inline = json!({ "type": "text", "value": "${/failed} failed" });
-    let shown = call(&reg, "ui.show", json!({ "id": "t", "placement": "inline", "structure": inline, "data": data })).await;
+    let shown = call(
+        &reg,
+        "ui.show",
+        json!({ "id": "t", "placement": "inline", "structure": inline, "data": data }),
+    )
+    .await;
     assert!(matches!(shown, Outcome::Ok { .. }), "{shown:?}");
     assert_eq!(*board.0.lock(), ["show ci band", "show t inline"]);
 }

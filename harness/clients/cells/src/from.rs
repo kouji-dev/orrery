@@ -6,15 +6,16 @@
 
 use orrery_client::{SurfaceView, TurnView};
 use orrery_proto::{
-    DiffLineKind, FieldKind, NodeId, NodeKind, Status, Surface, SurfaceKind, TextStyle, TreeNode, TurnMeta, UiDoc,
+    DiffLineKind, FieldKind, NodeId, NodeKind, Status, Surface, SurfaceKind, TextStyle, TreeNode,
+    TurnMeta, UiDoc,
 };
 
 use crate::el::block::{Block, OutcomeKind, ToolSt, blocks};
 use crate::el::chrome::FoldView;
 use crate::el::content::{
-    self, CellV, ChoiceV, Column, CustomView, DiffLineV, DiffView, FieldV, FormView, HunkV, ListItemV, ListView,
-    Opt, ProgressView, QuestionView, RowV, StreamView, TableView, TaskItemV, TaskView, TextItem, TextView,
-    TreeNodeV, TreeView,
+    self, CellV, ChoiceV, Column, CustomView, DiffLineV, DiffView, FieldV, FormView, HunkV,
+    ListItemV, ListView, Opt, ProgressView, QuestionView, RowV, StreamView, TableView, TaskItemV,
+    TaskView, TextItem, TextView, TreeNodeV, TreeView,
 };
 use crate::{Item, Line, flow, items, para, sp, t};
 
@@ -74,7 +75,11 @@ fn tree_node(n: &TreeNode) -> TreeNodeV {
         dir: !n.children.is_empty() || n.expanded,
         expanded: n.expanded,
         children: n.children.iter().map(tree_node).collect(),
-        state: if n.expanded && n.children.is_empty() { "empty".into() } else { "ready".into() },
+        state: if n.expanded && n.children.is_empty() {
+            "empty".into()
+        } else {
+            "ready".into()
+        },
         error: None,
         disabled: false,
         selected: false,
@@ -85,7 +90,13 @@ fn tree_node(n: &TreeNode) -> TreeNodeV {
 /// streams.
 #[must_use]
 pub fn prose_md(src: &str, streaming: bool, w: usize, m: bool) -> Vec<Line> {
-    let body = crate::el::markdown::render(src.trim_end_matches('\n'), w.saturating_sub(2), m, streaming, None);
+    let body = crate::el::markdown::render(
+        src.trim_end_matches('\n'),
+        w.saturating_sub(2),
+        m,
+        streaming,
+        None,
+    );
     body.into_iter()
         .enumerate()
         .flat_map(|(i, l)| {
@@ -104,7 +115,10 @@ pub fn args_summary(raw: &str) -> String {
     match serde_json::from_str::<serde_json::Value>(raw) {
         Ok(serde_json::Value::Object(o)) => o
             .values()
-            .find_map(|v| v.as_str().map(|s| s.lines().next().unwrap_or("").to_owned()))
+            .find_map(|v| {
+                v.as_str()
+                    .map(|s| s.lines().next().unwrap_or("").to_owned())
+            })
             .unwrap_or_else(|| serde_json::Value::Object(o.clone()).to_string()),
         Ok(v) => v.to_string(),
         Err(_) => raw.lines().next().unwrap_or("").to_owned(),
@@ -123,9 +137,10 @@ pub const FOLD_MARK: &str = "fold:";
 #[must_use]
 pub fn fold_mark(l: &[crate::Seg]) -> Option<&str> {
     l.iter().find_map(|s| match s {
-        crate::Seg::T(text, c) if text.is_empty() => {
-            c.split_whitespace().find_map(|k| k.strip_prefix(FOLD_MARK)).filter(|id| !id.is_empty())
-        }
+        crate::Seg::T(text, c) if text.is_empty() => c
+            .split_whitespace()
+            .find_map(|k| k.strip_prefix(FOLD_MARK))
+            .filter(|id| !id.is_empty()),
         _ => None,
     })
 }
@@ -148,7 +163,8 @@ pub fn main_arg(name: &str, raw: &str) -> String {
         _ => None,
     };
     if let Some(k) = key
-        && let Ok(serde_json::Value::Object(o)) = serde_json::from_str::<serde_json::Value>(raw.trim())
+        && let Ok(serde_json::Value::Object(o)) =
+            serde_json::from_str::<serde_json::Value>(raw.trim())
         && let Some(v) = o.get(k).and_then(serde_json::Value::as_str)
     {
         return v.lines().next().unwrap_or("").to_owned();
@@ -180,7 +196,17 @@ pub fn tool_call(
         Some(Status::Cancelled) => ToolSt::Deny,
         _ => ToolSt::Ok,
     };
-    let mut o = blocks(&[Block::Tool { name: tool_name(name).into(), args, st, dur: local.dur.clone(), sel: false }], w, m);
+    let mut o = blocks(
+        &[Block::Tool {
+            name: tool_name(name).into(),
+            args,
+            st,
+            dur: local.dur.clone(),
+            sel: false,
+        }],
+        w,
+        m,
+    );
     let c = if st == ToolSt::Err { "er" } else { "d" };
     if local.expanded && !raw.trim().is_empty() {
         for l in raw.trim().lines() {
@@ -189,7 +215,8 @@ pub fn tool_call(
     }
     for (k, r) in children.iter().skip(1).enumerate() {
         // Folded, a call is its head row: its output is not laid out.
-        let agent = matches!(&r.kind, SurfaceKind::Custom { kind, .. } if kind == AGENT_RESULT_KIND);
+        let agent =
+            matches!(&r.kind, SurfaceKind::Custom { kind, .. } if kind == AGENT_RESULT_KIND);
         if !local.expanded && !agent {
             continue;
         }
@@ -203,7 +230,10 @@ pub fn tool_call(
             }
             // An attached agent's result unfolds with its call (decision 0021).
             SurfaceKind::Custom { kind, payload, .. } if kind == AGENT_RESULT_KIND => {
-                for (i, l) in agent_result(payload, local.expanded, w.saturating_sub(4)).into_iter().enumerate() {
+                for (i, l) in agent_result(payload, local.expanded, w.saturating_sub(4))
+                    .into_iter()
+                    .enumerate()
+                {
                     let mut row = vec![t(if i == 0 && k == 0 { "  ⎿ " } else { "    " }, "dd")];
                     // Its header opens the same fold as the call's line: an
                     // unnamed mark the turn names (see `marked`).
@@ -215,7 +245,10 @@ pub fn tool_call(
                 }
             }
             _ => {
-                for (i, l) in surface_lines(r, &Local::default(), w.saturating_sub(4), m).into_iter().enumerate() {
+                for (i, l) in surface_lines(r, &Local::default(), w.saturating_sub(4), m)
+                    .into_iter()
+                    .enumerate()
+                {
                     let mut row = vec![t(if i == 0 && k == 0 { "  ⎿ " } else { "    " }, "dd")];
                     row.extend(l);
                     o.push(row);
@@ -246,7 +279,13 @@ pub const AGENT_RESULT_KIND: &str = "orrery.agent-result";
 
 /// An attached agent's result, folded or not.
 fn agent_result(payload: &serde_json::Value, expanded: bool, w: usize) -> Vec<Line> {
-    let s = |k: &str| payload.get(k).and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
+    let s = |k: &str| {
+        payload
+            .get(k)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
     let (name, state, text) = (s("name"), s("state"), s("text"));
     let elapsed = payload
         .get("ms")
@@ -262,7 +301,11 @@ fn agent_result(payload: &serde_json::Value, expanded: bool, w: usize) -> Vec<Li
         "done" => (if expanded { "▾ " } else { "▸ " }, "dd", "d", elapsed),
         _ => (if expanded { "▾ " } else { "▸ " }, "dd", "er", elapsed),
     };
-    let mut o = vec![vec![t(mark, mark_cls), t(&name, "b"), t(format!(" · {state}{elapsed}"), cls)]];
+    let mut o = vec![vec![
+        t(mark, mark_cls),
+        t(&name, "b"),
+        t(format!(" · {state}{elapsed}"), cls),
+    ]];
     if state == "running" {
         if let Some(step) = text.trim().lines().next() {
             o.push(vec![sp(2), t(crate::tr(step, w.saturating_sub(2)), "d")]);
@@ -275,7 +318,10 @@ fn agent_result(payload: &serde_json::Value, expanded: bool, w: usize) -> Vec<Li
         o.push(vec![sp(2), t(crate::tr(l, w.saturating_sub(2)), "d")]);
     }
     if lines.len() > cap {
-        o.push(vec![sp(2), t(format!("+{} lines · ctrl+o", lines.len() - cap), "dd")]);
+        o.push(vec![
+            sp(2),
+            t(format!("+{} lines · ctrl+o", lines.len() - cap), "dd"),
+        ]);
     }
     o
 }
@@ -289,7 +335,13 @@ pub fn surface_lines(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Line>
 fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
     match &s.kind {
         SurfaceKind::Text { value, style } => content::text(
-            &TextView { items: vec![TextItem { value: value.clone(), style: text_style(*style).into() }], caret: false },
+            &TextView {
+                items: vec![TextItem {
+                    value: value.clone(),
+                    style: text_style(*style).into(),
+                }],
+                caret: false,
+            },
             w,
             m,
         ),
@@ -346,7 +398,13 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
                 m,
             )
         }
-        SurfaceKind::Tree { nodes } => content::tree(&TreeView { nodes: nodes.iter().map(tree_node).collect() }, w, m),
+        SurfaceKind::Tree { nodes } => content::tree(
+            &TreeView {
+                nodes: nodes.iter().map(tree_node).collect(),
+            },
+            w,
+            m,
+        ),
         SurfaceKind::Diff { path, hunks } => {
             let mut add = 0;
             let mut del = 0;
@@ -375,11 +433,18 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
                                     (new - 1, " ")
                                 }
                             };
-                            DiffLineV { n: n.to_string(), sign: sign.into(), text: l.text.clone() }
+                            DiffLineV {
+                                n: n.to_string(),
+                                sign: sign.into(),
+                                text: l.text.clone(),
+                            }
                         })
                         .collect();
                     HunkV {
-                        header: format!("@@ -{},{} +{},{} @@", h.old_start, h.old_lines, h.new_start, h.new_lines),
+                        header: format!(
+                            "@@ -{},{} +{},{} @@",
+                            h.old_start, h.old_lines, h.new_start, h.new_lines
+                        ),
                         context: String::new(),
                         lines,
                     }
@@ -440,23 +505,43 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
         ),
         SurfaceKind::Task { items: it } => content::task(
             &TaskView {
-                items: it.iter().map(|i| TaskItemV { text: i.label.clone(), state: task_state(i.status).into(), note: None }).collect(),
+                items: it
+                    .iter()
+                    .map(|i| TaskItemV {
+                        text: i.label.clone(),
+                        state: task_state(i.status).into(),
+                        note: None,
+                    })
+                    .collect(),
                 selected: None,
                 working: None,
             },
             w,
             m,
         ),
-        SurfaceKind::Question { prompt, choices, default, .. } => content::question(
+        SurfaceKind::Question {
+            prompt,
+            choices,
+            default,
+            ..
+        } => content::question(
             &QuestionView {
                 prompt: prompt.clone(),
                 choices: choices
                     .iter()
-                    .map(|c| ChoiceV { label: c.label.clone(), hint: (default.as_deref() == Some(c.value.as_str())).then(|| "default".to_owned()) })
+                    .map(|c| ChoiceV {
+                        label: c.label.clone(),
+                        hint: (default.as_deref() == Some(c.value.as_str()))
+                            .then(|| "default".to_owned()),
+                    })
                     .collect(),
                 selected: local
                     .choice
-                    .or_else(|| default.as_ref().and_then(|d| choices.iter().position(|c| &c.value == d)))
+                    .or_else(|| {
+                        default
+                            .as_ref()
+                            .and_then(|d| choices.iter().position(|c| &c.value == d))
+                    })
                     .unwrap_or(0),
                 countdown: None,
                 error: None,
@@ -465,8 +550,15 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             w,
             m,
         ),
-        SurfaceKind::Form { fields, submit } => content::form(&form_view(fields, submit, local), w, m),
-        SurfaceKind::Stack { title, children, collapsed, .. } => {
+        SurfaceKind::Form { fields, submit } => {
+            content::form(&form_view(fields, submit, local), w, m)
+        }
+        SurfaceKind::Stack {
+            title,
+            children,
+            collapsed,
+            ..
+        } => {
             let mut o = Vec::new();
             if let Some(tl) = title {
                 o.push(crate::rule(w, Some(vec![t(tl, "b")]), None, "dd", '─'));
@@ -484,15 +576,27 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
         // Input that joined the running turn (decision 0008): the design's
         // `↳ steer: …` (L2·16), or `⎿ queued: …` for a task that runs next.
         SurfaceKind::Custom { kind, payload, .. } if kind == STEER_KIND => {
-            let text = payload.get("text").and_then(serde_json::Value::as_str).unwrap_or_default().to_owned();
-            let block = if payload.get("target").and_then(serde_json::Value::as_str) == Some("queue") {
-                Block::Queued { text }
-            } else {
-                Block::Steer { text, pending: false }
-            };
+            let text = payload
+                .get("text")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or_default()
+                .to_owned();
+            let block =
+                if payload.get("target").and_then(serde_json::Value::as_str) == Some("queue") {
+                    Block::Queued { text }
+                } else {
+                    Block::Steer {
+                        text,
+                        pending: false,
+                    }
+                };
             items(blocks(&[block], w, m))
         }
-        SurfaceKind::Custom { kind, fallback, payload } => {
+        SurfaceKind::Custom {
+            kind,
+            fallback,
+            payload,
+        } => {
             // The client's own component first (decision 0093).
             if let Some(rows) = crate::catalog::custom_draw(kind, payload, w) {
                 return items(rows);
@@ -502,7 +606,12 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             let mut props: Vec<(String, String)> = match (fallback, payload) {
                 (None, serde_json::Value::Object(map)) => map
                     .iter()
-                    .map(|(k, v)| (k.clone(), v.as_str().map_or_else(|| v.to_string(), str::to_owned)))
+                    .map(|(k, v)| {
+                        (
+                            k.clone(),
+                            v.as_str().map_or_else(|| v.to_string(), str::to_owned),
+                        )
+                    })
                     .collect(),
                 _ => vec![],
             };
@@ -522,12 +631,25 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
                 })
                 .collect();
             content::custom(
-                &CustomView { ns: kind.clone(), fallback: rows, props, state: "fallback".into(), note: None, keys: None },
+                &CustomView {
+                    ns: kind.clone(),
+                    fallback: rows,
+                    props,
+                    state: "fallback".into(),
+                    note: None,
+                    keys: None,
+                },
                 w,
                 m,
             )
         }
-        SurfaceKind::Chart { kind, title, unit, series, labels } => crate::el::chart::chart(
+        SurfaceKind::Chart {
+            kind,
+            title,
+            unit,
+            series,
+            labels,
+        } => crate::el::chart::chart(
             &crate::el::chart::ChartView {
                 kind: *kind,
                 title: title.clone(),
@@ -539,7 +661,14 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             w,
             m,
         ),
-        SurfaceKind::Raster { w: pw, h: ph, cells, labels, legend, alt } => crate::el::chart::raster(
+        SurfaceKind::Raster {
+            w: pw,
+            h: ph,
+            cells,
+            labels,
+            legend,
+            alt,
+        } => crate::el::chart::raster(
             &crate::el::chart::RasterView {
                 w: *pw,
                 h: *ph,
@@ -552,7 +681,14 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             w,
             m,
         ),
-        SurfaceKind::Image { mime, data, alt, title, w: pw, h: ph } => crate::el::chart::image(
+        SurfaceKind::Image {
+            mime,
+            data,
+            alt,
+            title,
+            w: pw,
+            h: ph,
+        } => crate::el::chart::image(
             &crate::el::chart::ImageView {
                 mime: mime.clone(),
                 data: data.clone(),
@@ -566,7 +702,12 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             m,
         ),
         // A kind newer than this build: its text form (decision 0086).
-        _ => items(orrery_proto::surface::text_form(s).lines().map(|l| vec![t(l, "i")]).collect()),
+        _ => items(
+            orrery_proto::surface::text_form(s)
+                .lines()
+                .map(|l| vec![t(l, "i")])
+                .collect(),
+        ),
     }
 }
 
@@ -580,13 +721,26 @@ pub fn form_view(fields: &[orrery_proto::Field], submit: &str, local: &Local) ->
             .map(|(i, f)| {
                 // Nothing typed yet shows the field's pre-filled value: it is
                 // what Enter keeps (decision 0020, `x-seed`).
-                let typed = local.field.as_ref().filter(|(k, v)| *k == i && !v.is_empty()).map(|(_, v)| v.clone());
+                let typed = local
+                    .field
+                    .as_ref()
+                    .filter(|(k, v)| *k == i && !v.is_empty())
+                    .map(|(_, v)| v.clone());
                 let value = typed.or_else(|| f.default.clone()).unwrap_or_default();
                 let (kind, options) = match &f.kind {
                     FieldKind::Secret {} => ("secret", vec![]),
                     FieldKind::Bool {} => (
                         "confirm",
-                        vec![Opt { label: "yes".into(), on: value == "true" }, Opt { label: "no".into(), on: value != "true" }],
+                        vec![
+                            Opt {
+                                label: "yes".into(),
+                                on: value == "true",
+                            },
+                            Opt {
+                                label: "no".into(),
+                                on: value != "true",
+                            },
+                        ],
                     ),
                     FieldKind::Choice { .. } => ("select", vec![]),
                     _ => ("text", vec![]),
@@ -642,19 +796,31 @@ fn money(micro: u64) -> String {
 #[must_use]
 pub fn usd(micro: u64) -> String {
     let dollars = micro as f64 / 1_000_000.0;
-    if micro > 0 && micro < 10_000 { format!("${dollars:.4}") } else { format!("${dollars:.2}") }
+    if micro > 0 && micro < 10_000 {
+        format!("${dollars:.4}")
+    } else {
+        format!("${dollars:.2}")
+    }
 }
 
 /// `1.2k`, `41.2k`, `340`.
 #[must_use]
 pub fn kilo(n: u64) -> String {
-    if n >= 1000 { format!("{:.1}k", n as f64 / 1000.0) } else { n.to_string() }
+    if n >= 1000 {
+        format!("{:.1}k", n as f64 / 1000.0)
+    } else {
+        n.to_string()
+    }
 }
 
 /// A tool call's duration: `0.4s`, `12s`, `1m 5s`.
 #[must_use]
 pub fn dur(ms: u64) -> String {
-    if ms < 10_000 { format!("{:.1}s", ms as f64 / 1000.0) } else { took(ms) }
+    if ms < 10_000 {
+        format!("{:.1}s", ms as f64 / 1000.0)
+    } else {
+        took(ms)
+    }
 }
 
 /// `4s`, `1m 52s`, `1h 12m`.
@@ -694,16 +860,26 @@ pub fn turn(turn: &TurnView, o: &TurnOpts<'_>, w: usize, m: bool) -> Vec<Line> {
     let mut out: Vec<Line> = Vec::new();
     if let Some(e) = o.echo {
         let u = crate::user(e, w);
-        out.extend(if o.selected { u.into_iter().map(crate::sel).collect() } else { u });
+        out.extend(if o.selected {
+            u.into_iter().map(crate::sel).collect()
+        } else {
+            u
+        });
         out.push(vec![]);
     }
     if let Some(r) = &turn.reasoning {
         let secs = match r.thought_ms() {
             Some(ms) if r.complete => ms / 1000,
-            _ => r.started_ms.map_or(0, |s| o.now_ms.saturating_sub(s) / 1000),
+            _ => r
+                .started_ms
+                .map_or(0, |s| o.now_ms.saturating_sub(s) / 1000),
         };
         let f = FoldView {
-            state: if r.complete { "done".into() } else { "streaming".into() },
+            state: if r.complete {
+                "done".into()
+            } else {
+                "streaming".into()
+            },
             seconds: secs,
             open: o.fold_open,
             selected: false,
@@ -713,7 +889,11 @@ pub fn turn(turn: &TurnView, o: &TurnOpts<'_>, w: usize, m: bool) -> Vec<Line> {
         out.extend(lines_of(crate::soft(|| crate::el::chrome::fold(&f, w, m))));
     }
     let mut tools = 0;
-    let visible: Vec<&SurfaceView> = turn.surfaces.iter().filter(|s| Some(s.id.as_str()) != o.hidden).collect();
+    let visible: Vec<&SurfaceView> = turn
+        .surfaces
+        .iter()
+        .filter(|s| Some(s.id.as_str()) != o.hidden)
+        .collect();
     for (i, s) in visible.iter().enumerate() {
         let local = o.local.map(|f| f(&s.id)).unwrap_or_default();
         let after_something = i > 0 || turn.reasoning.is_some() && !out.is_empty();
@@ -721,16 +901,33 @@ pub fn turn(turn: &TurnView, o: &TurnOpts<'_>, w: usize, m: bool) -> Vec<Line> {
             out.push(vec![]);
         }
         match &s.kind {
-            SurfaceKind::Stack { title: Some(name), children, .. } if is_tool_call(children) => {
+            SurfaceKind::Stack {
+                title: Some(name),
+                children,
+                ..
+            } if is_tool_call(children) => {
                 tools += 1;
-                out.extend(marked(tool_call(name, s.status, children, &local, w, m), &s.id));
+                out.extend(marked(
+                    tool_call(name, s.status, children, &local, w, m),
+                    &s.id,
+                ));
             }
             SurfaceKind::Custom { kind, .. } if kind == AGENT_RESULT_KIND => {
-                let surface = Surface { id: None, status: s.status, kind: s.kind.clone(), requester: None };
+                let surface = Surface {
+                    id: None,
+                    status: s.status,
+                    kind: s.kind.clone(),
+                    requester: None,
+                };
                 out.extend(marked(surface_lines(&surface, &local, w, m), &s.id));
             }
             _ => {
-                let surface = Surface { id: None, status: s.status, kind: s.kind.clone(), requester: None };
+                let surface = Surface {
+                    id: None,
+                    status: s.status,
+                    kind: s.kind.clone(),
+                    requester: None,
+                };
                 out.extend(surface_lines(&surface, &local, w, m));
             }
         }
@@ -782,32 +979,65 @@ fn marked(mut rows: Vec<Line>, id: &str) -> Vec<Line> {
 /// code.
 #[must_use]
 pub fn is_tool_call(children: &[Surface]) -> bool {
-    matches!(children.first().map(|c| &c.kind), Some(SurfaceKind::Text { style: Some(TextStyle::Code), .. }))
+    matches!(
+        children.first().map(|c| &c.kind),
+        Some(SurfaceKind::Text {
+            style: Some(TextStyle::Code),
+            ..
+        })
+    )
 }
 
 /// A UI node (Tier 2, or an element) as rows. `cursor` is where this client
 /// moved a list's cursor.
 #[must_use]
 pub fn node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, w: usize, m: bool) -> Vec<Line> {
-    let Some(n) = doc.nodes.get(id) else { return vec![] };
+    let Some(n) = doc.nodes.get(id) else {
+        return vec![];
+    };
     let mut out = match &n.kind {
         NodeKind::Surface { surface } => surface_lines(surface, &Local::default(), w, m),
-        NodeKind::Element { el, props } => match crate::el::render(el, with_cursor(el, props, cursor), w, m) {
-            Ok(i) => lines_of(i),
-            Err(e) => para(vec![crate::g(m, "✗", "error", "er"), sp(1)], &e.to_string(), w, "er", None),
-        },
-        NodeKind::List { items: it, selected, .. } => {
-            let at = cursor.or(selected.as_deref()).or_else(|| it.iter().find(|i| !i.disabled).map(|i| i.value.as_str()));
-            let sel = it.iter().position(|i| Some(i.value.as_str()) == at).unwrap_or(usize::MAX);
+        NodeKind::Element { el, props } => {
+            match crate::el::render(el, with_cursor(el, props, cursor), w, m) {
+                Ok(i) => lines_of(i),
+                Err(e) => para(
+                    vec![crate::g(m, "✗", "error", "er"), sp(1)],
+                    &e.to_string(),
+                    w,
+                    "er",
+                    None,
+                ),
+            }
+        }
+        NodeKind::List {
+            items: it,
+            selected,
+            ..
+        } => {
+            let at = cursor
+                .or(selected.as_deref())
+                .or_else(|| it.iter().find(|i| !i.disabled).map(|i| i.value.as_str()));
+            let sel = it
+                .iter()
+                .position(|i| Some(i.value.as_str()) == at)
+                .unwrap_or(usize::MAX);
             lines_of(crate::soft(|| {
                 content::list(
                     &ListView {
                         items: it
                             .iter()
-                            .map(|i| ListItemV { label: i.label.clone(), detail: i.detail.clone().unwrap_or_default(), disabled: i.disabled })
+                            .map(|i| ListItemV {
+                                label: i.label.clone(),
+                                detail: i.detail.clone().unwrap_or_default(),
+                                disabled: i.disabled,
+                            })
                             .collect(),
                         selected: sel,
-                        state: if it.is_empty() { "empty".into() } else { "ready".into() },
+                        state: if it.is_empty() {
+                            "empty".into()
+                        } else {
+                            "ready".into()
+                        },
                         note: it.is_empty().then(|| "nothing to choose".to_owned()),
                         error: None,
                     },
@@ -818,7 +1048,12 @@ pub fn node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, w: usize, m: bool) -
         }
         NodeKind::Button { label, .. } => lines_of(content::button(
             &content::ButtonView {
-                buttons: vec![content::ButtonV { label: label.clone(), primary: true, busy: None, disabled: false }],
+                buttons: vec![content::ButtonV {
+                    label: label.clone(),
+                    primary: true,
+                    busy: None,
+                    disabled: false,
+                }],
                 focused: Some(0),
                 pressed: None,
                 error: None,
@@ -827,7 +1062,12 @@ pub fn node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, w: usize, m: bool) -
             w,
             m,
         )),
-        NodeKind::Command { line, output, exit, status } => lines_of(crate::soft(|| {
+        NodeKind::Command {
+            line,
+            output,
+            exit,
+            status,
+        } => lines_of(crate::soft(|| {
             content::command(
                 &content::CommandView {
                     cmd: line.clone(),
@@ -837,7 +1077,15 @@ pub fn node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, w: usize, m: bool) -
                         _ => "ok".into(),
                     },
                     status: exit.map(|e| format!("exit {e}")).unwrap_or_default(),
-                    output: output.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev().map(|l| content::OutLine::Plain(l.to_owned())).collect(),
+                    output: output
+                        .lines()
+                        .rev()
+                        .take(6)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .map(|l| content::OutLine::Plain(l.to_owned()))
+                        .collect(),
                     note: None,
                     selected: false,
                 },
@@ -865,11 +1113,18 @@ pub fn node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, w: usize, m: bool) -
         _ => vec![],
     };
     if let NodeKind::Collapsible { open: true, .. } | NodeKind::Surface { .. } = &n.kind {
-        let inner = if matches!(n.kind, NodeKind::Collapsible { .. }) { w.saturating_sub(2) } else { w };
+        let inner = if matches!(n.kind, NodeKind::Collapsible { .. }) {
+            w.saturating_sub(2)
+        } else {
+            w
+        };
         for c in &n.children {
             let mut sub = node(doc, c, None, inner, m);
             if matches!(n.kind, NodeKind::Collapsible { .. }) {
-                sub = sub.into_iter().map(|l| [vec![t("│ ", "dd")], l].concat()).collect();
+                sub = sub
+                    .into_iter()
+                    .map(|l| [vec![t("│ ", "dd")], l].concat())
+                    .collect();
             }
             out.extend(sub);
         }
@@ -883,20 +1138,37 @@ pub fn node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, w: usize, m: bool) -
 /// themes, the forks, the suggestions.
 #[must_use]
 pub fn options(el: &str, props: &serde_json::Value) -> Option<usize> {
-    let len = |k: &str| props.get(k).and_then(serde_json::Value::as_array).map(Vec::len);
+    let len = |k: &str| {
+        props
+            .get(k)
+            .and_then(serde_json::Value::as_array)
+            .map(Vec::len)
+    };
     match el {
         "trust" => Some(len("options").filter(|n| *n > 0).unwrap_or(3)),
         "models" => Some(
             props
                 .get("groups")
                 .and_then(serde_json::Value::as_array)
-                .map_or(0, |gs| gs.iter().map(|g| g.get("models").and_then(serde_json::Value::as_array).map_or(0, Vec::len)).sum()),
+                .map_or(0, |gs| {
+                    gs.iter()
+                        .map(|g| {
+                            g.get("models")
+                                .and_then(serde_json::Value::as_array)
+                                .map_or(0, Vec::len)
+                        })
+                        .sum()
+                }),
         ),
         "resume" | "skills" => len("items"),
         "mcp" => len("servers"),
         // `/extensions`: the rows of the table on screen, or none in the details.
         "extensions" if props.get("detail").is_some_and(|d| !d.is_null()) => Some(0),
-        "extensions" if props.get("view").and_then(serde_json::Value::as_str) == Some("processes") => len("procs"),
+        "extensions"
+            if props.get("view").and_then(serde_json::Value::as_str) == Some("processes") =>
+        {
+            len("procs")
+        }
         "extensions" => len("rows"),
         "rewind" | "tree2" => len("turns"),
         "theme" => len("themes"),
@@ -909,7 +1181,9 @@ pub fn options(el: &str, props: &serde_json::Value) -> Option<usize> {
 /// An element's props with this client's cursor put in them.
 #[must_use]
 pub fn with_cursor(el: &str, props: &serde_json::Value, cursor: Option<&str>) -> serde_json::Value {
-    let Some(at) = cursor.and_then(|c| c.parse::<usize>().ok()) else { return props.clone() };
+    let Some(at) = cursor.and_then(|c| c.parse::<usize>().ok()) else {
+        return props.clone();
+    };
     // The tasks list (decision 0027) names its cursor `cursor`.
     if el == "tasks" {
         let mut p = props.clone();
@@ -931,7 +1205,14 @@ pub fn with_cursor(el: &str, props: &serde_json::Value, cursor: Option<&str>) ->
 /// An overlay's child as rows: as [`node`], and an element that windows its
 /// rows (`/extensions`) is told the `rows` the overlay has.
 #[must_use]
-pub fn overlay_node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, rows: usize, w: usize, m: bool) -> Vec<Line> {
+pub fn overlay_node(
+    doc: &UiDoc,
+    id: &NodeId,
+    cursor: Option<&str>,
+    rows: usize,
+    w: usize,
+    m: bool,
+) -> Vec<Line> {
     if let Some(NodeKind::Element { el, props }) = doc.nodes.get(id).map(|n| &n.kind)
         && el == "extensions"
     {
@@ -941,7 +1222,13 @@ pub fn overlay_node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, rows: usize,
         }
         return match crate::el::render(el, p, w, m) {
             Ok(i) => lines_of(i),
-            Err(e) => para(vec![crate::g(m, "✗", "error", "er"), sp(1)], &e.to_string(), w, "er", None),
+            Err(e) => para(
+                vec![crate::g(m, "✗", "error", "er"), sp(1)],
+                &e.to_string(),
+                w,
+                "er",
+                None,
+            ),
         };
     }
     node(doc, id, cursor, w, m)
@@ -950,7 +1237,10 @@ pub fn overlay_node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, rows: usize,
 /// Blank the rows of a node's children that are drawn by the node itself.
 #[must_use]
 pub fn children_drawn_inline(kind: &NodeKind) -> bool {
-    matches!(kind, NodeKind::Collapsible { .. } | NodeKind::Surface { .. })
+    matches!(
+        kind,
+        NodeKind::Collapsible { .. } | NodeKind::Surface { .. }
+    )
 }
 
 #[cfg(test)]
@@ -969,11 +1259,23 @@ mod pre_filled {
             required: true,
             default: Some("personal-trainer".into()),
         };
-        let focused = |typed: &str| Local { field: Some((0, typed.to_owned())), ..Local::default() };
+        let focused = |typed: &str| Local {
+            field: Some((0, typed.to_owned())),
+            ..Local::default()
+        };
         let fields = std::slice::from_ref(&field);
-        assert_eq!(form_view(fields, "Run", &focused("")).fields[0].value, "personal-trainer");
-        assert_eq!(form_view(fields, "Run", &Local::default()).fields[0].value, "personal-trainer");
-        assert_eq!(form_view(fields, "Run", &focused("coach")).fields[0].value, "coach");
+        assert_eq!(
+            form_view(fields, "Run", &focused("")).fields[0].value,
+            "personal-trainer"
+        );
+        assert_eq!(
+            form_view(fields, "Run", &Local::default()).fields[0].value,
+            "personal-trainer"
+        );
+        assert_eq!(
+            form_view(fields, "Run", &focused("coach")).fields[0].value,
+            "coach"
+        );
     }
 }
 
@@ -983,23 +1285,60 @@ mod folded_calls {
 
     fn call(args: &str, output: &str) -> Vec<Surface> {
         vec![
-            Surface { id: None, status: None, requester: None, kind: SurfaceKind::Text { value: args.into(), style: Some(TextStyle::Code) } },
-            Surface { id: None, status: None, requester: None, kind: SurfaceKind::Text { value: output.into(), style: None } },
+            Surface {
+                id: None,
+                status: None,
+                requester: None,
+                kind: SurfaceKind::Text {
+                    value: args.into(),
+                    style: Some(TextStyle::Code),
+                },
+            },
+            Surface {
+                id: None,
+                status: None,
+                requester: None,
+                kind: SurfaceKind::Text {
+                    value: output.into(),
+                    style: None,
+                },
+            },
         ]
     }
 
     fn rows(lines: &[Line]) -> Vec<String> {
-        lines.iter().map(|l| crate::plain(l).trim_end().to_owned()).collect()
+        lines
+            .iter()
+            .map(|l| crate::plain(l).trim_end().to_owned())
+            .collect()
     }
 
     /// Decision 0024: each tool's main argument, and the first string
     /// argument for anything else.
     #[test]
     fn the_main_argument_is_the_tools_own() {
-        assert_eq!(main_arg("builtin.bash", r#"{"command":"git diff --stat\nmore","timeout":5}"#), "git diff --stat");
-        assert_eq!(main_arg("builtin.read", r#"{"limit":3,"path":"src/lib.rs"}"#), "src/lib.rs");
-        assert_eq!(main_arg("builtin.glob", r#"{"max_results":9,"pattern":"**/*.rs"}"#), "**/*.rs");
-        assert_eq!(main_arg("agents.spawn", r#"{"name":"code-reviewer","task":"review"}"#), "code-reviewer");
+        assert_eq!(
+            main_arg(
+                "builtin.bash",
+                r#"{"command":"git diff --stat\nmore","timeout":5}"#
+            ),
+            "git diff --stat"
+        );
+        assert_eq!(
+            main_arg("builtin.read", r#"{"limit":3,"path":"src/lib.rs"}"#),
+            "src/lib.rs"
+        );
+        assert_eq!(
+            main_arg("builtin.glob", r#"{"max_results":9,"pattern":"**/*.rs"}"#),
+            "**/*.rs"
+        );
+        assert_eq!(
+            main_arg(
+                "agents.spawn",
+                r#"{"name":"code-reviewer","task":"review"}"#
+            ),
+            "code-reviewer"
+        );
         assert_eq!(tool_name("builtin.bash"), "bash");
         assert_eq!(tool_name("agents.spawn"), "agents.spawn");
     }
@@ -1010,22 +1349,55 @@ mod folded_calls {
     fn a_call_is_one_row_until_it_is_opened() {
         let listing: String = (0..300).map(|i| format!("file-{i}.rs\n")).collect();
         let children = call(r#"{"pattern":"**"}"#, &listing);
-        let folded = rows(&tool_call("builtin.glob", Some(orrery_proto::Status::Done), &children, &Local::default(), 60, false));
+        let folded = rows(&tool_call(
+            "builtin.glob",
+            Some(orrery_proto::Status::Done),
+            &children,
+            &Local::default(),
+            60,
+            false,
+        ));
         assert_eq!(folded.len(), 1, "{folded:?}");
         assert!(folded[0].starts_with("● glob **"), "{folded:?}");
-        let open = Local { expanded: true, ..Local::default() };
-        let opened = rows(&tool_call("builtin.glob", Some(orrery_proto::Status::Done), &children, &open, 60, false));
-        assert!(opened.iter().any(|r| r.contains(r#"{"pattern":"**"}"#)), "the arguments");
-        assert!(opened.iter().any(|r| r.contains("file-299.rs")), "the whole output");
+        let open = Local {
+            expanded: true,
+            ..Local::default()
+        };
+        let opened = rows(&tool_call(
+            "builtin.glob",
+            Some(orrery_proto::Status::Done),
+            &children,
+            &open,
+            60,
+            false,
+        ));
+        assert!(
+            opened.iter().any(|r| r.contains(r#"{"pattern":"**"}"#)),
+            "the arguments"
+        );
+        assert!(
+            opened.iter().any(|r| r.contains("file-299.rs")),
+            "the whole output"
+        );
     }
 
     /// A long main argument is cut to the row, ending in `…`.
     #[test]
     fn a_long_argument_is_cut() {
         let long = format!(r#"{{"command":"echo {}"}}"#, "x".repeat(200));
-        let folded = rows(&tool_call("builtin.bash", None, &call(&long, "")[..1], &Local::default(), 40, false));
+        let folded = rows(&tool_call(
+            "builtin.bash",
+            None,
+            &call(&long, "")[..1],
+            &Local::default(),
+            40,
+            false,
+        ));
         assert_eq!(folded.len(), 1);
-        assert!(folded[0].chars().count() <= 40 && folded[0].contains('…'), "{folded:?}");
+        assert!(
+            folded[0].chars().count() <= 40 && folded[0].contains('…'),
+            "{folded:?}"
+        );
     }
 
     /// The mark a client maps a click by: the call's first row names it.
@@ -1036,4 +1408,3 @@ mod folded_calls {
         assert_eq!(fold_mark(&marked_rows[1]), None);
     }
 }
-

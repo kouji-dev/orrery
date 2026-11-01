@@ -351,7 +351,13 @@ fn a_bare_name_resolves_through_the_unsigned_list() {
     let registry = Registry::new(home.path());
     let pkg = package(work.path(), "pkg", "buildgraph", "1.2.0");
     // Serves the npm metadata and tarball; the signed index it also serves is unused.
-    registry.publish(&pkg, "orrery-ext-buildgraph", "buildgraph", "1.2.0", Vec::new());
+    registry.publish(
+        &pkg,
+        "orrery-ext-buildgraph",
+        "buildgraph",
+        "1.2.0",
+        Vec::new(),
+    );
     route(
         &registry.routes,
         "/extensions.json",
@@ -360,14 +366,22 @@ fn a_bare_name_resolves_through_the_unsigned_list() {
     );
     std::fs::write(
         home.path().join(".orrery/config.toml"),
-        format!("[registry]
+        format!(
+            "[registry]
 index = \"{}/extensions.json\"
-", registry.base),
+",
+            registry.base
+        ),
     )
     .unwrap();
     let npm = registry.base.clone();
 
-    let out = orrery(home.path(), work.path(), &npm, &["install", "buildgraph", "--yes"]);
+    let out = orrery(
+        home.path(),
+        work.path(),
+        &npm,
+        &["install", "buildgraph", "--yes"],
+    );
     assert!(out.status.success(), "{}", say(&out));
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(
@@ -382,9 +396,17 @@ index = \"{}/extensions.json\"
     );
     let audit = std::fs::read_to_string(home.path().join(".orrery/audit/install.jsonl"))
         .expect("the install audit stream");
-    assert!(audit.contains("registry.fetch"), "the fetch is recorded: {audit}");
+    assert!(
+        audit.contains("registry.fetch"),
+        "the fetch is recorded: {audit}"
+    );
 
-    let out = orrery(home.path(), work.path(), &npm, &["install", "nothere", "--yes"]);
+    let out = orrery(
+        home.path(),
+        work.path(),
+        &npm,
+        &["install", "nothere", "--yes"],
+    );
     assert_eq!(out.status.code(), Some(2), "{}", say(&out));
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(

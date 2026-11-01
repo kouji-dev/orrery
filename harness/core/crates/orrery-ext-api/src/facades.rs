@@ -18,15 +18,20 @@ use serde_json::Value;
 use crate::context::EntryId;
 use crate::offer::{ExtCtx, ExtRegistry};
 use crate::wire::{
-    CallAt, ModelCallParams, ModelCallReply, RunSendParams, RunStatusReply, SessionAppendParams, SessionInfo,
-    SessionReadParams, SessionReadReply, TimerSetParams, NotifyLevel, UiDataParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
+    CallAt, ModelCallParams, ModelCallReply, NotifyLevel, RunSendParams, RunStatusReply,
+    SessionAppendParams, SessionInfo, SessionReadParams, SessionReadReply, TimerSetParams,
+    UiDataParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
 };
 
 /// The session's run: send it input, read its state.
 #[async_trait]
 pub trait RunFacade: Send + Sync {
     /// `ext` sends input, as a client's `run.send` does.
-    async fn send(&self, ext: &str, params: RunSendParams) -> Result<orrery_proto::SendResult, String>;
+    async fn send(
+        &self,
+        ext: &str,
+        params: RunSendParams,
+    ) -> Result<orrery_proto::SendResult, String>;
     /// The run's state and how much input waits.
     async fn status(&self, ext: &str) -> Result<RunStatusReply, String>;
 }
@@ -36,7 +41,12 @@ pub trait RunFacade: Send + Sync {
 pub trait ModelFacade: Send + Sync {
     /// One completion for `ext`; `at` is the call that led here, when there
     /// is one (`ModelRef::Caller` resolves through it).
-    async fn complete(&self, ext: &str, at: Option<&CallAt>, params: ModelCallParams) -> Result<ModelCallReply, String>;
+    async fn complete(
+        &self,
+        ext: &str,
+        at: Option<&CallAt>,
+        params: ModelCallParams,
+    ) -> Result<ModelCallReply, String>;
     /// [`complete`](Self::complete), each event handed to `chunk` as it
     /// arrives; the reply then carries none. Dropping the future stops the
     /// provider's call. The default streams nothing until the call is done.
@@ -88,18 +98,27 @@ pub trait UiFacade: Send + Sync {
     /// (decision 0088). Refused naming the rule, the bad fallback or the path.
     async fn show(&self, ext: &str, params: UiShowParams) -> Result<(), String> {
         let _ = (ext, params);
-        Err("ui.show is not wired in this host: placements need a client (decision 0088)".to_owned())
+        Err(
+            "ui.show is not wired in this host: placements need a client (decision 0088)"
+                .to_owned(),
+        )
     }
     /// Remove what `ext` placed under that id; a missing id is not an error.
     async fn hide(&self, ext: &str, params: UiHideParams) -> Result<(), String> {
         let _ = (ext, params);
-        Err("ui.hide is not wired in this host: placements need a client (decision 0088)".to_owned())
+        Err(
+            "ui.hide is not wired in this host: placements need a client (decision 0088)"
+                .to_owned(),
+        )
     }
     /// Set or patch the data of a component `ext` showed (decision 0092 §3).
     /// Refused naming the path; the last good data stays drawn.
     async fn data(&self, ext: &str, params: UiDataParams) -> Result<(), String> {
         let _ = (ext, params);
-        Err("ui.data is not wired in this host: components need a client (decision 0092)".to_owned())
+        Err(
+            "ui.data is not wired in this host: components need a client (decision 0092)"
+                .to_owned(),
+        )
     }
 }
 
@@ -176,10 +195,14 @@ impl UiFacade for EarlyUi {
     }
 }
 
-fn wired<T: ?Sized>(slot: &RwLock<Option<Arc<T>>>, what: &str, setter: &str) -> Result<Arc<T>, String> {
-    slot.read()
-        .clone()
-        .ok_or_else(|| format!("{what} is not wired here: the host has not called `ExtRegistry::{setter}`"))
+fn wired<T: ?Sized>(
+    slot: &RwLock<Option<Arc<T>>>,
+    what: &str,
+    setter: &str,
+) -> Result<Arc<T>, String> {
+    slot.read().clone().ok_or_else(|| {
+        format!("{what} is not wired here: the host has not called `ExtRegistry::{setter}`")
+    })
 }
 
 impl ExtRegistry {
@@ -238,7 +261,11 @@ impl ExtRegistry {
     ///
     /// When none is wired, naming the setter.
     pub fn tools_facade(&self) -> Result<Arc<dyn ToolsFacade>, String> {
-        wired(&self.facades.tools, "`tools/hide` and `tools/show`", "set_tools")
+        wired(
+            &self.facades.tools,
+            "`tools/hide` and `tools/show`",
+            "set_tools",
+        )
     }
     /// The UI facade.
     ///
@@ -248,7 +275,12 @@ impl ExtRegistry {
     pub fn ui_facade(&self) -> Result<Arc<dyn UiFacade>, String> {
         // Before the harness wires the UI the calls are held, not refused:
         // `ext/load` may run before the session's screen exists (decision 0088 §5).
-        Ok(self.facades.ui.read().clone().unwrap_or_else(|| self.facades.early_ui.clone()))
+        Ok(self
+            .facades
+            .ui
+            .read()
+            .clone()
+            .unwrap_or_else(|| self.facades.early_ui.clone()))
     }
 
     /// Hand the `ui/*` calls made before [`set_ui`](Self::set_ui) to the UI
@@ -273,7 +305,15 @@ impl ExtRegistry {
             if let Err(why) = done {
                 tracing::warn!(target: "orrery.ext", ext, %why, "an early ui call was refused");
                 let text = format!("an early ui call was refused: {why}");
-                let _ = ui.notify(&ext, UiNotifyParams { level: NotifyLevel::Warn, text }).await;
+                let _ = ui
+                    .notify(
+                        &ext,
+                        UiNotifyParams {
+                            level: NotifyLevel::Warn,
+                            text,
+                        },
+                    )
+                    .await;
             }
         }
     }
@@ -301,8 +341,15 @@ impl ExtCtx {
     /// # Errors
     ///
     /// Nothing wired, or the host's refusal or the model's failure.
-    pub async fn complete(&self, at: Option<&CallAt>, params: ModelCallParams) -> Result<ModelCallReply, String> {
-        self.registry.model_facade()?.complete(&self.ext, at, params).await
+    pub async fn complete(
+        &self,
+        at: Option<&CallAt>,
+        params: ModelCallParams,
+    ) -> Result<ModelCallReply, String> {
+        self.registry
+            .model_facade()?
+            .complete(&self.ext, at, params)
+            .await
     }
 
     /// The models it may name.
@@ -346,8 +393,14 @@ impl ExtCtx {
     /// # Errors
     ///
     /// Nothing wired, or no `session.read` grant.
-    pub async fn session_read(&self, params: SessionReadParams) -> Result<SessionReadReply, String> {
-        self.registry.session_facade()?.read(&self.ext, params).await
+    pub async fn session_read(
+        &self,
+        params: SessionReadParams,
+    ) -> Result<SessionReadReply, String> {
+        self.registry
+            .session_facade()?
+            .read(&self.ext, params)
+            .await
     }
 
     /// Add text the model sees from the next pass; the entry written.
@@ -356,7 +409,10 @@ impl ExtCtx {
     ///
     /// Nothing wired, or no `session.write` grant.
     pub async fn session_append(&self, params: SessionAppendParams) -> Result<EntryId, String> {
-        self.registry.session_facade()?.append(&self.ext, params).await
+        self.registry
+            .session_facade()?
+            .append(&self.ext, params)
+            .await
     }
 
     /// Hide tools from this session; the visible set now.

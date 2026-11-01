@@ -9,7 +9,8 @@ mod common;
 use std::path::Path;
 
 const STRUCTURE: &str = r#"{"type":"column","children":{"$data":"/runs","each":{"type":"text","value":"${/name}: ${/status}"}}}"#;
-const DATA: &str = r#"{"runs":[{"name":"build","status":"running"},{"name":"test","status":"failed"}]}"#;
+const DATA: &str =
+    r#"{"runs":[{"name":"build","status":"running"},{"name":"test","status":"failed"}]}"#;
 
 const MANIFEST: &str = r#"[extension]
 api     = "orrery-ext/1"
@@ -48,12 +49,22 @@ fn a_structure_and_its_data_draw_at_80_and_40_columns() {
     let data = write(dir.path(), "data.json", DATA);
     for width in ["80", "40"] {
         let out = preview(&[&structure, "--data", &data, "--width", width, "--mono"]);
-        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let text = String::from_utf8_lossy(&out.stdout);
-        assert!(text.contains("build: running") && text.contains("test: failed"), "{text}");
+        assert!(
+            text.contains("build: running") && text.contains("test: failed"),
+            "{text}"
+        );
         assert!(!text.contains('\x1b'), "a pipe gets no escapes: {text:?}");
         let cols: usize = width.parse().expect("a number");
-        assert!(text.lines().all(|l| l.chars().count() <= cols), "fits {width}: {text}");
+        assert!(
+            text.lines().all(|l| l.chars().count() <= cols),
+            "fits {width}: {text}"
+        );
     }
 }
 
@@ -62,7 +73,10 @@ fn an_unknown_component_fails_with_the_fix() {
     let out = preview(&["nobody.nothing"]);
     assert_eq!(out.status.code(), Some(2));
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("unknown component `nobody.nothing`") && err.contains("orrery ui preview"), "{err}");
+    assert!(
+        err.contains("unknown component `nobody.nothing`") && err.contains("orrery ui preview"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -89,11 +103,22 @@ fn an_undeclared_action_names_the_table_to_add() {
 #[test]
 fn a_pointer_that_never_resolves_is_a_warning() {
     let dir = tempfile::tempdir().expect("a temp dir");
-    let structure = write(dir.path(), "s.json", r#"{"type":"text","value":"CI ${/missing}"}"#);
+    let structure = write(
+        dir.path(),
+        "s.json",
+        r#"{"type":"text","value":"CI ${/missing}"}"#,
+    );
     let out = preview(&[&structure, "--mono"]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let err = String::from_utf8_lossy(&out.stderr);
-    assert!(err.contains("`/missing`") && err.contains("/value"), "{err}");
+    assert!(
+        err.contains("`/missing`") && err.contains("/value"),
+        "{err}"
+    );
     assert!(String::from_utf8_lossy(&out.stdout).contains("CI"));
 }
 
@@ -103,10 +128,24 @@ fn fixture_writes_a_scenario_the_conformance_loader_replays() {
     let structure = write(dir.path(), "runs.json", STRUCTURE);
     let data = write(dir.path(), "data.json", DATA);
     let fixture = dir.path().join("catalog-runs.jsonl");
-    let out = preview(&[&structure, "--data", &data, "--fixture", &fixture.display().to_string()]);
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let out = preview(&[
+        &structure,
+        "--data",
+        &data,
+        "--fixture",
+        &fixture.display().to_string(),
+    ]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let scenario = orrery_client::conformance::load(&fixture).expect("the scenario loads");
     orrery_client::conformance::run(&scenario).expect("its expect matches the store");
     let text = std::fs::read_to_string(&fixture).expect("written");
-    assert!(text.contains(r#""component":"preview.runs""#) && text.contains(r#""data":"/data/preview/runs""#), "{text}");
+    assert!(
+        text.contains(r#""component":"preview.runs""#)
+            && text.contains(r#""data":"/data/preview/runs""#),
+        "{text}"
+    );
 }

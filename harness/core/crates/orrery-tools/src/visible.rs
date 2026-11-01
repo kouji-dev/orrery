@@ -46,7 +46,10 @@ impl Registry {
     /// times over.
     #[must_use]
     pub fn visible(&self, scope: &AgentScope) -> Vec<ToolDescriptor> {
-        self.visible_refs(scope).into_iter().map(|(_, d)| d).collect()
+        self.visible_refs(scope)
+            .into_iter()
+            .map(|(_, d)| d)
+            .collect()
     }
 
     /// [`Registry::visible`], each descriptor with the tool it names.

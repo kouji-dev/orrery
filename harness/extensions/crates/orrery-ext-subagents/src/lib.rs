@@ -28,7 +28,9 @@
 #![forbid(unsafe_code)]
 
 use async_trait::async_trait;
-use orrery_ext_api::offer::{AgentsHandle, ExtCtx, SpawnCap, SpawnContext, SpawnRequest, usd_to_micro};
+use orrery_ext_api::offer::{
+    AgentsHandle, ExtCtx, SpawnCap, SpawnContext, SpawnRequest, usd_to_micro,
+};
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_proto::{ExtId, Outcome};
 use parking_lot::RwLock;
@@ -191,15 +193,25 @@ impl NativeExtension for Subagents {
             return Ok(failed("no-tree", "sub-agents need a run: none is going"));
         };
         let Some(parent) = ctx.agent.clone() else {
-            return Ok(failed("no-caller", "spawn_agents was called outside an agent's run"));
+            return Ok(failed(
+                "no-caller",
+                "spawn_agents was called outside an agent's run",
+            ));
         };
         let tasks: Vec<String> = input
             .get("tasks")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_owned)).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|t| t.as_str().map(str::to_owned))
+                    .collect()
+            })
             .unwrap_or_default();
         if tasks.is_empty() {
-            return Ok(failed("bad-arguments", "`tasks` is required: one task per sub-agent"));
+            return Ok(failed(
+                "bad-arguments",
+                "`tasks` is required: one task per sub-agent",
+            ));
         }
         let config = self.config.read().clone();
         let asked_max = input.get("max_agents").and_then(Value::as_u64);
@@ -218,7 +230,9 @@ impl NativeExtension for Subagents {
         // The cap: config, else this extension's default. Above it, the run
         // stops (decision 0010 section 6).
         let cap = config.max_children.unwrap_or(DEFAULT_MAX_CHILDREN);
-        let asked = asked_max.unwrap_or(tasks.len() as u64).max(tasks.len() as u64);
+        let asked = asked_max
+            .unwrap_or(tasks.len() as u64)
+            .max(tasks.len() as u64);
         if asked > u64::from(cap) {
             agents.limit_exceeded("extensions.subagents.max_children", asked, u64::from(cap));
             return Ok(failed(
@@ -249,9 +263,15 @@ impl NativeExtension for Subagents {
             ));
         }
 
-        let arg_model = input.get("model").and_then(Value::as_str).map(str::to_owned);
+        let arg_model = input
+            .get("model")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let model = arg_model.clone().or_else(|| config.model.clone());
-        let arg_effort = input.get("effort").and_then(Value::as_str).map(str::to_owned);
+        let arg_effort = input
+            .get("effort")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let effort = arg_effort.clone().or_else(|| config.effort.clone());
         let name = input.get("name").and_then(Value::as_str).map(str::to_owned);
         // Its cap (decision 0029 §2): the call's, else the brief's, else this
@@ -260,7 +280,10 @@ impl NativeExtension for Subagents {
             .get("max_turns")
             .and_then(Value::as_u64)
             .and_then(|t| u32::try_from(t).ok());
-        let max_micro_usd = input.get("max_usd").and_then(Value::as_f64).and_then(usd_to_micro);
+        let max_micro_usd = input
+            .get("max_usd")
+            .and_then(Value::as_f64)
+            .and_then(usd_to_micro);
         let config_cap = SpawnCap {
             max_turns: config.max_turns,
             max_micro_usd: config.max_usd.and_then(usd_to_micro),
@@ -313,14 +336,23 @@ impl NativeExtension for Subagents {
             }
         }
         if spawned.is_empty() {
-            return Ok(failed("spawn", format!("none started:\n{}", entries.join("\n"))));
+            return Ok(failed(
+                "spawn",
+                format!("none started:\n{}", entries.join("\n")),
+            ));
         }
         let model_line = match &model {
-            Some(m) => format!("model {m} ({})", from(arg_model.is_some(), config.model.is_some())),
+            Some(m) => format!(
+                "model {m} ({})",
+                from(arg_model.is_some(), config.model.is_some())
+            ),
             None => "the session's model (inherited)".to_owned(),
         };
         let effort_line = match &effort {
-            Some(e) => format!("effort {e} ({})", from(arg_effort.is_some(), config.effort.is_some())),
+            Some(e) => format!(
+                "effort {e} ({})",
+                from(arg_effort.is_some(), config.effort.is_some())
+            ),
             None => "no effort named".to_owned(),
         };
         Ok(Outcome::Ok {
@@ -364,7 +396,9 @@ mod tests {
                 id: "main".into(),
                 parent: None,
                 depth: 0,
-                status: orrery_proto::AgentStatus::Busy { task: String::new() },
+                status: orrery_proto::AgentStatus::Busy {
+                    task: String::new(),
+                },
                 availability: orrery_proto::Availability::Open,
                 locked_by: None,
             }]
@@ -411,7 +445,10 @@ mod tests {
             .unwrap();
         let text = said(&out);
         assert!(text.contains("model small (from the request)"), "{text}");
-        assert!(text.contains("effort medium (from [extensions.subagents])"), "{text}");
+        assert!(
+            text.contains("effort medium (from [extensions.subagents])"),
+            "{text}"
+        );
         let spawned = tree.spawned.lock();
         assert_eq!(spawned.len(), 2);
         assert_eq!(spawned[0].0, "main");
@@ -426,7 +463,11 @@ mod tests {
         let tools = Subagents::new().tools();
         let schema = &tools[0].input_schema;
         assert!(schema["properties"].get("agent").is_none(), "{schema}");
-        assert!(!tools[0].description.contains("persona"), "{}", tools[0].description);
+        assert!(
+            !tools[0].description.contains("persona"),
+            "{}",
+            tools[0].description
+        );
     }
 
     /// Decision 0026: each sub-agent starts from a brief written with the
@@ -465,7 +506,11 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(said(&out).contains("extensions.subagents.max_children"), "{}", said(&out));
+        assert!(
+            said(&out).contains("extensions.subagents.max_children"),
+            "{}",
+            said(&out)
+        );
         assert_eq!(
             *tree.stopped.lock(),
             Some(("extensions.subagents.max_children".to_owned(), 5, 3))
@@ -478,15 +523,36 @@ mod tests {
     #[tokio::test]
     async fn the_check_in_is_the_calls_then_the_configs_then_cores() {
         let (ext, tree) = loaded(Some(json!({ "checkInSecs": 120 }))).await;
-        ext.call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx()).await.unwrap();
-        ext.call("spawn_agents", json!({ "tasks": ["b"], "check_in_s": 30 }), &call_ctx())
+        ext.call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx())
             .await
             .unwrap();
-        let asked: Vec<Option<u64>> = tree.spawned.lock().iter().map(|(_, r)| r.check_in_secs).collect();
-        assert_eq!(asked, [Some(120), Some(30)], "from [extensions.subagents], then the call wins");
+        ext.call(
+            "spawn_agents",
+            json!({ "tasks": ["b"], "check_in_s": 30 }),
+            &call_ctx(),
+        )
+        .await
+        .unwrap();
+        let asked: Vec<Option<u64>> = tree
+            .spawned
+            .lock()
+            .iter()
+            .map(|(_, r)| r.check_in_secs)
+            .collect();
+        assert_eq!(
+            asked,
+            [Some(120), Some(30)],
+            "from [extensions.subagents], then the call wins"
+        );
         let (ext, tree) = loaded(None).await;
-        ext.call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx()).await.unwrap();
-        assert_eq!(tree.spawned.lock()[0].1.check_in_secs, None, "core's default");
+        ext.call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx())
+            .await
+            .unwrap();
+        assert_eq!(
+            tree.spawned.lock()[0].1.check_in_secs,
+            None,
+            "core's default"
+        );
     }
 
     /// Decision 0029 §2: the call's `max_turns` / `max_usd` are level 1,
@@ -495,19 +561,43 @@ mod tests {
     #[tokio::test]
     async fn the_calls_cap_and_the_configs_reach_core() {
         let (ext, tree) = loaded(Some(json!({ "maxTurns": 10, "maxUsd": 0.5 }))).await;
-        ext.call("spawn_agents", json!({ "tasks": ["a"], "max_turns": 6, "max_usd": 2 }), &call_ctx())
+        ext.call(
+            "spawn_agents",
+            json!({ "tasks": ["a"], "max_turns": 6, "max_usd": 2 }),
+            &call_ctx(),
+        )
+        .await
+        .unwrap();
+        ext.call("spawn_agents", json!({ "tasks": ["b"] }), &call_ctx())
             .await
             .unwrap();
-        ext.call("spawn_agents", json!({ "tasks": ["b"] }), &call_ctx()).await.unwrap();
         let spawned = tree.spawned.lock();
-        assert_eq!((spawned[0].1.max_turns, spawned[0].1.max_micro_usd), (Some(6), Some(2_000_000)));
-        assert_eq!((spawned[1].1.max_turns, spawned[1].1.max_micro_usd), (None, None));
+        assert_eq!(
+            (spawned[0].1.max_turns, spawned[0].1.max_micro_usd),
+            (Some(6), Some(2_000_000))
+        );
+        assert_eq!(
+            (spawned[1].1.max_turns, spawned[1].1.max_micro_usd),
+            (None, None)
+        );
         for (_, r) in spawned.iter() {
-            assert_eq!(r.config_cap, SpawnCap { max_turns: Some(10), max_micro_usd: Some(500_000) });
+            assert_eq!(
+                r.config_cap,
+                SpawnCap {
+                    max_turns: Some(10),
+                    max_micro_usd: Some(500_000)
+                }
+            );
         }
-        assert!(BRIEF_PROMPT.contains("When to stop") && BRIEF_PROMPT.contains("budget: max_turns="), "{BRIEF_PROMPT}");
+        assert!(
+            BRIEF_PROMPT.contains("When to stop") && BRIEF_PROMPT.contains("budget: max_turns="),
+            "{BRIEF_PROMPT}"
+        );
         let schema = &Subagents::new().tools()[0].input_schema;
-        assert!(schema["properties"]["max_turns"].is_object() && schema["properties"]["max_usd"].is_object());
+        assert!(
+            schema["properties"]["max_turns"].is_object()
+                && schema["properties"]["max_usd"].is_object()
+        );
     }
 
     /// Decision 0032 §1: the spawn returns at once and says the sub-agents
@@ -516,26 +606,51 @@ mod tests {
     #[tokio::test]
     async fn the_spawn_returns_at_once_and_says_they_report_back() {
         let (ext, tree) = loaded(None).await;
-        let out = ext.call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx()).await.unwrap();
+        let out = ext
+            .call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx())
+            .await
+            .unwrap();
         let text = said(&out);
         assert!(text.contains(REPORTS_REACH_YOU), "{text}");
-        assert!(text.contains("in the background") && text.contains("Reports reach you on their own"), "{text}");
-        assert!(text.contains("do not wait to gather their results"), "{text}");
-        assert!(text.contains("Call wait_for only when your next step needs a result"), "{text}");
+        assert!(
+            text.contains("in the background") && text.contains("Reports reach you on their own"),
+            "{text}"
+        );
+        assert!(
+            text.contains("do not wait to gather their results"),
+            "{text}"
+        );
+        assert!(
+            text.contains("Call wait_for only when your next step needs a result"),
+            "{text}"
+        );
         assert!(!tree.spawned.lock()[0].1.attached, "nobody waits on it");
         let description = &Subagents::new().tools()[0].description;
         assert!(description.contains("in the background"), "{description}");
-        assert!(description.contains("Reports reach you on their own"), "{description}");
-        assert!(description.contains("Do not call wait_for to gather results"), "{description}");
-        assert!(description.contains("wait only when your next step needs a result"), "{description}");
+        assert!(
+            description.contains("Reports reach you on their own"),
+            "{description}"
+        );
+        assert!(
+            description.contains("Do not call wait_for to gather results"),
+            "{description}"
+        );
+        assert!(
+            description.contains("wait only when your next step needs a result"),
+            "{description}"
+        );
     }
 
     #[tokio::test]
     async fn fewer_than_the_cap_runs_with_what_was_asked() {
         let (ext, tree) = loaded(Some(json!({ "max_children": 3 }))).await;
-        ext.call("spawn_agents", json!({ "tasks": ["a", "b"], "max_agents": 2 }), &call_ctx())
-            .await
-            .unwrap();
+        ext.call(
+            "spawn_agents",
+            json!({ "tasks": ["a", "b"], "max_agents": 2 }),
+            &call_ctx(),
+        )
+        .await
+        .unwrap();
         assert_eq!(tree.spawned.lock().len(), 2);
         assert!(tree.stopped.lock().is_none());
     }
@@ -548,18 +663,29 @@ mod tests {
             .unwrap();
         assert_eq!(tree.spawned.lock().len(), 1);
         let text = said(
-            &ext.call("spawn_agents", json!({ "tasks": ["a", "b", "c", "d", "e"] }), &call_ctx())
-                .await
-                .unwrap(),
+            &ext.call(
+                "spawn_agents",
+                json!({ "tasks": ["a", "b", "c", "d", "e"] }),
+                &call_ctx(),
+            )
+            .await
+            .unwrap(),
         );
-        assert!(text.contains("limit is 4"), "the extension's default cap: {text}");
+        assert!(
+            text.contains("limit is 4"),
+            "the extension's default cap: {text}"
+        );
     }
 
     #[tokio::test]
     async fn more_tasks_than_max_agents_asks_to_merge() {
         let (ext, _) = loaded(None).await;
         let out = ext
-            .call("spawn_agents", json!({ "tasks": ["a", "b", "c"], "max_agents": 2 }), &call_ctx())
+            .call(
+                "spawn_agents",
+                json!({ "tasks": ["a", "b", "c"], "max_agents": 2 }),
+                &call_ctx(),
+            )
             .await
             .unwrap();
         assert!(said(&out).contains("merge them"), "{}", said(&out));
@@ -580,17 +706,33 @@ mod tests {
     async fn each_task_is_answered_and_a_partial_spawn_is_ok() {
         let (ext, tree) = loaded(None).await;
         tree.refuse.lock().push("b".to_owned());
-        let out = ext.call("spawn_agents", json!({ "tasks": ["a", "b", "c"] }), &call_ctx()).await.unwrap();
+        let out = ext
+            .call(
+                "spawn_agents",
+                json!({ "tasks": ["a", "b", "c"] }),
+                &call_ctx(),
+            )
+            .await
+            .unwrap();
         assert!(matches!(out, Outcome::Ok { .. }), "{out:?}");
         let text = said(&out);
         assert!(text.contains("1. started sub-1"), "{text}");
-        assert!(text.contains("2. refused: asked for 3, the limit is 2 (set by tree.maxChildren)"), "{text}");
-        assert!(text.contains("3. started sub-2"), "the refused task took no id: {text}");
+        assert!(
+            text.contains("2. refused: asked for 3, the limit is 2 (set by tree.maxChildren)"),
+            "{text}"
+        );
+        assert!(
+            text.contains("3. started sub-2"),
+            "the refused task took no id: {text}"
+        );
         assert_eq!(tree.spawned.lock().len(), 2);
 
         let (ext, tree) = loaded(None).await;
         tree.refuse.lock().push("a".to_owned());
-        let out = ext.call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx()).await.unwrap();
+        let out = ext
+            .call("spawn_agents", json!({ "tasks": ["a"] }), &call_ctx())
+            .await
+            .unwrap();
         assert!(
             matches!(&out, Outcome::Failed { message, .. } if message.contains("none started") && message.contains("1. refused: ")),
             "{out:?}"

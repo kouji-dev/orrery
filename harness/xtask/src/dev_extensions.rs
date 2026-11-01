@@ -583,8 +583,18 @@ mod tests {
                     continue;
                 }
                 let doc: DocumentMut = std::fs::read_to_string(&toml).unwrap().parse().unwrap();
-                assert_eq!(doc["runtime"].as_str(), Some("process"), "{}", toml.display());
-                assert_eq!(doc["process"]["channel"].as_str(), Some("pipe"), "{}", toml.display());
+                assert_eq!(
+                    doc["runtime"].as_str(),
+                    Some("process"),
+                    "{}",
+                    toml.display()
+                );
+                assert_eq!(
+                    doc["process"]["channel"].as_str(),
+                    Some("pipe"),
+                    "{}",
+                    toml.display()
+                );
             }
         }
     }

@@ -92,14 +92,18 @@ impl Instance {
     }
 
     fn surface(&self) -> Surface {
-        let mut payload = json!({ "component": self.component, "data": self.pointer(), "value": self.data });
+        let mut payload =
+            json!({ "component": self.component, "data": self.pointer(), "value": self.data });
         if self.inline {
             payload["structure"] = (*self.structure).clone();
         }
         Surface::new(SurfaceKind::Custom {
             kind: COMPONENT_KIND.to_owned(),
             payload,
-            fallback: Some(Box::new(Surface::new(SurfaceKind::Text { value: self.text.clone(), style: None }))),
+            fallback: Some(Box::new(Surface::new(SurfaceKind::Text {
+                value: self.text.clone(),
+                style: None,
+            }))),
         })
     }
 }
@@ -140,12 +144,18 @@ impl Components {
 
     /// The structures to send a client that just arrived.
     pub(crate) fn structures(&self) -> Vec<(String, Arc<Value>)> {
-        self.structures.lock().iter().map(|(n, s)| (n.clone(), Arc::clone(s))).collect()
+        self.structures
+            .lock()
+            .iter()
+            .map(|(n, s)| (n.clone(), Arc::clone(s)))
+            .collect()
     }
 
     /// `(owner, id)` is hidden or replaced by a surface: its data goes.
     pub(crate) fn forget(&self, owner: &str, id: &str) {
-        self.instances.lock().remove(&(owner.to_owned(), id.to_owned()));
+        self.instances
+            .lock()
+            .remove(&(owner.to_owned(), id.to_owned()));
     }
 
     /// Everything `owner` showed goes.
@@ -169,7 +179,12 @@ impl Components {
 
     /// The text form of `structure` bound to `data`, once the data passes
     /// `limits.dataBytes`, then its schema, and binds into a valid catalog tree.
-    fn bound_text(&self, structure: &Value, schema: Option<&Value>, data: &Value) -> Result<String, String> {
+    fn bound_text(
+        &self,
+        structure: &Value,
+        schema: Option<&Value>,
+        data: &Value,
+    ) -> Result<String, String> {
         let size = serde_json::to_vec(data).map_or(0, |v| v.len());
         if size > self.data_bytes {
             return Err(format!(
@@ -185,8 +200,15 @@ impl Components {
             .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
         // One path: check the structure, bind, then the typed catalog check.
         let node = orrery_bind::bind_checked(structure, data, &orrery_bind::BindCtx::new(now))
-            .map_err(|e| format!("the structure cannot bind this data, at {e}: fix the data the structure reads"))?;
-        Ok(node.as_ref().map(orrery_proto::catalog::text_form).unwrap_or_default())
+            .map_err(|e| {
+                format!(
+                    "the structure cannot bind this data, at {e}: fix the data the structure reads"
+                )
+            })?;
+        Ok(node
+            .as_ref()
+            .map(orrery_proto::catalog::text_form)
+            .unwrap_or_default())
     }
 }
 
@@ -204,13 +226,20 @@ pub fn check_schema(schema: &Value, data: &Value) -> Result<(), String> {
     validator.validate(data).map_err(|e| {
         let at = e.instance_path.to_string();
         let at = if at.is_empty() { "/".to_owned() } else { at };
-        format!("the data at `{at}` does not match the component's schema: {e}. Fix the data at `{at}`")
+        format!(
+            "the data at `{at}` does not match the component's schema: {e}. Fix the data at `{at}`"
+        )
     })
 }
 
 /// Where an instance's data lives in AG-UI shared state.
 fn pointer(owner: &str, id: &str) -> String {
-    format!("{}/{}/{}", orrery_proto::DATA_ROOT, orrery_proto::ui::escape(owner), orrery_proto::ui::escape(id))
+    format!(
+        "{}/{}/{}",
+        orrery_proto::DATA_ROOT,
+        orrery_proto::ui::escape(owner),
+        orrery_proto::ui::escape(id)
+    )
 }
 
 /// A component surface's first ops (one `add` of its whole data), or `None`
@@ -223,7 +252,10 @@ pub(crate) fn first_ops(surface: &Surface) -> Option<Vec<UiOp>> {
         return None;
     }
     let path = payload.get("data")?.as_str()?.to_owned();
-    Some(vec![UiOp::Add { path, value: payload.get("value").cloned().unwrap_or_else(|| json!({})) }])
+    Some(vec![UiOp::Add {
+        path,
+        value: payload.get("value").cloned().unwrap_or_else(|| json!({})),
+    }])
 }
 
 impl Ports {
@@ -260,7 +292,9 @@ impl Ports {
         for (ext, decl) in decls {
             let name = format!("{ext}.{}", decl.name);
             let checked = match decl.structure {
-                Some(structure) => components.check_structure(&structure).map(|()| (Arc::new(structure), decl.schema)),
+                Some(structure) => components
+                    .check_structure(&structure)
+                    .map(|()| (Arc::new(structure), decl.schema)),
                 None => Err(format!(
                     "its structure could not be read: `file = \"{}\"` must be a JSON file next to its orrery.toml",
                     decl.file.as_deref().unwrap_or_default()
@@ -276,13 +310,22 @@ impl Ports {
     /// A declared component's structure, or why it was refused; `None` when
     /// no manifest declares `name` (`<ext>.<name>`).
     pub(crate) fn declared_structure(&self, name: &str) -> Option<Result<Arc<Value>, String>> {
-        self.placing.components.declared.lock().get(name).map(|d| d.as_ref().map(|(s, _)| Arc::clone(s)).map_err(Clone::clone))
+        self.placing
+            .components
+            .declared
+            .lock()
+            .get(name)
+            .map(|d| d.as_ref().map(|(s, _)| Arc::clone(s)).map_err(Clone::clone))
     }
 
     /// Refuse a declared component after a load-time check: showing it then
     /// draws `why` in its placement.
     pub(crate) fn refuse_declared(&self, name: &str, why: String) {
-        self.placing.components.declared.lock().insert(name.to_owned(), Err(why));
+        self.placing
+            .components
+            .declared
+            .lock()
+            .insert(name.to_owned(), Err(why));
     }
 
     /// The door `ui/event` goes through to process extensions.
@@ -294,7 +337,16 @@ impl Ports {
     /// structure registered once, its data stored with the schema's
     /// defaults, and its node placed. The same `(owner, id)` replaces.
     pub(super) fn show_component(&self, owner: &str, params: UiShowParams) -> Result<(), String> {
-        let UiShowParams { id, placement, component, structure, data, fallback, title, .. } = params;
+        let UiShowParams {
+            id,
+            placement,
+            component,
+            structure,
+            data,
+            fallback,
+            title,
+            ..
+        } = params;
         if fallback.is_some() {
             return Err(format!(
                 "ui.show `{id}`: `fallback` goes with a `surface`; a component's fallback is its own text form: drop `fallback`"
@@ -316,7 +368,9 @@ impl Ports {
                         v
                     })
                     .unwrap_or_default();
-                let found = own.iter().find_map(|n| declared.get(n).map(|d| (n.clone(), d)));
+                let found = own
+                    .iter()
+                    .find_map(|n| declared.get(n).map(|d| (n.clone(), d)));
                 if found.is_none()
                     && declared.contains_key(&asked)
                     && let Some((theirs, name)) = asked.split_once('.')
@@ -326,7 +380,9 @@ impl Ports {
                     ));
                 }
                 match found {
-                    Some((name, Ok((structure, schema)))) => (name, Arc::clone(structure), schema.clone(), false),
+                    Some((name, Ok((structure, schema)))) => {
+                        (name, Arc::clone(structure), schema.clone(), false)
+                    }
                     Some((name, Err(why))) => {
                         return Err(format!(
                             "ui.show `{id}`: component `{name}` was refused when it was declared: {why}. Fix it in orrery.toml and reload"
@@ -340,16 +396,28 @@ impl Ports {
                 }
             }
             (None, Some(structure)) => {
-                components.check_structure(&structure).map_err(|e| format!("ui.show `{id}`: {e}"))?;
+                components
+                    .check_structure(&structure)
+                    .map_err(|e| format!("ui.show `{id}`: {e}"))?;
                 (format!("{owner}#{id}"), Arc::new(structure), None, true)
             }
             (None, None) => unreachable!("`UiShowParams::check` asks one of them"),
         };
-        let placement = self.placing.config.placed.get(&id).copied().unwrap_or(placement);
+        let placement = self
+            .placing
+            .config
+            .placed
+            .get(&id)
+            .copied()
+            .unwrap_or(placement);
         self.allowed(owner, &id, placement)?;
         let data = data.unwrap_or_else(|| json!({}));
-        let data = schema.as_ref().map_or_else(|| data.clone(), |s| orrery_bind::apply_defaults(s, &data));
-        let text = components.bound_text(&structure, schema.as_ref(), &data).map_err(|e| format!("ui.show `{id}`: {e}"))?;
+        let data = schema
+            .as_ref()
+            .map_or_else(|| data.clone(), |s| orrery_bind::apply_defaults(s, &data));
+        let text = components
+            .bound_text(&structure, schema.as_ref(), &data)
+            .map_err(|e| format!("ui.show `{id}`: {e}"))?;
 
         let changed = {
             let mut cached = components.structures.lock();
@@ -364,10 +432,28 @@ impl Ports {
             ui.structure(&name, &structure);
         }
         let key = (owner.to_owned(), id.clone());
-        let placed = Placed { id, placement, owner: owner.to_owned(), title, state: PlacedState::Live, fallback: None };
+        let placed = Placed {
+            id,
+            placement,
+            owner: owner.to_owned(),
+            title,
+            state: PlacedState::Live,
+            fallback: None,
+        };
         components.instances.lock().insert(
             key.clone(),
-            Instance { placed, component: name, structure, schema, inline, data, text, sent: None, last: None, armed: false },
+            Instance {
+                placed,
+                component: name,
+                structure,
+                schema,
+                inline,
+                data,
+                text,
+                sent: None,
+                last: None,
+                armed: false,
+            },
         );
         self.flush(&key);
         Ok(())
@@ -400,9 +486,14 @@ impl Ports {
                 (None, None) => unreachable!("`UiDataParams::check` asks one of them"),
             };
             if !next.is_object() {
-                return Err(format!("ui.data `{id}`: the data must stay one JSON object; the last good data stays drawn"));
+                return Err(format!(
+                    "ui.data `{id}`: the data must stay one JSON object; the last good data stays drawn"
+                ));
             }
-            let next = inst.schema.as_ref().map_or_else(|| next.clone(), |s| orrery_bind::apply_defaults(s, &next));
+            let next = inst
+                .schema
+                .as_ref()
+                .map_or_else(|| next.clone(), |s| orrery_bind::apply_defaults(s, &next));
             let text = components
                 .bound_text(&inst.structure, inst.schema.as_ref(), &next)
                 .map_err(|e| format!("ui.data `{id}`: {e}; the last good data stays drawn"))?;
@@ -421,7 +512,11 @@ impl Ports {
                 _ => None,
             }
         };
-        match (wait, self.placing.me.upgrade(), tokio::runtime::Handle::try_current()) {
+        match (
+            wait,
+            self.placing.me.upgrade(),
+            tokio::runtime::Handle::try_current(),
+        ) {
             (Some(wait), Some(_), Ok(rt)) => {
                 let me = self.placing.me.clone();
                 rt.spawn(async move {
@@ -465,7 +560,10 @@ impl Ports {
             inst.last = Some(Instant::now());
             let at = inst.pointer();
             let ops = match &inst.sent {
-                None => vec![UiOp::Add { path: at, value: inst.data.clone() }],
+                None => vec![UiOp::Add {
+                    path: at,
+                    value: inst.data.clone(),
+                }],
                 Some(sent) => smallest(&at, sent, &inst.data),
             };
             if ops.is_empty() {
@@ -475,7 +573,10 @@ impl Ports {
             (inst.placed.clone(), inst.surface(), ops)
         };
         if let Some(log) = &self.placing.recorder {
-            log.record(orrery_session::EntryKind::UiPlaced { placed: placed.clone(), surface: surface.clone() });
+            log.record(orrery_session::EntryKind::UiPlaced {
+                placed: placed.clone(),
+                surface: surface.clone(),
+            });
         }
         match self.ui() {
             Some(ui) => ui.component(placed, surface, ops),
@@ -487,31 +588,62 @@ impl Ports {
     /// latest data, and drawn. One whose declared structure is gone is
     /// drawn as its text form only.
     pub(super) fn restore_component(&self, placed: Placed, surface: &Surface) {
-        let SurfaceKind::Custom { payload, fallback, .. } = &surface.kind else {
+        let SurfaceKind::Custom {
+            payload, fallback, ..
+        } = &surface.kind
+        else {
             return;
         };
         let components = &self.placing.components;
-        let name = payload.get("component").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let name = payload
+            .get("component")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned();
         let inline = payload.get("structure").cloned();
         let found = match &inline {
             Some(s) => Some((Arc::new(s.clone()), None)),
-            None => components.declared.lock().get(&name).and_then(|d| d.as_ref().ok().cloned()),
+            None => components
+                .declared
+                .lock()
+                .get(&name)
+                .and_then(|d| d.as_ref().ok().cloned()),
         };
         let Some((structure, schema)) = found else {
-            let text = fallback.as_deref().cloned().unwrap_or_else(|| surface.clone());
+            let text = fallback
+                .as_deref()
+                .cloned()
+                .unwrap_or_else(|| surface.clone());
             return self.place(placed, text);
         };
-        components.structures.lock().insert(name.clone(), Arc::clone(&structure));
+        components
+            .structures
+            .lock()
+            .insert(name.clone(), Arc::clone(&structure));
         if let Some(ui) = self.ui() {
             ui.structure(&name, &structure);
         }
-        let text = fallback.as_deref().map(orrery_proto::surface::text_form).unwrap_or_default();
+        let text = fallback
+            .as_deref()
+            .map(orrery_proto::surface::text_form)
+            .unwrap_or_default();
         let key = (placed.owner.clone(), placed.id.clone());
         let data = payload.get("value").cloned().unwrap_or_else(|| json!({}));
         let inline = inline.is_some();
         components.instances.lock().insert(
             key.clone(),
-            Instance { placed, component: name, structure, schema, inline, data, text, sent: None, last: None, armed: false },
+            Instance {
+                placed,
+                component: name,
+                structure,
+                schema,
+                inline,
+                data,
+                text,
+                sent: None,
+                last: None,
+                armed: false,
+            },
         );
         self.flush(&key);
     }
@@ -558,8 +690,12 @@ impl Ports {
         let events = self.placing.components.events.read().clone().ok_or_else(|| {
             format!("`{ext}` showed `{id}`, but this host reaches no extension process, so `{action}` goes nowhere: run it as a process extension")
         })?;
-        let params = serde_json::to_value(UiEventParams { id: id.clone(), action: action.to_owned(), value })
-            .map_err(|e| e.to_string())?;
+        let params = serde_json::to_value(UiEventParams {
+            id: id.clone(),
+            action: action.to_owned(),
+            value,
+        })
+        .map_err(|e| e.to_string())?;
         if events.notify(ext, UI_EVENT, params) {
             Ok(Routed::Sent)
         } else {
@@ -593,7 +729,11 @@ const AGENT: &str = "agent";
 
 /// The model's note for an action on its own component `id`.
 fn agent_note(id: &str, action: &str, value: &Value) -> String {
-    if value.is_null() { format!("{id}: {action}") } else { format!("{id}: {action} {value}") }
+    if value.is_null() {
+        format!("{id}: {action}")
+    } else {
+        format!("{id}: {action} {value}")
+    }
 }
 
 /// Whether a bound catalog tree holds a `link` going to `href`.
@@ -614,7 +754,10 @@ fn has_link(tree: &Value, href: &str) -> bool {
 fn smallest(at: &str, from: &Value, to: &Value) -> Vec<UiOp> {
     let mut ops = Vec::new();
     diff(at, from, to, &mut ops);
-    let whole = UiOp::Replace { path: at.to_owned(), value: to.clone() };
+    let whole = UiOp::Replace {
+        path: at.to_owned(),
+        value: to.clone(),
+    };
     if ops.len() > 1 && bytes(&ops) > bytes(&whole) {
         return vec![whole];
     }
@@ -641,7 +784,10 @@ fn diff(at: &str, a: &Value, b: &Value, out: &mut Vec<UiOp>) {
             for (k, v) in y {
                 match x.get(k) {
                     Some(was) => diff(&child(k), was, v, out),
-                    None => out.push(UiOp::Add { path: child(k), value: v.clone() }),
+                    None => out.push(UiOp::Add {
+                        path: child(k),
+                        value: v.clone(),
+                    }),
                 }
             }
         }
@@ -651,13 +797,21 @@ fn diff(at: &str, a: &Value, b: &Value, out: &mut Vec<UiOp>) {
                 diff(&format!("{at}/{i}"), &x[i], &y[i], out);
             }
             for i in (common..x.len()).rev() {
-                out.push(UiOp::Remove { path: format!("{at}/{i}") });
+                out.push(UiOp::Remove {
+                    path: format!("{at}/{i}"),
+                });
             }
             for (i, v) in y.iter().enumerate().skip(common) {
-                out.push(UiOp::Add { path: format!("{at}/{i}"), value: v.clone() });
+                out.push(UiOp::Add {
+                    path: format!("{at}/{i}"),
+                    value: v.clone(),
+                });
             }
         }
-        _ => out.push(UiOp::Replace { path: at.to_owned(), value: b.clone() }),
+        _ => out.push(UiOp::Replace {
+            path: at.to_owned(),
+            value: b.clone(),
+        }),
     }
 }
 
@@ -669,9 +823,14 @@ fn apply(mut doc: Value, ops: &[PatchOp]) -> Result<Value, String> {
             PatchOp::Remove { path } => (path, take(&mut doc, path).map(drop)),
             PatchOp::Replace { path, value } => (
                 path,
-                doc.pointer_mut(path).map(|slot| *slot = value.clone()).ok_or_else(|| "nothing is there".to_owned()),
+                doc.pointer_mut(path)
+                    .map(|slot| *slot = value.clone())
+                    .ok_or_else(|| "nothing is there".to_owned()),
             ),
-            PatchOp::Move { from, path } => (path, take(&mut doc, from).and_then(|v| add(&mut doc, path, v))),
+            PatchOp::Move { from, path } => (
+                path,
+                take(&mut doc, from).and_then(|v| add(&mut doc, path, v)),
+            ),
             PatchOp::Copy { from, path } => (
                 path,
                 doc.pointer(from)
@@ -681,7 +840,11 @@ fn apply(mut doc: Value, ops: &[PatchOp]) -> Result<Value, String> {
             ),
             PatchOp::Test { path, value } => (
                 path,
-                if doc.pointer(path) == Some(value) { Ok(()) } else { Err("`test` failed: the value differs".to_owned()) },
+                if doc.pointer(path) == Some(value) {
+                    Ok(())
+                } else {
+                    Err("`test` failed: the value differs".to_owned())
+                },
             ),
         };
         done.map_err(|e| format!("op {i} at `{path}`: {e}"))?;
@@ -691,8 +854,13 @@ fn apply(mut doc: Value, ops: &[PatchOp]) -> Result<Value, String> {
 
 /// A pointer's parent and last token, unescaped.
 fn split(path: &str) -> Result<(&str, String), String> {
-    let at = path.rfind('/').ok_or_else(|| "a path starts with `/`".to_owned())?;
-    Ok((&path[..at], path[at + 1..].replace("~1", "/").replace("~0", "~")))
+    let at = path
+        .rfind('/')
+        .ok_or_else(|| "a path starts with `/`".to_owned())?;
+    Ok((
+        &path[..at],
+        path[at + 1..].replace("~1", "/").replace("~0", "~"),
+    ))
 }
 
 fn add(doc: &mut Value, path: &str, value: Value) -> Result<(), String> {
@@ -725,7 +893,9 @@ fn add(doc: &mut Value, path: &str, value: Value) -> Result<(), String> {
 fn take(doc: &mut Value, path: &str) -> Result<Value, String> {
     let (parent, last) = split(path)?;
     match doc.pointer_mut(parent) {
-        Some(Value::Object(map)) => map.remove(&last).ok_or_else(|| "nothing is there".to_owned()),
+        Some(Value::Object(map)) => map
+            .remove(&last)
+            .ok_or_else(|| "nothing is there".to_owned()),
         Some(Value::Array(items)) => match last.parse::<usize>() {
             Ok(i) if i < items.len() => Ok(items.remove(i)),
             _ => Err(format!("`{last}` is not an index of that array")),
@@ -740,15 +910,27 @@ mod tests {
 
     #[test]
     fn a_structure_file_that_fails_names_the_file_the_line_and_the_fix() {
-        let dir = std::env::temp_dir().join(format!("orrery-structure-file-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("orrery-structure-file-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         std::fs::write(dir.join("good.json"), r#"{"type": "text", "value": "hi"}"#).expect("write");
         std::fs::write(dir.join("bad.json"), "{\n  \"type\": \"text\",\n  nope\n}").expect("write");
-        assert_eq!(Ports::structure_file(&dir, "good.json"), Ok(json!({"type": "text", "value": "hi"})));
+        assert_eq!(
+            Ports::structure_file(&dir, "good.json"),
+            Ok(json!({"type": "text", "value": "hi"}))
+        );
         let bad = Ports::structure_file(&dir, "bad.json").expect_err("not JSON");
-        assert!(bad.contains("bad.json") && bad.contains("line 3 column") && bad.contains("fix the JSON"), "{bad}");
+        assert!(
+            bad.contains("bad.json")
+                && bad.contains("line 3 column")
+                && bad.contains("fix the JSON"),
+            "{bad}"
+        );
         let gone = Ports::structure_file(&dir, "gone.json").expect_err("missing");
-        assert!(gone.contains("gone.json") && gone.contains("next to its orrery.toml"), "{gone}");
+        assert!(
+            gone.contains("gone.json") && gone.contains("next to its orrery.toml"),
+            "{gone}"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -765,14 +947,20 @@ mod tests {
 
     #[test]
     fn an_agent_note_names_the_component_action_and_value() {
-        assert_eq!(agent_note("chart", "select", &json!("row-3")), "chart: select \"row-3\"");
+        assert_eq!(
+            agent_note("chart", "select", &json!("row-3")),
+            "chart: select \"row-3\""
+        );
         assert_eq!(agent_note("chart", "press", &Value::Null), "chart: press");
     }
 
     #[test]
     fn an_intent_on_no_component_is_unknown() {
         let ports = Ports::default();
-        assert_eq!(ports.ui_intent("placed:agent:none", "press", Value::Null), Ok(Routed::Unknown));
+        assert_eq!(
+            ports.ui_intent("placed:agent:none", "press", Value::Null),
+            Ok(Routed::Unknown)
+        );
     }
 
     fn patch(ops: Value) -> Vec<PatchOp> {
@@ -804,11 +992,17 @@ mod tests {
                 "remove /data/ext:ci/r/runs/1"
             ]
         );
-        assert!(smallest("/d", &a, &a).is_empty(), "nothing changed, nothing sent");
+        assert!(
+            smallest("/d", &a, &a).is_empty(),
+            "nothing changed, nothing sent"
+        );
         // Everything changed: one replace is smaller than many ops.
         let many = json!({"a": [1, 2, 3, 4, 5, 6]});
         let other = json!({"a": [9, 8, 7, 6, 5, 4]});
-        assert!(matches!(smallest("/d", &many, &other).as_slice(), [UiOp::Replace { .. }]));
+        assert!(matches!(
+            smallest("/d", &many, &other).as_slice(),
+            [UiOp::Replace { .. }]
+        ));
     }
 
     /// Decision 0092 §7: a data update is checked against the schema and a
@@ -825,16 +1019,26 @@ mod tests {
             "required": ["failed"],
             "additionalProperties": false
         });
-        check_schema(&schema, &json!({"failed": 0, "runs": [{"name": "build"}], "state": "ok"})).unwrap();
+        check_schema(
+            &schema,
+            &json!({"failed": 0, "runs": [{"name": "build"}], "state": "ok"}),
+        )
+        .unwrap();
         for (data, at) in [
             (json!({"failed": -1}), "`/failed`"),
-            (json!({"failed": 0, "runs": [{"name": 3}]}), "`/runs/0/name`"),
+            (
+                json!({"failed": 0, "runs": [{"name": 3}]}),
+                "`/runs/0/name`",
+            ),
             (json!({"failed": 0, "state": "red"}), "`/state`"),
             (json!({"runs": []}), "`/`"),
             (json!({"failed": 0, "extra": 1}), "`/`"),
         ] {
             let refused = check_schema(&schema, &data).unwrap_err();
-            assert!(refused.contains(at) && refused.contains("Fix the data"), "{data}: {refused}");
+            assert!(
+                refused.contains(at) && refused.contains("Fix the data"),
+                "{data}: {refused}"
+            );
         }
         let broken = check_schema(&json!({"type": 7}), &json!({})).unwrap_err();
         assert!(broken.contains("not valid JSON Schema"), "{broken}");
@@ -856,7 +1060,8 @@ mod tests {
         )
         .unwrap();
         assert_eq!(out, json!({"a": 2, "list": [2, 3], "c": 2}));
-        let refused = apply(doc, &patch(json!([{"op": "remove", "path": "/missing"}]))).unwrap_err();
+        let refused =
+            apply(doc, &patch(json!([{"op": "remove", "path": "/missing"}]))).unwrap_err();
         assert!(refused.contains("op 0 at `/missing`"), "{refused}");
     }
 }

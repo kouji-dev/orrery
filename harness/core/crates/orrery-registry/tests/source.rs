@@ -179,7 +179,12 @@ fn version_pin() {
     let signer = common::key("org-2026", &common::SEED_CURRENT);
     let tmp = tempfile::tempdir().unwrap();
     let a = common::write_package(tmp.path(), "buildgraph", "1.2.0", "read = [\"./**\"]");
-    let b = common::write_package(&tmp.path().join("v121"), "buildgraph", "1.2.1", "read = [\"./**\"]");
+    let b = common::write_package(
+        &tmp.path().join("v121"),
+        "buildgraph",
+        "1.2.1",
+        "read = [\"./**\"]",
+    );
     let index = common::index_of(vec![
         common::entry_for(&signer, &a, "buildgraph", "1.2.0", &["read(./**)"]),
         common::entry_for(&signer, &b, "buildgraph", "1.2.1", &["read(./**)"]),
@@ -192,18 +197,23 @@ fn version_pin() {
 
     // A version the index does not have is refused, listing what it has.
     let missing = Source::from_str("buildgraph@9.9.9").unwrap();
-    let err =
-        orrery_registry::pin::resolve_entry(&index, &missing, common::INDEX_URL).unwrap_err();
+    let err = orrery_registry::pin::resolve_entry(&index, &missing, common::INDEX_URL).unwrap_err();
     let RegistryError::VersionNotInIndex { available, .. } = &err else {
         panic!("expected VersionNotInIndex, got {err:?}");
     };
-    assert!(available.contains("1.2.0") && available.contains("1.2.1"), "{available}");
+    assert!(
+        available.contains("1.2.0") && available.contains("1.2.1"),
+        "{available}"
+    );
 
     // No version, several in the index: an error, **not** the latest. Picking
     // newest would make one command mean two things either side of a publish.
     let bare = Source::from_str("buildgraph").unwrap();
     let err = orrery_registry::pin::resolve_entry(&index, &bare, common::INDEX_URL).unwrap_err();
-    assert!(matches!(err, RegistryError::VersionRequired { .. }), "{err:?}");
+    assert!(
+        matches!(err, RegistryError::VersionRequired { .. }),
+        "{err:?}"
+    );
 }
 
 #[test]

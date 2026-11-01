@@ -47,7 +47,9 @@ pub struct Builder {
 
 impl std::fmt::Debug for Builder {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_list().entries(self.components.iter().map(|(k, _)| k)).finish()
+        f.debug_list()
+            .entries(self.components.iter().map(|(k, _)| k))
+            .finish()
     }
 }
 
@@ -123,7 +125,9 @@ impl Builder {
                 ));
             }
             if !seen.insert(kind.as_str()) {
-                return Err(format!("component `{kind}` is registered twice: keep one `.component(\"{kind}\", ...)`"));
+                return Err(format!(
+                    "component `{kind}` is registered twice: keep one `.component(\"{kind}\", ...)`"
+                ));
             }
         }
         for (kind, c) in self.components {
@@ -158,7 +162,9 @@ async fn attach(tty: bool, interactive: bool) -> Result<(), String> {
         .map_err(|e| format!("could not reach {endpoint}: {e}"))?;
     let (r, w) = tokio::io::split(stream);
     let mut attach = orrery_ext_api::client::AttachParams::new();
-    attach.session = std::env::var("ORRERY_SESSION").ok().filter(|s| !s.is_empty());
+    attach.session = std::env::var("ORRERY_SESSION")
+        .ok()
+        .filter(|s| !s.is_empty());
     attach.token = std::env::var("ORRERY_TOKEN").ok();
     let (mut frames, control) =
         orrery_client_host::wire::connect(r, w, orrery_jsonrpc::Framing::ContentLength, attach)
@@ -225,9 +231,14 @@ fn probe() -> ExitCode {
         let element = case["element"].as_str().unwrap_or_default();
         let answer = match probe_case(element, &case["props"]) {
             Ok(()) => serde_json::json!({ "element": element, "case": case["case"], "ok": true }),
-            Err(e) => serde_json::json!({ "element": element, "case": case["case"], "ok": false, "error": e }),
+            Err(e) => {
+                serde_json::json!({ "element": element, "case": case["case"], "ok": false, "error": e })
+            }
         };
-        if writeln!(out, "{answer}").and_then(|()| out.flush()).is_err() {
+        if writeln!(out, "{answer}")
+            .and_then(|()| out.flush())
+            .is_err()
+        {
             break;
         }
     }

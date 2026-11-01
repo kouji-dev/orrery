@@ -159,7 +159,12 @@ fn glob_report(pattern: &str, hits: &[String], max: usize) -> String {
     if hits.is_empty() {
         return format!("nothing matches `{pattern}`");
     }
-    let mut report = hits.iter().take(max).cloned().collect::<Vec<_>>().join("\n");
+    let mut report = hits
+        .iter()
+        .take(max)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join("\n");
     if hits.len() > max {
         report.push_str(&format!(
             "\n[{} more not shown: narrow the pattern, or raise max_results]",
@@ -187,9 +192,20 @@ mod tests {
     fn glob_says_how_many_more_rather_than_listing_them_all() {
         let hits: Vec<String> = (0..450).map(|i| format!("f{i:03}.rs")).collect();
         let report = glob_report("**", &hits, 200);
-        assert_eq!(report.lines().count(), 201, "200 paths and one line saying the rest");
-        assert!(report.ends_with("[250 more not shown: narrow the pattern, or raise max_results]"), "{report}");
-        assert_eq!(glob_report("*.rs", &hits[..3], 200).lines().count(), 3, "under the cap, all of them");
+        assert_eq!(
+            report.lines().count(),
+            201,
+            "200 paths and one line saying the rest"
+        );
+        assert!(
+            report.ends_with("[250 more not shown: narrow the pattern, or raise max_results]"),
+            "{report}"
+        );
+        assert_eq!(
+            glob_report("*.rs", &hits[..3], 200).lines().count(),
+            3,
+            "under the cap, all of them"
+        );
         assert_eq!(glob_report("*.md", &[], 200), "nothing matches `*.md`");
     }
 }

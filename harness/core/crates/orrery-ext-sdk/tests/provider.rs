@@ -17,8 +17,8 @@ use orrery_host_rpc::{BrokerBridge, ProviderStreams, provider_defs};
 use orrery_jsonrpc::{Framing, Peer};
 use orrery_proto::{ExtId, Message, MessageRole, Outcome};
 use orrery_provider::{
-    AuthCtx, AuthMethod, AuthState, Capabilities, HeuristicCounter, ModelEvent, ModelRequest, Provider, ProviderAuth,
-    ProviderError, StopReason, TokenCounter,
+    AuthCtx, AuthMethod, AuthState, Capabilities, HeuristicCounter, ModelEvent, ModelRequest,
+    Provider, ProviderAuth, ProviderError, StopReason, TokenCounter,
 };
 use serde_json::Value;
 use tokio::sync::Notify;
@@ -36,7 +36,13 @@ version = "0.1.0"
 providers = ["scripted"]
 "#;
 
-const CAPS: Capabilities = Capabilities { tools: true, images: false, cache: false, max_context: 1000, max_output: 100 };
+const CAPS: Capabilities = Capabilities {
+    tools: true,
+    images: false,
+    cache: false,
+    max_context: 1000,
+    max_output: 100,
+};
 
 /// Says each word of its `words` setting as a text delta, then `done`. With
 /// `hang`, says the first word and waits on its cancel, then notifies.
@@ -55,9 +61,17 @@ impl Provider for Scripted {
         &CAPS
     }
 
-    fn stream(&self, req: ModelRequest, cancel: CancellationToken) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
+    fn stream(
+        &self,
+        req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
         assert_eq!(req.model, "m1", "the request crossed whole");
-        let mut events: Vec<_> = self.words.iter().map(|w| Ok(ModelEvent::TextDelta { text: w.clone() })).collect();
+        let mut events: Vec<_> = self
+            .words
+            .iter()
+            .map(|w| Ok(ModelEvent::TextDelta { text: w.clone() }))
+            .collect();
         if self.hang {
             let stopped = self.stopped.clone();
             let first = events.remove(0);
@@ -68,7 +82,9 @@ impl Provider for Scripted {
             });
             return futures_util::stream::iter([first]).chain(hang).boxed();
         }
-        events.push(Ok(ModelEvent::Done { stop: StopReason::EndTurn }));
+        events.push(Ok(ModelEvent::Done {
+            stop: StopReason::EndTurn,
+        }));
         futures_util::stream::iter(events).boxed()
     }
 
@@ -123,7 +139,9 @@ impl NativeExtension for Ext {
                 "scripted",
                 "says its words",
                 Arc::new(move |settings: &ProviderSettings, _: &ProviderCtx| {
-                    let words = settings.get("words").ok_or_else(|| ProviderError::BadRequest("no words".into()))?;
+                    let words = settings
+                        .get("words")
+                        .ok_or_else(|| ProviderError::BadRequest("no words".into()))?;
                     Ok(Arc::new(Scripted {
                         words: words.split(' ').map(str::to_owned).collect(),
                         hang: settings.get("hang").is_some(),
@@ -136,7 +154,10 @@ impl NativeExtension for Ext {
     }
 
     async fn call(&self, tool: &str, _: Value, _: &CallCtx) -> Result<Outcome, HostError> {
-        Err(HostError::NoSuchTool { ext: ExtId::new("scripted").unwrap(), tool: tool.to_owned() })
+        Err(HostError::NoSuchTool {
+            ext: ExtId::new("scripted").unwrap(),
+            tool: tool.to_owned(),
+        })
     }
 }
 
@@ -145,25 +166,43 @@ impl NativeExtension for Ext {
 async fn start(stopped: Arc<Notify>) -> Vec<ProviderDef> {
     let ext = ExtId::new("scripted").unwrap();
     let streams = ProviderStreams::new();
-    let bridge = BrokerBridge::new(ext.clone(), Arc::new(MockBroker::new(Vec::new()))).with_provider_streams(streams.clone());
+    let bridge = BrokerBridge::new(ext.clone(), Arc::new(MockBroker::new(Vec::new())))
+        .with_provider_streams(streams.clone());
     let (a, b) = tokio::io::duplex(64 * 1024);
     let (ar, aw) = tokio::io::split(a);
     let (br, bw) = tokio::io::split(b);
     let host = Peer::spawn(ar, aw, Framing::ContentLength, Arc::new(bridge));
-    tokio::spawn(orrery_ext_sdk::serve_on(Arc::new(Ext { stopped }), br, bw, None));
+    tokio::spawn(orrery_ext_sdk::serve_on(
+        Arc::new(Ext { stopped }),
+        br,
+        bw,
+        None,
+    ));
 
     let loaded = host
-        .call(wire::LOAD, serde_json::json!({ "config": {} }), &CancellationToken::new())
+        .call(
+            wire::LOAD,
+            serde_json::json!({ "config": {} }),
+            &CancellationToken::new(),
+        )
         .await
         .expect("it loads");
     let loaded: wire::LoadReply = serde_json::from_value(loaded).unwrap();
     assert_eq!(loaded.providers.len(), 1, "ext/load lists the provider");
-    assert_eq!(loaded.providers[0].capabilities, Some(CAPS), "its capabilities cross as data");
+    assert_eq!(
+        loaded.providers[0].capabilities,
+        Some(CAPS),
+        "its capabilities cross as data"
+    );
     provider_defs(&ext, Arc::new(host), streams, &loaded.providers)
 }
 
 fn request() -> ModelRequest {
-    ModelRequest::new("m1", Arc::from(vec![Message::text(MessageRole::User, "hi")]), 64)
+    ModelRequest::new(
+        "m1",
+        Arc::from(vec![Message::text(MessageRole::User, "hi")]),
+        64,
+    )
 }
 
 fn ctx() -> ProviderCtx {
@@ -177,33 +216,61 @@ async fn a_provider_streams_its_events_in_order() {
     let provider = (defs[0].build)(&settings, &ctx()).expect("it builds");
     assert_eq!(*provider.capabilities(), CAPS);
 
-    let events: Vec<_> = tokio::time::timeout(Duration::from_secs(5), provider.stream(request(), CancellationToken::new()).collect::<Vec<_>>())
-        .await
-        .expect("it ends");
+    let events: Vec<_> = tokio::time::timeout(
+        Duration::from_secs(5),
+        provider
+            .stream(request(), CancellationToken::new())
+            .collect::<Vec<_>>(),
+    )
+    .await
+    .expect("it ends");
     let events: Vec<_> = events.into_iter().map(|e| e.expect("no error")).collect();
-    let mut want: Vec<_> = ["one", "two", "three", "four", "five"].iter().map(|w| ModelEvent::TextDelta { text: (*w).to_owned() }).collect();
-    want.push(ModelEvent::Done { stop: StopReason::EndTurn });
+    let mut want: Vec<_> = ["one", "two", "three", "four", "five"]
+        .iter()
+        .map(|w| ModelEvent::TextDelta {
+            text: (*w).to_owned(),
+        })
+        .collect();
+    want.push(ModelEvent::Done {
+        stop: StopReason::EndTurn,
+    });
     assert_eq!(events, want);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_build_failure_reaches_the_host_as_the_providers_error() {
     let defs = start(Arc::default()).await;
-    let provider = (defs[0].build)(&ProviderSettings::new(), &ctx()).expect("the host's half always builds");
-    let events: Vec<_> = provider.stream(request(), CancellationToken::new()).collect().await;
-    assert_eq!(events, vec![Err(ProviderError::BadRequest("no words".into()))]);
+    let provider =
+        (defs[0].build)(&ProviderSettings::new(), &ctx()).expect("the host's half always builds");
+    let events: Vec<_> = provider
+        .stream(request(), CancellationToken::new())
+        .collect()
+        .await;
+    assert_eq!(
+        events,
+        vec![Err(ProviderError::BadRequest("no words".into()))]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dropping_a_stream_cancels_it_in_the_guest() {
     let stopped = Arc::new(Notify::new());
     let defs = start(stopped.clone()).await;
-    let settings = ProviderSettings::new().with("words", "first second").with("hang", "1");
+    let settings = ProviderSettings::new()
+        .with("words", "first second")
+        .with("hang", "1");
     let provider = (defs[0].build)(&settings, &ctx()).expect("it builds");
 
     let mut stream = provider.stream(request(), CancellationToken::new());
-    let first = tokio::time::timeout(Duration::from_secs(5), stream.next()).await.expect("an event arrives");
-    assert_eq!(first, Some(Ok(ModelEvent::TextDelta { text: "first".into() })));
+    let first = tokio::time::timeout(Duration::from_secs(5), stream.next())
+        .await
+        .expect("an event arrives");
+    assert_eq!(
+        first,
+        Some(Ok(ModelEvent::TextDelta {
+            text: "first".into()
+        }))
+    );
     drop(stream);
 
     tokio::time::timeout(Duration::from_secs(5), stopped.notified())

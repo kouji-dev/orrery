@@ -96,10 +96,7 @@ fn everything_promised_and_supplied_is_silent() {
 fn a_kind_with_no_seam_is_neither_claimed_nor_blamed() {
     // `views` is declared by `orrery-ext-views-default` and wired directly by
     // `orrery-harness`. It is not in `CHECKED`, so nothing is reported.
-    let problems = promised_but_absent(
-        &manifest(r#"views = ["assistant.text"]"#),
-        &supplied(&[]),
-    );
+    let problems = promised_but_absent(&manifest(r#"views = ["assistant.text"]"#), &supplied(&[]));
     assert!(
         problems.is_empty(),
         "a kind the host cannot hold must not be reported as missing - it is \
@@ -234,7 +231,11 @@ mod registry {
     fn one_bundle_may_contribute_several_providers() {
         let reg = registry(&[("vendorco", &["mistral", "mixtral"])]);
         let ids: Vec<String> = reg.providers().into_iter().map(|p| p.id).collect();
-        assert_eq!(ids, ["mistral", "mixtral"], "sorted, so a listing is stable");
+        assert_eq!(
+            ids,
+            ["mistral", "mixtral"],
+            "sorted, so a listing is stable"
+        );
     }
 
     /// An id nothing answers to resolves to nothing, and the caller lists what

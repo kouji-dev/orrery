@@ -15,7 +15,9 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_ext_api::context::ContextSectionDecl;
-use orrery_ext_api::hooks::{CompactorHandler, ContextBuilderHandler, ContextSectionHandler, MemoryHandler};
+use orrery_ext_api::hooks::{
+    CompactorHandler, ContextBuilderHandler, ContextSectionHandler, MemoryHandler,
+};
 use orrery_ext_api::offer::{Caller, ExtRegistry};
 use orrery_kernel::{
     CompactError, CompactPlan, Compacted, Compactor, ContextBuilder, ContextDraft, ContextEdit,
@@ -40,7 +42,10 @@ impl RpcShaper {
     /// A shaper over `handler`.
     #[must_use]
     pub fn new(handler: Arc<dyn ContextBuilderHandler>, conversation: Conversation) -> Self {
-        Self { handler, conversation }
+        Self {
+            handler,
+            conversation,
+        }
     }
 }
 
@@ -63,7 +68,9 @@ pub struct Sections {
 
 impl std::fmt::Debug for Sections {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Sections").field("deadline", &self.deadline).finish_non_exhaustive()
+        f.debug_struct("Sections")
+            .field("deadline", &self.deadline)
+            .finish_non_exhaustive()
     }
 }
 
@@ -81,7 +88,12 @@ impl Sections {
     /// Sections over `offers`; a handler has `deadline` to answer.
     #[must_use]
     pub fn new(offers: Arc<ExtRegistry>, conversation: Conversation, deadline: Duration) -> Self {
-        Self { offers, conversation, deadline, rendered: parking_lot::Mutex::default() }
+        Self {
+            offers,
+            conversation,
+            deadline,
+            rendered: parking_lot::Mutex::default(),
+        }
     }
 
     /// Whether any extension declared one.
@@ -102,7 +114,9 @@ impl Sections {
             .filter(|(_, decl, _)| decl.from_state.is_none())
             .collect();
         let answers = futures_util::future::join_all(
-            handled.iter().map(|(_, _, h)| tokio::time::timeout(self.deadline, h.render(&at))),
+            handled
+                .iter()
+                .map(|(_, _, h)| tokio::time::timeout(self.deadline, h.render(&at))),
         )
         .await;
         let mut rendered = BTreeMap::new();
@@ -213,7 +227,9 @@ pub fn summariser(
     session_model: &str,
     bound: Option<&Summariser>,
 ) -> SummaryCompactor {
-    let model = bound.and_then(|b| b.model.clone()).unwrap_or_else(|| session_model.to_owned());
+    let model = bound
+        .and_then(|b| b.model.clone())
+        .unwrap_or_else(|| session_model.to_owned());
     let prompt = bound
         .and_then(|b| b.prompt.clone())
         .filter(|p| !p.trim().is_empty())
@@ -231,7 +247,10 @@ impl ExtCompactor {
     /// A compactor over `handler`.
     #[must_use]
     pub fn new(handler: Arc<dyn CompactorHandler>, conversation: Conversation) -> Self {
-        Self { handler, conversation }
+        Self {
+            handler,
+            conversation,
+        }
     }
 }
 
@@ -252,20 +271,38 @@ pub(crate) fn compacted_of(reply: &Value) -> Result<Compacted, CompactError> {
         .get("summary")
         .and_then(Value::as_str)
         .filter(|s| !s.trim().is_empty())
-        .ok_or_else(|| CompactError::Failed { message: "the compactor answered no `summary`".to_owned() })?;
+        .ok_or_else(|| CompactError::Failed {
+            message: "the compactor answered no `summary`".to_owned(),
+        })?;
     Ok(Compacted {
         summary: summary.to_owned(),
-        usage: reply.get("usage").cloned().and_then(|u| serde_json::from_value(u).ok()).unwrap_or_default(),
+        usage: reply
+            .get("usage")
+            .cloned()
+            .and_then(|u| serde_json::from_value(u).ok())
+            .unwrap_or_default(),
     })
 }
 
 #[async_trait]
 impl Compactor for ExtCompactor {
-    async fn compact(&self, plan: &CompactPlan, cancel: &CancellationToken) -> Result<Compacted, CompactError> {
-        let at = call_at(&self.conversation, &orrery_kernel::current_agent().unwrap_or_else(|| "main".to_owned()), None);
-        let call = self
-            .handler
-            .compact(&at, plan_json(plan), None, plan.focus.clone(), plan.instructions.clone());
+    async fn compact(
+        &self,
+        plan: &CompactPlan,
+        cancel: &CancellationToken,
+    ) -> Result<Compacted, CompactError> {
+        let at = call_at(
+            &self.conversation,
+            &orrery_kernel::current_agent().unwrap_or_else(|| "main".to_owned()),
+            None,
+        );
+        let call = self.handler.compact(
+            &at,
+            plan_json(plan),
+            None,
+            plan.focus.clone(),
+            plan.instructions.clone(),
+        );
         tokio::select! {
             biased;
             () = cancel.cancelled() => Err(CompactError::Cancelled),
@@ -286,8 +323,18 @@ pub struct ExtRecall {
 impl ExtRecall {
     /// Recall from `handler`, called `name` on its `Recalled` rows.
     #[must_use]
-    pub fn new(name: &str, handler: Arc<dyn MemoryHandler>, conversation: Conversation, deadline: Duration) -> Self {
-        Self { name: name.to_owned(), handler, conversation, deadline }
+    pub fn new(
+        name: &str,
+        handler: Arc<dyn MemoryHandler>,
+        conversation: Conversation,
+        deadline: Duration,
+    ) -> Self {
+        Self {
+            name: name.to_owned(),
+            handler,
+            conversation,
+            deadline,
+        }
     }
 }
 
@@ -300,7 +347,11 @@ pub(crate) fn recalled_of(value: &Value) -> Option<RecalledEntry> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    Some(RecalledEntry { key, text, score: value.get("score").and_then(Value::as_f64) })
+    Some(RecalledEntry {
+        key,
+        text,
+        score: value.get("score").and_then(Value::as_f64),
+    })
 }
 
 #[async_trait]
@@ -310,7 +361,11 @@ impl MemoryRecall for ExtRecall {
     }
 
     async fn recall(&self, input: &UserInput, _budget: TokenBudget) -> Vec<RecalledEntry> {
-        let at = call_at(&self.conversation, &orrery_kernel::current_agent().unwrap_or_else(|| "main".to_owned()), None);
+        let at = call_at(
+            &self.conversation,
+            &orrery_kernel::current_agent().unwrap_or_else(|| "main".to_owned()),
+            None,
+        );
         match tokio::time::timeout(self.deadline, self.handler.recall(&at, &input.text)).await {
             Ok(Ok(values)) => values.iter().filter_map(recalled_of).collect(),
             Ok(Err(e)) => {

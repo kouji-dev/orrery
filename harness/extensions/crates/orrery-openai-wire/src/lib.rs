@@ -377,7 +377,11 @@ pub fn connect(
     base_url: &str,
     ctx: &orrery_ext_api::def::ProviderCtx,
 ) -> Result<OpenAiCompatProvider, ProviderError> {
-    Ok(OpenAiCompatProvider::new(base_url, transport_for(ctx)?, ctx.creds()))
+    Ok(OpenAiCompatProvider::new(
+        base_url,
+        transport_for(ctx)?,
+        ctx.creds(),
+    ))
 }
 
 /// The transport a provider built with `ctx` dials through: the broker when

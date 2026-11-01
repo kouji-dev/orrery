@@ -58,7 +58,10 @@ fn a_widened_scope_is_a_mismatch_too() {
     );
     let manifest = ExtensionManifest::from_path(pkg.join("orrery.toml")).unwrap();
     let err = check_requires(&entry, &manifest).unwrap_err();
-    assert!(matches!(err, RegistryError::RequiresMismatch { .. }), "{err:?}");
+    assert!(
+        matches!(err, RegistryError::RequiresMismatch { .. }),
+        "{err:?}"
+    );
 }
 
 #[test]
@@ -67,7 +70,12 @@ fn asking_for_less_than_the_index_is_fine() {
     // simply ahead of it.
     let signer = common::key("org-2026", &common::SEED_CURRENT);
     let tmp = tempfile::tempdir().unwrap();
-    let pkg = common::write_package(tmp.path(), "buildgraph", "1.2.1", "read = [\"$WORKSPACE/**\"]");
+    let pkg = common::write_package(
+        tmp.path(),
+        "buildgraph",
+        "1.2.1",
+        "read = [\"$WORKSPACE/**\"]",
+    );
     let entry = common::entry_for(
         &signer,
         &pkg,

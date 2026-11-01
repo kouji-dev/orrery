@@ -136,9 +136,16 @@ pub fn through_as(
     // is not installed; drop that branch when P9 unlinks it.
     let Some(factory) = def.factory().cloned() else {
         let Some(declared) = def.declared() else {
-            return Err(Unanswered::NoRenderer(format!("`{}` has no renderer", def.id)));
+            return Err(Unanswered::NoRenderer(format!(
+                "`{}` has no renderer",
+                def.id
+            )));
         };
-        let grants = declared.grants.iter().filter_map(|g| g.parse().ok()).collect();
+        let grants = declared
+            .grants
+            .iter()
+            .filter_map(|g| g.parse().ok())
+            .collect();
         let opts = orrery_client_host::wire::ServeOpts::new(declared.ext.clone(), grants)
             .with_draws(declared.draws.clone())
             .with_anims(orrery_client_host::anim::builtin().to_vec());
@@ -423,8 +430,11 @@ fn screen(
     }
     nodes.insert(
         id("root"),
-        Node::new(NodeKind::layout(LayoutMode::Fullscreen))
-        .with_children([id("thread"), id("input"), id("footer")]),
+        Node::new(NodeKind::layout(LayoutMode::Fullscreen)).with_children([
+            id("thread"),
+            id("input"),
+            id("footer"),
+        ]),
     );
     nodes.insert(
         id("thread"),

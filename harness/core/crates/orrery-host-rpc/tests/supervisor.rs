@@ -51,9 +51,13 @@ async fn serve(stream: DuplexStream, script: Arc<Script>) {
             _ => json!({}),
         };
         let frame = json!({ "jsonrpc": "2.0", "id": id, "result": result });
-        if write_frame(&mut writer, Framing::ContentLength, frame.to_string().as_bytes())
-            .await
-            .is_err()
+        if write_frame(
+            &mut writer,
+            Framing::ContentLength,
+            frame.to_string().as_bytes(),
+        )
+        .await
+        .is_err()
         {
             return;
         }
@@ -116,7 +120,10 @@ fn ext() -> ExtId {
 
 fn supervise(config: SupervisorConfig) -> (Supervisor, Arc<Script>) {
     let script = Arc::new(Script::default());
-    (Supervisor::spawn(ext(), starter(script.clone()), config), script)
+    (
+        Supervisor::spawn(ext(), starter(script.clone()), config),
+        script,
+    )
 }
 
 async fn call(sup: &Supervisor, tool: &str) -> Result<Value, CallError> {
@@ -138,7 +145,11 @@ async fn until(sup: &Supervisor, state: SupervisorState) {
 async fn the_first_call_starts_it() {
     let (sup, script) = supervise(quick());
     assert_eq!(sup.state(), SupervisorState::NotStarted);
-    assert_eq!(script.starts.load(Ordering::SeqCst), 0, "nothing starts before a call");
+    assert_eq!(
+        script.starts.load(Ordering::SeqCst),
+        0,
+        "nothing starts before a call"
+    );
 
     let answered = call(&sup, "echo").await.expect("the call is answered");
     assert_eq!(answered["echo"]["tool"], "echo");
@@ -160,7 +171,9 @@ async fn an_idle_extension_is_parked_and_the_next_call_starts_it_again() {
     until(&sup, SupervisorState::Parked).await;
     assert_eq!(sup.status().pid, None);
 
-    call(&sup, "echo").await.expect("a parked extension is started again");
+    call(&sup, "echo")
+        .await
+        .expect("a parked extension is started again");
     assert_eq!(script.starts.load(Ordering::SeqCst), 2);
     assert_eq!(sup.status().restarts, 0, "parking is not a crash");
 }
@@ -184,7 +197,10 @@ async fn a_call_in_flight_keeps_it_from_being_parked() {
 
     cancel.cancel();
     let settled = waiting.await.unwrap();
-    assert!(matches!(settled, Err(CallError::Rpc(RpcError::Cancelled))), "{settled:?}");
+    assert!(
+        matches!(settled, Err(CallError::Rpc(RpcError::Cancelled))),
+        "{settled:?}"
+    );
     until(&sup, SupervisorState::Parked).await;
 }
 
@@ -200,14 +216,21 @@ async fn a_crash_fails_calls_in_flight_as_values_and_the_next_call_restarts_it()
     };
     tokio::time::sleep(Duration::from_millis(20)).await;
     let crashed = call(&sup, "crash").await;
-    assert!(matches!(crashed, Err(CallError::Rpc(RpcError::Closed))), "{crashed:?}");
+    assert!(
+        matches!(crashed, Err(CallError::Rpc(RpcError::Closed))),
+        "{crashed:?}"
+    );
     let in_flight = waiting.await.unwrap();
     assert!(
         matches!(in_flight, Err(CallError::Rpc(RpcError::Closed))),
         "the other call in flight ends too: {in_flight:?}"
     );
     until(&sup, SupervisorState::Crashed).await;
-    assert!(sup.status().last_exit.is_some_and(|why| why.contains("closed")));
+    assert!(
+        sup.status()
+            .last_exit
+            .is_some_and(|why| why.contains("closed"))
+    );
 
     call(&sup, "echo").await.expect("the next call restarts it");
     assert_eq!(script.starts.load(Ordering::SeqCst), 2);
@@ -220,7 +243,10 @@ async fn three_crashes_break_it_and_calls_then_fail_at_once() {
     let (sup, script) = supervise(quick());
     for _ in 0..3 {
         let crashed = call(&sup, "crash").await;
-        assert!(matches!(crashed, Err(CallError::Rpc(RpcError::Closed))), "{crashed:?}");
+        assert!(
+            matches!(crashed, Err(CallError::Rpc(RpcError::Closed))),
+            "{crashed:?}"
+        );
     }
     until(&sup, SupervisorState::Broken).await;
 
@@ -231,7 +257,11 @@ async fn three_crashes_break_it_and_calls_then_fail_at_once() {
         }
         other => panic!("a broken extension fails at once: {other:?}"),
     }
-    assert_eq!(script.starts.load(Ordering::SeqCst), 3, "a broken extension is not started");
+    assert_eq!(
+        script.starts.load(Ordering::SeqCst),
+        3,
+        "a broken extension is not started"
+    );
 
     sup.restart().await;
     assert_eq!(sup.state(), SupervisorState::NotStarted);
@@ -266,7 +296,9 @@ async fn missed_heartbeats_are_a_hang_and_handled_as_a_crash() {
     script.hung.store(true, Ordering::SeqCst);
     until(&sup, SupervisorState::Crashed).await;
     assert!(
-        sup.status().last_exit.is_some_and(|why| why.contains("heartbeat")),
+        sup.status()
+            .last_exit
+            .is_some_and(|why| why.contains("heartbeat")),
         "{:?}",
         sup.status()
     );
@@ -314,7 +346,10 @@ async fn a_crash_is_announced_once_per_crash() {
     assert!(call(&sup, "crash").await.is_err());
     until(&sup, SupervisorState::Crashed).await;
     let first = heard.try_recv().expect("the crash is announced");
-    assert!(matches!(&first, LifeEvent::Crashed { ext, .. } if ext.as_str() == "fake"), "{first:?}");
+    assert!(
+        matches!(&first, LifeEvent::Crashed { ext, .. } if ext.as_str() == "fake"),
+        "{first:?}"
+    );
     assert!(heard.try_recv().is_err(), "one crash, one announcement");
 
     // The next call restarts it, which is announced; a second crash is a
@@ -325,5 +360,8 @@ async fn a_crash_is_announced_once_per_crash() {
     until(&sup, SupervisorState::Crashed).await;
     assert!(matches!(heard.try_recv(), Ok(LifeEvent::Crashed { .. })));
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(heard.try_recv().is_err(), "nothing more is said until the next crash");
+    assert!(
+        heard.try_recv().is_err(),
+        "nothing more is said until the next crash"
+    );
 }

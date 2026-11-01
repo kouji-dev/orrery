@@ -95,7 +95,10 @@ impl NativeRegistry {
     /// The workflow engine the extension with this id contributes (decision
     /// 0009): resolved by id, as a third party's would be.
     #[must_use]
-    pub fn workflow_engine(&self, id: &str) -> Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>> {
+    pub fn workflow_engine(
+        &self,
+        id: &str,
+    ) -> Option<Arc<dyn orrery_ext_api::workflow::WorkflowEngine>> {
         self.by_ext
             .iter()
             .find(|(ext, _)| ext.as_str() == id)
@@ -184,8 +187,11 @@ impl NativeRegistry {
     /// have", not "give me this one".
     #[must_use]
     pub fn graders(&self) -> Vec<GraderDef> {
-        let mut found: Vec<GraderDef> =
-            self.by_ext.values().flat_map(|r| r.code.graders()).collect();
+        let mut found: Vec<GraderDef> = self
+            .by_ext
+            .values()
+            .flat_map(|r| r.code.graders())
+            .collect();
         found.sort_by(|a, b| a.id.cmp(&b.id));
         found
     }

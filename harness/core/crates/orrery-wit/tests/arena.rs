@@ -74,8 +74,11 @@ fn leaf_kind() -> impl Strategy<Value = SurfaceKind> {
                 })
                 .collect(),
         }),
-        ("[a-z ?]{1,8}", proptest::collection::vec("[a-z]{1,4}", 0..3)).prop_map(
-            |(prompt, values)| SurfaceKind::Question {
+        (
+            "[a-z ?]{1,8}",
+            proptest::collection::vec("[a-z]{1,4}", 0..3)
+        )
+            .prop_map(|(prompt, values)| SurfaceKind::Question {
                 prompt,
                 choices: values
                     .into_iter()
@@ -88,8 +91,7 @@ fn leaf_kind() -> impl Strategy<Value = SurfaceKind> {
                 free: true,
                 default: None,
                 deadline_ms: None,
-            }
-        ),
+            }),
         proptest::collection::vec("[a-z]{1,4}", 0..3).prop_map(|names| SurfaceKind::Form {
             fields: names
                 .into_iter()
@@ -132,19 +134,21 @@ fn any_surface() -> impl Strategy<Value = Surface> {
                 proptest::option::of("[a-z ]{1,6}"),
                 any::<bool>(),
             )
-                .prop_map(|(children, title, collapsed)| Surface::new(SurfaceKind::Stack {
-                    dir: StackDir::Column,
-                    title,
-                    collapsed,
-                    children,
-                })),
-            (proptest::option::of(inner), "[a-z]{1,4}", "[a-z]{1,4}").prop_map(|(fallback, ext, name)| Surface::new(
-                SurfaceKind::Custom {
+                .prop_map(|(children, title, collapsed)| Surface::new(
+                    SurfaceKind::Stack {
+                        dir: StackDir::Column,
+                        title,
+                        collapsed,
+                        children,
+                    }
+                )),
+            (proptest::option::of(inner), "[a-z]{1,4}", "[a-z]{1,4}").prop_map(
+                |(fallback, ext, name)| Surface::new(SurfaceKind::Custom {
                     kind: format!("{ext}.{name}"),
                     payload: serde_json::json!({ "n": 1, "s": name }),
                     fallback: fallback.map(Box::new),
-                }
-            )),
+                })
+            ),
         ]
     })
 }
@@ -239,7 +243,10 @@ fn rejects_a_dangling_root() {
         nodes: Vec::new(),
         root: 0,
     };
-    assert!(matches!(rebuild(&arena), Err(ArenaError::DanglingRoot { .. })));
+    assert!(matches!(
+        rebuild(&arena),
+        Err(ArenaError::DanglingRoot { .. })
+    ));
 }
 
 #[test]
@@ -279,12 +286,20 @@ fn custom_carries_at_most_one_fallback_child() {
         payload: r#"{"t":"text","value":"hi"}"#.into(),
         children: vec![],
     };
-    let none = SurfaceArena { nodes: vec![node(vec![])], root: 0 };
+    let none = SurfaceArena {
+        nodes: vec![node(vec![])],
+        root: 0,
+    };
     assert!(matches!(
-        rebuild(&none).expect("a custom without a fallback (decision 0086)").kind,
+        rebuild(&none)
+            .expect("a custom without a fallback (decision 0086)")
+            .kind,
         SurfaceKind::Custom { fallback: None, .. }
     ));
-    let two = SurfaceArena { nodes: vec![node(vec![1, 2]), text.clone(), text], root: 0 };
+    let two = SurfaceArena {
+        nodes: vec![node(vec![1, 2]), text.clone(), text],
+        root: 0,
+    };
     assert!(matches!(
         rebuild(&two),
         Err(ArenaError::CustomManyFallbacks { count: 2, .. })
@@ -347,10 +362,12 @@ fn a_table_flattens_to_one_childless_node() {
 /// of the contract too, because a guest streaming nodes relies on it.
 #[test]
 fn nodes_are_written_parent_first_depth_first() {
-    let leaf = |v: &str| Surface::new(SurfaceKind::Text {
-        value: v.into(),
-        style: None,
-    });
+    let leaf = |v: &str| {
+        Surface::new(SurfaceKind::Text {
+            value: v.into(),
+            style: None,
+        })
+    };
     let surface = Surface::new(SurfaceKind::Stack {
         dir: StackDir::Column,
         title: None,

@@ -74,7 +74,11 @@ fn expired_index_is_refused() {
     let RegistryError::Expired { index: url, .. } = &err else {
         panic!("expected Expired, got {err:?}");
     };
-    assert_eq!(url, common::INDEX_URL, "the message must say where to refetch");
+    assert_eq!(
+        url,
+        common::INDEX_URL,
+        "the message must say where to refetch"
+    );
 
     // And a fresh one is not refused.
     index
@@ -101,8 +105,24 @@ fn timestamps_order_by_instant_not_by_string() {
 fn every_aspect_round_trips() {
     use orrery_registry::index::{aspect_from_str, aspect_str, parse_requirement};
     for name in [
-        "tool", "mcp", "skill", "ext", "mode", "read", "write", "spawn", "net", "creds", "ui",
-        "render", "mem.read", "mem.write", "model", "run.send", "session.read", "session.write",
+        "tool",
+        "mcp",
+        "skill",
+        "ext",
+        "mode",
+        "read",
+        "write",
+        "spawn",
+        "net",
+        "creds",
+        "ui",
+        "render",
+        "mem.read",
+        "mem.write",
+        "model",
+        "run.send",
+        "session.read",
+        "session.write",
         "intercept",
     ] {
         let aspect = aspect_from_str(name).unwrap_or_else(|| panic!("{name} is not an aspect"));
@@ -135,7 +155,8 @@ source  = { kind = "oci", repository = "ghcr.example.invalid/corp/orrery-ext-bui
 sha256  = "aaaa"
 sig     = "bbbb"
 "#;
-    let index = Index::parse(literal, "index.toml").expect("a kind nothing here knows still parses");
+    let index =
+        Index::parse(literal, "index.toml").expect("a kind nothing here knows still parses");
     let source = &index.extensions[0].source;
     assert_eq!(source.kind, "oci");
     assert_eq!(
@@ -167,7 +188,12 @@ sig     = "bbbb"
 fn a_fetcher_serves_an_unknown_kind_from_its_locator() {
     let tmp = tempfile::tempdir().expect("a tempdir");
     let mirror = tmp.path().join("mirror");
-    common::write_package(&mirror, "orrery-ext-buildgraph", "1.2.0", "read = [\"./**\"]");
+    common::write_package(
+        &mirror,
+        "orrery-ext-buildgraph",
+        "1.2.0",
+        "read = [\"./**\"]",
+    );
 
     let into = tmp.path().join("staged");
     orrery_registry::DirFetcher::new(&mirror)
@@ -207,7 +233,11 @@ reason  = "sent the workspace to a third party"
         .revoked("buildgraph", &"1.2.0".parse().unwrap())
         .expect("1.2.0 is revoked");
     assert!(why.reason.contains("third party"));
-    assert!(index.revoked("buildgraph", &"1.3.0".parse().unwrap()).is_none());
+    assert!(
+        index
+            .revoked("buildgraph", &"1.3.0".parse().unwrap())
+            .is_none()
+    );
     let back = Index::parse(&index.to_toml().unwrap(), "index.toml").unwrap();
     assert_eq!(back, index, "schema 2 round-trips");
 

@@ -145,7 +145,9 @@ fn rig(home: &Path, work: &Path) {
 
 /// A worked example in `harness/extensions/examples`.
 fn example(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/examples").join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../extensions/examples")
+        .join(name)
 }
 
 /// `pkg` installed into `home`'s user layer with its grants (`--yes`),
@@ -157,7 +159,11 @@ fn install(home: &Path, work: &Path, pkg: &Path, id: &str) {
         .stdin(Stdio::null())
         .output()
         .expect("orrery runs");
-    assert!(installed.status.success(), "install: {}", String::from_utf8_lossy(&installed.stderr));
+    assert!(
+        installed.status.success(),
+        "install: {}",
+        String::from_utf8_lossy(&installed.stderr)
+    );
     let config = home.join(".orrery/config.toml");
     let mut text = std::fs::read_to_string(&config).unwrap_or_default();
     if !text.contains(&format!("[extensions.{id}]")) {
@@ -169,13 +175,21 @@ fn install(home: &Path, work: &Path, pkg: &Path, id: &str) {
         .stdin(Stdio::null())
         .output()
         .expect("orrery runs");
-    assert!(trusted.status.success(), "trust: {}", String::from_utf8_lossy(&trusted.stderr));
+    assert!(
+        trusted.status.success(),
+        "trust: {}",
+        String::from_utf8_lossy(&trusted.stderr)
+    );
 }
 
 /// `POST /control` over a plain socket.
 fn post_control(http: &str, body: &serde_json::Value) -> String {
     use std::io::{Read, Write};
-    let host = http.trim_start_matches("http://").split('/').next().expect("the endpoint names a host");
+    let host = http
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .expect("the endpoint names a host");
     let body = body.to_string();
     let mut socket = std::net::TcpStream::connect(host).expect("the HTTP listener answers");
     write!(
@@ -185,7 +199,9 @@ fn post_control(http: &str, body: &serde_json::Value) -> String {
     )
     .expect("the request is written");
     let mut answer = String::new();
-    socket.read_to_string(&mut answer).expect("the answer is read");
+    socket
+        .read_to_string(&mut answer)
+        .expect("the answer is read");
     answer
 }
 
@@ -208,7 +224,11 @@ fn gather(child: &mut Child) -> Arc<Mutex<String>> {
 fn wait_for(printed: &Mutex<String>, what: &str, done: impl Fn(&str) -> bool) {
     let started = Instant::now();
     while !done(&printed.lock().unwrap()) {
-        assert!(started.elapsed() < Duration::from_secs(30), "{what}: {}", printed.lock().unwrap());
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "{what}: {}",
+            printed.lock().unwrap()
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -236,7 +256,8 @@ fn serve(home: &Path, work: &Path) -> Served {
     let mut err = BufReader::new(served.0.stderr.take().expect("stderr is piped"));
     let (mut pipe, mut http) = (String::new(), String::new());
     out.read_line(&mut pipe).expect("serve printed the pipe");
-    out.read_line(&mut http).expect("serve printed the HTTP endpoint");
+    out.read_line(&mut http)
+        .expect("serve printed the HTTP endpoint");
     let http = http.trim().to_owned();
     let mut session = String::new();
     let mut line = String::new();
@@ -252,20 +273,41 @@ fn serve(home: &Path, work: &Path) -> Served {
     assert!(!session.is_empty(), "serve names the session on stderr");
     // Keep draining stderr, so serve never blocks on a full pipe.
     // Echoed, so a failure shows what serve said.
-    std::thread::spawn(move || for l in err.lines().map_while(Result::ok) { eprintln!("serve: {l}"); });
-    Served { _child: served, http, session }
+    std::thread::spawn(move || {
+        for l in err.lines().map_while(Result::ok) {
+            eprintln!("serve: {l}");
+        }
+    });
+    Served {
+        _child: served,
+        http,
+        session,
+    }
 }
 
 /// `orrery attach --ui json --since 0` to `http`, and what it prints.
 fn attach(home: &Path, work: &Path, http: &str) -> (Killed, Arc<Mutex<String>>) {
     let workspace = work.display().to_string();
     let mut watcher = Killed(
-        orrery(home, work, &["--workspace", &workspace, "attach", http, "--ui", "json", "--since", "0"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .expect("attach runs"),
+        orrery(
+            home,
+            work,
+            &[
+                "--workspace",
+                &workspace,
+                "attach",
+                http,
+                "--ui",
+                "json",
+                "--since",
+                "0",
+            ],
+        )
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("attach runs"),
     );
     let printed = gather(&mut watcher.0);
     (watcher, printed)
@@ -274,14 +316,19 @@ fn attach(home: &Path, work: &Path, http: &str) -> (Killed, Arc<Mutex<String>>) 
 /// Every JSON frame in `text`. It takes the text, not the mutex: a `wait_for`
 /// condition already holds the lock, and locking again would deadlock.
 fn frames(text: &str) -> Vec<serde_json::Value> {
-    text.lines().filter_map(|l| serde_json::from_str(l).ok()).collect()
+    text.lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect()
 }
 
 /// A `STATE_DELTA` op at `path` whose value is `value`.
 fn delta_at(frames: &[serde_json::Value], path: &str, value: &serde_json::Value) -> bool {
     frames.iter().any(|f| {
         f["type"] == "STATE_DELTA"
-            && f["delta"].as_array().is_some_and(|ops| ops.iter().any(|op| op["path"] == path && &op["value"] == value))
+            && f["delta"].as_array().is_some_and(|ops| {
+                ops.iter()
+                    .any(|op| op["path"] == path && &op["value"] == value)
+            })
     })
 }
 
@@ -305,15 +352,24 @@ fn a_shown_component_reaches_the_client_and_its_action_reaches_the_extension() {
             && p.contains(r#""ext:panel#runs":{"type":"text""#)
             && p.contains(r#""failed":2"#)
     });
-    let frames: Vec<serde_json::Value> =
-        printed.lock().unwrap().lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    let frames: Vec<serde_json::Value> = printed
+        .lock()
+        .unwrap()
+        .lines()
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
     assert!(
         frames.iter().any(|f| {
             (f["type"] == "STATE_DELTA"
-                && f["delta"].as_array().is_some_and(|ops| ops.iter().any(|op| {
-                    op["path"].as_str().is_some_and(|p| p == "/data" || p.starts_with("/data/"))
-                })))
-                || (f["type"] == "STATE_SNAPSHOT" && f["snapshot"]["data"]["ext:panel"]["runs"]["failed"] == 2)
+                && f["delta"].as_array().is_some_and(|ops| {
+                    ops.iter().any(|op| {
+                        op["path"]
+                            .as_str()
+                            .is_some_and(|p| p == "/data" || p.starts_with("/data/"))
+                    })
+                }))
+                || (f["type"] == "STATE_SNAPSHOT"
+                    && f["snapshot"]["data"]["ext:panel"]["runs"]["failed"] == 2)
         }),
         "the data rides AG-UI state at `/data`, beside `/ui`: {frames:#?}"
     );
@@ -327,7 +383,10 @@ fn a_shown_component_reaches_the_client_and_its_action_reaches_the_extension() {
             "node": node, "action": "retry", "value": null,
         }),
     );
-    assert!(answer.contains(r#""accepted":true"#), "the intent reached the extension: {answer}");
+    assert!(
+        answer.contains(r#""accepted":true"#),
+        "the intent reached the extension: {answer}"
+    );
     wait_for(&printed, "the extension never answered the event", |p| {
         p.contains("pressed retry") && p.contains("/data/ext:panel/runs/failed")
     });
@@ -363,14 +422,19 @@ const SLOW_TURN: &str = r#"{"t":"started","id":"msg_fixture_slow"}
 fn data_is(frames: &[serde_json::Value], at: &str, field: &str, value: &serde_json::Value) -> bool {
     delta_at(frames, &format!("{at}/{field}"), value)
         || frames.iter().any(|f| {
-            let (owner, id) = at.trim_start_matches("/data/").split_once('/').expect("`/data/<owner>/<id>`");
+            let (owner, id) = at
+                .trim_start_matches("/data/")
+                .split_once('/')
+                .expect("`/data/<owner>/<id>`");
             (f["type"] == "STATE_SNAPSHOT" && &f["snapshot"]["data"][owner][id][field] == value)
                 || (f["type"] == "STATE_DELTA"
                     && f["delta"].as_array().is_some_and(|ops| {
                         ops.iter().any(|op| {
                             (op["path"] == at && &op["value"][field] == value)
-                                || (op["path"] == "/data" && &op["value"][owner][id][field] == value)
-                                || (op["path"] == format!("/data/{owner}") && &op["value"][id][field] == value)
+                                || (op["path"] == "/data"
+                                    && &op["value"][owner][id][field] == value)
+                                || (op["path"] == format!("/data/{owner}")
+                                    && &op["value"][id][field] == value)
                         })
                     }))
         })
@@ -386,7 +450,12 @@ fn the_declared_example_in_run_p_json_shows_its_text_form_and_data_deltas() {
     std::fs::create_dir_all(work.path().join(".ci")).expect("the .ci folder");
     let status = work.path().join(".ci/status.json");
     std::fs::write(&status, STATUS).expect("the status file");
-    install(home.path(), work.path(), &example("ci-watch-toml"), "ci-watch-toml");
+    install(
+        home.path(),
+        work.path(),
+        &example("ci-watch-toml"),
+        "ci-watch-toml",
+    );
     let slow = work.path().join("slow-turn.jsonl");
     std::fs::write(&slow, SLOW_TURN).expect("the slow stream");
 
@@ -397,7 +466,18 @@ fn the_declared_example_in_run_p_json_shows_its_text_form_and_data_deltas() {
         orrery(
             home.path(),
             work.path(),
-            &["--workspace", &workspace, "--state-dir", &state, "--provider", &provider, "run", "-p", "how is CI?", "--json"],
+            &[
+                "--workspace",
+                &workspace,
+                "--state-dir",
+                &state,
+                "--provider",
+                &provider,
+                "run",
+                "-p",
+                "how is CI?",
+                "--json",
+            ],
         )
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -406,26 +486,42 @@ fn the_declared_example_in_run_p_json_shows_its_text_form_and_data_deltas() {
         .expect("run -p runs"),
     );
     let err = run.0.stderr.take().expect("stderr is piped");
-    std::thread::spawn(move || for l in BufReader::new(err).lines().map_while(Result::ok) { eprintln!("run: {l}"); });
+    std::thread::spawn(move || {
+        for l in BufReader::new(err).lines().map_while(Result::ok) {
+            eprintln!("run: {l}");
+        }
+    });
     let printed = gather(&mut run.0);
 
     // The text form: what a client that does not bind shows.
-    wait_for(&printed, "the declared pane's text form never reached the stream", |p| {
-        p.contains("orrery.placed") && p.contains("build · failed") && p.contains("1 failed of 3")
-    });
+    wait_for(
+        &printed,
+        "the declared pane's text form never reached the stream",
+        |p| {
+            p.contains("orrery.placed")
+                && p.contains("build · failed")
+                && p.contains("1 failed of 3")
+        },
+    );
     let at = "/data/ext:ci-watch-toml/ci";
     let seen = frames(&printed.lock().unwrap().clone());
     assert!(
-        seen.iter().any(|f| f.to_string().contains(r#""component":"ci-watch-toml.ci""#)),
+        seen.iter()
+            .any(|f| f.to_string().contains(r#""component":"ci-watch-toml.ci""#)),
         "the node names the declared component: {seen:#?}"
     );
-    assert!(data_is(&seen, at, "failed", &json!(1)), "the file's data rides AG-UI state under `/data`: {seen:#?}");
+    assert!(
+        data_is(&seen, at, "failed", &json!(1)),
+        "the file's data rides AG-UI state under `/data`: {seen:#?}"
+    );
 
     // CI goes green: the next poll reads the file, and the change is a delta.
     std::fs::write(&status, STATUS_GREEN).expect("the status file is rewritten");
-    wait_for(&printed, "the rewritten file never arrived as a `/data` delta", |p| {
-        delta_at(&frames(p), &format!("{at}/failed"), &json!(0))
-    });
+    wait_for(
+        &printed,
+        "the rewritten file never arrived as a `/data` delta",
+        |p| delta_at(&frames(p), &format!("{at}/failed"), &json!(0)),
+    );
     let seen = frames(&printed.lock().unwrap().clone());
     assert!(
         delta_at(&seen, &format!("{at}/status"), &json!("passing")),
@@ -437,11 +533,21 @@ fn the_declared_example_in_run_p_json_shows_its_text_form_and_data_deltas() {
         if let Some(status) = run.0.try_wait().expect("run -p is waited on") {
             break status;
         }
-        assert!(started.elapsed() < Duration::from_secs(60), "run -p never finished: {}", printed.lock().unwrap());
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "run -p never finished: {}",
+            printed.lock().unwrap()
+        );
         std::thread::sleep(Duration::from_millis(100));
     };
-    assert!(done.success(), "run -p exits 0: {}", printed.lock().unwrap());
-    wait_for(&printed, "the turn's answer", |p| p.contains("CI-LOOKED-AT"));
+    assert!(
+        done.success(),
+        "run -p exits 0: {}",
+        printed.lock().unwrap()
+    );
+    wait_for(&printed, "the turn's answer", |p| {
+        p.contains("CI-LOOKED-AT")
+    });
 }
 
 /// Plan 42 W5.3: the code-mode example through `serve` + `attach`. It shows
@@ -462,21 +568,33 @@ fn the_code_mode_example_shows_feeds_and_hears_its_component() {
     let at = "/data/ext:ci-watch/ci";
 
     // Shown from the schema's defaults, then the extension's data.
-    wait_for(&printed, "the code-mode component never reached the client", |p| {
-        p.contains(r#""component":"ci-watch.ci""#) && p.contains(r#""data":"/data/ext:ci-watch/ci""#)
-    });
-    wait_for(&printed, "the extension's data never followed the show", |p| {
-        let seen = frames(p);
-        data_is(&seen, at, "workflow", &json!("build")) && data_is(&seen, at, "total", &json!(3))
-    });
+    wait_for(
+        &printed,
+        "the code-mode component never reached the client",
+        |p| {
+            p.contains(r#""component":"ci-watch.ci""#)
+                && p.contains(r#""data":"/data/ext:ci-watch/ci""#)
+        },
+    );
+    wait_for(
+        &printed,
+        "the extension's data never followed the show",
+        |p| {
+            let seen = frames(p);
+            data_is(&seen, at, "workflow", &json!("build"))
+                && data_is(&seen, at, "total", &json!(3))
+        },
+    );
     let text = printed.lock().unwrap().clone();
     assert!(
         frames(&text).iter().any(|f| {
             f["snapshot"]["ui"]["components"]["ci-watch.ci"]["type"] == "column"
                 || f["delta"].as_array().is_some_and(|ops| {
                     ops.iter().any(|op| {
-                        (op["path"] == "/ui/components" && op["value"]["ci-watch.ci"]["type"] == "column")
-                            || (op["path"] == "/ui/components/ci-watch.ci" && op["value"]["type"] == "column")
+                        (op["path"] == "/ui/components"
+                            && op["value"]["ci-watch.ci"]["type"] == "column")
+                            || (op["path"] == "/ui/components/ci-watch.ci"
+                                && op["value"]["type"] == "column")
                     })
                 })
         }),
@@ -492,14 +610,21 @@ fn the_code_mode_example_shows_feeds_and_hears_its_component() {
             "node": node, "action": "rerun", "value": "test",
         }),
     );
-    assert!(answer.contains(r#""accepted":true"#), "the intent reached the extension: {answer}");
-    wait_for(&printed, "the extension never changed the data after the event", |p| {
-        // The defaults already had `failed: 0`: the job's own mark is the proof.
-        frames(p).iter().any(|f| {
-            let f = f.to_string();
-            f.contains("rerunning") && f.contains(at)
-        })
-    });
+    assert!(
+        answer.contains(r#""accepted":true"#),
+        "the intent reached the extension: {answer}"
+    );
+    wait_for(
+        &printed,
+        "the extension never changed the data after the event",
+        |p| {
+            // The defaults already had `failed: 0`: the job's own mark is the proof.
+            frames(p).iter().any(|f| {
+                let f = f.to_string();
+                f.contains("rerunning") && f.contains(at)
+            })
+        },
+    );
 }
 
 /// Shows `runs` once per home (a marker in its data dir), then pipelines its `ui/data`
@@ -563,8 +688,11 @@ fn run_p_json_carries_the_last_data_sent_after_show() {
     let work = common::workspace();
     let pkg = work.path().join("feed");
     std::fs::create_dir_all(&pkg).expect("the package");
-    std::fs::write(pkg.join("orrery.toml"), MANIFEST.replace(r#"id       = "panel""#, r#"id       = "feed""#))
-        .expect("the manifest");
+    std::fs::write(
+        pkg.join("orrery.toml"),
+        MANIFEST.replace(r#"id       = "panel""#, r#"id       = "feed""#),
+    )
+    .expect("the manifest");
     std::fs::write(pkg.join("main.py"), FEED).expect("the extension");
     install(home.path(), work.path(), &pkg, "feed");
 
@@ -574,18 +702,32 @@ fn run_p_json_carries_the_last_data_sent_after_show() {
     std::fs::write(&slow, SLOW_TURN.replace("8000", "1500")).expect("the slow stream");
     let provider = format!("fixture:{}", slow.display());
     let run = |extra: &[&str]| {
-        let mut args = vec!["--workspace", workspace.as_str(), "--provider", provider.as_str()];
+        let mut args = vec![
+            "--workspace",
+            workspace.as_str(),
+            "--provider",
+            provider.as_str(),
+        ];
         args.extend_from_slice(extra);
         args.extend_from_slice(&["run", "-p", "hi", "--json"]);
-        let out = orrery(home.path(), work.path(), &args).stdin(Stdio::null()).output().expect("run -p runs");
-        let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr));
+        let out = orrery(home.path(), work.path(), &args)
+            .stdin(Stdio::null())
+            .output()
+            .expect("run -p runs");
+        let (stdout, stderr) = (
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr),
+        );
         assert!(out.status.success(), "run -p exits 0: {stderr}\n{stdout}");
         stdout
     };
     let at = "/data/ext:feed/runs";
 
     let first = run(&[]);
-    assert!(data_is(&frames(&first), at, "failed", &json!(1)), "the `ui/data` reaches the frames: {first}");
+    assert!(
+        data_is(&frames(&first), at, "failed", &json!(1)),
+        "the `ui/data` reaches the frames: {first}"
+    );
 
     let resumed = run(&["--continue"]);
     assert!(
@@ -655,8 +797,11 @@ fn a_timer_set_inside_ext_load_fires() {
     let work = common::workspace();
     let pkg = work.path().join("ticker");
     std::fs::create_dir_all(&pkg).expect("the package");
-    std::fs::write(pkg.join("orrery.toml"), MANIFEST.replace(r#"id       = "panel""#, r#"id       = "ticker""#))
-        .expect("the manifest");
+    std::fs::write(
+        pkg.join("orrery.toml"),
+        MANIFEST.replace(r#"id       = "panel""#, r#"id       = "ticker""#),
+    )
+    .expect("the manifest");
     std::fs::write(pkg.join("main.py"), TICKER).expect("the extension");
     install(home.path(), work.path(), &pkg, "ticker");
 

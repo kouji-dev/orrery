@@ -591,7 +591,12 @@ impl Repo {
         let crlf = repo
             .config_snapshot()
             .string("core.autocrlf")
-            .is_some_and(|v| matches!(v.to_str_lossy().to_ascii_lowercase().as_str(), "true" | "input"));
+            .is_some_and(|v| {
+                matches!(
+                    v.to_str_lossy().to_ascii_lowercase().as_str(),
+                    "true" | "input"
+                )
+            });
         Some(Self {
             repo,
             index,
@@ -795,7 +800,9 @@ fn diff_against(repo: Option<&Repo>, root: &Path, rel: &str) -> Option<FileChang
     let indexed = repo.and_then(|r| r.blob(rel));
     let disk = match read_disk(&root.join(rel)) {
         // Line endings as git compares them: a CRLF-only difference is no change.
-        OnDisk::Bytes(b) if repo.is_some_and(|r| r.crlf) && b.contains(&b'\r') => OnDisk::Bytes(b.replace(b"\r\n", b"\n")),
+        OnDisk::Bytes(b) if repo.is_some_and(|r| r.crlf) && b.contains(&b'\r') => {
+            OnDisk::Bytes(b.replace(b"\r\n", b"\n"))
+        }
         d => d,
     };
     let change = |kind, add, del, binary, symlink, size| FileChanged {

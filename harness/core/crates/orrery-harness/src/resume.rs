@@ -56,7 +56,8 @@ pub struct ResumePlan {
     pub outlived: bool,
     /// The last run of the log and how it stopped, if it did: a quit in the
     /// continued process closes that run's tree (see [`Recorder::close_tree`]).
-    pub last_run: Option<LastRun>,    /// What the extensions and the agent had placed (decision 0088 §4), as
+    pub last_run: Option<LastRun>,
+    /// What the extensions and the agent had placed (decision 0088 §4), as
     /// the log last left it, in arrival order.
     pub placements: Vec<(orrery_proto::Placed, orrery_proto::Surface)>,
 }
@@ -873,12 +874,16 @@ pub async fn repair(
 
 /// Replay `ui.placed` and `ui.unplaced` in order: the same `(owner, id)`
 /// replaces in place, a new placement moves it to the end.
-pub(crate) fn placements_of(entries: &[orrery_session::Entry]) -> Vec<(orrery_proto::Placed, orrery_proto::Surface)> {
+pub(crate) fn placements_of(
+    entries: &[orrery_session::Entry],
+) -> Vec<(orrery_proto::Placed, orrery_proto::Surface)> {
     let mut out: Vec<(orrery_proto::Placed, orrery_proto::Surface)> = Vec::new();
     for e in entries {
         match &e.kind {
             EntryKind::UiPlaced { placed, surface } => {
-                let at = out.iter().position(|(p, _)| p.owner == placed.owner && p.id == placed.id);
+                let at = out
+                    .iter()
+                    .position(|(p, _)| p.owner == placed.owner && p.id == placed.id);
                 match at {
                     Some(at) if out[at].0.placement == placed.placement => {
                         out[at] = (placed.clone(), surface.clone());
@@ -890,10 +895,11 @@ pub(crate) fn placements_of(entries: &[orrery_session::Entry]) -> Vec<(orrery_pr
                     None => out.push((placed.clone(), surface.clone())),
                 }
             }
-            EntryKind::UiUnplaced { id, owner } => out.retain(|(p, _)| !(p.owner == *owner && p.id == *id)),
+            EntryKind::UiUnplaced { id, owner } => {
+                out.retain(|(p, _)| !(p.owner == *owner && p.id == *id))
+            }
             _ => {}
         }
     }
     out
 }
-

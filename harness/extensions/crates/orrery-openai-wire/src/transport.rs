@@ -397,7 +397,9 @@ mod real {
             .await
             .map_err(|e| ProviderError::Auth(e.to_string()))?
             .filter(|v| !v.trim().is_empty())
-            .ok_or_else(|| ProviderError::Auth(format!("no credential is stored under `{name}`")))?;
+            .ok_or_else(|| {
+                ProviderError::Auth(format!("no credential is stored under `{name}`"))
+            })?;
         let value = match scheme {
             Some(scheme) => format!("{scheme} {value}"),
             None => value,

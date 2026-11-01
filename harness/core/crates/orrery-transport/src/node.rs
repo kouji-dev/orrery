@@ -424,14 +424,23 @@ impl Sessions {
         if !t.starts_with(BRIDGE_PREFIX) {
             return None;
         }
-        let req_id = raw.get("id").and_then(serde_json::Value::as_str).map(str::to_owned);
+        let req_id = raw
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
         let ops = match (&self.bridge_ops, bridge) {
             (Some(ops), true) => Arc::clone(ops),
             (_, false) => {
-                return Some(Reply::err(req_id, format!("`{t}` comes from the node's bridge only")));
+                return Some(Reply::err(
+                    req_id,
+                    format!("`{t}` comes from the node's bridge only"),
+                ));
             }
             (None, true) => {
-                return Some(Reply::err(req_id, format!("this `serve` does not answer `{t}`")));
+                return Some(Reply::err(
+                    req_id,
+                    format!("this `serve` does not answer `{t}`"),
+                ));
             }
         };
         let raw = raw.clone();
@@ -459,11 +468,12 @@ impl Sessions {
     pub fn is_bridge(&self, presented: Option<&str>) -> bool {
         match (self.bridge.as_deref(), presented) {
             // Every byte compared, so the time says nothing about the secret.
-            (Some(want), Some(got)) if want.len() == got.len() => want
-                .bytes()
-                .zip(got.bytes())
-                .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-                == 0,
+            (Some(want), Some(got)) if want.len() == got.len() => {
+                want.bytes()
+                    .zip(got.bytes())
+                    .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+                    == 0
+            }
             _ => false,
         }
     }
@@ -1028,8 +1038,14 @@ mod tests {
         assert!(row(&a).default);
         assert!(!row(&b).default);
         let json = serde_json::to_value(row(&b)).expect("json");
-        assert!(json.get("default").is_none(), "false is left off the wire: {json}");
-        assert_eq!(serde_json::to_value(row(&a)).expect("json")["default"], true);
+        assert!(
+            json.get("default").is_none(),
+            "false is left off the wire: {json}"
+        );
+        assert_eq!(
+            serde_json::to_value(row(&a)).expect("json")["default"],
+            true
+        );
     }
 
     #[test]
@@ -1165,9 +1181,9 @@ mod tests {
             Sessions::new().node_request(&ask).await.is_none(),
             "no reporter: falls through, as before"
         );
-        let table = Sessions::new().with_extensions_status(Arc::new(|| {
-            serde_json::json!({ "extensions": [], "kernel": { "pid": 7 } })
-        }));
+        let table = Sessions::new().with_extensions_status(Arc::new(
+            || serde_json::json!({ "extensions": [], "kernel": { "pid": 7 } }),
+        ));
         let reply = table.node_request(&ask).await.expect("answered");
         assert!(reply.ok, "{reply:?}");
         assert_eq!(reply.value.unwrap()["kernel"]["pid"], 7);

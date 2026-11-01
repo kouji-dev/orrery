@@ -23,7 +23,13 @@ fn rule_text(engine: &PolicyEngine, decision: &Decision) -> Option<String> {
 
 #[test]
 fn ui_terms_parse_as_placements_and_star() {
-    for text in ["ui(pane.right)", "ui(band)", "ui(*)", "ui(inline)", "ui(hidden)"] {
+    for text in [
+        "ui(pane.right)",
+        "ui(band)",
+        "ui(*)",
+        "ui(inline)",
+        "ui(hidden)",
+    ] {
         let (aspect, _) = parse::rule(text).unwrap_or_else(|e| panic!("{text}: {e}"));
         assert_eq!(aspect, Aspect::Ui, "{text}");
     }
@@ -36,7 +42,14 @@ fn an_unknown_placement_is_refused_at_parse_and_names_the_valid_ones() {
     for text in ["ui(pane)", "ui(pane.*)", "ui(sidebar)", "ui(Band)"] {
         let said = parse::rule(text).expect_err(text).to_string();
         assert!(said.contains("is not a placement"), "{said}");
-        for name in ["inline", "footer", "band", "pane.left", "pane.right", "hidden"] {
+        for name in [
+            "inline",
+            "footer",
+            "band",
+            "pane.left",
+            "pane.right",
+            "hidden",
+        ] {
             assert!(said.contains(name), "{text}: missing `{name}` in {said}");
         }
     }
@@ -49,7 +62,10 @@ fn a_bad_placement_in_a_config_file_names_the_file() {
         .layer_toml(text, "config.toml", Layer::User, false)
         .expect_err("refused")
         .to_string();
-    assert!(said.contains("config.toml") && said.contains("pain.right"), "{said}");
+    assert!(
+        said.contains("config.toml") && said.contains("pain.right"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -59,7 +75,11 @@ fn a_placement_with_no_rule_is_allowed() {
     for placement in Placement::ALL {
         let decision = engine.check_placement(placement, &Subject::Agent);
         assert_eq!(decision.verdict(), Verdict::Allow, "{placement}");
-        assert_eq!(decision.rule(), no_rule(), "{placement}: no rule decided it");
+        assert_eq!(
+            decision.rule(),
+            no_rule(),
+            "{placement}: no rule decided it"
+        );
     }
 }
 
@@ -81,7 +101,10 @@ fn deny_wins_over_an_allow_for_the_same_placement_only() {
     );
     let denied = engine.check_placement(Placement::PaneRight, &Subject::Agent);
     assert_eq!(denied.verdict(), Verdict::Deny);
-    assert_eq!(rule_text(&engine, &denied).as_deref(), Some("ui(pane.right)"));
+    assert_eq!(
+        rule_text(&engine, &denied).as_deref(),
+        Some("ui(pane.right)")
+    );
 
     let allowed = engine.check_placement(Placement::Band, &Subject::Agent);
     assert_eq!(allowed.verdict(), Verdict::Allow);
@@ -109,7 +132,10 @@ fn an_extension_is_denied_its_own_placement_and_no_one_else() {
 
     let denied = engine.check_placement(Placement::PaneLeft, &ext);
     assert_eq!(denied.verdict(), Verdict::Deny);
-    assert_eq!(rule_text(&engine, &denied).as_deref(), Some("ui(pane.left)"));
+    assert_eq!(
+        rule_text(&engine, &denied).as_deref(),
+        Some("ui(pane.left)")
+    );
 
     assert_eq!(
         engine.check_placement(Placement::PaneRight, &ext).verdict(),
@@ -117,7 +143,9 @@ fn an_extension_is_denied_its_own_placement_and_no_one_else() {
         "only the named placement is denied"
     );
     assert_eq!(
-        engine.check_placement(Placement::PaneLeft, &other).verdict(),
+        engine
+            .check_placement(Placement::PaneLeft, &other)
+            .verdict(),
         Verdict::Allow,
         "another extension is not"
     );
@@ -129,5 +157,9 @@ fn explain_says_a_placement_is_allowed_by_default() {
     let engine = engine(&ws, "");
     let explained = engine.explain(&PendingCall::new(Aspect::Ui, "band"), &Subject::Agent);
     assert_eq!(explained.verdict, Verdict::Allow);
-    assert!(explained.reason.contains("allowed by default"), "{}", explained.reason);
+    assert!(
+        explained.reason.contains("allowed by default"),
+        "{}",
+        explained.reason
+    );
 }

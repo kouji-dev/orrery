@@ -55,7 +55,10 @@ async fn open(
         .write_all(request.as_bytes())
         .await
         .map_err(|e| unsupported(url, e))?;
-    stream.write_all(body).await.map_err(|e| unsupported(url, e))?;
+    stream
+        .write_all(body)
+        .await
+        .map_err(|e| unsupported(url, e))?;
     Ok(stream)
 }
 
@@ -167,11 +170,11 @@ fn net() -> NetAccess {
             consent: Consent::Always,
         },
     };
-    let grant = move |host: &str| match engine.check(&PendingCall::net(host), &Subject::Agent, &scope)
-    {
-        Decision::Allow { token, .. } => Ok(token),
-        other => Err(format!("{other:?}")),
-    };
+    let grant =
+        move |host: &str| match engine.check(&PendingCall::net(host), &Subject::Agent, &scope) {
+            Decision::Allow { token, .. } => Ok(token),
+            other => Err(format!("{other:?}")),
+        };
     NetAccess {
         broker,
         grant: Arc::new(grant),
@@ -230,8 +233,12 @@ fn answer(method: &str, params: &Value, version: &str) -> Value {
             "capabilities": { "tools": {}, "prompts": {}, "resources": {} },
             "serverInfo": { "name": "loop", "version": "1" },
         }),
-        "tools/list" => json!({ "tools": [{ "name": "echo", "inputSchema": { "type": "object" } }] }),
-        "tools/call" => json!({ "content": [{ "type": "text", "text": params["arguments"]["text"] }] }),
+        "tools/list" => {
+            json!({ "tools": [{ "name": "echo", "inputSchema": { "type": "object" } }] })
+        }
+        "tools/call" => {
+            json!({ "content": [{ "type": "text", "text": params["arguments"]["text"] }] })
+        }
         "prompts/list" if params.get("cursor").is_none() => json!({
             "prompts": [{ "name": "review", "arguments": [{ "name": "pr", "required": true }] }],
             "nextCursor": "2",
@@ -240,7 +247,9 @@ fn answer(method: &str, params: &Value, version: &str) -> Value {
         "prompts/get" => json!({
             "messages": [{ "role": "user", "content": { "type": "text", "text": format!("review {}", params["arguments"]["pr"].as_str().unwrap_or_default()) } }],
         }),
-        "resources/list" => json!({ "resources": [{ "uri": "file:///readme", "name": "readme", "mimeType": "text/plain" }] }),
+        "resources/list" => {
+            json!({ "resources": [{ "uri": "file:///readme", "name": "readme", "mimeType": "text/plain" }] })
+        }
         "resources/read" => json!({ "contents": [{ "uri": params["uri"], "text": "hello" }] }),
         _ => json!({}),
     }
@@ -258,17 +267,24 @@ async fn streamable(bearer: Option<&'static str>) -> (String, Seen) {
         while let Ok((mut socket, _)) = listener.accept().await {
             let log = log.clone();
             tokio::spawn(async move {
-                let Some(req) = read_request(&mut socket).await else { return };
+                let Some(req) = read_request(&mut socket).await else {
+                    return;
+                };
                 let frame: Value = serde_json::from_slice(&req.body).unwrap_or(Value::Null);
                 let method = frame["method"].as_str().unwrap_or("").to_owned();
                 log.lock().push((method.clone(), req.headers.clone()));
                 if let Some(want) = bearer {
-                    if req.headers.get("authorization").map(String::as_str) != Some(&format!("Bearer {want}")) {
+                    if req.headers.get("authorization").map(String::as_str)
+                        != Some(&format!("Bearer {want}"))
+                    {
                         let challenge = "www-authenticate: Bearer resource_metadata=\"http://x/.well-known/oauth-protected-resource\"\r\n";
-                        return respond(&mut socket, 401, challenge, "application/json", "{}").await;
+                        return respond(&mut socket, 401, challenge, "application/json", "{}")
+                            .await;
                     }
                 }
-                if method != "initialize" && req.headers.get("mcp-session-id").map(String::as_str) != Some("s1") {
+                if method != "initialize"
+                    && req.headers.get("mcp-session-id").map(String::as_str) != Some("s1")
+                {
                     return respond(&mut socket, 400, "", "application/json", "{}").await;
                 }
                 if frame.get("id").is_none() {
@@ -283,8 +299,19 @@ async fn streamable(bearer: Option<&'static str>) -> (String, Seen) {
                     );
                     return respond(&mut socket, 200, "", "text/event-stream", &body).await;
                 }
-                let extra = if method == "initialize" { "mcp-session-id: s1\r\n" } else { "" };
-                respond(&mut socket, 200, extra, "application/json", &reply.to_string()).await;
+                let extra = if method == "initialize" {
+                    "mcp-session-id: s1\r\n"
+                } else {
+                    ""
+                };
+                respond(
+                    &mut socket,
+                    200,
+                    extra,
+                    "application/json",
+                    &reply.to_string(),
+                )
+                .await;
             });
         }
     });
@@ -301,7 +328,9 @@ async fn legacy_sse() -> String {
         while let Ok((mut socket, _)) = listener.accept().await {
             let stream_tx = stream_tx.clone();
             tokio::spawn(async move {
-                let Some(req) = read_request(&mut socket).await else { return };
+                let Some(req) = read_request(&mut socket).await else {
+                    return;
+                };
                 match (req.method.as_str(), req.path.as_str()) {
                     ("GET", "/sse") => {
                         let (tx, mut rx) = mpsc::unbounded_channel();
@@ -336,7 +365,12 @@ async fn legacy_sse() -> String {
 }
 
 fn servers(url: &str) -> Servers {
-    Servers::discover(vec![ServerSpec::http("loop", HttpSpec::new(url), Layer::User)]).with_net(net())
+    Servers::discover(vec![ServerSpec::http(
+        "loop",
+        HttpSpec::new(url),
+        Layer::User,
+    )])
+    .with_net(net())
 }
 
 // ---------------------------------------------------------------- the tests
@@ -350,7 +384,9 @@ async fn streamable_http_carries_tools_prompts_and_resources() {
     }
     let servers = Servers::discover(vec![spec]).with_net(net());
 
-    let tools = McpConnector::tools(&servers, "loop").await.expect("tools/list over an event stream");
+    let tools = McpConnector::tools(&servers, "loop")
+        .await
+        .expect("tools/list over an event stream");
     assert_eq!(tools[0].name, "echo");
 
     let echoed = McpConnector::call(&servers, "loop", "echo", json!({ "text": "hi" }))
@@ -364,7 +400,10 @@ async fn streamable_http_carries_tools_prompts_and_resources() {
         ["review", "summarise"],
         "every page is followed"
     );
-    let filled = servers.prompt("loop", "review", json!({ "pr": "42" })).await.unwrap();
+    let filled = servers
+        .prompt("loop", "review", json!({ "pr": "42" }))
+        .await
+        .unwrap();
     assert_eq!(filled["messages"][0]["content"]["text"], "review 42");
 
     let resources = servers.resources("loop").await.unwrap();
@@ -375,9 +414,15 @@ async fn streamable_http_carries_tools_prompts_and_resources() {
     let seen = seen.lock();
     assert_eq!(seen[0].0, "initialize");
     assert_eq!(seen[1].0, "notifications/initialized");
-    assert!(seen.iter().all(|(_, h)| h.get("x-team").map(String::as_str) == Some("core")), "headers on every request");
     assert!(
-        seen[1..].iter().all(|(_, h)| h.get("mcp-protocol-version").map(String::as_str) == Some("2025-06-18")),
+        seen.iter()
+            .all(|(_, h)| h.get("x-team").map(String::as_str) == Some("core")),
+        "headers on every request"
+    );
+    assert!(
+        seen[1..]
+            .iter()
+            .all(|(_, h)| h.get("mcp-protocol-version").map(String::as_str) == Some("2025-06-18")),
         "the negotiated revision on every request after initialize"
     );
 }
@@ -386,19 +431,32 @@ async fn streamable_http_carries_tools_prompts_and_resources() {
 async fn a_server_that_only_speaks_sse_is_reached_through_the_fallback() {
     let url = legacy_sse().await;
     let servers = servers(&url);
-    let client = servers.connect("loop").await.expect("POST refused, GET stream opened");
+    let client = servers
+        .connect("loop")
+        .await
+        .expect("POST refused, GET stream opened");
     assert_eq!(client.negotiated_version().as_deref(), Some("2024-11-05"));
     let tools = client.list_tools().await.unwrap();
     assert_eq!(tools[0].name, "echo");
-    let echoed = client.call_tool("echo", json!({ "text": "over sse" })).await.unwrap();
+    let echoed = client
+        .call_tool("echo", json!({ "text": "over sse" }))
+        .await
+        .unwrap();
     assert_eq!(echoed.text(), "over sse");
 }
 
 #[tokio::test]
 async fn without_a_grant_an_http_server_does_not_connect() {
     let (url, _) = streamable(None).await;
-    let servers = Servers::discover(vec![ServerSpec::http("loop", HttpSpec::new(url), Layer::User)]);
-    let err = servers.connect("loop").await.expect_err("no network access was given");
+    let servers = Servers::discover(vec![ServerSpec::http(
+        "loop",
+        HttpSpec::new(url),
+        Layer::User,
+    )]);
+    let err = servers
+        .connect("loop")
+        .await
+        .expect_err("no network access was given");
     assert!(err.to_string().contains("mcp_servers.loop"), "{err}");
     assert_eq!(servers.started(), 0);
 }
@@ -430,9 +488,18 @@ async fn oauth_tokens_come_from_the_host_and_a_refused_one_is_renewed_once() {
     let (url, seen) = streamable(Some("fresh")).await;
     let servers = Servers::discover(vec![oauth_spec(&url)])
         .with_net(net())
-        .with_auth(Arc::new(HostTokens { held: Some("stale"), renewed: Some("fresh") }));
-    McpConnector::connect(&servers, "loop").await.expect("renewed after the 401");
-    assert!(seen.lock().iter().any(|(_, h)| h.get("authorization").map(String::as_str) == Some("Bearer fresh")));
+        .with_auth(Arc::new(HostTokens {
+            held: Some("stale"),
+            renewed: Some("fresh"),
+        }));
+    McpConnector::connect(&servers, "loop")
+        .await
+        .expect("renewed after the 401");
+    assert!(
+        seen.lock()
+            .iter()
+            .any(|(_, h)| h.get("authorization").map(String::as_str) == Some("Bearer fresh"))
+    );
 }
 
 #[tokio::test]
@@ -440,14 +507,20 @@ async fn no_token_means_a_login_and_the_message_says_how() {
     let (url, _) = streamable(Some("fresh")).await;
     let servers = Servers::discover(vec![oauth_spec(&url)])
         .with_net(net())
-        .with_auth(Arc::new(HostTokens { held: None, renewed: None }));
+        .with_auth(Arc::new(HostTokens {
+            held: None,
+            renewed: None,
+        }));
     let err = servers.connect("loop").await.expect_err("nobody signed in");
     assert!(matches!(err, McpError::Login { .. }), "{err}");
     assert!(err.to_string().contains("orrery mcp login loop"), "{err}");
 
     // With no token store at all, the same.
     let bare = Servers::discover(vec![oauth_spec(&url)]).with_net(net());
-    assert!(matches!(bare.connect("loop").await, Err(McpError::Login { .. })));
+    assert!(matches!(
+        bare.connect("loop").await,
+        Err(McpError::Login { .. })
+    ));
 }
 
 #[tokio::test]

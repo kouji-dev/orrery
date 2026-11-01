@@ -252,7 +252,6 @@ fn the_auth_verb_is_gone() {
     );
 }
 
-
 mod live {
     use super::*;
     use std::io::{BufRead, BufReader, Read, Write};

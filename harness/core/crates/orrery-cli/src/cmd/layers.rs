@@ -75,7 +75,11 @@ pub(crate) fn resolve_quietly(cli: &Cli, profile: Option<&str>) -> ResolvedConfi
 }
 
 /// One resolution, with an answer to store if there is one.
-pub(crate) fn resolve_answering(cli: &Cli, profile: Option<&str>, answer: Option<bool>) -> ResolvedConfig {
+pub(crate) fn resolve_answering(
+    cli: &Cli,
+    profile: Option<&str>,
+    answer: Option<bool>,
+) -> ResolvedConfig {
     let mut ctx = StartupCtx::new(ConfigPaths::for_workspace(workspace(cli)));
     if let Some(profile) = profile {
         ctx = ctx.with_profile(profile.to_owned());

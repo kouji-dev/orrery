@@ -26,17 +26,23 @@ impl RunFacade for HostFacades {
                 .agents
                 .send(&format!("ext:{ext}"), to, &params.input.text, mode)
                 .map_err(|e| e.to_string())?;
-            return Ok(if delivery.as_asked { SendResult::Delivered } else { SendResult::Queued });
+            return Ok(if delivery.as_asked {
+                SendResult::Delivered
+            } else {
+                SendResult::Queued
+            });
         }
         let port = self.ports.run()?;
         let source = InputSource::Extension { id: ext.to_owned() };
         let text = params.input.text.clone();
         let record = || {
-            self.deps.recorder.record(orrery_session::EntryKind::ExtSend {
-                ext: ext.to_owned(),
-                text: text.clone(),
-                shown: serde_json::to_value(&params.shown).unwrap_or_default(),
-            });
+            self.deps
+                .recorder
+                .record(orrery_session::EntryKind::ExtSend {
+                    ext: ext.to_owned(),
+                    text: text.clone(),
+                    shown: serde_json::to_value(&params.shown).unwrap_or_default(),
+                });
         };
         if port.send(params.input.clone(), source.clone(), params.target) {
             record();

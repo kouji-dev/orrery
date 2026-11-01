@@ -23,7 +23,9 @@ pub enum RegistryError {
     ///
     /// Refused rather than best-effort parsed: an index from the future may
     /// carry a field whose *absence* is what a check depends on.
-    #[error("{file}: index schema {found} is not understood (this build reads schemas 1 to {supported})")]
+    #[error(
+        "{file}: index schema {found} is not understood (this build reads schemas 1 to {supported})"
+    )]
     UnknownSchema {
         /// Where it came from.
         file: String,
@@ -34,7 +36,9 @@ pub enum RegistryError {
     },
 
     /// A list entry names a `kinds` value this build does not know.
-    #[error("{id}: kind {found} is not one of client, provider, session-store, tools, commands, ui, agents; fix its `kinds` in extensions.json")]
+    #[error(
+        "{id}: kind {found} is not one of client, provider, session-store, tools, commands, ui, agents; fix its `kinds` in extensions.json"
+    )]
     UnknownKind {
         /// The entry.
         id: String,
@@ -43,7 +47,9 @@ pub enum RegistryError {
     },
 
     /// A list entry's `added` or `updated` is not a `YYYY-MM-DD` date.
-    #[error("{id}: `{field}` is `{value}`, not a date; write it as YYYY-MM-DD, for example 2026-11-01")]
+    #[error(
+        "{id}: `{field}` is `{value}`, not a date; write it as YYYY-MM-DD, for example 2026-11-01"
+    )]
     BadDate {
         /// The entry.
         id: String,
@@ -54,7 +60,9 @@ pub enum RegistryError {
     },
 
     /// The list names one id twice, and an install could not tell them apart.
-    #[error("{file}: the id `{id}` is listed twice; ids are unique - remove or rename one of the entries")]
+    #[error(
+        "{file}: the id `{id}` is listed twice; ids are unique - remove or rename one of the entries"
+    )]
     DuplicateId {
         /// Where it came from.
         file: String,
@@ -128,7 +136,9 @@ pub enum RegistryError {
     },
 
     /// The fetched bytes are not the bytes the index pinned.
-    #[error("{id}: the package does not match the pinned hash; expected sha256 {expected}, actual sha256 {actual}")]
+    #[error(
+        "{id}: the package does not match the pinned hash; expected sha256 {expected}, actual sha256 {actual}"
+    )]
     HashMismatch {
         /// Which extension.
         id: String,
@@ -153,7 +163,9 @@ pub enum RegistryError {
     ///
     /// A hard failure and a tampering signal: the index is what an admin
     /// reviewed, and the package is asking for more than that review covered.
-    #[error("{id}: the package asks for capabilities the index does not list - this is a tampering signal, not a prompt; extra: {extra}")]
+    #[error(
+        "{id}: the package asks for capabilities the index does not list - this is a tampering signal, not a prompt; extra: {extra}"
+    )]
     RequiresMismatch {
         /// Which extension.
         id: String,
@@ -271,7 +283,9 @@ pub enum RegistryError {
     },
 
     /// A non-registry source under managed `unpinned = "refuse"`.
-    #[error("{origin}: refused - {file} sets `registry.unpinned = \"refuse\"`, so only the signed index at {index} may be installed from; a user-layer setting cannot override this")]
+    #[error(
+        "{origin}: refused - {file} sets `registry.unpinned = \"refuse\"`, so only the signed index at {index} may be installed from; a user-layer setting cannot override this"
+    )]
     Unpinned {
         /// The source that was refused.
         origin: String,
@@ -282,7 +296,9 @@ pub enum RegistryError {
     },
 
     /// `remove` found the extension at more than one layer.
-    #[error("{id}: installed at {layers} - say which, `orrery remove {id} --user` or `orrery remove {id} --workspace`")]
+    #[error(
+        "{id}: installed at {layers} - say which, `orrery remove {id} --user` or `orrery remove {id} --workspace`"
+    )]
     AmbiguousRemove {
         /// Which extension.
         id: String,
@@ -309,7 +325,9 @@ pub enum RegistryError {
     /// Named rather than swallowed because on Windows the usual cause is a
     /// policy, not a bug: creating a symlink needs Developer Mode or the
     /// `SeCreateSymbolicLinkPrivilege`.
-    #[error("{path}: could not create the development symlink: {message}; on Windows this needs Developer Mode or SeCreateSymbolicLinkPrivilege - without it, install without --link")]
+    #[error(
+        "{path}: could not create the development symlink: {message}; on Windows this needs Developer Mode or SeCreateSymbolicLinkPrivilege - without it, install without --link"
+    )]
     SymlinkUnavailable {
         /// Where the link would have gone.
         path: PathBuf,

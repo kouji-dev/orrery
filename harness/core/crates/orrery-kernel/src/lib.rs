@@ -41,13 +41,6 @@ pub use context::{
     CompactError, CompactPlan, Compacted, Compactor, ContextDraft, MemoryRecall, NoCompactor,
     NoMemory, SUMMARISER_PROMPT, Section, SummaryCompactor,
 };
-pub use shape::{
-    ContextBuilder, ContextEdit, ContextParts, ContextPass, ContextShaper, ContextView, EntryRef,
-    KernelContext, apply_edits,
-};
-pub use stage::{
-    RemoteStage, RequestOptions, StageAt, StageBudgets, StagePoint, ToolSettled, apply_options,
-};
 pub use error::KernelError;
 pub use intercept::{
     ChainOutcome, InterceptCtx, Interceptor, InterceptorSet, MatchCtx, RegisterError,
@@ -59,9 +52,17 @@ pub use phase::{
 };
 pub use retry::RetryPolicy;
 pub use run::{Driver, Hold, Inbox, InboxEvent, InboxObserver, Pending};
+pub use shape::{
+    ContextBuilder, ContextEdit, ContextParts, ContextPass, ContextShaper, ContextView, EntryRef,
+    KernelContext, apply_edits,
+};
+pub use stage::{
+    RemoteStage, RequestOptions, StageAt, StageBudgets, StagePoint, ToolSettled, apply_options,
+};
 pub use think::{InlineThinking, split_inline_thinking};
 pub use turn::{
-    CallRevoker, CompactRequest, Kernel, request_compaction, KernelConfig, NoRevoker, PassId, PassResult, PendingCall, charge_call, with_effort,
-    current_agent, current_branch, DEFAULT_TOOL_TIMEOUT_MS,
-    ResolvedManifest, ToolInput, TurnCancel, TurnInput, TurnOutcome, TurnSummary, WindowOf,
+    CallRevoker, CompactRequest, DEFAULT_TOOL_TIMEOUT_MS, Kernel, KernelConfig, NoRevoker, PassId,
+    PassResult, PendingCall, ResolvedManifest, ToolInput, TurnCancel, TurnInput, TurnOutcome,
+    TurnSummary, WindowOf, charge_call, current_agent, current_branch, request_compaction,
+    with_effort,
 };

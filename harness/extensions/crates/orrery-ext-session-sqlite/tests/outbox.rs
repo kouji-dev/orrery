@@ -117,7 +117,13 @@ async fn a_kept_log_is_rebuilt_on_another_machine_and_pushes_only_what_is_new() 
     store.append(&lease, user("first")).await.unwrap();
     store.append(&lease, user("second")).await.unwrap();
     store
-        .record(session, EntryKind::Command { name: "model".into(), args: None })
+        .record(
+            session,
+            EntryKind::Command {
+                name: "model".into(),
+                args: None,
+            },
+        )
         .await
         .unwrap();
     let sid = session.to_string();
@@ -126,36 +132,69 @@ async fn a_kept_log_is_rebuilt_on_another_machine_and_pushes_only_what_is_new() 
     let sent = out.pending(&sid, 100, 1 << 20).unwrap();
     let log: Vec<Kept> = sent
         .iter()
-        .map(|p| Kept { seq: p.seq, kind: p.kind.clone(), body: serde_json::from_str(&p.body).unwrap() })
+        .map(|p| Kept {
+            seq: p.seq,
+            kind: p.kind.clone(),
+            body: serde_json::from_str(&p.body).unwrap(),
+        })
         .collect();
 
     let there = tempfile::tempdir().unwrap();
     let db2 = there.path().join("sessions.db");
     let new_id = orrery_proto::SessionId::new();
     let handoff = serde_json::to_vec(&EntryKind::Handoff {
-        from: "pc".into(), to: "vps".into(), by: "orrery".into(), epoch: 2, via: "bundle".into(),
+        from: "pc".into(),
+        to: "vps".into(),
+        by: "orrery".into(),
+        epoch: 2,
+        via: "bundle".into(),
     })
     .unwrap();
-    Outbox::import(&db2, &new_id.to_string(), "node-1", 2, "/elsewhere", "default", &log, Some(("handoff", &handoff)))
-        .unwrap();
+    Outbox::import(
+        &db2,
+        &new_id.to_string(),
+        "node-1",
+        2,
+        "/elsewhere",
+        "default",
+        &log,
+        Some(("handoff", &handoff)),
+    )
+    .unwrap();
 
     let moved = SqliteSessionStore::open(&db2).unwrap();
     let opened = moved.open(new_id).await.unwrap();
     let texts = |turns: &[orrery_session::turn::TurnRow]| {
-        turns.iter().map(|t| format!("{:?}", t.kind)).collect::<Vec<_>>()
+        turns
+            .iter()
+            .map(|t| format!("{:?}", t.kind))
+            .collect::<Vec<_>>()
     };
     assert_eq!(
         texts(&moved.turns(opened.root).await.unwrap()),
         texts(&store.turns(root).await.unwrap()),
         "the same conversation"
     );
-    let kinds: Vec<String> = moved.entries(new_id, None).await.unwrap().iter().map(|e| e.kind.tag().to_owned()).collect();
+    let kinds: Vec<String> = moved
+        .entries(new_id, None)
+        .await
+        .unwrap()
+        .iter()
+        .map(|e| e.kind.tag().to_owned())
+        .collect();
     assert_eq!(kinds, ["command", "handoff"], "{kinds:?}");
 
     let mut again = Outbox::open(&db2).unwrap();
     let state = again.state(&new_id.to_string()).unwrap().unwrap();
-    assert_eq!((state.epoch, state.acked), (Some(2), log.last().unwrap().seq));
-    assert_eq!(again.enqueue(&new_id.to_string(), "node-1").unwrap(), 1, "only the handoff entry is new");
+    assert_eq!(
+        (state.epoch, state.acked),
+        (Some(2), log.last().unwrap().seq)
+    );
+    assert_eq!(
+        again.enqueue(&new_id.to_string(), "node-1").unwrap(),
+        1,
+        "only the handoff entry is new"
+    );
     let next = again.pending(&new_id.to_string(), 100, 1 << 20).unwrap();
     assert_eq!(next.len(), 1);
     assert_eq!(next[0].seq, log.last().unwrap().seq + 1);

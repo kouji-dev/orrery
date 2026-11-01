@@ -35,7 +35,12 @@ pub fn toast_line(x: &Toast, w: usize, m: bool) -> Line {
         "warning" => ("▲", "at", "warn"),
         _ => ("✓", "ok", "ok"),
     };
-    lr(vec![], vec![g(m, glyph, word, c), t(format!(" {}", x.text), "i")], w, true)
+    lr(
+        vec![],
+        vec![g(m, glyph, word, c), t(format!(" {}", x.text), "i")],
+        w,
+        true,
+    )
 }
 
 /// Right-aligned on the row above the input; never focused.
@@ -80,14 +85,29 @@ fn retry_word() -> String {
 #[must_use]
 pub fn retry(p: &RetryView, w: usize, m: bool) -> Vec<Item> {
     match p.state.as_str() {
-        "retrying" => return out(vec![fit(vec![spin("lv"), t(format!(" {}", p.text), "d")], w), vec![]]),
+        "retrying" => {
+            return out(vec![
+                fit(vec![spin("lv"), t(format!(" {}", p.text), "d")], w),
+                vec![],
+            ]);
+        }
         "gave-up" => return out(err_lines(&p.text, w, m)),
         _ => {}
     }
     let bw = 20.min(w.saturating_sub(10));
     let mut b = bar(f64::from(p.left), 10.0, bw, m, "at");
     b.push(t("  r now · esc cancel", "d"));
-    out(vec![fit(vec![g(m, "▲", &p.word, "at"), t(format!(" {} ", p.text), "at"), t(pr(&p.countdown, 3), "b")], w), fit(b, w)])
+    out(vec![
+        fit(
+            vec![
+                g(m, "▲", &p.word, "at"),
+                t(format!(" {} ", p.text), "at"),
+                t(pr(&p.countdown, 3), "b"),
+            ],
+            w,
+        ),
+        fit(b, w),
+    ])
 }
 
 // ── L2·32 · Update-available notice ─────────────────────────────────────────
@@ -130,9 +150,28 @@ pub fn update(p: &UpdateView, w: usize, m: bool) -> Vec<Item> {
             l
         }
         "failed" => return out(err_lines(p.error.as_deref().unwrap_or(""), w, m)),
-        "managed" => vec![t("↑ ", "dd"), t(format!("{v} available · updates are managed by your org"), "d")],
-        "done" => vec![g(m, "✓", "done", "ok"), t(format!(" updated to {v} · restart to apply (ctrl+c, orrery --resume)"), "d")],
-        _ => vec![t("↑ ", "ac"), t(format!("orrery {v} available "), "i"), t(format!("(you have {}) · /update · x dismiss", p.current), "d")],
+        "managed" => vec![
+            t("↑ ", "dd"),
+            t(
+                format!("{v} available · updates are managed by your org"),
+                "d",
+            ),
+        ],
+        "done" => vec![
+            g(m, "✓", "done", "ok"),
+            t(
+                format!(" updated to {v} · restart to apply (ctrl+c, orrery --resume)"),
+                "d",
+            ),
+        ],
+        _ => vec![
+            t("↑ ", "ac"),
+            t(format!("orrery {v} available "), "i"),
+            t(
+                format!("(you have {}) · /update · x dismiss", p.current),
+                "d",
+            ),
+        ],
     };
     let l = fit(l, w);
     out(vec![if p.selected { sel(l) } else { l }])
@@ -173,8 +212,15 @@ pub fn git_line(p: &GitView, m: bool) -> Line {
     match p.state.as_str() {
         "loading" => vec![t(format!("⎇ {} ", p.branch), "d"), spin("d")],
         "none" => vec![t("no git", "d")],
-        "error" => vec![g(m, "✗", "git", "er"), t(format!(" {}", p.error.as_deref().unwrap_or("")), "er")],
-        "detached" => vec![t("⎇ ", "d"), t(format!("@{}", p.branch), "at"), t(" detached", "d")],
+        "error" => vec![
+            g(m, "✗", "git", "er"),
+            t(format!(" {}", p.error.as_deref().unwrap_or("")), "er"),
+        ],
+        "detached" => vec![
+            t("⎇ ", "d"),
+            t(format!("@{}", p.branch), "at"),
+            t(" detached", "d"),
+        ],
         _ => vec![
             t("⎇ ", "d"),
             t(&p.branch, "d2"),
@@ -230,7 +276,14 @@ pub struct StatusLineView {
 
 fn slot_runs(s: &Slot, m: bool) -> Vec<Seg> {
     match s.kind.as_str() {
-        "mode" => vec![t(if m { s.mono.clone().unwrap_or_else(|| s.text.clone()) } else { s.text.clone() }, "ac")],
+        "mode" => vec![t(
+            if m {
+                s.mono.clone().unwrap_or_else(|| s.text.clone())
+            } else {
+                s.text.clone()
+            },
+            "ac",
+        )],
         "model" => vec![t(&s.text, "d2")],
         "cmd" => match s.state.as_str() {
             "error" => vec![g(m, "✗", "cmd", "er"), t(format!(" {}", s.text), "er")],
@@ -246,16 +299,31 @@ fn slot_runs(s: &Slot, m: bool) -> Vec<Seg> {
 pub fn statusline(p: &StatusLineView, w: usize, m: bool) -> Vec<Item> {
     if let Some(f) = &p.footer {
         let first = footer_lines(f, w, m).into_iter().next().unwrap_or_default();
-        return out(vec![fit(vec![t(&p.config, "d"), t("  → default layout", "d")], w), vec![], fit(first, w)]);
+        return out(vec![
+            fit(vec![t(&p.config, "d"), t("  → default layout", "d")], w),
+            vec![],
+            fit(first, w),
+        ]);
     }
     let cfg = fit(vec![t("statusline = ", "d"), t(&p.config, "i")], w);
     if let Some(e) = p.editing {
         let mut l = Vec::new();
         for (i, s) in p.slots.iter().enumerate() {
-            l.push(if i == e { t(format!(" {} ", s.kind), "btn") } else if m { t(format!("[{}]", s.kind), "chip") } else { t(format!(" {} ", s.kind), "chip") });
+            l.push(if i == e {
+                t(format!(" {} ", s.kind), "btn")
+            } else if m {
+                t(format!("[{}]", s.kind), "chip")
+            } else {
+                t(format!(" {} ", s.kind), "chip")
+            });
             l.push(sp(1));
         }
-        return out(vec![cfg, vec![], fit(l, w), keys("←→ move slot|d remove|a add|enter save", w, 0)]);
+        return out(vec![
+            cfg,
+            vec![],
+            fit(l, w),
+            keys("←→ move slot|d remove|a add|enter save", w, 0),
+        ]);
     }
     let mut l = Vec::new();
     for (i, s) in p.slots.iter().enumerate() {
@@ -290,15 +358,30 @@ pub struct ExitView {
 #[must_use]
 pub fn exit(p: &ExitView, w: usize, m: bool) -> Vec<Item> {
     let Some(h) = &p.harness else {
-        return out(vec![fit(vec![t("orrery ", "b"), t("· session ended · no turns · nothing to resume", "d")], w)]);
+        return out(vec![fit(
+            vec![
+                t("orrery ", "b"),
+                t("· session ended · no turns · nothing to resume", "d"),
+            ],
+            w,
+        )]);
     };
     let row = |k: &str, v: &str, c: &str| fit(vec![sp(2), t(ps(k, 10), "d"), t(v, c)], w);
-    let mut o = vec![fit(vec![t("orrery ", "b"), t(format!("· {h} · session ended"), "d")], w)];
+    let mut o = vec![fit(
+        vec![t("orrery ", "b"), t(format!("· {h} · session ended"), "d")],
+        w,
+    )];
     for (k, v) in &p.rows {
         o.push(row(k, v, "i"));
     }
     if let Some(e) = &p.error {
-        o.extend(para(vec![sp(2), g(m, "✗", "error", "er"), sp(1)], e, w, "er", None));
+        o.extend(para(
+            vec![sp(2), g(m, "✗", "error", "er"), sp(1)],
+            e,
+            w,
+            "er",
+            None,
+        ));
     } else if let Some(r) = &p.resume {
         o.push(row("resume", r, "b"));
     }
@@ -328,12 +411,25 @@ pub struct NotifyView {
 pub fn notify(p: &NotifyView, w: usize, _m: bool) -> Vec<Item> {
     let mut o = vec![fit(vec![t("title  ", "d"), t(&p.title, "i")], w)];
     if p.off {
-        o.push(fit(vec![t("notify ", "d"), t("off · /config notify on", "d")], w));
+        o.push(fit(
+            vec![t("notify ", "d"), t("off · /config notify on", "d")],
+            w,
+        ));
     } else if p.focused {
-        o.push(fit(vec![t("bell   ", "d"), t("— (window focused)", "d")], w));
+        o.push(fit(
+            vec![t("bell   ", "d"), t("— (window focused)", "d")],
+            w,
+        ));
     } else {
         o.push(fit(vec![t("bell   ", "d"), t("␇ BEL", "i")], w));
-        o.extend(boxed(vec![vec![t("Orrery", "b")], vec![t(&p.body, "i")]], w.min(44), &BoxOpts { t: Some(vec![t("OS", "d")]), ..Default::default() }));
+        o.extend(boxed(
+            vec![vec![t("Orrery", "b")], vec![t(&p.body, "i")]],
+            w.min(44),
+            &BoxOpts {
+                t: Some(vec![t("OS", "d")]),
+                ..Default::default()
+            },
+        ));
     }
     out(o)
 }

@@ -50,7 +50,13 @@ impl NativeExtension for Delegator {
     }
 
     async fn call(&self, _tool: &str, input: Value, ctx: &CallCtx) -> Result<Outcome, HostError> {
-        let tree = self.agents.lock().unwrap().as_ref().and_then(AgentsHandle::get).expect("a tree");
+        let tree = self
+            .agents
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(AgentsHandle::get)
+            .expect("a tree");
         let listed = tree.list().len();
         let request = SpawnRequest {
             task: input["task"].as_str().unwrap_or_default().to_owned(),
@@ -67,7 +73,10 @@ impl NativeExtension for Delegator {
             },
             Err(why) => json!({ "refused": why }),
         };
-        Ok(Outcome::Ok { surface: None, value: Some(value) })
+        Ok(Outcome::Ok {
+            surface: None,
+            value: Some(value),
+        })
     }
 }
 
@@ -85,7 +94,11 @@ impl Handler for Tree {
         match method {
             wire::AGENTS_SPAWN => {
                 let p: wire::AgentSpawnParams = serde_json::from_value(params).unwrap();
-                let id = if p.task == "hang" { "sub-hang" } else { "sub-1" };
+                let id = if p.task == "hang" {
+                    "sub-hang"
+                } else {
+                    "sub-1"
+                };
                 self.spawned.lock().unwrap().push(p);
                 Ok(json!({ "id": id }))
             }
@@ -96,7 +109,9 @@ impl Handler for Tree {
                 self.joined.notify_one();
                 std::future::pending().await
             }
-            wire::AGENTS_JOIN => Ok(json!({ "report": format!("{} is done", params["id"].as_str().unwrap()) })),
+            wire::AGENTS_JOIN => {
+                Ok(json!({ "report": format!("{} is done", params["id"].as_str().unwrap()) }))
+            }
             other => Err(RpcError::method_not_found(other)),
         }
     }
@@ -113,8 +128,15 @@ async fn start(tree: Arc<Tree>) -> Peer {
     let (ar, aw) = tokio::io::split(a);
     let (br, bw) = tokio::io::split(b);
     let host = Peer::spawn(ar, aw, Framing::ContentLength, tree);
-    tokio::spawn(orrery_ext_sdk::serve_on(Arc::new(Delegator::default()), br, bw, None));
-    host.call(wire::LOAD, json!({}), &CancellationToken::new()).await.unwrap();
+    tokio::spawn(orrery_ext_sdk::serve_on(
+        Arc::new(Delegator::default()),
+        br,
+        bw,
+        None,
+    ));
+    host.call(wire::LOAD, json!({}), &CancellationToken::new())
+        .await
+        .unwrap();
     host
 }
 
@@ -123,13 +145,20 @@ async fn delegate(host: &Peer, task: &str, cancel: &CancellationToken) -> Result
         call: "call-1".to_owned(),
         tool: "delegate".to_owned(),
         input: json!({ "task": task }),
-        budget: wire::CeilingWire { wall_clock_ms: 5_000, output_bytes: 1 << 20, memory_bytes: None },
+        budget: wire::CeilingWire {
+            wall_clock_ms: 5_000,
+            output_bytes: 1 << 20,
+            memory_bytes: None
+        },
         caller: Some("agent:main".to_owned()),
         at: None,
     });
-    let reply: wire::CallReply = serde_json::from_value(host.call(wire::CALL, params, cancel).await?).unwrap();
+    let reply: wire::CallReply =
+        serde_json::from_value(host.call(wire::CALL, params, cancel).await?).unwrap();
     match reply.outcome {
-        Outcome::Ok { value: Some(value), .. } => Ok(value),
+        Outcome::Ok {
+            value: Some(value), ..
+        } => Ok(value),
         other => panic!("expected a value, got {other:?}"),
     }
 }
@@ -138,13 +167,21 @@ async fn delegate(host: &Peer, task: &str, cancel: &CancellationToken) -> Result
 async fn a_process_extension_spawns_lists_and_joins_a_child() {
     let tree = Arc::new(Tree::default());
     let host = start(tree.clone()).await;
-    let value = delegate(&host, "review it", &CancellationToken::new()).await.unwrap();
-    assert_eq!(value, json!({ "id": "sub-1", "report": "sub-1 is done", "listed": 1 }));
+    let value = delegate(&host, "review it", &CancellationToken::new())
+        .await
+        .unwrap();
+    assert_eq!(
+        value,
+        json!({ "id": "sub-1", "report": "sub-1 is done", "listed": 1 })
+    );
     let spawned = tree.spawned.lock().unwrap().clone();
     assert_eq!(spawned.len(), 1);
     let (parent, request) = spawned[0].clone().into_request().unwrap();
     assert_eq!(parent, "main", "the parent is the calling agent");
-    assert_eq!((request.context, request.attached, request.max_turns), (SpawnContext::Summary, true, Some(4)));
+    assert_eq!(
+        (request.context, request.attached, request.max_turns),
+        (SpawnContext::Summary, true, Some(4))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

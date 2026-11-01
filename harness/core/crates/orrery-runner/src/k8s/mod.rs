@@ -47,9 +47,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::manifest::EnvironmentManifest;
 use crate::runner::{
-    Container, ContainerUsage, ExtraMount, LABEL_ROLE, LABEL_SESSION, Limits, LineBuf,
-    OutputLine, Result, RunnerError, SESSION_STATE, SetupReport, State, Step, Stream, UNIVERSAL,
-    setup_plan,
+    Container, ContainerUsage, ExtraMount, LABEL_ROLE, LABEL_SESSION, Limits, LineBuf, OutputLine,
+    Result, RunnerError, SESSION_STATE, SetupReport, State, Step, Stream, UNIVERSAL, setup_plan,
 };
 use crate::session_runner::SessionRunner;
 use spec::{
@@ -479,7 +478,8 @@ impl K8sRunner {
             self.copy_in(pod, &m.source, &m.target).await?;
         }
         if fresh_volume && let Some(root) = &self.cfg.session_state {
-            self.copy_in(pod, &root.join(session), SESSION_STATE).await?;
+            self.copy_in(pod, &root.join(session), SESSION_STATE)
+                .await?;
         }
         Ok(())
     }

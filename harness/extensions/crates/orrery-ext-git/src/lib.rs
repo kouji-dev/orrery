@@ -204,9 +204,7 @@ async fn write_verb(tool: &str, input: &Value, ctx: &CallCtx) -> Outcome {
     if tool == "commit" {
         let paths = strings(input, "paths");
         if !paths.is_empty() {
-            let add = ["add".to_owned(), "--".to_owned()]
-                .into_iter()
-                .chain(paths);
+            let add = ["add".to_owned(), "--".to_owned()].into_iter().chain(paths);
             let result = ctx
                 .broker
                 .spawn(in_dir(SpawnRequest::new("git", add)))

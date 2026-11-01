@@ -115,7 +115,9 @@ async fn an_allowed_call_returns_the_brokers_answer() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_budget_stop_is_its_own_value() {
     let broker = Arc::new(common::Fake {
-        proc: Some(Err(Failure::Budget("the turn's wall clock is spent".into()))),
+        proc: Some(Err(Failure::Budget(
+            "the turn's wall clock is spent".into(),
+        ))),
         ..common::Fake::default()
     });
     let report = said(&run("run-proc", "", broker).await);
@@ -178,7 +180,9 @@ async fn a_malformed_arena_is_rejected() {
 async fn a_guest_error_is_a_message_not_a_trap() {
     let outcome = run("fail", "nope", Arc::new(common::Fake::denying())).await;
     match &outcome {
-        Outcome::Failed(message) => assert!(message.contains("the guest refused: nope"), "{message}"),
+        Outcome::Failed(message) => {
+            assert!(message.contains("the guest refused: nope"), "{message}")
+        }
         other => panic!("expected a failure message: {other:?}"),
     }
 }

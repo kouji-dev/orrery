@@ -277,7 +277,11 @@ async fn frames_end_when_the_host_goes_away() {
         .unwrap();
     drop(served);
     let ended = tokio::time::timeout(Duration::from_secs(3), got.next_batch()).await;
-    assert!(ended.expect("the client learns the host is gone").is_empty());
+    assert!(
+        ended
+            .expect("the client learns the host is gone")
+            .is_empty()
+    );
 }
 
 // ---- plan 36 tasks 7 and 9: what a client draws, and who answers consent ----
@@ -286,7 +290,11 @@ use orrery_client_host::Answerers;
 use orrery_ext_api::elements::REQUIRED_TO_RUN;
 
 fn drawn(extra: &[&str]) -> Vec<String> {
-    REQUIRED_TO_RUN.iter().chain(extra.iter()).map(|s| (*s).to_owned()).collect()
+    REQUIRED_TO_RUN
+        .iter()
+        .chain(extra.iter())
+        .map(|s| (*s).to_owned())
+        .collect()
 }
 
 fn attach_with(caps: Vec<String>) -> serde_json::Value {
@@ -306,8 +314,19 @@ fn raw_drawing(
     if let Some(a) = answerers {
         opts = opts.with_answerers(a);
     }
-    let served = wire::serve(hr, hw, Framing::ContentLength, Box::new(Never), rec.clone(), opts);
-    (Peer::spawn(cr, cw, Framing::ContentLength, Arc::new(NoHandler)), rec, served)
+    let served = wire::serve(
+        hr,
+        hw,
+        Framing::ContentLength,
+        Box::new(Never),
+        rec.clone(),
+        opts,
+    );
+    (
+        Peer::spawn(cr, cw, Framing::ContentLength, Arc::new(NoHandler)),
+        rec,
+        served,
+    )
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -315,9 +334,17 @@ async fn attach_refuses_a_client_missing_a_required_element_naming_it() {
     let never = CancellationToken::new();
     let caps: Vec<String> = drawn(&[]).into_iter().filter(|d| d != "thread").collect();
     let (peer, _rec, _s) = raw_drawing(caps.clone(), vec![ClientGrant::Draw], None);
-    let err = peer.call(method::ATTACH, attach_with(caps), &never).await.unwrap_err();
-    let RpcError::Rpc { message, .. } = err else { panic!("{err:?}") };
-    assert!(message.contains("thread") && message.contains("implement"), "{message}");
+    let err = peer
+        .call(method::ATTACH, attach_with(caps), &never)
+        .await
+        .unwrap_err();
+    let RpcError::Rpc { message, .. } = err else {
+        panic!("{err:?}")
+    };
+    assert!(
+        message.contains("thread") && message.contains("implement"),
+        "{message}"
+    );
     assert!(message.contains("acme"), "{message}");
 }
 
@@ -325,10 +352,22 @@ async fn attach_refuses_a_client_missing_a_required_element_naming_it() {
 async fn a_client_without_a_consent_screen_is_refused_at_attach() {
     let never = CancellationToken::new();
     let caps: Vec<String> = drawn(&[]).into_iter().filter(|d| d != "consent").collect();
-    let (peer, rec, _s) = raw_drawing(caps.clone(), vec![ClientGrant::Draw, ClientGrant::Consent], None);
-    let err = peer.call(method::ATTACH, attach_with(caps), &never).await.unwrap_err();
-    let RpcError::Rpc { message, .. } = err else { panic!("{err:?}") };
-    assert!(message.contains("consent") && message.contains("implement"), "{message}");
+    let (peer, rec, _s) = raw_drawing(
+        caps.clone(),
+        vec![ClientGrant::Draw, ClientGrant::Consent],
+        None,
+    );
+    let err = peer
+        .call(method::ATTACH, attach_with(caps), &never)
+        .await
+        .unwrap_err();
+    let RpcError::Rpc { message, .. } = err else {
+        panic!("{err:?}")
+    };
+    assert!(
+        message.contains("consent") && message.contains("implement"),
+        "{message}"
+    );
     assert!(rec.0.lock().unwrap().is_empty());
 }
 
@@ -336,15 +375,29 @@ async fn a_client_without_a_consent_screen_is_refused_at_attach() {
 async fn a_client_without_the_consent_grant_may_not_answer() {
     let never = CancellationToken::new();
     let (peer, rec, _s) = raw_drawing(drawn(&[]), vec![ClientGrant::Draw], None);
-    peer.call(method::ATTACH, attach_with(drawn(&[])), &never).await.unwrap();
+    peer.call(method::ATTACH, attach_with(drawn(&[])), &never)
+        .await
+        .unwrap();
     let err = peer
-        .call(method::CONSENT, json!({"prompt": "p", "answer": "allow-once"}), &never)
+        .call(
+            method::CONSENT,
+            json!({"prompt": "p", "answer": "allow-once"}),
+            &never,
+        )
         .await
         .unwrap_err();
-    let RpcError::Rpc { message, .. } = err else { panic!("{err:?}") };
-    assert!(message.contains("consent") && message.contains("grant"), "{message}");
+    let RpcError::Rpc { message, .. } = err else {
+        panic!("{err:?}")
+    };
+    assert!(
+        message.contains("consent") && message.contains("grant"),
+        "{message}"
+    );
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(rec.0.lock().unwrap().is_empty(), "the answer must not reach the kernel");
+    assert!(
+        rec.0.lock().unwrap().is_empty(),
+        "the answer must not reach the kernel"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -352,10 +405,16 @@ async fn a_client_drawing_consent_with_the_grant_may_answer() {
     let never = CancellationToken::new();
     let grants = vec![ClientGrant::Draw, ClientGrant::Consent];
     let (peer, rec, _s) = raw_drawing(drawn(&["consent"]), grants, None);
-    peer.call(method::ATTACH, attach_with(drawn(&["consent"])), &never).await.unwrap();
-    peer.call(method::CONSENT, json!({"prompt": "p", "answer": "allow-once"}), &never)
+    peer.call(method::ATTACH, attach_with(drawn(&["consent"])), &never)
         .await
         .unwrap();
+    peer.call(
+        method::CONSENT,
+        json!({"prompt": "p", "answer": "allow-once"}),
+        &never,
+    )
+    .await
+    .unwrap();
     settle(|| !rec.0.lock().unwrap().is_empty()).await;
     assert_eq!(rec.0.lock().unwrap()[0], "consent p AllowOnce");
 }
@@ -367,19 +426,25 @@ async fn the_answerers_know_who_can_answer_while_attached() {
     assert_eq!(board.verdict(), None, "nobody attached is not a verdict");
 
     // Draws everything, but its manifest holds no `consent` grant.
-    let (peer, _rec, served) = raw_drawing(drawn(&[]), vec![ClientGrant::Draw], Some(board.clone()));
-    peer.call(method::ATTACH, attach_with(drawn(&[])), &never).await.unwrap();
+    let (peer, _rec, served) =
+        raw_drawing(drawn(&[]), vec![ClientGrant::Draw], Some(board.clone()));
+    peer.call(method::ATTACH, attach_with(drawn(&[])), &never)
+        .await
+        .unwrap();
     let why = board.verdict().expect("attached, and unable");
     assert!(
-        why.contains("no attached client can answer consent") && why.contains("does not hold the consent grant"),
+        why.contains("no attached client can answer consent")
+            && why.contains("does not hold the consent grant"),
         "{why}"
     );
 
     // One able client is enough.
     let grants = vec![ClientGrant::Draw, ClientGrant::Consent];
-    let (peer2, _rec2, _served2) =
-        raw_drawing(drawn(&["consent"]), grants, Some(board.clone()));
-    peer2.call(method::ATTACH, attach_with(drawn(&["consent"])), &never).await.unwrap();
+    let (peer2, _rec2, _served2) = raw_drawing(drawn(&["consent"]), grants, Some(board.clone()));
+    peer2
+        .call(method::ATTACH, attach_with(drawn(&["consent"])), &never)
+        .await
+        .unwrap();
     assert_eq!(board.verdict(), None);
 
     // The unable one leaves; the able one stays. Then it leaves too.
@@ -426,5 +491,8 @@ async fn extensions_status_round_trips_and_a_host_without_it_says_so() {
         .unwrap()
         .expect_err("nothing reports extensions here");
     assert!(refused.contains("does not report"), "{refused}");
-    assert_eq!(client::required_grant(method::EXTENSIONS_STATUS), Some(ClientGrant::Draw));
+    assert_eq!(
+        client::required_grant(method::EXTENSIONS_STATUS),
+        Some(ClientGrant::Draw)
+    );
 }

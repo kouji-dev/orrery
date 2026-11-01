@@ -547,7 +547,11 @@ impl ViewDecl {
                 format!(
                     "view `{}`: render \"floor\" draws only {}",
                     self.event,
-                    floor_kinds().iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")
+                    floor_kinds()
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join(", ")
                 )
             })?
             .placed(self.placement);
@@ -812,9 +816,19 @@ mod tests {
         let mut footer = ViewDecl::floor("error");
         footer.placement = Placement::Footer;
         let other = ExtRegistry::new();
-        ExtCtx::new(other.clone(), "house", json!({})).view(footer).unwrap().keep();
+        ExtCtx::new(other.clone(), "house", json!({}))
+            .view(footer)
+            .unwrap()
+            .keep();
         registry.bind_offers(&other);
-        let errors = registry.bindings().iter().filter(|b| b.event.as_str() == "error").count();
-        assert_eq!(errors, 2, "a footer view is a different place, so it sits beside the inline one");
+        let errors = registry
+            .bindings()
+            .iter()
+            .filter(|b| b.event.as_str() == "error")
+            .count();
+        assert_eq!(
+            errors, 2,
+            "a footer view is a different place, so it sits beside the inline one"
+        );
     }
 }

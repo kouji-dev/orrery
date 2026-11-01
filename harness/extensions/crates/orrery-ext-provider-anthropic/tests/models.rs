@@ -88,6 +88,10 @@ fn a_listing_never_raises_a_window_above_what_requests_get() {
     )
     .expect("parsed");
     assert_eq!(models[0].context_window, Some(200_000));
-    assert_eq!(models[1].context_window, Some(200_000), "a dated snapshot too");
+    assert_eq!(
+        models[1].context_window,
+        Some(200_000),
+        "a dated snapshot too"
+    );
     assert_eq!(models[2].context_window, Some(2_000_000));
 }

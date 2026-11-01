@@ -237,13 +237,22 @@ mod tests {
             .with_schema(json!({ "type": "object", "properties": { "task": { "type": "string" } }, "required": ["task"] }))
             .with_command("agents run");
         assert!(ok.check_command().is_ok());
-        assert!(ToolDef::new("show").with_command("theme").check_command().is_ok(), "no input at all");
+        assert!(
+            ToolDef::new("show")
+                .with_command("theme")
+                .check_command()
+                .is_ok(),
+            "no input at all"
+        );
         let bad_name = ToolDef::new("x").with_command("Theme");
         assert!(bad_name.check_command().unwrap_err().contains("tool `x`"));
         let two = ToolDef::new("y")
             .with_schema(json!({ "type": "object", "properties": { "a": { "type": "string" }, "b": { "type": "string" } } }))
             .with_command("y");
         assert!(two.check_command().unwrap_err().contains("`arg`"));
-        assert!(ToolDef::new("z").check_command().is_ok(), "no command, nothing to check");
+        assert!(
+            ToolDef::new("z").check_command().is_ok(),
+            "no command, nothing to check"
+        );
     }
 }

@@ -37,9 +37,17 @@ fn a_run_an_extension_started_is_stored_as_its() {
     );
     let h = Harness::build(config).expect("builds");
 
-    let by = Origin::Extension { id: "git".into(), via: Via::Input };
-    h.block_on(h.run_named_by("r1", UserInput::text("fetch done"), by.clone(), CancellationToken::new()))
-        .expect("a stop");
+    let by = Origin::Extension {
+        id: "git".into(),
+        via: Via::Input,
+    };
+    h.block_on(h.run_named_by(
+        "r1",
+        UserInput::text("fetch done"),
+        by.clone(),
+        CancellationToken::new(),
+    ))
+    .expect("a stop");
     h.block_on(h.run_named("r2", UserInput::text("hello"), CancellationToken::new()))
         .expect("a stop");
 

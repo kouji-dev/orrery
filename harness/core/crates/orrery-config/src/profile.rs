@@ -489,7 +489,10 @@ fn agents(values: &Provenanced) -> BTreeMap<String, AgentDef> {
                     Some("maxMicroUsd") => budget.max_micro_usd = u64::try_from(n).ok(),
                     // Dollars (decision 0029); an exact `maxMicroUsd` wins.
                     Some("maxUsd") if budget.max_micro_usd.is_none() => {
-                        let usd = slot.value.as_float().or_else(|| slot.value.as_integer().map(|i| i as f64));
+                        let usd = slot
+                            .value
+                            .as_float()
+                            .or_else(|| slot.value.as_integer().map(|i| i as f64));
                         budget.max_micro_usd = usd
                             .filter(|d| d.is_finite() && *d >= 0.0)
                             .map(|d| (d * 1_000_000.0).round() as u64);
@@ -532,7 +535,11 @@ pub fn consent_of(values: &Provenanced, profile: Option<&str>) -> Option<Consent
 
 /// A flag's mode, held to the managed ceiling the layers set.
 #[must_use]
-pub fn clamp_consent(values: &Provenanced, profile: Option<&str>, flag: ConsentMode) -> ConsentMode {
+pub fn clamp_consent(
+    values: &Provenanced,
+    profile: Option<&str>,
+    flag: ConsentMode,
+) -> ConsentMode {
     clamp(Some(flag), managed_ceiling(values, profile)).unwrap_or(flag)
 }
 

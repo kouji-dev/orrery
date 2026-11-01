@@ -75,7 +75,10 @@ async fn ws_hello_ack_frames_and_a_reply_per_request() {
             break serde_json::from_str::<serde_json::Value>(&t).unwrap();
         }
     };
-    assert!(frame["metadata"]["orrery"]["seq"].is_u64(), "one frame per message: {frame}");
+    assert!(
+        frame["metadata"]["orrery"]["seq"].is_u64(),
+        "one frame per message: {frame}"
+    );
     assert_eq!(frame["type"], "RUN_STARTED");
 
     let req = Request::TurnSubmit {

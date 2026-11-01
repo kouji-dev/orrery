@@ -126,14 +126,22 @@ impl Reconciliation {
     /// server is deferred.
     #[must_use]
     pub fn declared(&self) -> Vec<&ToolRef> {
-        if self.deferred { Vec::new() } else { self.available() }
+        if self.deferred {
+            Vec::new()
+        } else {
+            self.available()
+        }
     }
 
     /// The callable tools to offer only through `tools.search`: all of them
     /// when the server is deferred, none otherwise.
     #[must_use]
     pub fn searchable(&self) -> Vec<&ToolRef> {
-        if self.deferred { self.available() } else { Vec::new() }
+        if self.deferred {
+            self.available()
+        } else {
+            Vec::new()
+        }
     }
 
     /// The tools that are new this pass and were let in.
@@ -289,7 +297,9 @@ pub fn register_server(
     policy: &dyn PolicyCheck,
     audit: &Audit,
 ) -> Result<Reconciliation, McpError> {
-    let mut out = reconcile(registry, &spec.name, spec.layer, tools, subject, policy, audit)?;
+    let mut out = reconcile(
+        registry, &spec.name, spec.layer, tools, subject, policy, audit,
+    )?;
     out.deferred = spec.deferred;
     Ok(out)
 }
@@ -325,7 +335,12 @@ impl PromptCommand {
             };
             if value.is_empty() {
                 if arg.required {
-                    return Err(format!("`{}` needs `{}`. Usage: {}", self.name, arg.name, self.usage()));
+                    return Err(format!(
+                        "`{}` needs `{}`. Usage: {}",
+                        self.name,
+                        arg.name,
+                        self.usage()
+                    ));
                 }
                 continue;
             }
@@ -339,7 +354,11 @@ impl PromptCommand {
     pub fn usage(&self) -> String {
         std::iter::once(self.name.clone())
             .chain(self.prompt.arguments.iter().map(|a| {
-                if a.required { format!("<{}>", a.name) } else { format!("[{}]", a.name) }
+                if a.required {
+                    format!("<{}>", a.name)
+                } else {
+                    format!("[{}]", a.name)
+                }
             }))
             .collect::<Vec<_>>()
             .join(" ")
@@ -351,7 +370,10 @@ impl PromptCommand {
 /// # Errors
 ///
 /// [`McpError::BadName`] when the server's name is not a legal namespace.
-pub fn prompt_commands(server: &str, prompts: &[McpPrompt]) -> Result<Vec<PromptCommand>, McpError> {
+pub fn prompt_commands(
+    server: &str,
+    prompts: &[McpPrompt],
+) -> Result<Vec<PromptCommand>, McpError> {
     prompts
         .iter()
         .map(|p| {
@@ -400,8 +422,16 @@ mod tests {
             name: "review".into(),
             description: String::new(),
             arguments: vec![
-                PromptArgument { name: "pr".into(), description: String::new(), required: true },
-                PromptArgument { name: "focus".into(), description: String::new(), required: false },
+                PromptArgument {
+                    name: "pr".into(),
+                    description: String::new(),
+                    required: true,
+                },
+                PromptArgument {
+                    name: "focus".into(),
+                    description: String::new(),
+                    required: false,
+                },
             ],
         };
         let commands = prompt_commands("github", &[prompt]).unwrap();
@@ -412,7 +442,10 @@ mod tests {
             cmd.arguments("42 error handling").unwrap(),
             serde_json::json!({ "pr": "42", "focus": "error handling" })
         );
-        assert_eq!(cmd.arguments("42").unwrap(), serde_json::json!({ "pr": "42" }));
+        assert_eq!(
+            cmd.arguments("42").unwrap(),
+            serde_json::json!({ "pr": "42" })
+        );
         assert!(cmd.arguments("").unwrap_err().contains("`pr`"));
     }
 

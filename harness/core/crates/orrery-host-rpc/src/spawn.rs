@@ -185,7 +185,10 @@ impl Guest {
             Err(e) => {
                 containment.kill_tree();
                 let _ = child.lock().start_kill();
-                Err(Error::new(e.kind(), format!("{e}; output: {}", ring.tail())))
+                Err(Error::new(
+                    e.kind(),
+                    format!("{e}; output: {}", ring.tail()),
+                ))
             }
         }
     }
@@ -247,9 +250,17 @@ async fn hello(
     };
     let id = first.get("id").cloned().unwrap_or_default();
     let refused = if first.get("method").and_then(serde_json::Value::as_str) != Some(HELLO) {
-        Some(format!("the guest's first frame on its channel was not `{HELLO}`"))
-    } else if first.pointer("/params/token").and_then(serde_json::Value::as_str) != Some(token) {
-        Some(format!("refused the guest: its `{HELLO}` carried the wrong {TOKEN_ENV}"))
+        Some(format!(
+            "the guest's first frame on its channel was not `{HELLO}`"
+        ))
+    } else if first
+        .pointer("/params/token")
+        .and_then(serde_json::Value::as_str)
+        != Some(token)
+    {
+        Some(format!(
+            "refused the guest: its `{HELLO}` carried the wrong {TOKEN_ENV}"
+        ))
     } else {
         None
     };

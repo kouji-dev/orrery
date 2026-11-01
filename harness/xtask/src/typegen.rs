@@ -13,9 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use orrery_proto::{
-    Budget, Event, Grant, LoadOutcome, Message, Request, Surface, SurfacePatch, ToolDescriptor,
-    AnimDef, SessionChanges, UiDoc, Usage, WorkspaceCommitted, WorkspaceFailure, WorkspaceFile,
-    WorkspacePushed, WorkspaceRequest,
+    AnimDef, Budget, Event, Grant, LoadOutcome, Message, Request, SessionChanges, Surface,
+    SurfacePatch, ToolDescriptor, UiDoc, Usage, WorkspaceCommitted, WorkspaceFailure,
+    WorkspaceFile, WorkspacePushed, WorkspaceRequest,
 };
 
 /// The version of the TypeScript emitter, pinned.

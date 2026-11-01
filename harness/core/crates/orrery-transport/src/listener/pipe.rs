@@ -180,7 +180,12 @@ where
     let codec = Codec::new(hello.format);
 
     if sessions.bridge_only() && !sessions.is_bridge(hello.bridge.as_deref()) {
-        return refuse(&mut writer, &hello, crate::node::Sessions::BRIDGE_ONLY.to_owned()).await;
+        return refuse(
+            &mut writer,
+            &hello,
+            crate::node::Sessions::BRIDGE_ONLY.to_owned(),
+        )
+        .await;
     }
     // On this machine by construction: no token is fine, a bad one is not.
     if let Err(why) = crate::auth::admit(sessions.auth(), hello.token.as_deref(), true) {

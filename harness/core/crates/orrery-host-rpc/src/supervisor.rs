@@ -291,7 +291,12 @@ impl Handler for Counted {
         self.inner.request(method, params).await
     }
 
-    async fn request_with_id(&self, id: &Id, method: &str, params: Value) -> Result<Value, RpcError> {
+    async fn request_with_id(
+        &self,
+        id: &Id,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, RpcError> {
         let _inbound = self.activity.enter();
         self.inner.request_with_id(id, method, params).await
     }
@@ -652,10 +657,12 @@ impl Actor {
     async fn handle(&mut self, msg: Msg) {
         match msg {
             Msg::Start(reply) => {
-                let started = self
-                    .ensure()
-                    .await
-                    .map(|()| self.live.as_mut().and_then(|l| l.load.take()).unwrap_or(Value::Null));
+                let started = self.ensure().await.map(|()| {
+                    self.live
+                        .as_mut()
+                        .and_then(|l| l.load.take())
+                        .unwrap_or(Value::Null)
+                });
                 let _ = reply.send(started);
             }
             Msg::Call {
@@ -673,8 +680,11 @@ impl Actor {
                 }
                 let live = self.live.as_ref().expect("ensure leaves it running");
                 live.activity.touch();
-                let (conn, activity, in_flight) =
-                    (live.conn.clone(), live.activity.clone(), self.in_flight.clone());
+                let (conn, activity, in_flight) = (
+                    live.conn.clone(),
+                    live.activity.clone(),
+                    self.in_flight.clone(),
+                );
                 in_flight.fetch_add(1, Ordering::SeqCst);
                 tokio::spawn(async move {
                     let mut reply = reply;
@@ -724,7 +734,9 @@ impl Actor {
                         live.missed += 1;
                         if live.missed >= self.cfg.missed_beats {
                             let missed = live.missed;
-                            self.crashed(&format!("it missed {missed} heartbeats and was killed as hung"));
+                            self.crashed(&format!(
+                                "it missed {missed} heartbeats and was killed as hung"
+                            ));
                         }
                     }
                     // Closed: the connection's own end is the crash path.
@@ -792,7 +804,8 @@ impl Actor {
         self.set_state(SupervisorState::Starting);
 
         let activity = Activity::new();
-        let started = tokio::time::timeout(self.cfg.start_timeout, (self.start)(activity.clone())).await;
+        let started =
+            tokio::time::timeout(self.cfg.start_timeout, (self.start)(activity.clone())).await;
         let failed = match started {
             Ok(Ok(running)) => {
                 self.up(running, activity);
@@ -826,7 +839,9 @@ impl Actor {
             if std::mem::take(&mut self.recovering) {
                 s.restarts += 1;
                 if let Some(events) = &s.events {
-                    let _ = events.send(LifeEvent::Restarted { ext: self.ext.clone() });
+                    let _ = events.send(LifeEvent::Restarted {
+                        ext: self.ext.clone(),
+                    });
                 }
             }
             s.state = SupervisorState::Ready;
@@ -864,7 +879,11 @@ impl Actor {
             .as_ref()
             .and_then(|g| g.exit_status())
             .map_or_else(|| "unknown".to_owned(), |s| s.to_string());
-        let tail = live.guest.as_ref().map(|g| g.stderr_tail()).unwrap_or_default();
+        let tail = live
+            .guest
+            .as_ref()
+            .map(|g| g.stderr_tail())
+            .unwrap_or_default();
         tracing::warn!(
             target: "orrery.host.supervisor",
             ext = %self.ext,
@@ -913,7 +932,12 @@ impl Actor {
             return;
         };
         live.next_beat = Instant::now() + self.cfg.heartbeat;
-        let (conn, me, run, timeout) = (live.conn.clone(), self.me.clone(), self.run, self.cfg.heartbeat);
+        let (conn, me, run, timeout) = (
+            live.conn.clone(),
+            self.me.clone(),
+            self.run,
+            self.cfg.heartbeat,
+        );
         tokio::spawn(async move {
             let answered = conn.ping(timeout).await;
             if let Some(me) = me.upgrade() {
@@ -954,7 +978,8 @@ impl Actor {
                 let cancel = CancellationToken::new();
                 let _ = tokio::time::timeout(
                     SHUTDOWN_GRACE,
-                    live.conn.call(protocol::SHUTDOWN, serde_json::json!({}), &cancel),
+                    live.conn
+                        .call(protocol::SHUTDOWN, serde_json::json!({}), &cancel),
                 )
                 .await;
             }

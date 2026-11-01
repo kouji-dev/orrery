@@ -27,7 +27,9 @@ fn a_gitlab_shorthand_expands_without_new_code() {
         url,
         reference,
         shorthand,
-    } = "gitlab:owner/repo#v1.2".parse::<Source>().expect("a shorthand")
+    } = "gitlab:owner/repo#v1.2"
+        .parse::<Source>()
+        .expect("a shorthand")
     else {
         panic!("a host shorthand is a git source");
     };
@@ -46,7 +48,9 @@ fn a_gitlab_shorthand_expands_without_new_code() {
     // And it really is one row: every shorthand host in the table expands, and
     // none of them is mentioned anywhere else in the parser.
     for (scheme, template) in HOSTS.iter().filter(|(_, t)| t.contains("{repo}")) {
-        let source = format!("{scheme}:owner/repo").parse::<Source>().expect(scheme);
+        let source = format!("{scheme}:owner/repo")
+            .parse::<Source>()
+            .expect(scheme);
         assert_eq!(source.to_string(), format!("{scheme}:owner/repo"));
         let Source::Git { url, .. } = source else {
             panic!("{scheme} is a git source")
@@ -98,7 +102,12 @@ fn a_stranger_adds_a_scheme() {
 
     // The distribution, in a mirror only the stranger's resolver knows about.
     let mirror = fixture.tmp.path().join("pypi");
-    common::write_package(&mirror, "orrery-ext-buildgraph", "1.2.0", "read = [\"./**\"]");
+    common::write_package(
+        &mirror,
+        "orrery-ext-buildgraph",
+        "1.2.0",
+        "read = [\"./**\"]",
+    );
     let sources = SourceRegistry::builtin().with(PypiResolver {
         mirror: mirror.clone(),
     });
@@ -108,7 +117,9 @@ fn a_stranger_adds_a_scheme() {
         .parse::<Source>()
         .unwrap_err()
         .to_string();
-    let (_, listed) = err.split_once("it is none of:").expect("the vocabulary: {err}");
+    let (_, listed) = err
+        .split_once("it is none of:")
+        .expect("the vocabulary: {err}");
     assert!(
         !listed.contains("pypi"),
         "the builtin vocabulary has no business listing it: {listed}"
@@ -121,7 +132,10 @@ fn a_stranger_adds_a_scheme() {
     let Source::Scheme { scheme, rest, .. } = &source else {
         panic!("expected a scheme source, got {source:?}");
     };
-    assert_eq!((scheme.as_str(), rest.as_str()), ("pypi", "orrery-ext-buildgraph"));
+    assert_eq!(
+        (scheme.as_str(), rest.as_str()),
+        ("pypi", "orrery-ext-buildgraph")
+    );
     assert_eq!(source.label(), "pypi:orrery-ext-buildgraph");
     assert_eq!(source.provisional_id(), "buildgraph");
     assert!(
@@ -136,14 +150,24 @@ fn a_stranger_adds_a_scheme() {
 
     // 3. That registry's refusals name it, so a typo gets help rather than a
     //    list the person's own machine knows to be incomplete.
-    assert!(sources.vocabulary().contains("`pypi:…`"), "{}", sources.vocabulary());
-    assert!(sources.parse("pypi:").is_err(), "the stranger's own refusal");
+    assert!(
+        sources.vocabulary().contains("`pypi:…`"),
+        "{}",
+        sources.vocabulary()
+    );
+    assert!(
+        sources.parse("pypi:").is_err(),
+        "the stranger's own refusal"
+    );
 
     // 4. And it installs: the resolver stages the bytes, and the installer does
     //    everything else it does for any unpinned source.
     let record = fixture
         .installer()
-        .install(&source, &InstallOptions::to(Target::User).allowing_everything())
+        .install(
+            &source,
+            &InstallOptions::to(Target::User).allowing_everything(),
+        )
         .expect("a stranger's scheme installs");
     assert_eq!(record.ext.as_str(), "orrery-ext-buildgraph");
     assert!(!record.is_pinned(), "nothing outside the index is pinned");
@@ -165,7 +189,11 @@ fn the_git_binary_is_configurable() {
 
     let git = SystemGit::program(stub.to_string_lossy().into_owned());
     assert_eq!(git.binary(), stub.to_string_lossy());
-    assert_eq!(SystemGit.binary(), "git", "the default is still the one on PATH");
+    assert_eq!(
+        SystemGit.binary(),
+        "git",
+        "the default is still the one on PATH"
+    );
 
     // The stub clones nothing, so the directory the later calls run in has to
     // be there already; a real git would have made it.
@@ -209,8 +237,11 @@ fn write_git_stub(dir: &Path, sha: &str) -> PathBuf {
         stub
     } else {
         let stub = dir.join("stub-git.sh");
-        std::fs::write(&stub, format!("#!/bin/sh\necho \"$@\" >> '{log}'\necho {sha}\n"))
-            .expect("a tempdir");
+        std::fs::write(
+            &stub,
+            format!("#!/bin/sh\necho \"$@\" >> '{log}'\necho {sha}\n"),
+        )
+        .expect("a tempdir");
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;

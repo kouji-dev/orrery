@@ -371,13 +371,22 @@ fn through_the_bridge_the_forwarded_sender_is_who_answers_consent() {
         home.path(),
         &[(orrery_transport::node::BRIDGE_ENV, SECRET)],
     );
-    let host = served.http.trim_start_matches("http://").split('/').next().unwrap().to_owned();
+    let host = served
+        .http
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .unwrap()
+        .to_owned();
     // A container's serve takes nobody but its node's bridge (G80).
     let refused = post_control(&served.http, &serde_json::json!({ "t": "sessions.list" }));
     assert!(refused.starts_with("HTTP/1.1 403"), "{refused}");
 
     let rt = tokio::runtime::Runtime::new().unwrap();
-    let draws: Vec<String> = draws_with(&["consent"]).iter().map(|s| (*s).to_owned()).collect();
+    let draws: Vec<String> = draws_with(&["consent"])
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
     let (mut frames, bridge) = rt.block_on(async {
         orrery_transport::listener::ws::connect(
             &format!("ws://{host}{}", orrery_transport::listener::ws::PATH),
@@ -425,7 +434,8 @@ fn through_the_bridge_the_forwarded_sender_is_who_answers_consent() {
         "input": { "text": "write it" },
     }))
     .unwrap();
-    rt.block_on(bridge.request_from(&submit, &ade)).expect("the turn starts");
+    rt.block_on(bridge.request_from(&submit, &ade))
+        .expect("the turn starts");
     let text = wait_for("consent request", &seen, "orrery.consent.request");
     let prompt = prompt_id(&text);
 

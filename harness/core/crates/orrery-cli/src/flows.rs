@@ -131,34 +131,50 @@ impl ConfigSource {
     /// layer hides included (decision 0069 §2): what `/extensions` shows as
     /// FROM and `shadowed`. Empty when the layers will not resolve.
     fn placements(&self) -> Vec<crate::ext_view::Placement> {
-        let Ok(resolved) = self.resolve() else { return Vec::new() };
+        let Ok(resolved) = self.resolve() else {
+            return Vec::new();
+        };
         let place = |found: &orrery_config::discover::Discovered, shadowed: bool, loaded: bool| {
-            let file = if found.source.is_dir() { found.source.join("orrery.toml") } else { found.source.clone() };
-            let manifest = std::fs::read_to_string(&file)
-                .ok()
-                .and_then(|src| orrery_ext_api::ExtensionManifest::from_toml_str(&src, file.display().to_string()).ok());
+            let file = if found.source.is_dir() {
+                found.source.join("orrery.toml")
+            } else {
+                found.source.clone()
+            };
+            let manifest = std::fs::read_to_string(&file).ok().and_then(|src| {
+                orrery_ext_api::ExtensionManifest::from_toml_str(&src, file.display().to_string())
+                    .ok()
+            });
             crate::ext_view::Placement {
                 id: found.name.clone(),
-                runtime: manifest.as_ref().map_or_else(|| "—".to_owned(), |m| m.runtime.to_string()),
+                runtime: manifest
+                    .as_ref()
+                    .map_or_else(|| "—".to_owned(), |m| m.runtime.to_string()),
                 from: format!("{:?}", found.layer).to_lowercase(),
                 path: found.source.display().to_string(),
                 shadowed,
-                version: manifest.as_ref().map_or_else(|| "—".to_owned(), |m| m.version.to_string()),
-                kinds: manifest.as_ref().map(crate::ext_view::kinds_of).unwrap_or_default(),
+                version: manifest
+                    .as_ref()
+                    .map_or_else(|| "—".to_owned(), |m| m.version.to_string()),
+                kinds: manifest
+                    .as_ref()
+                    .map(crate::ext_view::kinds_of)
+                    .unwrap_or_default(),
                 loaded,
             }
         };
         // Compiled into `orrery` (the session store): no folder, as `ext list` says.
-        let built_in = orrery_harness::features::linked_manifests().into_iter().map(|m| crate::ext_view::Placement {
-            id: m.name.to_string(),
-            runtime: m.runtime.to_string(),
-            from: "built-in".to_owned(),
-            path: "inside orrery".to_owned(),
-            shadowed: false,
-            version: m.version.to_string(),
-            kinds: crate::ext_view::kinds_of(&m),
-            loaded: true,
-        });
+        let built_in = orrery_harness::features::linked_manifests()
+            .into_iter()
+            .map(|m| crate::ext_view::Placement {
+                id: m.name.to_string(),
+                runtime: m.runtime.to_string(),
+                from: "built-in".to_owned(),
+                path: "inside orrery".to_owned(),
+                shadowed: false,
+                version: m.version.to_string(),
+                kinds: crate::ext_view::kinds_of(&m),
+                loaded: true,
+            });
         let manifest = &resolved.manifest;
         built_in
             .chain(manifest.extensions.iter().map(|f| place(f, false, true)))
@@ -390,19 +406,29 @@ impl Flows {
     /// the MCP servers' prompts.
     fn command_specs(&self) -> Vec<orrery_proto::CommandSpec> {
         let mut commands = self.commands.specs();
-        commands.extend(self.mcp_prompts.read().expect("mcp prompts").iter().map(|p| {
-            orrery_proto::CommandSpec {
-                name: format!("/{}", p.name),
-                args: p
-                    .prompt
-                    .arguments
-                    .iter()
-                    .map(|a| if a.required { format!("<{}>", a.name) } else { format!("[{}]", a.name) })
-                    .collect::<Vec<_>>()
-                    .join(" "),
-                summary: p.prompt.description.clone(),
-            }
-        }));
+        commands.extend(
+            self.mcp_prompts
+                .read()
+                .expect("mcp prompts")
+                .iter()
+                .map(|p| orrery_proto::CommandSpec {
+                    name: format!("/{}", p.name),
+                    args: p
+                        .prompt
+                        .arguments
+                        .iter()
+                        .map(|a| {
+                            if a.required {
+                                format!("<{}>", a.name)
+                            } else {
+                                format!("[{}]", a.name)
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    summary: p.prompt.description.clone(),
+                }),
+        );
         commands.extend(
             self.tool_commands
                 .read()
@@ -1154,14 +1180,15 @@ impl Flows {
         let Ok(resolved) = self.config.resolve() else {
             return Vec::new();
         };
-        let mut bound: Vec<orrery_proto::ui::KeyBinding> = crate::ui::installed_manifests(&resolved)
-            .into_iter()
-            .flat_map(|(_, m)| m.provides.keys)
-            .map(|k| orrery_proto::ui::KeyBinding {
-                key: k.key,
-                command: k.command.trim_start_matches('/').to_owned(),
-            })
-            .collect();
+        let mut bound: Vec<orrery_proto::ui::KeyBinding> =
+            crate::ui::installed_manifests(&resolved)
+                .into_iter()
+                .flat_map(|(_, m)| m.provides.keys)
+                .map(|k| orrery_proto::ui::KeyBinding {
+                    key: k.key,
+                    command: k.command.trim_start_matches('/').to_owned(),
+                })
+                .collect();
         match resolved.keys() {
             Ok(overrides) => {
                 for (key, command) in overrides {
@@ -1204,10 +1231,16 @@ impl Flows {
                 .collect()
         };
         match kind {
-            AskKind::Choose { choices, many: false } => {
-                Ok(serde_json::Value::String(self.choose(question, offered(choices), None).await?))
-            }
-            AskKind::Choose { choices, many: true } => {
+            AskKind::Choose {
+                choices,
+                many: false,
+            } => Ok(serde_json::Value::String(
+                self.choose(question, offered(choices), None).await?,
+            )),
+            AskKind::Choose {
+                choices,
+                many: true,
+            } => {
                 let answer = self
                     .ask(Surface::new(SurfaceKind::Question {
                         prompt: question.to_owned(),
@@ -1226,11 +1259,18 @@ impl Flows {
                     None => question.to_owned(),
                 };
                 let yes = self
-                    .choose(&prompt, vec![choice_of("yes", "Yes"), choice_of("no", "No")], None)
+                    .choose(
+                        &prompt,
+                        vec![choice_of("yes", "Yes"), choice_of("no", "No")],
+                        None,
+                    )
                     .await?;
                 Ok(serde_json::Value::String(yes))
             }
-            AskKind::Text { placeholder, multiline } => {
+            AskKind::Text {
+                placeholder,
+                multiline,
+            } => {
                 let answer = self
                     .ask_typed(
                         Surface::new(SurfaceKind::Question {
@@ -1245,7 +1285,9 @@ impl Flows {
                         *multiline,
                     )
                     .await?;
-                Ok(serde_json::Value::String(text_of(&answer).unwrap_or_default()))
+                Ok(serde_json::Value::String(
+                    text_of(&answer).unwrap_or_default(),
+                ))
             }
             AskKind::Form { fields } => {
                 self.ask(titled(
@@ -1549,7 +1591,12 @@ fn picks(answer: &serde_json::Value) -> Vec<serde_json::Value> {
         .or(Some(answer))
         .and_then(serde_json::Value::as_array)
         .cloned()
-        .unwrap_or_else(|| text_of(answer).map(serde_json::Value::String).into_iter().collect())
+        .unwrap_or_else(|| {
+            text_of(answer)
+                .map(serde_json::Value::String)
+                .into_iter()
+                .collect()
+        })
 }
 
 /// A choice whose value and label differ.
@@ -1610,17 +1657,23 @@ impl orrery_ext_api::offer::PersonAsker for FlowAsker {
 
     /// Every kind drawn (decision 0083 §1): a string, or a JSON string for
     /// `many` and `form`.
-    async fn ask_kind(&self, params: &orrery_ext_api::wire::PersonAskParams) -> Result<String, String> {
+    async fn ask_kind(
+        &self,
+        params: &orrery_ext_api::wire::PersonAskParams,
+    ) -> Result<String, String> {
         let Some(kind) = &params.kind else {
             return self.ask(&params.question, &params.choices).await;
         };
         let Some(flows) = self.0.upgrade() else {
             return Err("the session has ended".to_owned());
         };
-        let answer = flows.ask_kind(&params.question, kind).await.map_err(|e| match e {
-            FlowError::Cancelled => "the person cancelled the question".to_owned(),
-            FlowError::Said(why) => why,
-        })?;
+        let answer = flows
+            .ask_kind(&params.question, kind)
+            .await
+            .map_err(|e| match e {
+                FlowError::Cancelled => "the person cancelled the question".to_owned(),
+                FlowError::Said(why) => why,
+            })?;
         Ok(match answer {
             serde_json::Value::String(text) => text,
             other => other.to_string(),
@@ -1701,7 +1754,11 @@ fn input_for(surface: &Surface, multiline: bool) -> InputAsk {
         hint,
     };
     match &surface.kind {
-        SurfaceKind::Question { choices, multi: true, .. } if !choices.is_empty() => ask(
+        SurfaceKind::Question {
+            choices,
+            multi: true,
+            ..
+        } if !choices.is_empty() => ask(
             InputMode::Answer,
             "choose above",
             None,
@@ -1874,10 +1931,21 @@ mod tests {
             super::input_for(&q(Vec::new(), false), true).hint,
             "enter to send · shift+enter for a new line"
         );
-        assert_eq!(super::input_for(&q(Vec::new(), false), false).hint, "enter to send · esc cancel");
+        assert_eq!(
+            super::input_for(&q(Vec::new(), false), false).hint,
+            "enter to send · esc cancel"
+        );
         let two = vec![choice_of("a", "A"), choice_of("b", "B")];
-        assert!(super::input_for(&q(two.clone(), true), false).hint.contains("space to tick"));
-        assert!(!super::input_for(&q(two, false), false).hint.contains("space to tick"));
+        assert!(
+            super::input_for(&q(two.clone(), true), false)
+                .hint
+                .contains("space to tick")
+        );
+        assert!(
+            !super::input_for(&q(two, false), false)
+                .hint
+                .contains("space to tick")
+        );
     }
 
     /// Decision 0025: a bare command never asks in a form; one missing a

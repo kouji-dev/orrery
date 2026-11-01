@@ -302,11 +302,21 @@ fn signatures_and_redacted_blocks_are_kept_and_sent_back() {
 /// form takes: a budget, or the adaptive effort.
 #[test]
 fn request_effort_overrides_the_settings_level() {
-    assert_eq!(opts(&[]).with_effort(Some("medium")).thinking, Thinking::Budget(8_192));
     assert_eq!(
-        opts(&[("effort", "high")]).with_effort(Some("low")).thinking,
+        opts(&[]).with_effort(Some("medium")).thinking,
+        Thinking::Budget(8_192)
+    );
+    assert_eq!(
+        opts(&[("effort", "high")])
+            .with_effort(Some("low"))
+            .thinking,
         Thinking::Adaptive("low")
     );
-    assert_eq!(opts(&[("thinking", "low")]).with_effort(Some("bogus")).thinking, Thinking::Budget(1_024));
+    assert_eq!(
+        opts(&[("thinking", "low")])
+            .with_effort(Some("bogus"))
+            .thinking,
+        Thinking::Budget(1_024)
+    );
     assert_eq!(opts(&[]).with_effort(None).thinking, Thinking::Off);
 }

@@ -33,8 +33,14 @@ pub fn dispatch(_cli: &Cli, command: &ClientCommand) -> ! {
     let ClientCommand::New { from, name } = command;
     let dir = PathBuf::from(name);
     let (made, build) = match from {
-        ClientFrom::Ratatui => (scaffold(&dir, name), format!("cd {name} && cargo build --release")),
-        ClientFrom::Ink => (scaffold_ink(&dir, name), format!("cd {name} && pnpm install && pnpm run build")),
+        ClientFrom::Ratatui => (
+            scaffold(&dir, name),
+            format!("cd {name} && cargo build --release"),
+        ),
+        ClientFrom::Ink => (
+            scaffold_ink(&dir, name),
+            format!("cd {name} && pnpm install && pnpm run build"),
+        ),
     };
     match made {
         Ok(written) => {
@@ -58,7 +64,8 @@ fn library_version() -> String {
 }
 
 fn ratatui_version() -> String {
-    toml_get(WORKSPACE_CARGO, &["workspace", "dependencies", "ratatui"]).unwrap_or_else(|| "0.29".into())
+    toml_get(WORKSPACE_CARGO, &["workspace", "dependencies", "ratatui"])
+        .unwrap_or_else(|| "0.29".into())
 }
 
 fn toml_get(text: &str, path: &[&str]) -> Option<String> {
@@ -82,14 +89,20 @@ fn draws_of(manifest: &str) -> Vec<String> {
         .and_then(|c| c.get(0))
         .and_then(|c| c.get("draws"))
         .and_then(toml::Value::as_array)
-        .map(|a| a.iter().filter_map(|d| d.as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|d| d.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
 /// Whether `name` makes a crate, a binary and an extension id alike.
 fn valid(name: &str) -> bool {
     name.starts_with(|c: char| c.is_ascii_lowercase())
-        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
 /// Write the project into `dir`. Every file written, in order.
@@ -145,7 +158,10 @@ fn check(dir: &Path, name: &str, from: &str) -> Result<(), Report> {
     if dir.exists() {
         return Err(Report::failure(format!("{} already exists", dir.display()))
             .note("nothing here overwrites a folder: pick another name, or move it aside")
-            .step("another name", format!("orrery client new --from {from} {name}-2")));
+            .step(
+                "another name",
+                format!("orrery client new --from {from} {name}-2"),
+            ));
     }
     Ok(())
 }
@@ -342,9 +358,9 @@ fn ink_package_json(name: &str) -> String {
         "scripts": {
             // One file, as the shipped client is: the host runs `node dist/main.js`.
             "build": "esbuild src/main.tsx --bundle --platform=node --format=esm --target=node20 \
---alias:react-devtools-core=@getorrery/client-ink/src/devtools-stub.ts \
---banner:js=\"import{createRequire as __cr}from'node:module';const require=__cr(import.meta.url);\" \
---external:@resvg/resvg-js --outfile=dist/main.js",
+    --alias:react-devtools-core=@getorrery/client-ink/src/devtools-stub.ts \
+    --banner:js=\"import{createRequire as __cr}from'node:module';const require=__cr(import.meta.url);\" \
+    --external:@resvg/resvg-js --outfile=dist/main.js",
             "typecheck": "tsc --noEmit"
         },
         "dependencies": {
@@ -496,42 +512,79 @@ mod tests {
     fn scaffold_writes_the_project_and_refuses_an_existing_dir() {
         let root = tempfile::tempdir().expect("a temp dir");
         let dir = root.path().join("acme-client");
-        let written = scaffold(&dir, "acme-client").unwrap_or_else(|r| panic!("it scaffolds: {}", r.render()));
+        let written = scaffold(&dir, "acme-client")
+            .unwrap_or_else(|r| panic!("it scaffolds: {}", r.render()));
         assert_eq!(written.len(), 4);
         let cargo = std::fs::read_to_string(dir.join("Cargo.toml")).expect("Cargo.toml");
-        assert!(cargo.contains(&format!("version = \"{}\"", library_version())), "{cargo}");
+        assert!(
+            cargo.contains(&format!("version = \"{}\"", library_version())),
+            "{cargo}"
+        );
         let main = std::fs::read_to_string(dir.join("src/main.rs")).expect("main.rs");
-        assert!(main.contains(".component(\"acme-client.card\", card)"), "{main}");
+        assert!(
+            main.contains(".component(\"acme-client.card\", card)"),
+            "{main}"
+        );
         let manifest: toml::Table = std::fs::read_to_string(dir.join("orrery.toml"))
             .expect("orrery.toml")
             .parse()
             .expect("the manifest parses");
-        let draws = manifest["provides"]["clients"][0]["draws"].as_array().expect("draws");
-        assert!(draws.iter().any(|d| d.as_str() == Some("consent")), "the required set is kept");
+        let draws = manifest["provides"]["clients"][0]["draws"]
+            .as_array()
+            .expect("draws");
+        assert!(
+            draws.iter().any(|d| d.as_str() == Some("consent")),
+            "the required set is kept"
+        );
         assert!(draws.iter().any(|d| d.as_str() == Some("acme-client.card")));
         assert!(dir.join("README.md").is_file());
 
-        let Err(again) = scaffold(&dir, "acme-client") else { panic!("an existing dir is refused") };
+        let Err(again) = scaffold(&dir, "acme-client") else {
+            panic!("an existing dir is refused")
+        };
         assert!(again.render().contains("already exists"));
-        assert!(scaffold(&root.path().join("x"), "Acme Client").is_err(), "a bad name is refused");
+        assert!(
+            scaffold(&root.path().join("x"), "Acme Client").is_err(),
+            "a bad name is refused"
+        );
     }
 
     #[test]
     fn scaffold_ink_writes_the_project_and_refuses_an_existing_dir() {
         let root = tempfile::tempdir().expect("a temp dir");
         let dir = root.path().join("acme-ink");
-        let written = scaffold_ink(&dir, "acme-ink").unwrap_or_else(|r| panic!("it scaffolds: {}", r.render()));
+        let written = scaffold_ink(&dir, "acme-ink")
+            .unwrap_or_else(|r| panic!("it scaffolds: {}", r.render()));
         assert_eq!(written.len(), 5);
-        let package: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(dir.join("package.json")).expect("package.json")).expect("valid JSON");
+        let package: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("package.json")).expect("package.json"),
+        )
+        .expect("valid JSON");
         assert_eq!(package["name"], "acme-ink");
-        assert_eq!(package["dependencies"]["@getorrery/client-ink"], format!("^{}", ink_library_version()));
-        assert!(package["dependencies"]["ink"].is_string() && package["dependencies"]["react"].is_string());
-        let build = package["scripts"]["build"].as_str().expect("a build script");
-        assert!(build.contains("src/main.tsx") && build.contains("dist/main.js"), "{build}");
-        assert!(!build.contains("npm ") && !build.contains("npx "), "pnpm only: {build}");
+        assert_eq!(
+            package["dependencies"]["@getorrery/client-ink"],
+            format!("^{}", ink_library_version())
+        );
+        assert!(
+            package["dependencies"]["ink"].is_string()
+                && package["dependencies"]["react"].is_string()
+        );
+        let build = package["scripts"]["build"]
+            .as_str()
+            .expect("a build script");
+        assert!(
+            build.contains("src/main.tsx") && build.contains("dist/main.js"),
+            "{build}"
+        );
+        assert!(
+            !build.contains("npm ") && !build.contains("npx "),
+            "pnpm only: {build}"
+        );
         let main = std::fs::read_to_string(dir.join("src/main.tsx")).expect("main.tsx");
-        assert!(main.contains(r#"createClient({ components: { "acme-ink.card": Card } }).run()"#), "{main}");
+        assert!(
+            main.contains(r#"createClient({ components: { "acme-ink.card": Card } }).run()"#),
+            "{main}"
+        );
         let manifest: toml::Table = std::fs::read_to_string(dir.join("orrery.toml"))
             .expect("orrery.toml")
             .parse()
@@ -540,14 +593,28 @@ mod tests {
         let client = &manifest["provides"]["clients"][0];
         assert_eq!(client["entry"].as_str(), Some("dist/main.js"));
         let draws = client["draws"].as_array().expect("draws");
-        assert!(draws.iter().any(|d| d.as_str() == Some("consent")), "the required set is kept");
-        assert!(draws.iter().any(|d| d.as_str() == Some("custom")), "Ink's own set, not ratatui's");
+        assert!(
+            draws.iter().any(|d| d.as_str() == Some("consent")),
+            "the required set is kept"
+        );
+        assert!(
+            draws.iter().any(|d| d.as_str() == Some("custom")),
+            "Ink's own set, not ratatui's"
+        );
         assert!(draws.iter().any(|d| d.as_str() == Some("acme-ink.card")));
         assert!(dir.join("tsconfig.json").is_file() && dir.join("README.md").is_file());
 
-        let Err(again) = scaffold_ink(&dir, "acme-ink") else { panic!("an existing dir is refused") };
+        let Err(again) = scaffold_ink(&dir, "acme-ink") else {
+            panic!("an existing dir is refused")
+        };
         let again = again.render();
-        assert!(again.contains("already exists") && again.contains("--from ink"), "{again}");
-        assert!(scaffold_ink(&root.path().join("y"), "Acme Ink").is_err(), "a bad name is refused");
+        assert!(
+            again.contains("already exists") && again.contains("--from ink"),
+            "{again}"
+        );
+        assert!(
+            scaffold_ink(&root.path().join("y"), "Acme Ink").is_err(),
+            "a bad name is refused"
+        );
     }
 }

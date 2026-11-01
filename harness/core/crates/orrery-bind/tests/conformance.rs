@@ -9,7 +9,8 @@ use std::path::PathBuf;
 
 #[test]
 fn every_binding_fixture_passes() {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../clients/conformance/binding");
+    let dir =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../clients/conformance/binding");
     let mut count = 0;
     for entry in std::fs::read_dir(&dir).expect("fixture dir") {
         let path = entry.unwrap().path();
@@ -30,9 +31,14 @@ fn every_binding_fixture_passes() {
                 assert_eq!(err.path, e["path"].as_str().unwrap(), "{name}: {err}");
             }
             None => {
-                assert_eq!(got.unwrap_or_else(|e| panic!("{name}: {e}")), f["bound"], "{name}");
+                assert_eq!(
+                    got.unwrap_or_else(|e| panic!("{name}: {e}")),
+                    f["bound"],
+                    "{name}"
+                );
                 if !f["bound"].is_null() {
-                    check_bound(&f["bound"]).unwrap_or_else(|e| panic!("{name}: bound is not a catalog node: {e}"));
+                    check_bound(&f["bound"])
+                        .unwrap_or_else(|e| panic!("{name}: bound is not a catalog node: {e}"));
                 }
             }
         }

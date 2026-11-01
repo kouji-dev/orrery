@@ -36,8 +36,8 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
-pub mod answerers;
 pub mod anim;
+pub mod answerers;
 pub mod wire;
 
 pub use answerers::{AnswererGuard, Answerers};
@@ -147,7 +147,9 @@ pub struct Watches {
 
 impl std::fmt::Debug for Watches {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Watches").field("watching", &self.by_id.len()).finish()
+        f.debug_struct("Watches")
+            .field("watching", &self.by_id.len())
+            .finish()
     }
 }
 
@@ -660,7 +662,12 @@ mod tests {
         default: Option<&str>,
         tty: bool,
     ) -> String {
-        catalog.resolve(ui, default, tty).expect("resolves").def.id.clone()
+        catalog
+            .resolve(ui, default, tty)
+            .expect("resolves")
+            .def
+            .id
+            .clone()
     }
 
     /// 0040 §2.4: nothing at a terminal says what to install, and quits.
@@ -669,7 +676,10 @@ mod tests {
         let catalog = ClientCatalog::new();
         assert!(catalog.is_empty());
         let err = catalog.resolve(None, None, true).expect_err("nothing fits");
-        assert_eq!(err.to_string(), "no client installed — ratatui ships beside orrery in extensions/; reinstall orrery, or use --ui json or run -p");
+        assert_eq!(
+            err.to_string(),
+            "no client installed — ratatui ships beside orrery in extensions/; reinstall orrery, or use --ui json or run -p"
+        );
         assert!(catalog.resolve(None, None, false).is_err());
     }
 
@@ -685,7 +695,10 @@ mod tests {
 
         let mut only_machine = ClientCatalog::new();
         only_machine.register(declared("events", Role::Machine));
-        assert!(only_machine.resolve(None, None, true).is_err(), "no human client at a terminal");
+        assert!(
+            only_machine.resolve(None, None, true).is_err(),
+            "no human client at a terminal"
+        );
     }
 
     /// 0040 §2.3: first by id, never by registration order.
@@ -705,8 +718,15 @@ mod tests {
         catalog.register(declared("ratatui", Role::Human));
         assert!(catalog.resolve(None, None, true).unwrap().notice.is_none());
         catalog.register(declared("ink", Role::Human));
-        let notice = catalog.resolve(None, None, true).unwrap().notice.expect("a notice");
-        assert_eq!(notice, "using ink (2 clients installed; set [ui] default to choose)");
+        let notice = catalog
+            .resolve(None, None, true)
+            .unwrap()
+            .notice
+            .expect("a notice");
+        assert_eq!(
+            notice,
+            "using ink (2 clients installed; set [ui] default to choose)"
+        );
     }
 
     /// 0040 §2.1 and 2.2: the flag beats the config default beats the role,
@@ -717,17 +737,34 @@ mod tests {
         catalog.register(declared("ink", Role::Human));
         catalog.register(declared("ratatui", Role::Human));
         catalog.register(declared("acme", Role::Named));
-        assert_eq!(picked(&catalog, Some("acme"), Some("ratatui"), true), "acme");
+        assert_eq!(
+            picked(&catalog, Some("acme"), Some("ratatui"), true),
+            "acme"
+        );
         assert_eq!(picked(&catalog, None, Some("ratatui"), true), "ratatui");
-        assert!(catalog.resolve(None, Some("ratatui"), true).unwrap().notice.is_none());
+        assert!(
+            catalog
+                .resolve(None, Some("ratatui"), true)
+                .unwrap()
+                .notice
+                .is_none()
+        );
 
-        let flag = catalog.resolve(Some("nope"), Some("ink"), true).expect_err("not installed");
+        let flag = catalog
+            .resolve(Some("nope"), Some("ink"), true)
+            .expect_err("not installed");
         assert_eq!(
             flag.to_string(),
             "client \"nope\" is not installed — orrery install <source>\ninstalled: acme, ink, ratatui"
         );
-        let config = catalog.resolve(None, Some("nope"), true).expect_err("not installed");
-        assert!(config.to_string().starts_with("client \"nope\" is not installed — orrery install <source>"));
+        let config = catalog
+            .resolve(None, Some("nope"), true)
+            .expect_err("not installed");
+        assert!(
+            config
+                .to_string()
+                .starts_with("client \"nope\" is not installed — orrery install <source>")
+        );
         assert!(config.to_string().contains("[ui] default"), "{config}");
     }
 
@@ -739,12 +776,14 @@ mod tests {
         let mut catalog = ClientCatalog::new();
         catalog.register(def("json", Role::Machine).builtin());
         assert_eq!(picked(&catalog, None, None, false), "json");
-        assert!(catalog.resolve(None, None, true).is_err(), "json draws nothing at a terminal");
+        assert!(
+            catalog.resolve(None, None, true).is_err(),
+            "json draws nothing at a terminal"
+        );
 
         catalog.register(declared("aaa-lines", Role::Machine));
         assert_eq!(picked(&catalog, None, None, false), "aaa-lines");
         assert_eq!(catalog.machine_output().expect("kernel output").id, "json");
         assert_eq!(picked(&catalog, Some("json"), None, false), "json");
     }
-
 }

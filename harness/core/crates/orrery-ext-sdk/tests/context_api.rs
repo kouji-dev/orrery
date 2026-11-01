@@ -123,8 +123,11 @@ fn in_source(needle: &str) -> bool {
 }
 
 fn extension_calls() -> Vec<String> {
-    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../protocol/context-api.json"))
-        .expect("the file is in the tree");
+    let text = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../protocol/context-api.json"
+    ))
+    .expect("the file is in the tree");
     let doc: Value = serde_json::from_str(&text).expect("it is JSON");
     doc["calls"]
         .as_array()
@@ -141,28 +144,49 @@ fn the_rust_sdk_binds_every_extension_call() {
     for name in &listed {
         if EXPECTED_MISSING.contains(&name.as_str()) {
             let wire = wire_const(name);
-            assert!(!in_source(&wire), "`{name}` is bound now ({wire}): move it from EXPECTED_MISSING to BINDING");
+            assert!(
+                !in_source(&wire),
+                "`{name}` is bound now ({wire}): move it from EXPECTED_MISSING to BINDING"
+            );
             continue;
         }
         let Some((_, proof)) = BINDING.iter().find(|(n, _)| n == name) else {
-            panic!("`{name}` is in context-api.json but not in orrery-ext-sdk (add it, then to BINDING)");
+            panic!(
+                "`{name}` is in context-api.json but not in orrery-ext-sdk (add it, then to BINDING)"
+            );
         };
-        assert!(in_source(proof), "`{name}`: `{proof}` is not in orrery-ext-sdk's source");
+        assert!(
+            in_source(proof),
+            "`{name}`: `{proof}` is not in orrery-ext-sdk's source"
+        );
     }
-    for name in BINDING.iter().map(|(n, _)| *n).chain(EXPECTED_MISSING.iter().copied()) {
-        assert!(listed.iter().any(|l| l == name), "`{name}` is bound but context-api.json does not list it for an extension");
+    for name in BINDING
+        .iter()
+        .map(|(n, _)| *n)
+        .chain(EXPECTED_MISSING.iter().copied())
+    {
+        assert!(
+            listed.iter().any(|l| l == name),
+            "`{name}` is bound but context-api.json does not list it for an extension"
+        );
     }
 }
 
 #[test]
 fn the_rust_sdk_answers_every_hook() {
     for hook in HOOKS {
-        assert!(in_source(hook), "`{hook}` is not answered in orrery-ext-sdk's source");
+        assert!(
+            in_source(hook),
+            "`{hook}` is not answered in orrery-ext-sdk's source"
+        );
     }
 }
 
 #[test]
 fn wire_const_follows_the_naming_rule() {
-    assert_eq!(wire_const("broker.fetchStream"), "wire::BROKER_FETCH_STREAM");
+    assert_eq!(
+        wire_const("broker.fetchStream"),
+        "wire::BROKER_FETCH_STREAM"
+    );
     assert_eq!(wire_const("agents.spawn"), "wire::AGENTS_SPAWN");
 }

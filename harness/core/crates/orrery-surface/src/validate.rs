@@ -81,7 +81,10 @@ fn walk(
                 path.truncate(base);
             }
         }
-        SurfaceKind::Custom { fallback: Some(fallback), .. } => {
+        SurfaceKind::Custom {
+            fallback: Some(fallback),
+            ..
+        } => {
             if let Some(message) = trivial_fallback(fallback) {
                 warnings.push(Warning {
                     path: format!("{path}/fallback"),

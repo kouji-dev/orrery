@@ -22,13 +22,16 @@ pub trait McpConnector: Send + Sync {
     /// Its tools. May answer from a cache without connecting.
     async fn tools(&self, server: &str) -> Result<Vec<McpTool>, McpError>;
     /// Call one of its tools.
-    async fn call(&self, server: &str, tool: &str, arguments: Value)
-    -> Result<ToolResult, McpError>;
+    async fn call(
+        &self,
+        server: &str,
+        tool: &str,
+        arguments: Value,
+    ) -> Result<ToolResult, McpError>;
     /// Its prompts.
     async fn prompts(&self, server: &str) -> Result<Vec<McpPrompt>, McpError>;
     /// One prompt, filled in with `arguments`: what `prompts/get` answered.
-    async fn prompt(&self, server: &str, name: &str, arguments: Value)
-    -> Result<Value, McpError>;
+    async fn prompt(&self, server: &str, name: &str, arguments: Value) -> Result<Value, McpError>;
     /// Its resources.
     async fn resources(&self, server: &str) -> Result<Vec<McpResource>, McpError>;
     /// Read one resource: what `resources/read` answered.

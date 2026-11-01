@@ -59,7 +59,10 @@ pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
             let admitted = ui::admit(&def, &catalog)
                 .unwrap_or_else(|e| fail(Exit::Usage, e))
                 .unwrap_or_else(|| {
-                    fail(Exit::Usage, format!("`{}` has no renderer to draw with", def.label()))
+                    fail(
+                        Exit::Usage,
+                        format!("`{}` has no renderer to draw with", def.label()),
+                    )
                 });
             Streaming::Spawned(def, admitted)
         }
@@ -212,16 +215,26 @@ fn mcp_line(text: &str) -> Option<(&str, &str)> {
 
 /// The prompt, filled in by its MCP server when it names one; a name no
 /// server offers is refused rather than sent to the model as text.
-async fn expand_mcp(harness: &orrery_harness::Harness, input: UserInput) -> Result<UserInput, String> {
+async fn expand_mcp(
+    harness: &orrery_harness::Harness,
+    input: UserInput,
+) -> Result<UserInput, String> {
     let Some((name, typed)) = mcp_line(&input.text) else {
         return Ok(input);
     };
-    let Some(command) = harness.mcp_prompts().await.into_iter().find(|p| p.name == name) else {
+    let Some(command) = harness
+        .mcp_prompts()
+        .await
+        .into_iter()
+        .find(|p| p.name == name)
+    else {
         return Err(format!(
             "`/{name}`: no MCP server offers that prompt (`orrery mcp list` shows the servers; in `orrery`, type `/mcp.` to see their prompts)"
         ));
     };
-    let arguments = command.arguments(typed).map_err(|usage| format!("`/{name}`: {usage}"))?;
+    let arguments = command
+        .arguments(typed)
+        .map_err(|usage| format!("`/{name}`: {usage}"))?;
     let filled = harness
         .mcp_prompt(&command.server, &command.prompt.name, arguments)
         .await
@@ -494,9 +507,19 @@ mod tests {
 
     #[test]
     fn an_mcp_prompt_line_is_its_name_and_arguments() {
-        assert_eq!(mcp_line("/mcp.github.review 42 be brief"), Some(("mcp.github.review", "42 be brief")));
-        assert_eq!(mcp_line("  /mcp.docs.summary"), Some(("mcp.docs.summary", "")));
+        assert_eq!(
+            mcp_line("/mcp.github.review 42 be brief"),
+            Some(("mcp.github.review", "42 be brief"))
+        );
+        assert_eq!(
+            mcp_line("  /mcp.docs.summary"),
+            Some(("mcp.docs.summary", ""))
+        );
         assert_eq!(mcp_line("/model opus"), None, "only MCP prompts expand");
-        assert_eq!(mcp_line("explain /mcp.x.y"), None, "not a command unless it leads");
+        assert_eq!(
+            mcp_line("explain /mcp.x.y"),
+            None,
+            "not a command unless it leads"
+        );
     }
 }

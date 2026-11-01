@@ -76,13 +76,16 @@ pub fn parse_replies(buf: &[u8]) -> Replies {
                     break;
                 }
                 let params = String::from_utf8_lossy(&buf[start..j]).into_owned();
-                let nums = |s: &str| -> Vec<u32> { s.split(';').filter_map(|n| n.parse().ok()).collect() };
+                let nums =
+                    |s: &str| -> Vec<u32> { s.split(';').filter_map(|n| n.parse().ok()).collect() };
                 match buf[j] {
                     b'c' if params.starts_with('?') => r.da1 = Some(nums(&params[1..])),
                     b't' => {
                         let n = nums(&params);
                         match n.as_slice() {
-                            [6, h, w] if *w > 0 && *h > 0 => r.cell_px = Some((*w as u16, *h as u16)),
+                            [6, h, w] if *w > 0 && *h > 0 => {
+                                r.cell_px = Some((*w as u16, *h as u16))
+                            }
                             [4, h, w] if *w > 0 && *h > 0 => r.window_px = Some((*w, *h)),
                             _ => {}
                         }
@@ -146,10 +149,16 @@ pub fn resolve(env: &dyn Fn(&str) -> Option<String>, replies: &Replies, grid: (u
         })
         .unwrap_or(DEFAULT_CELL);
     if let Some(forced) = env("ORRERY_GRAPHICS").and_then(|v| parse_override(&v)) {
-        return Caps { protocol: forced, cell_px };
+        return Caps {
+            protocol: forced,
+            cell_px,
+        };
     }
     let iterm = env("TERM_PROGRAM").is_some_and(|t| t.contains("iTerm"))
-        || replies.xtversion.as_deref().is_some_and(|v| v.contains("iTerm2"));
+        || replies
+            .xtversion
+            .as_deref()
+            .is_some_and(|v| v.contains("iTerm2"));
     let protocol = if replies.kitty {
         Some(Protocol::Kitty)
     } else if iterm {
@@ -165,7 +174,8 @@ pub fn resolve(env: &dyn Fn(&str) -> Option<String>, replies: &Replies, grid: (u
 /// The bytes that ask: Kitty support, cell size, text-area size, XTVERSION,
 /// and DA1 last (terminals answer in order, so DA1 means "that was all").
 pub fn queries() -> Vec<u8> {
-    format!("\x1b_Gi={QUERY_ID},s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t\x1b[14t\x1b[>q\x1b[c").into_bytes()
+    format!("\x1b_Gi={QUERY_ID},s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\\x1b[16t\x1b[14t\x1b[>q\x1b[c")
+        .into_bytes()
 }
 
 /// A source of terminal replies that can give up: a raw-mode stdin with a
@@ -185,7 +195,10 @@ pub fn probe<W: Write, R: ReplySource>(
     grid: (u16, u16),
 ) -> io::Result<Caps> {
     if env("ORRERY_GRAPHICS").and_then(|v| parse_override(&v)) == Some(None) {
-        return Ok(Caps { protocol: None, cell_px: DEFAULT_CELL });
+        return Ok(Caps {
+            protocol: None,
+            cell_px: DEFAULT_CELL,
+        });
     }
     out.write_all(&queries())?;
     out.flush()?;
@@ -219,7 +232,12 @@ mod tests {
     }
 
     fn env_of(pairs: &'static [(&'static str, &'static str)]) -> impl Fn(&str) -> Option<String> {
-        move |k| pairs.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string())
+        move |k| {
+            pairs
+                .iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| v.to_string())
+        }
     }
 
     #[test]
@@ -242,7 +260,10 @@ mod tests {
     #[test]
     fn cell_size_replies() {
         assert_eq!(parse_replies(b"\x1b[6;20;10t").cell_px, Some((10, 20)));
-        assert_eq!(parse_replies(b"\x1b[4;800;1200t").window_px, Some((1200, 800)));
+        assert_eq!(
+            parse_replies(b"\x1b[4;800;1200t").window_px,
+            Some((1200, 800))
+        );
         assert_eq!(parse_replies(b"\x1b[6;0;0t").cell_px, None);
     }
 
@@ -250,7 +271,10 @@ mod tests {
     fn xtversion_names_iterm2() {
         let r = parse_replies(b"\x1bP>|iTerm2 3.5.0\x1b\\");
         assert_eq!(r.xtversion.as_deref(), Some("iTerm2 3.5.0"));
-        assert_eq!(resolve(&no_env, &r, (80, 24)).protocol, Some(Protocol::Iterm2));
+        assert_eq!(
+            resolve(&no_env, &r, (80, 24)).protocol,
+            Some(Protocol::Iterm2)
+        );
     }
 
     #[test]
@@ -263,30 +287,61 @@ mod tests {
     #[test]
     fn resolve_order_and_cell_fallbacks() {
         let kitty_and_sixel = parse_replies(b"\x1b_Gi=31;OK\x1b\\\x1b[?4c");
-        assert_eq!(resolve(&no_env, &kitty_and_sixel, (80, 24)).protocol, Some(Protocol::Kitty));
+        assert_eq!(
+            resolve(&no_env, &kitty_and_sixel, (80, 24)).protocol,
+            Some(Protocol::Kitty)
+        );
         let sixel = parse_replies(b"\x1b[?4c");
         let caps = resolve(&no_env, &sixel, (80, 24));
-        assert_eq!((caps.protocol, caps.cell_px), (Some(Protocol::Sixel), DEFAULT_CELL));
+        assert_eq!(
+            (caps.protocol, caps.cell_px),
+            (Some(Protocol::Sixel), DEFAULT_CELL)
+        );
         let win = parse_replies(b"\x1b[4;480;800t");
         assert_eq!(resolve(&no_env, &win, (80, 24)).cell_px, (10, 20));
-        assert_eq!(resolve(&no_env, &Replies::default(), (80, 24)).protocol, None);
+        assert_eq!(
+            resolve(&no_env, &Replies::default(), (80, 24)).protocol,
+            None
+        );
         let term = env_of(&[("TERM_PROGRAM", "iTerm.app")]);
-        assert_eq!(resolve(&term, &Replies::default(), (80, 24)).protocol, Some(Protocol::Iterm2));
+        assert_eq!(
+            resolve(&term, &Replies::default(), (80, 24)).protocol,
+            Some(Protocol::Iterm2)
+        );
     }
 
     #[test]
     fn env_override_wins() {
         let kitty = parse_replies(b"\x1b_Gi=31;OK\x1b\\");
-        assert_eq!(resolve(&env_of(&[("ORRERY_GRAPHICS", "sixel")]), &kitty, (80, 24)).protocol, Some(Protocol::Sixel));
-        assert_eq!(resolve(&env_of(&[("ORRERY_GRAPHICS", "none")]), &kitty, (80, 24)).protocol, None);
-        assert_eq!(resolve(&env_of(&[("ORRERY_GRAPHICS", "KITTY")]), &Replies::default(), (80, 24)).protocol, Some(Protocol::Kitty));
-        assert_eq!(resolve(&env_of(&[("ORRERY_GRAPHICS", "bogus")]), &kitty, (80, 24)).protocol, Some(Protocol::Kitty));
+        assert_eq!(
+            resolve(&env_of(&[("ORRERY_GRAPHICS", "sixel")]), &kitty, (80, 24)).protocol,
+            Some(Protocol::Sixel)
+        );
+        assert_eq!(
+            resolve(&env_of(&[("ORRERY_GRAPHICS", "none")]), &kitty, (80, 24)).protocol,
+            None
+        );
+        assert_eq!(
+            resolve(
+                &env_of(&[("ORRERY_GRAPHICS", "KITTY")]),
+                &Replies::default(),
+                (80, 24)
+            )
+            .protocol,
+            Some(Protocol::Kitty)
+        );
+        assert_eq!(
+            resolve(&env_of(&[("ORRERY_GRAPHICS", "bogus")]), &kitty, (80, 24)).protocol,
+            Some(Protocol::Kitty)
+        );
     }
 
     struct Canned(VecDeque<Vec<u8>>);
     impl ReplySource for Canned {
         fn read_timeout(&mut self, buf: &mut [u8], _: Duration) -> io::Result<usize> {
-            let Some(c) = self.0.pop_front() else { return Ok(0) };
+            let Some(c) = self.0.pop_front() else {
+                return Ok(0);
+            };
             buf[..c.len()].copy_from_slice(&c);
             Ok(c.len())
         }
@@ -301,7 +356,10 @@ mod tests {
             b"never read".to_vec(),
         ]));
         let caps = probe(&mut out, &mut input, &no_env, (80, 24)).unwrap();
-        assert_eq!((caps.protocol, caps.cell_px), (Some(Protocol::Sixel), (8, 16)));
+        assert_eq!(
+            (caps.protocol, caps.cell_px),
+            (Some(Protocol::Sixel), (8, 16))
+        );
         let w = String::from_utf8(out).unwrap();
         assert!(w.starts_with("\x1b_Gi=31") && w.contains("\x1b[16t") && w.ends_with("\x1b[c"));
         assert_eq!(input.0.len(), 1);
@@ -311,9 +369,21 @@ mod tests {
     fn a_silent_terminal_gives_no_protocol_and_none_writes_nothing() {
         let mut out = Vec::new();
         let caps = probe(&mut out, &mut Canned(VecDeque::new()), &no_env, (80, 24)).unwrap();
-        assert_eq!(caps, Caps { protocol: None, cell_px: DEFAULT_CELL });
+        assert_eq!(
+            caps,
+            Caps {
+                protocol: None,
+                cell_px: DEFAULT_CELL
+            }
+        );
         let mut quiet = Vec::new();
-        probe(&mut quiet, &mut Canned(VecDeque::new()), &env_of(&[("ORRERY_GRAPHICS", "none")]), (80, 24)).unwrap();
+        probe(
+            &mut quiet,
+            &mut Canned(VecDeque::new()),
+            &env_of(&[("ORRERY_GRAPHICS", "none")]),
+            (80, 24),
+        )
+        .unwrap();
         assert!(quiet.is_empty());
     }
 }

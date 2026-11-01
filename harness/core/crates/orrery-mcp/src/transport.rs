@@ -319,9 +319,9 @@ impl HttpTransport {
 /// A `text/event-stream` body is a sequence of events; the last one that
 /// parses as a JSON-RPC frame is the answer. A plain body is the frame.
 fn parse_body(server: &str, response: &NetResponse) -> Result<Value, McpError> {
-    crate::http::frames_of(response).pop().ok_or_else(|| {
-        McpError::malformed(server, "POST", "a reply with no JSON-RPC frame in it")
-    })
+    crate::http::frames_of(response)
+        .pop()
+        .ok_or_else(|| McpError::malformed(server, "POST", "a reply with no JSON-RPC frame in it"))
 }
 
 #[cfg(test)]

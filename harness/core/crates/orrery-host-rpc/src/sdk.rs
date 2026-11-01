@@ -153,7 +153,10 @@ mod tests {
                 let carried = FILES
                     .iter()
                     .any(|(other, _)| other.ends_with(&format!("/{target}")));
-                assert!(carried, "`{name}` imports `./{target}`, which is not carried");
+                assert!(
+                    carried,
+                    "`{name}` imports `./{target}`, which is not carried"
+                );
             }
         }
     }
@@ -164,8 +167,12 @@ mod tests {
     /// client that imported it failed with `ERR_MODULE_NOT_FOUND` once vendored.
     #[test]
     fn every_module_of_the_sdk_is_carried() {
-        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/node/ext-sdk/src");
-        for entry in std::fs::read_dir(&src).expect("the SDK source directory").flatten() {
+        let src =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/node/ext-sdk/src");
+        for entry in std::fs::read_dir(&src)
+            .expect("the SDK source directory")
+            .flatten()
+        {
             let name = format!("src/{}", entry.file_name().to_string_lossy());
             assert!(
                 FILES.iter().any(|(carried, _)| *carried == name),

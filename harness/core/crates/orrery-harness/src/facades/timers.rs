@@ -39,7 +39,10 @@ impl TimerFacade for HostFacades {
             let key = (ext.to_owned(), timer);
             let hold = inbox.hold(format!("ext:{ext} timer `{}`", params.tag));
             self.holds.lock().insert(key.clone(), hold);
-            let ms = params.after_ms.saturating_add(FIRE_GRACE_MS).min(self.deps.limits.hold_ms);
+            let ms = params
+                .after_ms
+                .saturating_add(FIRE_GRACE_MS)
+                .min(self.deps.limits.hold_ms);
             let holds = std::sync::Arc::clone(&self.holds);
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(ms)).await;

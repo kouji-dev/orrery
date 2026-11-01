@@ -43,6 +43,12 @@ use crate::context::{
 };
 use crate::error::KernelError;
 use crate::intercept::{ChainOutcome, InterceptCtx, InterceptorSet, MatchCtx, audit_stop};
+use crate::lifecycle::{LifecycleCtx, LifecyclePoint, LifecycleSet};
+use crate::phase::{
+    ContextBuild, ContextCompact, ProviderAfter, ProviderBefore, ToolAfter, ToolBefore,
+    ToolResolve, TurnEnd, TurnStart,
+};
+use crate::retry::RetryPolicy;
 use crate::shape::{
     ContextBuilder, ContextEdit, ContextParts, ContextPass, ContextShaper, ContextView, EntryRef,
     KernelContext, apply_edits,
@@ -51,12 +57,6 @@ use crate::stage::{
     RemoteStage, RequestOptions, StageAt, StageBudgets, StagePoint, ToolSettled, apply_options,
     bounded,
 };
-use crate::lifecycle::{LifecycleCtx, LifecyclePoint, LifecycleSet};
-use crate::phase::{
-    ContextBuild, ContextCompact, ProviderAfter, ProviderBefore, ToolAfter, ToolBefore,
-    ToolResolve, TurnEnd, TurnStart,
-};
-use crate::retry::RetryPolicy;
 
 tokio::task_local! {
     /// The model one run asks for instead of the session's: a sub-agent
@@ -130,9 +130,7 @@ struct Built {
 /// model call a tool made on its caller's behalf. `false` when no tool call
 /// is (a person's command outside a run): nothing is charged.
 pub fn charge_call(usage: &Usage) -> bool {
-    CALL_CHARGES
-        .try_with(|c| *c.lock() += *usage)
-        .is_ok()
+    CALL_CHARGES.try_with(|c| *c.lock() += *usage).is_ok()
 }
 
 /// Run `f` asking for `effort` on every model request it sends, instead of
@@ -729,7 +727,10 @@ impl Kernel {
 
     /// Shape each pass's history with this, which has `deadline` to answer
     /// (no answer is no edits), from the next pass on; `None` for none.
-    pub fn set_context_shaper(&self, shaper: Option<(Arc<dyn ContextShaper>, std::time::Duration)>) {
+    pub fn set_context_shaper(
+        &self,
+        shaper: Option<(Arc<dyn ContextShaper>, std::time::Duration)>,
+    ) {
         *self.shaper.write() = shaper;
     }
 
@@ -895,8 +896,7 @@ impl Kernel {
         cancel: CancellationToken,
     ) -> Result<TurnOutcome, KernelError> {
         let cancel = TurnCancel::new(cancel);
-        let mut budget =
-            TurnBudget::new(self.config.budget).priced(self.model(), self.prices());
+        let mut budget = TurnBudget::new(self.config.budget).priced(self.model(), self.prices());
         self.run_turn_on(&lease, input, &cancel, &mut budget, None)
             .await
     }
@@ -1149,7 +1149,11 @@ impl Kernel {
             let pass_cancel = cancel.child();
 
             // 2 · context.build, with compaction if it does not fit.
-            let Built { draft, applied, ids } = match self
+            let Built {
+                draft,
+                applied,
+                ids,
+            } = match self
                 .build_context(lease, input, pass, budget, floor, &pass_cancel)
                 .await?
             {
@@ -1187,7 +1191,12 @@ impl Kernel {
                         Verdict::Rewrite(options) => apply_options(&mut request, options, &ids),
                         Verdict::Deny { reason } => {
                             chain = ChainOutcome::Denied { reason };
-                            audit_stop(&self.audit, point.name(), &MatchCtx::for_agent(input.scope.agent.clone()), &chain);
+                            audit_stop(
+                                &self.audit,
+                                point.name(),
+                                &MatchCtx::for_agent(input.scope.agent.clone()),
+                                &chain,
+                            );
                         }
                         _ => {}
                     }
@@ -1227,7 +1236,10 @@ impl Kernel {
                     return Ok(TurnOutcome::Failed {
                         turn: state.turn,
                         code: error.code().to_owned(),
-                        message: self.config.retry.gave_up(self.provider.id(), attempts, &error),
+                        message: self
+                            .config
+                            .retry
+                            .gave_up(self.provider.id(), attempts, &error),
                         usage: *budget.spent(),
                     });
                 }
@@ -1301,7 +1313,16 @@ impl Kernel {
             for call in &result.calls {
                 state.tool_calls = state.tool_calls.saturating_add(1);
                 if let Some(stop) = self
-                    .run_one_call(lease, input, pass, budget, call, cancel, &pass_cancel, floor)
+                    .run_one_call(
+                        lease,
+                        input,
+                        pass,
+                        budget,
+                        call,
+                        cancel,
+                        &pass_cancel,
+                        floor,
+                    )
                     .await?
                 {
                     return Ok(stop);
@@ -1451,7 +1472,15 @@ impl Kernel {
         }
         if let Some(outcome) = stop {
             let outcome = self
-                .after(&ctx, &matching, input, pass, &tool_input, outcome, pass_cancel)
+                .after(
+                    &ctx,
+                    &matching,
+                    input,
+                    pass,
+                    &tool_input,
+                    outcome,
+                    pass_cancel,
+                )
                 .await;
             self.append_result(lease, call.call, resolved, outcome)
                 .await?;
@@ -1517,7 +1546,15 @@ impl Kernel {
 
         let cancelled = matches!(outcome, Outcome::Cancelled { .. });
         let outcome = self
-            .after(&ctx, &matching, input, pass, &tool_input, outcome, pass_cancel)
+            .after(
+                &ctx,
+                &matching,
+                input,
+                pass,
+                &tool_input,
+                outcome,
+                pass_cancel,
+            )
             .await;
         // What the call spent on the model for its caller (a brief).
         let spent = *charges.lock();
@@ -1794,7 +1831,11 @@ impl Kernel {
             let can_compact = self.compactor.can_compact();
             if (!elided || !can_compact) && self.fits(&draft, counter.as_ref(), window) {
                 self.elided.store(
-                    if can_compact { 0 } else { materialised.elided.len() },
+                    if can_compact {
+                        0
+                    } else {
+                        materialised.elided.len()
+                    },
                     std::sync::atomic::Ordering::SeqCst,
                 );
                 if let Some(last) = last_shown {
@@ -1807,7 +1848,11 @@ impl Kernel {
                     ids.resize(draft.recalled.len() + draft.history.len(), None);
                 }
                 ids.push(None);
-                return Ok(Ok(Built { draft, applied, ids }));
+                return Ok(Ok(Built {
+                    draft,
+                    applied,
+                    ids,
+                }));
             }
             if !can_compact {
                 break;
@@ -1934,7 +1979,8 @@ impl Kernel {
             focus: None,
             instructions: None,
         };
-        self.compact_with(lease, input, pass, budget, plan, cancel).await
+        self.compact_with(lease, input, pass, budget, plan, cancel)
+            .await
     }
 
     /// `context.compact` from a tool (decision 0080 §5): the same compactor
@@ -1996,7 +2042,8 @@ impl Kernel {
             focus: asked.focus,
             instructions: asked.instructions,
         };
-        self.compact_with(lease, input, pass, budget, plan, cancel).await
+        self.compact_with(lease, input, pass, budget, plan, cancel)
+            .await
     }
 
     /// Run `context.compact`'s chain and the compactor over a plan, and write
@@ -2126,7 +2173,12 @@ impl Kernel {
                 &CounterAdapter(counter.clone()),
             )
             .await
-            .map_err(|e| (format!("the producer's conversation could not be read: {e}"), Usage::default()))?;
+            .map_err(|e| {
+                (
+                    format!("the producer's conversation could not be read: {e}"),
+                    Usage::default(),
+                )
+            })?;
         let mut messages = closed_calls_only(seen.messages);
         messages.push(Message::text(
             MessageRole::User,
@@ -2162,7 +2214,10 @@ impl Kernel {
         {
             Ok(result) => result,
             Err(PassFailure::Cancelled { .. }) => {
-                return Err(("stopped before the brief was written".to_owned(), Usage::default()));
+                return Err((
+                    "stopped before the brief was written".to_owned(),
+                    Usage::default(),
+                ));
             }
             Err(PassFailure::Provider { error, attempts }) => {
                 let why = format!("{error} (after {attempts} attempt(s))");
@@ -2207,7 +2262,11 @@ impl Kernel {
                 Some(stop) => format!("the model wrote an empty brief (stop: {stop})"),
                 None => "the model wrote an empty brief".to_owned(),
             };
-            let visible = if result.text.is_empty() { 0 } else { counter.count_text(&result.text) };
+            let visible = if result.text.is_empty() {
+                0
+            } else {
+                counter.count_text(&result.text)
+            };
             self.audit.append(AuditEvent::Brief {
                 agent: for_agent.to_owned(),
                 attempt,

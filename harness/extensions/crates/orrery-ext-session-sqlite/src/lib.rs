@@ -263,7 +263,11 @@ impl SessionStore for SqliteSessionStore {
         Ok(child)
     }
 
-    async fn fresh_branch(&self, session: SessionId, label: &str) -> Result<BranchId, SessionError> {
+    async fn fresh_branch(
+        &self,
+        session: SessionId,
+        label: &str,
+    ) -> Result<BranchId, SessionError> {
         let child = BranchId::new();
         let (reply, rx) = oneshot::channel();
         self.writer_for(session)?.send(writer::WriteOp::Branch {
@@ -381,7 +385,11 @@ impl SessionStore for SqliteSessionStore {
         self.reader.entries(session, since).await
     }
 
-    async fn claim(&self, session: SessionId, holder: orrery_session::Holder) -> Result<(), SessionError> {
+    async fn claim(
+        &self,
+        session: SessionId,
+        holder: orrery_session::Holder,
+    ) -> Result<(), SessionError> {
         let pid = holder.pid;
         let (reply, rx) = oneshot::channel();
         let w = self.writer_for(session)?;
@@ -484,7 +492,6 @@ pub fn build(state_dir: &Path) -> Result<std::sync::Arc<dyn SessionStore>, Sessi
         state_dir.join("sessions.db"),
     )?))
 }
-
 
 /// The loader's half of this extension.
 ///

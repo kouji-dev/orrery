@@ -400,7 +400,11 @@ impl Channel {
     fn open() -> std::io::Result<Self> {
         let id = orrery_proto::CallId::new().to_string();
         // The uuid's tail is its random part; the pid keeps two hosts apart.
-        let unique = format!("orrery-client-{}-{}", std::process::id(), &id[id.len() - 12..]);
+        let unique = format!(
+            "orrery-client-{}-{}",
+            std::process::id(),
+            &id[id.len() - 12..]
+        );
         #[cfg(windows)]
         let (name, dir) = (unique, None);
         #[cfg(unix)]
@@ -474,9 +478,9 @@ fn packaged(
         .trust
         .is_trusted();
     let setup = crate::cmd::setup(cli);
-    let publisher = Arc::new(crate::session::Publisher::new(
-        orrery_transport::Hub::new(&setup.profile),
-    ));
+    let publisher = Arc::new(crate::session::Publisher::new(orrery_transport::Hub::new(
+        &setup.profile,
+    )));
     let answerers = Arc::clone(publisher.answerers());
     // Subscribed **before** the screen is declared, as the linked client
     // does: what the banner and the screen publish reaches this client
@@ -656,7 +660,9 @@ impl Deferred {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Waiting> {
-        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn kernel(&self) -> Option<Arc<dyn Control>> {
@@ -807,7 +813,17 @@ pub(crate) async fn spawned(
     frames: Box<dyn Frames>,
     control: Arc<dyn Control>,
 ) -> Result<std::process::ExitStatus, (Exit, String)> {
-    spawned_then(id, declared, opts, session_id, interactive, frames, control, || {}).await
+    spawned_then(
+        id,
+        declared,
+        opts,
+        session_id,
+        interactive,
+        frames,
+        control,
+        || {},
+    )
+    .await
 }
 
 /// [`spawned`], calling `started` once the client's process is up (or could
@@ -863,7 +879,10 @@ async fn spawned_then(
         ("ORRERY_ENDPOINT", endpoint),
         ("ORRERY_SESSION", session_id.to_owned()),
         ("ORRERY_TOKEN", token.clone()),
-        ("ORRERY_INTERACTIVE", if interactive { "1" } else { "0" }.to_owned()),
+        (
+            "ORRERY_INTERACTIVE",
+            if interactive { "1" } else { "0" }.to_owned(),
+        ),
     ];
     // No session yet (bare `orrery` starts its client before the session is
     // built, decision 0071): none is named rather than an empty one.
@@ -876,7 +895,8 @@ async fn spawned_then(
     if tty {
         crate::logging::divert();
     }
-    let process = orrery_harness::client::start_client(&manifest, &root, &declared.entry, tty, &env);
+    let process =
+        orrery_harness::client::start_client(&manifest, &root, &declared.entry, tty, &env);
     started();
     let mut process = process.map_err(|e| (Exit::Usage, e))?;
 
@@ -1003,7 +1023,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_tty_channel_is_a_pipe_for_one_client_with_the_token() {
         let (endpoint, attached) = attach_with("t0").await;
-        assert!(endpoint.starts_with("pipe:orrery-client-") || endpoint.starts_with("pipe:/"), "{endpoint}");
+        assert!(
+            endpoint.starts_with("pipe:orrery-client-") || endpoint.starts_with("pipe:/"),
+            "{endpoint}"
+        );
         assert!(!endpoint.contains("tcp"), "{endpoint}");
         attached.expect("the token admits the client");
         // Nothing listens after the one connection. Dialled on a detached
@@ -1019,7 +1042,9 @@ mod tests {
                 .unwrap();
             let _ = tx.send(rt.block_on(dial(&target)).is_ok());
         });
-        let let_in = rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap_or(false);
+        let let_in = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .unwrap_or(false);
         assert!(!let_in, "a second connection to {endpoint} was let in");
     }
 
@@ -1085,7 +1110,10 @@ mod tests {
     fn a_session_that_will_not_start_keeps_nothing() {
         let d = deferred();
         d.submit("lost".to_owned());
-        assert_eq!(d.failed("the store will not open".to_owned()), "the store will not open");
+        assert_eq!(
+            d.failed("the store will not open".to_owned()),
+            "the store will not open"
+        );
         d.submit("ignored".to_owned());
         assert!(matches!(*d.lock(), Waiting::Failed));
     }

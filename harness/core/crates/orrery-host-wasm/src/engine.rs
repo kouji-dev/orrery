@@ -136,8 +136,7 @@ impl WasmHost {
     /// [`HostError::NotOurComponent`] when the bytes are not a component, or
     /// not one built against our world.
     pub fn compile(&self, bytes: &[u8]) -> Result<Component, HostError> {
-        Component::new(&self.engine, bytes)
-            .map_err(|source| HostError::NotOurComponent { source })
+        Component::new(&self.engine, bytes).map_err(|source| HostError::NotOurComponent { source })
     }
 
     /// A cancel handle for a call that has not started yet.

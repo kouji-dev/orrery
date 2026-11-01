@@ -17,7 +17,15 @@ fn the_orrery_definition_parses_and_validates() {
     let states: Vec<&str> = def.states.keys().map(String::as_str).collect();
     assert_eq!(
         states,
-        ["done", "error", "executing", "idle", "loading", "thinking", "waiting"]
+        [
+            "done",
+            "error",
+            "executing",
+            "idle",
+            "loading",
+            "thinking",
+            "waiting"
+        ]
     );
     def.validate().expect("complete");
 }
@@ -35,7 +43,10 @@ fn camel_case_on_the_wire() {
     assert!(v.get("viewBox").is_some(), "viewBox, not view_box");
     assert_eq!(v["states"]["error"]["loopFrom"], 14);
     assert_eq!(v["states"]["done"]["loop"], false);
-    assert!(v["states"]["idle"].get("loopFrom").is_none(), "absent, not null");
+    assert!(
+        v["states"]["idle"].get("loopFrom").is_none(),
+        "absent, not null"
+    );
 }
 
 #[test]
@@ -57,9 +68,18 @@ fn a_minimal_definition_parses_and_unknown_fields_are_ignored() {
 #[test]
 fn validate_names_the_field_and_the_fix() {
     let mut def = orrery();
-    def.themes.get_mut("paper").unwrap().frames.get_mut("idle").unwrap().pop();
+    def.themes
+        .get_mut("paper")
+        .unwrap()
+        .frames
+        .get_mut("idle")
+        .unwrap()
+        .pop();
     let e = def.validate().unwrap_err();
-    assert!(e.contains("themes.paper.frames.idle") && e.contains("states.idle.frames"), "{e}");
+    assert!(
+        e.contains("themes.paper.frames.idle") && e.contains("states.idle.frames"),
+        "{e}"
+    );
 
     let mut def = orrery();
     def.template = def.template.replace("{{g.transform}}", "{{g.transfrom}}");

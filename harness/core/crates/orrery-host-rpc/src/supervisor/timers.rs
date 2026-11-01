@@ -39,7 +39,14 @@ where
 impl Supervisor {
     /// Fire `tag` as timer `id` after `after`; `hold` is released when it
     /// fires, is cancelled, or `hold_for` passes, whichever is first.
-    pub fn set_timer(self: &Arc<Self>, id: u64, after: Duration, tag: String, hold: Option<Box<dyn Send>>, hold_for: Duration) {
+    pub fn set_timer(
+        self: &Arc<Self>,
+        id: u64,
+        after: Duration,
+        tag: String,
+        hold: Option<Box<dyn Send>>,
+        hold_for: Duration,
+    ) {
         let me = Arc::downgrade(self);
         let ext = self.ext.clone();
         // Held while it is spawned, so one that fires at once finds itself listed.
@@ -65,7 +72,10 @@ impl Supervisor {
             }
             if let Some(sup) = me.upgrade() {
                 sup.timers.lock().remove(&id);
-                sup.wake(TIMER_FIRED, serde_json::json!(TimerFiredParams { timer: id, tag }));
+                sup.wake(
+                    TIMER_FIRED,
+                    serde_json::json!(TimerFiredParams { timer: id, tag }),
+                );
             }
             // Released once the guest has been told, so it can send input first.
             drop(hold);
@@ -98,7 +108,9 @@ pub struct HostTimers {
 
 impl std::fmt::Debug for HostTimers {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HostTimers").field("exts", &self.sups.read().len()).finish_non_exhaustive()
+        f.debug_struct("HostTimers")
+            .field("exts", &self.sups.read().len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -132,7 +144,9 @@ impl HostTimers {
 
     /// `ext`'s timers live in `sup` from now on.
     pub fn attach(&self, ext: &str, sup: &Arc<Supervisor>) {
-        self.sups.write().insert(ext.to_owned(), Arc::downgrade(sup));
+        self.sups
+            .write()
+            .insert(ext.to_owned(), Arc::downgrade(sup));
     }
 
     /// `ext` is gone: its timers with it.
@@ -150,7 +164,9 @@ impl HostTimers {
             .read()
             .get(ext)
             .and_then(Weak::upgrade)
-            .ok_or_else(|| format!("`{ext}` is not a process extension this host runs, so it has no timers"))
+            .ok_or_else(|| {
+                format!("`{ext}` is not a process extension this host runs, so it has no timers")
+            })
     }
 }
 
@@ -172,7 +188,13 @@ impl TimerFacade for HostTimers {
             None
         };
         let hold_for = Duration::from_millis(self.hold_ms.load(Ordering::SeqCst));
-        sup.set_timer(id, Duration::from_millis(params.after_ms), params.tag, hold, hold_for);
+        sup.set_timer(
+            id,
+            Duration::from_millis(params.after_ms),
+            params.tag,
+            hold,
+            hold_for,
+        );
         Ok(id)
     }
 

@@ -914,7 +914,11 @@ mod tests {
                     Kind::Removed,
                     &serde_json::Value::Null
                 ),
-                ("providers.default", Kind::Changed, &serde_json::json!("ollama")),
+                (
+                    "providers.default",
+                    Kind::Changed,
+                    &serde_json::json!("ollama")
+                ),
             ]
         );
         let as_push = |seen_at| {
@@ -946,11 +950,18 @@ mod tests {
         let queued: Vec<Push> =
             serde_json::from_str(&std::fs::read_to_string(&q).unwrap()).unwrap();
         assert_eq!(queued.len(), 1);
-        pushed(&user, &record, &q, &["providers.anthropic.model".to_owned()]).unwrap();
+        pushed(
+            &user,
+            &record,
+            &q,
+            &["providers.anthropic.model".to_owned()],
+        )
+        .unwrap();
         assert!(pending(&user, &record).unwrap().is_empty());
 
         // Cloud's later change to the pushed key lands: last write wins.
-        let cloud_now = "[providers]\ndefault = \"gemini\"\n\n[providers.anthropic]\napiKey = \"sk-cloud\"\n";
+        let cloud_now =
+            "[providers]\ndefault = \"gemini\"\n\n[providers.anthropic]\napiKey = \"sk-cloud\"\n";
         let a = apply(&user, &record, cloud_now).unwrap();
         assert_eq!(a.written, vec!["providers.default"]);
         assert!(a.local.is_empty(), "{a:?}");

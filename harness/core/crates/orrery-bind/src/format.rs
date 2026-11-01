@@ -13,7 +13,9 @@ use serde_json::{Number, Value};
 pub(crate) const FORMATS: &[&str] = &["duration", "bytes", "number", "percent", "relative", "date"];
 
 pub(crate) fn format(kind: &str, v: &Value, now_ms: i64) -> String {
-    let Some(n) = v.as_f64() else { return stringify(v) };
+    let Some(n) = v.as_f64() else {
+        return stringify(v);
+    };
     match kind {
         "duration" => duration(n),
         "bytes" => bytes(n),
@@ -59,7 +61,9 @@ fn round(x: f64) -> f64 {
 /// `12345.5` → `12,345.5`: commas in the integer part only.
 fn group(s: &str) -> String {
     let (sign, rest) = s.strip_prefix('-').map_or(("", s), |r| ("-", r));
-    let (int, frac) = rest.split_once('.').map_or((rest, None), |(i, f)| (i, Some(f)));
+    let (int, frac) = rest
+        .split_once('.')
+        .map_or((rest, None), |(i, f)| (i, Some(f)));
     let mut out = String::new();
     for (i, c) in int.chars().enumerate() {
         if i > 0 && (int.len() - i) % 3 == 0 {
@@ -127,7 +131,11 @@ fn relative(diff: f64) -> String {
         (_, h, 0) => format!("{h}h"),
         (_, _, d) => format!("{d}d"),
     };
-    if diff < 0.0 { format!("in {body}") } else { format!("{body} ago") }
+    if diff < 0.0 {
+        format!("in {body}")
+    } else {
+        format!("{body} ago")
+    }
 }
 
 /// epoch ms → `2026-10-31 14:05`, UTC, minutes floored.
@@ -135,7 +143,11 @@ fn date(ms: f64) -> String {
     let ms = ms.floor() as i64;
     let (days, rem) = (ms.div_euclid(86_400_000), ms.rem_euclid(86_400_000));
     let (y, m, d) = civil(days);
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", rem / 3_600_000, rem % 3_600_000 / 60_000)
+    format!(
+        "{y:04}-{m:02}-{d:02} {:02}:{:02}",
+        rem / 3_600_000,
+        rem % 3_600_000 / 60_000
+    )
 }
 
 /// Days since 1970-01-01 → (year, month, day); Howard Hinnant's `civil_from_days`.
@@ -207,7 +219,10 @@ mod tests {
         assert_eq!(format("percent", &serde_json::json!(0.42), 0), "42%");
         assert_eq!(format("percent", &serde_json::json!(0.125), 0), "13%");
         assert_eq!(format("percent", &serde_json::json!(-0.001), 0), "0%");
-        assert_eq!(format("number", &serde_json::json!(1234567.5), 0), "1,234,567.5");
+        assert_eq!(
+            format("number", &serde_json::json!(1234567.5), 0),
+            "1,234,567.5"
+        );
         assert_eq!(format("duration", &serde_json::json!("soon"), 0), "soon");
         assert_eq!(format("bytes", &Value::Null, 0), "");
     }

@@ -57,7 +57,13 @@ impl TurnRunner for Chatty {
         // not one opaque tool result.
         let store = STORE.with(Arc::clone);
         store
-            .append(lease, NewTurn::new(TurnKind::User { input, by: orrery_proto::Origin::Person }))
+            .append(
+                lease,
+                NewTurn::new(TurnKind::User {
+                    input,
+                    by: orrery_proto::Origin::Person,
+                }),
+            )
             .await?;
         for i in 0..self.turns {
             store

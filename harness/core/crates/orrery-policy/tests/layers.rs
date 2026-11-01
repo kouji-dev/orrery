@@ -254,15 +254,25 @@ fn a_granted_call_passes_the_closed_default_but_not_a_deny() {
     let ws = Workspace::new();
     let open = engine_of(&ws, &[]);
     let call = PendingCall::net("127.0.0.1");
-    assert_eq!(verdict(&open, call.clone(), &Subject::Agent), Verdict::Deny, "closed by default");
     assert_eq!(
-        open.check_granted(&call, &Subject::Agent, &wide_scope()).verdict(),
+        verdict(&open, call.clone(), &Subject::Agent),
+        Verdict::Deny,
+        "closed by default"
+    );
+    assert_eq!(
+        open.check_granted(&call, &Subject::Agent, &wide_scope())
+            .verdict(),
         Verdict::Allow,
         "granted outside the rules"
     );
-    let denied = engine_of(&ws, &[(Layer::User, "[permissions]\ndeny = [\"net(domain: *)\"]\n")]);
+    let denied = engine_of(
+        &ws,
+        &[(Layer::User, "[permissions]\ndeny = [\"net(domain: *)\"]\n")],
+    );
     assert_eq!(
-        denied.check_granted(&call, &Subject::Agent, &wide_scope()).verdict(),
+        denied
+            .check_granted(&call, &Subject::Agent, &wide_scope())
+            .verdict(),
         Verdict::Deny,
         "a deny always wins"
     );

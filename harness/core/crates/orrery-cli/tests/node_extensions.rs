@@ -151,7 +151,10 @@ fn the_node_worked_example_installs_and_a_turn_calls_it() {
     );
     let shown = orrery(home.path(), work.path(), &own(&["ext", "show", "hello"]));
     let shown_text = String::from_utf8_lossy(&shown.stdout);
-    assert!(shown_text.contains("greet"), "it lost its tools: {shown_text}");
+    assert!(
+        shown_text.contains("greet"),
+        "it lost its tools: {shown_text}"
+    );
 
     // So this is where "it loads" is actually asked: `ext test` activates the
     // guest before it reports.

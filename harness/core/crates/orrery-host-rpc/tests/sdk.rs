@@ -26,8 +26,7 @@ use orrery_tools::{CallCtx, ToolBudget};
 
 /// `harness/extensions/examples/node-hello`, from this crate's directory.
 fn example() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../extensions/examples/node-hello")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/examples/node-hello")
 }
 
 fn id(s: &str) -> ExtId {
@@ -107,7 +106,9 @@ async fn load(grant: Grant) -> (Arc<ExtensionTable>, Arc<RpcHost>, LoadOutcome) 
     let table = ExtensionTable::with_broker(Arc::new(ListsTwoFiles));
     let manifest =
         Arc::new(ExtensionManifest::from_path(example().join("orrery.toml")).expect("it parses"));
-    let outcome = table.load(host.clone(), manifest, Layer::Project, grant).await;
+    let outcome = table
+        .load(host.clone(), manifest, Layer::Project, grant)
+        .await;
     (table, host, outcome)
 }
 
@@ -222,7 +223,10 @@ async fn an_ungranted_tool_is_disabled_not_broken() {
         )
         .await
         .unwrap();
-    assert!(fine.is_ok(), "the rest of the extension is untouched: {fine:?}");
+    assert!(
+        fine.is_ok(),
+        "the rest of the extension is untouched: {fine:?}"
+    );
 
     table
         .unload(&id("hello"), Duration::from_secs(2))

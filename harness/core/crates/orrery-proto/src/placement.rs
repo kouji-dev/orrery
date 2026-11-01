@@ -12,7 +12,9 @@ use crate::Surface;
 
 /// Where a surface goes.
 #[non_exhaustive]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub enum Placement {
     /// In the thread, in order.
     #[default]
@@ -74,7 +76,9 @@ impl std::fmt::Display for Placement {
 
 /// How a placed surface is doing.
 #[non_exhaustive]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum PlacedState {
     /// Showing what its owner last sent.
@@ -141,7 +145,10 @@ mod tests {
             fallback: None,
         };
         let json = serde_json::to_value(&placed).unwrap();
-        assert_eq!(json, serde_json::json!({"id": "ci", "placement": "pane.right", "owner": "ext:ci-watch"}));
+        assert_eq!(
+            json,
+            serde_json::json!({"id": "ci", "placement": "pane.right", "owner": "ext:ci-watch"})
+        );
         let stopped: Placed = serde_json::from_value(serde_json::json!({
             "id": "ci", "placement": "band", "owner": "agent", "state": "stopped"
         }))

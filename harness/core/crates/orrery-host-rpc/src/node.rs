@@ -370,7 +370,10 @@ impl RpcHost {
     /// What a guest last complained about, for a report a person will read.
     #[must_use]
     pub fn stderr_tail(&self, ext: &ExtId) -> Option<String> {
-        self.loaded.read().get(ext).and_then(|l| l.sup.stderr_tail())
+        self.loaded
+            .read()
+            .get(ext)
+            .and_then(|l| l.sup.stderr_tail())
     }
 
     /// Supervise each extension this way: idle parking, heartbeat, crash
@@ -384,7 +387,11 @@ impl RpcHost {
     /// Every loaded extension's process: state, pid, uptime, restarts.
     #[must_use]
     pub fn status(&self) -> Vec<SupervisorStatus> {
-        self.loaded.read().values().map(|l| l.sup.status()).collect()
+        self.loaded
+            .read()
+            .values()
+            .map(|l| l.sup.status())
+            .collect()
     }
 
     /// Stop an extension's process, forget its crashes, and start it again,
@@ -542,7 +549,9 @@ impl RpcHost {
                 let handler = activity.wrap(bridge.clone());
                 let spawned = match channel {
                     Channel::Stdio => Guest::start(command, framing, handler),
-                    Channel::Pipe => Guest::start_pipe(command, framing, handler, LOAD_TIMEOUT).await,
+                    Channel::Pipe => {
+                        Guest::start_pipe(command, framing, handler, LOAD_TIMEOUT).await
+                    }
                 };
                 let guest = Arc::new(spawned.map_err(|e| StartFailed {
                     stage: LoadStage::Link,
@@ -624,7 +633,10 @@ impl ExtensionHost for RpcHost {
                     (dir.clone(), hash)
                 })
             });
-        let (runs, gradings) = (crate::workflow::WorkflowRuns::new(), crate::grader::Gradings::new());
+        let (runs, gradings) = (
+            crate::workflow::WorkflowRuns::new(),
+            crate::grader::Gradings::new(),
+        );
         let door = crate::runtime::Door::sharing(self.env.clone());
         // A resident guest is never parked (decision 0089 §1).
         let mut supervision = self.supervision.clone();
@@ -633,7 +645,14 @@ impl ExtensionHost for RpcHost {
         }
         let sup = Arc::new(Supervisor::spawn(
             ext.clone(),
-            self.starter(manifest.clone(), root, data_dir, runs.clone(), gradings.clone(), door.clone()),
+            self.starter(
+                manifest.clone(),
+                root,
+                data_dir,
+                runs.clone(),
+                gradings.clone(),
+                door.clone(),
+            ),
             supervision,
         ));
         sup.report_to(self.events.clone());
@@ -707,7 +726,10 @@ impl ExtensionHost for RpcHost {
         }
         if let Some(offers) = self.offers.read().clone() {
             let mut offered = offered;
-            let may = manifest.capabilities().iter().any(|c| c.aspect == orrery_proto::Aspect::Intercept);
+            let may = manifest
+                .capabilities()
+                .iter()
+                .any(|c| c.aspect == orrery_proto::Aspect::Intercept);
             problems.extend(crate::runtime::withhold_intercept(&ext, &mut offered, may));
             problems.extend(register_offers(&offers, &ext, offered, &door));
         }
@@ -819,7 +841,11 @@ impl ExtensionHost for RpcHost {
                 memory_bytes: ctx.budget.memory_bytes,
             },
             caller: ctx.caller.clone(),
-            at: ctx.agent.as_deref().and_then(|agent| self.env.at(agent)).map(|at| at.in_call(ctx.call)),
+            at: ctx
+                .agent
+                .as_deref()
+                .and_then(|agent| self.env.at(agent))
+                .map(|at| at.in_call(ctx.call)),
         };
         let params = serde_json::to_value(params).map_err(|e| HostError::Transport {
             ext: ext.clone(),
@@ -829,7 +855,10 @@ impl ExtensionHost for RpcHost {
         let repeatable = loaded.repeatable.iter().any(|t| t == tool);
         let entered = self.calls.enter(ext, &ctx);
         let answered = tokio::time::timeout(deadline, async {
-            let first = loaded.sup.call(protocol::CALL, params.clone(), &ctx.cancel).await;
+            let first = loaded
+                .sup
+                .call(protocol::CALL, params.clone(), &ctx.cancel)
+                .await;
             match first {
                 // Cut short by a crash, and safe to make again: once, on the
                 // restarted process (decision 0066 §2).
@@ -857,7 +886,10 @@ impl ExtensionHost for RpcHost {
                 // The result names the surface the call drew while it ran, so
                 // a client draws the two as one, as `SurfaceSink::emit` makes
                 // an in-process tool's do.
-                if let Outcome::Ok { surface: Some(surface), .. } = &mut outcome
+                if let Outcome::Ok {
+                    surface: Some(surface),
+                    ..
+                } = &mut outcome
                     && surface.id.is_none()
                 {
                     surface.id = entered.shown();
@@ -963,7 +995,12 @@ impl ExtensionHost for RpcHost {
     /// parked guest starts on its first stream.
     fn providers(&self, ext: &ExtId) -> Vec<orrery_ext_api::def::ProviderDef> {
         self.loaded.read().get(ext).map_or_else(Vec::new, |l| {
-            crate::provider::provider_defs(ext, l.sup.clone(), self.provider_streams.clone(), &l.providers)
+            crate::provider::provider_defs(
+                ext,
+                l.sup.clone(),
+                self.provider_streams.clone(),
+                &l.providers,
+            )
         })
     }
 }
@@ -1019,7 +1056,11 @@ mod tests {
         );
         assert_eq!(
             offers.prompt_sections(),
-            vec![("theme".to_owned(), "theme".to_owned(), "It is dark.".to_owned())]
+            vec![(
+                "theme".to_owned(),
+                "theme".to_owned(),
+                "It is dark.".to_owned()
+            )]
         );
         let views = offers.views();
         assert_eq!(views.len(), 1);
@@ -1055,7 +1096,12 @@ mod tests {
         let policies = offers.policies();
         assert_eq!(policies.len(), 1);
         let bash = |cmd: &str| {
-            policies[0].1.deny_for("code-reviewer-1", "agent", "builtin.bash", &serde_json::json!({ "command": cmd }))
+            policies[0].1.deny_for(
+                "code-reviewer-1",
+                "agent",
+                "builtin.bash",
+                &serde_json::json!({ "command": cmd }),
+            )
         };
         assert_eq!(bash("ls -la"), None);
         assert!(bash("rm -rf .").is_some());

@@ -32,29 +32,53 @@ fn parse(what: &str, s: &str) -> std::result::Result<Value, BindError> {
 
 fn limits(v: Option<&Value>) -> Limits {
     let d = Limits::default();
-    let n = |k: &str, d: usize| v.and_then(|v| v.get(k)).and_then(Value::as_u64).map_or(d, |n| n as usize);
-    Limits { max_depth: n("maxDepth", d.max_depth), max_nodes: n("maxNodes", d.max_nodes) }
+    let n = |k: &str, d: usize| {
+        v.and_then(|v| v.get(k))
+            .and_then(Value::as_u64)
+            .map_or(d, |n| n as usize)
+    };
+    Limits {
+        max_depth: n("maxDepth", d.max_depth),
+        max_nodes: n("maxNodes", d.max_nodes),
+    }
 }
 
 fn ctx(s: &str) -> std::result::Result<BindCtx, BindError> {
     let v = parse("ctx", s)?;
-    Ok(BindCtx { now_ms: v.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0) as i64, limits: limits(v.get("limits")) })
+    Ok(BindCtx {
+        now_ms: v.get("nowMs").and_then(Value::as_f64).unwrap_or(0.0) as i64,
+        limits: limits(v.get("limits")),
+    })
 }
 
 fn node(n: Option<orrery_proto::catalog::Node>) -> Out {
-    Ok(n.map_or(Value::Null, |n| serde_json::to_value(n).expect("a catalog node serializes")))
+    Ok(n.map_or(Value::Null, |n| {
+        serde_json::to_value(n).expect("a catalog node serializes")
+    }))
 }
 
 /// [`crate::bind`]: the bound tree, `null` when the root is hidden.
 #[wasm_bindgen(js_name = bind)]
 pub fn bind_json(structure: &str, data: &str, ctx_json: &str) -> String {
-    reply((|| crate::bind(&parse("structure", structure)?, &parse("data", data)?, &ctx(ctx_json)?))())
+    reply((|| {
+        crate::bind(
+            &parse("structure", structure)?,
+            &parse("data", data)?,
+            &ctx(ctx_json)?,
+        )
+    })())
 }
 
 /// [`crate::bind_checked`]: the typed node, `null` when the root is hidden.
 #[wasm_bindgen(js_name = bindChecked)]
 pub fn bind_checked_json(structure: &str, data: &str, ctx_json: &str) -> String {
-    reply((|| node(crate::bind_checked(&parse("structure", structure)?, &parse("data", data)?, &ctx(ctx_json)?)?))())
+    reply((|| {
+        node(crate::bind_checked(
+            &parse("structure", structure)?,
+            &parse("data", data)?,
+            &ctx(ctx_json)?,
+        )?)
+    })())
 }
 
 /// [`crate::check_structure_with_limits`]: `{"ok": null}` when it passes. `catalog_ids` is a
@@ -63,9 +87,16 @@ pub fn bind_checked_json(structure: &str, data: &str, ctx_json: &str) -> String 
 pub fn check_structure_json(structure: &str, catalog_ids: &str, limits_json: &str) -> String {
     reply((|| {
         let ids = parse("catalog ids", catalog_ids)?;
-        let ids: Vec<&str> = ids.as_array().map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+        let ids: Vec<&str> = ids
+            .as_array()
+            .map(|a| a.iter().filter_map(Value::as_str).collect())
+            .unwrap_or_default();
         let l = parse("limits", limits_json)?;
-        crate::check_structure_with_limits(&parse("structure", structure)?, &ids, limits(Some(&l)))?;
+        crate::check_structure_with_limits(
+            &parse("structure", structure)?,
+            &ids,
+            limits(Some(&l)),
+        )?;
         Ok(Value::Null)
     })())
 }
@@ -73,19 +104,32 @@ pub fn check_structure_json(structure: &str, catalog_ids: &str, limits_json: &st
 /// [`crate::check_bound`]: the typed node, re-serialized (defaults filled in).
 #[wasm_bindgen(js_name = checkBound)]
 pub fn check_bound_json(bound: &str) -> String {
-    reply((|| node(Some(crate::check_bound(&parse("bound tree", bound)?)?)))())
+    reply((|| {
+        node(Some(crate::check_bound(&parse("bound tree", bound)?)?))
+    })())
 }
 
 /// [`crate::apply_defaults`]; never fails but on bad JSON.
 #[wasm_bindgen(js_name = applyDefaults)]
 pub fn apply_defaults_json(schema: &str, data: &str) -> String {
-    reply((|| Ok(crate::apply_defaults(&parse("schema", schema)?, &parse("data", data)?)))())
+    reply((|| {
+        Ok(crate::apply_defaults(
+            &parse("schema", schema)?,
+            &parse("data", data)?,
+        ))
+    })())
 }
 
 /// [`crate::text`]: the text form of the bound structure, `""` when hidden.
 #[wasm_bindgen(js_name = text)]
 pub fn text_json(structure: &str, data: &str, ctx_json: &str) -> String {
-    reply((|| Ok(Value::String(crate::text(&parse("structure", structure)?, &parse("data", data)?, &ctx(ctx_json)?)?)))())
+    reply((|| {
+        Ok(Value::String(crate::text(
+            &parse("structure", structure)?,
+            &parse("data", data)?,
+            &ctx(ctx_json)?,
+        )?))
+    })())
 }
 
 /// `orrery_proto::catalog::text_form` of an already bound tree (checked first); `""` for `null`.
@@ -96,7 +140,9 @@ pub fn text_form_json(bound: &str) -> String {
         if v.is_null() {
             return Ok(Value::String(String::new()));
         }
-        Ok(Value::String(orrery_proto::catalog::text_form(&crate::check_bound(&v)?)))
+        Ok(Value::String(orrery_proto::catalog::text_form(
+            &crate::check_bound(&v)?,
+        )))
     })())
 }
 
@@ -110,7 +156,14 @@ pub fn catalog_ids_json() -> String {
 /// the pattern does not compile.
 #[wasm_bindgen(js_name = matchPattern)]
 pub fn match_pattern_json(pattern: &str, value: &str) -> String {
-    reply(crate::match_pattern(pattern, value).map(Value::Bool).map_err(|message| BindError { path: String::new(), message }))
+    reply(
+        crate::match_pattern(pattern, value)
+            .map(Value::Bool)
+            .map_err(|message| BindError {
+                path: String::new(),
+                message,
+            }),
+    )
 }
 
 #[cfg(test)]
@@ -126,8 +179,14 @@ mod tests {
     #[test]
     fn binds_and_checks() {
         let ctx = r#"{"nowMs":0}"#;
-        assert_eq!(v(bind_json(ROW, r#"{"name":"a"}"#, ctx))["ok"]["children"][0]["value"], "a");
-        assert_eq!(v(bind_checked_json(ROW, r#"{"name":"a"}"#, ctx))["ok"]["type"], "row");
+        assert_eq!(
+            v(bind_json(ROW, r#"{"name":"a"}"#, ctx))["ok"]["children"][0]["value"],
+            "a"
+        );
+        assert_eq!(
+            v(bind_checked_json(ROW, r#"{"name":"a"}"#, ctx))["ok"]["type"],
+            "row"
+        );
         assert_eq!(v(text_json(ROW, r#"{"name":"a"}"#, ctx))["ok"], "a");
         let bound = v(bind_json(ROW, r#"{"name":"a"}"#, ctx))["ok"].to_string();
         assert_eq!(v(text_form_json(&bound))["ok"], "a");
@@ -139,26 +198,59 @@ mod tests {
     fn errors_carry_the_path() {
         let ids = catalog_ids_json();
         let ids = v(ids)["ok"].to_string();
-        let e = v(check_structure_json(r#"{"type":"row","children":[{"type":"nope"}]}"#, &ids, "null"));
+        let e = v(check_structure_json(
+            r#"{"type":"row","children":[{"type":"nope"}]}"#,
+            &ids,
+            "null",
+        ));
         assert_eq!(e["err"]["path"], "/children/0/type");
-        assert_eq!(v(check_structure_json(ROW, &ids, "null"))["ok"], Value::Null);
+        assert_eq!(
+            v(check_structure_json(ROW, &ids, "null"))["ok"],
+            Value::Null
+        );
         let e = v(check_structure_json(ROW, &ids, r#"{"maxDepth":2}"#));
-        assert!(e["err"]["message"].as_str().unwrap().contains("deeper than 2"), "{e}");
+        assert!(
+            e["err"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("deeper than 2"),
+            "{e}"
+        );
         let e = v(bind_json("{", "null", "{}"));
         assert_eq!(e["err"]["path"], "");
-        assert!(e["err"]["message"].as_str().unwrap().contains("structure is not JSON"));
+        assert!(
+            e["err"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("structure is not JSON")
+        );
     }
 
     #[test]
     fn limits_from_ctx() {
-        let e = v(bind_json(ROW, "{}", r#"{"nowMs":0,"limits":{"maxNodes":1}}"#));
-        assert!(e["err"]["message"].as_str().unwrap().contains("more than 1 nodes"), "{e}");
+        let e = v(bind_json(
+            ROW,
+            "{}",
+            r#"{"nowMs":0,"limits":{"maxNodes":1}}"#,
+        ));
+        assert!(
+            e["err"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("more than 1 nodes"),
+            "{e}"
+        );
     }
 
     #[test]
     fn matches_a_pattern() {
         assert_eq!(v(match_pattern_json(r"v\d+", "v2"))["ok"], true);
-        assert!(v(match_pattern_json("(", "x"))["err"]["message"].as_str().unwrap().contains("not a valid regex"));
+        assert!(
+            v(match_pattern_json("(", "x"))["err"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("not a valid regex")
+        );
     }
 
     #[test]

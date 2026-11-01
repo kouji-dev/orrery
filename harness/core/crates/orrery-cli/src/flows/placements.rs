@@ -32,7 +32,10 @@ pub(super) fn parse(arg: Option<&str>) -> Result<UiAction, String> {
         ["move", id, to] => Placement::parse(to)
             .map(|p| UiAction::Move((*id).to_owned(), p))
             .ok_or_else(|| format!("`{to}` is not a placement: use one of {}", names())),
-        ["move", ..] => Err(format!("`/ui move <id> <placement>`, the placement one of {}", names())),
+        ["move", ..] => Err(format!(
+            "`/ui move <id> <placement>`, the placement one of {}",
+            names()
+        )),
         ["hide", id] => Ok(UiAction::Hide((*id).to_owned())),
         ["save", id] => Ok(UiAction::Save((*id).to_owned())),
         _ => Err(USAGE.to_owned()),
@@ -42,7 +45,9 @@ pub(super) fn parse(arg: Option<&str>) -> Result<UiAction, String> {
 /// The config key `/ui` writes for `id`.
 pub(super) fn key(id: &str) -> Result<String, String> {
     if id.contains('"') {
-        return Err(format!("`{id}`: an id with a `\"` cannot be a config key; the owner shows it under another id"));
+        return Err(format!(
+            "`{id}`: an id with a `\"` cannot be a config key; the owner shows it under another id"
+        ));
     }
     Ok(format!("ui.placements.\"{id}\".placement"))
 }
@@ -69,7 +74,11 @@ impl Flows {
         user.set_key(&key, &format!("\"{to}\""))?;
         user.save()?;
         self.publisher.move_placement(&id, to);
-        let now = if placed.iter().any(|p| p.id == id) { "" } else { " Nothing is placed under it yet." };
+        let now = if placed.iter().any(|p| p.id == id) {
+            ""
+        } else {
+            " Nothing is placed under it yet."
+        };
         Ok(format!(
             "`{id}` goes to **{to}** (`[ui.placements.\"{id}\"] placement` in `{}`).{now} Remove the key to give its owner the choice back.\n",
             user.path().display()
@@ -77,11 +86,17 @@ impl Flows {
     }
 }
 
-const EXT_USAGE: &str = "`/ext restart <id>` restarts a stopped extension; `orrery ext list` names the ids";
+const EXT_USAGE: &str =
+    "`/ext restart <id>` restarts a stopped extension; `orrery ext list` names the ids";
 
 /// Read `/ext`'s arguments: the id to restart.
 pub(super) fn parse_ext(arg: Option<&str>) -> Result<String, String> {
-    match arg.unwrap_or_default().split_whitespace().collect::<Vec<_>>().as_slice() {
+    match arg
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
         ["restart", id] => Ok((*id).to_owned()),
         _ => Err(EXT_USAGE.to_owned()),
     }
@@ -94,8 +109,10 @@ impl Flows {
     pub(super) async fn ext(&self, arg: Option<&str>) -> Result<String, FlowError> {
         let id = parse_ext(arg).map_err(FlowError::Said)?;
         match self.switcher.harness().restart_extension(&id).await {
-            Some(Ok(())) => Ok(format!("`{id}` restarted; what it placed is live again.
-")),
+            Some(Ok(())) => Ok(format!(
+                "`{id}` restarted; what it placed is live again.
+"
+            )),
             Some(Err(why)) => Err(FlowError::Said(format!(
                 "`{id}` did not come back up: {why}. `orrery ext show {id}` has its output; fix it, then `/ext restart {id}` again"
             ))),
@@ -119,7 +136,10 @@ fn list(placed: &[orrery_proto::Placed]) -> String {
             orrery_proto::PlacedState::Stopped => "stopped",
             _ => "?",
         };
-        out.push_str(&format!("| `{}` | {} | {} | {state} |\n", p.id, p.placement, p.owner));
+        out.push_str(&format!(
+            "| `{}` | {} | {} | {state} |\n",
+            p.id, p.placement, p.owner
+        ));
     }
     out.push_str(&format!("\n{USAGE}.\n"));
     out
@@ -132,11 +152,17 @@ mod tests {
     #[test]
     fn the_four_forms_parse_and_a_mistake_says_the_fix() {
         assert_eq!(parse(None), Ok(UiAction::List));
-        assert_eq!(parse(Some("move ci.watch pane.left")), Ok(UiAction::Move("ci.watch".into(), Placement::PaneLeft)));
+        assert_eq!(
+            parse(Some("move ci.watch pane.left")),
+            Ok(UiAction::Move("ci.watch".into(), Placement::PaneLeft))
+        );
         assert_eq!(parse(Some("hide ci")), Ok(UiAction::Hide("ci".into())));
         assert_eq!(parse(Some("save ci")), Ok(UiAction::Save("ci".into())));
         let wrong = parse(Some("move ci sideways")).unwrap_err();
-        assert!(wrong.contains("pane.left") && wrong.contains("hidden"), "{wrong}");
+        assert!(
+            wrong.contains("pane.left") && wrong.contains("hidden"),
+            "{wrong}"
+        );
         assert!(parse(Some("drop ci")).unwrap_err().contains("/ui move"));
     }
 
@@ -145,11 +171,15 @@ mod tests {
     #[test]
     fn the_written_key_is_read_back_as_the_placement() {
         let dir = tempfile::tempdir().unwrap();
-        let mut user = orrery_config::edit::UserConfig::open(dir.path().join("config.toml")).unwrap();
+        let mut user =
+            orrery_config::edit::UserConfig::open(dir.path().join("config.toml")).unwrap();
         user.set_key(&key("ci.watch").unwrap(), "\"band\"").unwrap();
         user.save().unwrap();
         let text = std::fs::read_to_string(user.path()).unwrap();
-        assert!(text.contains("[ui.placements.\"ci.watch\"]") && text.contains("placement = \"band\""), "{text}");
+        assert!(
+            text.contains("[ui.placements.\"ci.watch\"]") && text.contains("placement = \"band\""),
+            "{text}"
+        );
         assert!(key("a\"b").is_err());
     }
 
@@ -158,7 +188,10 @@ mod tests {
         assert_eq!(parse_ext(Some("restart ci-watch")), Ok("ci-watch".into()));
         for wrong in [None, Some("restart"), Some("stop ci"), Some("restart a b")] {
             let said = parse_ext(wrong).unwrap_err();
-            assert!(said.contains("/ext restart <id>") && said.contains("orrery ext list"), "{said}");
+            assert!(
+                said.contains("/ext restart <id>") && said.contains("orrery ext list"),
+                "{said}"
+            );
         }
     }
 
@@ -173,7 +206,10 @@ mod tests {
             fallback: None,
         };
         let out = list(&[placed]);
-        assert!(out.contains("| `ci` | pane.right | ext:ci-watch | stopped |"), "{out}");
+        assert!(
+            out.contains("| `ci` | pane.right | ext:ci-watch | stopped |"),
+            "{out}"
+        );
         assert!(list(&[]).starts_with("Nothing is placed"));
     }
 }

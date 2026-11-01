@@ -77,7 +77,11 @@ async fn a_process_extension_is_started_by_its_manifest() {
     );
 
     let answered = table
-        .call_tool(&"service.ping".parse().unwrap(), serde_json::json!({}), &ctx())
+        .call_tool(
+            &"service.ping".parse().unwrap(),
+            serde_json::json!({}),
+            &ctx(),
+        )
         .await
         .unwrap();
 
@@ -164,7 +168,9 @@ async fn a_process_extension_without_a_command_fails_at_resolve() {
          [provides]\ntools = [\"x\"]\n",
         "nope/orrery.toml",
     );
-    let message = broken.expect_err("a process runtime needs a command").to_string();
+    let message = broken
+        .expect_err("a process runtime needs a command")
+        .to_string();
     assert!(
         message.contains("nope/orrery.toml"),
         "the error names the file: {message}"

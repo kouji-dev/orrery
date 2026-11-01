@@ -175,13 +175,15 @@ struct HostHandler {
 impl HostHandler {
     /// The element ids this client draws: its attach, else its manifest.
     fn draws(&self) -> Option<Vec<String>> {
-        self.attached.lock().clone().or_else(|| self.opts.draws.clone())
+        self.attached
+            .lock()
+            .clone()
+            .or_else(|| self.opts.draws.clone())
     }
 }
 
 fn parse<T: serde::de::DeserializeOwned>(method: &str, params: Value) -> Result<T, RpcError> {
-    serde_json::from_value(params)
-        .map_err(|e| RpcError::invalid_params(format!("`{method}`: {e}")))
+    serde_json::from_value(params).map_err(|e| RpcError::invalid_params(format!("`{method}`: {e}")))
 }
 
 fn denied(why: String, need: &str) -> RpcError {
@@ -771,14 +773,7 @@ pub async fn link_as(
     let (host, client_end) = tokio::io::duplex(1 << 20);
     let (hr, hw) = tokio::io::split(host);
     let (cr, cw) = tokio::io::split(client_end);
-    let served = serve(
-        hr,
-        hw,
-        Framing::ContentLength,
-        frames,
-        control,
-        opts,
-    );
+    let served = serve(hr, hw, Framing::ContentLength, frames, control, opts);
     let (mut rf, rc) = connect(cr, cw, Framing::ContentLength, attach).await?;
     rf._keep = Some(served);
     Ok((rf, rc))

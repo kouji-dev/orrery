@@ -182,12 +182,41 @@ mod tests {
 
     #[test]
     fn a_rate_limit_that_ends_the_run_names_the_provider_and_the_wait() {
-        let policy = RetryPolicy { max_attempts: 3, base_ms: 250, max_ms: 8_000, jitter: true };
-        let said = policy.gave_up("gemini", 3, &ProviderError::RateLimited { retry_after_ms: Some(40_000) });
-        assert_eq!(said, "rate-limited by gemini · retried 2× · try again in 40s");
-        let said = policy.gave_up("gemini", 1, &ProviderError::RateLimited { retry_after_ms: Some(3_600_000) });
-        assert_eq!(said, "rate-limited by gemini · retried 0× · try again in 60m");
-        let said = policy.gave_up("fixture", 2, &ProviderError::RateLimited { retry_after_ms: None });
+        let policy = RetryPolicy {
+            max_attempts: 3,
+            base_ms: 250,
+            max_ms: 8_000,
+            jitter: true,
+        };
+        let said = policy.gave_up(
+            "gemini",
+            3,
+            &ProviderError::RateLimited {
+                retry_after_ms: Some(40_000),
+            },
+        );
+        assert_eq!(
+            said,
+            "rate-limited by gemini · retried 2× · try again in 40s"
+        );
+        let said = policy.gave_up(
+            "gemini",
+            1,
+            &ProviderError::RateLimited {
+                retry_after_ms: Some(3_600_000),
+            },
+        );
+        assert_eq!(
+            said,
+            "rate-limited by gemini · retried 0× · try again in 60m"
+        );
+        let said = policy.gave_up(
+            "fixture",
+            2,
+            &ProviderError::RateLimited {
+                retry_after_ms: None,
+            },
+        );
         assert!(said.ends_with("try again in 1s"), "{said}");
         assert!(policy.too_long(std::time::Duration::from_secs(3_600)));
         assert!(!policy.too_long(std::time::Duration::from_secs(40)));

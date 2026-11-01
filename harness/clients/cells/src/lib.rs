@@ -65,7 +65,6 @@ impl Seg {
             Seg::Blank(w) => *w,
         }
     }
-
 }
 
 /// An animation and the state it is in: what a mark names (decision 0043).
@@ -84,7 +83,10 @@ impl AnimRef {
     /// The Orrery mark in `state`: the one animation the host sends today.
     #[must_use]
     pub fn orrery(state: impl Into<String>) -> Self {
-        Self { anim: "orrery".into(), state: state.into() }
+        Self {
+            anim: "orrery".into(),
+            state: state.into(),
+        }
     }
 }
 
@@ -157,7 +159,11 @@ fn spu(n: usize) -> Seg {
 /// The spinner, in a class (`ac` when none).
 #[must_use]
 pub fn spin(cls: &str) -> Seg {
-    Seg::Spin(if cls.is_empty() { "ac".into() } else { cls.into() })
+    Seg::Spin(if cls.is_empty() {
+        "ac".into()
+    } else {
+        cls.into()
+    })
 }
 
 /// The glyph in colour, the `[word]` in mono (bold when it is an error or a
@@ -165,7 +171,10 @@ pub fn spin(cls: &str) -> Seg {
 #[must_use]
 pub fn g(m: bool, glyph: &str, word: &str, cls: &str) -> Seg {
     if m {
-        t(format!("[{word}]"), if cls == "er" || cls == "at" { "b" } else { "i" })
+        t(
+            format!("[{word}]"),
+            if cls == "er" || cls == "at" { "b" } else { "i" },
+        )
     } else {
         t(glyph, cls)
     }
@@ -174,7 +183,11 @@ pub fn g(m: bool, glyph: &str, word: &str, cls: &str) -> Seg {
 /// The agent-state mark: the pixel mark in colour, `[state]` in mono.
 #[must_use]
 pub fn mark(m: bool, state: &str) -> Seg {
-    if m { t(format!("[{state}]"), "b") } else { Seg::Px(AnimRef::orrery(state)) }
+    if m {
+        t(format!("[{state}]"), "b")
+    } else {
+        Seg::Px(AnimRef::orrery(state))
+    }
 }
 
 /// Cells in a line.
@@ -410,7 +423,15 @@ pub struct BoxOpts {
     pub b: Option<Line>,
 }
 
-fn edge(k: [char; 6], l_ch: char, r_ch: char, l: Option<&Line>, r: Option<&Line>, w: usize, c: &str) -> Line {
+fn edge(
+    k: [char; 6],
+    l_ch: char,
+    r_ch: char,
+    l: Option<&Line>,
+    r: Option<&Line>,
+    w: usize,
+    c: &str,
+) -> Line {
     let h = k[4];
     let mut ls: Line = match l {
         Some(l) => {
@@ -542,7 +563,11 @@ pub fn cls(l: Line, c: &str) -> Line {
 /// whatever does not fit in `w`.
 #[must_use]
 pub fn keys(spec: &str, w: usize, lead: usize) -> Line {
-    let mut o: Line = if lead > 0 { vec![spu(lead)] } else { Vec::new() };
+    let mut o: Line = if lead > 0 {
+        vec![spu(lead)]
+    } else {
+        Vec::new()
+    };
     let base = usize::from(lead > 0);
     let mut n = lead;
     for p in spec.split('|') {
@@ -653,11 +678,26 @@ impl ToolState {
 /// A tool call's head row: `● Name args      dur`, the state as the
 /// gutter's colour (and `[state]` on the right in mono).
 #[must_use]
-pub fn tool(name: &str, args: &str, w: usize, m: bool, st: ToolState, dur: Option<&str>, selected: bool) -> Vec<Line> {
+pub fn tool(
+    name: &str,
+    args: &str,
+    w: usize,
+    m: bool,
+    st: ToolState,
+    dur: Option<&str>,
+    selected: bool,
+) -> Vec<Line> {
     let (glyph, c, word) = st.look();
     let mut right = Vec::new();
     if m && !word.is_empty() {
-        right.push(t(format!("[{word}]"), if matches!(st, ToolState::Err | ToolState::Wait) { "b" } else { "i" }));
+        right.push(t(
+            format!("[{word}]"),
+            if matches!(st, ToolState::Err | ToolState::Wait) {
+                "b"
+            } else {
+                "i"
+            },
+        ));
         right.push(sp(isize::from(dur.is_some())));
     }
     if let Some(d) = dur {
@@ -675,7 +715,13 @@ pub fn tool(name: &str, args: &str, w: usize, m: bool, st: ToolState, dur: Optio
 /// A tool result under `⎿` (or aligned under one, when not `first`).
 #[must_use]
 pub fn res(text: &str, w: usize, c: &str, first: bool) -> Vec<Line> {
-    para(vec![t(if first { "  ⎿ " } else { "    " }, "dd")], text, w, c, None)
+    para(
+        vec![t(if first { "  ⎿ " } else { "    " }, "dd")],
+        text,
+        w,
+        c,
+        None,
+    )
 }
 
 /// How a turn ended.
@@ -699,7 +745,11 @@ pub fn outcome(k: Outcome, detail: &str, w: usize, m: bool) -> Line {
     };
     fit(
         vec![
-            if m { t(format!("[{word}]"), "b") } else { t(glyph, c) },
+            if m {
+                t(format!("[{word}]"), "b")
+            } else {
+                t(glyph, c)
+            },
             t(format!(" · {detail}"), "d"),
         ],
         w,
@@ -757,7 +807,9 @@ pub struct TableOpts {
 pub fn table(cols: &[Col], rows: &[TRow], w: usize, o: &TableOpts) -> Vec<Line> {
     let lead = o.lead.unwrap_or(2);
     let mut vis: Vec<(usize, Col)> = cols.iter().cloned().enumerate().collect();
-    let tot = |v: &[(usize, Col)]| v.iter().map(|c| c.1.w).sum::<usize>() + v.len().saturating_sub(1) * 2 + lead;
+    let tot = |v: &[(usize, Col)]| {
+        v.iter().map(|c| c.1.w).sum::<usize>() + v.len().saturating_sub(1) * 2 + lead
+    };
     while tot(&vis) > w {
         let drop = vis
             .iter()
@@ -790,7 +842,11 @@ pub fn table(cols: &[Col], rows: &[TRow], w: usize, o: &TableOpts) -> Vec<Line> 
             {
                 lab.push_str(if desc { " ▾" } else { " ▴" });
             }
-            let text = if c.right { pr(&lab, c.w) } else { ps(&lab, c.w) };
+            let text = if c.right {
+                pr(&lab, c.w)
+            } else {
+                ps(&lab, c.w)
+            };
             h.push(t(text, if o.hfocus == Some(*i) { "b u" } else { "b" }));
         }
         out.push(h);
@@ -804,7 +860,11 @@ pub fn table(cols: &[Col], rows: &[TRow], w: usize, o: &TableOpts) -> Vec<Line> 
         } else {
             t(" ".repeat(lead), "")
         }];
-        let k = if r.dis { "dd" } else { r.cls.as_deref().unwrap_or("i") };
+        let k = if r.dis {
+            "dd"
+        } else {
+            r.cls.as_deref().unwrap_or("i")
+        };
         for (j, (i, c)) in vis.iter().enumerate() {
             if j > 0 {
                 l.push(spu(2));
@@ -908,7 +968,11 @@ fn flow_with(l: Line, w: usize, hang: bool) -> Vec<Line> {
             used += rest[n].w();
             n += 1;
         }
-        let mut row: Line = if lead > 0 { vec![spu(lead)] } else { Vec::new() };
+        let mut row: Line = if lead > 0 {
+            vec![spu(lead)]
+        } else {
+            Vec::new()
+        };
         if n >= rest.len() {
             row.extend(build(rest));
             out.push(row);
@@ -975,17 +1039,33 @@ mod tests {
         let l = vec![t("● ", "i"), t("one two three four", "i")];
         assert_eq!(soft(|| fit(l.clone(), 8)), l);
         let rows = flow(l, 10);
-        assert_eq!(rows.iter().map(|r| plain(r)).collect::<Vec<_>>(), vec!["● one two", "  three", "  four"]);
+        assert_eq!(
+            rows.iter().map(|r| plain(r)).collect::<Vec<_>>(),
+            vec!["● one two", "  three", "  four"]
+        );
     }
 
     #[test]
     fn keys_drop_what_does_not_fit() {
-        assert_eq!(plain(&keys("enter send|esc stop|ctrl+o thinking", 21, 0)), "enter send · esc stop");
+        assert_eq!(
+            plain(&keys("enter send|esc stop|ctrl+o thinking", 21, 0)),
+            "enter send · esc stop"
+        );
     }
 
     #[test]
     fn a_box_with_labels() {
-        let b = boxed(vec![vec![t("hi", "i")]], 12, &BoxOpts { t: Some(vec![t("x", "b")]), ..Default::default() });
-        assert_eq!(b.iter().map(|r| plain(r)).collect::<Vec<_>>(), vec!["╭─ x ──────╮", "│ hi       │", "╰──────────╯"]);
+        let b = boxed(
+            vec![vec![t("hi", "i")]],
+            12,
+            &BoxOpts {
+                t: Some(vec![t("x", "b")]),
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            b.iter().map(|r| plain(r)).collect::<Vec<_>>(),
+            vec!["╭─ x ──────╮", "│ hi       │", "╰──────────╯"]
+        );
     }
 }

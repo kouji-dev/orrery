@@ -489,8 +489,12 @@ fn join_failed(e: &CloudError) -> ! {
 
 /// A token answer as [`Issued`].
 fn issued_of(v: serde_json::Value) -> Issued {
-    serde_json::from_value(v)
-        .unwrap_or_else(|e| fail(Exit::Kernel, format!("Orrery Cloud answered something unexpected: {e}")))
+    serde_json::from_value(v).unwrap_or_else(|e| {
+        fail(
+            Exit::Kernel,
+            format!("Orrery Cloud answered something unexpected: {e}"),
+        )
+    })
 }
 
 /// Whether the saved enrolment is for the Cloud this join names. A bare
@@ -595,7 +599,11 @@ pub async fn push_config(cloud_url: &str, token: &str, dir: &Path, origin: Optio
         Ok(answer) => {
             let applied: Vec<String> = answer["applied"].as_array().map_or_else(
                 || batch.iter().map(|p| p.key.clone()).collect(),
-                |a| a.iter().filter_map(|k| k.as_str().map(str::to_owned)).collect(),
+                |a| {
+                    a.iter()
+                        .filter_map(|k| k.as_str().map(str::to_owned))
+                        .collect()
+                },
             );
             match orrery_config::cloud::pushed(&user, &record, &queue, &applied) {
                 Ok(()) => Pushed::Sent(applied),
@@ -645,7 +653,8 @@ pub fn join(cli: &Cli, args: &JoinArgs<'_>) -> ! {
     let os = std::env::consts::OS;
     let version = env!("CARGO_PKG_VERSION");
     let (enrolment, issued, applied, pushed) = rt.block_on(async {
-        let (cloud_url, relay_url, issued) = if let (Some(env), Some(file)) = (&env, args.env_file) {
+        let (cloud_url, relay_url, issued) = if let (Some(env), Some(file)) = (&env, args.env_file)
+        {
             let need = |k: &str| {
                 env.get(k).cloned().unwrap_or_else(|| {
                     fail(Exit::Usage, format!("{} has no `{k}`", file.display()))
@@ -696,7 +705,8 @@ pub fn join(cli: &Cli, args: &JoinArgs<'_>) -> ! {
             )
             .await
             .and_then(|v| {
-                serde_json::from_value::<PairStart>(v).map_err(|e| CloudError::Decode(e.to_string()))
+                serde_json::from_value::<PairStart>(v)
+                    .map_err(|e| CloudError::Decode(e.to_string()))
             })
             .unwrap_or_else(|e| join_failed(&e));
             let issued = pair(&cloud_url, cli, start, &format!("`{name}`")).await;
@@ -732,7 +742,10 @@ pub fn join(cli: &Cli, args: &JoinArgs<'_>) -> ! {
     if let Some(f) = &fresh {
         for file in ["node.key", "node.pub"] {
             std::fs::rename(f.join(file), dir.join(file)).unwrap_or_else(|e| {
-                fail(Exit::Kernel, format!("could not keep the new node key: {e}"))
+                fail(
+                    Exit::Kernel,
+                    format!("could not keep the new node key: {e}"),
+                )
             });
         }
         let _ = std::fs::remove_dir_all(f);
@@ -768,7 +781,9 @@ pub fn join(cli: &Cli, args: &JoinArgs<'_>) -> ! {
         .clone()
         .unwrap_or_else(|| format!("machine {}", enrolment.machine_id));
     let mut report = Report::success(match resolution {
-        Some("took_over") => format!("took over {name}: its sessions are kept, its old key is revoked"),
+        Some("took_over") => {
+            format!("took over {name}: its sessions are kept, its old key is revoked")
+        }
         Some("same") => format!("joined again as {name}, the same machine"),
         Some("new") => format!("joined as {name}, a new machine"),
         _ => format!("joined as {name}"),
@@ -1439,7 +1454,11 @@ pub fn start(
                 // Until the refresh, a hint, the file edited here, or (a
                 // push waiting) the next look.
                 let stamp = user_config_stamp();
-                let refresh = tokio::time::sleep(if queued { LOCAL_TICK * 5 } else { CONFIG_REFRESH });
+                let refresh = tokio::time::sleep(if queued {
+                    LOCAL_TICK * 5
+                } else {
+                    CONFIG_REFRESH
+                });
                 tokio::pin!(refresh);
                 loop {
                     tokio::select! {
@@ -1467,7 +1486,10 @@ pub fn start(
     // Cloud, no retry loop. Local sessions go on.
     let stop = {
         let link = Arc::clone(&link);
-        let others: Vec<_> = tasks.iter().map(tokio::task::JoinHandle::abort_handle).collect();
+        let others: Vec<_> = tasks
+            .iter()
+            .map(tokio::task::JoinHandle::abort_handle)
+            .collect();
         tokio::spawn(async move {
             key_in_use.notified().await;
             link.lock().expect("link").take();

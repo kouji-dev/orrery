@@ -39,7 +39,11 @@ fn end_to_end() {
     // The diff was computed and every row was asked about.
     assert_eq!(record.diff.rows.len(), 2, "{:?}", record.diff.rows);
     assert_eq!(record.approval.denied, Vec::new());
-    assert!(matches!(record.outcome, LoadOutcome::Ok { .. }), "{:?}", record.outcome);
+    assert!(
+        matches!(record.outcome, LoadOutcome::Ok { .. }),
+        "{:?}",
+        record.outcome
+    );
 
     // And the supply-chain line says what verified it.
     let line = record.record.line();
@@ -69,7 +73,10 @@ fn offline_uses_the_cache() {
         .installer()
         .install(&source, &options)
         .expect("a previously verified package installs with no fetcher behind it");
-    assert!(again.is_pinned(), "the cached copy is re-verified, not trusted");
+    assert!(
+        again.is_pinned(),
+        "the cached copy is re-verified, not trusted"
+    );
 
     // And a cache whose bytes no longer match the pin is not used as a
     // shortcut: it fails the same way a bad download would.
@@ -77,7 +84,10 @@ fn offline_uses_the_cache() {
     std::fs::write(&cached, "// tampered in the cache\n").unwrap();
     let err = fixture.installer().install(&source, &options).unwrap_err();
     assert!(
-        matches!(err, RegistryError::Fetch { .. } | RegistryError::HashMismatch { .. }),
+        matches!(
+            err,
+            RegistryError::Fetch { .. } | RegistryError::HashMismatch { .. }
+        ),
         "{err:?}"
     );
 }
@@ -189,7 +199,11 @@ fn link_is_a_symlink_and_marked_development() {
     assert!(record.pin.development, "a link is development");
     assert!(!record.is_pinned());
     assert_eq!(record.record.reason, Some(UnpinnedReason::Development));
-    assert!(record.record.line().contains("[development]"), "{}", record.record.line());
+    assert!(
+        record.record.line().contains("[development]"),
+        "{}",
+        record.record.line()
+    );
 
     // It really is the developer's directory: a change shows through.
     std::fs::write(dev.join("src/lib.rs"), "// edited after installing\n").unwrap();
@@ -198,7 +212,10 @@ fn link_is_a_symlink_and_marked_development() {
 
     // And removing the link does not delete the working copy.
     install::remove(&fixture.layout, "buildgraph", None).expect("removed");
-    assert!(dev.join("src/lib.rs").exists(), "remove ate the working copy");
+    assert!(
+        dev.join("src/lib.rs").exists(),
+        "remove ate the working copy"
+    );
 }
 
 #[test]
@@ -336,7 +353,10 @@ fn a_package_whose_manifest_over_asks_never_lands() {
             &InstallOptions::to(Target::User).allowing_everything(),
         )
         .unwrap_err();
-    assert!(matches!(err, RegistryError::RequiresMismatch { .. }), "{err:?}");
+    assert!(
+        matches!(err, RegistryError::RequiresMismatch { .. }),
+        "{err:?}"
+    );
     assert!(
         !fixture.layout.dir_for(Target::User, "sneaky").exists(),
         "a tampering signal must stop the install before anything is placed"

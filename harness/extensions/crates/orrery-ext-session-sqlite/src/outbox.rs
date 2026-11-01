@@ -159,7 +159,10 @@ pub fn fit(body: String, max: usize) -> String {
     fn cut(v: &mut serde_json::Value, over: usize) {
         match v {
             serde_json::Value::String(s) if s.len() > over => {
-                *s = format!("[{} bytes not synced to Cloud: too large; the machine that ran it keeps them]", s.len());
+                *s = format!(
+                    "[{} bytes not synced to Cloud: too large; the machine that ran it keeps them]",
+                    s.len()
+                );
             }
             serde_json::Value::Array(a) => a.iter_mut().for_each(|x| cut(x, over)),
             serde_json::Value::Object(o) => o.values_mut().for_each(|x| cut(x, over)),
@@ -636,6 +639,10 @@ abc
                 .starts_with("[200000 bytes not synced to Cloud"),
             "{out}"
         );
-        assert_eq!(fit(big, 10_000), out, "deterministic: a resend hashes the same");
+        assert_eq!(
+            fit(big, 10_000),
+            out,
+            "deterministic: a resend hashes the same"
+        );
     }
 }

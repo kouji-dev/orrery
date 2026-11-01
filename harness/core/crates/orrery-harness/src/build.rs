@@ -164,7 +164,9 @@ fn named_models(sources: &[ExtensionSource]) -> std::collections::BTreeMap<Strin
         .iter()
         .filter_map(|s| {
             let text = std::fs::read_to_string(&s.manifest_path).ok()?;
-            let manifest = ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string()).ok()?;
+            let manifest =
+                ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string())
+                    .ok()?;
             match manifest.requires.get(&orrery_proto::Aspect::Model)? {
                 orrery_ext_api::manifest::Requirement::Scoped(models) if !models.is_empty() => {
                     Some((manifest.name.to_string(), models.clone()))
@@ -188,7 +190,10 @@ fn default_placements(
         })
         .flat_map(|m| {
             let ext = m.name.to_string();
-            m.provides.placements.into_iter().map(move |d| (ext.clone(), d))
+            m.provides
+                .placements
+                .into_iter()
+                .map(move |d| (ext.clone(), d))
         })
         .collect()
 }
@@ -197,12 +202,20 @@ fn default_placements(
 /// its structure inline: a `file` is read here, next to its `orrery.toml`.
 /// A file that fails to read or parse is given back by `<ext>.<name>` with
 /// why (the file, the JSON error's line and column, the fix), to refuse.
-type ComponentDecls = (Vec<(String, orrery_ext_api::manifest::ComponentDecl)>, Vec<(String, String)>);
+type ComponentDecls = (
+    Vec<(String, orrery_ext_api::manifest::ComponentDecl)>,
+    Vec<(String, String)>,
+);
 fn default_components(sources: &[ExtensionSource]) -> ComponentDecls {
     let (mut decls, mut refused) = (Vec::new(), Vec::new());
     for s in sources {
-        let Ok(text) = std::fs::read_to_string(&s.manifest_path) else { continue };
-        let Ok(m) = ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string()) else { continue };
+        let Ok(text) = std::fs::read_to_string(&s.manifest_path) else {
+            continue;
+        };
+        let Ok(m) = ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string())
+        else {
+            continue;
+        };
         let dir = s.manifest_path.parent();
         let ext = m.name.to_string();
         for mut d in m.provides.components {
@@ -641,7 +654,12 @@ struct RpcTimers(Timers);
 #[async_trait::async_trait]
 impl crate::facades::TimerHost for RpcTimers {
     async fn set(&self, ext: &str, after_ms: u64, tag: String) -> Result<u64, String> {
-        orrery_ext_api::facades::TimerFacade::set(&*self.0, ext, orrery_ext_api::wire::TimerSetParams::new(after_ms, tag)).await
+        orrery_ext_api::facades::TimerFacade::set(
+            &*self.0,
+            ext,
+            orrery_ext_api::wire::TimerSetParams::new(after_ms, tag),
+        )
+        .await
     }
 
     async fn cancel(&self, ext: &str, timer: u64) -> Result<bool, String> {
@@ -660,7 +678,10 @@ impl crate::facades::ExtEvents for RpcEvents {
         let Ok(id) = orrery_proto::ExtId::new(ext) else {
             return false;
         };
-        self.0.lock().iter().any(|host| host.notify_ext(&id, method, params.clone()))
+        self.0
+            .lock()
+            .iter()
+            .any(|host| host.notify_ext(&id, method, params.clone()))
     }
 }
 
@@ -670,7 +691,8 @@ fn ext_limits(limits: &orrery_config::Limits) -> orrery_host_rpc::runtime::ExtLi
     orrery_host_rpc::runtime::ExtLimits {
         interceptor_ms: limits.interceptor_ms.clone(),
         phase_ms: limits.phase_ms.clone(),
-        interceptors_per_phase: usize::try_from(limits.interceptors_per_phase).unwrap_or(usize::MAX),
+        interceptors_per_phase: usize::try_from(limits.interceptors_per_phase)
+            .unwrap_or(usize::MAX),
         in_flight: usize::try_from(limits.in_flight).unwrap_or(usize::MAX),
         hold_ms: limits.hold_ms,
     }
@@ -678,7 +700,11 @@ fn ext_limits(limits: &orrery_config::Limits) -> orrery_host_rpc::runtime::ExtLi
 
 /// A part the config names by `key = "<name>"`, or a refusal naming the ones
 /// that exist (as `driver` and `router`).
-fn chosen<T: ?Sized>(found: Result<Arc<T>, Vec<String>>, key: &str, name: &str) -> Result<Arc<T>, BuildError> {
+fn chosen<T: ?Sized>(
+    found: Result<Arc<T>, Vec<String>>,
+    key: &str,
+    name: &str,
+) -> Result<Arc<T>, BuildError> {
     found.map_err(|known| BuildError::Extension {
         ext: name.to_owned(),
         message: if known.is_empty() {
@@ -718,7 +744,9 @@ fn engine_for(config: &ResolvedConfig) -> Result<Arc<PolicyEngine>, BuildError> 
 /// session loads them through, minus the session. Lazy (decision 0066 §8): an
 /// extension answers from the offers cache, and is started once only when the
 /// cache misses. Only a manifest that provides a provider is read.
-pub(crate) async fn load_providers(config: &ResolvedConfig) -> Result<Vec<ProviderDef>, BuildError> {
+pub(crate) async fn load_providers(
+    config: &ResolvedConfig,
+) -> Result<Vec<ProviderDef>, BuildError> {
     let engine = engine_for(config)?;
     let scope = AgentScope {
         agent: "main".to_owned(),
@@ -753,7 +781,8 @@ pub(crate) async fn load_providers(config: &ResolvedConfig) -> Result<Vec<Provid
         let Some(manifest) = std::fs::read_to_string(&source.manifest_path)
             .ok()
             .and_then(|text| {
-                ExtensionManifest::from_toml_str(&text, source.manifest_path.display().to_string()).ok()
+                ExtensionManifest::from_toml_str(&text, source.manifest_path.display().to_string())
+                    .ok()
             })
             .filter(|m| !m.provides.providers.is_empty())
         else {
@@ -773,8 +802,9 @@ pub(crate) async fn load_providers(config: &ResolvedConfig) -> Result<Vec<Provid
             continue;
         };
         let granted = extension_grant(&engine, &manifest, &scope, source.layer);
-        if let LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } =
-            table.load(host.clone(), Arc::new(manifest), source.layer, granted).await
+        if let LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } = table
+            .load(host.clone(), Arc::new(manifest), source.layer, granted)
+            .await
         {
             out.extend(host.providers(&ext));
         }
@@ -932,7 +962,11 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         runtimes: Arc::default(),
         mcp: None,
         inputs: (
-            config.extensions.iter().map(|s| s.manifest_path.clone()).collect(),
+            config
+                .extensions
+                .iter()
+                .map(|s| s.manifest_path.clone())
+                .collect(),
             config.mcp_servers.clone(),
         ),
         hides: Arc::new(orrery_tools::Hides::new()),
@@ -1037,7 +1071,10 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         .filter_map(|s| orrery_mcp::ext_id(&s.name).ok().map(|e| e.to_string()))
         .chain([orrery_tools::core_tools::UI_EXT.to_owned()])
         .collect();
-    tools.offer_gate = Some(Arc::new(crate::core_tools::OfferGate::new(tools.core.clone(), deferred)));
+    tools.offer_gate = Some(Arc::new(crate::core_tools::OfferGate::new(
+        tools.core.clone(),
+        deferred,
+    )));
     // What `features::providers` lists from here on: the set this session serves.
     if !tools.providers.is_empty() {
         crate::features::serve_providers(tools.providers.clone());
@@ -1129,7 +1166,9 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         ))
     });
     if let Some(sections) = &sections {
-        kernel = kernel.with_context_builder(Arc::new(crate::context_parts::SectionsBuilder::new(sections.clone())));
+        kernel = kernel.with_context_builder(Arc::new(crate::context_parts::SectionsBuilder::new(
+            sections.clone(),
+        )));
     }
     // The compactor: an extension's by name, else the `summariser` role.
     let compactor: Arc<dyn orrery_kernel::Compactor> = match &config.compactor {
@@ -1143,16 +1182,25 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             config.summariser.as_ref(),
         )),
     };
-    kernel = kernel.with_compactor(Arc::new(crate::events::CompactWatch { bus: bus.clone(), inner: compactor }));
-    tools.core.bind_compact(Some(Arc::new(crate::core_tools::KernelCompact)));
-    tools.core.bind_ui(Some(Arc::new(crate::core_tools::AgentUi(tools.screen.clone()))));
+    kernel = kernel.with_compactor(Arc::new(crate::events::CompactWatch {
+        bus: bus.clone(),
+        inner: compactor,
+    }));
+    tools
+        .core
+        .bind_compact(Some(Arc::new(crate::core_tools::KernelCompact)));
+    tools.core.bind_ui(Some(Arc::new(crate::core_tools::AgentUi(
+        tools.screen.clone(),
+    ))));
     // Memory: the tools are offered only once one is chosen.
     if let Some(name) = &config.memory {
         let handler = chosen(offers.memory(name), "memory", name)?;
-        tools.core.bind_memory(Some(Arc::new(crate::core_tools::ExtMemoryTools::new(
-            handler.clone(),
-            Arc::clone(&conversation),
-        ))));
+        tools
+            .core
+            .bind_memory(Some(Arc::new(crate::core_tools::ExtMemoryTools::new(
+                handler.clone(),
+                Arc::clone(&conversation),
+            ))));
         kernel = kernel.with_memory(Arc::new(crate::context_parts::ExtRecall::new(
             name,
             handler,
@@ -1165,7 +1213,9 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         let mut set = orrery_kernel::InterceptorSet::new().with_audit(config.audit.clone());
         let watched = set
             .register::<orrery_kernel::TurnStart>(crate::events::TurnWatch(bus.clone()))
-            .and_then(|()| set.register::<orrery_kernel::TurnEnd>(crate::events::TurnWatch(bus.clone())));
+            .and_then(|()| {
+                set.register::<orrery_kernel::TurnEnd>(crate::events::TurnWatch(bus.clone()))
+            });
         if let Err(e) = watched {
             tracing::warn!(target: "orrery.harness.build", error = %e, "the turn watchers did not register");
         }
@@ -1174,11 +1224,16 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     // At each turn boundary: the next offer, and the handled sections.
     let boundary = (tools.offer_gate.is_some() || sections.is_some()).then(|| {
         let offer = tools.offer_gate.clone().map(|gate| {
-            let selector: Arc<dyn orrery_tools::ToolSelector> =
-                selector.clone().unwrap_or_else(|| Arc::new(orrery_tools::DeclareAll));
+            let selector: Arc<dyn orrery_tools::ToolSelector> = selector
+                .clone()
+                .unwrap_or_else(|| Arc::new(orrery_tools::DeclareAll));
             (gate, selector)
         });
-        Arc::new(crate::core_tools::TurnBoundary::new(offer, sections.clone(), limits.single("context.build")))
+        Arc::new(crate::core_tools::TurnBoundary::new(
+            offer,
+            sections.clone(),
+            limits.single("context.build"),
+        ))
     });
     if let Some(boundary) = &boundary {
         let mut set = orrery_kernel::LifecycleSet::new().with_audit(config.audit.clone());
@@ -1291,7 +1346,10 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         Some(Arc::new(RpcEvents(tools.hosts.clone())));
     #[cfg(not(feature = "rpc-extensions"))]
     let events: Option<Arc<dyn crate::facades::ExtEvents>> = None;
-    offers.bus().publish(crate::events::session(if resumed { "resumed" } else { "opened" }, session));
+    offers.bus().publish(crate::events::session(
+        if resumed { "resumed" } else { "opened" },
+        session,
+    ));
     offers.set_agents(Arc::new(TreeFacade {
         agents: agents.clone(),
         conversation: Arc::clone(&conversation),
@@ -1387,7 +1445,8 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
             data_bytes: config.limits.data_bytes,
             rt: tokio::runtime::Handle::current(),
         };
-        Some(crate::declared::Declared::start(deps, declared, events) as Arc<dyn crate::facades::ExtEvents>)
+        Some(crate::declared::Declared::start(deps, declared, events)
+            as Arc<dyn crate::facades::ExtEvents>)
     };
     if let Some(events) = events {
         ports.set_events(events);
@@ -1605,13 +1664,11 @@ impl Tools {
         // `native` client is linked, not hosted, and a `node` one is started by
         // its runtime when selected (plan 36 task 6). Only a managed refusal
         // still skips it.
-        if let Some(skip) =
-            crate::plan::skip_for(&manifest, &source.root, self.managed.as_ref()).filter(
-                |s| {
-                    !(manifest.is_client_only()
-                        && matches!(s.reason, orrery_proto::SkipReason::Unsupported))
-                },
-            )
+        if let Some(skip) = crate::plan::skip_for(&manifest, &source.root, self.managed.as_ref())
+            .filter(|s| {
+                !(manifest.is_client_only()
+                    && matches!(s.reason, orrery_proto::SkipReason::Unsupported))
+            })
         {
             tracing::warn!(
                 target: "orrery.harness.build",
@@ -1646,7 +1703,11 @@ impl Tools {
         // session shows its placements (`crate::declared`). Loaded, as far as
         // the ledger and `ext list` are concerned.
         if manifest.runtime == orrery_ext_api::RuntimeKind::Declared {
-            let outcome = LoadOutcome::Ok { ext: ext.clone(), contributions: Vec::new(), ms: 0 };
+            let outcome = LoadOutcome::Ok {
+                ext: ext.clone(),
+                contributions: Vec::new(),
+                ms: 0,
+            };
             record_load(&self.audit, &outcome);
             self.table.ledger().record(outcome);
             return None;
@@ -1674,7 +1735,12 @@ impl Tools {
 
     /// The MCP connector in force and the servers it reaches, when any are
     /// declared.
-    pub(crate) fn mcp_connector(&self) -> Option<(Arc<dyn orrery_mcp::McpConnector>, Vec<orrery_mcp::ServerSpec>)> {
+    pub(crate) fn mcp_connector(
+        &self,
+    ) -> Option<(
+        Arc<dyn orrery_mcp::McpConnector>,
+        Vec<orrery_mcp::ServerSpec>,
+    )> {
         let (servers, _) = self.mcp.as_ref()?;
         let connector = self
             .connector
@@ -1706,7 +1772,9 @@ impl Tools {
             host.set_broker(self.facade.clone() as Arc<dyn orrery_ext_api::BrokerFacade>);
             host.set_offers(self.offers.clone());
             let conversation = Arc::clone(&self.conversation);
-            host.set_at(Arc::new(move |agent: &str| Some(crate::stage::call_at(&conversation, agent, None))));
+            host.set_at(Arc::new(move |agent: &str| {
+                Some(crate::stage::call_at(&conversation, agent, None))
+            }));
             host.set_limits(ext_limits(&self.limits));
             host.set_resident(self.resident.clone());
             // Ends with the host, or with the session's ports.
@@ -1746,7 +1814,9 @@ impl Tools {
             let mut servers = orrery_mcp::Servers::discover(mcp_servers.to_vec())
                 .with_handler(watch.clone())
                 // A lazy server lists its tools from here, with no handshake.
-                .with_cache(orrery_mcp::ToolCache::new(self.state_dir.join("cache").join("mcp-tools")))
+                .with_cache(orrery_mcp::ToolCache::new(
+                    self.state_dir.join("cache").join("mcp-tools"),
+                ))
                 .with_auth(Arc::new(crate::mcp::HostMcpAuth::new(
                     crate::features::grant_store_for(&self.state_dir, "", &[]),
                     mcp_servers,
@@ -1759,7 +1829,9 @@ impl Tools {
             (servers, watch)
         });
         let (registry, admitted) = self.stack(mcp.as_ref().map(|(s, _)| s.clone())).await;
-        if let (Some((servers, watch)), Some(admitted)) = (mcp, admitted.filter(|_| self.connector.is_none())) {
+        if let (Some((servers, watch)), Some(admitted)) =
+            (mcp, admitted.filter(|_| self.connector.is_none()))
+        {
             let stop = tokio_util::sync::CancellationToken::new();
             crate::mcp::watch_for_growth(
                 servers.clone(),
@@ -1811,8 +1883,9 @@ impl Tools {
         // Core's tools answer here, once dispatch has checked the call; a
         // searchable tool no search found this turn is refused first.
         let tool_host = self.core.host(tool_host);
-        let tool_host: Arc<dyn orrery_tools::ToolHost> =
-            Arc::new(crate::core_tools::SearchGate::new(self.core.clone(), tool_host));
+        let tool_host: Arc<dyn orrery_tools::ToolHost> = Arc::new(
+            crate::core_tools::SearchGate::new(self.core.clone(), tool_host),
+        );
         // The bus's `tool` kind (decision 0074 §3).
         let tool_host: Arc<dyn orrery_tools::ToolHost> = Arc::new(crate::events::ToolWatch {
             bus: self.offers.bus().clone(),
@@ -2064,18 +2137,26 @@ pub(crate) fn process_provider(
                 }));
             }
         };
-        let recorded = serde_json::to_string(&[(path.display().to_string(), text)]).unwrap_or_default();
+        let recorded =
+            serde_json::to_string(&[(path.display().to_string(), text)]).unwrap_or_default();
         settings = settings.with("recorded", recorded);
     }
     let built = match (def.build)(&settings, &ctx) {
         Ok(built) => built,
-        Err(e) => return Some(Err(BuildError::Provider { message: e.to_string() })),
+        Err(e) => {
+            return Some(Err(BuildError::Provider {
+                message: e.to_string(),
+            }));
+        }
     };
     if instance.is_default() {
         return Some(Ok(built));
     }
     // A named setup answers to its own name, as a linked one does.
-    Some(Ok(Arc::new(crate::instance::Named { name: instance.name, inner: built })))
+    Some(Ok(Arc::new(crate::instance::Named {
+        name: instance.name,
+        inner: built,
+    })))
 }
 
 /// The shipped `fixture` process, one served provider per pass, the last
@@ -2083,24 +2164,24 @@ pub(crate) fn process_provider(
 /// handed over as `recorded`: a file named on the command line is the person's
 /// to read, wherever it is. The sequence is the host's because the guest
 /// rebuilds its provider from the settings on every stream.
-fn fixture_passes(
-    def: &ProviderDef,
-    paths: &[PathBuf],
-) -> Result<Arc<dyn Provider>, BuildError> {
-    let ctx = orrery_ext_api::def::ProviderCtx::new(Arc::new(orrery_ext_api::MemoryCredStore::default()));
+fn fixture_passes(def: &ProviderDef, paths: &[PathBuf]) -> Result<Arc<dyn Provider>, BuildError> {
+    let ctx =
+        orrery_ext_api::def::ProviderCtx::new(Arc::new(orrery_ext_api::MemoryCredStore::default()));
     let mut passes = Vec::with_capacity(paths.len());
     for path in paths {
         let text = std::fs::read_to_string(path).map_err(|e| BuildError::Provider {
             message: format!("cannot read fixture `{}`: {e}", path.display()),
         })?;
-        let recorded = serde_json::to_string(&[(path.display().to_string(), text)])
-            .unwrap_or_default();
+        let recorded =
+            serde_json::to_string(&[(path.display().to_string(), text)]).unwrap_or_default();
         let settings = ProviderSettings::new()
             .with("path", path.display().to_string())
             .with("recorded", recorded);
-        passes.push((def.build)(&settings, &ctx).map_err(|e| BuildError::Provider {
-            message: e.to_string(),
-        })?);
+        passes.push(
+            (def.build)(&settings, &ctx).map_err(|e| BuildError::Provider {
+                message: e.to_string(),
+            })?,
+        );
     }
     Ok(Arc::new(Passes {
         passes,
@@ -2430,7 +2511,10 @@ impl orrery_tools::PolicyCheck for NarrowingGate {
         // deadline, failing closed (decision 0067).
         let (subject, tool) = (ctx.subject.to_string(), r#ref.to_string());
         for (ext, policy) in self.offers.policies() {
-            if let Some(reason) = policy.deny_async(&ctx.scope.agent, &subject, &tool, input).await {
+            if let Some(reason) = policy
+                .deny_async(&ctx.scope.agent, &subject, &tool, input)
+                .await
+            {
                 return Self::refusal(&ext, &reason);
             }
         }
@@ -2677,7 +2761,12 @@ pub fn mcp_net_for(config: &ResolvedConfig) -> Result<orrery_mcp::NetAccess, Bui
             consent: Consent::Always,
         },
     };
-    Ok(crate::mcp::net_access(engine, Arc::new(local), scope, config.kernel.tool_budget))
+    Ok(crate::mcp::net_access(
+        engine,
+        Arc::new(local),
+        scope,
+        config.kernel.tool_budget,
+    ))
 }
 
 #[cfg(test)]
@@ -2701,17 +2790,30 @@ mod named_models_tests {
                 ),
             )
             .unwrap();
-            ExtensionSource { manifest_path: path, root, layer: orrery_proto::Layer::User }
+            ExtensionSource {
+                manifest_path: path,
+                root,
+                layer: orrery_proto::Layer::User,
+            }
         };
         let sources = [
-            write("judge", "model = [\"anthropic:claude-haiku\", \"openai:gpt-mini\"]"),
+            write(
+                "judge",
+                "model = [\"anthropic:claude-haiku\", \"openai:gpt-mini\"]",
+            ),
             write("plain", "model = true"),
             write("broken", "model = 7"),
         ];
         let named = named_models(&sources);
         assert_eq!(
             named.get("judge").map(Vec::as_slice),
-            Some(["anthropic:claude-haiku".to_owned(), "openai:gpt-mini".to_owned()].as_slice())
+            Some(
+                [
+                    "anthropic:claude-haiku".to_owned(),
+                    "openai:gpt-mini".to_owned()
+                ]
+                .as_slice()
+            )
         );
         assert_eq!(named.len(), 1, "{named:?}");
     }

@@ -3,7 +3,9 @@
 
 use serde::Deserialize;
 
-use crate::{Col, Item, Line, TRow, TableOpts, fit, lr, para, pr, ps, rule, sel, sp, spin, t, table};
+use crate::{
+    Col, Item, Line, TRow, TableOpts, fit, lr, para, pr, ps, rule, sel, sp, spin, t, table,
+};
 
 use super::chrome::{FooterView, footer_lines};
 use super::content::CellV;
@@ -43,7 +45,11 @@ pub struct CtxMeterView {
 /// 10 cells in the footer; a notice row at 90%, compaction at 95%.
 #[must_use]
 pub fn ctxmeter(p: &CtxMeterView, w: usize, m: bool) -> Vec<Item> {
-    let mut o = p.notice.as_ref().map(|n| notice_lines(n, w, m)).unwrap_or_default();
+    let mut o = p
+        .notice
+        .as_ref()
+        .map(|n| notice_lines(n, w, m))
+        .unwrap_or_default();
     o.extend(footer_lines(&p.footer, w, m));
     out(o)
 }
@@ -104,7 +110,11 @@ pub fn context(p: &ContextView, w: usize, m: bool) -> Vec<Item> {
         _ => {}
     }
     let wide = w >= 64;
-    let (cols, cell_w, n) = (if wide { 20 } else { 18 }, if wide { 2 } else { 1 }, 100usize);
+    let (cols, cell_w, n) = (
+        if wide { 20 } else { 18 },
+        if wide { 2 } else { 1 },
+        100usize,
+    );
     let per = p.limit_k / n as f64;
     let mut seq: Vec<(String, String)> = Vec::new();
     for x in &p.parts {
@@ -141,7 +151,11 @@ pub fn context(p: &ContextView, w: usize, m: bool) -> Vec<Item> {
         .iter()
         .map(|x| {
             vec![
-                if m { t(&x.letter, "b") } else { t("■", &x.class) },
+                if m {
+                    t(&x.letter, "b")
+                } else {
+                    t("■", &x.class)
+                },
                 t(format!(" {}", ps(&x.label, 9)), "i"),
                 t(pr(&format!("{:.1}k", x.k), 7), "d"),
             ]
@@ -196,10 +210,30 @@ pub struct CostView {
 
 fn cost_cols() -> Vec<Col> {
     vec![
-        Col { h: "turn".into(), w: 22, flex: true, ..Default::default() },
-        Col { h: "model".into(), w: 10, p: 2, ..Default::default() },
-        Col { h: "tokens".into(), w: 7, right: true, ..Default::default() },
-        Col { h: "cost".into(), w: 6, right: true, ..Default::default() },
+        Col {
+            h: "turn".into(),
+            w: 22,
+            flex: true,
+            ..Default::default()
+        },
+        Col {
+            h: "model".into(),
+            w: 10,
+            p: 2,
+            ..Default::default()
+        },
+        Col {
+            h: "tokens".into(),
+            w: 7,
+            right: true,
+            ..Default::default()
+        },
+        Col {
+            h: "cost".into(),
+            w: 6,
+            right: true,
+            ..Default::default()
+        },
     ]
 }
 
@@ -221,18 +255,49 @@ fn trows(rows: &[Vec<CellV>]) -> Vec<TRow> {
 #[must_use]
 pub fn cost(p: &CostView, w: usize, m: bool) -> Vec<Item> {
     match p.state.as_str() {
-        "empty" => return out(vec![fit(vec![t("Usage", "b"), t("  this session", "d")], w), vec![sp(2), t("no turns yet · — tok · $ —", "d")]]),
-        "loading" => return out(vec![fit(vec![t("Usage", "b")], w), vec![spin("d"), t(" fetching prices…", "d")]]),
+        "empty" => {
+            return out(vec![
+                fit(vec![t("Usage", "b"), t("  this session", "d")], w),
+                vec![sp(2), t("no turns yet · — tok · $ —", "d")],
+            ]);
+        }
+        "loading" => {
+            return out(vec![
+                fit(vec![t("Usage", "b")], w),
+                vec![spin("d"), t(" fetching prices…", "d")],
+            ]);
+        }
         _ => {}
     }
     let cols = cost_cols();
     let mut o = vec![fit(vec![t("Usage", "b"), t("  per turn", "d")], w)];
-    o.extend(table(&cols, &trows(&p.turns), w, &TableOpts { sel: p.selected, ..Default::default() }));
+    o.extend(table(
+        &cols,
+        &trows(&p.turns),
+        w,
+        &TableOpts {
+            sel: p.selected,
+            ..Default::default()
+        },
+    ));
     o.push(vec![]);
     o.push(fit(vec![t("per model", "d")], w));
-    o.extend(table(&cols, &trows(&p.models), w, &TableOpts { no_head: true, ..Default::default() }));
+    o.extend(table(
+        &cols,
+        &trows(&p.models),
+        w,
+        &TableOpts {
+            no_head: true,
+            ..Default::default()
+        },
+    ));
     o.push(vec![]);
-    o.push(lr(vec![t("session", "b"), t(format!("  {}", p.session), "d")], vec![t(&p.total, "b")], w, true));
+    o.push(lr(
+        vec![t("session", "b"), t(format!("  {}", p.session), "d")],
+        vec![t(&p.total, "b")],
+        w,
+        true,
+    ));
     if let Some(x) = &p.warn {
         o.extend(warn_lines(x, w, m, "warn"));
     }
@@ -303,7 +368,10 @@ pub struct ModelsView {
 pub fn models(p: &ModelsView, w: usize, m: bool) -> Vec<Item> {
     if p.groups.is_empty() {
         return out(ov(
-            vec![vec![t("no providers signed in", "i")], vec![t("/providers to sign in, or run Ollama locally", "d")]],
+            vec![
+                vec![t("no providers signed in", "i")],
+                vec![t("/providers to sign in, or run Ollama locally", "d")],
+            ],
             w,
             m,
             "Models",
@@ -314,16 +382,41 @@ pub fn models(p: &ModelsView, w: usize, m: bool) -> Vec<Item> {
     let mut rows: Vec<Line> = Vec::new();
     let mut k = 0;
     for grp in &p.groups {
-        rows.push(fit(vec![t(&grp.provider, "b"), t(format!("  {}", grp.status), if grp.attention { "at" } else { "d" })], w - 4));
+        rows.push(fit(
+            vec![
+                t(&grp.provider, "b"),
+                t(
+                    format!("  {}", grp.status),
+                    if grp.attention { "at" } else { "d" },
+                ),
+            ],
+            w - 4,
+        ));
         if let Some(x) = &grp.loading {
             rows.push(vec![spin("d"), t(format!(" {x}"), "d")]);
         }
         for md in &grp.models {
             let on = k == p.selected;
             let dis = md.blocked.is_some();
-            let mut l = vec![arrow(on), t(ps(&md.id, if wide { 20 } else { 17 }), if dis { "dd" } else if on { "b" } else { "i" })];
+            let mut l = vec![
+                arrow(on),
+                t(
+                    ps(&md.id, if wide { 20 } else { 17 }),
+                    if dis {
+                        "dd"
+                    } else if on {
+                        "b"
+                    } else {
+                        "i"
+                    },
+                ),
+            ];
             if wide {
-                l.extend([t(ps(&md.caps, 5), "d"), t(pr(&md.ctx, 5), "d"), t(pr(&md.price, 9), "d")]);
+                l.extend([
+                    t(ps(&md.caps, 5), "d"),
+                    t(pr(&md.ctx, 5), "d"),
+                    t(pr(&md.price, 9), "d"),
+                ]);
             } else {
                 l.push(t(&md.caps, "d"));
             }
@@ -359,7 +452,13 @@ pub fn models(p: &ModelsView, w: usize, m: bool) -> Vec<Item> {
         rows.push(vec![]);
         rows.push(l);
     }
-    out(ov(rows, w, m, "Models", Some("T tools · V vision · R reasoning")))
+    out(ov(
+        rows,
+        w,
+        m,
+        "Models",
+        Some("T tools · V vision · R reasoning"),
+    ))
 }
 
 // ── L2·21 · Compaction marker ───────────────────────────────────────────────
@@ -399,20 +498,48 @@ fn done() -> String {
 pub fn compaction(p: &CompactView, w: usize, m: bool) -> Vec<Item> {
     let r = |l: Line, c: &str| rule(w, Some(l), None, c, '─');
     let o = match p.state.as_str() {
-        "running" => vec![r(vec![spin("ac"), t(format!(" {}", p.busy.as_deref().unwrap_or("")), "d")], "dd")],
+        "running" => vec![r(
+            vec![
+                spin("ac"),
+                t(format!(" {}", p.busy.as_deref().unwrap_or("")), "d"),
+            ],
+            "dd",
+        )],
         "failed" => {
-            let mut o = vec![r(vec![crate::g(m, "✗", "error", "er"), t(" compaction failed", "er")], "er")];
-            o.extend(para(vec![sp(2)], p.note.as_deref().unwrap_or(""), w, "d", None));
+            let mut o = vec![r(
+                vec![
+                    crate::g(m, "✗", "error", "er"),
+                    t(" compaction failed", "er"),
+                ],
+                "er",
+            )];
+            o.extend(para(
+                vec![sp(2)],
+                p.note.as_deref().unwrap_or(""),
+                w,
+                "d",
+                None,
+            ));
             o
         }
         _ if p.open => {
-            let mut o = vec![r(vec![t("history summarized ", "i"), t(format!("· {}", p.stats), "d")], "dd")];
+            let mut o = vec![r(
+                vec![
+                    t("history summarized ", "i"),
+                    t(format!("· {}", p.stats), "d"),
+                ],
+                "dd",
+            )];
             o.extend(para(vec![t("  │ ", "dd")], &p.summary, w, "it d", None));
             o
         }
         _ => {
             let l = r(
-                vec![t("history summarized ", "i"), t(format!("· {}", p.stats), "d"), t(if w >= 64 { " · ctrl+o" } else { "" }, "d")],
+                vec![
+                    t("history summarized ", "i"),
+                    t(format!("· {}", p.stats), "d"),
+                    t(if w >= 64 { " · ctrl+o" } else { "" }, "d"),
+                ],
                 "dd",
             );
             vec![if p.selected { sel(l) } else { l }]

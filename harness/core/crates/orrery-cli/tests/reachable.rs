@@ -214,9 +214,17 @@ fn no_provider_is_a_feature_of_the_binary() {
         .nth(1)
         .and_then(|rest| rest.split("\n[").next())
         .expect("a `[features]` table");
-    for flag in ["anthropic", "openai", "openai-compat", "providers", "example-extensions"] {
+    for flag in [
+        "anthropic",
+        "openai",
+        "openai-compat",
+        "providers",
+        "example-extensions",
+    ] {
         assert!(
-            !features.lines().any(|l| l.starts_with(&format!("{flag} ="))),
+            !features
+                .lines()
+                .any(|l| l.starts_with(&format!("{flag} ="))),
             "`{flag}` is a provider feature again: {features}"
         );
     }

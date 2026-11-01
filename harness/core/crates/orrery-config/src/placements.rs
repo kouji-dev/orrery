@@ -50,7 +50,8 @@ pub fn read(values: &Provenanced) -> Result<Placements, ConfigError> {
         let parts: Vec<&str> = path.iter().map(String::as_str).collect();
         match parts.as_slice() {
             ["ui", "placements", id, "placement"] => {
-                out.placed.insert((*id).to_owned(), placement_of(slot, key)?);
+                out.placed
+                    .insert((*id).to_owned(), placement_of(slot, key)?);
             }
             ["ui", "placements", ..] => {
                 return Err(refuse(
@@ -71,7 +72,8 @@ pub fn read(values: &Provenanced) -> Result<Placements, ConfigError> {
                 ));
             }
             ["ui", element, "show"] if TIER1_ELEMENTS.contains(element) => {
-                out.shown.insert((*element).to_owned(), flag_of(slot, key, "")?);
+                out.shown
+                    .insert((*element).to_owned(), flag_of(slot, key, "")?);
             }
             ["ui", element, "show"] => {
                 return Err(refuse(
@@ -89,7 +91,8 @@ pub fn read(values: &Provenanced) -> Result<Placements, ConfigError> {
                 ));
             }
             ["views", event, "placement"] => {
-                out.views.insert((*event).to_owned(), placement_of(slot, key)?);
+                out.views
+                    .insert((*event).to_owned(), placement_of(slot, key)?);
             }
             ["views", ..] => {
                 return Err(refuse(
@@ -182,7 +185,9 @@ mod tests {
 
     fn values(text: &str) -> Provenanced {
         let files = [LayerFile::new(Layer::User, "config.toml", text)];
-        crate::merge::merge(&files).expect("the fixture parses").values
+        crate::merge::merge(&files)
+            .expect("the fixture parses")
+            .values
     }
 
     fn said(text: &str) -> String {
@@ -214,7 +219,14 @@ mod tests {
         let message = said("[ui.placements.ci]\nplacement = \"pane.lft\"\n");
         assert!(message.contains("config.toml:2"), "{message}");
         assert!(message.contains("pane.lft"), "{message}");
-        for name in ["inline", "footer", "band", "pane.left", "pane.right", "hidden"] {
+        for name in [
+            "inline",
+            "footer",
+            "band",
+            "pane.left",
+            "pane.right",
+            "hidden",
+        ] {
             assert!(message.contains(name), "missing `{name}` in {message}");
         }
         let message = said("[views.tool]\nplacement = 3\n");
@@ -225,22 +237,34 @@ mod tests {
     fn host_only_elements_are_refused_with_the_decision() {
         for element in HOST_ONLY {
             let said = said(&format!("[ui.{element}]\nshow = false\n"));
-            assert!(said.contains("host's alone") && said.contains("decision 0087"), "{said}");
+            assert!(
+                said.contains("host's alone") && said.contains("decision 0087"),
+                "{said}"
+            );
         }
     }
 
     #[test]
     fn an_unknown_element_names_the_configurable_ones() {
         let said = said("[ui.statusine]\nshow = false\n");
-        assert!(said.contains("statusine") && said.contains("banner"), "{said}");
-        assert!(!said.contains("input"), "host-only elements are not offered: {said}");
+        assert!(
+            said.contains("statusine") && said.contains("banner"),
+            "{said}"
+        );
+        assert!(
+            !said.contains("input"),
+            "host-only elements are not offered: {said}"
+        );
     }
 
     #[test]
     fn show_and_resident_are_booleans() {
         assert!(said("[ui.toast]\nshow = \"no\"\n").contains("must be `true` or `false`"));
         let said = said("[extensions.ci]\nresident = \"yes\"\n");
-        assert!(said.contains("resident") && said.contains("decision 0089"), "{said}");
+        assert!(
+            said.contains("resident") && said.contains("decision 0089"),
+            "{said}"
+        );
     }
 
     #[test]

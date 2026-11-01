@@ -11,8 +11,8 @@
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::el::{self, BadProps};
 use crate::el::chrome::{FooterView, footer_lines, new_pill};
+use crate::el::{self, BadProps};
 use crate::{Item, Line, flow_items, pad, soft, t};
 
 /// One element in a region: its id and its props.
@@ -104,7 +104,12 @@ pub fn compose(s: &ScreenView, w: usize, h: usize, m: bool) -> Result<Vec<Item>,
     let src = thread_rows(&s.thread, cw, m)?;
     let mut trk = None;
     let mut view: Vec<Item> = if let Some((top, new)) = s.scroll {
-        let mut v: Vec<Item> = src.iter().skip(top).take(th.saturating_sub(1)).cloned().collect();
+        let mut v: Vec<Item> = src
+            .iter()
+            .skip(top)
+            .take(th.saturating_sub(1))
+            .cloned()
+            .collect();
         while v.len() < th.saturating_sub(1) {
             v.push(Item::Line(vec![]));
         }

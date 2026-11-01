@@ -28,23 +28,39 @@ impl RpcSteps {
     }
 
     async fn step(&self, step: wire::StepWire) -> Result<StepResult, StepError> {
-        let params = json!(wire::WorkflowStepParams { run: self.run, step });
-        let answer = match self.peer.call(wire::WORKFLOW_STEP, params, &self.cancel).await {
+        let params = json!(wire::WorkflowStepParams {
+            run: self.run,
+            step
+        });
+        let answer = match self
+            .peer
+            .call(wire::WORKFLOW_STEP, params, &self.cancel)
+            .await
+        {
             Ok(answer) => answer,
             Err(e) => {
                 // The host answers a step of a cancelled run with "cancelled"
                 // and sends `$/cancel` for the run; the two can arrive in
                 // either order. Wait briefly for the run's token so the engine
                 // sees a cancel, not a failure.
-                if matches!(&e, RpcError::Cancelled) || matches!(&e, RpcError::Rpc { code: -32800, .. }) {
-                    let _ = tokio::time::timeout(std::time::Duration::from_secs(1), self.cancel.cancelled()).await;
+                if matches!(&e, RpcError::Cancelled)
+                    || matches!(&e, RpcError::Rpc { code: -32800, .. })
+                {
+                    let _ = tokio::time::timeout(
+                        std::time::Duration::from_secs(1),
+                        self.cancel.cancelled(),
+                    )
+                    .await;
                 }
                 return Err(refusal(e));
             }
         };
         serde_json::from_value(answer).map_err(|e| StepError {
             code: "protocol".to_owned(),
-            message: format!("the host answered `{}` with something unusable: {e}", wire::WORKFLOW_STEP),
+            message: format!(
+                "the host answered `{}` with something unusable: {e}",
+                wire::WORKFLOW_STEP
+            ),
         })
     }
 }
@@ -52,26 +68,60 @@ impl RpcSteps {
 /// The host's refusal as a step error: a failed step keeps its own code.
 fn refusal(error: RpcError) -> StepError {
     match error {
-        RpcError::Rpc { code, message, data } => StepError {
+        RpcError::Rpc {
+            code,
+            message,
+            data,
+        } => StepError {
             code: data
                 .as_ref()
                 .and_then(|d| d.get("code"))
                 .and_then(Value::as_str)
-                .map_or_else(|| if code == wire::STEP_FAILED { "failed" } else { "host" }.to_owned(), str::to_owned),
+                .map_or_else(
+                    || {
+                        if code == wire::STEP_FAILED {
+                            "failed"
+                        } else {
+                            "host"
+                        }
+                        .to_owned()
+                    },
+                    str::to_owned,
+                ),
             message,
         },
-        RpcError::Cancelled => StepError { code: "cancelled".to_owned(), message: "cancelled".to_owned() },
-        other => StepError { code: "host".to_owned(), message: other.to_string() },
+        RpcError::Cancelled => StepError {
+            code: "cancelled".to_owned(),
+            message: "cancelled".to_owned(),
+        },
+        other => StepError {
+            code: "host".to_owned(),
+            message: other.to_string(),
+        },
     }
 }
 
 #[async_trait]
 impl StepCalls for RpcSteps {
-    async fn agent(&self, subagent: &str, input: Value, budget: Budget) -> Result<StepResult, StepError> {
-        self.step(wire::StepWire::Agent { subagent: subagent.to_owned(), input, budget }).await
+    async fn agent(
+        &self,
+        subagent: &str,
+        input: Value,
+        budget: Budget,
+    ) -> Result<StepResult, StepError> {
+        self.step(wire::StepWire::Agent {
+            subagent: subagent.to_owned(),
+            input,
+            budget,
+        })
+        .await
     }
 
     async fn tool(&self, r#ref: &str, input: Value) -> Result<StepResult, StepError> {
-        self.step(wire::StepWire::Tool { r#ref: r#ref.to_owned(), input }).await
+        self.step(wire::StepWire::Tool {
+            r#ref: r#ref.to_owned(),
+            input,
+        })
+        .await
     }
 }

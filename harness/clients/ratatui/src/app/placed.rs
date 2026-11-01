@@ -35,7 +35,9 @@ impl App {
         if !self.fullscreen() {
             return None;
         }
-        let plain = !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let plain = !key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         let at = self
             .pane_focus
             .as_ref()
@@ -53,11 +55,18 @@ impl App {
             } else {
                 Some(at.map_or(0, |i| i + 1))
             };
-            self.pane_focus = next.and_then(|n| self.placed_order.get(n)).map(|(id, _)| id.clone());
+            self.pane_focus = next
+                .and_then(|n| self.placed_order.get(n))
+                .map(|(id, _)| id.clone());
             if let Some(id) = self.pane_focus.clone()
                 && let Some(root) = self.component_at(&id)
             {
-                catalog::enter(&root, self.catalog_views.entry(id.as_str().to_owned()).or_default());
+                catalog::enter(
+                    &root,
+                    self.catalog_views
+                        .entry(id.as_str().to_owned())
+                        .or_default(),
+                );
             }
             return Some(Vec::new());
         }
@@ -72,9 +81,15 @@ impl App {
             *s = s.saturating_add_signed(by);
         };
         let band_step = |app: &mut Self, back: bool| {
-            let band: Vec<usize> = (0..app.placed_order.len()).filter(|k| app.placed_order[*k].1 == 2).collect();
+            let band: Vec<usize> = (0..app.placed_order.len())
+                .filter(|k| app.placed_order[*k].1 == 2)
+                .collect();
             let p = band.iter().position(|k| *k == i).unwrap_or(0);
-            let q = if back { p.saturating_sub(1) } else { (p + 1).min(band.len().saturating_sub(1)) };
+            let q = if back {
+                p.saturating_sub(1)
+            } else {
+                (p + 1).min(band.len().saturating_sub(1))
+            };
             app.pane_focus = band.get(q).map(|k| app.placed_order[*k].0.clone());
         };
         match key.code {
@@ -92,7 +107,11 @@ impl App {
             KeyCode::Char('x') | KeyCode::Delete if plain => {
                 let (id, _) = self.placed_order.remove(i);
                 self.dismissed.insert(id);
-                self.pane_focus = self.placed_order.get(i).or(self.placed_order.last()).map(|(id, _)| id.clone());
+                self.pane_focus = self
+                    .placed_order
+                    .get(i)
+                    .or(self.placed_order.last())
+                    .map(|(id, _)| id.clone());
             }
             _ => return None,
         }
@@ -102,14 +121,21 @@ impl App {
     /// A placed component's bound tree, when `id` is one and binds.
     fn component_at(&self, id: &NodeId) -> Option<orrery_proto::catalog::Node> {
         let doc = self.store.ui()?;
-        let NodeKind::Component { component, data } = &doc.nodes.get(id)?.kind else { return None };
+        let NodeKind::Component { component, data } = &doc.nodes.get(id)?.kind else {
+            return None;
+        };
         self.bound_node(doc, component, data, id.as_str())
     }
 
     /// A key for the focused component, if it takes it.
     fn component_key(&mut self, id: &NodeId, key: KeyEvent, plain: bool) -> Option<Vec<Outgoing>> {
-        let typing = self.catalog_views.get(id.as_str()).is_some_and(catalog::typing);
-        let newline = key.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
+        let typing = self
+            .catalog_views
+            .get(id.as_str())
+            .is_some_and(catalog::typing);
+        let newline = key
+            .modifiers
+            .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
         let k = match key.code {
             // Typing (plan 42 audit): characters are text, Enter is the
             // prompt's submit chord and sends, Shift/Alt+Enter is a newline as
@@ -139,10 +165,20 @@ impl App {
             _ => return None,
         };
         let root = self.component_at(id)?;
-        match catalog::key(&root, self.catalog_views.entry(id.as_str().to_owned()).or_default(), k) {
+        match catalog::key(
+            &root,
+            self.catalog_views
+                .entry(id.as_str().to_owned())
+                .or_default(),
+            k,
+        ) {
             Reply::Pass => None,
             Reply::Moved => Some(Vec::new()),
-            Reply::Act { action, value } => Some(vec![Outgoing::UiIntent { node: id.as_str().to_owned(), action, value }]),
+            Reply::Act { action, value } => Some(vec![Outgoing::UiIntent {
+                node: id.as_str().to_owned(),
+                action,
+                value,
+            }]),
         }
     }
 }

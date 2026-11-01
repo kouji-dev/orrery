@@ -58,7 +58,6 @@ fn a_session_opens_with_nothing_set_up() {
     assert_eq!(run.status.code(), Some(2));
 }
 
-
 mod live {
     use super::*;
     use std::io::{BufRead, BufReader, Read};

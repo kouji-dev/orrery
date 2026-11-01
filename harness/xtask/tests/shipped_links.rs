@@ -25,7 +25,15 @@ fn the_default_orrery_links_no_extension_but_the_session_store() {
         .canonicalize()
         .expect("the repo root exists");
     let out = Command::new(env!("CARGO"))
-        .args(["tree", "-p", "orrery-cli", "-e", "normal", "--prefix", "none"])
+        .args([
+            "tree",
+            "-p",
+            "orrery-cli",
+            "-e",
+            "normal",
+            "--prefix",
+            "none",
+        ])
         .current_dir(&root)
         .output()
         .expect("cargo tree runs");
