@@ -1,4 +1,4 @@
-//! Plan 06, task 9: `@orrery/ext` against the real host.
+//! Plan 06, task 9: `@getorrery/ext` against the real host.
 //!
 //! The SDK cannot establish by itself that it speaks the protocol — its own
 //! tests are written against its own idea of the wire. This one loads

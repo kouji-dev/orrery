@@ -29,6 +29,7 @@ same sections:
 | [15](15-ade-in-its-own-repository.md) | The ADE in its own repository, `orrery-ade` (decision 0027) | cut done (2026-10-29); secrets, releases left |
 | [16](16-cloud-deployment.md) | Deploy everything on getorrery.dev: sites, releases, control plane, pooled tier, dedicated machines (decisions 0029–0031) | not started |
 | [17](17-metering-and-guards.md) | Agent-time metering, budgets, outbound allowlist, audit log, abuse checks (decisions 0030 §5, 0031) | not started |
+| [18](18-sdks-on-npm-and-crates-io.md) | Publish the SDKs: `@getorrery/*` on npm, `orrery-*` on crates.io, with every harness release; the ADE drops `vendor/orrery` (decision 0032) | in progress |
 
 Release readiness and the log of decisions taken during the build: [`../release-readiness.md`](../release-readiness.md).
 

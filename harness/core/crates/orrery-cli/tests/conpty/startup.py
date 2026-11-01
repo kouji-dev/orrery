@@ -60,7 +60,7 @@ def scenario(out, exe, staged, ui, cols, fails):
         f.write('api = "orrery-ext/1"\nruntime = "node"\n\n[extension]\nid = "slow"\nversion = "0.1.0"\n\n'
                 '[provides]\ntools = ["nap"]\n')
     with open(os.path.join(pkg, "index.mjs"), "w") as f:
-        f.write('import { defineExtension } from "@orrery/ext";\n'
+        f.write('import { defineExtension } from "@getorrery/ext";\n'
                 f'await new Promise((r) => setTimeout(r, {SLOW_MS}));\n'
                 'export default defineExtension({ tools: { nap: { description: "Nap.", '
                 'input: { type: "object", properties: {} }, '

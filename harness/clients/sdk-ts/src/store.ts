@@ -13,7 +13,7 @@
  */
 
 import { EventType } from "@ag-ui/core";
-import type { AnimDef, SessionChanges, Status, Surface, SurfaceKind, UiDoc } from "@orrery/protocol";
+import type { AnimDef, SessionChanges, Status, Surface, SurfaceKind, UiDoc } from "@getorrery/protocol";
 
 import {
   CONSENT_REQUEST,

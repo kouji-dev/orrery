@@ -1,5 +1,5 @@
 /**
- * `@orrery/anim/browser`: the same component for a page (decision 0043,
+ * `@getorrery/anim/browser`: the same component for a page (decision 0043,
  * platform plan 05).
  *
  * A browser draws SVG itself, so the image path is the definition's template
@@ -15,7 +15,7 @@
  *   back only when the frame changes.
  */
 
-import type { AnimDef } from "@orrery/protocol";
+import type { AnimDef } from "@getorrery/protocol";
 
 import { glyphAt } from "./fallback.js";
 import { type Playing, frameIndex } from "./player.js";

@@ -284,7 +284,7 @@ Chosen while building (2026-10-22) because it changes no invariant; the user may
   `orrery-ext-session-sqlite` (opened directly by `features::stores`, listed by
   `features::linked_manifests`) and `orrery-client-json` (decision 0040 §3, a library),
   and nothing else from `extensions/` or `clients/`: `xtask/tests/shipped_links.rs` asserts
-  it with `cargo tree`. The node runtime's launcher and `@orrery/ext` vendoring moved into
+  it with `cargo tree`. The node runtime's launcher and `@getorrery/ext` vendoring moved into
   core (`orrery-host-rpc::first_party::node_sdk`, `sdk.rs`; decision 0066 §3), and
   `orrery-ext-runtime-node` is deleted.*
 - [x] `runtime = "native"` is retired. *As built: every first-party manifest with a bin (crates,

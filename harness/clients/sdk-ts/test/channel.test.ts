@@ -1,5 +1,5 @@
 /**
- * `@orrery/client` on `orrery-client/1` (plan 36 task 10): attach over
+ * `@getorrery/client` on `orrery-client/1` (plan 36 task 10): attach over
  * `ORRERY_ENDPOINT` + `ORRERY_TOKEN`, frames in, `control/*` out, against a
  * fake host on a real socket: a local pipe, as the host opens, and TCP.
  */
@@ -76,7 +76,7 @@ async function fakeHost(on: "tcp" | "pipe" = "tcp") {
 let host: Awaited<ReturnType<typeof fakeHost>> | undefined;
 afterEach(() => host?.close());
 
-describe("@orrery/client speaks orrery-client/1", () => {
+describe("@getorrery/client speaks orrery-client/1", () => {
   it("attaches with the token and session the host set", async () => {
     host = await fakeHost();
     const client = await connectClient({

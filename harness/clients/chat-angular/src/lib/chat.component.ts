@@ -52,10 +52,10 @@ import {
   KjSheetService,
 } from "@kouji-ui/components";
 import type { KjSlashCommand } from "@kouji-ui/core";
-import { from } from "@orrery/cells";
-import { type ContentPart, MAX_FILE_BYTES, MAX_MESSAGE_BYTES, choosingLine, filePart } from "@orrery/client";
-import type { Node, UiDoc } from "@orrery/protocol";
-import { OrrIconComponent, OrrKbdComponent } from "@orrery/ui";
+import { from } from "@getorrery/cells";
+import { type ContentPart, MAX_FILE_BYTES, MAX_MESSAGE_BYTES, choosingLine, filePart } from "@getorrery/client";
+import type { Node, UiDoc } from "@getorrery/protocol";
+import { OrrIconComponent, OrrKbdComponent } from "@getorrery/ui";
 
 import { ChatState } from "./chat-state";
 import { type ChatConnection, type ConsentAnswer, refusalFix } from "./connection";

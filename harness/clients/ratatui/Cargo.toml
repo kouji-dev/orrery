@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-client-ratatui"
 version = "0.0.0"
 description = "The default Orrery TUI: a ratatui renderer, linked into the orrery binary and run as its own `orrery-ratatui` client process."
@@ -6,13 +7,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 [dependencies]
 orrery-proto = { workspace = true }
 orrery-cells = { path = "../cells" }
 orrery-anim = { path = "../anim" }
-orrery-agui = { version = "0.1.0", path = "../../core/crates/orrery-agui" }
+orrery-agui = { version = "0.2.0", path = "../../core/crates/orrery-agui" }
 orrery-client = { workspace = true }
 orrery-client-host = { workspace = true }
 ratatui = { workspace = true }

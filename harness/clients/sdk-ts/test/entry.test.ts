@@ -1,7 +1,7 @@
 /**
  * The default entry is browser-safe (platform plan 04): nothing reachable from
- * `src/index.ts` imports a `node:` module or `@orrery/ext` (the Node channel).
- * Those are `@orrery/client/node`'s, and the package's `exports` say so.
+ * `src/index.ts` imports a `node:` module or `@getorrery/ext` (the Node channel).
+ * Those are `@getorrery/client/node`'s, and the package's `exports` say so.
  */
 
 import { readFileSync } from "node:fs";
@@ -44,13 +44,13 @@ describe("entries", () => {
   it("the default entry reaches no node: module and not the Node channel", () => {
     const { files, bare } = graph("index.ts");
     expect(files.map((f) => f.replaceAll("\\", "/").split("/src/")[1]).sort()).not.toContain("channel.ts");
-    const nodeOnly = [...bare].filter((s) => s.startsWith("node:") || s === "@orrery/ext");
+    const nodeOnly = [...bare].filter((s) => s.startsWith("node:") || s === "@getorrery/ext");
     expect(nodeOnly).toEqual([]);
   });
 
   it("the node entry has the channel and the disk half of conformance", async () => {
     const { bare } = graph("node.ts");
-    expect(bare.has("@orrery/ext")).toBe(true);
+    expect(bare.has("@getorrery/ext")).toBe(true);
     expect(bare.has("node:fs")).toBe(true);
     const node = await import("../src/node.js");
     expect(typeof node.connectClient).toBe("function");

@@ -7,8 +7,8 @@
  *
  * The second half is mechanical rather than rhetorical: this package's
  * manifest may name nothing from the harness but the published packages
- * (`@orrery/client`, `@orrery/protocol`, and the two drawing libraries a
- * client draws with: `@orrery/cells`, `@orrery/anim`), and no file here may
+ * (`@getorrery/client`, `@getorrery/protocol`, and the two drawing libraries a
+ * client draws with: `@getorrery/cells`, `@getorrery/anim`), and no file here may
  * reach outside the package with a relative import.
  */
 
@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 
-import { conformance } from "@orrery/client/node";
+import { conformance } from "@getorrery/client/node";
 
 import { Turn } from "../src/turn.js";
 
@@ -28,7 +28,7 @@ const root = join(here, "..");
 const scenarios = conformance.loadAll();
 
 /** What a client may name from the harness: the SDK, the wire types, and the two drawing libraries (decisions 0007, 0043). */
-const PUBLISHED = ["@orrery/anim", "@orrery/cells", "@orrery/client", "@orrery/protocol", "@orrery/styles"];
+const PUBLISHED = ["@getorrery/anim", "@getorrery/cells", "@getorrery/client", "@getorrery/protocol", "@getorrery/styles"];
 
 describe("the conformance fixtures", () => {
   it("are the same files the Rust SDK runs", () => {
@@ -80,12 +80,12 @@ describe("the third-party proof", () => {
 
   it("depends on nothing from the harness but the published packages", () => {
     const all = { ...manifest.dependencies, ...manifest.devDependencies };
-    const ours = Object.keys(all).filter((name) => name.startsWith("@orrery/"));
+    const ours = Object.keys(all).filter((name) => name.startsWith("@getorrery/"));
     expect(ours.sort()).toEqual(PUBLISHED);
     // And nothing else is wired in by path: a `file:` or `link:` range would
     // be a private path with a public name.
     for (const [name, range] of Object.entries(all)) {
-      if (name.startsWith("@orrery/")) continue;
+      if (name.startsWith("@getorrery/")) continue;
       expect(range, `${name} is not a registry dependency`).not.toMatch(/^(file:|link:|workspace:)/);
     }
   });
@@ -96,9 +96,9 @@ describe("the third-party proof", () => {
       for (const match of text.matchAll(/from\s+"([^"]+)"/g)) {
         const specifier = match[1]!;
         expect(specifier, `${file} reaches outside the package`).not.toMatch(/^\.\.\/\.\./);
-        if (specifier.startsWith("@orrery/")) {
+        if (specifier.startsWith("@getorrery/")) {
           expect(
-            PUBLISHED.includes(specifier) || specifier.startsWith("@orrery/protocol/") || specifier.startsWith("@orrery/styles/") || specifier.startsWith("@orrery/styles/") || specifier === "@orrery/client/node",
+            PUBLISHED.includes(specifier) || specifier.startsWith("@getorrery/protocol/") || specifier.startsWith("@getorrery/styles/") || specifier.startsWith("@getorrery/styles/") || specifier === "@getorrery/client/node",
             `${file} imports ${specifier}`,
           ).toBe(true);
         }

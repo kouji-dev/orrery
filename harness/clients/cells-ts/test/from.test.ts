@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { TurnView } from "@orrery/client";
+import type { TurnView } from "@getorrery/client";
 
 import { plain } from "../src/cells";
 import { argsSummary, dur, foldMark, formView, mainArg, node, options, outcomeDetail, toolCall, toolName, turn, withCursor } from "../src/from";

@@ -1,4 +1,4 @@
-import type { AnimDef, AnimTheme } from "@orrery/protocol";
+import type { AnimDef, AnimTheme } from "@getorrery/protocol";
 
 /** The theme `name` names, else the definition's first. */
 export function themeOf(def: AnimDef, name: string): { name: string; theme: AnimTheme } {

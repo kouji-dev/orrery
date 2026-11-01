@@ -5,8 +5,8 @@
  * surfaces belong to which segment; the grouping is the drawing client's.
  */
 
-import type { SegmentView, SurfaceStore, SurfaceView, TurnView } from "@orrery/client";
-import type { Surface } from "@orrery/protocol";
+import type { SegmentView, SurfaceStore, SurfaceView, TurnView } from "@getorrery/client";
+import type { Surface } from "@getorrery/protocol";
 
 function usageLine(usage: unknown): string | null {
   const u = usage as { input_tokens?: number; output_tokens?: number } | null;

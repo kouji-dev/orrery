@@ -1,6 +1,6 @@
 # `node-every-call`
 
-Plan 40's proof for `@orrery/ext`: one extension using every new call.
+Plan 40's proof for `@getorrery/ext`: one extension using every new call.
 
 | Tool / hook | Calls |
 |---|---|

@@ -46,7 +46,7 @@ harness [0058](../../harness/docs/decisions/0058-requests-carry-who-sent-them.md
      a_containers_serve_admits_only_its_nodes_bridge`).
      A prompt queued while the container comes up keeps its sender.)
    - [x] Clients draw the read-only "\<client\> is choosing…" state, with a conformance fixture
-     (`question-foreign-requester`): `@orrery/chat`, the ADE, ratatui, Ink. Mockups not yet
+     (`question-foreign-requester`): `@getorrery/chat`, the ADE, ratatui, Ink. Mockups not yet
      updated (H1-Content-20/21/22, H2-Context-20-models, CloudApp-00, App-00-Agent-mode).
    - [x] Tests: two clients on a node's pipe (`tests/node.rs`), consent over HTTP
      (`tests/consent_serve.rs`), the TUI through ConPTY (by hand, two `orrery attach`), and the
@@ -96,9 +96,9 @@ harness [0058](../../harness/docs/decisions/0058-requests-carry-who-sent-them.md
      in `branches`: a branch with no turns would be read back by resume and listing as a real one.
      Once forked, a session stays forked on that node; taking the log back is a handoff.)
    - [x] Clients: the cursor `(epoch, entry_seq, frame_seq)`, and reading from Cloud when the
-     machine is offline (Cloud web, the ADE, `orrery attach`). (`@orrery/client` `kept.ts`:
+     machine is offline (Cloud web, the ADE, `orrery attach`). (`@getorrery/client` `kept.ts`:
      `resumeFrom`, `readKept` — pages after `<epoch>,<seq>`, each `(epoch, seq)` once — and
-     `keptTranscript`; `@orrery/chat` `orrery-kept-session` draws the log with the chat's own
+     `keptTranscript`; `@getorrery/chat` `orrery-kept-session` draws the log with the chat's own
      items, read-only. Cloud web and the ADE read an offline machine's session from Cloud (the ADE
      through `cloud_session_log`); `orrery attach <m>/<s>` does too (`cmd/kept.rs`: the TUI with
      the input off, or `--json` frames led by `orrery.kept`). As built, an epoch change on a live
@@ -139,7 +139,7 @@ harness [0058](../../harness/docs/decisions/0058-requests-carry-who-sent-them.md
      entry. The source's worktree is kept, detached, for the move back.)
    - [x] The `session.handoff` request, `moved { machine, epoch }`, and clients re-attaching.
      (`moved` is the AG-UI `CUSTOM` event `orrery.moved`, so every transport carries it unchanged.
-     Re-attach: `orrery attach` (the TUI follows through the relay), `@orrery/chat`'s
+     Re-attach: `orrery attach` (the TUI follows through the relay), `@getorrery/chat`'s
      `sessionConnection(…, follow)`, the ADE (a relay ticket for the new machine), Cloud web (the
      page follows the lease). The move needs the `handoff` client grant, held by every declared
      client unless a managed layer refuses it.)
@@ -155,7 +155,7 @@ harness [0058](../../harness/docs/decisions/0058-requests-carry-who-sent-them.md
      node's half does not use it), `orrery-cloud --test handoffs` (the state machine, rollback,
      authz, offline take-over), `orrery-ext-session-sqlite --test outbox` (the rebuilt store),
      `orrery-cli --test handoff_cli` (`--json`), `tests/conpty/handoff_flow.py` (80 and 40
-     columns), `@orrery/client` `handoff.test.ts`, `@orrery/chat` `moved.spec.ts`. Two real
+     columns), `@getorrery/client` `handoff.test.ts`, `@getorrery/chat` `moved.spec.ts`. Two real
      `orrery node` processes through the real relay: the last box below. A container session (Docker's or a
      pod's) moves too, harness decision 0063 §5–§6: the node gives it stopped, its clone (or its
      pod's workspace copied out) and its `serve`'s store; landing on a container node it becomes a

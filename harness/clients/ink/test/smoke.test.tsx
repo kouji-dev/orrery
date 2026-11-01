@@ -4,7 +4,7 @@
  * The plan asks for `orrery serve --provider fixture:…` here. That command is
  * plan 17's and still exits 2 ("not implemented"), so this test stands a
  * loopback HTTP listener up in-process that speaks the two endpoints
- * `@orrery/client` uses — `POST /control` and `POST /run` as SSE — and replays
+ * `@getorrery/client` uses — `POST /control` and `POST /run` as SSE — and replays
  * a conformance fixture down it. Nothing is mocked on this side of the socket:
  * the client under test is `AguiSession` + `sessionConnection` + `<App>`, the
  * same path `orrery --ui ink` takes. When `orrery serve` lands, the only line
@@ -19,7 +19,7 @@ import type { AddressInfo } from "node:net";
 import { render } from "ink-testing-library";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { AguiSession, type Frame } from "@orrery/client";
+import { AguiSession, type Frame } from "@getorrery/client";
 
 import { App } from "../src/app.js";
 import { connectWs, sessionConnection } from "../src/index.js";

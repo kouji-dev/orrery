@@ -9,7 +9,7 @@
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 
-import { SurfaceStore } from "@orrery/client";
+import { SurfaceStore } from "@getorrery/client";
 
 import { MarkdownSurface, parse, spans } from "../src/surfaces/Markdown.js";
 import { frames } from "./fake.js";

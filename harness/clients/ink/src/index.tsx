@@ -13,10 +13,10 @@ import { pathToFileURL } from "node:url";
 import { render } from "ink";
 
 import { DRAWS } from "./draws.js";
-import { AguiSession, connectClient, type ClientChannel, type Frame, type WebSocketCtor } from "@orrery/client/node";
+import { AguiSession, connectClient, type ClientChannel, type Frame, type WebSocketCtor } from "@getorrery/client/node";
 
 import { App, type Connection } from "./app.js";
-import { probe } from "@orrery/anim";
+import { probe } from "@getorrery/anim";
 import { framed } from "./cursor.js";
 import { setGraphics } from "./mark.js";
 import { restoreColours } from "./paint.js";
@@ -87,7 +87,7 @@ export interface ProcessConnection extends Connection {
  * the kernel re-sends on every subscription (decision 0002). A turn is started
  * with `turn.submit` and its frames arrive on that same stream. The queue is
  * what turns the subscription into the single stream `<App>` subscribes to
- * once. Nothing here reaches past `@orrery/client`.
+ * once. Nothing here reaches past `@getorrery/client`.
  */
 export function sessionConnection(session: AguiSession): ProcessConnection & { ready: Promise<void> } {
   const waiting: Frame[] = [];

@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@a
 import { Router } from "@angular/router";
 import { KjButtonComponent, KjDialogRef } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
-import { OrrDialogFootDirective, OrrDialogShellComponent } from "@orrery/ui";
+import { OrrDialogFootDirective, OrrDialogShellComponent } from "@getorrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import { closeSummary, confirmMatches, confirmWord, failureLine } from "../lib/close-account";

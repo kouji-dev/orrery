@@ -1,7 +1,7 @@
 """The mark in Ink, through ConPTY (plan 38 task 6b, decision 0043).
 
 Ink draws the banner's logo and the status line's two cells from the host's
-`orrery.ui.anim` definition, through `@orrery/anim`. ConPTY answers no image
+`orrery.ui.anim` definition, through `@getorrery/anim`. ConPTY answers no image
 protocol, so by default this drives the pixel path; the image paths are driven
 by forcing the protocol (`ORRERY_GRAPHICS=sixel|kitty`), which checks the bytes
 Ink writes (the picture itself needs a real terminal: see `clients-ink.md` §E).

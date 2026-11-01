@@ -7,7 +7,7 @@
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 
-import { type Frame, SurfaceStore } from "@orrery/client/node";
+import { type Frame, SurfaceStore } from "@getorrery/client/node";
 
 import { App, type Connection } from "../src/app.js";
 import { Screen } from "../src/screen.js";

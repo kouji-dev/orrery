@@ -1,8 +1,7 @@
 {
-  "name": "@orrery/anim",
-  "version": "0.0.0",
-  "private": true,
-  "description": "Draws an animated vector in a terminal (decision 0043): image (Kitty, iTerm2, Sixel), pixel or glyphs, from an `orrery.ui.anim` definition. The TS twin of the orrery-anim crate. `@orrery/anim/browser` draws the SVG frames directly for a page (no resvg, no zlib).",
+  "name": "@getorrery/anim",
+  "version": "0.2.0",
+  "description": "Draws an animated vector in a terminal (decision 0043): image (Kitty, iTerm2, Sixel), pixel or glyphs, from an `orrery.ui.anim` definition. The TS twin of the orrery-anim crate. `@getorrery/anim/browser` draws the SVG frames directly for a page (no resvg, no zlib).",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -20,17 +19,37 @@
     "node": ">=20.19"
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "node ../../../scripts/release/build-lib.mjs src/index.ts src/browser.ts",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@orrery/protocol": "workspace:*",
+    "@getorrery/protocol": "workspace:*",
     "@resvg/resvg-js": "^2.6.2"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "typescript": "^5.9.3",
     "vitest": "^4.1.8"
-  }
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "dist/index.js",
+    "types": "dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./browser": {
+        "types": "./dist/browser.d.ts",
+        "default": "./dist/browser.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ]
 }

@@ -20,7 +20,7 @@ missing already exists inside the kernel and is either:
   and no interceptors ([`orrery-harness/src/build.rs:845`](../../core/crates/orrery-harness/src/build.rs));
 - **not reachable from a process extension** — since [decision 0066](../decisions/0066-every-extension-is-a-process.md)
   only tools, state, personas, prompt sections, views, policy and router hooks cross the wire;
-- **not in the TypeScript SDK** — `@orrery/ext` has no `agents.spawn`/`join` and no
+- **not in the TypeScript SDK** — `@getorrery/ext` has no `agents.spawn`/`join` and no
   `person.ask`, and [`context-api.json`](../../protocol/context-api.json) lists 10 calls, so the
   parity tests of [decision 0016](../decisions/0016-one-context-api-every-runtime.md) never noticed.
 
@@ -32,7 +32,7 @@ About 25 API points are missing, in ten categories (§4).
   packages, tallied from source and checked against `types.ts`.
 - Ours: the wire methods in [`orrery-ext-api/src/wire.rs`](../../core/crates/orrery-ext-api/src/wire.rs),
   the registration surface in `offer.rs`, the kernel's phases, run loop and context assembly, the
-  supervisor, `orrery-mcp`, `@orrery/ext`, and decisions 0006, 0008, 0009, 0014, 0016, 0066, 0067
+  supervisor, `orrery-mcp`, `@getorrery/ext`, and decisions 0006, 0008, 0009, 0014, 0016, 0066, 0067
   with plans 12 and 39.
 
 ## 2. What the check corrected
@@ -85,7 +85,7 @@ build or switch on behind it.
 | G | Tools the model is offered | `setActiveTools/getAllTools` (web-access, mcp, goal-x), tool `exposure`, `reachesTools` | `ext/register`/`unregister`; the visible set | hide and show within the visible set; a replaceable tool selector | deferred tools and a search tool |
 | H | Asking and telling the person | `ui.notify` (~250 calls), `select/confirm/input/editor`, `setStatus`, `setWidget`, `registerShortcut` | commands as tool calls; `person/ask` (Rust); surfaces; views; Tier 2 elements | notify; status; ask kinds; keys | drawing them in every client (UI contract) |
 | I | MCP | built-in MCP plus the adapter: HTTP/SSE, OAuth, prompts as commands, resources, sampling, elicitation, deferred tools, lazy servers | core client, stdio, connect on first need, `mcp.<server>` ids behind policy | a replaceable connector; extension-declared servers | HTTP, SSE, OAuth, prompts, resources, sampling, elicitation |
-| J | One API in every runtime | — | Rust SDK ahead of `@orrery/ext`; parity file covers 10 calls | every call in `context-api.json` | binding tests, docs and fixtures per call |
+| J | One API in every runtime | — | Rust SDK ahead of `@getorrery/ext`; parity file covers 10 calls | every call in `context-api.json` | binding tests, docs and fixtures per call |
 
 ### What each plugin would need
 

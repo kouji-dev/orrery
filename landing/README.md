@@ -48,7 +48,7 @@ The page follows `Landing-02-Docs` and `02b-Docs-phone` (one template, breakpoin
 ## Design system
 
 Every page links `css/tokens.css`, `css/base.css` and `css/components.css`: generated copies of
-`ui/styles/` (`@orrery/styles`, decision 0010), each headed with its source. They are not committed:
+`ui/styles/` (`@getorrery/styles`, decision 0010), each headed with its source. They are not committed:
 Render runs `node scripts/landing-styles.mjs` as its build command, and `landing/css/` is git-ignored.
 Never edit them by hand. Pages define no tokens and
 no buttons/chips/cards of their own, only page layout; use the `.o-*` classes.

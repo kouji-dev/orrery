@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { GRAPHITE, PAPER } from "../src/palette.js";
 import { roleColour, statusColour, truecolor } from "../src/theme.js";
 
-import { tokens } from "@orrery/styles/tokens";
+import { tokens } from "@getorrery/styles/tokens";
 
 describe("palette", () => {
   it("reads ui/styles tokens", () => {

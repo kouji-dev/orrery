@@ -14,11 +14,11 @@ the chat tab is the harness's own.
 
 | Piece | Where | What |
 |---|---|---|
-| `orrery-chat` | [`@orrery/chat`](../chat-angular) | The whole session: every Tier 1 element |
-| `orrery-session-rail` | `@orrery/chat` | Plan, live changes, agents, context, "open in", projected into the chat |
+| `orrery-chat` | [`@getorrery/chat`](../chat-angular) | The whole session: every Tier 1 element |
+| `orrery-session-rail` | `@getorrery/chat` | Plan, live changes, agents, context, "open in", projected into the chat |
 | `app-harness-chat-panel` | `src/app/harness-chat/` | A tab (`Tab.kind = "chat"`): the picker, or the chat on the picked session |
 | `app-harness-session-picker` | same | This machine's node and its sessions, the account's machines and their sessions (through the relay), or a new session on either (repository first) |
-| `app-session-changes` | `src/app/harness-chat/` | The changes review, in place of the conversation (bar's or deck's **Changes**, a file in the rail): the live files and the diff, drawn by `@orrery/chat`'s edit card; the worktree's own diff for a session on this machine (`harness_file_diff`); an external agent's review passes its worktree's files as `rows` instead |
+| `app-session-changes` | `src/app/harness-chat/` | The changes review, in place of the conversation (bar's or deck's **Changes**, a file in the rail): the live files and the diff, drawn by `@getorrery/chat`'s edit card; the worktree's own diff for a session on this machine (`harness_file_diff`); an external agent's review passes its worktree's files as `rows` instead |
 | `app-agent-changes` | `src/app/deck/` | An external agent's **Changes** on the deck: its worktree's files (`agent_changes`, kept live by the watcher) and diff (`agent_diff`) drawn by `app-session-changes`, in place of its terminal; **Open in Full IDE** is the secondary action (blame, commits, inline review) |
 | `app-deck` | `src/app/deck/` | The deck (design App-01): every agent on one rail — external agents and harness sessions, local or relayed — and the selected one's conversation |
 | `app-needs-you-pill` | `src/app/needs-you/` | Needs you (App-04): every prompt waiting, across agents, answered inline |
@@ -27,15 +27,15 @@ the chat tab is the harness's own.
 The chat is the same component the web app and the phone embed (platform
 decision 0002 §4); the ADE only says which session and where it runs. The
 deck's detail pane mounts the same panel on the selected session. The
-panel is loaded with `@defer` on the first chat tab, so `@orrery/chat` and
-`@orrery/client` stay out of the initial bundle.
+panel is loaded with `@defer` on the first chat tab, so `@getorrery/chat` and
+`@getorrery/client` stay out of the initial bundle.
 
 Open one with the command palette: **New Harness Chat…** (`chat.open`).
 
 ## How it attaches
 
 Both routes end in `sessionConnection(AguiSession, "[machine/]session")`
-(`@orrery/chat`), which declares `orrery-chat` and the Tier 1 set it draws
+(`@getorrery/chat`), which declares `orrery-chat` and the Tier 1 set it draws
 (`TIER1`) before it attaches (harness decisions 0041 §2, 0042).
 
 **This machine.** `src-tauri/src/harness/mod.rs`:
@@ -52,7 +52,7 @@ Both routes end in `sessionConnection(AguiSession, "[machine/]session")`
    cannot `fetch` it. `GET /events` and `POST /control` run on the Rust side
    (`harness_events`, `harness_control`, loopback only) and the frames reach
    the webview over a Tauri `Channel`, untouched. In TS this is
-   `NodeIpcTransport`, an `@orrery/client` `Transport`; `AguiSession.over(it)`
+   `NodeIpcTransport`, an `@getorrery/client` `Transport`; `AguiSession.over(it)`
    is the session.
 4. A new session: `harness_session_new` asks `sessions.new {repo, branch,
    agent, prompt}` and returns the node's `{id, machine, repo, branch}`; the
@@ -114,13 +114,13 @@ IDE** for an external agent.
 
 Keys: `docs/keys.md` (j / k walk the rail, ⌥N the next blocked card).
 
-## Which Tier 1 elements come from `@orrery/chat`
+## Which Tier 1 elements come from `@getorrery/chat`
 
 All of them. The ADE draws none itself:
 `layout`, `banner`, `thread`, `message`, `input`, `footer`, `status`,
 `overlay`, `dock`, `consent`, `trust`, `toast`, `retry`, `update`, `exit`,
 `notify`, `mode` — the set in harness decision 0042, declared at attach from
-`@orrery/chat`'s `TIER1`. Consent is answered from the chat's consent card
+`@getorrery/chat`'s `TIER1`. Consent is answered from the chat's consent card
 (`orrery-consent`): the first answer from any attached client wins (harness
 decision 0041).
 

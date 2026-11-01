@@ -3,12 +3,12 @@
  *
  * The host sends each one once, at attach, as the AG-UI `CUSTOM` event
  * `orrery.ui.anim` at `seq` 0 (outside the session's order, which starts at 1).
- * `SurfaceStore` keeps them by id; a drawer (`@orrery/anim`) draws any of them.
+ * `SurfaceStore` keeps them by id; a drawer (`@getorrery/anim`) draws any of them.
  * The type is generated from `orrery-proto`; this file adds the name and a
  * parser that fails loudly, naming the field.
  */
 
-import type { AnimDef } from "@orrery/protocol";
+import type { AnimDef } from "@getorrery/protocol";
 
 export type {
   AnimDef,
@@ -18,7 +18,7 @@ export type {
   AnimSize,
   AnimState,
   AnimTheme,
-} from "@orrery/protocol";
+} from "@getorrery/protocol";
 
 /** The `Custom` name an animation definition rides under. */
 export const ANIM = "orrery.ui.anim";

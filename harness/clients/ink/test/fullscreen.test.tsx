@@ -7,7 +7,7 @@
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 
-import type { Frame } from "@orrery/client";
+import type { Frame } from "@getorrery/client";
 
 import { App } from "../src/app.js";
 import { FakeConnection, settle } from "./fake.js";

@@ -14,7 +14,7 @@ same checks. Decision
   `ctx.tool` / `ctx.call`.
 - `orrery-tools`: registry commands; dispatch for every caller.
 - `orrery-agents`: remove `list_actions` and `call_action`.
-- `orrery-host`, `orrery-host-rpc` (wire), `@orrery/ext` (Node SDK).
+- `orrery-host`, `orrery-host-rpc` (wire), `@getorrery/ext` (Node SDK).
 - `orrery-cli`: commands come from tools.
 - Extensions: `orrery-ext-theme`, `orrery-ext-agent-personas`.
 - `docs/reference/agent-tools.md`.

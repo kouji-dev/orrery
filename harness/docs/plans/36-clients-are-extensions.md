@@ -96,7 +96,7 @@ Each begins with a failing test.
 9. **Consent for clients.** After plan 37: only a client drawing `consent`
    and holding the grant may answer (0041 §2); none able → immediate denial
    naming why (0041 §3); the managed clamp can refuse the grant.
-10. **SDKs.** `defineClient` in `@orrery/ext`; `@orrery/client` on
+10. **SDKs.** `defineClient` in `@getorrery/ext`; `@getorrery/client` on
     `orrery-client/1`; typegen.
 11. **Example.** The client + tools package under `extensions/examples/`, in
     the tutorial.
@@ -170,7 +170,7 @@ now [decision 0042](../decisions/0042-required-elements-no-fallback.md).
    refused by a managed `refuse_grants`). **One that declares nothing is
    allowed as a view-only watcher and cannot answer consent** (the json
    attach, curl): `serve`'s prompter denies at once, naming that nothing
-   declared `consent`. `@orrery/client`'s `AguiSession.declare(client, draws)`
+   declared `consent`. `@getorrery/client`'s `AguiSession.declare(client, draws)`
    sends it; Ink does so over HTTP (`src/draws.ts`, checked equal to its
    manifest). `serve` no longer fails on a retired `[ui.<id>]` table
    (`ui::known_elements`). Tests: `orrery-cli --test consent_serve`,
@@ -183,7 +183,7 @@ now [decision 0042](../decisions/0042-required-elements-no-fallback.md).
    With a prompt on stdin it prints the kernel json as before. Tests:
    `orrery-cli --test clients` (2 new).
 
-Also fixed on the way: **`@orrery/ext` vendored without `client.mjs`** -
+Also fixed on the way: **`@getorrery/ext` vendored without `client.mjs`** -
 `index.mjs` re-exports it, so every node extension installed through the
 binary failed `ERR_MODULE_NOT_FOUND` (test `every_module_of_the_sdk_is_carried`
 in `orrery-ext-runtime-node`); a client exiting non-zero (killed, or failed)
@@ -404,12 +404,12 @@ fallbacks, safe defaults, the capability tier, the attach line or
     `ink_is_a_node_package_of_one_named_client`), `orrery-harness/tests/client_packages.rs`,
     unit tests in `ui.rs` and `defaults.rs`, `journey.rs`
     `the_ink_client_is_selected_by_its_package_and_reaches_the_kernel`.
-- **10 SDKs.** `@orrery/ext` gains `defineClient` and `connect`
+- **10 SDKs.** `@getorrery/ext` gains `defineClient` and `connect`
   (`extensions/node/ext-sdk/src/client.mjs`, types in `types/index.d.ts`,
   tests `test/client.test.mjs`): attach with the protocol, token, session and
   `draws` as capabilities; flat ordered `frames()`; `submit`, `cancel`,
   `consent`, `intent`, `uiIntent`, `command`, `reattach`, `watch`, `detach`;
-  a refusal rejects with the host's sentence. `@orrery/client` exports
+  a refusal rejects with the host's sentence. `@getorrery/client` exports
   `connectClient` (`clients/sdk-ts/src/channel.ts`, typed with `Frame`; test
   `test/channel.test.ts`) over that one implementation. Ink's `main` uses it
   for `tcp://` and `stdio` endpoints (`channelConnection`, `endpointKind`;
@@ -435,7 +435,7 @@ fallbacks, safe defaults, the capability tier, the attach line or
   fixtures, not the install path.
 - **Conformance.** `clients/conformance/ui-consent.jsonl` added (plan 37's
   missing fixture); `SCENARIO_COUNT` is 32 in `orrery-client` and
-  `@orrery/client`.
+  `@getorrery/client`.
 
 **Gaps (tasks 6, 10).**
 

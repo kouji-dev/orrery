@@ -1,20 +1,17 @@
 [package]
 name = "orrery-client"
-version = "0.1.0"
+version = "0.2.0"
 description = "The Rust Orrery client SDK: an AG-UI session and a SurfaceStore. Pure data, no drawing."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-# Not publishable while it depends on orrery-transport, which is not published.
-# Splitting the store (publishable, pure data) from the session (transport) is
-# the phase-2 move; there is no third-party consumer yet to need it.
-publish = false
+homepage.workspace = true
 
 [dependencies]
 orrery-proto = { workspace = true }
-orrery-agui = { version = "0.1.0", path = "../orrery-agui" }
-orrery-transport = { version = "0.1.0", path = "../orrery-transport" }
+orrery-agui = { version = "0.2.0", path = "../orrery-agui" }
+orrery-transport = { version = "0.2.0", path = "../orrery-transport" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

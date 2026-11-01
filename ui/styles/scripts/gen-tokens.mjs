@@ -262,7 +262,7 @@ if (isMain) {
     } else writeFileSync(path, content);
   }
   if (check && stale.length) {
-    console.error(`@orrery/styles: ${stale.join(', ')} out of date with tokens.css. Run: pnpm -C ui/styles gen`);
+    console.error(`@getorrery/styles: ${stale.join(', ')} out of date with tokens.css. Run: pnpm -C ui/styles gen`);
     process.exit(1);
   }
   const n = Object.keys(JSON.parse(files['tokens.json']).graphite).length;

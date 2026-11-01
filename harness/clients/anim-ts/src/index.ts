@@ -1,7 +1,7 @@
 /**
- * `@orrery/anim`: draws an animated vector in a terminal (decision 0043, plan 38).
+ * `@getorrery/anim`: draws an animated vector in a terminal (decision 0043, plan 38).
  *
- * Give it a definition (`orrery.ui.anim`, from `@orrery/client`'s store) and a
+ * Give it a definition (`orrery.ui.anim`, from `@getorrery/client`'s store) and a
  * state; it draws any of them, with no mark logic of its own:
  *
  * * [`probe`] / [`resolve`]: which inline-image protocol the terminal speaks and its cell size.

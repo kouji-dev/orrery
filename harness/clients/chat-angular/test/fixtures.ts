@@ -4,8 +4,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { type Frame, SurfaceStore, conformance } from "@orrery/client";
-import type { AnimDef } from "@orrery/protocol";
+import { type Frame, SurfaceStore, conformance } from "@getorrery/client";
+import type { AnimDef } from "@getorrery/protocol";
 import { Component, input } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { KjChartComponent } from "@kouji-ui/components";

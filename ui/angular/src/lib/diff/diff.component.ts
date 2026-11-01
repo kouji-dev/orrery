@@ -14,7 +14,7 @@ import {
   untracked,
 } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { type SyntaxToken, lang as synLang, tokenize } from "@orrery/styles/syntax";
+import { type SyntaxToken, lang as synLang, tokenize } from "@getorrery/styles/syntax";
 
 import { OrrIconComponent } from "../icon/icon.component";
 import { OrrAddDelComponent } from "../status/status.components";
@@ -52,7 +52,7 @@ export function stepChange(starts: readonly number[], current: number, dir: 1 | 
 
 /**
  * `<orr-diff [lines]="lines" file="src/a.ts" />` or `[text]="unifiedDiff"`: a unified diff (`.o-diff`).
- * Two plain gutters (old, new numbers), the sign, and the text syntax-highlighted (`@orrery/styles/syntax`,
+ * Two plain gutters (old, new numbers), the sign, and the text syntax-highlighted (`@getorrery/styles/syntax`,
  * by `lang` or the file name) over the add / del grounds. Long unchanged runs fold (`context`), unless
  * `whole` shows the whole file. Keys inside: n / j next change, p / k previous, Enter opens a fold.
  * With `commentable`, a click on a line number opens a comment box under it; Add emits `comment`.

@@ -7,7 +7,7 @@
 import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 
-import type { TreeNode } from "@orrery/protocol";
+import type { TreeNode } from "@getorrery/protocol";
 
 import type { SurfaceProps } from "./kinds.js";
 import { clip } from "../theme.js";

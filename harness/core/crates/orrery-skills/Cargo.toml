@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-skills"
 version = "0.1.0"
 description = "SKILL.md front matter, the discovery pass, and running a skill's scripts under a grant."
@@ -6,7 +7,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 # The script a `scripts::` test runs. A committed Rust fixture rather than a
 # shell script: it must behave identically on every platform CI runs on, and it

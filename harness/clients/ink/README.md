@@ -1,4 +1,4 @@
-# `@orrery/client-ink`
+# `@getorrery/client-ink`
 
 The React/Ink TUI, shipped as a package (`orrery.toml`, runtime `node`, entry `dist/index.js`).
 `pnpm -C harness/clients/ink run package` assembles `pkg/` and `orrery install ./harness/clients/ink/pkg` installs it;
@@ -7,9 +7,9 @@ the channel named in `ORRERY_ENDPOINT` (`tcp://…`, proved by `ORRERY_TOKEN`). 
 standalone against `orrery serve` (`--endpoint http://…`).
 
 It is an AG-UI subscriber like every other renderer, built on
-[`@orrery/client`](../sdk-ts). It gets no privileged path into the kernel: it attaches over
+[`@getorrery/client`](../sdk-ts). It gets no privileged path into the kernel: it attaches over
 the transport exactly as the in-binary ratatui client does. Its only dependencies on this
-repository are `@orrery/protocol` (generated types) and `@orrery/client` (the SDK), and
+repository are `@getorrery/protocol` (generated types) and `@getorrery/client` (the SDK), and
 [`test/conformance.test.tsx`](test/conformance.test.tsx) fails the build if that ever stops
 being true. That is the point of it: if a third party could not build this client from the
 published spec, §5.6's promise would be a claim rather than a fact.
@@ -53,7 +53,7 @@ type over the union and the switch's default arm is typed `never`.
 The one thing this client can do that the ratatui one will not:
 
 ```ts
-import { registerRenderer } from "@orrery/client-ink";
+import { registerRenderer } from "@getorrery/client-ink";
 
 registerRenderer("buildgraph.flamegraph", Flamegraph);
 ```

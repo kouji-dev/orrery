@@ -43,3 +43,23 @@ test('next version: release bumps the minor, patch the patch', async () => {
   assert.equal(nextVersion('0.1.4', 'patch'), '0.1.5');
   assert.throws(() => nextVersion('0.1', 'patch'));
 });
+
+test('stampSdk sets the SDK crates, their workspace entries, lock and packages', async () => {
+  const { SDK_CRATES, PACKAGES, stampSdk } = await import('./bump-harness.mjs');
+  const files = {
+    'Cargo.toml': SDK_CRATES.map((c) => `${c.name} = { version = "0.1.0", path = "x" }`).join('\n') + '\nserde = { version = "1" }\n',
+    'Cargo.lock': SDK_CRATES.map((c) => `[[package]]\nname = "${c.name}"\nversion = "0.1.0"\n`).join('\n'),
+  };
+  for (const c of SDK_CRATES) files[c.toml] = toml(c.name, '0.1.0');
+  for (const p of PACKAGES) files[p] = '{\n  "name": "@getorrery/x",\n  "version": "0.0.0",\n  "dependencies": { "a": "1.0.0" }\n}\n';
+  const out = stampSdk(files, '0.3.0');
+  for (const c of SDK_CRATES) {
+    assert.equal(cargoVersion(out[c.toml]), '0.3.0');
+    assert.match(out['Cargo.toml'], new RegExp(`${c.name} = \{ version = "0.3.0"`));
+    assert.match(out['Cargo.lock'], new RegExp(`name = "${c.name}"\nversion = "0.3.0"`));
+  }
+  assert.match(out['Cargo.toml'], /serde = \{ version = "1" \}/);
+  for (const p of PACKAGES) assert.match(out[p], /"version": "0.3.0",\n  "dependencies": \{ "a": "1.0.0" \}/);
+  delete files['Cargo.toml'];
+  assert.throws(() => stampSdk({ ...files, 'Cargo.toml': '' }, '0.3.0'), /no versioned entry for orrery-proto/);
+});

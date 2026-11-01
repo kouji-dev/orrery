@@ -8,8 +8,8 @@
 import { Component, input, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { KjChartComponent, KjSheetService } from "@kouji-ui/components";
-import type { Frame } from "@orrery/client";
-import type { Placed, Surface, SurfaceKind, UiDoc } from "@orrery/protocol";
+import type { Frame } from "@getorrery/client";
+import type { Placed, Surface, SurfaceKind, UiDoc } from "@getorrery/protocol";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { chartOption, gauge, pairs } from "../src/lib/chart";

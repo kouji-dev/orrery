@@ -25,7 +25,7 @@ import {
   signal,
 } from "@angular/core";
 import { KjButtonComponent, KjKbdComponent } from "@kouji-ui/components";
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrIconComponent } from "@getorrery/ui";
 
 import type { ConsentAnswer } from "./connection";
 import { holdsFocus, shown } from "./focus";

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import type { AnimDef } from "@orrery/protocol";
+import type { AnimDef } from "@getorrery/protocol";
 
 const here = dirname(fileURLToPath(import.meta.url));
 

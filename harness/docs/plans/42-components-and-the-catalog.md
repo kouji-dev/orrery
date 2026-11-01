@@ -57,7 +57,7 @@ Builds on plan 41: placements, the fallback order, the text form, `ui.show`, own
 - Decision 0091's rules, the TUI first.
 - AG-UI at the centre: shared state, `STATE_DELTA`, JSON Pointer. Nothing goes beside it.
 - Additive only (invariant 10). New props are camelCase.
-- Every new call: `context-api.json` first, then the Rust SDK, `@orrery/ext`, a binding test, a
+- Every new call: `context-api.json` first, then the Rust SDK, `@getorrery/ext`, a binding test, a
   `docs-site/extend` page and a fixture (decision 0073).
 - Visible changes move the mockups and every first-party client in this plan. The ADE gets a
   paired pull request.
@@ -204,7 +204,7 @@ prop on a v1 component first.
   searchable description.
 - [ ] **W2.5 AG-UI** — structures and data in `STATE_SNAPSHOT`, changes as `STATE_DELTA`;
   `orrery.placed` carries `component`, `data` and the text form.
-- [ ] **W2.6 SDKs** — the Rust SDK and `@orrery/ext`: `ui.data(id).set/patch`, action handlers,
+- [ ] **W2.6 SDKs** — the Rust SDK and `@getorrery/ext`: `ui.data(id).set/patch`, action handlers,
   a typed structure builder.
 
 ### Wave 3 · The TUI first
@@ -221,7 +221,7 @@ prop on a v1 component first.
 ### Wave 4 · The other first-party clients
 - [ ] **W4.1 Ink** — the catalog (the table's Ink column), the TypeScript binder, the library and
   `createClient({ components })`, `orrery client new --from ink`. Measure the cost for W0.3.
-- [ ] **W4.2 The web shell** — `@orrery/chat`: the catalog (the table's Web column) with kouji-ui and the TypeScript
+- [ ] **W4.2 The web shell** — `@getorrery/chat`: the catalog (the table's Web column) with kouji-ui and the TypeScript
   binder. A component kouji-ui lacks goes to the user first (`CLAUDE.md`, "kouji-ui everywhere").
 - [ ] **W4.3 Conformance** — a fixture per catalog component and per binding form, run by every
   first-party client and by `extensions/examples/node-client`.

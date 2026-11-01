@@ -1,11 +1,11 @@
-# `@orrery/ext`
+# `@getorrery/ext`
 
 Write an Orrery extension in Node. The host starts `node index.mjs`, speaks
 JSON-RPC over its stdio, and this package is the other half of that
 conversation.
 
 ```js
-import { defineExtension } from "@orrery/ext";
+import { defineExtension } from "@getorrery/ext";
 
 export default defineExtension({
   tools: {
@@ -39,7 +39,7 @@ without starting, which is how a test calls a tool directly.
 
 **Stripping `fs` is a convenience, not a guarantee.**
 
-`@orrery/ext` ships a loader hook that makes `fs`, `fs/promises` and
+`@getorrery/ext` ships a loader hook that makes `fs`, `fs/promises` and
 `child_process` fail to resolve, with an error naming the brokered call to use
 instead. An extension asks for it in its own manifest, because the host starts a
 bare `node index.mjs`:
@@ -47,7 +47,7 @@ bare `node index.mjs`:
 ```toml
 [process]
 command = "node"
-args    = ["--import", "@orrery/ext/strip", "index.mjs"]
+args    = ["--import", "@getorrery/ext/strip", "index.mjs"]
 ```
 
 That it is opt-in is the honest shape for it. The hook exists to catch honest
@@ -176,7 +176,7 @@ Whatever is easiest, in this order:
 ## Testing without a harness
 
 ```js
-import { defineExtension } from "@orrery/ext";
+import { defineExtension } from "@getorrery/ext";
 
 const ext = defineExtension({ serve: false, tools: { /* … */ } });
 const answer = await ext.tools.impacted.run({ since: "HEAD~2" }, fakeCtx);
@@ -200,7 +200,7 @@ starts it, names the channel in `ORRERY_ENDPOINT` and a one-time secret in
 `ORRERY_TOKEN`, and the client speaks `orrery-client/1`:
 
 ```js
-import { defineClient } from "@orrery/ext";
+import { defineClient } from "@getorrery/ext";
 
 export default defineClient({
   draws: ["toast"],                      // every element id it draws (the manifest's `draws` is the default)
@@ -215,4 +215,4 @@ export default defineClient({
 are the `control/*` calls; `client.watch(ext, key, onChange)` is `state/watch`.
 A call outside the manifest's `[grants] client` rejects with the grant named.
 `connect()` is the same channel without the wrapper. TypeScript clients use
-`connectClient` from `@orrery/client`.
+`connectClient` from `@getorrery/client`.

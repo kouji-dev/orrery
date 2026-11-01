@@ -3,7 +3,7 @@ import ts from "typescript";
 import { defineConfig, type Plugin } from "vitest/config";
 
 /**
- * The Angular CLI's JIT transform for `@orrery/ui`'s sources (they ship as
+ * The Angular CLI's JIT transform for `@getorrery/ui`'s sources (they ship as
  * TypeScript): under raw vitest the JIT compiler cannot see signal inputs,
  * outputs and queries (`input()`, `output()`), so `<orr-kbd keys="…">` would
  * read as unset (NG0950). The same transform as ui/angular/vitest.config.ts.

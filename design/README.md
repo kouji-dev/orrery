@@ -8,7 +8,7 @@ a snapshot of it, refreshed on request.
   editor; on their own they lack its `support.js` runtime.
 - `system/`: the shared design system every artboard links: `tokens.css`, `base.css`, `layout.css`,
   `components.css` and `components.js` (plus `sessions.js`, the demo sessions the prototypes share).
-  The four CSS files mirror `@orrery/styles` (`pnpm -C ui/styles sync-design`), not the canvas: a sync
+  The four CSS files mirror `@getorrery/styles` (`pnpm -C ui/styles sync-design`), not the canvas: a sync
   takes the canvas's `components.js` (its elements, e.g. `<orr-logo>`) and re-embeds the package CSS.
   `<orr-logo shader>` paints the mark with the extensions colour field (the level spectrum, or `color`, under
   the streak texture, embedded in `components.js` at 320 × 160); the Cloud landing uses it on the plans and the relay, the ADE page on its two plans.

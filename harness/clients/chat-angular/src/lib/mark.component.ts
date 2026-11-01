@@ -1,6 +1,6 @@
 /**
  * `orrery-mark`: an animation definition the host sent (decision 0043), drawn
- * through `@orrery/anim/browser` — the SVG frame as an `<img>`, at the
+ * through `@getorrery/anim/browser` — the SVG frame as an `<img>`, at the
  * state's own fps, held still under `prefers-reduced-motion`, glyphs in mono.
  * No mark logic here: any definition draws.
  *
@@ -22,8 +22,8 @@ import {
   untracked,
   viewChild,
 } from "@angular/core";
-import { AnimPlayer, type AnimFrame, chooseBrowser, svgDataUrl } from "@orrery/anim/browser";
-import type { AnimDef } from "@orrery/protocol";
+import { AnimPlayer, type AnimFrame, chooseBrowser, svgDataUrl } from "@getorrery/anim/browser";
+import type { AnimDef } from "@getorrery/protocol";
 
 function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;

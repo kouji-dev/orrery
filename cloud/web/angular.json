@@ -36,7 +36,7 @@
               "node_modules/@kouji-ui/core/overlay/overlay.css",
               "node_modules/@kouji-ui/core/icon/icon.css",
               "node_modules/@kouji-ui/components/src/overlay/overlay.css",
-              "node_modules/@orrery/styles/index.css",
+              "node_modules/@getorrery/styles/index.css",
               "src/styles.css",
               {
                 "input": "node_modules/monaco-editor/min/vs/editor/editor.main.css",

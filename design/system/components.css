@@ -670,7 +670,7 @@
 .o-consent__actions { display: flex; gap: var(--sp-4); flex-wrap: wrap; align-items: center; }
 .o-consent__actions .o-kbd { margin-left: var(--sp-2); }
 
-/* ═══ thread (App-00 Agent-mode conversation = @orrery/chat variant="agent") ═══
+/* ═══ thread (App-00 Agent-mode conversation = @getorrery/chat variant="agent") ═══
    A turn is a head line (who · hover actions) over a bubble. Tools are .o-tool--row lines with a status dot;
    edits are a 31 px card with file chips; consent is .o-consent--flat; the composer is .o-composer--thread. */
 .o-turn { display: flex; flex-direction: column; gap: 3px; min-width: 0; }

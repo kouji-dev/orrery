@@ -9,8 +9,8 @@
  * opened, is read off the git tool calls in the transcript ({@link gitOutcome}).
  */
 
-import type { TurnView } from "@orrery/client";
-import type { ChangeKind, FileChange, SessionChanges } from "@orrery/protocol";
+import type { TurnView } from "@getorrery/client";
+import type { ChangeKind, FileChange, SessionChanges } from "@getorrery/protocol";
 
 import { type Line, type ToolState, g, lr, res, sp, t, tool } from "./cells";
 import { toolName } from "./from";

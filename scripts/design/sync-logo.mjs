@@ -1,6 +1,6 @@
 // Copies the Orrery logo out of the design system (design/system/components.js, synced from the
 // Design canvas) into the apps, so they draw exactly what the mockups draw:
-//   ui/angular/src/lib/logo/logo-art.ts  the generator, for <orr-logo> in @orrery/ui
+//   ui/angular/src/lib/logo/logo-art.ts  the generator, for <orr-logo> in @getorrery/ui
 //   landing/orr-logo.js                  the generator + the canvas's own <orr-logo> element
 // Rerun after the canvas changes the logo: node scripts/design/sync-logo.mjs
 import { readFileSync, writeFileSync } from "node:fs";

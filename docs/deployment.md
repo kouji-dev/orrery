@@ -13,6 +13,7 @@ the owner's runbook [`go-live.md`](go-live.md).
 | Part | Repository | Ships to | Started by | Cost / year |
 |---|---|---|---|---|
 | Harness (`orrery`, `orrery-relay`, shipped extensions) | `orrery` (private) | `orrery-releases` (public) + `getorrery.dev/install.sh` | `pnpm release:harness` → tag `harness-vX.Y.Z` | $0 |
+| SDKs (`@getorrery/*`, 14 `orrery-*` crates) | `orrery` (private) | npm, crates.io | the same harness tag, after the binaries | $0 |
 | ADE | `orrery-ade` (private) | `orrery-releases` + the Tauri updater (`latest.json`) | `pnpm release` / `release:patch` → tag `vX.Y.Z` | $0 ($99 with macOS signing) |
 | ADE extension packs | `orrery-ade` | `orrery-releases`: one release per pack version, `index.json` on the rolling `extensions` release | `extensions.yml` by hand | $0 |
 | Sites | `orrery` (`landing/`, `docs-site/`) | Render static: `getorrery.dev`, `cloud.getorrery.dev` | A `main` push under `landing/**` or `docs-site/**` | $0 (+ domain ~$19) |
@@ -59,13 +60,19 @@ the owner's runbook [`go-live.md`](go-live.md).
    publishes it (never marked "latest": that is the ADE's) and commits `harness-latest.json` to
    `orrery-releases` `main`. A dry run (`publish: false`) stops before publishing and leaves the draft;
    the next run of the same tag replaces it, and a tag already published is refused.
-5. The relay image is built from the same tag (`relay.yml`, by hand while Cloud is parked).
+5. `packages` publishes the SDKs at the same version (decision 0032): `@getorrery/*` on npm
+   (`scripts/release/publish-npm.mjs`), the 14 SDK crates on crates.io
+   (`scripts/release/publish-crates.mjs`, dependencies first; brand-new crates are rate-limited, so the
+   first release waits and retries). Both skip a version already out, so re-running finishes a
+   release that failed halfway; a dry run packs and verifies without uploading.
+6. The relay image is built from the same tag (`relay.yml`, by hand while Cloud is parked).
 
 **Install.** `curl -fsSL https://getorrery.dev/install.sh | sh` and
 `irm https://getorrery.dev/install.ps1 | iex` read `harness-latest.json`, verify the sha256 and
 install into the user's home.
 
-**Secrets.** `RELEASES_TOKEN` (write access to `orrery-releases`).
+**Secrets.** `RELEASES_TOKEN` (write access to `orrery-releases`), `NPM_TOKEN` (an automation token
+for the `getorrery` npm org), `CARGO_REGISTRY_TOKEN` (crates.io, publish-new and publish-update).
 
 **Checks.** The workflow's own install test; then on a clean machine per OS: install, `orrery --version`,
 `orrery run -p` on the fixture provider; `orrery login https://app.getorrery.dev/relay` once Cloud is up.

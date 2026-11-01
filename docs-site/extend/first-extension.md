@@ -35,7 +35,7 @@ read = ["$WORKSPACE/**"]           # count_files lists the workspace
 `hello/index.mjs`:
 
 ```js
-import { defineExtension } from "@orrery/ext";
+import { defineExtension } from "@getorrery/ext";
 
 export default defineExtension({
   tools: {
@@ -69,7 +69,7 @@ export default defineExtension({
 });
 ```
 
-You do not install `@orrery/ext` yourself: the SDK travels inside the `orrery` binary, and the host puts it in `node_modules/@orrery/ext` beside your extension before starting it.
+You do not install `@getorrery/ext` yourself: the SDK travels inside the `orrery` binary, and the host puts it in `node_modules/@getorrery/ext` beside your extension before starting it.
 
 Three things to notice:
 

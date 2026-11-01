@@ -2,15 +2,15 @@
  * A cloud session's live changes (`orrery.session.changes`, the
  * `ui-changes` scenario) and its container setup (`orrery.session.setup`,
  * decision 0046 §3), drawn above the input: in the fullscreen layout by
- * `Screen`, inline by `<App>`. The rows are `@orrery/cells`' `session`, the
+ * `Screen`, inline by `<App>`. The rows are `@getorrery/cells`' `session`, the
  * same ratatui draws.
  */
 
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 
-import { session } from "@orrery/cells";
-import { SurfaceStore, type Frame } from "@orrery/client";
+import { session } from "@getorrery/cells";
+import { SurfaceStore, type Frame } from "@getorrery/client";
 
 import { App } from "../src/app.js";
 import { Screen } from "../src/screen.js";

@@ -11,8 +11,8 @@
 
 import { ChangeDetectionStrategy, Component, computed, input, output } from "@angular/core";
 import { KjButtonComponent, KjOptionComponent, KjSelectComponent } from "@kouji-ui/components";
-import { type KeptEntry, keptTranscript } from "@orrery/client";
-import { OrrIconComponent } from "@orrery/ui";
+import { type KeptEntry, keptTranscript } from "@getorrery/client";
+import { OrrIconComponent } from "@getorrery/ui";
 
 import type { ChatVariant } from "./transcript-item.component";
 import { OrreryTranscriptItemComponent } from "./transcript-item.component";

@@ -23,7 +23,7 @@ A manifest's default placements may name only `band`, `pane.left`, `pane.right` 
 In Node, from `onLoad` (it runs once the extension is up), or from any tool:
 
 ```ts
-import { defineExtension } from "@orrery/ext";
+import { defineExtension } from "@getorrery/ext";
 
 export default defineExtension({
   onLoad: async (ctx) => {

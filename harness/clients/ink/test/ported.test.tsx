@@ -18,7 +18,7 @@ import { join } from "node:path";
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 
-import { conformance } from "@orrery/client/node";
+import { conformance } from "@getorrery/client/node";
 
 import { Turn } from "../src/turn.js";
 

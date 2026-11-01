@@ -278,7 +278,7 @@ impl RpcHost {
     /// `runtime = "node"` resolves through the same path a stranger's runtime
     /// does. It launches `node <root>/index.mjs` and vendors nothing:
     /// [`first_party::node_sdk`](crate::first_party::node_sdk) is the def that
-    /// writes `@orrery/ext` beside an extension.
+    /// writes `@getorrery/ext` beside an extension.
     #[must_use]
     pub fn node() -> Self {
         Self::with(Arc::new(crate::first_party::node()))
@@ -320,7 +320,7 @@ impl RpcHost {
 
     /// Where an extension's files are. Its `[process]` command is relative to
     /// this, and so is the default entry point.
-    /// Where an extension's files are, and where `@orrery/ext` is put so the
+    /// Where an extension's files are, and where `@getorrery/ext` is put so the
     /// guest can import it.
     ///
     /// Whatever a guest has to be able to import travels in this binary,

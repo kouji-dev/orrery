@@ -7,8 +7,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Frame, SurfaceStore } from "@orrery/client/node";
-import type { Placed, Surface, UiDoc } from "@orrery/protocol";
+import { type Frame, SurfaceStore } from "@getorrery/client/node";
+import type { Placed, Surface, UiDoc } from "@getorrery/protocol";
 
 import { Screen } from "../src/screen.js";
 import { frames } from "./fake.js";

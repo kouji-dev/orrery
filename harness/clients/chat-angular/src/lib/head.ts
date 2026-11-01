@@ -1,5 +1,5 @@
-import { from } from "@orrery/cells";
-import type { Node, UiDoc } from "@orrery/protocol";
+import { from } from "@getorrery/cells";
+import type { Node, UiDoc } from "@getorrery/protocol";
 
 import type { ChatState } from "./chat-state";
 import { footerNode } from "./rail";

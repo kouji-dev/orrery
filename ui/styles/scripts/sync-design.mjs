@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Mirrors the package CSS into the design canvas (decision 0010 §5: design/system is the canvas copy of
-// @orrery/styles). Copies tokens/base/layout/components.css to design/system/, then re-embeds components.css
+// @getorrery/styles). Copies tokens/base/layout/components.css to design/system/, then re-embeds components.css
 // into design/system/components.js (design/system/embed-css.mjs).
 //   node scripts/sync-design.mjs           copy + embed
 //   node scripts/sync-design.mjs --check   exit 1 when design/system differs from the package
@@ -21,10 +21,10 @@ if (process.argv.includes('--check')) {
     return norm(mirror) !== norm(readFileSync(join(pkg, f), 'utf8'));
   });
   if (differ.length) {
-    console.error(`design/system differs from @orrery/styles in: ${differ.join(', ')}. Run: pnpm -C ui/styles sync-design`);
+    console.error(`design/system differs from @getorrery/styles in: ${differ.join(', ')}. Run: pnpm -C ui/styles sync-design`);
     process.exit(1);
   }
-  console.log('design/system mirrors @orrery/styles');
+  console.log('design/system mirrors @getorrery/styles');
 } else {
   for (const f of FILES) {
     writeFileSync(join(design, f), readFileSync(join(pkg, f)));

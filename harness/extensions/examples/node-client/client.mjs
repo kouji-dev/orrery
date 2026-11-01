@@ -14,7 +14,7 @@
 
 import readline from "node:readline";
 
-import { defineClient } from "@orrery/ext";
+import { defineClient } from "@getorrery/ext";
 
 import { DRAWS, render, renderPlaced, renderUnplaced } from "./render.mjs";
 

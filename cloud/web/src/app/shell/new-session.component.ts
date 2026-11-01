@@ -21,7 +21,7 @@ import {
 } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
 import { NgTemplateOutlet } from "@angular/common";
-import { OrrChoiceComponent, OrrChoicesComponent, OrrDialogFootDirective, OrrDialogShellComponent, OrrDotComponent, OrrIconComponent, OrrKbdComponent, OrrSegComponent, OrrSheetShellComponent } from "@orrery/ui";
+import { OrrChoiceComponent, OrrChoicesComponent, OrrDialogFootDirective, OrrDialogShellComponent, OrrDotComponent, OrrIconComponent, OrrKbdComponent, OrrSegComponent, OrrSheetShellComponent } from "@getorrery/ui";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import { DEFAULT_AGENT } from "../lib/catalog";

@@ -14,7 +14,7 @@ profile's `consent` do what they say. Headless runs still never hang. Decision
 **Crates.** `orrery-policy` (mode from config), `orrery-harness` (drop the
 hardcoded `ConsentMode::Never`; wait on the answer), `orrery-kernel` (a call
 that waits on consent), `orrery-transport` (`ConsentLedger`, already built),
-`orrery-cli` (`--consent`, the answer path), `orrery-cells` / `@orrery/cells`
+`orrery-cli` (`--consent`, the answer path), `orrery-cells` / `@getorrery/cells`
 and ratatui / Ink (the Tier 1 `consent` element).
 
 ## Impact check
@@ -66,7 +66,7 @@ Each begins with a failing test.
    naming why (0041 §3).
 4. **Remembered answers.** `allow always` / `deny always` hold for the
    session; the config write is left to 0041's open question.
-5. **The element.** Tier 1 `consent` in `orrery-cells` and `@orrery/cells`,
+5. **The element.** Tier 1 `consent` in `orrery-cells` and `@getorrery/cells`,
    drawn by ratatui and Ink; conformance fixture `ui-consent.jsonl`.
 6. **Sub-agents.** A child's ask reaches the person through the same prompt,
    labelled with the agent (`sub-1 wants to write …`); a child that cannot
@@ -126,7 +126,7 @@ conformance fixture.
 **Not done.**
 
 - ~~`ui-consent.jsonl` conformance fixture~~ — added by plan 36 (`SCENARIO_COUNT`
-  32 in `orrery-client` and `@orrery/client`): two asks open at once, one
+  32 in `orrery-client` and `@getorrery/client`): two asks open at once, one
   answered `allow-always`, one denied by its fallback. The element itself also
   has parity tests (`cells/tests/consent.rs`, `cells-ts/test/consent.test.ts`).
 - The `ask` prompt carries no diff or command surface: the reason names the

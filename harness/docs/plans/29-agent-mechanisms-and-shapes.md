@@ -14,7 +14,7 @@ plan 27 (built). Independent of plan 28 (personas), which uses only
 **Crates and packages.** `orrery-agents` (watchdog, lineage naming, events,
 restore on request), `orrery-ext-api` (`ExtCtx` events and the agent
 lifecycle), `orrery-host` and `orrery-host-rpc` (lifecycle calls, events over
-the wire), `@orrery/ext-sdk`, `orrery-harness` (close, force close and resume
+the wire), `@getorrery/ext-sdk`, `orrery-harness` (close, force close and resume
 wiring), `orrery-ext-subagents` (implements the lifecycle), a new
 `orrery-ext-pool` (the proof), every client for the panel's labels.
 

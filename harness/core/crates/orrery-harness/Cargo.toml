@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-harness"
 version = "0.0.0"
 description = "The facade: builds a Kernel from resolved config, owns the tokio runtime, links the first-party set behind features."
@@ -6,7 +7,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 [features]
 # The first-party set. This is the **only** core crate allowed to name an

@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "xtask"
 version = "0.0.0"
 description = "Repo automation: deps-check, publish-check, typegen, wit-check, agui-drift, dev-extensions."
@@ -6,7 +7,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 [dependencies]
 clap = { workspace = true }
@@ -14,6 +14,6 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 schemars = { workspace = true }
 orrery-proto = { workspace = true }
-orrery-agui = { version = "0.1.0", path = "../core/crates/orrery-agui" }
+orrery-agui = { version = "0.2.0", path = "../core/crates/orrery-agui" }
 thiserror = { workspace = true }
 toml_edit = { workspace = true }

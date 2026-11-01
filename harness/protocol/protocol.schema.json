@@ -3470,7 +3470,7 @@
           }
         },
         {
-          "description": "One of the design's elements, by id, with its view model (decision 0007): `models`, `resume`, `plan`, `todos`, `consent`, `toast` … The props are the element's view model as `orrery-cells` and `@orrery/cells` define it; `clients/conformance/design/props/` holds one for every state. The Tier 1 elements ([`TIER1_ELEMENTS`]) are the host's alone.",
+          "description": "One of the design's elements, by id, with its view model (decision 0007): `models`, `resume`, `plan`, `todos`, `consent`, `toast` … The props are the element's view model as `orrery-cells` and `@getorrery/cells` define it; `clients/conformance/design/props/` holds one for every state. The Tier 1 elements ([`TIER1_ELEMENTS`]) are the host's alone.",
           "type": "object",
           "required": [
             "el",

@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-oauth"
 version = "0.1.0"
 description = "OAuth 2 authorization code with PKCE for Orrery provider extensions: loopback callback, pasted-URL fallback, token exchange and refresh."
@@ -6,7 +7,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = true
 
 # **Not an extension.** No `orrery.toml` on purpose: this crate contributes
 # nothing, asks for nothing and is never loaded. It lives in core because the

@@ -1,5 +1,5 @@
 /**
- * `@orrery/client` — an AG-UI session and a `SurfaceStore`. Pure data, no drawing.
+ * `@getorrery/client` — an AG-UI session and a `SurfaceStore`. Pure data, no drawing.
  *
  * The same two types as `clients/sdk-rs`, against the same conformance fixtures.
  * The session half sits on stock `@ag-ui/client`, which is what makes "existing
@@ -10,7 +10,7 @@
  * This entry imports nothing from `node:` (checked by `test/entry.test.ts`), so
  * a web page, the ADE's webview and a phone bundle it as is. What needs Node —
  * the `orrery-client/1` channel over `ORRERY_ENDPOINT`, and reading the
- * conformance fixtures from disk — is `@orrery/client/node`.
+ * conformance fixtures from disk — is `@getorrery/client/node`.
  *
  * ## Transports
  *

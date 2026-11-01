@@ -79,7 +79,7 @@ What every part keeps. Changing one takes a decision that names it.
 | [0007](decisions/0007-providers-configured-centrally.md) | Providers configured in Orrery Cloud, delivered to the user's nodes | accepted |
 | [0008](decisions/0008-sign-in-network-relay.md) | Sign-in, the instance's network, a TLS-only relay | accepted |
 | [0009](decisions/0009-session-limits.md) | Session limits, automatic diagnosis and isolation on an instance | accepted |
-| [0010](decisions/0010-one-design-system-library.md) | One design system, shipped as `@orrery/styles` + `@orrery/ui`, used by every front end | accepted |
+| [0010](decisions/0010-one-design-system-library.md) | One design system, shipped as `@getorrery/styles` + `@getorrery/ui`, used by every front end | accepted |
 | [0011](decisions/0011-agent-mode-is-the-harness.md) | Agent mode is the Orrery Harness (chat, any machine); IDE mode is any CLI on a worktree; both call their items sessions | accepted |
 | [0012](decisions/0012-config-syncs-both-ways.md) | A joined machine's configuration syncs with Cloud both ways; conflicts asked per key | accepted; §2, §4 superseded by 0022 |
 | [0013](decisions/0013-cloud-keeps-every-session.md) | In Cloud mode Cloud keeps every session in full: a Cloud-held lease with an epoch, a local-first outbox, a fork when the lease is lost, cursor `(epoch, entry_seq, frame_seq)`, server-side encryption per account; standalone stays local | accepted |
@@ -96,11 +96,12 @@ What every part keeps. Changing one takes a decision that names it.
 | [0024](decisions/0024-cloud-pushes-state.md) | Cloud pushes machine, session, lease and config changes over SSE (`GET /events`); the node heartbeats at once on a change; polling is the fallback | accepted |
 | [0025](decisions/0025-a-machine-has-one-identity.md) | A machine has one identity: Cloud id, proven by the node key, checked by a host fingerprint; one machine per node home; reinstall takes over, a copied key is refused; an instance keeps its machine across rebuilds | accepted |
 | [0026](decisions/0026-hosts-machines-sessions.md) | Host → machines → sessions: a host (own computer or booked instance) runs one or more machines (node homes); power and billing per host; an instance's limits shared, optional cap per machine | accepted |
-| [0027](decisions/0027-repositories-and-builds.md) | Two private repositories (`orrery`: harness, Cloud, site, mockups; `orrery-ade`: the ADE) plus public `orrery-releases` and `orrery-registry`; builds on GitHub-hosted runners inside the free allowance; the ADE carries a stamped copy of the shared TypeScript packages; ADE packs downloaded from upstream by one generic installer | accepted |
+| [0027](decisions/0027-repositories-and-builds.md) | Two private repositories (`orrery`: harness, Cloud, site, mockups; `orrery-ade`: the ADE) plus public `orrery-releases` and `orrery-registry`; builds on GitHub-hosted runners inside the free allowance; the ADE carries a stamped copy of the shared TypeScript packages (amended by 0032: published packages); ADE packs downloaded from upstream by one generic installer | accepted |
 | [0028](decisions/0028-gopls-installs-with-the-projects-go.md) | gopls installs with the user's own Go (`go install`, a clear error without it); grammars are the only ADE packs we build | accepted |
 | [0029](decisions/0029-getorrery-dev-three-hosts.md) | The domain is getorrery.dev: the site at getorrery.dev, the Cloud landing at cloud.getorrery.dev, the Cloud app, API, relay and PWA at app.getorrery.dev; orrery.kouji.dev redirects (amends 0020) | accepted |
 | [0030](decisions/0030-pooled-tier-by-default-dedicated-machines-paid.md) | The pooled tier is Cloud's default: people see agents, not machines; hosts shared, sandboxes never; a dedicated machine is a separate paid option; guards (allowlist, budgets, audit, abuse, image scans) before selling (amends 0005, 0015) | accepted |
 | [0031](decisions/0031-billed-by-agent-time.md) | Cloud is billed by agent time, by the minute, on top of a small plan (Free, Pro with included hours); budgets on by default; own computers free; dedicated machines monthly (amends 0005 §2) | accepted; prices proposed |
+| [0032](decisions/0032-sdks-on-npm-and-crates-io.md) | The SDKs are published with every harness release: eight TypeScript packages as `@getorrery/*` on npm, 14 `orrery-*` crates on crates.io, one version; the ADE depends on them instead of a copy (amends 0027 §3) | accepted |
 
 ## 6 · Open questions
 

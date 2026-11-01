@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-router"
 version = "0.0.0"
 description = "Roles, bindings, declarative rules, and the sync signals-to-decision function. Returns data, acts on nothing."
@@ -6,7 +7,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 # **No kernel, and no orchestrator.** `Router::decide` is a sync `fn` that
 # returns data, and this dependency list is what keeps that honest: there is

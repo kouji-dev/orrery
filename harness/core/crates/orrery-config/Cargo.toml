@@ -1,12 +1,12 @@
 [package]
 name = "orrery-config"
-version = "0.0.0"
+version = "0.2.0"
 description = "The five configuration layers, their TOML merge, provenance, profiles and trust gating."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+homepage.workspace = true
 
 [dependencies]
 orrery-proto = { workspace = true }

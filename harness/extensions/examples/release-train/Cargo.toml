@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "release-train"
 version = "0.1.0"
 description = "A ported example extension: a release train, described as a task list, a progress bar and a custom surface."
@@ -7,7 +8,6 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 # An example, not a product.
-publish = false
 
 # What a third party can depend on, and nothing else: the published extension
 # API and the published types. No client, no terminal crate, no kernel. This

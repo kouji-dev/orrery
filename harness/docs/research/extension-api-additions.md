@@ -42,7 +42,7 @@ Each comes from a decision or an invariant already in force.
 7. **Continuation is data** ([0008](../decisions/0008-run-and-agents.md) §1): input to the
    inbox, or a hold. Nothing returns "continue".
 8. **One API, every runtime** ([0016](../decisions/0016-one-context-api-every-runtime.md)): a
-   call exists in `context-api.json`, the Rust SDK and `@orrery/ext` together, each with its
+   call exists in `context-api.json`, the Rust SDK and `@getorrery/ext` together, each with its
    binding test, a `docs-site/extend` page and a conformance fixture.
 9. **Additive only** (invariant 10): `orrery-ext/1` stays. New methods, optional fields and new
    variants of `#[non_exhaustive]` types; an older guest that does not know a method keeps working.
@@ -860,7 +860,7 @@ impl ExtCtx {
 ## J. One API in every runtime
 
 **Decision to take.** `harness/protocol/context-api.json` lists every extension call, not ten.
-Each method above is added there first, then to the Rust SDK and `@orrery/ext` in the same
+Each method above is added there first, then to the Rust SDK and `@getorrery/ext` in the same
 change, with its binding test (0016), its `docs-site/extend` page and a conformance fixture.
 Host-to-guest calls (interceptor, driver, context, section, memory, compactor, selector,
 connector) are listed too, marked `"host": true`, so a binding that cannot answer one fails its
@@ -944,7 +944,7 @@ spend stays in `[budget]`.
 
 ## The new names at a glance
 
-| Category | Wire | Rust (`ExtCtx` / trait) | TS (`@orrery/ext`) | Config / manifest |
+| Category | Wire | Rust (`ExtCtx` / trait) | TS (`@getorrery/ext`) | Config / manifest |
 |---|---|---|---|---|
 | A | `session/info`; `at` on calls; bus kinds | `session_info`; `CallAt` | `ctx.session.info`; `subscribes` | — |
 | B | `interceptor/run` | `interceptor::<P>`, `InterceptorHandler`, `InterceptMode`, `intercept_rule` | `interceptors`, `rules` | `[requires] intercept`; `limits.*` |

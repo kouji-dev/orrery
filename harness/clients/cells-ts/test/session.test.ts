@@ -2,8 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { TurnView } from "@orrery/client";
-import type { SessionChanges } from "@orrery/protocol";
+import type { TurnView } from "@getorrery/client";
+import type { SessionChanges } from "@getorrery/protocol";
 
 import { type Line, plain } from "../src/cells";
 import { applySetup, changesLines, emptySetup, gitOutcome, prNumber, setupLines, setupTurnStarted } from "../src/session";

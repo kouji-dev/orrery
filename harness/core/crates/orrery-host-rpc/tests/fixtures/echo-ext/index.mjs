@@ -1,6 +1,6 @@
 // A guest extension, hand-written against the protocol.
 //
-// Deliberately NOT built on @orrery/ext: this fixture is what proves the wire
+// Deliberately NOT built on @getorrery/ext: this fixture is what proves the wire
 // format is implementable from the spec alone, so it must not share code with
 // the SDK. No network, no model, no dependencies.
 

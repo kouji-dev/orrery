@@ -8,7 +8,7 @@ import { Component, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { Frame } from "@orrery/client";
+import type { Frame } from "@getorrery/client";
 
 import { type ChatConnection, FixtureConnection, OrreryChatComponent } from "../src/public-api";
 import { boundCommand, boundHints } from "../src/lib/keys";

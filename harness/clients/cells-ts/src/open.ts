@@ -12,7 +12,7 @@
  * reads them as truecolour, and mono never gets them.
  */
 
-import type { Placed, Surface, SurfaceKind } from "@orrery/protocol";
+import type { Placed, Surface, SurfaceKind } from "@getorrery/protocol";
 
 import { type Line, type Seg, chars, dim, g, hfit, len, lr, para, pr, ps, sp, spin, t, tr } from "./cells";
 
@@ -550,7 +550,7 @@ function size(bytes: number): string {
 
 /**
  * An image, as its `alt`: what this client shows on every terminal.
- * shortcut: no picture, even where Kitty, iTerm2 or Sixel would show one — `@orrery/anim` encodes RGBA but decodes no PNG or JPEG; draw it once a decoder is in.
+ * shortcut: no picture, even where Kitty, iTerm2 or Sixel would show one — `@getorrery/anim` encodes RGBA but decodes no PNG or JPEG; draw it once a decoder is in.
  */
 export function image(k: Image, w: number, m: boolean, o: { dim?: boolean } = {}): Line[] {
   const dims = k.w && k.h ? `${k.w}×${k.h}` : null;

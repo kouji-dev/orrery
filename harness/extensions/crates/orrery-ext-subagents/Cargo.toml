@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-ext-subagents"
 version = "0.0.0"
 description = "Sub-agents as an extension (decision 0009): a spawn_agents tool over core's agent tree, with the argument resolution and caps of decision 0010."
@@ -6,13 +7,12 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 # Only published core crates (deps-check rule 2): the tree is reached through
 # `orrery_ext_api::offer::AgentsFacade`, which the host implements.
 [dependencies]
 orrery-ext-sdk = { workspace = true }
-orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-ext-api = { version = "0.2.0", path = "../../../core/crates/orrery-ext-api" }
 orrery-proto = { workspace = true }
 async-trait = { workspace = true }
 parking_lot = { workspace = true }

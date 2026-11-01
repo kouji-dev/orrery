@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-workspace"
 version = "0.1.0"
 description = "The person's own actions on a session's workspace: read a file, commit, push (harness decision 0051)."

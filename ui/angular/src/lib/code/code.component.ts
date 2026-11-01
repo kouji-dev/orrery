@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, numberAttribute } from "@angular/core";
-import { type SyntaxToken, lang as synLang, tokenize } from "@orrery/styles/syntax";
+import { type SyntaxToken, lang as synLang, tokenize } from "@getorrery/styles/syntax";
 
 /** `"3,5-7"` (or numbers) → the set of line numbers. */
 export function lineSet(spec: string | readonly number[]): Set<number> {
@@ -14,7 +14,7 @@ export function lineSet(spec: string | readonly number[]): Set<number> {
 
 /**
  * `<orr-code [text]="src" lang="ts" highlight="3,5-7" />`: a read-only file (`.o-code`) with line
- * numbers and syntax colours (`@orrery/styles/syntax`); `flat` drops the well's frame.
+ * numbers and syntax colours (`@getorrery/styles/syntax`); `flat` drops the well's frame.
  */
 @Component({
   selector: "orr-code",

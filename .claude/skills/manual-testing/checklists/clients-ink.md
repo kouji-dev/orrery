@@ -94,7 +94,7 @@ Open ratatui in one terminal and Ink in another, same provider, same prompt.
 ## E · The mark (plan 38, decision 0043)
 
 Ink draws the banner's logo (15 × 8 cells) and the status line's 2 cells from
-the host's `orrery.ui.anim` definition, through `@orrery/anim`: an **image**
+the host's `orrery.ui.anim` definition, through `@getorrery/anim`: an **image**
 (Kitty, iTerm2, Sixel) where the terminal answers for one, the **pixel** mark
 (`▀` half blocks) in truecolor, a **glyph** in mono. Rebuild the binary and
 the package first (`cargo build -p orrery-cli`, `pnpm -C harness/clients/ink
@@ -149,6 +149,6 @@ not implemented), so the next run does not rediscover it.
 
 - 2026-09-26: an automated Ink conformance case fails independently of
   plan 27 (`cancel-midturn`). Check `esc` mid-turn by hand here. (The
-  `@orrery/cells` import against the third-party proof is settled
-  2026-10-10: the proof names the published packages, `@orrery/anim` and
-  `@orrery/cells` among them.)
+  `@getorrery/cells` import against the third-party proof is settled
+  2026-10-10: the proof names the published packages, `@getorrery/anim` and
+  `@getorrery/cells` among them.)

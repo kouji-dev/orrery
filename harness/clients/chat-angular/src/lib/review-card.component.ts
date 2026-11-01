@@ -9,7 +9,7 @@
 
 import { ChangeDetectionStrategy, Component, computed, input, output } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { OrrIconComponent } from "@orrery/ui";
+import { OrrIconComponent } from "@getorrery/ui";
 
 /** One queued comment: where (`L12`, `L12-14`) and what was said. */
 export interface ChatReviewRow {

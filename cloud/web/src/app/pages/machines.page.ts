@@ -13,7 +13,7 @@ import {
   KjConfirmPopupTriggerComponent,
 } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
-import { OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrSkeletonComponent } from "@orrery/ui";
+import { OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrSkeletonComponent } from "@getorrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { Instance } from "../api/types";

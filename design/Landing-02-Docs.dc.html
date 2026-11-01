@@ -1287,7 +1287,7 @@ orrery ledger --stream load               # what loaded, degraded or was refused
 </tr>
 <tr>
 <td><code>node</code></td>
-<td>A Node.js child process, using <code>@orrery/ext</code>.</td>
+<td>A Node.js child process, using <code>@getorrery/ext</code>.</td>
 <td>Capabilities are withheld, not sandboxed.</td>
 </tr>
 <tr>
@@ -1484,7 +1484,7 @@ tools = ["greet", "count_files"]   # → hello.greet, hello.count_files
 read = ["$WORKSPACE/**"]           # count_files lists the workspace</pre></orr-code>
 <h2 id="extend-first-extension--2-implement-it">2. Implement it</h2>
 <p><code>hello/index.mjs</code>:</p>
-<orr-code lang="ts" nonum><pre>import { defineExtension } from "@orrery/ext";
+<orr-code lang="ts" nonum><pre>import { defineExtension } from "@getorrery/ext";
 
 export default defineExtension({
   tools: {
@@ -1516,7 +1516,7 @@ export default defineExtension({
     },
   },
 });</pre></orr-code>
-<p>You do not install <code>@orrery/ext</code> yourself: the SDK travels inside the <code>orrery</code> binary, and the host puts it in <code>node_modules/@orrery/ext</code> beside your extension before starting it.</p>
+<p>You do not install <code>@getorrery/ext</code> yourself: the SDK travels inside the <code>orrery</code> binary, and the host puts it in <code>node_modules/@getorrery/ext</code> beside your extension before starting it.</p>
 <p>Three things to notice:</p>
 <ul>
 <li><strong><code>requires: [&quot;read&quot;]</code> is per tool.</strong> Without a <code>read</code> grant, <code>count_files</code> is disabled (never offered to the model) and <code>greet</code> keeps working.</li>
@@ -1959,7 +1959,7 @@ draws    = ["layout", "banner", "thread", "message", "dock", "input", "footer", 
 client = ["draw", "consent", "tty"]</pre></orr-code>
 <orr-code nonum><pre>orrery install ./example-client
 orrery --ui example</pre></orr-code>
-<p>In Node, <code>defineClient</code> from <code>@orrery/ext</code> handles the channel. The host starts the client with the channel in <code>ORRERY_ENDPOINT</code> and a one-time secret in <code>ORRERY_TOKEN</code>; the client speaks <code>orrery-client/1</code>: frames in, intents out.</p>
+<p>In Node, <code>defineClient</code> from <code>@getorrery/ext</code> handles the channel. The host starts the client with the channel in <code>ORRERY_ENDPOINT</code> and a one-time secret in <code>ORRERY_TOKEN</code>; the client speaks <code>orrery-client/1</code>: frames in, intents out.</p>
 <p>The full worked example is <a href="https://github.com/kouji-dev/orrery/tree/main/harness/extensions/examples/node-client"><code>harness/extensions/examples/node-client</code></a>.</p>
 <h2 id="extend-clients--what-a-client-must-draw">What a client must draw</h2>
 <p><code>draws</code> is the complete list of elements the client implements. <strong>Every Tier 1 element is required:</strong></p>
@@ -2361,16 +2361,16 @@ orrery handoff &lt;session&gt; --to &lt;machine&gt;   # move a session, with its
 
 <div class="prose">
 <blockquote>
-<p><strong>Not published yet.</strong> The TypeScript client SDK, <code>@orrery/client</code>, lives in the repository at <a href="https://github.com/kouji-dev/orrery/tree/main/harness/clients/sdk-ts"><code>harness/clients/sdk-ts</code></a> and is marked private. It is not on npm. Until it is, use it from a checkout, or speak the <a href="#doc-top" onClick="{{go_automate_wire}}">wire protocol</a> directly.</p>
+<p><strong>Not published yet.</strong> The TypeScript client SDK, <code>@getorrery/client</code>, lives in the repository at <a href="https://github.com/kouji-dev/orrery/tree/main/harness/clients/sdk-ts"><code>harness/clients/sdk-ts</code></a> and is marked private. It is not on npm. Until it is, use it from a checkout, or speak the <a href="#doc-top" onClick="{{go_automate_wire}}">wire protocol</a> directly.</p>
 </blockquote>
-<p><code>@orrery/client</code> is the TypeScript half of the client SDK. It is pure data, with no drawing:</p>
+<p><code>@getorrery/client</code> is the TypeScript half of the client SDK. It is pure data, with no drawing:</p>
 <ul>
 <li><strong><code>AguiSession</code></strong>: decodes frames, tracks <code>seq</code>, re-attaches with <code>since</code>, and sends control requests (<code>session.attach</code>, <code>turn.cancel</code>, <code>intent</code>, <code>consent.answer</code>, <code>query</code>).</li>
 <li><strong><code>SurfaceStore</code></strong>: holds the surfaces a session describes, for your UI to draw.</li>
 <li><strong>Transports:</strong> <code>HttpSseTransport</code> for <code>orrery serve</code>, <code>WebSocketTransport</code> for a node&#39;s <code>/ws</code> and the relay.</li>
 </ul>
 <p>The session sits on the stock <code>@ag-ui/client</code>, unmodified. That is how Orrery checks that existing AG-UI clients work as they are.</p>
-<p>The main entry imports nothing from <code>node:</code>, so a web page bundles it as is. The Node-only parts (the <code>orrery-client/1</code> channel over <code>ORRERY_ENDPOINT</code>, reading fixtures from disk) are in <code>@orrery/client/node</code>.</p>
+<p>The main entry imports nothing from <code>node:</code>, so a web page bundles it as is. The Node-only parts (the <code>orrery-client/1</code> channel over <code>ORRERY_ENDPOINT</code>, reading fixtures from disk) are in <code>@getorrery/client/node</code>.</p>
 <h2 id="automate-sdk--send-files">Send files</h2>
 <orr-code lang="ts" nonum><pre>session.submit(text, [filePart(name, type, base64)]);</pre></orr-code>
 <p>Files travel as AG-UI content parts in <code>turn.submit</code>&#39;s <code>input.parts</code>. The limits are the same as <code>run --attach</code>: 5 MB a file, 10 MB a message.</p>
@@ -2379,7 +2379,7 @@ orrery handoff &lt;session&gt; --to &lt;machine&gt;   # move a session, with its
 <h2 id="automate-sdk--rust">Rust</h2>
 <p>The Rust equivalent is the <code>orrery-client</code> crate in the same repository, tested against the same conformance fixtures (<code>harness/clients/conformance</code>). It is not on crates.io either.</p>
 <h2 id="automate-sdk--extensions-are-a-different-sdk">Extensions are a different SDK</h2>
-<p>To write an extension rather than a client, use <code>@orrery/ext</code> (Node), <code>orrery-guest</code> (Rust to WebAssembly) or <code>orrery-ext-api</code> (native Rust). See <a href="#doc-top" onClick="{{go_extend_first_extension}}">Write your first extension</a>.</p>
+<p>To write an extension rather than a client, use <code>@getorrery/ext</code> (Node), <code>orrery-guest</code> (Rust to WebAssembly) or <code>orrery-ext-api</code> (native Rust). See <a href="#doc-top" onClick="{{go_extend_first_extension}}">Write your first extension</a>.</p>
 
 <div class="pn"><a href="#doc-top" onClick="{{go_automate_wire}}"><div class="k"><orr-icon name="arrow-left" size="xs"></orr-icon>Previous</div><div class="t">The wire protocol</div></a><a href="#doc-top" class="nx" onClick="{{go_reference_cli}}"><div class="k">Next<orr-icon name="arrow-right" size="xs"></orr-icon></div><div class="t">CLI</div></a></div>
 <div class="dfoot"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/automate/sdk.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/issues/new"><orr-icon name="alert" size="sm"></orr-icon>Report a problem with this page</a><span class="r">23 of 28</span></div>

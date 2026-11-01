@@ -5,7 +5,7 @@
  *
  * `layout(fullscreen)` → banner (the thread's first item) → thread → overlay
  * → dock → consent → input → footer. Every region is an element of
- * `@orrery/cells`, fed from the host's document, the store and this client's
+ * `@getorrery/cells`, fed from the host's document, the store and this client's
  * own view state; this module only arranges them into rows and decides what a
  * key does. It draws nothing itself: `<Fullscreen>` paints the rows.
  *
@@ -13,7 +13,7 @@
  * so the screen is tested without a terminal as well as through one.
  */
 
-import { DETACHED_TURN, choosingLine, type Notice, type PromptView, type SurfaceStore, type SurfaceView, type TurnView } from "@orrery/client";
+import { DETACHED_TURN, choosingLine, type Notice, type PromptView, type SurfaceStore, type SurfaceView, type TurnView } from "@getorrery/client";
 import {
   type Item,
   type Line,
@@ -32,8 +32,8 @@ import {
   t,
   thumb,
   dim,
-} from "@orrery/cells";
-import type { AgentState, ConsentAnswerKind, Surface, SurfaceKind, UiDoc } from "@orrery/protocol";
+} from "@getorrery/cells";
+import type { AgentState, ConsentAnswerKind, Surface, SurfaceKind, UiDoc } from "@getorrery/protocol";
 
 import { parseLine } from "./composer.js";
 import { extStatusRow } from "./theme.js";

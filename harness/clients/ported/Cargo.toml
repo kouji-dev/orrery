@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-ported"
 version = "0.0.0"
 description = "Phase 4: the three ported example extensions, run through orrery-host and turned into frames every client renders."
@@ -6,7 +7,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 # Why a crate in `clients/` depends on extensions: it is the thing that proves
 # a ported extension renders, and "renders" is a client word. The direction is

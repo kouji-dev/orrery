@@ -13,7 +13,7 @@ import { Component, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { conformance } from "@orrery/client";
+import { conformance } from "@getorrery/client";
 
 import { ChatState, FixtureConnection, OrreryChatComponent, TIER1_ELEMENTS, type ChatConnection } from "../src/public-api";
 import { FIXTURES, scenario, settle, stubChart } from "./fixtures";

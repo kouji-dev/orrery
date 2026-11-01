@@ -6,7 +6,7 @@
  * this branch is never a blank hole in a transcript.
  */
 
-import { from } from "@orrery/cells";
+import { from } from "@getorrery/cells";
 import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 

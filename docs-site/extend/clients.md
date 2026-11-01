@@ -52,7 +52,7 @@ orrery install ./example-client
 orrery --ui example
 ```
 
-In Node, `defineClient` from `@orrery/ext` handles the channel. The host starts the client with the channel in `ORRERY_ENDPOINT` and a one-time secret in `ORRERY_TOKEN`; the client speaks `orrery-client/1`: frames in, intents out.
+In Node, `defineClient` from `@getorrery/ext` handles the channel. The host starts the client with the channel in `ORRERY_ENDPOINT` and a one-time secret in `ORRERY_TOKEN`; the client speaks `orrery-client/1`: frames in, intents out.
 
 The full worked example is [`harness/extensions/examples/node-client`](https://github.com/kouji-dev/orrery/tree/main/harness/extensions/examples/node-client).
 

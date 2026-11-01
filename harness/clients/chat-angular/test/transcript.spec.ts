@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type StoreState, conformance } from "@orrery/client";
+import { type StoreState, conformance } from "@getorrery/client";
 
 import { type TranscriptItem, type TranscriptLocal, pendingPrompts, settledLine, steerable, transcript } from "../src/public-api";
 import { scenario, storeAt } from "./fixtures";

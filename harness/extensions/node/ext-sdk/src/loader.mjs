@@ -13,7 +13,7 @@
 //
 //     [process]
 //     command = "node"
-//     args    = ["--import", "@orrery/ext/strip", "index.mjs"]
+//     args    = ["--import", "@getorrery/ext/strip", "index.mjs"]
 //
 // That it is opt-in is the honest shape for it: a hook the host imposed would
 // look like a boundary the host enforces, and it is not one.
@@ -36,7 +36,7 @@ export async function resolve(specifier, context, next) {
       new Error(
         `\`${specifier}\` is not available to an Orrery extension: use ${instead}, ` +
           `which is policy-checked, budgeted and auditable. ` +
-          `(This hook is a convenience, not a sandbox — see @orrery/ext's README.)`,
+          `(This hook is a convenience, not a sandbox — see @getorrery/ext's README.)`,
       ),
       { code: "ERR_MODULE_NOT_FOUND" },
     );

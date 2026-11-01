@@ -4,7 +4,7 @@
 
 **Covers.** §5.1 (transport) · §5.2 (frames) · §5.3 (session lifecycle) · §5.4 (streaming, backpressure, cancellation) · §5.5 (non-interactive modes, with plan 17) · §5.6 (AG-UI adoption) · §6.3's `json` renderer.
 
-**Crates.** `core/crates/orrery-transport` · `core/crates/orrery-agui` (encoder) · `clients/sdk-rs` (`orrery-client`) · `clients/sdk-ts` (`@orrery/client`) · `clients/json` (`orrery-client-json`) · `clients/conformance`.
+**Crates.** `core/crates/orrery-transport` · `core/crates/orrery-agui` (encoder) · `clients/sdk-rs` (`orrery-client`) · `clients/sdk-ts` (`@getorrery/client`) · `clients/json` (`orrery-client-json`) · `clients/conformance`.
 
 **Depends on.** [`01`](01-proto-shared-types.md), [`02`](02-session-store.md) (replay), [`05`](05-kernel-loop.md) (the events to carry).
 
@@ -209,7 +209,7 @@ Files: `clients/sdk-ts/*`
 
 - [x] **Failing test first.** `conformance.test.ts` — the **same fixture files**, the same assertions, under vitest.
 - [x] Implement on `@ag-ui/client`'s `HttpAgent` for subscribe, plus a small fetch client for `/control`.
-- [x] Consume `@orrery/protocol` types; no hand-written frame types.
+- [x] Consume `@getorrery/protocol` types; no hand-written frame types.
 
 ### Task 9 · The json renderer
 
@@ -284,7 +284,7 @@ endpoint `serve` prints.
 - `orrery-agui` — vendored AG-UI event enum (15 variants, diffed against the real `@ag-ui/core`), `Encoder`, `Frame` with `seq` and `merged_from`. `PatchOp::Append` is ours and documented as such: JSON Patch cannot express string concatenation, and re-sending a markdown body per token would undo the point of `SurfacePatch::Append`. *Amended by [decision 0072](../decisions/0072-stock-ag-ui-clients-work.md): `PatchOp::Append` is gone (streamed text is `add …/kind/chunks/-`), `seq` and `merged_from` move to `metadata.orrery`, and `POST /run` streams one run.*
 - `orrery-transport` — `SeqAuthority`, `ReplayRing`, per-client `Coalescer`, `Hub`, `MonoClock` + `ConsentLedger` (translation #12), and all three listeners: in-process (generic, no serde bound anywhere), pipe/UDS over `interprocess` with length-prefixed framing, and HTTP+SSE on `axum`.
 - `clients/sdk-rs` (`orrery-client`) — `AguiSession` over all three transports, `SurfaceStore`, `Endpoint` parsing, and the fixture runner the other Rust clients will reuse.
-- `clients/sdk-ts` (`@orrery/client`) — the same store on stock `@ag-ui/client`, the same ten fixtures, under vitest.
+- `clients/sdk-ts` (`@getorrery/client`) — the same store on stock `@ag-ui/client`, the same ten fixtures, under vitest.
 - `clients/json` (`orrery-client-json`) — line-delimited AG-UI, with each custom surface's rendered fallback beside its payload.
 - `clients/conformance` — ten scenarios, each derivable from one of plan 03's six provider streams. `README.md` fixes the format.
 - `cargo xtask agui-drift` — implemented, offline by default; `--fetch` is CI-only. Running it against the installed `@ag-ui/core` corrected the pinned list: upstream calls them `REASONING_*`, not `THINKING_*`, and the protocol version is 1.0.
@@ -302,7 +302,7 @@ client, and `RunAgentInput` read only a string `content`.
 ### Impact check
 
 - **Levels:** Protocol (`UserInput.parts`), Context (the kernel resolves the
-  parts into the turn's content), UI (`@orrery/chat` composer), CLI
+  parts into the turn's content), UI (`@getorrery/chat` composer), CLI
   (`orrery run --attach`).
 - **Invariant 1 / 2 (capabilities, intents):** kept. A client sends the bytes
   as part of its intent (`turn.submit`); the kernel reads nothing on a
@@ -326,7 +326,7 @@ client, and `RunAgentInput` read only a string `content`.
   "<name> is 6.2 MB: files up to 5 MB can be attached" in place; Send with
   only files is allowed. The sent message shows its files as chips. An image
   sent to a model that reads none is refused in the thread, naming `/model`.
-- **DX:** `session.submit(text, parts)` in `@orrery/client`; `ChatConnection.submit(text, parts?)`;
+- **DX:** `session.submit(text, parts)` in `@getorrery/client`; `ChatConnection.submit(text, parts?)`;
   `orrery run -p … --attach <path>` (repeatable).
 - **Modes:** non-interactive: `run --attach`, `--json` shows the run;
   `serve`/node + any client: `turn.submit` with `input.parts`. Interactive
@@ -344,10 +344,10 @@ sending and again in the kernel.
 - [x] `orrery_kernel::attach::resolve`: text inline (`<file name=…>`), images as image blocks when the provider reads images, the rest refused by name.
 - [x] Control (`turn.submit`, `run.send`), `/run` content parts, HTTP body limit raised to the frame cap.
 - [x] `orrery run --attach`.
-- [x] `@orrery/client` `submit(text, parts)`; `@orrery/chat` attach button, chips, limit, sent chips.
+- [x] `@getorrery/client` `submit(text, parts)`; `@getorrery/chat` attach button, chips, limit, sent chips.
 
 Tests: `orrery-kernel` `attach::*` (8), `orrery-transport` `run_agent_input_maps_to_user_input`,
 `orrery-cli` `run_attach` (3) and `serve::files_ride_turn_submit_as_content_parts`,
-`@orrery/client` transport spec, `@orrery/chat` variants spec (attach in every look),
+`@getorrery/client` transport spec, `@getorrery/chat` variants spec (attach in every look),
 e2e: ADE `harness-chat.spec.ts`, Cloud `new-session.spec.ts`. Interactive TUI: no file
 gesture yet (see Modes above); `run --attach` and the wire are the two routes today.

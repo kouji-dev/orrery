@@ -31,7 +31,7 @@ def scenario(out, exe, cols, fails):
         f.write('api = "orrery-ext/1"\nruntime = "node"\n\n[extension]\nid = "greet"\nversion = "0.1.0"\n\n'
                 '[provides]\ntools = ["hi"]\n')
     with open(os.path.join(pkg, "index.mjs"), "w") as f:
-        f.write('import { defineExtension } from "@orrery/ext";\n'
+        f.write('import { defineExtension } from "@getorrery/ext";\n'
                 'export default defineExtension({ tools: { hi: { description: "Say hi.", command: "hi", '
                 'input: { type: "object", properties: {} }, '
                 'async run(_i, ctx) { return ctx.ui.text("hi from greet"); } } } });\n')

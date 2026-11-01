@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import type { Placed, Surface, SurfaceKind } from "@orrery/protocol";
+import type { Placed, Surface, SurfaceKind } from "@getorrery/protocol";
 
 import { type Line, len, plain } from "../src/cells";
 import { surfaceLines } from "../src/from";

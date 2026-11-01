@@ -6,10 +6,10 @@
  */
 
 import { type Signal, computed, signal } from "@angular/core";
-import { type ContentPart, type Frame, type StoreState, SurfaceStore, USER_MESSAGE } from "@orrery/client";
-import { session } from "@orrery/cells";
-import type { AnimDef, UiDoc } from "@orrery/protocol";
-import type { ReviewFile } from "@orrery/ui";
+import { type ContentPart, type Frame, type StoreState, SurfaceStore, USER_MESSAGE } from "@getorrery/client";
+import { session } from "@getorrery/cells";
+import type { AnimDef, UiDoc } from "@getorrery/protocol";
+import type { ReviewFile } from "@getorrery/ui";
 
 import { type ChatConnection, type ConsentAnswer, refusalOf } from "./connection";
 import { type RailModel, changedFiles, rail } from "./rail";

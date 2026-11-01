@@ -253,7 +253,7 @@ fn two_extensions_claim_search_and_killing_one_leaves_the_session_alive() {
         std::fs::write(
             dir.join("index.mjs"),
             format!(
-                "import {{ defineExtension }} from \"@orrery/ext\";\n\
+                "import {{ defineExtension }} from \"@getorrery/ext\";\n\
                  export default defineExtension({{\n\
                  \x20 tools: {{\n\
                  \x20   search: {{\n\
@@ -393,7 +393,7 @@ fn greet_package(at: &Path) -> PathBuf {
     .expect("the manifest");
     std::fs::write(
         dir.join("index.mjs"),
-        "import { defineExtension } from \"@orrery/ext\";\n\
+        "import { defineExtension } from \"@getorrery/ext\";\n\
          export default defineExtension({\n\
          \x20 tools: {\n\
          \x20   hi: {\n\

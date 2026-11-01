@@ -1,8 +1,7 @@
 {
-  "name": "@orrery/styles",
-  "version": "0.0.0",
-  "private": true,
-  "description": "The Orrery design system as CSS: tokens (Graphite + Paper), base, layout, the .o-* component classes and the kouji-ui theme + overrides. Also the token values for JS (tokens.ts / tokens.json) and the syntax highlighter (syntax.ts). Source-only, no build step.",
+  "name": "@getorrery/styles",
+  "version": "0.2.0",
+  "description": "The Orrery design system as CSS: tokens (Graphite + Paper), base, layout, the .o-* component classes and the kouji-ui theme + overrides. Also the token values for JS (tokens.ts / tokens.json) and the syntax highlighter (syntax.ts). The token and syntax JS ship built, in dist/.",
   "type": "module",
   "main": "index.ts",
   "types": "index.ts",
@@ -34,6 +33,7 @@
     "directory": "ui/styles"
   },
   "scripts": {
+    "build": "node ../../scripts/release/build-lib.mjs index.ts tokens.ts syntax.ts",
     "gen": "node scripts/gen-tokens.mjs",
     "check": "node scripts/gen-tokens.mjs --check && node scripts/sync-design.mjs --check",
     "sync-design": "node scripts/sync-design.mjs",
@@ -44,5 +44,39 @@
     "@types/node": "^22.20.3",
     "typescript": "~6.0.3",
     "vitest": "^4.1.8"
-  }
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "dist/index.js",
+    "types": "dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "style": "./index.css",
+        "default": "./dist/index.js"
+      },
+      "./index.css": "./index.css",
+      "./tokens.css": "./tokens.css",
+      "./base.css": "./base.css",
+      "./layout.css": "./layout.css",
+      "./components.css": "./components.css",
+      "./kouji.css": "./kouji.css",
+      "./tokens": {
+        "types": "./dist/tokens.d.ts",
+        "default": "./dist/tokens.js"
+      },
+      "./tokens.json": "./tokens.json",
+      "./syntax": {
+        "types": "./dist/syntax.d.ts",
+        "default": "./dist/syntax.js"
+      },
+      "./package.json": "./package.json"
+    }
+  },
+  "files": [
+    "dist",
+    "*.css",
+    "tokens.json",
+    "README.md"
+  ]
 }

@@ -112,7 +112,7 @@ pub fn config() -> Value {
 }
 
 /// One key of this extension's `[extensions.<id>]` table: `config.get` in the
-/// context API (decision 0075 §6), as `ctx.config.get(key)` is in `@orrery/ext`.
+/// context API (decision 0075 §6), as `ctx.config.get(key)` is in `@getorrery/ext`.
 #[must_use]
 pub fn config_get(key: &str) -> Option<Value> {
     SETTINGS.read().ok()?.config.as_ref()?.get(key).cloned()

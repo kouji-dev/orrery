@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-cli"
 version = "0.2.0"
 description = "The orrery command tree. Links no renderer: the facade registers them."
@@ -6,7 +7,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 # No `[lib]`, on purpose. This crate is the composition root: the one place
 # allowed to name a kernel, a transport and two renderers in the same file.
@@ -86,7 +86,7 @@ orrery-runner = { path = "../orrery-runner" }
 base64 = { workspace = true }
 # The extension cache's key, by what is installed (platform decision 0015 §3).
 blake3 = { workspace = true }
-orrery-agui = { version = "0.1.0", path = "../orrery-agui" }
+orrery-agui = { version = "0.2.0", path = "../orrery-agui" }
 orrery-ext-api = { workspace = true }
 orrery-client-host = { workspace = true }
 orrery-registry = { path = "../orrery-registry" }

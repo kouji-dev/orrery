@@ -3,13 +3,13 @@
  *
  * The tags come from `@ag-ui/core`'s own `EventType`, not from a list retyped
  * here: that is what makes "an existing AG-UI client works unmodified" checkable
- * rather than asserted. The surface half comes from `@orrery/protocol`, which is
+ * rather than asserted. The surface half comes from `@getorrery/protocol`, which is
  * generated from `orrery-proto`. Nothing in this file is a hand-written frame
  * type.
  */
 
 import { EventType } from "@ag-ui/core";
-import type { Outcome, SurfaceKind } from "@orrery/protocol";
+import type { Outcome, SurfaceKind } from "@getorrery/protocol";
 
 /** The `Custom` name a consent prompt rides under. */
 export const CONSENT_REQUEST = "orrery.consent.request";

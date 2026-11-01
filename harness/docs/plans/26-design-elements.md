@@ -12,7 +12,7 @@ declared by the host over AG-UI as nodes. Decision
 elements'), `plans/09b`, `plans/09c`.
 
 **Crates and packages.** `clients/cells` (`orrery-cells`),
-`clients/cells-ts` (`@orrery/cells`), `clients/conformance/design`,
+`clients/cells-ts` (`@getorrery/cells`), `clients/conformance/design`,
 `clients/ratatui`, `clients/ink`, `core/crates/orrery-proto` (`ui`),
 `core/crates/orrery-cli` (`view`, `flows`, `ask`, `control`).
 
@@ -52,7 +52,7 @@ running the same goldens.
    function: primitives (`fit`, `lr`, `boxed`, `rule`, `keys`, `para`,
    `flow`, `table`), then every element over a view model, then the
    fullscreen composer. `tests/design.rs` compares everything; mono
-   compares what is painted. `@orrery/cells` is the same in TypeScript
+   compares what is painted. `@getorrery/cells` is the same in TypeScript
    and runs the same test.
 3. **Shared definitions** — the table in decision 0007: one input box,
    one set of transcript blocks, one overlay box, one panel head, one

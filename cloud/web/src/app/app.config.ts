@@ -12,7 +12,7 @@ import { routes } from "./app.routes";
 import { Pwa } from "./state/pwa";
 import { RelayToken } from "./state/relay-token";
 import { ThemeService } from "./state/theme";
-import { provideOrreryIcons } from "@orrery/ui";
+import { provideOrreryIcons } from "@getorrery/ui";
 
 export const appConfig: ApplicationConfig = {
   providers: [

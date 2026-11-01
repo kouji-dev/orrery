@@ -1,12 +1,12 @@
 /**
  * Ink on `orrery-client/1` (plan 36 task 10): `<App>`'s `Connection` is built
  * over a `ClientChannel`, so an installed Ink package draws through the same
- * messages any client gets. The channel itself is tested in `@orrery/client`.
+ * messages any client gets. The channel itself is tested in `@getorrery/client`.
  */
 
 import { describe, expect, it } from "vitest";
 
-import type { ClientChannel, Frame } from "@orrery/client/node";
+import type { ClientChannel, Frame } from "@getorrery/client/node";
 
 import { channelConnection, endpointKind } from "../src/index.js";
 

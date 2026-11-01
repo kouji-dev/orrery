@@ -5,7 +5,7 @@
 import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 
-import type { Notice } from "@orrery/client";
+import type { Notice } from "@getorrery/client";
 
 import { clip, extStatusRow } from "./theme.js";
 

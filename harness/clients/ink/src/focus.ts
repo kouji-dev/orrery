@@ -7,7 +7,7 @@
  * reputation for eating input.
  */
 
-import { choosingLine, type PromptView, type StoreState, type SurfaceView, type TurnView } from "@orrery/client";
+import { choosingLine, type PromptView, type StoreState, type SurfaceView, type TurnView } from "@getorrery/client";
 
 /** What has the keyboard. */
 export type Focus = "consent" | "surface" | "composer";

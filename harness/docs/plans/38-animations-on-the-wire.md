@@ -13,8 +13,8 @@ component per language, which works for any definition. Decision
 
 **Crates and packages.** `orrery-proto` (definition type), `orrery-agui`
 (`orrery.ui.anim`), `orrery-client-host` / `orrery-harness` (send at attach),
-`orrery-cells` / `@orrery/cells` (the seg and fill name an animation),
-new `clients/anim` (`orrery-anim`) and `clients/anim-ts` (`@orrery/anim`),
+`orrery-cells` / `@getorrery/cells` (the seg and fill name an animation),
+new `clients/anim` (`orrery-anim`) and `clients/anim-ts` (`@getorrery/anim`),
 ratatui, Ink, `clients/conformance`.
 
 ## Impact check
@@ -74,14 +74,14 @@ Each begins with a failing test.
    attach on the in-process link and `orrery-client/1`; not on the json output.
    sdk-ts types; conformance stream fixture.
 3. **Cells name the animation.** The `px` seg and the banner's pixel fill carry
-   `{ anim, state }` in `orrery-cells` and `@orrery/cells`; goldens and
+   `{ anim, state }` in `orrery-cells` and `@getorrery/cells`; goldens and
    `generate.mjs` follow the design's `orrery-mark`.
 4. **`orrery-anim` (Rust).** Detect (Kitty query, iTerm2, DA1 Sixel bit, cell
    pixel size), rasterise (`resvg`), encode (Kitty, iTerm2, Sixel), frame cache
    per state × size × theme, the pixel and glyph fallbacks from the definition.
 5. **ratatui draws through it.** Banner and status; `pixel_frames.rs` and the
    frame copies go.
-6. **Ink spike, then `@orrery/anim` (TS).** First prove an image can be written
+6. **Ink spike, then `@getorrery/anim` (TS).** First prove an image can be written
    beside Ink's output (after Ink paints, at the mark's box) without breaking
    its layout or flickering; then the same component as task 4, and Ink draws
    through it; `pixel.ts`' frames go.
@@ -119,8 +119,8 @@ Terminal / WezTerm. Tasks 4, 5, 7 per their own notes below.
    `orrery-client/1` go through `serve`, so one path. The CLI gives it to drawing
    clients only (declared clients, the human built-in), never to the machine role
    or `run -p` (tests in `orrery-cli/tests/anim.rs`). `orrery-client` store keeps
-   `anims` by id; `@orrery/client` has `AnimDef`, `ANIM`, `parseAnim`, the same
-   store field; `@orrery/protocol` regenerated. Fixture `ui-anim.jsonl`
+   `anims` by id; `@getorrery/client` has `AnimDef`, `ANIM`, `parseAnim`, the same
+   store field; `@getorrery/protocol` regenerated. Fixture `ui-anim.jsonl`
    (`SCENARIO_COUNT` 33).
 3. **Cells.** `Seg::Px(AnimRef)` / `Fill::Pixel(AnimRef)` (`{ anim, state }`),
    cells-ts `{ k: "px" | "pixel", anim, state }`. `design/generate.mjs` maps
@@ -128,10 +128,10 @@ Terminal / WezTerm. Tasks 4, 5, 7 per their own notes below.
    goldens regenerated; props for the design's new banner `pixel fallback` and
    status `pixel` states. ratatui and Ink still draw the pixel frames.
 
-6. **Ink (6a spike, 6b `@orrery/anim`), 2026-10-10.** The spike proved the
+6. **Ink (6a spike, 6b `@getorrery/anim`), 2026-10-10.** The spike proved the
    hook: Ink reserves the box as blank cells, an out-of-band write after each
    Ink paint (inside `?2026`, cursor saved / restored) draws the image, Ink's
-   erase-and-repaint is why it redraws after every write. `@orrery/anim`
+   erase-and-repaint is why it redraws after every write. `@getorrery/anim`
    (`clients/anim-ts`, workspace package) is generic: `svgFor(def, theme, state,
    frame, px)` (size entry by the smaller side in px), `rasterize`
    (`@resvg/resvg-js`, loaded lazily, no system fonts: loading them cost ~1 s per
@@ -150,7 +150,7 @@ Terminal / WezTerm. Tasks 4, 5, 7 per their own notes below.
    a rasteriser error flips to the pixel mark. `scripts/package.mjs` copies
    `@resvg/resvg-js` and this platform's build into `pkg/node_modules/@resvg/`
    (esbuild leaves it external); a package built here carries this platform
-   only. Third-party proof now names `@orrery/anim` and `@orrery/cells` besides
+   only. Third-party proof now names `@getorrery/anim` and `@getorrery/cells` besides
    the SDK and protocol. Open: the banner's image box is 15 columns (the
    sprite's width) of the block's 17; the image-vs-pixel size choice and the
    `px` rule (smaller side, in px) are mine, ratatui should match.

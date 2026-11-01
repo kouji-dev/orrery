@@ -1,18 +1,18 @@
 /**
  * What the chat needs from a session, and the two ways to have it.
  *
- * - [`sessionConnection`]: a live session through `@orrery/client`'s
+ * - [`sessionConnection`]: a live session through `@getorrery/client`'s
  *   `AguiSession`, over whatever transport it was built on (HTTP + SSE to a
  *   local node, WebSocket through the relay).
  * - [`FixtureConnection`]: frames from a script, no network: the specs
  *   and the conformance run.
  *
  * The chat draws from frames and writes only through these calls: a client
- * never mutates shared state (harness decision 0016, `@orrery/client`).
+ * never mutates shared state (harness decision 0016, `@getorrery/client`).
  */
 
-import { type AguiSession, CONSENT_RESOLVED, type ContentPart, type Frame, type HandoffOptions, type Moved, movedOf } from "@orrery/client";
-import { backoffMs } from "@orrery/client/cloud-events";
+import { type AguiSession, CONSENT_RESOLVED, type ContentPart, type Frame, type HandoffOptions, type Moved, movedOf } from "@getorrery/client";
+import { backoffMs } from "@getorrery/client/cloud-events";
 
 import { TIER1 } from "./tier1";
 
@@ -172,7 +172,7 @@ export function sessionConnection(session: AguiSession, address: string, since?:
 
 /**
  * The reason a host gave for not letting this client in, when `error` is a
- * refused handshake (a `HelloAck` with `refused`, which `@orrery/client`'s
+ * refused handshake (a `HelloAck` with `refused`, which `@getorrery/client`'s
  * transports report as `…: refused: <reason>`), else `null`.
  */
 export function refusalOf(error: unknown): string | null {

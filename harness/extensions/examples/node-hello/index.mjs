@@ -1,11 +1,11 @@
 // A node extension, whole. `node index.mjs` is all the host does to start it.
 //
-// The import is the published one, `@orrery/ext`, with nothing in this file
+// The import is the published one, `@getorrery/ext`, with nothing in this file
 // aware of where the repository keeps the SDK. The host vendors the package
-// into `node_modules/@orrery/ext` beside whatever directory it is told to run,
+// into `node_modules/@getorrery/ext` beside whatever directory it is told to run,
 // so the same line resolves in this tree and in `~/.orrery/extensions/hello`.
 
-import { defineExtension } from "@orrery/ext";
+import { defineExtension } from "@getorrery/ext";
 
 export default defineExtension({
   tools: {

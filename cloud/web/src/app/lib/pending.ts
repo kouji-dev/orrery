@@ -5,7 +5,7 @@
  * Pure.
  */
 
-import type { DiffLine } from "@orrery/ui";
+import type { DiffLine } from "@getorrery/ui";
 
 import { extensionKey } from "./config";
 

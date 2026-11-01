@@ -10,7 +10,7 @@ import { API_BASE, CSRF_COOKIE, FETCH } from "../src/app/api/cloud-api";
 import type { SessionLogLine, SessionMetrics } from "../src/app/api/types";
 import { bytes, mergeLines, metricCells, metricsLine, percent } from "../src/app/lib/activity";
 import { SessionActivityComponent } from "../src/app/ui/session-activity.component";
-import { provideOrreryIcons } from "@orrery/ui";
+import { provideOrreryIcons } from "@getorrery/ui";
 
 const metrics: SessionMetrics = {
   state: "running",

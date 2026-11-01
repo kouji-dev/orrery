@@ -19,7 +19,7 @@ orrery/
 │  ├─ core/crates/         # kernel-owned: traits, loop, hosts, policy, transport
 │  ├─ extensions/
 │  │  ├─ crates/           # first-party Rust extensions — publishable, community-shaped
-│  │  ├─ node/             # first-party TS extensions + the @orrery/ext SDK
+│  │  ├─ node/             # first-party TS extensions + the @getorrery/ext SDK
 │  │  └─ examples/         # wasm (Rust, TinyGo) + process samples
 │  ├─ clients/             # every renderer, one folder each
 │  │  ├─ sdk-rs/ sdk-ts/   # AguiSession + SurfaceStore, no drawing
@@ -29,7 +29,7 @@ orrery/
 │  │  └─ conformance/      # fixtures every client runs
 │  ├─ xtask/               # typegen · deps-check · wit-check · agui-drift
 │  ├─ wit/                 # orrery-extension.wit
-│  ├─ protocol/            # generated schema + .d.ts (@orrery/protocol)
+│  ├─ protocol/            # generated schema + .d.ts (@getorrery/protocol)
 │  └─ docs/                # this
 ├─ landing/  .github/  Cargo.toml  package.json  pnpm-workspace.yaml
 ```
@@ -119,11 +119,11 @@ Every renderer is a whole AG-UI client. None is privileged; the one compiled int
 | Folder | Crate / package | Owns | Phase | Plan |
 |---|---|---|---|---|
 | `sdk-rs/` | `orrery-client` (published) | Rust `AguiSession` (decode, `seq`, re-attach `since`, control RPC) + `SurfaceStore`. Pure data, no drawing. | 1 | 08 |
-| `sdk-ts/` | `@orrery/client` | The same two things in TS, on stock `@ag-ui/client` `HttpAgent` over SSE. | 1 | 08 |
+| `sdk-ts/` | `@getorrery/client` | The same two things in TS, on stock `@ag-ui/client` `HttpAgent` over SSE. | 1 | 08 |
 | `ratatui/` | `orrery-client-ratatui` | Default TUI, linked into the `orrery` binary. §6.4 hybrid. | 1 min / 4 | 09b |
 | `json/` | `orrery-client-json` | The `kind: "json"` renderer: line-delimited AG-UI events. Backs `run --json`, CI, evals, adapters. | 1 | 08 |
-| `ink/` | `@orrery/client-ink` | React/Ink TUI. Spawned by `orrery --ui ink`, or standalone against `orrery serve`. | 1 min / 4 | 09c |
-| `ade/` | README | The Angular + kouji-ui renderer is built inside `ade/` on `@orrery/client`. | later | — |
+| `ink/` | `@getorrery/client-ink` | React/Ink TUI. Spawned by `orrery --ui ink`, or standalone against `orrery serve`. | 1 min / 4 | 09c |
+| `ade/` | README | The Angular + kouji-ui renderer is built inside `ade/` on `@getorrery/client`. | later | — |
 | `conformance/` | fixtures | AG-UI event scripts + expected `SurfaceStore` state per step. Every client runs them. | 1 | 08 |
 
 ### Dependency graph
@@ -147,7 +147,7 @@ ext:     provider ─> ext-provider-{fixture,anthropic} ────────
 
 clients: proto ─> orrery-client (sdk-rs) ─┬─> client-ratatui ─┐
                                           └─> client-json ────┴─> linked into cli
-         @orrery/protocol ─> @orrery/client (sdk-ts) ─> @orrery/client-ink  (Node, spawned)
+         @getorrery/protocol ─> @getorrery/client (sdk-ts) ─> @getorrery/client-ink  (Node, spawned)
 ```
 
 ---

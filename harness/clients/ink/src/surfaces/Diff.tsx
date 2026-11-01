@@ -9,7 +9,7 @@
 import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 
-import type { DiffLineKind } from "@orrery/protocol";
+import type { DiffLineKind } from "@getorrery/protocol";
 
 import type { SurfaceProps } from "./kinds.js";
 import { clip, roleColour } from "../theme.js";

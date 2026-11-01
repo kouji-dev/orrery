@@ -208,7 +208,7 @@ describe("view models", () => {
   });
 });
 
-describe("status dot (@orrery/ui orr-dot)", () => {
+describe("status dot (@getorrery/ui orr-dot)", () => {
   it("maps every Cloud state onto an orr-dot state; running and waiting pulse", () => {
     const all = ["online", "needs", "offline", "running", "waiting", "done", "failed", "idle", "hibernated"] as const;
     expect(all.map(orrDot)).toEqual(["online", "waiting", "offline", "running", "waiting", "done", "blocked", "idle", "offline"]);

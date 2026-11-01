@@ -52,10 +52,10 @@ grammar, the supervisor's `idle_after`, `orrery-anim`'s encoders.
 - Additive only (invariant 10): new fields are `Option` or `#[serde(default)]`; `renderers`
   stays accepted and unused.
 - Defaults cost nothing: with nothing placed, no new node, round trip or token.
-- Every new call: `context-api.json` first, then the Rust SDK, `@orrery/ext`, a binding test, a
+- Every new call: `context-api.json` first, then the Rust SDK, `@getorrery/ext`, a binding test, a
   `docs-site/extend` page and a fixture (decision 0073).
 - Visible changes move the mockups and every client in the same wave: ratatui, Ink, the ADE
-  (a paired pull request in `kouji-dev/orrery-ade`), `@orrery/chat` (Cloud web and phone).
+  (a paired pull request in `kouji-dev/orrery-ade`), `@getorrery/chat` (Cloud web and phone).
 - Both modes: each feature has a test in the TUI (ConPTY, 80 and 40 columns) and in
   `orrery run -p --json` and `serve` + `attach`, or says why a mode refuses.
 - No paid API: the fixture provider, or a local model.
@@ -123,15 +123,15 @@ Designed 2026-10-31 and not built yet. Each board says so; built means its board
   removes them. `session/read` ends with the placed surfaces' text form (not a grader's read).
 - [x] **W2.5 Json and headless** — `orrery-agui` and the json client: `orrery.placed`,
   `orrery.unplaced`, the text form beside each node.
-- [x] **W2.6 SDKs** — `orrery-ext-sdk` and `@orrery/ext`: `ui.show`, `ui.hide`, binding tests.
+- [x] **W2.6 SDKs** — `orrery-ext-sdk` and `@getorrery/ext`: `ui.show`, `ui.hide`, binding tests.
 
 ### Wave 3 · Clients
 - [x] **W3.1 Drawing, Rust** — `orrery-cells`: the fallback order, the text form, panes and
   band, `chart`, `raster`, `image` (through `orrery-anim`), `stopped`.
 - [x] **W3.2 ratatui** — the split layout, focus, scroll kept per pane, folding at narrow
   widths.
-- [x] **W3.3 Drawing, TS + Ink** — `@orrery/cells` and Ink, at parity.
-- [x] **W3.4 `@orrery/chat`** — Cloud web (a column pane, the band above the composer) and the
+- [x] **W3.3 Drawing, TS + Ink** — `@getorrery/cells` and Ink, at parity.
+- [x] **W3.4 `@getorrery/chat`** — Cloud web (a column pane, the band above the composer) and the
   phone (a sheet opened from a chip above the composer).
 - [ ] **W3.5 ADE** — the paired pull request in `kouji-dev/orrery-ade` (agent mode).
 - [x] **W3.6 Conformance** — fixtures for every placement, the fallback order, each new kind and

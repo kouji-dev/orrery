@@ -25,11 +25,11 @@ import type {
   WorkspaceErrorCode,
   WorkspaceFile,
   WorkspacePushed,
-} from "@orrery/protocol";
+} from "@getorrery/protocol";
 
 import { ControlError, type Request, type Transport } from "./transport.js";
 
-export type { WorkspaceCommitted, WorkspaceErrorCode, WorkspaceFile, WorkspacePushed } from "@orrery/protocol";
+export type { WorkspaceCommitted, WorkspaceErrorCode, WorkspaceFile, WorkspacePushed } from "@getorrery/protocol";
 
 /** The `t` of each request. */
 export const WORKSPACE_READ = "workspace.read";

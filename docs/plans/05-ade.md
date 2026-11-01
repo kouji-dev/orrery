@@ -12,16 +12,16 @@ looks the same as a local one.
   `ade/src/app/workspace/terminal.component.ts`.
 - No chat UI, and no harness integration. The ADE's own `orrery` CLI only has `hook`
   (`ade/src-tauri/src/cli/mod.rs`).
-- `harness/clients/ade/README.md` reserves the slot for an ADE renderer on `@orrery/client`.
+- `harness/clients/ade/README.md` reserves the slot for an ADE renderer on `@getorrery/client`.
 
 ## New
 
-- A chat component on `@orrery/client`, in Angular + kouji-ui.
+- A chat component on `@getorrery/client`, in Angular + kouji-ui.
 - It is written once, to be reused by the web app ([`plans/06`](06-phone.md)).
 
 ## Work
 
-- [x] Chat component on the TS SDK: messages, tool lines, reasoning, consent, status, the mark (`@orrery/anim` browser entry: SVG drawn directly, no resvg)
+- [x] Chat component on the TS SDK: messages, tool lines, reasoning, consent, status, the mark (`@getorrery/anim` browser entry: SVG drawn directly, no resvg)
 - [x] Passes `harness/clients/conformance` (every Tier 1 element, harness decision 0042)
 - [x] ADE panel: pick a machine and session, or start one on the local node (`ade/src/app/harness-chat/`; README: [`harness/clients/ade`](../../harness/clients/ade/README.md))
 - [x] Start a local node from the ADE when none is running (`ade/src-tauri/src/harness/`: `orrery node up`, frames over IPC since the node sends no CORS headers)
@@ -29,7 +29,7 @@ looks the same as a local one.
 - [x] Verified against a real `orrery node` (fixture provider) in the running app, and a relayed machine — 2026-10-13, the debug ADE over CDP: a local node it started (turn + consent), Orrery Cloud sign-in and a session through the real `orrery-relay` (turn + consent answered in the ADE, settled in an attached ratatui), deck, Needs you, keymap presets, the updater against a mock feed, live changes and setup on host and container sessions; three ADE bugs fixed (stale local node, a local repository path sent to another machine, a `sessions.new` refusal hidden by the fallback). Evidence and what stays open: [`release-readiness.md`](../release-readiness.md) §5
 - [x] A new session takes its repository on the wire: `sessions.new {repo, branch, agent, prompt}` (Rust `harness_session_new`, and on a machine through the relay), the node's `{id, machine, repo, branch}` back; older nodes fall back to the `sessions.list` diff
 - [x] Deck (design App-01): every agent on one rail — external agents and harness sessions (local node, relayed machines) — ordered blocked → running → waiting → done, j / k walk, ⌥N next blocked, Spawn; Deck ↔ Full IDE in the top bar (`ade/src/app/deck/`, `e2e/deck.spec.ts`)
-- [x] Needs you (App-04): the pill with the count across agents, the list, jump to the conversation, answer inline (harness consent through `@orrery/client`, external agents through the hook bridge), a prompt settled elsewhere leaves by itself (`ade/src/app/needs-you/`, `e2e/needs-you.spec.ts`)
+- [x] Needs you (App-04): the pill with the count across agents, the list, jump to the conversation, answer inline (harness consent through `@getorrery/client`, external agents through the hook bridge), a prompt settled elsewhere leaves by itself (`ade/src/app/needs-you/`, `e2e/needs-you.spec.ts`)
 - [x] Keys (ADE-10) through the command registry, two presets, Settings → Keymap shows the registry; clashes in one table (`ade/docs/keys.md`)
 - [x] Relayed sessions: sign in from Settings → Orrery Cloud (device code; token in an owner-only file under the app data dir, `src-tauri/src/cloud/`), machines and sessions from the cloud, attach through the relay, New session on a machine; offline / refused / unreachable say what to do (`e2e/relay-session.spec.ts`)
 - [x] Updates (ADE-12): the toast swaps for the installer banner (preparing → installing → restarting), "Later" remembered per version, the digest of every skipped release after an update

@@ -1,10 +1,10 @@
 /**
- * `@orrery/ui` — the shared Angular components of every Orrery front end (decision 0010): the ADE,
- * Cloud web / phone and `@orrery/chat`. Standalone, signal-based, OnPush; they draw the `.o-*`
- * classes of `@orrery/styles` and wrap kouji-ui wherever kouji-ui has the primitive.
+ * `@getorrery/ui` — the shared Angular components of every Orrery front end (decision 0010): the ADE,
+ * Cloud web / phone and `@getorrery/chat`. Standalone, signal-based, OnPush; they draw the `.o-*`
+ * classes of `@getorrery/styles` and wrap kouji-ui wherever kouji-ui has the primitive.
  *
  * ```ts
- * import { OrrChangesPanelComponent, fileLines, provideOrreryIcons } from "@orrery/ui";
+ * import { OrrChangesPanelComponent, fileLines, provideOrreryIcons } from "@getorrery/ui";
  * ```
  * ```html
  * <orr-changes-panel [files]="files" [(state)]="changes" reviewTitle="Review · stripe-retry" commentable (comment)="send($event)" />

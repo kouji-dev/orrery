@@ -2308,7 +2308,7 @@ async fn a_cloud_install_reaches_the_running_sessions_next_turn() {
     .unwrap();
     std::fs::write(
         pkg.join("index.mjs"),
-        "import { defineExtension } from \"@orrery/ext\";\nexport default defineExtension({ tools: { hi: { description: \"Say hi.\", input: { type: \"object\", properties: {} }, async run(_i, ctx) { return ctx.ui.text(\"hi from greet\"); } } } });\n",
+        "import { defineExtension } from \"@getorrery/ext\";\nexport default defineExtension({ tools: { hi: { description: \"Say hi.\", input: { type: \"object\", properties: {} }, async run(_i, ctx) { return ctx.ui.text(\"hi from greet\"); } } } });\n",
     )
     .unwrap();
     shared.lock().unwrap().commands.push(json!({

@@ -5,7 +5,7 @@
  * looks like, and so a narrow terminal degrades in one place.
  */
 
-import type { Status, TextStyle } from "@orrery/protocol";
+import type { Status, TextStyle } from "@getorrery/protocol";
 import { GRAPHITE, type Palette } from "./palette.js";
 
 /** Ink colour names. `undefined` means "the terminal's own foreground". */

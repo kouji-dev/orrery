@@ -12,12 +12,12 @@ infrastructure every renderer links, not a renderer, and filing it here forced
 
 | Folder | Crate / package | What it owns |
 |---|---|---|
-| `sdk-ts/` | `@orrery/client` | The same two things in TS, on stock `@ag-ui/client`. |
+| `sdk-ts/` | `@getorrery/client` | The same two things in TS, on stock `@ag-ui/client`. |
 | `cells/` | `orrery-cells` | The design as cells (decision 0007): every element, pure, over a view model; the Rust terminal clients paint its rows. |
-| `cells-ts/` | `@orrery/cells` | The same in TS, for Ink. Both are checked against `conformance/design/`. |
+| `cells-ts/` | `@getorrery/cells` | The same in TS, for Ink. Both are checked against `conformance/design/`. |
 | `ratatui/` | `orrery-client-ratatui` | Default TUI, the `orrery-ratatui` process from the shipped folder (plan 39 P6). |
 | `json/` | `orrery-client-json` | Line-delimited AG-UI events. Backs `run --json`, CI, evals. |
-| `ink/` | `@orrery/client-ink` | React/Ink TUI, spawned as a Node process. |
+| `ink/` | `@getorrery/client-ink` | React/Ink TUI, spawned as a Node process. |
 | `ade/` | pointer | The Angular + kouji-ui renderer is built in the ADE, [`kouji-dev/orrery-ade`](https://github.com/kouji-dev/orrery-ade). |
 | `conformance/` | fixtures | Event scripts + expected `SurfaceStore` state. Every client runs them. |
 | `ported/` | `orrery-ported` | Phase 4: the three ported example extensions, run through `orrery-host` and turned into frames. Dev-only; the renderers' test suites draw what it produces. |
@@ -41,6 +41,6 @@ and a merged frame carries `merged_from` as well as `seq`; contiguity is checked
 ## The fixtures are the contract
 
 [`conformance/`](conformance) holds ten scenarios as line-delimited AG-UI frames plus the
-`SurfaceStore` state expected at each checkpoint. `orrery-client` and `@orrery/client` both
+`SurfaceStore` state expected at each checkpoint. `orrery-client` and `@getorrery/client` both
 run them; ratatui, Ink and `json` run them on top of their own drawing snapshots. A green
 run in one language means nothing on its own — that is the whole point of there being two.

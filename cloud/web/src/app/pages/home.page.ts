@@ -4,7 +4,7 @@ import { RouterLink } from "@angular/router";
 import {
   KjButtonComponent,
 } from "@kouji-ui/components";
-import { OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrSkeletonComponent } from "@orrery/ui";
+import { OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrSkeletonComponent } from "@getorrery/ui";
 
 import { dotPulses, orrDot, type SessionView } from "../lib/views";
 import { CloudStore } from "../state/cloud.store";

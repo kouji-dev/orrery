@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-client-host"
 version = "0.1.0"
 description = "The seam a linked-in Orrery renderer registers through: frames in, intents out, no vendor named."
@@ -8,7 +9,6 @@ license.workspace = true
 repository.workspace = true
 # Not publishable: the trait it implements names `orrery_agui::Frame`, which is
 # `publish = false`.
-publish = false
 
 [dev-dependencies]
 toml = { workspace = true }
@@ -16,7 +16,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 
 [dependencies]
 async-trait = { workspace = true }
-orrery-agui = { version = "0.1.0", path = "../orrery-agui" }
+orrery-agui = { version = "0.2.0", path = "../orrery-agui" }
 orrery-proto = { workspace = true }
 orrery-ext-api = { workspace = true }
 orrery-jsonrpc = { path = "../orrery-jsonrpc" }

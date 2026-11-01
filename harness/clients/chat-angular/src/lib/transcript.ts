@@ -7,14 +7,14 @@
  *
  * Pure, so the specs check it without a DOM, and the mapping from protocol to
  * design lives in one place. Tool names, main arguments and outcome lines come
- * from `@orrery/cells`' `from`, the same functions the terminal clients use,
+ * from `@getorrery/cells`' `from`, the same functions the terminal clients use,
  * so a tool call reads the same on every screen.
  */
 
-import type { PromptView, StoreState, SurfaceView, TurnView } from "@orrery/client";
-import { from } from "@orrery/cells";
-import type { DiffLineKind, Hunk, Surface, TurnMeta, UiDoc } from "@orrery/protocol";
-import type { DiffLine } from "@orrery/ui";
+import type { PromptView, StoreState, SurfaceView, TurnView } from "@getorrery/client";
+import { from } from "@getorrery/cells";
+import type { DiffLineKind, Hunk, Surface, TurnMeta, UiDoc } from "@getorrery/protocol";
+import type { DiffLine } from "@getorrery/ui";
 
 /** A tool row: `● test  pnpm vitest run api/  running`. */
 export interface ToolRow {

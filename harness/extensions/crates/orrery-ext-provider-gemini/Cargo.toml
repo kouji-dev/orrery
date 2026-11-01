@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-ext-provider-gemini"
 version = "0.0.0"
 description = "Google Gemini on its native generateContent API, as an Orrery provider: one host, one credential."
@@ -6,7 +7,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 [features]
 # The real HTTP transport, forwarded to the crate that holds it. On by
@@ -23,9 +23,9 @@ http = ["orrery-openai-wire/http"]
 # publishable, `path` makes it build in-tree. See harness/extensions/README.md.
 [dependencies]
 orrery-openai-wire = { version = "0.1", path = "../orrery-openai-wire" }
-orrery-provider = { version = "0.1", path = "../../../core/crates/orrery-provider" }
-orrery-proto = { version = "0.1", path = "../../../core/crates/orrery-proto" }
-orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-provider = { version = "0.2.0", path = "../../../core/crates/orrery-provider" }
+orrery-proto = { version = "0.2.0", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.2.0", path = "../../../core/crates/orrery-ext-api" }
 orrery-ext-sdk = { workspace = true }
 uuid = { workspace = true }
 # Google OAuth with the person's own client: authorization code + PKCE, refresh.

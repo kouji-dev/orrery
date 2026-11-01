@@ -1,5 +1,5 @@
 /**
- * `@orrery/cells` — the terminal design as cells, a TypeScript port of the
+ * `@getorrery/cells` — the terminal design as cells, a TypeScript port of the
  * `orrery-cells` crate (`harness/clients/cells`). Same view models, same
  * rows, checked against the same goldens.
  */
