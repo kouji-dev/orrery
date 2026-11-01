@@ -1237,7 +1237,9 @@ a{color:#c39afc}
 .isoh--ph .isoh-install .ctas{justify-content:flex-start}
 .isoh--ph .mp-pad.isoh-after{margin-top:26px}
 /* site: the stage is drawn at 1400 px and scaled to fit (home.js) */
-.isoh .isoh-fit{position:relative;overflow:hidden;margin:0 auto}
+.isoh .isoh-fit{position:relative;overflow:hidden;margin:0 auto;width:min(100%,1400px);aspect-ratio:1400/690}
+/* home.js sizes the stage; until it runs, a stage narrower than the drawing would show cropped, then jump */
+@media (max-width:1480px){.isoh .isoh-fit:not([style]) .isoh-scale{visibility:hidden}}
 .isoh .isoh-fit .oi-iso-stage{margin:0}
 .isoh .isoh-scale{transform-origin:0 0;width:1400px}
 /* ── the waitlist button: the extensions shader field (the same one as <orr-logo shader>) ── */
