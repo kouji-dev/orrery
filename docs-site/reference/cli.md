@@ -26,11 +26,13 @@ These work on every subcommand.
 | `--resume <id>` | Continue this session (an unambiguous prefix works). |
 | `--max-turns <n>` | Stop the main agent after `n` model passes in a run. |
 | `--budget <usd>` | Stop the main agent once a run has cost this much. |
+| `--reasoning <off\|low\|medium\|high>` | How hard the model thinks in this run: overrides `[providers.<name>] reasoning` for the provider in use, without writing it. Another value exits 2 naming the four. |
 
 ## Sessions and runs
 
 | Command | Does |
 |---|---|
+| `orrery -i <prompt>` | Open the interactive session and send `<prompt>` as its first message, as if typed. Long form `--prompt-interactive`. |
 | `orrery run -p <prompt> [--attach <path>]…` | One turn, print the final text, exit. A prompt that starts `/mcp.<server>.<prompt>` is filled in by that MCP server first. With `--json`, an extension's notice is `CUSTOM orrery.notice`. |
 | `orrery serve [--listen <addr>]` | Start a kernel, print its endpoints, keep running. |
 | `orrery attach [<target>] [--token <t>] [--since <seq>] [-p <prompt>]` | Attach to a running kernel. |
@@ -38,6 +40,14 @@ These work on every subcommand.
 | `orrery session list` | List stored sessions. |
 | `orrery session show <id> [--agent <name>]` | Show one session, or a sub-agent's thread. |
 | `orrery session rm <id> [--yes]` | Delete one session. |
+
+**Limits** (`-i` and `--reasoning`)
+- `-i` is a flag, not a positional `orrery "<prompt>"`: a positional would turn `orrery install` into a subcommand and a typo like `orrery instal` into a prompt sent to the model. A typo stays a usage error.
+- `-i` takes no subcommand (`orrery -i x run …` exits 2), and needs a terminal: down a pipe or with `--json` it exits 2 naming `orrery run -p` and `echo "<prompt>" | orrery --json`.
+- With `--continue` or `--resume` on a run that was cut off, that run carries on first and the `-i` prompt joins it.
+- A client installed as a package (`--ui <id>`) gets the prompt once its session is built, not before.
+- `--reasoning` is for this process only: switching model with `/model` builds the provider from configuration again and drops it. `config.toml` is never written; set `reasoning` under `[providers.<name>]` to keep it.
+- `--reasoning` changes nothing for `fixture:` and for a provider with no reasoning control; `orrery node` and `serve` sessions read the key from configuration.
 
 ## The node
 

@@ -61,7 +61,7 @@ summariser = "summariser"
 | `providers.<name>.apiKey` | The key, or `"$VAR"`. |
 | `providers.<name>.model` | The model to use with it. |
 | `providers.<name>.models` | Extra model ids `/model` offers. |
-| `providers.<name>.reasoning` | `off`, `low`, `medium` or `high`. |
+| `providers.<name>.reasoning` | `off`, `low`, `medium` or `high`. `--reasoning <level>` overrides it for one run. |
 | `providers.<name>.oauthClientId` | The OAuth client id, for a provider with a sign-in. |
 | `providers.<name>.<setting>` | Any setting the provider declares, such as Ollama's `contextLength`. |
 

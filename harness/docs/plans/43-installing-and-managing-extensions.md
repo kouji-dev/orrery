@@ -169,7 +169,7 @@ range bumped to that version.
 - [x] **W0.1 Decisions** 0098 (with §1 one manifest and §5 listing first folded in) and 0099; `vision.md` rows; 0065, 0097 and 0098 status lines.
 - [x] **W0.2 Mockups**, not built: `H2-Sessions-40-extensions-manage` (TUI `/extensions`),
   `App-05-Extensions` as Add-ons, `ADE-18-chat-extensions`, `Phone-05-chat-extensions`.
-- [ ] **W0.3 Mockup follow-ups**: the site and `/extensions` boards show `kinds` on cards and as a
+- [x] **W0.3 Mockup follow-ups**: the site and `/extensions` boards show `kinds` on cards and as a
   filter, tags, `added` / `updated` and sorting by them, both install commands (release and
   npm), and the "Comes with Orrery" badge (Landing-03/04, H2-Sessions-40, App-05).
 
