@@ -51,4 +51,4 @@ To write an extension rather than a client, use `@getorrery/ext` (Node), `orrery
 - **A bundler's resolution.** The type declarations use extensionless relative imports: set `"moduleResolution": "bundler"` in your `tsconfig.json`. A project on `node16`/`nodenext` resolution does not type-check against them yet.
 - **ESM only.** No CommonJS build is published.
 - **Releases are permanent.** A broken version is fixed by the next patch, never replaced.
-- **Before 0.3.0** the packages were not published and were named `@getorrery/*`; the `@orrery` scope on npm belongs to someone else.
+- **Before 0.3.0** the packages were not published and were named `@orrery/*`; the `@orrery` scope on npm belongs to someone else.
