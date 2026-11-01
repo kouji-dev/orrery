@@ -46,13 +46,19 @@
  * decision itself.
  */
 
-import type { ComponentType } from "react";
+import { EventEmitter } from "node:events";
+
+import { type Line, from, t } from "@orrery/cells";
+import { Box, render } from "ink";
+import { type ComponentType, createElement } from "react";
 
 /** What a custom renderer is handed. */
 export interface CustomProps {
   /** `<ext>.<name>`, so two extensions cannot claim one renderer. */
   kind: string;
-  /** Whatever that renderer needs. */
+  /** The node's `props` (a surface's `payload`): what the component draws from. */
+  props: Record<string, unknown>;
+  /** The same object as `props`, under the surface's name for it. */
   payload: Record<string, unknown>;
   /** The column budget. */
   width: number;
@@ -85,4 +91,158 @@ export function registered(): string[] {
 /** Forget every renderer. Tests use it; nothing else should. */
 export function clearRenderers(): void {
   RENDERERS.clear();
+  DRAWN.clear();
+  PENDING.clear();
+}
+
+/** What a component drew, by kind, width and props. */
+const DRAWN = new Map<string, Line[]>();
+/** Draws asked for while Ink was rendering: they land after it. */
+const PENDING = new Set<string>();
+/** Who to tell when a pending draw lands (the full screen, to redraw). */
+const LANDED = new Set<() => void>();
+
+/** Call `f` whenever a draw asked for during a render lands; returns the unsubscribe. */
+export function onDrawn(f: () => void): () => void {
+  LANDED.add(f);
+  return () => {
+    LANDED.delete(f);
+  };
+}
+
+/**
+ * The rows a registered component draws for `kind` at `width`, as cells: how
+ * the full screen and the catalog (which draw rows, not React) show it, its
+ * colours and styles as classes. Null when no component is registered for
+ * `kind` (the fallback order applies).
+ *
+ * The component is rendered once by a throwaway Ink instance and its rows kept
+ * (decision 0093). Outside a render that is synchronous: the full screen draws
+ * once before each frame it is handed (`prewarm`), so a component is on the
+ * first frame. Asked while Ink is itself rendering (a resize, a key that moves
+ * a pane), the render lands right after: null (the fallback) until then, and
+ * `onDrawn` listeners redraw.
+ */
+export function componentLines(kind: string, props: Record<string, unknown>, width: number): Line[] | null {
+  const Component = RENDERERS.get(kind);
+  if (!Component) return null;
+  if (width < 1) return [];
+  const key = `${kind}|${width}|${JSON.stringify(props)}`;
+  const hit = DRAWN.get(key);
+  if (hit) return hit;
+  if (PENDING.has(key)) return null;
+  // shortcut: a whole-cache reset bounds memory; an LRU if props churn this much.
+  if (DRAWN.size > 256) DRAWN.clear();
+  let ink: ReturnType<typeof render> | null = null;
+  let inRender = false;
+  const stdout = Object.assign(new EventEmitter(), {
+    columns: width,
+    rows: 1000,
+    isTTY: false,
+    write(s: string): boolean {
+      if (DRAWN.has(key)) return true;
+      DRAWN.set(key, rowsOf(s));
+      if (inRender) {
+        PENDING.delete(key);
+        queueMicrotask(() => {
+          ink?.unmount();
+          for (const f of LANDED) f();
+        });
+      }
+      return true;
+    },
+  });
+  const tree = createElement(Box, { width, flexDirection: "column" }, createElement(Component, { kind, props, payload: props, width }));
+  ink = render(tree, { stdout: stdout as unknown as NodeJS.WriteStream, debug: true, exitOnCtrlC: false, patchConsole: false });
+  const drawn = DRAWN.get(key);
+  if (drawn) {
+    ink.unmount();
+    return drawn;
+  }
+  // Inside a render: unmounting now would write the empty tree. Wait for it.
+  inRender = true;
+  PENDING.add(key);
+  return null;
+}
+
+// The shared renderer draws a registered kind wherever it meets one (a thread
+// surface, a stack's child), not only the full screen's panes (decision 0093).
+from.setCustomDraw(componentLines);
+
+const ROLE: Record<number, string> = { 31: "er", 32: "ok", 33: "at", 34: "ch", 35: "ac", 36: "lv", 90: "dd", 91: "er", 92: "ok", 93: "at", 94: "ch", 95: "ac", 96: "lv" };
+const BASE = [0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5, 0x7f7f7f, 0xff0000, 0x00ff00, 0xffff00, 0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff];
+const hex6 = (n: number): string => n.toString(16).padStart(6, "0");
+/** An xterm 256-colour index as RGB. */
+function x256(i: number): number {
+  if (i < 16) return BASE[i]!;
+  if (i >= 232) {
+    const v = 8 + (i - 232) * 10;
+    return (v << 16) | (v << 8) | v;
+  }
+  const c = i - 16;
+  const lv = (x: number): number => (x === 0 ? 0 : 55 + x * 40);
+  return (lv(Math.floor(c / 36)) << 16) | (lv(Math.floor(c / 6) % 6) << 8) | lv(c % 6);
+}
+
+/**
+ * Ink's output as rows of classed runs: a named colour as the theme's role
+ * (red `er`, green `ok`, yellow `at`, blue `ch`, magenta `ac`, cyan `lv`, gray
+ * `dd`), an RGB or 256 colour as `fg#`/`bg#` (as a raster's pixels), and bold,
+ * dim, italic, underline, strikethrough, inverse. Mono drops the colours.
+ */
+export function rowsOf(out: string): Line[] {
+  const text = out.replace(/\n+$/, "");
+  if (text === "") return [];
+  return text.split("\n").map((row) => {
+    const line: Line = [];
+    const st = { b: false, d: false, it: false, u: false, st: false, inv: false, fg: "", bg: "" };
+    const cls = (): string =>
+      [st.b && "b", st.d && "d", st.it && "it", st.u && "u", st.st && "st", st.inv && "inv", st.fg, st.bg].filter(Boolean).join(" ");
+    // eslint-disable-next-line no-control-regex
+    const parts = row.split(/\x1b\[([0-9;]*)m/);
+    for (let i = 0; i < parts.length; i++) {
+      if (i % 2 === 0) {
+        if (parts[i] !== "") line.push(t(parts[i]!, cls()));
+        continue;
+      }
+      const c = parts[i]!.split(";").map((x) => Number(x || 0));
+      for (let j = 0; j < c.length; j++) {
+        const n = c[j]!;
+        if (n === 0) Object.assign(st, { b: false, d: false, it: false, u: false, st: false, inv: false, fg: "", bg: "" });
+        else if (n === 1) st.b = true;
+        else if (n === 2) st.d = true;
+        else if (n === 3) st.it = true;
+        else if (n === 4) st.u = true;
+        else if (n === 7) st.inv = true;
+        else if (n === 9) st.st = true;
+        else if (n === 22) st.b = st.d = false;
+        else if (n === 23) st.it = false;
+        else if (n === 24) st.u = false;
+        else if (n === 27) st.inv = false;
+        else if (n === 29) st.st = false;
+        else if (n === 39) st.fg = "";
+        else if (n === 49) st.bg = "";
+        else if (ROLE[n]) st.fg = ROLE[n]!;
+        else if ((n >= 30 && n <= 37) || (n >= 90 && n <= 97)) st.fg = "";
+        else if (n >= 40 && n <= 47) st.bg = `bg#${hex6(BASE[n - 40]!)}`;
+        else if (n >= 100 && n <= 107) st.bg = `bg#${hex6(BASE[n - 92]!)}`;
+        else if ((n === 38 || n === 48) && c[j + 1] === 5) {
+          st[n === 38 ? "fg" : "bg"] = `${n === 38 ? "fg" : "bg"}#${hex6(x256(c[j + 2] ?? 0))}`;
+          j += 2;
+        } else if ((n === 38 || n === 48) && c[j + 1] === 2) {
+          const rgb = ((c[j + 2] ?? 0) << 16) | ((c[j + 3] ?? 0) << 8) | (c[j + 4] ?? 0);
+          st[n === 38 ? "fg" : "bg"] = `${n === 38 ? "fg" : "bg"}#${hex6(rgb)}`;
+          j += 4;
+        }
+      }
+    }
+    // Ink pads to the width: trailing blanks are not the component's.
+    const last = line[line.length - 1];
+    if (last?.k === "t") {
+      const trimmed = last.text.replace(/\s+$/, "");
+      if (trimmed === "") line.pop();
+      else line[line.length - 1] = t(trimmed, last.cls);
+    }
+    return line;
+  });
 }

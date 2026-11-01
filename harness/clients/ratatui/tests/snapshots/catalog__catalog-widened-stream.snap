@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+08:40:00 ● uploading 14 artifacts
+08:40:04 ! token expires in 2m
+08:40:09 ✗ upload: 403 from preview host
+retry 1 of 3
+── 40 ──
+08:40:00 ● uploading 14 artifacts
+08:40:04 ! token expires in 2m
+08:40:09 ✗ upload: 403 from preview host
+retry 1 of 3
+── 40 mono ──
+08:40:00 [info] uploading 14 artifacts
+08:40:04 [warn] token expires in 2m
+08:40:09 [error] upload: 403 from previ…
+retry 1 of 3

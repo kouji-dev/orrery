@@ -1,4 +1,4 @@
-# Plan 42 · Components: the catalog, structures bound to data, your own client (decisions 0091–0094)
+# Plan 42 · Components: the catalog, structures bound to data, your own client (decisions 0091–0095)
 
 **Goal.** An extension shows something new without drawing it. In a TOML file with no process, or
 from code in any language, it describes a structure of catalog components and the data bound
@@ -90,36 +90,36 @@ colour, a text form, keys). Ticked per client as each lands. The research behind
 
 | # | Component | Group | Status | What it needs | ratatui | Ink | Web |
 |---|---|---|---|---|---|---|---|
-| 1 | `button` | Inputs | new to extensions | the host's node opened to `ui.show`; one or a row; sends an action | [ ] | [ ] | [ ] |
-| 2 | `list` | Data | new to extensions | the host's node opened; bulleted, numbered or selectable; sends an action | [ ] | [ ] | [ ] |
-| 3 | `command` | Agent and dev | new to extensions | the host's node opened: a command, its output, its exit code | [ ] | [ ] | [ ] |
-| 4 | `collapsible` | Layout | new to extensions | the host's node opened; open or closed is local to each client | [ ] | [ ] | [ ] |
-| 5 | `row`, `column` | Layout | widened | `stack` by direction, plus `weight`, `gap`, `wrap`, `maxRows` | [ ] | [ ] | [ ] |
-| 6 | `box` | Layout | new | a titled border around children | [ ] | [ ] | [ ] |
-| 7 | `divider` | Layout | new | one line, with an optional label | [ ] | [ ] | [ ] |
-| 8 | `tabs` | Layout | new | several views in one place; the selected tab is local | [ ] | [ ] | [ ] |
-| 9 | `heading` | Text | new | levels that read without colour | [ ] | [ ] | [ ] |
-| 10 | `text` | Text | widened | inline `spans`: bold, dim, code, `kbd`, file reference, elapsed time | [ ] | [ ] | [ ] |
-| 11 | `badge` | Text | new | a status word with a tone and a glyph; also inside a table cell | [ ] | [ ] | [ ] |
-| 12 | `callout` | Text | new | info, warning, error, success, each with a glyph | [ ] | [ ] | [ ] |
-| 13 | `kv` | Text | new | key-value pairs that reflow at 40 columns | [ ] | [ ] | [ ] |
-| 14 | `link` | Text | new | opened through the host, which shows the real target | [ ] | [ ] | [ ] |
-| 15 | `code` | Text | new | line numbers, highlighted lines, a language hint | [ ] | [ ] | [ ] |
-| 16 | `markdown` | Text | as is | streaming, as today | [ ] | [ ] | [ ] |
-| 17 | `table` | Data | widened | `align`, column `priority` when narrow, a row `action`, `empty`, `loading` | [ ] | [ ] | [ ] |
-| 18 | `tree` | Data | widened | a selection action | [ ] | [ ] | [ ] |
-| 19 | `stream` | Data | widened | a `level` and a timestamp per line | [ ] | [ ] | [ ] |
-| 20 | `stat` | Data | new | a label, a value and a change | [ ] | [ ] | [ ] |
-| 21 | `files` | Agent and dev | new | changed files with status and `+/−`; choosing one shows its `diff` | [ ] | [ ] | [ ] |
-| 22 | `form` | Inputs | widened | `placeholder`, `pattern`, `error`; number `min`, `max`, `step`; choice `multi` and radio style; toggle style for `bool` | [ ] | [ ] | [ ] |
-| 23 | `textarea` | Inputs | new | several lines, submitted with the client's submit chord | [ ] | [ ] | [ ] |
-| 24 | `question` | Inputs | as is | confirm, or pick one | [ ] | [ ] | [ ] |
-| 25 | `progress` | Inputs | as is | a bar, or a spinner when the total is unknown | [ ] | [ ] | [ ] |
-| 26 | `task` | Data | as is | also drawn as a vertical pipeline | [ ] | [ ] | [ ] |
-| 27 | `chart` | Data | as is | the nine kinds of decision 0090 | [ ] | [ ] | [ ] |
-| 28 | `image`, `raster` | Media | as is | as decision 0090 | [ ] | [ ] | [ ] |
-| 29 | `diff` | Agent and dev | as is | one file per node | [ ] | [ ] | [ ] |
-| 30 | `custom` | Agent and dev | as is | the door for a type the catalog lacks (decision 0093) | [ ] | [ ] | [ ] |
+| 1 | `button` | Inputs | new to extensions | the host's node opened to `ui.show`; one or a row; sends an action | [x] | [x] | [x] |
+| 2 | `list` | Data | new to extensions | the host's node opened; bulleted, numbered or selectable; sends an action | [x] | [x] | [x] |
+| 3 | `command` | Agent and dev | new to extensions | the host's node opened: a command, its output, its exit code | [x] | [x] | [x] |
+| 4 | `collapsible` | Layout | new to extensions | the host's node opened; open or closed is local to each client | [x] | [x] | [x] |
+| 5 | `row`, `column` | Layout | widened | `stack` by direction, plus `weight`, `gap`, `wrap`, `maxRows` | [x] | [x] | [x] |
+| 6 | `box` | Layout | new | a titled border around children | [x] | [x] | [x] |
+| 7 | `divider` | Layout | new | one line, with an optional label | [x] | [x] | [x] |
+| 8 | `tabs` | Layout | new | several views in one place; the selected tab is local | [x] | [x] | [x] |
+| 9 | `heading` | Text | new | levels that read without colour | [x] | [x] | [x] |
+| 10 | `text` | Text | widened | inline `spans`: bold, dim, code, `kbd`, file reference, elapsed time | [x] | [x] | [x] |
+| 11 | `badge` | Text | new | a status word with a tone and a glyph; also inside a table cell | [x] | [x] | [x] |
+| 12 | `callout` | Text | new | info, warning, error, success, each with a glyph | [x] | [x] | [x] |
+| 13 | `kv` | Text | new | key-value pairs that reflow at 40 columns | [x] | [x] | [x] |
+| 14 | `link` | Text | new | opened through the host, which shows the real target | [x] | [x] | [x] |
+| 15 | `code` | Text | new | line numbers, highlighted lines, a language hint | [x] | [x] | [x] |
+| 16 | `markdown` | Text | as is | streaming, as today | [x] | [x] | [x] |
+| 17 | `table` | Data | widened | `align`, column `priority` when narrow, a row `action`, `empty`, `loading` | [x] | [x] | [x] |
+| 18 | `tree` | Data | widened | a selection action | [x] | [x] | [x] |
+| 19 | `stream` | Data | widened | a `level` and a timestamp per line | [x] | [x] | [x] |
+| 20 | `stat` | Data | new | a label, a value and a change | [x] | [x] | [x] |
+| 21 | `files` | Agent and dev | new | changed files with status and `+/−`; choosing one shows its `diff` | [x] | [x] | [x] |
+| 22 | `form` | Inputs | widened | `placeholder`, `pattern`, `error`; number `min`, `max`, `step`; choice `multi` and radio style; toggle style for `bool` | [x] | [x] | [x] |
+| 23 | `textarea` | Inputs | new | several lines, submitted with the client's submit chord | [x] | [x] | [x] |
+| 24 | `question` | Inputs | as is | confirm, or pick one | [x] | [x] | [x] |
+| 25 | `progress` | Inputs | as is | a bar, or a spinner when the total is unknown | [x] | [x] | [x] |
+| 26 | `task` | Data | as is | also drawn as a vertical pipeline | [x] | [x] | [x] |
+| 27 | `chart` | Data | as is | the nine kinds of decision 0090 | [x] | [x] | [x] |
+| 28 | `image`, `raster` | Media | as is | as decision 0090 | [x] | [x] | [x] |
+| 29 | `diff` | Agent and dev | as is | one file per node | [x] | [x] | [x] |
+| 30 | `custom` | Agent and dev | as is | the door for a type the catalog lacks (decision 0093) | [x] | [x] | [x] |
 
 Every data kind takes `empty` and `loading`. Every input takes keys only while focused, never takes
 focus when it arrives, and gives it back on Esc. `row` and `column`, and `image` and `raster`, share
@@ -157,28 +157,28 @@ prop on a v1 component first.
 ### Wave 0 · Paper and design
 - [x] **W0.1 Decisions** 0091–0094; `vision.md` (the UI level, the index); `architecture.md` §6.1–
   §6.3 notes; `CLAUDE.md` points UI work at decision 0091.
-- [ ] **W0.2 Design pass** — the catalog v1 boards (TUI first, then web and phone); keys inside a
+- [x] **W0.2 Design pass** (TUI boards for batch 1 drawn: 22–26 widened, 33 box, 34 divider, 35 tabs, 36 ci-watch, H2-38 keys, H2-39 states; web shell, phone and own-client boards still to draw). Settled 2026-10-31 (the user delegated it): Esc on a focused pane or band row dismisses it (decision 0088), but first leaves an inner mode (typing, an open choice list); F6 / Shift+F6 cycle focus prompt → panes and band → prompt; while a component has focus the host uses Tab / Shift+Tab to move between its controls, and Shift+Tab switches mode only from the prompt; a panel in the band shows 3 rows, then `+N more`; a pane is 25% wide and folds as plan 41 settled — the catalog v1 boards (TUI first, then web and phone); keys inside a
   focused component (Enter, Space and Tab against decision 0083's reserved keys); the empty,
   loading and refused states.
-- [ ] **W0.3 Ink's status** — held to the full catalog, or a reference client that falls back
+- [x] **W0.3 Ink's status** (settled 2026-11-01: [decision 0096](../decisions/0096-ink-moves-with-ratatui.md), first-party and synced with ratatui) — held to the full catalog, or a reference client that falls back
   (decision 0091's open question), decided with the cost measured in W4.1.
 
 ### Wave 1 · Contracts
-- [ ] **W1.1 Proto** — `orrery-proto`:
+- [x] **W1.1 Proto** (`orrery_proto::catalog`; `CORE_IDS` gains the new ids in W3.1, when `orrery-cells` draws them; binding forms live in `orrery-bind` as JSON, not proto types) — `orrery-proto`:
   - catalog v1 ids and props schemas (camelCase, schemars), per decision 0094;
   - the `component` node;
   - the structure and the binding forms of decision 0092, as types;
   - the `/ui/components` and `/data` roots;
   - one catalog list, shared with `orrery-ext-api`;
   - typegen.
-- [ ] **W1.2 The Rust binder** — a new crate, `orrery-bind` (it depends on `orrery-proto` alone,
+- [x] **W1.2 The Rust binder** (`bind_checked`, `check_bound`, `text`; 35 fixtures) — a new crate, `orrery-bind` (it depends on `orrery-proto` alone,
   so the host and ratatui share it):
   - bind a structure to its data;
   - check a structure against the catalog, and data against its schema;
   - give the text form.
   Exhaustive tests. Binding fixtures (structure + data → bound tree) in
   `clients/conformance/binding/`.
-- [ ] **W1.3 Wire and manifest** — `orrery-ext-api`:
+- [x] **W1.3 Wire and manifest**  — `orrery-ext-api`:
   - `runtime = "none"`;
   - `[[provides.components]]`;
   - `component` and `data` on `[[provides.placements]]`;
@@ -186,64 +186,113 @@ prop on a v1 component first.
   - `ui/data` (`set`, `patch`) and `ui/event`;
   - `ui.show` gains `component`, `data` and `structure`.
   `harness/protocol/context-api.json`.
-- [ ] **W1.4 Config and policy** — `[limits]` keys for structure size, data size and updates per
+- [x] **W1.4 Config and policy** (`componentBytes`, `dataBytes`, `dataUpdatesPerSec`; the `read` check is in the manifest; action grants are enforced in W2.3) — `[limits]` keys for structure size, data size and updates per
   second. A declared `file` source needs `read`. Declared actions run under the extension's own
   grants for sending input and running commands.
 
+- [x] **W1.5 One binder** (decision 0095) — `orrery-bind` built to WebAssembly (wasm-bindgen) and
+  published as `@orrery/bind`, replacing the TypeScript port; the binding fixtures run against the
+  WebAssembly build; Ink and the web shell load it before the first component is drawn.
+
 ### Wave 2 · Host
-- [ ] **W2.1 Data store** — one per instance:
+- [x] **W2.1 Data store** (`orrery-harness/src/facades/components.rs`; size, then schema, then bind; `Event::Data` carries `/data`) — one per instance:
   - `set` (diffed into the smallest patch) and `patch`;
   - checked against the schema;
   - coalesced for the session log, and restored on resume;
   - the text form for headless output and `session/read`.
-- [ ] **W2.2 Declared extensions** — load `runtime = "none"` manifests with no process. File data
+- [x] **W2.2 Declared extensions** (`orrery-harness/src/declared.rs`; files polled every 1s, a `shortcut:` until a shared watcher exists) — load `runtime = "none"` manifests with no process. File data
   sources are watched, re-read and debounced. Host values: `$session`, `$cost`, `$git`, `$tasks`.
-- [ ] **W2.3 Actions** — `ui.intent` on a component node goes to the declared action, or to its
+- [x] **W2.3 Actions** (an intent on a component the agent showed becomes a hidden note for the model; `command` reaches extension commands only, not CLI built-ins like `/theme`) — `ui.intent` on a component node goes to the declared action, or to its
   owner as `ui/event`. Labelled; refused with the fix when the owner is gone.
-- [ ] **W2.4 The agent** — `ui.show` with `component` and `data`; the catalog's schema in the
+- [x] **W2.4 The agent** (no `ui.data` for the agent: it re-shows with the same id) — `ui.show` with `component` and `data`; the catalog's schema in the
   searchable description.
-- [ ] **W2.5 AG-UI** — structures and data in `STATE_SNAPSHOT`, changes as `STATE_DELTA`;
+- [x] **W2.5 AG-UI** — structures and data in `STATE_SNAPSHOT`, changes as `STATE_DELTA`;
   `orrery.placed` carries `component`, `data` and the text form.
-- [ ] **W2.6 SDKs** — the Rust SDK and `@orrery/ext`: `ui.data(id).set/patch`, action handlers,
+- [x] **W2.6 SDKs** (Rust `component`/`structure`, `ui_data(id).set/patch`, `on_ui_event`; Node `ui.show`, `ui.data(id)`, `ui.onEvent`; docs in `extend/placements.md`) — the Rust SDK and `@orrery/ext`: `ui.data(id).set/patch`, action handlers,
   a typed structure builder.
 
 ### Wave 3 · The TUI first
-- [ ] **W3.1 Catalog v1 in ratatui** — `orrery-cells` and the ratatui client, in the order of the
+- [x] **W3.1 Catalog v1 in ratatui** (all 32 ids, with snapshots at 80, 40 and no colour, and conformance fixtures) — `orrery-cells` and the ratatui client, in the order of the
   catalog table above, ticking its ratatui column. Each component has its props fixture, 80, 40 and no-colour snapshots, its text form and
   its keys.
-- [ ] **W3.2 Binding in ratatui** — the Rust binder, local view state (scroll, focus, expanded,
+- [x] **W3.2 Binding in ratatui** — the Rust binder, local view state (scroll, focus, expanded,
   the selected tab, text being typed), keys inside components, actions sent as `ui.intent`.
-- [ ] **W3.3 ratatui as a library** — `orrery-client-ratatui` splits into a library and a thin
+- [x] **W3.3 ratatui as a library** — `orrery-client-ratatui` splits into a library and a thin
   binary, with a component registry by element id and `Client::builder().component(...)`;
   `orrery client new --from ratatui`.
-- [ ] **W3.4 Proof in the TUI** — ConPTY at 80 and 40 columns, `ci-watch` in both modes.
+- [x] **W3.4 Proof in the TUI** — ConPTY at 80 and 40 columns, `ci-watch` in both modes.
 
 ### Wave 4 · The other first-party clients
-- [ ] **W4.1 Ink** — the catalog (the table's Ink column), the TypeScript binder, the library and
+- [x] **W4.1 Ink** — the catalog (the table's Ink column), `@orrery/bind` (the WebAssembly build of `orrery-bind`, decision 0095), the library and
   `createClient({ components })`, `orrery client new --from ink`. Measure the cost for W0.3.
-- [ ] **W4.2 The web shell** — `@orrery/chat`: the catalog (the table's Web column) with kouji-ui and the TypeScript
-  binder. A component kouji-ui lacks goes to the user first (`CLAUDE.md`, "kouji-ui everywhere").
-- [ ] **W4.3 Conformance** — a fixture per catalog component and per binding form, run by every
+- [x] **W4.2 The web shell** — `@orrery/chat`: the catalog (the table's Web column) with kouji-ui and `@orrery/bind` (decision 0095), not a TypeScript
+  binder. A component kouji-ui lacks goes to the user first (`CLAUDE.md`, "kouji-ui everywhere"). Settled 2026-10-31: `kv` and `code` have no kouji-ui component and the user chose to draw them in `@orrery/chat` itself, with no kouji-ui release.
+- [x] **W4.3 Conformance** — a fixture per catalog component and per binding form, run by every
   first-party client and by `extensions/examples/node-client`.
-- [ ] **W4.4 ADE** — the paired pull request in `kouji-dev/orrery-ade`.
+- [x] **W4.4 ADE** (draft: kouji-dev/orrery-ade#1; the ADE start bundle is 3.69 MB against its 2.5 MB budget, the inlined WebAssembly binder is the suspect: load it lazily) — the paired pull request in `kouji-dev/orrery-ade`, opened as a draft (the user, 2026-10-31).
 
 ### Wave 5 · Docs, examples, proof
-- [ ] **W5.1 Docs** — each page with its Limits; then `node scripts/site/build-docs.mjs`:
+- [x] **W5.1 Docs** — each page with its Limits; then `node scripts/site/build-docs.mjs`:
   - "Show things: components" (both modes);
   - a catalog reference (every component: props, keys, text form, Limits);
   - "Build your own client";
   - the manifest page (`[[provides.components]]`, actions, `runtime = "none"`);
   - `config-keys.md` (the new `[limits]` keys);
   - `cli.md` (`orrery ui preview`, `orrery client new`).
-- [ ] **W5.2 Examples** — `ci-watch` as a TOML-only extension and as code; `acme-client`, a
+- [x] **W5.2 Examples** — `ci-watch` as a TOML-only extension and as code; `acme-client`, a
   ratatui client with a Gantt chart and its fallback.
-- [ ] **W5.3 Proof:**
+- [x] **W5.3 Proof:**
   - ConPTY at 80 and 40 columns: a declared pane fed from a file, a code pane updated by hooks, a
     button action reaching the extension;
   - `run -p --json`: data deltas under `/data`;
   - `serve` + `attach`: the TUI and Cloud web drawing the same component at once;
   - a client without the catalog drawing the text forms.
-- [ ] **W5.4 Mockups** — the boards lose their "not built" mark as each part ships.
+- [x] **W5.4 Mockups** — the boards lose their "not built" mark as each part ships.
+
+## Audit 2026-10-31: agreed vs built
+
+A read of the code against decisions 0091–0095 and this plan. Each line is closed before the plan
+is done; a deviation is either fixed or settled by the user.
+
+- [x] **Boards before code:** TUI boards for heading, text spans, badge, callout, kv, link, code (built
+  without one) and for rows 17–30; the own-client Gantt board; a band composition.
+- [x] **Refusal texts match their boards:** owner gone says `/ext restart <id>` (code says
+  "/extensions"); a refused update shows the data's age ("from 14s ago", kept: no time zone,
+  shorter at 40 columns) and the owner line; board H2-39 follows.
+- [x] **`each` and table rows:** `each` (the per-item template of a bound list) is written in the
+  catalog reference; a table row may carry a `key`, sent as `value` (decision 0092 §6: the value
+  names the item), else its index.
+- [x] **`empty` and `loading` on `stat` and `task`** (decision 0094 §2: every data kind).
+- [x] **Load-time checks for declared extensions:** an action a structure names but the manifest
+  lacks, and a structure that fails its check, are refused at load and shown to the person, not
+  only logged.
+- [x] **The host binds with `bind_checked`** (one path: check, bind, typed check).
+- [x] **`CORE_IDS` and the clients' `draws`:** rows 17–30's new ids (`stat`, `files`,
+  `textarea`) join; Ink's `orrery.toml` lists what Ink draws; core holds what every first-party
+  client draws by the end of W4.
+- [x] **Typing in the TUI:** ratatui hands keys to a component that is typing and maps its submit
+  chord; a form's `pattern` is checked.
+- [x] **Ink:** a focused `link` opens through the host; rows 17–30.
+- [x] **SDKs (W2.6):** a typed structure builder in both SDKs, not raw JSON only.
+- [x] **Docs:** `extend/manifest.md` gains `runtime = "none"`, `[[provides.components]]`,
+  `[provides.actions]`, placement `component`/`data`; a page for declared mode with the host
+  values' shapes (`$session`, `$cost`, `$git`, `$tasks`); the catalog reference; the stale line in
+  `automate/wire.md` about the agent's intents; `vision.md`'s plan 42 state.
+- [x] **`orrery ui preview`** (the DX check promised it): built, in `reference/cli.md`.
+- [x] **A structure file that fails to parse** shows the JSON error and its line, not "could not be read".
+- [x] **An extension shows only its own components** (`<ext>.<name>` from another extension is refused with the fix); the agent shows its own or inline ones.
+- [x] **Declared actions carry the value:** `${value}` in `send` and `command` is replaced by the action value (the row key, the path, the form as JSON), never through a shell.
+- [x] **Drawing fixes from the boards (TUI and Ink together):** a `badge` row wraps at 40 columns (fixture and default); wrapped `text` lines do not indent under the first span; a `stat` change carries ▲/▼ so its tone survives no colour; `stream` timestamps are local time `HH:MM:SS`; a component in the band shows its first 3 bound rows then `+N more`, as settled in W0.2.
+- [x] **Web shell:** rows 17–30; a `row`'s `maxRows` with `+N more` and a `column` counting lines; a band row shows the component's first 3 rows (not the first line of its text form); `file` spans open through the host; a row of buttons is `KjButtonGroup` (board ADE-16); the refusal's fix says `/ext restart <id>`, as the TUI and board H2-39 do (fixed).
+- [x] **Own components in the TUI:** a custom component keeps its colours in the full screen and is drawn at its own width inside a `box` or `row` (a draw hook in `cells/src/catalog.rs`).
+- [x] **One `pattern` check:** a form field's `pattern` is checked by `orrery-bind` (`regex-lite`, to keep the WebAssembly small), exported in the WebAssembly build, so ratatui, Ink and the web shell agree (decision 0095).
+- [x] **Ink draws an `image`** where the terminal can, as ratatui does; elsewhere its alt text.
+- [x] **kouji-ui `KjTree` and `KjStat`** (the user, 2026-10-31): a minor release; then the web shell draws `tree` and `stat` with them. `stream` and `diff` stay in Orrery (dev-tool specific; `diff` is `@orrery/surface`'s).
+- [x] **Own components in Ink:** keep their colours in the full screen and draw on the first frame (not the fallback until the next tick); the Ink example declares its own id (`acme-ink.gantt`) so both examples install side by side.
+- [x] **Own components inline in Ink:** a registered component shown in the thread draws natively (a draw hook in `@orrery/cells`' TypeScript renderer, as `cells/src/catalog.rs` has), not its fallback.
+- [ ] **Found while proving (predates plan 42):** a `timer/set` sent during `ext/load` can be refused ("timer/* is not wired"): timers are wired after extensions load. Hold early timer calls as early `ui/*` calls are held, or wire timers first.
+- [x] **Both modes, through the binary:** ConPTY at 80 and 40, `run -p --json` with data deltas, a
+  declared pane through the binary.
 
 ## Risks
 
@@ -268,4 +317,9 @@ prop on a v1 component first.
 
 ## State
 
-Decisions written 2026-10-31. Not started.
+2026-11-01: built, uncommitted, for the user's review. All 32 ids are drawn by ratatui, Ink and the
+web shell; both declaration modes, the agent, the SDKs, `orrery ui preview` and own clients (ratatui
+and Ink) are in; the ConPTY proofs pass at 120, 80 and 40 columns and without colour.
+
+Open:
+the timer race found while proving (it predates this plan).

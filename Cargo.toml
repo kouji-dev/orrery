@@ -49,6 +49,7 @@ blake3 = "1"
 # Same version the ADE already resolves. Pure Rust, no network, no build script.
 base64 = "0.22"
 regex = "1"
+regex-lite = "0.1"
 semver = "1"
 clap = { version = "4.5", features = ["derive"] }
 toml_edit = "0.22"
@@ -107,6 +108,8 @@ tokio-rustls = { version = "0.26", default-features = false, features = ["ring"]
 wasmtime = "43"
 wasmtime-wasi = "43"
 wit-bindgen = "0.36"
+# orrery-bind's `wasm` feature (decision 0095): pinned exactly, the wasm-bindgen CLI must match it.
+wasm-bindgen = "=0.2.122"
 toml = "0.8"
 serde_yaml_ng = "0.10"
 # The pooled cluster tier (platform plan 13): `orrery-runner --features k8s`

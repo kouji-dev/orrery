@@ -1,7 +1,10 @@
 [package]
 name = "orrery-client-ratatui"
-version = "0.0.0"
-description = "The default Orrery TUI: a ratatui renderer, linked into the orrery binary and run as its own `orrery-ratatui` client process."
+# Semver from 0.1.0 (decision 0093 §5): `Client`, `Builder`, `Component` and
+# `components::draw` are the public API; a breaking change to them is a major
+# (while 0.x, a minor) bump. Everything else public is for `orrery`, not stable.
+version = "0.1.0"
+description = "The default Orrery TUI as a library: `Client::builder().component(..).run()` for your own client, and the `orrery-ratatui` executable that is that builder with no components."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -37,6 +40,7 @@ serde_json = { workspace = true }
 
 [dev-dependencies]
 orrery-ext-api = { workspace = true }
+orrery-bind = { path = "../../core/crates/orrery-bind" }
 insta = { workspace = true }
 # Phase 4: the three ported extensions, run for real. A dev-dependency, so no
 # renderer links an extension outside its tests.

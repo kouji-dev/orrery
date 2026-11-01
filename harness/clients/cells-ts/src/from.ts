@@ -12,7 +12,7 @@
 import type { SurfaceView, TurnView } from "@orrery/client";
 import type { Field, Status, Surface, SurfaceKind, TextStyle, TreeNode, TurnMeta, UiDoc } from "@orrery/protocol";
 
-import { type Item, type Line, flow, flowItems, g, items, keys, para, res, rule, soft, sp, t, tr, user, sel } from "./cells";
+import { type Item, type Line, flow, flowItems, g, hfit, items, keys, para, res, rule, soft, sp, t, tr, user, sel } from "./cells";
 import { type Block, type OutcomeKind, type ToolSt, blocks } from "./el/block";
 import { type FoldView, fold } from "./el/chrome";
 import * as content from "./el/content";
@@ -439,6 +439,9 @@ function surfaceItems(s: Surface, local: Local, w: number, m: boolean): Item[] {
         const b: Block = p.target === "queue" ? { b: "queued", text } : { b: "steer", text, pending: false };
         return items(blocks([b], w, m));
       }
+      // The client's own component first (decision 0093).
+      const own = customLines(k.kind, k.payload, w);
+      if (own) return items(own);
       // Without a fallback, the payload's props as `key value` lines
       // (decision 0086).
       const rows = (k.fallback ? surfaceLines(k.fallback, local, Math.max(w - 4, 0), m) : []).map((l) => {
@@ -459,6 +462,30 @@ function surfaceItems(s: Surface, local: Local, w: number, m: boolean): Item[] {
       // A kind newer than this build: its text form (decision 0086).
       return items(open.textForm(s).split("\n").map((l): Line => [t(l, "i")]));
   }
+}
+
+/**
+ * How a client draws its own `custom` kinds (decision 0093): the rows for a
+ * kind's props at a width, null for a kind it does not know. The port of the
+ * crate's `catalog::CustomDraw`.
+ */
+export type CustomDraw = (kind: string, props: Record<string, unknown>, w: number) => Line[] | null | undefined;
+
+let customDraw: CustomDraw | null = null;
+
+/**
+ * Install the client's own components: every `custom` surface of a kind it
+ * draws is drawn by it, at the width it is given (a stack's child at the
+ * child's), with its own classes. One per process; null removes it.
+ */
+export function setCustomDraw(f: CustomDraw | null): void {
+  customDraw = f;
+}
+
+/** The installed hook's rows for `kind`, each cut to `w`; null when it does not draw `kind`. */
+export function customLines(kind: string, props: unknown, w: number): Line[] | null {
+  const rows = customDraw?.(kind, (props ?? {}) as Record<string, unknown>, w);
+  return rows ? rows.map((l) => hfit(l, w)) : null;
 }
 
 /** A form surface's view model, with the client's focus and typing. */

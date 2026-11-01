@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &View::default(), false)"
+---
+── 80 ──
+$ pnpm deploy:preview                                                   ✗ exit 1
+  building preview… done
+  ✗ upload: 403 from preview host
+  token expired at 14:02
+── 40 ──
+$ pnpm deploy:preview           ✗ exit 1
+  building preview… done
+  ✗ upload: 403 from preview host
+  token expired at 14:02
+── 40 mono ──
+$ pnpm deploy:preview    [exit 1] exit 1
+  building preview… done
+  ✗ upload: 403 from preview host
+  token expired at 14:02

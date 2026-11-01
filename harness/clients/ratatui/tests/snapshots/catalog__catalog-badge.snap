@@ -1,0 +1,12 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &View::default(), false)"
+---
+── 80 ──
+✓ passed  ✗ failing  ! flaky  ● running  · skipped
+── 40 ──
+✓ passed  ✗ failing  ! flaky  ● running
+· skipped
+── 40 mono ──
+✓ passed  ✗ failing  ! flaky  ● running
+· skipped

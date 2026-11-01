@@ -1,0 +1,41 @@
+{
+  "name": "format-non-number",
+  "about": "A format over a non-number stringifies it; null is empty.",
+  "structure": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": {
+          "$data": "/s",
+          "format": "duration"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/n",
+          "format": "bytes"
+        }
+      }
+    ]
+  },
+  "data": {
+    "s": "soon",
+    "n": null
+  },
+  "now": 0,
+  "bound": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": "soon"
+      },
+      {
+        "type": "text",
+        "value": ""
+      }
+    ]
+  }
+}

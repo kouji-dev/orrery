@@ -1,0 +1,17 @@
+{
+ "base": {
+  "node": {"type": "files", "key": "changed", "action": "show-diff", "files": [
+   {"path": "src/webhooks/retry.rs", "status": "modified", "add": 12, "del": 3},
+   {"path": "src/webhooks/clock.rs", "status": "added", "add": 48},
+   {"path": "src/webhooks/legacy_backoff.rs", "status": "deleted", "del": 96},
+   {"path": "tests/webhooks/retry_against_the_test_clock.rs", "status": "renamed", "add": 2, "del": 2}
+  ], "empty": "no changes on this branch"}
+ },
+ "states": {
+  "default": {},
+  "focused": {"view": {"focus": "changed", "cursor": {"changed": 1}}, "active": true},
+  "empty": {"node": {"type": "files", "files": [], "empty": "no changes on this branch"}},
+  "loading": {"node": {"type": "files", "files": [], "loading": true}},
+  "loading with files": {"node": {"type": "files", "files": [{"path": "src/webhooks/retry.rs", "status": "modified", "add": 12, "del": 3}], "loading": true}}
+ }
+}

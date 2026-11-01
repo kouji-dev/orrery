@@ -1,0 +1,18 @@
+{
+  "name": "error-unterminated",
+  "about": "An unterminated ${ is refused; write $${ for a literal.",
+  "structure": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": "${/x"
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "error": {
+    "path": "/children/0/value"
+  }
+}

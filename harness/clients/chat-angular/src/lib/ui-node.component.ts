@@ -16,6 +16,7 @@ import { el, from } from "@orrery/cells";
 import { choosingLine } from "@orrery/client";
 import type { Node, UiDoc } from "@orrery/protocol";
 
+import { OrreryComponentComponent } from "./catalog.component";
 import { OWN_CONN, OrrerySurfaceComponent } from "./surface.component";
 import { TIER1_ELEMENTS } from "./tier1";
 
@@ -49,7 +50,7 @@ function isNotice(t: unknown): t is Notice {
 @Component({
   selector: "orrery-ui-node",
   standalone: true,
-  imports: [OrrerySurfaceComponent, KjButtonComponent, KjKbdComponent, KjProgressBarComponent, KjToastComponent],
+  imports: [OrrerySurfaceComponent, OrreryComponentComponent, KjButtonComponent, KjKbdComponent, KjProgressBarComponent, KjToastComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     "[attr.data-type]": "node()?.type ?? null",
@@ -60,6 +61,10 @@ function isNotice(t: unknown): t is Notice {
       @switch (n.type) {
         @case ("surface") {
           <orrery-surface [surface]="surfaceOf(n)" (intent)="intent.emit($event)" />
+        }
+        @case ("component") {
+          <!-- a catalog structure bound to its data, inline under its owner (plan 42 W4.2) -->
+          <orrery-component [doc]="doc()" [id]="id()" [owner]="true" (act)="act$.emit($event)" />
         }
         @case ("list") {
           <div class="list" role="listbox" [attr.aria-label]="listTitle(n)">

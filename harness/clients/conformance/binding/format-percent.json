@@ -1,0 +1,53 @@
+{
+  "name": "format-percent",
+  "about": "percent: x100, rounded half up (floor(x + 0.5)).",
+  "structure": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": {
+          "$data": "/a",
+          "format": "percent"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/b",
+          "format": "percent"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/c",
+          "format": "percent"
+        }
+      }
+    ]
+  },
+  "data": {
+    "a": 0.42,
+    "b": 1,
+    "c": 0.125
+  },
+  "now": 0,
+  "bound": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": "42%"
+      },
+      {
+        "type": "text",
+        "value": "100%"
+      },
+      {
+        "type": "text",
+        "value": "13%"
+      }
+    ]
+  }
+}

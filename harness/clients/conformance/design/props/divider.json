@@ -1,0 +1,61 @@
+{
+ "base": {
+  "node": {
+   "type": "divider"
+  }
+ },
+ "states": {
+  "default": {},
+  "with a label": {
+   "node": {
+    "type": "divider",
+    "label": "Runs"
+   }
+  },
+  "long label": {
+   "node": {
+    "type": "divider",
+    "label": "Failed jobs on feat/retry-webhooks, last 20 runs"
+   }
+  },
+  "in context": {
+   "node": {
+    "type": "column",
+    "children": [
+     {
+      "type": "kv",
+      "items": [
+       {
+        "label": "branch",
+        "value": "feat/retry-webhooks"
+       },
+       {
+        "label": "started",
+        "value": "3m ago by maya"
+       },
+       {
+        "label": "trigger",
+        "value": "push"
+       }
+      ]
+     },
+     {
+      "type": "divider",
+      "label": "Jobs"
+     },
+     {
+      "type": "text",
+      "value": "✓ lint 0:42"
+     },
+     {
+      "type": "text",
+      "value": "✓ unit 3:10"
+     },
+     {
+      "type": "divider"
+     }
+    ]
+   }
+  }
+ }
+}

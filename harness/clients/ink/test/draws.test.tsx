@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { ELEMENTS, render } from "@orrery/cells";
 import { describe, expect, it } from "vitest";
 
+import { element } from "../src/catalog.js";
 import { DRAWS } from "../src/draws.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -48,9 +49,15 @@ describe("what Ink draws", () => {
   it("renders every claim from its fixture", () => {
     for (const id of draws()) {
       if (id === "layout" || id === "fullscreen" || id === "overlay") continue;
-      expect(ELEMENTS, `\`${id}\` is not an element the cells package draws`).toContain(id);
       const file = join(here, "../../conformance/design/props", `${id}.json`);
       const fixture = JSON.parse(readFileSync(file, "utf8")) as { base: unknown };
+      // The catalog kinds new to the TUI and decision 0090's are Ink's own (`catalog.element`).
+      const own = element(id, fixture.base, 60, false);
+      if (own !== null) {
+        expect(own.length, `\`${id}\` draws nothing from its fixture`).toBeGreaterThan(0);
+        continue;
+      }
+      expect(ELEMENTS, `\`${id}\` is not an element the cells package draws`).toContain(id);
       expect(() => render(id, fixture.base, 60, false), `\`${id}\``).not.toThrow();
     }
   });

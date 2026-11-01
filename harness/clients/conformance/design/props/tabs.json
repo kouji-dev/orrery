@@ -1,0 +1,188 @@
+{
+ "base": {
+  "node": {
+   "type": "tabs",
+   "key": "views",
+   "tabs": [
+    {
+     "key": "runs",
+     "label": "Runs",
+     "children": [
+      {
+       "type": "list",
+       "key": "jobs",
+       "style": "select",
+       "action": "open",
+       "items": [
+        {
+         "value": "lint",
+         "label": "✓ lint",
+         "detail": "0:42"
+        },
+        {
+         "value": "unit",
+         "label": "✓ unit",
+         "detail": "3:10"
+        },
+        {
+         "value": "e2e",
+         "label": "● e2e",
+         "detail": "4:05"
+        },
+        {
+         "value": "preview-deploy",
+         "label": "✗ preview-deploy",
+         "detail": "1:12"
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "key": "flaky",
+     "label": "Flaky (4)",
+     "children": [
+      {
+       "type": "text",
+       "value": "Flaky (4) for run #1482"
+      }
+     ]
+    },
+    {
+     "key": "logs",
+     "label": "Logs",
+     "children": [
+      {
+       "type": "text",
+       "value": "Logs for run #1482"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "view": {
+    "focus": "views",
+    "tabs": {
+     "views": "flaky"
+    }
+   },
+   "active": true
+  },
+  "overflow": {
+   "node": {
+    "type": "tabs",
+    "key": "views",
+    "tabs": [
+     {
+      "key": "runs",
+      "label": "Runs",
+      "children": [
+       {
+        "type": "list",
+        "key": "jobs",
+        "style": "select",
+        "action": "open",
+        "items": [
+         {
+          "value": "lint",
+          "label": "✓ lint",
+          "detail": "0:42"
+         },
+         {
+          "value": "unit",
+          "label": "✓ unit",
+          "detail": "3:10"
+         },
+         {
+          "value": "e2e",
+          "label": "● e2e",
+          "detail": "4:05"
+         },
+         {
+          "value": "preview-deploy",
+          "label": "✗ preview-deploy",
+          "detail": "1:12"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "key": "flaky",
+      "label": "Flaky (4)",
+      "children": [
+       {
+        "type": "text",
+        "value": "Flaky (4) for run #1482"
+       }
+      ]
+     },
+     {
+      "key": "logs",
+      "label": "Logs",
+      "children": [
+       {
+        "type": "text",
+        "value": "Logs for run #1482"
+       }
+      ]
+     },
+     {
+      "key": "artifacts",
+      "label": "Artifacts",
+      "children": [
+       {
+        "type": "text",
+        "value": "Artifacts for run #1482"
+       }
+      ]
+     },
+     {
+      "key": "settings",
+      "label": "Settings",
+      "children": [
+       {
+        "type": "text",
+        "value": "Settings for run #1482"
+       }
+      ]
+     },
+     {
+      "key": "history",
+      "label": "History",
+      "children": [
+       {
+        "type": "text",
+        "value": "History for run #1482"
+       }
+      ]
+     }
+    ],
+    "selected": "settings"
+   },
+   "view": {
+    "focus": "views"
+   },
+   "active": true
+  },
+  "empty": {
+   "node": {
+    "type": "tabs",
+    "tabs": [
+     {
+      "key": "logs",
+      "label": "Logs"
+     },
+     {
+      "key": "runs",
+      "label": "Runs"
+     }
+    ]
+   }
+  }
+ }
+}

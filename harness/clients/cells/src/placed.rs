@@ -5,7 +5,8 @@
 //! width, folded into one band row when it would be under [`PANE_MIN`]
 //! columns or leave the thread under [`THREAD_MIN`]. The band is rows above
 //! the input, one per placed surface, at most [`BAND_MAX`] and then
-//! `+N more`. Everything placed names its owner; `loading` draws a spinner in
+//! `+N more`; a component takes up to [`BAND_COMPONENT_ROWS`] rows of it, then
+//! its own `+N more`. Everything placed names its owner; `loading` draws a spinner in
 //! the owner's name, `stopped` draws dimmed with the fix.
 //!
 //! What a placed node draws follows decision 0086: natively, else the
@@ -24,6 +25,8 @@ pub const PANE_MIN: usize = 18;
 pub const THREAD_MIN: usize = 40;
 /// The band's rows before `+N more`.
 pub const BAND_MAX: usize = 3;
+/// A component's rows in its band row before `+N more` (plan 42 W0.2).
+pub const BAND_COMPONENT_ROWS: usize = 3;
 
 /// How a screen `w` wide shares its columns.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -79,8 +82,11 @@ pub fn placed_lines(doc: &UiDoc, id: &NodeId, w: usize, m: bool) -> Vec<Line> {
         // A custom kind this client has no renderer for: the stored fallback
         // first; without one, the custom element draws its own fallback or
         // its props (the text form), boxed under its namespace.
-        NodeKind::Surface { surface: s @ Surface { kind: SurfaceKind::Custom { kind, .. }, .. } }
-            if kind != AGENT_RESULT_KIND && kind != STEER_KIND && stored.is_some() =>
+        NodeKind::Surface { surface: s @ Surface { kind: SurfaceKind::Custom { kind, payload, .. }, .. } }
+            if kind != AGENT_RESULT_KIND
+                && kind != STEER_KIND
+                && stored.is_some()
+                && crate::catalog::custom_draw(kind, payload, w).is_none() =>
         {
             fallback(stored, text_form(s))
         }
@@ -93,7 +99,9 @@ pub fn placed_lines(doc: &UiDoc, id: &NodeId, w: usize, m: bool) -> Vec<Line> {
                 }
             }
         }
-        NodeKind::Surface { .. } | NodeKind::List { .. } | NodeKind::Button { .. } | NodeKind::Command { .. } | NodeKind::Collapsible { .. } => {
+        NodeKind::Surface { .. } | NodeKind::List { .. } | NodeKind::Button { .. } | NodeKind::Command { .. }
+        | NodeKind::Collapsible { .. }
+        | NodeKind::Component { .. } => {
             node(doc, id, None, w, m)
         }
         // Structure never sits in a placement (the document refuses it);
@@ -176,9 +184,9 @@ pub fn pane_side(row: Option<&Line>, iw: usize, focus: bool, left: bool, m: bool
     }
 }
 
-/// A row's one-line body: loading, stopped with its fix, or the first row the
-/// node draws.
-fn band_body(doc: &UiDoc, id: &NodeId, p: &Placed, w: usize, m: bool) -> Line {
+/// A row's body: loading, stopped with its fix, a component's first
+/// [`BAND_COMPONENT_ROWS`] rows, or the first row anything else draws.
+fn band_body(doc: &UiDoc, id: &NodeId, p: &Placed, w: usize, m: bool) -> Vec<Line> {
     let who = owner_label(&p.owner);
     let first = || -> Line {
         let mut l = p.title.as_ref().map(|ti| vec![t(ti, "i"), sp(2)]).unwrap_or_default();
@@ -187,18 +195,43 @@ fn band_body(doc: &UiDoc, id: &NodeId, p: &Placed, w: usize, m: bool) -> Line {
         l
     };
     match p.state {
-        PlacedState::Loading => vec![spin("lv"), t(format!(" {who} starting"), "d")],
+        PlacedState::Loading => vec![vec![spin("lv"), t(format!(" {who} starting"), "d")]],
         PlacedState::Stopped => {
             let mark = vec![g(m, "✗", "error", "er"), t(format!(" stopped · /ext restart {who}"), "er")];
             // Narrow: the state and its fix, never the dimmed content alone (no colour reads dim).
-            if w < len(&mark) + STOPPED_MIN_CONTENT {
-                mark
-            } else {
-                lr(dim(first()), mark, w, true)
-            }
+            vec![if w < len(&mark) + STOPPED_MIN_CONTENT { mark } else { lr(dim(first()), mark, w, true) }]
         }
-        _ => first(),
+        _ if matches!(doc.nodes.get(id).map(|n| &n.kind), Some(NodeKind::Component { .. })) => {
+            component_band(doc, id, p, w, m)
+        }
+        _ => vec![first()],
     }
+}
+
+/// A component's rows in the band (plan 42 W0.2): its title, then its first
+/// [`BAND_COMPONENT_ROWS`] rows with blank edges dropped, then `+N more`.
+fn component_band(doc: &UiDoc, id: &NodeId, p: &Placed, w: usize, m: bool) -> Vec<Line> {
+    let title = p.title.as_ref().map(|ti| vec![t(ti, "i"), sp(2)]).unwrap_or_default();
+    let tw = len(&title);
+    let blank = |r: &Line| plain(r).trim().is_empty();
+    let mut rows = placed_lines(doc, id, w.saturating_sub(tw), m);
+    let lead = rows.iter().take_while(|r| blank(r)).count();
+    rows.drain(..lead);
+    while rows.last().is_some_and(blank) {
+        rows.pop();
+    }
+    let more = rows.len().saturating_sub(BAND_COMPONENT_ROWS);
+    rows.truncate(BAND_COMPONENT_ROWS);
+    if more > 0 {
+        rows.push(vec![t(format!("+{more} more"), "d")]);
+    }
+    if rows.is_empty() {
+        return vec![title];
+    }
+    rows.into_iter()
+        .enumerate()
+        .map(|(i, r)| [if i == 0 { title.clone() } else { vec![t(" ".repeat(tw), "d")] }, r].concat())
+        .collect()
 }
 
 /// Below this many columns of content beside it, a stopped row shows only its
@@ -236,18 +269,19 @@ pub fn band_rows(doc: &UiDoc, folded: &[Vec<NodeId>], band: &[NodeId], w: usize,
     }
     let ow = all.iter().map(|(_, p, _)| owner_label(&p.owner).chars().count()).max().unwrap_or(0);
     let iw = w.saturating_sub(ow + 2);
-    let mut out: Vec<Line> = all
-        .iter()
-        .take(BAND_MAX)
-        .map(|(id, p, f)| {
-            let body = match f {
-                Some(more) => fold_body(p, *more, m),
-                None => band_body(doc, id, p, iw, m),
-            };
-            let l = [vec![t(ps(owner_label(&p.owner), ow), "d"), sp(2)], hfit(body, iw)].concat();
-            if focus == Some(*id) { sel(l) } else { l }
-        })
-        .collect();
+    let mut out: Vec<Line> = Vec::new();
+    for (id, p, f) in all.iter().take(BAND_MAX) {
+        let body = match f {
+            Some(more) => vec![fold_body(p, *more, m)],
+            None => band_body(doc, id, p, iw, m),
+        };
+        for (i, b) in body.into_iter().enumerate() {
+            // The owner on the first row only; a component's further rows sit under its body.
+            let who = if i == 0 { ps(owner_label(&p.owner), ow) } else { " ".repeat(ow) };
+            let l = [vec![t(who, "d"), sp(2)], hfit(b, iw)].concat();
+            out.push(if focus == Some(*id) { sel(l) } else { l });
+        }
+    }
     if all.len() > BAND_MAX {
         out.push(hfit(vec![t(format!("+{} more · ", all.len() - BAND_MAX), "d"), t("/ui", "b"), t(" lists every placement", "d")], w));
     }

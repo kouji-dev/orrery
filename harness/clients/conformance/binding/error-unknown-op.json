@@ -1,0 +1,27 @@
+{
+  "name": "error-unknown-op",
+  "about": "An unknown op is refused, naming its path.",
+  "structure": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": "ok"
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/n",
+          "gte": 1
+        }
+      }
+    ]
+  },
+  "data": {
+    "n": 1
+  },
+  "now": 0,
+  "error": {
+    "path": "/children/1/value/gte"
+  }
+}

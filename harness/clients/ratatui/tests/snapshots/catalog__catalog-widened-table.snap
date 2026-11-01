@@ -1,0 +1,16 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+  job                              time  triggered by                     status
+❯ lint                             0:41  maya pushed feat/retry-webhooks  passed
+  e2e                              7:02  maya pushed feat/retry-webhooks  failed
+── 40 ──
+  job                       time  status
+❯ lint                      0:41  passed
+  e2e                       7:02  failed
+── 40 mono ──
+  job                       time  status
+❯ lint                      0:41  passed
+  e2e                       7:02  failed

@@ -1,0 +1,20 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: s
+---
+── 80 ──
+▾ Failed job · preview-deploy  3 lines
+│ $ pnpm deploy:preview
+│ ✗ upload: 403 from preview host
+│ token expired at 14:02
+── 40 ──
+▾ Failed job · preview-deploy  3 lines
+│ $ pnpm deploy:preview
+│ ✗ upload: 403 from preview host
+│ token expired at 14:02
+── 40 mono ──
+▾ Failed job · preview-deploy  4 lines
+│ $ pnpm deploy:preview
+│ [error] ✗ upload: 403 from preview
+│         host
+│ token expired at 14:02

@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+╰─────────────────────────────────────────────────────────╯
+
+branch   feat/retry-webhooks            passed  2/4
+started  3m ago by maya
+trigger  push
+
+✓ lint  ✓ unit  ● e2e  ✗ preview-deploy  ✓ docs  +1 more
+
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

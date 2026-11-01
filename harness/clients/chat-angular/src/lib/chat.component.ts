@@ -64,6 +64,7 @@ import { boundCommand, boundHints, hintParts } from "./keys";
 import { OrreryMarkComponent } from "./mark.component";
 import { type ChatReview, OrreryReviewCardComponent } from "./review-card.component";
 import { ANSWER_INPUT, OWN_CONN } from "./surface.component";
+import { CATALOG_DATA, CATALOG_TOUCH } from "./catalog.component";
 import { OrreryPlacedComponent, OrreryPlacedSheetComponent, type PlacedSheetData, ownerLabel } from "./placed.component";
 import { chatHead } from "./head";
 import { footerNode } from "./rail";
@@ -136,6 +137,9 @@ export function looksLikeId(text: string): boolean {
     { provide: OWN_CONN, useFactory: () => inject(OrreryChatComponent).ownConn },
     // The ask's placeholder and `multiline` (decision 0083 §1), for the question it answers.
     { provide: ANSWER_INPUT, useFactory: () => inject(OrreryChatComponent).answerInput },
+    // The components' data (`/data`, decision 0092 §4) and touch targets, for every component drawn under the chat.
+    { provide: CATALOG_DATA, useFactory: () => inject(OrreryChatComponent).catalogData },
+    { provide: CATALOG_TOUCH, useFactory: () => inject(OrreryChatComponent).catalogTouch },
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
@@ -189,7 +193,7 @@ export function looksLikeId(text: string): boolean {
         @if (look() !== "phone" && paneLeft().length > 0 && s.ui(); as doc) {
           <aside class="pane left" aria-label="Left pane">
             @for (id of paneLeft(); track id) {
-              <orrery-placed [doc]="doc" [id]="id" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" />
+              <orrery-placed [doc]="doc" [id]="id" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" (act)="onAct($event)" />
             }
           </aside>
         }
@@ -306,7 +310,7 @@ export function looksLikeId(text: string): boolean {
                   <!-- the band (decision 0087): one row per placed surface, in arrival order; three, then +N more -->
                   <section class="band" aria-label="Band">
                     @for (id of bandShown(); track id) {
-                      <orrery-placed [doc]="doc" [id]="id" [row]="true" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" />
+                      <orrery-placed [doc]="doc" [id]="id" [row]="true" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" (act)="onAct($event)" />
                     }
                     @if (bandMore() > 0) {
                       <button type="button" class="band-more" [attr.aria-expanded]="false" (click)="bandOpen.set(true)">+{{ bandMore() }} more</button>
@@ -468,7 +472,7 @@ export function looksLikeId(text: string): boolean {
         @if (look() !== "phone" && paneRight().length > 0 && s.ui(); as doc) {
           <aside class="pane right" aria-label="Right pane">
             @for (id of paneRight(); track id) {
-              <orrery-placed [doc]="doc" [id]="id" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" />
+              <orrery-placed [doc]="doc" [id]="id" (dismiss)="dismissPlaced($event)" (intent)="onIntent($event)" (act)="onAct($event)" />
             }
           </aside>
         }
@@ -679,6 +683,10 @@ export class OrreryChatComponent {
   protected readonly overlay = computed(() => this.byType("overlay")?.[1].children ?? []);
   /** This client's connection (decision 0058): what `OWN_CONN` hands the surfaces and nodes. */
   readonly ownConn = computed(() => this._state()?.conn() ?? 0);
+  /** `/data`, as `CATALOG_DATA` hands it to the components. */
+  readonly catalogData = computed(() => this._state()?.data() ?? {});
+  /** The phone: catalog controls take 44px targets. */
+  readonly catalogTouch = computed(() => this.look() === "phone");
   /**
    * The overlay is a picker another connection opened (decision 0058 §5): drawn read-only, so
    * no key closes it and its key hints are not shown (the kernel would refuse `not_requester`).
@@ -1082,7 +1090,7 @@ export class OrreryChatComponent {
 
   /** The phone: a pane opens as a bottom sheet over the chat; it follows the live document. */
   protected openPane(id: string): void {
-    const data: PlacedSheetData = { doc: this.ui, id, theme: hostTheme(this.theme()), intent: (e) => this.onIntent(e) };
+    const data: PlacedSheetData = { doc: this.ui, id, theme: hostTheme(this.theme()), intent: (e) => this.onIntent(e), act: (e) => this.onAct(e), data: this.catalogData };
     this.sheets.open(OrreryPlacedSheetComponent, { data, detent: "half", ariaLabel: this.chipLabel(this.ui()!, id) });
   }
 

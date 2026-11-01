@@ -19,6 +19,8 @@ Commands:
   publish      Ask for a verified listing in Orrery's public index (decision 0065)
   registry     Author a signed registry index: the pin set an organisation enforces
   ext          Inspect and manage extensions
+  client       Build your own client from our libraries (decision 0093)
+  ui           Work on components: draw one headless, the way the TUI draws it
   permissions  Explain a permission decision
   config       Explain resolved configuration
   trust        Decide whether a workspace's own configuration and code may load

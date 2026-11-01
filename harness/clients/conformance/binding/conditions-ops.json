@@ -1,0 +1,249 @@
+{
+  "name": "conditions-ops",
+  "about": "eq ne gt ge lt le in empty; numbers by value, strings by order, mixed types false.",
+  "structure": {
+    "type": "kv",
+    "items": [
+      {
+        "label": "eq",
+        "value": {
+          "$data": "/n",
+          "eq": 3,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "eq-float",
+        "value": {
+          "$data": "/f",
+          "eq": 1,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "ne",
+        "value": {
+          "$data": "/n",
+          "ne": 3,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "gt-lt",
+        "value": {
+          "$data": "/n",
+          "gt": 2,
+          "lt": 4,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "ge",
+        "value": {
+          "$data": "/n",
+          "ge": 3,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "le",
+        "value": {
+          "$data": "/n",
+          "le": 2,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "str-gt",
+        "value": {
+          "$data": "/s",
+          "gt": "abc",
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "mixed",
+        "value": {
+          "$data": "/s",
+          "gt": 1,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "missing-lt",
+        "value": {
+          "$data": "/none",
+          "lt": 1,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "in",
+        "value": {
+          "$data": "/s",
+          "in": [
+            "queued",
+            "run"
+          ],
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "not-in",
+        "value": {
+          "$data": "/n",
+          "in": [],
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "empty-arr",
+        "value": {
+          "$data": "/e",
+          "empty": true,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "empty-obj",
+        "value": {
+          "$data": "/o",
+          "empty": true,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "empty-str",
+        "value": {
+          "$data": "/es",
+          "empty": true,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "empty-null",
+        "value": {
+          "$data": "/none",
+          "empty": true,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "zero-not-empty",
+        "value": {
+          "$data": "/z",
+          "empty": true,
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "not-empty",
+        "value": {
+          "$data": "/s",
+          "empty": false,
+          "then": "true",
+          "else": "false"
+        }
+      }
+    ]
+  },
+  "data": {
+    "n": 3,
+    "f": 1,
+    "s": "run",
+    "e": [],
+    "o": {},
+    "es": "",
+    "z": 0
+  },
+  "now": 0,
+  "bound": {
+    "type": "kv",
+    "items": [
+      {
+        "label": "eq",
+        "value": "true"
+      },
+      {
+        "label": "eq-float",
+        "value": "true"
+      },
+      {
+        "label": "ne",
+        "value": "false"
+      },
+      {
+        "label": "gt-lt",
+        "value": "true"
+      },
+      {
+        "label": "ge",
+        "value": "true"
+      },
+      {
+        "label": "le",
+        "value": "false"
+      },
+      {
+        "label": "str-gt",
+        "value": "true"
+      },
+      {
+        "label": "mixed",
+        "value": "false"
+      },
+      {
+        "label": "missing-lt",
+        "value": "false"
+      },
+      {
+        "label": "in",
+        "value": "true"
+      },
+      {
+        "label": "not-in",
+        "value": "false"
+      },
+      {
+        "label": "empty-arr",
+        "value": "true"
+      },
+      {
+        "label": "empty-obj",
+        "value": "true"
+      },
+      {
+        "label": "empty-str",
+        "value": "true"
+      },
+      {
+        "label": "empty-null",
+        "value": "true"
+      },
+      {
+        "label": "zero-not-empty",
+        "value": "false"
+      },
+      {
+        "label": "not-empty",
+        "value": "true"
+      }
+    ]
+  }
+}

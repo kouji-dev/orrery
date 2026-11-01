@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+│ ~/projects/app                                          │
+│ ✓ trusted workspace                                     │
+│ ▲ none · /model to pick one                             │
+╰─────────────────────────────────────────────────────────╯
+
+[ Rerun failed ]  [ Open run ]  [ ! Cancel run ]
+[ Deploy ]
+
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+│ ✓ trusted workspace                                     │
+│ ▲ none · /model to pick one                             │
+╰─────────────────────────────────────────────────────────╯
+
+  M src/webhooks/retry.rs                            +12 −3
+  A src/webhooks/clock.rs                               +48
+  D src/webhooks/legacy_backoff.rs                      −96
+
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

@@ -52,6 +52,11 @@ pub const ELEMENTS: &[&str] = &[
     // Decision 0090, drawn ahead of the sheet (plan 41 W3.1): no golden until
     // `tui-sheet-next.js` moves into the conformance source (W4.4).
     "chart", "raster", "image",
+    // Plan 42 W3.1: the catalog `orrery/1` kinds new to the TUI (rows 5–15),
+    // drawn from a bound node (`catalog::CatalogView`); no golden yet.
+    "row", "column", "box", "tabs", "divider", "heading", "link", "badge", "callout", "kv", "code",
+    // Rows 20, 21, 23.
+    "stat", "files", "textarea",
 ];
 
 /// An element's props did not match its view model.
@@ -151,6 +156,10 @@ pub fn render(id: &str, v: Value, w: usize, m: bool) -> Result<Vec<Item>, BadPro
         "chart" => el!(chart::chart),
         "raster" => el!(chart::raster),
         "image" => el!(chart::image),
+        "row" | "column" | "box" | "tabs" | "divider" | "heading" | "link" | "badge" | "callout" | "kv" | "code"
+        | "stat" | "files" | "textarea" => {
+            el!(crate::catalog::element)
+        }
         // Host chrome from decision 0027, which the design sheet does not
         // draw (no golden): the background tasks, `/tasks`.
         "tasks" => el!(agent::tasks),

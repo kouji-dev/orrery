@@ -1,0 +1,19 @@
+{
+ "base": {
+  "node": {
+   "type": "link",
+   "label": "run #1482",
+   "href": "https://ci.example.com/acme/app/runs/1482"
+  }
+ },
+ "states": {
+  "default": {},
+  "bare": {
+   "node": {
+    "type": "link",
+    "label": "https://ci.example.com/runs/1482",
+    "href": "https://ci.example.com/runs/1482"
+   }
+  }
+ }
+}

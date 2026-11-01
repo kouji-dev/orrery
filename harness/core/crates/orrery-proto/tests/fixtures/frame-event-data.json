@@ -1,0 +1,9 @@
+{
+  "t": "data",
+  "seq": 12,
+  "ops": [
+    { "op": "add", "path": "/data", "value": { "ext:ci": { "runs": { "failed": 0 } } } },
+    { "op": "replace", "path": "/data/ext:ci/runs/failed", "value": 2 },
+    { "op": "remove", "path": "/data/ext:ci/runs" }
+  ]
+}

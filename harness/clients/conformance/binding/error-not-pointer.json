@@ -1,0 +1,15 @@
+{
+  "name": "error-not-pointer",
+  "about": "$data must be a JSON Pointer (starts with /).",
+  "structure": {
+    "type": "list",
+    "items": {
+      "$data": "runs"
+    }
+  },
+  "data": {},
+  "now": 0,
+  "error": {
+    "path": "/items/$data"
+  }
+}

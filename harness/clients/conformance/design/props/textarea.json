@@ -1,0 +1,12 @@
+{
+ "base": {
+  "node": {"type": "textarea", "key": "msg", "name": "message", "label": "Commit message", "placeholder": "What changed, and why", "rows": 4, "action": "commit"}
+ },
+ "states": {
+  "empty": {},
+  "filled": {"node": {"type": "textarea", "key": "msg", "name": "message", "label": "Commit message", "rows": 4, "action": "commit", "value": "fix(webhooks): retry against the test clock\n\nThe retry loop read the wall clock, so the e2e run flaked."}},
+  "focused": {"view": {"focus": "msg"}, "active": true},
+  "typing": {"node": {"type": "textarea", "key": "msg", "name": "message", "label": "Commit message", "rows": 4, "action": "commit"}, "view": {"focus": "msg", "typing": "msg", "values": {"msg": "fix(webhooks): retry\n"}}, "active": true},
+  "overflow": {"node": {"type": "textarea", "key": "msg", "name": "message", "label": "PR body", "rows": 2, "action": "open-pr", "value": "one\ntwo\nthree\nfour"}}
+ }
+}

@@ -1,0 +1,57 @@
+{
+  "name": "pointer",
+  "about": "A $data pointer reads the value; ~1 is / and ~0 is ~; an index reads an array.",
+  "structure": {
+    "type": "kv",
+    "items": [
+      {
+        "label": "a",
+        "value": {
+          "$data": "/a"
+        }
+      },
+      {
+        "label": "esc",
+        "value": {
+          "$data": "/x~1y/t~0",
+          "format": "number"
+        }
+      },
+      {
+        "label": "idx",
+        "value": {
+          "$data": "/list/1"
+        }
+      }
+    ]
+  },
+  "data": {
+    "a": "hi",
+    "x/y": {
+      "t~": 5
+    },
+    "list": [
+      "p",
+      "q"
+    ]
+  },
+  "now": 0,
+  "bound": {
+    "type": "kv",
+    "items": [
+      {
+        "label": "a",
+        "value": "hi"
+      },
+      {
+        "label": "esc",
+        "value": "5"
+      },
+      {
+        "label": "idx",
+        "value": "q"
+      }
+    ]
+  },
+  "text": "a: hi\nesc: 5\nidx: q"
+}

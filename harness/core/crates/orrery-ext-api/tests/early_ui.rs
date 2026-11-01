@@ -7,7 +7,7 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use orrery_ext_api::offer::ExtRegistry;
 use orrery_ext_api::facades::UiFacade;
-use orrery_ext_api::wire::{UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams};
+use orrery_ext_api::wire::{UiDataParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams};
 use parking_lot::Mutex;
 
 #[derive(Default)]
@@ -58,4 +58,60 @@ async fn calls_before_the_ui_is_wired_are_held_then_replayed_in_order() {
     reg.ui_facade().expect("wired").show("ci", show("late")).await.expect("shown");
     reg.replay_early_ui().await;
     assert_eq!(seen.0.lock().len(), 4);
+}
+
+/// A host that refuses `ui.data` for an id nothing showed, as the real one does.
+#[derive(Default)]
+struct Strict {
+    shown: Mutex<Vec<String>>,
+    notices: Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl UiFacade for Strict {
+    async fn notify(&self, ext: &str, p: UiNotifyParams) -> Result<(), String> {
+        self.notices.lock().push(format!("{ext}: {}", p.text));
+        Ok(())
+    }
+    async fn status(&self, _: &str, _: UiStatusParams) -> Result<(), String> {
+        Ok(())
+    }
+    async fn show(&self, _: &str, p: UiShowParams) -> Result<(), String> {
+        self.shown.lock().push(p.id);
+        Ok(())
+    }
+    async fn hide(&self, _: &str, _: UiHideParams) -> Result<(), String> {
+        Ok(())
+    }
+    async fn data(&self, _: &str, p: UiDataParams) -> Result<(), String> {
+        if self.shown.lock().contains(&p.id) {
+            Ok(())
+        } else {
+            Err(format!("nothing is shown under `{}`", p.id))
+        }
+    }
+}
+
+fn data(id: &str) -> UiDataParams {
+    serde_json::from_value(serde_json::json!({ "id": id, "set": { "failed": 0 } })).expect("data params")
+}
+
+#[tokio::test]
+async fn show_then_data_replays_without_a_refusal_and_a_refusal_is_a_notice() {
+    let reg = ExtRegistry::new();
+    let early = reg.ui_facade().expect("held");
+    early.show("ci-watch", show("ci")).await.expect("held");
+    early.data("ci-watch", data("ci")).await.expect("held");
+    early.data("ci-watch", data("never")).await.expect("held");
+
+    let host = Arc::new(Strict::default());
+    reg.set_ui(host.clone());
+    reg.replay_early_ui().await;
+
+    assert_eq!(*host.shown.lock(), ["ci"]);
+    assert_eq!(
+        *host.notices.lock(),
+        ["ci-watch: an early ui call was refused: nothing is shown under `never`"],
+        "only the data for an id never shown is refused, and it reaches the extension's notice"
+    );
 }

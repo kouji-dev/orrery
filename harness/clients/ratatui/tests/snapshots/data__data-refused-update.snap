@@ -1,0 +1,28 @@
+---
+source: harness/clients/ratatui/tests/data.rs
+expression: s
+---
+build: ok
+✗ update refused · /children: `each` needs an array, but `/runs` holds a number; put an array there
+  or drop `each`
+  Showing data from 14s ago. ci-watch got the same error.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›  Say something                                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode                                  — tok · $ —  no model

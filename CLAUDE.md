@@ -25,6 +25,10 @@ Cloud, phone) keeps its own in `docs/`, under the same rules. The ADE lives in
   - extensions compose catalog components and never draw;
   - new component types only in a person's own client;
   - one fallback order everywhere.
+- **ratatui and Ink move together.** Ink is a first-party client held to the whole catalog: a
+  change to what ratatui draws, its keys or its states lands in Ink in the same change, and Ink
+  matches ratatui's snapshots frame for frame (`clients/ink/test/catalog.test.tsx`). Neither ships
+  ahead of the other ([decision 0096](harness/docs/decisions/0096-ink-moves-with-ratatui.md)).
 - **Defaults cost nothing.** A part nobody uses adds no work, no round trip, no token.
 - **Fail loudly, with the fix.** Every error says what to do next.
 

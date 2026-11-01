@@ -1,0 +1,22 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &View::default(), false)"
+---
+── 80 ──
+Pipeline #1482
+━━━━━━━━━━━━━━
+Failed jobs
+───────────
+preview-deploy
+── 40 ──
+Pipeline #1482
+━━━━━━━━━━━━━━
+Failed jobs
+───────────
+preview-deploy
+── 40 mono ──
+Pipeline #1482
+━━━━━━━━━━━━━━
+Failed jobs
+───────────
+preview-deploy

@@ -4,6 +4,781 @@
  * Do not edit by hand: CI regenerates this file and fails on a diff.
  */
 
+export type CatalogNode = {
+  /**
+   * A stable handle for client-local state (the selected tab, open, scroll) and for `ui.intent.node`.
+   */
+  key?: string | null;
+  /**
+   * Inside a `row` or a `column`: this node's share of the space.
+   */
+  weight?: number | null;
+  [k: string]: unknown;
+} & CatalogNode1;
+export type CatalogNode1 =
+  | {
+      /**
+       * The contents.
+       */
+      children?: CatalogNode[];
+      /**
+       * Cells between children.
+       */
+      gap?: number | null;
+      /**
+       * The most lines a wrapped row takes.
+       */
+      maxRows?: number | null;
+      type: "row";
+      /**
+       * Wrap onto the next line when narrow.
+       */
+      wrap?: boolean;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The contents.
+       */
+      children?: CatalogNode[];
+      /**
+       * Cells between children.
+       */
+      gap?: number | null;
+      /**
+       * The most rows it takes.
+       */
+      maxRows?: number | null;
+      type: "column";
+      /**
+       * Wrap when narrow.
+       */
+      wrap?: boolean;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The contents.
+       */
+      children?: CatalogNode[];
+      /**
+       * Its title.
+       */
+      title?: string | null;
+      type: "box";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The tab shown first, by key.
+       */
+      selected?: string | null;
+      /**
+       * The tabs.
+       */
+      tabs: Tab[];
+      type: "tabs";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The contents.
+       */
+      children?: CatalogNode[];
+      /**
+       * Whether it starts open.
+       */
+      open?: boolean;
+      /**
+       * Its title.
+       */
+      title: string;
+      type: "collapsible";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Its label.
+       */
+      label?: string | null;
+      type: "divider";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The contents.
+       */
+      children?: CatalogNode[];
+      /**
+       * Whether it starts folded.
+       */
+      collapsed?: boolean;
+      /**
+       * Which way.
+       */
+      dir: StackDir;
+      /**
+       * A heading.
+       */
+      title?: string | null;
+      type: "stack";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Inline runs.
+       */
+      spans?: Span[];
+      /**
+       * How it is meant.
+       */
+      style?: TextStyle | null;
+      type: "text";
+      /**
+       * The text; `spans` replace it when present.
+       */
+      value: string;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * 1, 2 or 3.
+       */
+      level?: number | null;
+      /**
+       * Its text.
+       */
+      text: string;
+      type: "heading";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Where it goes.
+       */
+      href: string;
+      /**
+       * What it says.
+       */
+      label: string;
+      type: "link";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The word.
+       */
+      text: string;
+      /**
+       * How it is meant.
+       */
+      tone?: Tone | null;
+      type: "badge";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What it says.
+       */
+      text: string;
+      /**
+       * Its title.
+       */
+      title?: string | null;
+      /**
+       * Info, warning, error or success; never neutral.
+       */
+      tone: Tone;
+      type: "callout";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Shown when there are none.
+       */
+      empty?: string | null;
+      /**
+       * The pairs.
+       */
+      items: KvItem[];
+      /**
+       * Still arriving.
+       */
+      loading?: boolean;
+      type: "kv";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The source.
+       */
+      code: string;
+      /**
+       * Lines to highlight, by number.
+       */
+      highlight?: number[];
+      /**
+       * Its language, for highlighting.
+       */
+      language?: string | null;
+      /**
+       * Show line numbers.
+       */
+      lineNumbers?: boolean;
+      /**
+       * The first line's number.
+       */
+      start?: number | null;
+      type: "code";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * False while it still streams. Absent reads as complete.
+       */
+      complete?: boolean;
+      type: "markdown";
+      /**
+       * The source.
+       */
+      value: string;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The header row.
+       */
+      columns: Column[];
+      /**
+       * Shown when there are no rows.
+       */
+      empty?: string | null;
+      /**
+       * Still arriving.
+       */
+      loading?: boolean;
+      /**
+       * What choosing a row sends; the value is its `key`, else its index.
+       */
+      rowAction?: string | null;
+      /**
+       * The body.
+       */
+      rows?: TableRow[];
+      type: "table";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What choosing sends; the value is the item's.
+       */
+      action?: string | null;
+      /**
+       * Shown when there are none.
+       */
+      empty?: string | null;
+      /**
+       * The entries.
+       */
+      items: ListItem[];
+      /**
+       * Still arriving.
+       */
+      loading?: boolean;
+      /**
+       * The value the cursor starts on.
+       */
+      selected?: string | null;
+      /**
+       * How it is drawn.
+       */
+      style?: ListStyle | null;
+      type: "list";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What choosing a node sends; the value is its `id`.
+       */
+      action?: string | null;
+      /**
+       * Shown when there are none.
+       */
+      empty?: string | null;
+      /**
+       * Still arriving.
+       */
+      loading?: boolean;
+      /**
+       * The roots.
+       */
+      nodes: TreeNode[];
+      type: "tree";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Shown when there are none.
+       */
+      empty?: string | null;
+      /**
+       * Which channel.
+       */
+      id: string;
+      /**
+       * The lines so far.
+       */
+      lines?: StreamLine[];
+      /**
+       * Still arriving.
+       */
+      loading?: boolean;
+      type: "stream";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Shown when there are no values.
+       */
+      empty?: string | null;
+      /**
+       * Which chart.
+       */
+      kind: ChartKind;
+      /**
+       * What each value is.
+       */
+      labels?: string[];
+      /**
+       * Still arriving.
+       */
+      loading?: boolean;
+      /**
+       * The series.
+       */
+      series: Series[];
+      /**
+       * A heading.
+       */
+      title?: string | null;
+      type: "chart";
+      /**
+       * The values' unit.
+       */
+      unit?: string | null;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * How it moved: `+12%`.
+       */
+      change?: string | null;
+      /**
+       * Shown when `value` is empty.
+       */
+      empty?: string | null;
+      /**
+       * What it is.
+       */
+      label: string;
+      /**
+       * Still arriving.
+       */
+      loading?: boolean;
+      /**
+       * How it is meant.
+       */
+      tone?: Tone | null;
+      type: "stat";
+      /**
+       * The value, already formatted.
+       */
+      value: string;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Shown when there are none.
+       */
+      empty?: string | null;
+      /**
+       * The entries.
+       */
+      items: TaskItem[];
+      /**
+       * Still arriving.
+       */
+      loading?: boolean;
+      /**
+       * How it is drawn.
+       */
+      style?: TaskStyle | null;
+      type: "task";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What pressing it sends.
+       */
+      action: string;
+      /**
+       * Shown, but cannot be pressed.
+       */
+      disabled?: boolean;
+      /**
+       * What it says.
+       */
+      label: string;
+      /**
+       * How it is meant.
+       */
+      tone?: ButtonTone | null;
+      type: "button";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What submitting sends.
+       */
+      action?: string | null;
+      /**
+       * The inputs.
+       */
+      fields: FormField[];
+      /**
+       * The submit button's label.
+       */
+      submit: string;
+      type: "form";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What submitting sends.
+       */
+      action: string;
+      /**
+       * What is shown next to it.
+       */
+      label?: string | null;
+      /**
+       * The key its value is sent under.
+       */
+      name: string;
+      /**
+       * What the empty box says.
+       */
+      placeholder?: string | null;
+      /**
+       * How many lines tall.
+       */
+      rows?: number | null;
+      type: "textarea";
+      /**
+       * What it starts as.
+       */
+      value?: string | null;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The offered answers.
+       */
+      choices?: Choice[];
+      /**
+       * How long there is to answer.
+       */
+      deadline_ms?: number | null;
+      /**
+       * Used if the deadline passes.
+       */
+      default?: string | null;
+      /**
+       * An answer outside `choices` is accepted.
+       */
+      free?: boolean;
+      /**
+       * More than one may be picked.
+       */
+      multi?: boolean;
+      /**
+       * What is asked.
+       */
+      prompt: string;
+      type: "question";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * How much is done.
+       */
+      done?: number | null;
+      /**
+       * What is happening.
+       */
+      label: string;
+      /**
+       * How much there is.
+       */
+      total?: number | null;
+      type: "progress";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What it shows, in words.
+       */
+      alt: string;
+      /**
+       * The bytes, base64.
+       */
+      data: string;
+      /**
+       * Height in pixels.
+       */
+      h?: number | null;
+      /**
+       * `image/png`, …
+       */
+      mime: string;
+      /**
+       * A caption.
+       */
+      title?: string | null;
+      type: "image";
+      /**
+       * Width in pixels.
+       */
+      w?: number | null;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What it shows, in words.
+       */
+      alt: string;
+      /**
+       * `w * h` colours, row by row, `0xRRGGBB`.
+       */
+      cells: number[];
+      /**
+       * Height, in cells.
+       */
+      h: number;
+      /**
+       * Row and column names.
+       */
+      labels?: RasterLabels | null;
+      /**
+       * What the colours mean.
+       */
+      legend?: LegendItem[] | null;
+      type: "raster";
+      /**
+       * Width, in cells.
+       */
+      w: number;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What choosing sends.
+       */
+      action?: string | null;
+      /**
+       * Shown when there are none.
+       */
+      empty?: string | null;
+      /**
+       * The files.
+       */
+      files: FileEntry[];
+      /**
+       * Still arriving.
+       */
+      loading?: boolean;
+      type: "files";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The changed regions.
+       */
+      hunks?: Hunk[];
+      /**
+       * The file.
+       */
+      path: string;
+      type: "diff";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Its exit code.
+       */
+      exit?: number | null;
+      /**
+       * What was run.
+       */
+      line: string;
+      /**
+       * What it printed.
+       */
+      output?: string;
+      /**
+       * How far along.
+       */
+      status?: Status | null;
+      type: "command";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * What to show instead: a catalog node.
+       */
+      fallback?: CatalogNode | null;
+      /**
+       * `<ext>.<name>`.
+       */
+      kind: string;
+      /**
+       * Whatever that renderer needs.
+       */
+      props?: {
+        [k: string]: unknown;
+      };
+      type: "custom";
+      [k: string]: unknown;
+    };
+/**
+ * Which way a [`SurfaceKind::Stack`] lays its children out.
+ */
+export type StackDir = "row" | "column";
+/**
+ * How a run inside a `text`'s `spans` is meant.
+ */
+export type SpanStyle = "bold" | "dim" | "code" | "kbd" | "file" | "elapsed";
+/**
+ * A hint about how a run of text is meant, never a colour.
+ */
+export type TextStyle = "plain" | "muted" | "emphasis" | "code" | "error" | "success" | "warning";
+/**
+ * A tone: how a badge, a stat or a callout is meant, never a colour.
+ */
+export type Tone = "neutral" | "info" | "success" | "warning" | "error";
+/**
+ * A `table` column: a title, or a title with its alignment and priority.
+ */
+export type Column =
+  | string
+  | {
+      /**
+       * How its cells align.
+       */
+      align?: Align | null;
+      /**
+       * Lower priority is dropped first when narrow.
+       */
+      priority?: number | null;
+      /**
+       * Its title.
+       */
+      title: string;
+      [k: string]: unknown;
+    };
+/**
+ * A column's alignment.
+ */
+export type Align = "left" | "right" | "center";
+/**
+ * A `table` row: its cells, or its cells with a key that names it.
+ */
+export type TableRow =
+  | TableCell[]
+  | {
+      /**
+       * Its cells.
+       */
+      cells: TableCell[];
+      /**
+       * What names the row: sent as `value` when it is chosen.
+       */
+      key: string;
+      [k: string]: unknown;
+    };
+/**
+ * A `table` cell: a string, or a [`Cell`] with its style.
+ */
+export type TableCell = string | Cell;
+/**
+ * How a `list` draws its items.
+ */
+export type ListStyle = "bullet" | "number" | "select";
+/**
+ * A log line's level.
+ */
+export type LogLevel = "debug" | "info" | "warn" | "error";
+/**
+ * Which chart a [`SurfaceKind::Chart`] is (decision 0090).
+ */
+export type ChartKind = "bars" | "columns" | "stacked" | "line" | "area" | "scatter" | "sparkline" | "donut" | "gauge";
+/**
+ * How far along whatever produced this surface is.
+ */
+export type Status = "pending" | "running" | "done" | "failed" | "cancelled";
+/**
+ * How a `task` is drawn.
+ */
+export type TaskStyle = "list" | "pipeline";
+/**
+ * A button's tone.
+ */
+export type ButtonTone = "default" | "primary" | "danger";
+/**
+ * What a [`Field`] collects.
+ */
+export type FieldKind =
+  | {
+      t: "text";
+      [k: string]: unknown;
+    }
+  | {
+      t: "secret";
+      [k: string]: unknown;
+    }
+  | {
+      t: "number";
+      [k: string]: unknown;
+    }
+  | {
+      t: "bool";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The options.
+       */
+      choices: Choice[];
+      t: "choice";
+      [k: string]: unknown;
+    };
+/**
+ * How a form field is drawn: `select`/`radio` for a choice, `check`/`toggle` for a bool.
+ */
+export type FieldStyle = "select" | "radio" | "check" | "toggle";
+/**
+ * A changed file's status in a `files`.
+ */
+export type FileStatus = "added" | "modified" | "deleted" | "renamed";
+/**
+ * What a line of a diff is.
+ */
+export type DiffLineKind = "context" | "add" | "remove";
+/**
+ * Kernel to client.
+ *
+ * Every variant carries a `seq`: a client detects a gap by arithmetic and re-attaches with `since`, which is only possible if the ordering is on the frame rather than implied by the transport.
+ */
 export type Event =
   | {
       /**
@@ -167,6 +942,12 @@ export type Event =
     }
   | {
       /**
+       * Each component instance's data (decision 0092 §4), by owner then id: AG-UI's `/data`, a sibling of `/ui`. Absent when empty, so a stream from before components parses.
+       */
+      data?: {
+        [k: string]: unknown;
+      };
+      /**
        * The document.
        */
       doc: UiDoc;
@@ -187,6 +968,18 @@ export type Event =
        */
       seq: Seq;
       t: "ui";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The ops.
+       */
+      ops: UiOp[];
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "data";
       [k: string]: unknown;
     }
   | {
@@ -233,6 +1026,38 @@ export type Event =
        * What it says.
        */
       text: string;
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * Where it is, who placed it, its fallback.
+       */
+      placed: Placed;
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      /**
+       * What it shows.
+       */
+      surface: Surface;
+      t: "ui.placed";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The id its owner gave it.
+       */
+      id: string;
+      /**
+       * Who placed it: `ext:<id>`, `agent` or `config`.
+       */
+      owner: string;
+      /**
+       * Where this sits in the session's order.
+       */
+      seq: Seq;
+      t: "ui.unplaced";
       [k: string]: unknown;
     }
   | {
@@ -608,54 +1433,6 @@ export type SurfaceKind =
       w?: number | null;
       [k: string]: unknown;
     };
-/**
- * A hint about how a run of text is meant, never a colour.
- */
-export type TextStyle = "plain" | "muted" | "emphasis" | "code" | "error" | "success" | "warning";
-/**
- * What a line of a diff is.
- */
-export type DiffLineKind = "context" | "add" | "remove";
-/**
- * How far along whatever produced this surface is.
- */
-export type Status = "pending" | "running" | "done" | "failed" | "cancelled";
-/**
- * What a [`Field`] collects.
- */
-export type FieldKind =
-  | {
-      t: "text";
-      [k: string]: unknown;
-    }
-  | {
-      t: "secret";
-      [k: string]: unknown;
-    }
-  | {
-      t: "number";
-      [k: string]: unknown;
-    }
-  | {
-      t: "bool";
-      [k: string]: unknown;
-    }
-  | {
-      /**
-       * The options.
-       */
-      choices: Choice[];
-      t: "choice";
-      [k: string]: unknown;
-    };
-/**
- * Which way a [`SurfaceKind::Stack`] lays its children out.
- */
-export type StackDir = "row" | "column";
-/**
- * Which chart a [`SurfaceKind::Chart`] is (decision 0090).
- */
-export type ChartKind = "bars" | "columns" | "stacked" | "line" | "area" | "scatter" | "sparkline" | "donut" | "gauge";
 export type CallId = string;
 export type ToolRef = string;
 /**
@@ -1064,6 +1841,18 @@ export type Node1 =
         [k: string]: unknown;
       };
       type: "element";
+      [k: string]: unknown;
+    }
+  | {
+      /**
+       * The structure's name: `<ext>.<name>`, or `<owner>#<id>` for one shown inline. A key of [`UiDoc::components`].
+       */
+      component: string;
+      /**
+       * A JSON Pointer from the AG-UI state root to the instance's data: `/data/<owner>/<id>` (under [`DATA_ROOT`]).
+       */
+      data: string;
+      type: "component";
       [k: string]: unknown;
     };
 /**
@@ -1845,6 +2634,10 @@ export type WorkspaceRequest =
 export interface Protocol {
   anim: AnimDef;
   budget: Budget;
+  /**
+   * A bound catalog node (decision 0094): what a client draws for a `component` node once its structure is bound to its data.
+   */
+  catalog: CatalogNode;
   event: Event;
   grant: Grant;
   load_outcome: LoadOutcome;
@@ -2045,25 +2838,49 @@ export interface Budget {
   [k: string]: unknown;
 }
 /**
- * A surface, with the handle a patch addresses it by and how far along it is.
+ * One tab of a `tabs`.
  */
-export interface Surface {
+export interface Tab {
   /**
-   * The handle. Absent for a surface nothing will ever patch.
+   * What it shows.
    */
-  id?: SurfaceId | null;
+  children?: CatalogNode[];
   /**
-   * What it is.
+   * Its handle, unique among its siblings.
    */
-  kind: SurfaceKind;
+  key: string;
   /**
-   * Who a flow's question belongs to (decision 0058 §5): a client on another connection draws it read-only. Absent: anyone answers.
+   * What the tab says.
    */
-  requester?: Requester | null;
+  label: string;
+  [k: string]: unknown;
+}
+/**
+ * One run of a `text`.
+ */
+export interface Span {
   /**
-   * How far along it is.
+   * How it is meant.
    */
-  status?: Status | null;
+  style?: SpanStyle | null;
+  /**
+   * The run.
+   */
+  text: string;
+  [k: string]: unknown;
+}
+/**
+ * One pair of a `kv`.
+ */
+export interface KvItem {
+  /**
+   * The key.
+   */
+  label: string;
+  /**
+   * The value, already formatted.
+   */
+  value: string;
   [k: string]: unknown;
 }
 /**
@@ -2081,6 +2898,28 @@ export interface Cell {
   [k: string]: unknown;
 }
 /**
+ * One entry of a [`NodeKind::List`].
+ */
+export interface ListItem {
+  /**
+   * A second, dimmer line.
+   */
+  detail?: string | null;
+  /**
+   * Shown, but cannot be chosen.
+   */
+  disabled?: boolean;
+  /**
+   * What is shown.
+   */
+  label: string;
+  /**
+   * What comes back when it is chosen.
+   */
+  value: string;
+  [k: string]: unknown;
+}
+/**
  * One node of a [`SurfaceKind::Tree`].
  */
 export interface TreeNode {
@@ -2089,17 +2928,189 @@ export interface TreeNode {
    */
   children?: TreeNode[];
   /**
-   * Whether the node starts open.
+   * Whether the node starts open. Absent reads as closed (decision 0094).
    */
-  expanded: boolean;
+  expanded?: boolean;
   /**
-   * A stable handle, when the client needs to address this node.
+   * A stable handle, when the client needs to address this node: what a catalog `tree`'s action sends. Also read as `value` (decision 0094), always written as `id`.
    */
   id?: string | null;
   /**
    * What to show.
    */
   label: string;
+  [k: string]: unknown;
+}
+/**
+ * One line of a `stream`.
+ */
+export interface StreamLine {
+  /**
+   * Its level.
+   */
+  level?: LogLevel | null;
+  /**
+   * The line.
+   */
+  text: string;
+  /**
+   * When, in epoch ms.
+   */
+  ts?: number | null;
+  [k: string]: unknown;
+}
+/**
+ * One series of a [`SurfaceKind::Chart`].
+ */
+export interface Series {
+  /**
+   * What it is, in the legend.
+   */
+  label: string;
+  /**
+   * Its values, one per label (x, y pairs for `scatter`).
+   */
+  values?: number[];
+  [k: string]: unknown;
+}
+/**
+ * One entry of a [`SurfaceKind::Task`] list.
+ */
+export interface TaskItem {
+  /**
+   * A stable handle, so a patch can update one item. Absent reads as empty (a catalog `task` names none, decision 0094).
+   */
+  id?: string;
+  /**
+   * What to show.
+   */
+  label: string;
+  /**
+   * How far along it is.
+   */
+  status: Status;
+  [k: string]: unknown;
+}
+/**
+ * One field of a catalog `form`: the surface library's [`Field`] plus decision 0094's options, all optional.
+ */
+export interface FormField {
+  /**
+   * What it starts as.
+   */
+  default?: string | null;
+  /**
+   * What is wrong with the value, shown under it.
+   */
+  error?: string | null;
+  /**
+   * What it collects.
+   */
+  kind: FieldKind;
+  /**
+   * What is shown next to it.
+   */
+  label: string;
+  /**
+   * A number's greatest value.
+   */
+  max?: number | null;
+  /**
+   * A number's least value.
+   */
+  min?: number | null;
+  /**
+   * A choice that takes more than one.
+   */
+  multi?: boolean;
+  /**
+   * The key this field's value is submitted under.
+   */
+  name: string;
+  /**
+   * A regex the value must match.
+   */
+  pattern?: string | null;
+  /**
+   * What the empty field says.
+   */
+  placeholder?: string | null;
+  /**
+   * Whether the form can be submitted without it.
+   */
+  required: boolean;
+  /**
+   * A number's step.
+   */
+  step?: number | null;
+  /**
+   * How it is drawn.
+   */
+  style?: FieldStyle | null;
+  [k: string]: unknown;
+}
+/**
+ * One option of a [`SurfaceKind::Question`] or of a choice [`Field`].
+ */
+export interface Choice {
+  /**
+   * What is shown.
+   */
+  label: string;
+  /**
+   * What is sent back on selection.
+   */
+  value: string;
+  [k: string]: unknown;
+}
+/**
+ * The names of a [`SurfaceKind::Raster`]'s rows and columns.
+ */
+export interface RasterLabels {
+  /**
+   * Column names, left first; may be fewer than the columns (ends only).
+   */
+  cols?: string[];
+  /**
+   * One per row, top first.
+   */
+  rows?: string[];
+  [k: string]: unknown;
+}
+/**
+ * One step of a [`SurfaceKind::Raster`]'s legend.
+ */
+export interface LegendItem {
+  /**
+   * The colour, packed `0xRRGGBB`.
+   */
+  colour: number;
+  /**
+   * What it means.
+   */
+  label: string;
+  [k: string]: unknown;
+}
+/**
+ * One entry of a `files`.
+ */
+export interface FileEntry {
+  /**
+   * Lines added.
+   */
+  add?: number | null;
+  /**
+   * Lines removed.
+   */
+  del?: number | null;
+  /**
+   * The path, `/`-separated.
+   */
+  path: string;
+  /**
+   * How it changed.
+   */
+  status: FileStatus;
   [k: string]: unknown;
 }
 /**
@@ -2143,35 +3154,25 @@ export interface DiffLine {
   [k: string]: unknown;
 }
 /**
- * One entry of a [`SurfaceKind::Task`] list.
+ * A surface, with the handle a patch addresses it by and how far along it is.
  */
-export interface TaskItem {
+export interface Surface {
   /**
-   * A stable handle, so a patch can update one item.
+   * The handle. Absent for a surface nothing will ever patch.
    */
-  id: string;
+  id?: SurfaceId | null;
   /**
-   * What to show.
+   * What it is.
    */
-  label: string;
+  kind: SurfaceKind;
+  /**
+   * Who a flow's question belongs to (decision 0058 §5): a client on another connection draws it read-only. Absent: anyone answers.
+   */
+  requester?: Requester | null;
   /**
    * How far along it is.
    */
-  status: Status;
-  [k: string]: unknown;
-}
-/**
- * One option of a [`SurfaceKind::Question`] or of a choice [`Field`].
- */
-export interface Choice {
-  /**
-   * What is shown.
-   */
-  label: string;
-  /**
-   * What is sent back on selection.
-   */
-  value: string;
+  status?: Status | null;
   [k: string]: unknown;
 }
 /**
@@ -2198,48 +3199,6 @@ export interface Field {
    * Whether the form can be submitted without it.
    */
   required: boolean;
-  [k: string]: unknown;
-}
-/**
- * One series of a [`SurfaceKind::Chart`].
- */
-export interface Series {
-  /**
-   * What it is, in the legend.
-   */
-  label: string;
-  /**
-   * Its values, one per label (x, y pairs for `scatter`).
-   */
-  values?: number[];
-  [k: string]: unknown;
-}
-/**
- * The names of a [`SurfaceKind::Raster`]'s rows and columns.
- */
-export interface RasterLabels {
-  /**
-   * Column names, left first; may be fewer than the columns (ends only).
-   */
-  cols?: string[];
-  /**
-   * One per row, top first.
-   */
-  rows?: string[];
-  [k: string]: unknown;
-}
-/**
- * One step of a [`SurfaceKind::Raster`]'s legend.
- */
-export interface LegendItem {
-  /**
-   * The colour, packed `0xRRGGBB`.
-   */
-  colour: number;
-  /**
-   * What it means.
-   */
-  label: string;
   [k: string]: unknown;
 }
 /**
@@ -2353,6 +3312,12 @@ export interface ErrorDetail {
  */
 export interface UiDoc {
   /**
+   * The structures [`NodeKind::Component`] nodes name, by name (`/ui/components`, decision 0092). Kept as JSON: a structure's values may be bindings, which only the binder resolves. Absent when empty.
+   */
+  components?: {
+    [k: string]: unknown;
+  };
+  /**
    * Every node, by id.
    */
   nodes: {
@@ -2438,28 +3403,6 @@ export interface ExtStatus {
    * What it says now.
    */
   text: string;
-  [k: string]: unknown;
-}
-/**
- * One entry of a [`NodeKind::List`].
- */
-export interface ListItem {
-  /**
-   * A second, dimmer line.
-   */
-  detail?: string | null;
-  /**
-   * Shown, but cannot be chosen.
-   */
-  disabled?: boolean;
-  /**
-   * What is shown.
-   */
-  label: string;
-  /**
-   * What comes back when it is chosen.
-   */
-  value: string;
   [k: string]: unknown;
 }
 /**

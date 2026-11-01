@@ -59,6 +59,7 @@ import {
   modelNotification,
   netNotification,
   outcome,
+  uiNotification,
   watchOver,
 } from "./ctx.mjs";
 import { answerHook, checkHooks, hookOffers } from "./hooks.mjs";
@@ -79,6 +80,7 @@ import { BrokerDenied, Cancelled, Peer } from "./rpc.mjs";
 
 export { BrokerDenied, Cancelled, ExtCallError, outcome, pipePath };
 export { connect, defineClient, PROTOCOL as CLIENT_PROTOCOL } from "./client.mjs";
+export { bind, catalog } from "./catalog.mjs";
 
 /**
  * Declare an extension, and serve it on the channel the host named: the
@@ -237,7 +239,7 @@ export async function serve(
     },
 
     notify(method, params) {
-      if (netNotification(method, params) || modelNotification(method, params)) return;
+      if (netNotification(method, params) || modelNotification(method, params) || uiNotification(method, params)) return;
       if (method === METHOD.timerFired) {
         // Decision 0078: a timer it set fired; this may be what started the process.
         Promise.resolve(definition.onTimer?.(params?.tag, { ...hostAt(null), timer: params?.timer })).catch((e) =>

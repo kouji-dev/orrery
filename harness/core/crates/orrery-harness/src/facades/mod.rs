@@ -39,6 +39,7 @@
 //! // On every person's input: ports.person_input();
 //! ```
 
+mod components;
 mod model;
 mod run;
 mod session;
@@ -56,6 +57,7 @@ use orrery_proto::{BranchId, InputSource, SendTarget, SessionId, TurnId, UserInp
 use orrery_session::SessionStore;
 use parking_lot::{Mutex, RwLock};
 
+pub use components::{COMPONENT_KIND, ExtEvents, Routed, check_schema};
 pub use timers::TimerHost;
 pub use ui::{Screen, follow_life};
 
@@ -141,6 +143,26 @@ pub trait UiPort: Send + Sync {
     fn ext_removed(&self, ext: &str) {
         let _ = ext;
     }
+    /// A structure for `/ui/components/<name>` (decision 0092 §4): sent
+    /// before the first placement naming it, again only when an inline one
+    /// changes. Default: nothing, as a client that does not bind needs none.
+    fn structure(&self, name: &str, structure: &serde_json::Value) {
+        let _ = (name, structure);
+    }
+    /// A component placed, or its data changed (decision 0092 §4).
+    /// `surface` is a custom [`COMPONENT_KIND`]: its payload names
+    /// `component` (the structure) and `data` (the pointer
+    /// `/data/<owner>/<id>`) and holds the data as `value`; its fallback is
+    /// the bound text form. `ops` change `/data/<owner>/<id>` from what this
+    /// client was last sent, paths from the state root: the first is one
+    /// `add` of the whole object, which the client adds with its parents.
+    /// [`unplace`](Self::unplace) takes the data away with the node.
+    /// Default: [`place`](Self::place) the surface, so a client that does
+    /// not bind yet draws the text form.
+    fn component(&self, placed: orrery_proto::Placed, surface: orrery_proto::Surface, ops: Vec<orrery_proto::UiOp>) {
+        let _ = ops;
+        self.place(placed, surface);
+    }
     /// `[ui.<element>] show = false`: these Tier 1 elements are not drawn.
     fn chrome(&self, hidden: &[String]) {
         let _ = hidden;
@@ -158,6 +180,9 @@ pub trait UiPort: Send + Sync {
 pub type Projector =
     Arc<dyn Fn(&orrery_proto::Event) -> Vec<(orrery_proto::Placed, orrery_proto::Surface)> + Send + Sync>;
 
+/// How many notices wait for a client before more are dropped (to tracing).
+const EARLY_NOTES_MAX: usize = 256;
+
 /// What the facades reach late: set once the client and the supervisor
 /// exist. Unset, a call that needs one fails naming it, never hangs.
 #[derive(Default)]
@@ -172,6 +197,10 @@ pub struct Ports {
     /// Status segments set before a client existed, latest per `(ext, key)`;
     /// handed over by [`Ports::set_ui`].
     early_status: Mutex<Vec<(String, String, Option<String>)>>,
+    /// Notices given before a client existed (an extension's `ext/load`, an
+    /// early ui call refused at replay), in order; handed over by
+    /// [`Ports::set_ui`]. Never raw stderr: a screen may own the terminal.
+    early_notes: Mutex<Vec<(String, NotifyLevel, String)>>,
     /// Placements: config, the policy, the log, and what waits for a client.
     pub(crate) placing: ui::Placing,
 }
@@ -189,6 +218,22 @@ impl Ports {
         self.placing.attach(&*port);
         for (ext, key, text) in std::mem::take(&mut *self.early_status.lock()) {
             port.status(&ext, &key, text.as_deref());
+        }
+        for (ext, level, text) in std::mem::take(&mut *self.early_notes.lock()) {
+            port.notify(&ext, level, &text);
+        }
+    }
+
+    /// A notice, or held until a client exists (at most [`EARLY_NOTES_MAX`]).
+    pub(crate) fn notify(&self, ext: &str, level: NotifyLevel, text: &str) {
+        if let Some(ui) = self.ui() {
+            return ui.notify(ext, level, text);
+        }
+        let mut held = self.early_notes.lock();
+        if held.len() < EARLY_NOTES_MAX {
+            held.push((ext.to_owned(), level, text.to_owned()));
+        } else {
+            tracing::warn!(target: "orrery.ext", ext, text, "notice dropped: no client yet and the hold is full");
         }
     }
 
@@ -252,12 +297,14 @@ pub struct HostFacades {
 
 /// Set every facade on `offers`; the ports to wire later.
 pub fn install(offers: &Arc<ExtRegistry>, deps: FacadeDeps) -> Arc<Ports> {
-    let ports = Arc::new(Ports {
+    let ports = Arc::new_cyclic(|me| Ports {
         placing: ui::Placing::new(
             deps.placements.clone(),
             deps.policy.clone(),
             Some(deps.recorder.clone()),
             Arc::downgrade(offers),
+            &deps.limits,
+            me.clone(),
         ),
         ..Ports::default()
     });

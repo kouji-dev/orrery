@@ -1,0 +1,12 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+● ci-watch follows the run on this branch.
+── 40 ──
+● ci-watch follows the run on this
+  branch.
+── 40 mono ──
+[info] ci-watch follows the run on this
+       branch.

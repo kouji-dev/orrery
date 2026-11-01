@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+│ ~/projects/app                                          │
+│ ✓ trusted workspace                                     │
+│ ▲ none · /model to pick one                             │
+╰─────────────────────────────────────────────────────────╯
+
+e2e is running 4:05 · press [Enter] to open
+test/webhooks/retry.test.ts or run pnpm test (dim note)
+
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

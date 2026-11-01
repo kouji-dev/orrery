@@ -376,6 +376,18 @@ pub enum Command {
         #[command(subcommand)]
         command: ExtCommand,
     },
+    /// Build your own client from our libraries (decision 0093).
+    Client {
+        /// What to do.
+        #[command(subcommand)]
+        command: ClientCommand,
+    },
+    /// Work on components: draw one headless, the way the TUI draws it.
+    Ui {
+        /// What to do.
+        #[command(subcommand)]
+        command: UiCommand,
+    },
     /// Explain a permission decision.
     Permissions {
         /// What to explain.
@@ -556,6 +568,62 @@ pub enum Layer {
     User,
     /// `<workspace>/.orrery/extensions/<id>/`. Committed with the repository.
     Workspace,
+}
+
+/// `orrery client ...`
+#[derive(Debug, Subcommand)]
+pub enum ClientCommand {
+    /// Scaffold your own client in `./<NAME>`: a project on our client
+    /// library with one example component, its `orrery.toml` and a README.
+    New {
+        /// Which library to build on.
+        #[arg(long, value_enum)]
+        from: ClientFrom,
+        /// The folder, crate, executable and client id: lowercase letters,
+        /// digits and dashes.
+        #[arg(value_name = "NAME")]
+        name: String,
+    },
+}
+
+/// `orrery ui ...`
+#[derive(Debug, Subcommand)]
+pub enum UiCommand {
+    /// Draw a component headless, as the TUI draws it, and print it. Checks
+    /// it the way the host does: structure, schema, binding, actions.
+    Preview {
+        /// A structure JSON file, `<ext>.<name>` from an installed extension,
+        /// or an `orrery.toml` (with `--name`).
+        #[arg(value_name = "COMPONENT")]
+        component: String,
+        /// The component's name in the `orrery.toml` given as COMPONENT.
+        #[arg(long, value_name = "NAME")]
+        name: Option<String>,
+        /// A JSON file with its data. Without it the data is `{}`.
+        #[arg(long, value_name = "FILE")]
+        data: Option<std::path::PathBuf>,
+        /// Columns to draw at.
+        #[arg(long, default_value_t = 80, value_parser = clap::value_parser!(u16).range(20..=500))]
+        width: u16,
+        /// No colour: glyphs carry their word, as the TUI's mono theme.
+        #[arg(long)]
+        mono: bool,
+        /// Also write a conformance scenario for this component and data.
+        #[arg(long, value_name = "FILE")]
+        fixture: Option<std::path::PathBuf>,
+        /// "Now" in epoch milliseconds, for `relative` and date formats.
+        #[arg(long, value_name = "MS")]
+        now: Option<i64>,
+    },
+}
+
+/// The libraries a client is built from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ClientFrom {
+    /// `orrery-client-ratatui`, in Rust.
+    Ratatui,
+    /// `@orrery/client-ink`, in TypeScript (React/Ink).
+    Ink,
 }
 
 /// `orrery ext ...`

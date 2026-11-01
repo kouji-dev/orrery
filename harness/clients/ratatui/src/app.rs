@@ -32,6 +32,7 @@ use crate::theme::Theme;
 use crate::widgets;
 use crate::widgets::pixel::AgentState;
 
+mod data;
 mod ext;
 mod fullscreen;
 mod keys;
@@ -138,6 +139,15 @@ pub struct App {
     thread_rows: u16,
     /// Fullscreen: where this client has moved a list's cursor, by node id.
     node_cursor: HashMap<String, String>,
+    /// Fullscreen: each catalog component's local state (the focused control,
+    /// the selected tab, open, a list's cursor), by node id. Never sent
+    /// (decision 0092 §6).
+    catalog_views: orrery_cells::catalog::Views,
+    /// The `/data` carrier: the state root components' data pointers resolve
+    /// against (decision 0092 §4).
+    data_root: serde_json::Value,
+    /// Each component node's last data that bound, with when (`now_ms`).
+    data_good: std::collections::BTreeMap<String, (serde_json::Value, u64)>,
     /// Whether this client may take the whole screen when the host declares
     /// it. Not when it is watching a session or has no terminal: those write
     /// the transcript out, whatever layout a person at a keyboard would get.
@@ -327,6 +337,9 @@ impl App {
             ui_at: None,
             thread_rows: 0,
             node_cursor: HashMap::new(),
+            catalog_views: orrery_cells::catalog::Views::new(),
+            data_root: serde_json::Value::Object(serde_json::Map::new()),
+            data_good: std::collections::BTreeMap::new(),
             may_fill: true,
             caret: None,
             open_thoughts: HashSet::new(),
@@ -880,6 +893,7 @@ impl App {
         let mut out = Vec::new();
         self.note_setup(frame);
         self.note_segment(frame);
+        let mut rebind = self.note_data(frame);
         for change in self.store.apply(frame) {
             match change {
                 StoreChange::GapDetected { expected, .. } => {
@@ -943,6 +957,7 @@ impl App {
                     self.note_tool(&turn, &surface);
                 }
                 StoreChange::UiChanged { .. } => {
+                    rebind = true;
                     self.sync_ui();
                     self.note_notices();
                 }
@@ -983,6 +998,9 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        if rebind {
+            self.rebind_data();
         }
         self.sync_asking();
         self.dirty = true;
@@ -1259,6 +1277,13 @@ impl App {
 
     /// Draw unconditionally. `^L`, and the first frame.
     pub fn draw(&mut self, buf: &mut Buffer) {
+        // Components draw with this client's own view state; the one with the
+        // keys draws its focus.
+        let _views = orrery_cells::catalog::scope(
+            self.catalog_views.clone(),
+            self.pane_focus.as_ref().map(|id| id.as_str().to_owned()),
+            self.data_scope(),
+        );
         let area = buf.area;
         crate::marks::begin_frame();
         self.draws += 1;

@@ -296,6 +296,11 @@ impl Handler for Counted {
         self.inner.request_with_id(id, method, params).await
     }
 
+    // Forwarded, or the peer's default (`false`) races a pipelined `ui/show` then `ui/data`.
+    fn ordered(&self, method: &str) -> bool {
+        self.inner.ordered(method)
+    }
+
     async fn notify(&self, method: &str, params: Value) {
         self.activity.touch();
         self.inner.notify(method, params).await;

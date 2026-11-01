@@ -96,7 +96,8 @@ pub use intercept::{
 pub use ledger::Ledger;
 pub use manifest::{
     ApiVersion, ClientDecl, ClientGrant, ClientRole, ElementDecl, ExtensionManifest, ExtensionListing, Grants,
-    ManifestError, PlacementDecl, ProcessSpec, Provides, Requirement, RuntimeKind,
+    ActionDecl, ComponentDecl, DataSource, ManifestError, PlacementDecl, ProcessSpec, Provides, Requirement,
+    RuntimeKind,
     SUPPORTED_API_MAJOR, SingletonSlot,
 };
 pub use sink::SurfaceBuilders;

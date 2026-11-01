@@ -1,0 +1,122 @@
+{
+  "name": "conditions-all-any",
+  "about": "all/any combine; empty all is true, empty any is false; a bare $data is truthiness.",
+  "structure": {
+    "type": "kv",
+    "items": [
+      {
+        "label": "all",
+        "value": {
+          "all": [
+            {
+              "$data": "/n",
+              "gt": 0
+            },
+            {
+              "$data": "/s",
+              "eq": "run"
+            }
+          ],
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "all-false",
+        "value": {
+          "all": [
+            true,
+            false
+          ],
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "any",
+        "value": {
+          "any": [
+            {
+              "$data": "/n",
+              "gt": 9
+            },
+            {
+              "$data": "/on"
+            }
+          ],
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "any-empty",
+        "value": {
+          "any": [],
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "all-empty",
+        "value": {
+          "all": [],
+          "then": "true",
+          "else": "false"
+        }
+      },
+      {
+        "label": "nested",
+        "value": {
+          "any": [
+            false,
+            {
+              "all": [
+                {
+                  "$data": "/z"
+                }
+              ]
+            }
+          ],
+          "then": "true",
+          "else": "false"
+        }
+      }
+    ]
+  },
+  "data": {
+    "n": 3,
+    "s": "run",
+    "on": true,
+    "z": 0
+  },
+  "now": 0,
+  "bound": {
+    "type": "kv",
+    "items": [
+      {
+        "label": "all",
+        "value": "true"
+      },
+      {
+        "label": "all-false",
+        "value": "false"
+      },
+      {
+        "label": "any",
+        "value": "true"
+      },
+      {
+        "label": "any-empty",
+        "value": "false"
+      },
+      {
+        "label": "all-empty",
+        "value": "true"
+      },
+      {
+        "label": "nested",
+        "value": "false"
+      }
+    ]
+  }
+}

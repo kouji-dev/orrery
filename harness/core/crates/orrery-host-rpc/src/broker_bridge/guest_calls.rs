@@ -32,6 +32,7 @@ pub(super) const METHODS: &[&str] = &[
     protocol::UI_STATUS,
     protocol::UI_SHOW,
     protocol::UI_HIDE,
+    protocol::UI_DATA,
 ];
 
 /// The code a missing grant travels under, as a broker denial's does.
@@ -164,6 +165,11 @@ impl BrokerBridge {
             protocol::UI_HIDE => {
                 let p: protocol::UiHideParams = serde_json::from_value(params).map_err(bad_params)?;
                 offers.ui_facade().map_err(failed)?.hide(ext, p).await.map_err(failed)?;
+                Ok(serde_json::json!({}))
+            }
+            protocol::UI_DATA => {
+                let p: protocol::UiDataParams = serde_json::from_value(params).map_err(bad_params)?;
+                offers.ui_facade().map_err(failed)?.data(ext, p).await.map_err(failed)?;
                 Ok(serde_json::json!({}))
             }
             other => Err(RpcError::method_not_found(other)),

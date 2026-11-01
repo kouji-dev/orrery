@@ -23,7 +23,8 @@ import { Composer } from "./composer.js";
 import { ConsentBar } from "./consent.js";
 import { focusOf, pendingPrompt, type Focus } from "./focus.js";
 import { Footer, type Usage } from "./footer.js";
-import { Fullscreen, anyRunning, declaresFullscreen } from "./fullscreen.js";
+import { Fullscreen, anyRunning, declaresFullscreen, prewarm } from "./fullscreen.js";
+import { foldData } from "./data.js";
 import { Row, type ThemeKind, detectTheme } from "./paint.js";
 import { Turn } from "./turn.js";
 import { withSegments } from "./segments.js";
@@ -96,6 +97,8 @@ export function App({
   const storeRef = useRef<SurfaceStore>(null as unknown as SurfaceStore);
   if (storeRef.current === null) storeRef.current = new SurfaceStore();
   const store = storeRef.current;
+  const size = useRef({ columns, rows, theme });
+  size.current = { columns, rows, theme };
 
   const [, bump] = useState(0);
   // A container session's setup (decision 0046 §3): the store does not keep
@@ -140,6 +143,8 @@ export function App({
           if (custom.type === "CUSTOM" && custom.name === sessionCells.SETUP_EVENT) {
             setupRef.current = sessionCells.applySetup(setupRef.current, custom.value);
           }
+          // `/data` (decision 0092 §4): the store keeps `/ui` only.
+          foldData(store, frame);
           const changes = store.apply(frame);
           for (const change of changes) {
             if (change.kind === "turn-started" && change.turn !== DETACHED_TURN) {
@@ -155,6 +160,8 @@ export function App({
             const result = (frame as { result?: unknown }).result as Usage | null | undefined;
             if (result && typeof result === "object") setUsage(result);
           }
+          // Your own components render here, outside React: on this frame, not a tick later.
+          prewarm(store, size.current.columns, size.current.rows, size.current.theme ?? detectTheme());
           bump((n) => n + 1);
         }
       } finally {

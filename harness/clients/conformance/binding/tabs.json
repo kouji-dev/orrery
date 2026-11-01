@@ -1,0 +1,60 @@
+{
+  "name": "tabs",
+  "about": "Tab children are nodes; tabs may come from data with each.",
+  "structure": {
+    "type": "tabs",
+    "selected": "${/first}",
+    "tabs": {
+      "$data": "/t",
+      "each": {
+        "key": "${/k}",
+        "label": {
+          "$data": "/k"
+        },
+        "children": [
+          {
+            "type": "text",
+            "value": "${/k}",
+            "visible": {
+              "$data": "/show"
+            }
+          }
+        ]
+      }
+    }
+  },
+  "data": {
+    "first": "a",
+    "t": [
+      {
+        "k": "a",
+        "show": true
+      },
+      {
+        "k": "b"
+      }
+    ]
+  },
+  "now": 0,
+  "bound": {
+    "type": "tabs",
+    "selected": "a",
+    "tabs": [
+      {
+        "key": "a",
+        "label": "a",
+        "children": [
+          {
+            "type": "text",
+            "value": "a"
+          }
+        ]
+      },
+      {
+        "key": "b",
+        "label": "b",
+        "children": []
+      }
+    ]
+  }
+}

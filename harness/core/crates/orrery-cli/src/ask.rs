@@ -462,6 +462,7 @@ fn screen(
         nodes,
         turns: std::collections::BTreeMap::new(),
         placed: std::collections::BTreeMap::new(),
+        components: std::collections::BTreeMap::new(),
     })
 }
 

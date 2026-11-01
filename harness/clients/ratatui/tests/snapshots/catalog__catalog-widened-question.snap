@@ -1,0 +1,16 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+? Push to origin?
+  ❯ 1. Yes, push  default
+    2. No
+── 40 ──
+? Push to origin?
+  ❯ 1. Yes, push  default
+    2. No
+── 40 mono ──
+? Push to origin?
+  ❯ 1. Yes, push  default
+    2. No

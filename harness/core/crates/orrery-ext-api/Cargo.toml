@@ -26,6 +26,7 @@ semver = { workspace = true, features = ["serde"] }
 toml = { workspace = true }
 globset = { workspace = true }
 parking_lot = { workspace = true }
+tracing = { workspace = true }
 tokio-util = { workspace = true }
 # `ByteStream`: the body of `BrokerFacade::fetch_stream`.
 futures-core = { workspace = true }

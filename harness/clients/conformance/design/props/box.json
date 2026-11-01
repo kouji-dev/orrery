@@ -1,0 +1,194 @@
+{
+ "base": {
+  "node": {
+   "type": "box",
+   "title": "Pipeline #1482",
+   "children": [
+    {
+     "type": "kv",
+     "items": [
+      {
+       "label": "branch",
+       "value": "feat/retry-webhooks"
+      },
+      {
+       "label": "started",
+       "value": "3m ago by maya"
+      },
+      {
+       "label": "trigger",
+       "value": "push"
+      }
+     ]
+    }
+   ]
+  }
+ },
+ "states": {
+  "default": {},
+  "focused": {
+   "node": {
+    "type": "box",
+    "title": "Pipeline #1482",
+    "children": [
+     {
+      "type": "list",
+      "key": "jobs",
+      "style": "select",
+      "action": "open",
+      "items": [
+       {
+        "value": "lint",
+        "label": "✓ lint",
+        "detail": "0:42"
+       },
+       {
+        "value": "unit",
+        "label": "✓ unit",
+        "detail": "3:10"
+       },
+       {
+        "value": "e2e",
+        "label": "● e2e",
+        "detail": "4:05"
+       },
+       {
+        "value": "preview-deploy",
+        "label": "✗ preview-deploy",
+        "detail": "1:12"
+       }
+      ]
+     }
+    ]
+   },
+   "view": {
+    "focus": "jobs",
+    "cursor": {
+     "jobs": 1
+    }
+   },
+   "active": true
+  },
+  "empty": {
+   "node": {
+    "type": "box",
+    "title": "Pipeline #1482"
+   }
+  },
+  "nested": {
+   "node": {
+    "type": "box",
+    "title": "Pipeline #1482",
+    "children": [
+     {
+      "type": "kv",
+      "items": [
+       {
+        "label": "branch",
+        "value": "feat/retry-webhooks"
+       },
+       {
+        "label": "started",
+        "value": "3m ago by maya"
+       },
+       {
+        "label": "trigger",
+        "value": "push"
+       }
+      ]
+     },
+     {
+      "type": "box",
+      "title": "Jobs",
+      "children": [
+       {
+        "type": "text",
+        "value": "✓ lint 0:42"
+       },
+       {
+        "type": "text",
+        "value": "✓ unit 3:10"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "long title": {
+   "node": {
+    "type": "box",
+    "title": "Pipeline #1482 · feat/retry-webhooks · push by maya",
+    "children": [
+     {
+      "type": "kv",
+      "items": [
+       {
+        "label": "branch",
+        "value": "feat/retry-webhooks"
+       },
+       {
+        "label": "started",
+        "value": "3m ago by maya"
+       },
+       {
+        "label": "trigger",
+        "value": "push"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "two boxes in a row": {
+   "node": {
+    "type": "row",
+    "wrap": true,
+    "children": [
+     {
+      "type": "box",
+      "title": "Run",
+      "weight": 1,
+      "children": [
+       {
+        "type": "kv",
+        "items": [
+         {
+          "label": "branch",
+          "value": "feat/retry-webhooks"
+         },
+         {
+          "label": "started",
+          "value": "3m ago by maya"
+         },
+         {
+          "label": "trigger",
+          "value": "push"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "box",
+      "title": "Jobs",
+      "weight": 1,
+      "children": [
+       {
+        "type": "text",
+        "value": "✓ lint"
+       },
+       {
+        "type": "text",
+        "value": "✓ unit"
+       },
+       {
+        "type": "text",
+        "value": "● e2e"
+       }
+      ]
+     }
+    ]
+   }
+  }
+ }
+}

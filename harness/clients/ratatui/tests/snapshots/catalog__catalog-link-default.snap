@@ -1,0 +1,10 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+run #1482 (https://ci.example.com/acme/app/runs/1482)
+── 40 ──
+run #1482 (https://ci.example.com/acme/…
+── 40 mono ──
+run #1482 (https://ci.example.com/acme/…

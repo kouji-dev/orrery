@@ -1,0 +1,33 @@
+{
+ "base": {
+  "node": {
+   "type": "heading",
+   "text": "Pipeline #1482",
+   "level": 1
+  }
+ },
+ "states": {
+  "default": {},
+  "level 2": {
+   "node": {
+    "type": "heading",
+    "text": "Failed jobs",
+    "level": 2
+   }
+  },
+  "level 3": {
+   "node": {
+    "type": "heading",
+    "text": "preview-deploy",
+    "level": 3
+   }
+  },
+  "long": {
+   "node": {
+    "type": "heading",
+    "text": "Failed jobs on feat/retry-webhooks over the last twenty runs",
+    "level": 2
+   }
+  }
+ }
+}

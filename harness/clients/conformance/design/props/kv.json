@@ -1,0 +1,77 @@
+{
+ "base": {
+  "node": {
+   "type": "kv",
+   "items": [
+    {
+     "label": "branch",
+     "value": "feat/retry-webhooks"
+    },
+    {
+     "label": "started",
+     "value": "3m ago by maya"
+    },
+    {
+     "label": "trigger",
+     "value": "push"
+    }
+   ]
+  }
+ },
+ "states": {
+  "default": {},
+  "long value": {
+   "node": {
+    "type": "kv",
+    "items": [
+     {
+      "label": "branch",
+      "value": "feat/retry-webhooks-against-the-test-clock"
+     },
+     {
+      "label": "started",
+      "value": "3m ago by maya"
+     },
+     {
+      "label": "trigger",
+      "value": "push"
+     }
+    ]
+   }
+  },
+  "empty": {
+   "node": {
+    "type": "kv",
+    "items": [],
+    "empty": "no run on this branch yet"
+   }
+  },
+  "loading": {
+   "node": {
+    "type": "kv",
+    "items": [],
+    "loading": true
+   }
+  },
+  "loading with items": {
+   "node": {
+    "type": "kv",
+    "items": [
+     {
+      "label": "branch",
+      "value": "feat/retry-webhooks"
+     },
+     {
+      "label": "started",
+      "value": "3m ago by maya"
+     },
+     {
+      "label": "trigger",
+      "value": "push"
+     }
+    ],
+    "loading": true
+   }
+  }
+ }
+}

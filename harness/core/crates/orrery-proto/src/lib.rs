@@ -26,6 +26,7 @@
 
 pub mod authvar;
 pub mod budget;
+pub mod catalog;
 pub mod changes;
 pub mod expr;
 pub mod frame;
@@ -47,6 +48,7 @@ pub mod workspace;
 
 pub use authvar::AuthVar;
 pub use budget::{Budget, BudgetKind, TokenBudget, Usage};
+pub use catalog::{CATALOG_IDS, CATALOG_VERSION, CatalogError, CatalogProblem, Component};
 pub use changes::{ChangeKind, ChangeTotals, FileChange, Pushed, SessionChanges};
 pub use expr::{CmpOp, Expr, Predicate};
 pub use frame::{
@@ -76,8 +78,8 @@ pub use surface::{
 pub use task::{TaskInfo, TaskKind, TaskState};
 pub use tool::ToolDescriptor;
 pub use ui::{
-    ActionId, AgentState, AnimDef, AnimGlyphs, AnimPixel, AnimPixelState, AnimSize, AnimState, AnimTheme, CommandSpec, ContextUse, CORE_IDS, ELEMENTS, InputMode, LayoutMode, ListItem, Node,
-    NodeId, NodeKind, STRUCTURE_IDS, TIER1_ELEMENTS, TurnMeta, UiDoc, UiError, UiOp, ViewState,
+    ActionId, AgentState, AnimDef, AnimGlyphs, AnimPixel, AnimPixelState, AnimSize, AnimState, AnimTheme, CommandSpec, ContextUse, COMPONENTS_ROOT, CORE_IDS, DATA_ROOT, ELEMENTS, InputMode, LayoutMode, ListItem, Node,
+    NodeId, NodeKind, STRUCTURE_IDS, TIER1_ELEMENTS, TurnMeta, UiDoc, UiError, UiOp, ViewState, placed_node,
 };
 pub use verdict::Verdict;
 pub use workspace::{

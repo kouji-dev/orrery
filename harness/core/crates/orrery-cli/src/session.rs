@@ -153,6 +153,12 @@ pub struct Publisher {
     segments: std::sync::Mutex<Vec<(String, String, String)>>,
     /// The view bindings' projector (`architecture.md` §6.7), once set.
     views: std::sync::OnceLock<orrery_harness::facades::Projector>,
+    /// The structures components named, by name (`/ui/components`, decision
+    /// 0092 §4): drawn into every view this publisher declares.
+    structures: std::sync::Mutex<std::collections::BTreeMap<String, serde_json::Value>>,
+    /// The state root as the `data` frames left it, `{"data": {owner: {id:
+    /// data}}}`; no `data` key while no component has any.
+    data: std::sync::Mutex<serde_json::Value>,
 }
 
 /// Puts an `ask` in front of whoever is attached, and waits (plan 37,
@@ -389,6 +395,8 @@ impl Publisher {
             chrome_hidden: std::sync::Mutex::default(),
             segments: std::sync::Mutex::default(),
             views: std::sync::OnceLock::new(),
+            structures: std::sync::Mutex::default(),
+            data: std::sync::Mutex::new(serde_json::json!({})),
         }
     }
 
@@ -413,7 +421,10 @@ impl Publisher {
         // A bound loop event placed outside the thread (§6.7); nothing for
         // the frames a binding cannot name, so a delta costs one check.
         if let Some(project) = self.views.get()
-            && !matches!(event, Event::Delta { .. } | Event::Ui { .. } | Event::Placed { .. } | Event::Unplaced { .. })
+            && !matches!(
+                event,
+                Event::Delta { .. } | Event::Ui { .. } | Event::Data { .. } | Event::Placed { .. } | Event::Unplaced { .. }
+            )
         {
             for (placed, surface) in project(&event) {
                 orrery_harness::facades::UiPort::place(self, placed, surface);
@@ -441,6 +452,9 @@ impl Publisher {
     /// every change after it as ops.
     pub fn declare(&self, mut view: crate::view::View) {
         view.hide_chrome(&self.chrome_hidden.lock().expect("chrome"));
+        for (name, structure) in self.structures.lock().expect("structures").iter() {
+            view.structure(name, structure);
+        }
         for (placed, surface) in self.placed.lock().expect("placed").iter() {
             view.place(placed.clone(), surface.clone());
         }
@@ -449,10 +463,27 @@ impl Publisher {
         }
         let doc = view.doc().clone();
         *self.view.lock().expect("view") = Some(view);
+        let data = match self.data.lock().expect("data").get("data") {
+            Some(serde_json::Value::Object(map)) => map.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+            _ => std::collections::BTreeMap::new(),
+        };
         self.publish(Event::UiSnapshot {
             seq: self.next(),
             doc,
+            data,
         });
+    }
+
+    /// Take away the data of what `owner` placed under each of `ids`
+    /// (decision 0092 §4): one `data` frame, nothing when none had any.
+    fn drop_data(&self, owner: &str, ids: &[String]) {
+        let ops: Vec<orrery_proto::UiOp> = {
+            let mut state = self.data.lock().expect("data");
+            ids.iter().flat_map(|id| data_remove(&mut state, &data_pointer(owner, id))).collect()
+        };
+        if !ops.is_empty() {
+            self.publish(Event::Data { seq: self.next(), ops });
+        }
     }
 
     /// Change the screen, if one is declared; nothing goes out when nothing
@@ -1593,6 +1624,7 @@ impl orrery_harness::facades::UiPort for Publisher {
             }
         }
         self.ui(|v| v.unplace(owner, id));
+        self.drop_data(owner, &[id.to_owned()]);
         self.publish(Event::Unplaced {
             seq: self.next(),
             id: id.to_owned(),
@@ -1633,6 +1665,7 @@ impl orrery_harness::facades::UiPort for Publisher {
         };
         self.segments.lock().expect("segments").retain(|(e, _, _)| e != ext);
         self.ui(|v| v.remove_ext(ext).1);
+        self.drop_data(&owner, &gone);
         for id in gone {
             self.publish(Event::Unplaced {
                 seq: self.next(),
@@ -1640,6 +1673,22 @@ impl orrery_harness::facades::UiPort for Publisher {
                 owner: owner.clone(),
             });
         }
+    }
+
+    fn structure(&self, name: &str, structure: &serde_json::Value) {
+        self.structures.lock().expect("structures").insert(name.to_owned(), structure.clone());
+        self.ui(|v| v.structure(name, structure));
+    }
+
+    /// The data first, so the node's binder finds it; then the placement,
+    /// whose `ui.placed` keeps the text form for `run -p`, `--json` and
+    /// `session/read`. The `data` frame goes out with or without a screen.
+    fn component(&self, placed: orrery_proto::Placed, surface: Surface, ops: Vec<orrery_proto::UiOp>) {
+        let ops = data_apply(&mut self.data.lock().expect("data"), ops);
+        if !ops.is_empty() {
+            self.publish(Event::Data { seq: self.next(), ops });
+        }
+        orrery_harness::facades::UiPort::place(self, placed, surface);
     }
 
     fn chrome(&self, hidden: &[String]) {
@@ -1661,6 +1710,66 @@ impl orrery_harness::facades::UiPort for Publisher {
             self.publish(event);
         }
     }
+}
+
+/// Where `(owner, id)`'s data lives in the state root (decision 0092 §4).
+fn data_pointer(owner: &str, id: &str) -> String {
+    use orrery_proto::ui::escape;
+    format!("{}/{}/{}", orrery_proto::DATA_ROOT, escape(owner), escape(id))
+}
+
+/// Apply the host's data ops to the publisher's copy of the state root, and
+/// return them as a client holding only what it was sent can apply them: an
+/// `add` whose parents are missing (the first under an owner, or the first of
+/// all) brings them with it, so a stock AG-UI client never meets a missing
+/// parent. An op that does not apply is logged and dropped.
+fn data_apply(state: &mut serde_json::Value, ops: Vec<orrery_proto::UiOp>) -> Vec<orrery_proto::UiOp> {
+    use orrery_proto::UiOp;
+    let mut out = Vec::with_capacity(ops.len());
+    for op in ops {
+        let op = match op {
+            UiOp::Add { mut path, mut value } => {
+                while let Some(at) = path.rfind('/')
+                    && at > 0
+                    && state.pointer(&path[..at]).is_none()
+                {
+                    let last = path[at + 1..].replace("~1", "/").replace("~0", "~");
+                    value = serde_json::json!({ last: value });
+                    path.truncate(at);
+                }
+                UiOp::Add { path, value }
+            }
+            other => other,
+        };
+        let wire = match &op {
+            UiOp::Add { path, value } => orrery_agui::PatchOp::Add { path: path.clone(), value: value.clone() },
+            UiOp::Replace { path, value } => orrery_agui::PatchOp::Replace { path: path.clone(), value: value.clone() },
+            UiOp::Remove { path } => orrery_agui::PatchOp::Remove { path: path.clone() },
+            _ => continue,
+        };
+        match orrery_agui::apply_patch(state, &wire, op.path()) {
+            Ok(()) => out.push(op),
+            Err(why) => tracing::warn!(path = op.path(), %why, "a component data op did not apply"),
+        }
+    }
+    out
+}
+
+/// Remove `path` from the state root with every parent it leaves empty (an
+/// owner's last instance, then `/data` itself), so what a snapshot omits and
+/// what a client holds agree. One op, or none.
+fn data_remove(state: &mut serde_json::Value, path: &str) -> Vec<orrery_proto::UiOp> {
+    if state.pointer(path).is_none() {
+        return Vec::new();
+    }
+    let mut target = path.to_owned();
+    while let Some(at) = target.rfind('/')
+        && at > 0
+        && state.pointer(&target[..at]).and_then(serde_json::Value::as_object).is_some_and(|m| m.len() == 1)
+    {
+        target.truncate(at);
+    }
+    data_apply(state, vec![orrery_proto::UiOp::Remove { path: target }])
 }
 
 impl orrery_harness::SurfacePatches for Publisher {
@@ -2859,6 +2968,9 @@ impl Session {
                     };
                     publisher.ui_context(used, harness.context_window());
                 }
+                // Component data still waiting for its tick (dataUpdatesPerSec)
+                // goes out inside the turn: `run -p` stops reading at its end.
+                harness.ports().flush_components();
                 let tools = publisher.turn_settled(turn, stop.usage());
                 Ok(Completed { stop, tools })
             }
@@ -3708,5 +3820,106 @@ mod ext_ui {
         let frames = wire(&hub);
         assert!(frames.contains("git · rebase onto main"), "{frames}");
         assert!(!frames.contains("secret"), "hidden is not drawn");
+    }
+
+    /// A component as the host sends it (decision 0092 §4): a custom
+    /// `orrery.component` surface whose fallback is the text form.
+    fn component(failed: u64) -> (orrery_proto::Placed, Surface) {
+        let placed: orrery_proto::Placed =
+            serde_json::from_value(serde_json::json!({ "id": "runs", "placement": "pane.right", "owner": "ext:ci" }))
+                .unwrap();
+        let surface = Surface::new(orrery_proto::SurfaceKind::Custom {
+            kind: orrery_proto::ui::COMPONENT_KIND.to_owned(),
+            payload: serde_json::json!({ "component": "ci.runs", "data": "/data/ext:ci/runs", "value": { "failed": failed } }),
+            fallback: Some(Box::new(Surface::new(orrery_proto::SurfaceKind::Text {
+                value: format!("{failed} failed"),
+                style: None,
+            }))),
+        });
+        (placed, surface)
+    }
+
+    fn add(path: &str, value: serde_json::Value) -> orrery_proto::UiOp {
+        orrery_proto::UiOp::Add { path: path.to_owned(), value }
+    }
+
+    /// Plan 42 W2.5: a shown component is its structure under
+    /// `/ui/components`, a `component` node naming it and its data, and its
+    /// data at `/data/<owner>/<id>`; a client joining late gets all three;
+    /// hiding it takes the data too.
+    #[test]
+    fn a_shown_component_is_a_node_its_structure_and_its_data() {
+        let (hub, publisher) = declared();
+        let structure = serde_json::json!({ "type": "text", "value": "${/failed} failed" });
+        publisher.structure("ci.runs", &structure);
+        let (placed, surface) = component(2);
+        publisher.component(placed.clone(), surface, vec![add("/data/ext:ci/runs", serde_json::json!({ "failed": 2 }))]);
+
+        let drawn = doc(&publisher);
+        assert_eq!(drawn.components["ci.runs"], structure);
+        let node = &drawn.nodes[&NodeId::new(orrery_proto::placed_node("ext:ci", "runs"))];
+        assert!(
+            matches!(&node.kind, orrery_proto::NodeKind::Component { component, data }
+                if component == "ci.runs" && data == "/data/ext:ci/runs"),
+            "{node:?}"
+        );
+        let frames = wire(&hub);
+        // The first `add` brings its parents: a stock client has no `/data` yet.
+        assert!(frames.contains(r#""path":"/data","value":{"ext:ci":{"runs":{"failed":2}}}"#), "{frames}");
+        assert!(frames.contains("orrery.placed") && frames.contains("2 failed"), "the text form rides too: {frames}");
+
+        // A change patches the data; the node stays as it was.
+        let (placed, surface) = component(5);
+        let before = drawn.nodes.clone();
+        publisher.component(
+            placed,
+            surface,
+            vec![orrery_proto::UiOp::Replace { path: "/data/ext:ci/runs/failed".into(), value: serde_json::json!(5) }],
+        );
+        assert_eq!(doc(&publisher).nodes, before, "a data change is no ui op");
+        let late = hub.join(None).snapshot.expect("a declared screen");
+        let orrery_agui::AguiEvent::StateSnapshot { snapshot } = &late.event else { panic!("{late:?}") };
+        assert_eq!(snapshot["data"]["ext:ci"]["runs"]["failed"], 5, "{snapshot}");
+        assert_eq!(snapshot["ui"]["components"]["ci.runs"], structure);
+
+        // Declared again (a resume): the structure and the data come along.
+        let (_, again) = declared();
+        let view = again.view.lock().unwrap().take().unwrap();
+        publisher.declare(view);
+        assert_eq!(doc(&publisher).components["ci.runs"], structure);
+
+        publisher.unplace("ext:ci", "runs");
+        let gone = hub.join(None).snapshot.expect("a declared screen");
+        let orrery_agui::AguiEvent::StateSnapshot { snapshot } = &gone.event else { panic!("{gone:?}") };
+        assert!(snapshot.get("data").is_none(), "the last instance takes `/data` with it: {snapshot}");
+    }
+
+    /// `run -p`, `--json`: with no screen the data still goes out, and the
+    /// placement carries the text form.
+    #[test]
+    fn with_no_screen_a_component_is_data_and_its_text_form() {
+        let hub = Hub::new("test");
+        let publisher = Publisher::new(hub.clone());
+        let (placed, surface) = component(3);
+        publisher.component(placed, surface, vec![add("/data/ext:ci/runs", serde_json::json!({ "failed": 3 }))]);
+        let frames = wire(&hub);
+        assert!(frames.contains("STATE_DELTA") && frames.contains(r#""path":"/data""#), "{frames}");
+        assert!(frames.contains("3 failed"), "{frames}");
+    }
+
+    #[test]
+    fn data_ops_bring_missing_parents_and_removal_takes_empty_ones() {
+        let mut state = serde_json::json!({});
+        let ops = data_apply(&mut state, vec![add("/data/ext:a/x", serde_json::json!({ "n": 1 }))]);
+        assert_eq!(ops, [add("/data", serde_json::json!({ "ext:a": { "x": { "n": 1 } } }))]);
+        let ops = data_apply(&mut state, vec![add("/data/ext:b/y", serde_json::json!({}))]);
+        assert_eq!(ops, [add("/data/ext:b", serde_json::json!({ "y": {} }))]);
+        let ops = data_apply(&mut state, vec![add("/data/ext:b/z", serde_json::json!({}))]);
+        assert_eq!(ops, [add("/data/ext:b/z", serde_json::json!({}))], "the parent is there");
+        assert_eq!(data_remove(&mut state, "/data/ext:b/y"), [orrery_proto::UiOp::Remove { path: "/data/ext:b/y".into() }]);
+        assert_eq!(data_remove(&mut state, "/data/ext:b/z"), [orrery_proto::UiOp::Remove { path: "/data/ext:b".into() }]);
+        assert_eq!(data_remove(&mut state, "/data/ext:a/x"), [orrery_proto::UiOp::Remove { path: "/data".into() }]);
+        assert_eq!(state, serde_json::json!({}));
+        assert!(data_remove(&mut state, "/data/ext:a/x").is_empty(), "nothing there, no op");
     }
 }

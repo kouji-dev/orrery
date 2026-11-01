@@ -1,0 +1,17 @@
+{
+  "name": "error-children-from-data",
+  "about": "children from data needs each with a node template; raw $data nodes are refused.",
+  "structure": {
+    "type": "column",
+    "children": {
+      "$data": "/nodes"
+    }
+  },
+  "data": {
+    "nodes": []
+  },
+  "now": 0,
+  "error": {
+    "path": "/children"
+  }
+}

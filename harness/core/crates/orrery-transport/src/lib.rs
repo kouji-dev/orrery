@@ -205,6 +205,9 @@ struct Inner {
     /// client that attaches after the ring has moved on can still be given
     /// the whole screen.
     ui: Mutex<Option<serde_json::Value>>,
+    /// Components' data as the frames so far leave it (decision 0092 §4):
+    /// the state root, `{"data": {...}}`, or `{}` while there is none.
+    data: Mutex<serde_json::Value>,
     /// Held while frames are numbered, buffered and the UI document moved,
     /// so a joiner's replay and its snapshot describe the same instant.
     publishing: Mutex<()>,
@@ -325,6 +328,7 @@ impl Hub {
                 clock: MonoClock::new(),
                 next_client: AtomicU64::new(1),
                 ui: Mutex::new(None),
+                data: Mutex::new(serde_json::json!({})),
                 publishing: Mutex::new(()),
                 run: Mutex::new(RunState::Idle),
                 last_activity: AtomicU64::new(0),
@@ -512,7 +516,7 @@ impl Hub {
             seq: last.unwrap_or(0),
             merged_from: None,
             event: AguiEvent::StateSnapshot {
-                snapshot: serde_json::json!({ orrery_agui::UI_KEY: doc }),
+                snapshot: self.whole_state(doc),
             },
         });
         Join {
@@ -523,16 +527,42 @@ impl Hub {
         }
     }
 
-    /// Keep the UI document current as its frames go by.
+    /// The whole state a snapshot sends: the UI document, and `/data` when
+    /// a component has any.
+    fn whole_state(&self, doc: serde_json::Value) -> serde_json::Value {
+        let mut state = serde_json::json!({ orrery_agui::UI_KEY: doc });
+        if let Some(data) = self.inner.data.lock().expect("data").get(orrery_agui::DATA_KEY) {
+            state[orrery_agui::DATA_KEY] = data.clone();
+        }
+        state
+    }
+
+    /// Keep the UI document and components' data current as their frames
+    /// go by.
     fn track_ui(&self, ev: &AguiEvent) {
         let mut ui = self.inner.ui.lock().expect("ui");
         match ev {
             AguiEvent::StateSnapshot { snapshot } => {
                 if let Some(doc) = snapshot.get(orrery_agui::UI_KEY) {
                     *ui = Some(doc.clone());
+                    let mut root = serde_json::json!({});
+                    if let Some(data) = snapshot.get(orrery_agui::DATA_KEY) {
+                        root[orrery_agui::DATA_KEY] = data.clone();
+                    }
+                    *self.inner.data.lock().expect("data") = root;
                 }
             }
             AguiEvent::StateDelta { delta } => {
+                // `/data` ops apply from the state root, with or without a screen.
+                {
+                    let mut root = self.inner.data.lock().expect("data");
+                    let at = format!("/{}", orrery_agui::DATA_KEY);
+                    for op in delta.iter().filter(|op| op.path() == at || op.path().starts_with(&format!("{at}/"))) {
+                        if let Err(why) = orrery_agui::apply_patch(&mut root, op, op.path()) {
+                            tracing::warn!(path = op.path(), %why, "data op did not apply to the hub's copy");
+                        }
+                    }
+                }
                 let Some(doc) = ui.as_mut() else { return };
                 for op in delta {
                     if let Some(rel) = op.path().strip_prefix(orrery_agui::UI_ROOT)
@@ -555,7 +585,7 @@ impl Hub {
     pub fn resync_ui(&self) -> Option<Frame> {
         let doc = self.inner.ui.lock().expect("ui").clone()?;
         let ev = AguiEvent::StateSnapshot {
-            snapshot: serde_json::json!({ orrery_agui::UI_KEY: doc }),
+            snapshot: self.whole_state(doc),
         };
         let frame = {
             let _numbering = self.inner.publishing.lock().expect("publishing");

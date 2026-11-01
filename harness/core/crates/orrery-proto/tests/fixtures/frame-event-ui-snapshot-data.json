@@ -1,0 +1,10 @@
+{
+  "t": "ui.snapshot",
+  "seq": 4,
+  "doc": {
+    "root": "root",
+    "nodes": {},
+    "components": { "ci.runs": { "type": "text", "value": "${/failed} failed" } }
+  },
+  "data": { "ext:ci": { "runs": { "failed": 2 } } }
+}

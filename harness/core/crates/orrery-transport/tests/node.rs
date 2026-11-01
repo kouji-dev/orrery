@@ -33,6 +33,7 @@ fn declared_screen() -> Event {
         seq: Seq(1),
         doc: serde_json::from_value(serde_json::json!({ "root": "root", "nodes": {} }))
             .expect("a document"),
+        data: Default::default(),
     }
 }
 
@@ -404,6 +405,7 @@ fn hub_usage_reads_the_footer_and_the_row_carries_it() {
             "nodes": { "footer": { "type": "footer", "tokens": 823 } }
         }))
         .expect("a document"),
+        data: Default::default(),
     });
     let row = table.list().remove(0);
     assert_eq!(

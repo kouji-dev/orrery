@@ -241,11 +241,21 @@ impl Encoder {
                     }),
                 }]
             }
-            Event::UiSnapshot { doc, .. } => vec![AguiEvent::StateSnapshot {
-                snapshot: serde_json::json!({ map::UI_KEY: doc }),
-            }],
+            // `/data` only when some instance has data: the host's first
+            // `add` then brings `/data` whole (decision 0092 §4).
+            Event::UiSnapshot { doc, data, .. } => {
+                let mut snapshot = serde_json::json!({ map::UI_KEY: doc });
+                if !data.is_empty() {
+                    snapshot[map::DATA_KEY] = serde_json::json!(data);
+                }
+                vec![AguiEvent::StateSnapshot { snapshot }]
+            }
             Event::Ui { ops, .. } => vec![AguiEvent::StateDelta {
-                delta: ops.iter().filter_map(ui_op).collect(),
+                delta: ops.iter().filter_map(|op| ui_op(op, map::UI_ROOT)).collect(),
+            }],
+            // Already from the state root: under `/data`, a sibling of `/ui`.
+            Event::Data { ops, .. } => vec![AguiEvent::StateDelta {
+                delta: ops.iter().filter_map(|op| ui_op(op, "")).collect(),
             }],
             Event::StateChanged {
                 watch,
@@ -281,6 +291,17 @@ impl Encoder {
                         serde_json::to_value(surface).unwrap_or_default(),
                     );
                     map.insert("text".into(), text.into());
+                    // A component (decision 0092, plan 42 W2.5): its structure's
+                    // name and its data pointer, beside the text form.
+                    if let orrery_proto::SurfaceKind::Custom { kind, payload, .. } = &surface.kind
+                        && kind == orrery_proto::ui::COMPONENT_KIND
+                    {
+                        for key in ["component", "data"] {
+                            if let Some(v) = payload.get(key) {
+                                map.insert(key.into(), v.clone());
+                            }
+                        }
+                    }
                 }
                 vec![AguiEvent::Custom {
                     name: map::PLACED.to_owned(),
@@ -526,9 +547,10 @@ impl Encoder {
     }
 }
 
-/// One UI op, moved under `/ui`.
-fn ui_op(op: &UiOp) -> Option<PatchOp> {
-    let at = |path: &str| format!("{}{path}", map::UI_ROOT);
+/// One UI op as RFC 6902, its path put under `root` (`/ui`, or `""` for
+/// ops already from the state root).
+fn ui_op(op: &UiOp, root: &str) -> Option<PatchOp> {
+    let at = |path: &str| format!("{root}{path}");
     Some(match op {
         UiOp::Add { path, value } => PatchOp::Add {
             path: at(path),

@@ -12,6 +12,7 @@ import type { AnimDef, UiDoc } from "@orrery/protocol";
 import type { ReviewFile } from "@orrery/ui";
 
 import { type ChatConnection, type ConsentAnswer, refusalOf } from "./connection";
+import { type DataRoot, foldData } from "./data";
 import { type RailModel, changedFiles, rail } from "./rail";
 import { sameData, share, shareByKey } from "./share";
 import { type Segment, type TranscriptItem, pendingPrompts, statusNode, steerable, transcript } from "./transcript";
@@ -45,6 +46,9 @@ export class ChatState {
   private readonly _conn = signal(0);
   /** Extension segments (decision 0076 §3), folded here from `SUBAGENT_*` frames. */
   private readonly _segments = signal<ReadonlyMap<string, Segment>>(new Map());
+  /** `/data` as folded so far; published with the store's state. */
+  private dataRoot: DataRoot = {};
+  private readonly _data = signal<DataRoot>({});
   /** Texts (and their files' names) sent with no turn yet to show them under. */
   private unclaimed: { text: string; files: readonly string[] }[] = [];
   private clock: { host: number; local: number } | null = null;
@@ -57,6 +61,11 @@ export class ChatState {
   /** The store's state, as of the last frame. */
   readonly state: Signal<StoreState> = this._state.asReadonly();
   readonly ui: Signal<UiDoc | undefined> = computed(() => this._state().ui);
+  /**
+   * The components' data (decision 0092 §4), AG-UI's `/data`: by owner, then
+   * id. The store keeps `/ui` only; this is folded beside it, copy on write.
+   */
+  readonly data: Signal<DataRoot> = this._data.asReadonly();
   readonly queue: Signal<readonly QueuedMessage[]> = this._queue.asReadonly();
   /** Why the stream failed, in its words, when it did. */
   readonly error: Signal<string | null> = this._error.asReadonly();
@@ -153,6 +162,7 @@ export class ChatState {
     this.scheduled?.cancel();
     this.scheduled = null;
     this._state.set(share(this._state(), this.store.state()));
+    this._data.set(this.dataRoot);
     this.syncClock();
   }
 
@@ -186,6 +196,7 @@ export class ChatState {
       this.userMessage((frame as { value?: unknown }).value);
     }
     this.segment(frame);
+    this.dataRoot = foldData(this.dataRoot, frame);
     const changes = this.store.apply(frame);
     this._connected.set(true);
     for (const c of changes) {

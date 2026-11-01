@@ -29,9 +29,12 @@ role = "named"
 entry = "dist/index.js"
 # Every element it draws: every Tier 1 element is required (a client missing
 # one is refused), and its own test suite proves each claim from the design's
-# props fixtures.
+# props fixtures. Then the catalog `orrery/1`, rows 1–30 (plan 42 W4.1).
 draws = ["layout", "banner", "thread", "message", "dock", "input", "footer", "status", "fullscreen", "overlay",
-         "consent", "trust", "exit", "toast", "notify", "retry", "update", "mode"]
+         "consent", "trust", "exit", "toast", "notify", "retry", "update", "mode",
+         "button", "list", "command", "collapsible", "row", "column", "box", "divider", "tabs", "heading", "text",
+         "badge", "callout", "kv", "link", "code", "markdown", "table", "tree", "stream", "stat", "files", "form",
+         "textarea", "question", "progress", "task", "chart", "image", "raster", "diff", "custom"]
 
 [grants]
 client = ["draw", "consent", "tty"]

@@ -1,6 +1,6 @@
 # 0091 · UI ground rules: where every UI change starts
 
-**Status.** accepted · 2026-10-31 (the user, in session)
+**Status.** accepted · 2026-10-31 (the user, in session); its open question on Ink is settled by [0096](0096-ink-moves-with-ratatui.md)
 **Date.** 2026-10-31
 **Amends.** nothing. It gathers the rules decisions [0002](0002-declarative-ui-tree.md),
 [0037](0037-a-client-is-an-extension.md)–[0042](0042-required-elements-no-fallback.md)

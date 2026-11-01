@@ -1,0 +1,43 @@
+{
+  "name": "literals",
+  "about": "Plain values pass through untouched.",
+  "structure": {
+    "type": "box",
+    "title": "Runs",
+    "weight": 2,
+    "children": [
+      {
+        "type": "kv",
+        "items": [
+          {
+            "label": "n",
+            "value": "3"
+          }
+        ],
+        "loading": false,
+        "empty": null
+      }
+    ]
+  },
+  "data": {},
+  "now": 0,
+  "bound": {
+    "type": "box",
+    "title": "Runs",
+    "weight": 2,
+    "children": [
+      {
+        "type": "kv",
+        "items": [
+          {
+            "label": "n",
+            "value": "3"
+          }
+        ],
+        "loading": false,
+        "empty": null
+      }
+    ]
+  },
+  "text": "Runs\nn: 3"
+}

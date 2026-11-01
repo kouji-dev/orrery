@@ -7,6 +7,48 @@ exports[`the conformance fixtures > cancel-midturn: the store agrees at every ch
 "
 `;
 
+exports[`the conformance fixtures > catalog-badge: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-box: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-button: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-callout: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-code: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-collapsible: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-column: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-command: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-component-data: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-divider: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-files: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-heading: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-kv: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-link: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-list: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-markdown: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-row: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-stat: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-tabs: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-text: the store agrees at every checkpoint, then draws 1`] = `""`;
+
+exports[`the conformance fixtures > catalog-textarea: the store agrees at every checkpoint, then draws 1`] = `""`;
+
 exports[`the conformance fixtures > chart-surface: the store agrees at every checkpoint, then draws 1`] = `
 "── turn-41
 ✓ Test time

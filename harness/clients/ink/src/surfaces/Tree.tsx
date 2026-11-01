@@ -29,7 +29,7 @@ export function rows(nodes: TreeNode[], indent = ""): Row[] {
     out.push({
       prefix: `${indent}${last ? "└" : "├"}`,
       label: node.label,
-      open: node.expanded,
+      open: node.expanded ?? false,
       leaf: children.length === 0,
     });
     if (node.expanded && children.length > 0) {

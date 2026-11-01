@@ -1,0 +1,10 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+✓ passed
+── 40 ──
+✓ passed
+── 40 mono ──
+✓ passed

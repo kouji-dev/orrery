@@ -1,0 +1,65 @@
+{
+  "name": "format-duration",
+  "about": "duration: ms to 450ms, 12s, 1m 05s, 2h 03m (floored to the unit shown).",
+  "structure": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": {
+          "$data": "/a",
+          "format": "duration"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/b",
+          "format": "duration"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/c",
+          "format": "duration"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/d",
+          "format": "duration"
+        }
+      }
+    ]
+  },
+  "data": {
+    "a": 450,
+    "b": 12345,
+    "c": 65000,
+    "d": 7380000
+  },
+  "now": 0,
+  "bound": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": "450ms"
+      },
+      {
+        "type": "text",
+        "value": "12s"
+      },
+      {
+        "type": "text",
+        "value": "1m 05s"
+      },
+      {
+        "type": "text",
+        "value": "2h 03m"
+      }
+    ]
+  }
+}

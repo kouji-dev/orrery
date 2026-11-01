@@ -642,10 +642,26 @@ pub enum Event {
         seq: Seq,
         /// The document.
         doc: UiDoc,
+        /// Each component instance's data (decision 0092 §4), by owner then
+        /// id: AG-UI's `/data`, a sibling of `/ui`. Absent when empty, so a
+        /// stream from before components parses.
+        #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+        data: std::collections::BTreeMap<String, serde_json::Value>,
     },
     /// A change to the UI document, as ops under `/ui`, applied in order.
     #[serde(rename = "ui")]
     Ui {
+        /// Where this sits in the session's order.
+        seq: Seq,
+        /// The ops.
+        ops: Vec<UiOp>,
+    },
+    /// Components' data changed (decision 0092 §4): RFC 6902 ops whose paths
+    /// start at the state root and stay under `/data` (`/data/<owner>/<id>`),
+    /// applied in order. Unlike [`Event::Ui`] they are not relative to `/ui`.
+    /// Sent with or without a declared screen, so `--json` reads it too.
+    #[serde(rename = "data")]
+    Data {
         /// Where this sits in the session's order.
         seq: Seq,
         /// The ops.
@@ -767,6 +783,7 @@ impl Event {
             | Event::TurnCancelled { seq, .. }
             | Event::UiSnapshot { seq, .. }
             | Event::Ui { seq, .. }
+            | Event::Data { seq, .. }
             | Event::StateChanged { seq, .. }
             | Event::Notice { seq, .. }
             | Event::Placed { seq, .. }

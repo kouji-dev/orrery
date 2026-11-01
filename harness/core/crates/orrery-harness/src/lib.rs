@@ -35,6 +35,7 @@ pub mod segments;
 pub mod stage;
 pub mod context_parts;
 pub mod core_tools;
+mod declared;
 #[cfg(feature = "rpc-extensions")]
 pub mod client;
 pub mod config;
@@ -70,6 +71,12 @@ use tokio_util::sync::CancellationToken;
 /// (platform decision 0013): `orrery-cli` reaches them through this facade
 /// (`cargo xtask deps-check` rule 1), by a name that is not the vendor's.
 pub use features::session_store;
+/// The load-time action check, for `orrery ui preview` (plan 42).
+pub use declared::missing_actions;
+/// The catalog drawer the TUI draws with, for `orrery ui preview` (plan 42):
+/// `orrery-cli` reaches a client crate only through this facade
+/// (`cargo xtask deps-check` rule 1).
+pub use orrery_cells;
 pub use broker::{CallOrigins, LedgerRevoker, PolicyBroker};
 pub use build::{
     BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, ResolvedConfig, StoreChoice,
@@ -1039,6 +1046,8 @@ impl Harness {
     /// Returns whether a run or a tree was going. The caller waits for it to
     /// settle and then [`resume::Recorder::flush`]es before exiting.
     pub fn close(&self) -> bool {
+        // Component data still waiting for its tick goes to the log first.
+        self.ports.flush_components();
         self.offers.bus().publish(events::session("closed", self.session()));
         let mut closed = self.recorder.close_run().is_some();
         // Main idle, its agents working (decision 0032): the tree is cut

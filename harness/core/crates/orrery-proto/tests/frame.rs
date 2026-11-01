@@ -335,9 +335,25 @@ mod frame {
             "consent.request",
             "turn.settled",
             "error",
+            "ui.snapshot",
+            "data",
         ] {
             assert!(tags.iter().any(|t| t == wire), "no fixture for `{wire}`");
         }
+    }
+
+    /// Decision 0092 §4: a snapshot from before components (no `data`)
+    /// parses, and one with `data` keeps it beside the document.
+    #[test]
+    fn a_snapshot_carries_data_only_when_there_is_some() {
+        let old: Event = serde_json::from_value(serde_json::json!({
+            "t": "ui.snapshot", "seq": 1, "doc": { "root": "root", "nodes": {} }
+        }))
+        .expect("an old snapshot parses");
+        let Event::UiSnapshot { data, .. } = &old else { panic!("{old:?}") };
+        assert!(data.is_empty());
+        assert!(serde_json::to_value(&old).unwrap().get("data").is_none(), "empty data stays off the wire");
+        assert_eq!(orrery_proto::placed_node("ext:ci", "runs"), "placed:ext:ci:runs");
     }
 
     #[test]

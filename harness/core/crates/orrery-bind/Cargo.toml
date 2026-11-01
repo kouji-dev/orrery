@@ -1,0 +1,30 @@
+[package]
+name = "orrery-bind"
+version = "0.1.0"
+description = "The Rust binder: puts an extension's data into a component structure (decision 0092), checks structures, fills schema defaults."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+orrery-proto = { workspace = true }
+serde_json = { workspace = true }
+# Its JSON path for a typed-catalog error. Already in Cargo.lock; not yet a root workspace pin.
+serde_path_to_error = "0.1"
+thiserror = { workspace = true }
+# A form field's `pattern` ([`match_pattern`]).
+# regex-lite: the same syntax without Unicode classes, a fraction of the WebAssembly size (decision 0095).
+regex-lite = { workspace = true }
+wasm-bindgen = { workspace = true, optional = true }
+
+[features]
+# The JSON-in, JSON-out surface `@orrery/bind` loads as WebAssembly (decision 0095).
+# Built by harness/clients/bind-ts/scripts/build-wasm.mjs; off for every native build.
+wasm = ["dep:wasm-bindgen"]
+
+# orrery-proto links uuid (v4/v7), which refuses wasm32-unknown-unknown without a randomness
+# source. The binder never makes an id; this only lets the crate compile there.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+uuid = { workspace = true, features = ["js"] }

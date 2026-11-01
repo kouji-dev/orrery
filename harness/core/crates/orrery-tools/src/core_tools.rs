@@ -121,8 +121,21 @@ pub struct ShowRequest {
     pub id: String,
     /// Where it goes: `inline`, `footer`, `band`, `pane.left`, `pane.right` or `hidden`.
     pub placement: Placement,
-    /// What it shows.
-    pub surface: Surface,
+    /// What it shows: a fixed tree. Exactly one of `surface`, `component`
+    /// or `structure`.
+    #[serde(default)]
+    pub surface: Option<Surface>,
+    /// Or a component an extension declared, by `<ext>.<name>`, filled with `data`.
+    #[serde(default)]
+    pub component: Option<String>,
+    /// Or an inline structure over the catalog (decision 0092), filled with `data`.
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    pub structure: Option<Value>,
+    /// The data a `component` or `structure` binds: one JSON object.
+    #[serde(default)]
+    #[schemars(with = "Option<serde_json::Map<String, Value>>")]
+    pub data: Option<Value>,
     /// What a client that cannot draw `surface` draws instead: core kinds only.
     #[serde(default)]
     pub fallback: Option<Surface>,
@@ -256,7 +269,7 @@ impl CoreTools {
             (
                 ext(UI_EXT),
                 ToolSpec::new("show")
-                    .described("Put a surface on the person's screen: in the thread, a pane, the band above the input, or the status line. The same id replaces it. Keep it small: it stays in your history.")
+                    .described(show_description())
                     .with_schema(show_schema())
                     .atomic(true),
             ),
@@ -459,7 +472,7 @@ impl CoreTools {
                         }
                         Err(e) => failed(
                             "ui",
-                            format!("ui.show: {e}. Send {{id, placement, surface, fallback?, title?}}; `surface` is {{\"kind\": {{\"t\": \"text\", \"value\": \"...\"}}}}"),
+                            format!("ui.show: {e}. Send {{id, placement, title?}} and one of: `surface` ({{\"kind\": {{\"t\": \"text\", \"value\": \"...\"}}}}, fallback?), `component` + `data`, or `structure` + `data`"),
                         ),
                     },
                     "hide" => {
@@ -505,6 +518,48 @@ impl ToolHost for WithCoreTools {
         }
         self.inner.call(r#ref, input, ctx).await
     }
+}
+
+/// `ui.show`'s description: what `tools.search` answers, the only place the
+/// model reads it (it is never declared), so the catalog's ids and props are
+/// here rather than in every prompt.
+fn show_description() -> String {
+    format!(
+        "Put something on the person's screen: in the thread, a pane, the band above the input, or the status line.          The same id replaces it. Keep it small: it stays in your history.
+         Send {{id, placement, title?}} and one of: `surface`; `component` (a declared `<ext>.<name>`) + `data`;          or `structure` + `data`: a tree of catalog nodes {{\"type\": \"<id>\", key?, weight?, visible?, ...props}}          whose values may bind the data: {{\"$data\": \"/ptr\"}}, \"${{/ptr}} text\",          a list from data {{\"$data\": \"/items\", \"each\": <node>}}.
+         Catalog (prop? = optional): {}",
+        catalog_summary()
+    )
+}
+
+/// `id(prop, prop?)` per catalog id, read from the catalog's own schema so it
+/// never drifts from what the host checks.
+fn catalog_summary() -> String {
+    let schema = serde_json::to_value(schemars::schema_for!(orrery_proto::catalog::Component)).unwrap_or_default();
+    let variants = schema.get("oneOf").and_then(Value::as_array).cloned().unwrap_or_default();
+    orrery_proto::CATALOG_IDS
+        .iter()
+        .map(|id| {
+            let variant = variants
+                .iter()
+                .find(|v| v.pointer("/properties/type/enum/0").and_then(Value::as_str) == Some(id));
+            let Some(props) = variant.and_then(|v| v.get("properties")).and_then(Value::as_object) else {
+                return (*id).to_owned();
+            };
+            let required: Vec<&str> = variant
+                .and_then(|v| v.get("required"))
+                .and_then(Value::as_array)
+                .map(|r| r.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            let names: Vec<String> = props
+                .keys()
+                .filter(|k| *k != "type")
+                .map(|k| if required.contains(&k.as_str()) { k.clone() } else { format!("{k}?") })
+                .collect();
+            format!("{id}({})", names.join(", "))
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 /// `ui.show`'s input schema, the surface's from its type (schemars), so

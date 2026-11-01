@@ -132,11 +132,11 @@ const avatars={blk:{w:22,h:2,html:'<div style="display:flex;gap:16px;height:100%
    o: { thread: w => lines, band, dock, input: w => rows, pane: { w, left, focus, rows: iw => lines }, H } ---- */
 const SEG=[['ci-watch · ','d'],['CI 2/4','i']];
 // the footer (L1·11) with ci-watch's segment after the model: one row from 64 cols, two below; hints drop first
-function footer(W,M){const badge=M?['[accept-edits]','b']:['⏵⏵ accept edits','ac'],tok=['41.2k · $0.46','d'],m=['claude-opus-4.1','d2'],H='? keys|/ commands|shift+tab mode';
+function footer(W,M,hint){const badge=M?['[accept-edits]','b']:['⏵⏵ accept edits','ac'],tok=['41.2k · $0.46','d'],m=['claude-opus-4.1','d2'],H=hint||'? keys|/ commands|shift+tab mode';
  if(W>=64){const right=[tok,sp(2),m,sp(2),...SEG];return[lr([badge,sp(2),...keys(H,W-len([badge])-2-len(right)-2)],right,W,true)]}
  return[fit([badge,sp(2),...keys(H,W-len([badge])-2)],W),W>=49?lr([tok],[...SEG,sp(2),m],W,true):lr(SEG,[m],W,true)]}
 function frame(W,M,o){const P=o.pane?o.pane.w:0,tw=P?W-P-1:W,iw=P-2;
- const below=[...(o.band?o.band(tw):[]),...(o.dock?o.dock(tw):[]),...(o.input?o.input(tw):[])],foot=footer(W,M);
+ const below=[...(o.band?o.band(tw):[]),...(o.dock?o.dock(tw):[]),...(o.input?o.input(tw):[])],foot=footer(W,M,o.hint);
  const src=[];T.soft(()=>o.thread?o.thread(tw):[]).flatMap(l=>Array.isArray(l)?T.flow(l,tw):[l]).forEach(l=>{src.push(l);if(l.blk&&l.blk.h)for(let i=1;i<l.blk.h;i++)src.push({skip:1})});
  const pn=o.pane?T.soft(()=>o.pane.rows(iw)):[],n=o.H?o.H-foot.length-below.length:Math.max(src.length,pn.length-below.length);
  const view=src.length>n?src.slice(src.length-n):o.H?[...src,...blank(n-src.length)]:[...blank(n-src.length),...src];
@@ -352,4 +352,566 @@ const session=M=>w=>[...T.r('banner',{br:BR},w,M),[],...pushed(w,M),[],...agentT
 T.NEXT_SCREENS=[
 ['panes',10,'Extension panes','ci-watch (resident) holds pane.right at 25%, top row to footer; the agent\'s chart sits inline in the thread; deploy-bot has a band row; the footer carries ci-watch\'s segment.',[[120,40,0]],(W,H,M)=>frame(W,M,{H,thread:session(M),band:w=>band([BAND.deploy],w,M),input:w=>T.r('input',{},w,M),pane:{w:pw(W),rows:paneRows(ciPane())}})],
 ['panes-narrow',11,'Extension panes, narrow','The same session at 60 cols: a 25% pane would be 15 cols, so it folds into one band row (open: narrow collapse). Mono beside it reads without colour.',[[60,40,0],[60,40,1]],(W,H,M)=>frame(W,M,{H,thread:session(M),band:w=>band([BAND.fold,BAND.deploy],w,M),input:w=>T.r('input',{},w,M)})]];
+const rule=T.rule;
+
+/* ==== Plan 42 (decisions 0091–0094): the catalog orrery/1, open to extensions. Built (W5.4, 2026-10-31).
+   TUI first: every new state at 80 and 40 cols and without colour. An extension's node is always drawn
+   under its owner's row (owner · lifetime, as the placements boards do); a focused one gets a heavy
+   accent gutter. Client-local: focus, open, the selected tab, scroll (decision 0092 §6). ==== */
+const F3=[[80,0],[40,0],[40,1]],P42='plan 42';
+// an extension's node placed inline: owner row, then the node under a gutter (┃ accent while focused)
+const placed=(o,l,body,W,f)=>[cut(own(o,l),W),...body(W-2).map(x=>[[f?'┃ ':'│ ',f?'ac':'dd'],...x])];
+// row: children [{w, weight, fn: w => lines}] side by side, top-aligned; wrap packs them into rows,
+// maxRows keeps that many and says how many more; without wrap, weight shares the width (or natural widths, squeezed)
+function rowL(ch,W,o={}){const gap=o.gap==null?2:o.gap;
+ const join=(it,ws)=>{const ls=it.map((c,i)=>c.fn(ws[i]));const h=Math.max(...ls.map(l=>l.length));return Array.from({length:h},(_,r)=>it.flatMap((c,i)=>[...(i?[sp(gap)]:[]),...cut(ls[i][r]||[],ws[i])]))};
+ if(o.wrap){const rows=[];let cur=[],n=0;ch.forEach(c=>{const w=Math.min(c.w,W);if(cur.length&&n+gap+w>W){rows.push(cur);cur=[];n=0}n+=(cur.length?gap:0)+w;cur.push(c)});if(cur.length)rows.push(cur);
+  const keep=o.maxRows?rows.slice(0,o.maxRows):rows,more=rows.slice(keep.length).reduce((a,r)=>a+r.length,0);
+  const out=keep.flatMap((r,i)=>[...(i&&o.vgap?blank(o.vgap):[]),...join(r,r.map(c=>Math.min(c.w,W)))]);
+  if(more){const last=out[out.length-1];if(len(last)+2+7<=W)last.push(sp(2),['+'+more+' more','d']);else out.push([['+'+more+' more','d']])}return out}
+ const avail=W-gap*(ch.length-1),tw=ch.reduce((a,c)=>a+(c.weight||0),0),nat=ch.reduce((a,c)=>a+c.w,0);
+ const ws=tw?ch.map(c=>Math.floor(avail*(c.weight||0)/tw)):ch.map(c=>nat<=avail?c.w:Math.floor(c.w*avail/nat));return join(ch,ws)}
+const colL=(fs,w,gap)=>fs.flatMap((f,i)=>[...(i&&gap?blank(gap):[]),...f(w)]);
+const TONE={success:['✓','ok'],error:['✗','er'],warning:['!','at'],info:['●','lv'],neutral:['·','d']};
+const badge=(t,tone)=>[[TONE[tone][0]+' '+t,TONE[tone][1]]]; // the glyph carries the tone without colour
+const stat=(l,v,ch,tone)=>({w:Math.max(l.length,v.length+(ch?ch.length+1:0)),fn:w=>[[[tr(l,w),'d']],[[v,'b'],...(ch?[[' '+ch,tone||'d']]:[])]]});
+const btnL=(t,tone,o={})=>{const lab=(tone==='danger'?'! ':'')+t;if(o.focus)return[['[ '+lab+' ]','b sel']];
+ if(o.busy)return[['[ ','dd'],spin('ac'),[' '+ps(o.busy,lab.length-2),'d'],[' ]','dd']];
+ return[['[ ','dd'],[lab,o.dis?'dd':tone==='primary'?'b ac':tone==='danger'?'er':'i'],[' ]','dd']]};
+const btn=(t,tone,o)=>({w:t.length+4+(tone==='danger'?2:0),fn:()=>[btnL(t,tone,o)]});
+// the ci-watch run, as data an extension sends: /runs bound into a table
+const RUNS=[['lint','ok','0:42'],['unit','ok','3:10'],['e2e','run','4:05'],['preview-deploy','err','1:12']];
+const SC={ok:['✓ passed','ok'],run:['● running','lv'],err:['✗ failed','er']},cellsOf=s=>[[SC[s][0][0],SC[s][1]],[SC[s][0].slice(2),SC[s][1]]];
+const RCOLS=[{h:'',w:1},{h:'job',w:8,flex:1},{h:'status',w:7,p:2},{h:'time',w:5,a:'r',p:1}];
+const runRows=(o={})=>RUNS.map(([n,s,t])=>{const [gl,w]=cellsOf(s);return{c:[gl,n,w,t],...(o.dim?{dis:1}:{})}});
+const stats=(iw,M,o={})=>rowL([stat('passed','2/4'),stat('duration','7:57'),{w:9,fn:()=>[[],badge('failing','error')]}],iw,{wrap:1,gap:3});
+function ciPanel(w,M,o={}){const iw=w-4,d=o.dim;
+ const tb=o.empty?[[sp(2),['no runs on this branch yet','d']]]:o.loading?[[sp(2),spin('lv'),[' reading runs','d']],[],[]]:table(RCOLS,runRows(o),iw,{sel:o.sel});
+ const bt=rowL([btn('Rerun','primary',{focus:o.bf===0,dis:d||o.empty}),btn('Open','default',{focus:o.bf===1,dis:d}),btn('Cancel','danger',{focus:o.bf===2,dis:d})],iw,{wrap:1});
+ const body=[...(o.empty||o.loading?[]:[...stats(iw,M),[]]),...tb,...(o.after||[]),[],...bt];
+ return box(d?body.map(dim):body,w,{t:[['Pipeline #1482',d?'d':'b']],r:o.loading?null:[[o.empty?'no runs':'4 jobs','d']],c:o.focus?'ac':'dd',k:o.focus?'h':'r'})}
+
+/* ---- 22 stack → row / column ---- */
+const ROWDATA=[['passed','2/4'],['duration','7:57'],['flaky tests','4'],['p95 latency','210 ms'],['last green','yesterday']];
+const ext=(id,o)=>{const d=T.get(id),f0=d.fn,F=(p,W,M)=>T.soft(()=>o.fn(p,W,M)).flatMap(l=>Array.isArray(l)?T.flow(l,W):[l]);
+ d.fn=(p,W,M)=>p.x?F(p,W,M):f0(p,W,M);d.st=[...d.st,...o.st.map(s=>[s[0],{x:1,...s[1]},s[2],s[3],{tag:P42,figs:F3,...(s[4]||{})}])];
+ Object.assign(d.node[1],o.node);if(o.name)d.name=o.name;if(o.nodeType)d.node[0]=o.nodeType;d.desc+=' '+o.desc;d.mark='p42'};
+ext('stack',{name:'stack / section · row, column',nodeType:'stack | row | column',
+desc:'Plan 42 (decision 0094): stack opens to extensions as row and column, by direction, with gap, wrap, maxRows and a weight per child. wrap is what keeps 40 columns readable.',
+node:{'row | column · plan 42':'{ children, gap (cells), wrap, maxRows }','weight · plan 42':'number, on a child: its share of a row\'s width'},
+fn:(p,W,M)=>{const pl=b=>placed('ci-watch','session',b,W);
+ if(p.v==='col')return pl(w=>colL([w=>[[['Pipeline #1482','b']]],w=>[badge('failing','error')],w=>para([],'preview-deploy failed after 1:12; e2e is still running.',w,'i')],w,1));
+ if(p.v==='weight')return pl(w=>rowL([{weight:2,fn:w=>table(RCOLS,runRows(),w,{lead:0})},{weight:1,fn:w=>[[['branch','d']],[[BR,'i']],[['started','d']],[['3m ago','i']]]}],w,{gap:2}));
+ if(p.v==='wrap'||p.v==='max')return pl(w=>{const k=ROWDATA.map(([l,v])=>stat(l,v));return p.v==='wrap'?rowL(k,w,{wrap:1,gap:4,vgap:1}):rowL(['lint','unit','e2e','preview-deploy','docs','storybook'].map((n,i)=>({w:n.length+2,fn:()=>[badge(n,['success','success','info','error','success','neutral'][i])]})),w,{wrap:1,maxRows:1})});
+ return[]},
+st:[['column · gap 1',{v:'col'},'—','A column of three children with gap 1: one blank row between them, the same in every client.'],
+['row · weight 2:1',{v:'weight'},'—','The table takes two shares, the details one. Without wrap a row squeezes: at 40 cols both sides truncate. Use wrap where the width can drop.'],
+['row · wrap',{v:'wrap',},'—','Five stats, each as wide as its longest line. At 40 they wrap into a second row instead of truncating.'],
+['row · wrap · maxRows 1',{v:'max'},'—','Six job badges kept to one row; the rest is counted, never dropped silently.']]});
+
+/* ---- 23 list ---- */
+const FL=[['webhooks.retry','7 of 20 runs'],['checkout.e2e','4 of 20 runs'],['auth.refresh','2 of 20 runs'],['search.index','needs a run on main',1]];
+ext('list',{desc:'Plan 42: extensions send it with style bullet, number or select, an action sent with the chosen item, and the data kinds\' empty and loading.',
+node:{'style · plan 42':'"bullet" | "number" | "select"','items · plan 42':'{ value, label, detail?, disabled? }[] · bound with $data','action · plan 42':'string: sent as ui.intent { node, action, value: item value }','empty · loading · plan 42':'string · boolean'},
+fn:(p,W,M)=>{const st=p.v,narrow=W<52;
+ const item=(i,[l,d0,dis])=>{const d=dis&&M?d0+' · disabled':d0;const on=st==='select'&&p.s===i,lead=st==='bullet'?'• ':st==='number'?pr(i+1,2)+'. ':on?'❯ ':'  ',lw=lead.length;
+  const a=[[lead,on?'ac':'d'],[narrow?l:ps(l,18),dis?'dd':on?'b':'i'],...(narrow?[]:[[d,'d']])],r=[cut(a,W-2)];if(narrow)r.push(cut([sp(lw),[d,'d']],W-2));return on?r.map(sel):r};
+ return placed('ci-watch','session',w=>{if(st==='empty')return[[['no flaky tests in the last 20 runs','d']]];
+  if(st==='load')return[[spin('lv'),[' reading run 14 of 20','d']]];
+  if(st==='loadmore')return[...FL.slice(0,2).flatMap((x,i)=>item(i,x)),[spin('lv'),[' reading run 14 of 20','d']]];
+  return FL.flatMap((x,i)=>item(i,x))},W,st==='select')},
+st:[['bullet',{v:'bullet'},'—','Display only: no keys, no focus. Under 52 cols the detail drops under its label.'],
+['number',{v:'number'},'—','Numbers right-aligned in two cells, so 9 and 10 line up.'],
+['select · sends an action',{v:'select',s:0},'↑↓ j k move|enter choose|F6 prompt','Focused (F6): Enter sends ui.intent { node, action: "open-test", value: "webhooks.retry" }. The disabled item is skipped by ↑↓ and says why.'],
+['empty · from the extension',{v:'empty'},'—','items is []: the extension\'s empty text, dim, in one row. No empty text: "nothing yet".'],
+['loading',{v:'load'},'—','loading: true with no items: one spinner row in the owner\'s words.'],
+['loading · with items',{v:'loadmore'},'—','loading: true with items: they stay drawn and the spinner row follows them, so nothing jumps.']]});
+
+/* ---- 24 button ---- */
+ext('button',{desc:'Plan 42: opened to extensions with a tone (default, primary, danger), disabled, and a row of them; a press sends ui.intent with the button\'s action.',
+node:{'tone · plan 42':'"default" | "primary" | "danger"','action · plan 42':'string*: sent as ui.intent { node: key, action }','disabled · plan 42':'boolean (bindable)'},
+fn:(p,W,M)=>placed('ci-watch','session',w=>{
+ if(p.v==='tones')return rowL([btn('Open run','default'),btn('Rerun failed','primary'),btn('Cancel run','danger')],w,{wrap:1});
+ if(p.v==='dis')return[...rowL([btn('Rerun failed','primary',{dis:1}),btn('Open run','default')],w,{wrap:1}),...para([],'Rerun failed: nothing failed in this run.',w,'d')];
+ if(p.v==='row')return rowL([btn('Rerun failed','primary'),btn('Open run','default'),btn('Copy link','default'),btn('Cancel run','danger')],w,{wrap:1});
+ if(p.v==='sel')return rowL([btn('Rerun failed','primary',{focus:1}),btn('Open run','default'),btn('Cancel run','danger')],w,{wrap:1});
+ if(p.v==='busy')return[...rowL([btn('Rerun failed','primary',{busy:'Rerunning'}),btn('Open run','default'),btn('Cancel run','danger')],w,{wrap:1})];
+ return[]},W,p.v==='sel'),
+st:[['tones',{v:'tones'},'—','default, primary (bold accent) and danger (red, and ! so it reads without colour). Same bracket width in every tone.'],
+['disabled',{v:'dis'},'—','disabled is data: dim, skipped by Tab, and the extension\'s reason sits under the row, as the host\'s own button does.'],
+['a row of buttons',{v:'row'},'—','A row with wrap: at 40 cols the fourth button moves to a second row; the order never changes.'],
+['focused · sends an action',{v:'sel'},'tab next|enter press|space press|F6 prompt','Enter or Space sends ui.intent { node: "rerun", action: "rerun" } to ci-watch. Nothing else happens until its data changes.'],
+['busy · from data',{v:'busy'},'—','ci-watch answers by setting its data: the label becomes a spinner at the same width. The host never guesses a press is still running.']]});
+
+/* ---- 25 command ---- */
+ext('command',{desc:'Plan 42: extensions may show a command they ran (line, output, exit, status). It is display only, always under its owner, so it never passes for the agent\'s own Bash call (invariant 12).',
+node:{'line · output · exit · status · plan 42':'string · string[] · number? · "running" | "exited"'},
+fn:(p,W,M)=>placed('ci-watch','session',w=>{const run=p.v==='run';
+ const st=run?[spin('lv'),[' 4:05','lv']]:[g(M,'✗','exit 1','er'),[' exit 1 · 1:12','er']];
+ const L=(t,c='d2')=>cut([sp(2),[t,c]],w);
+ return[lr([['$ ','d'],[run?'pnpm test:e2e':'pnpm deploy:preview','b']],st,w,true),...(run?[L('✓ signature (6)'),L('✓ stripe (9)'),[sp(2),['checkout.e2e','d2'],[' ','cur']]]:[L('building preview… done'),L('✗ upload: 403 from preview host','er'),L('token expired at 14:02','d')])]},W),
+st:[['exited · 1',{v:'exit'},'—','preview-deploy\'s last lines as ci-watch received them. The owner row says who ran it: not the agent, not you.'],
+['running',{v:'run'},'—','status: "running": ci-watch streams output into its data; the rows are kept, so the thread does not jump.']]});
+
+/* ---- 26 collapsible ---- */
+ext('collapsible',{desc:'Plan 42: opened to extensions with title, open (the initial state) and children. Open or closed is local to each client and never sent (decision 0092 §6).',
+node:{'title · open · children · plan 42':'string* · boolean (initial; local after) · Node[]'},
+fn:(p,W,M)=>placed('ci-watch','session',w=>{const open=p.v!=='closed',hd=cut([[open?'▾ ':'▸ ','d'],['Failed job · preview-deploy',p.v==='sel'?'b':'i'],['  3 lines','d']],w);
+ const h=p.v==='sel'?sel(hd):hd;if(!open)return[h];
+ return[h,...[['$ ','d','pnpm deploy:preview'],['  ','er','✗ upload: 403 from preview host'],['  ','d','token expired at 14:02']].map(([a,c,t])=>cut([['│ ','dd'],[a,'d'],[t,c==='er'?'er':'d2']],w))]},W,p.v==='sel'),
+st:[['closed · from the extension',{v:'closed'},'—','open: false in the structure: one row. The title is the extension\'s; the count is the children\'s rows.'],
+['open',{v:'open'},'—','Children under a │ gutter. Opening it is local: ci-watch is not told, and a data update does not close it.'],
+['focused',{v:'sel'},'enter toggle|space toggle|↑↓ move|F6 prompt','Enter or Space toggles; the next client attached to the session keeps its own state.']]});
+
+/* ---- 33 box ---- */
+const kvL=(w,d)=>[['branch',BR],['started','3m ago by maya'],['trigger','push']].map(([k,v])=>cut([[ps(k,9),d?'dd':'d'],[v,d?'dd':'i']],w));
+def({id:'box',list:1,no:'33',name:'box',grp:C2,mark:'new',
+desc:'A titled border around children. Rounded corners, the title in the top edge, an optional count on the right. A box takes no focus; while a node inside it has focus its border turns heavy and accent. Text form: the title, then its children indented.',
+vs:'Ink and Bubble Tea give boxes to code; Claude Code draws its own panels but extensions cannot. Here it is data, and it reads without colour because the border is drawn, not tinted.',
+node:['box',{title:'string? (bindable)',children:'Node[]',common:'key, weight, visible'}],
+base:{},
+fn:(p,W,M)=>{const t=[['Pipeline #1482',p.v==='dis'?'d':'b']];
+ if(p.v==='empty')return box([],W,{t});
+ if(p.v==='sel')return box([...kvL(W-4).map((l,i)=>i===1?sel(l):l)],W,{t,c:'ac',k:'h'});
+ if(p.v==='err')return[...err('Refused: /children/0 is a "panel", not a catalog type. The box and everything in it are not drawn; ci-watch got the same error.',W,M)];
+ if(p.v==='nest')return box([...kvL(W-4),[],...box(RUNS.slice(0,2).map(([n,s,t])=>lr([[SC[s][0][0]+' ',SC[s][1]],[n,'i']],[[t,'d']],W-8,true)),W-4,{t:[['Jobs','b']],k:'s'})],W,{t});
+ if(p.v==='long')return box(kvL(W-4),W,{t:[['Pipeline #1482 · feat/retry-webhooks · push by maya','b']],r:[['3m','d']]});
+ if(p.v==='pair')return rowL([{w:30,weight:1,fn:w=>box(kvL(w-4),w,{t:[['Run','b']]})},{w:30,weight:1,fn:w=>box(RUNS.slice(0,3).map(([n,s])=>[[SC[s][0][0]+' ',SC[s][1]],[n,'i']]),w,{t:[['Jobs','b']]})}],W,{wrap:W<62,gap:2});
+ const b=box(kvL(W-4,p.v==='dis'),W,{t,r:[['3 fields','d']]});return p.v==='dis'?b.map(dim):b},
+st:[['default',{},'—','Rounded border, title in the top edge, a right label when given. 40 cols: the same box, values truncate before labels.',{figs:F3}],
+['focused',{v:'sel'},'—','The box itself never takes focus. While a child has it (here a selected row), the border is heavy ┏━┓ and accent: heavy reads in mono too.',{figs:F3}],
+['loading',null,'','A box has no loading of its own: its children show theirs inside it.'],
+['empty',{v:'empty'},'—','No children: the two edges and the title, nothing invented between them.',{figs:F3}],
+['error',{v:'err'},'—','A structure the catalog refuses is not drawn at all, box included: the owner sees the path that failed (decision 0092 §7).',{figs:F3}],
+['disabled',{v:'dis'},'—','Rewound: border and contents dim together.',{figs:F3}],
+['nested',{v:'nest'},'—','A box inside a box takes square corners ┌┐, so two edges never look alike.',{tag:'variant',figs:F3}],
+['long title',{v:'long'},'—','The title truncates with … before the right label is dropped; at 40 cols the right label goes first.',{tag:'variant',figs:F3}],
+['two boxes in a row',{v:'pair'},'—','A row with wrap: side by side at 80, stacked at 40.',{tag:'variant',figs:F3}]]});
+
+/* ---- 34 divider ---- */
+def({id:'divider',list:1,no:'34',name:'divider',grp:C2,
+desc:'One line across the width, with an optional label. The label is dim, so a divider never reads as a section title (bold). No keys, no focus. Text form: a blank line, or the label between two rules of three.',
+vs:'Agent CLIs separate output with blank lines or markdown ---, which a terminal shows as a literal line of dashes at the wrong width. A divider is always exactly the width it is drawn in.',
+node:['divider',{label:'string? (bindable)',common:'key, visible'}],
+base:{},
+fn:(p,W,M)=>{const r=l=>rule(W,l?[[l,'d']]:null,null,p.v==='dis'?'dd':'dd');
+ if(p.v==='label')return[r('Runs')];
+ if(p.v==='long')return[r('Failed jobs on feat/retry-webhooks, last 20 runs')];
+ if(p.v==='ctx')return[...kvL(W),r('Jobs'),...RUNS.slice(0,2).map(([n,s,t])=>lr([[SC[s][0][0]+' ',SC[s][1]],[n,'i']],[[t,'d']],W,true)),r()];
+ if(p.v==='err')return err('Refused: /label is 7, not a string.',W,M);
+ if(p.v==='dis')return[dim(r('Runs'))];
+ return[r()]},
+st:[['default',{},'—','No label: one ─ rule, the full width.',{figs:F3}],
+['focused',null,'','A divider never takes focus.'],['loading',null,'','Nothing to load.'],['empty',null,'','No label is the default above.'],
+['error',{v:'err'},'—','A label that is not a string is refused when shown, naming the path.',{figs:[[80,0]]}],
+['disabled',{v:'dis'},'—','Dim with its turn.',{figs:[[80,0]]}],
+['with a label',{v:'label'},'—','── Runs ──…: the label two cells in, dim. A section title is bold: the two never look alike.',{tag:'variant',figs:F3}],
+['long label',{v:'long'},'—','The label truncates with …, keeping a rule on each side.',{tag:'variant',figs:F3}],
+['in context',{v:'ctx'},'—','Between a key-value block and a list of jobs, then a plain one closing it.',{tag:'variant',figs:F3}]]});
+
+/* ---- 35 tabs ---- */
+const TABS=['Runs','Flaky (4)','Logs','Artifacts','Settings','History'];
+// labels row, then a rule: ━ under the selected tab, ─ elsewhere (heavy reads without colour). Overflow keeps
+// the selected tab in view and counts what is cut on each side: ‹ +1 … +2 ›
+function tabStrip(tabs,s,W,o={}){let a=0,b=tabs.length-1;const lab=tabs.map(t=>' '+t+' '),sum=(x,y)=>lab.slice(x,y+1).reduce((n,t)=>n+t.length,0);
+ const room=(x,y)=>W-(x>0?5:0)-(y<tabs.length-1?5:0);while(sum(a,b)>room(a,b)&&b>a){if(b>s)b--;else a++}
+ const L=a>0?[['‹ +'+a+' ','d']]:[],R=b<tabs.length-1?[[' +'+(tabs.length-1-b)+' ›','d']]:[];
+ const top=[...L],bot=[...(a>0?[['─'.repeat(5),'dd']]:[])];
+ for(let i=a;i<=b;i++){const on=i===s;top.push([lab[i],on?(o.focus?'b ac':'b'):o.dim?'dd':'d']);bot.push([(on?'━':'─').repeat(lab[i].length),on?(o.dim?'dd':o.focus?'ac':'i'):'dd'])}
+ top.push(...R);bot.push(['─'.repeat(Math.max(0,W-len(bot))),'dd']);return[cut(top,W),cut(bot,W)]}
+const tabBody=(s,w,o={})=>s===1?bars(FLAKY,w,{dim:o.dim}):s===2?[[['› ','d'],['vitest run e2e','d2']],[['✓ ','ok'],['signature (6)','d2']],[sp(2),spin('lv'),[' checkout.e2e 4:05','lv']]]:table(RCOLS,runRows({dim:o.dim}),w);
+def({id:'tabs',list:1,no:'35',name:'tabs',grp:C2,
+desc:'Several views in one place. A row of labels over a rule: the selected tab is bold with ━ under it. selected is only the initial tab: after that each client keeps its own and sends none of it (decision 0092 §6). Text form: every tab in order, its label as a heading.',
+vs:'Claude Code\'s /config and /status use tabs drawn in code. Here the tabs are data, the selected one is the person\'s, and overflow at 40 cols counts what it hides instead of wrapping into a second strip.',
+node:['tabs',{tabs:'{ key*, label*, children }[]*',selected:'key? (initial; local after)',common:'key, weight, visible'}],
+base:{s:0},
+fn:(p,W,M)=>{const T5=p.v==='over'?TABS:TABS.slice(0,3),o={focus:p.v==='sel'||p.v==='over',dim:p.v==='dis'};
+ if(p.v==='err')return err('Refused: /tabs/2/key "runs" is used twice. Keys name a tab across updates, so they must differ.',W,M);
+ const strip=tabStrip(T5,p.s,W,o),body=p.v==='load'?[[sp(2),spin('lv'),[' reading 20 runs','d']]]:p.v==='empty'?[[sp(2),['no log lines yet','d']]]:tabBody(p.s,W,o);
+ return[...strip,...(o.dim?body.map(dim):body)]},
+st:[['default',{},'—','Three tabs; Runs selected, its table under the rule.',{figs:F3}],
+['focused',{v:'sel',s:1},'←→ tab|h l tab|↓ into it|F6 prompt','←→ (or h l) moves the selection and shows that tab at once; it is local and never sent. ↓ goes into the tab\'s content.',{figs:F3}],
+['loading',{v:'load',s:2},'—','The selected tab\'s child is loading; the strip stays put.',{figs:[[80,0]]}],
+['empty',{v:'empty',s:2},'—','A tab whose children are empty shows the child\'s empty text.',{figs:[[80,0]]}],
+['error',{v:'err'},'—','Two tabs with one key are refused when shown, naming the path.',{figs:[[80,0]]}],
+['disabled',{v:'dis'},'—','Rewound: dim; the selected tab still has its ━.',{figs:[[80,0]]}],
+['overflow · 40 cols',{v:'over',s:4},'←→ tab','Six tabs at 40 cols: the selected one stays in view and each side counts what it cuts (‹ +2 … +1 ›). ←→ scrolls the strip; it never wraps into a second strip.',{tag:'variant',figs:[[80,0],[40,0],[40,1]]}]]});
+
+/* ---- 36 the composed example: ci-watch's panel ---- */
+const ciThread=(w,M)=>[...user('push the retry branch and watch CI',w),[],...tool('Bash','git push origin '+BR,w,M,{dur:'1.2s'}),...res('3 commits · CI started',w),[],...prose('Pushed. ci-watch is following the run.',w)];
+// the focused pane's own footer: Tab is the host's key for moving between its controls (0083); shift+tab switches the mode only at the prompt
+const paneKeys=w=>[[['┄'.repeat(w),'dd']],keys('tab next control',w),keys('esc dismiss',w)];
+const ciIn=(W,M,o={})=>frame(W,M,{thread:w=>ciThread(w,M),input:inBox(M,!o.focus),hint:o.hint,pane:{w:pw(W),focus:o.focus,rows:paneRows({title:CIT,owner:'ci-watch',life:'config',...(o.note?{note:o.note}:{}),body:w=>[...ciPanel(w,M,o),...(o.focus?paneKeys(w):[])]})}});
+const ciRow=(i,w)=>{const [n,st,t]=RUNS[i],[gl,wd]=cellsOf(st);return lr([gl,[' '+n,'i'],[' · '+wd[0],wd[1]]],[[t,'d']],w,true)};
+const ciBand=(W,M,o={})=>frame(W,M,{thread:w=>ciThread(w,M),hint:o.hint,input:inBox(M,!o.focus),band:w=>[...band([0,1,2].map(i=>({owner:i?'':'ci-watch',life:i?'':'config',body:w=>ciRow(i,w)})),w,M,{sel:o.focus?0:null}),fit([['+1 more · ','d'],['/ui','b'],[' m moves it to a pane','d']],w)]});
+def({id:'ci-watch',list:1,no:'36',name:'Composed: ci-watch\'s panel',grp:C2,
+desc:'One structure, declared once by ci-watch: box > row of two stats and a badge > table of runs bound to /runs > row of buttons. ci-watch sends only data; the client binds it and draws it wherever it is placed. Here in pane.right and in the band, at 80 and 40 cols and without colour.',
+vs:'Pi\'s extensions draw this panel in code, once per terminal width. Here the same JSON reflows: the table drops its time column first (priority), the stats and buttons wrap, and at 40 the pane folds into one band row.',
+node:['component',{'structure':'ci-watch.panel (in the manifest, decision 0092 §3)','box':'title "Pipeline #${/run}", right "${/jobs} jobs"','row (wrap)':'stat passed {$data:/passed} · stat duration {$data:/ms, format:duration} · badge {$data:/status}','table':'columns job · status · time (priority 1); rows {$data:/runs, each: [/name, /status, /time]}; empty "no runs on this branch yet"','row (wrap) ':'button Rerun (primary, action rerun, disabled when /failed is 0) · Open run · Cancel (danger)','data':'/data/ci-watch/run: { run, jobs, passed, ms, status, failed, runs[] }'}],
+base:{},
+fn:(p,W,M)=>{const narrow=W<60,H='↑↓ row|tab next control|esc dismiss|F6 prompt';
+ if(p.v==='band')return ciBand(W,M,{});
+  if(p.v==='inline')return frame(W,M,{thread:w=>[...ciThread(w,M),[],...placed('ci-watch','session',w=>ciPanel(w,M),w)],input:inBox(M,1)});
+ if(narrow)return frame(W,M,{thread:w=>[...ciThread(w,M),[]],band:w=>band([{...BAND.fold,body:()=>[['▸ ','d'],['CI · ','i'],['2/4 · ','d'],...badge('failing','error')]}],w,M,{sel:p.focus?0:null}),input:inBox(M,!p.focus),hint:p.focus?'esc dismiss|F6 prompt':null});
+ const o={focus:p.focus,sel:p.sel,bf:p.bf,empty:p.v==='empty',loading:p.v==='load',dim:p.v==='dis',hint:p.focus?H:null};
+ if(p.v==='err')Object.assign(o,{after:[[sp(2),['! update refused · /runs/2/status','at']],[sp(2),['showing data from 14s ago','d']]]});
+ if(p.v==='dis')o.note=w=>[...err('ci-watch stopped',w,M),...para([sp(2)],'/ext restart ci-watch',w,'d')];
+ return ciIn(W,M,o)},
+st:[['default',{},'—','pane.right at 25%: 20 of 80 cols (plan 41). Inside the box the table keeps the status glyph and the job; the status word and time drop by priority, the stats and buttons wrap. At 40 the pane would be 10 cols: it folds into one band row.',{figs:F3}],
+['focused',{focus:1,sel:2},'↑↓ j k row|enter open|tab next control|esc dismiss|F6 prompt','F6 entered the pane: heavy rule, the e2e row selected; the footer lists the keys that now apply. Enter sends ui.intent { node: "runs", action: "open", value: 2 }.',{figs:F3}],
+['focused · buttons',{focus:1,bf:0},'tab next control|enter press|space press','Tab (the host\'s key) moved from the table to the buttons; Rerun sends { action: "rerun" }.',{figs:[[80,0],[80,1]]}],
+['loading',{v:'load'},'—','loading: true and no runs yet: the stats wait, the table holds rows for its spinner, the buttons are drawn but disabled.',{figs:[[80,0]]}],
+['empty',{v:'empty'},'—','runs is []: the table\'s empty text; Rerun disabled by its visible/disabled binding.',{figs:[[80,0]]}],
+['error',{v:'err'},'—','An update refused by the host: the last good data stays drawn, with the path and how old it is (decision 0092 §7).',{figs:[[80,0],[80,1]]}],
+['disabled',{v:'dis'},'/ext restart','ci-watch stopped: its pane stays, dim, with the fix (decision 0089).',{figs:[[80,0]]}],
+['in the band',{v:'band'},'/ui m','The band shows at most 3 rows, then +N more (plan 41): the panel\'s first 3 bound rows, under its owner. The full panel is a pane: /ui, m.',{tag:'variant',figs:F3}],
+['inline · ui.show',{v:'inline'},'—','The same structure shown inline in the thread for this session, under its owner row: at 80 the table keeps every column.',{tag:'variant',figs:F3}]]});
+
+/* ---- H2·38 keys inside a focused component ---- */
+const KEYS=[['Esc','stops a turn; closes an overlay','dismisses the focused pane or band row for this session (0088). In an inner mode (typing in a field, a choice list open) the first Esc only leaves that mode.'],['Enter','sends the prompt','activates the focused node: press, choose, open'],['Tab','completes; shift+tab switches the mode','moves between the component\'s controls; shift+tab back. The mode switches only at the prompt.'],['F6','enters the first surface','next surface, then back to the prompt; shift+F6 reverse'],['^C','interrupts; twice quits','the same: it never copies (c copies, 0094)'],['^D','quits on an empty prompt','the same']];
+const keyTable=(W,M)=>KEYS.flatMap(([k,a,b])=>[...para([[ps(k,7),'b'],['prompt  ','d']],a,W,'d2'),...para([sp(7),['inside  ','d']],b,W,'i'),[]]).slice(0,-1);
+def({id:'keys',list:2,no:'38',name:'Keys inside a focused component',grp:'Input',
+desc:'A component never takes focus when it arrives: the prompt keeps it. F6 cycles prompt → panes → band → prompt (shift+F6 reverse). Inside, ↑↓ or j k move, Enter activates, Space toggles or presses, ←→ switch tabs, Tab and shift+tab move between controls. Esc dismisses the focused surface for this session (0088), after first leaving any inner mode. The host routes every key: an extension binds none of these (decision 0083).',
+vs:'Claude Code and Codex have no focusable extension UI; Pi extensions grab keys in code. Here the keys are the client\'s, the same for every component, and the reserved ones (Esc, ^C, ^D, Enter, Tab) never leave the host.',
+node:['focus',{'enter':'F6 cycles prompt → panes → band → prompt · shift+F6 reverse · never on arrival','inside':'↑↓ j k move · enter activate · space toggle · ←→ h l tabs · tab / shift+tab between controls (host keys)','leave':'F6 on to the prompt (nothing closes) · esc dismisses for this session; in an inner mode the first esc leaves the mode','sent':'only committed actions, as ui.intent { node, action, value }','reserved (0083)':'Esc ^C ^D Enter Tab: the host\'s; a manifest binding one is refused at install'}],
+base:{},
+fn:(p,W,M)=>{const narrow=W<60;
+ if(p.v==='table')return keyTable(W,M);
+ if(p.v==='gone')return frame(W,M,{thread:w=>[...ciThread(w,M),[]],input:inBox(M,1)});
+ if(narrow){const f=p.focus;return frame(W,M,{thread:w=>[...ciThread(w,M),[]],band:w=>band([{...BAND.fold,body:()=>[['▸ ','d'],['CI · ','i'],['2/4 · ','d'],...badge('failing','error')]}],w,M,{sel:f?0:null}),input:inBox(M,!f),hint:f?'esc dismiss|F6 prompt':null})}
+ if(p.v==='tabs')return frame(W,M,{thread:w=>ciThread(w,M),input:inBox(M,0),hint:'←→ tab|tab next control|esc dismiss',pane:{w:pw(W),focus:1,rows:paneRows({title:CIT,owner:'ci-watch',life:'config',body:w=>[...tabStrip(['Runs','Flaky','Logs'],1,w,{focus:1}),...tabBody(1,w),...paneKeys(w)]})}});
+ const o={focus:p.focus,sel:p.sel,bf:p.bf,hint:p.hint};
+ return ciIn(W,M,o)},
+st:[['default',{},'—','ci-watch\'s panel arrived in pane.right while you type: the prompt keeps focus and its cursor. Nothing in the pane is selected.',{figs:F3}],
+['focused',{focus:1,sel:0,hint:'↑↓ j k row|tab next control|esc dismiss|F6 prompt'},'F6 enter|↑↓ j k row|enter open|tab next control','F6: the pane\'s rule turns heavy and accent, the first row is selected, the footer lists the keys that now apply, Tab among them. At 40 the pane is a band row: F6 selects it.',{figs:F3}],
+['loading',null,'','A loading node is focusable like any other; keys that need data wait for it.'],
+['empty',null,'','A surface with nothing focusable (only text) is skipped by F6.'],
+['error',null,'','A refused structure has nothing to focus: F6 skips it to the next surface.'],
+['disabled',null,'','An overlay has focus: no surface takes keys until it closes.'],
+['buttons · tab, enter, space',{focus:1,bf:0,hint:'tab next control|enter press|space press|esc dismiss'},'tab next control|shift+tab prev|enter press|space press','Tab left the table for the button row; shift+tab goes back (it switches the mode only at the prompt). Enter and Space both press; disabled buttons are skipped.',{tag:'variant',figs:[[80,0],[80,1]]}],
+['tabs · ←→',{v:'tabs'},'←→ h l tab|tab next control','On a tab strip ←→ (h l) switch tabs; the choice is local to this client.',{tag:'variant',figs:[[80,0],[80,1]]}],
+['F6 · back to the prompt',{sel:2},'F6 prompt|shift+F6 back','F6 past the last surface returns to the prompt: nothing closes, the pane keeps its selection (e2e) for the next visit.',{tag:'variant',figs:[[80,0]]}],
+['esc · dismiss',{v:'gone'},'esc dismiss','Esc on the focused pane dismisses it for this session (0088): the thread takes the width back, focus returns to the prompt. Were a field inside being typed in, or a choice list open, the first Esc would only leave that.',{tag:'variant',figs:[[80,0],[40,0],[40,1]]}],
+['reserved keys',{v:'table'},'—','Decision 0083 keeps Esc, ^C, ^D, Enter and Tab for the host; an extension binds none of them. Inside a component the host still handles them, with these meanings.',{tag:'variant',figs:F3}]]});
+
+/* ---- H2·39 empty, loading and refused ---- */
+const refusedStruct=(w,M)=>[...err('ci-watch.panel refused · /children/2/columns: required by table',w,M),...para([sp(2)],'Nothing of it is drawn. ci-watch got the same error; it ships a fixed structure in its next version. Tell its author, or /ext disable ci-watch.',w,'d')];
+def({id:'states',list:2,no:'39',name:'Empty, loading and refused',grp:GF,
+desc:'Every data kind takes empty (its own words, dim) and loading (a spinner row in the owner\'s words, the shape kept). The host checks a structure when it is declared or shown, and each data update against the component\'s schema: a refused structure draws nothing but the error and the fix; a refused update keeps the last good data drawn and says what failed, how old the data is (its age, "14s ago": no clock, no time zone) and that the owner got the same error. An action whose owner is gone is refused in place with /ext restart <id> (decision 0092 §7).',
+vs:'Ink and web dashboards show a blank or a stack trace. Here the person always sees who owns the thing, what is wrong with it, and what to do, and good data never disappears because an update was bad.',
+node:['states',{empty:'string (per data kind): shown when its items or rows are empty',loading:'boolean: a spinner row; existing rows stay',refused:'structure: nothing drawn, the error and the fix · data: last good data kept, path and age shown','limits':'sizes and update rates are [limits] keys (0077)'}],
+base:{},
+fn:(p,W,M)=>{const pl=(b,l)=>placed('ci-watch',l||'session',b,W);
+ if(p.v==='empty')return pl(w=>ciPanel(w,M,{empty:1}));
+ if(p.v==='load')return pl(w=>ciPanel(w,M,{loading:1}));
+ if(p.v==='refresh')return pl(w=>ciPanel(w,M,{after:[[sp(2),spin('lv'),[' refreshing','d']]]}));
+ if(p.v==='struct')return pl(w=>refusedStruct(w,M));
+ if(p.v==='data')return pl(w=>ciPanel(w,M,{after:[[],...err('update refused · /runs/2/status is 7, not a string',w-4,M),[sp(2),['Showing data from 14s ago.','d']],[sp(2),['ci-watch got the same error.','d']]]}));
+ if(p.v==='gone')return pl(w=>ciPanel(w,M,{after:[[],...err('Rerun reaches nobody: ci-watch is not running.',w-4,M),...para([sp(2)],'/ext restart ci-watch, or esc to dismiss the panel.',w-4,'d')]}));
+ if(p.v==='band')return band([{...BAND.ci,body:(w)=>w<40?[g(M,'!','refused','at'),[M?' 14s ago':' refused · 14s ago','at']]:lr([['▸ Pipeline #1482 · 2/4','dd']],[g(M,'!','refused','at'),[' update refused · 14s ago','at']],w,true)},BAND.deploy],W,M);
+ if(p.v==='dis')return pl(w=>ciPanel(w,M,{dim:1,after:[[],...err('ci-watch stopped',w-4,M),...para([sp(2)],'/ext restart ci-watch',w-4,'d')]}),'session');
+ return pl(w=>ciPanel(w,M))},
+st:[['default',{},'—','ci-watch\'s panel with good data, for comparison: inline, under its owner row.',{figs:F3}],
+['focused',null,'','Focus is the keys board (H2·38).'],
+['loading',{v:'load'},'—','First data not there yet: the box, title and buttons draw at once; the table keeps rows for its spinner, so nothing jumps when runs land.',{figs:F3}],
+['empty',{v:'empty'},'—','runs is []: the table says so in ci-watch\'s words; buttons that need a run are disabled by their binding.',{figs:F3}],
+['error',{v:'data'},'—','A data update the host refused: the last good data stays drawn; one line names the path, the next its age (14s ago, never a clock time), the last the owner, who got the same error.',{figs:F3}],
+['disabled',{v:'dis'},'/ext restart','ci-watch stopped: everything it placed stays, dim, with the fix (decision 0089).',{figs:[[80,0]]}],
+['loading · refresh',{v:'refresh'},'—','loading: true with data: the rows stay, a spinner row follows them.',{tag:'variant',figs:[[80,0]]}],
+['refused · structure',{v:'struct'},'—','A structure the catalog refuses, at declare or show: nothing of it drawn, only the owner, the path, and what the person can do.',{tag:'variant',figs:F3}],
+['refused · in the band',{v:'band'},'—','In a one-row band slot the refusal fits the row: the old summary dims, the mark is on the right; under 40 cols only the mark and the age.',{tag:'variant',figs:F3}],
+['refused · owner gone',{v:'gone'},'/ext restart','Rerun pressed while ci-watch is not running: the press reaches nobody, so the host refuses it in place and names the fix. The panel keeps its last data.',{tag:'variant',figs:F3}]]});
+
+/* ==== Plan 42, built: the catalog kinds as orrery-cells draws them (harness/clients/cells/src/catalog.rs).
+   Each state is its ratatui snapshot (harness/clients/ratatui/tests/snapshots/catalog__catalog-<id>*.snap),
+   drawn bare as the snapshots are: no owner row. The widened kinds of rows 17–30 have no snapshot yet; they
+   are drawn from the same code with the nodes of tests/catalog.rs (every_widened_kind_draws_from_a_catalog_node)
+   and the props fixtures in harness/clients/conformance/design/props. ==== */
+const TN={success:['✓','ok','ok'],error:['✗','er','error'],warning:['!','at','warn'],info:['●','lv','info'],neutral:['·','d','note']};
+const cLoad=()=>[spin('lv'),[' loading','d']],cEmpty=e=>[[e||'nothing yet','d']];
+const STY={muted:'d',emphasis:'b',code:'ac',error:'er',success:'ok',warning:'at'};
+const NA=(n,why)=>[n,null,'',why];
+const bdef=o=>def({list:1,grp:C2,base:{},...o,st:o.st.map(s=>s[1]===null?s:[s[0],s[1],s[2],s[3],{figs:F3,...(s[4]||{})}])});
+
+/* ---- 40 heading ---- */
+const cHead=(t,lv,W)=>{const o=para([],t,W,'b ac'),n=Math.max(1,Math.min(W,Math.max(...o.map(len))));if(lv===1)o.push([['━'.repeat(n),'ac']]);else if(lv===2)o.push([['─'.repeat(n),'dd']]);return o};
+bdef({id:'heading',no:'40',name:'heading',
+desc:'A title inside an extension\'s UI: bold accent text that wraps and never truncates. Its level reads without colour by the rule under it: level 1 ━, level 2 ─, level 3 none; the rule is as wide as the longest line. No keys, no focus. Text form: the text.',
+vs:'Agent CLIs print markdown # headings, whose level is lost once the # is stripped or colour is off. Here the level is a drawn rule, the same at 80 and 40 columns and in mono.',
+node:['heading',{text:'string* (bindable)',level:'1 | 2 | 3 (default 1)',common:'key, visible'}],
+fn:(p,W)=>p.v==='all'?[...cHead('Pipeline #1482',1,W),...cHead('Failed jobs',2,W),...cHead('preview-deploy',3,W)]:cHead(p.t||'Pipeline #1482',p.l||1,W),
+st:[['default',{},'—','level 1 (snapshot catalog-heading-default): ━ under the text, as wide as it.'],
+NA('focused','A heading never takes focus.'),NA('loading','Nothing to load: a heading arrives with its text.'),NA('empty','text is required: a heading without it is refused when shown, naming the path (H2·39).'),NA('error','A refused structure draws nothing of it (H2·39).'),NA('disabled','Rewound: dim with its turn.'),
+['level 2',{t:'Failed jobs',l:2},'—','─ under it: lighter than level 1, still a rule in mono.',{tag:'variant'}],
+['level 3',{t:'preview-deploy',l:3},'—','No rule: bold accent alone; in mono, bold.',{tag:'variant'}],
+['long · wraps',{t:'Failed jobs on feat/retry-webhooks over the last twenty runs',l:2},'—','Wraps at word breaks, never truncates; the rule takes the longest line.',{tag:'variant'}],
+['the three levels',{v:'all'},'—','The conformance fixture (catalog-heading.jsonl): a column of the three levels.',{tag:'variant'}]]});
+
+/* ---- 41 text · spans ---- */
+const SPANS=[['e2e','bold'],[' is running '],['4:05','elapsed'],[' · press '],['Enter','kbd'],[' to open '],['test/webhooks/retry.test.ts','file'],[' or run '],['pnpm test','code'],[' (dim note)','dim']];
+const cSpans=(ss,M)=>[ss.flatMap(([t,s])=>s==='code'?[M?['`'+t+'`','b']:[t,'ac']]:s==='kbd'?[['[','dd'],[t,'d2'],[']','dd']]:[[t,{bold:'b',dim:'d',file:'ac u',elapsed:'d'}[s]||'i']])];
+bdef({id:'text-spans',no:'41',name:'text · spans',
+desc:'text widened with inline spans, one line that wraps: bold, dim, code (accent; in mono it keeps its backticks and turns bold), kbd ([Enter]), a file reference (accent, underlined) and elapsed time (dim). A text without spans draws as board 1.12. Text form: the spans\' text joined.',
+vs:'Agent CLIs style inline text with markdown, which an extension cannot use without shipping a markdown renderer. Spans are data: every client styles them the same, and mono keeps code and keys readable.',
+node:['text',{value:'string (when spans is empty)',style:'as board 1.12',spans:'{ text*, style?: "bold" | "dim" | "code" | "kbd" | "file" | "elapsed" }[] · plan 42'}],
+fn:(p,W,M)=>cSpans(SPANS,M),
+st:[['default',{},'—','Snapshot catalog-text: every span style in one line. Wrapped lines indent four cells under the first word.'],
+NA('focused','Not focusable: a file span is a reference, not a link.'),NA('loading','A text arrives whole; board 1.12 shows a streaming caret.'),NA('empty','No spans and no value: zero rows.'),NA('error','A span with an unknown style is refused when shown, naming the path (H2·39).'),NA('disabled','Rewound: dim with its turn.')]});
+
+/* ---- 42 badge ---- */
+const cBadge=(t,tn)=>{const [gl,c]=TN[tn||'neutral'];return[[gl+' '+t,c]]};
+const BADGES=[['passed','success'],['failing','error'],['flaky','warning'],['running','info'],['skipped']];
+bdef({id:'badge',no:'42',name:'badge',
+desc:'A status word with a tone: success ✓, error ✗, warning !, info ●, neutral ·. The glyph carries the tone without colour, so mono loses nothing. One row; a long word truncates with …. Also inside a table cell. No keys. Text form: glyph and word.',
+vs:'CI and agent CLIs colour a status word and nothing else, which reads as plain text under NO_COLOR. A badge always leads with its glyph.',
+node:['badge',{text:'string* (bindable)',tone:'"success" | "error" | "warning" | "info" | "neutral" (default)',common:'key, visible'}],
+fn:(p,W)=>p.v==='row'?rowL(BADGES.map(([t,tn])=>({w:t.length+2,fn:()=>[cBadge(t,tn)]})),W):[cBadge(p.t||'failing',p.tn||'error')],
+st:[['default',{},'—','tone error.'],
+NA('focused','A badge never takes focus.'),NA('loading','Nothing to load; a running state is tone info.'),NA('empty','text is required.'),NA('error','A refused structure draws nothing of it (H2·39).'),NA('disabled','Rewound: dim with its turn.'),
+['success',{t:'passed',tn:'success'},'—','',{tag:'variant'}],['warning',{t:'flaky',tn:'warning'},'—','',{tag:'variant'}],['info',{t:'running',tn:'info'},'—','',{tag:'variant'}],['neutral',{t:'skipped',tn:'neutral'},'—','No tone: ·, dim.',{tag:'variant'}],
+['a row of badges',{v:'row'},'—','The conformance fixture: a row without wrap, so at 40 cols each badge is squeezed and truncated (✓ pas…). A row with wrap would move them to a second row (board 1.22).',{tag:'variant'}]]});
+
+/* ---- 43 callout ---- */
+const cCall=(tn,ti,tx,W,M)=>{const [gl,c,word]=TN[tn],mark=[g(M,gl,word,c),sp(1)];return ti?[hfit([...mark,[ti,'b']],W),...para([sp(2)],tx,W,'i')]:para(mark,tx,W,'i')};
+const CALL={error:['preview-deploy failed','upload: 403 from preview host. The token expired at 14:02: run `ci login` and rerun the job.'],warning:[null,'4 tests flaked in the last 20 runs.'],info:[null,'ci-watch follows the run on this branch.'],success:['All green','Every job passed.']};
+bdef({id:'callout',no:'43',name:'callout',
+desc:'A boxed-in remark without a box: a tone glyph (in mono its word, [error]), an optional bold title, then the text, wrapped and indented under it. Tones: error, warning, info, success. No keys. Text form: glyph, title, text.',
+vs:'Agent CLIs print warnings as coloured lines that read as ordinary text under NO_COLOR. A callout leads with its glyph, or its word in mono.',
+node:['callout',{tone:'"info" | "warning" | "error" | "success"*',title:'string? (bindable)',text:'string* (bindable)',common:'key, visible'}],
+fn:(p,W,M)=>p.v==='pair'?[...cCall('error',...CALL.error,W,M),[],...cCall('warning',...CALL.warning,W,M)]:cCall(p.tn||'error',...CALL[p.tn||'error'],W,M),
+st:[['default',{},'—','tone error with a title: the text indents two cells under the glyph.'],
+NA('focused','A callout never takes focus.'),NA('loading','Nothing to load.'),NA('empty','text is required.'),NA('error','A refused structure draws nothing of it (H2·39).'),NA('disabled','Rewound: dim with its turn.'),
+['warning · no title',{tn:'warning'},'—','Without a title the text follows the glyph; in mono its lines indent under the word.',{tag:'variant'}],
+['info',{tn:'info'},'—','',{tag:'variant'}],['success',{tn:'success'},'—','',{tag:'variant'}],
+['two in a column',{v:'pair'},'—','The conformance fixture: a column with gap 1.',{tag:'variant'}]]});
+
+/* ---- 44 kv ---- */
+const KV=[['branch','feat/retry-webhooks'],['started','3m ago by maya'],['trigger','push']];
+function cKv(items,W,o={}){if(!items.length)return[o.loading?cLoad():cEmpty(o.empty)];
+ const lw=Math.max(1,Math.min(Math.floor(W/3),Math.max(...items.map(i=>[...i[0]].length))));
+ const st=W<52&&items.some(i=>lw+2+[...i[1]].length>W);
+ const out=items.flatMap(([k,v])=>st?[[[tr(k,W),'d']],...para([sp(2)],v,W,'i')]:para([[ps(k,lw),'d'],sp(2)],v,W,'i'));
+ if(o.loading)out.push(cLoad());return out}
+bdef({id:'kv',no:'44',name:'kv',
+desc:'Key-value pairs: labels dim in a column as wide as the longest (at most a third of the width), values beside them. Under 52 cols, when any value would not fit beside its label, every value moves under its label, indented two. A data kind: empty and loading. Text form: label value per line.',
+vs:'CLIs print key: value lines whose values wrap under the keys at 40 cols. kv keeps a column when it fits and stacks every pair alike when it does not.',
+node:['kv',{items:'{ label*, value* }[] (bindable, each)',empty:'string?',loading:'boolean',common:'key, visible'}],
+fn:(p,W)=>cKv(p.long?[['branch','feat/retry-webhooks-against-the-test-clock'],...KV.slice(1)]:p.none?[]:KV,W,{empty:p.empty,loading:p.loading}),
+st:[['default',{},'—','Three pairs; the label column is 7 + 2.'],
+NA('focused','kv never takes focus; copying a value is a later key (plan 42).'),
+['loading',{none:1,loading:1},'—','loading with no items: one spinner row.'],
+['empty',{none:1,empty:'no run on this branch yet'},'—','No items: the extension\'s empty text, dim; without one, "nothing yet".'],
+NA('error','A refused update keeps the last good pairs (H2·39).'),NA('disabled','Rewound: dim with its turn.'),
+['long value',{long:1},'—','At 40 the branch does not fit beside its label, so every pair stacks; the value breaks inside the word.',{tag:'variant'}],
+['loading · with items',{loading:1},'—','The pairs stay drawn and the spinner row follows them, so nothing jumps.',{tag:'variant'}]]});
+
+/* ---- 45 link ---- */
+const cLink=(l,h,W,on)=>{const x=hfit([[l,'ac u'],...(h!==l?[sp(1),['('+h+')','d']]:[])],W);return on?sel(x):x};
+bdef({id:'link',no:'45',name:'link',
+desc:'A label, accent and underlined, then the real target in parentheses when it differs, so a link never hides where it goes. At 40 the target truncates first. The host opens it, never the extension. Text form: label (href).',
+vs:'Terminals make URLs clickable by guessing, and markdown links hide their target. Here the target is always printed, and opening goes through the host.',
+node:['link',{label:'string* (bindable)',href:'string* (bindable): shown when it differs from label',common:'key, visible'}],
+fn:(p,W)=>[p.bare?cLink('https://ci.example.com/runs/1482','https://ci.example.com/runs/1482',W):cLink('run #1482','https://ci.example.com/acme/app/runs/1482',W,p.on)],
+st:[['default',{},'—','The target follows the label in parentheses, dim.'],
+['focused',{on:1},'tab next control','Drawn selected while it has focus. Enter does not open it in the TUI yet (plan 42, W3.1).'],
+NA('loading','Nothing to load.'),NA('empty','label and href are required.'),NA('error','A refused structure draws nothing of it (H2·39).'),NA('disabled','Rewound: dim with its turn.'),
+['bare · label is the target',{bare:1},'—','When label and href are the same, the target is not printed twice.',{tag:'variant'}]]});
+
+/* ---- 46 code ---- */
+const CODE="it('retries once', async () => {\n  vi.useFakeTimers();\n  await retry(send, { times: 1 });\n});";
+const cCode=(code,W,M,o={})=>{const rows=code.replace(/\n+$/,'').split('\n'),f=o.start||1,nw=String(Math.max(1,f+rows.length-1)).length;
+ return[[['┌ ','dd'],[o.lang||'','d']],...rows.map((r,i)=>{const n=f+i,hi=(o.hl||[]).includes(n);return hfit([hi?['┃ ',M?'i':'ac']:['│ ','dd'],...(o.ln?[[pr(String(n),nw)+' ',hi?'b':'d']]:[]),[r,hi?'b':'i']],W)}),[['└','dd']]]};
+bdef({id:'code',no:'46',name:'code',
+desc:'Code under a │ gutter that opens with ┌ and its language and closes with └. Optional line numbers from start; a highlighted line takes a heavy ┃ gutter and bold text, so it reads in mono. Long lines truncate with …, never wrap. Text form: the code.',
+vs:'Agent CLIs print fenced code that wraps at 40 cols and loses its line numbers. Here numbers and the highlight are data, and a long line truncates instead of breaking the code.',
+node:['code',{code:'string* (bindable)',language:'string? (a hint shown after ┌)',lineNumbers:'boolean',start:'number (default 1)',highlight:'number[] (line numbers)',common:'key, visible'}],
+fn:(p,W,M)=>p.v==='plain'?cCode('pnpm test:e2e --filter checkout',W,M):p.v==='long'?cCode("gh run view 1482 --log-failed --job preview-deploy | grep -n 'upload: 403 from preview host'",W,M,{lang:'sh'}):cCode(CODE,W,M,{lang:'ts',ln:1,start:41,hl:[42]}),
+st:[['default',{},'—','ts, numbered from 41, line 42 highlighted.'],
+NA('focused','Not focusable yet; copy is a later key (plan 42).'),NA('loading','A code node arrives whole.'),NA('empty','code is required.'),NA('error','A refused structure draws nothing of it (H2·39).'),NA('disabled','Rewound: dim with its turn.'),
+['plain',{v:'plain'},'—','No language, no numbers: ┌ alone.',{tag:'variant'}],
+['long line',{v:'long'},'—','Truncated with …: a command is never broken across rows.',{tag:'variant'}]]});
+
+/* ---- 47 table · plan 42 ---- */
+const TCOLS=[{title:'job'},{title:'time',align:'right',priority:2},{title:'triggered by',priority:1},{title:'status',priority:3}];
+const TROWS=[['lint','0:41','maya pushed feat/retry-webhooks','passed'],['e2e','7:02','maya pushed feat/retry-webhooks',{text:'failed',style:'error'}]];
+function cTable(columns,rows,W,M,o={}){const n=columns.length,prio=j=>columns[j].priority==null?Infinity:columns[j].priority,txt=c=>typeof c==='string'?c:c.text;
+ const drop=Array(n).fill(0);[...Array(n).keys()].slice(1).sort((a,b)=>(prio(a)-prio(b))||b-a).forEach((j,k)=>drop[j]=n-k);
+ const cols=columns.map((c,j)=>({h:c.title,w:Math.min(40,Math.max([...c.title].length,...rows.map(r=>r[j]==null?0:[...txt(r[j])].length))),a:c.align==='right'?'r':null,p:drop[j],flex:j===0}));
+ const out=table(cols,rows.map(r=>({c:r.map(x=>typeof x==='string'||M||!STY[x.style]?txt(x):[x.text,STY[x.style]])})),W,{sel:o.sel});
+ if(o.loading)out.push([sp(2),spin('d'),[' loading','d']]);else if(!rows.length)out.push([sp(2),[o.empty||'nothing yet','d']]);
+ return out.map(l=>hfit(l,W))}
+bdef({id:'table42',no:'47',name:'table · plan 42',
+desc:'Board 1.14\'s table opened to extensions and widened: align per column, a priority per column (when narrow the lowest priority drops first, then the rightmost; the first column never drops), a rowAction sent with the chosen row, and empty and loading. A styled cell (error, success, …) keeps its text in mono.',
+vs:'As board 1.14: a table degrades by dropping columns, not by wrapping. The extension says which columns go first.',
+node:['table',{columns:'(string | { title*, align?: "left" | "right" | "center", priority? })[]',rows:'(string | { text, style })[][] (bindable)',rowAction:'string?: sent as ui.intent { node, action, value: the row }',empty:'string?',loading:'boolean'}],
+fn:(p,W,M)=>p.v==='empty'?cTable([{title:'job'},{title:'status'}],[],W,M,{empty:'no runs on this branch yet'}):p.v==='load'?cTable([{title:'job'},{title:'status'}],[['lint','passed']],W,M,{loading:1}):cTable(TCOLS,TROWS,W,M,{sel:p.on?0:null}),
+st:[['default',{},'—','time is right-aligned. At 40, triggered by (priority 1) drops first, then time (2); job and status stay.'],
+['focused',{on:1},'↑↓ row|enter open-run|tab next control','rowAction open-run: the cursor row is selected; Enter sends ui.intent { node: "runs", action: "open-run", value: 0 }.'],
+['loading',{v:'load'},'—','loading with rows: they stay, a spinner row follows them.'],
+['empty',{v:'empty'},'—','No rows: the header stays, the extension\'s empty text under it.'],
+NA('error','A refused update keeps the last good rows (H2·39).'),NA('disabled','Rewound: dim with its turn.')]});
+
+/* ---- 48 tree · plan 42 ---- */
+const TREE=[{label:'src',expanded:true,children:[{label:'webhooks',children:[{label:'retry.rs'}]},{label:'main.rs'}]}];
+function cTree(nodes,W,o={}){if(!nodes.length)return[o.loading?cLoad():cEmpty(o.empty)];const out=[];
+ const walk=(n,d,p)=>{const kids=n.children||[],open=!!n.expanded,dir=kids.length>0||open;
+  const l=hfit([['│ '.repeat(d),'dd'],[(dir?(open?'▾':'▸'):'·')+' ',d===0?'d':'dd'],[n.label,'i'],...(!open&&kids.length?[['  '+kids.length,'d']]:[])],W);out.push(o.cur===p?sel(l):l);
+  if(!(dir&&open))return;if(!kids.length){out.push([['│ '.repeat(d+1),'dd'],['(empty)','d']]);return}kids.forEach((c,i)=>walk(c,d+1,p+'/'+i))};
+ nodes.forEach((n,i)=>walk(n,0,'/'+i));return out}
+bdef({id:'tree42',no:'48',name:'tree · plan 42',
+desc:'Board 1.15\'s tree opened to extensions with a selection action: ↑↓ move over the open rows, Enter sends the node\'s id. Open or closed is local to each client. A closed folder shows how many children it holds. A data kind: empty and loading.',
+vs:'As board 1.15. An extension gets the chosen node\'s id back, never a key event.',
+node:['tree',{nodes:'{ label*, id?, expanded?, children? }[] (bindable)',action:'string?: sent as ui.intent { node, action, value: id }',empty:'string?',loading:'boolean'}],
+fn:(p,W)=>p.v==='empty'?cTree([],W,{empty:'no files match'}):p.v==='load'?cTree([],W,{loading:1}):cTree(TREE,W,{cur:p.on?'/0/1':null}),
+st:[['default',{},'—','src open, webhooks closed (1 child).'],
+['focused',{on:1},'↑↓ move|→ open|← close|enter open','The cursor on main.rs: Enter sends ui.intent { node: "t", action: "open", value: "src/main.rs" }.'],
+['loading',{v:'load'},'—','No nodes yet: one spinner row.'],
+['empty',{v:'empty'},'—','No nodes: the extension\'s empty text.'],
+NA('error','A refused update keeps the last good tree (H2·39).'),NA('disabled','Rewound: dim with its turn.')]});
+
+/* ---- 49 stream · plan 42 ---- */
+const LV={error:['✗','er','error'],warn:['!','at','warn'],info:['●','lv','info'],debug:['·','dd','debug']};
+const hms=ms=>{const s=Math.floor(ms/1000)%86400;return[s/3600|0,(s/60|0)%60,s%60].map(x=>String(x).padStart(2,'0')).join(':')};
+const SLINES=[['uploading 14 artifacts','info',1761900000000],['token expires in 2m','warn',1761900004000],['upload: 403 from preview host','error',1761900009000],['retry 1 of 3']];
+function cStream(lines,W,M,o={}){if(!lines.length)return[o.loading?cLoad():cEmpty(o.empty)];
+ const out=lines.map(([t,lv,ts])=>{const r=ts?[[hms(ts),'dd'],sp(1)]:[];if(lv){const [gl,c,w]=LV[lv];r.push(g(M,gl,w,c),sp(1))}r.push([t,lv==='error'?'er':lv==='debug'?'d':'d2']);return hfit(r,W)});
+ if(o.loading)out.push(cLoad());return out}
+bdef({id:'stream42',no:'49',name:'stream · plan 42',
+desc:'Board 1.18\'s stream opened to extensions, each line with an optional level (error ✗, warn !, info ●, debug ·; in mono its word) and timestamp. The time is the line\'s clock time in UTC, HH:MM:SS. Long lines truncate. A data kind: empty and loading.',
+vs:'Log tails colour the level and nothing else. The glyph keeps the level in mono, and the time column lines up.',
+node:['stream',{id:'string*',lines:'{ text*, level?: "error" | "warn" | "info" | "debug", ts?: epoch ms }[] (bindable)',empty:'string?',loading:'boolean'}],
+fn:(p,W,M)=>p.v==='load'?cStream([],W,M,{loading:1}):p.v==='empty'?cStream([],W,M,{empty:'no deploy output yet'}):cStream(SLINES,W,M),
+st:[['default',{},'—','Three levelled, timed lines and one plain line. At 40 the error line truncates.'],
+NA('focused','A stream never takes focus.'),
+['loading',{v:'load'},'—','No lines yet: one spinner row.'],
+['empty',{v:'empty'},'—','No lines: the extension\'s empty text.'],
+NA('error','A refused update keeps the last good lines (H2·39).'),NA('disabled','Rewound: dim with its turn.')]});
+
+/* ---- 50 stat ---- */
+const cStat=(l,v,ch,tn,W,M)=>[[[tr(l,W),'d']],hfit([[v,'b'],...(ch?[[' '+ch,M?'d':tn?TN[tn][1]:'d']]:[])],W)];
+bdef({id:'stat',no:'50',name:'stat',
+desc:'A label (dim), then a value (bold) and an optional change coloured by its tone. Two rows, each truncated to the width. Text form: label, value, change.',
+vs:'Dashboards in a terminal print numbers as plain lines. A stat keeps label and value apart, and in a row with wrap it reflows at 40 (board 1.22).',
+node:['stat',{label:'string*',value:'string*',change:'string?',tone:'"success" | "error" | "warning" | "info" | "neutral"? (the change\'s colour)',common:'key, visible'}],
+fn:(p,W,M)=>p.v==='load'?[[[tr('p95 latency',W),'d']],cLoad()]:p.v==='empty'?[[[tr('p95 latency',W),'d']],cEmpty('no runs yet')]:p.v==='none'?cStat('passed','2/4',null,null,W,M):p.v==='ok'?cStat('duration','7:57','−41s','success',W,M):p.v==='long'?cStat('median time to first review across the last twenty pull requests','3h 12m','−18% vs last month','success',W,M):cStat('p95 latency','1,240 ms','+12%','warning',W,M),
+st:[['default',{},'—','A change with tone warning.'],
+NA('focused','A stat never takes focus.'),['loading',{v:'load'},'—','Snapshot catalog-stat-loading: the label stays, a spinner row takes the value.'],['empty',{v:'empty'},'—','Snapshot catalog-stat-empty: the label, then the extension\'s empty text.'],NA('error','A refused update keeps the last good value (H2·39).'),NA('disabled','Rewound: dim with its turn.'),
+['no change',{v:'none'},'—','',{tag:'variant'}],['success',{v:'ok'},'—','',{tag:'variant'}],
+['long label',{v:'long'},'—','Label and change truncate with …; the value stays.',{tag:'variant'}]]});
+
+/* ---- 51 files ---- */
+const FILES=[['src/webhooks/retry.rs','modified',12,3],['src/webhooks/clock.rs','added',48,null],['src/webhooks/legacy_backoff.rs','deleted',null,96],['tests/webhooks/retry_against_the_test_clock.rs','renamed',2,2]];
+const FS={added:['A','ok'],deleted:['D','er'],renamed:['R','lv'],modified:['M','at']};
+const fileRow=([path,s,a,d],on,W,M)=>{const [gl,c]=FS[s],right=[];if(a!=null)right.push(['+'+a,M?'d':'ok']);if(d!=null){if(right.length)right.push(sp(1));right.push(['−'+d,M?'d':'er'])}
+ const room=Math.max(1,W-(4+len(right)+(right.length?1:0)));const l=lr([[on?'❯ ':'  ','ac'],[gl,M?'b':c],sp(1),[T.trL(path,room),on?'b':s==='deleted'?'d':'i']],right,W,true);return on?sel(l):l};
+function cFiles(fs,W,M,o={}){if(!fs.length)return[o.loading?cLoad():cEmpty(o.empty)];const out=fs.map((f,i)=>fileRow(f,o.cur===i,W,M));if(o.loading)out.push(cLoad());return out}
+bdef({id:'files',no:'51',name:'files',
+desc:'Changed files: the status as a letter (A added, M modified, D deleted, R renamed; it reads in mono), the path cut from the left so its end stays, +/− right-aligned. With an action, ↑↓ move and Enter sends the path; the host shows its diff. A data kind: empty and loading.',
+vs:'git status in a CLI wraps long paths and colours the status only. files keeps one row per file at any width, the file name always visible.',
+node:['files',{files:'{ path*, status: "added" | "modified" | "deleted" | "renamed", add?, del? }[] (bindable)',action:'string?: sent as ui.intent { node, action, value: path }',empty:'string?',loading:'boolean'}],
+fn:(p,W,M)=>p.v==='empty'?cFiles([],W,M,{empty:'no changes on this branch'}):p.v==='load'?cFiles([],W,M,{loading:1}):p.v==='more'?cFiles(FILES.slice(0,1),W,M,{loading:1}):cFiles(FILES,W,M,{cur:p.on?1:null}),
+st:[['default',{},'—','At 40 the long renamed path is cut from the left: …_test_clock.rs.'],
+['focused',{on:1},'↑↓ move|enter show diff|tab next control','The cursor on clock.rs: Enter sends ui.intent { node: "changed", action: "show-diff", value: "src/webhooks/clock.rs" }.'],
+['loading',{v:'load'},'—','No files yet: one spinner row.'],
+['empty',{v:'empty'},'—','No files: the extension\'s empty text.'],
+NA('error','A refused update keeps the last good list (H2·39).'),NA('disabled','Rewound: dim with its turn.'),
+['loading · with files',{v:'more'},'—','The files stay, a spinner row follows them.',{tag:'variant'}]]});
+
+/* ---- 52 form · plan 42 ---- */
+const FIELDS=[['Title','','what broke',0,'a title is needed'],['Retries','','0–5'],['Draft','toggle'],['Severity','radio'],['Labels','multi']];
+function cForm(W,M,o={}){const wide=W>=60,lw=14,c=o.cur;const fv=f=>f==='toggle'?(M?'[on]':'◉ on'):f==='radio'?(M?'( ) low  (•) high':'○ low  ● high'):f==='multi'?(c===4?'›':'')+(M?'[ ] bug  [x] ci':'□ bug  ■ ci'):'';
+ const out=[];FIELDS.forEach(([lab,kind,ph,,e],i)=>{const on=c===i,v=fv(kind),shown=v||ph,vc=v?'i':'d',arrow=[on?'❯ ':'  ',on?'ac':''];
+  if(wide){const r=hfit([arrow,[ps(lab,lw),on?'b':'d'],[shown,vc],...(on?[[' ','cur']]:[])],W);out.push(on?sel(r):r)}
+  else{out.push(hfit([arrow,[lab,on?'b':'d']],W));const r=hfit([sp(4),[shown,vc]],W);out.push(on?sel(r):r)}
+  if(e)out.push(...para([sp(wide?lw+2:4),g(M,'✗','error','er'),sp(1)],e,W,'er'))});
+ out.push([sp(2),['[ Create issue ]','b'],sp(0)]);return out}
+bdef({id:'form42',no:'52',name:'form · plan 42',
+desc:'Board 1.21\'s form opened to extensions and widened: placeholder; a field error under it; number min, max, step (the range is the placeholder); toggle style for bool (◉ on / ○ off); radio style for a choice; multi for picks (■ □). A label column from 60 cols, stacked under. Mono uses [on], (•), [x].',
+vs:'As board 1.21. Every widened style has a text mark, so a form reads the same without colour.',
+node:['form',{fields:'{ name*, label*, kind, required, placeholder?, pattern?, error?, min?, max?, step?, style?: "toggle" | "radio", multi?, default? }[]',submit:'string (the button\'s label)',action:'string: sent with every value'}],
+fn:(p,W,M)=>cForm(W,M,{cur:p.on?4:null}),
+st:[['default',{},'—','Title is empty: its placeholder and its error. Retries shows its range.'],
+['focused',{on:1},'↑↓ field|←→ pick|space toggle|tab next control','The cursor on Labels; › marks the pick under it. Space toggles it; the submit row sends every value.'],
+NA('loading','A form has no loading; its submit row shows a spinner while saving (board 1.21).'),NA('empty','A form with no fields is refused when shown.'),
+NA('error','Field errors are data: shown under the field, as Title here.'),NA('disabled','Rewound: dim with its turn.')]});
+
+/* ---- 53 textarea ---- */
+function cArea(W,M,o={}){const on=!!o.on,typing=on&&!!o.typing,text=o.value||'',iw=Math.max(1,W-4);
+ let body=!text&&!typing?[[[tr(o.ph==null?'What changed, and why':o.ph,iw),'d']]]:text.split('\n').flatMap(l=>l?para([],l,iw,'i'):[[]]);
+ if(typing){const last=body[body.length-1];if(len(last)<iw)last.push([' ','cur']);else body.push([[' ','cur']])}
+ const tall=Math.max(1,o.rows||4);if(body.length>tall){const cut=body.length-tall+1;body=body.slice(cut);body.unshift([['↑ '+cut+' more','d']])}
+ while(body.length<tall)body.push([]);
+ const out=box(body,W,{k:on?'h':'r',c:on?(M?'i':'ac'):'dd',t:[[o.label||'Commit message','b']]});
+ if(on)out.push(keys(typing?'esc done|enter new line':'enter type',W,2));return out}
+bdef({id:'textarea',no:'53',name:'textarea',
+desc:'Several lines in a titled box, rows tall. Focused, the border turns heavy and accent; Enter starts typing, and while typing Enter is a new line, Esc leaves typing, and the client\'s submit chord sends the text with the action. Taller than its rows, the end stays in view and the rest is counted (↑ N more).',
+vs:'Agent CLIs have one prompt for long text. A textarea is a field in an extension\'s panel that never takes the prompt\'s keys until you enter it.',
+node:['textarea',{name:'string*',label:'string?',placeholder:'string?',rows:'number (default 3)',value:'string?',action:'string: sent as ui.intent { node, action, value: text }'}],
+fn:(p,W,M)=>cArea(W,M,p.v==='filled'?{value:'fix(webhooks): retry against the test clock\n\nThe retry loop read the wall clock, so the e2e run flaked.'}:p.v==='over'?{label:'PR body',rows:2,value:'one\ntwo\nthree\nfour'}:p.v==='typing'?{on:1,typing:1,value:'fix(webhooks): retry\n'}:{on:p.v==='on'}),
+st:[['default',{},'—','Empty: the placeholder, dim, in a box 4 rows tall.'],
+['focused',{v:'on'},'enter type|tab next control','Heavy accent border; the key hint under it.'],
+NA('loading','A textarea has no loading.'),NA('empty','The default is the empty state.'),NA('error','A refused structure draws nothing of it (H2·39).'),NA('disabled','Rewound: dim with its turn.'),
+['typing',{v:'typing'},'esc done|enter new line','Typing: Enter made a new line and the caret sits on it. Esc leaves typing first (the inner mode), a second Esc dismisses the surface.',{tag:'variant'}],
+['filled',{v:'filled'},'—','A value from the extension. At 40 it wraps past 4 rows: the end stays, ↑ 2 more.',{tag:'variant'}],
+['overflow',{v:'over'},'—','rows 2 with four lines: ↑ 3 more, then the last line.',{tag:'variant'}]]});
+
+/* ---- 54 task · pipeline ---- */
+const TICK=(s,M)=>M?{done:['[x]','i'],active:['[>]','b'],failed:['[!]','b'],skipped:['[-]','d'],pending:['[ ]','d']}[s]:{done:['✓','ok'],active:['◼','ac'],failed:['✗','er'],skipped:['–','dd'],pending:['○','dd']}[s];
+const cTask=(its,W,M,pipe)=>its.flatMap(([t,s],i)=>[...(i&&pipe?[[['│','dd']]]:[]),hfit([TICK(s,M),[' '+t,{active:'b',done:'d',skipped:'dd',failed:'er'}[s]||'i']],W)]);
+bdef({id:'task-pipeline',no:'54',name:'task · pipeline',
+desc:'task with style pipeline: the steps top to bottom, joined by │ so the order reads as a flow. Marks as board 1.19: ✓ done, ◼ running, ○ pending, ✗ failed, – cancelled; mono [x] [>] [ ] [!] [-].',
+vs:'CI CLIs draw pipelines as a horizontal chain that wraps at 40 cols. A vertical pipeline fits any width.',
+node:['task',{items:'{ label*, status: "done" | "running" | "pending" | "failed" | "cancelled" }[] (bindable)',style:'"list" (default) | "pipeline" · plan 42'}],
+fn:(p,W,M)=>p.v==='load'?[...cTask([['build','done']],W,M,1),cLoad()]:p.v==='empty'?[cEmpty('no steps yet')]:cTask(p.v==='fail'?[['build','done'],['test','failed'],['deploy','skipped']]:[['build','done'],['test','active'],['deploy','pending']],W,M,1),
+st:[['default',{},'—','build done, test running, deploy pending.'],
+NA('focused','A task never takes focus.'),['loading',{v:'load'},'—','Snapshot catalog-widened-task-loading: the steps so far, then a spinner row.'],['empty',{v:'empty'},'—','Snapshot catalog-widened-task-empty: no items, the extension\'s empty text.'],
+['error',{v:'fail'},'—','test failed, deploy cancelled: the ✗ and – carry it in mono as [!] and [-].'],NA('disabled','Rewound: dim with its turn.')]});
+
+/* ---- 55 a person's own client: acme.gantt, native and its fallback ---- */
+const GT=[['retry webhooks',0,3,'done'],['test clock',2,5,'running',.6],['docs',5,7,'pending'],['release',9,10,'milestone']];
+const GDAYS=['M','T','W','T','F','M','T','W','T','F'],TODAY=4,GG={done:'✓',running:'●',pending:'○',milestone:'◆'};
+function gantt(W,M,o={}){const lw=W>=60?16:12,dw=Math.max(1,Math.floor((W-lw-2)/10));
+ const out=[lr([['Release 0.25','b']],[['Oct 27 – Nov 7','d']],W,true),[sp(lw+1),...GDAYS.map((d,i)=>[ps(d,dw),i===TODAY?'b ac':'d'])]];
+ GT.forEach(([n,s,e,st,f],r)=>{const cells=[];for(let i=0;i<10;i++){const k=i-s,span=e-s;let ch=' ',c='';
+   if(st==='milestone'){if(i===s){ch='◆';c='at'}}else if(i>=s&&i<e){const done=st==='done'||(st==='running'&&k<Math.round(span*f));ch=done?'█':'░';c=done?(st==='done'?'ok':'ac'):'dd'}
+   cells.push(st==='milestone'?[i===s?'◆'+' '.repeat(dw-1):' '.repeat(dw),c]:[ch.repeat(dw),c])}
+  const l=[[GG[st],{done:'ok',running:'lv',pending:'dd',milestone:'at'}[st]],[' '+ps(n,lw-2),o.sel===r?'b':'i'],sp(1),...cells];out.push(o.sel===r?sel(l):l)});
+ if(o.sel!=null)out.push(keys('↑↓ task|enter open|tab next control',W,2));return out}
+const GFB={columns:[{title:'task'},{title:'start',priority:1},{title:'end',priority:2},{title:'status'}],rows:[['retry webhooks','Oct 27','Oct 29',{text:'done',style:'success'}],['test clock','Oct 29','Nov 3',{text:'running',style:'emphasis'}],['docs','Nov 3','Nov 5',{text:'pending',style:'muted'}],['release','Nov 6','Nov 6',{text:'milestone',style:'warning'}]]};
+const fallbackBox=(W,M)=>box(cTable(GFB.columns,GFB.rows,W-4,M),W,{k:'x',t:[['acme.gantt','d']],r:[['ext','d']],c:'dd'});
+def({id:'own-client',list:1,no:'55',name:'A person\'s own client: acme.gantt',grp:C2,
+desc:'acme-client is a ratatui client built from orrery-client-ratatui with one component of its own: .component("acme.gantt", acme::Gantt) (decision 0093). It draws acme.gantt natively. Every other client draws the fallback acme declared in [[provides.elements]], a catalog table in a dashed box titled with the id, then, with no catalog, the text form (decision 0086).',
+vs:'Pi lets an extension draw a Gantt chart in code, in one terminal. Here the drawing is the person\'s own client, compiled in; the extension sends data, and every client that lacks the drawing still shows the plan as a table.',
+node:['custom',{kind:'"acme.gantt"',props:'{ title, from, to, tasks: { name, start, end, status, done? }[] } (acme\'s schema)',fallback:'table: task · start (priority 1) · end (priority 2) · status (decision 0093 §3)','acme-client':'Client::builder().component("acme.gantt", acme::Gantt).run()','text form':'the fallback\'s: "task | start | end | status", a row per task'}],
+base:{},
+fn:(p,W,M)=>{if(p.v==='fb')return fallbackBox(W,M);if(p.v==='text')return['task | start | end | status',...GFB.rows.map(r=>r.map(x=>typeof x==='string'?x:x.text).join(' | '))].map(t=>[[t,'i']]);return gantt(W,M,{sel:p.sel})},
+st:[['default',{},'—','acme-client, natively: a day a column (6 cells at 80, 2 at 40), today bold; █ done, ░ to do, ◆ a milestone. The glyph before each task carries its status in mono.',{figs:F3}],
+['focused',{sel:1},'↑↓ task|enter open|tab next control','F6 into it: acme draws its own selection; the keys are still the host\'s (decision 0083).',{figs:[[80,0],[80,1]]}],
+NA('loading','acme.gantt arrives whole; a declared placement draws loading under its owner first (board 1.31).'),
+NA('empty','No tasks: acme\'s own words, or the fallback table\'s empty text.'),
+NA('error','A props that fail acme\'s schema are refused when sent (H2·39), in every client alike.'),
+NA('disabled','Rewound: dim with its turn.'),
+['the fallback · orrery TUI and Ink',{v:'fb'},'—','Any client without acme.gantt (the stock orrery TUI, Ink): the fallback table in a dashed box titled acme.gantt. At 40 start, then end, drop by priority; status stays. The web shell and the phone draw the same table with kouji-ui (ADE-16, Phone-03).',{tag:'variant',figs:F3}],
+['the text form · no catalog',{v:'text'},'—','run -p, session/read and a client without the catalog: the fallback\'s text form.',{tag:'variant',figs:[[80,0]]}]]});
+
+/* ---- 56 the band composed: a panel shows 3 rows, then +N more ---- */
+const bandPanel=(W,M,o={})=>frame(W,M,{thread:w=>ciThread(w,M),input:inBox(M,o.sel==null),hint:o.sel!=null?'↑↓ row|esc dismiss|F6 prompt':null,band:w=>{
+ const ci=[0,1,2].map(i=>({owner:i?'':'ci-watch',life:i?'':'config',body:o.load&&!i?()=>[spin('lv'),[' ci-watch starting','d']]:o.load?()=>[]:o.stop?(w=>{const mk=[g(M,'✗','error','er'),[' stopped · /ext restart ci-watch','er']];return i?dim(ciRow(i,w)):w<len(mk)+12?[g(M,'✗','error','er'),[' stopped','er']]:lr([['✓ lint · passed','dd']],mk,w,true)}):(w=>ciRow(i,w))})).filter((r,i)=>!o.load||!i);
+ const rows=[...(o.load?[{owner:'ci-watch',life:'config',body:()=>[spin('lv'),[' ci-watch starting','d']]}]:ci),...(o.two?[BAND.deploy]:[])];
+ const more=o.load?[]:[fit(o.stop&&w<60?[['+1 more · ','d'],['/ext restart ci-watch','er']]:[['+1 more · ','d'],['/ui','b'],[' m moves it to a pane','d']],w)];
+ const b=band(rows,w,M,{sel:o.sel});return o.two?[...b.slice(0,3),...more,...b.slice(3)]:[...b,...more]}});
+def({id:'band-panels',list:1,no:'56',name:'Band: a composed panel',grp:C1,
+desc:'A component placed in the band is drawn as rows, not as its box: its first 3 bound rows under its owner, then +N more with the way to see all of it (/ui, m moves it to a pane). Other placements follow, one row each, owner left, lifetime right. Rows past the band\'s own cap fold as board 1.32 shows.',
+vs:'Pi\'s widgets above the editor grow with their content and push the thread. A band panel never takes more than 3 rows: the input stays put, and the rest is one key away.',
+node:['dock',{'band':'Placed[], in arrival order','panel rows':'its first 3 bound rows (the table\'s), under its owner · settled 2026-10-31 (plan 42 W0.2)','+N more':'the rows not shown · /ui m moves it to a pane','focus':'F6 selects its first row; ↑↓ move; Esc dismisses it for this session'}],
+base:{},
+fn:(p,W,M)=>bandPanel(W,M,p),
+st:[['default',{},'—','ci-watch\'s panel (board 1.36) in the band: 3 of its 4 jobs, then +1 more. At 40 the time keeps its column; the job truncates.',{figs:F3}],
+['focused',{sel:0},'↑↓ row|esc dismiss|F6 prompt','F6 reached the panel: its first row selected; the footer lists the keys.',{figs:F3}],
+['loading',{load:1},'—','Declared, not up yet: one row in its owner\'s name; its rows follow.',{figs:[[80,0]]}],
+NA('empty','A panel with no rows draws its empty text in one row.'),
+['error',{stop:1},'/ext restart','ci-watch stopped: its rows dim, the first carries the fix; too narrow for it, the +N more line does.',{figs:[[80,0],[40,0]]}],
+NA('disabled','An overlay has focus: band rows dim with the thread.'),
+['with another placement',{two:1},'—','deploy-bot\'s row follows the panel\'s +1 more: each placement keeps its owner and lifetime.',{tag:'variant',figs:F3}]]});
+
 })();

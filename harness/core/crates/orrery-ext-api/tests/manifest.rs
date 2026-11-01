@@ -491,3 +491,116 @@ fn renderers_parse_with_a_note() {
     assert_eq!(notes.len(), 1);
     assert!(notes[0].starts_with("renderers is unused"), "{}", notes[0]);
 }
+
+/// Decision 0092 §3: a declared extension, with no process.
+const DECLARED: &str = r#"
+[extension]
+api     = "orrery-ext/1"
+name    = "ci-board"
+version = "0.1.0"
+runtime = "none"
+
+[requires]
+read = ["$WORKSPACE/.ci/**"]
+
+[[provides.components]]
+name      = "runs"
+summary   = "The last CI runs"
+structure = { type = "table", columns = ["run", "status"], rows = { "$data" = "/runs" } }
+schema    = { type = "object" }
+
+[[provides.components]]
+name    = "cost"
+summary = "What this session cost"
+file    = "cost.json"
+
+[[provides.placements]]
+id        = "ci"
+placement = "pane.right"
+title     = "CI"
+component = "runs"
+data      = { file = ".ci/runs.json" }
+
+[[provides.placements]]
+id        = "spend"
+placement = "footer"
+title     = "Cost"
+component = "cost"
+data      = "$cost"
+
+[provides.actions.rerun]
+command = "/ci rerun"
+
+[provides.actions.explain]
+send = "Explain the failing run"
+"#;
+
+fn declared_err(src: &str) -> String {
+    ExtensionManifest::from_toml_str(src, "ci-board/orrery.toml").expect_err("refused").to_string()
+}
+
+#[test]
+fn a_declared_extension_parses_with_components_placements_and_actions() {
+    use orrery_ext_api::manifest::DataSource;
+    let m = ExtensionManifest::from_toml_str(DECLARED, "ci-board/orrery.toml").unwrap();
+    assert_eq!(m.runtime, RuntimeKind::Declared);
+    assert_eq!(m.runtime.to_string(), "none");
+    assert_eq!(m.provides.components.len(), 2);
+    assert_eq!(m.provides.components[0].structure.as_ref().unwrap()["type"], "table");
+    assert_eq!(m.provides.placements[0].data, Some(DataSource::File { file: ".ci/runs.json".into() }));
+    assert_eq!(m.provides.placements[1].data, Some(DataSource::Host("$cost".into())));
+    assert_eq!(m.provides.actions["rerun"].command.as_deref(), Some("/ci rerun"));
+    assert_eq!(m.provides.actions["explain"].send.as_deref(), Some("Explain the failing run"));
+    assert!(!m.provides.is_empty());
+}
+
+#[test]
+fn a_declared_extension_refuses_what_needs_code() {
+    let tools = DECLARED.replacen("runtime = \"none\"\n", "runtime = \"none\"\n\n[provides]\ntools = [\"x\"]\n", 1);
+    let err = declared_err(&tools);
+    assert!(err.contains("need code") && err.contains("x"), "{err}");
+    let process = DECLARED.replacen("[requires]", "[process]\ncommand = \"./x\"\n\n[requires]", 1);
+    assert!(declared_err(&process).contains("starts no process"));
+}
+
+#[test]
+fn a_placement_naming_an_unknown_component_is_refused_with_the_fix() {
+    let err = declared_err(&DECLARED.replacen("component = \"runs\"", "component = \"nope\"", 1));
+    assert!(err.contains("`nope`") && err.contains("[[provides.components]]"), "{err}");
+}
+
+#[test]
+fn data_without_a_component_or_from_an_unknown_host_value_is_refused() {
+    let no_comp = DECLARED.replacen("component = \"runs\"\n", "", 1);
+    assert!(declared_err(&no_comp).contains("no `component`"));
+    let host = DECLARED.replacen("\"$cost\"", "\"$weather\"", 1);
+    let err = declared_err(&host);
+    assert!(err.contains("$weather") && err.contains("$session"), "{err}");
+}
+
+#[test]
+fn an_action_needs_exactly_one_of_send_or_command() {
+    let both = DECLARED.replacen("command = \"/ci rerun\"", "command = \"/ci rerun\"\nsend = \"hi\"", 1);
+    assert!(declared_err(&both).contains("exactly one"));
+    let neither = format!("{DECLARED}\n[provides.actions.empty]\n");
+    assert!(declared_err(&neither).contains("exactly one"));
+    let slashless = DECLARED.replacen("\"/ci rerun\"", "\"ci rerun\"", 1);
+    assert!(declared_err(&slashless).contains("starts with `/`"));
+}
+
+#[test]
+fn a_component_needs_one_structure_source_and_a_unique_name() {
+    let both = DECLARED.replacen("file    = \"cost.json\"", "file = \"cost.json\"\nstructure = { type = \"text\" }", 1);
+    assert!(declared_err(&both).contains("exactly one of `structure`"));
+    let dup = DECLARED.replacen("name    = \"cost\"", "name    = \"runs\"", 1);
+    assert!(declared_err(&dup).contains("twice"));
+}
+
+#[test]
+fn a_file_data_source_needs_a_read_grant_over_it() {
+    let none = DECLARED.replacen("[requires]\nread = [\"$WORKSPACE/.ci/**\"]\n", "", 1);
+    let err = declared_err(&none);
+    assert!(err.contains("`[requires] read`") && err.contains(".ci/runs.json"), "{err}");
+    let elsewhere = DECLARED.replacen("$WORKSPACE/.ci/**", "$WORKSPACE/docs/**", 1);
+    assert!(declared_err(&elsewhere).contains("does not cover"));
+}

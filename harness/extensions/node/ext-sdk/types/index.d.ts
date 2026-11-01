@@ -73,15 +73,35 @@ export interface Ui extends UiNotices {
 /** Where a placed surface goes (decision 0088). */
 export type Placement = "inline" | "footer" | "band" | "pane.left" | "pane.right" | "hidden";
 
-/** What `ui.show` is given (decision 0088). The same `id` replaces in place. */
-export interface UiShowParams {
+/** What `ui.show` is given (decisions 0088, 0092): exactly one of `surface`, `component` or `structure`. The same `id` replaces in place. */
+export type UiShowParams = {
   id: string;
   placement: Placement;
-  surface: Surface;
   /** What a client that cannot draw `surface` draws instead. */
   fallback?: Surface;
   /** The label drawn above it. */
   title?: string;
+} & (
+  | { surface: Surface; component?: never; structure?: never; data?: never }
+  /** A component it declared (`[[provides.components]]`) and its first data. */
+  | { component: string; data?: Record<string, unknown>; surface?: never; structure?: never }
+  /** An inline structure over the catalog (`orrery/1`, checked by the host) and its first data. */
+  | { structure: Structure | Record<string, unknown>; data?: Record<string, unknown>; surface?: never; component?: never }
+);
+
+/** One RFC 6902 operation, as `ui.data(id).patch` takes it. */
+export type PatchOp =
+  | { op: "add" | "replace" | "test"; path: string; value: unknown }
+  | { op: "remove"; path: string }
+  | { op: "move" | "copy"; from: string; path: string };
+
+/** What `ui.onEvent` hears: an action a person took in a component it showed (decision 0092). */
+export interface UiEvent {
+  id: string;
+  /** The action id the structure named (`button.action`, `list.action`…). */
+  action: string;
+  /** What came with it: a form's values, the chosen item, a row's key. */
+  value: unknown;
 }
 
 /** The host's own notices (decision 0083), labelled with the extension. */
@@ -94,6 +114,14 @@ export interface UiNotices {
   show(params: UiShowParams): Promise<unknown>;
   /** Remove what it placed under `id`; a missing id is not an error (decision 0088). */
   hide(params: { id: string }): Promise<unknown>;
+  /** The data of a component it showed: `set` the whole object (the host diffs it) or `patch` it. A refused update keeps the last good data. */
+  data(id: string): {
+    set(value: Record<string, unknown>): Promise<unknown>;
+    patch(ops: PatchOp[]): Promise<unknown>;
+  };
+  /** `handler` on each action in a component it showed, or only in `id`'s; answers `stop()`. */
+  onEvent(handler: (event: UiEvent) => void | Promise<void>): () => void;
+  onEvent(id: string, handler: (event: UiEvent) => void | Promise<void>): () => void;
 }
 
 /** Where a call or a hook runs (decision 0074). */
@@ -794,3 +822,223 @@ export interface ClientDefinition {
 export function defineClient(
   definition: ClientDefinition,
 ): ClientDefinition & { serve(streams?: { input?: NodeJS.ReadableStream; output?: NodeJS.WritableStream; env?: Record<string, string | undefined> }): Promise<void> };
+
+// ---- Structures in code (decisions 0092, 0094) ----
+// Hand-written from harness/protocol/protocol.d.ts (`CatalogNode`): this package
+// ships alone, without @orrery/protocol. Every value may be a `Binding`.
+
+/** A JSON Pointer (RFC 6901) into the data; inside `each`, into the item. */
+export type Pointer = "" | `/${string}`;
+/** How a bound value is shown. */
+export type Format = "duration" | "bytes" | "number" | "percent" | "relative" | "date";
+type Json = string | number | boolean | null | Json[] | { [k: string]: Json };
+
+/** The comparisons a binding may carry; several must all hold. */
+export interface Ops {
+  eq?: Json;
+  ne?: Json;
+  gt?: number | string;
+  ge?: number | string;
+  lt?: number | string;
+  le?: number | string;
+  in?: Json[];
+  empty?: boolean;
+}
+interface Branches {
+  then?: unknown;
+  else?: unknown;
+}
+/** `{"$data": pointer}`, with a format, ops, and `then`/`else`. */
+export type DataBinding = { $data: Pointer; format?: Format; each?: never } & Ops & Branches;
+/** A condition: a literal, a binding (bare is truthiness), or `all` / `any` of conditions. */
+export type Condition = boolean | DataBinding | ({ all: Condition[] } & Branches) | ({ any: Condition[] } & Branches);
+/** Any binding form that stands for one value. */
+export type Binding = Exclude<Condition, boolean>;
+/** One copy of `each` per item of the array at `$data`. */
+export interface Each<T> {
+  $data: Pointer;
+  each: T;
+}
+/** A value, or a binding giving it. */
+export type B<T> = T | Binding;
+/** An array: literal, one per item of the data (`each`), or bound whole. */
+export type Many<T> = T[] | Each<T> | Binding;
+
+type TextStyle = "plain" | "muted" | "emphasis" | "code" | "error" | "success" | "warning";
+type Tone = "neutral" | "info" | "success" | "warning" | "error";
+type Labelled = { value: B<string>; label: B<string> };
+
+/** Every catalog id's props (catalog `orrery/1`, docs-site/extend/catalog.md). */
+export interface CatalogProps {
+  row: { children?: Children; gap?: B<number>; wrap?: B<boolean>; maxRows?: B<number> };
+  column: { children?: Children; gap?: B<number>; wrap?: B<boolean>; maxRows?: B<number> };
+  box: { title?: B<string>; children?: Children };
+  tabs: { tabs: Many<{ key: B<string>; label: B<string>; children?: Children }>; selected?: B<string> };
+  collapsible: { title: B<string>; open?: B<boolean>; children?: Children };
+  divider: { label?: B<string> };
+  text: { value: B<string>; style?: B<TextStyle>; spans?: Many<{ text: B<string>; style?: B<"bold" | "dim" | "code" | "kbd" | "file" | "elapsed"> }> };
+  heading: { text: B<string>; level?: B<1 | 2 | 3> };
+  link: { label: B<string>; href: B<string> };
+  badge: { text: B<string>; tone?: B<Tone> };
+  callout: { tone: B<Exclude<Tone, "neutral">>; text: B<string>; title?: B<string> };
+  kv: { items: Many<{ label: B<string>; value: B<string> }>; empty?: B<string>; loading?: B<boolean> };
+  code: { code: B<string>; language?: B<string>; lineNumbers?: B<boolean>; start?: B<number>; highlight?: Many<B<number>> };
+  markdown: { value: B<string>; complete?: B<boolean> };
+  table: {
+    columns: Many<B<string> | { title: B<string>; align?: B<"left" | "right" | "center">; priority?: B<number> }>;
+    rows?: Many<TableRow>;
+    rowAction?: B<string>;
+    empty?: B<string>;
+    loading?: B<boolean>;
+  };
+  list: {
+    items: Many<Labelled & { detail?: B<string>; disabled?: B<boolean> }>;
+    style?: B<"bullet" | "number" | "select">;
+    action?: B<string>;
+    selected?: B<string>;
+    empty?: B<string>;
+    loading?: B<boolean>;
+  };
+  tree: { nodes: Many<TreeNode>; action?: B<string>; empty?: B<string>; loading?: B<boolean> };
+  stream: {
+    id: B<string>;
+    lines?: Many<{ text: B<string>; level?: B<"debug" | "info" | "warn" | "error">; ts?: B<number> }>;
+    empty?: B<string>;
+    loading?: B<boolean>;
+  };
+  chart: {
+    kind: B<"bars" | "columns" | "stacked" | "line" | "area" | "scatter" | "sparkline" | "donut" | "gauge">;
+    series: Many<{ label: B<string>; values: Many<B<number>> }>;
+    labels?: Many<B<string>>;
+    title?: B<string>;
+    unit?: B<string>;
+    empty?: B<string>;
+    loading?: B<boolean>;
+  };
+  stat: { label: B<string>; value: B<string>; change?: B<string>; tone?: B<Tone>; empty?: B<string>; loading?: B<boolean> };
+  task: {
+    items: Many<{ id: B<string>; label: B<string>; status: B<"pending" | "running" | "done" | "failed" | "cancelled"> }>;
+    style?: B<"list" | "pipeline">;
+    empty?: B<string>;
+    loading?: B<boolean>;
+  };
+  button: { label: B<string>; action: B<string>; tone?: B<"default" | "primary" | "danger">; disabled?: B<boolean> };
+  form: { fields: Many<FormField>; submit: B<string>; action?: B<string> };
+  textarea: { name: B<string>; action: B<string>; label?: B<string>; placeholder?: B<string>; rows?: B<number>; value?: B<string> };
+  question: { prompt: B<string>; choices?: Many<Labelled>; multi?: B<boolean>; free?: B<boolean>; default?: B<string>; deadline_ms?: B<number> };
+  progress: { label: B<string>; done?: B<number>; total?: B<number> };
+  image: { mime: B<string>; data: B<string>; alt: B<string>; title?: B<string>; w?: B<number>; h?: B<number> };
+  raster: {
+    w: B<number>;
+    h: B<number>;
+    cells: Many<B<number>>;
+    alt: B<string>;
+    labels?: B<{ rows?: string[]; cols?: string[] }>;
+    legend?: Many<{ colour: B<number>; label: B<string> }>;
+  };
+  files: {
+    files: Many<{ path: B<string>; status: B<"added" | "modified" | "deleted" | "renamed">; add?: B<number>; del?: B<number> }>;
+    action?: B<string>;
+    empty?: B<string>;
+    loading?: B<boolean>;
+  };
+  diff: {
+    path: B<string>;
+    hunks?: Many<{
+      old_start: B<number>;
+      old_lines: B<number>;
+      new_start: B<number>;
+      new_lines: B<number>;
+      lines: Many<{ kind: B<"context" | "add" | "remove">; text: B<string> }>;
+    }>;
+  };
+  command: { line: B<string>; output?: B<string>; exit?: B<number>; status?: B<string> };
+  custom: { kind: B<`${string}.${string}`>; props?: Record<string, unknown>; fallback?: Structure };
+}
+
+export type CatalogId = keyof CatalogProps;
+/** What every node may carry. */
+export interface CommonProps {
+  key?: B<string>;
+  weight?: B<number>;
+  visible?: Condition;
+}
+/** One node of catalog id `K`. */
+export type CatalogNodeOf<K extends CatalogId> = { type: K } & CatalogProps[K] & CommonProps;
+/** Any node: what `ui.show({structure})` takes. */
+export type Structure = { [K in CatalogId]: CatalogNodeOf<K> }[CatalogId];
+/** Nodes: an array, or one per item of the data. */
+export type Children = Structure[] | Each<Structure>;
+type TableCell = B<string> | { text: B<string>; style?: B<TextStyle> };
+type TableRow = Many<TableCell> | { key?: B<string>; cells: Many<TableCell> };
+interface TreeNode {
+  label: B<string>;
+  id?: B<string>;
+  expanded?: B<boolean>;
+  children?: Many<TreeNode>;
+}
+interface FormField {
+  name: B<string>;
+  label?: B<string>;
+  kind: B<{ t: "text" | "secret" | "number" | "bool" } | { t: "choice"; choices: { value: string; label: string }[] }>;
+  required: B<boolean>;
+  default?: unknown;
+  placeholder?: B<string>;
+  pattern?: B<string>;
+  error?: B<string>;
+  min?: B<number>;
+  max?: B<number>;
+  step?: B<number>;
+  multi?: B<boolean>;
+  style?: B<"select" | "radio" | "check" | "toggle">;
+}
+
+type Props<K extends CatalogId> = CatalogProps[K] & CommonProps;
+type Build<K extends CatalogId> = (props: Props<K>) => CatalogNodeOf<K>;
+type HoldsNodes<K extends "row" | "column" | "box" | "collapsible"> = (props: Omit<Props<K>, "children">, children?: Children) => CatalogNodeOf<K>;
+interface PrimaryOf {
+  text: "value";
+  heading: "text";
+  badge: "text";
+  markdown: "value";
+  divider: "label";
+  code: "code";
+}
+type Primary<K extends keyof PrimaryOf> = {
+  (value: CatalogProps[K][PrimaryOf[K] & keyof CatalogProps[K]], props?: Omit<Props<K>, PrimaryOf[K]>): CatalogNodeOf<K>;
+  (props: Props<K>): CatalogNodeOf<K>;
+};
+
+/**
+ * One builder per catalog id: `catalog.<id>(props)` is `{type: "<id>", ...props}`.
+ * `row`, `column` and `box` also take `(children)` or `(props, children)`;
+ * `collapsible` takes `(props, children)`. `text`, `heading`, `badge`,
+ * `markdown`, `divider` and `code` take their main value first.
+ */
+export type Catalog = { [K in Exclude<CatalogId, "row" | "column" | "box" | "collapsible" | keyof PrimaryOf>]: Build<K> } & {
+  [K in "row" | "column" | "box"]: ((children?: Children) => CatalogNodeOf<K>) & HoldsNodes<K>;
+} & { collapsible: HoldsNodes<"collapsible"> } & { [K in keyof PrimaryOf]: Primary<K> } & { divider: () => CatalogNodeOf<"divider"> };
+export const catalog: Catalog;
+
+/** Bindings (decision 0092 §2): a value read from the data. No code runs. */
+export const bind: {
+  /** `{"$data": pointer, ...options}`; bare, it is also a truthiness condition. */
+  data(pointer: Pointer, options?: { format?: Format } & Ops): DataBinding;
+  /** `"${/ptr} text"` is already bound in any string; this names the intent and returns it. */
+  fmt(template: string): string;
+  /** One copy of `template` per item; pointers inside are relative to the item. */
+  each<T>(pointer: Pointer, template: T | ((b: typeof bind) => T)): Each<T>;
+  /** `then` while `condition` holds, else `otherwise` (absent: `null`). */
+  when(condition: Condition, then: unknown, otherwise?: unknown): Binding;
+  eq(pointer: Pointer, value: Json): DataBinding;
+  ne(pointer: Pointer, value: Json): DataBinding;
+  gt(pointer: Pointer, value: number | string): DataBinding;
+  ge(pointer: Pointer, value: number | string): DataBinding;
+  lt(pointer: Pointer, value: number | string): DataBinding;
+  le(pointer: Pointer, value: number | string): DataBinding;
+  in(pointer: Pointer, values: Json[]): DataBinding;
+  /** Holds when the value is (`true`, the default) or is not empty. */
+  empty(pointer: Pointer, is?: boolean): DataBinding;
+  all(...conditions: Condition[]): Binding;
+  any(...conditions: Condition[]): Binding;
+};

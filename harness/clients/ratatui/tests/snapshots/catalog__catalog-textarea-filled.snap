@@ -1,0 +1,25 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+╭─ Commit message ─────────────────────────────────────────────────────────────╮
+│ fix(webhooks): retry against the test clock                                  │
+│                                                                              │
+│ The retry loop read the wall clock, so the e2e run flaked.                   │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+── 40 ──
+╭─ Commit message ─────────────────────╮
+│ ↑ 2 more                             │
+│                                      │
+│ The retry loop read the wall clock,  │
+│ so the e2e run flaked.               │
+╰──────────────────────────────────────╯
+── 40 mono ──
+╭─ Commit message ─────────────────────╮
+│ ↑ 2 more                             │
+│                                      │
+│ The retry loop read the wall clock,  │
+│ so the e2e run flaked.               │
+╰──────────────────────────────────────╯

@@ -1,0 +1,64 @@
+{
+ "base": {
+  "node": {
+   "type": "column",
+   "gap": 1,
+   "children": [
+    {
+     "type": "text",
+     "value": "",
+     "spans": [
+      {
+       "text": "Pipeline #1482",
+       "style": "bold"
+      }
+     ]
+    },
+    {
+     "type": "badge",
+     "text": "failing",
+     "tone": "error"
+    },
+    {
+     "type": "text",
+     "value": "preview-deploy failed after 1:12; e2e is still running."
+    }
+   ]
+  }
+ },
+ "states": {
+  "default": {},
+  "maxRows": {
+   "node": {
+    "type": "column",
+    "maxRows": 3,
+    "children": [
+     {
+      "type": "text",
+      "value": "line 1"
+     },
+     {
+      "type": "text",
+      "value": "line 2"
+     },
+     {
+      "type": "text",
+      "value": "line 3"
+     },
+     {
+      "type": "text",
+      "value": "line 4"
+     },
+     {
+      "type": "text",
+      "value": "line 5"
+     },
+     {
+      "type": "text",
+      "value": "line 6"
+     }
+    ]
+   }
+  }
+ }
+}

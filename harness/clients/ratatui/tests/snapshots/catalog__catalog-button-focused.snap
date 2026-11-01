@@ -1,0 +1,12 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: s
+---
+── 80 ──
+[ Rerun failed ]  [ Open run ]  [ ! Cancel run ]  [ Deploy ]
+── 40 ──
+[ Rerun failed ]  [ Open run ]
+[ ! Cancel run ]  [ Deploy ]
+── 40 mono ──
+[ Rerun failed ]  [ Open run ]
+[ ! Cancel run ]  [ Deploy ]

@@ -2,6 +2,7 @@
 //! its own plan; until then it exits 2 naming that plan.
 
 pub mod attach;
+pub mod client;
 // Cloud mode: the `cloud` feature (harness decision 0059).
 #[cfg(feature = "cloud")]
 pub mod cloud;
@@ -38,6 +39,7 @@ pub mod serve;
 pub mod session;
 pub mod skills;
 pub mod trust;
+pub mod ui;
 pub mod workflow;
 
 use std::path::PathBuf;

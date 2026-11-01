@@ -1,0 +1,25 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &View::default(), false)"
+---
+── 80 ──
+✗ preview-deploy failed
+  upload: 403 from preview host. The token expired at 14:02: run `ci login` and
+  rerun the job.
+
+! 4 tests flaked in the last 20 runs.
+── 40 ──
+✗ preview-deploy failed
+  upload: 403 from preview host. The
+  token expired at 14:02: run `ci login`
+  and rerun the job.
+
+! 4 tests flaked in the last 20 runs.
+── 40 mono ──
+[error] preview-deploy failed
+  upload: 403 from preview host. The
+  token expired at 14:02: run `ci login`
+  and rerun the job.
+
+[warn] 4 tests flaked in the last 20
+       runs.

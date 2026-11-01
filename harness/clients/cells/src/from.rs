@@ -34,7 +34,7 @@ pub struct Local {
     pub dur: Option<String>,
 }
 
-fn text_style(s: Option<TextStyle>) -> &'static str {
+pub(crate) fn text_style(s: Option<TextStyle>) -> &'static str {
     match s {
         Some(TextStyle::Muted) => "dim",
         Some(TextStyle::Emphasis | TextStyle::Code) => "accent",
@@ -45,7 +45,7 @@ fn text_style(s: Option<TextStyle>) -> &'static str {
     }
 }
 
-fn cell_class(s: Option<TextStyle>) -> Option<&'static str> {
+pub(crate) fn cell_class(s: Option<TextStyle>) -> Option<&'static str> {
     match s {
         Some(TextStyle::Muted) => Some("d"),
         Some(TextStyle::Emphasis) => Some("b"),
@@ -57,7 +57,7 @@ fn cell_class(s: Option<TextStyle>) -> Option<&'static str> {
     }
 }
 
-fn task_state(s: Status) -> &'static str {
+pub(crate) fn task_state(s: Status) -> &'static str {
     match s {
         Status::Running => "active",
         Status::Done => "done",
@@ -493,6 +493,10 @@ fn surface_items(s: &Surface, local: &Local, w: usize, m: bool) -> Vec<Item> {
             items(blocks(&[block], w, m))
         }
         SurfaceKind::Custom { kind, fallback, payload } => {
+            // The client's own component first (decision 0093).
+            if let Some(rows) = crate::catalog::custom_draw(kind, payload, w) {
+                return items(rows);
+            }
             // Without a fallback, the payload's props as `key value` lines
             // (decision 0086).
             let mut props: Vec<(String, String)> = match (fallback, payload) {
@@ -854,6 +858,10 @@ pub fn node(doc: &UiDoc, id: &NodeId, cursor: Option<&str>, w: usize, m: bool) -
             w,
             m,
         )),
+        // Plan 42: a structure over the catalog, bound to its data.
+        NodeKind::Component { component, data } => {
+            crate::catalog::component_lines(doc, id, component, data, w, m)
+        }
         _ => vec![],
     };
     if let NodeKind::Collapsible { open: true, .. } | NodeKind::Surface { .. } = &n.kind {

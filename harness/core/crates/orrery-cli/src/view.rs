@@ -43,11 +43,9 @@ pub const WELCOME: &str = "welcome";
 pub const STOPPED_MARK: &str = " · stopped · /ext restart";
 
 /// The node a placed surface takes: one per owner and id, so two owners
-/// never touch each other's.
-#[must_use]
-pub fn placed_node(owner: &str, id: &str) -> String {
-    format!("placed:{owner}:{id}")
-}
+/// never touch each other's. Shared with the host, which finds a
+/// component's owner by it (decision 0092 §6).
+pub use orrery_proto::placed_node;
 
 /// The name a footer segment is filed under: an extension's id, or the
 /// owner itself (`agent`, `config`).
@@ -287,6 +285,7 @@ impl View {
                 nodes,
                 turns: BTreeMap::new(),
                 placed: BTreeMap::new(),
+                components: BTreeMap::new(),
             },
             placements: BTreeMap::new(),
             no_toasts: false,
@@ -891,18 +890,25 @@ impl View {
                 ops.extend(self.ext_status(segment_owner(&placed.owner), &placed.id, Some(&line)));
             }
             Placement::Inline => {
-                ops.extend(self.notice(&node, Node::new(NodeKind::Surface { surface })));
+                let value = Node::new(node_kind(surface));
+                // A component's data changing leaves its node as it was.
+                if self.doc.nodes.get(&id(&node)) != Some(&value) {
+                    ops.extend(self.notice(&node, value));
+                }
                 ops.extend(self.put_placed(&node, Some(placed)));
             }
             _ => {
                 let key = id(&node);
-                let value = Node::new(NodeKind::Surface { surface });
-                let json = serde_json::to_value(&value).unwrap_or(serde_json::Value::Null);
-                let fresh = self.doc.nodes.insert(key.clone(), value).is_none();
-                ops.push(UiOp::Add {
-                    path: node_path(&key),
-                    value: json,
-                });
+                let value = Node::new(node_kind(surface));
+                let fresh = !self.doc.nodes.contains_key(&key);
+                if self.doc.nodes.get(&key) != Some(&value) {
+                    let json = serde_json::to_value(&value).unwrap_or(serde_json::Value::Null);
+                    self.doc.nodes.insert(key.clone(), value);
+                    ops.push(UiOp::Add {
+                        path: node_path(&key),
+                        value: json,
+                    });
+                }
                 ops.extend(self.put_placed(&node, Some(placed)));
                 if fresh {
                     let container = container_of(placement);
@@ -920,6 +926,28 @@ impl View {
         }
         self.placements.insert(key, placement);
         ops
+    }
+
+    /// A structure at `/ui/components/<name>` (decision 0092 §4), sent once:
+    /// nothing when the client has it already.
+    pub fn structure(&mut self, name: &str, structure: &serde_json::Value) -> Vec<UiOp> {
+        if self.doc.components.get(name) == Some(structure) {
+            return Vec::new();
+        }
+        // An empty `components` is not on the wire, so the first brings the map.
+        let first = self.doc.components.is_empty();
+        self.doc.components.insert(name.to_owned(), structure.clone());
+        vec![if first {
+            UiOp::Add {
+                path: "/components".to_owned(),
+                value: serde_json::json!({ name: structure }),
+            }
+        } else {
+            UiOp::Add {
+                path: format!("/components/{}", orrery_proto::ui::escape(name)),
+                value: structure.clone(),
+            }
+        }]
     }
 
     /// Take away what `owner` placed under `placed_id`; nothing when it
@@ -1102,14 +1130,111 @@ impl View {
     }
 }
 
+/// The node a placed surface becomes: a component's (decision 0092 §4)
+/// names its structure and its data; any other surface is drawn as itself.
+fn node_kind(surface: Surface) -> NodeKind {
+    if let orrery_proto::SurfaceKind::Custom { kind, payload, .. } = &surface.kind
+        && kind == orrery_proto::ui::COMPONENT_KIND
+        && let (Some(component), Some(data)) = (
+            payload.get("component").and_then(serde_json::Value::as_str),
+            payload.get("data").and_then(serde_json::Value::as_str),
+        )
+    {
+        return NodeKind::Component { component: component.to_owned(), data: data.to_owned() };
+    }
+    NodeKind::Surface { surface }
+}
+
 /// The node a pane or band placement hangs under.
 fn container_of(placement: Placement) -> &'static str {
     if placement == Placement::Band { DOCK } else { ROOT }
 }
 
+/// What a `link` may open (decision 0094 §3): an `http(s)` URL as written,
+/// or a path inside `workspace` that exists, made absolute. Anything else
+/// (`file:`, `javascript:`, an absolute path, `..`, a link out of the
+/// workspace) is refused, saying what a link may name.
+pub(crate) fn link_target(target: &str, workspace: &std::path::Path) -> Result<std::ffi::OsString, String> {
+    let refuse = |why: &str| {
+        Err(format!(
+            "The link to `{target}` was not opened: {why}. A link opens an http(s) URL or a path inside the workspace; fix the component's `href`"
+        ))
+    };
+    if target.is_empty() || target.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return refuse("it is empty or holds spaces or control characters");
+    }
+    let lower = target.to_ascii_lowercase();
+    if let Some(rest) = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) {
+        return if rest.is_empty() { refuse("it names no host") } else { Ok(target.into()) };
+    }
+    let relative = std::path::Path::new(target);
+    if target.contains(':')
+        || !relative.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+    {
+        return refuse("it is neither an http(s) URL nor a path inside the workspace (no scheme, no absolute path, no `..`)");
+    }
+    let path = std::path::absolute(workspace.join(relative)).map_err(|e| format!("The link to `{target}` was not opened: {e}"))?;
+    // A link inside the workspace may still point out of it.
+    match (path.canonicalize(), workspace.canonicalize()) {
+        (Ok(real), Ok(root)) if real.starts_with(&root) => Ok(path.into_os_string()),
+        (Ok(_), Ok(_)) => refuse("it leads out of the workspace"),
+        _ => refuse("nothing is there in the workspace"),
+    }
+}
+
+/// Open `target` (checked by [`link_target`]) with the system's opener, the
+/// target passed as one argument and never through a shell: `explorer` on
+/// Windows, `open` on macOS, `xdg-open` elsewhere. What it opened, or why not.
+pub(crate) fn open_target(target: &str, workspace: &std::path::Path) -> Result<String, String> {
+    let checked = link_target(target, workspace)?;
+    let opener = if cfg!(windows) {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    let mut child = std::process::Command::new(opener)
+        .arg(&checked)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .map_err(|e| format!("The link to `{target}` was not opened: `{opener}` did not start ({e}). Open it yourself"))?;
+    // Reaped off the caller's path: the opener exits once it has handed over.
+    std::thread::spawn(move || child.wait());
+    Ok(checked.to_string_lossy().into_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_link_opens_only_http_urls_and_workspace_paths() {
+        let root = std::env::temp_dir().join(format!("orrery-link-{}", std::process::id()));
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/a.md"), "a").unwrap();
+        assert_eq!(link_target("https://example.com/pr/1", &root).unwrap(), "https://example.com/pr/1");
+        assert!(link_target("HTTP://example.com", &root).is_ok());
+        assert!(link_target("docs/a.md", &root).unwrap().to_string_lossy().ends_with("a.md"));
+        for bad in [
+            "javascript:alert(1)",
+            "file:///etc/passwd",
+            "../outside",
+            "docs/../../outside",
+            "/etc/passwd",
+            r"C:\Windows",
+            "https://",
+            "https://a b",
+            "docs/missing.md",
+            "",
+        ] {
+            let why = link_target(bad, &root).unwrap_err();
+            assert!(why.contains("fix the component's `href`"), "{bad}: {why}");
+        }
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     fn view() -> View {
         View::new(

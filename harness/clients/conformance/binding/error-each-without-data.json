@@ -1,0 +1,20 @@
+{
+  "name": "error-each-without-data",
+  "about": "each needs $data.",
+  "structure": {
+    "type": "table",
+    "columns": [
+      "a"
+    ],
+    "rows": {
+      "each": [
+        "x"
+      ]
+    }
+  },
+  "data": {},
+  "now": 0,
+  "error": {
+    "path": "/rows"
+  }
+}

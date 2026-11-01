@@ -87,6 +87,14 @@ describe("conformance fixtures through the chat", () => {
           for (const c of doc.nodes[id]?.children ?? []) walk(c);
         };
         walk(doc.root);
+        // Every catalog component in the thread (plan 42 W4.2): bound and drawn, never refused.
+        const thread = Object.values(doc.nodes).find((n) => n.type === "thread") as { children?: string[] } | undefined;
+        for (const id of thread?.children ?? []) {
+          if (doc.nodes[id]?.type !== "component") continue;
+          const drawn = el.querySelector(`orrery-transcript-item orrery-ui-node[data-type="component"] orrery-component`);
+          expect(drawn, `${name}: component ${id}`).not.toBeNull();
+          expect(drawn!.getAttribute("data-state"), `${name}: component ${id}`).toBe("node");
+        }
         for (const [id, n] of Object.entries(doc.nodes)) {
           if (n.type !== "element" || !reachable.has(id)) continue;
           const elName = String((n as { el?: unknown }).el);

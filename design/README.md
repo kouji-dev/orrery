@@ -19,7 +19,7 @@ a snapshot of it, refreshed on request.
   inline, so they need no file on the canvas; the site keeps them as `landing/brand/agent-*.svg`.
 - `harness/tui-sheet.js`: the TUI sheet the `H1`/`H2`/`HS` artboards render with.
 - `harness/tui-sheet-next.js`: elements **designed but not built yet** (plan 41, the open UI: `pane`, `band`,
-  `chart`, `raster`, `image`, `/ui`), loaded after the sheet. It stays out of the conformance source, so no
+  `chart`, `raster`, `image`, `/ui`), and the plan 42 catalog boards (built; their defs have not moved into the sheet yet), loaded after the sheet. It stays out of the conformance source, so no
   client is tested against it until the element is built; then its defs move into the sheet.
   `tools/harness/bake.mjs` bakes a def into its `H1`/`H2`/`HS` board.
 
@@ -29,16 +29,33 @@ a snapshot of it, refreshed on request.
 `placements` state of the three prototypes (`App-11-Placements`, `CloudApp-16-Placements`,
 `PhoneApp-16-Placements`, `PhoneApp-17-Placements-sheet`). Each board says so.
 
+**Built (plan 42, the catalog `orrery/1`; marks dropped in W5.4):** `H1-Content-22…26` (their `plan 42` states), `H1-Content-33-box`,
+`H1-Content-34-divider`, `H1-Content-35-tabs`, `H1-Content-36-ci-watch` (a composed panel in a pane and the band), `H2-Input-38-keys` (keys
+inside a focused component), `H2-Feedback-39-states` (empty, loading, refused), `H1-Content-55-own-client` (an example client's
+`acme.gantt` drawn natively, its fallback table in every other client, its text form) and `H1-Chrome-56-band-panels` (a composed panel
+in the band: 3 rows, then `+N more`). Their defs are in `harness/tui-sheet-next.js`; `tools/harness/bake.mjs` bakes them. The web shell
+and phone boards: `ADE-16-catalog` (rows 1–16) and `ADE-17-catalog-data` (rows 17–30: data, inputs, media, diff, custom; empty and
+loading per data kind, a keyed table row, form validation, textarea typing), agent view and Cloud web, light and dark, each with the
+catalog id → kouji-ui mapping (`harness/clients/chat-angular/src/lib/catalog.component.ts`); `Phone-03-catalog` and
+`Phone-04-catalog-data`, the same in a bottom sheet with 44px targets. ADE-17 and Phone-04 are hand-written boards, not baked.
+
+**Built (plan 42, the catalog kinds `orrery-cells` draws):** `H1-Content-40-heading`, `-41-text-spans`, `-42-badge`, `-43-callout`,
+`-44-kv`, `-45-link`, `-46-code`, `-47-table`, `-48-tree`, `-49-stream`, `-50-stat`, `-51-files`, `-52-form`, `-53-textarea`,
+`-54-task-pipeline`. Each state is the kind's ratatui snapshot (`harness/clients/ratatui/tests/snapshots/catalog__catalog-<id>*.snap`)
+at 80 and 40 columns and in mono, drawn bare as the snapshots are. The widened kinds (47–49, 52, 54) and stat, files and textarea had
+no snapshot when drawn: they follow `harness/clients/cells/src/catalog.rs` and the nodes in `tests/catalog.rs`. Their defs are in
+`harness/tui-sheet-next.js`.
+
 | Prefix | What |
 |---|---|
 | `Main`, `Tokens-*`, `System-00` | Overview, tokens, shared components |
-| `ADE-00…15` | ADE design system: principles, color, type, shape, motion, brand, components, shell, keys, git, updates, extensions, placements |
+| `ADE-00…17` | ADE design system: principles, color, type, shape, motion, brand, components, shell, keys, git, updates, extensions, placements, the catalog (16: rows 1–16, 17: rows 17–30) |
 | `App-*` | ADE screens (`App-00` Agent mode prototype, `App-01` Agent mode, `App-02` IDE mode, …) |
 | `H1-Chrome-*`, `H1-Content-*` | Harness Tier 1 elements (TUI) |
 | `H2-*` | Harness interactions: agent, context, sessions, input, feedback |
 | `HS-Screen-*`, `HX-*` | Full TUI screens; light and system themes |
 | `Cloud-00…04`, `CloudApp-00…15` | Orrery Cloud (control plane = web app): spec on the ADE system; `CloudApp-00-Prototype` is interactive (instances with a monthly price, providers configured centrally, sessions by repo, live changes, commit/push through permissions), `01…15` mount it at each state |
-| `Phone-00…02`, `PhoneApp-00…15` | Phone (Orrery Cloud as a PWA): sizes, components and placements; `PhoneApp-00-Prototype` is interactive, `01…15` mount it at each state |
+| `Phone-00…04`, `PhoneApp-00…15` | Phone (Orrery Cloud as a PWA): sizes, components, placements and the catalog; `PhoneApp-00-Prototype` is interactive, `01…15` mount it at each state |
 | `Landing-01…08` (`b` = 390 phone) | The harness site: home (hero = the levels stack from `CloudLanding-07`), docs, extensions, extension, changelog, 404, compare, ADE |
 | `CloudLanding-01…07` | The Orrery Cloud site: home 1440 and 390 (hero = the orbit story from `CloudLanding-07`), changelog, 404, social card; `07-Hero-iso` is the isometric hero and levels story, dark and light |
 | `Harness-00` | The TUI prototype |

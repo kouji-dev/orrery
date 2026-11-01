@@ -438,6 +438,41 @@ pub enum NodeKind {
         #[serde(default)]
         props: serde_json::Value,
     },
+    /// A component (decision 0092): a structure over the catalog, bound to
+    /// its data. Tier 2. A client reads the structure at
+    /// `/ui/components/<component>` and the data at `data`, binds, and draws
+    /// the bound [`crate::catalog::Node`]; a client that cannot draws its
+    /// text form.
+    Component {
+        /// The structure's name: `<ext>.<name>`, or `<owner>#<id>` for one
+        /// shown inline. A key of [`UiDoc::components`].
+        component: String,
+        /// A JSON Pointer from the AG-UI state root to the instance's data:
+        /// `/data/<owner>/<id>` (under [`DATA_ROOT`]).
+        data: String,
+    },
+}
+
+/// Where structures live in AG-UI shared state (decision 0092 §4):
+/// `/ui/components/<name>`, sent once and cached by the client.
+pub const COMPONENTS_ROOT: &str = "/ui/components";
+
+/// Where each component instance's data lives in AG-UI shared state, a
+/// sibling of `/ui`: `/data/<owner>/<id>`.
+pub const DATA_ROOT: &str = "/data";
+
+/// The custom surface kind a component placement travels as on `ui.placed`,
+/// in the session log and to a client that does not bind: payload
+/// `{component, data, value}` (and `structure` when inline), fallback its
+/// text form (decision 0092 §5).
+pub const COMPONENT_KIND: &str = "orrery.component";
+
+/// The node a placed surface or component takes (decisions 0088, 0092 §6):
+/// `placed:<owner>:<id>`, one per owner and id. The host places it and finds
+/// a `ui.intent`'s owner by it, so both sides use this one function.
+#[must_use]
+pub fn placed_node(owner: &str, id: &str) -> String {
+    format!("placed:{owner}:{id}")
 }
 
 /// Elements only the host may declare: they speak for the host or the
@@ -460,6 +495,8 @@ pub const CORE_IDS: &[&str] = &[
     "cost", "models", "compact", "resume", "tree2", "oauth", "mcp", "skills", "trust", "firstrun", "theme", "toast",
     "retry", "update", "git", "statusline", "exit", "notify", "tasks", "agentview",
     "extensions", "chart", "raster", "image",
+    "row", "column", "box", "tabs", "divider", "heading", "link", "badge", "callout", "kv", "code",
+    "stat", "files", "textarea",
 ];
 
 /// The screen's structure ids at the head of [`CORE_IDS`]: Tier 1, drawn by
@@ -691,6 +728,11 @@ pub struct UiDoc {
     /// (decisions 0087 and 0088). Every node in a pane or the band is here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub placed: BTreeMap<NodeId, crate::Placed>,
+    /// The structures [`NodeKind::Component`] nodes name, by name
+    /// (`/ui/components`, decision 0092). Kept as JSON: a structure's values
+    /// may be bindings, which only the binder resolves. Absent when empty.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub components: BTreeMap<String, serde_json::Value>,
 }
 
 /// One change to the UI document: RFC 6902, with paths relative to `/ui`.
@@ -1092,6 +1134,7 @@ mod tests {
             nodes,
             turns: BTreeMap::new(),
             placed: BTreeMap::new(),
+            components: BTreeMap::new(),
         }
     }
 

@@ -172,6 +172,8 @@ fn main() {
             cmd::publish::publish(&cli, path.as_deref(), *dry_run)
         }
         Some(Command::Ext { command }) => cmd::ext::dispatch(&cli, command),
+        Some(Command::Client { command }) => cmd::client::dispatch(&cli, command),
+        Some(Command::Ui { command }) => cmd::ui::dispatch(&cli, command),
         Some(Command::Permissions { command }) => cmd::permissions::dispatch(&cli, command),
         Some(Command::Config { command }) => cmd::config::dispatch(&cli, command),
         Some(Command::Trust { command }) => cmd::trust::dispatch(&cli, command),

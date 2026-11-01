@@ -6,7 +6,10 @@ use orrery_cells::el::chrome::{ConsentChoice, ConsentView, consent};
 use orrery_cells::{Item, plain};
 
 fn view(seconds: Option<u64>, queued: usize) -> ConsentView {
-    let choice = |key: &str, label: &str| ConsentChoice { key: key.into(), label: label.into() };
+    let choice = |key: &str, label: &str| ConsentChoice {
+        key: key.into(),
+        label: label.into(),
+    };
     ConsentView {
         tool: "builtin.write".into(),
         command: "`write(./docs/**)` asks before `write(docs/a.md)`".into(),
@@ -39,7 +42,13 @@ fn text(v: &ConsentView, w: usize, mono: bool) -> String {
 #[test]
 fn the_four_answers_and_the_countdown_show_wide() {
     let t = text(&view(Some(42), 0), 100, false);
-    for word in ["y allow once", "a allow always", "n deny", "d deny always", "42 s left"] {
+    for word in [
+        "y allow once",
+        "a allow always",
+        "n deny",
+        "d deny always",
+        "42 s left",
+    ] {
         assert!(t.contains(word), "{word} in:\n{t}");
     }
 }
@@ -48,8 +57,17 @@ fn the_four_answers_and_the_countdown_show_wide() {
 fn narrow_stacks_the_answers_and_puts_the_countdown_last() {
     let t = text(&view(Some(7), 0), 40, true);
     let rows: Vec<&str> = t.lines().collect();
-    assert!(t.contains("d deny always") && t.contains("[permission]"), "{t}");
-    assert!(rows.iter().rev().nth(1).is_some_and(|r| r.contains("7 s left")), "the countdown is the last body row:\n{t}");
+    assert!(
+        t.contains("d deny always") && t.contains("[permission]"),
+        "{t}"
+    );
+    assert!(
+        rows.iter()
+            .rev()
+            .nth(1)
+            .is_some_and(|r| r.contains("7 s left")),
+        "the countdown is the last body row:\n{t}"
+    );
 }
 
 #[test]

@@ -266,6 +266,13 @@ impl RpcHost {
         }
     }
 
+    /// Tell `ext` something (`ui/event`, decision 0092 §3), starting it first
+    /// if it is parked. `false` when this host has not loaded it.
+    pub fn notify_ext(&self, ext: &ExtId, method: &str, params: Value) -> bool {
+        let loaded = self.loaded.read().get(ext).cloned();
+        loaded.map(|l| l.sup.wake(method, params)).is_some()
+    }
+
     /// Register what each guest offers here, and answer its `state/*` calls
     /// from it.
     pub fn set_offers(&self, offers: Arc<orrery_ext_api::offer::ExtRegistry>) {

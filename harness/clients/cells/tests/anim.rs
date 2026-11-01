@@ -19,7 +19,9 @@ fn status(state: &str) -> Vec<Item> {
 #[test]
 fn the_banner_block_names_the_animation_and_the_state() {
     let items = banner("loading", 80);
-    let Some(Item::Blk(b)) = items.first() else { panic!("a block first: {items:?}") };
+    let Some(Item::Blk(b)) = items.first() else {
+        panic!("a block first: {items:?}")
+    };
     assert_eq!(b.fill, Fill::Pixel(AnimRef::orrery("loading")));
     assert_eq!((b.w, b.h), (17, Some(8)), "the box is the element's");
     let row = golden::rows(&items, 80).remove(0);
@@ -31,9 +33,19 @@ fn the_banner_block_names_the_animation_and_the_state() {
 #[test]
 fn the_status_mark_is_two_cells_naming_the_animation() {
     let items = status("thinking");
-    let Some(Item::Line(l)) = items.first() else { panic!("a line: {items:?}") };
-    let Some(Seg::Px(mark)) = l.first() else { panic!("the mark first: {l:?}") };
-    assert_eq!(*mark, AnimRef { anim: "orrery".into(), state: "thinking".into() });
+    let Some(Item::Line(l)) = items.first() else {
+        panic!("a line: {items:?}")
+    };
+    let Some(Seg::Px(mark)) = l.first() else {
+        panic!("the mark first: {l:?}")
+    };
+    assert_eq!(
+        *mark,
+        AnimRef {
+            anim: "orrery".into(),
+            state: "thinking".into()
+        }
+    );
     assert_eq!(l.first().map(Seg::width), Some(2));
 }
 
@@ -43,7 +55,10 @@ fn a_preview_block_names_no_animation() {
         &[Item::Blk(orrery_cells::Blk {
             w: 4,
             h: Some(1),
-            fill: Fill::Preview { lines: vec![], theme: "paper".into() },
+            fill: Fill::Preview {
+                lines: vec![],
+                theme: "paper".into(),
+            },
             lines: vec![],
         })],
         20,

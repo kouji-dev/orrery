@@ -1,0 +1,35 @@
+{
+ "base": {
+  "node": {
+   "type": "callout",
+   "tone": "error",
+   "title": "preview-deploy failed",
+   "text": "upload: 403 from preview host. The token expired at 14:02: run `ci login` and rerun the job."
+  }
+ },
+ "states": {
+  "default": {},
+  "warning": {
+   "node": {
+    "type": "callout",
+    "tone": "warning",
+    "text": "4 tests flaked in the last 20 runs."
+   }
+  },
+  "info": {
+   "node": {
+    "type": "callout",
+    "tone": "info",
+    "text": "ci-watch follows the run on this branch."
+   }
+  },
+  "success": {
+   "node": {
+    "type": "callout",
+    "tone": "success",
+    "title": "All green",
+    "text": "Every job passed."
+   }
+  }
+ }
+}

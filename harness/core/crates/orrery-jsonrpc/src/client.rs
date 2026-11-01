@@ -53,6 +53,20 @@ pub trait Handler: Send + Sync {
         self.request(method, params).await
     }
 
+    /// Whether requests for `method` are answered in the order they arrived,
+    /// one after another, rather than each on its own task.
+    ///
+    /// For calls whose effect depends on an earlier call from the same peer
+    /// (`ui/show` then `ui/data`): a peer may pipeline them without waiting
+    /// for replies, and spawned tasks would race. Only the handler knows its
+    /// methods, so it says which; the peer owns arrival order, so it keeps it.
+    /// An ordered handler must stay quick and never call back over this
+    /// connection: it holds up every ordered request behind it.
+    fn ordered(&self, method: &str) -> bool {
+        let _ = method;
+        false
+    }
+
     /// Take note of a notification. There is no answer, by definition.
     async fn notify(&self, method: &str, params: Value) {
         let _ = (method, params);
@@ -85,6 +99,9 @@ pub const MAX_INBOUND_REQUESTS: usize = 256;
 /// before its handler sees anything, so a guest's handler cannot forget it and
 /// a busy one cannot delay it.
 pub const PING: &str = "$/ping";
+
+/// A request for an [`Handler::ordered`] method, waiting its turn.
+type Queued = (Id, String, Value, tokio::sync::OwnedSemaphorePermit);
 
 type Pending = Arc<Mutex<HashMap<Id, oneshot::Sender<Result<Value, RpcError>>>>>;
 
@@ -199,6 +216,18 @@ impl Peer {
             }
         });
 
+        // Ordered requests: one task answers them in arrival order. Unbounded
+        // channel, but each entry holds a request slot, so it is capped at
+        // MAX_INBOUND_REQUESTS and the reader never waits on it.
+        let (lane, mut lane_rx) = mpsc::unbounded_channel::<Queued>();
+        let (lane_handler, lane_replies) = (handler.clone(), peer.clone());
+        tokio::spawn(async move {
+            while let Some((id, method, params, slot)) = lane_rx.recv().await {
+                answer(&lane_handler, &lane_replies, id, &method, params).await;
+                drop(slot);
+            }
+        });
+
         // Inbound.
         let replies = peer.clone();
         tokio::spawn(async move {
@@ -222,7 +251,7 @@ impl Peer {
                                 continue;
                             }
                         };
-                        dispatch(envelope, &pending, &replies, &handler, &notes, &running).await;
+                        dispatch(envelope, &pending, &replies, &handler, &notes, &running, &lane).await;
                     }
                     Ok(None) => break,
                     Err(e) => {
@@ -379,6 +408,7 @@ async fn dispatch(
     handler: &Arc<dyn Handler>,
     notes: &mpsc::Sender<(String, Value)>,
     running: &Arc<Semaphore>,
+    lane: &mpsc::UnboundedSender<Queued>,
 ) {
     match envelope.classify() {
         Incoming::Result { id, result } => complete(pending, &id, Ok(result)),
@@ -396,15 +426,14 @@ async fn dispatch(
                 let _ = replies.outbound.send(Envelope::failure(id, busy));
                 return;
             };
+            if handler.ordered(&method) {
+                let _ = lane.send((id, method, params, slot));
+                return;
+            }
             let handler = handler.clone();
             let replies = replies.clone();
             tokio::spawn(async move {
-                let answer = handler.request_with_id(&id, &method, params).await;
-                let frame = match answer {
-                    Ok(result) => Envelope::result(id, result),
-                    Err(e) => Envelope::failure(id, e.to_object()),
-                };
-                let _ = replies.outbound.send(frame);
+                answer(&handler, &replies, id, &method, params).await;
                 drop(slot);
             });
         }
@@ -415,6 +444,15 @@ async fn dispatch(
             tracing::warn!(target: "orrery.jsonrpc", why, "frame ignored");
         }
     }
+}
+
+/// Run one request through the handler and send its reply.
+async fn answer(handler: &Arc<dyn Handler>, replies: &Peer, id: Id, method: &str, params: Value) {
+    let frame = match handler.request_with_id(&id, method, params).await {
+        Ok(result) => Envelope::result(id, result),
+        Err(e) => Envelope::failure(id, e.to_object()),
+    };
+    let _ = replies.outbound.send(frame);
 }
 
 /// Hand an answer to whoever is waiting for it.

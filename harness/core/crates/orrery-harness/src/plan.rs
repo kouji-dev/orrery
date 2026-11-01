@@ -60,6 +60,8 @@ pub fn no_host_reason(runtime: &RuntimeKind) -> Option<String> {
         ),
         #[cfg(feature = "rpc-extensions")]
         RuntimeKind::Node | RuntimeKind::Python | RuntimeKind::Process => None,
+        // No process to host: the session shows it (`crate::declared`).
+        RuntimeKind::Declared => None,
         other => Some(format!("this build has no host for `{other}`")),
     }
 }

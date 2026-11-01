@@ -33,7 +33,9 @@ A call is `area.verb` in the list and `area/verb` on the wire. The SDKs use the 
 | `timer.set` / `cancel` | `ctx.timer.set(ms, tag, { hold })` / `ctx.timer.cancel(id)` | `timer(params)` / `timer_cancel(id)` |
 | `tools.hide` / `show` | `ctx.tools.hide(globs)` / `ctx.tools.show(globs)` | `tools_hide(names)` / `tools_show(names)` |
 | `ui.notify` / `ui.status` | `ctx.ui.notify(text, level)` / `ctx.ui.status(key, text)` | `ui_notify(params)` / `ui_status(params)` |
-| `ui.show` / `ui.hide` | `ctx.ui.show({ id, placement, surface, fallback?, title? })` / `ctx.ui.hide({ id })` | `ui_show(params)` / `ui_hide(params)` |
+| `ui.show` / `ui.hide` | `ctx.ui.show({ id, placement, surface \| component \| structure, data?, fallback?, title? })` / `ctx.ui.hide({ id })` | `ui_show(params)` (`component(…)`, `structure(…)` build them) / `ui_hide(params)` |
+| `ui.data` | `ctx.ui.data(id).set(obj)` / `.patch(ops)` | `host().ui_data(id).set(value)` / `.patch(ops)` |
+| `ui/event` (from the host) | `ctx.ui.onEvent(id?, handler)` | `on_ui_event(handler)` |
 | `person.ask` | `ctx.person.ask(question, choices or { kind })` | `ask(question, AskKind)` |
 | `config.get` | `ctx.config.get(key)` | `orrery_ext_sdk::config_get(key)` |
 | `agents.*` | `ctx.agents.spawn`, `join`, `children`, `inspect`, `message`, `stop` | `ctx.agents_handle()` |

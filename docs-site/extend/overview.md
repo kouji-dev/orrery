@@ -39,6 +39,7 @@ The manifest's `runtime` line says how the code runs. The rest is the same in ev
 | `python` | A Python child process. | Same as `node`. |
 | `process` | Any program that speaks the protocol, started by a `[process]` table. | Same as `node`. |
 | `native` | Rust compiled into the harness. | No process boundary. |
+| `none` | No process: a manifest that only declares components, their data and actions ([Components](components.md)). | Nothing runs; it reads only the files its `read` grant covers. |
 
 `node`, `python` and `process` extensions get no file, process or network handles: everything goes through `ctx`, which the policy engine checks. But a determined extension in those runtimes can reach around that. Only `wasm` is a real boundary. See [Grants and the supply chain](../work-safely/supply-chain.md).
 

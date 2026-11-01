@@ -8,6 +8,10 @@
 //! process. What the facades do not cover — a streamed completion, a question
 //! with a kind — is on [`RpcHost`] itself, reached with [`host`]. A fired
 //! timer reaches every handler given to [`on_timer`].
+//!
+//! Code mode (decision 0092 §3): show a declared component or an inline
+//! structure with [`component`] / [`structure`] through `ctx.ui_show`, change
+//! its data with [`RpcHost::ui_data`], hear its actions with [`on_ui_event`].
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -39,6 +43,87 @@ static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
 /// Told of each `timer/fired`.
 pub type TimerHandler = Arc<dyn Fn(wire::TimerFiredParams) + Send + Sync>;
 static TIMERS: RwLock<Vec<TimerHandler>> = RwLock::new(Vec::new());
+
+/// Told of each `ui/event`: an action a person took in a component it showed.
+pub type UiEventHandler = Arc<dyn Fn(wire::UiEventParams) + Send + Sync>;
+static UI_EVENTS: RwLock<Vec<UiEventHandler>> = RwLock::new(Vec::new());
+
+/// Be told of every action in a component this extension showed (`ui/event`,
+/// `{id, action, value}`); match on `id` to tell components apart. Runs on
+/// the connection's task: keep it short, and spawn anything that waits.
+pub fn on_ui_event(handler: UiEventHandler) {
+    if let Ok(mut all) = UI_EVENTS.write() {
+        all.push(handler);
+    }
+}
+
+/// `ui.show` params for a component it declared (`[[provides.components]]`),
+/// with its first data, one JSON object.
+#[must_use]
+pub fn component(
+    id: impl Into<String>,
+    placement: orrery_ext_api::Placement,
+    name: impl Into<String>,
+    data: Value,
+) -> wire::UiShowParams {
+    wire::UiShowParams {
+        id: id.into(),
+        placement,
+        surface: None,
+        component: Some(name.into()),
+        structure: None,
+        data: Some(data),
+        fallback: None,
+        title: None,
+    }
+}
+
+/// `ui.show` params for an inline structure over the catalog (checked by the
+/// host against `orrery/1`), with its first data.
+#[must_use]
+pub fn structure(id: impl Into<String>, placement: orrery_ext_api::Placement, structure: Value, data: Value) -> wire::UiShowParams {
+    wire::UiShowParams {
+        structure: Some(structure),
+        component: None,
+        ..component(id, placement, String::new(), data)
+    }
+}
+
+/// The data of one component it showed, by id: [`set`](Self::set) the whole
+/// object or [`patch`](Self::patch) it (`ui/data`).
+#[derive(Clone, Debug)]
+pub struct UiData {
+    host: RpcHost,
+    id: String,
+}
+
+impl UiData {
+    /// Replace the whole data object; the host diffs it.
+    ///
+    /// # Errors
+    ///
+    /// Not an object, or the host's refusal (the schema, the size, an unknown
+    /// id); the last good data stays drawn.
+    pub async fn set(&self, value: Value) -> Result<(), String> {
+        let Value::Object(set) = value else {
+            return Err(format!("ui.data `{}`: `set` takes one JSON object, like {{\"failed\": 0}}", self.id));
+        };
+        self.send(wire::UiDataParams { id: self.id.clone(), set: Some(set), patch: None }).await
+    }
+
+    /// Apply RFC 6902 operations, in order, all or none.
+    ///
+    /// # Errors
+    ///
+    /// The host's refusal; the last good data stays drawn.
+    pub async fn patch(&self, ops: Vec<wire::PatchOp>) -> Result<(), String> {
+        self.send(wire::UiDataParams { id: self.id.clone(), set: None, patch: Some(ops) }).await
+    }
+
+    async fn send(&self, params: wire::UiDataParams) -> Result<(), String> {
+        self.host.request::<Value>(wire::UI_DATA, json!(params)).await.map(|_| ())
+    }
+}
 
 /// The host this process serves, once `serve` has connected: a streamed
 /// completion and a question with a kind are asked through it.
@@ -72,7 +157,7 @@ pub struct ModelStream {
     pub reply: tokio::task::JoinHandle<Result<wire::ModelCallReply, String>>,
 }
 
-/// `model/event` and `timer/fired`, if `method` is one: handled here.
+/// `model/event`, `ui/event` and `timer/fired`, if `method` is one: handled here.
 pub(crate) fn notification(method: &str, params: &Value) -> bool {
     match method {
         wire::MODEL_EVENT => {
@@ -80,6 +165,15 @@ pub(crate) fn notification(method: &str, params: &Value) -> bool {
                 && let Some(tx) = STREAMS.lock().expect("streams lock").get(&p.stream)
             {
                 let _ = tx.send(p.event);
+            }
+            true
+        }
+        wire::UI_EVENT => {
+            if let Ok(p) = serde_json::from_value::<wire::UiEventParams>(params.clone()) {
+                let handlers = UI_EVENTS.read().map(|h| h.clone()).unwrap_or_default();
+                for handler in handlers {
+                    handler(p.clone());
+                }
             }
             true
         }
@@ -101,6 +195,12 @@ impl RpcHost {
     #[must_use]
     pub fn new(peer: Peer) -> Self {
         Self { peer }
+    }
+
+    /// The data of the component it showed under `id` (`ui/data`).
+    #[must_use]
+    pub fn ui_data(&self, id: impl Into<String>) -> UiData {
+        UiData { host: self.clone(), id: id.into() }
     }
 
     /// One request, under the current tool call's cancel token.

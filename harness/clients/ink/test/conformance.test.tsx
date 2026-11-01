@@ -7,8 +7,9 @@
  *
  * The second half is mechanical rather than rhetorical: this package's
  * manifest may name nothing from the harness but the published packages
- * (`@orrery/client`, `@orrery/protocol`, and the two drawing libraries a
- * client draws with: `@orrery/cells`, `@orrery/anim`), and no file here may
+ * (`@orrery/client`, `@orrery/protocol`, the two drawing libraries a
+ * client draws with: `@orrery/cells`, `@orrery/anim`, and the binder,
+ * `@orrery/bind`), and no file here may
  * reach outside the package with a relative import.
  */
 
@@ -21,6 +22,9 @@ import { describe, expect, it } from "vitest";
 
 import { conformance } from "@orrery/client/node";
 
+import * as catalog from "../src/catalog.js";
+import { dataAt, foldData } from "../src/data.js";
+import { Screen } from "../src/screen.js";
 import { Turn } from "../src/turn.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -28,7 +32,7 @@ const root = join(here, "..");
 const scenarios = conformance.loadAll();
 
 /** What a client may name from the harness: the SDK, the wire types, and the two drawing libraries (decisions 0007, 0043). */
-const PUBLISHED = ["@orrery/anim", "@orrery/cells", "@orrery/client", "@orrery/protocol", "@orrery/styles"];
+const PUBLISHED = ["@orrery/anim", "@orrery/bind", "@orrery/cells", "@orrery/client", "@orrery/protocol", "@orrery/styles"];
 
 describe("the conformance fixtures", () => {
   it("are the same files the Rust SDK runs", () => {
@@ -59,6 +63,19 @@ describe("the conformance fixtures", () => {
       expect(frame).not.toContain("[no renderer for");
       expect(frame).toMatchSnapshot();
       ui.unmount();
+
+      // A catalog scenario (plan 42): every component node in it binds its
+      // own `/data`, folded from the same frames, and draws.
+      const doc = store.ui();
+      const data = {};
+      for (const step of scenario.steps) if (step.kind === "event") foldData(data, step.frame);
+      for (const [id, node] of Object.entries(doc?.nodes ?? {})) {
+        if (node.type !== "component") continue;
+        const values = dataAt(data, node.data);
+        const rows = Screen.text(catalog.componentLines(catalog.bound(doc!, node.component, values, 0), node.component, {}, false, 80, false));
+        expect(rows, `${scenario.name} ${id}`).not.toMatch(/refused|loading/);
+        expect(rows.length, `${scenario.name} ${id} draws`).toBeGreaterThan(0);
+      }
     });
   }
 });
@@ -92,7 +109,8 @@ describe("the third-party proof", () => {
 
   it("imports nothing from outside the package", () => {
     for (const file of sources(join(root, "src"))) {
-      const text = readFileSync(file, "utf8");
+      // Comments out first: a usage example in a doc comment is not an import.
+      const text = readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
       for (const match of text.matchAll(/from\s+"([^"]+)"/g)) {
         const specifier = match[1]!;
         expect(specifier, `${file} reaches outside the package`).not.toMatch(/^\.\.\/\.\./);

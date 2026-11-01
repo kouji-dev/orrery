@@ -149,10 +149,13 @@ pub struct Cell {
 pub struct TreeNode {
     /// What to show.
     pub label: String,
-    /// A stable handle, when the client needs to address this node.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// A stable handle, when the client needs to address this node: what a
+    /// catalog `tree`'s action sends. Also read as `value` (decision 0094),
+    /// always written as `id`.
+    #[serde(default, alias = "value", skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    /// Whether the node starts open.
+    /// Whether the node starts open. Absent reads as closed (decision 0094).
+    #[serde(default)]
     pub expanded: bool,
     /// Its children. A leaf has none.
     #[serde(default)]
@@ -200,7 +203,9 @@ pub struct Hunk {
 /// One entry of a [`SurfaceKind::Task`] list.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskItem {
-    /// A stable handle, so a patch can update one item.
+    /// A stable handle, so a patch can update one item. Absent reads as
+    /// empty (a catalog `task` names none, decision 0094).
+    #[serde(default)]
     pub id: String,
     /// What to show.
     pub label: String,
@@ -510,40 +515,11 @@ impl SurfaceKind {
     pub fn validate(&self) -> Result<(), SurfaceError> {
         match self {
             SurfaceKind::Custom { kind, fallback, .. } => {
-                let namespaced = kind
-                    .split_once('.')
-                    .is_some_and(|(ext, name)| !ext.is_empty() && !name.is_empty());
-                if !namespaced {
-                    return Err(SurfaceError::UnnamespacedCustomKind { kind: kind.clone() });
-                }
+                check_custom_kind(kind)?;
                 fallback.as_deref().map_or(Ok(()), Surface::validate)
             }
-            SurfaceKind::Raster { w, h, cells, alt, .. } => {
-                let (w, h) = (*w, *h);
-                if w > RASTER_MAX_W || h > RASTER_MAX_H {
-                    return Err(SurfaceError::RasterTooLarge { w, h });
-                }
-                if cells.len() != usize::from(w) * usize::from(h) {
-                    return Err(SurfaceError::RasterCellCount { w, h, cells: cells.len() });
-                }
-                if alt.trim().is_empty() {
-                    return Err(SurfaceError::MissingAlt { kind: "raster" });
-                }
-                Ok(())
-            }
-            SurfaceKind::Image { mime, data, alt, .. } => {
-                if mime.strip_prefix("image/").is_none_or(str::is_empty) {
-                    return Err(SurfaceError::ImageMime { mime: mime.clone() });
-                }
-                let bytes = base64_len(data).ok_or(SurfaceError::ImageNotBase64)?;
-                if bytes > IMAGE_MAX_BYTES {
-                    return Err(SurfaceError::ImageTooLarge { bytes });
-                }
-                if alt.trim().is_empty() {
-                    return Err(SurfaceError::MissingAlt { kind: "image" });
-                }
-                Ok(())
-            }
+            SurfaceKind::Raster { w, h, cells, alt, .. } => check_raster(*w, *h, cells, alt),
+            SurfaceKind::Image { mime, data, alt, .. } => check_image(mime, data, alt),
             SurfaceKind::Stack { children, .. } => {
                 for child in children {
                     child.validate()?;
@@ -553,6 +529,43 @@ impl SurfaceKind {
             _ => Ok(()),
         }
     }
+}
+
+/// `custom.kind` is `<ext>.<name>`. Shared with the catalog (`catalog.rs`).
+pub(crate) fn check_custom_kind(kind: &str) -> Result<(), SurfaceError> {
+    let namespaced = kind
+        .split_once('.')
+        .is_some_and(|(ext, name)| !ext.is_empty() && !name.is_empty());
+    if namespaced { Ok(()) } else { Err(SurfaceError::UnnamespacedCustomKind { kind: kind.to_owned() }) }
+}
+
+/// A raster fits its cap, carries `w * h` cells and has an `alt`.
+pub(crate) fn check_raster(w: u16, h: u16, cells: &[u32], alt: &str) -> Result<(), SurfaceError> {
+    if w > RASTER_MAX_W || h > RASTER_MAX_H {
+        return Err(SurfaceError::RasterTooLarge { w, h });
+    }
+    if cells.len() != usize::from(w) * usize::from(h) {
+        return Err(SurfaceError::RasterCellCount { w, h, cells: cells.len() });
+    }
+    if alt.trim().is_empty() {
+        return Err(SurfaceError::MissingAlt { kind: "raster" });
+    }
+    Ok(())
+}
+
+/// An image is `image/*`, base64, under [`IMAGE_MAX_BYTES`] and has an `alt`.
+pub(crate) fn check_image(mime: &str, data: &str, alt: &str) -> Result<(), SurfaceError> {
+    if mime.strip_prefix("image/").is_none_or(str::is_empty) {
+        return Err(SurfaceError::ImageMime { mime: mime.to_owned() });
+    }
+    let bytes = base64_len(data).ok_or(SurfaceError::ImageNotBase64)?;
+    if bytes > IMAGE_MAX_BYTES {
+        return Err(SurfaceError::ImageTooLarge { bytes });
+    }
+    if alt.trim().is_empty() {
+        return Err(SurfaceError::MissingAlt { kind: "image" });
+    }
+    Ok(())
 }
 
 /// The text form of a payload or props with no text rule of their own

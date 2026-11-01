@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+│ ▲ none · /model to pick one                             │
+╰─────────────────────────────────────────────────────────╯
+
+  webhooks.retry    7 of 20 runs
+  checkout.e2e      4 of 20 runs
+  auth.refresh      2 of 20 runs
+  search.index      needs a run on main
+
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

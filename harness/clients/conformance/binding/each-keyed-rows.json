@@ -1,0 +1,36 @@
+{
+  "name": "each-keyed-rows",
+  "about": "each makes keyed table rows ({key, cells}): rowAction then sends the key, not the index (decision 0092 §6).",
+  "structure": {
+    "type": "table",
+    "columns": ["job", "status"],
+    "rowAction": "open-run",
+    "rows": {
+      "$data": "/runs",
+      "each": {
+        "key": "${/id}",
+        "cells": [
+          { "$data": "/name" },
+          { "$data": "/status" }
+        ]
+      }
+    }
+  },
+  "data": {
+    "runs": [
+      { "id": "run-1481", "name": "lint", "status": "passed" },
+      { "id": "run-1482", "name": "e2e", "status": "failed" }
+    ]
+  },
+  "now": 0,
+  "bound": {
+    "type": "table",
+    "columns": ["job", "status"],
+    "rowAction": "open-run",
+    "rows": [
+      { "key": "run-1481", "cells": ["lint", "passed"] },
+      { "key": "run-1482", "cells": ["e2e", "failed"] }
+    ]
+  },
+  "text": "job | status\nlint | passed\ne2e | failed"
+}

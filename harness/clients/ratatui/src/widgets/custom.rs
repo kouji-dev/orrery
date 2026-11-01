@@ -1,15 +1,11 @@
-//! A custom surface. In the TUI, always the fallback.
+//! A custom surface: the component registered for its kind, else the fallback.
 //!
-//! Open question 1, decided here: **no custom TUI renderers in phase 4.**
-//! Allowing them in Rust means dynamically loading a renderer into this process
-//! — libloading, an ABI, a version-skew story, and a crash in somebody's
-//! extension taking the terminal with it — for a payoff of at most a nicer box
-//! in eighty columns. So this widget draws the `fallback` (or the payload as text) and nothing
-//! else, and names the kind it is standing in for, which puts a lazy fallback in
-//! front of the reader rather than hiding it.
-//!
-//! The hook point, if an extension ever asks: a map from `kind` to a draw
-//! closure, consulted right here and falling through to this code on a miss.
+//! Nothing is loaded at runtime (decision 0093 §4): a person's own client
+//! compiles its components in and registers them through
+//! [`crate::Client::builder`]; [`crate::components`] is consulted here and a
+//! miss falls through to the fallback (or the payload as text), named by the
+//! kind it stands in for, which puts a lazy fallback in front of the reader
+//! rather than hiding it.
 
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
@@ -46,8 +42,22 @@ fn own(surface: &Surface) -> Option<(&str, &serde_json::Value)> {
     }
 }
 
+/// What this client's own component for the kind draws, when it has one.
+fn registered(surface: &Surface, width: u16) -> Option<Vec<ratatui::text::Line<'static>>> {
+    match &surface.kind {
+        SurfaceKind::Custom { kind, payload, .. } => crate::components::draw(kind, payload, width),
+        _ => None,
+    }
+}
+
 /// Draw the fallback — or, for the kinds this client ships, the real thing.
 pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
+    if let Some(lines) = registered(surface, area.width) {
+        for (row, line) in (area.y..area.bottom()).zip(lines) {
+            buf.set_line(area.x, row, &line, area.width);
+        }
+        return;
+    }
     match own(surface) {
         Some((super::banner::KIND, payload)) => {
             return super::banner::render(payload, area, buf, theme);
@@ -88,6 +98,9 @@ pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
 /// The kind line plus whatever the fallback wants.
 #[must_use]
 pub fn measure(surface: &Surface, width: u16) -> u16 {
+    if let Some(lines) = registered(surface, width) {
+        return u16::try_from(lines.len()).unwrap_or(u16::MAX);
+    }
     match own(surface) {
         Some((super::banner::KIND, payload)) => return super::banner::measure(payload, width),
         Some(_) => return 1,

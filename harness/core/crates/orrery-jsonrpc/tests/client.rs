@@ -481,3 +481,72 @@ async fn closed_resolves_when_the_far_side_closes() {
         .expect("closed resolves");
     assert!(!near.is_connected());
 }
+
+/// Ordered methods (`ui/show` then `ui/data`) a guest pipelines without
+/// awaiting are handled in the order sent, even when an earlier one is the
+/// slower; an unordered call stuck on a gate holds none of them up.
+#[derive(Default)]
+struct Lane {
+    gate: CancellationToken,
+    seen: Mutex<Vec<u64>>,
+}
+
+#[async_trait]
+impl Handler for Lane {
+    fn ordered(&self, method: &str) -> bool {
+        method.starts_with("ui/")
+    }
+
+    async fn request(&self, method: &str, params: Value) -> Result<Value, RpcError> {
+        if method == "stuck" {
+            self.gate.cancelled().await;
+            return Ok(json!("unstuck"));
+        }
+        let n = params["n"].as_u64().unwrap();
+        // Earlier ones sleep longer: spawned, they would finish backwards.
+        tokio::time::sleep(Duration::from_millis(20 - n)).await;
+        self.seen.lock().push(n);
+        Ok(json!(n))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn ordered_requests_are_handled_in_arrival_order() {
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::task::Poll;
+
+    let far = Arc::new(Lane::default());
+    let (near, _far_peer) = pair(Arc::new(orrery_jsonrpc::NoHandler), far.clone());
+    let never = CancellationToken::new();
+
+    let stuck = tokio::spawn({
+        let near = near.clone();
+        async move { near.call("stuck", json!({}), &CancellationToken::new()).await }
+    });
+    wait_until(|| near.in_flight() == 1).await;
+
+    // Pipelined: each call's frame goes out on its first poll, in this order.
+    type Call<'a> = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send + 'a>>;
+    let mut calls: Vec<Call<'_>> = (0..20u64)
+        .map(|n| {
+            let method = if n % 2 == 0 { "ui/show" } else { "ui/data" };
+            Box::pin(near.call(method, json!({ "n": n }), &never)) as Pin<Box<_>>
+        })
+        .collect();
+    std::future::poll_fn(|cx| {
+        for call in &mut calls {
+            assert!(call.as_mut().poll(cx).is_pending(), "no reply before the frame is read");
+        }
+        Poll::Ready(())
+    })
+    .await;
+    for (n, call) in calls.into_iter().enumerate() {
+        assert_eq!(call.await.expect("answered"), json!(n));
+    }
+
+    assert_eq!(*far.seen.lock(), (0..20).collect::<Vec<u64>>(), "handled in the order sent");
+    assert!(!stuck.is_finished(), "the unordered call is still waiting and blocked nothing");
+    far.gate.cancel();
+    assert_eq!(stuck.await.unwrap().unwrap(), json!("unstuck"));
+}

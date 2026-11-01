@@ -49,6 +49,9 @@ struct Protocol {
     load_outcome: LoadOutcome,
     tool_descriptor: ToolDescriptor,
     ui: UiDoc,
+    /// A bound catalog node (decision 0094): what a client draws for a
+    /// `component` node once its structure is bound to its data.
+    catalog: orrery_proto::catalog::Node,
     anim: AnimDef,
     session_changes: SessionChanges,
     workspace_request: WorkspaceRequest,

@@ -1,0 +1,19 @@
+---
+source: harness/clients/ratatui/tests/conformance.rs
+expression: screen
+---
+── live ──
+╰─────────────────────────────────────────────────────────╯
+
+✗ preview-deploy failed
+  upload: 403 from preview host. The token expired at
+  14:02: run `ci login` and rerun the job.
+
+! 4 tests flaked in the last 20 runs.
+
+╭──────────────────────────────────────────────────────────╮
+│ ›  Ask anything · / commands                             │
+╰──────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode
+— tok                                               no model

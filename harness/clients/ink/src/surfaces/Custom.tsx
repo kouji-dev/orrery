@@ -27,7 +27,7 @@ export function CustomSurface({
   if (Renderer) {
     return (
       <Box width={width} flexDirection="column">
-        <Renderer kind={kind} payload={payload} width={width} onIntent={onIntent} id={node.id ?? null} />
+        <Renderer kind={kind} props={payload} payload={payload} width={width} onIntent={onIntent} id={node.id ?? null} />
       </Box>
     );
   }

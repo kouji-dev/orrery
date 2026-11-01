@@ -23,12 +23,15 @@ pub const INTERCEPTOR_PHASES: [(&str, u64); 5] = [
 ];
 
 /// The `[limits]` keys that take one value, rather than one per phase.
-const SCALARS: [&str; 5] = [
+const SCALARS: [&str; 8] = [
     "extensionRuns",
     "holdMs",
     "interceptorsPerPhase",
     "inFlight",
     "modelCalls",
+    "componentBytes",
+    "dataBytes",
+    "dataUpdatesPerSec",
 ];
 
 /// What a `maxUsd` must be, in a refusal.
@@ -50,6 +53,19 @@ pub struct Limits {
     pub in_flight: u64,
     /// `limits.modelCalls`: model calls one extension makes in a turn.
     pub model_calls: u64,
+    /// `limits.componentBytes`: serialized size of one component structure, in bytes.
+    /// A structure over this is refused when declared or shown, naming the size and
+    /// the key. Never 0 (refused at start); a managed layer can only lower it.
+    pub component_bytes: u64,
+    /// `limits.dataBytes`: serialized size of one instance's data, in bytes. An update
+    /// that would take the data over this is refused and the last good data stays drawn.
+    /// Never 0 (refused at start); a managed layer can only lower it.
+    pub data_bytes: u64,
+    /// `limits.dataUpdatesPerSec`: data updates one instance may apply per second. Updates
+    /// beyond the rate are coalesced into the next allowed one, not dropped: the last value
+    /// wins. Never 0 (refused at start, since 0 would coalesce every update forever); a
+    /// managed layer can only lower it. No upper bound is checked here.
+    pub data_updates_per_sec: u64,
     /// `limits.interceptorMs.<phase>`: one interceptor's answer, per phase.
     pub interceptor_ms: BTreeMap<String, u64>,
     /// `limits.phaseMs.<phase>`: all of a phase's interceptors together, per phase.
@@ -68,6 +84,9 @@ impl Default for Limits {
             interceptors_per_phase: 8,
             in_flight: 16,
             model_calls: 8,
+            component_bytes: 65_536,
+            data_bytes: 262_144,
+            data_updates_per_sec: 10,
             phase_ms: interceptor_ms
                 .iter()
                 .map(|(p, ms)| (p.clone(), 3 * ms))
@@ -109,6 +128,15 @@ pub fn read(values: &Provenanced) -> Result<Limits, ConfigError> {
     }
     if let Some(n) = in_force(values, "limits.modelCalls", positive_int, positive)? {
         out.model_calls = n;
+    }
+    if let Some(n) = in_force(values, "limits.componentBytes", positive_int, positive)? {
+        out.component_bytes = n;
+    }
+    if let Some(n) = in_force(values, "limits.dataBytes", positive_int, positive)? {
+        out.data_bytes = n;
+    }
+    if let Some(n) = in_force(values, "limits.dataUpdatesPerSec", positive_int, positive)? {
+        out.data_updates_per_sec = n;
     }
     for (phase, _) in INTERCEPTOR_PHASES {
         if let Some(ms) = in_force(
@@ -246,6 +274,9 @@ mod tests {
         assert_eq!(limits.interceptors_per_phase, 8);
         assert_eq!(limits.in_flight, 16);
         assert_eq!(limits.model_calls, 8);
+        assert_eq!(limits.component_bytes, 65_536);
+        assert_eq!(limits.data_bytes, 262_144);
+        assert_eq!(limits.data_updates_per_sec, 10);
         assert_eq!(limits.interceptor_ms["tool.before"], 1000);
         assert_eq!(limits.interceptor_ms["tool.after"], 2000);
         assert_eq!(limits.interceptor_ms["context.build"], 2000);
@@ -277,6 +308,58 @@ mod tests {
         let limits = read(&vals).unwrap();
         assert_eq!(limits.model_calls, 2, "the user cannot raise past managed");
         assert_eq!(limits.hold_ms, 1000, "a closer lower value still applies");
+    }
+
+    #[test]
+    fn the_component_and_data_keys_override_their_defaults() {
+        let text = "[limits]\ncomponentBytes = 1024\ndataBytes = 4096\ndataUpdatesPerSec = 2\n";
+        let limits = read(&values(&[LayerFile::new(Layer::User, "config.toml", text)])).unwrap();
+        assert_eq!(limits.component_bytes, 1024);
+        assert_eq!(limits.data_bytes, 4096);
+        assert_eq!(limits.data_updates_per_sec, 2);
+    }
+
+    #[test]
+    fn a_managed_layer_caps_the_component_and_data_keys() {
+        let managed = "[limits]\ncomponentBytes = 2048\ndataBytes = 8192\ndataUpdatesPerSec = 1\n";
+        let user =
+            "[limits]\ncomponentBytes = 999999\ndataBytes = 999999\ndataUpdatesPerSec = 500\n";
+        let vals = values(&[
+            LayerFile::new(Layer::Managed, "managed.toml", managed),
+            LayerFile::new(Layer::User, "config.toml", user),
+        ]);
+        let limits = read(&vals).unwrap();
+        assert_eq!(
+            limits.component_bytes, 2048,
+            "the user cannot raise past managed"
+        );
+        assert_eq!(
+            limits.data_bytes, 8192,
+            "the user cannot raise past managed"
+        );
+        assert_eq!(
+            limits.data_updates_per_sec, 1,
+            "the user cannot raise past managed"
+        );
+    }
+
+    #[test]
+    fn a_zero_component_or_data_key_is_refused_with_its_line() {
+        for (key, text) in [
+            ("componentBytes", "[limits]\ncomponentBytes = 0\n"),
+            ("dataBytes", "[limits]\ndataBytes = 0\n"),
+            ("dataUpdatesPerSec", "[limits]\ndataUpdatesPerSec = 0\n"),
+        ] {
+            let vals = values(&[LayerFile::new(Layer::User, "config.toml", text)]);
+            let err = read(&vals).expect_err("zero is refused");
+            let said = err.to_string();
+            assert!(said.contains(&format!("limits.{key}")), "{said}");
+            assert!(
+                said.contains("config.toml") && err.line() == Some(2),
+                "{said}"
+            );
+            assert!(said.contains("a positive whole number"), "{said}");
+        }
     }
 
     #[test]

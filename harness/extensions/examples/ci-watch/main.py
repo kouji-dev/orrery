@@ -1,4 +1,7 @@
-# CI watch: a resident extension that draws CI status in the TUI (plan 41 W4.2).
+# CI watch: a resident extension that draws CI status in the TUI (plan 41 W4.2,
+# plan 42 W5.2). Its `ci` pane is the catalog component declared in orrery.toml
+# (`ci.json`): shown once with `ui/show {component}`, then fed with `ui/data`;
+# a chosen job comes back as `ui/event` and is rerun.
 #
 # Raw JSON-RPC 2.0 over stdio with Content-Length framing, the wire the Rust and
 # Node SDKs speak (`orrery-jsonrpc` framing::content_length). Stdlib only.
@@ -10,7 +13,7 @@ import sys
 
 REFRESH_MS = 30_000  # how often the timer redraws
 TAG = "refresh"  # the timer's tag, and the tool's name
-DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+JOBS = ["lint", "test", "build"]
 METHOD_NOT_FOUND = -32601
 INTERNAL = -32603
 
@@ -19,37 +22,42 @@ def fetch_ci(tick):
     """Fake CI results for refresh `tick`, deterministic, no network.
 
     Real polling goes here: GET the workflow runs for the branch and map them to
-    this shape. It runs on the timer and in the refresh tool, never on a draw.
+    this shape (the component's data, see the schema in orrery.toml). It runs on
+    the timer and in the refresh tool, never on a draw.
     shortcut: fake data. Upgrade: a CI API client here, with a timeout.
     """
     return {
-        "flaky": [3, 2, 4, 1, 2, 0, 1],
-        "passed": 12,
+        "workflow": "build",
+        "jobs": [{"name": n, "status": "failed" if n == "test" else "passed"} for n in JOBS],
         "deploy_done": (tick * 3) % 11,
         "deploy_total": 10,
     }
 
 
-def show_messages(tick):
-    """The `ui/show` and `ui/status` calls that draw everything, as (method, params)."""
+def panel(jobs):
+    """The `ci` component's data for `jobs`: the counts follow the jobs."""
+    failed = sum(1 for j in jobs if j["status"] == "failed")
+    return {
+        "workflow": "build",
+        "status": "failed" if failed else "passed",
+        "failed": failed,
+        "total": len(jobs),
+        "jobs": jobs,
+    }
+
+
+def show_messages():
+    """The `ui/show` calls that place everything, as (method, params). The pane
+    starts from its schema's defaults; `data_messages` fills it."""
+    return [
+        ("ui/show", {"id": "ci", "placement": "pane.right", "component": "ci", "data": {}, "title": "CI"}),
+    ]
+
+
+def data_messages(tick, jobs):
+    """The calls that redraw from fresh results: the pane's data, the deploy
+    band and the status segment."""
     ci = fetch_ci(tick)
-    chart = {
-        "kind": {
-            "t": "chart",
-            "kind": "bars",
-            "title": "Flaky tests, last 7 days",
-            "series": [{"label": "flaky", "values": ci["flaky"]}],
-            "labels": DAYS,
-        }
-    }
-    # What a client without `chart` draws instead (decision 0086).
-    table = {
-        "kind": {
-            "t": "table",
-            "columns": ["day", "flaky"],
-            "rows": [[{"text": d}, {"text": str(n)}] for d, n in zip(DAYS, ci["flaky"])],
-        }
-    }
     deploy = {
         "kind": {
             "t": "progress",
@@ -58,11 +66,33 @@ def show_messages(tick):
             "total": ci["deploy_total"],
         }
     }
+    data = panel(jobs)
+    passed = data["total"] - data["failed"]
     return [
-        ("ui/show", {"id": "ci", "placement": "pane.right", "surface": chart, "fallback": table, "title": "CI"}),
+        ("ui/data", {"id": "ci", "set": data}),
         ("ui/show", {"id": "deploy", "placement": "band", "surface": deploy, "title": "Deploy"}),
-        ("ui/status", {"key": "ci", "text": "ci ✓ %d" % ci["passed"]}),
+        ("ui/status", {"key": "ci", "text": "ci ✓ %d" % passed}),
     ]
+
+
+def event_messages(params, jobs):
+    """What a `ui/event` on the pane does, as (method, params): `rerun` marks the
+    chosen job rerunning (a real rerun would start it here), `explain` asks the
+    agent, as the extension's own message."""
+    if params.get("id") != "ci":
+        return []
+    action, value = params.get("action"), params.get("value")
+    if action == "rerun" and isinstance(value, str):
+        for job in jobs:
+            if job["name"] == value:
+                job["status"] = "rerunning"
+        return [
+            ("ui/data", {"id": "ci", "set": panel(jobs)}),
+            ("ui/status", {"key": "ci", "text": "ci ↻ %s" % value}),
+        ]
+    if action == "explain":
+        return [("run/send", {"input": {"text": "Explain why CI failed"}})]
+    return []
 
 
 def load_reply():
@@ -85,7 +115,8 @@ def call_reply(tool, tick):
     if tool != TAG:
         return {"outcome": {"t": "failed", "code": "no-such-tool", "message": "no tool `%s`" % tool}}
     ci = fetch_ci(tick)
-    text = "CI: %d passing, %d flaky tests" % (ci["passed"], sum(ci["flaky"]))
+    data = panel(ci["jobs"])
+    text = "CI: %d passing, %d failed" % (data["total"] - data["failed"], data["failed"])
     return {"outcome": {"t": "ok", "surface": {"kind": {"t": "text", "value": text}}}}
 
 
@@ -116,6 +147,7 @@ class Extension:
     def __init__(self, out):
         self.out = out
         self.tick = 0
+        self.jobs = fetch_ci(0)["jobs"]
         self.next_id = 1
         self.pending = {}  # our request id -> method, to name a refusal
 
@@ -135,9 +167,14 @@ class Extension:
         self.pending[ident] = method
         self.send({"jsonrpc": "2.0", "id": ident, "method": method, "params": params})
 
-    def show(self):
-        for method, params in show_messages(self.tick):
+    def send_all(self, messages):
+        for method, params in messages:
             self.request(method, params)
+
+    def refresh(self):
+        """Fresh results: the jobs are re-read, then everything redraws."""
+        self.jobs = fetch_ci(self.tick)["jobs"]
+        self.send_all(data_messages(self.tick, self.jobs))
 
     def arm_timer(self):
         self.request("timer/set", {"after_ms": REFRESH_MS, "tag": TAG})
@@ -156,17 +193,20 @@ class Extension:
             # A notification from the host.
             if method == "timer/fired" and params.get("tag") == TAG:
                 self.tick += 1
-                self.show()
+                self.refresh()
                 self.arm_timer()
+            elif method == "ui/event":
+                self.send_all(event_messages(params, self.jobs))
             return
         if method == "ext/load":
             self.reply(ident, load_reply())
-            self.show()
+            self.send_all(show_messages())
+            self.refresh()
             self.arm_timer()
         elif method == "tool/call":
             if params.get("tool") == TAG:
                 self.tick += 1
-                self.show()
+                self.refresh()
             self.reply(ident, call_reply(params.get("tool"), self.tick))
         elif method == "ext/shutdown":
             self.reply(ident, {})

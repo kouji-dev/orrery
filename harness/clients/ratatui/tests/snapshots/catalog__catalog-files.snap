@@ -1,0 +1,16 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &View::default(), false)"
+---
+── 80 ──
+  M src/webhooks/retry.rs                                                 +12 −3
+  A src/webhooks/clock.rs                                                    +48
+  D src/webhooks/legacy_backoff.rs                                           −96
+── 40 ──
+  M src/webhooks/retry.rs         +12 −3
+  A src/webhooks/clock.rs            +48
+  D src/webhooks/legacy_backoff.rs   −96
+── 40 mono ──
+  M src/webhooks/retry.rs         +12 −3
+  A src/webhooks/clock.rs            +48
+  D src/webhooks/legacy_backoff.rs   −96

@@ -3,6 +3,7 @@
 import "@angular/compiler";
 
 import { getTestBed } from "@angular/core/testing";
+import { ready } from "@orrery/bind";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 
 getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());
@@ -13,3 +14,7 @@ if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
     value: (query: string) => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, onchange: null, dispatchEvent: () => false }),
   });
 }
+
+// The WebAssembly binder (decision 0095): loaded once, before any spec draws a
+// component, as a client does before its first bind (`ready()`).
+await ready();

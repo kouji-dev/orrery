@@ -1,6 +1,6 @@
 # 0092 · Components are structures over the catalog, bound to data
 
-**Status.** accepted · 2026-10-31 (the user, in session)
+**Status.** accepted · 2026-10-31 (the user, in session); §5 amended by [0095](0095-one-binder-in-rust.md) (one binder, in Rust, compiled to WebAssembly for the TypeScript clients)
 **Date.** 2026-10-31
 **Amends.** decision [0088](0088-one-call-places-a-surface.md) §6 ("nothing reactive is
 added"); decision [0002](0002-declarative-ui-tree.md) §2 (the `component` node);

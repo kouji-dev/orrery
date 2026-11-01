@@ -41,6 +41,8 @@ const BINDING = {
   "ui.status": "ui.status",
   "ui.show": "ui.show",
   "ui.hide": "ui.hide",
+  // Plan 42 W2.6 (decision 0092 §3).
+  "ui.data": "ui.data",
   "session.info": "session.info",
   "session.read": "session.read",
   "session.append": "session.append",
@@ -82,6 +84,7 @@ const HOST = {
   "net.end": "sdk:net.fetchStream",
   "model.event": "sdk:model.complete",
   "timer.fired": "sdk:onTimer",
+  "ui.event": "sdk:ui.onEvent",
   "policy.check": "sdk:policies",
   "router.route": "sdk:routers",
   "driver.afterTask": "driver",

@@ -66,6 +66,78 @@ The host answers `{"jsonrpc":"2.0","id":7,"result":{}}`. `ui/hide` takes `{"id":
 - **`title`** is the label drawn above it.
 - Every placed surface is labelled with its owner: `ext:<id>`, `agent` or `config`.
 
+## Components and data (code mode)
+
+Instead of a whole `surface`, an extension can show a **component**: a structure over the catalog (`orrery/1`) and one JSON object of data that the structure reads by JSON Pointer. After the first show, it sends only data. The client binds the data into the structure and draws it. No code of the extension runs on the host or in the client.
+
+`ui.show` takes exactly one of `surface`, `component` or `structure`:
+
+- **`component`** names one the manifest declares in `[[provides.components]]` ([Manifest reference](manifest.md)).
+- **`structure`** is an inline structure. The host checks it against the catalog and registers it as `<owner>#<id>`.
+- **`data`** is the first data of a `component` or a `structure`: one JSON object. It is refused with a `surface`.
+
+In Node:
+
+```ts
+await ctx.ui.show({ id: "ci", placement: "pane.right", title: "CI", component: "runs", data: { failed: 0, runs: [] } });
+
+// The whole object; the host diffs it into the smallest change.
+await ctx.ui.data("ci").set({ failed: 2, runs });
+
+// Or RFC 6902 operations, applied in order, all or none.
+await ctx.ui.data("ci").patch([{ op: "replace", path: "/failed", value: 3 }]);
+
+// A press, a submit or a choice in a component it showed. `stop()` ends it.
+const stop = ctx.ui.onEvent("ci", ({ action, value }) => {
+  if (action === "rerun") rerun(value);
+});
+```
+
+`ctx.ui.onEvent(handler)`, with no id, hears every component the extension showed. The calls are on `onLoad`'s host too, and on every hook's.
+
+In Rust, `orrery_ext_sdk::component(id, placement, name, data)` and `orrery_ext_sdk::structure(id, placement, structure, data)` build the `ui_show` params. The data goes through the host handle, and actions reach each `on_ui_event` handler:
+
+```rust
+use std::sync::Arc;
+use orrery_ext_api::Placement;
+use serde_json::json;
+
+ctx.ui_show(orrery_ext_sdk::component("ci", Placement::PaneRight, "runs", json!({ "failed": 0 }))).await?;
+let host = orrery_ext_sdk::host().ok_or("not connected")?;
+host.ui_data("ci").set(json!({ "failed": 2 })).await?;
+orrery_ext_sdk::on_ui_event(Arc::new(|e| eprintln!("{} pressed {} with {}", e.id, e.action, e.value)));
+```
+
+On the wire, `ui/data` takes exactly one of `set` or `patch`, and is answered `{}`:
+
+```json
+{"jsonrpc":"2.0","id":8,"method":"ui/data","params":{"id":"ci","patch":[{"op":"replace","path":"/failed","value":3}]}}
+```
+
+The host sends each action as a notification: `{"jsonrpc":"2.0","method":"ui/event","params":{"id":"ci","action":"rerun","value":7}}`. `action` is the action id the structure names. `value` is what came with it: a form's values, the chosen item, a row's key.
+
+Only committed actions reach the owner. Scroll, focus, the open tab and text not yet submitted stay in the client.
+
+**Links open through the host.** `open` on a `link` (`ui.intent {node, action: "open", value: <href>}`) never reaches the owner, whoever showed the component. The host opens it only when the `href` is one the component's bound tree shows, and only an `http://` or `https://` URL or a path inside the workspace. It passes the target to the system's opener (`explorer` on Windows, `open` on macOS, `xdg-open` elsewhere) as one argument, never through a shell, and says what it opened in a notice.
+
+### Limits of components and data
+
+- **A refused update keeps the last good data.** An update is checked against the component's JSON Schema (its `schema`, after its `default`s are filled), and the refusal names the JSON path, such as ``the data at `/runs/0/name` does not match``. Nothing is half-applied, and a `patch` is all or none. The first `data` of a `ui.show` is checked the same way.
+- **Only a declared component has a schema.** The data of an inline `structure` is checked only by binding it into a valid catalog tree.
+- A `schema` that is not valid JSON Schema refuses every show and update of that component, naming the problem: fix it in `orrery.toml`.
+- **Size:** one instance's data is at most `limits.dataBytes` (256 KiB by default), and a structure at most `limits.componentBytes` (64 KiB). An update that goes over is refused ([Config keys](../reference/config-keys.md)).
+- **Rate:** updates over `limits.dataUpdatesPerSec` (10 a second by default) are coalesced: the last value wins at the next allowed moment. Nothing is dropped, but a fast value is drawn late.
+- **No code on the host.** A binding only reads, compares and formats. Anything harder is computed by the extension into the data.
+- **Structures are checked against the catalog `orrery/1`.** A component type outside it is refused, naming the JSON path and the component.
+- `data` must be one JSON object, never an array or a scalar. The host refuses anything else, and the Rust SDK's `set` refuses it before sending.
+- `ui.data` changes only an id the extension itself showed with a component or a structure.
+- Every accepted update is session content and is written to the log. A pane that updates often grows the log.
+- `ui.onEvent` handlers run in the extension's process, on the connection. A slow handler delays the next message: start long work without waiting for it.
+- An action whose owner is gone (unloaded or crashed) is refused in the client, with the fix. Use `resident = true` for a component people act on.
+- **A link is refused with the fix** when it names anything else: `file:`, `javascript:`, an absolute path, `..`, a path that does not exist, or a symlink out of the workspace. The notice says what a link may name.
+- **A link opens only on the host's own screen**, the person at bare `orrery`. `orrery run -p` and a client attached to `orrery serve` never open anything on the serving machine, which may not be the person's: they get a notice naming the target instead, and the link's text form (`label (href)`) shows it too.
+- An `open` whose `href` the component does not show is not a link: it goes to the owner like any other action.
+
 ## Fallback
 
 A client that cannot draw a surface natively uses, in order:
@@ -91,6 +163,29 @@ The text form is not stored. It is worked out from the surface:
 The agent has two core tools, `ui.show` and `ui.hide`, with the same fields. Each surface is checked against its element's schema before it is shown, and a surface that fails names the path that failed.
 
 - The tools are searchable, not declared: the model finds them with `tools.search` when it needs them, so their schema does not sit in every request ([Which tools the model sees](tool-offer.md)).
+
+### Components from the agent
+
+The agent's `ui.show` takes the same three forms as an extension's: a `surface`, a `component` with `data`, or an inline `structure` with `data`. It sends data rather than whole trees. What the search answers for `ui.show` lists the catalog's ids and their props, so the model can write a structure without that list sitting in every prompt.
+
+```json
+{"id": "todo", "placement": "pane.right", "title": "Todo",
+ "structure": {"type": "text", "value": "${/left} left"}, "data": {"left": 3}}
+```
+
+```json
+{"id": "ci", "placement": "pane.right", "structure": {"type": "text", "value": "${/failed} failed"}, "data": {"failed": 0}}
+```
+
+- The agent sends an inline `structure`; it is registered as `agent#<id>`. A component an extension declared belongs to that extension: the agent naming one is refused with the fix.
+- Every refusal comes back as the tool's error, with the JSON path and the fix: an unknown component, a structure outside the catalog, data that does not match the component's schema, data over `limits.dataBytes`.
+
+**Limits**
+
+- The agent has no `ui.data`: it changes a component by calling `ui.show` again with the same id and the whole new data. Each call is a tool call in its history, so a component the agent updates often costs tokens every time.
+- **An action on the agent's component is a note, not a message.** A press, a choice or a submit in one the agent showed is added to the conversation as a host message the model reads on its next turn: `[ext:ui] <id>: <action> <value>`, such as `[ext:ui] todo: select "row-3"`. It is never written as the person's typed message, so the model cannot take a press for words the person said; it is hidden from the thread, where the person already saw the press; and it starts no turn: with the agent idle, the note waits for the person's next message. In `session/read` it reads as an `ext.message` from `ui`.
+- The search answer lists the catalog. The agent cannot show an extension's declared components: it composes its own structure.
+- The catalog list makes `ui.show` match many searches (`list`, `table`, `diff`), so it can take one of the ten places a broad `tools.search` returns.
 - The agent's placements stay in its history. Each one costs input tokens on later turns.
 - By default the agent may use every placement (`ui(*)`).
 
@@ -195,6 +290,7 @@ Chart kinds: `bars`, `columns`, `stacked`, `line`, `area`, `scatter`, `sparkline
 
 - Config moves a placement only for an id something has placed. An id nothing has placed does nothing, and says nothing.
 - The `renderers` key in a manifest does nothing. An extension never draws: give an element a fallback instead ([Manifest reference](manifest.md#provides)).
-- `ui/*` calls made while `ext/load` is being answered are held and drawn once the session's screen is up, in order (at most 256 wait). Their sender is answered `{}` at once, so a refusal found then (a denied rule, a bad fallback) reaches only the log. Show from `ext/load` for a first draw, and expect the answer to mean "taken", not "drawn".
+- `ui/*` calls made while `ext/load` is being answered are held and drawn once the session's screen is up, in order (at most 256 wait). Their sender is answered `{}` at once, so a refusal found then (a denied rule, a bad fallback) comes back as a warning notice from that extension: a toast on a screen, a line on stderr with `orrery run -p`. Show from `ext/load` for a first draw, and expect the answer to mean "taken", not "drawn".
+- **`ui/*` calls from one extension take effect in the order sent**, even when it sends the next without waiting for the answer: `ui.show` then `ui.data` under the same id never races. The same holds for `state/set`, `state/get`, `tools/hide`, `tools/show`, `ext/register` and `ext/unregister`, which share that one queue. Its other calls (model calls, `session/append`, agents, timers) may run concurrently and finish in any order: await one before a call that depends on it. Calls from two extensions are never ordered against each other.
 - An extension with `[[provides.placements]]` starts with the session, like one that subscribes to events, so its declared surfaces are filled without waiting for a first call.
 - A crash is noticed at the next heartbeat (up to 15 seconds), so `stopped` can appear late; a supervisor restart that follows at once may mean `stopped` is drawn only for a moment. `/ext restart <id>` starts it again by hand.

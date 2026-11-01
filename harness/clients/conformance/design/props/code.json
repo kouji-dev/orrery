@@ -1,0 +1,30 @@
+{
+ "base": {
+  "node": {
+   "type": "code",
+   "language": "ts",
+   "code": "it('retries once', async () => {\n  vi.useFakeTimers();\n  await retry(send, { times: 1 });\n});",
+   "lineNumbers": true,
+   "start": 41,
+   "highlight": [
+    42
+   ]
+  }
+ },
+ "states": {
+  "default": {},
+  "plain": {
+   "node": {
+    "type": "code",
+    "code": "pnpm test:e2e --filter checkout"
+   }
+  },
+  "long line": {
+   "node": {
+    "type": "code",
+    "language": "sh",
+    "code": "gh run view 1482 --log-failed --job preview-deploy | grep -n 'upload: 403 from preview host'"
+   }
+  }
+ }
+}

@@ -5,6 +5,37 @@ binary. No Node at runtime, same language as the kernel.
 
 Plan: [`harness/docs/plans/09b-client-ratatui.md`](../../docs/plans/09b-client-ratatui.md)
 
+## A library for your own client
+
+Decision 0093: this crate is also how a person builds their own client. The
+`orrery-ratatui` executable is `Client::builder().run()`; yours adds components,
+keyed by element id:
+
+```rust
+orrery_client_ratatui::Client::builder()
+    .component("acme.gantt", Gantt) // impl Component: props + width -> ratatui lines
+    .run()
+```
+
+A `custom` node or surface whose `kind` was registered draws with that
+component; any other keeps the fallback order (the sender's fallback, then the
+text form). `orrery client new --from ratatui <name>` scaffolds one;
+`harness/extensions/examples/acme-client` is the worked example; the guide is
+`docs-site/extend/your-own-client.md`.
+
+**Semver from 0.1.0.** The stable API is `Client`, `client::Builder`,
+`Component` and `components::draw`. Everything else here is public for the
+`orrery` binary and its tests, and may change in any release.
+
+In the full screen a component is drawn through the shared cell renderer's
+hook (`orrery_cells::catalog::set_custom_draw`): at its own width inside a
+`box` or a `row`, keeping its colours.
+
+Limits: a span's RGB colour is kept but drops its bold, dim, italic or
+underline; the named colours become the theme's red, green, yellow, accent and
+dim; an indexed colour is drawn in the theme's ink; without colour every span
+is plain. A row wider than the width is cut with `…`.
+
 ## The hybrid screen
 
 ```
@@ -58,7 +89,7 @@ and it reads `SurfaceStore`, never kernel state.
 | `diff` | markers always drawn; colour is the second signal, never the only one |
 | `form` | over four fields ⇒ sequential prompts, one at a time |
 | `table` | narrower than content ⇒ elide middle columns, never wrap a cell |
-| `custom` | ⇒ always the fallback, named |
+| `custom` | ⇒ the component registered for its kind, else the fallback, named |
 | `markdown` | `complete: false` ⇒ plain text |
 | `progress` | no `total` ⇒ no bar, because a bar that does not move is a lie |
 

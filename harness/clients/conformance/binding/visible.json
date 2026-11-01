@@ -1,0 +1,76 @@
+{
+  "name": "visible",
+  "about": "visible false drops the node; the key never reaches the client.",
+  "structure": {
+    "type": "column",
+    "children": [
+      {
+        "type": "text",
+        "value": "a",
+        "visible": false
+      },
+      {
+        "type": "text",
+        "value": "b",
+        "visible": {
+          "$data": "/on"
+        }
+      },
+      {
+        "type": "text",
+        "value": "c",
+        "visible": {
+          "$data": "/n",
+          "gt": 1
+        }
+      },
+      {
+        "type": "column",
+        "children": {
+          "$data": "/runs",
+          "each": {
+            "type": "text",
+            "value": "${/name}",
+            "visible": {
+              "$data": "/failed"
+            }
+          }
+        }
+      }
+    ]
+  },
+  "data": {
+    "on": true,
+    "n": 0,
+    "runs": [
+      {
+        "name": "x",
+        "failed": true
+      },
+      {
+        "name": "y",
+        "failed": false
+      }
+    ]
+  },
+  "now": 0,
+  "bound": {
+    "type": "column",
+    "children": [
+      {
+        "type": "text",
+        "value": "b"
+      },
+      {
+        "type": "column",
+        "children": [
+          {
+            "type": "text",
+            "value": "x"
+          }
+        ]
+      }
+    ]
+  },
+  "text": "b\nx"
+}

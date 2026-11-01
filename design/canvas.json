@@ -591,15 +591,15 @@
       "y": 6535
     },
     "H1-Content-22-stack.dc.html": {
-      "h": 1298,
+      "h": 2627,
       "page": "harness-list1",
-      "title": "Harness · 1.22 stack / section",
+      "title": "Harness · 1.22 stack / section · row, column",
       "w": 1228,
       "x": 5232,
       "y": 6535
     },
     "H1-Content-23-list.dc.html": {
-      "h": 1242,
+      "h": 3244,
       "page": "harness-list1",
       "title": "Harness · 1.23 list",
       "w": 1228,
@@ -607,7 +607,7 @@
       "y": 6535
     },
     "H1-Content-24-button.dc.html": {
-      "h": 1121,
+      "h": 2372,
       "page": "harness-list1",
       "title": "Harness · 1.24 button",
       "w": 1228,
@@ -615,7 +615,7 @@
       "y": 10225
     },
     "H1-Content-25-command.dc.html": {
-      "h": 1422,
+      "h": 2221,
       "page": "harness-list1",
       "title": "Harness · 1.25 command",
       "w": 1228,
@@ -623,7 +623,7 @@
       "y": 10225
     },
     "H1-Content-26-collapsible.dc.html": {
-      "h": 1076,
+      "h": 2001,
       "page": "harness-list1",
       "title": "Harness · 1.26 collapsible",
       "w": 1228,
@@ -1615,6 +1615,222 @@
       "w": 390,
       "x": 3760,
       "y": 2264
+    },
+    "H1-Content-33-box.dc.html": {
+      "h": 2986,
+      "page": "harness-list1",
+      "title": "Harness · 1.33 box",
+      "w": 1228,
+      "x": 0,
+      "y": 14118
+    },
+    "H1-Content-34-divider.dc.html": {
+      "h": 1758,
+      "page": "harness-list1",
+      "title": "Harness · 1.34 divider",
+      "w": 1228,
+      "x": 1308,
+      "y": 14118
+    },
+    "H1-Content-35-tabs.dc.html": {
+      "h": 2075,
+      "page": "harness-list1",
+      "title": "Harness · 1.35 tabs",
+      "w": 1228,
+      "x": 2616,
+      "y": 14118
+    },
+    "H1-Content-36-ci-watch.dc.html": {
+      "h": 6587,
+      "page": "harness-list1",
+      "title": "Harness · 1.36 Composed: ci-watch panel (pane, band)",
+      "w": 1228,
+      "x": 3924,
+      "y": 14118
+    },
+    "H2-Input-38-keys.dc.html": {
+      "h": 5980,
+      "page": "harness-list2",
+      "title": "Harness · 2.38 Keys inside a focused component",
+      "w": 1228,
+      "x": 2616,
+      "y": 18215
+    },
+    "H2-Feedback-39-states.dc.html": {
+      "h": 4439,
+      "page": "harness-list2",
+      "title": "Harness · 2.39 Empty, loading and refused",
+      "w": 1228,
+      "x": 3924,
+      "y": 18215
+    },
+    "ADE-16-catalog.dc.html": {
+      "h": 6100,
+      "page": "ade-components",
+      "title": "Spec 16 · The catalog orrery/1 on the web shell, rows 1–16",
+      "w": 1440,
+      "x": 13680,
+      "y": 0
+    },
+    "Phone-03-catalog.dc.html": {
+      "h": 2500,
+      "page": "phone-system",
+      "title": "Phone spec 04 · The catalog in a sheet, rows 1–16",
+      "w": 1440,
+      "x": 4560,
+      "y": 0
+    },
+    "H1-Content-40-heading.dc.html": {
+      "h": 2011,
+      "page": "harness-list1",
+      "title": "Harness · 1.40 heading",
+      "w": 1228,
+      "x": 0,
+      "y": 20825
+    },
+    "H1-Content-41-text-spans.dc.html": {
+      "h": 1212,
+      "page": "harness-list1",
+      "title": "Harness · 1.41 text · spans",
+      "w": 1228,
+      "x": 1308,
+      "y": 20825
+    },
+    "H1-Content-42-badge.dc.html": {
+      "h": 1899,
+      "page": "harness-list1",
+      "title": "Harness · 1.42 badge",
+      "w": 1228,
+      "x": 2616,
+      "y": 20825
+    },
+    "H1-Content-43-callout.dc.html": {
+      "h": 2042,
+      "page": "harness-list1",
+      "title": "Harness · 1.43 callout",
+      "w": 1228,
+      "x": 3924,
+      "y": 20825
+    },
+    "H1-Content-44-kv.dc.html": {
+      "h": 1907,
+      "page": "harness-list1",
+      "title": "Harness · 1.44 kv",
+      "w": 1228,
+      "x": 5232,
+      "y": 20825
+    },
+    "H1-Content-45-link.dc.html": {
+      "h": 1315,
+      "page": "harness-list1",
+      "title": "Harness · 1.45 link",
+      "w": 1228,
+      "x": 6540,
+      "y": 20825
+    },
+    "H1-Content-46-code.dc.html": {
+      "h": 1792,
+      "page": "harness-list1",
+      "title": "Harness · 1.46 code",
+      "w": 1228,
+      "x": 7848,
+      "y": 20825
+    },
+    "H1-Content-47-table.dc.html": {
+      "h": 1624,
+      "page": "harness-list1",
+      "title": "Harness · 1.47 table · plan 42",
+      "w": 1228,
+      "x": 0,
+      "y": 22987
+    },
+    "H1-Content-48-tree.dc.html": {
+      "h": 1455,
+      "page": "harness-list1",
+      "title": "Harness · 1.48 tree · plan 42",
+      "w": 1228,
+      "x": 1308,
+      "y": 22987
+    },
+    "H1-Content-49-stream.dc.html": {
+      "h": 1344,
+      "page": "harness-list1",
+      "title": "Harness · 1.49 stream · plan 42",
+      "w": 1228,
+      "x": 2616,
+      "y": 22987
+    },
+    "H1-Content-50-stat.dc.html": {
+      "h": 1963,
+      "page": "harness-list1",
+      "title": "Harness · 1.50 stat",
+      "w": 1228,
+      "x": 3924,
+      "y": 22987
+    },
+    "H1-Content-51-files.dc.html": {
+      "h": 1749,
+      "page": "harness-list1",
+      "title": "Harness · 1.51 files",
+      "w": 1228,
+      "x": 5232,
+      "y": 22987
+    },
+    "H1-Content-52-form.dc.html": {
+      "h": 1769,
+      "page": "harness-list1",
+      "title": "Harness · 1.52 form · plan 42",
+      "w": 1228,
+      "x": 6540,
+      "y": 22987
+    },
+    "H1-Content-53-textarea.dc.html": {
+      "h": 2545,
+      "page": "harness-list1",
+      "title": "Harness · 1.53 textarea",
+      "w": 1228,
+      "x": 7848,
+      "y": 22987
+    },
+    "H1-Content-54-task-pipeline.dc.html": {
+      "h": 1535,
+      "page": "harness-list1",
+      "title": "Harness · 1.54 task · pipeline",
+      "w": 1228,
+      "x": 0,
+      "y": 25652
+    },
+    "H1-Content-55-own-client.dc.html": {
+      "h": 2173,
+      "page": "harness-list1",
+      "title": "Harness · 1.55 A person's own client: acme.gantt",
+      "w": 1228,
+      "x": 1308,
+      "y": 25652
+    },
+    "H1-Chrome-56-band-panels.dc.html": {
+      "h": 3390,
+      "page": "harness-list1",
+      "title": "Harness · 1.56 Band: a composed panel",
+      "w": 1228,
+      "x": 2616,
+      "y": 25652
+    },
+    "ADE-17-catalog-data.dc.html": {
+      "h": 7763,
+      "page": "ade-components",
+      "title": "Spec 17 · The catalog orrery/1 on the web shell, rows 17–30",
+      "w": 1440,
+      "x": 15200,
+      "y": 0
+    },
+    "Phone-04-catalog-data.dc.html": {
+      "h": 2663,
+      "page": "phone-system",
+      "title": "Phone spec 05 · The catalog in a sheet, rows 17–30",
+      "w": 1440,
+      "x": 6080,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -1869,6 +2085,8 @@
     "ADE-13-ext-2.dc.html",
     "ADE-14-app.dc.html",
     "ADE-15-placements.dc.html",
+    "ADE-16-catalog.dc.html",
+    "ADE-17-catalog-data.dc.html",
     "App-00-Agent-mode-prototype.dc.html",
     "App-01-Agent-mode.dc.html",
     "App-02-IDE-mode.dc.html",
@@ -1925,6 +2143,27 @@
     "H1-Content-28-chart.dc.html",
     "H1-Content-29-raster.dc.html",
     "H1-Content-30-image.dc.html",
+    "H1-Content-33-box.dc.html",
+    "H1-Content-34-divider.dc.html",
+    "H1-Content-35-tabs.dc.html",
+    "H1-Content-36-ci-watch.dc.html",
+    "H1-Content-40-heading.dc.html",
+    "H1-Content-41-text-spans.dc.html",
+    "H1-Content-42-badge.dc.html",
+    "H1-Content-43-callout.dc.html",
+    "H1-Content-44-kv.dc.html",
+    "H1-Content-45-link.dc.html",
+    "H1-Content-46-code.dc.html",
+    "H1-Content-47-table.dc.html",
+    "H1-Content-48-tree.dc.html",
+    "H1-Content-49-stream.dc.html",
+    "H1-Content-50-stat.dc.html",
+    "H1-Content-51-files.dc.html",
+    "H1-Content-52-form.dc.html",
+    "H1-Content-53-textarea.dc.html",
+    "H1-Content-54-task-pipeline.dc.html",
+    "H1-Content-55-own-client.dc.html",
+    "H1-Chrome-56-band-panels.dc.html",
     "H2-Input-01-mention.dc.html",
     "H2-Input-02-attach.dc.html",
     "H2-Input-03-palette.dc.html",
@@ -1962,6 +2201,8 @@
     "H2-Feedback-35-exit.dc.html",
     "H2-Feedback-36-notify.dc.html",
     "H2-Feedback-37-placements.dc.html",
+    "H2-Input-38-keys.dc.html",
+    "H2-Feedback-39-states.dc.html",
     "Cloud-00-Cover.dc.html",
     "Cloud-01-principles.dc.html",
     "Cloud-02-components.dc.html",
@@ -1970,6 +2211,8 @@
     "Phone-00-Cover.dc.html",
     "Phone-01-components.dc.html",
     "Phone-02-placements.dc.html",
+    "Phone-03-catalog.dc.html",
+    "Phone-04-catalog-data.dc.html",
     "Landing-05-Changelog.dc.html",
     "Landing-06-404.dc.html",
     "Landing-07-Compare.dc.html",

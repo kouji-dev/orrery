@@ -67,6 +67,9 @@ export const METHOD = {
   uiStatus: "ui/status",
   uiShow: "ui/show",
   uiHide: "ui/hide",
+  // Plan 42 (decision 0092 §3): code mode, a component's data and its actions.
+  uiData: "ui/data",
+  uiEvent: "ui/event",
 };
 
 /** The `broker/fetchStream` bodies being read, by the stream id this process picked. */
@@ -152,6 +155,23 @@ let nextModelStream = 1;
 export function modelNotification(method, params) {
   if (method !== METHOD.modelEvent) return false;
   modelStreams.get(params?.stream)?.(params?.event);
+  return true;
+}
+
+/** `ui.onEvent` handlers: `{ id, handler }`, `id` null for every component. */
+const uiHandlers = new Set();
+
+/** Hand a `ui/event` to the `ui.onEvent` handlers for its id. `true` when it was one. */
+export function uiNotification(method, params) {
+  if (method !== METHOD.uiEvent) return false;
+  for (const h of [...uiHandlers]) {
+    if (h.id !== null && h.id !== params?.id) continue;
+    // A throw or a rejection is the extension's to handle; it must not kill the guest.
+    Promise.resolve()
+      .then(() => h.handler({ id: params?.id, action: params?.action, value: params?.value ?? null }))
+      .catch((e) => process.stderr.write(`${e?.stack ?? e}
+`));
+  }
   return true;
 }
 
@@ -252,8 +272,24 @@ export function hostOver(peer, { call = null, at = null } = {}) {
       notify: (text, level = "info") => req(METHOD.uiNotify, { level, text: String(text) }),
       /** One segment of the host's status line, latest only; no text clears it. */
       status: (key, text) => req(METHOD.uiStatus, text == null ? { key } : { key, text: String(text) }),
-      /** Place a surface, or replace the one it placed under `id`; a new placement moves it (decision 0088). */
+      /**
+       * Place a surface, a component it declared with its `data`, or an inline
+       * `structure` with its `data` (exactly one); the same `id` replaces it, a
+       * new placement moves it (decisions 0088, 0092).
+       */
       show: (params) => req(METHOD.uiShow, params),
+      /** The data of the component it showed under `id`: `set(obj)` the whole object, or `patch(ops)` (RFC 6902). */
+      data: (id) => ({
+        set: (value) => req(METHOD.uiData, { id: String(id), set: value }),
+        patch: (ops) => req(METHOD.uiData, { id: String(id), patch: ops }),
+      }),
+      /** `handler({ id, action, value })` on each action in a component it showed (`id` narrows it); answers `stop()`. */
+      onEvent(id, handler) {
+        const h = typeof id === "function" ? { id: null, handler: id } : { id: String(id), handler };
+        if (typeof h.handler !== "function") throw new TypeError("ui.onEvent takes ([id], handler)");
+        uiHandlers.add(h);
+        return () => uiHandlers.delete(h);
+      },
       /** Remove what it placed under `id` (decision 0088). */
       hide: ({ id }) => req(METHOD.uiHide, { id: String(id) }),
     },
@@ -382,6 +418,9 @@ class Ui {
     /** Placements (decision 0088). */
     this.show = host.show;
     this.hide = host.hide;
+    /** Components' data and actions (decision 0092). */
+    this.data = host.data;
+    this.onEvent = host.onEvent;
   }
 
   /** Rows under headers. */

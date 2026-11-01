@@ -112,7 +112,7 @@ def scenario(out, exe, shipped, cols, fails):
     try:
         check("the TUI opens", tui.wait_for("Ask anything", 30), tui.text())
         if cols >= 80:
-            check("ci-watch fills its right pane (a chart)", tui.wait_for("Flaky tests", 30), tui.text())
+            check("ci-watch fills its right pane (its component)", tui.wait_for("1 failed of 3", 30), tui.text())
             check("its pane is labelled with its owner", "ci-watch" in tui.text(), tui.text())
         else:
             check("at 40 columns the pane folds into a band row", tui.wait_for("▸ CI", 30), tui.text())

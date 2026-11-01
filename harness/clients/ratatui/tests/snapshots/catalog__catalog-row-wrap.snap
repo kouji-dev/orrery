@@ -1,0 +1,17 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+passed    duration    flaky tests    p95 latency    last green
+2/4       7:57        4              210 ms         yesterday
+── 40 ──
+passed    duration    flaky tests
+2/4       7:57        4
+p95 latency    last green
+210 ms         yesterday
+── 40 mono ──
+passed    duration    flaky tests
+2/4       7:57        4
+p95 latency    last green
+210 ms         yesterday

@@ -1,0 +1,13 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+p95 latency
+✻ loading
+── 40 ──
+p95 latency
+✻ loading
+── 40 mono ──
+p95 latency
+✻ loading

@@ -1,0 +1,10 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &View::default(), false)"
+---
+── 80 ──
+▸ Failed job · preview-deploy  3 lines
+── 40 ──
+▸ Failed job · preview-deploy  3 lines
+── 40 mono ──
+▸ Failed job · preview-deploy  4 lines

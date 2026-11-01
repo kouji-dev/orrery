@@ -1,0 +1,65 @@
+{
+  "name": "each-nested",
+  "about": "Nested each is relative to the inner item; the outer item is out of reach.",
+  "structure": {
+    "type": "column",
+    "children": {
+      "$data": "/groups",
+      "each": {
+        "type": "box",
+        "title": "${/name}",
+        "children": {
+          "$data": "/files",
+          "each": {
+            "type": "text",
+            "value": "${/path}${/name}"
+          }
+        }
+      }
+    }
+  },
+  "data": {
+    "groups": [
+      {
+        "name": "src",
+        "files": [
+          {
+            "path": "a.rs"
+          },
+          {
+            "path": "b.rs"
+          }
+        ]
+      },
+      {
+        "name": "empty",
+        "files": []
+      }
+    ]
+  },
+  "now": 0,
+  "bound": {
+    "type": "column",
+    "children": [
+      {
+        "type": "box",
+        "title": "src",
+        "children": [
+          {
+            "type": "text",
+            "value": "a.rs"
+          },
+          {
+            "type": "text",
+            "value": "b.rs"
+          }
+        ]
+      },
+      {
+        "type": "box",
+        "title": "empty",
+        "children": []
+      }
+    ]
+  }
+}

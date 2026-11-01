@@ -1,0 +1,24 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+Pipeline #1482
+
+✗ failing
+
+preview-deploy failed after 1:12; e2e is still running.
+── 40 ──
+Pipeline #1482
+
+✗ failing
+
+preview-deploy failed after 1:12; e2e is
+still running.
+── 40 mono ──
+Pipeline #1482
+
+✗ failing
+
+preview-deploy failed after 1:12; e2e is
+still running.

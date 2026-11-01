@@ -1,0 +1,13 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+  job                                                                     status
+  no runs on this branch yet
+── 40 ──
+  job                             status
+  no runs on this branch yet
+── 40 mono ──
+  job                             status
+  no runs on this branch yet

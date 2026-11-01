@@ -50,10 +50,13 @@ impl Deviation {
     fn covers(&self, (id, state, render): &(String, String, String)) -> bool {
         self.element == *id
             && self.state.as_ref().is_none_or(|s| s == state)
-            && self.render.as_ref().is_none_or(|r| match r.strip_prefix('*') {
-                Some(suffix) => render.ends_with(suffix),
-                None => r == render,
-            })
+            && self
+                .render
+                .as_ref()
+                .is_none_or(|r| match r.strip_prefix('*') {
+                    Some(suffix) => render.ends_with(suffix),
+                    None => r == render,
+                })
     }
 }
 
@@ -63,7 +66,10 @@ fn deviations() -> Vec<Deviation> {
         .expect("deviations is a list")
         .iter()
         .map(|d| {
-            assert!(d["reason"].as_str().is_some_and(|r| r.len() > 20), "a deviation says why: {d}");
+            assert!(
+                d["reason"].as_str().is_some_and(|r| r.len() > 20),
+                "a deviation says why: {d}"
+            );
             Deviation {
                 element: d["element"].as_str().expect("element").to_owned(),
                 state: d["state"].as_str().map(str::to_owned),
@@ -77,7 +83,11 @@ fn deviations() -> Vec<Deviation> {
 fn check(id: &str, misses: &mut Vec<Miss>, passed: &mut usize) {
     let pf = dir().join("props").join(format!("{id}.json"));
     if !pf.exists() {
-        misses.push(Miss { what: id.into(), why: "no props fixture".into(), key: (id.into(), String::new(), String::new()) });
+        misses.push(Miss {
+            what: id.into(),
+            why: "no props fixture".into(),
+            key: (id.into(), String::new(), String::new()),
+        });
         return;
     }
     let props = load(pf);
@@ -93,7 +103,11 @@ fn check(id: &str, misses: &mut Vec<Miss>, passed: &mut usize) {
         }
         let name = st["name"].as_str().expect("name");
         let Some(over) = props["states"].get(name) else {
-            misses.push(Miss { what: format!("{id} · {name}"), why: "no props for this state".into(), key: (id.into(), name.into(), String::new()) });
+            misses.push(Miss {
+                what: format!("{id} · {name}"),
+                why: "no props for this state".into(),
+                key: (id.into(), name.into(), String::new()),
+            });
             continue;
         };
         let p = merge(&props["base"], over);
@@ -103,14 +117,26 @@ fn check(id: &str, misses: &mut Vec<Miss>, passed: &mut usize) {
             let what = format!("{id} · {name} · {w}{}", if m { " mono" } else { "" });
             let key3 = (id.to_owned(), name.to_owned(), key.clone());
             match render(id, p.clone(), w, m) {
-                Err(e) => misses.push(Miss { what, why: e.to_string(), key: key3 }),
+                Err(e) => misses.push(Miss {
+                    what,
+                    why: e.to_string(),
+                    key: key3,
+                }),
                 Ok(items) => {
                     let got = golden::rows(&items, w);
                     let want = want.as_array().expect("rows");
-                    let d = if m { golden::diff_mono(want, &got) } else { golden::diff(want, &got) };
+                    let d = if m {
+                        golden::diff_mono(want, &got)
+                    } else {
+                        golden::diff(want, &got)
+                    };
                     match d {
                         None => *passed += 1,
-                        Some(why) => misses.push(Miss { what, why, key: key3 }),
+                        Some(why) => misses.push(Miss {
+                            what,
+                            why,
+                            key: key3,
+                        }),
                     }
                 }
             }
@@ -125,23 +151,45 @@ fn check(id: &str, misses: &mut Vec<Miss>, passed: &mut usize) {
 fn drawn_without_golden(id: &str, props: &Value, misses: &mut Vec<Miss>, passed: &mut usize) {
     let states = props["states"].as_object().cloned().unwrap_or_default();
     if states.is_empty() {
-        misses.push(Miss { what: id.into(), why: "no golden and no states in its props".into(), key: (id.into(), String::new(), String::new()) });
+        misses.push(Miss {
+            what: id.into(),
+            why: "no golden and no states in its props".into(),
+            key: (id.into(), String::new(), String::new()),
+        });
     }
     for (name, over) in &states {
         let p = merge(&props["base"], over);
         for (w, m) in [(80, false), (80, true), (40, false), (40, true)] {
             let what = format!("{id} · {name} · {w}{}", if m { " mono" } else { "" });
-            let key3 = (id.to_owned(), name.clone(), format!("{w}{}", if m { "m" } else { "" }));
+            let key3 = (
+                id.to_owned(),
+                name.clone(),
+                format!("{w}{}", if m { "m" } else { "" }),
+            );
             match render(id, p.clone(), w, m) {
-                Err(e) => misses.push(Miss { what, why: e.to_string(), key: key3 }),
+                Err(e) => misses.push(Miss {
+                    what,
+                    why: e.to_string(),
+                    key: key3,
+                }),
                 Ok(items) => {
                     let wide = items.iter().find_map(|i| match i {
-                        orrery_cells::Item::Line(l) if orrery_cells::len(l) > w => Some(orrery_cells::plain(l)),
+                        orrery_cells::Item::Line(l) if orrery_cells::len(l) > w => {
+                            Some(orrery_cells::plain(l))
+                        }
                         _ => None,
                     });
                     match wide {
-                        Some(r) => misses.push(Miss { what, why: format!("a row runs past {w}: {r}"), key: key3 }),
-                        None if items.is_empty() => misses.push(Miss { what, why: "draws nothing".into(), key: key3 }),
+                        Some(r) => misses.push(Miss {
+                            what,
+                            why: format!("a row runs past {w}: {r}"),
+                            key: key3,
+                        }),
+                        None if items.is_empty() => misses.push(Miss {
+                            what,
+                            why: "draws nothing".into(),
+                            key: key3,
+                        }),
                         None => *passed += 1,
                     }
                 }
@@ -152,7 +200,9 @@ fn drawn_without_golden(id: &str, props: &Value, misses: &mut Vec<Miss>, passed:
 
 #[test]
 fn every_element_matches_the_design() {
-    let only: Option<Vec<String>> = std::env::var("DESIGN_ONLY").ok().map(|s| s.split(',').map(str::to_owned).collect());
+    let only: Option<Vec<String>> = std::env::var("DESIGN_ONLY")
+        .ok()
+        .map(|s| s.split(',').map(str::to_owned).collect());
     let mut misses = Vec::new();
     let mut passed = 0;
     for id in ELEMENTS {
@@ -170,10 +220,14 @@ fn every_element_matches_the_design() {
         None => true,
     });
     if only.is_none() {
-        for d in devs.iter().filter(|d| !d.used && !d.element.starts_with("screen:")) {
+        for d in devs
+            .iter()
+            .filter(|d| !d.used && !d.element.starts_with("screen:"))
+        {
             misses.push(Miss {
                 what: format!("deviation {} {:?} {:?}", d.element, d.state, d.render),
-                why: "listed in deviations.json but the render now matches the sheet: remove it".into(),
+                why: "listed in deviations.json but the render now matches the sheet: remove it"
+                    .into(),
                 key: Default::default(),
             });
         }
@@ -183,9 +237,16 @@ fn every_element_matches_the_design() {
     }
     let mut msg = format!("{} renders match, {} do not:\n", passed, misses.len());
     for m in &misses {
-        msg.push_str(&format!("  ✗ {} — {}\n", m.what, m.why.lines().next().unwrap_or("")));
+        msg.push_str(&format!(
+            "  ✗ {} — {}\n",
+            m.what,
+            m.why.lines().next().unwrap_or("")
+        ));
     }
-    let show: usize = std::env::var("DESIGN_SHOW").ok().and_then(|s| s.parse().ok()).unwrap_or(3);
+    let show: usize = std::env::var("DESIGN_SHOW")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(3);
     for m in misses.iter().take(show) {
         msg.push_str(&format!("\n━━ {}\n{}\n", m.what, m.why));
     }
@@ -205,7 +266,8 @@ fn every_screen_matches_the_design() {
             misses.push(format!("{id}: no props"));
             continue;
         };
-        let view: ScreenView = serde_json::from_value(p.clone()).unwrap_or_else(|e| panic!("{id}: {e}"));
+        let view: ScreenView =
+            serde_json::from_value(p.clone()).unwrap_or_else(|e| panic!("{id}: {e}"));
         for (key, want) in sc["renders"].as_object().expect("renders") {
             let m = key.ends_with('m');
             let w: usize = key.trim_end_matches('m').parse().expect("width");
@@ -213,12 +275,21 @@ fn every_screen_matches_the_design() {
             let got = golden::rows(&compose(&view, w, h, m).expect("composes"), w);
             let want = want.as_array().expect("rows");
             let key3 = (format!("screen:{id}"), String::new(), key.clone());
-            match if m { golden::diff_mono(want, &got) } else { golden::diff(want, &got) } {
+            match if m {
+                golden::diff_mono(want, &got)
+            } else {
+                golden::diff(want, &got)
+            } {
                 None => passed += 1,
                 Some(_) if deviations().iter().any(|d| d.covers(&key3)) => passed += 1,
                 Some(why) => misses.push(format!("{id} · {key}: {why}")),
             }
         }
     }
-    assert!(misses.is_empty(), "{passed} screens match, {} do not:\n{}", misses.len(), misses.join("\n\n"));
+    assert!(
+        misses.is_empty(),
+        "{passed} screens match, {} do not:\n{}",
+        misses.len(),
+        misses.join("\n\n")
+    );
 }

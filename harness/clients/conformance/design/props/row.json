@@ -1,0 +1,253 @@
+{
+ "base": {
+  "node": {
+   "type": "row",
+   "gap": 2,
+   "children": [
+    {
+     "type": "kv",
+     "items": [
+      {
+       "label": "branch",
+       "value": "feat/retry-webhooks"
+      },
+      {
+       "label": "started",
+       "value": "3m ago by maya"
+      },
+      {
+       "label": "trigger",
+       "value": "push"
+      }
+     ],
+     "weight": 2
+    },
+    {
+     "type": "kv",
+     "items": [
+      {
+       "label": "passed",
+       "value": "2/4"
+      },
+      {
+       "label": "duration",
+       "value": "7:57"
+      }
+     ],
+     "weight": 1
+    }
+   ]
+  }
+ },
+ "states": {
+  "default": {},
+  "wrap": {
+   "node": {
+    "type": "row",
+    "wrap": true,
+    "gap": 4,
+    "children": [
+     {
+      "type": "column",
+      "children": [
+       {
+        "type": "text",
+        "value": "passed",
+        "style": "muted"
+       },
+       {
+        "type": "text",
+        "value": "",
+        "spans": [
+         {
+          "text": "2/4",
+          "style": "bold"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "column",
+      "children": [
+       {
+        "type": "text",
+        "value": "duration",
+        "style": "muted"
+       },
+       {
+        "type": "text",
+        "value": "",
+        "spans": [
+         {
+          "text": "7:57",
+          "style": "bold"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "column",
+      "children": [
+       {
+        "type": "text",
+        "value": "flaky tests",
+        "style": "muted"
+       },
+       {
+        "type": "text",
+        "value": "",
+        "spans": [
+         {
+          "text": "4",
+          "style": "bold"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "column",
+      "children": [
+       {
+        "type": "text",
+        "value": "p95 latency",
+        "style": "muted"
+       },
+       {
+        "type": "text",
+        "value": "",
+        "spans": [
+         {
+          "text": "210 ms",
+          "style": "bold"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "type": "column",
+      "children": [
+       {
+        "type": "text",
+        "value": "last green",
+        "style": "muted"
+       },
+       {
+        "type": "text",
+        "value": "",
+        "spans": [
+         {
+          "text": "yesterday",
+          "style": "bold"
+         }
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "maxRows": {
+   "node": {
+    "type": "row",
+    "wrap": true,
+    "maxRows": 1,
+    "children": [
+     {
+      "type": "badge",
+      "text": "lint",
+      "tone": "success"
+     },
+     {
+      "type": "badge",
+      "text": "unit",
+      "tone": "success"
+     },
+     {
+      "type": "badge",
+      "text": "e2e",
+      "tone": "info"
+     },
+     {
+      "type": "badge",
+      "text": "preview-deploy",
+      "tone": "error"
+     },
+     {
+      "type": "badge",
+      "text": "docs",
+      "tone": "success"
+     },
+     {
+      "type": "badge",
+      "text": "storybook",
+      "tone": "neutral"
+     }
+    ]
+   }
+  },
+  "buttons": {
+   "node": {
+    "type": "row",
+    "wrap": true,
+    "children": [
+     {
+      "type": "button",
+      "label": "Rerun failed",
+      "action": "rerun",
+      "tone": "primary"
+     },
+     {
+      "type": "button",
+      "label": "Open run",
+      "action": "open"
+     },
+     {
+      "type": "button",
+      "label": "Copy link",
+      "action": "copy"
+     },
+     {
+      "type": "button",
+      "label": "Cancel run",
+      "action": "cancel",
+      "tone": "danger"
+     }
+    ]
+   }
+  },
+  "focused": {
+   "node": {
+    "type": "row",
+    "wrap": true,
+    "children": [
+     {
+      "type": "button",
+      "label": "Rerun failed",
+      "action": "rerun",
+      "tone": "primary",
+      "key": "rerun"
+     },
+     {
+      "type": "button",
+      "label": "Open run",
+      "action": "open"
+     },
+     {
+      "type": "button",
+      "label": "Cancel run",
+      "action": "cancel",
+      "tone": "danger"
+     }
+    ]
+   },
+   "view": {
+    "focus": "rerun"
+   },
+   "active": true
+  }
+ }
+}

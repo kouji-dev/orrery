@@ -113,9 +113,22 @@ Bounds on what extensions may do (decision 0077). Each has a default; a managed 
 | `limits.phaseMs.<phase>` | All of a phase's interceptors together, in milliseconds. Three times `interceptorMs.<phase>` by default. |
 | `limits.inFlight` | Requests one extension has in flight. 16 by default. |
 | `limits.modelCalls` | Model calls one extension makes in a turn. 8 by default. |
+| `limits.componentBytes` | Serialized size of one component structure, in bytes. 65536 (64 KiB) by default. |
+| `limits.dataBytes` | Serialized size of one instance's data, in bytes. 262144 (256 KiB) by default. |
+| `limits.dataUpdatesPerSec` | Data updates one instance may apply per second. Extra updates are coalesced, not dropped. 10 by default. |
 | `extensions.<id>.maxUsd` | Dollars an extension may spend when no run pays for it. No limit unless set. `maxUsd` is in dollars, as in `[budget]`. |
 
 An unknown key, or an unknown phase, fails at start and lists the valid ones.
+
+**Limits of `componentBytes`, `dataBytes` and `dataUpdatesPerSec`:**
+
+- A structure over `componentBytes` is refused when it is declared or shown, and the refusal names the size and the key. Nothing is drawn from it.
+- A data update that takes an instance over `dataBytes` is refused. The last good data stays drawn.
+- Updates over `dataUpdatesPerSec` are coalesced: the last value wins at the next allowed moment. Nothing is dropped, but a fast-changing value is shown late, not in real time.
+- Each of the three is a positive whole number. `0` fails at start, naming the file and line. `0` would mean no structure, no data or no updates ever, which is never what is meant.
+- A managed layer can lower each value and cannot raise it. The user's value wins only below the managed one.
+- The sizes are of the serialized JSON, so a few bytes of formatting count against the limit.
+- There is no upper bound checked here. A very large `dataBytes` is allowed, and every accepted update is written to the session log, so a large value grows the log faster.
 
 ## `[retry]`
 

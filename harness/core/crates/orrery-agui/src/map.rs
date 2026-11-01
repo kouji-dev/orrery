@@ -148,6 +148,10 @@ pub const UI_ROOT: &str = "/ui";
 /// The key the UI document is under in a `STATE_SNAPSHOT`.
 pub const UI_KEY: &str = "ui";
 
+/// The key components' data is under in a `STATE_SNAPSHOT` (decision 0092
+/// §4): `/data/<owner>/<id>`, a sibling of [`UI_KEY`].
+pub const DATA_KEY: &str = "data";
+
 /// Escape one JSON Pointer reference token (RFC 6901 §3).
 #[must_use]
 pub fn escape(token: &str) -> String {

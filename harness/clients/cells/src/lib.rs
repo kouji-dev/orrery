@@ -31,6 +31,7 @@
 
 use std::cell::Cell;
 
+pub mod catalog;
 pub mod el;
 pub mod from;
 pub mod golden;
@@ -860,6 +861,17 @@ fn build(units: &[Unit]) -> Line {
 /// indented under the text (past a short lead such as `● ` or `⎿ `).
 #[must_use]
 pub fn flow(l: Line, w: usize) -> Vec<Line> {
+    flow_with(l, w, true)
+}
+
+/// [`flow`] without the hanging indent: every continuation starts at the
+/// left edge (a catalog `text`'s spans, board H1-Content-41).
+#[must_use]
+pub fn flow_flat(l: Line, w: usize) -> Vec<Line> {
+    flow_with(l, w, false)
+}
+
+fn flow_with(l: Line, w: usize, hang: bool) -> Vec<Line> {
     if len(&l) <= w {
         return vec![l];
     }
@@ -881,7 +893,7 @@ pub fn flow(l: Line, w: usize) -> Vec<Line> {
     if k < it.len() && k - ind <= 3 && it[k].is_space() {
         ind = k + 1;
     }
-    let ind = ind.min(12);
+    let ind = if hang { ind.min(12) } else { 0 };
     let mut out = Vec::new();
     let mut rest: &[Unit] = &it;
     let mut first = true;

@@ -1,0 +1,59 @@
+{
+  "name": "each-values",
+  "about": "each over values (table rows); without each the array is as is.",
+  "structure": {
+    "type": "table",
+    "columns": [
+      "name",
+      {
+        "title": "time",
+        "align": "right"
+      }
+    ],
+    "rows": {
+      "$data": "/runs",
+      "each": [
+        {
+          "$data": "/name"
+        },
+        {
+          "$data": "/ms",
+          "format": "duration"
+        }
+      ]
+    }
+  },
+  "data": {
+    "runs": [
+      {
+        "name": "build",
+        "ms": 450
+      },
+      {
+        "name": "test",
+        "ms": 65000
+      }
+    ]
+  },
+  "now": 0,
+  "bound": {
+    "type": "table",
+    "columns": [
+      "name",
+      {
+        "title": "time",
+        "align": "right"
+      }
+    ],
+    "rows": [
+      [
+        "build",
+        "450ms"
+      ],
+      [
+        "test",
+        "1m 05s"
+      ]
+    ]
+  }
+}

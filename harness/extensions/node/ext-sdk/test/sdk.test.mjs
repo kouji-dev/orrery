@@ -1212,3 +1212,46 @@ test("a hook that would fail when first asked is refused at definition, saying w
   assert.throws(() => defineExtension({ serve: false, contextSections: [{ name: "s" }] }), /`fromState` .* or `render`/);
   assert.throws(() => defineExtension({ serve: false, onEvent() {} }), /`onEvent` needs `subscribes`/);
 });
+
+// Decision 0092 §3: code mode. Show a component with its data, set and patch
+// the data by id, hear its actions through `ui.onEvent`.
+test("ui.show a component, ui.data set and patch, ui.onEvent hears ui/event", async () => {
+  let heard;
+  const event = new Promise((resolve) => {
+    heard = resolve;
+  });
+  const others = [];
+  let loaded;
+  const ready = new Promise((resolve) => {
+    loaded = resolve;
+  });
+  const ext = defineExtension({
+    serve: false,
+    onLoad: async (h) => {
+      h.ui.onEvent("ci", heard);
+      const stop = h.ui.onEvent("other", (e) => others.push(e));
+      stop();
+      await h.ui.show({ id: "ci", placement: "pane.right", component: "runs", data: { failed: 0 } });
+      await h.ui.show({ id: "note", placement: "band", structure: { type: "text", bind: "/msg" }, data: { msg: "hi" } });
+      await h.ui.data("ci").set({ failed: 2 });
+      await h.ui.data("ci").patch([{ op: "replace", path: "/failed", value: 3 }]);
+      loaded();
+    },
+  });
+  const h = host(ext);
+  await h.ask("ext/load", {});
+  await ready;
+  const ui = h.requests.filter((r) => r.method.startsWith("ui/")).map((r) => [r.method, r.params]);
+  assert.deepEqual(ui, [
+    ["ui/show", { id: "ci", placement: "pane.right", component: "runs", data: { failed: 0 } }],
+    ["ui/show", { id: "note", placement: "band", structure: { type: "text", bind: "/msg" }, data: { msg: "hi" } }],
+    ["ui/data", { id: "ci", set: { failed: 2 } }],
+    ["ui/data", { id: "ci", patch: [{ op: "replace", path: "/failed", value: 3 }] }],
+  ]);
+  h.tell("ui/event", { id: "other", action: "x" });
+  h.tell("ui/event", { id: "ci", action: "rerun", value: 7 });
+  assert.deepEqual(await event, { id: "ci", action: "rerun", value: 7 });
+  assert.deepEqual(others, [], "a stopped handler hears nothing");
+  h.close();
+  await h.served;
+});

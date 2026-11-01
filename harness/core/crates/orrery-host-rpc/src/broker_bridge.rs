@@ -638,6 +638,21 @@ fn to_rpc(error: BrokerError) -> RpcError {
     }
 }
 
+/// A guest's calls answered in the order it sent them (see [`Handler::ordered`]).
+const ORDERED: &[&str] = &[
+    protocol::UI_NOTIFY,
+    protocol::UI_STATUS,
+    protocol::UI_SHOW,
+    protocol::UI_HIDE,
+    protocol::UI_DATA,
+    protocol::TOOLS_HIDE,
+    protocol::TOOLS_SHOW,
+    protocol::STATE_SET,
+    protocol::STATE_GET,
+    protocol::EXT_REGISTER,
+    protocol::EXT_UNREGISTER,
+];
+
 fn bad_params(e: serde_json::Error) -> RpcError {
     RpcError::invalid_params(e.to_string())
 }
@@ -863,6 +878,17 @@ impl Handler for BrokerBridge {
             }
             other => Err(RpcError::method_not_found(other)),
         }
+    }
+
+    /// Calls whose effect depends on this guest's earlier calls run in the
+    /// order sent, since a guest may pipeline them (`ui/show` then `ui/data`
+    /// unawaited). The peer keeps the order; only this bridge knows which
+    /// methods need it. Each is quick and never calls back. Left out:
+    /// `session/append` (may wait seconds for a lease, which would stall the
+    /// screen's calls), and calls answered with an id the next one names
+    /// (`timer/*`, `agents/*`): a guest must await those anyway.
+    fn ordered(&self, method: &str) -> bool {
+        ORDERED.contains(&method)
     }
 
     async fn request_with_id(&self, id: &orrery_jsonrpc::Id, method: &str, params: Value) -> Result<Value, RpcError> {

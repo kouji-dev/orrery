@@ -147,6 +147,8 @@ pub fn dispatch(cli: &Cli, prompt: &str, attach: &[std::path::PathBuf]) -> ! {
         // The session ends with the run: the processes it started go with it
         // (decision 0027 §4), recorded `killed`.
         ending.end_tasks(Duration::from_secs(2)).await;
+        // Component data still waiting for its tick (dataUpdatesPerSec) is logged, never lost.
+        ending.ports().flush_components();
         // The process exits next: the session log gets everything first.
         log.flush().await;
         completed

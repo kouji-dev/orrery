@@ -1,0 +1,89 @@
+{
+  "name": "format-relative",
+  "about": "relative: against `now`; under 1s is just now; future is `in`.",
+  "structure": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": {
+          "$data": "/a",
+          "format": "relative"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/b",
+          "format": "relative"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/c",
+          "format": "relative"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/d",
+          "format": "relative"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/e",
+          "format": "relative"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/f",
+          "format": "relative"
+        }
+      }
+    ]
+  },
+  "data": {
+    "a": 1799999999500,
+    "b": 1799999955000,
+    "c": 1799999820000,
+    "d": 1799992800000,
+    "e": 1799740800000,
+    "f": 1800000060000
+  },
+  "now": 1800000000000,
+  "bound": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": "just now"
+      },
+      {
+        "type": "text",
+        "value": "45s ago"
+      },
+      {
+        "type": "text",
+        "value": "3m ago"
+      },
+      {
+        "type": "text",
+        "value": "2h ago"
+      },
+      {
+        "type": "text",
+        "value": "3d ago"
+      },
+      {
+        "type": "text",
+        "value": "in 1m"
+      }
+    ]
+  }
+}

@@ -7,11 +7,14 @@
  *   (`/ext restart <id>`). Glyphs and words carry both, never colour alone.
  */
 
-import { ChangeDetectionStrategy, Component, type Signal, computed, inject, input, output } from "@angular/core";
+import { ChangeDetectionStrategy, Component, ElementRef, type Signal, computed, inject, input, output, signal } from "@angular/core";
 import { KjButtonComponent, KjSheetRef, KjSpinnerComponent, SHEET_DATA } from "@kouji-ui/components";
 import type { Placed, Surface, UiDoc } from "@orrery/protocol";
 
+import { CATALOG_DATA, CATALOG_TOUCH, OrreryComponentComponent } from "./catalog.component";
+import type { DataRoot } from "./data";
 import { OrrerySurfaceComponent } from "./surface.component";
+import type { UiAction } from "./ui-node.component";
 import { placedView, textForm } from "./text-form";
 
 /** `ext:ci-watch` → `ci-watch`; `agent` and `config` as they are. */
@@ -25,12 +28,15 @@ const ROW_KINDS = new Set(["text", "progress", "chart", "stream"]);
 @Component({
   selector: "orrery-placed",
   standalone: true,
-  imports: [KjButtonComponent, KjSpinnerComponent, OrrerySurfaceComponent],
+  imports: [KjButtonComponent, KjSpinnerComponent, OrrerySurfaceComponent, OrreryComponentComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: {
     "[attr.data-state]": "state()",
     "[attr.data-row]": "row() ? '' : null",
     "[attr.aria-busy]": "state() === 'loading'",
+    // focusable, so a click focuses the surface as F6 would; Esc then dismisses it (decision 0088)
+    tabindex: "-1",
+    "(keydown)": "onKey($event)",
   },
   template: `
     @if (!row()) {
@@ -48,6 +54,8 @@ const ROW_KINDS = new Set(["text", "progress", "chart", "stream"]);
     <div class="bd">
       @if (state() === "loading") {
         <span class="loading" role="status"><kj-spinner kjSize="xs" [kjAriaLabel]="ownerName() + ' is loading'" />{{ ownerName() }} · loading…</span>
+      } @else if (isComponent()) {
+        <orrery-component [doc]="doc()" [id]="id()" [row]="row()" (act)="act.emit($event)" />
       } @else if (view(); as v) {
         @if (v.surface && (!row() || rowNative())) {
           <orrery-surface [surface]="v.surface" [row]="row()" (intent)="intent.emit($event)" />
@@ -63,7 +71,9 @@ const ROW_KINDS = new Set(["text", "progress", "chart", "stream"]);
   `,
   styles: [
     `
-      :host { display: flex; flex-direction: column; min-width: 0; }
+      :host { display: flex; flex-direction: column; min-width: 0; outline: none; }
+      /* focused (F6, Tab or a click): --ui-ring plus a 1px edge (board ADE-16 §03); touch alone shows none */
+      :host(:focus-visible), :host(:has(:focus-visible)) { box-shadow: inset 0 0 0 1px var(--ui-focus, var(--accent)), var(--ui-ring, none); }
       .hd { display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 4px 6px 4px 12px; font-size: 13px; color: var(--ink); border-bottom: 1px solid var(--hair); }
       .t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
       .own { flex: none; font: 11px var(--font-mono); color: var(--ink-4); white-space: nowrap; }
@@ -92,6 +102,29 @@ export class OrreryPlacedComponent {
   /** ✕: close it for this session; nothing is written. */
   readonly dismiss = output<string>();
   readonly intent = output<{ surface: string; value: unknown }>();
+  /** A catalog component's committed action: `ui.intent {node, action, value}`. */
+  readonly act = output<UiAction>();
+
+  private readonly host = inject(ElementRef<HTMLElement>);
+  protected readonly isComponent = computed(() => this.doc().nodes[this.id()]?.type === "component");
+
+  /**
+   * Esc on a focused pane or band row (decision 0088, plan 42 W0.2): first
+   * leaves an inner mode (typing in a field), then dismisses it for this
+   * session. Handled here, so the chat's own Esc (stop the turn) never sees it.
+   */
+  protected onKey(e: KeyboardEvent): void {
+    if (e.key !== "Escape" || e.defaultPrevented) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const el = e.target as HTMLElement | null;
+    if (el && el !== this.host.nativeElement && el.matches("input, textarea, select, [contenteditable='true']")) {
+      el.blur();
+      this.host.nativeElement.focus();
+      return;
+    }
+    this.dismiss.emit(this.id());
+  }
 
   protected readonly placed = computed((): Placed | null => this.doc().placed?.[this.id()] ?? null);
   private readonly surface = computed((): Surface | null => {
@@ -120,6 +153,10 @@ export interface PlacedSheetData {
   id: string;
   theme: string | null;
   intent: (e: { surface: string; value: unknown }) => void;
+  /** A catalog component's action (plan 42 W4.2). */
+  act?: (e: UiAction) => void;
+  /** The components' data (`/data`), so a component in the sheet binds the live data. */
+  data?: Signal<DataRoot>;
 }
 
 /**
@@ -132,10 +169,15 @@ export interface PlacedSheetData {
   imports: [OrreryPlacedComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   host: { "[attr.data-theme]": "data.theme" },
+  // the sheet is outside the chat's injector: hand its components the data, with 44px targets (Phone-03)
+  providers: [
+    { provide: CATALOG_DATA, useFactory: () => (inject(SHEET_DATA) as PlacedSheetData).data ?? signal({}) },
+    { provide: CATALOG_TOUCH, useValue: signal(true) },
+  ],
   template: `
     @if (data.doc(); as doc) {
       @if (doc.placed?.[data.id]) {
-        <orrery-placed [doc]="doc" [id]="data.id" closeTitle="Close the sheet" (dismiss)="ref.close()" (intent)="data.intent($event)" />
+        <orrery-placed [doc]="doc" [id]="data.id" closeTitle="Close the sheet" (dismiss)="ref.close()" (intent)="data.intent($event)" (act)="data.act?.($event)" />
       }
     }
   `,

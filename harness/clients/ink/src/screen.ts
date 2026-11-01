@@ -32,6 +32,9 @@ import {
   t,
   thumb,
   dim,
+  hfit,
+  len,
+  ps,
 } from "@orrery/cells";
 import type { AgentState, ConsentAnswerKind, Surface, SurfaceKind, UiDoc } from "@orrery/protocol";
 
@@ -39,6 +42,51 @@ import { parseLine } from "./composer.js";
 import { extStatusRow } from "./theme.js";
 import { withSegments } from "./segments.js";
 import { PIXEL, PREVIEW, type ThemeKind, themeNamed } from "./paint.js";
+import * as catalog from "./catalog.js";
+import { dataAt } from "./data.js";
+import { componentLines } from "./registry.js";
+
+/** The `custom` kind a placed `component` node is carried under to `open.paneLines`, which draws surfaces: never sent. */
+const COMPONENT_KIND = "orrery.component";
+
+/** A component's rows in its band row before `+N more` (plan 42 W0.2), as `cells`' `BAND_COMPONENT_ROWS`. */
+export const BAND_COMPONENT_ROWS = 3;
+
+/** A band row whose body may take several rows. */
+interface BandRows {
+  owner: string;
+  body: (iw: number) => Line[];
+}
+
+/** `open.bandLines` with several-row bodies: the owner on a body's first row only (as `cells`' `placed::band_rows`). */
+function bandLines(rows: BandRows[], w: number): Line[] {
+  if (rows.length === 0) return [];
+  const ow = Math.min(Math.max(...rows.map((r) => Array.from(r.owner).length)), 16);
+  const iw = Math.max(w - ow - 2, 1);
+  const out: Line[] = [];
+  for (const r of rows.slice(0, open.BAND_MAX)) {
+    r.body(iw).forEach((b, i) => out.push([t(ps(i === 0 ? r.owner : "", ow), "d"), sp(2), ...hfit(b, iw)]));
+  }
+  if (rows.length > open.BAND_MAX) out.push([t(`+${rows.length - open.BAND_MAX} more · `, "d"), t("/ui", "b"), t(" lists every placement", "d")]);
+  return out.map((l) => hfit(l, w));
+}
+
+/** A component's band rows (as `cells`' `component_band`): its title, its first {@link BAND_COMPONENT_ROWS} rows with blank edges dropped, then `+N more`. */
+export function componentBand(title: string | null | undefined, draw: (w: number) => Line[], w: number): Line[] {
+  const head: Line = title != null ? [t(title, "i"), sp(2)] : [];
+  const tw = len(head);
+  const blank = (r: Line | undefined) => r !== undefined && plain(r).trim() === "";
+  let rows = draw(Math.max(w - tw, 0));
+  let a = 0;
+  while (a < rows.length && blank(rows[a])) a++;
+  rows = rows.slice(a);
+  while (blank(rows[rows.length - 1])) rows.pop();
+  const more = Math.max(rows.length - BAND_COMPONENT_ROWS, 0);
+  rows = rows.slice(0, BAND_COMPONENT_ROWS);
+  if (more > 0) rows.push([t(`+${more} more`, "d")]);
+  if (rows.length === 0) return [head];
+  return rows.map((r, i) => [...(i === 0 ? head : [t(" ".repeat(tw), "d")]), ...r]);
+}
 
 type Node = UiDoc["nodes"][string];
 
@@ -252,6 +300,8 @@ export class Screen {
   private switcherFocus: number | null = null;
   /** Where this client moved a node's cursor, by node id. */
   nodeCursor = new Map<string, string>();
+  /** Each catalog component's local state (the focused control, the selected tab, open, a list's cursor), by node id. Never sent (decision 0092 §6). */
+  readonly catalogViews = new Map<string, catalog.View>();
   toasts: [string, string, number][] = [];
   /** When each host notice was first drawn, on this client's clock. */
   private noticeSeen = new Map<string, number>();
@@ -405,7 +455,7 @@ export class Screen {
 
   /** A node's rows, and under them who is choosing when another connection asked (decision 0058). */
   private nodeRows(doc: UiDoc, id: string, cursor: string | null, w: number, m: boolean): Line[] {
-    const rows = from.node(doc, id, cursor, w, m);
+    const rows = this.anyNode(doc, id, cursor, w, m);
     const line = choosingLine(propsOf(doc.nodes[id])["requester"], this.conn);
     if (line !== null && rows.length > 0) rows.push([sp(2), t(line, "d")]);
     return rows;
@@ -914,7 +964,10 @@ export class Screen {
     if (k.code === "f6") {
       const sides = this.paneSides;
       const at = this.paneFocus === null ? -1 : sides.indexOf(this.paneFocus);
-      this.paneFocus = sides[at + 1] ?? null;
+      // Shift+F6 goes back: from the prompt to the last pane, from the first to the prompt.
+      this.paneFocus = k.shift ? (at < 0 ? (sides[sides.length - 1] ?? null) : (sides[at - 1] ?? null)) : (sides[at + 1] ?? null);
+      const c = this.focusedComponent();
+      if (c) catalog.enter(c[1], this.viewOf(c[0]));
       return [];
     }
     const side = this.paneFocus;
@@ -923,6 +976,8 @@ export class Screen {
       this.paneFocus = null;
       return null;
     }
+    const took = this.componentKey(k);
+    if (took) return took;
     const page = Math.max(this.paneRows - 2, 1);
     const by = (n: number): Out[] => {
       this.paneScroll[side] = Math.max(this.paneScroll[side] + n, 0);
@@ -952,13 +1007,116 @@ export class Screen {
     }
   }
 
+  /** A node's rows: a catalog component here, any other through `@orrery/cells`. */
+  private anyNode(doc: UiDoc, id: string, cursor: string | null, w: number, m: boolean): Line[] {
+    const n = doc.nodes[id];
+    if (n?.type === "component") return this.componentRows(doc, id, w, m);
+    return (n?.type === "element" ? catalog.element(n.el, n.props, w, m) : null) ?? from.node(doc, id, cursor, w, m);
+  }
+
+  private viewOf(id: string): catalog.View {
+    let v = this.catalogViews.get(id);
+    if (!v) this.catalogViews.set(id, (v = {}));
+    return v;
+  }
+
+  /** A component node, bound to its data (plan 42 W4.1). */
+  private boundAt(doc: UiDoc, id: string): catalog.Bound | null {
+    const n = doc.nodes[id];
+    if (n?.type !== "component") return null;
+    return catalog.bound(doc, n.component, dataAt(this.store, n.data), this.now);
+  }
+
+  /** A component node's rows; the one with the keys draws its focus. */
+  private componentRows(doc: UiDoc, id: string, w: number, m: boolean): Line[] {
+    const n = doc.nodes[id];
+    const b = this.boundAt(doc, id);
+    if (!b || n?.type !== "component") return [];
+    return catalog.componentLines(b, n.component, this.viewOf(id), this.focusedComponent()?.[0] === id, w, m);
+  }
+
+  /** The component with the keys: the first one in the focused pane, bound. */
+  private focusedComponent(): [string, catalog.Node] | null {
+    const doc = this.doc();
+    if (!doc || this.paneFocus === null) return null;
+    for (const id of this.paneIds[this.paneFocus]) {
+      const b = this.boundAt(doc, id);
+      if (b?.k === "node") return [id, b.node];
+    }
+    return null;
+  }
+
+  /**
+   * A key for the focused component (board H2-38): Tab / Shift+Tab between its
+   * controls, ↑↓ / j k move, ←→ / h l switch tabs, Enter activates, Space
+   * presses or toggles. Only a committed action leaves, as `ui.intent`; what
+   * it does not take falls through to the pane's own keys.
+   */
+  private componentKey(k: Key): Out[] | null {
+    const c = this.focusedComponent();
+    if (!c) return null;
+    const plainKey = !k.ctrl;
+    const ch = k.code === "char" && plainKey ? k.ch : undefined;
+    // Typing (plan 42 audit): characters are text, Enter is the prompt's
+    // submit chord, Shift+Enter a newline. Esc and Backspace go to the
+    // component first: it passes them on when not typing, so Esc leaves
+    // typing before it dismisses.
+    const typing = catalog.typing(this.viewOf(c[0]));
+    const ck: catalog.CKey | null =
+      ch !== undefined && typing
+        ? { ch }
+        : k.code === "enter" && typing
+          ? k.shift
+            ? "enter"
+            : "submit"
+          : k.code === "esc"
+            ? "esc"
+            : k.code === "backspace"
+              ? "backspace"
+              : this.navKey(k, ch);
+    if (ck === null) return null;
+    const r = catalog.key(c[1], this.viewOf(c[0]), ck);
+    if (r.k === "pass") return null;
+    return r.k === "moved" ? [] : [{ t: "ui", node: c[0], action: r.action, value: r.value }];
+  }
+
+  /** A component's moving keys; any other character may start typing into the focused input. */
+  private navKey(k: Key, ch: string | undefined): catalog.CKey | null {
+    const plainKey = !k.ctrl;
+    return k.code === "up" || ch === "k"
+        ? "up"
+        : k.code === "down" || ch === "j"
+          ? "down"
+          : k.code === "left" || ch === "h"
+            ? "left"
+            : k.code === "right" || ch === "l"
+              ? "right"
+              : ch === " "
+                ? "space"
+                : k.code === "enter" && plainKey
+                  ? "enter"
+                  : k.code === "tab"
+                    ? k.shift
+                      ? "backtab"
+                      : "tab"
+                    : ch !== undefined
+                      ? { ch }
+                      : null;
+  }
+
   /** What is placed in the panes and the band (decision 0087): `hidden` is not drawn, and neither is an empty placement. */
   placedViews(doc: UiDoc): { left: open.PlacedView[]; right: open.PlacedView[]; band: open.PlacedView[] } {
     const view = (id: string): open.PlacedView | null => {
       const placed = doc.placed?.[id];
       const node = doc.nodes[id];
       if (!placed || placed.placement === "hidden" || this.dismissed.has(id)) return null;
-      return { node: id, placed, surface: node?.type === "surface" ? (node.surface as Surface) : null };
+      const surface =
+        node?.type === "surface"
+          ? (node.surface as Surface)
+          : node?.type === "component"
+            ? { id, kind: { t: "custom" as const, kind: COMPONENT_KIND, payload: { node: id } } }
+            : null;
+      return { node: id, placed, surface };
     };
     const ids = (xs: string[] | undefined) => (xs ?? []).map(view).filter((v): v is open.PlacedView => v !== null);
     const root = doc.nodes[doc.root];
@@ -1780,7 +1938,7 @@ export class Screen {
         return rows;
       }
       case "notice": {
-        const rows = from.node(doc, thing.id, this.nodeCursor.get(thing.id) ?? null, cw, m);
+        const rows = this.anyNode(doc, thing.id, this.nodeCursor.get(thing.id) ?? null, cw, m);
         if (rows.length > 0) rows.push([]);
         return rows;
       }
@@ -2193,7 +2351,11 @@ export class Screen {
     // From here, `w` is the thread column's width.
     w = pw > 0 ? w - sides.length * (pw + 1) : w;
     const ox = pl.left.length > 0 && pw > 0 ? pw + 1 : 0;
-    const drawSurface: open.Draw = (s, sw) => from.surfaceLines(s, {}, sw, m);
+    const drawSurface: open.Draw = (s, sw) =>
+      s.kind.t === "custom" && s.kind.kind === COMPONENT_KIND
+        ? this.componentRows(doc, String(s.kind.payload["node"]), sw, m)
+        : // A registered component draws its kind (decision 0093); else the shared renderer's fallback order.
+          ((s.kind.t === "custom" ? componentLines(s.kind.kind, s.kind.payload, sw)?.map((l) => hfit(l, sw)) : null) ?? from.surfaceLines(s, {}, sw, m));
     const now = this.now;
     this.toasts = this.toasts.filter(([, , at]) => now - at < 3100);
     if (this.armedAt !== null && now - this.armedAt >= 2000) this.armedAt = null;
@@ -2224,10 +2386,15 @@ export class Screen {
     if (ext !== "") footer.push([t(ext, "d")]);
     const overlay = this.overlayRows(doc, w);
     // The band: under the dock, right above the input; a folded pane is one of its rows.
-    const band = open.bandLines(
-      [...(folded ? sides.map((x) => open.foldedRow(pl[x], m)) : []), ...pl.band.map((v) => open.bandRow(v, m, drawSurface))],
-      w,
-    );
+    // A component in the band takes its first rows, then `+N more` (W0.2).
+    const one = (r: open.BandRow): BandRows => ({ owner: r.owner, body: (iw) => [r.body(iw)] });
+    const bandOf = (v: open.PlacedView): BandRows => {
+      const k = v.surface?.kind;
+      const live = v.placed.state !== "loading" && v.placed.state !== "stopped";
+      if (!live || k?.t !== "custom" || k.kind !== COMPONENT_KIND) return one(open.bandRow(v, m, drawSurface));
+      return { owner: open.ownerName(v.placed.owner), body: (iw) => componentBand(v.placed.title, (cw) => this.componentRows(doc, v.node, cw, m), iw) };
+    };
+    const band = bandLines([...(folded ? sides.map((x) => one(open.foldedRow(pl[x], m))) : []), ...pl.band.map(bandOf)], w);
     const own = this.sessionRows(w, h);
 
     // An agent's view pins its header over the thread (decision 0031 §4): the thread's rows start under it.

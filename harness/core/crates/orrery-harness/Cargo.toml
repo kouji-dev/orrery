@@ -160,6 +160,11 @@ orrery-router = { path = "../orrery-router" }
 # The kernel-side differ. Named here because this is where the extension table
 # is built, and the table is what hands each call its sink.
 orrery-surface = { path = "../orrery-surface" }
+# The Rust binder (decision 0092): the host checks components, binds them for
+# their text form, and diffs their data.
+orrery-bind = { path = "../orrery-bind" }
+# A component's data checked against its JSON Schema (decision 0092 §7).
+jsonschema = { workspace = true }
 orrery-orchestrator = { path = "../../../extensions/crates/orrery-orchestrator", optional = true }
 async-trait = { workspace = true }
 futures-util = { workspace = true }
@@ -186,6 +191,9 @@ orrery-client-host = { workspace = true }
 # Not optional (decision 0040 §3): json is the kernel's machine output, not a
 # client extension, so `--json` and `run -p` work with nothing installed.
 orrery-client-json = { path = "../../../clients/json" }
+# The catalog drawer (plan 42): `orrery ui preview` draws a component headless,
+# the way the TUI does. Pure drawing, no terminal.
+orrery-cells = { path = "../../../clients/cells" }
 orrery-ext-session-sqlite = { path = "../../../extensions/crates/orrery-ext-session-sqlite", optional = true }
 orrery-ext-provider-fixture = { path = "../../../extensions/crates/orrery-ext-provider-fixture", optional = true }
 orrery-ext-provider-anthropic = { path = "../../../extensions/crates/orrery-ext-provider-anthropic", optional = true }

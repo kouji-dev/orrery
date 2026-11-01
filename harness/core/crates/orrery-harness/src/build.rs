@@ -193,6 +193,33 @@ fn default_placements(
         .collect()
 }
 
+/// The manifests' `[[provides.components]]` (decision 0092 §3), each with
+/// its structure inline: a `file` is read here, next to its `orrery.toml`.
+/// A file that fails to read or parse is given back by `<ext>.<name>` with
+/// why (the file, the JSON error's line and column, the fix), to refuse.
+type ComponentDecls = (Vec<(String, orrery_ext_api::manifest::ComponentDecl)>, Vec<(String, String)>);
+fn default_components(sources: &[ExtensionSource]) -> ComponentDecls {
+    let (mut decls, mut refused) = (Vec::new(), Vec::new());
+    for s in sources {
+        let Ok(text) = std::fs::read_to_string(&s.manifest_path) else { continue };
+        let Ok(m) = ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string()) else { continue };
+        let dir = s.manifest_path.parent();
+        let ext = m.name.to_string();
+        for mut d in m.provides.components {
+            if d.structure.is_none()
+                && let (Some(dir), Some(file)) = (dir, &d.file)
+            {
+                match crate::facades::Ports::structure_file(dir, file) {
+                    Ok(structure) => d.structure = Some(structure),
+                    Err(why) => refused.push((format!("{ext}.{}", d.name), why)),
+                }
+            }
+            decls.push((ext.clone(), d));
+        }
+    }
+    (decls, refused)
+}
+
 /// Every extension discovery found, in the shape a host wants.
 ///
 /// Public because the composition root needs it too: `orrery-cli` builds its
@@ -619,6 +646,21 @@ impl crate::facades::TimerHost for RpcTimers {
 
     async fn cancel(&self, ext: &str, timer: u64) -> Result<bool, String> {
         orrery_ext_api::facades::TimerFacade::cancel(&*self.0, ext, timer).await
+    }
+}
+
+/// The process hosts as the facades' door for `ui/event` (decision 0092 §3):
+/// the first host that loaded the extension tells it.
+#[cfg(feature = "rpc-extensions")]
+struct RpcEvents(RpcHosts);
+
+#[cfg(feature = "rpc-extensions")]
+impl crate::facades::ExtEvents for RpcEvents {
+    fn notify(&self, ext: &str, method: &str, params: serde_json::Value) -> bool {
+        let Ok(id) = orrery_proto::ExtId::new(ext) else {
+            return false;
+        };
+        self.0.lock().iter().any(|host| host.notify_ext(&id, method, params.clone()))
     }
 }
 
@@ -1226,13 +1268,22 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         },
     );
     let _ = tools.screen.set(Arc::downgrade(&ports));
+    // Declared components before anything shows one (decision 0092 §3).
+    let (decls, refused) = default_components(&config.extensions);
+    ports.declare_components(decls);
+    for (name, why) in refused {
+        ports.refuse_declared(&name, why);
+    }
     // What extensions drew while they loaded, before the UI was wired.
     offers.replay_early_ui().await;
     #[cfg(feature = "rpc-extensions")]
-    {
+    let events: Option<Arc<dyn crate::facades::ExtEvents>> = {
         ports.set_timers(Arc::new(RpcTimers(tools.timers.clone())));
         tools.timers.set_hold_ms(config.limits.hold_ms);
-    }
+        Some(Arc::new(RpcEvents(tools.hosts.clone())))
+    };
+    #[cfg(not(feature = "rpc-extensions"))]
+    let events: Option<Arc<dyn crate::facades::ExtEvents>> = None;
     offers.bus().publish(crate::events::session(if resumed { "resumed" } else { "opened" }, session));
     offers.set_agents(Arc::new(TreeFacade {
         agents: agents.clone(),
@@ -1311,6 +1362,29 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         ports.restore(plan.placements.clone());
     }
     ports.loading(default_placements(&config.extensions));
+    // `runtime = "none"` extensions, shown with no process (decision 0092
+    // §3); `ui/event` reaches them here and every other one through `events`.
+    let declared = crate::declared::manifests(&config.extensions);
+    let events = if declared.is_empty() {
+        events
+    } else {
+        let deps = crate::declared::Deps {
+            ports: Arc::downgrade(&ports),
+            offers: Arc::downgrade(&offers),
+            kernel: Arc::downgrade(&kernel),
+            engine: engine.clone(),
+            bus: offers.bus().clone(),
+            tasks: tasks.clone(),
+            conversation: Arc::clone(&conversation),
+            workspace: config.workspace.clone(),
+            data_bytes: config.limits.data_bytes,
+            rt: tokio::runtime::Handle::current(),
+        };
+        Some(crate::declared::Declared::start(deps, declared, events) as Arc<dyn crate::facades::ExtEvents>)
+    };
+    if let Some(events) = events {
+        ports.set_events(events);
+    }
 
     let hosts = tools.hosts.clone();
     let timers = tools.timers.clone();
@@ -1559,6 +1633,15 @@ impl Tools {
                 ext = %ext,
                 "a client-only package: nothing to load until a client is selected"
             );
+            return None;
+        }
+        // `runtime = "none"` (decision 0092 §3): no process and no host; the
+        // session shows its placements (`crate::declared`). Loaded, as far as
+        // the ledger and `ext list` are concerned.
+        if manifest.runtime == orrery_ext_api::RuntimeKind::Declared {
+            let outcome = LoadOutcome::Ok { ext: ext.clone(), contributions: Vec::new(), ms: 0 };
+            record_load(&self.audit, &outcome);
+            self.table.ledger().record(outcome);
             return None;
         }
         let Some(host) = self.host_for(&manifest.runtime, &ext, &source.root) else {

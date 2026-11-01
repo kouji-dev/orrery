@@ -17,6 +17,27 @@ import { Row, type ThemeKind, followPalette, frameKey, paint } from "./paint.js"
 import { type Key, type Out, Screen } from "./screen.js";
 import { ImageLayer } from "@orrery/anim";
 import { findBoxes, getGraphics, setGraphics } from "./mark.js";
+import { PictureLayer, findPictures, pictureProtocol } from "./picture.js";
+import { onDrawn } from "./registry.js";
+
+/** Each store's screen: made by `prewarm` or by the first `<Fullscreen>` over it. */
+const SCREENS = new WeakMap<SurfaceStore, Screen>();
+
+function screenOf(store: SurfaceStore, theme: ThemeKind): Screen {
+  let s = SCREENS.get(store);
+  if (!s) SCREENS.set(store, (s = new Screen(store, theme)));
+  return s;
+}
+
+/**
+ * Draw the screen once outside React, before the render a store change asks
+ * for: your own components (decision 0093) render synchronously here, so the
+ * frame that follows has them (inside a render, their Ink render would land
+ * only after it). Call it after `store.apply`, before the redraw.
+ */
+export function prewarm(store: SurfaceStore, width: number, height: number, theme: ThemeKind): void {
+  if (declaresFullscreen(store.state())) screenOf(store, theme).draw(width, height);
+}
 
 /**
  * Whether anything runs that Esc would stop (decision 0005): any turn not yet
@@ -163,7 +184,7 @@ export function Fullscreen({
 }: FullscreenProps): ReactElement {
   const ref = useRef<Screen | null>(null);
   if (ref.current === null) {
-    ref.current = new Screen(store, theme);
+    ref.current = screenOf(store, theme);
     ref.current.themeNamed = themeNamed;
   }
   const screen = ref.current;
@@ -171,6 +192,8 @@ export function Fullscreen({
   if (setup) screen.setup = setup;
   screen.conn = conn;
   const [, bump] = useState(0);
+  // A component drawn while Ink rendered lands after it: redraw then.
+  useEffect(() => onDrawn(() => bump((n) => n + 1)), []);
   const { write } = useStdout();
   useApp();
 
@@ -334,6 +357,23 @@ export function Fullscreen({
     };
   }, [stdout]);
   if (layer.current) layer.current.boxes = getGraphics().protocol ? findBoxes(rows, width, anims, screen.kind) : [];
+  // A catalog `image`'s picture (picture.ts): written over its box after each
+  // paint, through the stream's own write so the mark's layer is not woken.
+  const pics = useRef<PictureLayer | null>(null);
+  useLayoutEffect(() => {
+    const protocol = pictureProtocol();
+    if (!protocol || !stdout.isTTY) return;
+    const raw = Object.getPrototypeOf(stdout).write as (s: string) => boolean;
+    const l = new PictureLayer({ write: (s) => void raw.call(stdout, s), protocol });
+    pics.current = l;
+    l.boxes = findPictures(rows, width);
+    const off = l.install(stdout as never);
+    return () => {
+      off();
+      pics.current = null;
+    };
+  }, [stdout]);
+  if (pics.current) pics.current.boxes = findPictures(rows, width);
   const now = Date.now();
   shown.current = frameKey(rows, width, screen.kind, now, anims);
   return (

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Bake the open-UI boards (plan 41: designed, not built) from the design's TUI sheet.
+// Bake the open-UI boards (plans 41 and 42: designed, not built; plan 42 built kinds, drawn as orrery-cells draws them) from the design's TUI sheet.
 //
 //   node design/tools/harness/bake.mjs [File …]     (no argument: every board below)
 //
@@ -23,6 +23,9 @@ vm.createContext(ctx);
 for (const f of ['tui-sheet.js', 'tui-sheet-next.js']) vm.runInContext(fs.readFileSync(path.join(design, 'harness', f), 'utf8'), ctx, { filename: f });
 const T = ctx.TUI;
 
+const badgeOf = (t) => '<span class="o-badge o-badge--attn">' + t + '</span>';
+const P41 = badgeOf('designed · not built · plan 41'), P42 = badgeOf('designed · not built · plan 42'), P42S = badgeOf('plan 42 states · designed · not built');
+const B42 = '<span class="o-badge o-badge--add">built · plan 42</span>';
 const BOARDS = [
   ['H1-Chrome-31-pane', 'pane', 4113],
   ['H1-Chrome-32-band', 'band', 3038],
@@ -32,10 +35,40 @@ const BOARDS = [
   ['H2-Feedback-37-placements', 'placements', 2957],
   ['HS-Screen-panes', 'panes', 867],
   ['HS-Screen-panes-narrow', 'panes-narrow', 867],
+  // plan 42 (decisions 0091–0094): the catalog opened to extensions, built (W5.4); 22–26 keep their earlier states and gain plan 42 ones
+  ['H1-Content-22-stack', 'stack', 2627, B42],
+  ['H1-Content-23-list', 'list', 3244, B42],
+  ['H1-Content-24-button', 'button', 2372, B42],
+  ['H1-Content-25-command', 'command', 2221, B42],
+  ['H1-Content-26-collapsible', 'collapsible', 2001, B42],
+  ['H1-Content-33-box', 'box', 2986, B42],
+  ['H1-Content-34-divider', 'divider', 1758, B42],
+  ['H1-Content-35-tabs', 'tabs', 2075, B42],
+  ['H1-Content-36-ci-watch', 'ci-watch', 6587, B42],
+  ['H2-Input-38-keys', 'keys', 5980, B42],
+  ['H2-Feedback-39-states', 'states', 4439, B42],
+  // plan 42, built: each state is the kind's ratatui snapshot (orrery-cells draws it); rows 17–30 from the same code
+  ['H1-Content-40-heading', 'heading', 2011, B42],
+  ['H1-Content-41-text-spans', 'text-spans', 1212, B42],
+  ['H1-Content-42-badge', 'badge', 1899, B42],
+  ['H1-Content-43-callout', 'callout', 2042, B42],
+  ['H1-Content-44-kv', 'kv', 1907, B42],
+  ['H1-Content-45-link', 'link', 1315, B42],
+  ['H1-Content-46-code', 'code', 1792, B42],
+  ['H1-Content-47-table', 'table42', 1624, B42],
+  ['H1-Content-48-tree', 'tree42', 1455, B42],
+  ['H1-Content-49-stream', 'stream42', 1344, B42],
+  ['H1-Content-50-stat', 'stat', 1963, B42],
+  ['H1-Content-51-files', 'files', 1749, B42],
+  ['H1-Content-52-form', 'form42', 1769, B42],
+  ['H1-Content-53-textarea', 'textarea', 2545, B42],
+  ['H1-Content-54-task-pipeline', 'task-pipeline', 1535, B42],
+  ['H1-Content-55-own-client', 'own-client', 2173, B42],
+  ['H1-Chrome-56-band-panels', 'band-panels', 3390, B42],
 ];
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const MARK = '<span class="o-badge o-badge--attn">designed · not built · plan 41</span>';
+let MARK; // the board's not-built badge, set per board below
 const STD = ['default', 'focused', 'loading', 'empty', 'error', 'disabled'];
 const label = (s) => (s === 'loading' ? 'loading / streaming' : s);
 
@@ -98,7 +131,7 @@ function keyRow(k) {
 
 function section(d, [name, props, keys, note, o = {}]) {
   const tag = o.tag || (STD.includes(name) ? '' : 'variant');
-  const badge = tag ? `<span class="o-badge${tag === 'open' ? ' o-badge--attn' : ''} mono">${tag}</span>` : '';
+  const badge = tag ? `<span class="o-badge${tag === 'open' || tag === 'plan 42' ? ' o-badge--attn' : ''} mono">${tag}</span>` : '';
   const figs = props === null
     ? `<div class="o-empty o-empty--line" style="max-width: 480px">${esc(note)}</div>`
     : (o.figs || (name === 'default' ? [[80, 0], [40, 0], [40, 1]] : [[80, 0]]))
@@ -207,7 +240,8 @@ return {};
 }
 
 const only = process.argv.slice(2);
-for (const [file, id, h] of BOARDS) {
+for (const [file, id, h, mark] of BOARDS) {
+  MARK = mark || P41;
   if (only.length && !only.includes(file)) continue;
   dots = new Set();
   const sc = (T.NEXT_SCREENS || []).find((s) => s[0] === id);

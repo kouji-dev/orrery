@@ -14,7 +14,7 @@ use std::sync::{Arc, Weak};
 
 use orrery_ext_api::facades::UiFacade;
 use orrery_ext_api::offer::ExtRegistry;
-use orrery_ext_api::wire::{NotifyLevel, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams};
+use orrery_ext_api::wire::{UiDataParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams};
 use orrery_proto::{Event, Placed, PlacedState, Placement, Surface, SurfaceKind};
 use parking_lot::Mutex;
 
@@ -23,11 +23,8 @@ use super::{HostFacades, Ports, Projector, UiPort};
 #[async_trait::async_trait]
 impl UiFacade for HostFacades {
     async fn notify(&self, ext: &str, params: UiNotifyParams) -> Result<(), String> {
-        match self.ports.ui() {
-            Some(ui) => ui.notify(ext, params.level, &params.text),
-            // No client: stderr, which a script reads beside the json stream.
-            None => eprintln!("{ext}: {}{}", level_word(params.level), params.text),
-        }
+        // No client yet: held for it. `run -p`'s client says it on stderr.
+        self.ports.notify(ext, params.level, &params.text);
         Ok(())
     }
 
@@ -45,13 +42,9 @@ impl UiFacade for HostFacades {
         self.ports.hide(&format!("ext:{ext}"), &params.id);
         Ok(())
     }
-}
 
-fn level_word(level: NotifyLevel) -> &'static str {
-    match level {
-        NotifyLevel::Warn => "warning: ",
-        NotifyLevel::Error => "error: ",
-        _ => "",
+    async fn data(&self, ext: &str, params: UiDataParams) -> Result<(), String> {
+        self.ports.data(&format!("ext:{ext}"), params)
     }
 }
 
@@ -59,12 +52,17 @@ fn level_word(level: NotifyLevel) -> &'static str {
 /// what was placed before a client was there to draw it.
 #[derive(Default)]
 pub(crate) struct Placing {
-    config: orrery_config::Placements,
+    pub(super) config: orrery_config::Placements,
     policy: Option<Arc<orrery_policy::PolicyEngine>>,
-    recorder: Option<crate::resume::Recorder>,
+    pub(super) recorder: Option<crate::resume::Recorder>,
     offers: Weak<ExtRegistry>,
     /// Placed before [`Ports::set_ui`], in arrival order; handed over then.
     pending: Mutex<Vec<(Placed, Surface)>>,
+    /// Components: what is declared, shown, and each instance's data
+    /// (decision 0092).
+    pub(super) components: super::components::Components,
+    /// The ports this belongs to, for a coalesced data update's timer.
+    pub(super) me: Weak<Ports>,
 }
 
 impl Placing {
@@ -73,8 +71,18 @@ impl Placing {
         policy: Option<Arc<orrery_policy::PolicyEngine>>,
         recorder: Option<crate::resume::Recorder>,
         offers: Weak<ExtRegistry>,
+        limits: &orrery_config::Limits,
+        me: Weak<Ports>,
     ) -> Self {
-        Self { config, policy, recorder, offers, pending: Mutex::default() }
+        Self {
+            config,
+            policy,
+            recorder,
+            offers,
+            pending: Mutex::default(),
+            components: super::components::Components::new(limits),
+            me,
+        }
     }
 
     /// A client arrived: what config hides, what waited, and the view
@@ -85,8 +93,15 @@ impl Placing {
         if !hidden.is_empty() {
             port.chrome(&hidden);
         }
+        // Structures before the placements that name them (decision 0092 §4).
+        for (name, structure) in self.components.structures() {
+            port.structure(&name, &structure);
+        }
         for (placed, surface) in std::mem::take(&mut *self.pending.lock()) {
-            port.place(placed, surface);
+            match super::components::first_ops(&surface) {
+                Some(ops) => port.component(placed, surface, ops),
+                None => port.place(placed, surface),
+            }
         }
         port.views(view_projector(self.offers.clone(), self.config.views.clone()));
     }
@@ -104,12 +119,18 @@ impl Ports {
     /// fails its schema, a fallback naming a non-core element, or a
     /// `ui(<placement>)` rule that does not allow it: each says the fix.
     pub fn show(&self, owner: &str, params: UiShowParams) -> Result<(), String> {
-        let UiShowParams { id, placement, surface, fallback, title } = params;
+        params.check()?;
+        let id = &params.id;
         if orrery_config::placements::HOST_ONLY.contains(&id.as_str()) {
             return Err(format!(
                 "ui.show `{id}`: `input`, `consent` and `trust` are the host's alone (decision 0087) and take nothing from anyone: show it under another id"
             ));
         }
+        if params.surface.is_none() {
+            return self.show_component(owner, params);
+        }
+        let UiShowParams { id, placement, surface, fallback, title, .. } = params;
+        let Some(surface) = surface else { unreachable!("checked above") };
         surface
             .validate()
             .map_err(|e| format!("ui.show `{id}`: `surface` is not valid: {e}. Fix the surface and show it again"))?;
@@ -125,6 +146,8 @@ impl Ports {
         }
         let placement = self.placing.config.placed.get(&id).copied().unwrap_or(placement);
         self.allowed(owner, &id, placement)?;
+        // A surface under a component's id replaces the component.
+        self.placing.components.forget(owner, &id);
         let placed = Placed { id, placement, owner: owner.to_owned(), title, state: PlacedState::Live, fallback };
         if let Some(log) = &self.placing.recorder {
             log.record(orrery_session::EntryKind::UiPlaced { placed: placed.clone(), surface: surface.clone() });
@@ -135,6 +158,8 @@ impl Ports {
 
     /// Remove what `owner` placed under `id`. Nothing there is not an error.
     pub fn hide(&self, owner: &str, id: &str) {
+        // Its data goes; a structure stays cached (decision 0092 §4).
+        self.placing.components.forget(owner, id);
         if let Some(log) = &self.placing.recorder {
             log.record(orrery_session::EntryKind::UiUnplaced { id: id.to_owned(), owner: owner.to_owned() });
         }
@@ -157,6 +182,7 @@ impl Ports {
     /// session still shows them, drawn by their fallback or text).
     pub fn ext_removed(&self, ext: &str) {
         let owner = format!("ext:{ext}");
+        self.placing.components.forget_owner(&owner);
         match self.ui() {
             Some(ui) => ui.ext_removed(ext),
             None => self.placing.pending.lock().retain(|(p, _)| p.owner != owner),
@@ -169,6 +195,10 @@ impl Ports {
             // A move saved since (`/ui move`, `[ui.placements]`) wins over the log.
             if let Some(&placement) = self.placing.config.placed.get(&placed.id) {
                 placed.placement = placement;
+            }
+            if super::components::first_ops(&surface).is_some() {
+                self.restore_component(placed, &surface);
+                continue;
             }
             self.place(placed, surface);
         }
@@ -207,25 +237,29 @@ impl Ports {
     }
 
     /// To the client, or held for it.
-    fn place(&self, placed: Placed, surface: Surface) {
+    pub(super) fn place(&self, placed: Placed, surface: Surface) {
         match self.ui() {
             Some(ui) => ui.place(placed, surface),
-            None => {
-                let mut pending = self.placing.pending.lock();
-                match pending.iter().position(|(p, _)| p.owner == placed.owner && p.id == placed.id) {
-                    Some(at) if pending[at].0.placement == placed.placement => pending[at] = (placed, surface),
-                    Some(at) => {
-                        pending.remove(at);
-                        pending.push((placed, surface));
-                    }
-                    None => pending.push((placed, surface)),
-                }
+            None => self.hold(placed, surface),
+        }
+    }
+
+    /// Held for the client that is not there yet: the latest per
+    /// `(owner, id)`, moved to the end when its placement changed.
+    pub(super) fn hold(&self, placed: Placed, surface: Surface) {
+        let mut pending = self.placing.pending.lock();
+        match pending.iter().position(|(p, _)| p.owner == placed.owner && p.id == placed.id) {
+            Some(at) if pending[at].0.placement == placed.placement => pending[at] = (placed, surface),
+            Some(at) => {
+                pending.remove(at);
+                pending.push((placed, surface));
             }
+            None => pending.push((placed, surface)),
         }
     }
 
     /// `ui(<placement>)` for `owner`, naming the rule when it is not allowed.
-    fn allowed(&self, owner: &str, id: &str, placement: Placement) -> Result<(), String> {
+    pub(super) fn allowed(&self, owner: &str, id: &str, placement: Placement) -> Result<(), String> {
         let Some(policy) = &self.placing.policy else {
             return Ok(());
         };

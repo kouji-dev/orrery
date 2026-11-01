@@ -1,0 +1,27 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &View::default(), false)"
+---
+── 80 ──
+  webhooks.retry    7 of 20 runs
+  checkout.e2e      4 of 20 runs
+  auth.refresh      2 of 20 runs
+  search.index      needs a run on main
+── 40 ──
+  webhooks.retry
+  7 of 20 runs
+  checkout.e2e
+  4 of 20 runs
+  auth.refresh
+  2 of 20 runs
+  search.index
+  needs a run on main
+── 40 mono ──
+  webhooks.retry
+  7 of 20 runs
+  checkout.e2e
+  4 of 20 runs
+  auth.refresh
+  2 of 20 runs
+  search.index
+  needs a run on main · disabled

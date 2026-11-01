@@ -121,6 +121,10 @@ pub enum RuntimeKind {
     /// Any other child process that speaks the protocol, started by the
     /// manifest's `[process]` table.
     Process,
+    /// `runtime = "none"`: a declared extension, with no process and no code
+    /// (decision 0092 §3). It may provide only what the host draws or runs
+    /// itself: components, placements, actions, keys, elements and skills.
+    Declared,
     /// A runtime this build has never heard of, named by whoever registered it.
     ///
     /// Holding the name is all core does. Whether there is a
@@ -137,6 +141,7 @@ impl std::fmt::Display for RuntimeKind {
             RuntimeKind::Node => "node",
             RuntimeKind::Python => "python",
             RuntimeKind::Process => "process",
+            RuntimeKind::Declared => "none",
             RuntimeKind::Custom(name) => name.as_str(),
         })
     }
@@ -156,6 +161,7 @@ impl std::str::FromStr for RuntimeKind {
             "node" => RuntimeKind::Node,
             "python" => RuntimeKind::Python,
             "process" => RuntimeKind::Process,
+            "none" => RuntimeKind::Declared,
             other => RuntimeKind::Custom(other.to_owned()),
         })
     }
@@ -277,6 +283,7 @@ macro_rules! provides {
         collections { $( $cname:ident : $ckind:expr ),* $(,)? }
         singletons  { $( $sname:ident : $skind:expr ),* $(,)? }
         declared    { $( $dname:ident : $dty:ty ),* $(,)? }
+        tables      { $( $tname:ident : $tty:ty ),* $(,)? }
     ) => {
         /// What an extension says it brings.
         ///
@@ -300,6 +307,11 @@ macro_rules! provides {
                 #[doc = concat!("The `", stringify!($dname), "` this extension declares, each a table.")]
                 #[serde(default, skip_serializing_if = "Vec::is_empty")]
                 pub $dname: Vec<$dty>,
+            )*
+            $(
+                #[doc = concat!("The `", stringify!($tname), "` this extension declares, by name: `[provides.", stringify!($tname), ".<name>]`.")]
+                #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+                pub $tname: BTreeMap<String, $tty>,
             )*
         }
 
@@ -331,7 +343,7 @@ macro_rules! provides {
             /// Whether this manifest promises anything at all.
             #[must_use]
             pub fn is_empty(&self) -> bool {
-                $( self.$cname.is_empty() && )* $( self.$sname.is_none() && )* $( self.$dname.is_empty() && )* true
+                $( self.$cname.is_empty() && )* $( self.$sname.is_none() && )* $( self.$dname.is_empty() && )* $( self.$tname.is_empty() && )* true
             }
 
             /// The singleton slots this manifest claims.
@@ -419,6 +431,10 @@ provides! {
         elements: ElementDecl,
         keys:     KeyDecl,
         placements: PlacementDecl,
+        components: ComponentDecl,
+    }
+    tables {
+        actions: ActionDecl,
     }
 }
 
@@ -558,6 +574,67 @@ pub struct PlacementDecl {
     pub placement: crate::Placement,
     /// The label drawn while it loads, and above it after.
     pub title: String,
+    /// A component this manifest declares, drawn here (decision 0092 §3).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+    /// Where the component's data comes from; needs `component`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<DataSource>,
+}
+
+/// Where a declared placement's data comes from (decision 0092 §3).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum DataSource {
+    /// `data = { file = "ci.json" }`: a JSON file in the workspace, re-read
+    /// when it changes. Needs `[requires] read` over it.
+    File {
+        /// The path, relative to the workspace.
+        file: String,
+    },
+    /// `data = "$session"`: a value the host already holds, one of
+    /// [`DataSource::HOST_VALUES`].
+    Host(String),
+}
+
+impl DataSource {
+    /// The host values a placement may name.
+    pub const HOST_VALUES: &'static [&'static str] = &["$session", "$cost", "$git", "$tasks"];
+}
+
+/// `[[provides.components]]`: a structure over the catalog, by name
+/// (decision 0092 §1). The structure stays JSON here; the catalog check is
+/// the host's, when it loads.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComponentDecl {
+    /// Its name, unique in this manifest: `ui.show {component}` and
+    /// `[[provides.placements]] component` use it.
+    pub name: String,
+    /// One line on what it shows, for people and the agent's tool search.
+    pub summary: String,
+    /// The structure, inline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub structure: Option<serde_json::Value>,
+    /// Or a JSON file in the package holding it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    /// A JSON Schema for its data; its `default`s fill missing data.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<serde_json::Value>,
+}
+
+/// `[provides.actions.<name>]`: what a pressed button in a declared
+/// component does, with exactly one of `send` or `command`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActionDecl {
+    /// A message to the agent, shown as the extension's, never the person's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub send: Option<String>,
+    /// A slash command, `/cmd args`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 /// What a client may be handed (decision 0037 §5).
@@ -1058,6 +1135,8 @@ impl RawManifest {
         let grants = validate_clients(&file, &name, &self.provides, &self.grants)?;
         validate_keys(&file, &self.provides.keys)?;
         validate_placements(&file, &self.provides.placements)?;
+        validate_components(&file, &self.provides)?;
+        validate_declared(&file, &runtime, &self.provides, self.process.is_some())?;
         validate_listing(&file, &self.listing)?;
 
         let mut requires = BTreeMap::new();
@@ -1089,6 +1168,8 @@ impl RawManifest {
             };
             requires.insert(aspect, requirement);
         }
+
+        validate_file_sources(&file, &self.provides.placements, requires.get(&Aspect::Read))?;
 
         Ok(ExtensionManifest {
             api,
@@ -1193,6 +1274,145 @@ fn validate_placements(file: &str, placements: &[PlacementDecl]) -> Result<(), M
                 "`[[provides.placements]]` `{}` uses `placement = \"{}\"`, which a manifest cannot declare: use band, pane.left, pane.right or footer",
                 p.id, p.placement
             )));
+        }
+    }
+    Ok(())
+}
+
+/// `[[provides.components]]` and `[provides.actions]`: unique names, one
+/// structure source each, placements naming a declared component with a data
+/// source it can use, actions with exactly one of `send` or `command`.
+fn validate_components(file: &str, provides: &Provides) -> Result<(), ManifestError> {
+    let bad = |message: String| ManifestError::Invalid {
+        file: file.to_owned(),
+        message,
+    };
+    let mut names = std::collections::BTreeSet::new();
+    for c in &provides.components {
+        if c.name.trim().is_empty() || c.summary.trim().is_empty() {
+            return Err(bad("`[[provides.components]]` needs `name` and `summary`".to_owned()));
+        }
+        if !names.insert(c.name.as_str()) {
+            return Err(bad(format!(
+                "`[[provides.components]]` declares `{}` twice: give each component its own name",
+                c.name
+            )));
+        }
+        match (&c.structure, &c.file) {
+            (Some(_), None) | (None, Some(_)) => {}
+            _ => {
+                return Err(bad(format!(
+                    "`[[provides.components]]` `{}` needs exactly one of `structure` (inline) or `file` (a JSON file in the package)",
+                    c.name
+                )));
+            }
+        }
+        if c.schema.as_ref().is_some_and(|s| !s.is_object()) {
+            return Err(bad(format!(
+                "`[[provides.components]]` `{}`: `schema` must be a JSON Schema object, like {{ type = \"object\" }}",
+                c.name
+            )));
+        }
+    }
+    for p in &provides.placements {
+        match (&p.component, &p.data) {
+            (None, Some(_)) => {
+                return Err(bad(format!(
+                    "`[[provides.placements]]` `{}` has `data` but no `component`: name the component it fills",
+                    p.id
+                )));
+            }
+            (Some(c), _) if !names.contains(c.as_str()) => {
+                return Err(bad(format!(
+                    "`[[provides.placements]]` `{}` names component `{c}`, which this manifest does not declare: add a `[[provides.components]]` with `name = \"{c}\"`",
+                    p.id
+                )));
+            }
+            _ => {}
+        }
+        if let Some(DataSource::Host(v)) = &p.data
+            && !DataSource::HOST_VALUES.contains(&v.as_str())
+        {
+            return Err(bad(format!(
+                "`[[provides.placements]]` `{}` takes data from `{v}`, which the host does not hold: use {}, or `{{ file = \"…\" }}`",
+                p.id,
+                DataSource::HOST_VALUES.join(", ")
+            )));
+        }
+    }
+    for (name, a) in &provides.actions {
+        match (&a.send, &a.command) {
+            (Some(_), None) => {}
+            (None, Some(cmd)) if cmd.starts_with('/') => {}
+            (None, Some(cmd)) => {
+                return Err(bad(format!(
+                    "`[provides.actions.{name}]` has `command = \"{cmd}\"`: a command starts with `/`, like \"/{cmd}\""
+                )));
+            }
+            _ => {
+                return Err(bad(format!(
+                    "`[provides.actions.{name}]` needs exactly one of `send = \"text\"` or `command = \"/cmd args\"`"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// `runtime = "none"`: nothing that needs code to answer it.
+fn validate_declared(file: &str, runtime: &RuntimeKind, provides: &Provides, process: bool) -> Result<(), ManifestError> {
+    if *runtime != RuntimeKind::Declared {
+        return Ok(());
+    }
+    let bad = |message: String| ManifestError::Invalid {
+        file: file.to_owned(),
+        message,
+    };
+    if process {
+        return Err(bad(
+            "`runtime = \"none\"` starts no process, so `[process]` does nothing: remove it, or pick a runtime".to_owned(),
+        ));
+    }
+    let code: Vec<String> = provides
+        .contributions()
+        .into_iter()
+        .filter(|c| c.kind != ContributionKind::Skill)
+        .map(|c| c.name)
+        .chain(provides.clients.iter().map(|c| c.id.clone()))
+        .collect();
+    if !code.is_empty() {
+        return Err(bad(format!(
+            "`runtime = \"none\"` has no process, but the manifest provides {}, which need code to answer: \
+             set a runtime (node, python, process…), or keep only components, placements, actions, keys, elements and skills",
+            code.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+/// A placement reading a workspace file needs `[requires] read` over it.
+fn validate_file_sources(
+    file: &str,
+    placements: &[PlacementDecl],
+    read: Option<&Requirement>,
+) -> Result<(), ManifestError> {
+    for p in placements {
+        let Some(DataSource::File { file: path }) = &p.data else { continue };
+        let covered = match read {
+            Some(Requirement::Unqualified(true)) => true,
+            Some(Requirement::Scoped(scope)) => scope.iter().any(|pat| {
+                scope_matches(pat, path) || scope_matches(pat, &format!("$WORKSPACE/{}", path.trim_start_matches("./")))
+            }),
+            _ => false,
+        };
+        if !covered {
+            return Err(ManifestError::Invalid {
+                file: file.to_owned(),
+                message: format!(
+                    "`[[provides.placements]]` `{}` reads `{path}`, but `[requires] read` does not cover it: add\n[requires]\nread = [\"$WORKSPACE/{path}\"]",
+                    p.id
+                ),
+            });
         }
     }
     Ok(())

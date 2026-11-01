@@ -1,0 +1,38 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+  Title         what broke
+                ✗ a title is needed
+  Retries       0–5
+  Draft         ◉ on
+  Severity      ○ low  ● high
+❯ Labels        ›□ bug  ■ ci
+  [ Create issue ]
+── 40 ──
+  Title
+    what broke
+    ✗ a title is needed
+  Retries
+    0–5
+  Draft
+    ◉ on
+  Severity
+    ○ low  ● high
+❯ Labels
+    ›□ bug  ■ ci
+  [ Create issue ]
+── 40 mono ──
+  Title
+    what broke
+    [error] a title is needed
+  Retries
+    0–5
+  Draft
+    [on]
+  Severity
+    ( ) low  (•) high
+❯ Labels
+    ›[ ] bug  [x] ci
+  [ Create issue ]

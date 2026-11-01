@@ -1,0 +1,65 @@
+{
+  "name": "format-bytes",
+  "about": "bytes: 1024-based, one decimal past B; 1023.99 KB rounds up to 1.0 MB.",
+  "structure": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": {
+          "$data": "/a",
+          "format": "bytes"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/b",
+          "format": "bytes"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/c",
+          "format": "bytes"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/d",
+          "format": "bytes"
+        }
+      }
+    ]
+  },
+  "data": {
+    "a": 512,
+    "b": 1229,
+    "c": 3565158,
+    "d": 1048575
+  },
+  "now": 0,
+  "bound": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": "512 B"
+      },
+      {
+        "type": "text",
+        "value": "1.2 KB"
+      },
+      {
+        "type": "text",
+        "value": "3.4 MB"
+      },
+      {
+        "type": "text",
+        "value": "1.0 MB"
+      }
+    ]
+  }
+}

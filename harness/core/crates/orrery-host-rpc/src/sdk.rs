@@ -63,6 +63,10 @@ pub const FILES: &[(&str, &str)] = &[
         include_str!("../../../../extensions/node/ext-sdk/src/client.mjs"),
     ),
     (
+        "src/catalog.mjs",
+        include_str!("../../../../extensions/node/ext-sdk/src/catalog.mjs"),
+    ),
+    (
         "src/ctx.mjs",
         include_str!("../../../../extensions/node/ext-sdk/src/ctx.mjs"),
     ),

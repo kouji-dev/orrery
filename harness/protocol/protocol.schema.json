@@ -6,6 +6,7 @@
   "required": [
     "anim",
     "budget",
+    "catalog",
     "event",
     "grant",
     "load_outcome",
@@ -29,6 +30,14 @@
     },
     "budget": {
       "$ref": "#/definitions/Budget"
+    },
+    "catalog": {
+      "description": "A bound catalog node (decision 0094): what a client draws for a `component` node once its structure is bound to its data.",
+      "allOf": [
+        {
+          "$ref": "#/definitions/CatalogNode"
+        }
+      ]
     },
     "event": {
       "$ref": "#/definitions/Event"
@@ -130,6 +139,32 @@
           "type": "string",
           "enum": [
             "error"
+          ]
+        }
+      ]
+    },
+    "Align": {
+      "description": "A column's alignment.",
+      "oneOf": [
+        {
+          "description": "Left.",
+          "type": "string",
+          "enum": [
+            "left"
+          ]
+        },
+        {
+          "description": "Right: numbers.",
+          "type": "string",
+          "enum": [
+            "right"
+          ]
+        },
+        {
+          "description": "Centred.",
+          "type": "string",
+          "enum": [
+            "center"
           ]
         }
       ]
@@ -563,6 +598,32 @@
         }
       }
     },
+    "ButtonTone": {
+      "description": "A button's tone.",
+      "oneOf": [
+        {
+          "description": "Ordinary.",
+          "type": "string",
+          "enum": [
+            "default"
+          ]
+        },
+        {
+          "description": "The one to press.",
+          "type": "string",
+          "enum": [
+            "primary"
+          ]
+        },
+        {
+          "description": "Destroys something.",
+          "type": "string",
+          "enum": [
+            "danger"
+          ]
+        }
+      ]
+    },
     "CallId": {
       "type": "string",
       "format": "uuid"
@@ -628,6 +689,1378 @@
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "CatalogNode": {
+      "description": "One bound catalog node: its common props and what it is.",
+      "type": "object",
+      "oneOf": [
+        {
+          "description": "Children left to right.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "children": {
+              "description": "The contents.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/CatalogNode"
+              }
+            },
+            "gap": {
+              "description": "Cells between children.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint16",
+              "minimum": 0.0
+            },
+            "maxRows": {
+              "description": "The most lines a wrapped row takes.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "row"
+              ]
+            },
+            "wrap": {
+              "description": "Wrap onto the next line when narrow.",
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "description": "Children top to bottom.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "children": {
+              "description": "The contents.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/CatalogNode"
+              }
+            },
+            "gap": {
+              "description": "Cells between children.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint16",
+              "minimum": 0.0
+            },
+            "maxRows": {
+              "description": "The most rows it takes.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "column"
+              ]
+            },
+            "wrap": {
+              "description": "Wrap when narrow.",
+              "type": "boolean"
+            }
+          }
+        },
+        {
+          "description": "A titled border around children.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "children": {
+              "description": "The contents.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/CatalogNode"
+              }
+            },
+            "title": {
+              "description": "Its title.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "box"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Several views in one place; the selected tab is local to each client.",
+          "type": "object",
+          "required": [
+            "tabs",
+            "type"
+          ],
+          "properties": {
+            "selected": {
+              "description": "The tab shown first, by key.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "tabs": {
+              "description": "The tabs.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Tab"
+              }
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "tabs"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A titled group that opens and closes, locally to each client.",
+          "type": "object",
+          "required": [
+            "title",
+            "type"
+          ],
+          "properties": {
+            "children": {
+              "description": "The contents.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/CatalogNode"
+              }
+            },
+            "open": {
+              "description": "Whether it starts open.",
+              "type": "boolean"
+            },
+            "title": {
+              "description": "Its title.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "collapsible"
+              ]
+            }
+          }
+        },
+        {
+          "description": "One line, with an optional label.",
+          "type": "object",
+          "required": [
+            "type"
+          ],
+          "properties": {
+            "label": {
+              "description": "Its label.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "divider"
+              ]
+            }
+          }
+        },
+        {
+          "description": "The old name for `row`/`column` (decision 0002): parses and round-trips, not in [`CATALOG_IDS`]. Send `row` or `column`.",
+          "type": "object",
+          "required": [
+            "dir",
+            "type"
+          ],
+          "properties": {
+            "children": {
+              "description": "The contents.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/CatalogNode"
+              }
+            },
+            "collapsed": {
+              "description": "Whether it starts folded.",
+              "default": false,
+              "type": "boolean"
+            },
+            "dir": {
+              "description": "Which way.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/StackDir"
+                }
+              ]
+            },
+            "title": {
+              "description": "A heading.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "stack"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A run of text.",
+          "type": "object",
+          "required": [
+            "type",
+            "value"
+          ],
+          "properties": {
+            "spans": {
+              "description": "Inline runs.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Span"
+              }
+            },
+            "style": {
+              "description": "How it is meant.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/TextStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "text"
+              ]
+            },
+            "value": {
+              "description": "The text; `spans` replace it when present.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "A heading, levels 1 to 3.",
+          "type": "object",
+          "required": [
+            "text",
+            "type"
+          ],
+          "properties": {
+            "level": {
+              "description": "1, 2 or 3.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint8",
+              "minimum": 0.0
+            },
+            "text": {
+              "description": "Its text.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "heading"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A link, opened by the host, which shows the real target.",
+          "type": "object",
+          "required": [
+            "href",
+            "label",
+            "type"
+          ],
+          "properties": {
+            "href": {
+              "description": "Where it goes.",
+              "type": "string"
+            },
+            "label": {
+              "description": "What it says.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "link"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Status in a word.",
+          "type": "object",
+          "required": [
+            "text",
+            "type"
+          ],
+          "properties": {
+            "text": {
+              "description": "The word.",
+              "type": "string"
+            },
+            "tone": {
+              "description": "How it is meant.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Tone"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "badge"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Info, a warning, an error or a success, where the fix is said.",
+          "type": "object",
+          "required": [
+            "text",
+            "tone",
+            "type"
+          ],
+          "properties": {
+            "text": {
+              "description": "What it says.",
+              "type": "string"
+            },
+            "title": {
+              "description": "Its title.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "tone": {
+              "description": "Info, warning, error or success; never neutral.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Tone"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "callout"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Key-value pairs.",
+          "type": "object",
+          "required": [
+            "items",
+            "type"
+          ],
+          "properties": {
+            "empty": {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "items": {
+              "description": "The pairs.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/KvItem"
+              }
+            },
+            "loading": {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "kv"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A snippet.",
+          "type": "object",
+          "required": [
+            "code",
+            "type"
+          ],
+          "properties": {
+            "code": {
+              "description": "The source.",
+              "type": "string"
+            },
+            "highlight": {
+              "description": "Lines to highlight, by number.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint64",
+                "minimum": 0.0
+              }
+            },
+            "language": {
+              "description": "Its language, for highlighting.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "lineNumbers": {
+              "description": "Show line numbers.",
+              "type": "boolean"
+            },
+            "start": {
+              "description": "The first line's number.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "code"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Markdown.",
+          "type": "object",
+          "required": [
+            "type",
+            "value"
+          ],
+          "properties": {
+            "complete": {
+              "description": "False while it still streams. Absent reads as complete.",
+              "default": true,
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "markdown"
+              ]
+            },
+            "value": {
+              "description": "The source.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "Rows under headers.",
+          "type": "object",
+          "required": [
+            "columns",
+            "type"
+          ],
+          "properties": {
+            "columns": {
+              "description": "The header row.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Column"
+              }
+            },
+            "empty": {
+              "description": "Shown when there are no rows.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "loading": {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            "rowAction": {
+              "description": "What choosing a row sends; the value is its `key`, else its index.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rows": {
+              "description": "The body.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/TableRow"
+              }
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "table"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A list to read or choose from.",
+          "type": "object",
+          "required": [
+            "items",
+            "type"
+          ],
+          "properties": {
+            "action": {
+              "description": "What choosing sends; the value is the item's.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "empty": {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "items": {
+              "description": "The entries.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/ListItem"
+              }
+            },
+            "loading": {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            "selected": {
+              "description": "The value the cursor starts on.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "style": {
+              "description": "How it is drawn.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ListStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "list"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A hierarchy.",
+          "type": "object",
+          "required": [
+            "nodes",
+            "type"
+          ],
+          "properties": {
+            "action": {
+              "description": "What choosing a node sends; the value is its `id`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "empty": {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "loading": {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            "nodes": {
+              "description": "The roots.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/TreeNode"
+              }
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "tree"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Log lines.",
+          "type": "object",
+          "required": [
+            "id",
+            "type"
+          ],
+          "properties": {
+            "empty": {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "id": {
+              "description": "Which channel.",
+              "type": "string"
+            },
+            "lines": {
+              "description": "The lines so far.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/StreamLine"
+              }
+            },
+            "loading": {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "stream"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Numbers, drawn (decision 0090).",
+          "type": "object",
+          "required": [
+            "kind",
+            "series",
+            "type"
+          ],
+          "properties": {
+            "empty": {
+              "description": "Shown when there are no values.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "description": "Which chart.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ChartKind"
+                }
+              ]
+            },
+            "labels": {
+              "description": "What each value is.",
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "loading": {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            "series": {
+              "description": "The series.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Series"
+              }
+            },
+            "title": {
+              "description": "A heading.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "chart"
+              ]
+            },
+            "unit": {
+              "description": "The values' unit.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "description": "The number a panel opens on.",
+          "type": "object",
+          "required": [
+            "label",
+            "type",
+            "value"
+          ],
+          "properties": {
+            "change": {
+              "description": "How it moved: `+12%`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "empty": {
+              "description": "Shown when `value` is empty.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "label": {
+              "description": "What it is.",
+              "type": "string"
+            },
+            "loading": {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            "tone": {
+              "description": "How it is meant.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Tone"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "stat"
+              ]
+            },
+            "value": {
+              "description": "The value, already formatted.",
+              "type": "string"
+            }
+          }
+        },
+        {
+          "description": "A checklist or a pipeline.",
+          "type": "object",
+          "required": [
+            "items",
+            "type"
+          ],
+          "properties": {
+            "empty": {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "items": {
+              "description": "The entries.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/TaskItem"
+              }
+            },
+            "loading": {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            "style": {
+              "description": "How it is drawn.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/TaskStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "task"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A button.",
+          "type": "object",
+          "required": [
+            "action",
+            "label",
+            "type"
+          ],
+          "properties": {
+            "action": {
+              "description": "What pressing it sends.",
+              "type": "string"
+            },
+            "disabled": {
+              "description": "Shown, but cannot be pressed.",
+              "type": "boolean"
+            },
+            "label": {
+              "description": "What it says.",
+              "type": "string"
+            },
+            "tone": {
+              "description": "How it is meant.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/ButtonTone"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "button"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Several values collected at once.",
+          "type": "object",
+          "required": [
+            "fields",
+            "submit",
+            "type"
+          ],
+          "properties": {
+            "action": {
+              "description": "What submitting sends.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "fields": {
+              "description": "The inputs.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/FormField"
+              }
+            },
+            "submit": {
+              "description": "The submit button's label.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "form"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Several lines of text.",
+          "type": "object",
+          "required": [
+            "action",
+            "name",
+            "type"
+          ],
+          "properties": {
+            "action": {
+              "description": "What submitting sends.",
+              "type": "string"
+            },
+            "label": {
+              "description": "What is shown next to it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "name": {
+              "description": "The key its value is sent under.",
+              "type": "string"
+            },
+            "placeholder": {
+              "description": "What the empty box says.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "rows": {
+              "description": "How many lines tall.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint16",
+              "minimum": 0.0
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "textarea"
+              ]
+            },
+            "value": {
+              "description": "What it starts as.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A question: confirm, or pick one.",
+          "type": "object",
+          "required": [
+            "prompt",
+            "type"
+          ],
+          "properties": {
+            "choices": {
+              "description": "The offered answers.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Choice"
+              }
+            },
+            "deadline_ms": {
+              "description": "How long there is to answer.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "default": {
+              "description": "Used if the deadline passes.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "free": {
+              "description": "An answer outside `choices` is accepted.",
+              "default": false,
+              "type": "boolean"
+            },
+            "multi": {
+              "description": "More than one may be picked.",
+              "default": false,
+              "type": "boolean"
+            },
+            "prompt": {
+              "description": "What is asked.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "question"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Something taking a while; no `total` is a spinner.",
+          "type": "object",
+          "required": [
+            "label",
+            "type"
+          ],
+          "properties": {
+            "done": {
+              "description": "How much is done.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "label": {
+              "description": "What is happening.",
+              "type": "string"
+            },
+            "total": {
+              "description": "How much there is.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint64",
+              "minimum": 0.0
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "progress"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A picture, inline (decision 0090).",
+          "type": "object",
+          "required": [
+            "alt",
+            "data",
+            "mime",
+            "type"
+          ],
+          "properties": {
+            "alt": {
+              "description": "What it shows, in words.",
+              "type": "string"
+            },
+            "data": {
+              "description": "The bytes, base64.",
+              "type": "string"
+            },
+            "h": {
+              "description": "Height in pixels.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            "mime": {
+              "description": "`image/png`, …",
+              "type": "string"
+            },
+            "title": {
+              "description": "A caption.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "image"
+              ]
+            },
+            "w": {
+              "description": "Width in pixels.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            }
+          }
+        },
+        {
+          "description": "A grid of colours (decision 0090).",
+          "type": "object",
+          "required": [
+            "alt",
+            "cells",
+            "h",
+            "type",
+            "w"
+          ],
+          "properties": {
+            "alt": {
+              "description": "What it shows, in words.",
+              "type": "string"
+            },
+            "cells": {
+              "description": "`w * h` colours, row by row, `0xRRGGBB`.",
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "format": "uint32",
+                "minimum": 0.0
+              }
+            },
+            "h": {
+              "description": "Height, in cells.",
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0.0
+            },
+            "labels": {
+              "description": "Row and column names.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/RasterLabels"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "legend": {
+              "description": "What the colours mean.",
+              "type": [
+                "array",
+                "null"
+              ],
+              "items": {
+                "$ref": "#/definitions/LegendItem"
+              }
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "raster"
+              ]
+            },
+            "w": {
+              "description": "Width, in cells.",
+              "type": "integer",
+              "format": "uint16",
+              "minimum": 0.0
+            }
+          }
+        },
+        {
+          "description": "Changed files; choosing one sends `action` with its path.",
+          "type": "object",
+          "required": [
+            "files",
+            "type"
+          ],
+          "properties": {
+            "action": {
+              "description": "What choosing sends.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "empty": {
+              "description": "Shown when there are none.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "files": {
+              "description": "The files.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/FileEntry"
+              }
+            },
+            "loading": {
+              "description": "Still arriving.",
+              "type": "boolean"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "files"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A change to one file.",
+          "type": "object",
+          "required": [
+            "path",
+            "type"
+          ],
+          "properties": {
+            "hunks": {
+              "description": "The changed regions.",
+              "default": [],
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/Hunk"
+              }
+            },
+            "path": {
+              "description": "The file.",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "diff"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A command, its output, its exit code.",
+          "type": "object",
+          "required": [
+            "line",
+            "type"
+          ],
+          "properties": {
+            "exit": {
+              "description": "Its exit code.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "int32"
+            },
+            "line": {
+              "description": "What was run.",
+              "type": "string"
+            },
+            "output": {
+              "description": "What it printed.",
+              "type": "string"
+            },
+            "status": {
+              "description": "How far along.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Status"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "command"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A type the catalog lacks (decision 0093): drawn by a client that knows it, else its fallback, else its props as text.",
+          "type": "object",
+          "required": [
+            "kind",
+            "type"
+          ],
+          "properties": {
+            "fallback": {
+              "description": "What to show instead: a catalog node.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/CatalogNode"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "kind": {
+              "description": "`<ext>.<name>`.",
+              "type": "string"
+            },
+            "props": {
+              "description": "Whatever that renderer needs."
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "custom"
+              ]
+            }
+          }
+        }
+      ],
+      "properties": {
+        "key": {
+          "description": "A stable handle for client-local state (the selected tab, open, scroll) and for `ui.intent.node`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "weight": {
+          "description": "Inside a `row` or a `column`: this node's share of the space.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0.0
         }
       }
     },
@@ -802,6 +2235,48 @@
           "type": "string"
         }
       }
+    },
+    "Column": {
+      "description": "A `table` column: a title, or a title with its alignment and priority.",
+      "anyOf": [
+        {
+          "description": "Just its title.",
+          "type": "string"
+        },
+        {
+          "description": "With its options.",
+          "type": "object",
+          "required": [
+            "title"
+          ],
+          "properties": {
+            "align": {
+              "description": "How its cells align.",
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/Align"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "priority": {
+              "description": "Lower priority is dropped first when narrow.",
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            "title": {
+              "description": "Its title.",
+              "type": "string"
+            }
+          }
+        }
+      ]
     },
     "CommandSpec": {
       "description": "A command the input box can complete and hint.",
@@ -1957,6 +3432,11 @@
             "t"
           ],
           "properties": {
+            "data": {
+              "description": "Each component instance's data (decision 0092 §4), by owner then id: AG-UI's `/data`, a sibling of `/ui`. Absent when empty, so a stream from before components parses.",
+              "type": "object",
+              "additionalProperties": true
+            },
             "doc": {
               "description": "The document.",
               "allOf": [
@@ -2009,6 +3489,38 @@
               "type": "string",
               "enum": [
                 "ui"
+              ]
+            }
+          }
+        },
+        {
+          "description": "Components' data changed (decision 0092 §4): RFC 6902 ops whose paths start at the state root and stay under `/data` (`/data/<owner>/<id>`), applied in order. Unlike [`Event::Ui`] they are not relative to `/ui`. Sent with or without a declared screen, so `--json` reads it too.",
+          "type": "object",
+          "required": [
+            "ops",
+            "seq",
+            "t"
+          ],
+          "properties": {
+            "ops": {
+              "description": "The ops.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/UiOp"
+              }
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "data"
               ]
             }
           }
@@ -2098,6 +3610,82 @@
             "text": {
               "description": "What it says.",
               "type": "string"
+            }
+          }
+        },
+        {
+          "description": "A surface placed outside the thread, or placed again (decisions 0087, 0088): in a pane, the band, the footer or hidden. Session content: it is in the session's log, so a resume shows it again. A `stopped` state is the same event with `placed.state` set.",
+          "type": "object",
+          "required": [
+            "placed",
+            "seq",
+            "surface",
+            "t"
+          ],
+          "properties": {
+            "placed": {
+              "description": "Where it is, who placed it, its fallback.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Placed"
+                }
+              ]
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "surface": {
+              "description": "What it shows.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Surface"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "ui.placed"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A placed surface removed: its owner hid it, the person closed it, or its extension was unloaded.",
+          "type": "object",
+          "required": [
+            "id",
+            "owner",
+            "seq",
+            "t"
+          ],
+          "properties": {
+            "id": {
+              "description": "The id its owner gave it.",
+              "type": "string"
+            },
+            "owner": {
+              "description": "Who placed it: `ext:<id>`, `agent` or `config`.",
+              "type": "string"
+            },
+            "seq": {
+              "description": "Where this sits in the session's order.",
+              "allOf": [
+                {
+                  "$ref": "#/definitions/Seq"
+                }
+              ]
+            },
+            "t": {
+              "type": "string",
+              "enum": [
+                "ui.unplaced"
+              ]
             }
           }
         },
@@ -2415,6 +4003,39 @@
         }
       ]
     },
+    "FieldStyle": {
+      "description": "How a form field is drawn: `select`/`radio` for a choice, `check`/`toggle` for a bool.",
+      "oneOf": [
+        {
+          "description": "A choice, as a dropdown.",
+          "type": "string",
+          "enum": [
+            "select"
+          ]
+        },
+        {
+          "description": "A choice, as radio buttons.",
+          "type": "string",
+          "enum": [
+            "radio"
+          ]
+        },
+        {
+          "description": "A bool, as a checkbox.",
+          "type": "string",
+          "enum": [
+            "check"
+          ]
+        },
+        {
+          "description": "A bool, as a switch.",
+          "type": "string",
+          "enum": [
+            "toggle"
+          ]
+        }
+      ]
+    },
     "FileChange": {
       "description": "One file's change, relative to the git index.",
       "type": "object",
@@ -2452,6 +4073,178 @@
         "path": {
           "description": "Path relative to the workspace root, `/`-separated.",
           "type": "string"
+        }
+      }
+    },
+    "FileEntry": {
+      "description": "One entry of a `files`.",
+      "type": "object",
+      "required": [
+        "path",
+        "status"
+      ],
+      "properties": {
+        "add": {
+          "description": "Lines added.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "del": {
+          "description": "Lines removed.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        },
+        "path": {
+          "description": "The path, `/`-separated.",
+          "type": "string"
+        },
+        "status": {
+          "description": "How it changed.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/FileStatus"
+            }
+          ]
+        }
+      }
+    },
+    "FileStatus": {
+      "description": "A changed file's status in a `files`.",
+      "oneOf": [
+        {
+          "description": "New.",
+          "type": "string",
+          "enum": [
+            "added"
+          ]
+        },
+        {
+          "description": "Changed.",
+          "type": "string",
+          "enum": [
+            "modified"
+          ]
+        },
+        {
+          "description": "Gone.",
+          "type": "string",
+          "enum": [
+            "deleted"
+          ]
+        },
+        {
+          "description": "Moved.",
+          "type": "string",
+          "enum": [
+            "renamed"
+          ]
+        }
+      ]
+    },
+    "FormField": {
+      "description": "One field of a catalog `form`: the surface library's [`Field`] plus decision 0094's options, all optional.",
+      "type": "object",
+      "required": [
+        "kind",
+        "label",
+        "name",
+        "required"
+      ],
+      "properties": {
+        "default": {
+          "description": "What it starts as.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "What is wrong with the value, shown under it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "description": "What it collects.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/FieldKind"
+            }
+          ]
+        },
+        "label": {
+          "description": "What is shown next to it.",
+          "type": "string"
+        },
+        "max": {
+          "description": "A number's greatest value.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "min": {
+          "description": "A number's least value.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "multi": {
+          "description": "A choice that takes more than one.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The key this field's value is submitted under.",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "A regex the value must match.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "placeholder": {
+          "description": "What the empty field says.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required": {
+          "description": "Whether the form can be submitted without it.",
+          "type": "boolean"
+        },
+        "step": {
+          "description": "A number's step.",
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "style": {
+          "description": "How it is drawn.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FieldStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       }
     },
@@ -2575,6 +4368,24 @@
         }
       }
     },
+    "KvItem": {
+      "description": "One pair of a `kv`.",
+      "type": "object",
+      "required": [
+        "label",
+        "value"
+      ],
+      "properties": {
+        "label": {
+          "description": "The key.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The value, already formatted.",
+          "type": "string"
+        }
+      }
+    },
     "LayoutMode": {
       "description": "How the screen is laid out. Declared by the host; every client implements every mode.",
       "oneOf": [
@@ -2635,6 +4446,32 @@
           "type": "string"
         }
       }
+    },
+    "ListStyle": {
+      "description": "How a `list` draws its items.",
+      "oneOf": [
+        {
+          "description": "`-` per item.",
+          "type": "string",
+          "enum": [
+            "bullet"
+          ]
+        },
+        {
+          "description": "`1.` per item.",
+          "type": "string",
+          "enum": [
+            "number"
+          ]
+        },
+        {
+          "description": "A cursor; choosing sends `action`.",
+          "type": "string",
+          "enum": [
+            "select"
+          ]
+        }
+      ]
     },
     "LoadOutcome": {
       "description": "The result of trying to load one extension.",
@@ -2834,6 +4671,39 @@
           "type": "string",
           "enum": [
             "contribute"
+          ]
+        }
+      ]
+    },
+    "LogLevel": {
+      "description": "A log line's level.",
+      "oneOf": [
+        {
+          "description": "Debug.",
+          "type": "string",
+          "enum": [
+            "debug"
+          ]
+        },
+        {
+          "description": "Info.",
+          "type": "string",
+          "enum": [
+            "info"
+          ]
+        },
+        {
+          "description": "Warning.",
+          "type": "string",
+          "enum": [
+            "warn"
+          ]
+        },
+        {
+          "description": "Error.",
+          "type": "string",
+          "enum": [
+            "error"
           ]
         }
       ]
@@ -3489,6 +5359,31 @@
               "type": "string",
               "enum": [
                 "element"
+              ]
+            }
+          }
+        },
+        {
+          "description": "A component (decision 0092): a structure over the catalog, bound to its data. Tier 2. A client reads the structure at `/ui/components/<component>` and the data at `data`, binds, and draws the bound [`crate::catalog::Node`]; a client that cannot draws its text form.",
+          "type": "object",
+          "required": [
+            "component",
+            "data",
+            "type"
+          ],
+          "properties": {
+            "component": {
+              "description": "The structure's name: `<ext>.<name>`, or `<owner>#<id>` for one shown inline. A key of [`UiDoc::components`].",
+              "type": "string"
+            },
+            "data": {
+              "description": "A JSON Pointer from the AG-UI state root to the instance's data: `/data/<owner>/<id>` (under [`DATA_ROOT`]).",
+              "type": "string"
+            },
+            "type": {
+              "type": "string",
+              "enum": [
+                "component"
               ]
             }
           }
@@ -4799,6 +6694,77 @@
         }
       ]
     },
+    "Span": {
+      "description": "One run of a `text`.",
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "style": {
+          "description": "How it is meant.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/SpanStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "The run.",
+          "type": "string"
+        }
+      }
+    },
+    "SpanStyle": {
+      "description": "How a run inside a `text`'s `spans` is meant.",
+      "oneOf": [
+        {
+          "description": "Bold.",
+          "type": "string",
+          "enum": [
+            "bold"
+          ]
+        },
+        {
+          "description": "Dimmer.",
+          "type": "string",
+          "enum": [
+            "dim"
+          ]
+        },
+        {
+          "description": "Monospace.",
+          "type": "string",
+          "enum": [
+            "code"
+          ]
+        },
+        {
+          "description": "A key to press.",
+          "type": "string",
+          "enum": [
+            "kbd"
+          ]
+        },
+        {
+          "description": "A file reference, opened only through the host.",
+          "type": "string",
+          "enum": [
+            "file"
+          ]
+        },
+        {
+          "description": "An elapsed time.",
+          "type": "string",
+          "enum": [
+            "elapsed"
+          ]
+        }
+      ]
+    },
     "StackDir": {
       "description": "Which way a [`SurfaceKind::Stack`] lays its children out.",
       "oneOf": [
@@ -4857,6 +6823,39 @@
           ]
         }
       ]
+    },
+    "StreamLine": {
+      "description": "One line of a `stream`.",
+      "type": "object",
+      "required": [
+        "text"
+      ],
+      "properties": {
+        "level": {
+          "description": "Its level.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/LogLevel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "text": {
+          "description": "The line.",
+          "type": "string"
+        },
+        "ts": {
+          "description": "When, in epoch ms.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0.0
+        }
+      }
     },
     "Subject": {
       "type": "string",
@@ -5604,6 +7603,81 @@
         }
       ]
     },
+    "Tab": {
+      "description": "One tab of a `tabs`.",
+      "type": "object",
+      "required": [
+        "key",
+        "label"
+      ],
+      "properties": {
+        "children": {
+          "description": "What it shows.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CatalogNode"
+          }
+        },
+        "key": {
+          "description": "Its handle, unique among its siblings.",
+          "type": "string"
+        },
+        "label": {
+          "description": "What the tab says.",
+          "type": "string"
+        }
+      }
+    },
+    "TableCell": {
+      "description": "A `table` cell: a string, or a [`Cell`] with its style.",
+      "anyOf": [
+        {
+          "description": "Just the text.",
+          "type": "string"
+        },
+        {
+          "description": "With its style.",
+          "allOf": [
+            {
+              "$ref": "#/definitions/Cell"
+            }
+          ]
+        }
+      ]
+    },
+    "TableRow": {
+      "description": "A `table` row: its cells, or its cells with a key that names it.",
+      "anyOf": [
+        {
+          "description": "Just its cells: `rowAction` sends its index.",
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TableCell"
+          }
+        },
+        {
+          "description": "With a key: `rowAction` sends the key.",
+          "type": "object",
+          "required": [
+            "cells",
+            "key"
+          ],
+          "properties": {
+            "cells": {
+              "description": "Its cells.",
+              "type": "array",
+              "items": {
+                "$ref": "#/definitions/TableCell"
+              }
+            },
+            "key": {
+              "description": "What names the row: sent as `value` when it is chosen.",
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
     "TaskInfo": {
       "description": "One task, as the registry holds it and the wire carries it.",
       "type": "object",
@@ -5694,13 +7768,13 @@
       "description": "One entry of a [`SurfaceKind::Task`] list.",
       "type": "object",
       "required": [
-        "id",
         "label",
         "status"
       ],
       "properties": {
         "id": {
-          "description": "A stable handle, so a patch can update one item.",
+          "description": "A stable handle, so a patch can update one item. Absent reads as empty (a catalog `task` names none, decision 0094).",
+          "default": "",
           "type": "string"
         },
         "label": {
@@ -5790,6 +7864,25 @@
         }
       ]
     },
+    "TaskStyle": {
+      "description": "How a `task` is drawn.",
+      "oneOf": [
+        {
+          "description": "A checklist.",
+          "type": "string",
+          "enum": [
+            "list"
+          ]
+        },
+        {
+          "description": "A vertical pipeline.",
+          "type": "string",
+          "enum": [
+            "pipeline"
+          ]
+        }
+      ]
+    },
     "TextStyle": {
       "description": "A hint about how a run of text is meant, never a colour.",
       "oneOf": [
@@ -5844,6 +7937,46 @@
         }
       ]
     },
+    "Tone": {
+      "description": "A tone: how a badge, a stat or a callout is meant, never a colour.",
+      "oneOf": [
+        {
+          "description": "Nothing to notice. Not a callout's.",
+          "type": "string",
+          "enum": [
+            "neutral"
+          ]
+        },
+        {
+          "description": "For information.",
+          "type": "string",
+          "enum": [
+            "info"
+          ]
+        },
+        {
+          "description": "Went right.",
+          "type": "string",
+          "enum": [
+            "success"
+          ]
+        },
+        {
+          "description": "Might go wrong.",
+          "type": "string",
+          "enum": [
+            "warning"
+          ]
+        },
+        {
+          "description": "Went wrong.",
+          "type": "string",
+          "enum": [
+            "error"
+          ]
+        }
+      ]
+    },
     "ToolDescriptor": {
       "description": "One tool, as it appears in a model request.\n\nA wire type, and therefore this crate's: the registry produces it from [`AgentScope`](crate::AgentScope), a provider serialises it into the prompt, and the model is shown it. Both sides naming the same struct is what stops the two halves drifting — there used to be a copy in `orrery-provider` and a second in `orrery-tools`, with no conversion between them.\n\nIt is produced only by `Registry::visible`, so the list the model sees is a real subset of what exists rather than a promise in a prompt.",
       "type": "object",
@@ -5879,7 +8012,6 @@
       "description": "One node of a [`SurfaceKind::Tree`].",
       "type": "object",
       "required": [
-        "expanded",
         "label"
       ],
       "properties": {
@@ -5892,11 +8024,12 @@
           }
         },
         "expanded": {
-          "description": "Whether the node starts open.",
+          "description": "Whether the node starts open. Absent reads as closed (decision 0094).",
+          "default": false,
           "type": "boolean"
         },
         "id": {
-          "description": "A stable handle, when the client needs to address this node.",
+          "description": "A stable handle, when the client needs to address this node: what a catalog `tree`'s action sends. Also read as `value` (decision 0094), always written as `id`.",
           "type": [
             "string",
             "null"
@@ -5973,6 +8106,11 @@
         "root"
       ],
       "properties": {
+        "components": {
+          "description": "The structures [`NodeKind::Component`] nodes name, by name (`/ui/components`, decision 0092). Kept as JSON: a structure's values may be bindings, which only the binder resolves. Absent when empty.",
+          "type": "object",
+          "additionalProperties": true
+        },
         "nodes": {
           "description": "Every node, by id.",
           "type": "object",

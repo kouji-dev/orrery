@@ -1,0 +1,36 @@
+{
+  "name": "custom-fallback",
+  "about": "custom keeps its props bound; an invisible fallback is dropped.",
+  "structure": {
+    "type": "custom",
+    "kind": "acme.gauge",
+    "props": {
+      "v": {
+        "$data": "/v"
+      }
+    },
+    "fallback": {
+      "type": "text",
+      "value": "${/v}%",
+      "visible": {
+        "$data": "/v",
+        "ne": null
+      }
+    }
+  },
+  "data": {
+    "v": 40
+  },
+  "now": 0,
+  "bound": {
+    "type": "custom",
+    "kind": "acme.gauge",
+    "props": {
+      "v": 40
+    },
+    "fallback": {
+      "type": "text",
+      "value": "40%"
+    }
+  }
+}

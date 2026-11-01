@@ -1,0 +1,14 @@
+{
+  "type": "column",
+  "children": [
+    { "type": "text", "value": "${/workflow} · ${/status}" },
+    { "type": "text", "value": "${/failed} failed of ${/total}" },
+    {
+      "type": "row",
+      "children": [
+        { "type": "button", "label": "Explain", "action": "explain" },
+        { "type": "button", "label": "Rerun", "action": "rerun" }
+      ]
+    }
+  ]
+}

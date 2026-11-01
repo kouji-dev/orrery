@@ -1,0 +1,16 @@
+{
+  "name": "visible-root",
+  "about": "A root whose visible is false binds to null.",
+  "structure": {
+    "type": "text",
+    "value": "hidden",
+    "visible": {
+      "$data": "/show"
+    }
+  },
+  "data": {
+    "show": false
+  },
+  "now": 0,
+  "bound": null
+}

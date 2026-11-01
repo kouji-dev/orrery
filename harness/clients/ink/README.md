@@ -48,20 +48,77 @@ hybrid the ratatui client gets from `insert_before`.
 Adding a `SurfaceKind` to the protocol is a **compile error** here: `COMPONENTS` is a mapped
 type over the union and the switch's default arm is typed `never`.
 
-## Custom renderers
+## Components (the catalog `orrery/1`)
 
-The one thing this client can do that the ratatui one will not:
+A `component` node (plan 42, decisions 0092 and 0094) names a structure under `/ui/components`
+and its data under `/data/<owner>/<id>`. [`src/catalog.ts`](src/catalog.ts) binds them with
+[`@orrery/bind`](../bind-ts) and draws all 30 rows (button, list, command, collapsible,
+row/column, box, divider, tabs, heading, text spans, badge, callout, kv, link, code, markdown,
+table, tree, stream, stat, files, form, textarea, question, progress, task, chart, image/raster,
+diff, custom) exactly as the ratatui client does: [`test/catalog.test.tsx`](test/catalog.test.tsx) compares
+every kind and state with ratatui's snapshots at 80, 40 and 40 without colour. The open tab,
+open or closed, a cursor, what is typed and the focused control stay in this client; only a
+committed action leaves, as `ui.intent` (a table row sends its `key`, else its index; a focused
+`link` sends `open` with its href). In a pane, F6 / Shift+F6 give a component the keys: Tab /
+Shift+Tab between its controls, ↑↓ or j k, ←→ or h l, Enter, Space. A `textarea`, a form's text
+or number field and a free `question` type: characters are text, Enter sends (the prompt's
+chord), Shift+Enter is a newline, and Esc leaves typing before it closes the pane.
 
-```ts
-import { registerRenderer } from "@orrery/client-ink";
+Limits:
 
-registerRenderer("buildgraph.flamegraph", Flamegraph);
+- An `image` is a picture where the terminal shows its type, as ratatui: Kitty a PNG, iTerm2
+  any image, in the full screen only and while its whole box is on screen. Sixel, no colour
+  and every other terminal draw its title and alt ([`src/picture.ts`](src/picture.ts)).
+- A form's `pattern` is checked by `@orrery/bind`'s `matchPattern` (Rust `regex`, as ratatui and
+  the web shell): no lookaround or backreferences. One that does not compile shows its fix
+  under the field and the form is not sent.
+- A `stream`'s times are the local zone (`TZ`).
+- The caret is always at the end of what is typed: no cursor movement inside the text.
+- `/data` is folded by this client ([`src/data.ts`](src/data.ts)), not by `@orrery/client`:
+  `add`, `replace` and `remove` only.
+- Keys reach a component only in a pane (the first component of the focused pane); one in the
+  thread or the band draws but takes no keys.
+
+## Your own client (the library)
+
+The package is a library too (decision 0093): the shipped client is `createClient().run()`
+([`src/bin.tsx`](src/bin.tsx)), and yours is the same plus your components, each keyed by an
+element id (`<ext>.<name>`):
+
+```tsx
+import { createClient, type ComponentProps } from "@orrery/client-ink";
+import { Text } from "ink";
+
+function Gantt({ props, width }: ComponentProps) {
+  return <Text>{String(props["title"] ?? "gantt")} at {width} columns</Text>;
+}
+
+createClient({ components: { "acme.gantt": Gantt } }).run();
 ```
 
-Without a registered renderer a `custom` surface draws its `fallback`, which is mandatory on
-the wire precisely so that branch is never blank. Loading a third party's bundle needs the
-signed registry and a `render` grant and is plan 15's: see `TODO(plan-15)` in
-[`src/registry.ts`](src/registry.ts).
+A component is an Ink/React component handed `{ props, width, kind }`. It draws every `custom`
+node or surface of its kind; any other kind keeps the fallback order (the sender's fallback,
+then the text form). `orrery client new --from ink <name>` scaffolds one; the guide is
+`docs-site/extend/your-own-client.md`.
+
+**Semver.** The exports of `src/index.tsx` (`createClient`, `ComponentProps`, `Client`,
+`ClientOptions`) follow semver from 0.1.0: a minor release keeps a client built on them
+building. Everything else here is internal.
+
+**Limits.**
+
+- A key that is not `<ext>.<name>`, or one already registered to another component, is
+  refused (`Misconfigured`, with the fix).
+- The registry is per process; components are compiled in, nothing is loaded at run time.
+- In the full screen and inside a catalog component a component is drawn as plain text (its
+  colours and styles dropped): it is rendered once per kind, width and props by a throwaway
+  Ink instance, and the first draw shows the fallback until the screen's next tick.
+- It draws only in this client: the ADE, Cloud web and the ratatui TUI draw the fallback.
+- Not on npm yet: a client outside this repository links a checkout (see the scaffold's README).
+
+`registerRenderer(kind, Component)` is the same registry without the checks (last wins).
+Loading a third party's bundle at run time needs the signed registry and a `render` grant:
+see [`src/registry.ts`](src/registry.ts).
 
 ## Tests
 

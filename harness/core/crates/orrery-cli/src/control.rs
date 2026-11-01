@@ -45,6 +45,8 @@ pub struct KernelControl {
     /// Itself, for work that outlives a call: an MCP prompt fetched before
     /// its run starts.
     me: std::sync::OnceLock<std::sync::Weak<Self>>,
+    /// The workspace root a `link` path resolves in; `None` without flows.
+    workspace: Option<std::path::PathBuf>,
 }
 
 impl std::fmt::Debug for KernelControl {
@@ -66,6 +68,7 @@ impl KernelControl {
     }
 
     fn build(session: &Session, config: Option<ConfigSource>) -> Arc<Self> {
+        let workspace = config.as_ref().map(|c| c.workspace.clone());
         let turns = Arc::new(AtomicUsize::new(0));
         let flows = config.map(|config| {
             Flows::new(
@@ -98,6 +101,7 @@ impl KernelControl {
             closing: Arc::new(std::sync::Mutex::new(HashMap::new())),
             extensions: Arc::new(crate::ext_view::Screen::default()),
             me: std::sync::OnceLock::new(),
+            workspace,
         });
         let _ = control.me.set(Arc::downgrade(&control));
         // What extensions reach late (plan 40 W3.3): this session's run, and
@@ -392,10 +396,66 @@ impl KernelControl {
             self.tasks(action);
             return Ok(true);
         }
+        // A committed action on a placed component (decision 0092 §6) goes
+        // to its owner as `ui/event`; a placed surface that is no component
+        // falls through to the flows.
+        if node.starts_with("placed:") {
+            use orrery_harness::facades::Routed;
+            match self.harness.ports().ui_intent(node, action, value.clone())? {
+                Routed::Unknown => {}
+                Routed::Sent => return Ok(true),
+                // The agent's own component: a host message for its next
+                // turn, the way an extension's `session/append` adds one
+                // (`[ext:ui] …`), hidden from the thread the person already
+                // sees it in. Never the person's message: a press is not
+                // words they typed, and it starts no turn.
+                Routed::Agent(note) => {
+                    let mut params = orrery_ext_api::wire::SessionAppendParams::new(note);
+                    params.shown = orrery_ext_api::wire::Shown::Hidden;
+                    let facade = self.harness.offers().session_facade()?;
+                    self.handle.spawn(async move {
+                        if let Err(e) = facade.append("ui", params).await {
+                            tracing::warn!(target: "orrery.ui", %e, "an action on the agent's component was not noted");
+                        }
+                    });
+                    return Ok(true);
+                }
+                Routed::Open(target) => return Ok(self.open_link(sender, &target)),
+            }
+        }
         match &self.flows {
             Some(flows) => flows.ui_intent_from(node, action, value, sender),
             None => Ok(false),
         }
+    }
+
+    /// `open` on a `link` (decision 0094 §3): the host opens `target` only
+    /// for the person at its own screen (the in-process client of bare
+    /// `orrery`), never for `run -p` or a client attached from elsewhere,
+    /// whose machine may not be this one: there the target is reported as
+    /// a notice, as the link's text form already shows it. Any refusal is a
+    /// notice too, saying the fix. `true`: the action was handled.
+    fn open_link(&self, sender: &Sender, target: &str) -> bool {
+        use orrery_ext_api::wire::NotifyLevel;
+        use orrery_harness::facades::UiPort as _;
+        let say = |level, text: &str| self.publisher.notify("orrery", level, text);
+        let opened = match (sender.conn, self.publisher.declared(), &self.workspace) {
+            (orrery_proto::ConnId::LOCAL, true, Some(workspace)) => {
+                crate::view::open_target(target, workspace)
+            }
+            _ => {
+                say(
+                    NotifyLevel::Info,
+                    &format!("The link goes to {target}: this host opens links only on its own screen, so open it yourself"),
+                );
+                return true;
+            }
+        };
+        match opened {
+            Ok(shown) => say(NotifyLevel::Info, &format!("Opened {shown}")),
+            Err(why) => say(NotifyLevel::Warn, &why),
+        }
+        true
     }
 
     /// What a `view.switch` names, as a view there is (decision 0031 §4):

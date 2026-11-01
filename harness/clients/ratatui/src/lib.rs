@@ -21,9 +21,17 @@
 //! # Every core surface renders
 //!
 //! [`widgets`] has one widget per [`orrery_proto::SurfaceKind`] and a test that
-//! fails when a variant appears without one. A `custom` surface always draws its
-//! fallback here (§6.3); the hook point for a custom TUI renderer is documented
-//! in [`widgets::custom`] and deliberately not built.
+//! fails when a variant appears without one. A `custom` surface draws the
+//! component registered for its kind, else its fallback (decision 0086).
+//!
+//! # A library, for your own client
+//!
+//! [`Client::builder`] is the whole client with your own [`Component`]s added,
+//! keyed by element id (decision 0093); the `orrery-ratatui` executable is that
+//! builder with none. The public surface is [`Client`], [`client::Builder`],
+//! [`Component`] and [`components::draw`]; it follows semver from 0.1.0. The
+//! rest of the crate is public for the `orrery` binary and its tests, not a
+//! stable API.
 //!
 //! Implementation plan: `harness/docs/plans/09b-client-ratatui.md`
 
@@ -31,6 +39,8 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
+pub mod client;
+pub mod components;
 pub mod composer;
 pub mod event;
 pub mod footer;
@@ -45,6 +55,8 @@ pub mod theme;
 pub mod widgets;
 
 pub use app::{App, RestoreGuard};
+pub use client::Client;
+pub use components::Component;
 pub use composer::Composer;
 pub use event::{FrameSource, Outgoing, VecSource};
 pub use footer::Footer;

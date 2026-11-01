@@ -1,8 +1,8 @@
 {
   "name": "@orrery/client-ink",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
-  "description": "The React/Ink Orrery TUI, spawned as a Node process against a running kernel.",
+  "description": "The React/Ink Orrery TUI, and the library to build your own (createClient, decision 0093). Semver: a minor release keeps a client built on createClient building.",
   "type": "module",
   "main": "src/index.tsx",
   "types": "src/index.tsx",
@@ -16,7 +16,7 @@
     "node": ">=20.19"
   },
   "scripts": {
-    "build": "esbuild src/index.tsx --bundle --platform=node --format=esm --target=node20 --alias:react-devtools-core=./src/devtools-stub.ts --banner:js=\"import{createRequire as __cr}from'node:module';const require=__cr(import.meta.url);\" --external:@resvg/resvg-js --outfile=dist/index.js",
+    "build": "esbuild src/bin.tsx --bundle --platform=node --format=esm --target=node20 --alias:react-devtools-core=./src/devtools-stub.ts --banner:js=\"import{createRequire as __cr}from'node:module';const require=__cr(import.meta.url);\" --external:@resvg/resvg-js --outfile=dist/index.js",
     "package": "pnpm run build && node scripts/package.mjs",
     "typecheck": "tsc --noEmit",
     "start": "pnpm run build && node dist/index.js",
@@ -25,6 +25,7 @@
   },
   "dependencies": {
     "@orrery/anim": "workspace:*",
+    "@orrery/bind": "workspace:*",
     "@orrery/cells": "workspace:*",
     "@orrery/client": "workspace:*",
     "@orrery/protocol": "workspace:*",

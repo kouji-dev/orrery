@@ -1,14 +1,13 @@
-#!/usr/bin/env node
 /**
- * The entry point: `orrery --ui ink` starts this package's client, and a
- * third party runs the same file by hand against `orrery serve`.
+ * The package entry, `@orrery/client-ink`: the client as a library
+ * (`createClient`, decision 0093) and its parts. `src/bin.tsx` is the shipped
+ * client, `createClient().run()`: `orrery --ui ink` starts it, and a third
+ * party runs the same file by hand against `orrery serve`.
  *
  * Everything it needs arrives in two ways and no others — `--endpoint` or
  * `ORRERY_ENDPOINT` — because that is the whole contract a third-party client
  * has to implement. See the README.
  */
-
-import { pathToFileURL } from "node:url";
 
 import { render } from "ink";
 
@@ -17,12 +16,15 @@ import { AguiSession, connectClient, type ClientChannel, type Frame, type WebSoc
 
 import { App, type Connection } from "./app.js";
 import { probe } from "@orrery/anim";
+import { ready as binderReady } from "@orrery/bind";
 import { framed } from "./cursor.js";
 import { setGraphics } from "./mark.js";
+import { showPictures } from "./picture.js";
 import { restoreColours } from "./paint.js";
 
 export { App, type AppProps, type Connection } from "./app.js";
-export { registerRenderer, rendererFor, registered, type CustomProps, type CustomRenderer } from "./registry.js";
+export { registerRenderer, rendererFor, registered, componentLines, type CustomProps, type CustomRenderer } from "./registry.js";
+export { createClient, probeCase, type Client, type ClientOptions, type ComponentProps } from "./client.js";
 export { SurfaceNode, COMPONENTS, type Drawable, type SurfaceProps } from "./surfaces/index.js";
 
 /** The lowest Node this client runs on. Ink 5 and vitest 4 both want it. */
@@ -254,6 +256,10 @@ export async function connectWs(
 /** Start. */
 export async function main(argv = process.argv.slice(2), env = process.env): Promise<void> {
   checkNode();
+  // The WebAssembly binder (decision 0095) compiles while the session connects; awaited
+  // before the first draw. The catch only defers a failure to that await.
+  const binder = binderReady();
+  binder.catch(() => {});
   const endpoint = resolveEndpoint(argv, env);
   const id = resolveSession(argv, env);
   let connection: ProcessConnection;
@@ -289,12 +295,15 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
   }
   // The whole screen, the layout the host declares (decision 0002): the
   // alternate screen, given back on the way out, whatever the way out is.
+  await binder;
   const fullscreen = process.stdout.isTTY === true;
   // What the terminal can show (decision 0043): asked once, 200 ms at most,
   // before Ink takes the keyboard; ORRERY_GRAPHICS=none skips it.
   if (fullscreen && process.stdin.isTTY === true) {
     const caps = await probe({ input: process.stdin, write: (s) => process.stdout.write(s) });
     setGraphics({ protocol: caps.protocol, cell: { w: caps.cellPx[0], h: caps.cellPx[1] } });
+    // A catalog `image` as a picture where the terminal shows its type (as ratatui).
+    showPictures(caps.protocol);
   }
   // The cursor hidden through every frame, each frame one synchronized update
   // (decision 0033 §3); given back, shown, on the way out.
@@ -331,23 +340,3 @@ export async function main(argv = process.argv.slice(2), env = process.env): Pro
     if (summary !== "") process.stdout.write(`${summary}\n`);
   }
 }
-
-/* c8 ignore start — the process wrapper, exercised by the smoke test. */
-if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
-  main().then(
-    // Leaving is leaving (decision 0028): an open subscription must not keep
-    // the process — and the host waiting on it to close the run — alive.
-    // Exit once what was written is flushed.
-    () => process.stdout.write("", () => process.exit(0)),
-    (error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error);
-      process.stderr.write(`orrery ink: ${message}\n`);
-      if (process.env["ORRERY_DEBUG"] && error instanceof Error) {
-        process.stderr.write(`${error.stack ?? ""}\n`);
-      }
-      // 2 is "you configured it wrong"; 1 is "the kernel would not talk to me".
-      process.exit(error instanceof Misconfigured ? 2 : 1);
-    },
-  );
-}
-/* c8 ignore stop */

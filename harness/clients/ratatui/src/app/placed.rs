@@ -10,8 +10,21 @@
 //!
 //! Dismissing is this client's own: the host has no intent for it yet, so
 //! another attached client still draws the surface.
+//!
+//! A catalog component (plan 42 W3.2, board `H2-Input-38-keys`) takes the
+//! keys first while it has focus: `Tab` / `Shift+Tab` between its controls,
+//! `↑↓` / `j k` move, `←→` / `h l` switch tabs, `Enter` activates, `Space`
+//! presses or toggles. Only a committed action leaves, as `ui.intent`; what
+//! it does not take falls through to the above. `Shift+F6` cycles backwards.
+//!
+//! While a component is typing (`catalog::typing`), characters, `Backspace`
+//! and `Esc` are its own, `Enter` sends (`Key::Submit`, the prompt's chord)
+//! and `Shift+Enter` / `Alt+Enter` is a newline. `Esc` leaves typing first;
+//! the next `Esc` dismisses.
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use orrery_cells::catalog::{self, Key, Reply};
+use orrery_proto::{NodeId, NodeKind};
 
 use super::App;
 use crate::event::Outgoing;
@@ -34,11 +47,24 @@ impl App {
             if self.placed_order.is_empty() {
                 return None;
             }
-            let next = at.map_or(0, |i| i + 1);
-            self.pane_focus = self.placed_order.get(next).map(|(id, _)| id.clone());
+            let next = if key.modifiers.contains(KeyModifiers::SHIFT) {
+                // Back: from the prompt to the last, from the first to the prompt.
+                at.map_or(Some(self.placed_order.len() - 1), |i| i.checked_sub(1))
+            } else {
+                Some(at.map_or(0, |i| i + 1))
+            };
+            self.pane_focus = next.and_then(|n| self.placed_order.get(n)).map(|(id, _)| id.clone());
+            if let Some(id) = self.pane_focus.clone()
+                && let Some(root) = self.component_at(&id)
+            {
+                catalog::enter(&root, self.catalog_views.entry(id.as_str().to_owned()).or_default());
+            }
             return Some(Vec::new());
         }
         let i = at?;
+        if let Some(out) = self.component_key(&self.placed_order[i].0.clone(), key, plain) {
+            return Some(out);
+        }
         let region = self.placed_order[i].1;
         let page = usize::from(self.thread_rows.saturating_sub(2).max(1));
         let scroll = |app: &mut Self, by: isize| {
@@ -71,5 +97,52 @@ impl App {
             _ => return None,
         }
         Some(Vec::new())
+    }
+
+    /// A placed component's bound tree, when `id` is one and binds.
+    fn component_at(&self, id: &NodeId) -> Option<orrery_proto::catalog::Node> {
+        let doc = self.store.ui()?;
+        let NodeKind::Component { component, data } = &doc.nodes.get(id)?.kind else { return None };
+        self.bound_node(doc, component, data, id.as_str())
+    }
+
+    /// A key for the focused component, if it takes it.
+    fn component_key(&mut self, id: &NodeId, key: KeyEvent, plain: bool) -> Option<Vec<Outgoing>> {
+        let typing = self.catalog_views.get(id.as_str()).is_some_and(catalog::typing);
+        let newline = key.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT);
+        let k = match key.code {
+            // Typing (plan 42 audit): characters are text, Enter is the
+            // prompt's submit chord and sends, Shift/Alt+Enter is a newline as
+            // in the prompt. Esc and Backspace always go to the component
+            // first: it passes them on when it is not typing, so Esc leaves
+            // typing before it dismisses.
+            KeyCode::Char(c) if typing && plain => Key::Char(c),
+            KeyCode::Enter if typing && newline => Key::Enter,
+            KeyCode::Enter if typing => Key::Submit,
+            KeyCode::Esc => Key::Esc,
+            KeyCode::Backspace => Key::Backspace,
+            KeyCode::Up => Key::Up,
+            KeyCode::Down => Key::Down,
+            KeyCode::Left => Key::Left,
+            KeyCode::Right => Key::Right,
+            KeyCode::Char('k') if plain => Key::Up,
+            KeyCode::Char('j') if plain => Key::Down,
+            KeyCode::Char('h') if plain => Key::Left,
+            KeyCode::Char('l') if plain => Key::Right,
+            KeyCode::Char(' ') if plain => Key::Space,
+            KeyCode::Enter if plain => Key::Enter,
+            KeyCode::BackTab => Key::BackTab,
+            KeyCode::Tab if key.modifiers.contains(KeyModifiers::SHIFT) => Key::BackTab,
+            KeyCode::Tab => Key::Tab,
+            // Any other character may start typing into the focused input.
+            KeyCode::Char(c) if plain => Key::Char(c),
+            _ => return None,
+        };
+        let root = self.component_at(id)?;
+        match catalog::key(&root, self.catalog_views.entry(id.as_str().to_owned()).or_default(), k) {
+            Reply::Pass => None,
+            Reply::Moved => Some(Vec::new()),
+            Reply::Act { action, value } => Some(vec![Outgoing::UiIntent { node: id.as_str().to_owned(), action, value }]),
+        }
     }
 }

@@ -1,0 +1,39 @@
+{
+ "base": {
+  "node": {
+   "type": "badge",
+   "text": "failing",
+   "tone": "error"
+  }
+ },
+ "states": {
+  "default": {},
+  "success": {
+   "node": {
+    "type": "badge",
+    "text": "passed",
+    "tone": "success"
+   }
+  },
+  "warning": {
+   "node": {
+    "type": "badge",
+    "text": "flaky",
+    "tone": "warning"
+   }
+  },
+  "info": {
+   "node": {
+    "type": "badge",
+    "text": "running",
+    "tone": "info"
+   }
+  },
+  "neutral": {
+   "node": {
+    "type": "badge",
+    "text": "skipped"
+   }
+  }
+ }
+}

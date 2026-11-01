@@ -1,0 +1,28 @@
+---
+source: harness/clients/ratatui/tests/data.rs
+expression: s
+---
+lint: ok
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+╭──────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ ›  Say something                                                                                 │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+  enter send · shift+enter newline · ↑ history
+default  ? keys · / commands · shift+tab mode                                  — tok · $ —  no model

@@ -19,7 +19,7 @@ use crate::context::EntryId;
 use crate::offer::{ExtCtx, ExtRegistry};
 use crate::wire::{
     CallAt, ModelCallParams, ModelCallReply, RunSendParams, RunStatusReply, SessionAppendParams, SessionInfo,
-    SessionReadParams, SessionReadReply, TimerSetParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
+    SessionReadParams, SessionReadReply, TimerSetParams, NotifyLevel, UiDataParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
 };
 
 /// The session's run: send it input, read its state.
@@ -95,6 +95,12 @@ pub trait UiFacade: Send + Sync {
         let _ = (ext, params);
         Err("ui.hide is not wired in this host: placements need a client (decision 0088)".to_owned())
     }
+    /// Set or patch the data of a component `ext` showed (decision 0092 §3).
+    /// Refused naming the path; the last good data stays drawn.
+    async fn data(&self, ext: &str, params: UiDataParams) -> Result<(), String> {
+        let _ = (ext, params);
+        Err("ui.data is not wired in this host: components need a client (decision 0092)".to_owned())
+    }
 }
 
 /// Timers the host holds. When one fires the host tells the extension
@@ -129,8 +135,9 @@ const EARLY_UI_MAX: usize = 256;
 enum EarlyCall {
     Notify(UiNotifyParams),
     Status(UiStatusParams),
-    Show(UiShowParams),
+    Show(Box<UiShowParams>),
     Hide(UiHideParams),
+    Data(UiDataParams),
 }
 
 /// The UI facade before the harness has one: it keeps each call, in order.
@@ -159,10 +166,13 @@ impl UiFacade for EarlyUi {
         self.hold(ext, EarlyCall::Status(params))
     }
     async fn show(&self, ext: &str, params: UiShowParams) -> Result<(), String> {
-        self.hold(ext, EarlyCall::Show(params))
+        self.hold(ext, EarlyCall::Show(Box::new(params)))
     }
     async fn hide(&self, ext: &str, params: UiHideParams) -> Result<(), String> {
         self.hold(ext, EarlyCall::Hide(params))
+    }
+    async fn data(&self, ext: &str, params: UiDataParams) -> Result<(), String> {
+        self.hold(ext, EarlyCall::Data(params))
     }
 }
 
@@ -242,8 +252,8 @@ impl ExtRegistry {
     }
 
     /// Hand the `ui/*` calls made before [`set_ui`](Self::set_ui) to the UI
-    /// now wired, in the order they came. A call it refuses is logged: its
-    /// sender was answered `{}` long ago.
+    /// now wired, in the order they came. A call it refuses becomes a
+    /// warning notice from that extension.
     pub async fn replay_early_ui(&self) {
         let Some(ui) = self.facades.ui.read().clone() else {
             return;
@@ -253,11 +263,17 @@ impl ExtRegistry {
             let done = match call {
                 EarlyCall::Notify(p) => ui.notify(&ext, p).await,
                 EarlyCall::Status(p) => ui.status(&ext, p).await,
-                EarlyCall::Show(p) => ui.show(&ext, p).await,
+                EarlyCall::Show(p) => ui.show(&ext, *p).await,
                 EarlyCall::Hide(p) => ui.hide(&ext, p).await,
+                EarlyCall::Data(p) => ui.data(&ext, p).await,
             };
+            // Its sender was answered `{}` long ago: tell the person through
+            // the extension's own notice, which a screen draws as a toast and
+            // `run -p` says on stderr. Never raw stderr: a screen may own it.
             if let Err(why) = done {
-                eprintln!("{ext}: an early ui call was refused: {why}");
+                tracing::warn!(target: "orrery.ext", ext, %why, "an early ui call was refused");
+                let text = format!("an early ui call was refused: {why}");
+                let _ = ui.notify(&ext, UiNotifyParams { level: NotifyLevel::Warn, text }).await;
             }
         }
     }
@@ -397,6 +413,17 @@ impl ExtCtx {
     /// Nothing wired.
     pub async fn ui_hide(&self, params: UiHideParams) -> Result<(), String> {
         self.registry.ui_facade()?.hide(&self.ext, params).await
+    }
+
+    /// Set or patch the data of a component it showed (decision 0092 §3).
+    ///
+    /// # Errors
+    ///
+    /// Nothing wired, nothing shown under that id, or an update the host
+    /// refused (too big, a bad patch, data the structure cannot bind),
+    /// naming the path.
+    pub async fn ui_data(&self, params: UiDataParams) -> Result<(), String> {
+        self.registry.ui_facade()?.data(&self.ext, params).await
     }
 
     /// Start a timer; its id.

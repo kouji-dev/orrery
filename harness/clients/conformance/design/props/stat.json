@@ -1,0 +1,13 @@
+{
+ "base": {
+  "node": {"type": "stat", "label": "p95 latency", "value": "1,240 ms", "change": "+12%", "tone": "warning"}
+ },
+ "states": {
+  "default": {},
+  "no change": {"node": {"type": "stat", "label": "passed", "value": "2/4"}},
+  "success": {"node": {"type": "stat", "label": "duration", "value": "7:57", "change": "−41s", "tone": "success"}},
+  "long label": {"node": {"type": "stat", "label": "median time to first review across the last twenty pull requests", "value": "3h 12m", "change": "−18% vs last month", "tone": "success"}},
+  "empty": {"node": {"type": "stat", "label": "p95 latency", "value": "", "empty": "no runs yet"}},
+  "loading": {"node": {"type": "stat", "label": "p95 latency", "value": "", "loading": true}}
+ }
+}

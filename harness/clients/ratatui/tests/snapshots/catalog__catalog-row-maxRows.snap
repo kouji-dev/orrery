@@ -1,0 +1,10 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+✓ lint  ✓ unit  ● e2e  ✗ preview-deploy  ✓ docs  · storybook
+── 40 ──
+✓ lint  ✓ unit  ● e2e  +3 more
+── 40 mono ──
+✓ lint  ✓ unit  ● e2e  +3 more

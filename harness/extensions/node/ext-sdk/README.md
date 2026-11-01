@@ -104,6 +104,7 @@ brokered. Nothing in it is a handle — there is no `open`, no `Child`, no socke
 | `ctx.tools.hide(globs)` · `.show(globs)` | Hide tools from this session's visible set, or lift its own hides → the visible set (decision 0082). |
 | `ctx.ui.notify(text, level?)` · `ctx.ui.status(key, text?)` | The host's toast (`info`, `warn`, `error`) and one status-line segment, labelled with the extension; no text clears it (decision 0083). |
 | `ctx.ui.show({ id, placement, surface, fallback?, title? })` · `ctx.ui.hide({ id })` | Place a surface in a placement (`inline`, `footer`, `band`, `pane.left`, `pane.right`, `hidden`), or replace the one placed under `id`; `hide` removes it. Labelled with the extension. Refused, naming the rule, when the person or policy denies it (decision 0088). |
+| `ctx.ui.show({ id, placement, component \| structure, data })` · `ctx.ui.data(id).set(obj)` / `.patch(ops)` · `ctx.ui.onEvent(id?, handler)` | Code mode (decision 0092): show a declared component or an inline structure with its data, change the data (whole object or RFC 6902 ops), hear `{ id, action, value }` for each action; `onEvent` answers `stop()`. See docs-site `extend/placements.md`. |
 | `ctx.at` | Where it runs: `{ session, branch, turn?, agent }` (decision 0074). |
 | `ctx.callTool("<ext>.<tool>", input)` | Another extension's tool (or its own) through the host, checked as a call by `ext:<id>`; a parked callee is started. Resolves to its value; a refusal throws `BrokerDenied`, anything else `ExtCallError` (`kind`: `no-such` with `hint`, `bad-argument` with `field`, `failed`). `ctx.call` stays this call's id. |
 | `ctx.register(offers)` | Register more while loaded (`ext/register`): resolves to a disposer that unregisters all of it (`ext/unregister`). Lives as long as the process. |
@@ -161,6 +162,48 @@ by `defineExtension`, saying what to write. `onLoad` gets the same `host`
 beside `register` and `call`. `harness/extensions/examples/node-every-call/`
 uses a model call, `run.send`, the session, a `tool.before` gate, a context
 section from state, a timer and a confirm.
+
+## Structures in code
+
+`catalog` builds a structure over the catalog `orrery/1` for
+`ctx.ui.show({ structure })`; `bind` builds its bindings (decision 0092 §2).
+The result is plain JSON.
+
+```js
+import { bind, catalog as c } from "@orrery/ext";
+
+const ci = c.box({ title: "CI" }, [
+  c.text(bind.fmt("${/failed} failed")),
+  c.table({
+    columns: ["Job", "Took"],
+    rows: bind.each("/runs", (row) => [row.data("/name"), row.data("/ms", { format: "duration" })]),
+  }),
+  c.button({ label: "Rerun", action: "rerun", visible: bind.gt("/failed", 0) }),
+]);
+await ctx.ui.show({ id: "ci", placement: "pane.right", structure: ci, data: { failed: 0, runs: [] } });
+```
+
+- `c.<id>(props)` for all 32 ids; `row`, `column`, `box` take `(children)` or
+  `(props, children)`, `collapsible` `(props, children)`; `text`, `heading`,
+  `badge`, `markdown`, `divider`, `code` take their main value first.
+- `bind.data(ptr, {format, ...ops})`, `bind.each(ptr, template | (b) => template)`,
+  `bind.when(cond, then, else?)`, `bind.eq/ne/gt/ge/lt/le/in/empty(ptr, value)`,
+  `bind.all(...)`, `bind.any(...)`, `bind.fmt(string)` (returns it: `${…}` is
+  already bound in any string).
+
+Limits:
+
+- Checked only by the types (TypeScript, or `// @ts-check`): a wrong id or
+  prop, a missing required prop, a pointer without `/`, an unknown format.
+  Plain JavaScript passes anything through and the host refuses it, naming the
+  JSON path.
+- The types are written by hand from `harness/protocol/protocol.d.ts` (this
+  package ships without `@orrery/protocol`); a new catalog prop needs them
+  updated.
+- Data is not checked here: a missing pointer or a number in a text prop is the
+  host's refusal when it binds.
+
+Full page: docs-site `extend/components.md#code-mode-build-the-structure`.
 
 ## What a tool returns
 

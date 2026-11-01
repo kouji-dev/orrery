@@ -1,0 +1,19 @@
+{
+  "name": "interpolation",
+  "about": "${pointer} inside a string is replaced by the value.",
+  "structure": {
+    "type": "text",
+    "value": "${/failed} failed of ${/total} (${/who})"
+  },
+  "data": {
+    "failed": 3,
+    "total": 10,
+    "who": "ci"
+  },
+  "now": 0,
+  "bound": {
+    "type": "text",
+    "value": "3 failed of 10 (ci)"
+  },
+  "text": "3 failed of 10 (ci)"
+}

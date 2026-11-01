@@ -1,0 +1,25 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &View::default(), false)"
+---
+── 80 ──
+┌ ts
+│ 41 it('retries once', async () => {
+┃ 42   vi.useFakeTimers();
+│ 43   await retry(send, { times: 1 });
+│ 44 });
+└
+── 40 ──
+┌ ts
+│ 41 it('retries once', async () => {
+┃ 42   vi.useFakeTimers();
+│ 43   await retry(send, { times: 1 });
+│ 44 });
+└
+── 40 mono ──
+┌ ts
+│ 41 it('retries once', async () => {
+┃ 42   vi.useFakeTimers();
+│ 43   await retry(send, { times: 1 });
+│ 44 });
+└

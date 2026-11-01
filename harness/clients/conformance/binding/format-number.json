@@ -1,0 +1,65 @@
+{
+  "name": "format-number",
+  "about": "number: thousands separators in the integer part only.",
+  "structure": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": {
+          "$data": "/a",
+          "format": "number"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/b",
+          "format": "number"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/c",
+          "format": "number"
+        }
+      },
+      {
+        "type": "text",
+        "value": {
+          "$data": "/d",
+          "format": "number"
+        }
+      }
+    ]
+  },
+  "data": {
+    "a": 12345,
+    "b": 1234567.5,
+    "c": -9876,
+    "d": 999
+  },
+  "now": 0,
+  "bound": {
+    "type": "row",
+    "children": [
+      {
+        "type": "text",
+        "value": "12,345"
+      },
+      {
+        "type": "text",
+        "value": "1,234,567.5"
+      },
+      {
+        "type": "text",
+        "value": "-9,876"
+      },
+      {
+        "type": "text",
+        "value": "999"
+      }
+    ]
+  }
+}

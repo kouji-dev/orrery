@@ -1,0 +1,13 @@
+---
+source: harness/clients/ratatui/tests/catalog.rs
+expression: "three(&node, &view, active)"
+---
+── 80 ──
+median time to first review across the last twenty pull requests
+3h 12m ▼ −18% vs last month
+── 40 ──
+median time to first review across the …
+3h 12m ▼ −18% vs last month
+── 40 mono ──
+median time to first review across the …
+3h 12m ▼ −18% vs last month
