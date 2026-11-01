@@ -223,11 +223,11 @@ fn columns(labels: &[String], values: &[f64], w: usize, c: &Cls) -> Vec<Line> {
     }
     let mut names = vec![sp(2)];
     let mut nums = vec![sp(2)];
-    for i in 0..n {
+    for (i, v) in vals.iter().enumerate().take(n) {
         names.extend(at(i));
         names.push(t(pr(&label(labels, i), cw), "d"));
         nums.extend(at(i));
-        nums.push(t(pr(&vals[i], cw), c.val));
+        nums.push(t(pr(v, cw), c.val));
     }
     out.push(names);
     out.push(nums);
