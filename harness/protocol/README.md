@@ -1,4 +1,4 @@
-# `@orrery/protocol`
+# `@getorrery/protocol`
 
 **Generated. Do not hand-edit anything in this directory except this file.**
 

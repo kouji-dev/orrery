@@ -1,7 +1,7 @@
 #!/bin/sh
 # Orrery harness installer: puts the `orrery` CLI on this machine.
 #
-#   curl -fsSL https://orrery.kouji.dev/install.sh | sh
+#   curl -fsSL https://getorrery.dev/install.sh | sh
 #
 # Settings (environment variables, all optional):
 #   ORRERY_VERSION=0.2.0       install this version instead of the latest
@@ -22,7 +22,7 @@
 #
 # The manifest (`harness-latest.json`) names one archive per target with its
 # sha256; nothing is installed unless the download matches it.
-# Windows: install.ps1 (`irm https://orrery.kouji.dev/install.ps1 | iex`);
+# Windows: install.ps1 (`irm https://getorrery.dev/install.ps1 | iex`);
 # this script also works from Git Bash.
 
 set -eu

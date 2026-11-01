@@ -3,7 +3,7 @@
  *
  * Browser-safe: this half parses a scenario from its text and replays it.
  * Reading the fixtures from disk (`load`, `loadAll`, `fixturesDir`) is in
- * `@orrery/client/node`; a browser bundles the files' text instead.
+ * `@getorrery/client/node`; a browser bundles the files' text instead.
  *
  * `sdk-ts` runs these and so does Ink (plan 09c). The **same files** the Rust
  * SDK runs: a scenario only one language checks is a scenario that has stopped

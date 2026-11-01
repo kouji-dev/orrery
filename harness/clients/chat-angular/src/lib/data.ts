@@ -1,6 +1,6 @@
 /**
  * The components' data (decision 0092 §4): AG-UI's `/data`, a sibling of
- * `/ui`. `@orrery/client`'s store keeps `/ui` only, so the chat folds `/data`
+ * `/ui`. `@getorrery/client`'s store keeps `/ui` only, so the chat folds `/data`
  * itself from the same frames, as Ink's `data.ts` does: a `STATE_SNAPSHOT`
  * carrying `ui` replaces it whole (absent means empty), a `STATE_DELTA` op
  * under `/data` patches it.
@@ -13,7 +13,7 @@
  * sends); `move`, `copy` and `test` are ignored until the host sends them.
  */
 
-import type { Json } from "@orrery/bind";
+import type { Json } from "@getorrery/bind";
 
 export type DataRoot = { readonly [k: string]: Json };
 type Op = { op: string; path: string; value?: unknown };

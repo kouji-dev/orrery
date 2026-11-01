@@ -1422,10 +1422,10 @@ a{color:#c39afc}a:hover{color:#dee0e2}
         <button type="button" role="tab" class="{{osWinClass}}" onClick="{{pickWin}}">Windows</button>
       </div>
       <sc-if value="{{isUnix}}" hint-placeholder-val="{{ true }}">
-        <code class="mp-install-cmd"><i>$</i> curl -fsSL https://orrery.kouji.dev/install.sh <span>|</span> sh</code>
+        <code class="mp-install-cmd"><i>$</i> curl -fsSL https://getorrery.dev/install.sh <span>|</span> sh</code>
       </sc-if>
       <sc-if value="{{isWin}}" hint-placeholder-val="{{ false }}">
-        <code class="mp-install-cmd"><i>PS&gt;</i> irm https://orrery.kouji.dev/install.ps1 <span>|</span> iex</code>
+        <code class="mp-install-cmd"><i>PS&gt;</i> irm https://getorrery.dev/install.ps1 <span>|</span> iex</code>
       </sc-if>
       <button type="button" class="{{copyClass}}" onClick="{{copyInstall}}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>{{copyLabel}}</button>
     </div><div class="mp-meta"><b>v0.1 beta</b><span>Linux · Windows</span><span>macOS<em>early access</em></span><span>Cloud<em>soon</em></span></div><div class="mp-ctas">
@@ -1563,25 +1563,25 @@ a{color:#c39afc}a:hover{color:#dee0e2}
     </sc-if>
     <sc-if value="{{web0}}" hint-placeholder-val="{{ false }}">
       <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
-        <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/machines</div>
+        <div class="mkx-url"><b>app.getorrery.dev</b>/machines</div>
         <div class="mkx-clip" style="height: 221px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.2431)"><dc-import name="CloudApp-00-Prototype" start="machines" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
       </div>
     </sc-if>
     <sc-if value="{{web1}}" hint-placeholder-val="{{ false }}">
       <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
-        <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/sessions/stripe-retry</div>
+        <div class="mkx-url"><b>app.getorrery.dev</b>/sessions/stripe-retry</div>
         <div class="mkx-clip" style="height: 221px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.2431)"><dc-import name="CloudApp-00-Prototype" start="session" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
       </div>
     </sc-if>
     <sc-if value="{{web2}}" hint-placeholder-val="{{ false }}">
       <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
-        <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/sessions/stripe-retry</div>
+        <div class="mkx-url"><b>app.getorrery.dev</b>/sessions/stripe-retry</div>
         <div class="mkx-clip" style="height: 221px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.2431)"><dc-import name="CloudApp-00-Prototype" start="pushconsent" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
       </div>
     </sc-if>
     <sc-if value="{{web3}}" hint-placeholder-val="{{ false }}">
       <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
-        <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/sessions/stripe-retry</div>
+        <div class="mkx-url"><b>app.getorrery.dev</b>/sessions/stripe-retry</div>
         <div class="mkx-clip" style="height: 221px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.2431)"><dc-import name="CloudApp-00-Prototype" start="answered" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
       </div>
     </sc-if>
@@ -1929,8 +1929,8 @@ class Component extends DCLogic {
       : s.auto ? 'allowed on your desktop · settled here too'
       : 'you answered ' + where + ' · settled everywhere';
 
-    const unixCmd = 'curl -fsSL https://orrery.kouji.dev/install.sh | sh';
-    const winCmd = 'irm https://orrery.kouji.dev/install.ps1 | iex';
+    const unixCmd = 'curl -fsSL https://getorrery.dev/install.sh | sh';
+    const winCmd = 'irm https://getorrery.dev/install.ps1 | iex';
     const cmd = s.os === 'win' ? winCmd : unixCmd;
     const steps = [
       { title: 'Install the harness', text: 'One script per OS. It checks the release sha256 before it writes anything.', copy: cmd, m: ['mark-sm-waiting', 16, '2s'],
@@ -1939,8 +1939,8 @@ class Component extends DCLogic {
         lines: [['cmd', 'orrery providers add ollama --model qwen3:4b --use'], ['ok', '✓ ollama set up · in use']] },
       { title: 'Run a session', text: 'Bare orrery opens the TUI. orrery run -p is the same harness for scripts and CI.', copy: 'orrery run -p "add retries to the stripe webhook"', m: ['mark-sm-executing', 12, '1s'],
         lines: [['cmd', 'orrery run -p "add retries to the stripe webhook"'], ['out', '● Update retry.ts  +34 −6'], ['ok', '✓ done · 9 tools · 41.2k tok']] },
-      { title: 'Join machines and screens', text: 'With Orrery Cloud, each machine dials out to your account. Pair the browser or this phone once.', copy: 'orrery node join https://cloud.orrery.kouji.dev', m: ['mark-sm-done', 30, '2.5s'],
-        lines: [['cmd', 'orrery node join https://cloud.orrery.kouji.dev'], ['out', 'enter WXDF-KQ7M to approve'], ['ok', '✓ approved · "laptop"'], ['cmd', 'orrery node up --install']] }
+      { title: 'Join machines and screens', text: 'With Orrery Cloud, each machine dials out to your account. Pair the browser or this phone once.', copy: 'orrery node join https://app.getorrery.dev', m: ['mark-sm-done', 30, '2.5s'],
+        lines: [['cmd', 'orrery node join https://app.getorrery.dev'], ['out', 'enter WXDF-KQ7M to approve'], ['ok', '✓ approved · "laptop"'], ['cmd', 'orrery node up --install']] }
     ];
     const levels = [
       { name: 'Providers', title: 'Any model, on its native wire', text: 'One extension per vendor, each with its own setup steps.', code: '[providers.local]\nkind = "openai-compat"\nmodel = "qwen3:4b"' },

@@ -45,7 +45,7 @@ things) and as a client (chatting), because it is both.
 |---|---|---|
 | **Runtime** | The harness: kernel, extensions, providers, policy | `harness/core/crates/*` |
 | **Wire** | Events + UI tree → AG-UI frames | `orrery-proto`, `orrery-agui`, `orrery-transport` (pipe, HTTP+SSE; WebSocket to add) |
-| **SDK** | What a client links to draw the wire | Rust `orrery-client`, `orrery-cells`, `orrery-anim`; TS `@orrery/client`, `@orrery/cells`, `@orrery/anim`, `@orrery/protocol` |
+| **SDK** | What a client links to draw the wire | Rust `orrery-client`, `orrery-cells`, `orrery-anim`; TS `@getorrery/client`, `@getorrery/cells`, `@getorrery/anim`, `@getorrery/protocol` |
 | **Node** | The runtime as a daemon, many sessions, auth | `orrery serve` today ([`plans/01`](plans/01-node.md)) |
 | **Relay** | WebSocket router between clients and nodes | new ([`plans/02`](plans/02-relay.md)) |
 | **Control plane / web app** | Accounts, machines, provisioner, sync, push, web UI | new, under `cloud/` ([`plans/03`](plans/03-cloud.md)) |

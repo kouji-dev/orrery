@@ -1,4 +1,4 @@
-// @orrery/bind: the orrery-bind crate compiled to WebAssembly (decision 0095), for Ink and the
+// @getorrery/bind: the orrery-bind crate compiled to WebAssembly (decision 0095), for Ink and the
 // web shell. A thin wrapper: every call is JSON text in, JSON text out, through the crate's
 // `wasm` module (harness/core/crates/orrery-bind/src/wasm.rs). Await `ready()` once first.
 
@@ -74,13 +74,13 @@ export function ready(): Promise<void> {
     glue = g;
   })().catch((e: unknown) => {
     loading = null;
-    throw new Error(`@orrery/bind: the WebAssembly binder did not load (${String(e)}); run \`pnpm --filter @orrery/bind build\``);
+    throw new Error(`@getorrery/bind: the WebAssembly binder did not load (${String(e)}); run \`pnpm --filter @getorrery/bind build\``);
   });
   return loading;
 }
 
 function call(f: (g: Glue) => string): Json {
-  if (!glue) throw new Error("@orrery/bind: not loaded yet; `await ready()` once before the first bind");
+  if (!glue) throw new Error("@getorrery/bind: not loaded yet; `await ready()` once before the first bind");
   const out = JSON.parse(f(glue)) as { ok: Json } | { err: { path: string; message: string } };
   if ("err" in out) throw new BindError(out.err.path, out.err.message);
   return out.ok;

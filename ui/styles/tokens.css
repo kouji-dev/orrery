@@ -1,4 +1,4 @@
-/* Orrery design system — tokens (v1, 2026-10-13). Package: @orrery/styles (ui/styles/tokens.css);
+/* Orrery design system — tokens (v1, 2026-10-13). Package: @getorrery/styles (ui/styles/tokens.css);
    design/system/tokens.css is the canvas mirror (ui/styles/scripts/sync-design.mjs keeps them identical).
    Values = the ADE's (ade/src/styles.css) + Cloud's additions (cloud/web/src/tokens.css + styles.css :root).
    Themes: data-theme="graphite" (default, also :root) and data-theme="paper".

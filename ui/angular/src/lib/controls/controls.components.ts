@@ -78,7 +78,7 @@ export interface SegOption {
 
 /**
  * `<orr-seg [(value)]="mode" [options]="[{value:'tree',label:'Tree',icon:'git-branch'}, …]" />`:
- * a segmented switch, drawn by kouji's pill tabs, which @orrery/styles draws as `.o-seg` (`size="xs"` is the in-pane `.tabs-xs` form).
+ * a segmented switch, drawn by kouji's pill tabs, which @getorrery/styles draws as `.o-seg` (`size="xs"` is the in-pane `.tabs-xs` form).
  * `block` fills the row and shares it between the options (`.o-seg--block`); `size="tap"` is the phone's 36 px
  * option in body text (`.o-seg--tap`): `<orr-seg block size="tap" … />` is PhoneApp-14's Theme switch.
  */

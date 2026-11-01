@@ -3,7 +3,7 @@
  * decision 0002), wherever it sits — the thread, the dock, the overlay, the
  * footer. The Tier 1 elements that arrive as `element` nodes (`trust`,
  * `toast`, `retry`, `update`, `exit`, `notify`, `mode`) are drawn from their
- * `@orrery/cells` view models, the same props the terminal clients draw.
+ * `@getorrery/cells` view models, the same props the terminal clients draw.
  *
  * A choice goes back as `ui.intent { node, action, value }` — `choose` with
  * the option's index for an element, the list's own action with the item's
@@ -12,9 +12,9 @@
 
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from "@angular/core";
 import { KjButtonComponent, KjKbdComponent, KjProgressBarComponent, KjToastComponent } from "@kouji-ui/components";
-import { el, from } from "@orrery/cells";
-import { choosingLine } from "@orrery/client";
-import type { Node, UiDoc } from "@orrery/protocol";
+import { el, from } from "@getorrery/cells";
+import { choosingLine } from "@getorrery/client";
+import type { Node, UiDoc } from "@getorrery/protocol";
 
 import { OrreryComponentComponent } from "./catalog.component";
 import { OWN_CONN, OrrerySurfaceComponent } from "./surface.component";
@@ -361,7 +361,7 @@ export class OrreryUiNodeComponent {
     const n = this.node();
     return n?.type === "element" ? String((n as { el?: unknown }).el ?? "") : null;
   });
-  /** The element's props (its `@orrery/cells` view model). */
+  /** The element's props (its `@getorrery/cells` view model). */
   protected readonly p = computed((): Record<string, unknown> => {
     const n = this.node() as { props?: unknown } | undefined;
     const props = n?.props;

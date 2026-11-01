@@ -13,8 +13,8 @@ WORKDIR /src
 RUN corepack enable && corepack prepare pnpm@11 --activate
 COPY . .
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
-    pnpm install --frozen-lockfile --filter "@orrery/cloud-web..." \
- && pnpm --filter @orrery/cloud-web build
+    pnpm install --frozen-lockfile --filter "@getorrery/cloud-web..." \
+ && pnpm --filter @getorrery/cloud-web build
 
 # ---------------------------------------------------------------- server + relay
 # Latest stable: the workspace needs >= 1.86 (edition 2024) and the lockfile may ask for more.

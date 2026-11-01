@@ -12,7 +12,7 @@ import { machineView, sessionView } from "../src/app/lib/views";
 import { PaletteComponent } from "../src/app/shell/palette.component";
 import { CloudStore } from "../src/app/state/cloud.store";
 import { UiStore } from "../src/app/state/ui.store";
-import { provideOrreryIcons } from "@orrery/ui";
+import { provideOrreryIcons } from "@getorrery/ui";
 import type { Machine } from "../src/app/api/types";
 
 const raw: Machine[] = [

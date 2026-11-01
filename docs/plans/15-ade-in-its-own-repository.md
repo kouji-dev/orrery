@@ -20,7 +20,7 @@
     `docs-site/`.
   - That branch is 509 commits ahead of `main` and not merged.
 - **The ADE reaches outside `ade/` in four ways:**
-  - **pnpm.** It uses `workspace:*` for `@orrery/cells`, `chat`, `client`, `styles` and `ui`, whose
+  - **pnpm.** It uses `workspace:*` for `@getorrery/cells`, `chat`, `client`, `styles` and `ui`, whose
     closure adds `anim`, `protocol` and `ext`. All are source-only TypeScript (`main: src/*.ts`).
   - **Specs.** Five specs read `harness/clients/conformance/*.jsonl`, among them
     `e2e/fixtures/harness.ts`, `e2e/harness-chat.spec.ts`, `src/app/deck/deck.spec.ts` and
@@ -194,7 +194,7 @@ Cost: $0.
   - platform [0010](../decisions/0010-one-design-system-library.md): `ui/` reaches the ADE as a
     copy of the same files;
   - platform [0011](../decisions/0011-agent-mode-is-the-harness.md): the ADE still draws with
-    `@orrery/chat`;
+    `@getorrery/chat`;
   - platform [0020](../decisions/0020-two-products-two-sites.md): the sites stay in `orrery`;
   - harness 0065: unchanged.
 - **UX:** nothing changes for users. Same app, same updater feed, same identifier.

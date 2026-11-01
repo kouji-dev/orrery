@@ -13,7 +13,7 @@
 import { Box, Text, useInput } from "ink";
 import { useState, type ReactElement } from "react";
 
-import type { Field } from "@orrery/protocol";
+import type { Field } from "@getorrery/protocol";
 
 import type { SurfaceProps } from "./kinds.js";
 import { clip, roleColour } from "../theme.js";

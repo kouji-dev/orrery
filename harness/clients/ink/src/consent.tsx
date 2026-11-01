@@ -10,8 +10,8 @@
 import { Box, Text, useInput } from "ink";
 import { useState, type ReactElement } from "react";
 
-import type { PromptView } from "@orrery/client";
-import type { ConsentAnswerKind } from "@orrery/protocol";
+import type { PromptView } from "@getorrery/client";
+import type { ConsentAnswerKind } from "@getorrery/protocol";
 
 import { clip, roleColour } from "./theme.js";
 

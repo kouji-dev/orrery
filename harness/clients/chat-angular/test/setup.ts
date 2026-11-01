@@ -3,7 +3,7 @@
 import "@angular/compiler";
 
 import { getTestBed } from "@angular/core/testing";
-import { ready } from "@orrery/bind";
+import { ready } from "@getorrery/bind";
 import { BrowserTestingModule, platformBrowserTesting } from "@angular/platform-browser/testing";
 
 getTestBed().initTestEnvironment(BrowserTestingModule, platformBrowserTesting());

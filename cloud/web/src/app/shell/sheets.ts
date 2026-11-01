@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, inject } from "@angular/core";
 import { KjSheetRef, SHEET_DATA } from "@kouji-ui/components";
-import { type ChatState, type ConsentAnswer, OrrerySessionRailComponent, type TranscriptItem } from "@orrery/chat";
-import { OrrDialogActionsDirective, OrrDotComponent, OrrIconComponent, OrrSheetShellComponent } from "@orrery/ui";
+import { type ChatState, type ConsentAnswer, OrrerySessionRailComponent, type TranscriptItem } from "@getorrery/chat";
+import { OrrDialogActionsDirective, OrrDotComponent, OrrIconComponent, OrrSheetShellComponent } from "@getorrery/ui";
 
 import { type DotState, dotPulses, orrDot } from "../lib/views";
 import { SessionActivityComponent } from "../ui/session-activity.component";

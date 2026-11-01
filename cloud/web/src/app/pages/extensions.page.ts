@@ -11,7 +11,7 @@ import {
   KjToggleComponent,
 } from "@kouji-ui/components";
 import { KjInput, KjTooltipContent, KjTooltipTrigger } from "@kouji-ui/core";
-import { OrrBadgeComponent, OrrDiffComponent, OrrIconComponent, OrrSegComponent, OrrSettingGroupComponent, OrrSettingRowComponent, OrrSkeletonComponent, OrrToolBadgeComponent, type SegOption } from "@orrery/ui";
+import { OrrBadgeComponent, OrrDiffComponent, OrrIconComponent, OrrSegComponent, OrrSettingGroupComponent, OrrSettingRowComponent, OrrSkeletonComponent, OrrToolBadgeComponent, type SegOption } from "@getorrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { ConfigKey, ConfigLayer, NodeCommand } from "../api/types";

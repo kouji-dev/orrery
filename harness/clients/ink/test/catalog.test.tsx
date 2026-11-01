@@ -17,9 +17,9 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { type Frame, SurfaceStore } from "@orrery/client/node";
-import { len, plain } from "@orrery/cells";
-import { bind, type Json } from "@orrery/bind";
+import { type Frame, SurfaceStore } from "@getorrery/client/node";
+import { len, plain } from "@getorrery/cells";
+import { bind, type Json } from "@getorrery/bind";
 
 import * as catalog from "../src/catalog.js";
 import { dataAt, foldData } from "../src/data.js";

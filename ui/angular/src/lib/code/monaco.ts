@@ -116,7 +116,7 @@ export function applyMonacoTheme(monaco: MonacoApi, appTheme: "dark" | "light"):
   // any surface that leaves the rule on gets the app hairline rather than
   // Monaco's default, which is a hard seam against --panel.
   put("editorOverviewRuler.border", "--hair-2");
-  // Syntax colours come from the shared --syn-* tokens (@orrery/styles), the same
+  // Syntax colours come from the shared --syn-* tokens (@getorrery/styles), the same
   // ones orr-code / orr-diff paint with, so every code surface reads alike.
   const rules: { token: string; foreground: string }[] = [];
   const syn = (tokens: string[], token: string): void => {

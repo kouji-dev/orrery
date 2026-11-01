@@ -76,7 +76,10 @@ pub enum FixtureError {
 /// point: the set is a contract, not a directory listing.
 pub const SCENARIO_COUNT: usize = 68;
 
-/// Where the fixtures live, relative to this crate.
+/// Where the fixtures live, relative to this crate in the Orrery repository.
+///
+/// The published crate does not ship them: from crates.io this path does not
+/// exist. Point [`load_all`] at your own copy of `harness/clients/conformance`.
 #[must_use]
 pub fn fixtures_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../clients/conformance")

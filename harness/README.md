@@ -13,12 +13,12 @@ It is a **separate product from Orrery ADE** (the Tauri + Angular app in `ade/`)
 |---|---|
 | `core/crates/` | Kernel-owned crates: traits, the loop, the hosts, policy, transport. |
 | `extensions/crates/` | First-party Rust extensions, written as if a third party owned them. |
-| `extensions/node/` | First-party TypeScript extensions and the `@orrery/ext` SDK. |
+| `extensions/node/` | First-party TypeScript extensions and the `@getorrery/ext` SDK. |
 | `extensions/examples/` | Wasm (Rust, TinyGo) and process samples. |
 | `clients/` | Every renderer, one folder each. See `clients/README.md`. |
 | `xtask/` | `deps-check` · `typegen` · `wit-check` · `agui-drift`. |
 | `wit/` | `orrery-extension.wit`, the component-model world. |
-| `protocol/` | Generated schema and `.d.ts` (`@orrery/protocol`). Not hand-edited. |
+| `protocol/` | Generated schema and `.d.ts` (`@getorrery/protocol`). Not hand-edited. |
 | `docs/` | The specification and the plans. Start at [`docs/README.md`](docs/README.md). |
 
 ## Build

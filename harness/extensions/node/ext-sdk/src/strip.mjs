@@ -1,4 +1,4 @@
-// `node --import @orrery/ext/strip index.mjs` — install the loader hook.
+// `node --import @getorrery/ext/strip index.mjs` — install the loader hook.
 //
 // A convenience, not a boundary. See `loader.mjs` and the README.
 

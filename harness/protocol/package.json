@@ -1,11 +1,22 @@
 {
-  "name": "@orrery/protocol",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@getorrery/protocol",
+  "version": "0.2.0",
   "description": "Generated Orrery wire types. Produced by `cargo xtask typegen`; never hand-edited.",
   "type": "module",
   "types": "protocol.d.ts",
-  "files": ["protocol.d.ts", "protocol.schema.json"],
+  "files": [
+    "protocol.d.ts",
+    "protocol.schema.json",
+    "context-api.json",
+    "README.md"
+  ],
   "license": "MIT",
-  "repository": { "type": "git", "url": "https://github.com/kouji-dev/orrery", "directory": "harness/protocol" }
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kouji-dev/orrery",
+    "directory": "harness/protocol"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
 }

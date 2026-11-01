@@ -5,9 +5,9 @@
  * embedding app's to say (the machine, "this browser").
  */
 
-import type { StoreState } from "@orrery/client";
-import { from, session } from "@orrery/cells";
-import type { DiffLine, ReviewFile } from "@orrery/ui";
+import type { StoreState } from "@getorrery/client";
+import { from, session } from "@getorrery/cells";
+import type { DiffLine, ReviewFile } from "@getorrery/ui";
 
 import { diffOf, statusNode } from "./transcript";
 

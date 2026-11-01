@@ -15,7 +15,7 @@ import { NgTemplateOutlet } from "@angular/common";
 import { toSignal } from "@angular/core/rxjs-interop";
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from "@angular/router";
 import { KjButtonComponent, KjToastComponent, KjToastViewportComponent } from "@kouji-ui/components";
-import { OrrAvatarComponent, OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrLogoComponent, OrrPillComponent, OrrSearchPillComponent } from "@orrery/ui";
+import { OrrAvatarComponent, OrrBadgeComponent, OrrDotComponent, OrrIconComponent, OrrLogoComponent, OrrPillComponent, OrrSearchPillComponent } from "@getorrery/ui";
 import { filter, map } from "rxjs";
 
 import { type DotState, dotPulses, orrDot } from "../lib/views";

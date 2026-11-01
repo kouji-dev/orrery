@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-guest"
 version = "0.1.0"
 description = "The guest SDK for Orrery wasm extensions: the broker, the ui builders, and the arena hidden behind them."

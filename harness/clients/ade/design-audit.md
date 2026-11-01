@@ -18,7 +18,7 @@ scratchpad `ade-design-audit/` (`artboards/`, `before/`, `after/`).
 | `app-deck` | `--panel`, `--hair`, `--st-*`, `--sp-*`, `.chip`, `.trunc`, `.scroll-y`; kj-button, kj-skeleton | `workspace/terminal` only (allowed) |
 | `app-agent-changes` | through `app-session-changes` | none |
 | `app-session-changes` | ADE tokens; `TOKENS_CSS` on its host for the edit card | none |
-| `app-harness-chat-panel` | ADE tokens, `.chip`; `@orrery/chat` pinned to the ADE theme | none |
+| `app-harness-chat-panel` | ADE tokens, `.chip`; `@getorrery/chat` pinned to the ADE theme | none |
 | `app-harness-session-picker` | ADE tokens; kj-field, kj-textarea, kj-kbd, app-select | none |
 | `app-needs-you-pill` | ADE tokens, `.chip`, `.up`, `.pane-empty`; kj-popover, kj-button | none |
 | `app-cloud-sign-in`, `app-cloud-machines` | ADE tokens; kj-field, kj-input, kj-skeleton | none |
@@ -40,7 +40,7 @@ used it.
 | `app-deck` footer | App-01 | **Spawn** was a small left-aligned button. The hint was three boxed `.kbd` chips at 14px. | **Spawn** spans the rail as the primary fill. The hint is one line of mono `--fs-micro` in `--ink-4`: "j / k walk · Alt N next blocked". |
 | `app-deck` empty states | ADE-08 "Loading & empty" | A bold title plus a paragraph ("The fleet at a glance"). The spec allows one line of `--ink-3` and at most one action. | One line each. The rail keeps its one action. |
 | `app-deck`, chat panel, cloud machines loading | ADE-05, ADE-08 | A spinner plus text ("Opening …", "Connecting to …", "Looking for your sign-in…"). The spec's "data not here yet" state is a shimmer skeleton. | `kj-skeleton` text blocks with `aria-busy` and an `aria-label`. The chat panel keeps its one line of text above the skeleton. |
-| `@orrery/chat` in the ADE | App-10, ADE-02 | With `theme="inherit"`, Paper drew the consent card's command block and every code ground as dark grey: `--oc-code-bg` is `color-mix(panel, black 30%)`. The mark also took its theme from the OS, not the ADE. | `orrery-chat`, `orrery-session-rail` and `app-session-changes` are pinned to `graphite` or `paper` from `UiStore.tweaks().theme`. The pinned palettes are the ADE's values. |
+| `@getorrery/chat` in the ADE | App-10, ADE-02 | With `theme="inherit"`, Paper drew the consent card's command block and every code ground as dark grey: `--oc-code-bg` is `color-mix(panel, black 30%)`. The mark also took its theme from the OS, not the ADE. | `orrery-chat`, `orrery-session-rail` and `app-session-changes` are pinned to `graphite` or `paper` from `UiStore.tweaks().theme`. The pinned palettes are the ADE's values. |
 | `app-session-changes` | ADE-02, ADE-08, App-01 | Styled with the chat's `--oc-*` tokens and raw 12/13px fonts and paddings. A deleted file's dot was red, but the spec says deleted reads as `--ink-3` with a strikethrough. The bar had a ghost **Back** button and a 14px count chip. | ADE tokens throughout: `--fs-badge`, `--sp-*`, `--tree-row-h`, and `--vcs-added`, `--vcs-modified` and `--vcs-deleted` (deleted gets the strikethrough). The bar is a panel-ground toolbar like the deck's, with an outline **Back to chat**, `.chip-sm` and a skeleton while reading. |
 | `app-harness-chat-panel` bar | App-01 | `var(--mono)` and `var(--err, #e5484d)` are undefined. 14px chips. The `swap` icon is not in the ADE-08 icon set. | `--font-mono` and `--sem-del`; `.chip-sm`; a panel-ground 34px bar at `--fs-badge`; `chevronD`; **Changes** is outline. |
 | `app-harness-session-picker` | ADE-01, ADE-05 | Session-row hover used the accent tint (`--ui-sel`), but the accent is only for focus, selection, indicators, primary fill and meters. `var(--ease-out, …)` and `var(--mono)` are undefined. Radius fallbacks were raw px. | Hover is `--panel-3` with a 120ms ease. The entrance uses the spec's `cubic-bezier(.2,.7,.2,1)` at 320ms. `--font-mono`, `--sem-del`, bare `--r-*`. |
@@ -53,13 +53,13 @@ used it.
 
 ## Left out of `ade/`
 
-- ~~`@orrery/chat` asks kouji-ui for `kjVariant="primary"`~~ **Resolved
+- ~~`@getorrery/chat` asks kouji-ui for `kjVariant="primary"`~~ **Resolved
   (readiness entry 139).** kouji-ui's button variants are `default`,
   `destructive`, `outline`, `ghost`, `link`, `segmented`; consent **Allow
   once**, Send, form submit, the button node and the trust/choice defaults
   now ask for `default`. cloud/web dropped the `primary` variant it had
   registered to silence the warning.
-- With `theme="inherit"`, `@orrery/chat` derives `--oc-code-bg` from black.
+- With `theme="inherit"`, `@getorrery/chat` derives `--oc-code-bg` from black.
   A host that inherits on a light theme gets a dark code ground. The ADE now
   pins the theme instead. The library fix is to inherit a host token.
 - ~~In the deck, a harness session shows the deck header, then the toolbar,

@@ -1,6 +1,6 @@
 # Orrery harness installer for Windows: puts `orrery.exe` on this machine.
 #
-#   irm https://orrery.kouji.dev/install.ps1 | iex
+#   irm https://getorrery.dev/install.ps1 | iex
 #
 # Settings (environment variables, all optional):
 #   ORRERY_VERSION=0.2.0       install this version instead of the latest

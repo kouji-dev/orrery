@@ -1,4 +1,4 @@
-// Decision 0073: `@orrery/ext` has every call `context-api.json` marks
+// Decision 0073: `@getorrery/ext` has every call `context-api.json` marks
 // `extension: true`, under its own name on a tool's context.
 
 import assert from "node:assert/strict";
@@ -57,7 +57,7 @@ const BINDING = {
 };
 
 /**
- * Listed in context-api.json, not in `@orrery/ext` yet: the gap, in the open.
+ * Listed in context-api.json, not in `@getorrery/ext` yet: the gap, in the open.
  * Implement one → move it to BINDING, or this test fails.
  */
 const expectedMissing = new Set([
@@ -70,7 +70,7 @@ const expectedMissing = new Set([
 ]);
 
 /**
- * Every `host: true` call `@orrery/ext` answers, and where: a definition field
+ * Every `host: true` call `@getorrery/ext` answers, and where: a definition field
  * (a hook `answerHook` dispatches), or `sdk:` for what the SDK answers itself.
  */
 const HOST = {
@@ -153,7 +153,7 @@ test("every extension call of the context API is on a tool's ctx", () => {
       assert.equal(typeof at(c, name), "undefined", `${name} is on ctx now: move it from expectedMissing to BINDING`);
       continue;
     }
-    assert.ok(name in BINDING, `${name} is in context-api.json but not in @orrery/ext (add it, then to BINDING)`);
+    assert.ok(name in BINDING, `${name} is in context-api.json but not in @getorrery/ext (add it, then to BINDING)`);
     assert.equal(typeof at(c, BINDING[name]), "function", `${name}: ctx.${BINDING[name]} is not a function`);
   }
   for (const name of [...Object.keys(BINDING), ...expectedMissing]) {
@@ -170,7 +170,7 @@ test("every host call of the context API is answered, by a hook field or the SDK
       assert.ok(!(name in HOST), `${name} is both answered and missing`);
       continue;
     }
-    assert.ok(name in HOST, `${name} is a host call in context-api.json that @orrery/ext does not answer (add it, then to HOST)`);
+    assert.ok(name in HOST, `${name} is a host call in context-api.json that @getorrery/ext does not answer (add it, then to HOST)`);
     const method = name.replace(".", "/");
     if (HOST[name].startsWith("sdk:")) {
       assert.ok(wire.has(method), `${name}: \`${method}\` is not in the SDK's METHOD tables`);

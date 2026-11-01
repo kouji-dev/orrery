@@ -2,8 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Frame, SurfaceStore } from "@orrery/client/node";
-import { type Item, plain, render } from "@orrery/cells";
+import { type Frame, SurfaceStore } from "@getorrery/client/node";
+import { type Item, plain, render } from "@getorrery/cells";
 
 import { Screen } from "../src/screen.js";
 

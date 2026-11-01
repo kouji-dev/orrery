@@ -1,15 +1,15 @@
 /**
  * The catalog on the web shell (plan 42 W4.2, rows 1–30; boards ADE-16 and
  * Phone-03): each `catalog-*.jsonl` fixture played through the chat, its
- * `component` node bound by `@orrery/bind` (awaited in `setup.ts`) and drawn
+ * `component` node bound by `@getorrery/bind` (awaited in `setup.ts`) and drawn
  * with kouji-ui inline in the thread; then the `/data` carrier, the states,
  * a pane, the band and Esc.
  */
 
 import { Component, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
-import type { Frame } from "@orrery/client";
-import type { Placed, UiDoc } from "@orrery/protocol";
+import type { Frame } from "@getorrery/client";
+import type { Placed, UiDoc } from "@getorrery/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { type ChatVariant, FixtureConnection, OrreryChatComponent, dataAt, foldData } from "../src/public-api";

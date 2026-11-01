@@ -2,7 +2,7 @@
  * `<App>` — the only thing that holds a session.
  *
  * It subscribes once, feeds every frame to a `SurfaceStore` from
- * `@orrery/client`, and hands components plain data. Interaction bubbles back
+ * `@getorrery/client`, and hands components plain data. Interaction bubbles back
  * up here, because a client never writes state: a person's edit leaves as an
  * `intent` the kernel validates.
  *
@@ -16,8 +16,8 @@ import { roleColour } from "./theme.js";
 import { Box, Static, Text, useApp, useInput, useStdout } from "ink";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 
-import { session as sessionCells } from "@orrery/cells";
-import { DETACHED_TURN, SurfaceStore, type Frame } from "@orrery/client";
+import { session as sessionCells } from "@getorrery/cells";
+import { DETACHED_TURN, SurfaceStore, type Frame } from "@getorrery/client";
 
 import { Composer } from "./composer.js";
 import { ConsentBar } from "./consent.js";
@@ -32,7 +32,7 @@ import { withSegments } from "./segments.js";
 /**
  * Everything this client can ask a kernel to do.
  *
- * `AguiSession` from `@orrery/client` satisfies it; so does a fixture-backed
+ * `AguiSession` from `@getorrery/client` satisfies it; so does a fixture-backed
  * fake, which is how every test here runs without a model or a socket.
  */
 export interface Connection {

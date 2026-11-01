@@ -1,4 +1,4 @@
-# @orrery/bind
+# @getorrery/bind
 
 The binder of [decision 0092](../../docs/decisions/0092-components-are-structures-bound-to-data.md)
 for Ink and the web shell: the Rust crate `harness/core/crates/orrery-bind` compiled to
@@ -7,7 +7,7 @@ binder; this package is a thin wrapper over its `wasm` feature
 (`orrery-bind/src/wasm.rs`), held to [`clients/conformance/binding/`](../conformance/binding/README.md).
 
 ```ts
-import { ready, applyDefaults, bind, bindChecked, checkStructure, textForm, BindError } from "@orrery/bind";
+import { ready, applyDefaults, bind, bindChecked, checkStructure, textForm, BindError } from "@getorrery/bind";
 
 await ready();                                   // once, before the first bind
 checkStructure(structure);                       // catalog ids + shape; throws BindError {path, message}
@@ -28,7 +28,7 @@ default (the host's `[limits]` keys).
 ```sh
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.122   # the exact wasm-bindgen in Cargo.lock
-pnpm --filter @orrery/bind build                  # writes wasm/
+pnpm --filter @getorrery/bind build                  # writes wasm/
 ```
 
 `scripts/build-wasm.mjs` runs `cargo rustc -p orrery-bind --features wasm --target

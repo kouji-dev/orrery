@@ -49,7 +49,7 @@ Fixture provider only, no paid API: run the node with
   `localStorage`, and it shows (and can be revoked) under Settings → paired screens
   (`src/app/state/session-streams.ts`, `RelayToken`).
 - **Attach.** `attach_url` from `/sessions` (else `/me` → `relay.attach_base`) on this origin, through
-  `@orrery/client`'s `WebSocketTransport`, with the node's `HelloAck` checked: an ack for another
+  `@getorrery/client`'s `WebSocketTransport`, with the node's `HelloAck` checked: an ack for another
   session (a node holding one session answers unknown ids with it) or a `refused` ack is retried
   while the session starts (up to 90 s), and every other failure ends with what to do (relay
   unreachable, machine offline, token refused → a new one is minted once).

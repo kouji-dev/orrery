@@ -20,7 +20,7 @@ regex-lite = { workspace = true }
 wasm-bindgen = { workspace = true, optional = true }
 
 [features]
-# The JSON-in, JSON-out surface `@orrery/bind` loads as WebAssembly (decision 0095).
+# The JSON-in, JSON-out surface `@getorrery/bind` loads as WebAssembly (decision 0095).
 # Built by harness/clients/bind-ts/scripts/build-wasm.mjs; off for every native build.
 wasm = ["dep:wasm-bindgen"]
 

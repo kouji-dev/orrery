@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-import { type Frame, SurfaceStore } from "@orrery/client";
+import { type Frame, SurfaceStore } from "@getorrery/client";
 
 import { parseMouse } from "../src/fullscreen.js";
 import { Screen } from "../src/screen.js";

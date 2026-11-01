@@ -1,7 +1,6 @@
 {
-  "name": "@orrery/cells",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@getorrery/cells",
+  "version": "0.2.0",
   "description": "The terminal design as cells: every harness element drawn as rows of styled cells, checked against the design's own goldens. A port of the orrery-cells crate.",
   "type": "module",
   "main": "src/index.ts",
@@ -13,17 +12,26 @@
     "directory": "harness/clients/cells-ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "node ../../../scripts/release/build-lib.mjs src/index.ts",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@orrery/client": "workspace:*",
-    "@orrery/protocol": "workspace:*"
+    "@getorrery/client": "workspace:*",
+    "@getorrery/protocol": "workspace:*"
   },
   "devDependencies": {
     "typescript": "^5.9.3",
     "vitest": "^4.1.8",
     "@types/node": "^22.10.0"
-  }
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "dist/index.js",
+    "types": "dist/index.d.ts"
+  },
+  "files": [
+    "dist"
+  ]
 }

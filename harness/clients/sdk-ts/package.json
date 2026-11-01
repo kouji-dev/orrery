@@ -1,8 +1,7 @@
 {
-  "name": "@orrery/client",
-  "version": "0.1.0",
-  "private": true,
-  "description": "The TypeScript Orrery client SDK: an AG-UI session over a pluggable transport (HTTP+SSE, WebSocket) and a SurfaceStore. Pure data, no drawing. Browser-safe; Node-only parts in @orrery/client/node.",
+  "name": "@getorrery/client",
+  "version": "0.2.0",
+  "description": "The TypeScript Orrery client SDK: an AG-UI session over a pluggable transport (HTTP+SSE, WebSocket) and a SurfaceStore. Pure data, no drawing. Browser-safe; Node-only parts in @getorrery/client/node.",
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
@@ -22,15 +21,16 @@
     "directory": "harness/clients/sdk-ts"
   },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "node ../../../scripts/release/build-lib.mjs src/index.ts src/node.ts src/cloud-events.ts",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
   },
   "dependencies": {
     "@ag-ui/client": "^1.0.0",
     "@ag-ui/core": "^1.0.0",
-    "@orrery/ext": "workspace:*",
-    "@orrery/protocol": "workspace:*"
+    "@getorrery/ext": "workspace:*",
+    "@getorrery/protocol": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
@@ -38,5 +38,33 @@
     "typescript": "^5.9.3",
     "vitest": "^4.1.8",
     "ws": "^8.21.3"
-  }
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "dist/index.js",
+    "types": "dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "node": "./dist/node.js",
+        "default": "./dist/index.js"
+      },
+      "./node": {
+        "types": "./dist/node.d.ts",
+        "default": "./dist/node.js"
+      },
+      "./cloud-events": {
+        "types": "./dist/cloud-events.d.ts",
+        "default": "./dist/cloud-events.js"
+      },
+      "./browser": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ]
 }

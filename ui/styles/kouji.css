@@ -1,4 +1,4 @@
-/* @orrery/styles — kouji-ui, dressed as the Orrery design system.
+/* @getorrery/styles — kouji-ui, dressed as the Orrery design system.
 
    Two parts:
    1. The kouji-ui THEME (the --kj-* palette) for Graphite and Paper, mapped onto tokens.css so a kj component and
@@ -289,7 +289,7 @@ kj-backdrop, .kj-backdrop {
   --kj-button-bg: color-mix(in oklch, var(--sem-del), transparent 74%);
   --kj-button-fg: var(--sem-del);
 }
-/* warning: attention ink on its tint (@orrery/chat's consent "Always") */
+/* warning: attention ink on its tint (@getorrery/chat's consent "Always") */
 .kj-button[data-variant="warning"] {
   --kj-button-bg: var(--attn-fill);
   --kj-button-fg: var(--sem-attn);

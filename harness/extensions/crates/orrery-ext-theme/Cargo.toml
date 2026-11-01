@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-ext-theme"
 version = "0.0.0"
 description = "The worked example of decision 0010: shared state, exposed actions and a command, registered at runtime."
@@ -6,11 +7,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 [dependencies]
 orrery-ext-sdk = { workspace = true }
-orrery-ext-api = { version = "0.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-ext-api = { version = "0.2.0", path = "../../../core/crates/orrery-ext-api" }
 orrery-proto = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }

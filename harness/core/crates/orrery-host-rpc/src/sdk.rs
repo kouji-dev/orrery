@@ -1,4 +1,4 @@
-//! `@orrery/ext`, carried in the binary and vendored beside a node extension.
+//! `@getorrery/ext`, carried in the binary and vendored beside a node extension.
 //!
 //! # The gap this closes
 //!
@@ -17,7 +17,7 @@
 //! executable, so there is no `lib/` directory next to it either.
 //!
 //! So the SDK travels in the binary. [`vendor`] writes it to
-//! `<ext root>/node_modules/@orrery/ext/`, which is where node's ESM resolver
+//! `<ext root>/node_modules/@getorrery/ext/`, which is where node's ESM resolver
 //! looks for a bare specifier — the one mechanism that works for both a copy
 //! under `~/.orrery/extensions/` and the worked example in this tree, with no
 //! rewriting of anybody's source.
@@ -42,7 +42,7 @@ use std::io;
 use std::path::Path;
 
 /// The published name, and the directory it is vendored under.
-pub const PACKAGE: &str = "@orrery/ext";
+pub const PACKAGE: &str = "@getorrery/ext";
 
 /// Every file of the package, as `(path under the package root, contents)`.
 ///
@@ -106,7 +106,7 @@ pub fn package_dir(root: &Path) -> std::path::PathBuf {
     root.join("node_modules").join(PACKAGE)
 }
 
-/// Write `@orrery/ext` beside the extension at `root`, if it is not already the
+/// Write `@getorrery/ext` beside the extension at `root`, if it is not already the
 /// same bytes.
 ///
 /// Idempotent, and cheap on the common path: it compares each file and writes

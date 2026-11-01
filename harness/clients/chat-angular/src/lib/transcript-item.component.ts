@@ -14,9 +14,9 @@
  */
 
 import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, output } from "@angular/core";
-import type { UiDoc } from "@orrery/protocol";
-import type { AnimDef } from "@orrery/protocol";
-import { OrrDiffComponent } from "@orrery/ui";
+import type { UiDoc } from "@getorrery/protocol";
+import type { AnimDef } from "@getorrery/protocol";
+import { OrrDiffComponent } from "@getorrery/ui";
 
 import type { ConsentAnswer } from "./connection";
 import { OrreryConsentComponent } from "./consent.component";

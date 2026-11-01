@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, Injector, Input, afterNextRender, computed, effect, inject, signal, untracked, viewChild } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
-import { OrrDotComponent, OrrIconComponent } from "@orrery/ui";
+import { OrrDotComponent, OrrIconComponent } from "@getorrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { SessionLogLine, SessionMetrics } from "../api/types";

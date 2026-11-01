@@ -2,7 +2,7 @@
 // The extension gallery's nightly crawl (harness decision 0065 §1).
 //
 //   node scripts/site/crawl-extensions.mjs [--out landing/extensions/extensions.json]
-//        [--index https://orrery.kouji.dev/registry/index.toml] [--fixtures <dir>]
+//        [--index https://getorrery.dev/registry/index.toml] [--fixtures <dir>]
 //
 // Listed: every npm package and crate with the keyword `orrery-extension` and
 // an `orrery.toml` at the package root that passes the manifest schema. A
@@ -20,9 +20,9 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 export const KEYWORD = 'orrery-extension';
-export const PUBLIC_INDEX = 'https://orrery.kouji.dev/registry/index.toml';
+export const PUBLIC_INDEX = 'https://getorrery.dev/registry/index.toml';
 export const REPORT_REPO = 'kouji-dev/orrery-registry';
-const UA = 'orrery-extension-crawl (https://orrery.kouji.dev)';
+const UA = 'orrery-extension-crawl (https://getorrery.dev)';
 
 // ---------------------------------------------------------------- TOML subset
 // Tables, arrays of tables, dotted keys, strings, numbers, booleans, arrays

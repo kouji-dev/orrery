@@ -14,7 +14,7 @@
 import { HttpAgent } from "@ag-ui/client";
 
 import { OUT_OF_ORDER } from "./anim.js";
-import type { ContentPart } from "@orrery/protocol";
+import type { ContentPart } from "@getorrery/protocol";
 
 import type { Frame } from "./events.js";
 import { AGUI_PROTOCOL_VERSION, type Hello, type Request, type Transport, framesOf, parseAddress } from "./transport.js";
@@ -22,7 +22,7 @@ import { HttpSseTransport, sse } from "./transport-http.js";
 import { WebSocketTransport, type WebSocketCtor } from "./transport-ws.js";
 
 export type { Request } from "./transport.js";
-export type { ContentPart } from "@orrery/protocol";
+export type { ContentPart } from "@getorrery/protocol";
 
 /**
  * A file as an AG-UI content part (harness decision 0050): an `image` part
@@ -164,7 +164,7 @@ export class AguiSession {
       );
     }
     throw new Error(
-      `${parsed.kind} is not reachable from this entry; use the HTTP or WebSocket listener (or \`@orrery/client/node\` for the client channel)`,
+      `${parsed.kind} is not reachable from this entry; use the HTTP or WebSocket listener (or \`@getorrery/client/node\` for the client channel)`,
     );
   }
 

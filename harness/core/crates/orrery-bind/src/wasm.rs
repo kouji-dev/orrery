@@ -1,4 +1,4 @@
-//! The JSON-in, JSON-out surface `@orrery/bind` loads as WebAssembly (decision 0095).
+//! The JSON-in, JSON-out surface `@getorrery/bind` loads as WebAssembly (decision 0095).
 //!
 //! Every function takes JSON text and returns JSON text: `{"ok": <value>}` or
 //! `{"err": {"path": "...", "message": "..."}}`. Nothing throws across the boundary; the

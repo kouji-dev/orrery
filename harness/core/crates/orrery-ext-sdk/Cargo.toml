@@ -1,12 +1,12 @@
 [package]
 name = "orrery-ext-sdk"
-version = "0.1.0"
+version = "0.2.0"
 description = "Serve an orrery-ext-api extension as its own process: a one-line main, the broker as an RPC client (decision 0066)."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = true
+homepage.workspace = true
 
 [dependencies]
 orrery-ext-api = { workspace = true }

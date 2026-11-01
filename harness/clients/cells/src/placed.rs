@@ -238,7 +238,7 @@ fn component_band(doc: &UiDoc, id: &NodeId, p: &Placed, w: usize, m: bool) -> Ve
 /// mark and fix.
 const STOPPED_MIN_CONTENT: usize = 12;
 
-/// A pane folded into one band row (`@orrery/cells` `foldedRow`): its first
+/// A pane folded into one band row (`@getorrery/cells` `foldedRow`): its first
 /// surface's owner, `▸`, its title, how many more it holds, and `✗ stopped`.
 fn fold_body(p: &Placed, more: usize, m: bool) -> Line {
     let mut l = vec![t("▸ ", "d"), t(title_of(p), "i")];

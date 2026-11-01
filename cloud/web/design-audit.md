@@ -30,7 +30,7 @@ the touched pages. Then capture Graphite and Paper screenshots, desktop and
 | Phone chrome: header, tab bar, boot, push banner | `shell/shell.component.ts` (phone branch) | PhoneApp-01/02/03 | none | `.p-icon` buttons, `.p-avatar`, tab bar, boot progress bar |
 | Machines, machine detail | `pages/machines.page.ts` | CloudApp-01/02, PhoneApp-12/13 | kj-button, kj-confirm-popup | `.skeleton` with an inline `height`, `.state-card`, `.btn-look`, SSH `<input type=checkbox>` |
 | Sessions list (desktop `/sessions`, phone Home) | `pages/home.page.ts` | PhoneApp-02 (no desktop artboard) | kj-button | `.state-card`, `.btn-look`, `.s-row.skeleton` |
-| Session, rail, activity | `pages/session.page.ts`, `ui/session-activity.component.ts` | CloudApp-03…06, PhoneApp-05…09/15 | `@orrery/chat` (orrery-chat, orrery-session-rail), kj-button | `.session-status` |
+| Session, rail, activity | `pages/session.page.ts`, `ui/session-activity.component.ts` | CloudApp-03…06, PhoneApp-05…09/15 | `@getorrery/chat` (orrery-chat, orrery-session-rail), kj-button | `.session-status` |
 | Consent, session-info and commands sheets | `shell/sheets.ts` | PhoneApp-04/07/09/10 | kj-sheet, kj-button | none |
 | Extensions, agents, providers, permissions | `pages/extensions.page.ts` | CloudApp-07…10 | kj-tabs, kj-select, kj-toggle, kj-password-input, kj-button | `.cw-field` inputs, `.skeleton` with an inline `height`, tabs used as a value picker |
 | Add machine, provisioning | `pages/add-machine.page.ts` | CloudApp-11/12 | kj-button | `.cw-field` inputs, size cards as `<button role=radio>`, `<input type=checkbox>` |
@@ -77,7 +77,7 @@ duplicates `destructive`, and `avatar` stands in for `kj-avatar`.
 |---|---|---|---|
 | **`orrery-chat`, `orrery-session-rail`** (session page) | CloudApp-03…06, PhoneApp-05…08, Paper | Both are mounted with the default `theme="inherit"`. That sets `--oc-code-bg` to `color-mix(panel, black 30%)`, so Paper draws the consent command, code blocks and diffs on a dark grey ground. The ADE fixed the same bug in entry 137. | Pass `[theme]` (`graphite` or `paper`, with `system` resolved) from `ThemeService` to both, as the ADE does. |
 | `.session-status` | CloudApp-03 | `var(--bg-2, transparent)` is undefined. Padding `6px 20px` and `gap: 8px` are raw. | `--panel-2`, the artboard's session-bar ground. Padding and gap use `--sp-3`, `--sp-8` and `--sp-4`. |
-| `--well` | CloudApp-07, -11; PhoneApp-04 | Raw hex in `styles.css`. Paper's `#f7f7f7` differs from `@orrery/chat` Paper's `#e9e9e9`, so the diff well and the chat's command block are different greys. | Move `--well` into `tokens.css`, next to `--code-*`, for both themes. Set it equal to the chat's `--oc-code-bg`: `#0d0e10` and `#e9e9e9`. |
+| `--well` | CloudApp-07, -11; PhoneApp-04 | Raw hex in `styles.css`. Paper's `#f7f7f7` differs from `@getorrery/chat` Paper's `#e9e9e9`, so the diff well and the chat's command block are different greys. | Move `--well` into `tokens.css`, next to `--code-*`, for both themes. Set it equal to the chat's `--oc-code-bg`: `#0d0e10` and `#e9e9e9`. |
 | Top bar | CloudApp-01 (Cloud-03) | Layout, order and heights match: 44 / 252 / 24, search 26, needs pill, action pill 30, avatar 28. The breadcrumb is hand-rolled spans. `.nav-toggle` is a raw `<button>` with `display: none` at every width, and `navOpen` / `.nav-open` have no CSS, so the toggle is dead code. The avatar is an `avatar` button variant at a raw 11px. | Delete `nav-toggle`, `navOpen` and `[class.nav-open]`. Rebuild the breadcrumb as `nav[kj-breadcrumb]` (item, current, separator) at `--fs-meta`. Make the avatar a `kj-avatar` (28, `--panel-3`, `--hair-2`) inside the `routerLink`, and drop the `avatar` variant. |
 | Sidebar | CloudApp-01 | Matches: nav rows 7/9 with a 2.5px indicator, eyebrows, 12px mono repo heads, session rows 6/10/7. The instance price is a raw 11px. The dot is `aria-hidden`, and online or needs-you machines have no state text, so state is shown by colour alone. | Price uses `--fs-micro` mono. Add an `sr-only` state word beside the dot. |
 | Status bar | CloudApp-01 | Matches: 24px tall, 12px type, 7px live dot, mono figures. | none |
@@ -148,7 +148,7 @@ Rows already covered above are left out: skeletons, `--well`,
 | Sheet close buttons | PhoneApp-04/09/10 | `kjSize="icon"` forces 26×26. The artboard has 36, and the target is 44. | A phone rule gives `.sheet-body [data-size=icon]` the `--tap` hit area. |
 | Sheet safe area | PhoneApp-04/09 | `.sheet-body` has a flat 24px bottom padding, so the last button sits under the iOS home indicator. | `padding-bottom: max(var(--sp-9), env(safe-area-inset-bottom))`. |
 | Info sheet header | PhoneApp-09 | A "Session" eyebrow. The artboard has the dot and the session id at 17/600. | `cw-dot` and the id at `--fs-phone-title` / `--fw-strong`. State and id are passed in `InfoSheetData`. |
-| Commands | PhoneApp-10 | The artboard draws a commands sheet. `@orrery/chat` offers `/` commands through `kj-prompt-input`'s popup and has no sheet. | Check the popup at 390 in phase 2. If a sheet is needed, it belongs in `@orrery/chat`, outside `cloud/web`. Record the finding. |
+| Commands | PhoneApp-10 | The artboard draws a commands sheet. `@getorrery/chat` offers `/` commands through `kj-prompt-input`'s popup and has no sheet. | Check the popup at 390 in phase 2. If a sheet is needed, it belongs in `@getorrery/chat`, outside `cloud/web`. Record the finding. |
 | New session on the phone | PhoneApp-11 | The desktop dialog, pinned to the bottom by a `:has(.new-session)` hack. The artboard is a sheet: grip, repo chips, Run-on pills, a 36px segmented agent picker, a 15/22 textarea and a 48px primary **Start session**. The app shows a datalist input, radio cards, `kj-select`, a branch field and a Ctrl Enter hint, which means nothing on a phone. | At phone width, open it through `KjSheetService` with a phone layout of the same form: `kj-radio-group` pills, a segmented agent picker, branch behind "optional", no kbd hint and a full-width big primary. Remove the `:has()` hack. |
 | Close account on the phone | PhoneApp-14 (no artboard) | The same `:has(.close-account)` hack. | Open it through `KjSheetService` at phone width. |
 | Settings rows on the phone | PhoneApp-14 | Notify rows are 44 (the artboard has 52) and instance rows 44 (48). The price is 12px; the artboard has 13 mono. The "This phone" and "Account" sections are additions backed by decisions. | `.p-row.toggle` 52, `.p-row.inst` 48, the price `--fs-meta`. "This phone" stays first because PWA push needs it. Record the order change. |
@@ -201,7 +201,7 @@ Rows already covered above are left out: skeletons, `--well`,
 - The palette's close **X**: kouji-ui has none, and Esc closes the palette.
 - The tab bar stays hand-rolled: kouji-ui has no bottom nav.
 - The provisioning failure, sign-in and pair states have no artboard.
-- A commands sheet, if one is needed, belongs in `@orrery/chat`.
+- A commands sheet, if one is needed, belongs in `@getorrery/chat`.
 
 **Verification:**
 
@@ -222,7 +222,7 @@ Every row above was re-checked against `cloud-page.mjs`, `phone-page.mjs`,
 
 Confirmed for phase 2: `ThemeService` already writes `data-orrery-theme`
 (`graphite` / `paper`) on `body`, so the chat pin reads one signal.
-`@orrery/chat`'s Paper code ground is `#e9e9e9` (`lib/tokens.ts`), the value
+`@getorrery/chat`'s Paper code ground is `#e9e9e9` (`lib/tokens.ts`), the value
 `--well` takes.
 
 ## Phase 2: applied (2026-10-13)
@@ -318,13 +318,13 @@ named `<theme>-<desk|phone>-<state>.png`: Graphite and Paper, 1440×908 and
   (the `:has()` rule). Moving them to `KjSheetService` with PhoneApp-11's
   chip layout is a larger change, and it is recorded rather than half-done.
 - **The consent sheet's "Always allow `<scope>`" and its age** need data
-  `@orrery/chat` does not expose (`PromptView` has no rule key or asked-at).
+  `@getorrery/chat` does not expose (`PromptView` has no rule key or asked-at).
 - **The needs-you "Review"** stays a visual-only span, because a `<button>`
   inside the `<a>` would be invalid. It is now on tokens.
 - **The palette has no close X** because kouji's palette has none; Esc and
   the backdrop close it.
 - **The tab bar stays hand-rolled**, because kouji-ui has no bottom nav.
-- **The phone commands sheet**, if one is needed, belongs in `@orrery/chat`.
+- **The phone commands sheet**, if one is needed, belongs in `@getorrery/chat`.
 
 ### Verified
 

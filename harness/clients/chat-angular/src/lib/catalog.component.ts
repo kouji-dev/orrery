@@ -2,7 +2,7 @@
  * The catalog `orrery/1` on the web shell (plan 42 W4.2, rows 1–30; boards
  * ADE-16 and Phone-03, the TUI's H1-Content-47..54 in web form). A `component`
  * node names a structure (`/ui/components/<name>`) and its data
- * (`/data/<owner>/<id>`); `orrery-component` binds them with `@orrery/bind`
+ * (`/data/<owner>/<id>`); `orrery-component` binds them with `@getorrery/bind`
  * (the WebAssembly binder, decision 0095) and `orrery-catalog-node` draws the
  * bound tree with kouji-ui.
  *
@@ -48,7 +48,7 @@
  * - A `stat` with a value draws no loading state (`KjStat` shows one only in place of the value).
  * - A band row draws the component's first 3 rows (children, items, rows,
  *   files, lines or nodes, through single-child containers), then `+N more`.
- * - A form's `pattern` is checked by `@orrery/bind`'s `matchPattern` when the
+ * - A form's `pattern` is checked by `@getorrery/bind`'s `matchPattern` when the
  *   binder exports it; an invalid pattern is not checked here (the owner still is).
  * - A pipeline is a `KjStepper`: its steps' headers are focusable, and choosing
  *   one moves only the local highlight.
@@ -108,12 +108,13 @@ import {
   KjToggleComponent,
 } from "@kouji-ui/components";
 import { kjColumn } from "@kouji-ui/core";
-import * as bindApi from "@orrery/bind";
-import { BindError, type Json, bindChecked, catalogIds, ready, textForm } from "@orrery/bind";
-import type { CatalogNode, Column, FormField, SurfaceKind, TableRow, TreeNode, UiDoc } from "@orrery/protocol";
+import * as bindApi from "@getorrery/bind";
+import { BindError, type Json, bindChecked, catalogIds, ready, textForm } from "@getorrery/bind";
+import type { CatalogNode, Column, FormField, SurfaceKind, TableRow, TreeNode, UiDoc } from "@getorrery/protocol";
 
 import { type DataRoot, dataAt } from "./data";
 import { OrreryMarkdownComponent } from "./markdown.component";
+
 import { type SurfaceLike, OrrerySurfaceComponent } from "./surface.component";
 
 /** The components' data, by owner then id: what `orrery-component` binds. The chat provides it. */
@@ -242,7 +243,7 @@ function hms(ms: number): string {
   return `${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
 }
 
-/** `@orrery/bind`'s `matchPattern` (Rust regex, decision 0095). Not exported yet, or an invalid pattern: not checked here (the owner checks). */
+/** `@getorrery/bind`'s `matchPattern` (Rust regex, decision 0095). Not exported yet, or an invalid pattern: not checked here (the owner checks). */
 function matchesPattern(pattern: string, value: string): boolean {
   const m = (bindApi as unknown as { matchPattern?: (p: string, v: string) => boolean }).matchPattern;
   if (typeof m !== "function") return true;
@@ -271,6 +272,8 @@ interface TreeItem {
   label: string;
   children?: TreeItem[];
 }
+/** kouji-ui's column definitions for the table component. */
+type KjColumns = ReturnType<typeof kjColumn<TRow>>[];
 interface TRow {
   i: number;
   key: string | null;
@@ -998,7 +1001,9 @@ export class OrreryCatalogNodeComponent {
       return { i, title: typeof c === "string" ? c : (c?.title ?? ""), align: typeof c === "string" ? null : (c?.align ?? null) };
     }),
   );
-  protected readonly tableCols = computed(() =>
+  // Typed by hand: the inferred ColumnDef comes from kouji-ui's own @tanstack dependency, which the
+  // published declarations cannot name.
+  protected readonly tableCols: Signal<KjColumns> = computed((): KjColumns =>
     this.tableShown().map((c) => kjColumn<TRow>({ id: `c${c.i}`, header: c.title, enableSorting: false, accessorFn: (r) => r.cells[c.i]?.text ?? "" })),
   );
   protected readonly tableRows = computed((): TRow[] =>

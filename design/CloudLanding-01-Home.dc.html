@@ -1642,10 +1642,10 @@ a{color:#c39afc}a:hover{color:#dee0e2}
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15V5a2 2 0 0 1 2-2h10"></path></svg>{{copyLabel}}</button>
         </div>
         <sc-if value="{{isUnix}}" hint-placeholder-val="{{ true }}">
-          <code class="lp-install-cmd"><i>$</i> curl -fsSL https://orrery.kouji.dev/install.sh <span>|</span> sh</code>
+          <code class="lp-install-cmd"><i>$</i> curl -fsSL https://getorrery.dev/install.sh <span>|</span> sh</code>
         </sc-if>
         <sc-if value="{{isWin}}" hint-placeholder-val="{{ false }}">
-          <code class="lp-install-cmd"><i>PS&gt;</i> irm https://orrery.kouji.dev/install.ps1 <span>|</span> iex</code>
+          <code class="lp-install-cmd"><i>PS&gt;</i> irm https://getorrery.dev/install.ps1 <span>|</span> iex</code>
         </sc-if>
       </div><div class="lp-meta"><b>v0.1 beta</b><span>Linux · Windows</span><span>macOS<em>early access</em></span><span>Harness and ADE free</span><span>Cloud<em>coming soon</em></span></div><div class="lp-works">
         <div class="lp-works-row">
@@ -1821,7 +1821,7 @@ a{color:#c39afc}a:hover{color:#dee0e2}
           <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
             <div class="mkx-call" style="left: {{callX}}px; top: {{callY}}px"><i></i>{{callText}}</div>
             <div class="mkx-tabs"><span class="dots"><i></i><i></i><i></i></span><span class="tab on">Orrery Cloud</span><span class="tab">github.com · PR #412</span></div>
-            <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/machines</div>
+            <div class="mkx-url"><b>app.getorrery.dev</b>/machines</div>
             <div class="mkx-clip" style="height: 499px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.55)"><dc-import name="CloudApp-00-Prototype" start="machines" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
           </div>
         </sc-if>
@@ -1829,7 +1829,7 @@ a{color:#c39afc}a:hover{color:#dee0e2}
           <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
             <div class="mkx-call" style="left: {{callX}}px; top: {{callY}}px"><i></i>{{callText}}</div>
             <div class="mkx-tabs"><span class="dots"><i></i><i></i><i></i></span><span class="tab on">Orrery Cloud</span><span class="tab">github.com · PR #412</span></div>
-            <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/sessions/stripe-retry</div>
+            <div class="mkx-url"><b>app.getorrery.dev</b>/sessions/stripe-retry</div>
             <div class="mkx-clip" style="height: 499px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.55)"><dc-import name="CloudApp-00-Prototype" start="session" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
           </div>
         </sc-if>
@@ -1837,7 +1837,7 @@ a{color:#c39afc}a:hover{color:#dee0e2}
           <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
             <div class="mkx-call" style="left: {{callX}}px; top: {{callY}}px"><i></i>{{callText}}</div>
             <div class="mkx-tabs"><span class="dots"><i></i><i></i><i></i></span><span class="tab on">Orrery Cloud</span><span class="tab">github.com · PR #412</span></div>
-            <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/sessions/stripe-retry</div>
+            <div class="mkx-url"><b>app.getorrery.dev</b>/sessions/stripe-retry</div>
             <div class="mkx-clip" style="height: 499px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.55)"><dc-import name="CloudApp-00-Prototype" start="pushconsent" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
           </div>
         </sc-if>
@@ -1845,7 +1845,7 @@ a{color:#c39afc}a:hover{color:#dee0e2}
           <div class="mkx rv rv-s" data-theme="graphite" role="img" aria-label="Orrery Cloud in the browser">
             <div class="mkx-call" style="left: {{callX}}px; top: {{callY}}px"><i></i>{{callText}}</div>
             <div class="mkx-tabs"><span class="dots"><i></i><i></i><i></i></span><span class="tab on">Orrery Cloud</span><span class="tab">github.com · PR #412</span></div>
-            <div class="mkx-url"><b>cloud.orrery.kouji.dev</b>/sessions/stripe-retry</div>
+            <div class="mkx-url"><b>app.getorrery.dev</b>/sessions/stripe-retry</div>
             <div class="mkx-clip" style="height: 499px"><div class="mkx-scale" style="width: 1440px; height: 908px; transform: scale(.55)"><dc-import name="CloudApp-00-Prototype" start="answered" still="{{ true }}" hint-size="1440px,908px"></dc-import></div></div>
           </div>
         </sc-if>
@@ -2306,8 +2306,8 @@ class Component extends DCLogic {
     const packet = ph === 'asking' ? '#d9a441' : ph === 'settled' ? '#57c98a' : '#22d3ee';
     const packetGlow = ph === 'asking' ? 'rgba(217,164,65,.6)' : ph === 'settled' ? 'rgba(87,201,138,.55)' : 'rgba(34,211,238,.55)';
 
-    const unixCmd = 'curl -fsSL https://orrery.kouji.dev/install.sh | sh';
-    const winCmd = 'irm https://orrery.kouji.dev/install.ps1 | iex';
+    const unixCmd = 'curl -fsSL https://getorrery.dev/install.sh | sh';
+    const winCmd = 'irm https://getorrery.dev/install.ps1 | iex';
     const cmd = s.os === 'win' ? winCmd : unixCmd;
     const steps = [
       { title: 'Install the harness', text: 'One script per OS. It checks the release sha256 before it writes anything.', file: 'install', foot: 'Pin a version with ORRERY_VERSION; join a relay as you install with ORRERY_RELAY.', copy: cmd, mascot: 'loading', mood: 'installing',
@@ -2316,8 +2316,8 @@ class Component extends DCLogic {
         lines: [['cmd', 'orrery providers add ollama --model qwen3:4b --use'], ['ok', '✓ ollama set up · qwen3:4b · in use'], ['cmd', "orrery providers add gemini --api-key '$GEMINI_API_KEY'"], ['ok', '✓ gemini set up · 3 models']] },
       { title: 'Run a session', text: 'Bare orrery opens the TUI. orrery run -p is the same harness for scripts and CI.', file: 'session', foot: 'Interactive and non-interactive are the same harness: --json streams every event for another tool to read.', copy: 'orrery run -p "add retries to the stripe webhook"', mascot: 'executing', mood: 'working',
         lines: [['cmd', 'orrery run -p "add retries to the stripe webhook"'], ['out', '● Read src/webhooks/stripe.ts'], ['out', '● Update src/webhooks/retry.ts  +34 −6'], ['ok', '✓ done · 9 tools · 41.2k tok'], ['note', '# or just: orrery — the full TUI']] },
-      { title: 'Join machines and screens', text: 'With Orrery Cloud, each machine dials out to your account. Pair the browser or your phone once.', file: 'node', foot: 'Approve the code in the web app. From then on the node keeps one outbound connection and proves its key on every connect.', copy: 'orrery node join https://cloud.orrery.kouji.dev', mascot: 'done', mood: 'in orbit',
-        lines: [['cmd', 'orrery node join https://cloud.orrery.kouji.dev'], ['out', 'enter WXDF-KQ7M in the web app to approve'], ['ok', '✓ approved · this machine is "laptop"'], ['cmd', 'orrery node up --install'], ['ok', '✓ node running · visible on every screen']] }
+      { title: 'Join machines and screens', text: 'With Orrery Cloud, each machine dials out to your account. Pair the browser or your phone once.', file: 'node', foot: 'Approve the code in the web app. From then on the node keeps one outbound connection and proves its key on every connect.', copy: 'orrery node join https://app.getorrery.dev', mascot: 'done', mood: 'in orbit',
+        lines: [['cmd', 'orrery node join https://app.getorrery.dev'], ['out', 'enter WXDF-KQ7M in the web app to approve'], ['ok', '✓ approved · this machine is "laptop"'], ['cmd', 'orrery node up --install'], ['ok', '✓ node running · visible on every screen']] }
     ];
     const st = steps[s.step];
 

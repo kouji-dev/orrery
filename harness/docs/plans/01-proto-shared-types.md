@@ -376,7 +376,7 @@ Files: `harness/xtask/src/typegen.rs`, `harness/protocol/*`
 - [x] **Failing test first.** `xtask::typegen_is_committed` — run the generator into a temp dir, compare byte-for-byte with the committed files, fail on difference. This is the CI drift gate; it fails until task 9 lands.
 - [x] Implement: `schemars::schema_for!` over a root type that references `Request`, `Event`, `Surface`, `SurfacePatch`, `Grant`, `Budget`, `Usage`, `Message`, `LoadOutcome`; write `protocol.schema.json`.
 - [x] Shell out to `json-schema-to-typescript` via pnpm; write `protocol.d.ts`. Deterministic ordering — sort definitions, or the drift gate flaps.
-- [x] `harness/protocol/package.json`: name `@orrery/protocol`, private, `types: protocol.d.ts`.
+- [x] `harness/protocol/package.json`: name `@getorrery/protocol`, private, `types: protocol.d.ts`.
 
 ### Task 10 · `LoadOutcome`
 

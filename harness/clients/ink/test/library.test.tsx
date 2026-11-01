@@ -5,8 +5,8 @@
  * with the fix.
  */
 
-import type { Frame } from "@orrery/client";
-import type { Placed, Surface, UiDoc } from "@orrery/protocol";
+import type { Frame } from "@getorrery/client";
+import type { Placed, Surface, UiDoc } from "@getorrery/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { Node } from "../src/catalog.js";
@@ -20,7 +20,7 @@ const { render } = await import("ink-testing-library");
 const { draw, plainRows } = await import("../src/catalog.js");
 const { Misconfigured, componentLines, createClient, probeCase } = await import("../src/index.js");
 const { clearRenderers } = await import("../src/registry.js");
-const { from } = await import("@orrery/cells");
+const { from } = await import("@getorrery/cells");
 const { SurfaceNode, drawable } = await import("../src/surfaces/index.js");
 const { App } = await import("../src/app.js");
 const { FakeConnection, frames, settle } = await import("./fake.js");

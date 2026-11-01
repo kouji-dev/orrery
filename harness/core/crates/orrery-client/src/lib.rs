@@ -8,7 +8,7 @@
 //!   and tool calls become a tool stack **here**, so no renderer reimplements
 //!   that and no two renderers disagree about it.
 //!
-//! Both are implemented twice, here and in `@orrery/client`, against one set of
+//! Both are implemented twice, here and in `@getorrery/client`, against one set of
 //! [`conformance`] fixtures. That is the only thing keeping five clients honest.
 //!
 //! # A client never writes state

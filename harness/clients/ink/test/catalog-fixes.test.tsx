@@ -2,13 +2,13 @@
  * Plan 42 audit, the drawing fixes Ink shares with `cells`' `catalog.rs`
  * (whose unit tests hold the same cases): a stat change's direction, flat
  * span wrapping, an unwrapped row cut at its last child, local stream times,
- * a component's band rows, a form `pattern` through `@orrery/bind`, and an
+ * a component's band rows, a form `pattern` through `@getorrery/bind`, and an
  * `image` as a picture only where the terminal shows its type.
  */
 
 import { describe, expect, it } from "vitest";
 
-import { plain, t } from "@orrery/cells";
+import { plain, t } from "@getorrery/cells";
 
 import * as catalog from "../src/catalog.js";
 import { IMAGE_MARK, findPictures, imageLines, showPictures } from "../src/picture.js";

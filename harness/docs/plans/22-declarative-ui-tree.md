@@ -21,7 +21,7 @@ shows a caret. Built in plan 23, step 4; conformance fixture `ui-dock`.
 
 **Amended by [0007](../decisions/0007-design-elements-are-the-contract.md).**
 The clients no longer draw nodes with widgets of their own: every region is
-one of the design's elements from `orrery-cells` / `@orrery/cells`, checked
+one of the design's elements from `orrery-cells` / `@getorrery/cells`, checked
 cell by cell against goldens from the design. The layout gains an `overlay`
 region (`banner, thread, overlay, dock, input, footer`), and a design element
 travels as `Element { el, props }`. See [`plans/26`](26-design-elements.md).
@@ -51,7 +51,7 @@ redraws that did not change, so there is no flicker. The layout works at 80
 and at 40 columns, and without colour (words in place of marks).
 
 **DX check.** A node is `{ id, type, props, children }`. The types are in
-`@orrery/protocol`, so a client author has the schema. Each type has a
+`@getorrery/protocol`, so a client author has the schema. Each type has a
 conformance fixture that is the executable spec. An unknown type is a loud
 error in debug and a fallback in release.
 

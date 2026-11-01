@@ -2,7 +2,7 @@
  * Task 6: every `SurfaceKind` variant has a component.
  *
  * The discriminants come from the generated schema that ships inside
- * `@orrery/protocol`, not from a list retyped here — a list retyped here would
+ * `@getorrery/protocol`, not from a list retyped here — a list retyped here would
  * pass forever while the protocol grew a thirteenth kind.
  *
  * The compile-time half lives in `src/surfaces/index.tsx`: `COMPONENTS` is a
@@ -13,7 +13,7 @@
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 
-import schema from "@orrery/protocol/protocol.schema.json" with { type: "json" };
+import schema from "@getorrery/protocol/protocol.schema.json" with { type: "json" };
 
 import { COMPONENTS, SurfaceNode } from "../src/surfaces/index.js";
 

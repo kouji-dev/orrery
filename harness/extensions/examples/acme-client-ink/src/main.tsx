@@ -4,7 +4,7 @@
  * element's fallback, a table. The same chart as `../acme-client`, in Ink.
  */
 
-import { createClient, type ComponentProps } from "@orrery/client-ink";
+import { createClient, type ComponentProps } from "@getorrery/client-ink";
 import { Box, Text } from "ink";
 
 /** The name column, and the narrowest bar worth drawing. */

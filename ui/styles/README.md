@@ -1,6 +1,6 @@
-# @orrery/styles
+# @getorrery/styles
 
-The Orrery design system as CSS, for every front end (ADE, Cloud web + phone, `@orrery/chat`, landing).
+The Orrery design system as CSS, for every front end (ADE, Cloud web + phone, `@getorrery/chat`, landing).
 Source-only: no build step. Decision [0010](../../docs/decisions/0010-one-design-system-library.md), plan [08](../../docs/plans/08-shared-design-system.md).
 
 | File | What |
@@ -8,7 +8,7 @@ Source-only: no build step. Decision [0010](../../docs/decisions/0010-one-design
 | `tokens.css` | Every token: Graphite + Paper surfaces, ink, accent roles, semantics, `--st-*`, `--vcs-*`, `--log-*`, `--syn-*`, `--term-*`, type, space, density, radius, motion, z. Themes: `data-theme="graphite"` / `"paper"`, or the app names `"orrery"` / `"orrery-light"`; `:root` is Graphite. |
 | `base.css` | Reset, body type, links, focus ring, scrollbars, selection, `code` / `kbd` / `pre`, utilities. |
 | `layout.css` | App frame and flow: `.o-app`, `.o-topbar`, `.o-sidebar`, `.o-main`, `.o-split`, `.o-row` … |
-| `components.css` | The `.o-*` component classes (the contract `@orrery/ui` renders). Reference: `design/system/README.md`. |
+| `components.css` | The `.o-*` component classes (the contract `@getorrery/ui` renders). Reference: `design/system/README.md`. |
 | `kouji.css` | kouji-ui's theme (`--kj-*` for both themes) and the overrides that make every `kj-*` look like its `.o-*` twin. |
 | `index.css` | All of the above, in order. |
 | `tokens.ts` / `tokens.json` | Generated: every colour token resolved to hex, `{ graphite, paper }`, for non-CSS clients (Ink, Monaco, canvas). |
@@ -22,7 +22,7 @@ Source-only: no build step. Decision [0010](../../docs/decisions/0010-one-design
 "node_modules/@kouji-ui/themes/src/density.css",
 "node_modules/@kouji-ui/core/overlay/overlay.css",
 "node_modules/@kouji-ui/components/src/overlay/overlay.css",
-"node_modules/@orrery/styles/index.css",
+"node_modules/@getorrery/styles/index.css",
 "src/styles.css"   // page layout only
 ```
 
@@ -30,15 +30,15 @@ Import order inside `index.css`: `tokens` → `base` → `layout` → `component
 Mono, Space Grotesk) are linked from the app's `index.html`, as the ADE and Cloud do today.
 
 ```ts
-import { tokens, tokenColor, themeName } from '@orrery/styles/tokens';
-import { tokenize, highlight, lang } from '@orrery/styles/syntax';
+import { tokens, tokenColor, themeName } from '@getorrery/styles/tokens';
+import { tokenize, highlight, lang } from '@getorrery/styles/syntax';
 ```
 
 ## Rules
 
 - **Apps define no tokens and override no `kj-*` selector.** A missing token or look is added here (or upstream in
   kouji-ui, after asking); the app keeps only its page layout.
-- **Never rename an `.o-*` class**: `@orrery/ui` and the canvas build against them.
+- **Never rename an `.o-*` class**: `@getorrery/ui` and the canvas build against them.
 - `design/system/{tokens,base,layout,components}.css` mirror this package. Edit here, then `pnpm -C ui/styles sync-design`.
 - After editing `tokens.css`: `pnpm -C ui/styles gen`. `pnpm -C ui/styles check` fails when `tokens.ts` / `tokens.json`
   or the canvas mirror are stale.

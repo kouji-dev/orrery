@@ -1,4 +1,4 @@
-# Orrery — https://orrery.kouji.dev
+# Orrery — https://getorrery.dev
 # Everything here is public marketing + release information; crawl it all.
 # Agent-oriented guidance (what Orrery is for, when to reach for it) lives in
 # /llms.txt — robots.txt has no directive for that file, so it is noted here.
@@ -35,4 +35,4 @@ Allow: /
 User-agent: Applebot-Extended
 Allow: /
 
-Sitemap: https://orrery.kouji.dev/sitemap.xml
+Sitemap: https://getorrery.dev/sitemap.xml

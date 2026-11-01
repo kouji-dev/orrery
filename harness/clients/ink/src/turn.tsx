@@ -9,7 +9,7 @@
 import { Box, Text } from "ink";
 import type { ReactElement } from "react";
 
-import { choosingLine, thoughtMs, type ReasoningView, type TurnView } from "@orrery/client";
+import { choosingLine, thoughtMs, type ReasoningView, type TurnView } from "@getorrery/client";
 
 import { askingSurface } from "./focus.js";
 import { SurfaceNode } from "./surfaces/index.js";

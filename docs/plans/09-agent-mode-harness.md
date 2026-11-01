@@ -68,7 +68,7 @@ updates without flicker.
       column keyed its read diffs on the card object, so each poll blanked the diff ("Reading the
       diff…") and read it again. Reads are keyed by path now (the last diff stays up during a
       re-read), equal lists keep their identity end to end (`sameReviewFiles` / `sameRows` in
-      @orrery/ui, `sameJson` on the polled signals), and an edit inside an already-changed file of
+      @getorrery/ui, `sameJson` on the polled signals), and an edit inside an already-changed file of
       an agent whose terminal is off screen reaches IDE mode's diff (a content stamp in the watcher
       fingerprint, a silent full pull for a list on screen). 10 s idle, column expanded: 3 flashes,
       3 re-reads, 204 DOM mutations, 8 change-detection ticks → 0, 0, 0, 3.

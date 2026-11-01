@@ -1,0 +1,25 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "declarationMap": false,
+    "sourceMap": true,
+    "inlineSources": true,
+    "paths": {
+      "@getorrery/client": ["../sdk-ts/dist/index.d.ts"],
+      "@getorrery/client/cloud-events": ["../sdk-ts/dist/cloud-events.d.ts"],
+      "@getorrery/cells": ["../cells-ts/dist/index.d.ts"],
+      "@getorrery/anim": ["../anim-ts/dist/index.d.ts"],
+      "@getorrery/anim/browser": ["../anim-ts/dist/browser.d.ts"],
+      "@getorrery/styles": ["../../../ui/styles/dist/index.d.ts"],
+      "@getorrery/styles/tokens": ["../../../ui/styles/dist/tokens.d.ts"],
+      "@getorrery/styles/syntax": ["../../../ui/styles/dist/syntax.d.ts"],
+      "@getorrery/ui": ["../../../ui/angular/dist/types/getorrery-ui.d.ts"]
+    }
+  },
+  "angularCompilerOptions": {
+    "compilationMode": "partial"
+  },
+  "exclude": ["**/*.spec.ts", "test"]
+}

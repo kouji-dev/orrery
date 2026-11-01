@@ -5,12 +5,12 @@
  * The protocol carries surfaces, turns and UI nodes; the design draws
  * elements. This is the one place a TypeScript client turns the first into
  * the second, so two clients cannot map a diff or a tool call differently.
- * Only types are imported from `@orrery/client` and `@orrery/protocol`: this
+ * Only types are imported from `@getorrery/client` and `@getorrery/protocol`: this
  * package stays pure drawing.
  */
 
-import type { SurfaceView, TurnView } from "@orrery/client";
-import type { Field, Status, Surface, SurfaceKind, TextStyle, TreeNode, TurnMeta, UiDoc } from "@orrery/protocol";
+import type { SurfaceView, TurnView } from "@getorrery/client";
+import type { Field, Status, Surface, SurfaceKind, TextStyle, TreeNode, TurnMeta, UiDoc } from "@getorrery/protocol";
 
 import { type Item, type Line, flow, flowItems, g, hfit, items, keys, para, res, rule, soft, sp, t, tr, user, sel } from "./cells";
 import { type Block, type OutcomeKind, type ToolSt, blocks } from "./el/block";

@@ -7,7 +7,7 @@
 
 import { join } from "node:path";
 
-import { conformance, type Frame } from "@orrery/client/node";
+import { conformance, type Frame } from "@getorrery/client/node";
 
 import type { Connection } from "../src/app.js";
 import { drawable, type Drawable } from "../src/surfaces/index.js";

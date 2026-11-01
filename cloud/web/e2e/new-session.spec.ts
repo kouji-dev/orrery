@@ -27,7 +27,7 @@ test("new session → repo first → run on → agent → first message → sess
   expect(start?.body).toEqual({ machine_id: "m-cloud1", repo: "kouji-dev/orrery", agent: "default", prompt: "Add rate limiting to the public API routes." });
   await expect(page.locator(".cw-toast", { hasText: "Started session-4 on cloud-orrery-1" })).toBeVisible();
 
-  // The chat (@orrery/chat) draws the stream the relay mock plays.
+  // The chat (@getorrery/chat) draws the stream the relay mock plays.
   await expect(page.locator("orrery-chat")).toBeVisible();
   await expect(page.getByRole("log", { name: "Transcript" })).not.toBeEmpty();
   await expect(page.locator("orrery-session-rail")).toBeVisible();

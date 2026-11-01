@@ -3,8 +3,22 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { nextVersion } from '../../ade/scripts/release/bump.mjs';
-import { setCargoVersion, setLockVersion } from '../../ade/scripts/release/stamp-version.mjs';
+
+// The ADE left this repository (decision 0027), so its bump helpers are inlined here.
+/** Next version for a bump kind: release → next minor, patch → next patch. */
+export function nextVersion(current, kind) {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(current);
+  if (!m) throw new Error(`current version "${current}" is not plain semver`);
+  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (kind === 'release') return `${major}.${minor + 1}.0`;
+  if (kind === 'patch') return `${major}.${minor}.${patch + 1}`;
+  throw new Error(`unknown bump kind "${kind}" (use release | patch)`);
+}
+/** The [package] `version = "x"` line, anchored so dependency versions are not matched. */
+const setCargoVersion = (content, version) => content.replace(/^version = "[^"]*"/m, `version = "${version}"`);
+/** A crate's own entry in Cargo.lock. */
+const setLockVersion = (content, crate, version) =>
+  content.replace(new RegExp(`(name = "${crate}"\\r?\\nversion = )"[^"]*"`), `$1"${version}"`);
 
 // The harness's release flow, mirroring the ADE's `pnpm release`:
 //
@@ -12,7 +26,8 @@ import { setCargoVersion, setLockVersion } from '../../ade/scripts/release/stamp
 //   pnpm release:harness patch     → next patch (0.1.4 → 0.1.5)
 //   pnpm release:harness patch --dry-run   prints the next version, touches nothing
 //
-// Stamps orrery-cli and orrery-relay (Cargo.toml + Cargo.lock) to one version,
+// Stamps orrery-cli, orrery-relay, the SDK crates and the @getorrery packages
+// (decision 0032; Cargo.toml, Cargo.lock, package.json) to one version,
 // commits `release(harness): vX.Y.Z`, tags `harness-vX.Y.Z` with the notes
 // (commits since the previous harness tag that touched harness/), and pushes
 // branch + tag: the tag triggers .github/workflows/harness-release.yml and
@@ -64,6 +79,37 @@ export function stamp(files, version) {
   return out;
 }
 
+/** The SDK crates and packages published with every harness release, at its
+ *  version (decision 0032). */
+export const SDK_CRATES = [
+  'orrery-proto', 'orrery-wit', 'orrery-ext-api', 'orrery-ext-sdk', 'orrery-client', 'orrery-agui',
+  'orrery-transport', 'orrery-jsonrpc', 'orrery-grader', 'orrery-provider', 'orrery-session',
+  'orrery-policy', 'orrery-config', 'orrery-audit',
+].map((name) => ({ name, toml: `harness/core/crates/${name}/Cargo.toml` }));
+export const PACKAGES = [
+  'harness/protocol', 'harness/clients/sdk-ts', 'harness/clients/cells-ts', 'harness/clients/anim-ts', 'harness/clients/bind-ts',
+  'harness/clients/chat-angular', 'harness/extensions/node/ext-sdk', 'ui/styles', 'ui/angular',
+].map((dir) => `${dir}/package.json`);
+
+/** Stamp the SDK crates, their `[workspace.dependencies]` entries in the root
+ *  Cargo.toml, their lock entries and the packages' versions: {path: content}.
+ *  `files` holds those paths, 'Cargo.toml' and 'Cargo.lock' (already stamped by `stamp`). */
+export function stampSdk(files, version) {
+  const out = {};
+  let root = files['Cargo.toml'];
+  let lock = files['Cargo.lock'];
+  for (const c of SDK_CRATES) {
+    out[c.toml] = setCargoVersion(files[c.toml], version);
+    const dep = new RegExp(`^(${c.name} = \\{ version = )"[^"]*"`, 'm');
+    if (!dep.test(root)) throw new Error(`Cargo.toml [workspace.dependencies] has no versioned entry for ${c.name}`);
+    root = root.replace(dep, `$1"${version}"`);
+    if (!new RegExp(`name = "${c.name}"\\r?\\nversion = `).test(lock)) throw new Error(`Cargo.lock has no entry for ${c.name}`);
+    lock = setLockVersion(lock, c.name, version);
+  }
+  for (const p of PACKAGES) out[p] = files[p].replace(/"version":\s*"[^"]*"/, `"version": "${version}"`);
+  return { ...out, 'Cargo.toml': root, 'Cargo.lock': lock };
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const kind = process.argv[2];
   const push = !process.argv.includes('--no-push');
@@ -92,9 +138,12 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     console.error(`${tag} already exists`);
     process.exit(1);
   }
-  for (const [p, content] of Object.entries(stamp(files, next))) writeFileSync(join(ROOT, p), content);
-  console.log(`stamped harness ${next}`);
-  git('add', ...CRATES.map((c) => c.toml), 'Cargo.lock');
+  const stamped = stamp(files, next);
+  const sdkFiles = Object.fromEntries([...SDK_CRATES.map((c) => c.toml), ...PACKAGES, 'Cargo.toml'].map((p) => [p, read(p)]));
+  Object.assign(stamped, stampSdk({ ...sdkFiles, 'Cargo.lock': stamped['Cargo.lock'] }, next));
+  for (const [p, content] of Object.entries(stamped)) writeFileSync(join(ROOT, p), content);
+  console.log(`stamped harness ${next}: binaries, ${SDK_CRATES.length} SDK crates, ${PACKAGES.length} packages`);
+  git('add', ...Object.keys(stamped));
   git('commit', '-m', `release(harness): v${next}`);
 
   // Notes: commits since the previous harness tag that touched harness/.

@@ -6,11 +6,11 @@
  */
 import { TestBed } from "@angular/core/testing";
 import { KjSheetRef, SHEET_DATA } from "@kouji-ui/components";
-import type { ConsentAnswer } from "@orrery/chat";
+import type { ConsentAnswer } from "@getorrery/chat";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { ConsentSheetComponent, type ConsentItem, type ConsentSheetData } from "../src/app/shell/sheets";
-import { provideOrreryIcons } from "@orrery/ui";
+import { provideOrreryIcons } from "@getorrery/ui";
 
 const item = {
   kind: "consent",

@@ -7,7 +7,7 @@
  * native → the sender's stored fallback → the text form.
  */
 
-import type { Placed, Surface, SurfaceKind } from "@orrery/protocol";
+import type { Placed, Surface, SurfaceKind } from "@getorrery/protocol";
 
 /** The kinds this client draws itself. A `custom` is never one: no renderers load here. */
 export const NATIVE_KINDS: ReadonlySet<string> = new Set([

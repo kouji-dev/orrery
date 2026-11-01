@@ -11,7 +11,7 @@
 # different words in it. The host starts `node dist/index.js` contained, hands it
 # the terminal (`tty`), and names the channel in ORRERY_ENDPOINT with a one-time
 # secret in ORRERY_TOKEN; the client speaks `orrery-client/1` over it
-# (`@orrery/client`'s `connectClient`).
+# (`@getorrery/client`'s `connectClient`).
 #
 # `role = "named"`: only `--ui ink` or `[ui] default` picks it, never the
 # automatic pick, so installing Ink does not change what bare `orrery` opens.

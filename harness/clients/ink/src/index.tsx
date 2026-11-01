@@ -1,5 +1,5 @@
 /**
- * The package entry, `@orrery/client-ink`: the client as a library
+ * The package entry, `@getorrery/client-ink`: the client as a library
  * (`createClient`, decision 0093) and its parts. `src/bin.tsx` is the shipped
  * client, `createClient().run()`: `orrery --ui ink` starts it, and a third
  * party runs the same file by hand against `orrery serve`.
@@ -12,11 +12,11 @@
 import { render } from "ink";
 
 import { DRAWS } from "./draws.js";
-import { AguiSession, connectClient, type ClientChannel, type Frame, type WebSocketCtor } from "@orrery/client/node";
+import { AguiSession, connectClient, type ClientChannel, type Frame, type WebSocketCtor } from "@getorrery/client/node";
 
 import { App, type Connection } from "./app.js";
-import { probe } from "@orrery/anim";
-import { ready as binderReady } from "@orrery/bind";
+import { probe } from "@getorrery/anim";
+import { ready as binderReady } from "@getorrery/bind";
 import { framed } from "./cursor.js";
 import { setGraphics } from "./mark.js";
 import { showPictures } from "./picture.js";
@@ -89,7 +89,7 @@ export interface ProcessConnection extends Connection {
  * the kernel re-sends on every subscription (decision 0002). A turn is started
  * with `turn.submit` and its frames arrive on that same stream. The queue is
  * what turns the subscription into the single stream `<App>` subscribes to
- * once. Nothing here reaches past `@orrery/client`.
+ * once. Nothing here reaches past `@getorrery/client`.
  */
 export function sessionConnection(session: AguiSession): ProcessConnection & { ready: Promise<void> } {
   const waiting: Frame[] = [];

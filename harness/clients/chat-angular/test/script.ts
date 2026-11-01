@@ -5,8 +5,8 @@
  * shape; nothing here is a client-side shortcut.
  */
 
-import type { Frame } from "@orrery/client";
-import type { AnimDef, UiDoc } from "@orrery/protocol";
+import type { Frame } from "@getorrery/client";
+import type { AnimDef, UiDoc } from "@getorrery/protocol";
 
 /** Builds frames with consecutive `seq`s. */
 export class Script {

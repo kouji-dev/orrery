@@ -1,5 +1,5 @@
 /**
- * Rows of classed runs (`@orrery/cells`) painted as Ink `<Text>` — the port of
+ * Rows of classed runs (`@getorrery/cells`) painted as Ink `<Text>` — the port of
  * the ratatui client's `paint.rs`.
  *
  * The elements decide what goes in every cell (decision 0007); this module
@@ -19,9 +19,9 @@ import { GRAPHITE, PAPER, type Palette } from "./palette.js";
 import { Text } from "ink";
 import type { ReactElement } from "react";
 
-import { type Line, hfit } from "@orrery/cells";
+import { type Line, hfit } from "@getorrery/cells";
 
-import type { Cell } from "@orrery/anim";
+import type { Cell } from "@getorrery/anim";
 
 import { type Anims, PIXEL, markCells, parseMarker } from "./mark.js";
 

@@ -1,6 +1,6 @@
 /**
  * The mark (decision 0043, plan 38): the banner's logo and the status' two
- * cells, drawn from the host's definition through `@orrery/anim`: an image
+ * cells, drawn from the host's definition through `@getorrery/anim`: an image
  * layer over reserved cells, the pixel sprite, or the glyph.
  */
 
@@ -11,10 +11,10 @@ import { fileURLToPath } from "node:url";
 import { render } from "ink-testing-library";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { ImageLayer } from "@orrery/anim";
-import { type Line, t } from "@orrery/cells";
-import { type Frame, SurfaceStore } from "@orrery/client";
-import type { AnimDef } from "@orrery/protocol";
+import { ImageLayer } from "@getorrery/anim";
+import { type Line, t } from "@getorrery/cells";
+import { type Frame, SurfaceStore } from "@getorrery/client";
+import type { AnimDef } from "@getorrery/protocol";
 
 import { Row, frameKey } from "../src/paint.js";
 import { type Anims, boxWidth, findBoxes, markCells, parseMarker, setGraphics } from "../src/mark.js";

@@ -9,7 +9,7 @@
 
 import { ChangeDetectionStrategy, Component, ElementRef, type Signal, computed, inject, input, output, signal } from "@angular/core";
 import { KjButtonComponent, KjSheetRef, KjSpinnerComponent, SHEET_DATA } from "@kouji-ui/components";
-import type { Placed, Surface, UiDoc } from "@orrery/protocol";
+import type { Placed, Surface, UiDoc } from "@getorrery/protocol";
 
 import { CATALOG_DATA, CATALOG_TOUCH, OrreryComponentComponent } from "./catalog.component";
 import type { DataRoot } from "./data";

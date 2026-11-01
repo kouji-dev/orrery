@@ -7,8 +7,8 @@
 
 import { ChangeDetectionStrategy, Component, ElementRef, InjectionToken, type Signal, computed, inject, input, output, signal } from "@angular/core";
 import { KjButtonComponent, KjChartComponent, KjCheckboxComponent, KjProgressBarComponent, KjTextareaComponent } from "@kouji-ui/components";
-import { choosingLine } from "@orrery/client";
-import type { Surface, SurfaceKind, TreeNode } from "@orrery/protocol";
+import { choosingLine } from "@getorrery/client";
+import type { Surface, SurfaceKind, TreeNode } from "@getorrery/protocol";
 
 import { type ChartInk, type ChartSurface, chartHeight, chartOption } from "./chart";
 import { OrreryMarkdownComponent } from "./markdown.component";

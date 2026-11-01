@@ -292,7 +292,7 @@ fn scenario(id: &str, structure: &Value, data: &Value) -> Result<String, Report>
     Ok(format!(
         "# {id} - written by `orrery ui preview`: the component `{id}` in the thread, bound to its data\n\
          # under `{pointer}`. To add it to the set, put it in harness/clients/conformance and bump\n\
-         # SCENARIO_COUNT in orrery-client and @orrery/client.\n\
+         # SCENARIO_COUNT in orrery-client and @getorrery/client.\n\
          {{\"ev\":{ev}}}\n{{\"expect\":{expect}}}\n"
     ))
 }

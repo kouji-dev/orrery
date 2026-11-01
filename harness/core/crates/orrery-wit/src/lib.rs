@@ -26,7 +26,7 @@ pub mod arena;
 ///
 /// Embedded rather than read at runtime so that a binary carrying this crate
 /// carries the contract it was built against.
-pub const WORLD: &str = include_str!("../../../../wit/orrery-extension.wit");
+pub const WORLD: &str = include_str!("../wit/orrery-extension.wit");
 
 /// The package identifier the world is declared under.
 ///

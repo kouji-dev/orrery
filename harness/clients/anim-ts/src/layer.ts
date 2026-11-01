@@ -1,4 +1,4 @@
-import type { AnimDef } from "@orrery/protocol";
+import type { AnimDef } from "@getorrery/protocol";
 
 import { atCell, iterm2, kitty, kittyDelete, kittyDeleteAll, sixel } from "./encode.js";
 import type { Protocol } from "./detect.js";

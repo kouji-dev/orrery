@@ -1,6 +1,6 @@
 /**
  * The mark (decision 0043, plan 38): the banner's logo and the status line's
- * two-cell glyph, drawn through `@orrery/anim` from the definition the host
+ * two-cell glyph, drawn through `@getorrery/anim` from the definition the host
  * sent (`store.state().anims`). Nothing here knows what the mark looks like.
  *
  * What the terminal showed us at startup decides how (`setGraphics`, once):
@@ -13,9 +13,9 @@
  * Without the definition (a host that did not send one) the box stays blank.
  */
 
-import { type Line, hfit } from "@orrery/cells";
-import { type Box, type Cell, type Mode, type Protocol, choose, glyphAt, pixelCells } from "@orrery/anim";
-import type { AnimDef } from "@orrery/protocol";
+import { type Line, hfit } from "@getorrery/cells";
+import { type Box, type Cell, type Mode, type Protocol, choose, glyphAt, pixelCells } from "@getorrery/anim";
+import type { AnimDef } from "@getorrery/protocol";
 
 import type { ThemeKind } from "./paint.js";
 

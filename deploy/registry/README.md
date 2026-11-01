@@ -8,7 +8,7 @@ The index is a pin list, not a package host. Packages live on npm and crates.io;
 this repository holds, for each verified version: its source, the sha256 of its
 unpacked tree, the capabilities it asks for, and its author. The whole document
 is signed with Orrery's key and served at
-`https://orrery.kouji.dev/registry/index.toml` (+ `index.toml.sig`).
+`https://getorrery.dev/registry/index.toml` (+ `index.toml.sig`).
 
 Listing without verification needs nothing from here: publish to npm or
 crates.io with the keyword `orrery-extension` and an `orrery.toml` at the
@@ -53,8 +53,8 @@ from the same GitHub account; CI refuses a PR whose author differs from the
 ## Verify
 
 ```sh
-curl -sO https://orrery.kouji.dev/registry/index.toml
-curl -sO https://orrery.kouji.dev/registry/index.toml.sig
+curl -sO https://getorrery.dev/registry/index.toml
+curl -sO https://getorrery.dev/registry/index.toml.sig
 orrery registry verify --index index.toml --key <public key hex>
 ```
 
@@ -114,5 +114,5 @@ release, then switch the secret.
 ## Serving
 
 `sign.yml` commits `index.toml` and `index.toml.sig` to `main`. The site build
-copies them to `/registry/` on `orrery.kouji.dev` (from
+copies them to `/registry/` on `getorrery.dev` (from
 `https://raw.githubusercontent.com/kouji-dev/orrery-registry/main/`).

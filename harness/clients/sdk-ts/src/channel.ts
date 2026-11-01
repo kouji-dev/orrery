@@ -4,14 +4,14 @@
  * A client the host started reads `ORRERY_ENDPOINT` (`pipe:<name>` with the
  * `tty` grant — a named pipe on Windows, a Unix socket elsewhere, decision
  * 0066 §4 — `stdio` without) and `ORRERY_TOKEN`, attaches, and then gets
- * `client/frames` and sends `control/*`. The channel itself is `@orrery/ext`'s
+ * `client/frames` and sends `control/*`. The channel itself is `@getorrery/ext`'s
  * `connect` — one implementation of the wire for every Node client — and this
  * file gives it the AG-UI [`Frame`] type.
  */
 
 import net from "node:net";
 
-import { CLIENT_PROTOCOL, connect, type Client, type ConnectOptions } from "@orrery/ext";
+import { CLIENT_PROTOCOL, connect, type Client, type ConnectOptions } from "@getorrery/ext";
 
 import { type Frame, frameOf } from "./events.js";
 
@@ -36,7 +36,7 @@ export function pipePath(endpoint: string, platform: string = process.platform):
 export async function connectClient(options: ConnectOptions = {}): Promise<ClientChannel> {
   const endpoint = (options.env ?? process.env)["ORRERY_ENDPOINT"] ?? "";
   const path = options.input && options.output ? undefined : pipePath(endpoint);
-  // `tcp://` and `stdio` are `@orrery/ext`'s to open; a pipe is opened here.
+  // `tcp://` and `stdio` are `@getorrery/ext`'s to open; a pipe is opened here.
   if (path !== undefined) {
     const socket = net.createConnection(path);
     await new Promise<void>((resolve, reject) => {

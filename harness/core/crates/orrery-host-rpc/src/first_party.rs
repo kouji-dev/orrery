@@ -17,7 +17,7 @@
 //! **Launchers are core** (decision 0066 §3): what starts extensions cannot
 //! itself be one. [`node_sdk`] is the `node` runtime a build registers: the
 //! argv, a [`Launcher::vendor`](orrery_ext_api::runtime::Launcher::vendor) that
-//! writes `@orrery/ext` ([`crate::sdk`]) beside the extension, and the pipe
+//! writes `@getorrery/ext` ([`crate::sdk`]) beside the extension, and the pipe
 //! channel. [`node`] is the bare argv over stdio, for a guest that skips the SDK.
 //!
 //! Implementation plan: `harness/docs/plans/19-extension-seams.md`, task D.
@@ -84,7 +84,7 @@ pub const NODE_ENTRY: &str = "index.mjs";
 /// The node interpreter, as it is found on `PATH`.
 pub const NODE: &str = "node";
 
-/// Starting a node extension, and vendoring `@orrery/ext` beside it.
+/// Starting a node extension, and vendoring `@getorrery/ext` beside it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NodeRuntime;
 
@@ -95,7 +95,7 @@ impl Launcher for NodeRuntime {
             .cwd(ctx.root))
     }
 
-    /// Write `@orrery/ext` beside the extension, so `import … from "@orrery/ext"`
+    /// Write `@getorrery/ext` beside the extension, so `import … from "@getorrery/ext"`
     /// resolves with no network and no `node_modules` of the extension's own.
     fn vendor(&self, root: &std::path::Path) -> std::io::Result<()> {
         crate::sdk::vendor(root)

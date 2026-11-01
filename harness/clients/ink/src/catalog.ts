@@ -4,7 +4,7 @@
  * overflow and keys, held to the ratatui snapshots by `test/catalog.test.tsx`.
  *
  * A `component` node names a structure (`/ui/components/<name>`) and its data
- * (`/data/<owner>/<id>`); {@link bound} binds them with `@orrery/bind` and
+ * (`/data/<owner>/<id>`); {@link bound} binds them with `@getorrery/bind` and
  * {@link draw} draws the bound tree. What stays in this client ({@link View}):
  * the focused control, the selected tab, open or closed, a cursor, what is
  * typed and not sent — keyed by the node's `key`, else its JSON path. Never
@@ -17,7 +17,7 @@
  *   is an inner mode: Esc leaves it first, then is the host's. The caret is
  *   always at the end.
  * - A form's `pattern` is checked on submit against the whole value by
- *   `@orrery/bind`'s `matchPattern` (Rust `regex` syntax, as ratatui); one that
+ *   `@getorrery/bind`'s `matchPattern` (Rust `regex` syntax, as ratatui); one that
  *   does not compile shows its fix under the field. `required` is checked too.
  * - A table row's `key` is what `rowAction` sends; a row without one sends its index.
  * - `align: center` draws left; `priority` drops the lowest first, then the rightmost.
@@ -35,9 +35,9 @@
  *   not on screen.
  */
 
-import { type Line, el, flow, flowItems, from, g, hfit, keys, len, lr, open, pad, para, plain, ps, pr, rule, sel, soft, sp, spin, t, tr, trL, boxed, segWidth, type BoxKind, type Item } from "@orrery/cells";
-import { BindError, type Json, bindChecked, matchPattern, textForm } from "@orrery/bind";
-import type { CatalogNode, FormField, Status, TreeNode, UiDoc } from "@orrery/protocol";
+import { type Line, el, flow, flowItems, from, g, hfit, keys, len, lr, open, pad, para, plain, ps, pr, rule, sel, soft, sp, spin, t, tr, trL, boxed, segWidth, type BoxKind, type Item } from "@getorrery/cells";
+import { BindError, type Json, bindChecked, matchPattern, textForm } from "@getorrery/bind";
+import type { CatalogNode, FormField, Status, TreeNode, UiDoc } from "@getorrery/protocol";
 
 import { imageLines } from "./picture.js";
 import { componentLines as drawnBy, rendererFor } from "./registry.js";
@@ -462,7 +462,7 @@ function formKey(fields: FormField[], h: string, view: View, k: CKey): Reply | n
   return MOVED;
 }
 
-/** What is wrong with `text` against a field's `pattern` (whole value, by `@orrery/bind`'s `matchPattern`, as ratatui and the web shell), `null` when it matches. A pattern that does not compile shows its fix. */
+/** What is wrong with `text` against a field's `pattern` (whole value, by `@getorrery/bind`'s `matchPattern`, as ratatui and the web shell), `null` when it matches. A pattern that does not compile shows its fix. */
 function patternError(pattern: string, text: string, error: string | undefined): string | null {
   try {
     return matchPattern(pattern, text) ? null : (error ?? `must match \`${pattern}\``);
@@ -1244,7 +1244,7 @@ function form(fields: FormField[], submitLabel: string, h: string, cx: Cx, w: nu
   return o;
 }
 
-/** Element ids `@orrery/cells` does not draw and Ink does (as `orrery-cells`' `el::render`): the catalog kinds new to the TUI, from `{node, view?, active?}`. */
+/** Element ids `@getorrery/cells` does not draw and Ink does (as `orrery-cells`' `el::render`): the catalog kinds new to the TUI, from `{node, view?, active?}`. */
 export const NODE_ELEMENTS: readonly string[] = ["row", "column", "box", "tabs", "divider", "heading", "link", "badge", "callout", "kv", "code", "stat", "files", "textarea"];
 /** And decision 0090's, from their surface's fields. */
 export const OPEN_ELEMENTS: readonly string[] = ["chart", "raster", "image"];

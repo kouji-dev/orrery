@@ -9,7 +9,7 @@ import { Component, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { Frame } from "@orrery/client";
+import type { Frame } from "@getorrery/client";
 
 import { ChatState, FixtureConnection, OrrerySessionRailComponent, rail } from "../src/public-api";
 import { apiRefactor } from "./script";

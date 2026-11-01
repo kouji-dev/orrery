@@ -382,9 +382,9 @@ a{color:#c39afc}
 <p>You only need the ADE if you want the desktop app. Everything in these docs works with <code>orrery</code> alone.</p>
 <h2 id="start-install--install-orrery">Install <code>orrery</code></h2>
 <p>On Linux, macOS (Apple silicon) or Git Bash:</p>
-<orr-code nonum><pre>curl -fsSL https://orrery.kouji.dev/install.sh | sh</pre></orr-code>
+<orr-code nonum><pre>curl -fsSL https://getorrery.dev/install.sh | sh</pre></orr-code>
 <p>On Windows, in PowerShell:</p>
-<orr-code nonum><pre>irm https://orrery.kouji.dev/install.ps1 | iex</pre></orr-code>
+<orr-code nonum><pre>irm https://getorrery.dev/install.ps1 | iex</pre></orr-code>
 <p>The installer reads the release manifest (<code>harness-latest.json</code> in <code>kouji-dev/orrery-releases</code>), downloads the archive for your machine and <strong>checks its sha256 before it writes anything</strong>.</p>
 <p>It installs <code>orrery</code> to:</p>
 <ul>
@@ -426,7 +426,7 @@ a{color:#c39afc}
 <td>Read another release manifest (a mirror, a test).</td>
 </tr>
 </tbody></table></div>
-<orr-code nonum><pre>curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_VERSION=0.2.0 sh</pre></orr-code>
+<orr-code nonum><pre>curl -fsSL https://getorrery.dev/install.sh | ORRERY_VERSION=0.2.0 sh</pre></orr-code>
 <h3 id="start-install--check-it">Check it</h3>
 <orr-code nonum><pre>orrery --version
 orrery providers</pre></orr-code>
@@ -1287,7 +1287,7 @@ orrery ledger --stream load               # what loaded, degraded or was refused
 </tr>
 <tr>
 <td><code>node</code></td>
-<td>A Node.js child process, using <code>@orrery/ext</code>.</td>
+<td>A Node.js child process, using <code>@getorrery/ext</code>.</td>
 <td>Capabilities are withheld, not sandboxed.</td>
 </tr>
 <tr>
@@ -1399,7 +1399,7 @@ orrery ext show theme    # what one registered: tools, commands, state</pre></or
 </tr>
 </tbody></table></div>
 <p><strong>The registry is how you trust an extension; the other sources are how you try one.</strong> A bare name resolves through a signed index that pins a <code>sha256</code> and lists what the extension asks for. Every other source installs <code>pinned: false</code>, and says so in the ledger.</p>
-<p>A bare name resolves against the first index it finds: <code>--index &lt;path&gt;</code>, then <code>[registry] index</code> in the managed layer, then in your user layer, then Orrery&#39;s public index, <code>https://orrery.kouji.dev/registry/index.toml</code>. A URL is fetched by <code>orrery install</code> itself; its signature is checked before the document is read, the copy is cached, and the fetch is recorded in the audit stream. A managed <code>[registry] public = false</code> turns the public index off.</p>
+<p>A bare name resolves against the first index it finds: <code>--index &lt;path&gt;</code>, then <code>[registry] index</code> in the managed layer, then in your user layer, then Orrery&#39;s public index, <code>https://getorrery.dev/registry/index.toml</code>. A URL is fetched by <code>orrery install</code> itself; its signature is checked before the document is read, the copy is cached, and the fetch is recorded in the audit stream. A managed <code>[registry] public = false</code> turns the public index off.</p>
 <blockquote>
 <p><strong>Not live yet:</strong> Orrery&#39;s public index has no signing key and no entries yet, so a bare name with no index of your own fails and says why. Until it is live, install community extensions by source (<code>npm:</code>, <code>crate:</code>, <code>github:</code>).</p>
 </blockquote>
@@ -1484,7 +1484,7 @@ tools = ["greet", "count_files"]   # → hello.greet, hello.count_files
 read = ["$WORKSPACE/**"]           # count_files lists the workspace</pre></orr-code>
 <h2 id="extend-first-extension--2-implement-it">2. Implement it</h2>
 <p><code>hello/index.mjs</code>:</p>
-<orr-code lang="ts" nonum><pre>import { defineExtension } from "@orrery/ext";
+<orr-code lang="ts" nonum><pre>import { defineExtension } from "@getorrery/ext";
 
 export default defineExtension({
   tools: {
@@ -1516,7 +1516,7 @@ export default defineExtension({
     },
   },
 });</pre></orr-code>
-<p>You do not install <code>@orrery/ext</code> yourself: the SDK travels inside the <code>orrery</code> binary, and the host puts it in <code>node_modules/@orrery/ext</code> beside your extension before starting it.</p>
+<p>You do not install <code>@getorrery/ext</code> yourself: the SDK travels inside the <code>orrery</code> binary, and the host puts it in <code>node_modules/@getorrery/ext</code> beside your extension before starting it.</p>
 <p>Three things to notice:</p>
 <ul>
 <li><strong><code>requires: [&quot;read&quot;]</code> is per tool.</strong> Without a <code>read</code> grant, <code>count_files</code> is disabled (never offered to the model) and <code>greet</code> keeps working.</li>
@@ -1959,7 +1959,7 @@ draws    = ["layout", "banner", "thread", "message", "dock", "input", "footer", 
 client = ["draw", "consent", "tty"]</pre></orr-code>
 <orr-code nonum><pre>orrery install ./example-client
 orrery --ui example</pre></orr-code>
-<p>In Node, <code>defineClient</code> from <code>@orrery/ext</code> handles the channel. The host starts the client with the channel in <code>ORRERY_ENDPOINT</code> and a one-time secret in <code>ORRERY_TOKEN</code>; the client speaks <code>orrery-client/1</code>: frames in, intents out.</p>
+<p>In Node, <code>defineClient</code> from <code>@getorrery/ext</code> handles the channel. The host starts the client with the channel in <code>ORRERY_ENDPOINT</code> and a one-time secret in <code>ORRERY_TOKEN</code>; the client speaks <code>orrery-client/1</code>: frames in, intents out.</p>
 <p>The full worked example is <a href="https://github.com/kouji-dev/orrery/tree/main/harness/extensions/examples/node-client"><code>harness/extensions/examples/node-client</code></a>.</p>
 <h2 id="extend-clients--what-a-client-must-draw">What a client must draw</h2>
 <p><code>draws</code> is the complete list of elements the client implements. <strong>Every Tier 1 element is required:</strong></p>
@@ -2067,7 +2067,7 @@ orrery publish ./my-ext      # another folder</pre></orr-code>
 <li>hashes it the way an install will, and builds the entry: name, version, source, sha256, grants, author;</li>
 <li>opens a pull request to <code>kouji-dev/orrery-registry</code> with the <a href="https://cli.github.com">GitHub CLI</a> (<code>gh</code>, signed in), adding <code>entries/&lt;id&gt;/&lt;version&gt;.toml</code>.</li>
 </ol>
-<p>The index repository&#39;s CI fetches the package again, re-checks the hash and the conformance run, and diffs the grants against the previous version. A maintainer merges, and the index is re-signed and published at <code>https://orrery.kouji.dev/registry/index.toml</code>.</p>
+<p>The index repository&#39;s CI fetches the package again, re-checks the hash and the conformance run, and diffs the grants against the previous version. A maintainer merges, and the index is re-signed and published at <code>https://getorrery.dev/registry/index.toml</code>.</p>
 <blockquote>
 <p><strong>Not live yet:</strong> the index repository&#39;s signing key and its first entries are still being set up. Until they are, <code>--dry-run</code> is the useful form, and a bare-name install of your extension will not resolve.</p>
 </blockquote>
@@ -2361,16 +2361,16 @@ orrery handoff &lt;session&gt; --to &lt;machine&gt;   # move a session, with its
 
 <div class="prose">
 <blockquote>
-<p><strong>Not published yet.</strong> The TypeScript client SDK, <code>@orrery/client</code>, lives in the repository at <a href="https://github.com/kouji-dev/orrery/tree/main/harness/clients/sdk-ts"><code>harness/clients/sdk-ts</code></a> and is marked private. It is not on npm. Until it is, use it from a checkout, or speak the <a href="#doc-top" onClick="{{go_automate_wire}}">wire protocol</a> directly.</p>
+<p><strong>Not published yet.</strong> The TypeScript client SDK, <code>@getorrery/client</code>, lives in the repository at <a href="https://github.com/kouji-dev/orrery/tree/main/harness/clients/sdk-ts"><code>harness/clients/sdk-ts</code></a> and is marked private. It is not on npm. Until it is, use it from a checkout, or speak the <a href="#doc-top" onClick="{{go_automate_wire}}">wire protocol</a> directly.</p>
 </blockquote>
-<p><code>@orrery/client</code> is the TypeScript half of the client SDK. It is pure data, with no drawing:</p>
+<p><code>@getorrery/client</code> is the TypeScript half of the client SDK. It is pure data, with no drawing:</p>
 <ul>
 <li><strong><code>AguiSession</code></strong>: decodes frames, tracks <code>seq</code>, re-attaches with <code>since</code>, and sends control requests (<code>session.attach</code>, <code>turn.cancel</code>, <code>intent</code>, <code>consent.answer</code>, <code>query</code>).</li>
 <li><strong><code>SurfaceStore</code></strong>: holds the surfaces a session describes, for your UI to draw.</li>
 <li><strong>Transports:</strong> <code>HttpSseTransport</code> for <code>orrery serve</code>, <code>WebSocketTransport</code> for a node&#39;s <code>/ws</code> and the relay.</li>
 </ul>
 <p>The session sits on the stock <code>@ag-ui/client</code>, unmodified. That is how Orrery checks that existing AG-UI clients work as they are.</p>
-<p>The main entry imports nothing from <code>node:</code>, so a web page bundles it as is. The Node-only parts (the <code>orrery-client/1</code> channel over <code>ORRERY_ENDPOINT</code>, reading fixtures from disk) are in <code>@orrery/client/node</code>.</p>
+<p>The main entry imports nothing from <code>node:</code>, so a web page bundles it as is. The Node-only parts (the <code>orrery-client/1</code> channel over <code>ORRERY_ENDPOINT</code>, reading fixtures from disk) are in <code>@getorrery/client/node</code>.</p>
 <h2 id="automate-sdk--send-files">Send files</h2>
 <orr-code lang="ts" nonum><pre>session.submit(text, [filePart(name, type, base64)]);</pre></orr-code>
 <p>Files travel as AG-UI content parts in <code>turn.submit</code>&#39;s <code>input.parts</code>. The limits are the same as <code>run --attach</code>: 5 MB a file, 10 MB a message.</p>
@@ -2379,7 +2379,7 @@ orrery handoff &lt;session&gt; --to &lt;machine&gt;   # move a session, with its
 <h2 id="automate-sdk--rust">Rust</h2>
 <p>The Rust equivalent is the <code>orrery-client</code> crate in the same repository, tested against the same conformance fixtures (<code>harness/clients/conformance</code>). It is not on crates.io either.</p>
 <h2 id="automate-sdk--extensions-are-a-different-sdk">Extensions are a different SDK</h2>
-<p>To write an extension rather than a client, use <code>@orrery/ext</code> (Node), <code>orrery-guest</code> (Rust to WebAssembly) or <code>orrery-ext-api</code> (native Rust). See <a href="#doc-top" onClick="{{go_extend_first_extension}}">Write your first extension</a>.</p>
+<p>To write an extension rather than a client, use <code>@getorrery/ext</code> (Node), <code>orrery-guest</code> (Rust to WebAssembly) or <code>orrery-ext-api</code> (native Rust). See <a href="#doc-top" onClick="{{go_extend_first_extension}}">Write your first extension</a>.</p>
 
 <div class="pn"><a href="#doc-top" onClick="{{go_automate_wire}}"><div class="k"><orr-icon name="arrow-left" size="xs"></orr-icon>Previous</div><div class="t">The wire protocol</div></a><a href="#doc-top" class="nx" onClick="{{go_reference_cli}}"><div class="k">Next<orr-icon name="arrow-right" size="xs"></orr-icon></div><div class="t">CLI</div></a></div>
 <div class="dfoot"><a href="https://github.com/kouji-dev/orrery/edit/main/docs-site/automate/sdk.md"><orr-icon name="edit" size="sm"></orr-icon>Edit on GitHub</a><a href="https://github.com/kouji-dev/orrery/issues/new"><orr-icon name="alert" size="sm"></orr-icon>Report a problem with this page</a><span class="r">23 of 28</span></div>
@@ -3336,7 +3336,7 @@ orrery trust list               # every stored answer, and this workspace's</pre
 </tbody></table></div>
 <p><strong>The registry is how you trust an extension; the other sources are how you try one.</strong> A mismatch between what the index says an extension asks for and what its manifest asks for is a hard failure: it is a sign of tampering.</p>
 <blockquote>
-<p><strong>Not live yet:</strong> Orrery&#39;s public signed index, <code>https://orrery.kouji.dev/registry/index.toml</code>, has no signing key and no entries yet. Until it does, every extension in the gallery is listed, not verified: no one has reviewed it. Read the code, and the grants it asks for, before you install.</p>
+<p><strong>Not live yet:</strong> Orrery&#39;s public signed index, <code>https://getorrery.dev/registry/index.toml</code>, has no signing key and no entries yet. Until it does, every extension in the gallery is listed, not verified: no one has reviewed it. Read the code, and the grants it asks for, before you install.</p>
 </blockquote>
 <h2 id="work-safely-supply-chain--what-a-pin-does-not-cover">What a pin does not cover</h2>
 <p><strong>A verified pin does not cover an extension&#39;s transitive dependencies.</strong> The index pins the extension&#39;s own package by hash. The npm packages or crates it depends on are pinned only by its own lockfile, which is not part of the review. A malicious dependency deep in that tree is still a hole.</p>

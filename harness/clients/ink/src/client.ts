@@ -3,7 +3,7 @@
  * components, `run()`.
  *
  * ```tsx
- * import { createClient, type ComponentProps } from "@orrery/client-ink";
+ * import { createClient, type ComponentProps } from "@getorrery/client-ink";
  * import { Text } from "ink";
  *
  * const Gantt = ({ props }: ComponentProps) => <Text>gantt: {JSON.stringify(props)}</Text>;

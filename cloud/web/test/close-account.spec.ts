@@ -15,7 +15,7 @@ import { closeSummary, confirmMatches, confirmWord, failureLine } from "../src/a
 import { CloseAccountDialogComponent } from "../src/app/shell/close-account.component";
 import { CloudStore } from "../src/app/state/cloud.store";
 import { Toasts } from "../src/app/state/toasts";
-import { provideOrreryIcons } from "@orrery/ui";
+import { provideOrreryIcons } from "@getorrery/ui";
 
 const ada: Account = { id: "a1", email: "ada@example.com", github_login: null, name: null, created_at: 0 };
 const ok: CloseAccountResult = { closed: true, destroyed: { instances: 1 }, failures: [], kept: "backups" };

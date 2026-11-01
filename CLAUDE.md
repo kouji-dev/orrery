@@ -60,7 +60,7 @@ Cloud, phone) keeps its own in `docs/`, under the same rules. The ADE lives in
 ## Design stays in sync
 
 - The mockups are `design/` (`*.dc.html` artboards, served by `pnpm design`). The apps (the
-  TUI, the ADE, Cloud web, the phone, `@orrery/chat`, `@orrery/ui`) match them. The maintainers
+  TUI, the ADE, Cloud web, the phone, `@getorrery/chat`, `@getorrery/ui`) match them. The maintainers
   mirror `design/` to a Design canvas: with access, a change goes to both, and a newer canvas is
   synced in first.
 - **App changed → mockups in the same change.**

@@ -57,7 +57,7 @@ Builds on plan 41: placements, the fallback order, the text form, `ui.show`, own
 - Decision 0091's rules, the TUI first.
 - AG-UI at the centre: shared state, `STATE_DELTA`, JSON Pointer. Nothing goes beside it.
 - Additive only (invariant 10). New props are camelCase.
-- Every new call: `context-api.json` first, then the Rust SDK, `@orrery/ext`, a binding test, a
+- Every new call: `context-api.json` first, then the Rust SDK, `@getorrery/ext`, a binding test, a
   `docs-site/extend` page and a fixture (decision 0073).
 - Visible changes move the mockups and every first-party client in this plan. The ADE gets a
   paired pull request.
@@ -191,7 +191,7 @@ prop on a v1 component first.
   grants for sending input and running commands.
 
 - [x] **W1.5 One binder** (decision 0095) — `orrery-bind` built to WebAssembly (wasm-bindgen) and
-  published as `@orrery/bind`, replacing the TypeScript port; the binding fixtures run against the
+  published as `@getorrery/bind`, replacing the TypeScript port; the binding fixtures run against the
   WebAssembly build; Ink and the web shell load it before the first component is drawn.
 
 ### Wave 2 · Host
@@ -208,7 +208,7 @@ prop on a v1 component first.
   searchable description.
 - [x] **W2.5 AG-UI** — structures and data in `STATE_SNAPSHOT`, changes as `STATE_DELTA`;
   `orrery.placed` carries `component`, `data` and the text form.
-- [x] **W2.6 SDKs** (Rust `component`/`structure`, `ui_data(id).set/patch`, `on_ui_event`; Node `ui.show`, `ui.data(id)`, `ui.onEvent`; docs in `extend/placements.md`) — the Rust SDK and `@orrery/ext`: `ui.data(id).set/patch`, action handlers,
+- [x] **W2.6 SDKs** (Rust `component`/`structure`, `ui_data(id).set/patch`, `on_ui_event`; Node `ui.show`, `ui.data(id)`, `ui.onEvent`; docs in `extend/placements.md`) — the Rust SDK and `@getorrery/ext`: `ui.data(id).set/patch`, action handlers,
   a typed structure builder.
 
 ### Wave 3 · The TUI first
@@ -223,10 +223,10 @@ prop on a v1 component first.
 - [x] **W3.4 Proof in the TUI** — ConPTY at 80 and 40 columns, `ci-watch` in both modes.
 
 ### Wave 4 · The other first-party clients
-- [x] **W4.1 Ink** — the catalog (the table's Ink column), `@orrery/bind` (the WebAssembly build of `orrery-bind`, decision 0095), the library and
+- [x] **W4.1 Ink** — the catalog (the table's Ink column), `@getorrery/bind` (the WebAssembly build of `orrery-bind`, decision 0095), the library and
   `createClient({ components })`, `orrery client new --from ink`. Measure the cost for W0.3.
-- [x] **W4.2 The web shell** — `@orrery/chat`: the catalog (the table's Web column) with kouji-ui and `@orrery/bind` (decision 0095), not a TypeScript
-  binder. A component kouji-ui lacks goes to the user first (`CLAUDE.md`, "kouji-ui everywhere"). Settled 2026-10-31: `kv` and `code` have no kouji-ui component and the user chose to draw them in `@orrery/chat` itself, with no kouji-ui release.
+- [x] **W4.2 The web shell** — `@getorrery/chat`: the catalog (the table's Web column) with kouji-ui and `@getorrery/bind` (decision 0095), not a TypeScript
+  binder. A component kouji-ui lacks goes to the user first (`CLAUDE.md`, "kouji-ui everywhere"). Settled 2026-10-31: `kv` and `code` have no kouji-ui component and the user chose to draw them in `@getorrery/chat` itself, with no kouji-ui release.
 - [x] **W4.3 Conformance** — a fixture per catalog component and per binding form, run by every
   first-party client and by `extensions/examples/node-client`.
 - [x] **W4.4 ADE** (draft: kouji-dev/orrery-ade#1; the ADE start bundle is 3.69 MB against its 2.5 MB budget, the inlined WebAssembly binder is the suspect: load it lazily) — the paired pull request in `kouji-dev/orrery-ade`, opened as a draft (the user, 2026-10-31).
@@ -287,9 +287,9 @@ is done; a deviation is either fixed or settled by the user.
 - [x] **Own components in the TUI:** a custom component keeps its colours in the full screen and is drawn at its own width inside a `box` or `row` (a draw hook in `cells/src/catalog.rs`).
 - [x] **One `pattern` check:** a form field's `pattern` is checked by `orrery-bind` (`regex-lite`, to keep the WebAssembly small), exported in the WebAssembly build, so ratatui, Ink and the web shell agree (decision 0095).
 - [x] **Ink draws an `image`** where the terminal can, as ratatui does; elsewhere its alt text.
-- [x] **kouji-ui `KjTree` and `KjStat`** (the user, 2026-10-31): a minor release; then the web shell draws `tree` and `stat` with them. `stream` and `diff` stay in Orrery (dev-tool specific; `diff` is `@orrery/surface`'s).
+- [x] **kouji-ui `KjTree` and `KjStat`** (the user, 2026-10-31): a minor release; then the web shell draws `tree` and `stat` with them. `stream` and `diff` stay in Orrery (dev-tool specific; `diff` is `@getorrery/surface`'s).
 - [x] **Own components in Ink:** keep their colours in the full screen and draw on the first frame (not the fallback until the next tick); the Ink example declares its own id (`acme-ink.gantt`) so both examples install side by side.
-- [x] **Own components inline in Ink:** a registered component shown in the thread draws natively (a draw hook in `@orrery/cells`' TypeScript renderer, as `cells/src/catalog.rs` has), not its fallback.
+- [x] **Own components inline in Ink:** a registered component shown in the thread draws natively (a draw hook in `@getorrery/cells`' TypeScript renderer, as `cells/src/catalog.rs` has), not its fallback.
 - [ ] **Found while proving (predates plan 42):** a `timer/set` sent during `ext/load` can be refused ("timer/* is not wired"): timers are wired after extensions load. Hold early timer calls as early `ui/*` calls are held, or wire timers first.
 - [x] **Both modes, through the binary:** ConPTY at 80 and 40, `run -p --json` with data deltas, a
   declared pane through the binary.

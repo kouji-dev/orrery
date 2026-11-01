@@ -1,6 +1,6 @@
 import { Injectable, InjectionToken, inject } from "@angular/core";
 
-import type { KeptPage } from "@orrery/client";
+import type { KeptPage } from "@getorrery/client";
 
 import type {
   Billing,

@@ -1,11 +1,11 @@
-# @orrery/anim
+# @getorrery/anim
 
 Draws an animated vector in a terminal from an `orrery.ui.anim` definition
 (decision 0043, plan 38). The TS twin of the `orrery-anim` crate; it has no
 mark-specific code, so any definition draws.
 
 ```ts
-import { ImageLayer, choose, glyphAt, pixelCells, probe } from "@orrery/anim";
+import { ImageLayer, choose, glyphAt, pixelCells, probe } from "@getorrery/anim";
 
 const caps = await probe({ input: process.stdin, write: (s) => process.stdout.write(s) });
 const mode = choose(caps.protocol, truecolor, mono);   // image | pixel | glyphs

@@ -20,8 +20,8 @@
  *   them); a large one costs that write each time.
  */
 
-import { type Line, hfit, open, plain, segWidth, sp, t } from "@orrery/cells";
-import type { Protocol } from "@orrery/anim";
+import { type Line, hfit, open, plain, segWidth, sp, t } from "@getorrery/cells";
+import type { Protocol } from "@getorrery/anim";
 
 type Image = Parameters<typeof open.image>[0];
 
@@ -67,7 +67,7 @@ export function imageBox(pw: number | null | undefined, ph: number | null | unde
   return [cols, Math.max(Math.round((cols * aspect) / 2), 1)];
 }
 
-/** An image's rows: its box and a caption where the terminal shows it, else `@orrery/cells`' alt text. */
+/** An image's rows: its box and a caption where the terminal shows it, else `@getorrery/cells`' alt text. */
 export function imageLines(k: Image, w: number, m: boolean): Line[] {
   if (m || k.data === "" || !shows.some((p) => k.mime.startsWith(p))) return open.image(k, w, m);
   const [cols, rows] = imageBox(k.w, k.h, w);

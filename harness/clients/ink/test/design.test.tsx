@@ -1,6 +1,6 @@
 /**
  * The design-driven fullscreen (decision 0007): the regions, their order and
- * the keys are the ratatui client's, drawn from `@orrery/cells`.
+ * the keys are the ratatui client's, drawn from `@getorrery/cells`.
  *
  * Driven through `<App>` and a fake connection, and — for the keys a terminal
  * test cannot reach cheaply — through `Screen` itself.
@@ -9,7 +9,7 @@
 import { render } from "ink-testing-library";
 import { describe, expect, it } from "vitest";
 
-import { type Frame, SurfaceStore, conformance } from "@orrery/client/node";
+import { type Frame, SurfaceStore, conformance } from "@getorrery/client/node";
 
 import { App } from "../src/app.js";
 import { styleOf } from "../src/paint.js";

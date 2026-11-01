@@ -21,7 +21,7 @@ This page lists the calls and where each one is documented. The pages on this se
 
 A call is `area.verb` in the list and `area/verb` on the wire. The SDKs use the same words in their own case:
 
-| Area | TypeScript (`ctx`, from `@orrery/ext`) | Rust (`host()` from `orrery_ext_sdk`) |
+| Area | TypeScript (`ctx`, from `@getorrery/ext`) | Rust (`host()` from `orrery_ext_sdk`) |
 |---|---|---|
 | `model.complete` | `ctx.model.complete(params, { onEvent })` | `complete(None, ModelCallParams)` |
 | `model.list` | `ctx.model.list()` | `models()` |

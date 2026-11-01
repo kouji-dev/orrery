@@ -1,5 +1,5 @@
 /**
- * `@orrery/anim/browser` (platform plan 05): the SVG frames drawn directly,
+ * `@getorrery/anim/browser` (platform plan 05): the SVG frames drawn directly,
  * with the terminal entry's frame timing, and nothing from `node:`.
  */
 

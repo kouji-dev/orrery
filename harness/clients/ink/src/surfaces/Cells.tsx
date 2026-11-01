@@ -1,10 +1,10 @@
 /**
- * `chart`, `raster`, `image`: drawn in cells by `@orrery/cells` (decision
+ * `chart`, `raster`, `image`: drawn in cells by `@getorrery/cells` (decision
  * 0090) and painted row by row, as the fullscreen screen paints them. An image
  * is its `alt` here: no terminal picture yet (see `open.image`).
  */
 
-import { from } from "@orrery/cells";
+import { from } from "@getorrery/cells";
 import { Box } from "ink";
 import type { ReactElement } from "react";
 

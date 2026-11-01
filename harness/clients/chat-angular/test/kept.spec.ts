@@ -9,7 +9,7 @@ import { Component, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
-import type { KeptEntry } from "@orrery/client";
+import type { KeptEntry } from "@getorrery/client";
 
 import { HANDOFF_REQUEST, OrreryKeptSessionComponent, keptItems } from "../src/public-api";
 import { settle } from "./fixtures";

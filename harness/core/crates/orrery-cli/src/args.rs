@@ -622,7 +622,7 @@ pub enum UiCommand {
 pub enum ClientFrom {
     /// `orrery-client-ratatui`, in Rust.
     Ratatui,
-    /// `@orrery/client-ink`, in TypeScript (React/Ink).
+    /// `@getorrery/client-ink`, in TypeScript (React/Ink).
     Ink,
 }
 

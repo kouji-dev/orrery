@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Frame, USER_MESSAGE } from "@orrery/client";
+import { type Frame, USER_MESSAGE } from "@getorrery/client";
 
 import { ChatState, FixtureConnection } from "../src/public-api";
 import { Script } from "./script";

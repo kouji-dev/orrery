@@ -12,7 +12,7 @@ in `config.toml`. Every part keeps a core default that costs nothing.
 - Names exactly as the decisions spell them. Wire `area/verb`, context API `area.verb`.
 - Additive only (invariant 10): new wire fields are `Option` / `#[serde(default)]`.
 - Defaults cost nothing: with no extension, no new round trip on a pass or a tool call.
-- Every new call: `context-api.json` first, then Rust SDK + `@orrery/ext` + binding test +
+- Every new call: `context-api.json` first, then Rust SDK + `@getorrery/ext` + binding test +
   `docs-site/extend` page + fixture (0073).
 - Visible changes (0076, 0083) move the mockups and every client in the same wave.
 - Interactive and non-interactive: each feature has a test in both modes or says why one mode
@@ -34,7 +34,7 @@ in `config.toml`. Every part keeps a core default that costs nothing.
   every construction site the new field breaks.
 - [x] **W1.3 Limits** — `orrery-config` `[limits]` (0077): parse, validate, defaults, accessor;
   `docs-site/reference/config-keys.md`.
-- [x] **W1.4 SDK parity for existing calls** — `@orrery/ext` `agents.spawn`, `agents.join`,
+- [x] **W1.4 SDK parity for existing calls** — `@getorrery/ext` `agents.spawn`, `agents.join`,
   `person.ask`, `config.get`; binding tests (TS and `orrery-ext-sdk`) that read `context-api.json`.
 
 ### Wave 2 · seams
@@ -60,7 +60,7 @@ in `config.toml`. Every part keeps a core default that costs nothing.
 - [x] **W3.3 Harness** — `orrery-harness`: fill the facades (inbox, provider with fallback,
   session, UI document), publish the bus kinds, config selections, register interceptors.
 - [x] **W3.4 Rust SDK** — `orrery-ext-sdk`: every new call and hook.
-- [x] **W3.5 TS SDK** — `@orrery/ext`: every new call and hook.
+- [x] **W3.5 TS SDK** — `@getorrery/ext`: every new call and hook.
 
 - [x] **W3.6 Follow-ups** — Omit drops a call and its result together; `effort` on the model
   request; live `model/event` streaming; ask `form` / `many` end to end; segment `parent_call`,
@@ -72,8 +72,8 @@ in `config.toml`. Every part keeps a core default that costs nothing.
   as Tier 1 shapes with conformance fixtures; the CLI fills `UiPort` / `RunPort`, person input,
   eager start, MCP prompts as commands, `[[provides.keys]]` and `[keys]`.
 - [x] **W4.1 ratatui** — ext segments, ask kinds, notify, status, keys.
-- [x] **W4.2 Ink + `@orrery/client`** — the same.
-- [x] **W4.3 ADE, `@orrery/chat`, cloud web** — the same.
+- [x] **W4.2 Ink + `@getorrery/client`** — the same.
+- [x] **W4.3 ADE, `@getorrery/chat`, cloud web** — the same.
 - [x] **W4.4 Mockups and docs** — `design/` (+ canvas), `docs-site/extend/*`, reference pages.
 - [x] **W4.5 Proof** — an example extension per runtime using every call; conformance fixtures;
   `serve` + `run -p` + ConPTY tests.
@@ -111,5 +111,5 @@ Open, recorded where they live (`shortcut:` in the code):
 - A sub-agent restored on resume uses the session's effort, not its own.
 - Two identical intercept rules share one name, so removing one removes both on the host.
 - The compactor and MCP-call deadlines are fixed at 120 s, not `[limits]` keys.
-- kouji-ui: `kj-toast` is unstyled outside its viewport, so `@orrery/chat` styles notices
+- kouji-ui: `kj-toast` is unstyled outside its viewport, so `@getorrery/chat` styles notices
   locally — needs a kouji-ui change (not made: kouji-ui changes wait for the user).

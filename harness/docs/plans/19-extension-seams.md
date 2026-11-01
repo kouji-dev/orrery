@@ -35,7 +35,7 @@ is at **34**, down from 41.
    is more than one; single-key kinds stay byte-identical, so the golden index
    still verifies.
 2. **A vendoring regression.** With `sdk.rs` moved out, `RpcHost::node()` no
-   longer wrote `@orrery/ext`, and the node tests passed *only because*
+   longer wrote `@getorrery/ext`, and the node tests passed *only because*
    `node_modules` was already on disk — they fail on a clean tree. The facade
    now registers `orrery_ext_runtime_node::def()`, which is the one crate
    allowed to link both halves.
@@ -103,7 +103,7 @@ Deep core is clean: `orrery-kernel`, `orrery-proto`, `orrery-policy`, `orrery-br
 | **A** seam | `orrery-ext-api/src/tool.rs` · `orrery-host/src/native.rs:219`, `node.rs:308` | no contribution method but `tools()`; declared non-tools kept unconditionally |
 | **B** providers | `orrery-harness` build/features/config · `orrery-cli` cmd/mod, cmd/auth | `ProviderChoice::{Anthropic,OpenAiCompat}`, `StoreChoice::Sqlite`, vendor fns, two copies of the parser table, grant-name dispatch |
 | **C** clients | `orrery-cli/src/ui.rs`, `term.rs`, `render.rs` | closed `Ui`; Ink's privileged launcher; `ratatui::Buffer` in shared helpers |
-| **D** runtimes | `orrery-ext-api/src/manifest.rs` · `orrery-host-rpc/src/node.rs`, `sdk.rs` | closed `RuntimeKind`; hardcoded interpreters and entrypoints; `@orrery/ext` |
+| **D** runtimes | `orrery-ext-api/src/manifest.rs` · `orrery-host-rpc/src/node.rs`, `sdk.rs` | closed `RuntimeKind`; hardcoded interpreters and entrypoints; `@getorrery/ext` |
 | **E** creds | `orrery-ext-api/src/creds.rs` · `orrery-provider/src/auth.rs` | `var()` derives `<GRANT>_API_KEY`; `AuthKind` closed; `AuthMethod.env` declared and unread |
 | **F** registry | `orrery-registry/src/source.rs`, `index.rs` | closed `Source`, `EntrySource` |
 | **G** tail | `orrery-eval` adapter/isolate · `orrery-config` import + `orrery-cli/args.rs` · `orrery-agui/drift.rs` | `known_adapter` argv; git-only isolation; `ImportFrom` + literal dotfiles; pinned schema URL |

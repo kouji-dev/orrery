@@ -8,7 +8,7 @@
 
 import { ChangeDetectionStrategy, Component, computed, input, model, output } from "@angular/core";
 import { KjProgressBarComponent } from "@kouji-ui/components";
-import { type ChangedFile, type FileListMode, OrrFileTreeComponent, OrrSegComponent, type SegOption, sameChangedFiles } from "@orrery/ui";
+import { type ChangedFile, type FileListMode, OrrFileTreeComponent, OrrSegComponent, type SegOption, sameChangedFiles } from "@getorrery/ui";
 
 import type { ChatState } from "./chat-state";
 import { type RailModel, rail } from "./rail";
@@ -190,7 +190,7 @@ export class OrrerySessionRailComponent {
     { value: "tree", label: "", icon: "git-branch", title: "Tree view" },
     { value: "flat", label: "", icon: "menu", title: "Flat view" },
   ];
-  /** The VCS letter a changed file shows (`.o-state` in @orrery/styles): A, M or D. */
+  /** The VCS letter a changed file shows (`.o-state` in @getorrery/styles): A, M or D. */
   protected letter(kind: "added" | "modified" | "deleted"): "A" | "M" | "D" {
     return kind === "added" ? "A" : kind === "deleted" ? "D" : "M";
   }

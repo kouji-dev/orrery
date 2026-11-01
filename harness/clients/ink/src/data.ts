@@ -1,6 +1,6 @@
 /**
  * The components' data (decision 0092 §4): AG-UI's `/data`, a sibling of
- * `/ui`. `@orrery/client`'s store keeps `/ui` only, so this client folds
+ * `/ui`. `@getorrery/client`'s store keeps `/ui` only, so this client folds
  * `/data` itself from the same frames: a `STATE_SNAPSHOT` carrying `ui`
  * replaces it whole (absent means empty), a `STATE_DELTA` op under `/data`
  * patches it. Kept per store, so every screen of one session reads the same.
@@ -9,7 +9,7 @@
  * sends); `move`, `copy` and `test` are ignored until the host sends them.
  */
 
-import type { Json } from "@orrery/bind";
+import type { Json } from "@getorrery/bind";
 
 type Obj = { [k: string]: Json };
 const ROOTS = new WeakMap<object, Obj>();

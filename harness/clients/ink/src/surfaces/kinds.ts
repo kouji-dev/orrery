@@ -6,7 +6,7 @@
  * holding the session — turns that into an `intent` the kernel validates.
  */
 
-import type { Status, Surface, SurfaceKind } from "@orrery/protocol";
+import type { Status, Surface, SurfaceKind } from "@getorrery/protocol";
 
 /** A surface as a client holds it, whether it came from the store or from a child. */
 export interface Drawable {

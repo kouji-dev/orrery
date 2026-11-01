@@ -825,7 +825,7 @@ export function defineClient(
 
 // ---- Structures in code (decisions 0092, 0094) ----
 // Hand-written from harness/protocol/protocol.d.ts (`CatalogNode`): this package
-// ships alone, without @orrery/protocol. Every value may be a `Binding`.
+// ships alone, without @getorrery/protocol. Every value may be a `Binding`.
 
 /** A JSON Pointer (RFC 6901) into the data; inside `each`, into the item. */
 export type Pointer = "" | `/${string}`;

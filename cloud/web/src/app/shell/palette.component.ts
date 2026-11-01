@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from "@angular/core";
 import { Router } from "@angular/router";
 import { KjCommandItemComponent, KjCommandPaletteComponent, KjCommandPaletteFooter } from "@kouji-ui/components";
-import { OrrKbdComponent } from "@orrery/ui";
+import { OrrKbdComponent } from "@getorrery/ui";
 
 import { type PaletteItem, filterPalette, paletteItems } from "../lib/palette";
 import { CloudStore } from "../state/cloud.store";

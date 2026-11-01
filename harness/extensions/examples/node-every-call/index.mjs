@@ -8,7 +8,7 @@
 // - `ship`   asks the person to confirm, then says so on the status line.
 // - `no-force-push` gates `builtin.bash`: `git push --force` is denied.
 
-import { defineExtension } from "@orrery/ext";
+import { defineExtension } from "@getorrery/ext";
 
 const prose = (message) =>
   message.content.filter((b) => b.t === "text").map((b) => b.text).join(" ");

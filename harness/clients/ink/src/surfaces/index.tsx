@@ -11,7 +11,7 @@ import { roleColour } from "../theme.js";
 import { Text } from "ink";
 import type { ComponentType, ReactElement } from "react";
 
-import type { SurfaceKind } from "@orrery/protocol";
+import type { SurfaceKind } from "@getorrery/protocol";
 
 import { CustomSurface } from "./Custom.js";
 import { DiffSurface } from "./Diff.js";

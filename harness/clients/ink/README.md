@@ -1,4 +1,4 @@
-# `@orrery/client-ink`
+# `@getorrery/client-ink`
 
 The React/Ink TUI, shipped as a package (`orrery.toml`, runtime `node`, entry `dist/index.js`).
 `pnpm -C harness/clients/ink run package` assembles `pkg/` and `orrery install ./harness/clients/ink/pkg` installs it;
@@ -7,9 +7,9 @@ the channel named in `ORRERY_ENDPOINT` (`tcp://…`, proved by `ORRERY_TOKEN`). 
 standalone against `orrery serve` (`--endpoint http://…`).
 
 It is an AG-UI subscriber like every other renderer, built on
-[`@orrery/client`](../sdk-ts). It gets no privileged path into the kernel: it attaches over
+[`@getorrery/client`](../sdk-ts). It gets no privileged path into the kernel: it attaches over
 the transport exactly as the in-binary ratatui client does. Its only dependencies on this
-repository are `@orrery/protocol` (generated types) and `@orrery/client` (the SDK), and
+repository are `@getorrery/protocol` (generated types) and `@getorrery/client` (the SDK), and
 [`test/conformance.test.tsx`](test/conformance.test.tsx) fails the build if that ever stops
 being true. That is the point of it: if a third party could not build this client from the
 published spec, §5.6's promise would be a claim rather than a fact.
@@ -52,7 +52,7 @@ type over the union and the switch's default arm is typed `never`.
 
 A `component` node (plan 42, decisions 0092 and 0094) names a structure under `/ui/components`
 and its data under `/data/<owner>/<id>`. [`src/catalog.ts`](src/catalog.ts) binds them with
-[`@orrery/bind`](../bind-ts) and draws all 30 rows (button, list, command, collapsible,
+[`@getorrery/bind`](../bind-ts) and draws all 30 rows (button, list, command, collapsible,
 row/column, box, divider, tabs, heading, text spans, badge, callout, kv, link, code, markdown,
 table, tree, stream, stat, files, form, textarea, question, progress, task, chart, image/raster,
 diff, custom) exactly as the ratatui client does: [`test/catalog.test.tsx`](test/catalog.test.tsx) compares
@@ -69,12 +69,12 @@ Limits:
 - An `image` is a picture where the terminal shows its type, as ratatui: Kitty a PNG, iTerm2
   any image, in the full screen only and while its whole box is on screen. Sixel, no colour
   and every other terminal draw its title and alt ([`src/picture.ts`](src/picture.ts)).
-- A form's `pattern` is checked by `@orrery/bind`'s `matchPattern` (Rust `regex`, as ratatui and
+- A form's `pattern` is checked by `@getorrery/bind`'s `matchPattern` (Rust `regex`, as ratatui and
   the web shell): no lookaround or backreferences. One that does not compile shows its fix
   under the field and the form is not sent.
 - A `stream`'s times are the local zone (`TZ`).
 - The caret is always at the end of what is typed: no cursor movement inside the text.
-- `/data` is folded by this client ([`src/data.ts`](src/data.ts)), not by `@orrery/client`:
+- `/data` is folded by this client ([`src/data.ts`](src/data.ts)), not by `@getorrery/client`:
   `add`, `replace` and `remove` only.
 - Keys reach a component only in a pane (the first component of the focused pane); one in the
   thread or the band draws but takes no keys.
@@ -86,7 +86,7 @@ The package is a library too (decision 0093): the shipped client is `createClien
 element id (`<ext>.<name>`):
 
 ```tsx
-import { createClient, type ComponentProps } from "@orrery/client-ink";
+import { createClient, type ComponentProps } from "@getorrery/client-ink";
 import { Text } from "ink";
 
 function Gantt({ props, width }: ComponentProps) {

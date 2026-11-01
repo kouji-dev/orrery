@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { bind, catalog as c } from "@orrery/ext";
+import { bind, catalog as c } from "@getorrery/ext";
 
 const fixture = (name) =>
   JSON.parse(readFileSync(new URL(`../../../../clients/conformance/binding/${name}.json`, import.meta.url), "utf8")).structure;

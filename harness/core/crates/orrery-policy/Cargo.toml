@@ -1,12 +1,12 @@
 [package]
 name = "orrery-policy"
-version = "0.1.0"
+version = "0.2.0"
 description = "Rules, the selector matcher, check/consent/explain, and the capability-token minter. Fully sync."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
+homepage.workspace = true
 
 [dependencies]
 orrery-proto = { workspace = true }

@@ -1,4 +1,4 @@
-import type { AnimDef } from "@orrery/protocol";
+import type { AnimDef } from "@getorrery/protocol";
 
 import { frameIndex } from "./player.js";
 import { stateOf, themeOf } from "./svg.js";

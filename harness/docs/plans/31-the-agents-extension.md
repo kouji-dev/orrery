@@ -23,7 +23,7 @@ registers only tools with commands.
 - `orrery-ext-subagents`: `agent` removed.
 - `orrery-cli`: the create flow's rendering.
 - Both clients: the attached agent's result block.
-- `@orrery/ext` (Node SDK).
+- `@getorrery/ext` (Node SDK).
 
 ---
 
@@ -186,7 +186,7 @@ The choices the build had to make are decision
 | 5 · one tool per agent | `agents.<name>` with command `/<name>`; a clash keeps the tool without the command and `/agents` flags it; `/agents run <name> <task>`; a person's attached spawn opens a run when none is going (0022) | unit tests; CLI pipe test `/code-reviewer …` and `/agents run …` |
 | 6 · list and create | `agents.list` (`/agents`), `agents.create` (`/agents create`): the host's generic bare-command form in the dock (0022), or all fields / `arg` JSON at once | unit tests (file reads back, bad name, exists, Claude Code tool name); CLI pipe test; flows `form_fields` unit test; ConPTY in both clients |
 | 7 · `spawn_agents { agent }` removed | `orrery-ext-subagents` | `spawn_agents_names_no_agent_file` |
-| 8 · the result block | `orrery.agent-result` in `orrery-cells` and `@orrery/cells` (folded inside the call; unfolded with ctrl+o), conformance fixture `ui-agent-result.jsonl` (scenario count 28); tool surfaces travel through dispatch (`$surface`) | ratatui `an_attached_agents_result_is_a_folded_block_in_its_call` + conformance snapshot; Ink `draws an attached agent's result folded in its call` + conformance snapshot |
+| 8 · the result block | `orrery.agent-result` in `orrery-cells` and `@getorrery/cells` (folded inside the call; unfolded with ctrl+o), conformance fixture `ui-agent-result.jsonl` (scenario count 28); tool surfaces travel through dispatch (`$surface`) | ratatui `an_attached_agents_result_is_a_folded_block_in_its_call` + conformance snapshot; Ink `draws an attached agent's result folded in its call` + conformance snapshot |
 | 9 · verify | clippy `-D warnings` on every touched crate, `deps-check` | — |
 
 Found and fixed on the way: typing a multi-word command's first word whole

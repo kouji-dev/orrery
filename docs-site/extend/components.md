@@ -195,10 +195,10 @@ A list of rows from data:
 
 In code, `ui.show` takes an inline `structure`, then `ui.data(id).set` / `.patch` changes its data ([Components and data](placements.md#components-and-data-code-mode)). Both SDKs build that structure from typed builders instead of hand-written JSON. The output is the same plain JSON, so everything on this page (bindings, formats, limits) holds unchanged.
 
-Node, `@orrery/ext`: `catalog` has one builder per catalog id, `bind` the binding forms.
+Node, `@getorrery/ext`: `catalog` has one builder per catalog id, `bind` the binding forms.
 
 ```js
-import { bind, catalog as c } from "@orrery/ext";
+import { bind, catalog as c } from "@getorrery/ext";
 
 const ci = c.column([
   c.text(bind.fmt("${/workflow} · ${/status}")),
@@ -257,7 +257,7 @@ The fixtures `harness/clients/conformance/binding/` are rebuilt with both builde
 - **The builders check names, not data.** A pointer that names nothing, a number bound into a text prop, or an `each` over a value that is not an array is found by the host when it binds, and refused naming the JSON path.
 - **Rust checks ids and prop names only.** Values are `impl Into<Value>`, so a heading level 4 or a neutral callout compiles and is refused by the host. Nested shapes (a form field, a chart series, a keyed row) are written with `json!`. Typed structs from `orrery_proto::catalog` cannot hold a binding in a value, and a binding-aware copy would repeat all 32 types.
 - **Node checks only with types.** Plain JavaScript without `// @ts-check` gets the same JSON and no check: a wrong prop is passed through to the host.
-- **The Node types are written by hand** from `harness/protocol/protocol.d.ts`, because `@orrery/ext` ships without `@orrery/protocol`. A prop added to the catalog is missing from the types until they are updated.
+- **The Node types are written by hand** from `harness/protocol/protocol.d.ts`, because `@getorrery/ext` ships without `@getorrery/protocol`. A prop added to the catalog is missing from the types until they are updated.
 - **`ui.show({structure})` still accepts any object**, so hand-written JSON keeps working; only the builders are checked.
 - **No outer data inside `each`, no arithmetic:** the builders write the binding language, not a bigger one. Compute into the data.
 - Mixing nodes and bindings in one Rust array needs `.into()` on each (`[Value::from(false), all([data("/z")]).into()]`).

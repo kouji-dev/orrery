@@ -42,7 +42,7 @@ fn ctx() -> CallCtx {
     )
 }
 
-/// `@orrery/ext` from the tree, as a `file:` URL a guest can import.
+/// `@getorrery/ext` from the tree, as a `file:` URL a guest can import.
 fn sdk_url() -> String {
     let sdk: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../extensions/node/ext-sdk/src/index.mjs")

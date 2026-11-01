@@ -6,7 +6,7 @@ file here, byte for byte:
 
 - Rust: `harness/core/crates/orrery-bind` (the host, ratatui). Its test
   `tests/conformance.rs` reads every `*.json` in this folder.
-- TypeScript (Ink, the web shell): the same crate compiled to WebAssembly as `@orrery/bind` (decision 0095); its test runs every fixture here against that build.
+- TypeScript (Ink, the web shell): the same crate compiled to WebAssembly as `@getorrery/bind` (decision 0095); its test runs every fixture here against that build.
 
 A change to binding behaviour changes a fixture here first, then both binders.
 

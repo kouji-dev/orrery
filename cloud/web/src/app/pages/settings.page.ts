@@ -10,7 +10,7 @@ import {
   KjToggleComponent,
 } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
-import { OrrDotComponent, OrrEmptyComponent, OrrIconComponent, OrrSegComponent, OrrSettingGroupComponent, OrrSettingRowComponent } from "@orrery/ui";
+import { OrrDotComponent, OrrEmptyComponent, OrrIconComponent, OrrSegComponent, OrrSettingGroupComponent, OrrSettingRowComponent } from "@getorrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import type { Token } from "../api/types";

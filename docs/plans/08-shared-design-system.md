@@ -8,14 +8,14 @@ The ADE and Orrery Cloud (web + phone) look related but are not the same: only t
 grounds match. Dialogs, sheets, inputs, tabs, menus and states differ, because each app carries its
 own copy of everything:
 
-| What | ADE | Cloud web | `@orrery/chat` |
+| What | ADE | Cloud web | `@getorrery/chat` |
 |---|---|---|---|
 | Tokens (Graphite / Paper) | `ade/src/styles.css` (3,153 lines, tokens + overrides + app styles) | `cloud/web/src/tokens.css` (362) + `styles.css` (1,025) | `lib/tokens.ts` (its own copy) |
 | kouji-ui overrides (dialog, palette, …) | `ade/src/styles.css` (`.kj-overlay-wrapper .kj-dialog`, …) | `cloud/web/src/styles.css` (same selectors, other values) | — |
 | Small components (icon, dot, status pill, mark) | `ade/src/app/shared/*` | `cloud/web/src/app/ui/*` | `lib/mark.component.ts` |
 | Design artboards | `ADE-08-components` | `Cloud-02-components` | — |
 
-The fix is one library that owns all of it, consumed by both apps and by `@orrery/chat`.
+The fix is one library that owns all of it, consumed by both apps and by `@getorrery/chat`.
 
 ## Scope (what the owner asked, 2026-10-13)
 
@@ -32,7 +32,7 @@ The fix is one library that owns all of it, consumed by both apps and by `@orrer
 
 Out of scope for now: the file-changes bugs you saw (named for later), and features not listed here.
 
-## §2 · The library: `@orrery/ui`
+## §2 · The library: `@getorrery/ui`
 
 Proposed location: `ui/` at the repo root, added to `pnpm-workspace.yaml`. The name is open (Q1).
 
@@ -48,12 +48,12 @@ ui/
 ```
 
 Rules:
-- **Tokens only in `ui/tokens`.** Apps and `@orrery/chat` read variables and define none.
+- **Tokens only in `ui/tokens`.** Apps and `@getorrery/chat` read variables and define none.
   `check:tokens` (ADE) grows into a repo check: no raw colour / px for a role a token covers, and no
   kouji-ui selector overridden outside `ui/overrides`.
 - **kouji-ui first** (global rule): a fix that belongs to kouji-ui itself (a missing variant, a wrong
   default) goes upstream as a kouji-ui release, after asking. `ui/overrides` holds only Orrery's look.
-- **Theme contract:** `[data-theme="graphite"|"paper"]` on `<html>`. `@orrery/chat` inherits the
+- **Theme contract:** `[data-theme="graphite"|"paper"]` on `<html>`. `@getorrery/chat` inherits the
   host's tokens; the dark-code-ground bug under `theme="inherit"` ends here.
 
 ## §3 · Migration, in order
@@ -62,7 +62,7 @@ Rules:
 2. **Cloud web + phone** move onto `ui/`: delete `tokens.css` and the overrides in `styles.css`, and
    replace the dialogs (new session, close account, settings) and the phone sheets with the shared
    dialog shell / sheet. Keep only page layout in the app.
-3. `@orrery/chat` drops `lib/tokens.ts` for the shared variables.
+3. `@getorrery/chat` drops `lib/tokens.ts` for the shared variables.
 4. **ADE Agent mode** imports from `ui/` (no old-IDE pieces, per the standalone rule).
 5. **ADE IDE mode** last: it is the bulk of `styles.css`; moved piece by piece without visual change.
 
@@ -109,7 +109,7 @@ for each one: in Agent mode, or deliberately IDE-only (Q3). Mockups first, in th
 
 ## §7 · Questions for the owner
 
-1. **Library name and place:** `@orrery/ui` in `ui/`? (Alternative: `harness/clients/ui`, next to `chat-angular`.)
+1. **Library name and place:** `@getorrery/ui` in `ui/`? (Alternative: `harness/clients/ui`, next to `chat-angular`.)
 2. **kouji-ui upstream:** may the agents propose kouji-ui patches/minors (dialog shell, sheet, file
    tree, diff view if generic), each one shown to you before release, per your rule?
 3. **Agent mode scope:** besides changes review, which of these must work without IDE mode:
@@ -118,7 +118,7 @@ for each one: in Agent mode, or deliberately IDE-only (Q3). Mockups first, in th
 5. **Rename depth:** user-visible names only, or code identifiers and folders too?
 
 **Answered by default (2026-10-14, the owner asked for no further questions):**
-1. `@orrery/styles` in `ui/styles` plus `@orrery/ui` in `ui/angular` (decision 0010).
+1. `@getorrery/styles` in `ui/styles` plus `@getorrery/ui` in `ui/angular` (decision 0010).
 2. No kouji-ui patch was made. Open: kouji-ui has no slot for a close × in the Cloud palette.
 3. In Agent mode: line comments to the agent, Commit, Push, Open file (read-only). No PR, because
    the ADE has no PR path. No terminal.
@@ -129,7 +129,7 @@ for each one: in Agent mode, or deliberately IDE-only (Q3). Mockups first, in th
 
 Done; gap list: `08-gap-list.md`.
 - `ui/styles`, `ui/angular`, the terminal palettes (Ink, ratatui), the landing pages.
-- Cloud web + phone, `@orrery/chat`.
+- Cloud web + phone, `@getorrery/chat`.
 - ADE IDE mode, top bar, dialogs, Settings, Needs you.
 - ADE Agent mode: changes column and Expand review, review card, Commit / Push / Open file.
 - Tray, New ticket, Overview / Backlog.

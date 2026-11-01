@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { t } from "@orrery/cells";
+import { t } from "@getorrery/cells";
 
 import { homeEnd, splitKeys } from "../src/fullscreen.js";
 import { defaultColours, frameKey, paint, styleOf } from "../src/paint.js";

@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-client-json"
 version = "0.1.0"
 description = "The json Orrery renderer: line-delimited AG-UI events for CI, evals and adapters."
@@ -6,11 +7,10 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 [dependencies]
 orrery-proto = { workspace = true }
-orrery-agui = { version = "0.1.0", path = "../../core/crates/orrery-agui" }
+orrery-agui = { version = "0.2.0", path = "../../core/crates/orrery-agui" }
 orrery-client = { workspace = true }
 orrery-client-host = { workspace = true }
 async-trait = { workspace = true }

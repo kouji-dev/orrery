@@ -1,4 +1,5 @@
 [package]
+publish = false
 name = "orrery-runner"
 version = "0.0.0"
 description = "The session runner: one Docker container per session from the universal image, environment detection, .orrery/environment.toml, the per-repo cache layer, sidecars, live file changes."
@@ -6,7 +7,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
-publish = false
 
 [[bin]]
 name = "orrery-runner"

@@ -6,7 +6,7 @@
 //! `orrery.session.setup` is not, so a client folds each body into a
 //! [`SetupView`] as it arrives. Whether the work was pushed, and the PR it
 //! opened, is read off the git tool calls in the transcript
-//! ([`git_outcome`]). The TypeScript twin is `@orrery/cells`'s `session`
+//! ([`git_outcome`]). The TypeScript twin is `@getorrery/cells`'s `session`
 //! module: the same rows, the same words.
 
 use orrery_client::TurnView;

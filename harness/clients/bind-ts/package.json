@@ -1,7 +1,6 @@
 {
-  "name": "@orrery/bind",
-  "version": "0.0.0",
-  "private": true,
+  "name": "@getorrery/bind",
+  "version": "0.2.0",
   "description": "The orrery-bind crate compiled to WebAssembly (decision 0095): puts data into a component structure, for Ink and the web shell. Held to clients/conformance/binding/.",
   "type": "module",
   "main": "src/index.ts",
@@ -13,7 +12,7 @@
     "directory": "harness/clients/bind-ts"
   },
   "scripts": {
-    "build": "node scripts/build-wasm.mjs",
+    "build": "node scripts/build-wasm.mjs && node ../../../scripts/release/build-lib.mjs src/index.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest"
@@ -22,5 +21,13 @@
     "typescript": "^5.9.3",
     "vitest": "^4.1.8",
     "@types/node": "^22.10.0"
-  }
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "dist/index.js",
+    "types": "dist/index.d.ts"
+  },
+  "files": [
+    "dist"
+  ]
 }

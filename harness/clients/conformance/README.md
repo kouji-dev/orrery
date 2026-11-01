@@ -70,7 +70,7 @@ client detects a lost frame by arithmetic.
 ## The set is exact, and `streams/` is not part of it
 
 Every client asserts the **same** count, from one named constant per language —
-`orrery_client::conformance::SCENARIO_COUNT` and `@orrery/client`'s
+`orrery_client::conformance::SCENARIO_COUNT` and `@getorrery/client`'s
 `conformance.SCENARIO_COUNT`, both currently **47**. It is an equality, not a floor.
 Floors were how this drifted: ratatui asked for at least 16 and Ink for at least 10, so
 deleting six fixtures would have turned one suite red and left the other quiet. Adding a
@@ -126,7 +126,7 @@ events alone.
 | `consent-cancelled` | `consent-prompt` (decision 0005 §3, 0041) | The run stopped while its prompt is open: the prompt settles `deny` `by: cancelled` (before `orrery.turn.cancelled`), so every client drops the bar at once rather than at the deadline; the running call closes `cancelled` with the turn. Chat draws `denied — the run was stopped`; no expiry toast. |
 | `ui-anim` | — (decision 0043, plan 38) | An animation definition: one `CUSTOM` event `orrery.ui.anim` at `seq` 0, before the session's own frames. The store keeps it by `id` (a second one replaces it) and `seq` 0 is outside the order: the session's first frame being 7 is no gap. The definition here is a toy (`dot`); the real one is the host's `orrery`. |
 | `question-foreign-requester` | `text-turn` (decision 0058 §5) | A flow's question carries `requester` (`conn`, `client`): the store keeps it beside `kind`. A client whose own connection (HelloAck `conn`, HTTP `x-orrery-conn`, `0` in-process) is another draws it read-only with the line `ink is choosing…` (≤ 40 columns) and sends no intent; the kernel refuses one `not_requester`. An overlay element's `props.requester` is read the same way. |
-| `ui-changes` | — (platform plan 07) | Live file changes: `CUSTOM` `orrery.session.changes` (`changed`, `files`, `totals`). The store keeps the latest body in `changes`; `files` replaces wholesale and `clean` entries are dropped. Absent until the first event (drawn `no changes yet`), then present with no files once all is clean again (the same words). Pushed is not in the body: a client reads `pushed · PR #12` off the finished `git.push` / `git.pr` tool calls (`orrery_cells::session::git_outcome`, `@orrery/cells` `session.gitOutcome`). Setup progress (`orrery.session.setup`) is not kept by the store; a client folds it (`session::SetupView`). |
+| `ui-changes` | — (platform plan 07) | Live file changes: `CUSTOM` `orrery.session.changes` (`changed`, `files`, `totals`). The store keeps the latest body in `changes`; `files` replaces wholesale and `clean` entries are dropped. Absent until the first event (drawn `no changes yet`), then present with no files once all is clean again (the same words). Pushed is not in the body: a client reads `pushed · PR #12` off the finished `git.push` / `git.pr` tool calls (`orrery_cells::session::git_outcome`, `@getorrery/cells` `session.gitOutcome`). Setup progress (`orrery.session.setup`) is not kept by the store; a client folds it (`session::SetupView`). |
 | `ui-notify` | — (decision 0083 §2) | An extension's `ui.notify` as the host's Tier 1 toast: node `notices`, a child of the root while any is left, `{"type":"element","el":"toast","props":{"toasts":[{"id","level":"info"\|"warn"\|"error","text","source":"<ext id>"}]}}`, newest first, at most 5. Dismissed by `ui.intent {node:"notices", action:"dismiss", value:"<id>"}`; expiry is the client's. With no screen it is stderr plus `CUSTOM orrery.notice {ext, level, text}`, which the store reports and does not keep. |
 | `ui-ext-status` | — (decision 0083 §3) | `ui.status`: the footer's `ext_status: [{ext, key, text}]` in first-set order, latest text only, a cleared segment gone and an empty list absent. Drawn after the host's slots, dim, `<ext> · <text>`, two spaces between; whole segments dropped from the right first when narrow. |
 | `ui-ask-kinds` | `text-turn` (decision 0083 §1) | `person.ask` kinds on the question surface in the dock: `choose` (`multi` for `many`), `confirm` (prompt `question
@@ -226,7 +226,7 @@ mono, and its nine screens, as the design's own renderer draws them.
 | `design/deviations.json` | Where the design's sample is wrong and a client is right, and why. |
 
 `orrery-cells` (`cargo test -p orrery-cells --test design`) and
-`@orrery/cells` (`vitest run` in `clients/cells-ts`) draw every one and
+`@getorrery/cells` (`vitest run` in `clients/cells-ts`) draw every one and
 compare cell by cell; mono compares what is painted, not class names. A
 difference not listed in `deviations.json` fails, and so does a listed one
 that no longer differs.

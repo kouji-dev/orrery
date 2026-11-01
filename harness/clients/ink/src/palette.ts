@@ -1,7 +1,7 @@
 // The terminal palette, read from the shared design tokens in `ui/styles`
-// (`@orrery/styles`, decision 0010 §4). No committed copy: edit the tokens.
+// (`@getorrery/styles`, decision 0010 §4). No committed copy: edit the tokens.
 
-import { tokens } from "@orrery/styles/tokens";
+import { tokens } from "@getorrery/styles/tokens";
 
 /** A truecolor palette: 0xRRGGBB per role. */
 export interface Palette {

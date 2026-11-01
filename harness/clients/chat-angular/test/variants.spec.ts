@@ -9,7 +9,7 @@ import { Component, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { Frame } from "@orrery/client";
+import type { Frame } from "@getorrery/client";
 
 import { type ChatReview, type ChatState, type ChatVariant, FixtureConnection, type MessageAction, OrreryChatComponent, changedFiles } from "../src/public-api";
 import { MARK, settle } from "./fixtures";

@@ -1,9 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from "@angular/core";
 import { KjButtonComponent, KjSheetRef, KjSheetService } from "@kouji-ui/components";
 import { Router } from "@angular/router";
-import { type ChatConnection, type ChatState, OrreryChatComponent, OrreryKeptSessionComponent, OrrerySessionRailComponent } from "@orrery/chat";
-import { type KeptEntry, type SessionCursor, readKept, resumeFrom } from "@orrery/client";
-import { type ChangesState, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent, type ReviewFile, fileLines, sameReviewFiles } from "@orrery/ui";
+import { type ChatConnection, type ChatState, OrreryChatComponent, OrreryKeptSessionComponent, OrrerySessionRailComponent } from "@getorrery/chat";
+import { type KeptEntry, type SessionCursor, readKept, resumeFrom } from "@getorrery/client";
+import { type ChangesState, OrrChangesPanelComponent, OrrDotComponent, OrrPaneResizerComponent, type ReviewFile, fileLines, sameReviewFiles } from "@getorrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import { DEFAULT_AGENT } from "../lib/catalog";
@@ -17,7 +17,7 @@ import { SessionActivityComponent } from "../ui/session-activity.component";
 
 /**
  * A session (design/CloudApp-03…06; the phone's chat, design/PhoneApp-05…08).
- * The same chat every client has (platform decision 0002 §4): `@orrery/chat`'s
+ * The same chat every client has (platform decision 0002 §4): `@getorrery/chat`'s
  * `orrery-chat` draws the header, transcript, consent, dock and input; the rail
  * (plan, live changes, agents, context, open in) is `orrery-session-rail` on
  * the same stream. The web app only says which session, where it runs, and —

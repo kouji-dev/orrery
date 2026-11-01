@@ -1,8 +1,8 @@
 /* ═════════════════════════════════════════════════════════════════════════
    Orrery Cloud — page layout only (decision 0010).
    Tokens, base, the .o-* components and kouji-ui's dress come from
-   @orrery/styles (angular.json loads its index.css first); the shared
-   components from @orrery/ui. This sheet defines no token and no kj-*
+   @getorrery/styles (angular.json loads its index.css first); the shared
+   components from @getorrery/ui. This sheet defines no token and no kj-*
    selector: it places the pages (design/CloudApp-00, design/PhoneApp-00).
    ═════════════════════════════════════════════════════════════════════════ */
 
@@ -286,7 +286,7 @@ cw-shell.app {
 .legal-links a:hover { color: var(--ink); }
 .auth-legal { justify-content: center; padding-top: var(--sp-3); border-top: 1px solid var(--hair); }
 
-/* The session: @orrery/chat fills the page; its rail is the right column. */
+/* The session: @getorrery/chat fills the page; its rail is the right column. */
 .session-page { display: flex; flex-direction: column; }
 .cw-chat { flex: 1; min-width: 0; min-height: 0; align-self: stretch; }
 .session-status { display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-3) var(--sp-8); font-size: var(--fs-meta); color: var(--ink-2); border-bottom: 1px solid var(--hair); background: var(--panel-2); }
@@ -483,7 +483,7 @@ cw-shell.app.phone { grid-template-rows: auto minmax(0, 1fr) auto; font-size: va
   .prov-row { flex-wrap: wrap; }
   .prov-edit { padding-left: var(--sp-7); }
   .breakdown { grid-template-columns: 110px minmax(0, 1fr); }
-  /* @orrery/chat's own header repeats the phone header's facts. */
+  /* @getorrery/chat's own header repeats the phone header's facts. */
   cw-shell.phone .cw-chat .banner { display: none; }
 }
 .add-step-head { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }

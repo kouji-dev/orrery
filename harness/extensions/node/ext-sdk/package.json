@@ -1,12 +1,15 @@
 {
-  "name": "@orrery/ext",
-  "version": "0.0.0",
+  "name": "@getorrery/ext",
+  "version": "0.2.0",
   "description": "Write an Orrery extension in Node: defineExtension, the brokered ctx, and the JSON-RPC guest half.",
   "license": "MIT",
   "type": "module",
   "main": "./src/index.mjs",
   "exports": {
-    ".": { "types": "./types/index.d.ts", "default": "./src/index.mjs" },
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./src/index.mjs"
+    },
     "./strip": "./src/strip.mjs",
     "./loader": "./src/loader.mjs"
   },
@@ -23,5 +26,13 @@
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {},
-  "devDependencies": {}
+  "devDependencies": {},
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kouji-dev/orrery",
+    "directory": "harness/extensions/node/ext-sdk"
+  }
 }

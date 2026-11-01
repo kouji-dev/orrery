@@ -1,5 +1,5 @@
 /**
- * The fixture runner's disk half: Node only, exported from `@orrery/client/node`.
+ * The fixture runner's disk half: Node only, exported from `@getorrery/client/node`.
  */
 
 import { readFileSync, readdirSync } from "node:fs";

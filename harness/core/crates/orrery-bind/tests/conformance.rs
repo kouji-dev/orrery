@@ -1,6 +1,6 @@
 //! Every fixture in `harness/clients/conformance/binding/` binds to its `bound` tree, or fails
 //! at its `error.path`. Each `bound` tree is a typed catalog node (`check_bound`), and a
-//! fixture with `text` has that node's text form. `@orrery/bind` (this crate as WebAssembly)
+//! fixture with `text` has that node's text form. `@getorrery/bind` (this crate as WebAssembly)
 //! runs the same files.
 
 use orrery_bind::{BindCtx, apply_defaults, bind, check_bound, text};

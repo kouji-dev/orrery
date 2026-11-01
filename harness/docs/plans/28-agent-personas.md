@@ -14,7 +14,7 @@ sub-agent extension's argument resolution). Builds on plan 27, which is built.
 (discovery), `orrery-ext-api` (`SpawnRequest`, `PolicyHandler`),
 `orrery-agents` (`SpawnSpec`, the child's prompt), `orrery-harness` (facade
 wiring), `orrery-ext-subagents` (`agent` argument), new
-`orrery-ext-agent-personas`, `orrery-host-rpc` and `@orrery/ext-sdk` (fields
+`orrery-ext-agent-personas`, `orrery-host-rpc` and `@getorrery/ext-sdk` (fields
 on the wire), `orrery-cli` (`/agents`).
 
 ---

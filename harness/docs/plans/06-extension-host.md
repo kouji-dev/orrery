@@ -12,7 +12,7 @@
 
 **Covers.** §4.7 in full · §4.13's manifest half (wasm is plan 14) · the `native` runtime (translation #14).
 
-**Crates.** `core/crates/orrery-ext-api` (published) · `core/crates/orrery-host` · `core/crates/orrery-jsonrpc` · `core/crates/orrery-host-rpc` · `extensions/crates/orrery-ext-tools-builtin` · `extensions/node/ext-sdk` (`@orrery/ext`).
+**Crates.** `core/crates/orrery-ext-api` (published) · `core/crates/orrery-host` · `core/crates/orrery-jsonrpc` · `core/crates/orrery-host-rpc` · `extensions/crates/orrery-ext-tools-builtin` · `extensions/node/ext-sdk` (`@getorrery/ext`).
 
 **Depends on.** [`01`](01-proto-shared-types.md). Uses [`04`](04-tool-registry.md) for dispatch and [`07`](07-policy-broker-audit.md) for the broker; both can be stubbed with typed no-ops while this lands.
 
@@ -127,7 +127,7 @@ pub struct CallCtx {
 | Runtime | How it loads | Isolation | Phase |
 |---|---|---|---|
 | `native` | A first-party crate registered at build time behind a cargo feature. Same manifest, same dispatch, same ledger. | Process-shared. **Only the process boundary is missing** — no fd, no secret, still policy-checked and budgeted. | 1 |
-| `node` | Spawn `node`, JSON-RPC over stdio, `@orrery/ext` SDK on the other side. | Child process, Job Object / process group. | 2 |
+| `node` | Spawn `node`, JSON-RPC over stdio, `@getorrery/ext` SDK on the other side. | Child process, Job Object / process group. | 2 |
 | `wasm` | Plan 14. | Store, ResourceLimiter, epoch, zero preopens. | 2 |
 | `python`, `process` | Same RPC path as node, different argv. | Child process. | 10 |
 
@@ -170,7 +170,7 @@ Every one goes through the broker, which means §4.5's objective-5 complaint is 
 
 ### The node SDK
 
-`extensions/node/ext-sdk`, published as `@orrery/ext`:
+`extensions/node/ext-sdk`, published as `@getorrery/ext`:
 
 ```ts
 export default defineExtension({
@@ -386,10 +386,10 @@ Files: `extensions/node/ext-sdk/*`
 - **The node worked example is installable.** Amended round 6: it imported the
   SDK by a relative path that resolves only in this tree, and nothing put the
   SDK beside an installed copy, so `orrery install ./node-hello` produced an
-  extension whose first turn died with `ERR_MODULE_NOT_FOUND`. `@orrery/ext` now
+  extension whose first turn died with `ERR_MODULE_NOT_FOUND`. `@getorrery/ext` now
   travels inside the binary (`orrery_host_rpc::sdk`) and `RpcHost::install`
-  vendors it into `node_modules/@orrery/ext` beside whatever directory it is
-  told to run. The example imports `@orrery/ext` like a published extension.
+  vendors it into `node_modules/@getorrery/ext` beside whatever directory it is
+  told to run. The example imports `@getorrery/ext` like a published extension.
 
 ## Open questions
 
@@ -507,7 +507,7 @@ Two things the task revealed and did not fix — **both closed in wave 4, below.
 
 **Landed (2026-09-18, wave 4).** Task 9, and both disclosures above.
 
-- **`@orrery/ext`** (`extensions/node/ext-sdk`): `defineExtension` — which both
+- **`@getorrery/ext`** (`extensions/node/ext-sdk`): `defineExtension` — which both
   declares and serves, because the host starts the entry point and expects it to
   answer — the framing, the bidirectional peer with its pending map, the whole
   brokered `ctx` (`fs.list/read/write`, `proc.run`, `net.fetch`, `creds.get`,

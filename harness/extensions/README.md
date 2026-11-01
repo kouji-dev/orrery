@@ -126,7 +126,7 @@ Worked examples, one per runtime, all returning the same thing:
 | Example | Runtime | Bindings |
 |---|---|---|
 | [`examples/native-hello`](examples/native-hello) | `native` | `orrery-ext-api`, compiled in |
-| [`examples/node-hello`](examples/node-hello) | `node` | `@orrery/ext` |
+| [`examples/node-hello`](examples/node-hello) | `node` | `@getorrery/ext` |
 | [`examples/wasm-hello-rs`](examples/wasm-hello-rs) | `wasm` | `orrery-guest` |
 | [`examples/wasm-hello-go`](examples/wasm-hello-go) | `wasm` | raw `.wit` + `wit-bindgen`, no SDK of ours |
 
@@ -267,8 +267,8 @@ their own test suites prove them.
 
 ### What a client gets and may do
 
-- The channel is `orrery-client/1` (`@orrery/ext`'s `defineClient`, or
-  `@orrery/client` in TypeScript): frames in, `control/*` out, `state/watch`.
+- The channel is `orrery-client/1` (`@getorrery/ext`'s `defineClient`, or
+  `@getorrery/client` in TypeScript): frames in, `control/*` out, `state/watch`.
   A method outside `[grants] client` is refused naming the grant.
 - Only a client that holds the `consent` grant may answer an ask (every client
   draws the consent element); with none able, the ask is denied at once,
@@ -309,7 +309,7 @@ Which index a bare name uses — all keys under `[registry]`:
 
 | Where | Key | Effect |
 |---|---|---|
-| `~/.orrery/config.toml` | `index = "<https URL or path>"` | another index instead of `https://orrery.kouji.dev/registry/index.toml` |
+| `~/.orrery/config.toml` | `index = "<https URL or path>"` | another index instead of `https://getorrery.dev/registry/index.toml` |
 | `~/.orrery/config.toml` | `key = "<hex>"` | the ed25519 public key that index is signed with |
 | managed layer | `index`, `key` | replaces both; the user's are not consulted |
 | managed layer | `public = false` | forbids the public index; bare names then need `index` |
@@ -512,7 +512,7 @@ contract is still moving, a single repo makes a breaking change to
 | Path | What |
 |---|---|
 | `crates/` | First-party Rust extensions, `runtime = "native"`, plus `orrery-guest` (the wasm guest SDK). |
-| `node/` | The `@orrery/ext` SDK and first-party JavaScript extensions. |
+| `node/` | The `@getorrery/ext` SDK and first-party JavaScript extensions. |
 | `examples/` | One worked example per runtime, plus the three **ported** extensions phase 4 renders, and `node-client`: a client, tools and an element in one package. |
 
 Implementation plan:

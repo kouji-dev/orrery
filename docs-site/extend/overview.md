@@ -35,7 +35,7 @@ The manifest's `runtime` line says how the code runs. The rest is the same in ev
 | Runtime | How it runs | Boundary |
 |---|---|---|
 | `wasm` | A WebAssembly component. | A real sandbox: no file access except through the host. |
-| `node` | A Node.js child process, using `@orrery/ext`. | Capabilities are withheld, not sandboxed. |
+| `node` | A Node.js child process, using `@getorrery/ext`. | Capabilities are withheld, not sandboxed. |
 | `python` | A Python child process. | Same as `node`. |
 | `process` | Any program that speaks the protocol, started by a `[process]` table. | Same as `node`. |
 | `native` | Rust compiled into the harness. | No process boundary. |

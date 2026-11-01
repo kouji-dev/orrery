@@ -4,7 +4,7 @@ export type ThemePref = "graphite" | "paper" | "system";
 
 const KEY = "orrery.cloud.theme";
 
-/** The `data-theme` a preference resolves to (@orrery/styles: "graphite" | "paper"). */
+/** The `data-theme` a preference resolves to (@getorrery/styles: "graphite" | "paper"). */
 export function themeAttr(pref: ThemePref, prefersLight: boolean): "graphite" | "paper" {
   const light = pref === "paper" || (pref === "system" && prefersLight);
   return light ? "paper" : "graphite";
@@ -45,7 +45,7 @@ export class ThemeService {
     const attr = themeAttr(this.pref(), !!this.media?.matches);
     document.documentElement.setAttribute("data-theme", attr);
     this.resolved.set(attr);
-    // The browser chrome takes the panel colour of the theme just applied (@orrery/styles --panel).
+    // The browser chrome takes the panel colour of the theme just applied (@getorrery/styles --panel).
     const panel = getComputedStyle(document.documentElement).getPropertyValue("--panel").trim();
     if (panel) document.querySelector('meta[name="theme-color"]')?.setAttribute("content", panel);
   }

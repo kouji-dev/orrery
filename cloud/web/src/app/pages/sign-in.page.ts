@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from "@angular/core";
 import { KjButtonComponent } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
-import { OrrIconComponent, OrrLogoComponent, OrrSpinnerComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrLogoComponent, OrrSpinnerComponent } from "@getorrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import { rememberNext } from "../state/auth";

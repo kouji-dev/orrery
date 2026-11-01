@@ -4,7 +4,7 @@
  * decal patterns, so two series never differ by colour alone.
  */
 
-import type { SurfaceKind } from "@orrery/protocol";
+import type { SurfaceKind } from "@getorrery/protocol";
 import type { EChartsOption } from "echarts";
 
 export type ChartSurface = Extract<SurfaceKind, { t: "chart" }>;

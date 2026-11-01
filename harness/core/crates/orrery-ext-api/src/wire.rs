@@ -2,7 +2,7 @@
 //! serde shapes on the wire.
 //!
 //! Four methods host→guest, the rest guest→host, and `$/cancel` in both directions.
-//! The guest half is what `@orrery/ext` and the Rust SDK implement; the host
+//! The guest half is what `@getorrery/ext` and the Rust SDK implement; the host
 //! half is the broker, and it is the *only* thing a guest can reach.
 //!
 //! Here rather than in `orrery-host-rpc` because a guest written in Rust

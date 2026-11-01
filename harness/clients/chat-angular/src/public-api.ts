@@ -1,10 +1,10 @@
 /**
- * `@orrery/chat` — the Orrery chat as Angular + kouji-ui components, written
+ * `@getorrery/chat` — the Orrery chat as Angular + kouji-ui components, written
  * once for the ADE and the web app (platform decision 0002, plans 05 and 06).
  *
  * ```ts
- * import { AguiSession } from "@orrery/client";
- * import { OrreryChatComponent, OrrerySessionRailComponent, sessionConnection } from "@orrery/chat";
+ * import { AguiSession } from "@getorrery/client";
+ * import { OrreryChatComponent, OrrerySessionRailComponent, sessionConnection } from "@getorrery/chat";
  *
  * const session = AguiSession.connect("wss://relay.example/attach");
  * connection = sessionConnection(session, "cloud-orrery-1/api-refactor");

@@ -1,5 +1,5 @@
 import { Injectable, InjectionToken, inject } from "@angular/core";
-import { type ChatConnection, type ConsentAnswer, sessionConnection } from "@orrery/chat";
+import { type ChatConnection, type ConsentAnswer, sessionConnection } from "@getorrery/chat";
 import {
   AguiSession,
   type CloseListener,
@@ -14,7 +14,7 @@ import {
   WebSocketTransport,
   workspaceErrorCode,
   workspaceRead,
-} from "@orrery/client";
+} from "@getorrery/client";
 
 import { errorText } from "../api/cloud-api";
 import { CloudStore } from "./cloud.store";

@@ -916,7 +916,7 @@ pub fn image_lines(p: &ImageView, w: usize, m: bool) -> Vec<Line> {
         out.push(hfit(vec![t(&name, "d"), t(format!("{dims} · {}", kb(&p.data)), "d")], w));
         return out;
     }
-    // Matches `@orrery/cells`: `▧ title-or-mime · dims (60+ cols) · size`.
+    // Matches `@getorrery/cells`: `▧ title-or-mime · dims (60+ cols) · size`.
     let label = p.title.clone().unwrap_or_else(|| p.mime.clone());
     let head = format!(" {label}{} · {}", if w < 60 { "" } else { dims.as_str() }, kb(&p.data));
     let mut out = vec![hfit(vec![g(m, "▧", "image", "d"), t(head, "d")], w)];

@@ -20,6 +20,8 @@ services:
     # landing/docs (marked, the root package's only dependency). Neither output is committed.
     buildCommand: "pnpm install --frozen-lockfile --filter orrery-root && node scripts/landing-styles.mjs && node scripts/site/build-docs.mjs"
     staticPublishPath: ./landing
+    # The service does not follow this file (the Blueprint was never synced): a change to
+    # buildCommand or the headers is also made by hand in the Render dashboard.
     autoDeploy: false
     pullRequestPreviewsEnabled: false
 
@@ -43,6 +45,9 @@ services:
       - path: /*
         name: Referrer-Policy
         value: strict-origin-when-cross-origin
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
       - path: /*.html
         name: Cache-Control
         value: public, max-age=300

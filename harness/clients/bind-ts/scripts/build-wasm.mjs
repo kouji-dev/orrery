@@ -1,6 +1,6 @@
-// Build @orrery/bind's WebAssembly (decision 0095): orrery-bind with its `wasm` feature, for
+// Build @getorrery/bind's WebAssembly (decision 0095): orrery-bind with its `wasm` feature, for
 // wasm32-unknown-unknown, then wasm-bindgen `--target web`, then the module inlined as base64.
-// Output: ../wasm/ (gitignored). Run by `pnpm --filter @orrery/bind build`.
+// Output: ../wasm/ (gitignored). Run by `pnpm --filter @getorrery/bind build`.
 //
 // One `web` build serves Node, browsers and esbuild bundles: `ready()` hands the glue the
 // inlined bytes, so there is no file to fetch or locate next to a bundle.

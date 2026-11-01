@@ -2,7 +2,7 @@
 //!
 //! A component is a *structure* (a tree of catalog nodes) plus *data*. This crate puts the
 //! data into the structure, so every first-party client draws the same bound tree: the host
-//! and ratatui link this crate, Ink and the web shell load it as WebAssembly (`@orrery/bind`,
+//! and ratatui link this crate, Ink and the web shell load it as WebAssembly (`@getorrery/bind`,
 //! the `wasm` feature and module). Held to the fixtures in `harness/clients/conformance/binding/`.
 //!
 //! - [`bind`] resolves every binding form and returns a tree with no `$`-keys left.

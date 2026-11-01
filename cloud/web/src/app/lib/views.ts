@@ -13,7 +13,7 @@ import { ago, duration, money, monthly, plural, shownMonthly } from "./format";
 /** A presence or session state, as the dot and its label draw it (design/Cloud-01 §02). */
 export type DotState = "online" | "needs" | "offline" | "running" | "waiting" | "done" | "failed" | "idle" | "hibernated";
 
-/** The `@orrery/ui` dot state a Cloud state draws as (`<orr-dot [state]="dot(x)" [pulse]="pulses(x)">`). */
+/** The `@getorrery/ui` dot state a Cloud state draws as (`<orr-dot [state]="dot(x)" [pulse]="pulses(x)">`). */
 export function orrDot(s: DotState): "online" | "offline" | "running" | "waiting" | "done" | "blocked" | "idle" {
   if (s === "needs") return "waiting";
   if (s === "failed") return "blocked";

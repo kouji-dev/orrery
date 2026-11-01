@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untr
 import { RouterLink } from "@angular/router";
 import { KjButtonComponent, KjCheckboxComponent } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
-import { OrrIconComponent, OrrLogoComponent } from "@orrery/ui";
+import { OrrIconComponent, OrrLogoComponent } from "@getorrery/ui";
 
 import { CloudApi, errorText } from "../api/cloud-api";
 import { ago } from "../lib/format";

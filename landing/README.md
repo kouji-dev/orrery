@@ -18,8 +18,8 @@ copying the shared design system into `css/` (see "Design system").
 | `llms.txt` | [llmstxt.org](https://llmstxt.org/) file: what Orrery is, **when an agent should reach for it**, and links to the other machine-readable files. |
 | `robots.txt` | Crawl permissions (wildcard + explicit AI-crawler groups) and the `Sitemap:` pointer. |
 | `sitemap.xml` | Generated — `node scripts/landing/gen-sitemap.mjs`. Lists every page except `404.html`, and every docs page (read from `docs-site/`, so no build is needed first), with `lastmod` from git. |
-| `install.sh` | The harness installer (`curl -fsSL https://orrery.kouji.dev/install.sh \| sh`): POSIX sh, reads `harness-latest.json` from `kouji-dev/orrery-releases`, verifies the sha256, installs `orrery`; `ORRERY_JOIN_ENV` / `ORRERY_RELAY` also join a relay. Cloud-init on Orrery Cloud instances fetches it (`CLOUD_INSTALL_URL`). Not a page: the sitemap generator only lists `.html`. Tested by `harness/install/test/fake-release.sh`. |
-| `install.ps1` | The same for Windows (`irm https://orrery.kouji.dev/install.ps1 \| iex`), into `~\.orrery\bin`. Tested by `harness/install/test/fake-release.ps1`. |
+| `install.sh` | The harness installer (`curl -fsSL https://getorrery.dev/install.sh \| sh`): POSIX sh, reads `harness-latest.json` from `kouji-dev/orrery-releases`, verifies the sha256, installs `orrery`; `ORRERY_JOIN_ENV` / `ORRERY_RELAY` also join a relay. Cloud-init on Orrery Cloud instances fetches it (`CLOUD_INSTALL_URL`). Not a page: the sitemap generator only lists `.html`. Tested by `harness/install/test/fake-release.sh`. |
+| `install.ps1` | The same for Windows (`irm https://getorrery.dev/install.ps1 \| iex`), into `~\.orrery\bin`. Tested by `harness/install/test/fake-release.ps1`. |
 | `og.png` | Generated — `node scripts/landing/gen-og.mjs`. 1200x630 Open Graph card, same tokens and epicycle mark as the site. |
 | `docs/` | Generated — the user docs, rendered from `docs-site/` by `scripts/site/build-docs.mjs` (see "Docs"). Git-ignored except `docs/docs.css` (layout and skin) and `docs/docs.js` (search, drawer, scrollspy). |
 
@@ -48,7 +48,7 @@ The page follows `Landing-02-Docs` and `02b-Docs-phone` (one template, breakpoin
 ## Design system
 
 Every page links `css/tokens.css`, `css/base.css` and `css/components.css`: generated copies of
-`ui/styles/` (`@orrery/styles`, decision 0010), each headed with its source. They are not committed:
+`ui/styles/` (`@getorrery/styles`, decision 0010), each headed with its source. They are not committed:
 Render runs `node scripts/landing-styles.mjs` as its build command, and `landing/css/` is git-ignored.
 Never edit them by hand. Pages define no tokens and
 no buttons/chips/cards of their own, only page layout; use the `.o-*` classes.

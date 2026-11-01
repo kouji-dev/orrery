@@ -48,7 +48,7 @@
 
 import { EventEmitter } from "node:events";
 
-import { type Line, from, t } from "@orrery/cells";
+import { type Line, from, t } from "@getorrery/cells";
 import { Box, render } from "ink";
 import { type ComponentType, createElement } from "react";
 

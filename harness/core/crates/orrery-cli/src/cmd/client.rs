@@ -2,7 +2,7 @@
 //! (decision 0093, plan 42 W3.3 and W4.1).
 //!
 //! Writes `<name>/` in the current directory: a Cargo project on the
-//! `orrery-client-ratatui` library, or a pnpm project on `@orrery/client-ink`,
+//! `orrery-client-ratatui` library, or a pnpm project on `@getorrery/client-ink`,
 //! with one example component, the `orrery.toml` that installs it as a
 //! client, and a README. Nothing is built or installed; the README says how.
 //!
@@ -22,9 +22,9 @@ const SHIPPED_MANIFEST: &str = include_str!("../../../../../clients/ratatui/orre
 const LIBRARY_CARGO: &str = include_str!("../../../../../clients/ratatui/Cargo.toml");
 /// The workspace's pins, for the `ratatui` a scaffold must match.
 const WORKSPACE_CARGO: &str = include_str!("../../../../../../Cargo.toml");
-/// The shipped Ink client's manifest: its `draws` is what `@orrery/client-ink` draws.
+/// The shipped Ink client's manifest: its `draws` is what `@getorrery/client-ink` draws.
 const INK_MANIFEST: &str = include_str!("../../../../../clients/ink/orrery.toml");
-/// `@orrery/client-ink`'s `package.json`: its version, and the `ink`, `react`
+/// `@getorrery/client-ink`'s `package.json`: its version, and the `ink`, `react`
 /// and build tools a scaffold must match.
 const INK_PACKAGE: &str = include_str!("../../../../../clients/ink/package.json");
 
@@ -113,7 +113,7 @@ pub fn scaffold(dir: &Path, name: &str) -> Result<Vec<PathBuf>, Report> {
     )
 }
 
-/// `--from ink`: a pnpm project on `@orrery/client-ink` in `dir`. Every file
+/// `--from ink`: a pnpm project on `@getorrery/client-ink` in `dir`. Every file
 /// written, in order.
 ///
 /// # Errors
@@ -314,7 +314,7 @@ other client still draws something.
     )
 }
 
-/// A field of `@orrery/client-ink`'s `package.json` (`["version"]`, or a dependency's range).
+/// A field of `@getorrery/client-ink`'s `package.json` (`["version"]`, or a dependency's range).
 fn ink_field(path: &[&str], or: &str) -> String {
     let package = serde_json::from_str::<serde_json::Value>(INK_PACKAGE).unwrap_or_default();
     path.iter()
@@ -342,14 +342,14 @@ fn ink_package_json(name: &str) -> String {
         "scripts": {
             // One file, as the shipped client is: the host runs `node dist/main.js`.
             "build": "esbuild src/main.tsx --bundle --platform=node --format=esm --target=node20 \
---alias:react-devtools-core=@orrery/client-ink/src/devtools-stub.ts \
+--alias:react-devtools-core=@getorrery/client-ink/src/devtools-stub.ts \
 --banner:js=\"import{createRequire as __cr}from'node:module';const require=__cr(import.meta.url);\" \
 --external:@resvg/resvg-js --outfile=dist/main.js",
             "typecheck": "tsc --noEmit"
         },
         "dependencies": {
             // Semver (decision 0093): a minor release keeps this client building.
-            "@orrery/client-ink": format!("^{lib}"),
+            "@getorrery/client-ink": format!("^{lib}"),
             "ink": ink_dep("dependencies", "ink", "^5.1.0"),
             "react": ink_dep("dependencies", "react", "^18.3.1")
         },
@@ -390,7 +390,7 @@ fn ink_main_tsx(kind: &str) -> String {
  * the fallback the sender gave.
  */
 
-import { createClient, type ComponentProps } from "@orrery/client-ink";
+import { createClient, type ComponentProps } from "@getorrery/client-ink";
 import { Box, Text } from "ink";
 
 /** `__KIND__`: a title and a bar, from `{"title": "...", "done": 3, "total": 8}`. */
@@ -454,7 +454,7 @@ Your own Orrery client: the built-in Ink TUI as a library, plus your components
 
 ## Build and install
 
-`@orrery/client-ink` is not on npm yet: link a checkout of the Orrery
+`@getorrery/client-ink` is not on npm yet: link a checkout of the Orrery
 repository (built once with `pnpm install` at its root) first.
 
 ```sh
@@ -525,7 +525,7 @@ mod tests {
         let package: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(dir.join("package.json")).expect("package.json")).expect("valid JSON");
         assert_eq!(package["name"], "acme-ink");
-        assert_eq!(package["dependencies"]["@orrery/client-ink"], format!("^{}", ink_library_version()));
+        assert_eq!(package["dependencies"]["@getorrery/client-ink"], format!("^{}", ink_library_version()));
         assert!(package["dependencies"]["ink"].is_string() && package["dependencies"]["react"].is_string());
         let build = package["scripts"]["build"].as_str().expect("a build script");
         assert!(build.contains("src/main.tsx") && build.contains("dist/main.js"), "{build}");

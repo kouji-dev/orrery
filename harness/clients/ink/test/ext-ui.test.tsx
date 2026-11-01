@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { type Frame, SurfaceStore } from "@orrery/client/node";
+import { type Frame, SurfaceStore } from "@getorrery/client/node";
 
 import { NOTICE_MS, Screen, keyMatches } from "../src/screen.js";
 import { frames } from "./fake.js";

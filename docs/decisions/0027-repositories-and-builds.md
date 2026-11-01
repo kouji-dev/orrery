@@ -1,6 +1,7 @@
 # 0027 · Two private repositories, public releases and registry, builds inside the free allowance
 
-**Status.** accepted, settled with the user on 2026-10-29
+**Status.** accepted, settled with the user on 2026-10-29; §3 amended by
+[0032](0032-sdks-on-npm-and-crates-io.md) (the packages are published, the copy goes)
 **Date.** 2026-10-29
 **Amends.** nothing in the platform docs. The repository layout in `CLAUDE.md` changes with
 [plan 15](../plans/15-ade-in-its-own-repository.md).

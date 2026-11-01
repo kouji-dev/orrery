@@ -7,7 +7,7 @@ import {
   KjSelectComponent,
 } from "@kouji-ui/components";
 import { KjInput } from "@kouji-ui/core";
-import { OrrChoiceComponent, OrrChoicesComponent, OrrDotComponent, OrrIconComponent, OrrSegComponent, OrrSkeletonComponent, type SegOption } from "@orrery/ui";
+import { OrrChoiceComponent, OrrChoicesComponent, OrrDotComponent, OrrIconComponent, OrrSegComponent, OrrSkeletonComponent, type SegOption } from "@getorrery/ui";
 
 import { ApiError, CloudApi, errorText } from "../api/cloud-api";
 import type { Instance, Machine, PairInfo } from "../api/types";

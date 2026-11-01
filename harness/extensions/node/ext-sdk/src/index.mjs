@@ -1,7 +1,7 @@
-// @orrery/ext — write an Orrery extension in Node.
+// @getorrery/ext — write an Orrery extension in Node.
 //
 // ```js
-// import { defineExtension } from "@orrery/ext";
+// import { defineExtension } from "@getorrery/ext";
 //
 // export default defineExtension({
 //   tools: {

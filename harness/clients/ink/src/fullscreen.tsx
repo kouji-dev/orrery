@@ -2,7 +2,7 @@
  * The `fullscreen` layout (decision 0002), drawn from the design's elements
  * (decision 0007): the same regions, order and keys as the ratatui client.
  *
- * `<Fullscreen>` is glue. `Screen` (screen.ts) arranges `@orrery/cells` rows
+ * `<Fullscreen>` is glue. `Screen` (screen.ts) arranges `@getorrery/cells` rows
  * and decides what each key does; this component feeds it Ink's keys, sends
  * what it returns to the session, and paints its rows with `<Row>`
  * (paint.tsx). Nothing here decides what goes in a cell.
@@ -11,11 +11,11 @@
 import { Box, useApp, useInput, useStdin, useStdout } from "ink";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 
-import { DETACHED_TURN, type StoreState, type SurfaceStore } from "@orrery/client";
-import type { session } from "@orrery/cells";
+import { DETACHED_TURN, type StoreState, type SurfaceStore } from "@getorrery/client";
+import type { session } from "@getorrery/cells";
 import { Row, type ThemeKind, followPalette, frameKey, paint } from "./paint.js";
 import { type Key, type Out, Screen } from "./screen.js";
-import { ImageLayer } from "@orrery/anim";
+import { ImageLayer } from "@getorrery/anim";
 import { findBoxes, getGraphics, setGraphics } from "./mark.js";
 import { PictureLayer, findPictures, pictureProtocol } from "./picture.js";
 import { onDrawn } from "./registry.js";
