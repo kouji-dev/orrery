@@ -132,6 +132,7 @@
   --tool-cursor: #6e9bff;
   --tool-gemini: #8a7cff;
   --tool-pi: var(--ink-3);
+  --tool-orrery: var(--accent-ink);
 
   --on-solid: #ffffff;
 

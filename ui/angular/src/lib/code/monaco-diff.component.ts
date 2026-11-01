@@ -189,11 +189,12 @@ export class OrrMonacoDiffComponent {
     this.ready.emit({ monaco, diff, editor: diff.getModifiedEditor() });
     this.mark(this.reveal(), this.notes(), false);
     // shortcut: a diff the worker never answers still drops the spinner after 3 s (the text shows, uncoloured)
-    setTimeout(() => token === this.token && this.building.set(false), 3000);
+    // keyed on the editor, not the token: a same-file refresh takes a new token and must not strand the spinner
+    setTimeout(() => this.diff === diff && this.building.set(false), 3000);
     // The diff computes in the worker: open on the first change once it lands (unless a line is asked for).
     const once = diff.onDidUpdateDiff(() => {
       once.dispose();
-      if (token !== this.token || this.diff !== diff) return;
+      if (this.diff !== diff) return;
       this.building.set(false);
       const want = this.reveal();
       const first = diff.getLineChanges()?.[0];

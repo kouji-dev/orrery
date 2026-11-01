@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, input, numberAttribute } from "@angular/core";
 
+import { OrrLogoComponent } from "../logo/logo.component";
+
 // Official brand logos for the agent tools — single <path>, viewBox "0 0 24 24".
 // Sourced from simple-icons; rendered in each tool's accent color by app-tool-badge.
 // codex = OpenAI mark, gemini = Google Gemini mark. `pi` ships no brand mark
@@ -19,7 +21,7 @@ export const TOOL_ICONS: Readonly<Record<string, string>> = {
 /** The monogram drawn when a tool has no brand mark. */
 export const TOOL_GLYPHS: Readonly<Record<string, string>> = { claude: "✳", codex: "◆", cursor: "▸", gemini: "✦", pi: "π" };
 
-const KNOWN = new Set(["claude", "codex", "cursor", "gemini", "pi"]);
+const KNOWN = new Set(["claude", "codex", "cursor", "gemini", "pi", "orrery"]);
 
 /**
  * `<orr-tool-badge tool="claude" [size]="16" />`: the agent tool's brand mark on a square tinted with
@@ -29,6 +31,7 @@ const KNOWN = new Set(["claude", "codex", "cursor", "gemini", "pi"]);
   selector: "orr-tool-badge",
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [OrrLogoComponent],
   host: {
     role: "img",
     "[attr.aria-label]": "tool()",
@@ -42,7 +45,10 @@ const KNOWN = new Set(["claude", "codex", "cursor", "gemini", "pi"]);
     "[style.border]": "'1px solid color-mix(in oklch, ' + accent() + ', transparent 64%)'",
   },
   template: `
-    @if (path(); as d) {
+    @if (tool() === "orrery") {
+      <!-- Orrery is its own agent: the brand mark (ORRERY_LOGO), not a drawn glyph -->
+      <orr-logo [size]="size() * 0.7" aria-hidden="true" />
+    } @else if (path(); as d) {
       <svg [attr.width]="size() * 0.7" [attr.height]="size() * 0.7" viewBox="0 0 24 24" fill="currentColor" style="display:block" aria-hidden="true"><path [attr.d]="d" /></svg>
     } @else {
       {{ glyph() }}
