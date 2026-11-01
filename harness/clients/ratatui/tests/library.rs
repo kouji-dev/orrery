@@ -25,7 +25,10 @@ fn gantt() {
         })
         // Red, and as wide as the width it is given: shows both in a box.
         .component("acme.bar", |_: &Value, w: u16| {
-            vec![Line::from(Span::styled(format!("{w:<3}{}", "#".repeat(usize::from(w))), Style::default().fg(Color::Rgb(255, 0, 0))))]
+            vec![Line::from(Span::styled(
+                format!("{w:<3}{}", "#".repeat(usize::from(w))),
+                Style::default().fg(Color::Rgb(255, 0, 0)),
+            ))]
         })
         .build()
         .expect("a namespaced kind registers");
@@ -35,7 +38,10 @@ fn custom(kind: &str) -> Surface {
     Surface::new(SurfaceKind::Custom {
         kind: kind.into(),
         payload: json!({"tasks": [{"name": "build"}, {"name": "ship"}]}),
-        fallback: Some(Box::new(Surface::new(SurfaceKind::Text { value: "the fallback".into(), style: None }))),
+        fallback: Some(Box::new(Surface::new(SurfaceKind::Text {
+            value: "the fallback".into(),
+            style: None,
+        }))),
     })
 }
 
@@ -52,14 +58,20 @@ fn the_builder_registers_and_draws_a_custom_kind() {
     assert!(components::has("acme.gantt"));
     let s = inline(&custom("acme.gantt"));
     assert!(s.contains("GANTT 2 tasks"), "{s}");
-    assert!(!s.contains("the fallback"), "a drawn kind is not a stand-in: {s}");
+    assert!(
+        !s.contains("the fallback"),
+        "a drawn kind is not a stand-in: {s}"
+    );
 }
 
 #[test]
 fn an_unknown_kind_falls_back() {
     gantt();
     let s = inline(&custom("other.thing"));
-    assert!(s.contains("<other.thing>") && s.contains("the fallback"), "{s}");
+    assert!(
+        s.contains("<other.thing>") && s.contains("the fallback"),
+        "{s}"
+    );
 }
 
 #[test]
@@ -99,7 +111,10 @@ fn placed(structure: Value) -> App {
         "components": { "acme.panel": structure }
     });
     let mut app = App::new(120);
-    app.apply(&frame(1, json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": ui } })));
+    app.apply(&frame(
+        1,
+        json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": ui } }),
+    ));
     app.advance(10_000);
     app
 }
@@ -118,9 +133,15 @@ fn a_placed_custom_node_draws_its_component_in_the_full_screen() {
                "fallback": {"type": "text", "value": "the fallback"}})
     };
     let s = screen(&mut placed(node("acme.gantt")));
-    assert!(s.contains("GANTT 1 tasks") && !s.contains("the fallback"), "{s}");
+    assert!(
+        s.contains("GANTT 1 tasks") && !s.contains("the fallback"),
+        "{s}"
+    );
     let s = screen(&mut placed(node("other.thing")));
-    assert!(s.contains("the fallback"), "an unknown kind keeps the fallback: {s}");
+    assert!(
+        s.contains("the fallback"),
+        "an unknown kind keeps the fallback: {s}"
+    );
 }
 
 fn press(app: &mut App, code: KeyCode, mods: KeyModifiers) -> Vec<Outgoing> {
@@ -129,14 +150,18 @@ fn press(app: &mut App, code: KeyCode, mods: KeyModifiers) -> Vec<Outgoing> {
 
 #[test]
 fn typing_keys_reach_the_component_and_enter_submits() {
-    let mut app = placed(json!({"type": "textarea", "name": "body", "label": "Note", "action": "note"}));
+    let mut app =
+        placed(json!({"type": "textarea", "name": "body", "label": "Note", "action": "note"}));
     screen(&mut app);
     let none = KeyModifiers::NONE;
     assert!(press(&mut app, KeyCode::F(6), none).is_empty());
     // Enter starts typing; `h`, `j` and Space are text now, not moves.
     assert!(press(&mut app, KeyCode::Enter, none).is_empty());
     for c in ['h', 'j', ' ', 'x'] {
-        assert!(press(&mut app, KeyCode::Char(c), none).is_empty(), "{c} is typed, not a key");
+        assert!(
+            press(&mut app, KeyCode::Char(c), none).is_empty(),
+            "{c} is typed, not a key"
+        );
     }
     assert!(press(&mut app, KeyCode::Backspace, none).is_empty());
     // Shift+Enter is a newline, as in the prompt; Enter is the submit chord.
@@ -144,38 +169,66 @@ fn typing_keys_reach_the_component_and_enter_submits() {
     assert!(press(&mut app, KeyCode::Char('k'), none).is_empty());
     assert_eq!(
         press(&mut app, KeyCode::Enter, none),
-        vec![Outgoing::UiIntent { node: "p".into(), action: "note".into(), value: json!({"body": "hj \nk"}) }]
+        vec![Outgoing::UiIntent {
+            node: "p".into(),
+            action: "note".into(),
+            value: json!({"body": "hj \nk"})
+        }]
     );
 }
 
 #[test]
 fn esc_leaves_typing_before_it_dismisses() {
-    let mut app = placed(json!({"type": "textarea", "name": "body", "label": "Note", "action": "note"}));
+    let mut app =
+        placed(json!({"type": "textarea", "name": "body", "label": "Note", "action": "note"}));
     screen(&mut app);
     let none = KeyModifiers::NONE;
     press(&mut app, KeyCode::F(6), none);
     press(&mut app, KeyCode::Enter, none);
     press(&mut app, KeyCode::Char('a'), none);
     press(&mut app, KeyCode::Esc, none);
-    assert!(screen(&mut app).contains("Plan"), "the first Esc only left typing");
+    assert!(
+        screen(&mut app).contains("Plan"),
+        "the first Esc only left typing"
+    );
     press(&mut app, KeyCode::Esc, none);
-    assert!(!screen(&mut app).contains("Plan"), "the second Esc dismissed the pane");
+    assert!(
+        !screen(&mut app).contains("Plan"),
+        "the second Esc dismissed the pane"
+    );
 }
 
 #[test]
 fn a_component_in_a_box_draws_at_its_own_width_and_keeps_its_colours() {
     gantt();
-    let mut app = placed(json!({"type": "box", "title": "Bars", "children": [{"type": "custom", "kind": "acme.bar", "props": {}}]}));
+    let mut app = placed(
+        json!({"type": "box", "title": "Bars", "children": [{"type": "custom", "kind": "acme.bar", "props": {}}]}),
+    );
     let mut buf = Buffer::empty(Rect::new(0, 0, 120, 30));
     app.draw(&mut buf);
     let rows = lines_of(&buf);
-    let (y, row) = rows.iter().enumerate().find(|(_, r)| r.contains("###")).expect("the bar is drawn");
+    let (y, row) = rows
+        .iter()
+        .enumerate()
+        .find(|(_, r)| r.contains("###"))
+        .expect("the bar is drawn");
     // The pane's body is 28 wide; the box leaves its child 4 fewer, and the
     // component, drawn at that width, is cut with `…`.
     let x = row.find('#').expect("the bar");
-    let w: usize = row[..x].split_whitespace().last().and_then(|n| n.parse().ok()).expect("the width it was given");
-    assert!(w <= 24, "drawn at the box's inner width, not the pane's: {row}");
+    let w: usize = row[..x]
+        .split_whitespace()
+        .last()
+        .and_then(|n| n.parse().ok())
+        .expect("the width it was given");
+    assert!(
+        w <= 24,
+        "drawn at the box's inner width, not the pane's: {row}"
+    );
     assert!(row.contains("#…"), "{row}");
     let col = u16::try_from(row[..x].chars().count()).unwrap();
-    assert_eq!(buf[(col, u16::try_from(y).unwrap())].fg, Color::Rgb(255, 0, 0), "its colour is kept");
+    assert_eq!(
+        buf[(col, u16::try_from(y).unwrap())].fg,
+        Color::Rgb(255, 0, 0),
+        "its colour is kept"
+    );
 }

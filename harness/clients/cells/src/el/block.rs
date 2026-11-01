@@ -188,7 +188,13 @@ pub fn blocks(bs: &[Block], w: usize, m: bool) -> Vec<Line> {
         match b {
             Block::User { text } => o.extend(user(text, w)),
             Block::Prose { text, caret, dim } => o.extend(prose(text, w, *dim, *caret)),
-            Block::Tool { name, args, st, dur, sel } => {
+            Block::Tool {
+                name,
+                args,
+                st,
+                dur,
+                sel,
+            } => {
                 o.extend(tool(name, args, w, m, (*st).into(), dur.as_deref(), *sel));
             }
             Block::Res { text, c, first } => o.extend(res(text, w, c, *first)),
@@ -202,14 +208,41 @@ pub fn blocks(bs: &[Block], w: usize, m: bool) -> Vec<Line> {
                 _ => None,
             })),
             Block::Steer { text, pending } => o.push(crate::fit(
-                vec![t("↳ ", "ac"), t(if *pending { "steer pending: " } else { "steer: " }, "d"), t(text, "i")],
+                vec![
+                    t("↳ ", "ac"),
+                    t(
+                        if *pending {
+                            "steer pending: "
+                        } else {
+                            "steer: "
+                        },
+                        "d",
+                    ),
+                    t(text, "i"),
+                ],
                 w,
             )),
-            Block::Done { text } => o.push(crate::fit(vec![crate::g(m, "✓", "done", "ok"), t(format!(" {text}"), "d")], w)),
-            Block::Queued { text } => o.push(crate::fit(vec![t("⎿ ", "dd"), t("queued: ", "d"), t(text, "i")], w)),
+            Block::Done { text } => o.push(crate::fit(
+                vec![crate::g(m, "✓", "done", "ok"), t(format!(" {text}"), "d")],
+                w,
+            )),
+            Block::Queued { text } => o.push(crate::fit(
+                vec![t("⎿ ", "dd"), t("queued: ", "d"), t(text, "i")],
+                w,
+            )),
             Block::Alert { kind, text } => {
-                let (glyph, word, c) = if kind == "error" { ("✗", "error", "er") } else { ("▲", "warn", "at") };
-                o.extend(para(vec![sp(2), crate::g(m, glyph, word, c), sp(1)], text, w, c, None));
+                let (glyph, word, c) = if kind == "error" {
+                    ("✗", "error", "er")
+                } else {
+                    ("▲", "warn", "at")
+                };
+                o.extend(para(
+                    vec![sp(2), crate::g(m, glyph, word, c), sp(1)],
+                    text,
+                    w,
+                    c,
+                    None,
+                ));
             }
             Block::Raw { runs } => o.push(runs.iter().map(|(x, c)| t(x.clone(), c)).collect()),
         }

@@ -353,7 +353,10 @@ fn a_client_package_parses_with_its_elements_and_grants() {
 fn a_client_without_the_draw_grant_names_the_fix() {
     let err = refused(&CLIENT_PKG.replace("[\"draw\", \"consent\", \"tty\"]", "[\"tty\"]"));
     assert!(err.contains("acme-ui/orrery.toml"), "{err}");
-    assert!(err.contains("client = [\"draw\"]"), "the fix is in the message: {err}");
+    assert!(
+        err.contains("client = [\"draw\"]"),
+        "the fix is in the message: {err}"
+    );
     let none = CLIENT_PKG.replace("[grants]\nclient = [\"draw\", \"consent\", \"tty\"]\n", "");
     assert!(refused(&none).contains("[grants]"), "no [grants] at all");
 }
@@ -362,20 +365,30 @@ fn a_client_without_the_draw_grant_names_the_fix() {
 fn an_unknown_grant_lists_the_ones_that_exist() {
     let err = refused(&CLIENT_PKG.replace("\"tty\"", "\"root\""));
     assert!(err.contains("`root`"), "{err}");
-    assert!(err.contains("draw") && err.contains("consent") && err.contains("tty"), "{err}");
+    assert!(
+        err.contains("draw") && err.contains("consent") && err.contains("tty"),
+        "{err}"
+    );
 }
 
 #[test]
 fn an_unknown_role_lists_the_ones_that_exist() {
     let err = refused(&CLIENT_PKG.replace("\"human\"", "\"robot\""));
     assert!(err.contains("`robot`"), "{err}");
-    assert!(err.contains("human") && err.contains("machine") && err.contains("named"), "{err}");
+    assert!(
+        err.contains("human") && err.contains("machine") && err.contains("named"),
+        "{err}"
+    );
 }
 
 #[test]
 fn a_grant_with_no_client_is_refused() {
     let src = CANONICAL.to_owned() + "\n[grants]\nclient = [\"draw\"]\n";
-    assert!(refused(&src).contains("provides no client"), "{}", refused(&src));
+    assert!(
+        refused(&src).contains("provides no client"),
+        "{}",
+        refused(&src)
+    );
 }
 
 #[test]
@@ -393,7 +406,11 @@ fn client_ids_and_entries_are_checked() {
 fn an_element_needs_a_fallback_and_a_fixture() {
     let no_fallback = CLIENT_PKG.replace("fallback = \"card\"\n", "");
     // A missing key is a syntax error from the parser; either way it names the key.
-    assert!(refused(&no_fallback).contains("fallback"), "{}", refused(&no_fallback));
+    assert!(
+        refused(&no_fallback).contains("fallback"),
+        "{}",
+        refused(&no_fallback)
+    );
     let empty = CLIENT_PKG.replace("fixture  = \"fixtures/card.json\"", "fixture = \"\"");
     assert!(refused(&empty).contains("fixture"), "{}", refused(&empty));
 }
@@ -402,21 +419,33 @@ fn an_element_needs_a_fallback_and_a_fixture() {
 fn a_package_of_clients_alone_has_no_guest_to_load() {
     let m = ExtensionManifest::from_toml_str(CLIENT_PKG, "acme-ui/orrery.toml").unwrap();
     assert!(m.is_client_only());
-    let with_tool = CLIENT_PKG.replace("[[provides.clients]]", "[provides]\ntools = [\"x\"]\n\n[[provides.clients]]");
+    let with_tool = CLIENT_PKG.replace(
+        "[[provides.clients]]",
+        "[provides]\ntools = [\"x\"]\n\n[[provides.clients]]",
+    );
     let m = ExtensionManifest::from_toml_str(&with_tool, "acme-ui/orrery.toml").unwrap();
     assert!(!m.is_client_only());
 }
 
 #[test]
 fn a_client_may_ship_fixtures_and_an_empty_path_is_refused() {
-    let with = CLIENT_PKG.replace("entry = \"dist/client.js\"", "entry = \"dist/client.js\"
-fixtures = \"fixtures\"");
+    let with = CLIENT_PKG.replace(
+        "entry = \"dist/client.js\"",
+        "entry = \"dist/client.js\"
+fixtures = \"fixtures\"",
+    );
     let m = ExtensionManifest::from_toml_str(&with, "acme-ui/orrery.toml").expect("parses");
     assert_eq!(m.provides.clients[0].fixtures.as_deref(), Some("fixtures"));
-    let empty = CLIENT_PKG.replace("entry = \"dist/client.js\"", "entry = \"dist/client.js\"
-fixtures = \"\"");
+    let empty = CLIENT_PKG.replace(
+        "entry = \"dist/client.js\"",
+        "entry = \"dist/client.js\"
+fixtures = \"\"",
+    );
     let why = refused(&empty);
-    assert!(why.contains("fixtures") && why.contains("directory"), "{why}");
+    assert!(
+        why.contains("fixtures") && why.contains("directory"),
+        "{why}"
+    );
 }
 
 /// `[listing]` (decision 0065): optional, gallery-only, and checked so a card
@@ -431,7 +460,10 @@ fn listing_is_optional_and_checked() {
     );
     let parsed = ExtensionManifest::from_toml_str(&with, "orrery.toml").expect("a listing");
     assert_eq!(parsed.listing.image.as_deref(), Some("docs/card.png"));
-    assert_eq!(parsed.listing.homepage.as_deref(), Some("https://example.dev/bg"));
+    assert_eq!(
+        parsed.listing.homepage.as_deref(),
+        Some("https://example.dev/bg")
+    );
 
     for (table, needle) in [
         ("homepage = \"http://example.dev\"", "https://"),
@@ -456,35 +488,68 @@ fn placements_parse_and_inline_or_hidden_is_refused() {
     };
     let m = ExtensionManifest::from_toml_str(&with("pane.right"), "x/orrery.toml").unwrap();
     assert_eq!(m.provides.placements.len(), 1);
-    assert_eq!(m.provides.placements[0].placement, orrery_proto::Placement::PaneRight);
+    assert_eq!(
+        m.provides.placements[0].placement,
+        orrery_proto::Placement::PaneRight
+    );
     assert_eq!(m.provides.placements[0].title, "Todo");
 
     for bad in ["inline", "hidden"] {
         let err = ExtensionManifest::from_toml_str(&with(bad), "x/orrery.toml").unwrap_err();
-        assert!(err.to_string().contains("band, pane.left, pane.right or footer"), "{err}");
+        assert!(
+            err.to_string()
+                .contains("band, pane.left, pane.right or footer"),
+            "{err}"
+        );
     }
 
-    let twice = format!("{}[[provides.placements]]\nid = \"todo\"\nplacement = \"band\"\ntitle = \"T\"\n", with("band"));
+    let twice = format!(
+        "{}[[provides.placements]]\nid = \"todo\"\nplacement = \"band\"\ntitle = \"T\"\n",
+        with("band")
+    );
     let err = ExtensionManifest::from_toml_str(&twice, "x/orrery.toml").unwrap_err();
     assert!(err.to_string().contains("twice"), "{err}");
 
-    let untitled = format!("{CANONICAL}\n[[provides.placements]]\nid = \"todo\"\nplacement = \"band\"\n");
-    assert!(ExtensionManifest::from_toml_str(&untitled, "x/orrery.toml").is_err(), "title is required");
+    let untitled =
+        format!("{CANONICAL}\n[[provides.placements]]\nid = \"todo\"\nplacement = \"band\"\n");
+    assert!(
+        ExtensionManifest::from_toml_str(&untitled, "x/orrery.toml").is_err(),
+        "title is required"
+    );
 }
 
 /// Decision 0089: `[extension] resident`, false unless written.
 #[test]
 fn resident_defaults_to_false() {
-    assert!(!ExtensionManifest::from_toml_str(CANONICAL, "x/orrery.toml").unwrap().resident);
-    let src = CANONICAL.replace("runtime = \"native\"", "runtime = \"native\"\nresident = true");
-    assert!(ExtensionManifest::from_toml_str(&src, "x/orrery.toml").unwrap().resident);
+    assert!(
+        !ExtensionManifest::from_toml_str(CANONICAL, "x/orrery.toml")
+            .unwrap()
+            .resident
+    );
+    let src = CANONICAL.replace(
+        "runtime = \"native\"",
+        "runtime = \"native\"\nresident = true",
+    );
+    assert!(
+        ExtensionManifest::from_toml_str(&src, "x/orrery.toml")
+            .unwrap()
+            .resident
+    );
 }
 
 /// Decision 0085: `renderers` still parses, and says it does nothing.
 #[test]
 fn renderers_parse_with_a_note() {
-    assert!(ExtensionManifest::from_toml_str(CANONICAL, "x/orrery.toml").unwrap().notes().is_empty());
-    let src = CANONICAL.replace("tools = [\"impacted\", \"deps\"]", "tools = [\"impacted\"]\nrenderers = [\"chart\"]");
+    assert!(
+        ExtensionManifest::from_toml_str(CANONICAL, "x/orrery.toml")
+            .unwrap()
+            .notes()
+            .is_empty()
+    );
+    let src = CANONICAL.replace(
+        "tools = [\"impacted\", \"deps\"]",
+        "tools = [\"impacted\"]\nrenderers = [\"chart\"]",
+    );
     let m = ExtensionManifest::from_toml_str(&src, "x/orrery.toml").unwrap();
     assert_eq!(m.provides.renderers, ["chart"]);
     let notes = m.notes();
@@ -536,7 +601,9 @@ send = "Explain the failing run"
 "#;
 
 fn declared_err(src: &str) -> String {
-    ExtensionManifest::from_toml_str(src, "ci-board/orrery.toml").expect_err("refused").to_string()
+    ExtensionManifest::from_toml_str(src, "ci-board/orrery.toml")
+        .expect_err("refused")
+        .to_string()
 }
 
 #[test]
@@ -546,27 +613,55 @@ fn a_declared_extension_parses_with_components_placements_and_actions() {
     assert_eq!(m.runtime, RuntimeKind::Declared);
     assert_eq!(m.runtime.to_string(), "none");
     assert_eq!(m.provides.components.len(), 2);
-    assert_eq!(m.provides.components[0].structure.as_ref().unwrap()["type"], "table");
-    assert_eq!(m.provides.placements[0].data, Some(DataSource::File { file: ".ci/runs.json".into() }));
-    assert_eq!(m.provides.placements[1].data, Some(DataSource::Host("$cost".into())));
-    assert_eq!(m.provides.actions["rerun"].command.as_deref(), Some("/ci rerun"));
-    assert_eq!(m.provides.actions["explain"].send.as_deref(), Some("Explain the failing run"));
+    assert_eq!(
+        m.provides.components[0].structure.as_ref().unwrap()["type"],
+        "table"
+    );
+    assert_eq!(
+        m.provides.placements[0].data,
+        Some(DataSource::File {
+            file: ".ci/runs.json".into()
+        })
+    );
+    assert_eq!(
+        m.provides.placements[1].data,
+        Some(DataSource::Host("$cost".into()))
+    );
+    assert_eq!(
+        m.provides.actions["rerun"].command.as_deref(),
+        Some("/ci rerun")
+    );
+    assert_eq!(
+        m.provides.actions["explain"].send.as_deref(),
+        Some("Explain the failing run")
+    );
     assert!(!m.provides.is_empty());
 }
 
 #[test]
 fn a_declared_extension_refuses_what_needs_code() {
-    let tools = DECLARED.replacen("runtime = \"none\"\n", "runtime = \"none\"\n\n[provides]\ntools = [\"x\"]\n", 1);
+    let tools = DECLARED.replacen(
+        "runtime = \"none\"\n",
+        "runtime = \"none\"\n\n[provides]\ntools = [\"x\"]\n",
+        1,
+    );
     let err = declared_err(&tools);
     assert!(err.contains("need code") && err.contains("x"), "{err}");
-    let process = DECLARED.replacen("[requires]", "[process]\ncommand = \"./x\"\n\n[requires]", 1);
+    let process = DECLARED.replacen(
+        "[requires]",
+        "[process]\ncommand = \"./x\"\n\n[requires]",
+        1,
+    );
     assert!(declared_err(&process).contains("starts no process"));
 }
 
 #[test]
 fn a_placement_naming_an_unknown_component_is_refused_with_the_fix() {
     let err = declared_err(&DECLARED.replacen("component = \"runs\"", "component = \"nope\"", 1));
-    assert!(err.contains("`nope`") && err.contains("[[provides.components]]"), "{err}");
+    assert!(
+        err.contains("`nope`") && err.contains("[[provides.components]]"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -575,12 +670,19 @@ fn data_without_a_component_or_from_an_unknown_host_value_is_refused() {
     assert!(declared_err(&no_comp).contains("no `component`"));
     let host = DECLARED.replacen("\"$cost\"", "\"$weather\"", 1);
     let err = declared_err(&host);
-    assert!(err.contains("$weather") && err.contains("$session"), "{err}");
+    assert!(
+        err.contains("$weather") && err.contains("$session"),
+        "{err}"
+    );
 }
 
 #[test]
 fn an_action_needs_exactly_one_of_send_or_command() {
-    let both = DECLARED.replacen("command = \"/ci rerun\"", "command = \"/ci rerun\"\nsend = \"hi\"", 1);
+    let both = DECLARED.replacen(
+        "command = \"/ci rerun\"",
+        "command = \"/ci rerun\"\nsend = \"hi\"",
+        1,
+    );
     assert!(declared_err(&both).contains("exactly one"));
     let neither = format!("{DECLARED}\n[provides.actions.empty]\n");
     assert!(declared_err(&neither).contains("exactly one"));
@@ -590,7 +692,11 @@ fn an_action_needs_exactly_one_of_send_or_command() {
 
 #[test]
 fn a_component_needs_one_structure_source_and_a_unique_name() {
-    let both = DECLARED.replacen("file    = \"cost.json\"", "file = \"cost.json\"\nstructure = { type = \"text\" }", 1);
+    let both = DECLARED.replacen(
+        "file    = \"cost.json\"",
+        "file = \"cost.json\"\nstructure = { type = \"text\" }",
+        1,
+    );
     assert!(declared_err(&both).contains("exactly one of `structure`"));
     let dup = DECLARED.replacen("name    = \"cost\"", "name    = \"runs\"", 1);
     assert!(declared_err(&dup).contains("twice"));
@@ -600,7 +706,10 @@ fn a_component_needs_one_structure_source_and_a_unique_name() {
 fn a_file_data_source_needs_a_read_grant_over_it() {
     let none = DECLARED.replacen("[requires]\nread = [\"$WORKSPACE/.ci/**\"]\n", "", 1);
     let err = declared_err(&none);
-    assert!(err.contains("`[requires] read`") && err.contains(".ci/runs.json"), "{err}");
+    assert!(
+        err.contains("`[requires] read`") && err.contains(".ci/runs.json"),
+        "{err}"
+    );
     let elsewhere = DECLARED.replacen("$WORKSPACE/.ci/**", "$WORKSPACE/docs/**", 1);
     assert!(declared_err(&elsewhere).contains("does not cover"));
 }

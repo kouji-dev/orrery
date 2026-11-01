@@ -78,7 +78,10 @@ fn the_manifest_asks_for_one_host_and_one_credential() {
 fn reasoning_is_the_thinking_level_and_wins_over_its_older_name() {
     use orrery_ext_provider_gemini::request::Thinking;
     use orrery_ext_provider_gemini::thinking_of;
-    assert_eq!(thinking_of(&ProviderSettings::new()).unwrap(), Thinking::Dynamic);
+    assert_eq!(
+        thinking_of(&ProviderSettings::new()).unwrap(),
+        Thinking::Dynamic
+    );
     assert_eq!(
         thinking_of(&ProviderSettings::new().with("reasoning", "high")).unwrap(),
         Thinking::High

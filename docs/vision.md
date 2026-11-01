@@ -102,6 +102,7 @@ What every part keeps. Changing one takes a decision that names it.
 | [0030](decisions/0030-pooled-tier-by-default-dedicated-machines-paid.md) | The pooled tier is Cloud's default: people see agents, not machines; hosts shared, sandboxes never; a dedicated machine is a separate paid option; guards (allowlist, budgets, audit, abuse, image scans) before selling (amends 0005, 0015) | accepted |
 | [0031](decisions/0031-billed-by-agent-time.md) | Cloud is billed by agent time, by the minute, on top of a small plan (Free, Pro with included hours); budgets on by default; own computers free; dedicated machines monthly (amends 0005 §2) | accepted; prices proposed |
 | [0032](decisions/0032-sdks-on-npm-and-crates-io.md) | The SDKs are published with every harness release: eight TypeScript packages as `@getorrery/*` on npm, 14 `orrery-*` crates on crates.io, one version; the ADE depends on them instead of a copy (amends 0027 §3) | accepted |
+| [0033](decisions/0033-ci-tests-run-on-main.md) | The `test` workflow runs on a push to `main` and by hand, not on pull requests; a pull request is checked locally (amends 0027 §2) | accepted |
 
 ## 6 · Open questions
 

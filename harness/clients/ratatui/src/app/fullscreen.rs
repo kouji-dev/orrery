@@ -156,9 +156,12 @@ impl App {
     /// Whether the layout declares a dock (decision 0004).
     pub(super) fn has_dock(&self, doc: &UiDoc) -> bool {
         doc.nodes.get(&doc.root).is_some_and(|root| {
-            root.children
-                .iter()
-                .any(|id| matches!(doc.nodes.get(id).map(|n| &n.kind), Some(NodeKind::Dock { .. })))
+            root.children.iter().any(|id| {
+                matches!(
+                    doc.nodes.get(id).map(|n| &n.kind),
+                    Some(NodeKind::Dock { .. })
+                )
+            })
         })
     }
 
@@ -219,10 +222,7 @@ impl App {
     /// waiting on.
     pub(super) fn active_node(&self) -> Option<(NodeId, NodeKind)> {
         // Another connection's picker is theirs to answer (decision 0058 §5).
-        if self
-            .overlay_requester()
-            .is_some_and(|r| r.conn != self.own)
-        {
+        if self.overlay_requester().is_some_and(|r| r.conn != self.own) {
             return None;
         }
         let doc = self.store.ui()?;
@@ -611,25 +611,39 @@ impl App {
     ) -> Option<Vec<crate::event::Outgoing>> {
         use crossterm::event::{KeyCode, KeyModifiers};
         let Some((id, on_list)) = self.store.ui().and_then(|doc| {
-            let overlay = doc.nodes.values().find(|n| matches!(n.kind, NodeKind::Overlay {}))?;
-            overlay.children.iter().find_map(|id| match doc.nodes.get(id).map(|n| &n.kind) {
-                Some(NodeKind::Element { el, props }) if el == "extensions" => {
-                    let detail = props.get("detail").is_some_and(|d| !d.is_null());
-                    let procs = props.get("view").and_then(serde_json::Value::as_str) == Some("processes");
-                    Some((id.as_str().to_owned(), !detail && !procs))
-                }
-                _ => None,
-            })
+            let overlay = doc
+                .nodes
+                .values()
+                .find(|n| matches!(n.kind, NodeKind::Overlay {}))?;
+            overlay
+                .children
+                .iter()
+                .find_map(|id| match doc.nodes.get(id).map(|n| &n.kind) {
+                    Some(NodeKind::Element { el, props }) if el == "extensions" => {
+                        let detail = props.get("detail").is_some_and(|d| !d.is_null());
+                        let procs = props.get("view").and_then(serde_json::Value::as_str)
+                            == Some("processes");
+                        Some((id.as_str().to_owned(), !detail && !procs))
+                    }
+                    _ => None,
+                })
         }) else {
             // Closed: a search typed into an earlier list is gone with it.
             self.ext_query = None;
             return None;
         };
-        if key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) {
+        if key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+        {
             return None;
         }
         let send = |action: &str, value: serde_json::Value| {
-            Some(vec![crate::event::Outgoing::UiIntent { node: id.clone(), action: action.to_owned(), value }])
+            Some(vec![crate::event::Outgoing::UiIntent {
+                node: id.clone(),
+                action: action.to_owned(),
+                value,
+            }])
         };
         if key.code == KeyCode::Esc {
             self.ext_query = None;

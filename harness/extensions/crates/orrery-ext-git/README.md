@@ -64,9 +64,11 @@ a library that writes and reads its own mistake consistently.
 
 No network, and nothing outside the temp directory.
 
-## The person's own actions (`workspace`)
+## The person's own actions (core's `orrery-workspace`)
 
-`orrery_ext_git::workspace` is a library, not tools: `read`, `commit` and
+They are not in this extension: core's `orrery-workspace` holds them, and this
+crate no longer re-exports it (an extension depends on core only through
+published crates; `cargo xtask deps-check`). A library, not tools: `read`, `commit` and
 `push` are what the node runs when the **person** opens a file, commits or
 pushes on a session's workspace (`workspace.read`, `workspace.commit`,
 `workspace.push`; harness decision 0051). The node reaches them through

@@ -29,7 +29,9 @@ use std::pin::Pin;
 use std::sync::{Arc, OnceLock, Weak};
 
 use async_trait::async_trait;
-use orrery_proto::{AgentScope, AgentStatus, CallId, Outcome, Subject, TaskInfo, TaskKind, TaskState, ToolRef};
+use orrery_proto::{
+    AgentScope, AgentStatus, CallId, Outcome, Subject, TaskInfo, TaskKind, TaskState, ToolRef,
+};
 use orrery_tools::{CallCtx, ToolError, ToolHost, ToolSpec};
 use parking_lot::{Mutex, RwLock};
 use serde_json::{Value, json};
@@ -83,7 +85,9 @@ pub struct Launched {
 
 impl std::fmt::Debug for Launched {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Launched").field("pid", &self.pid).finish_non_exhaustive()
+        f.debug_struct("Launched")
+            .field("pid", &self.pid)
+            .finish_non_exhaustive()
     }
 }
 
@@ -149,7 +153,9 @@ pub struct Tasks {
 
 impl std::fmt::Debug for Tasks {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Tasks").field("count", &self.state.lock().entries.len()).finish_non_exhaustive()
+        f.debug_struct("Tasks")
+            .field("count", &self.state.lock().entries.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -173,7 +179,11 @@ fn briefing_label(agent: &str) -> String {
 }
 
 fn first_line(text: &str) -> String {
-    let line = text.lines().find(|l| !l.trim().is_empty()).unwrap_or_default().trim();
+    let line = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .unwrap_or_default()
+        .trim();
     if line.chars().count() > 60 {
         format!("{}…", line.chars().take(59).collect::<String>())
     } else {
@@ -269,13 +279,23 @@ impl Tasks {
     /// Every task of the session, oldest first.
     #[must_use]
     pub fn list(&self) -> Vec<TaskInfo> {
-        self.state.lock().entries.iter().map(|e| e.info.clone()).collect()
+        self.state
+            .lock()
+            .entries
+            .iter()
+            .map(|e| e.info.clone())
+            .collect()
     }
 
     /// One task.
     #[must_use]
     pub fn get(&self, id: &str) -> Option<TaskInfo> {
-        self.state.lock().entries.iter().find(|e| e.info.id == id).map(|e| e.info.clone())
+        self.state
+            .lock()
+            .entries
+            .iter()
+            .find(|e| e.info.id == id)
+            .map(|e| e.info.clone())
     }
 
     /// How many background tasks run now: the status line's count.
@@ -368,18 +388,24 @@ impl Tasks {
                     || crate::SPAWN_ATTACHED.try_with(|a| *a).unwrap_or(false);
                 // Its brief being written (decision 0034 §1): it says so
                 // until it starts.
-                let briefing = matches!(&info.status, AgentStatus::Busy { task } if task == crate::BRIEFING);
-                let label = if briefing { briefing_label(&info.id) } else { task_label(&info.id, task) };
+                let briefing =
+                    matches!(&info.status, AgentStatus::Busy { task } if task == crate::BRIEFING);
+                let label = if briefing {
+                    briefing_label(&info.id)
+                } else {
+                    task_label(&info.id, task)
+                };
                 self.agent_task(&info.id, label, attached);
             }
             AgentEvent::Briefed { id, task, .. } if id != MAIN => {
                 let changed = {
                     let mut state = self.state.lock();
                     let tid = state.by_agent.get(id).cloned();
-                    tid.and_then(|tid| state.entries.iter_mut().find(|e| e.info.id == tid)).map(|e| {
-                        e.info.label = task_label(id, task);
-                        e.info.clone()
-                    })
+                    tid.and_then(|tid| state.entries.iter_mut().find(|e| e.info.id == tid))
+                        .map(|e| {
+                            e.info.label = task_label(id, task);
+                            e.info.clone()
+                        })
                 };
                 if let Some(info) = changed {
                     self.emit(TaskEvent::Changed(info));
@@ -421,12 +447,14 @@ impl Tasks {
         port: Option<u16>,
         ctx: &CallCtx,
     ) -> Result<TaskInfo, String> {
-        let launcher = self
-            .launcher
-            .get()
-            .cloned()
-            .ok_or_else(|| "this harness cannot start processes: no launcher is installed".to_owned())?;
-        let dir = self.log_dir.read().clone().unwrap_or_else(std::env::temp_dir);
+        let launcher = self.launcher.get().cloned().ok_or_else(|| {
+            "this harness cannot start processes: no launcher is installed".to_owned()
+        })?;
+        let dir = self
+            .log_dir
+            .read()
+            .clone()
+            .unwrap_or_else(std::env::temp_dir);
         let id = Self::next_id(&mut self.state.lock());
         let log = dir.join(format!("{id}.log"));
         let request = LaunchRequest {
@@ -435,7 +463,13 @@ impl Tasks {
             log: log.clone(),
         };
         let launched = launcher
-            .launch(&request, &ctx.subject, &ctx.scope, ctx.call, ctx.cancel().clone())
+            .launch(
+                &request,
+                &ctx.subject,
+                &ctx.scope,
+                ctx.call,
+                ctx.cancel().clone(),
+            )
             .await?;
         let task = TaskInfo {
             id: id.clone(),
@@ -481,7 +515,11 @@ impl Tasks {
             e.info.state.is_live()
         };
         if running {
-            let state = if code == Some(0) { TaskState::Exited } else { TaskState::Failed };
+            let state = if code == Some(0) {
+                TaskState::Exited
+            } else {
+                TaskState::Failed
+            };
             self.set(id, state, code);
         } else {
             self.changed.send_modify(|g| *g += 1);
@@ -497,18 +535,26 @@ impl Tasks {
     pub fn stop(&self, id: &str) -> Result<TaskInfo, String> {
         let (info, process) = {
             let state = self.state.lock();
-            let e = state.entries.iter().find(|e| e.info.id == id).ok_or_else(|| {
-                let known: Vec<&str> = state.entries.iter().map(|e| e.info.id.as_str()).collect();
-                if known.is_empty() {
-                    format!("no task `{id}`: there are none")
-                } else {
-                    format!("no task `{id}`; there are: {}", known.join(", "))
-                }
-            })?;
+            let e = state
+                .entries
+                .iter()
+                .find(|e| e.info.id == id)
+                .ok_or_else(|| {
+                    let known: Vec<&str> =
+                        state.entries.iter().map(|e| e.info.id.as_str()).collect();
+                    if known.is_empty() {
+                        format!("no task `{id}`: there are none")
+                    } else {
+                        format!("no task `{id}`; there are: {}", known.join(", "))
+                    }
+                })?;
             (e.info.clone(), e.process.clone())
         };
         if !info.state.is_live() {
-            return Err(format!("`{id}` is not running: it is {}", info.state.word()));
+            return Err(format!(
+                "`{id}` is not running: it is {}",
+                info.state.word()
+            ));
         }
         match info.kind {
             TaskKind::Process => {
@@ -517,7 +563,9 @@ impl Tasks {
                 }
             }
             _ => {
-                if let (Some(agents), Some(agent)) = (self.agents.get().and_then(Weak::upgrade), &info.agent) {
+                if let (Some(agents), Some(agent)) =
+                    (self.agents.get().and_then(Weak::upgrade), &info.agent)
+                {
                     // Named, so its producer is told — and woken, when idle
                     // (decision 0032 §1): a stop nobody names is a cascade.
                     agents.cancel_by(agent, Some("a stop from the task list"));
@@ -551,7 +599,13 @@ impl Tasks {
         let mut changes = self.changes();
         let _ = tokio::time::timeout(within, async {
             loop {
-                if !self.state.lock().entries.iter().any(|e| e.alive && !e.info.state.is_live()) {
+                if !self
+                    .state
+                    .lock()
+                    .entries
+                    .iter()
+                    .any(|e| e.alive && !e.info.state.is_live())
+                {
                     return;
                 }
                 if changes.changed().await.is_err() {
@@ -571,7 +625,11 @@ impl Tasks {
         {
             let mut state = self.state.lock();
             for mut task in tasks {
-                if let Some(n) = task.id.strip_prefix('t').and_then(|n| n.parse::<u32>().ok()) {
+                if let Some(n) = task
+                    .id
+                    .strip_prefix('t')
+                    .and_then(|n| n.parse::<u32>().ok())
+                {
                     state.next = state.next.max(n + 1);
                 }
                 if let Some(agent) = &task.agent {
@@ -680,9 +738,14 @@ pub fn reference_markdown() -> String {
         out.push_str(&format!(
             "| `tasks.{}` | {} | {} | {} |\n",
             d.name,
-            d.command.map_or_else(|| "—".to_owned(), |c| format!("`/{c}`")),
+            d.command
+                .map_or_else(|| "—".to_owned(), |c| format!("`/{c}`")),
             d.description.replace('|', r"\|"),
-            if args.is_empty() { "—".to_owned() } else { args.join(", ") }
+            if args.is_empty() {
+                "—".to_owned()
+            } else {
+                args.join(", ")
+            }
         ));
     }
     out
@@ -776,24 +839,51 @@ impl std::fmt::Debug for WithTaskTools {
 
 #[async_trait]
 impl ToolHost for WithTaskTools {
-    async fn call(&self, r#ref: &ToolRef, input: Value, ctx: &CallCtx) -> Result<Outcome, ToolError> {
+    async fn call(
+        &self,
+        r#ref: &ToolRef,
+        input: Value,
+        ctx: &CallCtx,
+    ) -> Result<Outcome, ToolError> {
         if r#ref.ext.as_str() != EXT {
             return self.rest.call(r#ref, input, ctx).await;
         }
-        let str_arg = |k: &str| input.get(k).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+        let str_arg = |k: &str| {
+            input
+                .get(k)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+        };
         Ok(match r#ref.name.as_str() {
             "start" => {
                 let Some(command) = str_arg("command") else {
-                    return Ok(failed("invalid-input", "`command` is required: the command to run"));
+                    return Ok(failed(
+                        "invalid-input",
+                        "`command` is required: the command to run",
+                    ));
                 };
                 let port = match input.get("port") {
                     None | Some(Value::Null) => None,
-                    Some(p) => match p.as_u64().and_then(|p| u16::try_from(p).ok()).filter(|p| *p > 0) {
+                    Some(p) => match p
+                        .as_u64()
+                        .and_then(|p| u16::try_from(p).ok())
+                        .filter(|p| *p > 0)
+                    {
                         Some(p) => Some(p),
-                        None => return Ok(failed("invalid-input", format!("`port` must be 1–65535, not {p}"))),
+                        None => {
+                            return Ok(failed(
+                                "invalid-input",
+                                format!("`port` must be 1–65535, not {p}"),
+                            ));
+                        }
                     },
                 };
-                match self.tasks.start_process(command, str_arg("cwd").map(str::to_owned), port, ctx).await {
+                match self
+                    .tasks
+                    .start_process(command, str_arg("cwd").map(str::to_owned), port, ctx)
+                    .await
+                {
                     Ok(t) => {
                         let mut said = format!("started {} · `{}`", t.id, t.label);
                         if let Some(pid) = t.pid {
@@ -805,7 +895,10 @@ impl ToolHost for WithTaskTools {
                         if let Some(log) = &t.log {
                             said.push_str(&format!(" · log {log}"));
                         }
-                        said.push_str(&format!(". It runs in the background; stop it with tasks.stop(id=\"{}\").", t.id));
+                        said.push_str(&format!(
+                            ". It runs in the background; stop it with tasks.stop(id=\"{}\").",
+                            t.id
+                        ));
                         text(said)
                     }
                     Err(why) => failed("refused", why),
@@ -814,7 +907,10 @@ impl ToolHost for WithTaskTools {
             "list" => text(listing(&self.tasks.list())),
             "stop" => {
                 let Some(id) = str_arg("id") else {
-                    return Ok(failed("invalid-input", "`id` is required: a task's id, from tasks.list"));
+                    return Ok(failed(
+                        "invalid-input",
+                        "`id` is required: a task's id, from tasks.list",
+                    ));
                 };
                 match self.tasks.stop(id) {
                     Ok(t) => text(format!("stopped {} · {}", t.id, t.label)),
@@ -891,7 +987,12 @@ mod tests {
         )
     }
 
-    type Rig = (Arc<Tasks>, Arc<AtomicBool>, tokio::sync::watch::Sender<Option<i32>>, Arc<Mutex<Vec<TaskEvent>>>);
+    type Rig = (
+        Arc<Tasks>,
+        Arc<AtomicBool>,
+        tokio::sync::watch::Sender<Option<i32>>,
+        Arc<Mutex<Vec<TaskEvent>>>,
+    );
 
     fn with_fake() -> Rig {
         let tasks = Tasks::new();
@@ -921,21 +1022,40 @@ mod tests {
     #[tokio::test]
     async fn a_process_task_runs_until_stopped_and_stays_listed() {
         let (tasks, killed, _end, seen) = with_fake();
-        let t = tasks.start_process("pnpm dev", None, Some(5173), &ctx()).await.unwrap();
-        assert_eq!((t.id.as_str(), t.state, t.port, t.pid), ("t1", TaskState::Running, Some(5173), Some(4242)));
-        assert!(t.log.as_deref().is_some_and(|l| l.ends_with("t1.log")), "{t:?}");
+        let t = tasks
+            .start_process("pnpm dev", None, Some(5173), &ctx())
+            .await
+            .unwrap();
+        assert_eq!(
+            (t.id.as_str(), t.state, t.port, t.pid),
+            ("t1", TaskState::Running, Some(5173), Some(4242))
+        );
+        assert!(
+            t.log.as_deref().is_some_and(|l| l.ends_with("t1.log")),
+            "{t:?}"
+        );
         assert_eq!(tasks.running_background(), 1);
         let stopped = tasks.stop("t1").unwrap();
         assert_eq!(stopped.state, TaskState::Stopped);
         assert!(killed.load(Ordering::SeqCst), "the process was killed");
         tasks.settle(std::time::Duration::from_secs(2)).await;
-        assert_eq!(tasks.get("t1").unwrap().state, TaskState::Stopped, "its exit does not overwrite `stopped`");
+        assert_eq!(
+            tasks.get("t1").unwrap().state,
+            TaskState::Stopped,
+            "its exit does not overwrite `stopped`"
+        );
         assert_eq!(tasks.running_background(), 0);
         assert!(tasks.stop("t1").unwrap_err().contains("not running"));
-        assert!(tasks.stop("t9").unwrap_err().contains("t1"), "an unknown id names the ones there are");
+        assert!(
+            tasks.stop("t9").unwrap_err().contains("t1"),
+            "an unknown id names the ones there are"
+        );
         let log = seen.lock();
         assert!(matches!(&log[0], TaskEvent::Started(t) if t.id == "t1"));
-        assert!(log.iter().any(|e| matches!(e, TaskEvent::Changed(t) if t.state == TaskState::Stopped)));
+        assert!(
+            log.iter()
+                .any(|e| matches!(e, TaskEvent::Changed(t) if t.state == TaskState::Stopped))
+        );
     }
 
     /// Decision 0032 §5: the processes an agent started that still run are
@@ -945,24 +1065,48 @@ mod tests {
         let (tasks, _, _end, _) = with_fake();
         let mut sub = ctx();
         sub.scope.agent = "sub-1".to_owned();
-        tasks.start_process("dir /s", None, None, &sub).await.unwrap();
-        tasks.start_process("pnpm dev", None, None, &ctx()).await.unwrap();
+        tasks
+            .start_process("dir /s", None, None, &sub)
+            .await
+            .unwrap();
+        tasks
+            .start_process("pnpm dev", None, None, &ctx())
+            .await
+            .unwrap();
         let left = tasks.left_running("sub-1");
         assert_eq!(left.len(), 1, "only its own: {left:?}");
-        assert_eq!((left[0].id.as_str(), left[0].command.as_str()), ("t1", "dir /s"));
-        assert!(left[0].log.as_deref().is_some_and(|l| l.ends_with("t1.log")), "{left:?}");
+        assert_eq!(
+            (left[0].id.as_str(), left[0].command.as_str()),
+            ("t1", "dir /s")
+        );
+        assert!(
+            left[0]
+                .log
+                .as_deref()
+                .is_some_and(|l| l.ends_with("t1.log")),
+            "{left:?}"
+        );
         tasks.stop("t1").unwrap();
-        assert!(tasks.left_running("sub-1").is_empty(), "a stopped one is not left running");
+        assert!(
+            tasks.left_running("sub-1").is_empty(),
+            "a stopped one is not left running"
+        );
     }
 
     #[tokio::test]
     async fn a_process_that_ends_by_itself_says_how() {
         let (tasks, _, end, _) = with_fake();
-        tasks.start_process("make build", None, None, &ctx()).await.unwrap();
+        tasks
+            .start_process("make build", None, None, &ctx())
+            .await
+            .unwrap();
         end.send(Some(0)).unwrap();
         until(&tasks, "t1", TaskState::Exited).await;
         let (tasks, _, end, _) = with_fake();
-        tasks.start_process("make build", None, None, &ctx()).await.unwrap();
+        tasks
+            .start_process("make build", None, None, &ctx())
+            .await
+            .unwrap();
         end.send(Some(2)).unwrap();
         until(&tasks, "t1", TaskState::Failed).await;
         assert_eq!(tasks.get("t1").unwrap().exit, Some(2));
@@ -971,7 +1115,10 @@ mod tests {
     #[tokio::test]
     async fn a_refused_command_starts_no_task() {
         let (tasks, _, _, _) = with_fake();
-        let err = tasks.start_process("forbidden thing", None, None, &ctx()).await.unwrap_err();
+        let err = tasks
+            .start_process("forbidden thing", None, None, &ctx())
+            .await
+            .unwrap_err();
         assert!(err.contains("denied"), "{err}");
         assert!(tasks.list().is_empty());
     }
@@ -979,7 +1126,10 @@ mod tests {
     #[tokio::test]
     async fn the_session_exiting_kills_every_process() {
         let (tasks, killed, _end, _) = with_fake();
-        tasks.start_process("pnpm dev", None, None, &ctx()).await.unwrap();
+        tasks
+            .start_process("pnpm dev", None, None, &ctx())
+            .await
+            .unwrap();
         assert_eq!(tasks.kill_all(), 1);
         assert!(killed.load(Ordering::SeqCst));
         assert_eq!(tasks.get("t1").unwrap().state, TaskState::Killed);
@@ -1028,7 +1178,11 @@ mod tests {
         assert_eq!(tasks.get("t3").unwrap().state, TaskState::Running);
         // New tasks continue the numbering.
         tasks.on_agent_event(&AgentEvent::RunEnded);
-        assert_eq!(tasks.get("t3").unwrap().state, TaskState::Stopped, "the run ending stops a working agent");
+        assert_eq!(
+            tasks.get("t3").unwrap().state,
+            TaskState::Stopped,
+            "the run ending stops a working agent"
+        );
     }
 
     #[test]
@@ -1044,7 +1198,10 @@ mod tests {
     #[tokio::test]
     async fn the_listing_says_where_each_task_is() {
         let (tasks, _, _end, _) = with_fake();
-        tasks.start_process("pnpm dev", None, None, &ctx()).await.unwrap();
+        tasks
+            .start_process("pnpm dev", None, None, &ctx())
+            .await
+            .unwrap();
         let agent = TaskInfo {
             id: "t2".into(),
             kind: TaskKind::Agent,
@@ -1064,13 +1221,18 @@ mod tests {
         let lines: Vec<&str> = text.lines().collect();
         assert_eq!(lines.len(), 2, "{text}");
         let log = tasks.get("t1").unwrap().log.unwrap();
-        assert!(lines[0].starts_with("t1  process") && lines[0].ends_with(&format!("log {log}")), "{text}");
         assert!(
-            lines[1].starts_with("t2  agent") && lines[1].ends_with(r#"thread agent_inspect {"id":"dir-finder-1"}"#),
+            lines[0].starts_with("t1  process") && lines[0].ends_with(&format!("log {log}")),
             "{text}"
         );
         assert!(
-            DEFS.iter().any(|d| d.name == "list" && d.description.contains("agent_inspect")),
+            lines[1].starts_with("t2  agent")
+                && lines[1].ends_with(r#"thread agent_inspect {"id":"dir-finder-1"}"#),
+            "{text}"
+        );
+        assert!(
+            DEFS.iter()
+                .any(|d| d.name == "list" && d.description.contains("agent_inspect")),
             "the tool's description says where to look too"
         );
     }

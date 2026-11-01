@@ -9,7 +9,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use orrery_ext_api::testing::MockBroker;
 use orrery_ext_api::workflow::{
-    StepCalls, StepError, StepResult, WorkflowEnding, WorkflowEngine, WorkflowReport, WorkflowSummary,
+    StepCalls, StepError, StepResult, WorkflowEnding, WorkflowEngine, WorkflowReport,
+    WorkflowSummary,
 };
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_host_rpc::{BrokerBridge, RpcWorkflowEngine, WorkflowRuns};
@@ -37,7 +38,11 @@ struct TwoSteps {
 #[async_trait]
 impl WorkflowEngine for TwoSteps {
     fn check(&self, _text: &str, file: &str) -> Result<WorkflowSummary, String> {
-        Ok(WorkflowSummary { name: file.to_owned(), steps: Vec::new(), budget: Budget::default() })
+        Ok(WorkflowSummary {
+            name: file.to_owned(),
+            steps: Vec::new(),
+            budget: Budget::default(),
+        })
     }
 
     async fn run(
@@ -56,7 +61,9 @@ impl WorkflowEngine for TwoSteps {
             Ok(r) => {
                 usage.input_tokens += r.usage.input_tokens;
                 steps.insert("count".into(), r.value.clone());
-                calls.agent("writer", r.value, budget.unwrap_or_default()).await
+                calls
+                    .agent("writer", r.value, budget.unwrap_or_default())
+                    .await
             }
             Err(e) => Err(e),
         };
@@ -69,9 +76,21 @@ impl WorkflowEngine for TwoSteps {
                 ending = WorkflowEnding::Cancelled;
                 self.stopped.notify_one();
             }
-            Err(e) => ending = WorkflowEnding::Failed { step: "write".into(), code: e.code, message: e.message },
+            Err(e) => {
+                ending = WorkflowEnding::Failed {
+                    step: "write".into(),
+                    code: e.code,
+                    message: e.message,
+                }
+            }
         }
-        Ok(WorkflowReport { ending, steps_run: steps.len() as u32, usage, caps: Vec::new(), steps: Value::Object(steps) })
+        Ok(WorkflowReport {
+            ending,
+            steps_run: steps.len() as u32,
+            usage,
+            caps: Vec::new(),
+            steps: Value::Object(steps),
+        })
     }
 }
 
@@ -92,7 +111,10 @@ impl NativeExtension for Flow {
     }
 
     async fn call(&self, tool: &str, _: Value, _: &CallCtx) -> Result<Outcome, HostError> {
-        Err(HostError::NoSuchTool { ext: ExtId::new("flow").unwrap(), tool: tool.to_owned() })
+        Err(HostError::NoSuchTool {
+            ext: ExtId::new("flow").unwrap(),
+            tool: tool.to_owned(),
+        })
     }
 }
 
@@ -107,31 +129,62 @@ struct Kernel {
 
 #[async_trait]
 impl StepCalls for Kernel {
-    async fn agent(&self, subagent: &str, input: Value, _: Budget) -> Result<StepResult, StepError> {
-        self.seen.lock().unwrap().push(format!("agent:{subagent}:{input}"));
+    async fn agent(
+        &self,
+        subagent: &str,
+        input: Value,
+        _: Budget,
+    ) -> Result<StepResult, StepError> {
+        self.seen
+            .lock()
+            .unwrap()
+            .push(format!("agent:{subagent}:{input}"));
         if self.hang {
             self.started.notify_one();
             std::future::pending::<()>().await;
         }
-        Ok(StepResult { value: json!("written"), usage: Usage { input_tokens: 5, ..Usage::default() } })
+        Ok(StepResult {
+            value: json!("written"),
+            usage: Usage {
+                input_tokens: 5,
+                ..Usage::default()
+            },
+        })
     }
 
     async fn tool(&self, r#ref: &str, input: Value) -> Result<StepResult, StepError> {
-        self.seen.lock().unwrap().push(format!("tool:{ref}:{input}"));
-        Ok(StepResult { value: json!({ "n": 2 }), usage: Usage { input_tokens: 1, ..Usage::default() } })
+        self.seen
+            .lock()
+            .unwrap()
+            .push(format!("tool:{ref}:{input}"));
+        Ok(StepResult {
+            value: json!({ "n": 2 }),
+            usage: Usage {
+                input_tokens: 1,
+                ..Usage::default()
+            },
+        })
     }
 }
 
 /// The host's engine for a guest serving `engine` on the other end.
 fn start(engine: Arc<TwoSteps>) -> RpcWorkflowEngine {
     let runs = WorkflowRuns::new();
-    let bridge = BrokerBridge::new(ExtId::new("flow").unwrap(), Arc::new(MockBroker::new(Vec::new())))
-        .with_workflow_runs(runs.clone());
+    let bridge = BrokerBridge::new(
+        ExtId::new("flow").unwrap(),
+        Arc::new(MockBroker::new(Vec::new())),
+    )
+    .with_workflow_runs(runs.clone());
     let (a, b) = tokio::io::duplex(64 * 1024);
     let (ar, aw) = tokio::io::split(a);
     let (br, bw) = tokio::io::split(b);
     let host = Peer::spawn(ar, aw, Framing::ContentLength, Arc::new(bridge));
-    tokio::spawn(orrery_ext_sdk::serve_on(Arc::new(Flow(engine)), br, bw, None));
+    tokio::spawn(orrery_ext_sdk::serve_on(
+        Arc::new(Flow(engine)),
+        br,
+        bw,
+        None,
+    ));
     RpcWorkflowEngine::new(Arc::new(host), runs)
 }
 
@@ -142,7 +195,13 @@ async fn a_two_step_workflow_runs_on_the_hosts_steps() {
 
     let report = tokio::time::timeout(
         Duration::from_secs(5),
-        engine.run("", "wf.toml", None, kernel.clone(), CancellationToken::new()),
+        engine.run(
+            "",
+            "wf.toml",
+            None,
+            kernel.clone(),
+            CancellationToken::new(),
+        ),
     )
     .await
     .expect("it ends")
@@ -151,10 +210,16 @@ async fn a_two_step_workflow_runs_on_the_hosts_steps() {
     assert_eq!(report.ending, WorkflowEnding::Completed);
     assert_eq!(report.steps_run, 2);
     assert_eq!(report.usage.input_tokens, 6, "both steps' usage came back");
-    assert_eq!(report.steps, json!({ "count": { "n": 2 }, "write": "written" }));
+    assert_eq!(
+        report.steps,
+        json!({ "count": { "n": 2 }, "write": "written" })
+    );
     assert_eq!(
         *kernel.seen.lock().unwrap(),
-        vec![r#"tool:fs.count:{"dir":"src"}"#.to_owned(), r#"agent:writer:{"n":2}"#.to_owned()],
+        vec![
+            r#"tool:fs.count:{"dir":"src"}"#.to_owned(),
+            r#"agent:writer:{"n":2}"#.to_owned()
+        ],
         "each step reached the host's StepCalls, the second fed the first's value"
     );
 }
@@ -164,7 +229,10 @@ async fn a_cancel_stops_the_run_and_its_step() {
     let guest_engine = Arc::new(TwoSteps::default());
     let stopped = guest_engine.stopped.clone();
     let engine = start(guest_engine);
-    let kernel = Arc::new(Kernel { hang: true, ..Kernel::default() });
+    let kernel = Arc::new(Kernel {
+        hang: true,
+        ..Kernel::default()
+    });
     let cancel = CancellationToken::new();
 
     let run = tokio::spawn({

@@ -214,9 +214,9 @@ mod imp {
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_BREAKAWAY_OK,
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::{
         GetCurrentProcess, OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
@@ -305,7 +305,9 @@ mod imp {
             allow_breakaway: true,
             ..super::Containment::default()
         })?;
-        let Some(job) = prepared.job else { return Ok(()) };
+        let Some(job) = prepared.job else {
+            return Ok(());
+        };
         // SAFETY: the pseudo-handle of the current process needs no closing,
         // and `job` is a valid job handle we own.
         let ok = unsafe { AssignProcessToJobObject(job.0, GetCurrentProcess()) };

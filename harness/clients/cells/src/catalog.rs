@@ -2355,7 +2355,11 @@ fn row(
         .map(|(k, p)| {
             let d = node(k, p, cx, w);
             one_line &= d.len() <= 1;
-            d.iter().map(|l| len(l)).max().unwrap_or(0).clamp(1, w.max(1))
+            d.iter()
+                .map(|l| len(l))
+                .max()
+                .unwrap_or(0)
+                .clamp(1, w.max(1))
         })
         .collect();
     let join = |idx: &[usize], ws: &[usize]| -> Vec<Line> {
@@ -2689,8 +2693,10 @@ mod tests {
 
     #[test]
     fn a_keyed_row_sends_its_key_and_an_old_row_its_index() {
-        let tb = n(json!({"type": "table", "key": "runs", "rowAction": "open-run", "columns": ["job"],
-            "rows": [["lint"], {"key": "run-1482", "cells": ["e2e"]}]}));
+        let tb = n(
+            json!({"type": "table", "key": "runs", "rowAction": "open-run", "columns": ["job"],
+            "rows": [["lint"], {"key": "run-1482", "cells": ["e2e"]}]}),
+        );
         let mut v = View::default();
         enter(&tb, &mut v);
         assert_eq!(
@@ -2717,16 +2723,25 @@ mod tests {
 
     #[test]
     fn a_pattern_is_checked_before_submit_and_its_error_shows_under_the_field() {
-        let f = n(json!({"type": "form", "key": "f", "submit": "Go", "action": "go", "fields": [
+        let f = n(
+            json!({"type": "form", "key": "f", "submit": "Go", "action": "go", "fields": [
             {"name": "ticket", "label": "Ticket", "kind": {"t": "text"}, "required": false, "pattern": "[A-Z]+-\\d+", "error": "like ENG-12"},
-            {"name": "tag", "label": "Tag", "kind": {"t": "text"}, "required": false, "pattern": "v\\d+"}]}));
+            {"name": "tag", "label": "Tag", "kind": {"t": "text"}, "required": false, "pattern": "v\\d+"}]}),
+        );
         let mut v = View::default();
         enter(&f, &mut v);
         for c in "eng-1".chars() {
             key(&f, &mut v, Key::Char(c));
         }
-        assert_eq!(key(&f, &mut v, Key::Submit), Reply::Moved, "a mismatch sends nothing");
-        assert_eq!(v.errors.get("f/ticket").map(String::as_str), Some("like ENG-12"));
+        assert_eq!(
+            key(&f, &mut v, Key::Submit),
+            Reply::Moved,
+            "a mismatch sends nothing"
+        );
+        assert_eq!(
+            v.errors.get("f/ticket").map(String::as_str),
+            Some("like ENG-12")
+        );
         let drawn = rows(&draw(&f, &v, true, 60, false));
         assert!(drawn.iter().any(|r| r.contains("like ENG-12")), "{drawn:?}");
         // Editing clears it; a whole match passes; the second field's own default text.
@@ -2735,7 +2750,10 @@ mod tests {
         v.values.insert("f/tag".into(), json!("x1"));
         assert_eq!(key(&f, &mut v, Key::Submit), Reply::Moved);
         assert_eq!(v.cursor.get("f"), Some(&1));
-        assert_eq!(v.errors.get("f/tag").map(String::as_str), Some("must match `v\\d+`"));
+        assert_eq!(
+            v.errors.get("f/tag").map(String::as_str),
+            Some("must match `v\\d+`")
+        );
         v.values.insert("f/tag".into(), json!("v2"));
         assert_eq!(
             key(&f, &mut v, Key::Submit),
@@ -2963,19 +2981,37 @@ mod tests {
 
     #[test]
     fn a_stat_change_carries_its_direction_without_colour() {
-        let stat = |c: &str| n(json!({"type": "stat", "label": "p95", "value": "1 s", "change": c}));
-        assert_eq!(rows(&draw(&stat("+12%"), &View::default(), false, 40, true))[1], "1 s ▲ +12%");
-        assert_eq!(rows(&draw(&stat("−41s"), &View::default(), false, 40, true))[1], "1 s ▼ −41s");
-        assert_eq!(rows(&draw(&stat("-3"), &View::default(), false, 40, true))[1], "1 s ▼ -3");
-        assert_eq!(rows(&draw(&stat("±0%"), &View::default(), false, 40, true))[1], "1 s ±0%");
+        let stat =
+            |c: &str| n(json!({"type": "stat", "label": "p95", "value": "1 s", "change": c}));
+        assert_eq!(
+            rows(&draw(&stat("+12%"), &View::default(), false, 40, true))[1],
+            "1 s ▲ +12%"
+        );
+        assert_eq!(
+            rows(&draw(&stat("−41s"), &View::default(), false, 40, true))[1],
+            "1 s ▼ −41s"
+        );
+        assert_eq!(
+            rows(&draw(&stat("-3"), &View::default(), false, 40, true))[1],
+            "1 s ▼ -3"
+        );
+        assert_eq!(
+            rows(&draw(&stat("±0%"), &View::default(), false, 40, true))[1],
+            "1 s ±0%"
+        );
         assert_eq!(trend("+0.0"), "", "zero has no direction");
     }
 
     #[test]
     fn wrapped_span_text_starts_at_the_left_edge() {
-        let tx = n(json!({"type": "text", "value": "e2e is running and the next words wrap", "spans": [{"text": "e2e is running and the next words wrap"}]}));
+        let tx = n(
+            json!({"type": "text", "value": "e2e is running and the next words wrap", "spans": [{"text": "e2e is running and the next words wrap"}]}),
+        );
         let r = rows(&draw(&tx, &View::default(), false, 20, false));
-        assert!(r.len() > 1 && r[1..].iter().all(|l| !l.starts_with(' ')), "{r:?}");
+        assert!(
+            r.len() > 1 && r[1..].iter().all(|l| !l.starts_with(' ')),
+            "{r:?}"
+        );
     }
 
     #[test]
@@ -3000,12 +3036,22 @@ mod tests {
         set_custom_draw(Some(Arc::new(|kind: &str, _: &Value, w: usize| {
             (kind == "test.hook").then(|| vec![vec![t("x".repeat(w + 5), "rgb:ff0000")]])
         })));
-        let b = n(json!({"type": "box", "children": [{"type": "custom", "kind": "test.hook", "props": {}}]}));
+        let b = n(
+            json!({"type": "box", "children": [{"type": "custom", "kind": "test.hook", "props": {}}]}),
+        );
         let r = draw(&b, &View::default(), false, 20, false);
         assert_eq!(crate::plain(&r[1]), format!("│ {}… │", "x".repeat(15)));
-        assert!(r[1].iter().any(|s| matches!(s, crate::Seg::T(_, c) if c == "rgb:ff0000")), "its class is kept");
+        assert!(
+            r[1].iter()
+                .any(|s| matches!(s, crate::Seg::T(_, c) if c == "rgb:ff0000")),
+            "its class is kept"
+        );
         let other = n(json!({"type": "custom", "kind": "other.kind", "props": {"a": "b"}}));
-        assert!(rows(&draw(&other, &View::default(), false, 40, false)).iter().any(|l| l.contains('b')));
+        assert!(
+            rows(&draw(&other, &View::default(), false, 40, false))
+                .iter()
+                .any(|l| l.contains('b'))
+        );
         set_custom_draw(None);
     }
 }

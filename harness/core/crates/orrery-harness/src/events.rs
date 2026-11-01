@@ -111,7 +111,9 @@ impl orrery_kernel::Interceptor<orrery_kernel::TurnStart> for TurnWatch {
         self.0.publish(
             BusEvent::new(EventKind::Turn, "started")
                 .agent(&ctx.agent.agent)
-                .detail(json!({ "session": ctx.session.to_string(), "turn": ctx.turn.to_string() })),
+                .detail(
+                    json!({ "session": ctx.session.to_string(), "turn": ctx.turn.to_string() }),
+                ),
         );
         orrery_proto::Verdict::Continue
     }
@@ -168,17 +170,30 @@ impl orrery_tools::ToolHost for ToolWatch {
         let kind = match &outcome {
             Ok(o) => serde_json::to_value(o)
                 .ok()
-                .and_then(|v| v.get("kind").or_else(|| v.get("t")).and_then(|k| k.as_str()).map(str::to_owned))
-                .unwrap_or_else(|| format!("{o:?}").split([' ', '{', '(']).next().unwrap_or("").to_lowercase()),
+                .and_then(|v| {
+                    v.get("kind")
+                        .or_else(|| v.get("t"))
+                        .and_then(|k| k.as_str())
+                        .map(str::to_owned)
+                })
+                .unwrap_or_else(|| {
+                    format!("{o:?}")
+                        .split([' ', '{', '('])
+                        .next()
+                        .unwrap_or("")
+                        .to_lowercase()
+                }),
             Err(_) => "error".to_owned(),
         };
         self.bus.publish(
-            BusEvent::new(EventKind::Tool, "settled").agent(&ctx.scope.agent).detail(json!({
-                "tool": tool,
-                "call": call,
-                "outcome": kind,
-                "ms": started.elapsed().as_millis() as u64,
-            })),
+            BusEvent::new(EventKind::Tool, "settled")
+                .agent(&ctx.scope.agent)
+                .detail(json!({
+                    "tool": tool,
+                    "call": call,
+                    "outcome": kind,
+                    "ms": started.elapsed().as_millis() as u64,
+                })),
         );
         outcome
     }
@@ -200,12 +215,14 @@ impl orrery_kernel::Compactor for CompactWatch {
     ) -> Result<orrery_kernel::Compacted, orrery_kernel::CompactError> {
         let done = self.inner.compact(plan, cancel).await;
         if let Ok(c) = &done {
-            self.bus.publish(BusEvent::new(EventKind::Context, "compacted").detail(json!({
-                "branch": plan.branch.to_string(),
-                "messages": plan.messages.len(),
-                "attempt": plan.attempt,
-                "usage": c.usage,
-            })));
+            self.bus.publish(
+                BusEvent::new(EventKind::Context, "compacted").detail(json!({
+                    "branch": plan.branch.to_string(),
+                    "messages": plan.messages.len(),
+                    "attempt": plan.attempt,
+                    "usage": c.usage,
+                })),
+            );
         }
         done
     }

@@ -13,8 +13,8 @@ use std::time::Duration;
 use async_trait::async_trait;
 use orrery_ext_api::context::{ContextEdit, ContextView, EntryId};
 use orrery_ext_api::hooks::{
-    CompactorHandler, ContextBuilderHandler, ContextSectionHandler, InterceptorHandler, McpConnectorHandler,
-    MemoryHandler, ToolSelectorHandler,
+    CompactorHandler, ContextBuilderHandler, ContextSectionHandler, InterceptorHandler,
+    McpConnectorHandler, MemoryHandler, ToolSelectorHandler,
 };
 use orrery_ext_api::intercept::{InterceptMode, PHASES, ToolBefore, WirePhase};
 use orrery_ext_api::offer::DriverHandler;
@@ -65,9 +65,15 @@ fn default_ms(phase: &str) -> u64 {
 
 impl Default for ExtLimits {
     fn default() -> Self {
-        let interceptor_ms: BTreeMap<String, u64> = PHASES.iter().map(|p| ((*p).to_owned(), default_ms(p))).collect();
+        let interceptor_ms: BTreeMap<String, u64> = PHASES
+            .iter()
+            .map(|p| ((*p).to_owned(), default_ms(p)))
+            .collect();
         Self {
-            phase_ms: interceptor_ms.iter().map(|(p, ms)| (p.clone(), 3 * ms)).collect(),
+            phase_ms: interceptor_ms
+                .iter()
+                .map(|(p, ms)| (p.clone(), 3 * ms))
+                .collect(),
             interceptor_ms,
             interceptors_per_phase: 8,
             in_flight: 16,
@@ -80,14 +86,24 @@ impl ExtLimits {
     /// One interceptor's deadline at `phase`.
     #[must_use]
     pub fn interceptor_deadline(&self, phase: &str) -> Duration {
-        Duration::from_millis(self.interceptor_ms.get(phase).copied().unwrap_or_else(|| default_ms(phase)))
+        Duration::from_millis(
+            self.interceptor_ms
+                .get(phase)
+                .copied()
+                .unwrap_or_else(|| default_ms(phase)),
+        )
     }
 
     /// Every interceptor at `phase` together: what the harness's remote stage
     /// waits at most, the chain and the gates included.
     #[must_use]
     pub fn phase_deadline(&self, phase: &str) -> Duration {
-        Duration::from_millis(self.phase_ms.get(phase).copied().unwrap_or_else(|| 3 * default_ms(phase)))
+        Duration::from_millis(
+            self.phase_ms
+                .get(phase)
+                .copied()
+                .unwrap_or_else(|| 3 * default_ms(phase)),
+        )
     }
 }
 
@@ -97,12 +113,20 @@ fn ask_failed(e: impl std::fmt::Display) -> String {
 }
 
 /// Ask `method` of the guest behind `door`, parsing the reply as `R`.
-async fn ask<R: DeserializeOwned>(door: &Door, method: &str, params: impl Serialize, within: Duration) -> Result<R, String> {
-    let params = serde_json::to_value(params).map_err(|e| format!("its request would not encode ({e})"))?;
+async fn ask<R: DeserializeOwned>(
+    door: &Door,
+    method: &str,
+    params: impl Serialize,
+    within: Duration,
+) -> Result<R, String> {
+    let params =
+        serde_json::to_value(params).map_err(|e| format!("its request would not encode ({e})"))?;
     match tokio::time::timeout(within, door.call(method, params, &CancellationToken::new())).await {
         Err(_) => Err(format!("did not answer within {}ms", within.as_millis())),
         Ok(Err(e)) => Err(ask_failed(e)),
-        Ok(Ok(v)) => serde_json::from_value(v).map_err(|e| format!("answered with something unusable ({e})")),
+        Ok(Ok(v)) => {
+            serde_json::from_value(v).map_err(|e| format!("answered with something unusable ({e})"))
+        }
     }
 }
 
@@ -123,8 +147,20 @@ pub struct RpcInterceptor {
 impl RpcInterceptor {
     /// Interceptor `name` of `ext` at `phase`, behind `door`.
     #[must_use]
-    pub fn new(door: Door, ext: ExtId, name: &str, phase: &'static str, mode: InterceptMode) -> Self {
-        Self { door, ext, name: name.to_owned(), phase, mode }
+    pub fn new(
+        door: Door,
+        ext: ExtId,
+        name: &str,
+        phase: &'static str,
+        mode: InterceptMode,
+    ) -> Self {
+        Self {
+            door,
+            ext,
+            name: name.to_owned(),
+            phase,
+            mode,
+        }
     }
 
     /// Whether no answer is a denial: a gate, or a rewrite where a deny is possible.
@@ -143,7 +179,14 @@ impl InterceptorHandler for RpcInterceptor {
             payload,
         };
         let within = self.door.limits().interceptor_deadline(self.phase);
-        let why = match ask::<protocol::InterceptorRunReply>(&self.door, protocol::INTERCEPTOR_RUN, params, within).await {
+        let why = match ask::<protocol::InterceptorRunReply>(
+            &self.door,
+            protocol::INTERCEPTOR_RUN,
+            params,
+            within,
+        )
+        .await
+        {
             Ok(reply) => return reply.verdict,
             Err(why) => why,
         };
@@ -172,7 +215,11 @@ impl RpcDriver {
     /// Driver `name` of `ext`, behind `door`.
     #[must_use]
     pub fn new(door: Door, ext: ExtId, name: &str) -> Self {
-        Self { door, ext, name: name.to_owned() }
+        Self {
+            door,
+            ext,
+            name: name.to_owned(),
+        }
     }
 }
 
@@ -180,7 +227,13 @@ impl RpcDriver {
 impl DriverHandler for RpcDriver {
     async fn after_task(&self, last: &str, tasks: u32) -> Option<String> {
         let Some(at) = self.door.at("main") else {
-            fell_back(&self.ext, "driver", &self.name, "no session to say where it runs", "the run ends");
+            fell_back(
+                &self.ext,
+                "driver",
+                &self.name,
+                "no session to say where it runs",
+                "the run ends",
+            );
             return None;
         };
         self.after_task_at(&at, last, tasks).await
@@ -188,10 +241,23 @@ impl DriverHandler for RpcDriver {
 
     async fn after_task_at(&self, at: &CallAt, last: &str, tasks: u32) -> Option<String> {
         let params = protocol::DriverAfterTaskParams::new(&self.name, at.clone(), last, tasks);
-        match ask::<protocol::DriverAfterTaskReply>(&self.door, protocol::DRIVER_AFTER_TASK, params, HOOK_DEADLINE).await {
+        match ask::<protocol::DriverAfterTaskReply>(
+            &self.door,
+            protocol::DRIVER_AFTER_TASK,
+            params,
+            HOOK_DEADLINE,
+        )
+        .await
+        {
             Ok(reply) => reply.next.map(|input| input.text),
             Err(why) => {
-                fell_back(&self.ext, "driver", &self.name, &why, "no input: the run ends");
+                fell_back(
+                    &self.ext,
+                    "driver",
+                    &self.name,
+                    &why,
+                    "no input: the run ends",
+                );
                 None
             }
         }
@@ -210,19 +276,40 @@ impl RpcContextBuilder {
     /// Builder `name` of `ext`, behind `door`.
     #[must_use]
     pub fn new(door: Door, ext: ExtId, name: &str) -> Self {
-        Self { door, ext, name: name.to_owned() }
+        Self {
+            door,
+            ext,
+            name: name.to_owned(),
+        }
     }
 }
 
 #[async_trait]
 impl ContextBuilderHandler for RpcContextBuilder {
     async fn build(&self, at: &CallAt, view: ContextView) -> Vec<ContextEdit> {
-        let params = protocol::ContextBuildParams { name: self.name.clone(), at: at.clone(), view };
+        let params = protocol::ContextBuildParams {
+            name: self.name.clone(),
+            at: at.clone(),
+            view,
+        };
         let within = self.door.limits().interceptor_deadline("context.build");
-        match ask::<protocol::ContextBuildReply>(&self.door, protocol::CONTEXT_BUILD, params, within).await {
+        match ask::<protocol::ContextBuildReply>(
+            &self.door,
+            protocol::CONTEXT_BUILD,
+            params,
+            within,
+        )
+        .await
+        {
             Ok(reply) => reply.edits,
             Err(why) => {
-                fell_back(&self.ext, "context", &self.name, &why, "the pass is sent unedited");
+                fell_back(
+                    &self.ext,
+                    "context",
+                    &self.name,
+                    &why,
+                    "the pass is sent unedited",
+                );
                 Vec::new()
             }
         }
@@ -241,19 +328,39 @@ impl RpcSection {
     /// Section `name` of `ext`, behind `door`.
     #[must_use]
     pub fn new(door: Door, ext: ExtId, name: &str) -> Self {
-        Self { door, ext, name: name.to_owned() }
+        Self {
+            door,
+            ext,
+            name: name.to_owned(),
+        }
     }
 }
 
 #[async_trait]
 impl ContextSectionHandler for RpcSection {
     async fn render(&self, at: &CallAt) -> Option<String> {
-        let params = protocol::ContextSectionParams { name: self.name.clone(), at: at.clone() };
+        let params = protocol::ContextSectionParams {
+            name: self.name.clone(),
+            at: at.clone(),
+        };
         let within = self.door.limits().interceptor_deadline("context.build");
-        match ask::<protocol::ContextSectionReply>(&self.door, protocol::CONTEXT_SECTION, params, within).await {
+        match ask::<protocol::ContextSectionReply>(
+            &self.door,
+            protocol::CONTEXT_SECTION,
+            params,
+            within,
+        )
+        .await
+        {
             Ok(reply) => reply.text,
             Err(why) => {
-                fell_back(&self.ext, "section", &self.name, &why, "the section is left out this pass");
+                fell_back(
+                    &self.ext,
+                    "section",
+                    &self.name,
+                    &why,
+                    "the section is left out this pass",
+                );
                 None
             }
         }
@@ -272,7 +379,11 @@ impl RpcMemory {
     /// Memory `name` of `ext`, behind `door`.
     #[must_use]
     pub fn new(door: Door, ext: ExtId, name: &str) -> Self {
-        Self { door, ext, name: name.to_owned() }
+        Self {
+            door,
+            ext,
+            name: name.to_owned(),
+        }
     }
 
     fn named(&self, why: String) -> String {
@@ -283,35 +394,69 @@ impl RpcMemory {
 #[async_trait]
 impl MemoryHandler for RpcMemory {
     async fn save(&self, at: &CallAt, text: &str, scope: &str) -> Result<String, String> {
-        let params = protocol::MemorySaveParams { name: self.name.clone(), at: at.clone(), text: text.to_owned(), scope: scope.to_owned() };
+        let params = protocol::MemorySaveParams {
+            name: self.name.clone(),
+            at: at.clone(),
+            text: text.to_owned(),
+            scope: scope.to_owned(),
+        };
         ask::<protocol::MemorySaveReply>(&self.door, protocol::MEMORY_SAVE, params, HOOK_DEADLINE)
             .await
             .map(|r| r.id)
             .map_err(|why| self.named(why))
     }
 
-    async fn search(&self, at: &CallAt, query: &str, scope: Option<&str>) -> Result<Vec<Value>, String> {
+    async fn search(
+        &self,
+        at: &CallAt,
+        query: &str,
+        scope: Option<&str>,
+    ) -> Result<Vec<Value>, String> {
         let params = protocol::MemorySearchParams {
             name: self.name.clone(),
             at: at.clone(),
             query: query.to_owned(),
             scope: scope.map(str::to_owned),
         };
-        ask::<protocol::MemoryEntriesReply>(&self.door, protocol::MEMORY_SEARCH, params, HOOK_DEADLINE)
-            .await
-            .map(|r| r.entries)
-            .map_err(|why| self.named(why))
+        ask::<protocol::MemoryEntriesReply>(
+            &self.door,
+            protocol::MEMORY_SEARCH,
+            params,
+            HOOK_DEADLINE,
+        )
+        .await
+        .map(|r| r.entries)
+        .map_err(|why| self.named(why))
     }
 
     async fn forget(&self, at: &CallAt, id: &str) -> Result<(), String> {
-        let params = protocol::MemoryForgetParams { name: self.name.clone(), at: at.clone(), id: id.to_owned() };
-        ask::<Value>(&self.door, protocol::MEMORY_FORGET, params, HOOK_DEADLINE).await.map(drop).map_err(|why| self.named(why))
+        let params = protocol::MemoryForgetParams {
+            name: self.name.clone(),
+            at: at.clone(),
+            id: id.to_owned(),
+        };
+        ask::<Value>(&self.door, protocol::MEMORY_FORGET, params, HOOK_DEADLINE)
+            .await
+            .map(drop)
+            .map_err(|why| self.named(why))
     }
 
     async fn recall(&self, at: &CallAt, query: &str) -> Result<Vec<Value>, String> {
-        let params = protocol::MemorySearchParams { name: self.name.clone(), at: at.clone(), query: query.to_owned(), scope: None };
+        let params = protocol::MemorySearchParams {
+            name: self.name.clone(),
+            at: at.clone(),
+            query: query.to_owned(),
+            scope: None,
+        };
         let within = self.door.limits().interceptor_deadline("memory.recall");
-        match ask::<protocol::MemoryEntriesReply>(&self.door, protocol::MEMORY_RECALL, params, within).await {
+        match ask::<protocol::MemoryEntriesReply>(
+            &self.door,
+            protocol::MEMORY_RECALL,
+            params,
+            within,
+        )
+        .await
+        {
             Ok(r) => Ok(r.entries),
             Err(why) => {
                 fell_back(&self.ext, "memory", &self.name, &why, "nothing is recalled");
@@ -333,7 +478,11 @@ impl RpcCompactor {
     /// Compactor `name` of `ext`, behind `door`.
     #[must_use]
     pub fn new(door: Door, ext: ExtId, name: &str) -> Self {
-        Self { door, ext, name: name.to_owned() }
+        Self {
+            door,
+            ext,
+            name: name.to_owned(),
+        }
     }
 }
 
@@ -347,14 +496,32 @@ impl CompactorHandler for RpcCompactor {
         focus: Option<String>,
         instructions: Option<String>,
     ) -> Result<Value, String> {
-        let params = protocol::CompactorCompactParams { name: self.name.clone(), at: at.clone(), plan, upto, focus, instructions };
-        ask::<protocol::CompactorCompactReply>(&self.door, protocol::COMPACTOR_COMPACT, params, COMPACT_DEADLINE)
-            .await
-            .map(|r| r.compacted)
-            .map_err(|why| {
-                fell_back(&self.ext, "compactor", &self.name, &why, "the kernel falls back");
-                format!("`{}`'s compactor `{}` {why}", self.ext, self.name)
-            })
+        let params = protocol::CompactorCompactParams {
+            name: self.name.clone(),
+            at: at.clone(),
+            plan,
+            upto,
+            focus,
+            instructions,
+        };
+        ask::<protocol::CompactorCompactReply>(
+            &self.door,
+            protocol::COMPACTOR_COMPACT,
+            params,
+            COMPACT_DEADLINE,
+        )
+        .await
+        .map(|r| r.compacted)
+        .map_err(|why| {
+            fell_back(
+                &self.ext,
+                "compactor",
+                &self.name,
+                &why,
+                "the kernel falls back",
+            );
+            format!("`{}`'s compactor `{}` {why}", self.ext, self.name)
+        })
     }
 }
 
@@ -370,18 +537,33 @@ impl RpcSelector {
     /// Selector `name` of `ext`, behind `door`.
     #[must_use]
     pub fn new(door: Door, ext: ExtId, name: &str) -> Self {
-        Self { door, ext, name: name.to_owned() }
+        Self {
+            door,
+            ext,
+            name: name.to_owned(),
+        }
     }
 }
 
 #[async_trait]
 impl ToolSelectorHandler for RpcSelector {
     async fn select(&self, at: &CallAt, visible: &[ToolDescriptor]) -> ToolSelection {
-        let params = protocol::ToolsSelectParams { name: self.name.clone(), at: at.clone(), visible: visible.to_vec() };
-        match ask::<ToolSelection>(&self.door, protocol::TOOLS_SELECT, params, HOOK_DEADLINE).await {
+        let params = protocol::ToolsSelectParams {
+            name: self.name.clone(),
+            at: at.clone(),
+            visible: visible.to_vec(),
+        };
+        match ask::<ToolSelection>(&self.door, protocol::TOOLS_SELECT, params, HOOK_DEADLINE).await
+        {
             Ok(selection) => selection,
             Err(why) => {
-                fell_back(&self.ext, "selector", &self.name, &why, "every visible tool is declared");
+                fell_back(
+                    &self.ext,
+                    "selector",
+                    &self.name,
+                    &why,
+                    "every visible tool is declared",
+                );
                 ToolSelection::new(visible.iter().map(|t| t.name.clone()).collect(), Vec::new())
             }
         }
@@ -399,7 +581,11 @@ impl RpcConnector {
     /// Connector `name` of `ext`, behind `door`.
     #[must_use]
     pub fn new(door: Door, ext: ExtId, name: &str) -> Self {
-        Self { door, ext, name: name.to_owned() }
+        Self {
+            door,
+            ext,
+            name: name.to_owned(),
+        }
     }
 
     fn named(&self, why: String) -> String {
@@ -407,14 +593,20 @@ impl RpcConnector {
     }
 
     fn link(&self, link: &str) -> protocol::McpLinkParams {
-        protocol::McpLinkParams { name: self.name.clone(), link: link.to_owned() }
+        protocol::McpLinkParams {
+            name: self.name.clone(),
+            link: link.to_owned(),
+        }
     }
 }
 
 #[async_trait]
 impl McpConnectorHandler for RpcConnector {
     async fn connect(&self, server: &Value) -> Result<String, String> {
-        let params = protocol::McpConnectParams { name: self.name.clone(), server: server.clone() };
+        let params = protocol::McpConnectParams {
+            name: self.name.clone(),
+            server: server.clone(),
+        };
         ask::<protocol::McpLinkReply>(&self.door, protocol::MCP_CONNECT, params, HOOK_DEADLINE)
             .await
             .map(|r| r.link)
@@ -422,10 +614,15 @@ impl McpConnectorHandler for RpcConnector {
     }
 
     async fn tools(&self, link: &str) -> Result<Vec<ToolDescriptor>, String> {
-        ask::<protocol::McpToolsReply>(&self.door, protocol::MCP_TOOLS, self.link(link), HOOK_DEADLINE)
-            .await
-            .map(|r| r.tools)
-            .map_err(|why| self.named(why))
+        ask::<protocol::McpToolsReply>(
+            &self.door,
+            protocol::MCP_TOOLS,
+            self.link(link),
+            HOOK_DEADLINE,
+        )
+        .await
+        .map(|r| r.tools)
+        .map_err(|why| self.named(why))
     }
 
     async fn call(&self, link: &str, tool: &str, input: Value, at: &CallAt) -> Outcome {
@@ -436,30 +633,57 @@ impl McpConnectorHandler for RpcConnector {
             input,
             at: at.clone(),
         };
-        match ask::<protocol::CallReply>(&self.door, protocol::MCP_CALL, params, MCP_CALL_DEADLINE).await {
+        match ask::<protocol::CallReply>(&self.door, protocol::MCP_CALL, params, MCP_CALL_DEADLINE)
+            .await
+        {
             Ok(reply) => reply.outcome,
-            Err(why) => Outcome::Failed { code: "mcp.connector".into(), message: self.named(why) },
+            Err(why) => Outcome::Failed {
+                code: "mcp.connector".into(),
+                message: self.named(why),
+            },
         }
     }
 
     async fn prompts(&self, link: &str) -> Result<Vec<Value>, String> {
-        ask::<protocol::McpPromptsReply>(&self.door, protocol::MCP_PROMPTS, self.link(link), HOOK_DEADLINE)
-            .await
-            .map(|r| r.prompts)
-            .map_err(|why| self.named(why))
+        ask::<protocol::McpPromptsReply>(
+            &self.door,
+            protocol::MCP_PROMPTS,
+            self.link(link),
+            HOOK_DEADLINE,
+        )
+        .await
+        .map(|r| r.prompts)
+        .map_err(|why| self.named(why))
     }
 
     async fn resources(&self, link: &str) -> Result<Vec<Value>, String> {
-        ask::<protocol::McpResourcesReply>(&self.door, protocol::MCP_RESOURCES, self.link(link), HOOK_DEADLINE)
-            .await
-            .map(|r| r.resources)
-            .map_err(|why| self.named(why))
+        ask::<protocol::McpResourcesReply>(
+            &self.door,
+            protocol::MCP_RESOURCES,
+            self.link(link),
+            HOOK_DEADLINE,
+        )
+        .await
+        .map(|r| r.resources)
+        .map_err(|why| self.named(why))
     }
 
     async fn disconnect(&self, link: &str) {
-        if let Err(why) = ask::<Value>(&self.door, protocol::MCP_DISCONNECT, self.link(link), HOOK_DEADLINE).await {
-            fell_back(&self.ext, "connector", &self.name, &why, "the link is dropped anyway");
+        if let Err(why) = ask::<Value>(
+            &self.door,
+            protocol::MCP_DISCONNECT,
+            self.link(link),
+            HOOK_DEADLINE,
+        )
+        .await
+        {
+            fell_back(
+                &self.ext,
+                "connector",
+                &self.name,
+                &why,
+                "the link is dropped anyway",
+            );
         }
     }
 }
-

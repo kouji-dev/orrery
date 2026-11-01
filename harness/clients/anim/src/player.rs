@@ -8,7 +8,11 @@ pub fn frame_index(elapsed_ms: u64, fps: u32, frames: usize, looping: bool) -> u
         return 0;
     }
     let n = elapsed_ms * fps as u64 / 1000;
-    if looping { (n % frames as u64) as usize } else { (n as usize).min(frames - 1) }
+    if looping {
+        (n % frames as u64) as usize
+    } else {
+        (n as usize).min(frames - 1)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -42,7 +46,8 @@ impl FrameCache {
 
     /// Keep only entries of this size and theme.
     pub fn retain_size(&mut self, w: u32, h: u32, theme: &str) {
-        self.map.retain(|k, _| k.w == w && k.h == h && k.theme == theme);
+        self.map
+            .retain(|k, _| k.w == w && k.h == h && k.theme == theme);
     }
 }
 
@@ -61,7 +66,13 @@ mod tests {
     }
 
     fn key(frame: usize, w: u32) -> FrameKey {
-        FrameKey { state: "idle".into(), frame, w, h: 8, theme: "graphite".into() }
+        FrameKey {
+            state: "idle".into(),
+            frame,
+            w,
+            h: 8,
+            theme: "graphite".into(),
+        }
     }
 
     #[test]

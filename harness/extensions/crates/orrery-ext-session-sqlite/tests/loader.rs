@@ -14,11 +14,9 @@ use orrery_ext_session_sqlite::SqliteSessions;
 
 #[test]
 fn the_manifest_parses_through_the_real_parser() {
-    let manifest = ExtensionManifest::from_toml_str(
-        SqliteSessions.manifest(),
-        SqliteSessions.manifest_path(),
-    )
-    .expect("the shipped orrery.toml parses");
+    let manifest =
+        ExtensionManifest::from_toml_str(SqliteSessions.manifest(), SqliteSessions.manifest_path())
+            .expect("the shipped orrery.toml parses");
     assert_eq!(manifest.name.as_str(), "sqlite");
     assert_eq!(manifest.runtime, RuntimeKind::Native);
 }

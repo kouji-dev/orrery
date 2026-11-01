@@ -91,7 +91,12 @@ pub struct NodeRuntime;
 impl Launcher for NodeRuntime {
     fn launch(&self, ctx: LaunchCtx<'_>) -> Result<Launch, String> {
         Ok(Launch::new(NODE)
-            .arg(ctx.root.join(ctx.entry.unwrap_or(NODE_ENTRY)).to_string_lossy().into_owned())
+            .arg(
+                ctx.root
+                    .join(ctx.entry.unwrap_or(NODE_ENTRY))
+                    .to_string_lossy()
+                    .into_owned(),
+            )
             .cwd(ctx.root))
     }
 
@@ -164,6 +169,10 @@ mod tests {
         let dir = tempfile::tempdir().expect("a temporary extension root");
         let launcher: Arc<dyn Launcher> = Arc::new(NodeRuntime);
         launcher.vendor(dir.path()).expect("it vendors");
-        assert!(crate::sdk::package_dir(dir.path()).join("src/index.mjs").is_file());
+        assert!(
+            crate::sdk::package_dir(dir.path())
+                .join("src/index.mjs")
+                .is_file()
+        );
     }
 }

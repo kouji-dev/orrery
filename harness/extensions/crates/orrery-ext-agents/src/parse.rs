@@ -194,9 +194,10 @@ pub fn parse(file: &Path, text: &str) -> Result<AgentFile, ParseError> {
         def = def.seeing(seen);
     }
     let context = match fields.get("context") {
-        Some((line, v)) => {
-            Some(SpawnContext::parse(v.first().map_or("", String::as_str)).map_err(|e| fail(*line, e))?)
-        }
+        Some((line, v)) => Some(
+            SpawnContext::parse(v.first().map_or("", String::as_str))
+                .map_err(|e| fail(*line, e))?,
+        ),
         None => None,
     };
     let body = lines[end + 1..].join("\n").trim().to_owned();

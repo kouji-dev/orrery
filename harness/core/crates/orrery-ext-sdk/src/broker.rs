@@ -8,15 +8,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use orrery_ext_api::{
-    BrokerError, BrokerFacade, BrokerResult, CredUse, FetchStream, ListEntry, ListRequest,
-    Listing, NetRequest, NetResponse, ReadChunk, ReadRequest, SpawnOutput, SpawnRequest,
-    WriteRequest,
+    BrokerError, BrokerFacade, BrokerResult, CredUse, FetchStream, ListEntry, ListRequest, Listing,
+    NetRequest, NetResponse, ReadChunk, ReadRequest, SpawnOutput, SpawnRequest, WriteRequest,
 };
-use tokio::sync::mpsc;
 use orrery_jsonrpc::{Peer, RpcError};
 use orrery_proto::CancelReason;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
+use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
 /// The code the host's bridge answers a denial with.
@@ -38,7 +37,12 @@ impl RpcBroker {
     /// A broker over `peer`, its requests cancelled by `cancel`.
     #[must_use]
     pub fn new(peer: Peer, cancel: CancellationToken) -> Self {
-        Self { peer, cancel, call: None, stream: None }
+        Self {
+            peer,
+            cancel,
+            call: None,
+            stream: None,
+        }
     }
 
     /// Name `provider/stream` `stream` in every request
@@ -159,9 +163,17 @@ struct Reading {
 impl Drop for Reading {
     fn drop(&mut self) {
         // Still listed means `net/end` has not come: the host is still sending.
-        if BODIES.lock().expect("bodies lock").remove(&self.stream).is_some() {
+        if BODIES
+            .lock()
+            .expect("bodies lock")
+            .remove(&self.stream)
+            .is_some()
+        {
             let id = orrery_jsonrpc::Id::Text(wire::net_stream_id(self.stream));
-            self.peer.notify(orrery_jsonrpc::cancel::METHOD, orrery_jsonrpc::cancel::params(&id));
+            self.peer.notify(
+                orrery_jsonrpc::cancel::METHOD,
+                orrery_jsonrpc::cancel::params(&id),
+            );
         }
     }
 }
@@ -260,12 +272,19 @@ impl BrokerFacade for RpcBroker {
         })
     }
 
-    async fn fetch_stream(&self, req: NetRequest, cred: Option<CredUse>) -> BrokerResult<FetchStream> {
+    async fn fetch_stream(
+        &self,
+        req: NetRequest,
+        cred: Option<CredUse>,
+    ) -> BrokerResult<FetchStream> {
         let stream = NEXT_STREAM.fetch_add(1, Ordering::SeqCst);
         // Listening before asking: a chunk that overtakes the answer waits.
         let (tx, rx) = mpsc::unbounded_channel();
         BODIES.lock().expect("bodies lock").insert(stream, tx);
-        let reading = Reading { peer: self.peer.clone(), stream };
+        let reading = Reading {
+            peer: self.peer.clone(),
+            stream,
+        };
         let params = wire::FetchStreamParams {
             stream,
             request: wire::FetchRequestWire {
@@ -277,7 +296,8 @@ impl BrokerFacade for RpcBroker {
             cred,
         };
         // Refused or failed: dropping `reading` stops listening.
-        let reply: wire::FetchStreamReply = self.ask(wire::BROKER_FETCH_STREAM, json!(params)).await?;
+        let reply: wire::FetchStreamReply =
+            self.ask(wire::BROKER_FETCH_STREAM, json!(params)).await?;
         let body = futures_util::stream::unfold((rx, reading), |(mut rx, reading)| async move {
             rx.recv().await.map(|chunk| (chunk, (rx, reading)))
         });
@@ -292,8 +312,7 @@ impl BrokerFacade for RpcBroker {
         let params = wire::CredentialParams {
             name: name.to_owned(),
         };
-        let reply: wire::CredentialReply =
-            self.ask(wire::BROKER_CREDENTIAL, json!(params)).await?;
+        let reply: wire::CredentialReply = self.ask(wire::BROKER_CREDENTIAL, json!(params)).await?;
         Ok(reply.value)
     }
 

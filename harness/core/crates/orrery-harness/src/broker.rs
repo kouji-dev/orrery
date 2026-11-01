@@ -33,8 +33,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use async_trait::async_trait;
-use orrery_broker::{Broker, LocalBroker, SpawnSpec};
 use futures_util::StreamExt as _;
+use orrery_broker::{Broker, LocalBroker, SpawnSpec};
 use orrery_ext_api::creds::CredStore;
 use orrery_ext_api::{
     BrokerError, BrokerFacade, BrokerResult, BrokerSource, ByteStream, CredUse, FetchStream,
@@ -180,8 +180,9 @@ impl PolicyBroker {
         }
         let _one = self.renewing.lock().await;
         // Another call may have renewed it while this one waited.
-        let record = serde_json::from_str::<orrery_oauth::TokenRecord>(&stored(&*store, name).await?)
-            .map_err(io)?;
+        let record =
+            serde_json::from_str::<orrery_oauth::TokenRecord>(&stored(&*store, name).await?)
+                .map_err(io)?;
         let now = now_ms();
         if !orrery_oauth::due(&record, now) {
             return Ok(record.access);
@@ -209,11 +210,18 @@ impl PolicyBroker {
         while let Some(chunk) = chunks.next().await {
             body.extend_from_slice(&chunk.map_err(io)?);
             if body.len() > TOKEN_ANSWER_MAX {
-                return Err(io(format!("the token endpoint for `{name}` answered more than a token")));
+                return Err(io(format!(
+                    "the token endpoint for `{name}` answered more than a token"
+                )));
             }
         }
-        let renewed =
-            orrery_oauth::renewed(&record, answer.status, &String::from_utf8_lossy(&body), now_ms()).map_err(io)?;
+        let renewed = orrery_oauth::renewed(
+            &record,
+            answer.status,
+            &String::from_utf8_lossy(&body),
+            now_ms(),
+        )
+        .map_err(io)?;
         store.put(name, &renewed.to_json().map_err(io)?).await?;
         Ok(renewed.access)
     }
@@ -367,9 +375,13 @@ const TOKEN_ANSWER_MAX: usize = 64 * 1024;
 
 /// A stored credential, or the message that says how to store one.
 async fn stored(store: &dyn CredStore, name: &str) -> BrokerResult<String> {
-    store.get(name).await?.filter(|v| !v.trim().is_empty()).ok_or_else(|| BrokerError::Io {
-        message: format!("no credential is stored under `{name}`: sign in with `/providers`"),
-    })
+    store
+        .get(name)
+        .await?
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| BrokerError::Io {
+            message: format!("no credential is stored under `{name}`: sign in with `/providers`"),
+        })
 }
 
 /// Unix milliseconds.
@@ -625,7 +637,11 @@ impl BrokerFacade for PolicyBroker {
         })
     }
 
-    async fn fetch_stream(&self, req: NetRequest, cred: Option<CredUse>) -> BrokerResult<FetchStream> {
+    async fn fetch_stream(
+        &self,
+        req: NetRequest,
+        cred: Option<CredUse>,
+    ) -> BrokerResult<FetchStream> {
         let host = orrery_broker::NetRequest::get(req.url.clone()).host();
         let net = self.allow(PendingCall::net(host)).await?;
         let slot = orrery_broker::RequestSlot::new(req.url);
@@ -650,10 +666,16 @@ impl BrokerFacade for PolicyBroker {
                     header: "authorization".to_owned(),
                     scheme: Some("Bearer".to_owned()),
                 },
-                _ => return Err(BrokerError::Unsupported { what: "that use of a credential" }),
+                _ => {
+                    return Err(BrokerError::Unsupported {
+                        what: "that use of a credential",
+                    });
+                }
             };
             let value = self.secret(&name).await?;
-            self.broker.creds_resolved(creds, &name, &use_it, &value).map_err(io)?;
+            self.broker
+                .creds_resolved(creds, &name, &use_it, &value)
+                .map_err(io)?;
         }
         let answer = self
             .broker

@@ -157,7 +157,11 @@ impl InlineThinking {
 fn partial_suffix(text: &str, tag: &str) -> usize {
     (1..tag.len())
         .rev()
-        .find(|&n| text.len() >= n && text.is_char_boundary(text.len() - n) && tag.starts_with(&text[text.len() - n..]))
+        .find(|&n| {
+            text.len() >= n
+                && text.is_char_boundary(text.len() - n)
+                && tag.starts_with(&text[text.len() - n..])
+        })
         .unwrap_or(0)
 }
 
@@ -180,9 +184,11 @@ pub fn split_inline_thinking(
             };
             futures_util::stream::iter(out)
         })
-        .chain(futures_util::stream::once(async move { tail }).flat_map(|state| {
-            futures_util::stream::iter(state.lock().flush().into_iter().map(Ok))
-        }))
+        .chain(
+            futures_util::stream::once(async move { tail }).flat_map(|state| {
+                futures_util::stream::iter(state.lock().flush().into_iter().map(Ok))
+            }),
+        )
         .boxed()
 }
 
@@ -209,7 +215,10 @@ mod tests {
         for e in out {
             match (merged.last_mut(), &e) {
                 (Some(ModelEvent::TextDelta { text: a }), ModelEvent::TextDelta { text: b })
-                | (Some(ModelEvent::ThinkingDelta { text: a }), ModelEvent::ThinkingDelta { text: b }) => {
+                | (
+                    Some(ModelEvent::ThinkingDelta { text: a }),
+                    ModelEvent::ThinkingDelta { text: b },
+                ) => {
                     a.push_str(b);
                 }
                 _ => merged.push(e),
@@ -249,7 +258,10 @@ mod tests {
 
     #[test]
     fn an_unclosed_block_is_all_reasoning() {
-        assert_eq!(run(&["<think>still going", " <"]), vec![thought("still going <")]);
+        assert_eq!(
+            run(&["<think>still going", " <"]),
+            vec![thought("still going <")]
+        );
     }
 
     #[test]
@@ -290,10 +302,11 @@ mod tests {
     async fn the_stream_adapter_splits_and_flushes() {
         let events: Vec<Result<ModelEvent, ProviderError>> =
             vec![Ok(text("<think>a")), Ok(text("b</thi"))];
-        let out: Vec<ModelEvent> = split_inline_thinking(futures_util::stream::iter(events).boxed())
-            .map(|e| e.expect("ok"))
-            .collect()
-            .await;
+        let out: Vec<ModelEvent> =
+            split_inline_thinking(futures_util::stream::iter(events).boxed())
+                .map(|e| e.expect("ok"))
+                .collect()
+                .await;
         assert_eq!(out, vec![thought("a"), thought("b"), thought("</thi")]);
     }
 }

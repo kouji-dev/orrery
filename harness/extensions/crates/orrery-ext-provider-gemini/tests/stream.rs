@@ -55,10 +55,17 @@ async fn a_text_turn_is_posted_natively_and_maps() {
     );
     assert_eq!(
         req.cred,
-        Some(orrery_ext_api::CredUse::header("gemini", "x-goog-api-key", None)),
+        Some(orrery_ext_api::CredUse::header(
+            "gemini",
+            "x-goog-api-key",
+            None
+        )),
         "the key is named for x-goog-api-key, never carried"
     );
-    assert!(!format!("{req:?}").contains(KEY), "the key reached the request");
+    assert!(
+        !format!("{req:?}").contains(KEY),
+        "the key reached the request"
+    );
     assert!(
         !req.headers.iter().any(|(k, _)| k == "authorization"),
         "never a bearer"
@@ -297,7 +304,9 @@ fn statuses_classify_like_every_other_provider() {
             None,
             r#"{"error":{"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED","details":[{"retryDelay":"40s"}]}}"#
         ),
-        ProviderError::RateLimited { retry_after_ms: Some(40_000) }
+        ProviderError::RateLimited {
+            retry_after_ms: Some(40_000)
+        }
     ));
 }
 

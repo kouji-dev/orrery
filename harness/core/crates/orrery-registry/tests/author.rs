@@ -49,8 +49,8 @@ fn a_signed_index_verifies_and_the_text_is_the_signed_text() {
         entry.requires
     );
 
-    let mut index = author::new_index("2026-09-18T00:00:00Z", "2026-12-18T00:00:00Z")
-        .expect("a fresh index");
+    let mut index =
+        author::new_index("2026-09-18T00:00:00Z", "2026-12-18T00:00:00Z").expect("a fresh index");
     index.extensions.push(entry);
 
     let signed = author::sign_index(&mut index, &signer).expect("it signs");
@@ -127,8 +127,8 @@ fn a_source_round_trips_through_its_spelling() {
 #[test]
 fn an_edited_index_stops_verifying() {
     let signer = key("managed", &SEED_CURRENT);
-    let mut index = author::new_index("2026-09-18T00:00:00Z", "2026-12-18T00:00:00Z")
-        .expect("a fresh index");
+    let mut index =
+        author::new_index("2026-09-18T00:00:00Z", "2026-12-18T00:00:00Z").expect("a fresh index");
     let signed = author::sign_index(&mut index, &signer).expect("it signs");
     let tampered = signed.text.replace("2026-12-18", "2027-12-18");
     assert_ne!(tampered, signed.text);

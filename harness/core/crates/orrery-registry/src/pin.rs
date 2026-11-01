@@ -259,10 +259,7 @@ pub fn decide(
                 || "the managed layer".to_owned(),
                 |m| m.file.display().to_string(),
             ),
-            index: managed.map_or_else(
-                || "the registry index".to_owned(),
-                |m| m.index.clone(),
-            ),
+            index: managed.map_or_else(|| "the registry index".to_owned(), |m| m.index.clone()),
         }),
         Unpinned::Warn => Ok(PinDecision {
             pinned: false,
@@ -501,8 +498,7 @@ impl SupplyChainRecord {
             file: file.display().to_string(),
             message,
         };
-        let doc: toml::Value =
-            toml::from_str(text).map_err(|e| syntax(e.message().to_owned()))?;
+        let doc: toml::Value = toml::from_str(text).map_err(|e| syntax(e.message().to_owned()))?;
         let string = |key: &str| {
             doc.get(key)
                 .and_then(toml::Value::as_str)
@@ -577,7 +573,9 @@ pub fn load_refusal(
         Some(r) if r.pinned && !r.development => None,
         Some(r) => Some(format!(
             "unpinned ({reason}) — {file} sets `registry.unpinned = \"refuse\"`, so {source}",
-            reason = r.reason.map_or("no signature was checked", UnpinnedReason::as_str),
+            reason = r
+                .reason
+                .map_or("no signature was checked", UnpinnedReason::as_str),
             file = managed.file.display(),
         )),
         None => Some(format!(

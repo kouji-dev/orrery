@@ -678,10 +678,19 @@ client = [\"draw\", \"tty\"]
         };
         let mut catalog = ClientCatalog::new();
         register_declared(&mut catalog, &native("ghost"));
-        register_declared(&mut catalog, &manifest("ratatui", &client("ratatui", "human")));
-        assert!(catalog.get("ghost").is_none(), "nothing links a native client");
+        register_declared(
+            &mut catalog,
+            &manifest("ratatui", &client("ratatui", "human")),
+        );
+        assert!(
+            catalog.get("ghost").is_none(),
+            "nothing links a native client"
+        );
         let def = catalog.get("ratatui").expect("a process client");
-        assert!(def.factory().is_none(), "spawned, not drawn in this process");
+        assert!(
+            def.factory().is_none(),
+            "spawned, not drawn in this process"
+        );
         assert_eq!(def.declared().expect("its package's").ext, "ratatui");
         assert_eq!(catalog.resolve(None, None, true).unwrap().def.id, "ratatui");
     }

@@ -171,7 +171,9 @@ fn with_pairs(history: &[Message], mut rows: Vec<usize>) -> Vec<usize> {
         m.content
             .iter()
             .filter_map(|b| match b {
-                ContentBlock::ToolUse { call, .. } | ContentBlock::ToolResult { call, .. } => Some(*call),
+                ContentBlock::ToolUse { call, .. } | ContentBlock::ToolResult { call, .. } => {
+                    Some(*call)
+                }
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -212,10 +214,14 @@ pub fn apply_edits(
     }
     let mut applied = Vec::new();
     for edit in edits {
-        let at = |id: &TurnId, ids: &[Option<TurnId>]| ids.iter().position(|x| x.as_ref() == Some(id));
+        let at =
+            |id: &TurnId, ids: &[Option<TurnId>]| ids.iter().position(|x| x.as_ref() == Some(id));
         match edit {
             ContextEdit::Omit { entries } => {
-                let rows = with_pairs(&draft.history, entries.iter().filter_map(|e| at(e, ids)).collect());
+                let rows = with_pairs(
+                    &draft.history,
+                    entries.iter().filter_map(|e| at(e, ids)).collect(),
+                );
                 if rows.is_empty() {
                     continue;
                 }
@@ -227,7 +233,10 @@ pub fn apply_edits(
                 applied.push(ContextEdit::Omit { entries: found });
             }
             ContextEdit::Replace { entries, text } => {
-                let rows = with_pairs(&draft.history, entries.iter().filter_map(|e| at(e, ids)).collect());
+                let rows = with_pairs(
+                    &draft.history,
+                    entries.iter().filter_map(|e| at(e, ids)).collect(),
+                );
                 let Some(&first) = rows.first() else {
                     continue;
                 };
@@ -238,11 +247,16 @@ pub fn apply_edits(
                 }
                 draft.history[first] = Message::text(MessageRole::User, text.clone());
                 ids[first] = None;
-                applied.push(ContextEdit::Replace { entries: found, text });
+                applied.push(ContextEdit::Replace {
+                    entries: found,
+                    text,
+                });
             }
             ContextEdit::Insert { after, text } => {
                 let Some(i) = at(&after, ids) else { continue };
-                draft.history.insert(i + 1, Message::text(MessageRole::User, text.clone()));
+                draft
+                    .history
+                    .insert(i + 1, Message::text(MessageRole::User, text.clone()));
                 ids.insert(i + 1, None);
                 applied.push(ContextEdit::Insert { after, text });
             }
@@ -305,10 +319,21 @@ mod tests {
             &mut draft,
             &mut ids,
             vec![
-                ContextEdit::Omit { entries: vec![a, newest] },
-                ContextEdit::Replace { entries: vec![newest], text: "nope".into() },
-                ContextEdit::Insert { after: c, text: "note".into() },
-                ContextEdit::Replace { entries: vec![b], text: "short".into() },
+                ContextEdit::Omit {
+                    entries: vec![a, newest],
+                },
+                ContextEdit::Replace {
+                    entries: vec![newest],
+                    text: "nope".into(),
+                },
+                ContextEdit::Insert {
+                    after: c,
+                    text: "note".into(),
+                },
+                ContextEdit::Replace {
+                    entries: vec![b],
+                    text: "short".into(),
+                },
             ],
         );
         assert_eq!(draft.system, before.system);
@@ -327,8 +352,14 @@ mod tests {
             applied,
             vec![
                 ContextEdit::Omit { entries: vec![a] },
-                ContextEdit::Insert { after: c, text: "note".into() },
-                ContextEdit::Replace { entries: vec![b], text: "short".into() },
+                ContextEdit::Insert {
+                    after: c,
+                    text: "note".into()
+                },
+                ContextEdit::Replace {
+                    entries: vec![b],
+                    text: "short".into()
+                },
             ]
         );
     }
@@ -340,11 +371,18 @@ mod tests {
         let call = CallId::new();
         let use_msg = Message {
             role: MessageRole::Assistant,
-            content: vec![ContentBlock::ToolUse { call, name: "x.y".into(), input: serde_json::json!({}) }],
+            content: vec![ContentBlock::ToolUse {
+                call,
+                name: "x.y".into(),
+                input: serde_json::json!({}),
+            }],
         };
         let result_msg = Message {
             role: MessageRole::User,
-            content: vec![ContentBlock::ToolResult { call, outcome: Outcome::ok() }],
+            content: vec![ContentBlock::ToolResult {
+                call,
+                outcome: Outcome::ok(),
+            }],
         };
         let keep = Message::text(MessageRole::User, "keep");
         for omitted in [0, 1] {
@@ -355,10 +393,21 @@ mod tests {
             let [a, b, c] = [TurnId::new(), TurnId::new(), TurnId::new()];
             let mut ids = vec![Some(a), Some(b), Some(c)];
             let named = [a, b][omitted];
-            let applied = apply_edits(&mut draft, &mut ids, vec![ContextEdit::Omit { entries: vec![named] }]);
+            let applied = apply_edits(
+                &mut draft,
+                &mut ids,
+                vec![ContextEdit::Omit {
+                    entries: vec![named],
+                }],
+            );
             assert_eq!(draft.history, vec![keep.clone()]);
             assert_eq!(ids, vec![Some(c)]);
-            assert_eq!(applied, vec![ContextEdit::Omit { entries: vec![a, b] }]);
+            assert_eq!(
+                applied,
+                vec![ContextEdit::Omit {
+                    entries: vec![a, b]
+                }]
+            );
         }
     }
 }

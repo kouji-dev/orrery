@@ -188,7 +188,11 @@ fn a_local_model_grants_neither_the_internet_nor_a_credential() {
                     ext.id
                 );
             }
-            "gemini" => assert_eq!(creds, ["gemini", "gemini.oauth"], "its own grants, and only its own"),
+            "gemini" => assert_eq!(
+                creds,
+                ["gemini", "gemini.oauth"],
+                "its own grants, and only its own"
+            ),
             _ => {}
         }
         assert!(

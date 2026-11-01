@@ -44,12 +44,38 @@ pub const CATALOG_VERSION: &str = "orrery/1";
 /// The 32 component ids of `orrery/1`, in decision 0094's order. The one
 /// catalog list; `orrery-ext-api` re-exports it.
 pub const CATALOG_IDS: &[&str] = &[
-    "row", "column", "box", "tabs", "collapsible", "divider",
-    "text", "heading", "link", "badge", "callout", "kv", "code", "markdown",
-    "table", "list", "tree", "stream", "chart", "stat", "task",
-    "button", "form", "textarea", "question", "progress",
-    "image", "raster",
-    "files", "diff", "command", "custom",
+    "row",
+    "column",
+    "box",
+    "tabs",
+    "collapsible",
+    "divider",
+    "text",
+    "heading",
+    "link",
+    "badge",
+    "callout",
+    "kv",
+    "code",
+    "markdown",
+    "table",
+    "list",
+    "tree",
+    "stream",
+    "chart",
+    "stat",
+    "task",
+    "button",
+    "form",
+    "textarea",
+    "question",
+    "progress",
+    "image",
+    "raster",
+    "files",
+    "diff",
+    "command",
+    "custom",
 ];
 
 /// One bound catalog node: its common props and what it is.
@@ -72,7 +98,11 @@ impl Node {
     /// A node with no key and no weight.
     #[must_use]
     pub fn new(component: Component) -> Self {
-        Self { key: None, weight: None, component }
+        Self {
+            key: None,
+            weight: None,
+            component,
+        }
     }
 
     /// The node's catalog id, as on the wire (`stack` for the old name).
@@ -579,7 +609,11 @@ pub enum Component {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         language: Option<String>,
         /// Show line numbers.
-        #[serde(default, rename = "lineNumbers", skip_serializing_if = "std::ops::Not::not")]
+        #[serde(
+            default,
+            rename = "lineNumbers",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
         line_numbers: bool,
         /// The first line's number.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -978,7 +1012,11 @@ pub struct CatalogError {
 
 impl std::fmt::Display for CatalogError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let at = if self.path.is_empty() { "/" } else { &self.path };
+        let at = if self.path.is_empty() {
+            "/"
+        } else {
+            &self.path
+        };
         write!(f, "`{}` at `{at}`: {}", self.component, self.problem)
     }
 }
@@ -990,7 +1028,11 @@ impl std::error::Error for CatalogError {
 }
 
 fn validate_at(node: &Node, path: &str) -> Result<(), CatalogError> {
-    let fail = |problem: CatalogProblem| CatalogError { path: path.to_owned(), component: node.id(), problem };
+    let fail = |problem: CatalogProblem| CatalogError {
+        path: path.to_owned(),
+        component: node.id(),
+        problem,
+    };
     let children = |children: &[Node], base: &str| -> Result<(), CatalogError> {
         for (i, child) in children.iter().enumerate() {
             validate_at(child, &format!("{base}/children/{i}"))?;
@@ -1011,26 +1053,33 @@ fn validate_at(node: &Node, path: &str) -> Result<(), CatalogError> {
                     return Err(CatalogError {
                         path: at,
                         component: node.id(),
-                        problem: CatalogProblem::DuplicateTab { key: tab.key.clone() },
+                        problem: CatalogProblem::DuplicateTab {
+                            key: tab.key.clone(),
+                        },
                     });
                 }
                 children(&tab.children, &at)?;
             }
             Ok(())
         }
-        Component::Heading { level: Some(level), .. } if !(1..=3).contains(level) => {
-            Err(fail(CatalogProblem::HeadingLevel { level: *level }))
-        }
-        Component::Callout { tone: Tone::Neutral, .. } => Err(fail(CatalogProblem::NeutralCallout)),
-        Component::Raster { w, h, cells, alt, .. } => {
-            surface::check_raster(*w, *h, cells, alt).map_err(|e| fail(e.into()))
-        }
-        Component::Image { mime, data, alt, .. } => {
-            surface::check_image(mime, data, alt).map_err(|e| fail(e.into()))
-        }
+        Component::Heading {
+            level: Some(level), ..
+        } if !(1..=3).contains(level) => Err(fail(CatalogProblem::HeadingLevel { level: *level })),
+        Component::Callout {
+            tone: Tone::Neutral,
+            ..
+        } => Err(fail(CatalogProblem::NeutralCallout)),
+        Component::Raster {
+            w, h, cells, alt, ..
+        } => surface::check_raster(*w, *h, cells, alt).map_err(|e| fail(e.into())),
+        Component::Image {
+            mime, data, alt, ..
+        } => surface::check_image(mime, data, alt).map_err(|e| fail(e.into())),
         Component::Custom { kind, fallback, .. } => {
             surface::check_custom_kind(kind).map_err(|e| fail(e.into()))?;
-            fallback.as_deref().map_or(Ok(()), |f| validate_at(f, &format!("{path}/fallback")))
+            fallback
+                .as_deref()
+                .map_or(Ok(()), |f| validate_at(f, &format!("{path}/fallback")))
         }
         _ => Ok(()),
     }
@@ -1044,53 +1093,109 @@ fn validate_at(node: &Node, path: &str) -> Result<(), CatalogError> {
 pub fn text_form(node: &Node) -> String {
     let lines = |nodes: &[Node]| nodes.iter().map(text_form).collect::<Vec<_>>();
     let titled = |title: Option<&String>, nodes: &[Node]| {
-        title.cloned().into_iter().chain(lines(nodes)).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n")
+        title
+            .cloned()
+            .into_iter()
+            .chain(lines(nodes))
+            .filter(|l| !l.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n")
     };
     // An empty data kind says so: loading first, then its `empty` text.
-    let data = |none: bool, empty: &Option<String>, loading: bool, body: String| match (none, loading) {
-        (true, true) => "loading...".to_owned(),
-        (true, false) => empty.clone().unwrap_or(body),
-        _ => body,
-    };
+    let data =
+        |none: bool, empty: &Option<String>, loading: bool, body: String| match (none, loading) {
+            (true, true) => "loading...".to_owned(),
+            (true, false) => empty.clone().unwrap_or(body),
+            _ => body,
+        };
     let joined = |v: Vec<String>| v.join("\n");
     match &node.component {
-        Component::Row { children, .. } | Component::Column { children, .. } => titled(None, children),
-        Component::Box { title, children } | Component::Stack { title, children, .. } => {
-            titled(title.as_ref(), children)
+        Component::Row { children, .. } | Component::Column { children, .. } => {
+            titled(None, children)
         }
-        Component::Collapsible { title, children, .. } => titled(Some(title), children),
-        Component::Tabs { tabs, .. } => joined(tabs.iter().map(|t| titled(Some(&t.label), &t.children)).collect()),
-        Component::Divider { label } => label.as_ref().map_or_else(|| "---".to_owned(), |l| format!("--- {l} ---")),
+        Component::Box { title, children }
+        | Component::Stack {
+            title, children, ..
+        } => titled(title.as_ref(), children),
+        Component::Collapsible {
+            title, children, ..
+        } => titled(Some(title), children),
+        Component::Tabs { tabs, .. } => joined(
+            tabs.iter()
+                .map(|t| titled(Some(&t.label), &t.children))
+                .collect(),
+        ),
+        Component::Divider { label } => label
+            .as_ref()
+            .map_or_else(|| "---".to_owned(), |l| format!("--- {l} ---")),
         Component::Text { value, spans, .. } => {
-            if spans.is_empty() { value.clone() } else { spans.iter().map(|s| s.text.as_str()).collect() }
+            if spans.is_empty() {
+                value.clone()
+            } else {
+                spans.iter().map(|s| s.text.as_str()).collect()
+            }
         }
         Component::Badge { text, .. } => format!("[{text}]"),
         Component::Heading { text, .. } => text.clone(),
         Component::Link { label, href } => format!("{label} ({href})"),
         Component::Callout { tone, title, text } => {
-            let tone = serde_json::to_value(tone).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+            let tone = serde_json::to_value(tone)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default();
             match title {
                 Some(t) => format!("{tone}: {t}\n{text}"),
                 None => format!("{tone}: {text}"),
             }
         }
-        Component::Kv { items, empty, loading } => data(
+        Component::Kv {
+            items,
+            empty,
+            loading,
+        } => data(
             items.is_empty(),
             empty,
             *loading,
-            joined(items.iter().map(|i| format!("{}: {}", i.label, i.value)).collect()),
+            joined(
+                items
+                    .iter()
+                    .map(|i| format!("{}: {}", i.label, i.value))
+                    .collect(),
+            ),
         ),
         Component::Code { code, .. } => code.clone(),
         Component::Markdown { value, .. } => value.clone(),
-        Component::Table { columns, rows, empty, loading, .. } => {
-            let mut out = columns.iter().map(Column::title).collect::<Vec<_>>().join(" | ");
+        Component::Table {
+            columns,
+            rows,
+            empty,
+            loading,
+            ..
+        } => {
+            let mut out = columns
+                .iter()
+                .map(Column::title)
+                .collect::<Vec<_>>()
+                .join(" | ");
             for row in rows {
                 out.push('\n');
-                out.push_str(&row.cells().iter().map(TableCell::text).collect::<Vec<_>>().join(" | "));
+                out.push_str(
+                    &row.cells()
+                        .iter()
+                        .map(TableCell::text)
+                        .collect::<Vec<_>>()
+                        .join(" | "),
+                );
             }
             data(rows.is_empty(), empty, *loading, out)
         }
-        Component::List { items, style, empty, loading, .. } => data(
+        Component::List {
+            items,
+            style,
+            empty,
+            loading,
+            ..
+        } => data(
             items.is_empty(),
             empty,
             *loading,
@@ -1112,10 +1217,23 @@ pub fn text_form(node: &Node) -> String {
                     .collect(),
             ),
         ),
-        Component::Tree { nodes, empty, loading, .. } => {
-            data(nodes.is_empty(), empty, *loading, joined(nodes.iter().map(|n| n.label.clone()).collect()))
-        }
-        Component::Stream { id, lines, empty, loading } => {
+        Component::Tree {
+            nodes,
+            empty,
+            loading,
+            ..
+        } => data(
+            nodes.is_empty(),
+            empty,
+            *loading,
+            joined(nodes.iter().map(|n| n.label.clone()).collect()),
+        ),
+        Component::Stream {
+            id,
+            lines,
+            empty,
+            loading,
+        } => {
             let body = if lines.is_empty() {
                 format!("<stream {id}>")
             } else {
@@ -1131,7 +1249,15 @@ pub fn text_form(node: &Node) -> String {
             };
             data(lines.is_empty(), empty, *loading, body)
         }
-        Component::Chart { kind, title, unit, series, labels, empty, loading } => {
+        Component::Chart {
+            kind,
+            title,
+            unit,
+            series,
+            labels,
+            empty,
+            loading,
+        } => {
             let as_surface = crate::Surface::new(crate::SurfaceKind::Chart {
                 kind: *kind,
                 title: title.clone(),
@@ -1139,9 +1265,21 @@ pub fn text_form(node: &Node) -> String {
                 series: series.clone(),
                 labels: labels.clone(),
             });
-            data(series.iter().all(|s| s.values.is_empty()), empty, *loading, surface::text_form(&as_surface))
+            data(
+                series.iter().all(|s| s.values.is_empty()),
+                empty,
+                *loading,
+                surface::text_form(&as_surface),
+            )
         }
-        Component::Stat { label, value, change, empty, loading, .. } => {
+        Component::Stat {
+            label,
+            value,
+            change,
+            empty,
+            loading,
+            ..
+        } => {
             let shown = match (value.is_empty(), loading) {
                 (true, true) => "loading...".to_owned(),
                 (true, false) => empty.clone().unwrap_or_default(),
@@ -1152,19 +1290,43 @@ pub fn text_form(node: &Node) -> String {
                 _ => format!("{label}: {shown}"),
             }
         }
-        Component::Task { items, empty, loading, .. } => data(
+        Component::Task {
+            items,
+            empty,
+            loading,
+            ..
+        } => data(
             items.is_empty(),
             empty,
             *loading,
-            joined(items.iter().map(|i| format!("[{:?}] {}", i.status, i.label)).collect()),
+            joined(
+                items
+                    .iter()
+                    .map(|i| format!("[{:?}] {}", i.status, i.label))
+                    .collect(),
+            ),
         ),
         Component::Button { label, .. } => format!("[{label}]"),
-        Component::Form { fields, submit, .. } => format!("{} fields, submit `{submit}`", fields.len()),
-        Component::Textarea { name, label, value, .. } => {
-            format!("{}: {}", label.as_deref().unwrap_or(name), value.as_deref().unwrap_or(""))
+        Component::Form { fields, submit, .. } => {
+            format!("{} fields, submit `{submit}`", fields.len())
         }
-        Component::Question { prompt, choices, .. } => {
-            let choices = choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>().join(", ");
+        Component::Textarea {
+            name, label, value, ..
+        } => {
+            format!(
+                "{}: {}",
+                label.as_deref().unwrap_or(name),
+                value.as_deref().unwrap_or("")
+            )
+        }
+        Component::Question {
+            prompt, choices, ..
+        } => {
+            let choices = choices
+                .iter()
+                .map(|c| c.label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
             format!("{prompt} [{choices}]")
         }
         Component::Progress { label, done, total } => match (done, total) {
@@ -1172,7 +1334,12 @@ pub fn text_form(node: &Node) -> String {
             _ => label.clone(),
         },
         Component::Image { alt, .. } | Component::Raster { alt, .. } => alt.clone(),
-        Component::Files { files, empty, loading, .. } => data(
+        Component::Files {
+            files,
+            empty,
+            loading,
+            ..
+        } => data(
             files.is_empty(),
             empty,
             *loading,
@@ -1199,7 +1366,9 @@ pub fn text_form(node: &Node) -> String {
             ),
         ),
         Component::Diff { path, hunks } => format!("{path} ({} hunks)", hunks.len()),
-        Component::Command { line, output, exit, .. } => {
+        Component::Command {
+            line, output, exit, ..
+        } => {
             let mut out = vec![format!("$ {line}")];
             if !output.is_empty() {
                 out.push(output.trim_end_matches('\n').to_owned());
@@ -1209,8 +1378,10 @@ pub fn text_form(node: &Node) -> String {
             }
             joined(out)
         }
-        Component::Custom { props, fallback, .. } => {
-            fallback.as_deref().map_or_else(|| surface::props_text(props), text_form)
-        }
+        Component::Custom {
+            props, fallback, ..
+        } => fallback
+            .as_deref()
+            .map_or_else(|| surface::props_text(props), text_form),
     }
 }

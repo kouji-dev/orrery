@@ -84,7 +84,11 @@ impl Cap {
     pub fn describe(&self) -> String {
         let mut out = format!("{} turns ({})", self.max_turns, self.turns_from.as_str());
         if let (Some(m), Some(from)) = (self.max_micro_usd, self.usd_from) {
-            out.push_str(&format!(" · ${:.2} ({})", m as f64 / 1_000_000.0, from.as_str()));
+            out.push_str(&format!(
+                " · ${:.2} ({})",
+                m as f64 / 1_000_000.0,
+                from.as_str()
+            ));
         }
         out
     }
@@ -93,11 +97,21 @@ impl Cap {
 /// Resolve each field, most specific level first (decision 0029 §2).
 #[must_use]
 pub fn resolve(call: SpawnCap, brief: SpawnCap, config: SpawnCap) -> Cap {
-    let pick = |levels: [(Option<u64>, Level); 3]| levels.into_iter().find_map(|(v, l)| v.map(|v| (v, l)));
+    let pick =
+        |levels: [(Option<u64>, Level); 3]| levels.into_iter().find_map(|(v, l)| v.map(|v| (v, l)));
     let turns = pick([
-        (call.max_turns.filter(|t| *t > 0).map(u64::from), Level::Call),
-        (brief.max_turns.filter(|t| *t > 0).map(u64::from), Level::Brief),
-        (config.max_turns.filter(|t| *t > 0).map(u64::from), Level::Config),
+        (
+            call.max_turns.filter(|t| *t > 0).map(u64::from),
+            Level::Call,
+        ),
+        (
+            brief.max_turns.filter(|t| *t > 0).map(u64::from),
+            Level::Brief,
+        ),
+        (
+            config.max_turns.filter(|t| *t > 0).map(u64::from),
+            Level::Config,
+        ),
     ]);
     let usd = pick([
         (call.max_micro_usd, Level::Call),
@@ -122,7 +136,11 @@ pub fn resolve(call: SpawnCap, brief: SpawnCap, config: SpawnCap) -> Cap {
 /// # Errors
 ///
 /// The parent has a cost cap and nothing of it left: `(asked, 0)`.
-pub fn narrow(mut cap: Cap, parent_turns: u32, parent_usd_left: Option<u64>) -> Result<Cap, (u64, u64)> {
+pub fn narrow(
+    mut cap: Cap,
+    parent_turns: u32,
+    parent_usd_left: Option<u64>,
+) -> Result<Cap, (u64, u64)> {
     if parent_turns > 0 && cap.max_turns > parent_turns {
         cap.max_turns = parent_turns;
         cap.turns_from = Level::Parent;
@@ -156,7 +174,10 @@ pub fn split_brief(brief: &str) -> (String, SpawnCap) {
 }
 
 fn budget_line(line: &str) -> Option<SpawnCap> {
-    let line = line.trim().trim_start_matches(['-', '*', '`', '_', ' ']).trim_end_matches(['`', '*', '_']);
+    let line = line
+        .trim()
+        .trim_start_matches(['-', '*', '`', '_', ' '])
+        .trim_end_matches(['`', '*', '_']);
     let (head, rest) = line.split_once(':')?;
     if !head.trim().eq_ignore_ascii_case("budget") {
         return None;
@@ -170,8 +191,12 @@ fn budget_line(line: &str) -> Option<SpawnCap> {
     for pair in tokens.windows(2) {
         let (key, value) = (pair[0], pair[1].trim_start_matches('$'));
         match key.to_ascii_lowercase().as_str() {
-            "max_turns" | "maxturns" | "turns" => cap.max_turns = value.parse().ok().filter(|t| *t > 0),
-            "max_usd" | "maxusd" | "usd" => cap.max_micro_usd = value.parse().ok().and_then(usd_to_micro),
+            "max_turns" | "maxturns" | "turns" => {
+                cap.max_turns = value.parse().ok().filter(|t| *t > 0)
+            }
+            "max_usd" | "maxusd" | "usd" => {
+                cap.max_micro_usd = value.parse().ok().and_then(usd_to_micro)
+            }
             _ => {}
         }
     }
@@ -183,53 +208,104 @@ mod tests {
     use super::*;
 
     const fn cap(t: Option<u32>, usd: Option<u64>) -> SpawnCap {
-        SpawnCap { max_turns: t, max_micro_usd: usd }
+        SpawnCap {
+            max_turns: t,
+            max_micro_usd: usd,
+        }
     }
 
     #[test]
     fn the_most_specific_level_wins_each_field() {
         let none = SpawnCap::default();
         let c = resolve(none, none, none);
-        assert_eq!((c.max_turns, c.turns_from, c.max_micro_usd), (16, Level::Default, None));
+        assert_eq!(
+            (c.max_turns, c.turns_from, c.max_micro_usd),
+            (16, Level::Default, None)
+        );
         assert_eq!(c.describe(), "16 turns (sub-agent default)");
 
         let c = resolve(none, none, cap(Some(10), Some(2_000_000)));
         assert_eq!((c.max_turns, c.turns_from), (10, Level::Config));
-        assert_eq!((c.max_micro_usd, c.usd_from), (Some(2_000_000), Some(Level::Config)));
+        assert_eq!(
+            (c.max_micro_usd, c.usd_from),
+            (Some(2_000_000), Some(Level::Config))
+        );
 
         let c = resolve(none, cap(Some(6), None), cap(Some(10), Some(2_000_000)));
         assert_eq!((c.max_turns, c.turns_from), (6, Level::Brief));
-        assert_eq!(c.usd_from, Some(Level::Config), "each field resolves on its own");
+        assert_eq!(
+            c.usd_from,
+            Some(Level::Config),
+            "each field resolves on its own"
+        );
 
-        let c = resolve(cap(Some(3), Some(500_000)), cap(Some(6), None), cap(Some(10), None));
+        let c = resolve(
+            cap(Some(3), Some(500_000)),
+            cap(Some(6), None),
+            cap(Some(10), None),
+        );
         assert_eq!((c.max_turns, c.turns_from), (3, Level::Call));
-        assert_eq!((c.max_micro_usd, c.usd_from), (Some(500_000), Some(Level::Call)));
-        assert_eq!(c.describe(), "3 turns (set by the spawn call) · $0.50 (set by the spawn call)");
+        assert_eq!(
+            (c.max_micro_usd, c.usd_from),
+            (Some(500_000), Some(Level::Call))
+        );
+        assert_eq!(
+            c.describe(),
+            "3 turns (set by the spawn call) · $0.50 (set by the spawn call)"
+        );
     }
 
     #[test]
     fn a_capped_parent_narrows_and_an_uncapped_one_does_not() {
-        let c = resolve(cap(Some(40), Some(5_000_000)), SpawnCap::default(), SpawnCap::default());
+        let c = resolve(
+            cap(Some(40), Some(5_000_000)),
+            SpawnCap::default(),
+            SpawnCap::default(),
+        );
         assert_eq!(narrow(c, 0, None).unwrap(), c, "main has no cap by default");
         let n = narrow(c, 8, Some(1_000_000)).unwrap();
         assert_eq!((n.max_turns, n.turns_from), (8, Level::Parent));
-        assert_eq!((n.max_micro_usd, n.usd_from), (Some(1_000_000), Some(Level::Parent)));
-        let free = resolve(SpawnCap::default(), SpawnCap::default(), SpawnCap::default());
-        assert_eq!(narrow(free, 0, Some(300)).unwrap().max_micro_usd, Some(300), "no ask: what is left");
-        assert_eq!(narrow(free, 0, Some(0)), Err((1, 0)), "nothing left: refused");
+        assert_eq!(
+            (n.max_micro_usd, n.usd_from),
+            (Some(1_000_000), Some(Level::Parent))
+        );
+        let free = resolve(
+            SpawnCap::default(),
+            SpawnCap::default(),
+            SpawnCap::default(),
+        );
+        assert_eq!(
+            narrow(free, 0, Some(300)).unwrap().max_micro_usd,
+            Some(300),
+            "no ask: what is left"
+        );
+        assert_eq!(
+            narrow(free, 0, Some(0)),
+            Err((1, 0)),
+            "nothing left: refused"
+        );
     }
 
     #[test]
     fn a_briefs_budget_line_is_parsed_and_stripped() {
-        let (brief, c) = split_brief("Find the folders.\nReport the top 3.\n\nbudget: max_turns=8, max_usd=0.50\n");
+        let (brief, c) = split_brief(
+            "Find the folders.\nReport the top 3.\n\nbudget: max_turns=8, max_usd=0.50\n",
+        );
         assert_eq!(brief, "Find the folders.\nReport the top 3.");
         assert_eq!(c, cap(Some(8), Some(500_000)));
         let (_, c) = split_brief("x\n- **Budget:** max_turns: 4");
         assert_eq!(c, cap(Some(4), None));
         let (brief, c) = split_brief("x\nthe budget: is tight");
-        assert_eq!((brief.as_str(), c), ("x\nthe budget: is tight", SpawnCap::default()), "only a budget line");
+        assert_eq!(
+            (brief.as_str(), c),
+            ("x\nthe budget: is tight", SpawnCap::default()),
+            "only a budget line"
+        );
         let (brief, c) = split_brief("budget in prose\nno line");
-        assert_eq!((brief.as_str(), c), ("budget in prose\nno line", SpawnCap::default()));
+        assert_eq!(
+            (brief.as_str(), c),
+            ("budget in prose\nno line", SpawnCap::default())
+        );
     }
 
     #[test]
@@ -237,6 +313,9 @@ mod tests {
         assert_eq!(with_exit_section(None), EXIT_SECTION);
         let p = with_exit_section(Some("You review code.\n"));
         assert!(p.starts_with("You review code.\n\n## When to stop"), "{p}");
-        assert!(p.contains("agent_done") && p.contains("agent_fail") && p.contains("found so far"), "{p}");
+        assert!(
+            p.contains("agent_done") && p.contains("agent_fail") && p.contains("found so far"),
+            "{p}"
+        );
     }
 }

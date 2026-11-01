@@ -200,8 +200,7 @@ impl View {
         let mut nodes = BTreeMap::new();
         nodes.insert(
             id(ROOT),
-            Node::new(NodeKind::layout(LayoutMode::Fullscreen))
-            .with_children([
+            Node::new(NodeKind::layout(LayoutMode::Fullscreen)).with_children([
                 id(BANNER),
                 id(THREAD),
                 id(OVERLAY),
@@ -491,7 +490,10 @@ impl View {
     /// §3): latest text only, in the order segments were first set.
     pub fn ext_status(&mut self, ext: &str, key: &str, text: Option<&str>) -> Vec<UiOp> {
         self.footer_with(|f| {
-            let at = f.ext_status.iter().position(|s| s.ext == ext && s.key == key);
+            let at = f
+                .ext_status
+                .iter()
+                .position(|s| s.ext == ext && s.key == key);
             match (at, text) {
                 (Some(at), Some(text)) => text.clone_into(&mut f.ext_status[at].text),
                 (None, Some(text)) => f.ext_status.push(orrery_proto::ui::ExtStatus {
@@ -534,7 +536,9 @@ impl View {
 
     fn notices(&self) -> orrery_proto::ui::Notices {
         match self.kind(orrery_proto::ui::NOTICES) {
-            Some(NodeKind::Element { props, .. }) => serde_json::from_value(props).unwrap_or_default(),
+            Some(NodeKind::Element { props, .. }) => {
+                serde_json::from_value(props).unwrap_or_default()
+            }
             _ => orrery_proto::ui::Notices::default(),
         }
     }
@@ -860,7 +864,6 @@ impl View {
     }
 }
 
-
 /// Placed surfaces (decisions 0087 to 0089): beside the thread, above the
 /// input, in the footer, in the thread, or nowhere. They belong to the
 /// session, not a turn: nothing here is sealed, and the thread's own
@@ -872,7 +875,11 @@ impl View {
     pub fn place(&mut self, placed: Placed, surface: Surface) -> Vec<UiOp> {
         let key = (placed.owner.clone(), placed.id.clone());
         let mut ops = Vec::new();
-        if self.placements.get(&key).is_some_and(|was| *was != placed.placement) {
+        if self
+            .placements
+            .get(&key)
+            .is_some_and(|was| *was != placed.placement)
+        {
             ops.extend(self.unplace(&placed.owner, &placed.id));
         }
         let node = placed_node(&placed.owner, &placed.id);
@@ -915,7 +922,9 @@ impl View {
                     if let Some(n) = self.doc.nodes.get_mut(&id(container)) {
                         match (&mut n.kind, placement) {
                             (NodeKind::Layout { left, .. }, Placement::PaneLeft) => left.push(key),
-                            (NodeKind::Layout { right, .. }, Placement::PaneRight) => right.push(key),
+                            (NodeKind::Layout { right, .. }, Placement::PaneRight) => {
+                                right.push(key)
+                            }
                             (NodeKind::Dock { band }, Placement::Band) => band.push(key),
                             _ => {}
                         }
@@ -936,7 +945,9 @@ impl View {
         }
         // An empty `components` is not on the wire, so the first brings the map.
         let first = self.doc.components.is_empty();
-        self.doc.components.insert(name.to_owned(), structure.clone());
+        self.doc
+            .components
+            .insert(name.to_owned(), structure.clone());
         vec![if first {
             UiOp::Add {
                 path: "/components".to_owned(),
@@ -1140,21 +1151,31 @@ fn node_kind(surface: Surface) -> NodeKind {
             payload.get("data").and_then(serde_json::Value::as_str),
         )
     {
-        return NodeKind::Component { component: component.to_owned(), data: data.to_owned() };
+        return NodeKind::Component {
+            component: component.to_owned(),
+            data: data.to_owned(),
+        };
     }
     NodeKind::Surface { surface }
 }
 
 /// The node a pane or band placement hangs under.
 fn container_of(placement: Placement) -> &'static str {
-    if placement == Placement::Band { DOCK } else { ROOT }
+    if placement == Placement::Band {
+        DOCK
+    } else {
+        ROOT
+    }
 }
 
 /// What a `link` may open (decision 0094 §3): an `http(s)` URL as written,
 /// or a path inside `workspace` that exists, made absolute. Anything else
 /// (`file:`, `javascript:`, an absolute path, `..`, a link out of the
 /// workspace) is refused, saying what a link may name.
-pub(crate) fn link_target(target: &str, workspace: &std::path::Path) -> Result<std::ffi::OsString, String> {
+pub(crate) fn link_target(
+    target: &str,
+    workspace: &std::path::Path,
+) -> Result<std::ffi::OsString, String> {
     let refuse = |why: &str| {
         Err(format!(
             "The link to `{target}` was not opened: {why}. A link opens an http(s) URL or a path inside the workspace; fix the component's `href`"
@@ -1164,16 +1185,31 @@ pub(crate) fn link_target(target: &str, workspace: &std::path::Path) -> Result<s
         return refuse("it is empty or holds spaces or control characters");
     }
     let lower = target.to_ascii_lowercase();
-    if let Some(rest) = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) {
-        return if rest.is_empty() { refuse("it names no host") } else { Ok(target.into()) };
+    if let Some(rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+    {
+        return if rest.is_empty() {
+            refuse("it names no host")
+        } else {
+            Ok(target.into())
+        };
     }
     let relative = std::path::Path::new(target);
     if target.contains(':')
-        || !relative.components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir))
+        || !relative.components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        })
     {
-        return refuse("it is neither an http(s) URL nor a path inside the workspace (no scheme, no absolute path, no `..`)");
+        return refuse(
+            "it is neither an http(s) URL nor a path inside the workspace (no scheme, no absolute path, no `..`)",
+        );
     }
-    let path = std::path::absolute(workspace.join(relative)).map_err(|e| format!("The link to `{target}` was not opened: {e}"))?;
+    let path = std::path::absolute(workspace.join(relative))
+        .map_err(|e| format!("The link to `{target}` was not opened: {e}"))?;
     // A link inside the workspace may still point out of it.
     match (path.canonicalize(), workspace.canonicalize()) {
         (Ok(real), Ok(root)) if real.starts_with(&root) => Ok(path.into_os_string()),
@@ -1215,9 +1251,17 @@ mod tests {
         let root = std::env::temp_dir().join(format!("orrery-link-{}", std::process::id()));
         std::fs::create_dir_all(root.join("docs")).unwrap();
         std::fs::write(root.join("docs/a.md"), "a").unwrap();
-        assert_eq!(link_target("https://example.com/pr/1", &root).unwrap(), "https://example.com/pr/1");
+        assert_eq!(
+            link_target("https://example.com/pr/1", &root).unwrap(),
+            "https://example.com/pr/1"
+        );
         assert!(link_target("HTTP://example.com", &root).is_ok());
-        assert!(link_target("docs/a.md", &root).unwrap().to_string_lossy().ends_with("a.md"));
+        assert!(
+            link_target("docs/a.md", &root)
+                .unwrap()
+                .to_string_lossy()
+                .ends_with("a.md")
+        );
         for bad in [
             "javascript:alert(1)",
             "file:///etc/passwd",
@@ -1317,8 +1361,7 @@ mod tests {
 
     #[test]
     fn the_branch_is_read_from_head_in_a_worktree_too() {
-        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        assert!(git_branch(&dir).is_some(), "this checkout has a branch");
+        // Not this checkout: CI checks a pull request out on a detached HEAD.
         let tmp = std::env::temp_dir().join(format!("orrery-git-{}", std::process::id()));
         let _ = std::fs::create_dir_all(tmp.join("real/.git"));
         std::fs::write(
@@ -1333,6 +1376,10 @@ mod tests {
             format!("gitdir: {}", tmp.join("real/.git").display()),
         )
         .unwrap();
+        assert_eq!(
+            git_branch(&tmp.join("real")).as_deref(),
+            Some("fix/stripe-retry")
+        );
         assert_eq!(
             git_branch(&tmp.join("wt")).as_deref(),
             Some("fix/stripe-retry")
@@ -1536,25 +1583,42 @@ mod tests {
         let mut v = view();
         let base = serde_json::to_value(v.doc()).unwrap();
         let thread_before = v.doc().nodes[&id(THREAD)].children.clone();
-        let ops = v.place(placed("ext:ci", "ci", Placement::PaneRight), text("3 green"));
+        let ops = v.place(
+            placed("ext:ci", "ci", Placement::PaneRight),
+            text("3 green"),
+        );
         let base = client_copy(&v, &ops, base);
-        let ops = v.place(placed("agent", "plan", Placement::PaneRight), text("step 1"));
+        let ops = v.place(
+            placed("agent", "plan", Placement::PaneRight),
+            text("step 1"),
+        );
         let base = client_copy(&v, &ops, base);
         assert_eq!(
             right(&v),
-            [id(&placed_node("ext:ci", "ci")), id(&placed_node("agent", "plan"))]
+            [
+                id(&placed_node("ext:ci", "ci")),
+                id(&placed_node("agent", "plan"))
+            ]
         );
         v.doc().validate().expect("well-formed with two in a pane");
 
         let ops = v.place(placed("ext:ci", "ci", Placement::PaneRight), text("1 red"));
         let base = client_copy(&v, &ops, base);
-        assert_eq!(right(&v)[0], id(&placed_node("ext:ci", "ci")), "replaced in place");
+        assert_eq!(
+            right(&v)[0],
+            id(&placed_node("ext:ci", "ci")),
+            "replaced in place"
+        );
         let node = &v.doc().nodes[&id(&placed_node("ext:ci", "ci"))];
         assert!(matches!(&node.kind, NodeKind::Surface { surface } if surface == &text("1 red")));
 
         let ops = v.place(placed("ext:ci", "ci", Placement::Band), text("1 red"));
         let base = client_copy(&v, &ops, base);
-        assert_eq!(right(&v), [id(&placed_node("agent", "plan"))], "moved out of the pane");
+        assert_eq!(
+            right(&v),
+            [id(&placed_node("agent", "plan"))],
+            "moved out of the pane"
+        );
         assert_eq!(band(&v), [id(&placed_node("ext:ci", "ci"))]);
         assert_eq!(
             v.doc().placed[&id(&placed_node("ext:ci", "ci"))].placement,
@@ -1574,7 +1638,8 @@ mod tests {
         client_copy(&v, &ops, base);
         assert!(v.doc().placed.is_empty());
         assert_eq!(
-            v.doc().nodes[&id(THREAD)].children, thread_before,
+            v.doc().nodes[&id(THREAD)].children,
+            thread_before,
             "the thread is untouched"
         );
         v.doc().validate().expect("well-formed when empty again");
@@ -1592,13 +1657,20 @@ mod tests {
             v.doc().nodes[&id(THREAD)].children,
             [id(&placed_node("agent", "chart"))]
         );
-        let ops = v.place(placed("ext:ci", "ci", Placement::Footer), text("3 green\nmore"));
+        let ops = v.place(
+            placed("ext:ci", "ci", Placement::Footer),
+            text("3 green\nmore"),
+        );
         let base = client_copy(&v, &ops, base);
         assert_eq!(segments(&v)[0].ext, "ci");
         assert_eq!(segments(&v)[0].text, "3 green", "one line");
         let ops = v.place(placed("ext:ci", "quiet", Placement::Hidden), text("x"));
         assert!(ops.is_empty(), "hidden draws nothing");
-        assert!(!v.doc().nodes.contains_key(&id(&placed_node("ext:ci", "quiet"))));
+        assert!(
+            !v.doc()
+                .nodes
+                .contains_key(&id(&placed_node("ext:ci", "quiet")))
+        );
         v.doc().validate().expect("well-formed");
         let mut ops = v.unplace("ext:ci", "ci");
         ops.extend(v.unplace("agent", "chart"));

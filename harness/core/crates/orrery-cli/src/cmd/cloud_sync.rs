@@ -414,7 +414,10 @@ impl Sync {
                 Some(whole) => {
                     let hash = sha256_hex(whole.as_bytes());
                     if let Err(r) = self
-                        .put_blob(&format!("/node/sessions/{id}/blobs/{hash}"), whole.as_bytes())
+                        .put_blob(
+                            &format!("/node/sessions/{id}/blobs/{hash}"),
+                            whole.as_bytes(),
+                        )
                         .await
                     {
                         tracing::warn!(session = %id, code = %r.code, error = %r.message, "a large row's blob was not kept; trying again");
@@ -886,7 +889,10 @@ mod tests {
             let expected = m.log.len() as i64 + 1;
             if seq < expected {
                 if m.log[(seq - 1) as usize].3 != body {
-                    return refuse("hash_mismatch", format!("entry {seq} is stored with other content"));
+                    return refuse(
+                        "hash_mismatch",
+                        format!("entry {seq} is stored with other content"),
+                    );
                 }
                 continue;
             }
@@ -917,7 +923,10 @@ mod tests {
         let app = axum::Router::new()
             .route("/api/v1/node/sessions/:id/lease", post(lease))
             .route("/api/v1/node/sessions/:id/entries", post(entries))
-            .route("/api/v1/node/sessions/:id/blobs/:hash", axum::routing::put(blob))
+            .route(
+                "/api/v1/node/sessions/:id/blobs/:hash",
+                axum::routing::put(blob),
+            )
             // As the real server: axum's own 2 MiB cut is off (a large row's blob).
             .layer(axum::extract::DefaultBodyLimit::disable())
             .with_state(Arc::clone(&shared));
@@ -1087,7 +1096,8 @@ mod tests {
             let mut m = cloud.lock().unwrap();
             let epoch = m.holder.clone().unwrap().1;
             let next = m.log.len() as i64 + 1;
-            m.log.push((epoch, next, "turn".into(), "{\"lost\":true}".into()));
+            m.log
+                .push((epoch, next, "turn".into(), "{\"lost\":true}".into()));
             m.log.len()
         };
         store.append(&lease, user("after the loss")).await.unwrap();
@@ -1097,7 +1107,9 @@ mod tests {
         let m = cloud.lock().unwrap();
         assert_eq!(m.log.len(), lost, "nothing merged over Cloud's rows");
         assert!(
-            m.forks.iter().any(|f| f.0 == "A" && f.3.contains("after the loss")),
+            m.forks
+                .iter()
+                .any(|f| f.0 == "A" && f.3.contains("after the loss")),
             "kept as A's fork: {:?}",
             m.forks
         );
@@ -1116,13 +1128,19 @@ mod tests {
         let mut a = Sync::new(&url, token("A"));
         drain(&mut a, &t).await;
         let m = cloud.lock().unwrap();
-        let named: Vec<&(i64, i64, String, String)> =
-            m.log.iter().filter(|e| e.3.contains("whole_blob")).collect();
+        let named: Vec<&(i64, i64, String, String)> = m
+            .log
+            .iter()
+            .filter(|e| e.3.contains("whole_blob"))
+            .collect();
         assert_eq!(named.len(), 1, "one shortened row");
         let v: Value = serde_json::from_str(&named[0].3).unwrap();
         let whole = &m.blobs[v["whole_blob"].as_str().unwrap()];
         assert!(whole.len() > huge.len(), "the blob holds it whole");
         assert!(named[0].3.len() <= orrery_harness::session_store::outbox::MAX_ROW_BYTES + 100);
-        assert!(m.log.iter().any(|e| e.3.contains("after it")), "the rows after it follow");
+        assert!(
+            m.log.iter().any(|e| e.3.contains("after it")),
+            "the rows after it follow"
+        );
     }
 }

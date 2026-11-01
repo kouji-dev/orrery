@@ -106,9 +106,21 @@ const ORIGIN_W: usize = 9;
 pub fn dispatch(cli: &Cli, command: &ExtCommand) -> ! {
     match command {
         ExtCommand::List { watch } => list(cli, *watch),
-        ExtCommand::Browse { query, updates, kind, tag, sort } => browse(
+        ExtCommand::Browse {
+            query,
+            updates,
+            kind,
+            tag,
+            sort,
+        } => browse(
             cli,
-            &Pick { query: query.as_deref(), updates: *updates, kind: kind.as_deref(), tag: tag.as_deref(), sort: sort.as_deref() },
+            &Pick {
+                query: query.as_deref(),
+                updates: *updates,
+                kind: kind.as_deref(),
+                tag: tag.as_deref(),
+                sort: sort.as_deref(),
+            },
         ),
         ExtCommand::Ps { watch } => ps(cli, *watch),
         ExtCommand::Show { name } => show(cli, name),
@@ -152,33 +164,62 @@ struct Pick<'a> {
 impl Pick<'_> {
     fn keeps(&self, r: &orrery_registry::browse::Row) -> bool {
         (!self.updates || r.update.is_some())
-            && self.query.is_none_or(|q| orrery_registry::browse::matches(r, q))
-            && self.kind.is_none_or(|k| r.kinds.iter().any(|have| have.eq_ignore_ascii_case(k)))
-            && self.tag.is_none_or(|t| r.keywords.iter().any(|have| have.eq_ignore_ascii_case(t)))
+            && self
+                .query
+                .is_none_or(|q| orrery_registry::browse::matches(r, q))
+            && self
+                .kind
+                .is_none_or(|k| r.kinds.iter().any(|have| have.eq_ignore_ascii_case(k)))
+            && self
+                .tag
+                .is_none_or(|t| r.keywords.iter().any(|have| have.eq_ignore_ascii_case(t)))
     }
 }
 
 fn browse(cli: &Cli, pick: &Pick) -> ! {
     let updates = pick.updates;
     if let Some(k) = pick.kind
-        && !["client", "provider", "session-store", "tools", "commands", "ui", "agents"].contains(&k)
+        && ![
+            "client",
+            "provider",
+            "session-store",
+            "tools",
+            "commands",
+            "ui",
+            "agents",
+        ]
+        .contains(&k)
     {
         fail(
             Exit::Usage,
-            format!("no kind `{k}`: use client, provider, session-store, tools, commands, ui or agents"),
+            format!(
+                "no kind `{k}`: use client, provider, session-store, tools, commands, ui or agents"
+            ),
         );
     }
     use orrery_registry::browse::{self, Have};
     let url = crate::ext_view::list_url().unwrap_or_else(|e| fail(Exit::Usage, e));
     let state = crate::cmd::install::state_dir(cli);
-    let loaded = browse::load(&crate::cmd::install::Https, &url, &crate::ext_view::list_cache(&state));
+    let loaded = browse::load(
+        &crate::cmd::install::Https,
+        &url,
+        &crate::ext_view::list_cache(&state),
+    );
     if loaded.list.is_none() {
-        let why = loaded.failed.clone().unwrap_or_else(|| "unreachable".to_owned());
+        let why = loaded
+            .failed
+            .clone()
+            .unwrap_or_else(|| "unreachable".to_owned());
         crate::exit::fail_with(
             Exit::Kernel,
-            &style::Report::failure(format!("No list: {url} could not be read ({why}), and no copy is cached"))
-                .step("try again once online", "orrery ext browse")
-                .step("install without the list", "orrery install <git URL | folder | npm:<package>>"),
+            &style::Report::failure(format!(
+                "No list: {url} could not be read ({why}), and no copy is cached"
+            ))
+            .step("try again once online", "orrery ext browse")
+            .step(
+                "install without the list",
+                "orrery install <git URL | folder | npm:<package>>",
+            ),
         );
     }
     let mut have: Vec<Have> = compiled_in()
@@ -223,7 +264,10 @@ fn browse(cli: &Cli, pick: &Pick) -> ! {
         println!("{json}");
         Exit::Ok.exit();
     }
-    print!("{}", browse_frame(&rows, &counts, &loaded, updates, width()));
+    print!(
+        "{}",
+        browse_frame(&rows, &counts, &loaded, updates, width())
+    );
     Exit::Ok.exit()
 }
 
@@ -262,9 +306,22 @@ fn browse_frame(
                     (None, true, false) => "● unloaded".to_owned(),
                     (None, false, _) => "○ available".to_owned(),
                 };
-                let by = if r.builtin { Some("comes with Orrery") } else { r.author.as_deref() };
-                let about = [by, r.description.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ");
-                let kinds = r.kinds.iter().map(|k| k.replace('-', " ")).collect::<Vec<_>>().join(", ");
+                let by = if r.builtin {
+                    Some("comes with Orrery")
+                } else {
+                    r.author.as_deref()
+                };
+                let about = [by, r.description.as_deref()]
+                    .into_iter()
+                    .flatten()
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                let kinds = r
+                    .kinds
+                    .iter()
+                    .map(|k| k.replace('-', " "))
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 vec![r.id.clone(), r.version.clone(), state, kinds, about]
             })
             .collect();
@@ -273,19 +330,33 @@ fn browse_frame(
             let used: usize = keep
                 .iter()
                 .filter(|&&c| c != 4)
-                .map(|&c| cells.iter().map(|r| r[c].chars().count()).chain([HEAD[c].len()]).max().unwrap_or(0) + 2)
+                .map(|&c| {
+                    cells
+                        .iter()
+                        .map(|r| r[c].chars().count())
+                        .chain([HEAD[c].len()])
+                        .max()
+                        .unwrap_or(0)
+                        + 2
+                })
                 .sum();
             let room = width.saturating_sub(used).max(10);
             for r in &mut cells {
                 r[4] = clip(&r[4], room);
             }
         }
-        let quiet: Vec<usize> = (0..rows.len()).filter(|&i| rows[i].installed && !rows[i].loaded).collect();
+        let quiet: Vec<usize> = (0..rows.len())
+            .filter(|&i| rows[i].installed && !rows[i].loaded)
+            .collect();
         text.push(table(&HEAD, &cells, keep, &quiet, width));
     }
     let mut totals = format!("{} listed · {} installed", counts.all, counts.installed);
     if counts.updates > 0 {
-        totals.push_str(&format!(" · {} update{}", counts.updates, if counts.updates == 1 { "" } else { "s" }));
+        totals.push_str(&format!(
+            " · {} update{}",
+            counts.updates,
+            if counts.updates == 1 { "" } else { "s" }
+        ));
     }
     if counts.unloaded > 0 {
         totals.push_str(&format!(" · {} unloaded", counts.unloaded));
@@ -295,7 +366,9 @@ fn browse_frame(
     if let Some(why) = &loaded.failed {
         text.push(format!("the list failed ({why}): showing the copy from {age} ago · `orrery ext browse` tries again"));
     } else if loaded.offline {
-        text.push(format!("offline: showing the list from {age} ago · installing and updating need the network"));
+        text.push(format!(
+            "offline: showing the list from {age} ago · installing and updating need the network"
+        ));
     }
     text.join("\n") + "\n"
 }
@@ -355,7 +428,11 @@ fn static_rows(cli: &Cli) -> Vec<ExtRow> {
         };
         // A copy a closer one hides is not loaded, whatever its manifest says.
         let row = if found.shadowed {
-            ExtRow { state: "shadowed".to_owned(), reason: None, ..row }
+            ExtRow {
+                state: "shadowed".to_owned(),
+                reason: None,
+                ..row
+            }
         } else {
             row
         };
@@ -535,7 +612,11 @@ fn show(cli: &Cli, name: &str) -> ! {
 /// The first lines of `ext show`: where the extension is from, and the copy a
 /// closer layer hides, dim (decision 0069 §2).
 fn origin_lines(found: &Installed, hidden: Option<&Installed>) -> Vec<String> {
-    let mut lines = vec![format!("from      {} · {}", found.layer, found.root.display())];
+    let mut lines = vec![format!(
+        "from      {} · {}",
+        found.layer,
+        found.root.display()
+    )];
     if let Some(h) = hidden {
         lines.push(style::quiet(&format!(
             "shadows   {} · {}",
@@ -793,14 +874,28 @@ fn list_frame(known: &[ExtRow], live: Option<&Live>, width: usize) -> (String, s
     // The copy in use per id: a live row, or the listing's own. The node does not
     // say where a row is from, so a live row takes its layer from the listing.
     let in_use: Vec<&ExtRow> = known.iter().filter(|k| !k.shadowed).collect();
-    let from = |id: &str| in_use.iter().find(|k| k.id == id).and_then(|k| k.from.clone());
+    let from = |id: &str| {
+        in_use
+            .iter()
+            .find(|k| k.id == id)
+            .and_then(|k| k.from.clone())
+    };
     // Resident is config or manifest, which the node does not say: taken from the listing too.
-    let resident = |id: &str| in_use.iter().find(|k| k.id == id).is_some_and(|k| k.resident);
+    let resident = |id: &str| {
+        in_use
+            .iter()
+            .find(|k| k.id == id)
+            .is_some_and(|k| k.resident)
+    };
     let rows: Vec<ExtRow> = match live {
         Some(l) => l
             .extensions
             .iter()
-            .map(|e| ExtRow { from: from(&e.id), resident: resident(&e.id), ..e.clone() })
+            .map(|e| ExtRow {
+                from: from(&e.id),
+                resident: resident(&e.id),
+                ..e.clone()
+            })
             .chain(
                 in_use
                     .iter()
@@ -817,7 +912,12 @@ fn list_frame(known: &[ExtRow], live: Option<&Live>, width: usize) -> (String, s
         shown.push(r.clone());
         shown.extend(hidden.iter().filter(|h| h.id == r.id).cloned());
     }
-    shown.extend(hidden.iter().filter(|h| !rows.iter().any(|r| r.id == h.id)).cloned());
+    shown.extend(
+        hidden
+            .iter()
+            .filter(|h| !rows.iter().any(|r| r.id == h.id))
+            .cloned(),
+    );
     let procs = live.map(processes).unwrap_or_default();
     let running = live.map(|_| {
         rows.iter()
@@ -844,7 +944,11 @@ fn list_frame(known: &[ExtRow], live: Option<&Live>, width: usize) -> (String, s
         }
     }
     // Ids in use, then the copies hidden behind them (`· N shadowed` only when some).
-    let noun = if rows.len() == 1 { "extension" } else { "extensions" };
+    let noun = if rows.len() == 1 {
+        "extension"
+    } else {
+        "extensions"
+    };
     let hiding = if hidden.is_empty() {
         String::new()
     } else {
@@ -877,7 +981,11 @@ fn ps_frame(live: Option<&Live>, width: usize) -> (String, serde_json::Value) {
     let text = match live {
         Some(_) => {
             let cells: Vec<Vec<String>> = procs.iter().map(proc_cells).collect();
-            let keep = if width >= 60 { &PS_ALL[..] } else { &PS_NARROW[..] };
+            let keep = if width >= 60 {
+                &PS_ALL[..]
+            } else {
+                &PS_NARROW[..]
+            };
             table(&PS_HEAD, &cells, keep, &[], width)
         }
         None => HINT.to_owned(),
@@ -922,7 +1030,13 @@ fn proc_cells(p: &ProcRow) -> Vec<String> {
 /// A plain table: each column as wide as its widest cell, two spaces apart.
 /// Only the `keep` columns, by index, show; the rows at `dim` are drawn quiet
 /// (a copy a closer layer hides).
-fn table(head: &[&str], rows: &[Vec<String>], keep: &[usize], dim: &[usize], width: usize) -> String {
+fn table(
+    head: &[&str],
+    rows: &[Vec<String>],
+    keep: &[usize],
+    dim: &[usize],
+    width: usize,
+) -> String {
     let mut lines: Vec<Vec<String>> = vec![keep.iter().map(|&c| head[c].to_owned()).collect()];
     // An id is what a person copies into `ext show`: whole wherever the full
     // table fits, cut only when the narrow one would not.
@@ -1318,7 +1432,11 @@ fn compiled_in() -> Vec<ExtensionManifest> {
 fn installed(cli: &Cli) -> Vec<Installed> {
     let resolved = layers::resolve(cli);
     let mut out = Vec::new();
-    let enabled = resolved.manifest.extensions.iter().map(|f| (f, None, false));
+    let enabled = resolved
+        .manifest
+        .extensions
+        .iter()
+        .map(|f| (f, None, false));
     // Copies a closer layer hides: listed under the one in use, never loaded.
     let hidden = resolved.manifest.shadowed.iter().map(|f| (f, None, true));
     let disabled = resolved.manifest.disabled.iter().map(|f| {
@@ -1787,7 +1905,11 @@ mod tests {
         }
         let head = text.lines().next().expect("a header");
         for &c in list_columns(80) {
-            assert!(head.contains(LIST_HEAD[c]), "`{}` missing: {head}", LIST_HEAD[c]);
+            assert!(
+                head.contains(LIST_HEAD[c]),
+                "`{}` missing: {head}",
+                LIST_HEAD[c]
+            );
         }
         assert!(!head.contains("CPU") && !head.contains("UP "), "{head}");
         assert!(head.contains("FROM") && head.contains("RESTARTS"), "{head}");
@@ -1826,7 +1948,10 @@ mod tests {
     #[test]
     fn resident_is_a_wide_column_and_always_in_json() {
         let known = vec![
-            ExtRow { resident: true, ..ext("git", "stopped", None, None) },
+            ExtRow {
+                resident: true,
+                ..ext("git", "stopped", None, None)
+            },
             ext("lsp", "skipped", None, None),
             ExtRow {
                 resident: true,
@@ -1839,21 +1964,34 @@ mod tests {
             assert!(line.chars().count() <= 80, "too wide: {line}");
         }
         let head = text.lines().next().expect("a header");
-        assert!(!head.contains("RESIDENT"), "80 columns keep RESTARTS: {head}");
+        assert!(
+            !head.contains("RESIDENT"),
+            "80 columns keep RESTARTS: {head}"
+        );
         let (wide, _) = list_frame(&known, Some(&live()), 140);
-        assert!(wide.lines().next().expect("a header").contains("RESIDENT"), "{wide}");
+        assert!(
+            wide.lines().next().expect("a header").contains("RESIDENT"),
+            "{wide}"
+        );
         let rows = json["extensions"].as_array().expect("rows");
         let by_id = |id: &str| rows.iter().find(|r| r["id"] == id).expect("the row");
         assert_eq!(by_id("ci-watch-pane-long")["resident"], true);
         assert_eq!(by_id("lsp")["resident"], false);
-        assert_eq!(by_id("git")["resident"], true, "a live row takes it from the listing");
+        assert_eq!(
+            by_id("git")["resident"],
+            true,
+            "a live row takes it from the listing"
+        );
     }
 
     #[test]
     fn totals_count_running_and_sum_every_process() {
         let (text, _) = list_frame(&known(), Some(&live()), 80);
         // The kernel's 40 MB and the extension's 12 MB.
-        assert!(text.contains("2 extensions · 1 running · 52.0 MB"), "{text}");
+        assert!(
+            text.contains("2 extensions · 1 running · 52.0 MB"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -1905,23 +2043,38 @@ mod tests {
     /// with its own layer, and the totals count it apart from the ids in use.
     #[test]
     fn a_shadowed_copy_sits_under_its_row_and_totals_count_it_apart() {
-        let in_use = ExtRow { from: Some("workspace".into()), ..ext("git", "stopped", None, None) };
+        let in_use = ExtRow {
+            from: Some("workspace".into()),
+            ..ext("git", "stopped", None, None)
+        };
         let hidden = ExtRow {
             from: Some("user".into()),
             shadowed: true,
             state: "shadowed".into(),
             ..ext("git", "stopped", None, None)
         };
-        let other = ExtRow { from: Some("user".into()), ..ext("mail", "stopped", None, None) };
+        let other = ExtRow {
+            from: Some("user".into()),
+            ..ext("mail", "stopped", None, None)
+        };
         let (text, json) = list_frame(&[in_use, hidden, other], None, 80);
         let rows = json["extensions"].as_array().expect("rows");
         assert_eq!(rows[0]["from"], "workspace", "{json}");
         assert_eq!(rows[1]["state"], "shadowed", "{json}");
         assert_eq!(rows[1]["shadowed"], true, "{json}");
-        assert!(rows[0].get("shadowed").is_none(), "only a copy says so: {json}");
+        assert!(
+            rows[0].get("shadowed").is_none(),
+            "only a copy says so: {json}"
+        );
         assert_eq!(rows[2]["id"], "mail", "{json}");
-        assert!(text.contains("2 extensions · 1 shadowed · — running · —"), "{text}");
-        let copy = text.lines().find(|l| l.contains("shadowed") && l.contains("user")).expect("the copy row");
+        assert!(
+            text.contains("2 extensions · 1 shadowed · — running · —"),
+            "{text}"
+        );
+        let copy = text
+            .lines()
+            .find(|l| l.contains("shadowed") && l.contains("user"))
+            .expect("the copy row");
         assert!(copy.contains("git") && !copy.contains("RESTARTS"), "{copy}");
     }
 
@@ -1942,7 +2095,8 @@ tools = [\"graph\"]
 read = [\"./**\"]
 ";
         let copy = |layer: &str, root: &str, at: orrery_proto::Layer, shadowed: bool| Installed {
-            manifest: ExtensionManifest::from_toml_str(src, "orrery.toml".to_owned()).expect("a manifest"),
+            manifest: ExtensionManifest::from_toml_str(src, "orrery.toml".to_owned())
+                .expect("a manifest"),
             file: PathBuf::from("orrery.toml"),
             root: PathBuf::from(root),
             layer: layer.to_owned(),
@@ -1950,11 +2104,24 @@ read = [\"./**\"]
             off: None,
             shadowed,
         };
-        let user = copy("user", "/home/u/.orrery/extensions/git", orrery_proto::Layer::User, false);
-        let shipped = copy("shipped", "/opt/orrery/extensions/git", orrery_proto::Layer::Shipped, true);
+        let user = copy(
+            "user",
+            "/home/u/.orrery/extensions/git",
+            orrery_proto::Layer::User,
+            false,
+        );
+        let shipped = copy(
+            "shipped",
+            "/opt/orrery/extensions/git",
+            orrery_proto::Layer::Shipped,
+            true,
+        );
         let lines = origin_lines(&user, Some(&shipped));
         assert_eq!(lines[0], "from      user · /home/u/.orrery/extensions/git");
-        assert!(lines[1].contains("shadows   shipped · /opt/orrery/extensions/git"), "{lines:?}");
+        assert!(
+            lines[1].contains("shadows   shipped · /opt/orrery/extensions/git"),
+            "{lines:?}"
+        );
         assert_eq!(origin_lines(&user, None).len(), 1);
     }
 

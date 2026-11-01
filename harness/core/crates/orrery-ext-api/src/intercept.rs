@@ -96,7 +96,10 @@ impl ToolCallPayload {
     /// A call to `tool` with `input`.
     #[must_use]
     pub fn new(tool: impl Into<String>, input: Value) -> Self {
-        Self { tool: tool.into(), input }
+        Self {
+            tool: tool.into(),
+            input,
+        }
     }
 }
 
@@ -117,7 +120,11 @@ impl ToolSettled {
     /// `tool` ran with `input` and ended in `outcome`.
     #[must_use]
     pub fn new(tool: impl Into<String>, input: Value, outcome: Outcome) -> Self {
-        Self { tool: tool.into(), input, outcome }
+        Self {
+            tool: tool.into(),
+            input,
+            outcome,
+        }
     }
 }
 
@@ -197,8 +204,15 @@ mod tests {
     #[test]
     fn rules_modes_and_filters_round_trip() {
         let rules = vec![
-            InterceptRule::Refuse { tools: vec!["builtin.web*".into()], reason: "offline".into() },
-            InterceptRule::Default { tool: "builtin.bash".into(), pointer: "/timeout".into(), value: json!(30) },
+            InterceptRule::Refuse {
+                tools: vec!["builtin.web*".into()],
+                reason: "offline".into(),
+            },
+            InterceptRule::Default {
+                tool: "builtin.bash".into(),
+                pointer: "/timeout".into(),
+                value: json!(30),
+            },
         ];
         let json = serde_json::to_value(&rules).unwrap();
         assert_eq!(json[0]["t"], "refuse");
@@ -206,20 +220,43 @@ mod tests {
         let back: Vec<InterceptRule> = serde_json::from_value(json).unwrap();
         assert_eq!(back, rules);
 
-        assert_eq!(serde_json::to_value(InterceptMode::Gate).unwrap(), json!("gate"));
+        assert_eq!(
+            serde_json::to_value(InterceptMode::Gate).unwrap(),
+            json!("gate")
+        );
         let filter: InterceptFilter = serde_json::from_str("{}").unwrap();
         assert_eq!(filter, InterceptFilter::default());
     }
 
     #[test]
     fn payloads_round_trip_and_the_phases_have_their_names() {
-        let settled = ToolSettled::new("a.b", json!({ "x": 1 }), Outcome::Failed { code: "c".into(), message: "m".into() });
-        let back: ToolSettled = serde_json::from_value(serde_json::to_value(&settled).unwrap()).unwrap();
+        let settled = ToolSettled::new(
+            "a.b",
+            json!({ "x": 1 }),
+            Outcome::Failed {
+                code: "c".into(),
+                message: "m".into(),
+            },
+        );
+        let back: ToolSettled =
+            serde_json::from_value(serde_json::to_value(&settled).unwrap()).unwrap();
         assert_eq!(back, settled);
         let options: RequestOptions = serde_json::from_str(r#"{"effort":"low"}"#).unwrap();
         assert_eq!(options.effort.as_deref(), Some("low"));
-        assert_eq!(serde_json::to_value(RequestOptions::default()).unwrap(), json!({}));
-        assert_eq!(PHASES, ["context.build", "provider.before", "tool.before", "tool.after", "memory.recall"]);
+        assert_eq!(
+            serde_json::to_value(RequestOptions::default()).unwrap(),
+            json!({})
+        );
+        assert_eq!(
+            PHASES,
+            [
+                "context.build",
+                "provider.before",
+                "tool.before",
+                "tool.after",
+                "memory.recall"
+            ]
+        );
         const { assert!(ToolBefore::ALLOWS_DENY && !ToolAfter::ALLOWS_DENY) };
     }
 }

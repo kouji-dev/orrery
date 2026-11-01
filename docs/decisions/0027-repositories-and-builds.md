@@ -1,7 +1,8 @@
 # 0027 · Two private repositories, public releases and registry, builds inside the free allowance
 
 **Status.** accepted, settled with the user on 2026-10-29; §3 amended by
-[0032](0032-sdks-on-npm-and-crates-io.md) (the packages are published, the copy goes)
+[0032](0032-sdks-on-npm-and-crates-io.md) (the packages are published, the copy goes); §2's "CI tests run on pull requests" amended by
+[0033](0033-ci-tests-run-on-main.md) (tests run on `main` and by hand)
 **Date.** 2026-10-29
 **Amends.** nothing in the platform docs. The repository layout in `CLAUDE.md` changes with
 [plan 15](../plans/15-ade-in-its-own-repository.md).

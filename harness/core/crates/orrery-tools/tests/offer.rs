@@ -29,13 +29,20 @@ fn globs(g: &[&str]) -> Vec<String> {
 #[test]
 fn hide_narrows_and_show_lifts_only_own() {
     let (reg, hides) = with_hides();
-    hides.hide(&ext("a"), &globs(&["mcp.github.*"])).expect("glob");
+    hides
+        .hide(&ext("a"), &globs(&["mcp.github.*"]))
+        .expect("glob");
     hides.hide(&ext("b"), &globs(&["issue"])).expect("glob");
     assert_eq!(names(&reg, &wide_scope()), vec!["status".to_owned()]);
 
     // `a` lifts its hide; `b`'s hide of `issue` stays.
-    hides.show(&ext("a"), &globs(&["mcp.github.*"])).expect("glob");
-    assert_eq!(names(&reg, &wide_scope()), vec!["status".to_owned(), "pr".to_owned()]);
+    hides
+        .show(&ext("a"), &globs(&["mcp.github.*"]))
+        .expect("glob");
+    assert_eq!(
+        names(&reg, &wide_scope()),
+        vec!["status".to_owned(), "pr".to_owned()]
+    );
 
     // `c` hid nothing: its show lifts nothing.
     hides.show(&ext("c"), &globs(&["*"])).expect("glob");
@@ -54,8 +61,13 @@ fn show_never_widens_past_scope() {
 fn narrower_show_after_wider_hide() {
     let (reg, hides) = with_hides();
     hides.hide(&ext("a"), &globs(&["mcp.*"])).expect("glob");
-    hides.show(&ext("a"), &globs(&["mcp.github.pr"])).expect("glob");
-    assert_eq!(names(&reg, &wide_scope()), vec!["status".to_owned(), "pr".to_owned()]);
+    hides
+        .show(&ext("a"), &globs(&["mcp.github.pr"]))
+        .expect("glob");
+    assert_eq!(
+        names(&reg, &wide_scope()),
+        vec!["status".to_owned(), "pr".to_owned()]
+    );
 }
 
 #[test]
@@ -96,18 +108,33 @@ async fn declare_all_is_the_visible_set() {
     let declared: Vec<String> = offer.descriptors().into_iter().map(|d| d.name).collect();
     assert_eq!(declared, names(&reg, &wide_scope()));
     // Nothing searchable, so no search tool; memory and compact are unbound.
-    assert_eq!(declared, vec!["status".to_owned(), "issue".to_owned(), "pr".to_owned()]);
+    assert_eq!(
+        declared,
+        vec!["status".to_owned(), "issue".to_owned(), "pr".to_owned()]
+    );
 }
 
 #[tokio::test]
 async fn selector_splits_and_cannot_widen() {
     let (mut reg, _) = with_core();
     register(&mut reg, "secret", "tool", Layer::Project);
-    let offer = reg.offer(&scope(&["git.*", "mcp.github.*", "tools.*"]), &Split).await;
+    let offer = reg
+        .offer(&scope(&["git.*", "mcp.github.*", "tools.*"]), &Split)
+        .await;
     let declared: Vec<String> = offer.declared.iter().map(|o| o.r#ref.to_string()).collect();
-    assert_eq!(declared, vec!["git.status".to_owned(), "tools.search".to_owned()]);
-    let searchable: Vec<String> = offer.searchable.iter().map(|o| o.r#ref.to_string()).collect();
-    assert_eq!(searchable, vec!["mcp.github.issue".to_owned(), "mcp.github.pr".to_owned()]);
+    assert_eq!(
+        declared,
+        vec!["git.status".to_owned(), "tools.search".to_owned()]
+    );
+    let searchable: Vec<String> = offer
+        .searchable
+        .iter()
+        .map(|o| o.r#ref.to_string())
+        .collect();
+    assert_eq!(
+        searchable,
+        vec!["mcp.github.issue".to_owned(), "mcp.github.pr".to_owned()]
+    );
 }
 
 #[tokio::test]
@@ -119,14 +146,20 @@ async fn search_gates_calls_per_turn() {
     let issue: ToolRef = "mcp.github.issue".parse().expect("valid");
     let pr: ToolRef = "mcp.github.pr".parse().expect("valid");
     let status: ToolRef = "git.status".parse().expect("valid");
-    assert!(core.check("test", &status).is_ok(), "declared tools need no search");
+    assert!(
+        core.check("test", &status).is_ok(),
+        "declared tools need no search"
+    );
     let refused = core.check("test", &issue).expect_err("not found yet");
     assert!(refused.contains("tools.search"), "{refused}");
 
     let hits = core.search("test", "issue");
     assert_eq!(hits.len(), 1);
     assert!(core.check("test", &issue).is_ok());
-    assert!(core.check("test", &pr).is_err(), "only what the search found");
+    assert!(
+        core.check("test", &pr).is_err(),
+        "only what the search found"
+    );
 
     // A new turn forgets what was found.
     core.begin_turn("test", &offer);
@@ -137,8 +170,15 @@ async fn search_gates_calls_per_turn() {
 fn memory_and_compact_offered_only_when_bound() {
     let (reg, _) = with_core();
     let all = names(&reg, &wide_scope());
-    assert!(!all.iter().any(|n| n == "save" || n == "forget" || n == "compact"), "{all:?}");
-    assert!(!all.iter().any(|n| n.contains("search")), "tools.search is offer()'s: {all:?}");
+    assert!(
+        !all.iter()
+            .any(|n| n == "save" || n == "forget" || n == "compact"),
+        "{all:?}"
+    );
+    assert!(
+        !all.iter().any(|n| n.contains("search")),
+        "tools.search is offer()'s: {all:?}"
+    );
 }
 
 #[test]
@@ -148,12 +188,18 @@ fn memory_aspects_follow_scope() {
     let search: ToolRef = "memory.search".parse().expect("valid");
     let compact: ToolRef = "context.compact".parse().expect("valid");
     assert_eq!(
-        CoreTools::capability(&save, &serde_json::json!({ "text": "x", "scope": "project" })),
+        CoreTools::capability(
+            &save,
+            &serde_json::json!({ "text": "x", "scope": "project" })
+        ),
         Some(Capability::scoped(Aspect::MemWrite, ["project"]))
     );
     assert_eq!(
         CoreTools::capability(&search, &serde_json::json!({ "query": "x" })),
         Some(Capability::all(Aspect::MemRead))
     );
-    assert_eq!(CoreTools::capability(&compact, &serde_json::json!({})), None);
+    assert_eq!(
+        CoreTools::capability(&compact, &serde_json::json!({})),
+        None
+    );
 }

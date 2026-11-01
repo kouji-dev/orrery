@@ -456,7 +456,10 @@ pub fn emit<W: Write>(out: &mut W, size: (u16, u16)) -> io::Result<()> {
     for (slot, (rect, key)) in pictures.iter().enumerate() {
         let slot = u16::try_from(slot).unwrap_or(MAX_SLOTS);
         let id = 0x4f40 + u32::from(slot);
-        if g.sent_pics.get(&slot).is_some_and(|s| s.rect == *rect && s.key == *key) {
+        if g.sent_pics
+            .get(&slot)
+            .is_some_and(|s| s.rect == *rect && s.key == *key)
+        {
             continue;
         }
         let Some((_, data)) = orrery_cells::el::chart::picture(key) else {
@@ -468,7 +471,13 @@ pub fn emit<W: Write>(out: &mut W, size: (u16, u16)) -> io::Result<()> {
             Protocol::Sixel => continue,
         };
         bytes.extend(encode::at_cell(rect.x, rect.y, &seq));
-        g.sent_pics.insert(slot, Sent { rect: *rect, key: key.clone() });
+        g.sent_pics.insert(
+            slot,
+            Sent {
+                rect: *rect,
+                key: key.clone(),
+            },
+        );
     }
     g.pictures = pictures;
     if !bytes.is_empty() {

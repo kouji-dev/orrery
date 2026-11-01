@@ -94,12 +94,15 @@ impl EventKind {
     ///
     /// The word, and the kinds that exist, when it names none.
     pub fn parse(word: &str) -> Result<Self, String> {
-        Self::ALL.into_iter().find(|k| k.as_str() == word).ok_or_else(|| {
-            format!(
-                "no event kind `{word}`; these exist: {}",
-                Self::ALL.map(EventKind::as_str).join(", ")
-            )
-        })
+        Self::ALL
+            .into_iter()
+            .find(|k| k.as_str() == word)
+            .ok_or_else(|| {
+                format!(
+                    "no event kind `{word}`; these exist: {}",
+                    Self::ALL.map(EventKind::as_str).join(", ")
+                )
+            })
     }
 }
 
@@ -193,7 +196,11 @@ impl EventBus {
     pub fn subscribe(&self, kinds: &[EventKind]) -> Subscription {
         Subscription {
             rx: self.tx.subscribe(),
-            kinds: if kinds.is_empty() { EventKind::ALL.to_vec() } else { kinds.to_vec() },
+            kinds: if kinds.is_empty() {
+                EventKind::ALL.to_vec()
+            } else {
+                kinds.to_vec()
+            },
         }
     }
 
@@ -219,7 +226,9 @@ impl Subscription {
             match self.rx.recv().await {
                 Ok(e) if self.kinds.contains(&e.kind) => return Some(Received::Event { event: e }),
                 Ok(_) => {}
-                Err(broadcast::error::RecvError::Lagged(missed)) => return Some(Received::Lagged { missed }),
+                Err(broadcast::error::RecvError::Lagged(missed)) => {
+                    return Some(Received::Lagged { missed });
+                }
                 Err(broadcast::error::RecvError::Closed) => return None,
             }
         }
@@ -231,7 +240,9 @@ impl Subscription {
             match self.rx.try_recv() {
                 Ok(e) if self.kinds.contains(&e.kind) => return Some(Received::Event { event: e }),
                 Ok(_) => {}
-                Err(broadcast::error::TryRecvError::Lagged(missed)) => return Some(Received::Lagged { missed }),
+                Err(broadcast::error::TryRecvError::Lagged(missed)) => {
+                    return Some(Received::Lagged { missed });
+                }
                 Err(_) => return None,
             }
         }
@@ -269,7 +280,9 @@ mod tests {
         }
         assert_eq!(slow.try_next(), Some(Received::Lagged { missed: 10 }));
         match slow.try_next() {
-            Some(Received::Event { event }) => assert_eq!(event.what, "e10", "carries on from the oldest kept"),
+            Some(Received::Event { event }) => {
+                assert_eq!(event.what, "e10", "carries on from the oldest kept")
+            }
             other => panic!("{other:?}"),
         }
     }
@@ -287,9 +300,15 @@ mod tests {
     fn kinds_have_wire_words_and_a_bad_one_names_the_rest() {
         assert_eq!(EventKind::parse("wait"), Ok(EventKind::Wait));
         let e = EventKind::parse("nope").unwrap_err();
-        assert!(e.contains("run, agent, message, wait, lock, state, session, turn, tool, context"), "{e}");
+        assert!(
+            e.contains("run, agent, message, wait, lock, state, session, turn, tool, context"),
+            "{e}"
+        );
         assert_eq!(EventKind::parse("turn"), Ok(EventKind::Turn));
-        assert_eq!(serde_json::to_value(EventKind::Context).unwrap(), json!("context"));
+        assert_eq!(
+            serde_json::to_value(EventKind::Context).unwrap(),
+            json!("context")
+        );
         let wire = serde_json::to_value(Received::Lagged { missed: 3 }).unwrap();
         assert_eq!(wire, json!({ "t": "lagged", "missed": 3 }));
     }

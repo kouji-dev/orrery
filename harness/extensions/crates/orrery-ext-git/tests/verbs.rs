@@ -96,7 +96,9 @@ async fn the_shipped_manifest_is_the_same_shape_a_third_party_ships() {
         .collect();
     assert_eq!(
         names,
-        ["status", "log", "show", "diff", "blame", "commit", "push", "pr"]
+        [
+            "status", "log", "show", "diff", "blame", "commit", "push", "pr"
+        ]
     );
     // Every declared tool exists, which is the half a scaffold gets wrong.
     let implemented: Vec<String> = GitTools::new()

@@ -49,11 +49,25 @@ impl Segment {
             parent_turn: if call.is_some() { None } else { turn },
             prompt: shorten(shown),
         });
-        Self { id, ext: ext.to_string(), via, call, turn, prompt }
+        Self {
+            id,
+            ext: ext.to_string(),
+            via,
+            call,
+            turn,
+            prompt,
+        }
     }
 
     /// Close it `outcome`, having answered `answer` for `usage`.
-    pub fn close(self, ports: &Ports, recorder: &crate::resume::Recorder, outcome: Outcome, answer: Value, usage: Usage) {
+    pub fn close(
+        self,
+        ports: &Ports,
+        recorder: &crate::resume::Recorder,
+        outcome: Outcome,
+        answer: Value,
+        usage: Usage,
+    ) {
         recorder.record(EntryKind::ExtCall {
             ext: self.ext,
             via: self.via,
@@ -63,7 +77,12 @@ impl Segment {
             call: self.call,
             turn: if self.call.is_some() { None } else { self.turn },
         });
-        ports.event(Event::ExtSegmentSettled { seq: ports.next_seq(), id: self.id, outcome, usage });
+        ports.event(Event::ExtSegmentSettled {
+            seq: ports.next_seq(),
+            id: self.id,
+            outcome,
+            usage,
+        });
     }
 }
 
@@ -78,7 +97,10 @@ fn via_word(via: Via) -> &'static str {
 fn shorten(text: &str) -> String {
     let line = text.lines().next().unwrap_or_default();
     if line.chars().count() > PROMPT_CHARS {
-        format!("{}…", line.chars().take(PROMPT_CHARS - 1).collect::<String>())
+        format!(
+            "{}…",
+            line.chars().take(PROMPT_CHARS - 1).collect::<String>()
+        )
     } else {
         line.to_owned()
     }

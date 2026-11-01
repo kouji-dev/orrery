@@ -12,7 +12,12 @@ use orrery_client_ratatui::scrollback::{Recording, lines_of};
 use ratatui::buffer::Buffer;
 use ratatui::layout::Rect;
 
-const FIXTURES: &[&str] = &["ui-notify", "ui-ext-status", "ui-ask-kinds", "ui-ext-segment"];
+const FIXTURES: &[&str] = &[
+    "ui-notify",
+    "ui-ext-status",
+    "ui-ask-kinds",
+    "ui-ext-segment",
+];
 
 fn scenario(name: &str) -> Scenario {
     load_all(&fixtures_dir())
@@ -48,7 +53,11 @@ fn replay(s: &Scenario, width: u16) -> String {
                 app.flush_scrollback(&mut sink).expect("prints");
             }
             Step::Expect(_) => {
-                shots.push(format!("━━ checkpoint {} ━━\n{}", shots.len() + 1, screen(&mut app, &sink, width)));
+                shots.push(format!(
+                    "━━ checkpoint {} ━━\n{}",
+                    shots.len() + 1,
+                    screen(&mut app, &sink, width)
+                ));
             }
             Step::Unknown { .. } => {}
         }
@@ -93,7 +102,10 @@ fn doc(input: serde_json::Value) -> serde_json::Value {
 fn with_input(input: serde_json::Value, more: &[serde_json::Value]) -> App {
     let mut app = App::new(80);
     let first = serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": doc(input) } });
-    for (i, v) in std::iter::once(first).chain(more.iter().cloned()).enumerate() {
+    for (i, v) in std::iter::once(first)
+        .chain(more.iter().cloned())
+        .enumerate()
+    {
         app.apply(&frame(i as u64 + 1, v));
     }
     app
@@ -147,18 +159,30 @@ fn a_bound_key_runs_its_command_and_a_reserved_one_never_does() {
     let mut app = with_input(input, &[]);
     assert_eq!(
         app.key(key(KeyCode::Char('g'), KeyModifiers::CONTROL)),
-        vec![Outgoing::Command { name: "git.status".into(), args: None }]
+        vec![Outgoing::Command {
+            name: "git.status".into(),
+            args: None
+        }]
     );
     assert_eq!(
         app.key(key(KeyCode::F(5), KeyModifiers::NONE)),
-        vec![Outgoing::Command { name: "ci.run".into(), args: None }]
+        vec![Outgoing::Command {
+            name: "ci.run".into(),
+            args: None
+        }]
     );
     // Plain `g` is typing, not the chord.
-    assert!(app.key(key(KeyCode::Char('g'), KeyModifiers::NONE)).is_empty());
+    assert!(
+        app.key(key(KeyCode::Char('g'), KeyModifiers::NONE))
+            .is_empty()
+    );
     assert_eq!(app.composer().text(), "g");
     // Esc and ^D stay the host's.
     let esc = app.key(key(KeyCode::Esc, KeyModifiers::NONE));
-    assert!(!esc.iter().any(|o| matches!(o, Outgoing::Command { .. })), "{esc:?}");
+    assert!(
+        !esc.iter().any(|o| matches!(o, Outgoing::Command { .. })),
+        "{esc:?}"
+    );
     let d = app.key(key(KeyCode::Char('d'), KeyModifiers::CONTROL));
     assert_eq!(d, vec![Outgoing::Exit]);
 }
@@ -178,12 +202,18 @@ fn a_bound_key_shows_after_the_hosts_hint_and_drops_first_when_narrow() {
     };
     let wide = at(80);
     assert!(wide.contains("? keys · ctrl+g git: commit"), "{wide}");
-    assert!(!wide.contains("evil"), "a reserved key is never shown: {wide}");
+    assert!(
+        !wide.contains("evil"),
+        "a reserved key is never shown: {wide}"
+    );
     let mid = at(40);
     assert!(mid.contains("? keys"), "{mid}");
     let narrow = at(24);
     assert!(narrow.contains("? keys"), "the host's hint stays: {narrow}");
-    assert!(!narrow.contains("ctrl+g git: commit"), "the bound key drops first: {narrow}");
+    assert!(
+        !narrow.contains("ctrl+g git: commit"),
+        "the bound key drops first: {narrow}"
+    );
 }
 
 fn ask(kind: serde_json::Value, input: serde_json::Value) -> App {
@@ -213,7 +243,10 @@ fn choose_many_ticks_with_space_and_answers_choices() {
     let out = app.key(key(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(
         out,
-        vec![Outgoing::Intent { surface: "q-1".into(), value: serde_json::json!({ "choices": ["lint", "test"] }) }]
+        vec![Outgoing::Intent {
+            surface: "q-1".into(),
+            value: serde_json::json!({ "choices": ["lint", "test"] })
+        }]
     );
 }
 
@@ -242,7 +275,10 @@ fn a_multiline_answer_takes_shift_or_alt_enter_as_a_line_and_enter_sends() {
     let out = app.key(key(KeyCode::Enter, KeyModifiers::NONE));
     assert_eq!(
         out,
-        vec![Outgoing::Intent { surface: "q-1".into(), value: serde_json::json!({ "text": "fix\nwhy" }) }]
+        vec![Outgoing::Intent {
+            surface: "q-1".into(),
+            value: serde_json::json!({ "text": "fix\nwhy" })
+        }]
     );
 }
 
@@ -254,7 +290,11 @@ fn esc_on_an_empty_idle_prompt_dismisses_the_newest_notice() {
     ]));
     assert_eq!(
         app.key(key(KeyCode::Esc, KeyModifiers::NONE)),
-        vec![Outgoing::UiIntent { node: "notices".into(), action: "dismiss".into(), value: "n-2".into() }]
+        vec![Outgoing::UiIntent {
+            node: "notices".into(),
+            action: "dismiss".into(),
+            value: "n-2".into()
+        }]
     );
 }
 
@@ -278,7 +318,11 @@ fn a_notice_expires_on_this_clients_clock_and_is_dismissed() {
     let out = app.advance(4_500);
     assert_eq!(
         out,
-        vec![Outgoing::UiIntent { node: "notices".into(), action: "dismiss".into(), value: "n-1".into() }]
+        vec![Outgoing::UiIntent {
+            node: "notices".into(),
+            action: "dismiss".into(),
+            value: "n-1".into()
+        }]
     );
     let mut buf = Buffer::empty(Rect::new(0, 0, 60, 14));
     app.draw(&mut buf);

@@ -48,7 +48,12 @@ pub trait Handler: Send + Sync {
     /// Answer a request from the far side, told the id it arrived under, so a
     /// later `$/cancel` naming that id can be matched to this one call.
     /// Defaults to [`Handler::request`].
-    async fn request_with_id(&self, id: &Id, method: &str, params: Value) -> Result<Value, RpcError> {
+    async fn request_with_id(
+        &self,
+        id: &Id,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, RpcError> {
         let _ = id;
         self.request(method, params).await
     }
@@ -251,7 +256,10 @@ impl Peer {
                                 continue;
                             }
                         };
-                        dispatch(envelope, &pending, &replies, &handler, &notes, &running, &lane).await;
+                        dispatch(
+                            envelope, &pending, &replies, &handler, &notes, &running, &lane,
+                        )
+                        .await;
                     }
                     Ok(None) => break,
                     Err(e) => {

@@ -78,8 +78,10 @@ pub use surface::{
 pub use task::{TaskInfo, TaskKind, TaskState};
 pub use tool::ToolDescriptor;
 pub use ui::{
-    ActionId, AgentState, AnimDef, AnimGlyphs, AnimPixel, AnimPixelState, AnimSize, AnimState, AnimTheme, CommandSpec, ContextUse, COMPONENTS_ROOT, CORE_IDS, DATA_ROOT, ELEMENTS, InputMode, LayoutMode, ListItem, Node,
-    NodeId, NodeKind, STRUCTURE_IDS, TIER1_ELEMENTS, TurnMeta, UiDoc, UiError, UiOp, ViewState, placed_node,
+    ActionId, AgentState, AnimDef, AnimGlyphs, AnimPixel, AnimPixelState, AnimSize, AnimState,
+    AnimTheme, COMPONENTS_ROOT, CORE_IDS, CommandSpec, ContextUse, DATA_ROOT, ELEMENTS, InputMode,
+    LayoutMode, ListItem, Node, NodeId, NodeKind, STRUCTURE_IDS, TIER1_ELEMENTS, TurnMeta, UiDoc,
+    UiError, UiOp, ViewState, placed_node,
 };
 pub use verdict::Verdict;
 pub use workspace::{

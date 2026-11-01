@@ -89,6 +89,14 @@ fn linked(
             ),
         );
     }
+    // `-i` is a person's first message. The machine client reads its prompts
+    // from stdin and ends at EOF, before a prompt it did not send has run.
+    if matches!(def_role, orrery_client_host::Role::Machine) && cli.prompt_interactive.is_some() {
+        fail(
+            Exit::Usage,
+            "`-i` needs a terminal to open the session in. Without one, use `orrery run -p \"<prompt>\"`, or pipe it: `echo \"<prompt>\" | orrery --json`",
+        );
+    }
     // The session first, the renderer second. Opening a drawing client puts
     // the terminal in raw mode, and every way out of building a session is a
     // `process::exit` that never restores it: the shell was left unusable by
@@ -192,6 +200,9 @@ fn linked(
         // agents and all (decision 0011 section 4).
         if session_resumes(&control) {
             control.0.submit(CONTINUE.to_owned());
+        }
+        if let Some(prompt) = &cli.prompt_interactive {
+            control.0.submit(prompt.clone());
         }
         // The renderer returns when the person leaves: Ctrl+D, `/quit`. The
         // terminal closing does not wait for it.
@@ -389,7 +400,11 @@ impl Channel {
     fn open() -> std::io::Result<Self> {
         let id = orrery_proto::CallId::new().to_string();
         // The uuid's tail is its random part; the pid keeps two hosts apart.
-        let unique = format!("orrery-client-{}-{}", std::process::id(), &id[id.len() - 12..]);
+        let unique = format!(
+            "orrery-client-{}-{}",
+            std::process::id(),
+            &id[id.len() - 12..]
+        );
         #[cfg(windows)]
         let (name, dir) = (unique, None);
         #[cfg(unix)]
@@ -463,9 +478,9 @@ fn packaged(
         .trust
         .is_trusted();
     let setup = crate::cmd::setup(cli);
-    let publisher = Arc::new(crate::session::Publisher::new(
-        orrery_transport::Hub::new(&setup.profile),
-    ));
+    let publisher = Arc::new(crate::session::Publisher::new(orrery_transport::Hub::new(
+        &setup.profile,
+    )));
     let answerers = Arc::clone(publisher.answerers());
     // Subscribed **before** the screen is declared, as the linked client
     // does: what the banner and the screen publish reaches this client
@@ -502,6 +517,7 @@ fn packaged(
         .build()
         .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start a runtime: {e}")));
     let source = config_source(cli);
+    let prompt = cli.prompt_interactive.clone();
 
     // The session comes back out, kept alive to the exit: dropping it here,
     // inside a runtime, would drop the harness's own runtime in one.
@@ -522,6 +538,9 @@ fn packaged(
                 control.0.start_subscribers();
                 if session_resumes(&control) {
                     control.0.submit(CONTINUE.to_owned());
+                }
+                if let Some(prompt) = prompt {
+                    control.0.submit(prompt);
                 }
                 deferred.ready(Arc::clone(&control) as Arc<dyn Control>);
                 Ok((session, control))
@@ -641,7 +660,9 @@ impl Deferred {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Waiting> {
-        self.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        self.state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn kernel(&self) -> Option<Arc<dyn Control>> {
@@ -792,7 +813,17 @@ pub(crate) async fn spawned(
     frames: Box<dyn Frames>,
     control: Arc<dyn Control>,
 ) -> Result<std::process::ExitStatus, (Exit, String)> {
-    spawned_then(id, declared, opts, session_id, interactive, frames, control, || {}).await
+    spawned_then(
+        id,
+        declared,
+        opts,
+        session_id,
+        interactive,
+        frames,
+        control,
+        || {},
+    )
+    .await
 }
 
 /// [`spawned`], calling `started` once the client's process is up (or could
@@ -848,7 +879,10 @@ async fn spawned_then(
         ("ORRERY_ENDPOINT", endpoint),
         ("ORRERY_SESSION", session_id.to_owned()),
         ("ORRERY_TOKEN", token.clone()),
-        ("ORRERY_INTERACTIVE", if interactive { "1" } else { "0" }.to_owned()),
+        (
+            "ORRERY_INTERACTIVE",
+            if interactive { "1" } else { "0" }.to_owned(),
+        ),
     ];
     // No session yet (bare `orrery` starts its client before the session is
     // built, decision 0071): none is named rather than an empty one.
@@ -861,7 +895,8 @@ async fn spawned_then(
     if tty {
         crate::logging::divert();
     }
-    let process = orrery_harness::client::start_client(&manifest, &root, &declared.entry, tty, &env);
+    let process =
+        orrery_harness::client::start_client(&manifest, &root, &declared.entry, tty, &env);
     started();
     let mut process = process.map_err(|e| (Exit::Usage, e))?;
 
@@ -988,7 +1023,10 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_tty_channel_is_a_pipe_for_one_client_with_the_token() {
         let (endpoint, attached) = attach_with("t0").await;
-        assert!(endpoint.starts_with("pipe:orrery-client-") || endpoint.starts_with("pipe:/"), "{endpoint}");
+        assert!(
+            endpoint.starts_with("pipe:orrery-client-") || endpoint.starts_with("pipe:/"),
+            "{endpoint}"
+        );
         assert!(!endpoint.contains("tcp"), "{endpoint}");
         attached.expect("the token admits the client");
         // Nothing listens after the one connection. Dialled on a detached
@@ -1004,7 +1042,9 @@ mod tests {
                 .unwrap();
             let _ = tx.send(rt.block_on(dial(&target)).is_ok());
         });
-        let let_in = rx.recv_timeout(std::time::Duration::from_secs(1)).unwrap_or(false);
+        let let_in = rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .unwrap_or(false);
         assert!(!let_in, "a second connection to {endpoint} was let in");
     }
 
@@ -1070,7 +1110,10 @@ mod tests {
     fn a_session_that_will_not_start_keeps_nothing() {
         let d = deferred();
         d.submit("lost".to_owned());
-        assert_eq!(d.failed("the store will not open".to_owned()), "the store will not open");
+        assert_eq!(
+            d.failed("the store will not open".to_owned()),
+            "the store will not open"
+        );
         d.submit("ignored".to_owned());
         assert!(matches!(*d.lock(), Waiting::Failed));
     }

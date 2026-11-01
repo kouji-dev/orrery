@@ -13,9 +13,9 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use orrery_proto::{
-    Budget, Event, Grant, LoadOutcome, Message, Request, Surface, SurfacePatch, ToolDescriptor,
-    AnimDef, SessionChanges, UiDoc, Usage, WorkspaceCommitted, WorkspaceFailure, WorkspaceFile,
-    WorkspacePushed, WorkspaceRequest,
+    AnimDef, Budget, Event, Grant, LoadOutcome, Message, Request, SessionChanges, Surface,
+    SurfacePatch, ToolDescriptor, UiDoc, Usage, WorkspaceCommitted, WorkspaceFailure,
+    WorkspaceFile, WorkspacePushed, WorkspaceRequest,
 };
 
 /// The version of the TypeScript emitter, pinned.
@@ -200,7 +200,8 @@ pub fn check(root: &Path) -> Result<Vec<Drift>, String> {
                 file: file.to_owned(),
                 detail: format!("not committed ({e}) — run `cargo xtask typegen`"),
             }),
-            Ok(on_disk) if on_disk != fresh => drift.push(Drift {
+            // A Windows checkout (core.autocrlf) holds CRLF on disk; git stores LF.
+            Ok(on_disk) if strip_cr(&on_disk) != strip_cr(&fresh) => drift.push(Drift {
                 file: file.to_owned(),
                 detail: format!(
                     "differs from the generator ({} bytes committed, {} generated) — \
@@ -226,4 +227,9 @@ pub fn run(root: &Path) -> Result<PathBuf, String> {
     let dir = out_dir(root);
     write_to(&dir)?;
     Ok(dir)
+}
+
+/// The bytes without carriage returns: line endings are git's business, not the generator's.
+fn strip_cr(b: &[u8]) -> Vec<u8> {
+    b.iter().copied().filter(|&c| c != 13).collect()
 }

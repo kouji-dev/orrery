@@ -518,12 +518,21 @@ impl PolicyEngine {
     /// rule is [`no_rule`] when nothing did.
     #[must_use]
     pub fn check_placement(&self, placement: Placement, subject: &Subject) -> Decision {
-        self.decide(&PendingCall::new(Aspect::Ui, placement.as_str()), subject, None)
+        self.decide(
+            &PendingCall::new(Aspect::Ui, placement.as_str()),
+            subject,
+            None,
+        )
     }
 
     /// The decision behind [`check`](Self::check) and
     /// [`check_placement`](Self::check_placement).
-    fn decide(&self, call: &PendingCall, subject: &Subject, scope: Option<&AgentScope>) -> Decision {
+    fn decide(
+        &self,
+        call: &PendingCall,
+        subject: &Subject,
+        scope: Option<&AgentScope>,
+    ) -> Decision {
         let rules = self.rules.load();
         let mut decision = self.dress(&rules, call, &outcome(&rules, call, subject, scope));
 
@@ -557,13 +566,23 @@ impl PolicyEngine {
     /// for an extension, not the agent's (the main agent's ceiling carries no
     /// `net` at all).
     #[must_use]
-    pub fn check_granted(&self, call: &PendingCall, subject: &Subject, scope: &AgentScope) -> Decision {
+    pub fn check_granted(
+        &self,
+        call: &PendingCall,
+        subject: &Subject,
+        scope: &AgentScope,
+    ) -> Decision {
         let _ = scope;
         let rules = self.rules.load();
         let out = outcome(&rules, call, subject, None);
         let mut decision = match out.rule {
             None => Decision::Allow {
-                token: self.minter.mint(call.call, call.aspect, resolved_scope(call, &rules), no_rule()),
+                token: self.minter.mint(
+                    call.call,
+                    call.aspect,
+                    resolved_scope(call, &rules),
+                    no_rule(),
+                ),
                 rule: no_rule(),
             },
             Some(_) => self.dress(&rules, call, &out),
@@ -576,7 +595,10 @@ impl PolicyEngine {
                     }
                 }
                 ConsentMode::Always => {
-                    decision = self.consent(decision, ConsentAnswer::Answered(ConsentAnswerKind::AllowOnce));
+                    decision = self.consent(
+                        decision,
+                        ConsentAnswer::Answered(ConsentAnswerKind::AllowOnce),
+                    );
                 }
                 ConsentMode::Ask => {}
             }
@@ -801,7 +823,12 @@ impl PolicyEngine {
             if outcome.verdict == Verdict::Allow {
                 // The `ui` default: allowed with no rule behind it.
                 return Decision::Allow {
-                    token: self.minter.mint(call.call, call.aspect, resolved_scope(call, rules), no_rule()),
+                    token: self.minter.mint(
+                        call.call,
+                        call.aspect,
+                        resolved_scope(call, rules),
+                        no_rule(),
+                    ),
                     rule: no_rule(),
                 };
             }

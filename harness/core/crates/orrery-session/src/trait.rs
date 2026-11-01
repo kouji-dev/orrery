@@ -89,7 +89,11 @@ pub trait SessionStore: Send + Sync + 'static {
     /// # Errors
     ///
     /// [`SessionError::Unsupported`] from a store that cannot, by default.
-    async fn fresh_branch(&self, session: SessionId, label: &str) -> Result<BranchId, SessionError> {
+    async fn fresh_branch(
+        &self,
+        session: SessionId,
+        label: &str,
+    ) -> Result<BranchId, SessionError> {
         let _ = (session, label);
         Err(SessionError::Unsupported {
             what: "a branch that starts empty".to_owned(),
@@ -159,7 +163,11 @@ pub trait SessionStore: Send + Sync + 'static {
 
     /// The session's entries after `since` (exclusive; `None` from the
     /// start), in order.
-    async fn entries(&self, session: SessionId, since: Option<u64>) -> Result<Vec<Entry>, SessionError> {
+    async fn entries(
+        &self,
+        session: SessionId,
+        since: Option<u64>,
+    ) -> Result<Vec<Entry>, SessionError> {
         let _ = (session, since);
         Err(SessionError::Unsupported {
             what: "the entry log".to_owned(),

@@ -32,7 +32,10 @@ impl NativeExtension for Ci {
         vec![]
     }
     async fn call(&self, _tool: &str, _input: Value, _ctx: &CallCtx) -> Result<Outcome, HostError> {
-        Ok(Outcome::Ok { surface: None, value: None })
+        Ok(Outcome::Ok {
+            surface: None,
+            value: None,
+        })
     }
 }
 
@@ -46,7 +49,9 @@ struct Host {
 impl Handler for Host {
     async fn request(&self, method: &str, params: Value) -> Result<Value, RpcError> {
         if method == wire::UI_DATA && params["id"] == "gone" {
-            return Err(RpcError::invalid_params("ui.data `gone`: nothing is shown under that id"));
+            return Err(RpcError::invalid_params(
+                "ui.data `gone`: nothing is shown under that id",
+            ));
         }
         self.got.lock().unwrap().push((method.to_owned(), params));
         Ok(json!({}))
@@ -77,16 +82,25 @@ async fn code_mode_shows_sets_patches_and_hears_events() {
     orrery_ext_sdk::on_ui_event(Arc::new(move |e| h.lock().unwrap().push(e)));
     let (host, recorder, rpc) = start().await;
 
-    let show = orrery_ext_sdk::component("ci", Placement::PaneRight, "runs", json!({ "failed": 0 }));
+    let show =
+        orrery_ext_sdk::component("ci", Placement::PaneRight, "runs", json!({ "failed": 0 }));
     assert!(show.check().is_ok());
     rpc.show("ci", show).await.unwrap();
-    let inline = orrery_ext_sdk::structure("note", Placement::Band, json!({ "type": "text", "bind": "/msg" }), json!({ "msg": "hi" }));
+    let inline = orrery_ext_sdk::structure(
+        "note",
+        Placement::Band,
+        json!({ "type": "text", "bind": "/msg" }),
+        json!({ "msg": "hi" }),
+    );
     assert!(inline.check().is_ok(), "{:?}", inline.check());
     rpc.show("ci", inline).await.unwrap();
 
     rpc.ui_data("ci").set(json!({ "failed": 2 })).await.unwrap();
     rpc.ui_data("ci")
-        .patch(vec![PatchOp::Replace { path: "/failed".into(), value: json!(3) }])
+        .patch(vec![PatchOp::Replace {
+            path: "/failed".into(),
+            value: json!(3),
+        }])
         .await
         .unwrap();
     let not_object = rpc.ui_data("ci").set(json!([1])).await.unwrap_err();
@@ -96,14 +110,26 @@ async fn code_mode_shows_sets_patches_and_hears_events() {
 
     let got = recorder.got.lock().unwrap().clone();
     let methods: Vec<&str> = got.iter().map(|(m, _)| m.as_str()).collect();
-    assert_eq!(methods, [wire::UI_SHOW, wire::UI_SHOW, wire::UI_DATA, wire::UI_DATA]);
-    assert_eq!(got[0].1, json!({ "id": "ci", "placement": "pane.right", "component": "runs", "data": { "failed": 0 } }));
+    assert_eq!(
+        methods,
+        [wire::UI_SHOW, wire::UI_SHOW, wire::UI_DATA, wire::UI_DATA]
+    );
+    assert_eq!(
+        got[0].1,
+        json!({ "id": "ci", "placement": "pane.right", "component": "runs", "data": { "failed": 0 } })
+    );
     assert_eq!(got[1].1["structure"]["type"], "text");
     assert!(got[1].1.get("component").is_none());
     assert_eq!(got[2].1, json!({ "id": "ci", "set": { "failed": 2 } }));
-    assert_eq!(got[3].1, json!({ "id": "ci", "patch": [{ "op": "replace", "path": "/failed", "value": 3 }] }));
+    assert_eq!(
+        got[3].1,
+        json!({ "id": "ci", "patch": [{ "op": "replace", "path": "/failed", "value": 3 }] })
+    );
 
-    host.notify(wire::UI_EVENT, json!({ "id": "ci", "action": "rerun", "value": 7 }));
+    host.notify(
+        wire::UI_EVENT,
+        json!({ "id": "ci", "action": "rerun", "value": 7 }),
+    );
     for _ in 0..100 {
         if !heard.lock().unwrap().is_empty() {
             break;
@@ -112,6 +138,10 @@ async fn code_mode_shows_sets_patches_and_hears_events() {
     }
     assert_eq!(
         *heard.lock().unwrap(),
-        [wire::UiEventParams { id: "ci".into(), action: "rerun".into(), value: json!(7) }]
+        [wire::UiEventParams {
+            id: "ci".into(),
+            action: "rerun".into(),
+            value: json!(7)
+        }]
     );
 }

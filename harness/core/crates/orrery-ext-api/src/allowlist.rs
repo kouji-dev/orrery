@@ -58,7 +58,9 @@ impl PolicyHandler for CommandAllowlist {
         if chains(command) {
             return refuse();
         }
-        if command.starts_with("find ") && (command.contains("-delete") || command.contains("-exec")) {
+        if command.starts_with("find ")
+            && (command.contains("-delete") || command.contains("-exec"))
+        {
             return refuse();
         }
         if self.patterns.iter().any(|p| matches(p, command)) {
@@ -143,19 +145,29 @@ mod tests {
         assert!(!a.is_mine("code-reviewer-2-1"));
         assert!(!a.is_mine("main"));
         assert_eq!(deny("main", "builtin.bash", "rm -rf /"), None);
-        assert_eq!(deny("code-reviewer-1", "builtin.read", "rm -rf /"), None, "another tool");
+        assert_eq!(
+            deny("code-reviewer-1", "builtin.read", "rm -rf /"),
+            None,
+            "another tool"
+        );
     }
 
     #[test]
     fn it_refuses_what_no_pattern_matches_chains_and_find_that_writes() {
         assert_eq!(deny("code-reviewer-1", "builtin.bash", " ls -la "), None);
         let refused = deny("code-reviewer-1", "builtin.bash", "rm x").unwrap();
-        assert_eq!(refused, "`code-reviewer` may run `builtin.bash` only for: readonly");
+        assert_eq!(
+            refused,
+            "`code-reviewer` may run `builtin.bash` only for: readonly"
+        );
         assert!(deny("code-reviewer-1", "builtin.bash", "ls; rm x").is_some());
         assert!(deny("code-reviewer-1", "builtin.bash", "ls $(rm x)").is_some());
         assert!(deny("code-reviewer-1", "builtin.bash", "find . -name x").is_none());
         assert!(deny("code-reviewer-1", "builtin.bash", "find . -delete").is_some());
         assert!(deny("code-reviewer-1", "builtin.bash", "find . -exec rm {} ;").is_some());
-        assert!(deny("code-reviewer-1", "builtin.bash", "").is_some(), "no command matches nothing");
+        assert!(
+            deny("code-reviewer-1", "builtin.bash", "").is_some(),
+            "no command matches nothing"
+        );
     }
 }

@@ -90,6 +90,29 @@ pub struct Cli {
     #[arg(long, global = true, value_name = "USD", value_parser = parse_usd)]
     pub budget: Option<u64>,
 
+    /// How hard the model thinks in this run: `off`, `low`, `medium` or `high`. Overrides `[providers.<name>] reasoning` for the provider in use; the file is not changed
+    // The values are in the text, not clap's list: `hide_possible_values`
+    // keeps the help one line, and a wrong value still lists them.
+    #[arg(
+        long,
+        global = true,
+        value_name = "LEVEL",
+        hide_possible_values = true,
+        value_parser = clap::builder::PossibleValuesParser::new(orrery_ext_api::def::Reasoning::CHOICES.iter().copied())
+    )]
+    pub reasoning: Option<String>,
+
+    /// Open the interactive session and send this as its first message, like typing it and pressing enter
+    //
+    // A flag, not a positional `orrery "<prompt>"`: with a positional, a
+    // one-word prompt that is a subcommand's name (`orrery install`) runs the
+    // subcommand, and a typo'd subcommand (`orrery instal`) opens a TUI and
+    // sends the typo to the model instead of failing (tests/cli.rs,
+    // `a_typo_is_not_an_interactive_session`). `-i`/`--prompt-interactive` is
+    // Gemini CLI's spelling of the same thing.
+    #[arg(short = 'i', long, value_name = "PROMPT")]
+    pub prompt_interactive: Option<String>,
+
     /// The command to run. With none, start an interactive session.
     #[command(subcommand)]
     pub command: Option<Command>,

@@ -31,11 +31,14 @@ const TABLE: &[(&str, u64)] = &[
 /// The sheet this provider declares.
 #[must_use]
 pub fn sheet() -> WindowSheet {
-    TABLE
-        .iter()
-        .fold(WindowSheet::from(SOURCE, AS_OF), |sheet, &(model, tokens)| {
-            sheet.with(model, tokens).with(format!("{model}-20*"), tokens)
-        })
+    TABLE.iter().fold(
+        WindowSheet::from(SOURCE, AS_OF),
+        |sheet, &(model, tokens)| {
+            sheet
+                .with(model, tokens)
+                .with(format!("{model}-20*"), tokens)
+        },
+    )
 }
 
 #[cfg(test)]
@@ -51,7 +54,11 @@ mod tests {
         }
         let sheet = sheet();
         assert_eq!(sheet.window("gpt-4o-2024-08-06"), Some(128_000));
-        assert_eq!(sheet.window("gpt-5-mini"), Some(400_000), "exact, not gpt-5's prefix");
+        assert_eq!(
+            sheet.window("gpt-5-mini"),
+            Some(400_000),
+            "exact, not gpt-5's prefix"
+        );
         assert_eq!(sheet.window("gpt-6-sol"), None);
     }
 }

@@ -341,7 +341,11 @@ impl CredUse {
 
     /// The credential `name` in `header`, after `scheme`.
     #[must_use]
-    pub fn header(name: impl Into<String>, header: impl Into<String>, scheme: Option<&str>) -> Self {
+    pub fn header(
+        name: impl Into<String>,
+        header: impl Into<String>,
+        scheme: Option<&str>,
+    ) -> Self {
         CredUse::Header {
             name: name.into(),
             header: header.into(),
@@ -491,7 +495,11 @@ pub trait BrokerFacade: Send + Sync {
     ///
     /// Added under `orrery-ext/1` with a default body, which is not a breaking
     /// change (plan 06, open question 3).
-    async fn fetch_stream(&self, req: NetRequest, cred: Option<CredUse>) -> BrokerResult<FetchStream> {
+    async fn fetch_stream(
+        &self,
+        req: NetRequest,
+        cred: Option<CredUse>,
+    ) -> BrokerResult<FetchStream> {
         let _ = (req, cred);
         Err(BrokerError::Unsupported {
             what: "streaming the network",
@@ -552,7 +560,10 @@ pub trait BrokerFacade: Send + Sync {
     ///
     /// The host's, for a provider in its own process: the guest names a
     /// grant, and only the host knows which instance's key that means.
-    fn with_secrets(&self, secrets: Arc<dyn crate::creds::CredStore>) -> Option<Arc<dyn BrokerFacade>> {
+    fn with_secrets(
+        &self,
+        secrets: Arc<dyn crate::creds::CredStore>,
+    ) -> Option<Arc<dyn BrokerFacade>> {
         let _ = secrets;
         None
     }
@@ -611,7 +622,11 @@ impl BrokerFacade for DeniesEverything {
         Err(BrokerError::denied_aspect(Aspect::Net, req.url))
     }
 
-    async fn fetch_stream(&self, req: NetRequest, _cred: Option<CredUse>) -> BrokerResult<FetchStream> {
+    async fn fetch_stream(
+        &self,
+        req: NetRequest,
+        _cred: Option<CredUse>,
+    ) -> BrokerResult<FetchStream> {
         Err(BrokerError::denied_aspect(Aspect::Net, req.url))
     }
 

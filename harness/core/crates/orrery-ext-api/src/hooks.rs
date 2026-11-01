@@ -16,7 +16,9 @@ use orrery_proto::{Outcome, ToolDescriptor};
 use serde_json::Value;
 
 use crate::context::{ContextEdit, ContextSectionDecl, ContextView, EntryId};
-use crate::intercept::{InterceptFilter, InterceptMode, InterceptRule, PHASES, ToolBefore, WirePhase};
+use crate::intercept::{
+    InterceptFilter, InterceptMode, InterceptRule, PHASES, ToolBefore, WirePhase,
+};
 use crate::offer::{Disposer, Ext, ExtCtx, ExtRegistry, RegisterError};
 use crate::wire::{CallAt, ToolSelection, VerdictWire};
 
@@ -50,7 +52,12 @@ pub trait MemoryHandler: Send + Sync {
     /// Keep `text` in `scope`; the id `forget` names it by.
     async fn save(&self, at: &CallAt, text: &str, scope: &str) -> Result<String, String>;
     /// What matches `query`, in `scope` or every scope the caller may read.
-    async fn search(&self, at: &CallAt, query: &str, scope: Option<&str>) -> Result<Vec<Value>, String>;
+    async fn search(
+        &self,
+        at: &CallAt,
+        query: &str,
+        scope: Option<&str>,
+    ) -> Result<Vec<Value>, String>;
     /// Drop what `save` answered `id` for.
     async fn forget(&self, at: &CallAt, id: &str) -> Result<(), String>;
     /// Automatic recall at turn start. By default, nothing.
@@ -138,7 +145,11 @@ type Section = (ContextSectionDecl, Option<Arc<dyn ContextSectionHandler>>);
 
 /// One context section, as [`ExtRegistry::sections`] lists it: `(ext, decl,
 /// handler)`.
-pub type SectionEntry = (String, ContextSectionDecl, Option<Arc<dyn ContextSectionHandler>>);
+pub type SectionEntry = (
+    String,
+    ContextSectionDecl,
+    Option<Arc<dyn ContextSectionHandler>>,
+);
 
 /// What one extension registered of these hooks.
 #[derive(Default)]
@@ -256,7 +267,11 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When the name is taken.
-    pub fn context_builder(&self, name: &str, handler: Arc<dyn ContextBuilderHandler>) -> Result<Disposer, RegisterError> {
+    pub fn context_builder(
+        &self,
+        name: &str,
+        handler: Arc<dyn ContextBuilderHandler>,
+    ) -> Result<Disposer, RegisterError> {
         named(self, name, "context-builder", handler, |h| &mut h.builders)
     }
 
@@ -301,7 +316,11 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When the name is taken.
-    pub fn memory(&self, name: &str, handler: Arc<dyn MemoryHandler>) -> Result<Disposer, RegisterError> {
+    pub fn memory(
+        &self,
+        name: &str,
+        handler: Arc<dyn MemoryHandler>,
+    ) -> Result<Disposer, RegisterError> {
         named(self, name, "memory", handler, |h| &mut h.memories)
     }
 
@@ -310,7 +329,11 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When the name is taken.
-    pub fn compactor(&self, name: &str, handler: Arc<dyn CompactorHandler>) -> Result<Disposer, RegisterError> {
+    pub fn compactor(
+        &self,
+        name: &str,
+        handler: Arc<dyn CompactorHandler>,
+    ) -> Result<Disposer, RegisterError> {
         named(self, name, "compactor", handler, |h| &mut h.compactors)
     }
 
@@ -319,7 +342,11 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When the name is taken.
-    pub fn tool_selector(&self, name: &str, handler: Arc<dyn ToolSelectorHandler>) -> Result<Disposer, RegisterError> {
+    pub fn tool_selector(
+        &self,
+        name: &str,
+        handler: Arc<dyn ToolSelectorHandler>,
+    ) -> Result<Disposer, RegisterError> {
         named(self, name, "tool-selector", handler, |h| &mut h.selectors)
     }
 
@@ -328,7 +355,11 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When the name is taken.
-    pub fn mcp_connector(&self, name: &str, handler: Arc<dyn McpConnectorHandler>) -> Result<Disposer, RegisterError> {
+    pub fn mcp_connector(
+        &self,
+        name: &str,
+        handler: Arc<dyn McpConnectorHandler>,
+    ) -> Result<Disposer, RegisterError> {
         named(self, name, "mcp-connector", handler, |h| &mut h.connectors)
     }
 }
@@ -342,7 +373,9 @@ impl ExtRegistry {
         pick: fn(&Hooks) -> &BTreeMap<String, Arc<T>>,
     ) -> Result<Arc<T>, Vec<String>> {
         let exts = self.exts.read();
-        let (ext, short) = name.split_once('.').map_or((None, name), |(e, n)| (Some(e), n));
+        let (ext, short) = name
+            .split_once('.')
+            .map_or((None, name), |(e, n)| (Some(e), n));
         let found: Vec<Arc<T>> = exts
             .iter()
             .filter(|(e, _)| ext.is_none_or(|x| x == e.as_str()))
@@ -365,7 +398,13 @@ impl ExtRegistry {
             .exts
             .read()
             .values()
-            .flat_map(|x| x.hooks.interceptors.values().filter(|i| i.phase == phase).cloned())
+            .flat_map(|x| {
+                x.hooks
+                    .interceptors
+                    .values()
+                    .filter(|i| i.phase == phase)
+                    .cloned()
+            })
             .collect();
         all.sort_by_key(|i| i.seq);
         all
@@ -378,7 +417,12 @@ impl ExtRegistry {
             .exts
             .read()
             .iter()
-            .flat_map(|(e, x)| x.hooks.rules.iter().map(move |(id, r)| (*id, e.clone(), r.clone())))
+            .flat_map(|(e, x)| {
+                x.hooks
+                    .rules
+                    .iter()
+                    .map(move |(id, r)| (*id, e.clone(), r.clone()))
+            })
             .collect();
         all.sort_by_key(|r| r.0);
         all.into_iter().map(|(_, e, r)| (e, r)).collect()
@@ -389,7 +433,10 @@ impl ExtRegistry {
     /// # Errors
     ///
     /// Every builder that exists, when none has that name.
-    pub fn context_builder(&self, name: &str) -> Result<Arc<dyn ContextBuilderHandler>, Vec<String>> {
+    pub fn context_builder(
+        &self,
+        name: &str,
+    ) -> Result<Arc<dyn ContextBuilderHandler>, Vec<String>> {
         self.lookup(name, |h| &h.builders)
     }
 
@@ -400,7 +447,12 @@ impl ExtRegistry {
         self.exts
             .read()
             .iter()
-            .flat_map(|(e, x)| x.hooks.sections.values().map(move |(d, h)| (e.clone(), d.clone(), h.clone())))
+            .flat_map(|(e, x)| {
+                x.hooks
+                    .sections
+                    .values()
+                    .map(move |(d, h)| (e.clone(), d.clone(), h.clone()))
+            })
             .collect()
     }
 

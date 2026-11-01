@@ -531,7 +531,13 @@ impl Hub {
     /// a component has any.
     fn whole_state(&self, doc: serde_json::Value) -> serde_json::Value {
         let mut state = serde_json::json!({ orrery_agui::UI_KEY: doc });
-        if let Some(data) = self.inner.data.lock().expect("data").get(orrery_agui::DATA_KEY) {
+        if let Some(data) = self
+            .inner
+            .data
+            .lock()
+            .expect("data")
+            .get(orrery_agui::DATA_KEY)
+        {
             state[orrery_agui::DATA_KEY] = data.clone();
         }
         state
@@ -557,7 +563,10 @@ impl Hub {
                 {
                     let mut root = self.inner.data.lock().expect("data");
                     let at = format!("/{}", orrery_agui::DATA_KEY);
-                    for op in delta.iter().filter(|op| op.path() == at || op.path().starts_with(&format!("{at}/"))) {
+                    for op in delta
+                        .iter()
+                        .filter(|op| op.path() == at || op.path().starts_with(&format!("{at}/")))
+                    {
                         if let Err(why) = orrery_agui::apply_patch(&mut root, op, op.path()) {
                             tracing::warn!(path = op.path(), %why, "data op did not apply to the hub's copy");
                         }

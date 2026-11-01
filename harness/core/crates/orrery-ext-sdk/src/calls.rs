@@ -34,14 +34,27 @@ impl RpcDispatch {
 
 #[async_trait]
 impl ToolDispatch for RpcDispatch {
-    async fn dispatch(&self, _caller: &Caller, tool: &str, input: Value) -> Result<Value, CallError> {
+    async fn dispatch(
+        &self,
+        _caller: &Caller,
+        tool: &str,
+        input: Value,
+    ) -> Result<Value, CallError> {
         // The host knows which extension asks: the caller is always this one.
-        let params = json!(wire::ExtCallParams { tool: tool.to_owned(), input });
+        let params = json!(wire::ExtCallParams {
+            tool: tool.to_owned(),
+            input
+        });
         let cancel = crate::agents::current();
         match self.peer.call(wire::EXT_CALL, params, &cancel).await {
             Ok(answer) => serde_json::from_value::<wire::ExtCallReply>(answer)
                 .map(|r| r.value)
-                .map_err(|e| CallError::Failed(format!("the host answered `{}` with something unusable: {e}", wire::EXT_CALL))),
+                .map_err(|e| {
+                    CallError::Failed(format!(
+                        "the host answered `{}` with something unusable: {e}",
+                        wire::EXT_CALL
+                    ))
+                }),
             Err(RpcError::Rpc { message, data, .. }) => Err(data
                 .and_then(|d| serde_json::from_value::<wire::ExtCallErrorData>(d).ok())
                 .unwrap_or(wire::ExtCallErrorData::Failed)
@@ -59,8 +72,19 @@ fn rule_name(rule: &orrery_ext_api::intercept::InterceptRule) -> String {
 
 /// What one registration event sends up, if anything. `rules` maps this
 /// side's name for a rule (`rule-<n>`) to the host's, for its removal.
-fn up(registry: &ExtRegistry, id: &str, event: &OfferEvent, rules: &Mutex<HashMap<String, String>>) -> Option<(&'static str, Value)> {
-    let OfferEvent::Registered { ext, kind, name, present } = event else {
+fn up(
+    registry: &ExtRegistry,
+    id: &str,
+    event: &OfferEvent,
+    rules: &Mutex<HashMap<String, String>>,
+) -> Option<(&'static str, Value)> {
+    let OfferEvent::Registered {
+        ext,
+        kind,
+        name,
+        present,
+    } = event
+    else {
         return None;
     };
     if ext != id {
@@ -76,15 +100,32 @@ fn up(registry: &ExtRegistry, id: &str, event: &OfferEvent, rules: &Mutex<HashMa
             other => other,
         };
         let name = match kind {
-            "intercept-rule" => rules.lock().expect("rule names").remove(name).unwrap_or_else(|| name.clone()),
+            "intercept-rule" => rules
+                .lock()
+                .expect("rule names")
+                .remove(name)
+                .unwrap_or_else(|| name.clone()),
             _ => name.clone(),
         };
-        return Some((wire::EXT_UNREGISTER, json!(wire::UnregisterParams { kind: kind.to_owned(), name })));
+        return Some((
+            wire::EXT_UNREGISTER,
+            json!(wire::UnregisterParams {
+                kind: kind.to_owned(),
+                name
+            }),
+        ));
     }
     let mut params = wire::RegisterParams::default();
     let offers = &mut params.offers;
     match kind.as_str() {
-        "tool" => params.tools = registry.tools().into_iter().filter(|(_, d)| &d.name == name).map(|(_, d)| crate::guest::to_wire(d)).collect(),
+        "tool" => {
+            params.tools = registry
+                .tools()
+                .into_iter()
+                .filter(|(_, d)| &d.name == name)
+                .map(|(_, d)| crate::guest::to_wire(d))
+                .collect()
+        }
         "state" => {
             let own = Caller::Own(id.to_owned());
             let visibility = registry.show(id)?.1.into_iter().find(|(k, _)| k == name)?.1;
@@ -102,25 +143,59 @@ fn up(registry: &ExtRegistry, id: &str, event: &OfferEvent, rules: &Mutex<HashMa
                 .map(|(_, name, text)| wire::PromptSectionWire { name, text })
                 .collect();
         }
-        "agent" => offers.agents = registry.agent_definitions().into_iter().filter(|a| &a.name == name).collect(),
-        "view" => offers.views = registry.views().into_iter().filter(|(_, v)| v.event.to_string() == *name).map(|(_, v)| v).collect(),
-        "policy" => match registry.command_allowlists(id).into_iter().find(|(n, _)| n == name) {
+        "agent" => {
+            offers.agents = registry
+                .agent_definitions()
+                .into_iter()
+                .filter(|a| &a.name == name)
+                .collect()
+        }
+        "view" => {
+            offers.views = registry
+                .views()
+                .into_iter()
+                .filter(|(_, v)| v.event.to_string() == *name)
+                .map(|(_, v)| v)
+                .collect()
+        }
+        "policy" => match registry
+            .command_allowlists(id)
+            .into_iter()
+            .find(|(n, _)| n == name)
+        {
             Some((name, allowlist)) => offers.policies.push(wire::PolicyWire { name, allowlist }),
-            None => offers.hooks.push(wire::HookWire::new("policy", name.clone())),
+            None => offers
+                .hooks
+                .push(wire::HookWire::new("policy", name.clone())),
         },
-        "router" => offers.hooks.push(wire::HookWire::new("router", name.clone())),
+        "router" => offers
+            .hooks
+            .push(wire::HookWire::new("router", name.clone())),
         // A rule has no name to find it by; the newest is the one just registered.
         "intercept-rule" => {
-            let rule = registry.intercept_rules().into_iter().rfind(|(e, _)| e == id).map(|(_, r)| r)?;
-            rules.lock().expect("rule names").insert(name.clone(), rule_name(&rule));
+            let rule = registry
+                .intercept_rules()
+                .into_iter()
+                .rfind(|(e, _)| e == id)
+                .map(|(_, r)| r)?;
+            rules
+                .lock()
+                .expect("rule names")
+                .insert(name.clone(), rule_name(&rule));
             offers.rules.push(rule);
         }
         "context-section" => {
-            offers.context_sections =
-                registry.sections().into_iter().filter(|(e, d, _)| e == id && &d.name == name).map(|(_, d, _)| d).collect();
+            offers.context_sections = registry
+                .sections()
+                .into_iter()
+                .filter(|(e, d, _)| e == id && &d.name == name)
+                .map(|(_, d, _)| d)
+                .collect();
         }
         // A lifecycle is code the host cannot call over the wire.
-        kind => offers.hooks.push(crate::hooks::wire_of(registry, id, kind, name)?),
+        kind => offers
+            .hooks
+            .push(crate::hooks::wire_of(registry, id, kind, name)?),
     }
     Some((wire::EXT_REGISTER, json!(params)))
 }
@@ -143,7 +218,12 @@ pub(crate) fn forward(
         };
         if let Some((method, params)) = up(&registry, &id, event, &rules) {
             send(method, params);
-            if let OfferEvent::Registered { kind, name, present: true, .. } = event
+            if let OfferEvent::Registered {
+                kind,
+                name,
+                present: true,
+                ..
+            } = event
                 && kind == "state"
             {
                 mirror(name);
@@ -160,12 +240,20 @@ mod tests {
     #[test]
     fn a_removed_hook_is_unregistered_by_its_wire_kind() {
         let registry = ExtRegistry::new();
-        let gone = OfferEvent::Registered { ext: "x".into(), kind: "context-builder".into(), name: "trim".into(), present: false };
+        let gone = OfferEvent::Registered {
+            ext: "x".into(),
+            kind: "context-builder".into(),
+            name: "trim".into(),
+            present: false,
+        };
         let rules = Mutex::new(HashMap::new());
         let (method, params) = up(&registry, "x", &gone, &rules).unwrap();
         assert_eq!(method, wire::EXT_UNREGISTER);
         assert_eq!(params, json!({ "kind": "context", "name": "trim" }));
-        assert!(up(&registry, "y", &gone, &rules).is_none(), "another extension's is not ours to send");
+        assert!(
+            up(&registry, "y", &gone, &rules).is_none(),
+            "another extension's is not ours to send"
+        );
     }
 
     /// A rule registered after load is removed under the name the host kept
@@ -174,20 +262,41 @@ mod tests {
     fn a_removed_rule_is_unregistered_by_the_hosts_name() {
         use orrery_ext_api::intercept::InterceptRule;
         let registry = ExtRegistry::new();
-        let rule = InterceptRule::Refuse { tools: vec!["builtin.web*".into()], reason: "offline".into() };
+        let rule = InterceptRule::Refuse {
+            tools: vec!["builtin.web*".into()],
+            reason: "offline".into(),
+        };
         let ctx = orrery_ext_api::offer::ExtCtx::new(registry.clone(), "x", Value::Null);
         let kept = ctx.intercept_rule(rule.clone()).unwrap();
         let rules = Mutex::new(HashMap::new());
-        let added = OfferEvent::Registered { ext: "x".into(), kind: "intercept-rule".into(), name: "rule-7".into(), present: true };
+        let added = OfferEvent::Registered {
+            ext: "x".into(),
+            kind: "intercept-rule".into(),
+            name: "rule-7".into(),
+            present: true,
+        };
         let (method, params) = up(&registry, "x", &added, &rules).unwrap();
         assert_eq!(method, wire::EXT_REGISTER);
         assert_eq!(params["offers"]["rules"][0], json!(rule));
 
         drop(kept);
-        let gone = OfferEvent::Registered { ext: "x".into(), kind: "intercept-rule".into(), name: "rule-7".into(), present: false };
+        let gone = OfferEvent::Registered {
+            ext: "x".into(),
+            kind: "intercept-rule".into(),
+            name: "rule-7".into(),
+            present: false,
+        };
         let (method, params) = up(&registry, "x", &gone, &rules).unwrap();
         assert_eq!(method, wire::EXT_UNREGISTER);
-        assert_eq!(params["name"], json!(orrery_host_rpc::rule_name(&rule)), "the host's name for it");
-        assert_eq!(rule_name(&rule), orrery_host_rpc::rule_name(&rule), "both sides name it alike");
+        assert_eq!(
+            params["name"],
+            json!(orrery_host_rpc::rule_name(&rule)),
+            "the host's name for it"
+        );
+        assert_eq!(
+            rule_name(&rule),
+            orrery_host_rpc::rule_name(&rule),
+            "both sides name it alike"
+        );
     }
 }

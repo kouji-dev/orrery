@@ -330,7 +330,12 @@ pub fn load_toml(
             }
             other => {
                 let lists: RuleLists = other.clone().try_into().map_err(|e: toml::de::Error| {
-                    ParseError::at(&file, line_of(text, key), format!("`permissions.{key}`: {e}"), key)
+                    ParseError::at(
+                        &file,
+                        line_of(text, key),
+                        format!("`permissions.{key}`: {e}"),
+                        key,
+                    )
                 })?;
                 subjects.push((key.clone(), lists));
             }

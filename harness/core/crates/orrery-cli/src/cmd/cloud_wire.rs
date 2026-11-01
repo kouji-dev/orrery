@@ -32,7 +32,8 @@ fn sha256_hex(text: &str) -> String {
 fn canonical(path: &Path) -> String {
     let full = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
     let text = full.display().to_string();
-    text.strip_prefix(r"\\?\").map_or(text.clone(), str::to_owned)
+    text.strip_prefix(r"\\?\")
+        .map_or(text.clone(), str::to_owned)
 }
 
 /// Windows `HKLM\SOFTWARE\Microsoft\Cryptography\MachineGuid`, Linux

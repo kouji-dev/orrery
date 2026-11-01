@@ -64,7 +64,11 @@ pub struct Assessment {
 pub fn assess(draws: &[String], known: &BTreeSet<String>) -> Assessment {
     let has = |id: &str| draws.iter().any(|d| d == id);
     Assessment {
-        missing_required: REQUIRED_TO_RUN.iter().filter(|id| !has(id)).map(|s| (*s).to_owned()).collect(),
+        missing_required: REQUIRED_TO_RUN
+            .iter()
+            .filter(|id| !has(id))
+            .map(|s| (*s).to_owned())
+            .collect(),
         unknown: draws
             .iter()
             .filter(|d| !is_core(d) && !known.contains(d.as_str()))
@@ -83,7 +87,11 @@ impl Assessment {
         Some(format!(
             "client \"{client}\" does not draw {} — implement {} (see extensions/README.md, \"Writing a client\")",
             self.missing_required.join(", "),
-            if self.missing_required.len() == 1 { "it" } else { "them" },
+            if self.missing_required.len() == 1 {
+                "it"
+            } else {
+                "them"
+            },
         ))
     }
 
@@ -106,7 +114,11 @@ impl Assessment {
 /// # Errors
 ///
 /// The sentence naming why not.
-pub fn consent_verdict(client: &str, draws: &[String], grants: &[ClientGrant]) -> Result<(), String> {
+pub fn consent_verdict(
+    client: &str,
+    draws: &[String],
+    grants: &[ClientGrant],
+) -> Result<(), String> {
     if !draws.iter().any(|d| d == "consent") {
         return Err(format!("client \"{client}\" has no consent screen"));
     }
@@ -148,12 +160,20 @@ impl ElementRegistry {
             {
                 return Err(format!(
                     "element `{}` is already provided by `{}`; `{ext}` cannot shadow it (decision 0039): rename it, e.g. `{ext}.{}`",
-                    decl.id, owner.ext, decl.id.rsplit('.').next().unwrap_or(&decl.id)
+                    decl.id,
+                    owner.ext,
+                    decl.id.rsplit('.').next().unwrap_or(&decl.id)
                 ));
             }
         }
         for decl in &manifest.provides.elements {
-            self.by_id.insert(decl.id.clone(), Registered { ext: ext.clone(), decl: decl.clone() });
+            self.by_id.insert(
+                decl.id.clone(),
+                Registered {
+                    ext: ext.clone(),
+                    decl: decl.clone(),
+                },
+            );
         }
         Ok(())
     }
@@ -178,7 +198,10 @@ impl ElementRegistry {
     /// Every element id that exists: the core set and what is provided.
     #[must_use]
     pub fn known(&self) -> BTreeSet<String> {
-        CORE.iter().map(|s| (*s).to_owned()).chain(self.by_id.keys().cloned()).collect()
+        CORE.iter()
+            .map(|s| (*s).to_owned())
+            .chain(self.by_id.keys().cloned())
+            .collect()
     }
 }
 
@@ -237,7 +260,10 @@ pub struct Proof {
 /// # Errors
 ///
 /// The sentence naming the unreadable file.
-pub fn probe_cases(client: &crate::manifest::ClientDecl, dir: &Path) -> Result<Vec<ProbeCase>, String> {
+pub fn probe_cases(
+    client: &crate::manifest::ClientDecl,
+    dir: &Path,
+) -> Result<Vec<ProbeCase>, String> {
     let Some(fixtures) = &client.fixtures else {
         return Ok(Vec::new());
     };
@@ -249,7 +275,11 @@ pub fn probe_cases(client: &crate::manifest::ClientDecl, dir: &Path) -> Result<V
         }
         let doc = read_json(&client.id, element, "client fixture", &rel, dir)?;
         let mut push = |case: &str, props: Value| {
-            cases.push(ProbeCase { element: element.clone(), case: case.to_owned(), props });
+            cases.push(ProbeCase {
+                element: element.clone(),
+                case: case.to_owned(),
+                props,
+            });
         };
         if let Some(base) = doc.get("base") {
             push("base", base.clone());
@@ -266,7 +296,10 @@ pub fn probe_cases(client: &crate::manifest::ClientDecl, dir: &Path) -> Result<V
             }
         } else if let Value::Array(list) = &doc {
             for (i, item) in list.iter().enumerate() {
-                push(&format!("props{i}"), item.get("props").cloned().unwrap_or(Value::Null));
+                push(
+                    &format!("props{i}"),
+                    item.get("props").cloned().unwrap_or(Value::Null),
+                );
             }
         } else if let Some(props) = doc.get("props") {
             push("props", props.clone());
@@ -283,7 +316,11 @@ pub fn probe_cases(client: &crate::manifest::ClientDecl, dir: &Path) -> Result<V
 /// A client's claims, less those that failed their fixture.
 #[must_use]
 pub fn proven_draws(draws: &[String], failed: &BTreeMap<String, String>) -> Vec<String> {
-    draws.iter().filter(|d| !failed.contains_key(d.as_str())).cloned().collect()
+    draws
+        .iter()
+        .filter(|d| !failed.contains_key(d.as_str()))
+        .cloned()
+        .collect()
 }
 
 /// Judge a client by what its fixtures showed (decision 0039 §5): a failed
@@ -293,10 +330,7 @@ pub fn proven_draws(draws: &[String], failed: &BTreeMap<String, String>) -> Vec<
 /// # Errors
 ///
 /// The refusal, naming the elements, what went wrong and the fix.
-pub fn judge(
-    client: &crate::manifest::ClientDecl,
-    proof: &Proof,
-) -> Result<Vec<String>, String> {
+pub fn judge(client: &crate::manifest::ClientDecl, proof: &Proof) -> Result<Vec<String>, String> {
     let bad_required: Vec<String> = REQUIRED_TO_RUN
         .iter()
         .filter_map(|id| proof.failed.get(*id).map(|why| format!("{id} ({why})")))
@@ -306,7 +340,11 @@ pub fn judge(
             "client \"{}\" fails its fixtures for {}: every Tier 1 element is required. Fix the drawing of {} so its fixture passes",
             client.id,
             bad_required.join(", "),
-            if bad_required.len() == 1 { "it" } else { "them" }
+            if bad_required.len() == 1 {
+                "it"
+            } else {
+                "them"
+            }
         ));
     }
     let mut warnings = Vec::new();
@@ -327,7 +365,8 @@ fn read_json(ext: &str, id: &str, what: &str, rel: &str, dir: &Path) -> Result<V
              ship it in the package, relative to its orrery.toml"
         )
     })?;
-    serde_json::from_str(&text).map_err(|e| format!("element `{id}` of `{ext}`: {what} `{rel}` is not JSON: {e}"))
+    serde_json::from_str(&text)
+        .map_err(|e| format!("element `{id}` of `{ext}`: {what} `{rel}` is not JSON: {e}"))
 }
 
 /// The conformance run for one provided element: the fallback is a core
@@ -370,13 +409,17 @@ fn fit(id: &str, props: &Value, schema: &Value) -> Result<(), String> {
     if let Some(required) = schema.get("required").and_then(Value::as_array) {
         for key in required.iter().filter_map(Value::as_str) {
             if props.get(key).is_none() {
-                return Err(format!("element `{id}`: fixture props lack `{key}`, which its props schema requires"));
+                return Err(format!(
+                    "element `{id}`: fixture props lack `{key}`, which its props schema requires"
+                ));
             }
         }
     }
     if let Some(properties) = schema.get("properties").and_then(Value::as_object) {
         for (key, spec) in properties {
-            let (Some(value), Some(want)) = (props.get(key), spec.get("type").and_then(Value::as_str)) else {
+            let (Some(value), Some(want)) =
+                (props.get(key), spec.get("type").and_then(Value::as_str))
+            else {
                 continue;
             };
             let ok = match want {
@@ -389,7 +432,9 @@ fn fit(id: &str, props: &Value, schema: &Value) -> Result<(), String> {
                 _ => true,
             };
             if !ok {
-                return Err(format!("element `{id}`: fixture prop `{key}` is not a {want}, as its props schema says"));
+                return Err(format!(
+                    "element `{id}`: fixture prop `{key}` is not a {want}, as its props schema says"
+                ));
             }
         }
     }

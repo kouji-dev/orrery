@@ -186,9 +186,10 @@ impl Source {
                 .next()
                 .unwrap_or("extension")
                 .to_owned(),
-            Source::Path { path } => path
-                .file_name()
-                .map_or_else(|| "extension".to_owned(), |n| n.to_string_lossy().into_owned()),
+            Source::Path { path } => path.file_name().map_or_else(
+                || "extension".to_owned(),
+                |n| n.to_string_lossy().into_owned(),
+            ),
             Source::Scheme { rest, .. } => split_version(rest)
                 .0
                 .trim_end_matches('/')
@@ -316,7 +317,9 @@ impl ResolverRef {
 
 impl fmt::Debug for ResolverRef {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("ResolverRef").field(&self.0.schemes()).finish()
+        f.debug_tuple("ResolverRef")
+            .field(&self.0.schemes())
+            .finish()
     }
 }
 
@@ -511,12 +514,14 @@ impl SourceResolver for RegistryResolver {
         let (name, version) = split_version(rest);
         let version = match version {
             None => None,
-            Some(v) => Some(semver::Version::parse(v).map_err(|e| {
-                RegistryError::SourceSyntax {
-                    input: rest.to_owned(),
-                    message: format!("`{v}` is not an exact version: {e}"),
-                }
-            })?),
+            Some(v) => {
+                Some(
+                    semver::Version::parse(v).map_err(|e| RegistryError::SourceSyntax {
+                        input: rest.to_owned(),
+                        message: format!("`{v}` is not an exact version: {e}"),
+                    })?,
+                )
+            }
         };
         Ok(Source::Registry {
             name: name.to_owned(),
@@ -525,7 +530,10 @@ impl SourceResolver for RegistryResolver {
     }
 
     fn stage(&self, source: &Source, _into: &Path) -> Result<(), RegistryError> {
-        Err(staged_by_the_installer(source, "verified against the index"))
+        Err(staged_by_the_installer(
+            source,
+            "verified against the index",
+        ))
     }
 
     fn vocabulary(&self) -> Option<String> {
@@ -682,7 +690,10 @@ impl SourceResolver for CrateResolver {
     }
 
     fn stage(&self, source: &Source, _into: &Path) -> Result<(), RegistryError> {
-        Err(staged_by_the_installer(source, "fetched by a package fetcher"))
+        Err(staged_by_the_installer(
+            source,
+            "fetched by a package fetcher",
+        ))
     }
 
     fn vocabulary(&self) -> Option<String> {
@@ -718,7 +729,10 @@ impl SourceResolver for NpmResolver {
     }
 
     fn stage(&self, source: &Source, _into: &Path) -> Result<(), RegistryError> {
-        Err(staged_by_the_installer(source, "fetched by a package fetcher"))
+        Err(staged_by_the_installer(
+            source,
+            "fetched by a package fetcher",
+        ))
     }
 
     fn vocabulary(&self) -> Option<String> {
@@ -750,7 +764,10 @@ impl SourceResolver for TarballResolver {
     }
 
     fn stage(&self, source: &Source, _into: &Path) -> Result<(), RegistryError> {
-        Err(staged_by_the_installer(source, "pinned by an index, not installed"))
+        Err(staged_by_the_installer(
+            source,
+            "pinned by an index, not installed",
+        ))
     }
 
     fn vocabulary(&self) -> Option<String> {
@@ -816,12 +833,8 @@ pub trait GitRunner: Send + Sync {
     /// # Errors
     ///
     /// [`RegistryError::Git`] with whatever git said.
-    fn clone_at(
-        &self,
-        url: &str,
-        reference: &GitRef,
-        dest: &Path,
-    ) -> Result<String, RegistryError>;
+    fn clone_at(&self, url: &str, reference: &GitRef, dest: &Path)
+    -> Result<String, RegistryError>;
 }
 
 /// The system `git`, reached the way the ADE already decided to reach it.

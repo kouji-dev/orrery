@@ -80,13 +80,13 @@ pub mod remote;
 pub mod source;
 pub mod verify;
 
+pub use artifact::{Hosts, HttpFetcher, stage_published, unpack_tgz};
 pub use author::{
     Signed, entry_from_fetch, generate_seed, new_index, sign_index, signature_path, write_signed,
 };
 pub use diff::{Approval, Decision, GrantDiff, GrantRow, RowState};
 pub use error::RegistryError;
 pub use fetch::{DirFetcher, NoHooks, PackageFetcher, PackageHooks, Verified, tree_sha256};
-pub use artifact::{Hosts, HttpFetcher, stage_published, unpack_tgz};
 pub use index::{Entry, EntrySource, Index, Revoked, SCHEMA, Timestamp};
 pub use list::{List, Listed, PUBLIC_LIST, fetch_list, is_list};
 pub use remote::{
@@ -95,12 +95,14 @@ pub use remote::{
 };
 // Re-exported so a caller can spell a pinned version without taking `semver`
 // itself: an exact version is part of this crate's vocabulary.
-pub use semver::Version;
-pub use install::{InstallOptions, InstallRecord, Installer, Layout, Target, failed_claims, is_remote, remove};
+pub use install::{
+    InstallOptions, InstallRecord, Installer, Layout, Target, failed_claims, is_remote, remove,
+};
 pub use pin::{
     ManagedRegistry, PinDecision, RECEIPTS_DIR, SupplyChainLedger, SupplyChainRecord, Unpinned,
     UnpinnedReason, load_refusal, load_refusal_at, receipt_beside,
 };
+pub use semver::Version;
 pub use source::{
     GitRef, GitRunner, HOSTS, ResolverRef, Source, SourceRegistry, SourceResolver, SystemGit,
 };

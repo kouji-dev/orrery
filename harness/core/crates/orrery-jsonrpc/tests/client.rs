@@ -522,7 +522,10 @@ async fn ordered_requests_are_handled_in_arrival_order() {
 
     let stuck = tokio::spawn({
         let near = near.clone();
-        async move { near.call("stuck", json!({}), &CancellationToken::new()).await }
+        async move {
+            near.call("stuck", json!({}), &CancellationToken::new())
+                .await
+        }
     });
     wait_until(|| near.in_flight() == 1).await;
 
@@ -536,7 +539,10 @@ async fn ordered_requests_are_handled_in_arrival_order() {
         .collect();
     std::future::poll_fn(|cx| {
         for call in &mut calls {
-            assert!(call.as_mut().poll(cx).is_pending(), "no reply before the frame is read");
+            assert!(
+                call.as_mut().poll(cx).is_pending(),
+                "no reply before the frame is read"
+            );
         }
         Poll::Ready(())
     })
@@ -545,8 +551,15 @@ async fn ordered_requests_are_handled_in_arrival_order() {
         assert_eq!(call.await.expect("answered"), json!(n));
     }
 
-    assert_eq!(*far.seen.lock(), (0..20).collect::<Vec<u64>>(), "handled in the order sent");
-    assert!(!stuck.is_finished(), "the unordered call is still waiting and blocked nothing");
+    assert_eq!(
+        *far.seen.lock(),
+        (0..20).collect::<Vec<u64>>(),
+        "handled in the order sent"
+    );
+    assert!(
+        !stuck.is_finished(),
+        "the unordered call is still waiting and blocked nothing"
+    );
     far.gate.cancel();
     assert_eq!(stuck.await.unwrap().unwrap(), json!("unstuck"));
 }

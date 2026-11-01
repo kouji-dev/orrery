@@ -33,13 +33,25 @@ pub const AGENT_KEYS: [&str; 9] = [
 /// The keys a `budget = { .. }` or a `[budget]` table may set, from
 /// `orrery_proto::Budget`; `maxUsd` is dollars, `maxMicroUsd` the exact form
 /// (decision 0029).
-pub const BUDGET_KEYS: [&str; 5] = ["maxTurns", "maxTokens", "wallClockMs", "maxUsd", "maxMicroUsd"];
+pub const BUDGET_KEYS: [&str; 5] = [
+    "maxTurns",
+    "maxTokens",
+    "wallClockMs",
+    "maxUsd",
+    "maxMicroUsd",
+];
 
 /// The keys a run's `[budget]` table (bare or under a profile) may set: the
 /// [`BUDGET_KEYS`], and `toolTimeoutMs`, how long one tool call may run
 /// (decision 0032 §3).
-pub const RUN_BUDGET_KEYS: [&str; 6] =
-    ["maxTurns", "maxTokens", "wallClockMs", "maxUsd", "maxMicroUsd", "toolTimeoutMs"];
+pub const RUN_BUDGET_KEYS: [&str; 6] = [
+    "maxTurns",
+    "maxTokens",
+    "wallClockMs",
+    "maxUsd",
+    "maxMicroUsd",
+    "toolTimeoutMs",
+];
 
 /// Two layers claiming the same singleton.
 ///
@@ -120,7 +132,10 @@ fn secrets(values: &Provenanced) -> Result<(), ConfigError> {
                 slot.origin.layer,
                 orrery_proto::Layer::Workspace | orrery_proto::Layer::Project
             );
-            let literal = slot.value.as_str().is_some_and(|v| !v.trim().starts_with('$'));
+            let literal = slot
+                .value
+                .as_str()
+                .is_some_and(|v| !v.trim().starts_with('$'));
             if committed && literal {
                 return Err(ConfigError::invalid(
                     &slot.origin.file,
@@ -155,7 +170,10 @@ fn budget(values: &Provenanced) -> Result<(), ConfigError> {
         return Err(ConfigError::invalid(
             &slot.origin.file,
             slot.origin.line,
-            format!("`{field}` is not a budget field: expected one of {}", RUN_BUDGET_KEYS.join(", ")),
+            format!(
+                "`{field}` is not a budget field: expected one of {}",
+                RUN_BUDGET_KEYS.join(", ")
+            ),
         ));
     }
     Ok(())
@@ -180,7 +198,9 @@ fn windows(values: &Provenanced) -> Result<(), ConfigError> {
         let Some(slot) = values.winner(key) else {
             continue;
         };
-        let ok = rest.rsplit_once('.').is_some_and(|(_, field)| field == "tokens")
+        let ok = rest
+            .rsplit_once('.')
+            .is_some_and(|(_, field)| field == "tokens")
             && slot.value.as_integer().is_some_and(|n| n > 0);
         if !ok {
             return Err(ConfigError::invalid(
@@ -388,15 +408,27 @@ paramz = { maxIterations = 2 }
         let vals = values(&[LayerFile::new(Layer::Workspace, "config.toml", literal)]);
         let err = validate(&vals, &DiscoveryManifest::default()).expect_err("refused");
         assert_eq!(err.line(), Some(3), "{err}");
-        assert!(err.to_string().contains("$MY_KEY"), "the fix is in the message: {err}");
-        assert!(!err.to_string().contains("sk-secret"), "never echo the key: {err}");
+        assert!(
+            err.to_string().contains("$MY_KEY"),
+            "the fix is in the message: {err}"
+        );
+        assert!(
+            !err.to_string().contains("sk-secret"),
+            "never echo the key: {err}"
+        );
 
         let var = "[providers.vendorco]\napiKey = \"$VENDORCO_KEY\"\n";
         let vals = values(&[LayerFile::new(Layer::Workspace, "config.toml", var)]);
-        assert!(validate(&vals, &DiscoveryManifest::default()).is_ok(), "a variable's name is fine");
+        assert!(
+            validate(&vals, &DiscoveryManifest::default()).is_ok(),
+            "a variable's name is fine"
+        );
 
         let vals = values(&[LayerFile::new(Layer::User, "config.toml", literal)]);
-        assert!(validate(&vals, &DiscoveryManifest::default()).is_ok(), "the user layer may hold it");
+        assert!(
+            validate(&vals, &DiscoveryManifest::default()).is_ok(),
+            "the user layer may hold it"
+        );
     }
 
     /// Decision 0070: a bad `[windows]` value fails at load, naming the key.
@@ -457,7 +489,10 @@ maxUSD = 3.5
         let err = validate(&vals, &DiscoveryManifest::default()).expect_err("it fails at load");
         assert_eq!(err.line(), Some(3), "{err}");
         let said = err.to_string();
-        assert!(said.contains("maxUSD") && said.contains("maxUsd, maxMicroUsd"), "{said}");
+        assert!(
+            said.contains("maxUSD") && said.contains("maxUsd, maxMicroUsd"),
+            "{said}"
+        );
 
         let profiled = "[profile.ci.budget]
 maxTurn = 4
@@ -481,7 +516,10 @@ maxTurn = 4
         assert_eq!(err.line(), Some(3), "{err}");
         let said = err.to_string();
         assert!(said.contains("config.toml"), "the file: {said}");
-        assert!(said.contains("toolTimeoutMS") && said.contains("toolTimeoutMs"), "{said}");
+        assert!(
+            said.contains("toolTimeoutMS") && said.contains("toolTimeoutMs"),
+            "{said}"
+        );
     }
 
     #[test]

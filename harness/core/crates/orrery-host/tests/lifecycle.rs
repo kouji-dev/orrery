@@ -317,13 +317,18 @@ async fn admitted_in_the_callers_order_whichever_answered_first() {
         // The last one answers first.
         let mut answers = Vec::new();
         for m in manifests.iter().rev() {
-            answers.push(orrery_host::ExtensionHost::load(host.as_ref(), m.clone(), grant(vec![])).await);
+            answers.push(
+                orrery_host::ExtensionHost::load(host.as_ref(), m.clone(), grant(vec![])).await,
+            );
         }
         answers.reverse();
         for (m, answer) in manifests.into_iter().zip(answers) {
             let admitted = table.admit(host.clone(), m, Layer::User, grant(vec![]), answer);
             assert!(
-                matches!(admitted, LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. }),
+                matches!(
+                    admitted,
+                    LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. }
+                ),
                 "{admitted:?}"
             );
         }

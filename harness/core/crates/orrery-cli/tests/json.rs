@@ -98,7 +98,10 @@ fn json_is_parseable() {
     }
     let seqs: Vec<u64> = frames
         .iter()
-        .filter_map(|f| f.pointer("/metadata/orrery/seq").and_then(serde_json::Value::as_u64))
+        .filter_map(|f| {
+            f.pointer("/metadata/orrery/seq")
+                .and_then(serde_json::Value::as_u64)
+        })
         .collect();
     let mut sorted = seqs.clone();
     sorted.sort_unstable();

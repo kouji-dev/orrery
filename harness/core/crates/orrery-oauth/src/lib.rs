@@ -133,7 +133,11 @@ impl OAuthShape {
             scopes: decl.scopes.clone(),
             redirect_port: decl.redirect_port,
             redirect_path: decl.redirect_path.clone(),
-            token_body: if decl.form { TokenBody::Form } else { TokenBody::Json },
+            token_body: if decl.form {
+                TokenBody::Form
+            } else {
+                TokenBody::Json
+            },
             authorize_params: decl.authorize_params.clone(),
             state_in_exchange: decl.state_in_exchange,
         }
@@ -570,7 +574,9 @@ pub struct Renewal {
 
 impl std::fmt::Debug for Renewal {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Renewal").field("url", &self.url).finish_non_exhaustive()
+        f.debug_struct("Renewal")
+            .field("url", &self.url)
+            .finish_non_exhaustive()
     }
 }
 
@@ -593,13 +599,20 @@ pub fn renewal(record: &TokenRecord, name: &str) -> Result<Renewal, ProviderErro
             "the OAuth token under `{name}` has expired and {why}: sign in again with `/providers`"
         ))
     };
-    let refresh = record.refresh.as_deref().ok_or_else(|| again("has no refresh token"))?;
+    let refresh = record
+        .refresh
+        .as_deref()
+        .ok_or_else(|| again("has no refresh token"))?;
     let issuer = record
         .issuer
         .as_ref()
         .ok_or_else(|| again("does not say who issued it"))?;
     let fields = refresh_fields(refresh, &issuer.client_id, issuer.client_secret.as_deref());
-    let kind = if issuer.form { TokenBody::Form } else { TokenBody::Json };
+    let kind = if issuer.form {
+        TokenBody::Form
+    } else {
+        TokenBody::Json
+    };
     let (content_type, body) = token_body(kind, &fields);
     Ok(Renewal {
         url: issuer.token_url.clone(),
@@ -627,7 +640,11 @@ pub fn renewed(
 }
 
 /// The fields of a refresh-token grant.
-fn refresh_fields(refresh: &str, client_id: &str, secret: Option<&str>) -> Vec<(&'static str, String)> {
+fn refresh_fields(
+    refresh: &str,
+    client_id: &str,
+    secret: Option<&str>,
+) -> Vec<(&'static str, String)> {
     let mut fields = vec![
         ("grant_type", "refresh_token".to_owned()),
         ("refresh_token", refresh.to_owned()),
@@ -659,7 +676,10 @@ fn token_answer(status: u16, text: &str) -> Result<Value, ProviderError> {
     if !(200..300).contains(&status) {
         let error = body
             .get("error")
-            .and_then(|e| e.as_str().or_else(|| e.get("message").and_then(Value::as_str)))
+            .and_then(|e| {
+                e.as_str()
+                    .or_else(|| e.get("message").and_then(Value::as_str))
+            })
             .unwrap_or("no error named");
         let detail = body
             .get("error_description")

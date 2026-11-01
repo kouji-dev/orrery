@@ -154,12 +154,30 @@ fn a_turn_stored_before_0076_reads_as_person_and_main() {
     use orrery_proto::Origin;
     let user: TurnKind =
         serde_json::from_value(serde_json::json!({"t": "user", "input": {"text": "hi"}})).unwrap();
-    assert!(matches!(user, TurnKind::User { by: Origin::Person, .. }), "{user:?}");
+    assert!(
+        matches!(
+            user,
+            TurnKind::User {
+                by: Origin::Person,
+                ..
+            }
+        ),
+        "{user:?}"
+    );
     let assistant: TurnKind = serde_json::from_value(serde_json::json!({
         "t": "assistant", "content": [], "usage": Usage::default(),
     }))
     .unwrap();
-    assert!(matches!(assistant, TurnKind::Assistant { by: Origin::Main, .. }), "{assistant:?}");
+    assert!(
+        matches!(
+            assistant,
+            TurnKind::Assistant {
+                by: Origin::Main,
+                ..
+            }
+        ),
+        "{assistant:?}"
+    );
 
     // And a new one keeps its origin through a round trip.
     let by = Origin::Extension {

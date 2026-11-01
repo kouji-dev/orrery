@@ -195,19 +195,30 @@ mod tests {
     fn key(config: &Value, declared: bool) -> String {
         let dir = tempfile::tempdir().unwrap();
         let command = Command::new("node");
-        fingerprint(&command, dir.path(), &dir.path().join("cache"), config, declared)
+        fingerprint(
+            &command,
+            dir.path(),
+            &dir.path().join("cache"),
+            config,
+            declared,
+        )
     }
 
     #[test]
     fn a_changed_config_or_declaration_is_another_key() {
-        assert_ne!(key(&json!({ "maxTurns": 10 }), true), key(&json!({ "maxTurns": 11 }), true));
+        assert_ne!(
+            key(&json!({ "maxTurns": 10 }), true),
+            key(&json!({ "maxTurns": 11 }), true)
+        );
         assert_ne!(key(&json!({}), true), key(&json!({}), false));
     }
 
     #[test]
     fn the_order_of_config_keys_does_not_change_the_key() {
-        let a: Value = serde_json::from_str(r#"{"a":1,"b":{"x":1,"y":[2,{"p":1,"q":2}]}}"#).unwrap();
-        let b: Value = serde_json::from_str(r#"{"b":{"y":[2,{"q":2,"p":1}],"x":1},"a":1}"#).unwrap();
+        let a: Value =
+            serde_json::from_str(r#"{"a":1,"b":{"x":1,"y":[2,{"p":1,"q":2}]}}"#).unwrap();
+        let b: Value =
+            serde_json::from_str(r#"{"b":{"y":[2,{"q":2,"p":1}],"x":1},"a":1}"#).unwrap();
         assert_eq!(key(&a, true), key(&b, true));
     }
 }

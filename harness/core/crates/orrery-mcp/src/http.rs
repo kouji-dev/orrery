@@ -209,7 +209,9 @@ pub(crate) fn answer_of(frame: &Value) -> Result<Value, RpcError> {
 /// `scheme://authority` of a URL.
 fn origin(url: &str) -> &str {
     let after = url.find("://").map_or(0, |i| i + 3);
-    let end = url[after..].find(['/', '?', '#']).map_or(url.len(), |i| after + i);
+    let end = url[after..]
+        .find(['/', '?', '#'])
+        .map_or(url.len(), |i| after + i);
     &url[..end]
 }
 
@@ -418,16 +420,23 @@ impl HttpSession {
             return Err(self.closed_error());
         }
         let id = self.next_id.fetch_add(1, Ordering::SeqCst);
-        let frame = serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        let frame =
+            serde_json::json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
 
         let link = self.sse.lock().clone();
         if let Some(link) = link {
             return self.call_over_sse(&link, id, &frame).await;
         }
 
-        let body = serde_json::to_vec(&frame).map_err(|e| McpError::transport(&self.server, e.to_string()))?;
+        let body = serde_json::to_vec(&frame)
+            .map_err(|e| McpError::transport(&self.server, e.to_string()))?;
         let response = self
-            .send("POST", &self.spec.url, body, "application/json, text/event-stream")
+            .send(
+                "POST",
+                &self.spec.url,
+                body,
+                "application/json, text/event-stream",
+            )
             .await?;
 
         if method == INITIALIZE && matches!(response.status, 400 | 404 | 405) {
@@ -459,7 +468,11 @@ impl HttpSession {
             }
         }
         let frame = answer.ok_or_else(|| {
-            McpError::malformed(&self.server, method, "the reply carried no answer to the request")
+            McpError::malformed(
+                &self.server,
+                method,
+                "the reply carried no answer to the request",
+            )
         })?;
         answer_of(&frame).map_err(|e| McpError::rpc(&self.server, e))
     }
@@ -480,7 +493,8 @@ impl HttpSession {
             .lock()
             .as_ref()
             .map_or_else(|| self.spec.url.clone(), |l| l.endpoint.clone());
-        let body = serde_json::to_vec(frame).map_err(|e| McpError::transport(&self.server, e.to_string()))?;
+        let body = serde_json::to_vec(frame)
+            .map_err(|e| McpError::transport(&self.server, e.to_string()))?;
         let response = self
             .send("POST", &url, body, "application/json, text/event-stream")
             .await?;
@@ -603,7 +617,11 @@ where
     F: FnOnce(Value) -> Fut,
     Fut: std::future::Future<Output = ()>,
 {
-    let Some(method) = frame.get("method").and_then(Value::as_str).map(str::to_owned) else {
+    let Some(method) = frame
+        .get("method")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+    else {
         return;
     };
     let params = frame.get("params").cloned().unwrap_or(Value::Null);
@@ -646,7 +664,10 @@ impl ReplyPoster {
         let Ok(body) = serde_json::to_vec(&frame) else {
             return;
         };
-        let _ = self.net.request(&self.server, "POST", url, headers, body).await;
+        let _ = self
+            .net
+            .request(&self.server, "POST", url, headers, body)
+            .await;
     }
 }
 
@@ -662,7 +683,9 @@ impl Reader {
     async fn run(
         self,
         mut body: std::pin::Pin<
-            Box<dyn futures_core::Stream<Item = Result<Vec<u8>, orrery_broker::BrokerError>> + Send>,
+            Box<
+                dyn futures_core::Stream<Item = Result<Vec<u8>, orrery_broker::BrokerError>> + Send,
+            >,
         >,
         endpoint_tx: oneshot::Sender<String>,
         stop: tokio_util::sync::CancellationToken,
@@ -717,7 +740,9 @@ mod tests {
 
     #[test]
     fn events_are_cut_at_blank_lines_and_a_partial_one_waits() {
-        let mut buffer = "event: endpoint\r\ndata: /messages?s=1\r\n\r\ndata: {\"a\":\ndata: 1}\n\ndata: part".to_owned();
+        let mut buffer =
+            "event: endpoint\r\ndata: /messages?s=1\r\n\r\ndata: {\"a\":\ndata: 1}\n\ndata: part"
+                .to_owned();
         let events = drain_events(&mut buffer);
         assert_eq!(events.len(), 2);
         assert_eq!(events[0].event, "endpoint");
@@ -730,8 +755,14 @@ mod tests {
     #[test]
     fn the_endpoint_is_made_absolute() {
         let base = "https://h.example:8443/v1/sse";
-        assert_eq!(resolve_endpoint(base, "/messages?x=1"), "https://h.example:8443/messages?x=1");
-        assert_eq!(resolve_endpoint(base, "messages"), "https://h.example:8443/v1/messages");
+        assert_eq!(
+            resolve_endpoint(base, "/messages?x=1"),
+            "https://h.example:8443/messages?x=1"
+        );
+        assert_eq!(
+            resolve_endpoint(base, "messages"),
+            "https://h.example:8443/v1/messages"
+        );
         assert_eq!(resolve_endpoint(base, "https://o/m"), "https://o/m");
     }
 }

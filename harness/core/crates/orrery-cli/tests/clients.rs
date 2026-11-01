@@ -448,9 +448,11 @@ fn bare_orrery_piped_with_a_prompt_prints_the_kernel_json() {
 fn the_ratatui_package_runs_as_its_own_process() {
     let dir = common::workspace();
     // `[ui] default` written by hand: bare `orrery` picks it at a pipe too.
-    let home = home_with("[ui]
+    let home = home_with(
+        "[ui]
 default = \"ratatui\"
-");
+",
+    );
     let out = orrery_in(home.path(), &base(dir.path(), &["text-turn.jsonl"]));
     let stderr = text(&out.stderr);
     assert_ne!(out.status.code(), Some(0), "{stderr}");
@@ -474,6 +476,9 @@ fn ratatui_process_package_is_the_human_client() {
     assert_eq!(manifest.name.as_str(), "ratatui");
     assert_eq!(manifest.runtime, RuntimeKind::Process);
     let client = &manifest.provides.clients[0];
-    assert_eq!((client.id.as_str(), client.role), ("ratatui", ClientRole::Human));
+    assert_eq!(
+        (client.id.as_str(), client.role),
+        ("ratatui", ClientRole::Human)
+    );
     assert!(manifest.grants.client.contains(&ClientGrant::Tty));
 }

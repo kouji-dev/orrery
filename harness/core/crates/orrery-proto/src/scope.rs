@@ -124,7 +124,9 @@ impl std::fmt::Display for Subject {
 
 /// A string that is not a [`Subject`].
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("`{value}` is not a subject: expected `agent`, `person`, `client`, `ext:<id>` or `agent:<name>`")]
+#[error(
+    "`{value}` is not a subject: expected `agent`, `person`, `client`, `ext:<id>` or `agent:<name>`"
+)]
 pub struct SubjectError {
     /// The offending string.
     pub value: String,

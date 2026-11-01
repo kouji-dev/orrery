@@ -113,7 +113,11 @@ pub fn is_list(index: &str) -> bool {
 /// An entry with no string `id` is left to the typed parse, which names the field.
 fn check_entries(value: &serde_json::Value, file: &str) -> Result<(), RegistryError> {
     use serde_json::Value;
-    let entries = value.get("extensions").and_then(Value::as_array).into_iter().flatten();
+    let entries = value
+        .get("extensions")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten();
     let mut seen = std::collections::HashSet::new();
     for entry in entries {
         let Some(id) = entry.get("id").and_then(Value::as_str) else {
@@ -125,7 +129,12 @@ fn check_entries(value: &serde_json::Value, file: &str) -> Result<(), RegistryEr
                 id: id.to_owned(),
             });
         }
-        for kind in entry.get("kinds").and_then(Value::as_array).into_iter().flatten() {
+        for kind in entry
+            .get("kinds")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
             if serde_json::from_value::<Kind>(kind.clone()).is_err() {
                 return Err(RegistryError::UnknownKind {
                     id: id.to_owned(),
@@ -152,7 +161,9 @@ fn check_entries(value: &serde_json::Value, file: &str) -> Result<(), RegistryEr
 /// the day exists in that month (`2026-02-31` passes).
 fn is_date(text: &str) -> bool {
     let mut parts = text.split('-');
-    let (Some(y), Some(m), Some(d), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+    let (Some(y), Some(m), Some(d), None) =
+        (parts.next(), parts.next(), parts.next(), parts.next())
+    else {
         return false;
     };
     let num = |s: &str, width: usize| {
@@ -211,13 +222,21 @@ impl List {
                 id: name.clone(),
                 index: list_url.to_owned(),
             })?;
-        let wanted = version.as_ref().map_or_else(|| entry.version.clone(), ToString::to_string);
+        let wanted = version
+            .as_ref()
+            .map_or_else(|| entry.version.clone(), ToString::to_string);
         Ok(match entry.source.parse::<Source>()? {
-            Source::Npm { name, version: None } => Source::Npm {
+            Source::Npm {
+                name,
+                version: None,
+            } => Source::Npm {
                 name,
                 version: Some(wanted),
             },
-            Source::Crate { name, version: None } => Source::Crate {
+            Source::Crate {
+                name,
+                version: None,
+            } => Source::Crate {
                 name,
                 version: wanted.parse().ok(),
             },

@@ -140,10 +140,18 @@ mod tests {
 
         let reg = ExtRegistry::new();
         DefaultViews
-            .register(&ExtCtx::new(reg.clone(), "views-default", serde_json::json!({})))
+            .register(&ExtCtx::new(
+                reg.clone(),
+                "views-default",
+                serde_json::json!({}),
+            ))
             .await
             .unwrap();
-        let mut offered: Vec<String> = reg.views().into_iter().map(|(_, v)| v.event.to_string()).collect();
+        let mut offered: Vec<String> = reg
+            .views()
+            .into_iter()
+            .map(|(_, v)| v.event.to_string())
+            .collect();
         let mut promised = DefaultViews::promised();
         offered.sort();
         promised.sort();

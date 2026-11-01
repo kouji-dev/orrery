@@ -35,8 +35,8 @@ use orrery_ext_api::intercept::{
 use orrery_ext_api::offer::ExtRegistry;
 use orrery_ext_api::wire::{CallAt, VerdictWire};
 use orrery_kernel::{
-    ContextEdit, ContextPass, ContextView, RemoteStage, RequestOptions, StageAt,
-    StageBudgets, StagePoint, ToolInput, ToolSettled,
+    ContextEdit, ContextPass, ContextView, RemoteStage, RequestOptions, StageAt, StageBudgets,
+    StagePoint, ToolInput, ToolSettled,
 };
 use orrery_proto::{BranchId, Layer, Outcome, SessionId, TurnId, Verdict};
 use orrery_session::RecalledEntry;
@@ -50,7 +50,12 @@ pub(crate) fn call_at(conversation: &Conversation, agent: &str, turn: Option<Tur
     let (session, root) = *conversation.read();
     // A sub-agent's call, made from its own run's task, names its own branch.
     let branch = match orrery_kernel::current_branch() {
-        Some(own) if agent != orrery_agents::MAIN && orrery_kernel::current_agent().as_deref() == Some(agent) => own,
+        Some(own)
+            if agent != orrery_agents::MAIN
+                && orrery_kernel::current_agent().as_deref() == Some(agent) =>
+        {
+            own
+        }
         _ => root,
     };
     let at = CallAt::new(session, branch, agent);
@@ -129,7 +134,9 @@ pub struct ExtStage {
 
 impl std::fmt::Debug for ExtStage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ExtStage").field("limits", &self.limits).finish_non_exhaustive()
+        f.debug_struct("ExtStage")
+            .field("limits", &self.limits)
+            .finish_non_exhaustive()
     }
 }
 
@@ -151,14 +158,21 @@ impl ExtStage {
         layer_of: LayerOf,
         audit: Audit,
     ) -> Self {
-        Self { offers, conversation, limits, layer_of, audit }
+        Self {
+            offers,
+            conversation,
+            limits,
+            layer_of,
+            audit,
+        }
     }
 
     /// Whether anything at all is registered: interceptors at any point, or
     /// rules. Nothing is, and the kernel is given no stage.
     #[must_use]
     pub fn any(offers: &ExtRegistry) -> bool {
-        !offers.intercept_rules().is_empty() || PHASES.iter().any(|p| !offers.interceptors_at(p).is_empty())
+        !offers.intercept_rules().is_empty()
+            || PHASES.iter().any(|p| !offers.interceptors_at(p).is_empty())
     }
 
     /// The interceptors at `point` that this call reaches, closest layer
@@ -171,7 +185,11 @@ impl ExtStage {
             .filter(|i| {
                 let tools = &i.filter.tools;
                 let agents = &i.filter.agents;
-                (tools.is_empty() || at.tool.as_deref().is_some_and(|t| tools.iter().any(|g| glob(g, t))))
+                (tools.is_empty()
+                    || at
+                        .tool
+                        .as_deref()
+                        .is_some_and(|t| tools.iter().any(|g| glob(g, t))))
                     && (agents.is_empty() || agents.iter().any(|g| glob(g, &at.agent)))
             })
             .collect();
@@ -191,7 +209,13 @@ impl ExtStage {
     }
 
     /// Ask one interceptor under its deadline.
-    async fn ask(&self, i: &Interceptor, point: &str, at: &StageAt, payload: Value) -> Option<Said> {
+    async fn ask(
+        &self,
+        i: &Interceptor,
+        point: &str,
+        at: &StageAt,
+        payload: Value,
+    ) -> Option<Said> {
         let call = call_at(&self.conversation, &at.agent, Some(at.turn));
         let deadline = self.limits.single(point);
         match tokio::time::timeout(deadline, i.handler.run(&call, payload)).await {
@@ -250,14 +274,18 @@ impl ExtStage {
                 }
                 Some(Said::Deny(reason)) if can_deny => {
                     self.audit(i, point, "deny", &reason);
-                    return Verdict::Deny { reason: format!("{reason} (`{}`)", i.ext) };
+                    return Verdict::Deny {
+                        reason: format!("{reason} (`{}`)", i.ext),
+                    };
                 }
                 Some(Said::Handled(result)) if can_deny => {
                     self.audit(i, point, "handled", &format!("{result:?}"));
                     return Verdict::Handled { result };
                 }
                 // Closed for a rewrite that could deny; open for one that cannot.
-                Some(Said::Rewrite(_)) if can_deny => return refused(i, "answered a rewrite that does not parse"),
+                Some(Said::Rewrite(_)) if can_deny => {
+                    return refused(i, "answered a rewrite that does not parse");
+                }
                 None if can_deny => return refused(i, "did not answer in time"),
                 Some(_) | None => tracing::warn!(
                     target: "orrery.harness.intercept",
@@ -268,14 +296,24 @@ impl ExtStage {
                 ),
             }
         }
-        let gates: Vec<&Interceptor> = all.iter().filter(|i| i.mode == InterceptMode::Gate).collect();
+        let gates: Vec<&Interceptor> = all
+            .iter()
+            .filter(|i| i.mode == InterceptMode::Gate)
+            .collect();
         if !gates.is_empty() {
-            let answers = futures_util::future::join_all(gates.iter().map(|i| self.ask(i, point, at, payload.clone()))).await;
+            let answers = futures_util::future::join_all(
+                gates
+                    .iter()
+                    .map(|i| self.ask(i, point, at, payload.clone())),
+            )
+            .await;
             for (i, said) in gates.iter().zip(answers) {
                 match said {
                     Some(Said::Deny(reason)) => {
                         self.audit(i, point, "deny", &reason);
-                        return Verdict::Deny { reason: format!("{reason} (`{}`)", i.ext) };
+                        return Verdict::Deny {
+                            reason: format!("{reason} (`{}`)", i.ext),
+                        };
                     }
                     // A gate fails closed.
                     None => return refused(i, "did not answer in time"),
@@ -283,7 +321,11 @@ impl ExtStage {
                 }
             }
         }
-        if changed { Verdict::Rewrite(payload) } else { Verdict::Continue }
+        if changed {
+            Verdict::Rewrite(payload)
+        } else {
+            Verdict::Continue
+        }
     }
 
     /// The in-process rules at `tool.before`: a refusal, or the input with
@@ -299,8 +341,13 @@ impl ExtStage {
                     });
                     return Err(format!("{reason} (`{ext}`)"));
                 }
-                InterceptRule::Default { tool: t, pointer, value } if glob(&t, tool) => {
-                    changed |= input.pointer(&pointer).is_none() && fill(&mut input, &pointer, value);
+                InterceptRule::Default {
+                    tool: t,
+                    pointer,
+                    value,
+                } if glob(&t, tool) => {
+                    changed |=
+                        input.pointer(&pointer).is_none() && fill(&mut input, &pointer, value);
                 }
                 _ => {}
             }
@@ -347,7 +394,14 @@ fn to_wire_view(view: &ContextView) -> wire::ContextView {
     let mut out = wire::ContextView::new(
         view.entries
             .iter()
-            .map(|e| wire::EntryRef::new(e.id.to_string(), e.kind.clone(), e.tokens, e.preview.clone()))
+            .map(|e| {
+                wire::EntryRef::new(
+                    e.id.to_string(),
+                    e.kind.clone(),
+                    e.tokens,
+                    e.preview.clone(),
+                )
+            })
             .collect(),
         view.budget,
     );
@@ -362,15 +416,25 @@ pub(crate) fn wire_view(view: &ContextView) -> wire::ContextView {
 
 /// Edits from the wire, by entry id; one naming no turn is dropped.
 pub(crate) fn kernel_edits(edits: Vec<wire::ContextEdit>) -> Vec<ContextEdit> {
-    let ids = |v: Vec<String>| v.iter().filter_map(|s| s.parse().ok()).collect::<Vec<TurnId>>();
+    let ids = |v: Vec<String>| {
+        v.iter()
+            .filter_map(|s| s.parse().ok())
+            .collect::<Vec<TurnId>>()
+    };
     edits
         .into_iter()
         .filter_map(|e| match e {
-            wire::ContextEdit::Omit { entries } => Some(ContextEdit::Omit { entries: ids(entries) }),
-            wire::ContextEdit::Replace { entries, text } => Some(ContextEdit::Replace { entries: ids(entries), text }),
-            wire::ContextEdit::Insert { after, text } => {
-                after.parse().ok().map(|after| ContextEdit::Insert { after, text })
-            }
+            wire::ContextEdit::Omit { entries } => Some(ContextEdit::Omit {
+                entries: ids(entries),
+            }),
+            wire::ContextEdit::Replace { entries, text } => Some(ContextEdit::Replace {
+                entries: ids(entries),
+                text,
+            }),
+            wire::ContextEdit::Insert { after, text } => after
+                .parse()
+                .ok()
+                .map(|after| ContextEdit::Insert { after, text }),
             _ => None,
         })
         .collect()
@@ -381,13 +445,17 @@ fn wire_edits(edits: &[ContextEdit]) -> Vec<wire::ContextEdit> {
     edits
         .iter()
         .filter_map(|e| match e {
-            ContextEdit::Omit { entries } => Some(wire::ContextEdit::Omit { entries: ids(entries) }),
-            ContextEdit::Replace { entries, text } => {
-                Some(wire::ContextEdit::Replace { entries: ids(entries), text: text.clone() })
-            }
-            ContextEdit::Insert { after, text } => {
-                Some(wire::ContextEdit::Insert { after: after.to_string(), text: text.clone() })
-            }
+            ContextEdit::Omit { entries } => Some(wire::ContextEdit::Omit {
+                entries: ids(entries),
+            }),
+            ContextEdit::Replace { entries, text } => Some(wire::ContextEdit::Replace {
+                entries: ids(entries),
+                text: text.clone(),
+            }),
+            ContextEdit::Insert { after, text } => Some(wire::ContextEdit::Insert {
+                after: after.to_string(),
+                text: text.clone(),
+            }),
             _ => None,
         })
         .collect()
@@ -412,9 +480,13 @@ impl RemoteStage for ExtStage {
             Ok(Some(filled)) => (filled, true),
             Ok(None) => (input.input.clone(), false),
         };
-        let payload = serde_json::to_value(ToolCallPayload::new(tool, args.clone())).unwrap_or_default();
+        let payload =
+            serde_json::to_value(ToolCallPayload::new(tool, args.clone())).unwrap_or_default();
         let parse = |v: &Value| serde_json::from_value::<ToolCallPayload>(v.clone()).is_ok();
-        let args = match self.run(StagePoint::ToolBefore.name(), at, payload, true, parse).await {
+        let args = match self
+            .run(StagePoint::ToolBefore.name(), at, payload, true, parse)
+            .await
+        {
             Verdict::Rewrite(next) => {
                 changed = true;
                 serde_json::from_value::<ToolCallPayload>(next).map_or(args, |p| p.input)
@@ -425,17 +497,27 @@ impl RemoteStage for ExtStage {
             _ => args,
         };
         if changed {
-            Verdict::Rewrite(ToolInput { input: args, ..input })
+            Verdict::Rewrite(ToolInput {
+                input: args,
+                ..input
+            })
         } else {
             Verdict::Continue
         }
     }
 
     async fn tool_after(&self, at: &StageAt, settled: ToolSettled) -> Verdict<Outcome> {
-        let payload = serde_json::to_value(WireSettled::new(settled.tool.to_string(), settled.input, settled.outcome))
-            .unwrap_or_default();
+        let payload = serde_json::to_value(WireSettled::new(
+            settled.tool.to_string(),
+            settled.input,
+            settled.outcome,
+        ))
+        .unwrap_or_default();
         let parse = |v: &Value| serde_json::from_value::<WireSettled>(v.clone()).is_ok();
-        match self.run(StagePoint::ToolAfter.name(), at, payload, false, parse).await {
+        match self
+            .run(StagePoint::ToolAfter.name(), at, payload, false, parse)
+            .await
+        {
             Verdict::Rewrite(next) => serde_json::from_value::<WireSettled>(next)
                 .map_or(Verdict::Continue, |s| Verdict::Rewrite(s.outcome)),
             _ => Verdict::Continue,
@@ -443,43 +525,81 @@ impl RemoteStage for ExtStage {
     }
 
     async fn context_build(&self, at: &StageAt, pass: ContextPass) -> Verdict<Vec<ContextEdit>> {
-        let payload = serde_json::to_value(wire::ContextPass::new(to_wire_view(&pass.view), wire_edits(&pass.edits)))
-            .unwrap_or_default();
+        let payload = serde_json::to_value(wire::ContextPass::new(
+            to_wire_view(&pass.view),
+            wire_edits(&pass.edits),
+        ))
+        .unwrap_or_default();
         let parse = |v: &Value| serde_json::from_value::<wire::ContextPass>(v.clone()).is_ok();
-        match self.run(StagePoint::ContextBuild.name(), at, payload, false, parse).await {
+        match self
+            .run(StagePoint::ContextBuild.name(), at, payload, false, parse)
+            .await
+        {
             Verdict::Rewrite(next) => serde_json::from_value::<wire::ContextPass>(next)
-                .map_or(Verdict::Continue, |p| Verdict::Rewrite(kernel_edits(p.edits))),
+                .map_or(Verdict::Continue, |p| {
+                    Verdict::Rewrite(kernel_edits(p.edits))
+                }),
             _ => Verdict::Continue,
         }
     }
 
-    async fn memory_recall(&self, at: &StageAt, _provider: &str, entries: Vec<RecalledEntry>) -> Verdict<Vec<RecalledEntry>> {
+    async fn memory_recall(
+        &self,
+        at: &StageAt,
+        _provider: &str,
+        entries: Vec<RecalledEntry>,
+    ) -> Verdict<Vec<RecalledEntry>> {
         let payload = serde_json::to_value(&entries).unwrap_or_default();
         let parse = |v: &Value| serde_json::from_value::<Vec<RecalledEntry>>(v.clone()).is_ok();
-        match self.run(StagePoint::MemoryRecall.name(), at, payload, false, parse).await {
-            Verdict::Rewrite(next) => serde_json::from_value(next).map_or(Verdict::Continue, Verdict::Rewrite),
+        match self
+            .run(StagePoint::MemoryRecall.name(), at, payload, false, parse)
+            .await
+        {
+            Verdict::Rewrite(next) => {
+                serde_json::from_value(next).map_or(Verdict::Continue, Verdict::Rewrite)
+            }
             _ => Verdict::Continue,
         }
     }
 
-    async fn provider_before(&self, at: &StageAt, options: RequestOptions) -> Verdict<RequestOptions> {
+    async fn provider_before(
+        &self,
+        at: &StageAt,
+        options: RequestOptions,
+    ) -> Verdict<RequestOptions> {
         let mut out = WireOptions::default();
         out.max_output_tokens = Some(options.max_output_tokens);
         out.cache = options.cache_breakpoint.map(|b| Value::from(b as u64));
-        out.omit_attachments = options.omit_attachments.iter().map(ToString::to_string).collect();
+        out.omit_attachments = options
+            .omit_attachments
+            .iter()
+            .map(ToString::to_string)
+            .collect();
         out.effort = options.effort.clone();
         let payload = serde_json::to_value(out).unwrap_or_default();
         let parse = |v: &Value| serde_json::from_value::<WireOptions>(v.clone()).is_ok();
-        match self.run(StagePoint::ProviderBefore.name(), at, payload, false, parse).await {
+        match self
+            .run(StagePoint::ProviderBefore.name(), at, payload, false, parse)
+            .await
+        {
             Verdict::Rewrite(next) => {
                 let Ok(next) = serde_json::from_value::<WireOptions>(next) else {
                     return Verdict::Continue;
                 };
                 let mut options = options;
                 options.effort = next.effort.or(options.effort);
-                options.max_output_tokens = next.max_output_tokens.unwrap_or(options.max_output_tokens);
-                options.cache_breakpoint = next.cache.as_ref().and_then(Value::as_u64).map(|b| b as usize);
-                options.omit_attachments = next.omit_attachments.iter().filter_map(|s| s.parse().ok()).collect();
+                options.max_output_tokens =
+                    next.max_output_tokens.unwrap_or(options.max_output_tokens);
+                options.cache_breakpoint = next
+                    .cache
+                    .as_ref()
+                    .and_then(Value::as_u64)
+                    .map(|b| b as usize);
+                options.omit_attachments = next
+                    .omit_attachments
+                    .iter()
+                    .filter_map(|s| s.parse().ok())
+                    .collect();
                 Verdict::Rewrite(options)
             }
             _ => Verdict::Continue,

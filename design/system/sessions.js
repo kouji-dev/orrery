@@ -25,7 +25,7 @@
     codex: { name: 'Codex', glyph: '◆', ink: 'var(--tool-codex)', provs: ['openai'] },
     gemini: { name: 'Gemini', glyph: '✦', ink: 'var(--tool-gemini)', provs: ['google'] },
     cursor: { name: 'Cursor', glyph: '▸', ink: 'var(--tool-cursor)', provs: ['cursor', 'anthropic', 'openai'] },
-    orrery: { name: 'Orrery', glyph: '❋', ink: 'var(--accent-ink)', provs: ['anthropic', 'openai', 'google', 'ollama'] },
+    orrery: { name: 'Orrery', glyph: '', logo: true, ink: 'var(--accent-ink)', provs: ['anthropic', 'openai', 'google', 'ollama'] },
   };
   const PROVIDERS = [
     { id: 'anthropic', name: 'Anthropic', auth: 'Claude Max', models: [['opus-4.6', 'most capable', 15, 75], ['sonnet-4.6', 'balanced · default', 3, 15], ['haiku-4.5', 'fast', 1, 5]] },
@@ -938,8 +938,8 @@ textarea.inp{height:auto;min-height:60px;padding:6px 10px;resize:vertical;line-h
 `;
   const ICO = (n, s) => svgIcon(n, s || 'sm');
   const md = (t) => esc(t).replace(/`([^`]+)`/g, '<code>$1</code>');
-  const harnessChip = (h) => '<span class="gl" style="color:' + h.ink + ';border-color:color-mix(in oklch,' + h.ink + ',transparent 64%);background:color-mix(in oklch,' + h.ink + ',transparent 84%)">' + h.glyph + '</span>';
-  const CMDS = [['/model', 'switch the model or the harness'], ['/compact', 'summarize the history to free context'], ['/cost', 'tokens and cost for this session'], ['/review', 'open the changes'], ['/clear', 'a fresh conversation, same model'], ['/help', 'what you can type']];
+  const harnessChip = (h) => '<span class="gl" style="color:' + h.ink + ';border-color:color-mix(in oklch,' + h.ink + ',transparent 64%);background:color-mix(in oklch,' + h.ink + ',transparent 84%)">' + (h.logo ? '<orr-logo size="12"></orr-logo>' : h.glyph) + '</span>';
+  const CMDS = [['/extensions', 'browse, install and manage extensions'], ['/model', 'switch the model or the harness'], ['/compact', 'summarize the history to free context'], ['/cost', 'tokens and cost for this session'], ['/review', 'open the changes'], ['/clear', 'a fresh conversation, same model'], ['/help', 'what you can type']];
 
   def('orr-session', class extends OrrElement {
     static attrs = ['sid', 'still', 'readonly', 'ro-text'];

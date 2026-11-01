@@ -64,7 +64,8 @@ fn host(idle_after: Duration) -> RpcHost {
 
 /// Load the stub with `resident` as its manifest says; its id.
 async fn load(host: &RpcHost, resident: bool) -> ExtId {
-    let mut manifest = ExtensionManifest::from_path(fixture().join("orrery.toml")).expect("the manifest parses");
+    let mut manifest =
+        ExtensionManifest::from_path(fixture().join("orrery.toml")).expect("the manifest parses");
     manifest.resident = resident;
     let ext = manifest.name.clone();
     host.install(&ext, fixture());
@@ -90,7 +91,11 @@ async fn a_resident_extension_is_never_parked() {
     }
     let host = host(Duration::from_millis(100));
     let ext = load(&host, true).await;
-    assert_eq!(settled_state(&host, &ext).await, SupervisorState::Ready, "resident: kept up while idle");
+    assert_eq!(
+        settled_state(&host, &ext).await,
+        SupervisorState::Ready,
+        "resident: kept up while idle"
+    );
 }
 
 #[tokio::test]
@@ -101,7 +106,11 @@ async fn config_false_parks_an_extension_its_manifest_keeps_resident() {
     let host = host(Duration::from_millis(100));
     host.set_resident([("stubext".to_owned(), false)].into());
     let ext = load(&host, true).await;
-    assert_eq!(settled_state(&host, &ext).await, SupervisorState::Parked, "config false overrides manifest true");
+    assert_eq!(
+        settled_state(&host, &ext).await,
+        SupervisorState::Parked,
+        "config false overrides manifest true"
+    );
 }
 
 #[tokio::test]
@@ -112,7 +121,11 @@ async fn config_true_keeps_an_extension_its_manifest_lets_park() {
     let host = host(Duration::from_millis(100));
     host.set_resident([("stubext".to_owned(), true)].into());
     let ext = load(&host, false).await;
-    assert_eq!(settled_state(&host, &ext).await, SupervisorState::Ready, "config true overrides manifest false");
+    assert_eq!(
+        settled_state(&host, &ext).await,
+        SupervisorState::Ready,
+        "config true overrides manifest false"
+    );
 }
 
 #[tokio::test]
@@ -122,7 +135,9 @@ async fn an_unload_is_announced_once() {
     }
     let host = host(Duration::from_millis(100));
     let ext = load(&host, false).await;
-    let mut heard = host.life_events().expect("the RPC host announces its life events");
+    let mut heard = host
+        .life_events()
+        .expect("the RPC host announces its life events");
 
     host.unload(&ext).await.expect("it unloads");
     let event = tokio::time::timeout(Duration::from_secs(5), heard.recv())
@@ -134,5 +149,8 @@ async fn an_unload_is_announced_once() {
 
     // The guest is gone with the unload: a call is refused as not loaded, not hung.
     let after = host.call(&ext, "ping", json!({}), ctx()).await;
-    assert!(matches!(after, Err(orrery_ext_api::HostError::NotLoaded { .. })), "{after:?}");
+    assert!(
+        matches!(after, Err(orrery_ext_api::HostError::NotLoaded { .. })),
+        "{after:?}"
+    );
 }

@@ -20,7 +20,10 @@ fn every_method_needs_draw_and_only_consent_needs_more() {
     ] {
         assert_eq!(client::required_grant(m), Some(ClientGrant::Draw), "{m}");
     }
-    assert_eq!(client::required_grant(method::CONSENT), Some(ClientGrant::Consent));
+    assert_eq!(
+        client::required_grant(method::CONSENT),
+        Some(ClientGrant::Consent)
+    );
     assert_eq!(client::required_grant("control/nope"), None);
 }
 

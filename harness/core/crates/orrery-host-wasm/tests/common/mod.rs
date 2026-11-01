@@ -74,7 +74,10 @@ impl Fake {
     }
 
     fn note(&self, what: impl Into<String>) {
-        self.seen.lock().expect("no panics in tests").push(what.into());
+        self.seen
+            .lock()
+            .expect("no panics in tests")
+            .push(what.into());
     }
 
     /// Everything the guest asked for.
@@ -97,12 +100,7 @@ impl Fake {
 
 #[async_trait]
 impl HostBroker for Fake {
-    async fn run_proc(
-        &self,
-        cmd: &str,
-        args: &[String],
-        _: RunOpts,
-    ) -> Result<ProcOut, Failure> {
+    async fn run_proc(&self, cmd: &str, args: &[String], _: RunOpts) -> Result<ProcOut, Failure> {
         self.note(format!("run-proc {cmd} {}", args.join(" ")));
         if let Some(gate) = &self.block_until_cancelled {
             // What a guest blocked inside an import looks like. The epoch does

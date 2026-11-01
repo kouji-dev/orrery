@@ -179,9 +179,18 @@ fn consent_reads_always_once_never_from_the_profile_and_the_top_level() {
         "consent = \"always\"\n[profile.a]\nconsent = \"once\"\n[profile.b]\nmodel = \"m\"\n[profile.c]\nconsent = \"never\"\n",
     );
     use orrery_config::profile::consent_of;
-    assert_eq!(consent_of(&values(&fx, "a"), Some("a")), Some(ConsentMode::Ask));
-    assert_eq!(consent_of(&values(&fx, "b"), Some("b")), Some(ConsentMode::Always));
-    assert_eq!(consent_of(&values(&fx, "c"), Some("c")), Some(ConsentMode::Never));
+    assert_eq!(
+        consent_of(&values(&fx, "a"), Some("a")),
+        Some(ConsentMode::Ask)
+    );
+    assert_eq!(
+        consent_of(&values(&fx, "b"), Some("b")),
+        Some(ConsentMode::Always)
+    );
+    assert_eq!(
+        consent_of(&values(&fx, "c"), Some("c")),
+        Some(ConsentMode::Never)
+    );
 
     let none = Fixture::new();
     none.write("home/.orrery/config.toml", "[profile.a]\nmodel = \"m\"\n");
@@ -192,7 +201,10 @@ fn consent_reads_always_once_never_from_the_profile_and_the_top_level() {
 fn a_flag_beats_the_profile_but_not_the_managed_layer() {
     use orrery_config::profile::clamp_consent;
     let fx = Fixture::new();
-    fx.write("home/.orrery/config.toml", "[profile.a]\nconsent = \"never\"\n");
+    fx.write(
+        "home/.orrery/config.toml",
+        "[profile.a]\nconsent = \"never\"\n",
+    );
     // No managed layer: the flag is the operator's word.
     assert_eq!(
         clamp_consent(&values(&fx, "a"), Some("a"), ConsentMode::Always),
@@ -219,21 +231,33 @@ fn a_profile_env_reads_references_and_user_literals_and_the_process_wins() {
         "[profile.work]\nenv = { GITHUB_TOKEN = \"$GH\", REGION = \"eu\", HOME_SET = \"x\" }\n",
     );
     let cfg = resolve(&StartupCtx::new(fx.paths()).with_profile("work")).expect("resolve");
-    assert_eq!(cfg.profile.env.get("GITHUB_TOKEN").map(String::as_str), Some("$GH"));
+    assert_eq!(
+        cfg.profile.env.get("GITHUB_TOKEN").map(String::as_str),
+        Some("$GH")
+    );
     let vars = cfg.profile.env_vars(|name| match name {
         "GH" => Some("gh-secret".to_owned()),
         "HOME_SET" => Some("from-process".to_owned()),
         _ => None,
     });
     assert!(vars.contains(&("GITHUB_TOKEN".to_owned(), "gh-secret".to_owned())));
-    assert!(vars.contains(&("REGION".to_owned(), "eu".to_owned())), "a user literal");
-    assert!(!vars.iter().any(|(k, _)| k == "HOME_SET"), "the process wins: {vars:?}");
+    assert!(
+        vars.contains(&("REGION".to_owned(), "eu".to_owned())),
+        "a user literal"
+    );
+    assert!(
+        !vars.iter().any(|(k, _)| k == "HOME_SET"),
+        "the process wins: {vars:?}"
+    );
 }
 
 #[test]
 fn a_literal_env_value_outside_the_user_layer_names_its_file_and_line() {
     let fx = Fixture::new();
-    let managed = fx.write("managed.toml", "[profile.work.env]\nTOKEN = \"sk-literal\"\n");
+    let managed = fx.write(
+        "managed.toml",
+        "[profile.work.env]\nTOKEN = \"sk-literal\"\n",
+    );
     let paths = fx.paths().with_managed(&managed);
     let err = resolve(&StartupCtx::new(paths.clone())).expect_err("refused");
     let text = err.to_string();
@@ -252,7 +276,10 @@ fn no_profile_is_default_and_profile_default_gives_it_content() {
     let cfg = resolve(&StartupCtx::new(fx.paths())).expect("resolve");
     assert_eq!(cfg.profile.name, "default");
     assert_eq!(cfg.profile.model, None, "default is empty");
-    assert_eq!(orrery_config::profile::names(&cfg.values), vec!["default", "ci"]);
+    assert_eq!(
+        orrery_config::profile::names(&cfg.values),
+        vec!["default", "ci"]
+    );
     // `--profile default` is the same run, defined or not.
     resolve(&StartupCtx::new(fx.paths()).with_profile("default")).expect("default always exists");
 
@@ -263,7 +290,10 @@ fn no_profile_is_default_and_profile_default_gives_it_content() {
     let cfg = resolve(&StartupCtx::new(fx.paths())).expect("resolve");
     assert_eq!(cfg.profile.model.as_deref(), Some("mine"));
     assert!(cfg.profile.admits_mcp("jira"));
-    assert!(!cfg.profile.admits_mcp("other"), "naming one mcp.* runs only those");
+    assert!(
+        !cfg.profile.admits_mcp("other"),
+        "naming one mcp.* runs only those"
+    );
 }
 
 #[test]
@@ -284,7 +314,10 @@ fn profiles_default_picks_the_profile_and_profile_still_wins() {
     let cfg = resolve(&StartupCtx::new(fx.paths()).with_profile("default")).expect("resolve");
     assert_eq!(cfg.profile.name, "default", "--profile wins over the key");
 
-    fx.write("home/.orrery/config.toml", "[profiles]\ndefault = \"gone\"\n");
+    fx.write(
+        "home/.orrery/config.toml",
+        "[profiles]\ndefault = \"gone\"\n",
+    );
     let err = resolve(&StartupCtx::new(fx.paths())).expect_err("a missing name fails");
     assert!(err.to_string().contains("gone"), "{err}");
 }

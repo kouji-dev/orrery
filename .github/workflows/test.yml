@@ -1,7 +1,9 @@
 name: test
-# Pull requests and by hand only (platform decision 0027 §2); the full suites run locally.
+# A push to main and by hand only (platform decision 0033, amends 0027 §2): a pull request is
+# checked locally, and main's run keeps the cache warm for the next one.
 on:
-  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 jobs:
   test:
@@ -63,6 +65,13 @@ jobs:
       # Plan 18, task 4: the same logical tool in four runtimes, one Outcome.
       # `tinygo-examples` is left off — the runner has neither tinygo nor
       # wit-bindgen-go, and the test prints that the Go leg was not compared.
+      # The parity test's node leg imports @getorrery/ext as a person's extension would:
+      # install just the node examples and the SDK they link.
+      - uses: pnpm/action-setup@v4
+        with: { version: 11 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm }
+      - run: pnpm install --frozen-lockfile --filter "./harness/extensions/examples/node-*..."
       - run: cargo test -p orrery-harness --test parity
       # One of the two steps in this repo allowed a network read (the other is
       # the publish dry run below): the vendored AG-UI enum is checked against what

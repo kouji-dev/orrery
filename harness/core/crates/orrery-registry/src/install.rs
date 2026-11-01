@@ -32,7 +32,9 @@ use orrery_proto::{Capability, ExtId, LoadOutcome};
 
 use crate::diff::{Approval, Decision, GrantDiff};
 use crate::error::RegistryError;
-use crate::fetch::{PackageFetcher, PackageHooks, Verified, copy_tree, fetch_and_verify, tree_sha256};
+use crate::fetch::{
+    PackageFetcher, PackageHooks, Verified, copy_tree, fetch_and_verify, tree_sha256,
+};
 use crate::index::{Index, Timestamp};
 use crate::pin::{
     ManagedRegistry, PinDecision, SupplyChainRecord, Unpinned, UnpinnedReason, decide,
@@ -103,9 +105,7 @@ impl Layout {
     pub fn layer_root(&self, target: Target) -> PathBuf {
         match target {
             Target::User => self.user_dir.clone(),
-            Target::Workspace => self
-                .workspace_root
-                .join(orrery_config::layer::CONFIG_DIR),
+            Target::Workspace => self.workspace_root.join(orrery_config::layer::CONFIG_DIR),
         }
     }
 
@@ -152,7 +152,9 @@ impl Layout {
 /// [`Layout::conformance_path`] from a layer root.
 #[must_use]
 pub fn conformance_path(layer_root: &Path, id: &str) -> PathBuf {
-    layer_root.join("registry/conformance").join(format!("{id}.json"))
+    layer_root
+        .join("registry/conformance")
+        .join(format!("{id}.json"))
 }
 
 /// The claims of `id`'s clients that failed their fixtures at install: element
@@ -316,25 +318,23 @@ impl Installer<'_> {
         // 3. Read what it says about itself, and — for a registry install —
         //    check that against what the index said it would say.
         let manifest_path = staged.dir.join(MANIFEST_FILE);
-        let manifest = ExtensionManifest::from_path(&manifest_path).map_err(|e| {
-            RegistryError::Fetch {
+        let manifest =
+            ExtensionManifest::from_path(&manifest_path).map_err(|e| RegistryError::Fetch {
                 id: source.provisional_id(),
                 origin: source.label(),
                 message: e.to_string(),
-            }
-        })?;
+            })?;
         if let Some(verified) = &staged.verified {
             check_requires(&verified.entry, &manifest)?;
         }
         // Clients and elements are held to their conformance before anything
         // is placed: a client that cannot run, or an element that names
         // chrome or ships a broken fixture, never reaches a layer.
-        let mut warnings = orrery_ext_api::elements::check_package(&manifest, &staged.dir).map_err(|message| {
-            RegistryError::Rejected {
+        let mut warnings = orrery_ext_api::elements::check_package(&manifest, &staged.dir)
+            .map_err(|message| RegistryError::Rejected {
                 id: manifest.name.to_string(),
                 message,
-            }
-        })?;
+            })?;
 
         // 4. The grant diff, against whatever the installed version had.
         let ext = manifest.name.clone();
@@ -394,14 +394,24 @@ impl Installer<'_> {
         // the install and takes the package back out; any other failing claim
         // counts as not drawn, is warned, and is remembered for attach.
         let mut failed = std::collections::BTreeMap::new();
-        if manifest.provides.clients.iter().any(|c| c.fixtures.is_some()) {
+        if manifest
+            .provides
+            .clients
+            .iter()
+            .any(|c| c.fixtures.is_some())
+        {
             let judged = self
                 .hooks
                 .probe_clients(&manifest, &dest)
                 .map_err(|why| format!("could not run the client fixtures: {why}"))
                 .and_then(|proofs| {
                     let mut all = Vec::new();
-                    for client in manifest.provides.clients.iter().filter(|c| c.fixtures.is_some()) {
+                    for client in manifest
+                        .provides
+                        .clients
+                        .iter()
+                        .filter(|c| c.fixtures.is_some())
+                    {
                         let proof = proofs.get(&client.id).cloned().unwrap_or_default();
                         all.extend(orrery_ext_api::elements::judge(client, &proof)?);
                         failed.extend(proof.failed);
@@ -412,7 +422,10 @@ impl Installer<'_> {
                 Ok(more) => warnings.extend(more),
                 Err(message) => {
                     let _ = remove_path(&dest);
-                    return Err(RegistryError::Rejected { id: manifest.name.to_string(), message });
+                    return Err(RegistryError::Rejected {
+                        id: manifest.name.to_string(),
+                        message,
+                    });
                 }
             }
         }
@@ -577,13 +590,8 @@ impl Installer<'_> {
                 let cached = self.cache_dir(&entry.id, &entry.version);
                 if cached.is_dir() && tree_sha256(&cached)? == entry.sha256.to_ascii_lowercase() {
                     copy_tree(&cached, &scratch)?;
-                    let verified = fetch_and_verify(
-                        entry,
-                        &CachedFetcher,
-                        self.keyring,
-                        &self.now,
-                        &scratch,
-                    )?;
+                    let verified =
+                        fetch_and_verify(entry, &CachedFetcher, self.keyring, &self.now, &scratch)?;
                     return Ok(Staged {
                         dir: scratch,
                         verified: Some(verified),
@@ -652,7 +660,9 @@ impl Installer<'_> {
                 };
                 let id = source.provisional_id();
                 match version {
-                    Some(v) => self.fetcher.stage_version(&id, &entry_source, &v, &scratch)?,
+                    Some(v) => self
+                        .fetcher
+                        .stage_version(&id, &entry_source, &v, &scratch)?,
                     None => self.fetcher.stage(&id, &entry_source, &scratch)?,
                 }
                 Ok(Staged {
@@ -707,11 +717,7 @@ struct Staged {
 /// [`RegistryError::NotInstalled`] when it is nowhere, and
 /// [`RegistryError::AmbiguousRemove`] when it is at more than one layer and
 /// `target` did not say which.
-pub fn remove(
-    layout: &Layout,
-    id: &str,
-    target: Option<Target>,
-) -> Result<PathBuf, RegistryError> {
+pub fn remove(layout: &Layout, id: &str, target: Option<Target>) -> Result<PathBuf, RegistryError> {
     let found = layout.installed(id);
     if found.is_empty() {
         return Err(RegistryError::NotInstalled { id: id.to_owned() });
@@ -816,7 +822,13 @@ fn absolute(path: &Path) -> PathBuf {
 
 fn sanitise(name: &str) -> String {
     name.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect()
 }
 

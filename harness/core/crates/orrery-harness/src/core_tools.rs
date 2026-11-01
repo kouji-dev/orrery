@@ -20,8 +20,8 @@ use orrery_kernel::{Kernel, LifecycleCtx, LifecycleError, LifecycleHandler, Life
 use orrery_proto::{AgentScope, Outcome, ToolDescriptor, ToolRef};
 use orrery_tools::core_tools::search_ref;
 use orrery_tools::{
-    CallCtx, CompactRequest, CompactTool, CoreTools, DeclareAll, MemoryHit, MemoryTools, OfferFilter,
-    Offered, Registry, Selection, ToolError, ToolHost, ToolSelector,
+    CallCtx, CompactRequest, CompactTool, CoreTools, DeclareAll, MemoryHit, MemoryTools,
+    OfferFilter, Offered, Registry, Selection, ToolError, ToolHost, ToolSelector,
 };
 use parking_lot::RwLock;
 use serde_json::Value;
@@ -39,7 +39,10 @@ impl ExtMemoryTools {
     /// Over `handler`.
     #[must_use]
     pub fn new(handler: Arc<dyn MemoryHandler>, conversation: Conversation) -> Self {
-        Self { handler, conversation }
+        Self {
+            handler,
+            conversation,
+        }
     }
 }
 
@@ -47,23 +50,40 @@ impl ExtMemoryTools {
 /// `text` is dropped.
 fn hit_of(value: &Value) -> Option<MemoryHit> {
     let s = |k: &str| value.get(k).and_then(Value::as_str).map(str::to_owned);
-    Some(MemoryHit { id: s("id")?, text: s("text")?, scope: s("scope").unwrap_or_default() })
+    Some(MemoryHit {
+        id: s("id")?,
+        text: s("text")?,
+        scope: s("scope").unwrap_or_default(),
+    })
 }
 
 #[async_trait]
 impl MemoryTools for ExtMemoryTools {
     async fn save(&self, ctx: &CallCtx, text: String, scope: String) -> Result<String, String> {
-        self.handler.save(&call_at(&self.conversation, &ctx.scope.agent, None), &text, &scope).await
+        self.handler
+            .save(
+                &call_at(&self.conversation, &ctx.scope.agent, None),
+                &text,
+                &scope,
+            )
+            .await
     }
 
-    async fn search(&self, ctx: &CallCtx, query: String, scope: Option<String>) -> Result<Vec<MemoryHit>, String> {
+    async fn search(
+        &self,
+        ctx: &CallCtx,
+        query: String,
+        scope: Option<String>,
+    ) -> Result<Vec<MemoryHit>, String> {
         let at = call_at(&self.conversation, &ctx.scope.agent, None);
         let found = self.handler.search(&at, &query, scope.as_deref()).await?;
         Ok(found.iter().filter_map(hit_of).collect())
     }
 
     async fn forget(&self, ctx: &CallCtx, id: String) -> Result<(), String> {
-        self.handler.forget(&call_at(&self.conversation, &ctx.scope.agent, None), &id).await
+        self.handler
+            .forget(&call_at(&self.conversation, &ctx.scope.agent, None), &id)
+            .await
     }
 }
 
@@ -82,7 +102,10 @@ impl CompactTool for KernelCompact {
         if asked {
             Ok("The conversation is summarised once this call settles; nothing before the summary reaches you again.".to_owned())
         } else {
-            Err("`context.compact` compacts the turn it is called in, and no turn is running".to_owned())
+            Err(
+                "`context.compact` compacts the turn it is called in, and no turn is running"
+                    .to_owned(),
+            )
         }
     }
 }
@@ -95,10 +118,9 @@ pub struct AgentUi(pub crate::facades::Screen);
 
 impl AgentUi {
     fn ports(&self) -> Result<Arc<crate::facades::Ports>, String> {
-        self.0
-            .get()
-            .and_then(Weak::upgrade)
-            .ok_or_else(|| "this session has no screen yet: call `ui.show` again once it is open".to_owned())
+        self.0.get().and_then(Weak::upgrade).ok_or_else(|| {
+            "this session has no screen yet: call `ui.show` again once it is open".to_owned()
+        })
     }
 }
 
@@ -135,15 +157,24 @@ impl ExtSelector {
     /// Over `handler`.
     #[must_use]
     pub fn new(handler: Arc<dyn ToolSelectorHandler>, conversation: Conversation) -> Self {
-        Self { handler, conversation }
+        Self {
+            handler,
+            conversation,
+        }
     }
 }
 
 #[async_trait]
 impl ToolSelector for ExtSelector {
     async fn select(&self, scope: &AgentScope, visible: &[ToolDescriptor]) -> Selection {
-        let chosen = self.handler.select(&call_at(&self.conversation, &scope.agent, None), visible).await;
-        Selection { declared: chosen.declared, searchable: chosen.searchable }
+        let chosen = self
+            .handler
+            .select(&call_at(&self.conversation, &scope.agent, None), visible)
+            .await;
+        Selection {
+            declared: chosen.declared,
+            searchable: chosen.searchable,
+        }
     }
 }
 
@@ -166,7 +197,9 @@ pub struct OfferGate {
 
 impl std::fmt::Debug for OfferGate {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("OfferGate").field("deferred", &self.deferred).finish_non_exhaustive()
+        f.debug_struct("OfferGate")
+            .field("deferred", &self.deferred)
+            .finish_non_exhaustive()
     }
 }
 
@@ -174,7 +207,11 @@ impl OfferGate {
     /// Over `core`, with these extensions' tools deferred.
     #[must_use]
     pub fn new(core: Arc<CoreTools>, deferred: impl IntoIterator<Item = String>) -> Self {
-        Self { core, deferred: deferred.into_iter().collect(), declared: RwLock::default() }
+        Self {
+            core,
+            deferred: deferred.into_iter().collect(),
+            declared: RwLock::default(),
+        }
     }
 
     fn is_deferred(&self, r#ref: &ToolRef) -> bool {
@@ -182,10 +219,17 @@ impl OfferGate {
     }
 
     /// Compute `scope`'s offer for its next turn, with `selector`.
-    pub async fn begin_turn(&self, registry: &Registry, scope: &AgentScope, selector: &dyn ToolSelector) {
+    pub async fn begin_turn(
+        &self,
+        registry: &Registry,
+        scope: &AgentScope,
+        selector: &dyn ToolSelector,
+    ) {
         let mut offer = RAW.scope((), registry.offer(scope, selector)).await;
-        let (keep, moved): (Vec<Offered>, Vec<Offered>) =
-            offer.declared.drain(..).partition(|o| !self.is_deferred(&o.r#ref));
+        let (keep, moved): (Vec<Offered>, Vec<Offered>) = offer
+            .declared
+            .drain(..)
+            .partition(|o| !self.is_deferred(&o.r#ref));
         offer.declared = keep;
         offer.searchable.extend(moved);
         let search = search_ref();
@@ -212,7 +256,12 @@ impl OfferFilter for OfferGate {
     fn offered(&self, scope: &AgentScope, r#ref: &ToolRef) -> bool {
         let raw = RAW.try_with(|()| ()).is_ok();
         if *r#ref == search_ref() {
-            return !raw && self.declared.read().get(&scope.agent).is_some_and(|d| d.contains(r#ref));
+            return !raw
+                && self
+                    .declared
+                    .read()
+                    .get(&scope.agent)
+                    .is_some_and(|d| d.contains(r#ref));
         }
         if !self.core.offered(scope, r#ref) {
             return false;
@@ -243,9 +292,17 @@ impl SearchGate {
 
 #[async_trait]
 impl ToolHost for SearchGate {
-    async fn call(&self, r#ref: &ToolRef, input: Value, ctx: &CallCtx) -> Result<Outcome, ToolError> {
+    async fn call(
+        &self,
+        r#ref: &ToolRef,
+        input: Value,
+        ctx: &CallCtx,
+    ) -> Result<Outcome, ToolError> {
         if let Err(reason) = self.core.check(&ctx.scope.agent, r#ref) {
-            return Ok(Outcome::Denied { rule: orrery_proto::RuleId::new(), reason });
+            return Ok(Outcome::Denied {
+                rule: orrery_proto::RuleId::new(),
+                reason,
+            });
         }
         self.inner.call(r#ref, input, ctx).await
     }
@@ -269,7 +326,12 @@ impl TurnBoundary {
         sections: Option<Arc<Sections>>,
         deadline: Duration,
     ) -> Self {
-        Self { kernel: OnceLock::new(), offer, sections, deadline }
+        Self {
+            kernel: OnceLock::new(),
+            offer,
+            sections,
+            deadline,
+        }
     }
 
     /// The kernel whose registry the offer is computed over.
@@ -279,9 +341,14 @@ impl TurnBoundary {
 
     /// Prepare `scope`'s next turn.
     pub async fn prepare(&self, scope: &AgentScope) {
-        if let (Some((gate, selector)), Some(kernel)) = (&self.offer, self.kernel.get().and_then(Weak::upgrade)) {
+        if let (Some((gate, selector)), Some(kernel)) =
+            (&self.offer, self.kernel.get().and_then(Weak::upgrade))
+        {
             let registry = kernel.registry();
-            let bounded = Bounded { inner: selector.clone(), deadline: self.deadline };
+            let bounded = Bounded {
+                inner: selector.clone(),
+                deadline: self.deadline,
+            };
             gate.begin_turn(&registry, scope, &bounded).await;
         }
         if let Some(sections) = &self.sections {

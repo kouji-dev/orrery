@@ -99,14 +99,20 @@ fn home() -> tempfile::TempDir {
             from.display(),
             EXAMPLES.join(",")
         );
-        copy_dir(&from, &home.path().join(".orrery").join("extensions").join(ext));
+        copy_dir(
+            &from,
+            &home.path().join(".orrery").join("extensions").join(ext),
+        );
     }
     home
 }
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).expect("the install folder");
-    for entry in std::fs::read_dir(from).expect("the staged package").flatten() {
+    for entry in std::fs::read_dir(from)
+        .expect("the staged package")
+        .flatten()
+    {
         let path = entry.path();
         if path.is_dir() {
             copy_dir(&path, &to.join(entry.file_name()));
@@ -189,7 +195,10 @@ fn a_real_turn_renders_all_three_in_json() {
     let home = home();
     let out = common::orrery_in(
         home.path(),
-        &common::args(&base(dir.path()), &["--json", "run", "-p", "show me the three"]),
+        &common::args(
+            &base(dir.path()),
+            &["--json", "run", "-p", "show me the three"],
+        ),
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(

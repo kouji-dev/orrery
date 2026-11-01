@@ -40,13 +40,14 @@
 //!
 //! # The person's own actions are a library, not tools
 //!
-//! [`workspace`] holds what the node does when the **person** reads a file,
+//! What the node does when the **person** reads a file,
 //! commits or pushes on a session's workspace (`workspace.read`,
 //! `workspace.commit`, `workspace.push`, harness decision 0051). Plain
 //! functions the node reaches through `orrery-harness`, not verbs of this
 //! bundle: no policy token and no consent, because nobody is asking the
 //! person's permission; the node audits each as the person's. They live in
-//! core's `orrery-workspace` (plan 39 P9) and are re-exported here.
+//! core's `orrery-workspace` (plan 39 P9), which the node calls directly: an
+//! extension never depends on an unpublished core crate (`cargo xtask deps-check`).
 //!
 //! Implementation plan: `harness/docs/plans/06-extension-host.md`
 
@@ -54,7 +55,6 @@
 #![forbid(unsafe_code)]
 
 pub mod repo;
-pub use orrery_workspace as workspace;
 
 use std::path::{Path, PathBuf};
 
@@ -204,9 +204,7 @@ async fn write_verb(tool: &str, input: &Value, ctx: &CallCtx) -> Outcome {
     if tool == "commit" {
         let paths = strings(input, "paths");
         if !paths.is_empty() {
-            let add = ["add".to_owned(), "--".to_owned()]
-                .into_iter()
-                .chain(paths);
+            let add = ["add".to_owned(), "--".to_owned()].into_iter().chain(paths);
             let result = ctx
                 .broker
                 .spawn(in_dir(SpawnRequest::new("git", add)))

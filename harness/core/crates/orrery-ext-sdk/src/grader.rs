@@ -13,12 +13,12 @@ use orrery_ext_api::wire;
 use orrery_jsonrpc::{Peer, RpcError};
 use orrery_proto::{BranchId, Seq, SessionId, TokenBudget, TurnId};
 use orrery_provider::{
-    AuthCtx, AuthMethod, AuthState, Capabilities, HeuristicCounter, ModelEvent, ModelRequest, Provider, ProviderAuth,
-    ProviderError, TokenCounter,
+    AuthCtx, AuthMethod, AuthState, Capabilities, HeuristicCounter, ModelEvent, ModelRequest,
+    Provider, ProviderAuth, ProviderError, TokenCounter,
 };
 use orrery_session::{
-    BranchLease, BranchOutcome, CompactResult, Materialised, NewTurn, SessionError, SessionHandle, SessionStore,
-    SessionSummary, StoredEvent, TurnRow,
+    BranchLease, BranchOutcome, CompactResult, Materialised, NewTurn, SessionError, SessionHandle,
+    SessionStore, SessionSummary, StoredEvent, TurnRow,
 };
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
@@ -36,13 +36,19 @@ impl RpcTranscripts {
     /// Grading `grade`'s transcript through `peer`, under `cancel`.
     #[must_use]
     pub fn new(peer: Peer, grade: u64, cancel: CancellationToken) -> Self {
-        Self { peer, grade, cancel }
+        Self {
+            peer,
+            grade,
+            cancel,
+        }
     }
 }
 
 fn read_only(what: &str) -> SessionError {
     SessionError::Unsupported {
-        what: format!("{what} from an extension: sessions are the host's, read through `session/read`"),
+        what: format!(
+            "{what} from an extension: sessions are the host's, read through `session/read`"
+        ),
     }
 }
 
@@ -87,15 +93,26 @@ impl SessionStore for RpcTranscripts {
         _budget: TokenBudget,
         counter: &dyn orrery_session::TokenCounter,
     ) -> Result<Materialised, SessionError> {
-        let params = json!(wire::SessionReadParams { grade: Some(self.grade), branch, after: None, limit: None });
+        let params = json!(wire::SessionReadParams {
+            grade: Some(self.grade),
+            branch,
+            after: None,
+            limit: None
+        });
         let answer = self
             .peer
             .call(wire::SESSION_READ, params, &self.cancel)
             .await
-            .map_err(|e| SessionError::Backend { detail: e.to_string() })?;
-        let reply: wire::SessionReadReply = serde_json::from_value(answer).map_err(|e| SessionError::Backend {
-            detail: format!("the host answered `{}` with something unusable: {e}", wire::SESSION_READ),
-        })?;
+            .map_err(|e| SessionError::Backend {
+                detail: e.to_string(),
+            })?;
+        let reply: wire::SessionReadReply =
+            serde_json::from_value(answer).map_err(|e| SessionError::Backend {
+                detail: format!(
+                    "the host answered `{}` with something unusable: {e}",
+                    wire::SESSION_READ
+                ),
+            })?;
         Ok(Materialised {
             tokens_estimated: counter.count(&reply.messages),
             messages: reply.messages,
@@ -104,7 +121,12 @@ impl SessionStore for RpcTranscripts {
         })
     }
 
-    async fn compact(&self, _: &BranchLease, _: Seq, _: NewTurn) -> Result<CompactResult, SessionError> {
+    async fn compact(
+        &self,
+        _: &BranchLease,
+        _: Seq,
+        _: NewTurn,
+    ) -> Result<CompactResult, SessionError> {
         Err(read_only("compacting a branch"))
     }
 
@@ -112,7 +134,11 @@ impl SessionStore for RpcTranscripts {
         Err(read_only("reading raw turns"))
     }
 
-    async fn events_since(&self, _: SessionId, _: Option<Seq>) -> Result<Vec<StoredEvent>, SessionError> {
+    async fn events_since(
+        &self,
+        _: SessionId,
+        _: Option<Seq>,
+    ) -> Result<Vec<StoredEvent>, SessionError> {
         Err(read_only("replaying events"))
     }
 }
@@ -128,7 +154,9 @@ pub struct RpcJudge {
 
 impl std::fmt::Debug for RpcJudge {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RpcJudge").field("grade", &self.grade).finish_non_exhaustive()
+        f.debug_struct("RpcJudge")
+            .field("grade", &self.grade)
+            .finish_non_exhaustive()
     }
 }
 
@@ -140,7 +168,13 @@ impl RpcJudge {
             peer,
             grade,
             cancel,
-            capabilities: Capabilities { tools: false, images: false, cache: false, max_context: 0, max_output: 0 },
+            capabilities: Capabilities {
+                tools: false,
+                images: false,
+                cache: false,
+                max_context: 0,
+                max_output: 0,
+            },
         }
     }
 }
@@ -156,7 +190,11 @@ impl Provider for RpcJudge {
 
     // shortcut: the events arrive together when the judge is done, not as
     // they stream; a judge's answer is short.
-    fn stream(&self, req: ModelRequest, cancel: CancellationToken) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
+    fn stream(
+        &self,
+        req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
         let (peer, grade, grading) = (self.peer.clone(), self.grade, self.cancel.clone());
         let params = json!(wire::JudgeCompleteParams {
             grade,
@@ -171,17 +209,25 @@ impl Provider for RpcJudge {
                 answer = peer.call(wire::JUDGE_COMPLETE, params, &stop) => answer,
                 () = cancel.cancelled() => Err(RpcError::Cancelled),
             };
-            let events = answer.map_err(|e| ProviderError::Connection(format!("the host's judge: {e}"))).and_then(|v| {
-                serde_json::from_value::<wire::JudgeCompleteReply>(v)
-                    .map(|r| r.events)
-                    .map_err(|e| ProviderError::Connection(format!("the host's judge answered with something unusable: {e}")))
-            });
+            let events = answer
+                .map_err(|e| ProviderError::Connection(format!("the host's judge: {e}")))
+                .and_then(|v| {
+                    serde_json::from_value::<wire::JudgeCompleteReply>(v)
+                        .map(|r| r.events)
+                        .map_err(|e| {
+                            ProviderError::Connection(format!(
+                                "the host's judge answered with something unusable: {e}"
+                            ))
+                        })
+                });
             match events {
                 Ok(events) => events.into_iter().map(Ok).collect::<Vec<_>>(),
                 Err(e) => vec![Err(e)],
             }
         };
-        futures_util::stream::once(call).flat_map(futures_util::stream::iter).boxed()
+        futures_util::stream::once(call)
+            .flat_map(futures_util::stream::iter)
+            .boxed()
     }
 
     fn counter(&self) -> Arc<dyn TokenCounter> {

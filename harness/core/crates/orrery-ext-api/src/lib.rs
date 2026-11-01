@@ -74,31 +74,30 @@ pub mod workflow;
 
 pub use broker::{
     BrokerError, BrokerFacade, BrokerResult, BrokerSource, ByteStream, CredUse, DeniesEverything,
-    FetchStream, Granted, ListEntry, ListRequest, Listing, NetRequest, NetResponse, ReadChunk, ReadRequest, SharedBroker,
-    SpawnOutput, SpawnRequest, WriteRequest, shell_program,
+    FetchStream, Granted, ListEntry, ListRequest, Listing, NetRequest, NetResponse, ReadChunk,
+    ReadRequest, SharedBroker, SpawnOutput, SpawnRequest, WriteRequest, shell_program,
 };
+pub use context::{ContextEdit, ContextPass, ContextSectionDecl, ContextView, EntryId, EntryRef};
 pub use creds::{BrokerCredStore, CredStore, EnvCredStore, MemoryCredStore};
 pub use ctx::{
     CallCtx, SharedSurfaces, SurfaceEmit, SurfaceLog, SurfaceSink, SurfaceSource, ToolBudget,
 };
-pub use context::{ContextEdit, ContextPass, ContextSectionDecl, ContextView, EntryId, EntryRef};
 pub use error::HostError;
 pub use facades::{ModelFacade, RunFacade, SessionFacade, TimerFacade, ToolsFacade, UiFacade};
 pub use hooks::{
-    CompactorHandler, ContextBuilderHandler, ContextSectionHandler, Interceptor, InterceptorHandler, McpConnectorHandler,
-    MemoryHandler, ToolSelectorHandler,
+    CompactorHandler, ContextBuilderHandler, ContextSectionHandler, Interceptor,
+    InterceptorHandler, McpConnectorHandler, MemoryHandler, ToolSelectorHandler,
 };
 pub use instance::{Generation, InstanceState};
 pub use intercept::{
-    ContextBuild, InterceptFilter, InterceptMode, InterceptRule, MemoryRecall, ProviderBefore, RequestOptions,
-    ToolAfter, ToolBefore, ToolCallPayload, ToolSettled, WirePhase,
+    ContextBuild, InterceptFilter, InterceptMode, InterceptRule, MemoryRecall, ProviderBefore,
+    RequestOptions, ToolAfter, ToolBefore, ToolCallPayload, ToolSettled, WirePhase,
 };
 pub use ledger::Ledger;
 pub use manifest::{
-    ApiVersion, ClientDecl, ClientGrant, ClientRole, ElementDecl, ExtensionManifest, ExtensionListing, Grants,
-    ActionDecl, ComponentDecl, DataSource, ManifestError, PlacementDecl, ProcessSpec, Provides, Requirement,
-    RuntimeKind,
-    SUPPORTED_API_MAJOR, SingletonSlot,
+    ActionDecl, ApiVersion, ClientDecl, ClientGrant, ClientRole, ComponentDecl, DataSource,
+    ElementDecl, ExtensionListing, ExtensionManifest, Grants, ManifestError, PlacementDecl,
+    ProcessSpec, Provides, Requirement, RuntimeKind, SUPPORTED_API_MAJOR, SingletonSlot,
 };
 pub use sink::SurfaceBuilders;
 pub use tool::{NativeExtension, ToolDef};

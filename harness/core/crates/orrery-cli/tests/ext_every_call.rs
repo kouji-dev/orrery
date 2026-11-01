@@ -67,7 +67,9 @@ fn node_or_skip() -> bool {
 }
 
 fn fixture(rel: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ext-every-call").join(rel)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/ext-every-call")
+        .join(rel)
 }
 
 /// `ext_showcase`, built by cargo beside this test binary.
@@ -77,8 +79,14 @@ fn showcase_exe() -> PathBuf {
     if dir.ends_with("deps") {
         dir.pop();
     }
-    let exe = dir.join("examples").join(format!("ext_showcase{}", std::env::consts::EXE_SUFFIX));
-    assert!(exe.exists(), "the ext_showcase example must be built beside the test: {}", exe.display());
+    let exe = dir
+        .join("examples")
+        .join(format!("ext_showcase{}", std::env::consts::EXE_SUFFIX));
+    assert!(
+        exe.exists(),
+        "the ext_showcase example must be built beside the test: {}",
+        exe.display()
+    );
     exe
 }
 
@@ -112,17 +120,22 @@ impl Ext {
     fn package(self, work: &Path) -> &'static str {
         match self {
             Ext::Node => {
-                let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../extensions/examples/node-every-call");
+                let example = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../../extensions/examples/node-every-call");
                 copy_dir(&example, &work.join("node-every-call"));
                 "./node-every-call"
             }
             Ext::Rust => {
                 let pkg = work.join("showcase");
                 std::fs::create_dir_all(&pkg).expect("the package");
-                let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../orrery-ext-sdk/examples/showcase.orrery.toml");
+                let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../orrery-ext-sdk/examples/showcase.orrery.toml");
                 std::fs::copy(manifest, pkg.join("orrery.toml")).expect("the manifest");
-                std::fs::copy(showcase_exe(), pkg.join(format!("showcase{}", std::env::consts::EXE_SUFFIX)))
-                    .expect("the executable");
+                std::fs::copy(
+                    showcase_exe(),
+                    pkg.join(format!("showcase{}", std::env::consts::EXE_SUFFIX)),
+                )
+                .expect("the executable");
                 "./showcase"
             }
         }
@@ -143,7 +156,11 @@ impl Rig {
         let pkg = ext.package(work.path());
         let rig = Self { home, work };
         let installed = rig.orrery(&own(&["install", pkg, "--to", "user", "--yes"]), &[]);
-        assert!(installed.status.success(), "install: {}", String::from_utf8_lossy(&installed.stderr));
+        assert!(
+            installed.status.success(),
+            "install: {}",
+            String::from_utf8_lossy(&installed.stderr)
+        );
         // Declared (decision 0010), or its state, hooks and sections never load.
         let id = match ext {
             Ext::Node => "every-call",
@@ -156,7 +173,11 @@ impl Rig {
         // An unanswered workspace is not trusted, and `run` exits 4 for it.
         let workspace = rig.work.path().display().to_string();
         let trusted = rig.orrery(&own(&["--workspace", &workspace, "trust", "grant"]), &[]);
-        assert!(trusted.status.success(), "trust: {}", String::from_utf8_lossy(&trusted.stderr));
+        assert!(
+            trusted.status.success(),
+            "trust: {}",
+            String::from_utf8_lossy(&trusted.stderr)
+        );
         rig
     }
 
@@ -177,7 +198,10 @@ impl Rig {
     }
 
     fn orrery(&self, argv: &[String], env: &[(&str, &str)]) -> Output {
-        self.command(argv, env).stdin(Stdio::null()).output().expect("the orrery binary runs")
+        self.command(argv, env)
+            .stdin(Stdio::null())
+            .output()
+            .expect("the orrery binary runs")
     }
 
     fn state(&self) -> PathBuf {
@@ -202,7 +226,10 @@ impl Rig {
     /// Every entry of every session in the state dir's store, as JSON.
     fn entries(&self) -> Vec<Value> {
         let store = orrery_harness::features::open_store(&self.state()).expect("the session store");
-        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("a runtime");
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("a runtime");
         rt.block_on(async {
             let mut out = Vec::new();
             for s in store.list_sessions().await.expect("sessions") {
@@ -262,30 +289,45 @@ fn assert_node_run(rig: &Rig, out: &Output) {
 
     // model.complete: the recap is the completion's text, and names its model.
     let recap = result_of(&frames, RECAP);
-    assert!(recap.contains("RECAP-LINE the person asked for a recap"), "model.complete answered: {recap}");
+    assert!(
+        recap.contains("RECAP-LINE the person asked for a recap"),
+        "model.complete answered: {recap}"
+    );
     // person.ask under `run`: refused, saying why.
     let ship = result_of(&frames, SHIP);
-    assert!(ship.contains("non-interactive"), "the ask is refused with its reason: {ship}");
+    assert!(
+        ship.contains("non-interactive"),
+        "the ask is refused with its reason: {ship}"
+    );
     // tool.before gate: the force-push never ran.
     let push = result_of(&frames, FORCE_PUSH);
-    assert!(push.contains("no force-push: push a new branch instead"), "the gate denied it: {push}");
+    assert!(
+        push.contains("no force-push: push a new branch instead"),
+        "the gate denied it: {push}"
+    );
 
     let entries = rig.entries();
     // session.append: an ext.message, from the session read and the recap.
     let appended = logged(&entries, "ext.message");
     assert!(
-        appended.iter().any(|e| e.contains("every-call") && e.contains("Recap so far: RECAP-LINE")),
+        appended
+            .iter()
+            .any(|e| e.contains("every-call") && e.contains("Recap so far: RECAP-LINE")),
         "session.append wrote an ext.message: {appended:#?}"
     );
     // The timer fired during the slow pass, and onTimer sent input to the run,
     // recorded as the extension's.
     let sent = logged(&entries, "ext.send");
     assert!(
-        sent.iter().any(|e| e.contains("\"ext\":\"every-call\"") && e.contains("Time to wrap up")),
+        sent.iter()
+            .any(|e| e.contains("\"ext\":\"every-call\"") && e.contains("Time to wrap up")),
         "the timer fired and run.send queued input from ext:every-call: {sent:#?}"
     );
     // The queued input was a step of its own: the last pass answered it.
-    assert!(stdout.contains("EVERY-CALL-DONE"), "the queued input ran: {stdout}");
+    assert!(
+        stdout.contains("EVERY-CALL-DONE"),
+        "the queued input ran: {stdout}"
+    );
 }
 
 /// The same for the Rust showcase.
@@ -297,19 +339,39 @@ fn assert_rust_run(rig: &Rig, out: &Output) {
     let frames = common::jsonl(&out.stdout);
 
     let demo = result_of(&frames, DEMO);
-    assert!(demo.contains("not asked:") && demo.contains("non-interactive"), "the ask is refused with its reason: {demo}");
-    assert!(demo.contains("SUMMARY-LINE a test session"), "model.complete answered: {demo}");
-    assert!(demo.contains("entry") && demo.contains("timer"), "it appended and set a timer: {demo}");
+    assert!(
+        demo.contains("not asked:") && demo.contains("non-interactive"),
+        "the ask is refused with its reason: {demo}"
+    );
+    assert!(
+        demo.contains("SUMMARY-LINE a test session"),
+        "model.complete answered: {demo}"
+    );
+    assert!(
+        demo.contains("entry") && demo.contains("timer"),
+        "it appended and set a timer: {demo}"
+    );
     let rm = result_of(&frames, RM_RF);
-    assert!(rm.contains("showcase refuses `rm -rf`"), "the gate denied it: {rm}");
+    assert!(
+        rm.contains("showcase refuses `rm -rf`"),
+        "the gate denied it: {rm}"
+    );
     // ui.notify with no screen goes to stderr: set, then fired.
-    assert!(stderr.contains("showcase: timer") && stderr.contains("set"), "the toast: {stderr}");
-    assert!(stderr.contains("fired (notes)"), "the timer fired mid-run: {stderr}");
+    assert!(
+        stderr.contains("showcase: timer") && stderr.contains("set"),
+        "the toast: {stderr}"
+    );
+    assert!(
+        stderr.contains("fired (notes)"),
+        "the timer fired mid-run: {stderr}"
+    );
 
     let entries = rig.entries();
     let appended = logged(&entries, "ext.message");
     assert!(
-        appended.iter().any(|e| e.contains("showcase") && e.contains("for a summary")),
+        appended
+            .iter()
+            .any(|e| e.contains("showcase") && e.contains("for a summary")),
         "session.append wrote an ext.message: {appended:#?}"
     );
     let sent = logged(&entries, "ext.send");
@@ -317,7 +379,10 @@ fn assert_rust_run(rig: &Rig, out: &Output) {
         sent.iter().any(|e| e.contains("\"ext\":\"showcase\"") && e.contains("Carry on from the summary.")),
         "run.send was recorded as ext:showcase's: {sent:#?}"
     );
-    assert!(stdout.contains("SHOWCASE-DONE"), "the run finished: {stdout}");
+    assert!(
+        stdout.contains("SHOWCASE-DONE"),
+        "the run finished: {stdout}"
+    );
 }
 
 fn run_p(rig: &Rig, ext: Ext, env: &[(&str, &str)]) -> Output {
@@ -351,7 +416,11 @@ fn node_context_section_reaches_the_next_pass() {
         return;
     }
     let rig = Rig::new(Ext::Node);
-    let out = run_p(&rig, Ext::Node, &[("RUST_LOG", "orrery.kernel.context=debug")]);
+    let out = run_p(
+        &rig,
+        Ext::Node,
+        &[("RUST_LOG", "orrery.kernel.context=debug")],
+    );
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert!(
         stderr.contains("## recap (every-call)") && stderr.contains("Recap so far: RECAP-LINE"),
@@ -405,7 +474,11 @@ fn serve(rig: &Rig, ext: Ext) -> Served {
         let mut sink = String::new();
         let _ = err.read_to_string(&mut sink);
     });
-    Served { child, http: http.trim().to_owned(), session }
+    Served {
+        child,
+        http: http.trim().to_owned(),
+        session,
+    }
 }
 
 /// `orrery attach --ui json`, its stdout collected as it arrives.
@@ -441,7 +514,12 @@ fn watch(rig: &Rig, served: &Served) -> (Child, Arc<Mutex<String>>) {
 }
 
 fn control(served: &Served, body: &Value) -> String {
-    let host = served.http.trim_start_matches("http://").split('/').next().expect("a host");
+    let host = served
+        .http
+        .trim_start_matches("http://")
+        .split('/')
+        .next()
+        .expect("a host");
     let body = body.to_string();
     let mut socket = std::net::TcpStream::connect(host).expect("HTTP answers");
     write!(
@@ -462,7 +540,10 @@ fn wait_for(what: &str, seen: &Arc<Mutex<String>>, needle: &str) -> String {
         if text.contains(needle) {
             return text;
         }
-        assert!(started.elapsed() < Duration::from_secs(60), "no {what} in: {text}");
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "no {what} in: {text}"
+        );
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -470,12 +551,19 @@ fn wait_for(what: &str, seen: &Arc<Mutex<String>>, needle: &str) -> String {
 /// The pending surface whose question says `prompt`, by id.
 fn pending(seen: &str, prompt: &str) -> Option<String> {
     seen.lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l.trim().strip_prefix("data:").unwrap_or(l).trim()).ok())
+        .filter_map(|l| {
+            serde_json::from_str::<Value>(l.trim().strip_prefix("data:").unwrap_or(l).trim()).ok()
+        })
         .filter(|e| e["type"] == "STATE_DELTA")
         .flat_map(|e| e["delta"].as_array().cloned().unwrap_or_default())
         .find_map(|op| {
             (op["value"]["status"] == "pending" && op["value"].to_string().contains(prompt))
-                .then(|| op["path"].as_str()?.strip_prefix("/surfaces/").map(str::to_owned))
+                .then(|| {
+                    op["path"]
+                        .as_str()?
+                        .strip_prefix("/surfaces/")
+                        .map(str::to_owned)
+                })
                 .flatten()
         })
 }
@@ -519,7 +607,10 @@ fn served_turn(rig: &Rig, ext: Ext, prompt: &str, last: &str) -> (String, Vec<Va
             "value": "yes",
         }),
     );
-    assert!(answered.contains("\"accepted\":true"), "the client's answer was taken: {answered}");
+    assert!(
+        answered.contains("\"accepted\":true"),
+        "the client's answer was taken: {answered}"
+    );
     let text = wait_for("last word", &seen, last);
     // Read the log while serve still runs: its recorder writes behind.
     std::thread::sleep(Duration::from_secs(1));
@@ -536,15 +627,25 @@ fn node_every_call_under_serve_with_the_ask_answered() {
     }
     let rig = Rig::new(Ext::Node);
     let (text, entries) = served_turn(&rig, Ext::Node, "Ship v1?", "EVERY-CALL-DONE");
-    assert!(text.contains("RECAP-LINE"), "model.complete answered: {text}");
-    assert!(text.contains("\\\"shipped\\\":true") || text.contains("shipped\":true"), "the answer reached the tool: {text}");
+    assert!(
+        text.contains("RECAP-LINE"),
+        "model.complete answered: {text}"
+    );
+    assert!(
+        text.contains("\\\"shipped\\\":true") || text.contains("shipped\":true"),
+        "the answer reached the tool: {text}"
+    );
     assert!(text.contains("no force-push"), "the gate denied it: {text}");
     assert!(
-        logged(&entries, "ext.message").iter().any(|e| e.contains("Recap so far: RECAP-LINE")),
+        logged(&entries, "ext.message")
+            .iter()
+            .any(|e| e.contains("Recap so far: RECAP-LINE")),
         "session.append: {entries:#?}"
     );
     assert!(
-        logged(&entries, "ext.send").iter().any(|e| e.contains("\"ext\":\"every-call\"") && e.contains("Time to wrap up")),
+        logged(&entries, "ext.send")
+            .iter()
+            .any(|e| e.contains("\"ext\":\"every-call\"") && e.contains("Time to wrap up")),
         "the timer fired and run.send went in: {entries:#?}"
     );
 }
@@ -553,15 +654,28 @@ fn node_every_call_under_serve_with_the_ask_answered() {
 fn rust_showcase_under_serve_with_the_ask_answered() {
     let rig = Rig::new(Ext::Rust);
     let (text, entries) = served_turn(&rig, Ext::Rust, "Summarise?", "SHOWCASE-DONE");
-    assert!(text.contains("SUMMARY-LINE a test session"), "model.complete answered: {text}");
-    assert!(!text.contains("not asked:"), "the client answered the ask: {text}");
-    assert!(text.contains("showcase refuses"), "the gate denied it: {text}");
     assert!(
-        logged(&entries, "ext.message").iter().any(|e| e.contains("for a summary")),
+        text.contains("SUMMARY-LINE a test session"),
+        "model.complete answered: {text}"
+    );
+    assert!(
+        !text.contains("not asked:"),
+        "the client answered the ask: {text}"
+    );
+    assert!(
+        text.contains("showcase refuses"),
+        "the gate denied it: {text}"
+    );
+    assert!(
+        logged(&entries, "ext.message")
+            .iter()
+            .any(|e| e.contains("for a summary")),
         "session.append: {entries:#?}"
     );
     assert!(
-        logged(&entries, "ext.send").iter().any(|e| e.contains("\"ext\":\"showcase\"")),
+        logged(&entries, "ext.send")
+            .iter()
+            .any(|e| e.contains("\"ext\":\"showcase\"")),
         "run.send: {entries:#?}"
     );
 }

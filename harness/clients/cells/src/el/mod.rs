@@ -32,31 +32,101 @@ pub use block::{Block, blocks};
 /// Every element id, in the design's order.
 pub const ELEMENTS: &[&str] = &[
     // List 1 · chrome
-    "banner", "thread", "message", "status", "fold", "dock", "consent", "input", "slash", "queue", "footer",
+    "banner",
+    "thread",
+    "message",
+    "status",
+    "fold",
+    "dock",
+    "consent",
+    "input",
+    "slash",
+    "queue",
+    "footer",
     // List 1 · content
-    "text", "markdown", "table", "tree", "diff", "progress", "stream", "task", "question", "form", "stack", "list",
-    "button", "command", "collapsible", "custom",
+    "text",
+    "markdown",
+    "table",
+    "tree",
+    "diff",
+    "progress",
+    "stream",
+    "task",
+    "question",
+    "form",
+    "stack",
+    "list",
+    "button",
+    "command",
+    "collapsible",
+    "custom",
     // List 2 · input & navigation
-    "mention", "attach", "palette", "search", "help", "vim", "actions", "rewind",
+    "mention",
+    "attach",
+    "palette",
+    "search",
+    "help",
+    "vim",
+    "actions",
+    "rewind",
     // List 2 · agent work & control
-    "mode", "plan", "todos", "editapprove", "toolcard", "bg", "steer",
+    "mode",
+    "plan",
+    "todos",
+    "editapprove",
+    "toolcard",
+    "bg",
+    "steer",
     // List 2 · context, cost & model
-    "ctxmeter", "context", "cost", "models", "compact",
+    "ctxmeter",
+    "context",
+    "cost",
+    "models",
+    "compact",
     // List 2 · sessions & setup
-    "resume", "tree2", "oauth", "mcp", "skills", "trust", "firstrun", "theme",
+    "resume",
+    "tree2",
+    "oauth",
+    "mcp",
+    "skills",
+    "trust",
+    "firstrun",
+    "theme",
     // List 2 · system feedback
-    "toast", "retry", "update", "git", "statusline", "exit", "notify",
+    "toast",
+    "retry",
+    "update",
+    "git",
+    "statusline",
+    "exit",
+    "notify",
     // Host chrome the design sheet does not draw (decisions 0027, 0031 §4,
     // plan 39 T3.5): drawn from their props, with no golden.
-    "tasks", "agentview", "extensions",
+    "tasks",
+    "agentview",
+    "extensions",
     // Decision 0090, drawn ahead of the sheet (plan 41 W3.1): no golden until
     // `tui-sheet-next.js` moves into the conformance source (W4.4).
-    "chart", "raster", "image",
+    "chart",
+    "raster",
+    "image",
     // Plan 42 W3.1: the catalog `orrery/1` kinds new to the TUI (rows 5–15),
     // drawn from a bound node (`catalog::CatalogView`); no golden yet.
-    "row", "column", "box", "tabs", "divider", "heading", "link", "badge", "callout", "kv", "code",
+    "row",
+    "column",
+    "box",
+    "tabs",
+    "divider",
+    "heading",
+    "link",
+    "badge",
+    "callout",
+    "kv",
+    "code",
     // Rows 20, 21, 23.
-    "stat", "files", "textarea",
+    "stat",
+    "files",
+    "textarea",
 ];
 
 /// An element's props did not match its view model.
@@ -70,12 +140,19 @@ pub struct BadProps {
 
 impl std::fmt::Display for BadProps {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "props for `{}` do not fit its view model: {}", self.id, self.reason)
+        write!(
+            f,
+            "props for `{}` do not fit its view model: {}",
+            self.id, self.reason
+        )
     }
 }
 
 fn props<T: DeserializeOwned>(id: &str, v: Value) -> Result<T, BadProps> {
-    serde_json::from_value(v).map_err(|e| BadProps { id: id.into(), reason: e.to_string() })
+    serde_json::from_value(v).map_err(|e| BadProps {
+        id: id.into(),
+        reason: e.to_string(),
+    })
 }
 
 /// Draw element `id` from its props at `w` columns, in mono when `m`.
@@ -156,8 +233,8 @@ pub fn render(id: &str, v: Value, w: usize, m: bool) -> Result<Vec<Item>, BadPro
         "chart" => el!(chart::chart),
         "raster" => el!(chart::raster),
         "image" => el!(chart::image),
-        "row" | "column" | "box" | "tabs" | "divider" | "heading" | "link" | "badge" | "callout" | "kv" | "code"
-        | "stat" | "files" | "textarea" => {
+        "row" | "column" | "box" | "tabs" | "divider" | "heading" | "link" | "badge"
+        | "callout" | "kv" | "code" | "stat" | "files" | "textarea" => {
             el!(crate::catalog::element)
         }
         // Host chrome from decision 0027, which the design sheet does not
@@ -176,7 +253,12 @@ pub fn render(id: &str, v: Value, w: usize, m: bool) -> Result<Vec<Item>, BadPro
             let b: B = props(id, v)?;
             out(soft(|| blocks(&b.blocks, w, m)))
         }
-        other => return Err(BadProps { id: other.into(), reason: "no such element".into() }),
+        other => {
+            return Err(BadProps {
+                id: other.into(),
+                reason: "no such element".into(),
+            });
+        }
     };
     Ok(flow_items(out, w))
 }
@@ -202,7 +284,13 @@ pub(crate) fn chrome_ready() -> String {
 
 /// An overlay: a titled box, accent (heavy in mono), an optional label on the
 /// right of its top edge.
-pub(crate) fn ov(rows: Vec<Line>, w: usize, m: bool, title: &str, right: Option<&str>) -> Vec<Line> {
+pub(crate) fn ov(
+    rows: Vec<Line>,
+    w: usize,
+    m: bool,
+    title: &str,
+    right: Option<&str>,
+) -> Vec<Line> {
     crate::boxed(
         rows,
         w,
@@ -210,7 +298,11 @@ pub(crate) fn ov(rows: Vec<Line>, w: usize, m: bool, title: &str, right: Option<
             t: Some(vec![crate::t(title, "b")]),
             r: right.map(|r| vec![crate::t(r, "d")]),
             c: if m { "i".into() } else { "ac".into() },
-            k: if m { crate::BoxKind::Heavy } else { crate::BoxKind::Round },
+            k: if m {
+                crate::BoxKind::Heavy
+            } else {
+                crate::BoxKind::Round
+            },
             ..Default::default()
         },
     )
@@ -218,12 +310,24 @@ pub(crate) fn ov(rows: Vec<Line>, w: usize, m: bool, title: &str, right: Option<
 
 /// `✗ text`, wrapped, in the error class.
 pub(crate) fn err_lines(text: &str, w: usize, m: bool) -> Vec<Line> {
-    crate::para(vec![crate::g(m, "✗", "error", "er"), crate::sp(1)], text, w, "er", None)
+    crate::para(
+        vec![crate::g(m, "✗", "error", "er"), crate::sp(1)],
+        text,
+        w,
+        "er",
+        None,
+    )
 }
 
 /// `▲ text`, wrapped, in the attention class.
 pub(crate) fn warn_lines(text: &str, w: usize, m: bool, word: &str) -> Vec<Line> {
-    crate::para(vec![crate::g(m, "▲", word, "at"), crate::sp(1)], text, w, "at", None)
+    crate::para(
+        vec![crate::g(m, "▲", word, "at"), crate::sp(1)],
+        text,
+        w,
+        "at",
+        None,
+    )
 }
 
 /// `s` with the first match of `q` (case-insensitive) marked.
@@ -231,13 +335,19 @@ pub(crate) fn hl(s: &str, q: &str, m: bool) -> Line {
     let lower = s.to_lowercase();
     let ql = q.to_lowercase();
     let hit = if q.is_empty() { None } else { lower.find(&ql) };
-    let Some(b) = hit else { return vec![crate::t(s, "i")] };
+    let Some(b) = hit else {
+        return vec![crate::t(s, "i")];
+    };
     let i = lower[..b].chars().count();
     let n = ql.chars().count();
     let head: String = s.chars().take(i).collect();
     let mid: String = s.chars().skip(i).take(n).collect();
     let tail: String = s.chars().skip(i + n).collect();
-    vec![crate::t(head, "i"), crate::t(mid, if m { "b u" } else { "b ac" }), crate::t(tail, "i")]
+    vec![
+        crate::t(head, "i"),
+        crate::t(mid, if m { "b u" } else { "b ac" }),
+        crate::t(tail, "i"),
+    ]
 }
 
 /// `❯ ` on the cursor's row, two spaces elsewhere.
@@ -246,8 +356,22 @@ pub(crate) fn arrow(on: bool) -> crate::Seg {
 }
 
 /// A dock panel's head: a rule with the title and count, the key on the right.
-pub(crate) fn panel_head(w: usize, title: &str, count: Line, key: Option<&str>, focused: bool, m: bool) -> Line {
-    let mut l = vec![crate::t(if count.is_empty() { title.to_owned() } else { format!("{title} ") }, "b")];
+pub(crate) fn panel_head(
+    w: usize,
+    title: &str,
+    count: Line,
+    key: Option<&str>,
+    focused: bool,
+    m: bool,
+) -> Line {
+    let mut l = vec![crate::t(
+        if count.is_empty() {
+            title.to_owned()
+        } else {
+            format!("{title} ")
+        },
+        "b",
+    )];
     l.extend(count);
     let c = if focused {
         if m { "i" } else { "ac" }

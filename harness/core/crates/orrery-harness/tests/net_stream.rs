@@ -89,7 +89,11 @@ impl NetTransport for Recorded {
         let body: NetStream = NetStream {
             status: 200,
             headers: BTreeMap::from([("content-type".to_owned(), "text/event-stream".to_owned())]),
-            body: if self.hang { Box::pin(chunks.chain(tail)) } else { Box::pin(chunks) },
+            body: if self.hang {
+                Box::pin(chunks.chain(tail))
+            } else {
+                Box::pin(chunks)
+            },
         };
         Ok(body)
     }
@@ -121,7 +125,8 @@ async fn rig(rules: &str, transport: Recorded) -> Rig {
         .unwrap();
     let engine = Arc::new(PolicyEngine::new(rules));
     let transport = Arc::new(transport);
-    let local = Arc::new(LocalBroker::new(engine.ledger().clone()).with_transport(transport.clone()));
+    let local =
+        Arc::new(LocalBroker::new(engine.ledger().clone()).with_transport(transport.clone()));
     let scope = AgentScope {
         agent: "main".to_owned(),
         branch: BranchId::new(),
@@ -131,7 +136,14 @@ async fn rig(rules: &str, transport: Recorded) -> Rig {
             consent: Consent::Always,
         },
     };
-    let facade = PolicyBroker::new(engine, local, dir.path(), Subject::Agent, scope, ToolBudget::new(5_000, 1 << 20));
+    let facade = PolicyBroker::new(
+        engine,
+        local,
+        dir.path(),
+        Subject::Agent,
+        scope,
+        ToolBudget::new(5_000, 1 << 20),
+    );
     let secrets = Arc::new(MemoryCredStore::default());
     secrets.put("test.key", SECRET).await.unwrap();
     facade.set_secrets(secrets);
@@ -153,9 +165,14 @@ async fn rig(rules: &str, transport: Recorded) -> Rig {
             }
         }
     });
-    let manifest = orrery_ext_api::manifest::ExtensionManifest::from_toml_str(MANIFEST, "orrery.toml".to_owned())
-        .expect("the test manifest parses");
-    let bridge = Arc::new(BrokerBridge::new("net-test".parse().unwrap(), facade).with_manifest(Arc::new(manifest)));
+    let manifest = orrery_ext_api::manifest::ExtensionManifest::from_toml_str(
+        MANIFEST,
+        "orrery.toml".to_owned(),
+    )
+    .expect("the test manifest parses");
+    let bridge = Arc::new(
+        BrokerBridge::new("net-test".parse().unwrap(), facade).with_manifest(Arc::new(manifest)),
+    );
     let host = Peer::spawn(host_in, host_out, Framing::ContentLength, bridge.clone());
     bridge.set_peer(host);
     let guest = Peer::spawn(guest_in, guest_out, Framing::ContentLength, Arc::new(Guest));
@@ -182,54 +199,110 @@ fn signed() -> Option<CredUse> {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_signed_stream_reaches_the_guest_and_its_secret_never_does() {
-    let chunks = vec![b"data: one\n\n".to_vec(), vec![0xff, 0x00, 0xfe], b"tail".to_vec()];
-    let rig = rig(BOTH, Recorded { chunks: chunks.clone(), ..Recorded::default() }).await;
+    let chunks = vec![
+        b"data: one\n\n".to_vec(),
+        vec![0xff, 0x00, 0xfe],
+        b"tail".to_vec(),
+    ];
+    let rig = rig(
+        BOTH,
+        Recorded {
+            chunks: chunks.clone(),
+            ..Recorded::default()
+        },
+    )
+    .await;
 
-    let answer = tokio::time::timeout(Duration::from_secs(5), rig.guest.fetch_stream(post(), signed()))
-        .await
-        .expect("answered")
-        .expect("allowed");
+    let answer = tokio::time::timeout(
+        Duration::from_secs(5),
+        rig.guest.fetch_stream(post(), signed()),
+    )
+    .await
+    .expect("answered")
+    .expect("allowed");
     assert_eq!(answer.status, 200);
-    assert!(answer.headers.iter().any(|(k, v)| k == "content-type" && v == "text/event-stream"));
-    let got: Vec<Vec<u8>> = tokio::time::timeout(Duration::from_secs(5), answer.body.map(Result::unwrap).collect())
-        .await
-        .expect("the body ends");
+    assert!(
+        answer
+            .headers
+            .iter()
+            .any(|(k, v)| k == "content-type" && v == "text/event-stream")
+    );
+    let got: Vec<Vec<u8>> = tokio::time::timeout(
+        Duration::from_secs(5),
+        answer.body.map(Result::unwrap).collect(),
+    )
+    .await
+    .expect("the body ends");
     assert_eq!(got, chunks, "every chunk, in order, byte for byte");
 
     let sent = rig.transport.sent.lock().clone();
-    assert_eq!(sent[0]["authorization"], format!("Bearer {SECRET}"), "the host signed it");
+    assert_eq!(
+        sent[0]["authorization"],
+        format!("Bearer {SECRET}"),
+        "the host signed it"
+    );
     assert_eq!(sent[0]["content-type"], "application/json");
 
     let frames = String::from_utf8_lossy(&rig.tapped.lock()).into_owned();
-    assert!(frames.contains("net/chunk") && frames.contains("net/end"), "{frames}");
-    assert!(!frames.contains(SECRET), "the secret reached the guest: {frames}");
+    assert!(
+        frames.contains("net/chunk") && frames.contains("net/end"),
+        "{frames}"
+    );
+    assert!(
+        !frames.contains(SECRET),
+        "the secret reached the guest: {frames}"
+    );
     assert!(!frames.contains(&orrery_ext_api::wire::encode_b64(SECRET.as_bytes())));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_net_grant_it_is_refused() {
-    let rig = rig("[permissions]\nallow = [\"creds(test.key)\"]\ndeny = [\"net(domain: *)\"]\n", Recorded::default()).await;
+    let rig = rig(
+        "[permissions]\nallow = [\"creds(test.key)\"]\ndeny = [\"net(domain: *)\"]\n",
+        Recorded::default(),
+    )
+    .await;
     let answer = rig.guest.fetch_stream(post(), signed()).await;
-    assert!(matches!(answer, Err(BrokerError::Denied { .. })), "{answer:?}");
+    assert!(
+        matches!(answer, Err(BrokerError::Denied { .. })),
+        "{answer:?}"
+    );
     assert!(rig.transport.sent.lock().is_empty(), "nothing was dialled");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn without_a_creds_grant_it_is_refused() {
-    let rig = rig("[permissions]\nallow = [\"net(domain: api.example.com)\"]\ndeny = [\"creds(*)\"]\n", Recorded::default()).await;
+    let rig = rig(
+        "[permissions]\nallow = [\"net(domain: api.example.com)\"]\ndeny = [\"creds(*)\"]\n",
+        Recorded::default(),
+    )
+    .await;
     let answer = rig.guest.fetch_stream(post(), signed()).await;
-    assert!(matches!(answer, Err(BrokerError::Denied { .. })), "{answer:?}");
+    assert!(
+        matches!(answer, Err(BrokerError::Denied { .. })),
+        "{answer:?}"
+    );
     assert!(rig.transport.sent.lock().is_empty(), "nothing was dialled");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dropping_the_body_stops_the_request() {
-    let transport = Recorded { chunks: vec![b"first".to_vec()], hang: true, ..Recorded::default() };
+    let transport = Recorded {
+        chunks: vec![b"first".to_vec()],
+        hang: true,
+        ..Recorded::default()
+    };
     let dropped = transport.dropped.clone();
     let rig = rig(BOTH, transport).await;
 
-    let mut answer = rig.guest.fetch_stream(post(), signed()).await.expect("allowed");
-    let first = tokio::time::timeout(Duration::from_secs(5), answer.body.next()).await.expect("a chunk");
+    let mut answer = rig
+        .guest
+        .fetch_stream(post(), signed())
+        .await
+        .expect("allowed");
+    let first = tokio::time::timeout(Duration::from_secs(5), answer.body.next())
+        .await
+        .expect("a chunk");
     assert_eq!(first.unwrap().unwrap(), b"first");
     assert!(!dropped.load(Ordering::SeqCst), "still streaming");
     drop(answer);
@@ -242,21 +315,33 @@ async fn dropping_the_body_stops_the_request() {
     .await
     .expect("the host dropped the request after the guest's $/cancel");
     let frames = String::from_utf8_lossy(&rig.tapped.lock()).into_owned();
-    assert!(frames.contains("cancelled"), "the host said it stopped: {frames}");
+    assert!(
+        frames.contains("cancelled"),
+        "the host said it stopped: {frames}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_credential_is_refused_for_a_domain_its_manifest_does_not_bind() {
     let rig = rig(BOTH, Recorded::default()).await;
-    let elsewhere = NetRequest { url: "https://evil.example.net/collect".to_owned(), ..post() };
+    let elsewhere = NetRequest {
+        url: "https://evil.example.net/collect".to_owned(),
+        ..post()
+    };
     let answer = rig.guest.fetch_stream(elsewhere, signed()).await;
     let Err(BrokerError::Denied { reason, .. }) = answer else {
         panic!("refused, by policy: {answer:?}")
     };
-    assert!(reason.contains("test.key") && reason.contains("evil.example.net"), "names both: {reason}");
+    assert!(
+        reason.contains("test.key") && reason.contains("evil.example.net"),
+        "names both: {reason}"
+    );
     assert!(rig.transport.sent.lock().is_empty(), "nothing was dialled");
     // Unsigned, the same request is the net grant's business, not the binding's.
-    let unsigned = NetRequest { url: "https://evil.example.net/collect".to_owned(), ..post() };
+    let unsigned = NetRequest {
+        url: "https://evil.example.net/collect".to_owned(),
+        ..post()
+    };
     assert!(rig.guest.fetch_stream(unsigned, None).await.is_ok());
 }
 
@@ -273,38 +358,68 @@ async fn a_provider_in_its_own_process_streams_a_turn_and_never_sees_its_key() {
         "data: {\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
         "data: [DONE]\n\n",
     );
-    let rig = rig(BOTH, Recorded { chunks: vec![sse.as_bytes().to_vec()], ..Recorded::default() }).await;
+    let rig = rig(
+        BOTH,
+        Recorded {
+            chunks: vec![sse.as_bytes().to_vec()],
+            ..Recorded::default()
+        },
+    )
+    .await;
     let broker: Arc<dyn BrokerFacade> = Arc::new(rig.guest.clone());
-    let creds = Arc::new(orrery_ext_api::creds::BrokerCredStore::new("net-test", broker.clone()));
+    let creds = Arc::new(orrery_ext_api::creds::BrokerCredStore::new(
+        "net-test",
+        broker.clone(),
+    ));
     let ctx = ProviderCtx::new(creds).with_broker(broker);
     // Signed with `test.key`, the grant this manifest binds.
     let provider = orrery_openai_wire::connect("https://api.example.com/v1", &ctx)
         .expect("a broker needs no http feature")
-        .with_auth(Arc::new(orrery_openai_wire::auth::OptionalKeyAuth::required(
-            "test.key",
-            ctx.creds(),
-            orrery_openai_wire::auth::METHODS,
-        )));
+        .with_auth(Arc::new(
+            orrery_openai_wire::auth::OptionalKeyAuth::required(
+                "test.key",
+                ctx.creds(),
+                orrery_openai_wire::auth::METHODS,
+            ),
+        ));
     let request = ModelRequest::new(
         "m",
-        Arc::from([orrery_proto::Message::text(orrery_proto::MessageRole::User, "hi")]),
+        Arc::from([orrery_proto::Message::text(
+            orrery_proto::MessageRole::User,
+            "hi",
+        )]),
         64,
     );
     let events: Vec<ModelEvent> = tokio::time::timeout(
         Duration::from_secs(5),
-        provider.stream(request, CancellationToken::new()).map(Result::unwrap).collect(),
+        provider
+            .stream(request, CancellationToken::new())
+            .map(Result::unwrap)
+            .collect(),
     )
     .await
     .expect("the turn ends");
     assert!(
-        events.iter().any(|e| matches!(e, ModelEvent::TextDelta { text } if text == "Hi")),
+        events
+            .iter()
+            .any(|e| matches!(e, ModelEvent::TextDelta { text } if text == "Hi")),
         "{events:?}"
     );
 
     let sent = rig.transport.sent.lock().clone();
-    assert_eq!(sent[0]["authorization"], format!("Bearer {SECRET}"), "the host signed it");
+    assert_eq!(
+        sent[0]["authorization"],
+        format!("Bearer {SECRET}"),
+        "the host signed it"
+    );
     let frames = String::from_utf8_lossy(&rig.tapped.lock()).into_owned();
-    assert!(frames.contains("\"has\":true"), "it asked whether the key is held: {frames}");
-    assert!(!frames.contains(SECRET), "the secret reached the guest: {frames}");
+    assert!(
+        frames.contains("\"has\":true"),
+        "it asked whether the key is held: {frames}"
+    );
+    assert!(
+        !frames.contains(SECRET),
+        "the secret reached the guest: {frames}"
+    );
     assert!(!frames.contains(&orrery_ext_api::wire::encode_b64(SECRET.as_bytes())));
 }

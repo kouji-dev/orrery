@@ -4,7 +4,9 @@
 
 use serde::Deserialize;
 
-use crate::{BoxOpts, Item, Line, Seg, boxed, dim, fit, keys, lr, pad, para, pr, ps, sel, sp, spin, t, wrap};
+use crate::{
+    BoxOpts, Item, Line, Seg, boxed, dim, fit, keys, lr, pad, para, pr, ps, sel, sp, spin, t, wrap,
+};
 
 use super::block::{Block, ToolSt, blocks};
 use super::chrome::{FooterView, InputView, footer_lines, input_lines, mode_badge};
@@ -59,7 +61,17 @@ pub fn mode(p: &ModeView, w: usize, m: bool) -> Vec<Item> {
             .iter()
             .map(|x| {
                 let (glyph, c, word) = mode_badge(x);
-                fit(vec![if m { t(format!("[{word}]"), "b") } else { t(ps(glyph, 17), &format!("b {c}")) }, t(format!("  {}", mode_desc(x)), "d")], w)
+                fit(
+                    vec![
+                        if m {
+                            t(format!("[{word}]"), "b")
+                        } else {
+                            t(ps(glyph, 17), &format!("b {c}"))
+                        },
+                        t(format!("  {}", mode_desc(x)), "d"),
+                    ],
+                    w,
+                )
             })
             .collect());
     }
@@ -76,7 +88,11 @@ pub fn mode(p: &ModeView, w: usize, m: bool) -> Vec<Item> {
             vec![fit(
                 vec![
                     t("mode → ", "d"),
-                    if m { t(format!("[{word}]"), "b") } else { t(glyph, &format!("b {c}")) },
+                    if m {
+                        t(format!("[{word}]"), "b")
+                    } else {
+                        t(glyph, &format!("b {c}"))
+                    },
                     t(format!("  {} · next: ", mode_desc(&p.mode)), "d"),
                     t(if m { nw } else { ng }, "d2"),
                 ],
@@ -121,16 +137,33 @@ pub fn plan(p: &PlanView, w: usize, m: bool) -> Vec<Item> {
     }
     let rejected = p.state == "rejected";
     for (i, s) in p.steps.iter().enumerate() {
-        rows.extend(para(vec![t(format!("{}. ", i + 1), "d")], s, w - 4, if rejected { "dd" } else { "i" }, None));
+        rows.extend(para(
+            vec![t(format!("{}. ", i + 1), "d")],
+            s,
+            w - 4,
+            if rejected { "dd" } else { "i" },
+            None,
+        ));
     }
     rows.push(vec![]);
     match p.state.as_str() {
-        "approving" => rows.push(vec![spin("lv"), t(" approved · switching to accept edits", "d")]),
-        "stale" => rows.extend(warn_lines(p.note.as_deref().unwrap_or(""), w - 4, m, "stale")),
+        "approving" => rows.push(vec![
+            spin("lv"),
+            t(" approved · switching to accept edits", "d"),
+        ]),
+        "stale" => rows.extend(warn_lines(
+            p.note.as_deref().unwrap_or(""),
+            w - 4,
+            m,
+            "stale",
+        )),
         "rejected" => rows.push(vec![t("rejected · your feedback went to the agent", "d")]),
         _ if !p.steps.is_empty() => {
             let mut l = Vec::new();
-            for (i, (k, lab)) in [("a", "approve"), ("e", "edit"), ("r", "reject")].into_iter().enumerate() {
+            for (i, (k, lab)) in [("a", "approve"), ("e", "edit"), ("r", "reject")]
+                .into_iter()
+                .enumerate()
+            {
                 if i > 0 {
                     l.push(sp(3));
                 }
@@ -148,7 +181,10 @@ pub fn plan(p: &PlanView, w: usize, m: bool) -> Vec<Item> {
         rows,
         w,
         &BoxOpts {
-            t: Some(vec![t("Plan", "b ch"), t(format!(" · {} steps", p.steps.len()), "d")]),
+            t: Some(vec![
+                t("Plan", "b ch"),
+                t(format!(" · {} steps", p.steps.len()), "d"),
+            ]),
             r: Some(vec![t("⏸ plan mode", "d")]),
             c: if m { "i".into() } else { "ch".into() },
             ..Default::default()
@@ -179,14 +215,29 @@ pub struct TodosView {
 #[must_use]
 pub fn todos(p: &TodosView, w: usize, m: bool) -> Vec<Item> {
     if p.items.is_empty() {
-        return out(vec![panel_head(w, "Todos", vec![t("0", "d")], Some("ctrl+t"), false, m), vec![sp(1), t("no tasks yet", "d")]]);
+        return out(vec![
+            panel_head(w, "Todos", vec![t("0", "d")], Some("ctrl+t"), false, m),
+            vec![sp(1), t("no tasks yet", "d")],
+        ]);
     }
     let done = p.items.iter().filter(|i| i.state == "done").count();
-    let cur = p.items.iter().find(|i| i.state == "active").map(|i| i.text.clone()).unwrap_or_default();
+    let cur = p
+        .items
+        .iter()
+        .find(|i| i.state == "active")
+        .map(|i| i.text.clone())
+        .unwrap_or_default();
     let mut count = vec![t(format!("{done}/{}", p.items.len()), "d")];
     if !p.open {
         count.push(t(format!("  ◼ {cur}"), "i"));
-        return out(vec![panel_head(w, "Todos", count, Some("ctrl+t"), p.focused, m)]);
+        return out(vec![panel_head(
+            w,
+            "Todos",
+            count,
+            Some("ctrl+t"),
+            p.focused,
+            m,
+        )]);
     }
     let mut rows = vec![panel_head(w, "Todos", count, Some("ctrl+t"), p.focused, m)];
     let cw = if w >= 64 { (w - 4) / 2 } else { w - 2 };
@@ -273,12 +324,29 @@ fn decision_mark(d: &str, m: bool) -> Seg {
 #[must_use]
 pub fn edit_approval(p: &EditApprovalView, w: usize, m: bool) -> Vec<Item> {
     if p.state == "empty" {
-        return out(vec![fit(vec![t(&p.path, "b"), t("  no changes proposed", "d")], w)]);
+        return out(vec![fit(
+            vec![t(&p.path, "b"), t("  no changes proposed", "d")],
+            w,
+        )]);
     }
-    let fh = lr(vec![t(&p.path, "b"), t(format!("  {}", p.stat), "d")], if w >= 60 { vec![t("a all · r none", "d")] } else { vec![] }, w, true);
+    let fh = lr(
+        vec![t(&p.path, "b"), t(format!("  {}", p.stat), "d")],
+        if w >= 60 {
+            vec![t("a all · r none", "d")]
+        } else {
+            vec![]
+        },
+        w,
+        true,
+    );
     let note = p.note.as_deref().unwrap_or("");
     match p.state.as_str() {
-        "applying" => return out(vec![fh, fit(vec![spin("lv"), t(format!(" {note}"), "d")], w)]),
+        "applying" => {
+            return out(vec![
+                fh,
+                fit(vec![spin("lv"), t(format!(" {note}"), "d")], w),
+            ]);
+        }
         "error" => {
             let mut o = vec![fh];
             o.extend(err_lines(note, w, m));
@@ -288,12 +356,22 @@ pub fn edit_approval(p: &EditApprovalView, w: usize, m: bool) -> Vec<Item> {
     }
     let mut o = vec![if p.focus == 0 { sel(fh) } else { fh }];
     for (i, h) in p.hunks.iter().enumerate() {
-        let l = fit(vec![decision_mark(&h.decision, m), t(format!(" {}", h.header), "ch")], w);
+        let l = fit(
+            vec![
+                decision_mark(&h.decision, m),
+                t(format!(" {}", h.header), "ch"),
+            ],
+            w,
+        );
         o.push(if p.focus == i + 1 { sel(l) } else { l });
         for (s, text) in &h.lines {
             let c = if s == "+" { "addb" } else { "delb" };
             for (j, x) in wrap(text, w as isize - 4).into_iter().enumerate() {
-                o.push(vec![sp(2), t(format!("{} ", if j > 0 { "↪" } else { s.as_str() }), c), t(ps(&x, w - 4), c)]);
+                o.push(vec![
+                    sp(2),
+                    t(format!("{} ", if j > 0 { "↪" } else { s.as_str() }), c),
+                    t(ps(&x, w - 4), c),
+                ]);
             }
         }
     }
@@ -302,7 +380,15 @@ pub fn edit_approval(p: &EditApprovalView, w: usize, m: bool) -> Vec<Item> {
         o.push(vec![t("read-only file · edits are proposals only", "d")]);
         return out(o);
     }
-    o.push(keys(if p.focus > 0 { "y accept hunk|n reject hunk|j next" } else { "a accept file|r reject file|j next hunk" }, w, 0));
+    o.push(keys(
+        if p.focus > 0 {
+            "y accept hunk|n reject hunk|j next"
+        } else {
+            "a accept file|r reject file|j next hunk"
+        },
+        w,
+        0,
+    ));
     out(o)
 }
 
@@ -337,7 +423,13 @@ pub struct ToolCardView {
 #[must_use]
 pub fn toolcard(p: &ToolCardView, w: usize, m: bool) -> Vec<Item> {
     let mut o = blocks(
-        &[Block::Tool { name: p.name.clone(), args: p.args.clone(), st: p.state, dur: p.dur.clone(), sel: p.selected }],
+        &[Block::Tool {
+            name: p.name.clone(),
+            args: p.args.clone(),
+            st: p.state,
+            dur: p.dur.clone(),
+            sel: p.selected,
+        }],
         w,
         m,
     );
@@ -380,7 +472,11 @@ fn run_mark(state: &str, m: bool) -> Seg {
         "lost" => ("▲", "at", "lost"),
         _ => ("●", "lv blink", "running"),
     };
-    if m { t(format!("[{word}]"), "b") } else { t(glyph, c) }
+    if m {
+        t(format!("[{word}]"), "b")
+    } else {
+        t(glyph, c)
+    }
 }
 
 /// The class a row's `✕` carries, naming the task it stops: a zero-width run
@@ -394,7 +490,10 @@ pub fn stop_mark(l: &[Seg]) -> Option<(usize, &str)> {
     for s in l {
         if let Seg::T(text, c) = s
             && text.is_empty()
-            && let Some(id) = c.split_whitespace().find_map(|k| k.strip_prefix(STOP_MARK)).filter(|id| !id.is_empty())
+            && let Some(id) = c
+                .split_whitespace()
+                .find_map(|k| k.strip_prefix(STOP_MARK))
+                .filter(|id| !id.is_empty())
         {
             return Some((col, id));
         }
@@ -440,7 +539,16 @@ pub struct TasksView {
 /// row selected. Empty, it says so.
 #[must_use]
 pub fn tasks(p: &TasksView, w: usize, m: bool) -> Vec<Item> {
-    let head = |n: usize| panel_head(w, "Tasks", vec![t(n.to_string(), "d")], Some("esc close"), true, m);
+    let head = |n: usize| {
+        panel_head(
+            w,
+            "Tasks",
+            vec![t(n.to_string(), "d")],
+            Some("esc close"),
+            true,
+            m,
+        )
+    };
     if p.items.is_empty() {
         return out(vec![head(0), vec![sp(2), t("no tasks running", "d")]]);
     }
@@ -466,9 +574,18 @@ pub fn tasks(p: &TasksView, w: usize, m: bool) -> Vec<Item> {
         } else {
             right.push(sp(1));
         }
-        let label = if live { if on { "b" } else { "i" } } else { "d" };
+        let label = if live {
+            if on { "b" } else { "i" }
+        } else {
+            "d"
+        };
         let l = lr(
-            vec![arrow(on), run_mark(&r.state, m), t(format!(" {} ", ps(kind, if wide { 7 } else { 5 })), "d"), t(&r.label, label)],
+            vec![
+                arrow(on),
+                run_mark(&r.state, m),
+                t(format!(" {} ", ps(kind, if wide { 7 } else { 5 })), "d"),
+                t(&r.label, label),
+            ],
             right,
             w,
             true,
@@ -539,7 +656,14 @@ pub fn agent_view_head(p: &AgentViewV, w: usize, m: bool) -> Vec<Line> {
     let (c, glyph) = super::chrome::view_state(&p.state);
     let mut l = vec![t(&p.name, "b"), t(" · ", "dd")];
     if m {
-        l.push(t(if glyph.is_empty() { p.state.clone() } else { format!("{} {glyph}", p.state) }, "b"));
+        l.push(t(
+            if glyph.is_empty() {
+                p.state.clone()
+            } else {
+                format!("{} {glyph}", p.state)
+            },
+            "b",
+        ));
     } else {
         l.push(t(&p.state, c));
     }
@@ -547,7 +671,10 @@ pub fn agent_view_head(p: &AgentViewV, w: usize, m: bool) -> Vec<Line> {
         l.push(t(format!(" · {}", p.age), "d"));
     }
     if let Some(n) = p.turns {
-        l.push(t(format!(" · {n} turn{}", if n == 1 { "" } else { "s" }), "d"));
+        l.push(t(
+            format!(" · {n} turn{}", if n == 1 { "" } else { "s" }),
+            "d",
+        ));
     }
     if let Some(port) = p.port {
         l.push(t(format!(" · :{port}"), "d"));
@@ -555,7 +682,10 @@ pub fn agent_view_head(p: &AgentViewV, w: usize, m: bool) -> Vec<Line> {
     if p.kind == "process" {
         l.push(t(" · log", "d"));
     }
-    vec![fit(l, w), crate::rule(w, None, None, if m { "d" } else { "dd" }, '─')]
+    vec![
+        fit(l, w),
+        crate::rule(w, None, None, if m { "d" } else { "dd" }, '─'),
+    ]
 }
 
 fn view_tool_st(state: &str) -> ToolSt {
@@ -575,7 +705,11 @@ fn view_tool_st(state: &str) -> ToolSt {
 pub fn agent_view_body(p: &AgentViewV, w: usize, m: bool) -> Vec<Line> {
     let mut o: Vec<Line> = Vec::new();
     if p.items.is_empty() {
-        let what = if p.kind == "process" { "nothing written to its log yet" } else { "nothing in its thread yet" };
+        let what = if p.kind == "process" {
+            "nothing written to its log yet"
+        } else {
+            "nothing in its thread yet"
+        };
         o.push(vec![sp(2), t(what, "d")]);
         return o;
     }
@@ -600,8 +734,19 @@ pub fn agent_view_body(p: &AgentViewV, w: usize, m: bool) -> Vec<Line> {
                 w,
                 m,
             )),
-            "sent" => o.extend(blocks(&[Block::Steer { text: it.text.clone(), pending: true }], w, m)),
-            "log" => o.extend(wrap(&it.text, w as isize).into_iter().map(|x| vec![t(x, "i")])),
+            "sent" => o.extend(blocks(
+                &[Block::Steer {
+                    text: it.text.clone(),
+                    pending: true,
+                }],
+                w,
+                m,
+            )),
+            "log" => o.extend(
+                wrap(&it.text, w as isize)
+                    .into_iter()
+                    .map(|x| vec![t(x, "i")]),
+            ),
             _ => o.extend(para(vec![sp(2)], &it.text, w, "d", None)),
         }
     }
@@ -641,19 +786,34 @@ mod agent_view_tests {
                 { "t": "sent", "text": "only count src" },
             ],
         }));
-        let head: Vec<String> = agent_view_head(&p, 100, false).iter().map(|l| crate::plain(l)).collect();
+        let head: Vec<String> = agent_view_head(&p, 100, false)
+            .iter()
+            .map(|l| crate::plain(l))
+            .collect();
         assert_eq!(head[0], "dir-finder-1 · running · 3m · 8 turns");
         assert!(head[1].starts_with("───"));
-        let body: Vec<String> = agent_view_body(&p, 100, false).iter().map(|l| crate::plain(l)).collect();
+        let body: Vec<String> = agent_view_body(&p, 100, false)
+            .iter()
+            .map(|l| crate::plain(l))
+            .collect();
         let all = body.join("\n");
         assert!(body[0].starts_with("> find the top 3 folders"), "{all}");
         assert!(all.contains("bash") && all.contains("dir /s"), "{all}");
         assert!(all.contains("glob") && all.contains("**/*"), "{all}");
         assert!(all.contains("The top 3: src, docs, tests."), "{all}");
         assert!(all.contains("steer pending: only count src"), "{all}");
-        let tool_rows: Vec<usize> = body.iter().enumerate().filter(|(_, r)| r.contains("dir /s") || r.contains("**/*")).map(|(i, _)| i).collect();
+        let tool_rows: Vec<usize> = body
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.contains("dir /s") || r.contains("**/*"))
+            .map(|(i, _)| i)
+            .collect();
         assert_eq!(tool_rows.len(), 2, "one line per call: {all}");
-        assert_eq!(tool_rows[1], tool_rows[0] + 1, "calls in a row, no gap: {all}");
+        assert_eq!(
+            tool_rows[1],
+            tool_rows[0] + 1,
+            "calls in a row, no gap: {all}"
+        );
         for w in [40, 100] {
             for l in agent_view(&p, w, true).iter().filter_map(|i| match i {
                 Item::Line(l) => Some(l),
@@ -678,9 +838,15 @@ mod agent_view_tests {
             ("killed", "er", "a-1 · killed ✗"),
             ("stopped", "dd", "a-1 · stopped ■"),
         ] {
-            let p = view(serde_json::json!({ "kind": "agent", "name": "a-1", "state": state, "items": [] }));
+            let p = view(
+                serde_json::json!({ "kind": "agent", "name": "a-1", "state": state, "items": [] }),
+            );
             let head = &agent_view_head(&p, 80, false)[0];
-            assert!(head.iter().any(|s| matches!(s, Seg::T(x, c) if x == state && c == cls)), "{state}: {head:?}");
+            assert!(
+                head.iter()
+                    .any(|s| matches!(s, Seg::T(x, c) if x == state && c == cls)),
+                "{state}: {head:?}"
+            );
             assert_eq!(crate::plain(&agent_view_head(&p, 80, true)[0]), mono);
         }
     }
@@ -692,11 +858,22 @@ mod agent_view_tests {
             "kind": "process", "name": "pnpm dev", "state": "running", "age": "2m", "port": 5173,
             "items": [{ "t": "log", "text": "ready in 300ms" }, { "t": "log", "text": "GET /" }],
         }));
-        assert_eq!(crate::plain(&agent_view_head(&p, 80, false)[0]), "pnpm dev · running · 2m · :5173 · log");
-        let body: Vec<String> = agent_view_body(&p, 80, false).iter().map(|l| crate::plain(l)).collect();
+        assert_eq!(
+            crate::plain(&agent_view_head(&p, 80, false)[0]),
+            "pnpm dev · running · 2m · :5173 · log"
+        );
+        let body: Vec<String> = agent_view_body(&p, 80, false)
+            .iter()
+            .map(|l| crate::plain(l))
+            .collect();
         assert_eq!(body, ["ready in 300ms", "GET /"]);
-        let empty = view(serde_json::json!({ "kind": "agent", "name": "a-1", "state": "running", "items": [] }));
-        assert!(crate::plain(&agent_view_body(&empty, 40, false)[0]).contains("nothing in its thread yet"));
+        let empty = view(
+            serde_json::json!({ "kind": "agent", "name": "a-1", "state": "running", "items": [] }),
+        );
+        assert!(
+            crate::plain(&agent_view_body(&empty, 40, false)[0])
+                .contains("nothing in its thread yet")
+        );
     }
 }
 
@@ -739,10 +916,20 @@ pub fn background(p: &ProcsView, w: usize, m: bool) -> Vec<Item> {
     if p.items.is_empty() {
         return out(vec![
             panel_head(w, "Background", vec![t("0", "d")], None, false, m),
-            vec![sp(1), t("nothing running · ctrl+b moves a running command here", "d")],
+            vec![
+                sp(1),
+                t("nothing running · ctrl+b moves a running command here", "d"),
+            ],
         ]);
     }
-    let mut rows = vec![panel_head(w, "Background", vec![t(p.items.len().to_string(), "d")], Some("ctrl+b"), p.selected.is_some(), m)];
+    let mut rows = vec![panel_head(
+        w,
+        "Background",
+        vec![t(p.items.len().to_string(), "d")],
+        Some("ctrl+b"),
+        p.selected.is_some(),
+        m,
+    )];
     for (i, x) in p.items.iter().enumerate() {
         let on = p.selected == Some(i);
         let mk = match (x.state.as_str(), m) {
@@ -755,7 +942,14 @@ pub fn background(p: &ProcsView, w: usize, m: bool) -> Vec<Item> {
                 mk,
                 t(format!(" {}", ps(&x.cmd, 14)), if on { "b" } else { "i" }),
                 t(ps(&x.port, 6), "d"),
-                t(if w >= 64 { x.last.clone() } else { String::new() }, if x.state == "exited" { "er" } else { "d" }),
+                t(
+                    if w >= 64 {
+                        x.last.clone()
+                    } else {
+                        String::new()
+                    },
+                    if x.state == "exited" { "er" } else { "d" },
+                ),
             ],
             vec![t(&x.uptime, "d")],
             w,
@@ -829,13 +1023,37 @@ mod tasks_list {
     fn a_row_shows_what_the_task_is_and_a_stop_on_the_running_ones() {
         let r = rows(&two(), 80, false);
         let text: Vec<String> = r.iter().map(|l| crate::plain(l)).collect();
-        assert!(text[0].contains("Tasks 3") && text[0].contains("esc close"), "{text:?}");
-        assert!(text[1].contains("agent") && text[1].contains("sub-1 · count the crates") && text[1].trim_end().ends_with('✕'), "{}", text[1]);
-        assert!(text[2].starts_with("❯ ") && text[2].contains("process") && text[2].contains(":5173") && text[2].contains("3m"), "{}", text[2]);
-        assert!(!text[3].contains('✕'), "a stopped task has nothing to stop: {}", text[3]);
+        assert!(
+            text[0].contains("Tasks 3") && text[0].contains("esc close"),
+            "{text:?}"
+        );
+        assert!(
+            text[1].contains("agent")
+                && text[1].contains("sub-1 · count the crates")
+                && text[1].trim_end().ends_with('✕'),
+            "{}",
+            text[1]
+        );
+        assert!(
+            text[2].starts_with("❯ ")
+                && text[2].contains("process")
+                && text[2].contains(":5173")
+                && text[2].contains("3m"),
+            "{}",
+            text[2]
+        );
+        assert!(
+            !text[3].contains('✕'),
+            "a stopped task has nothing to stop: {}",
+            text[3]
+        );
         assert_eq!(stop_mark(&r[2]).map(|(_, id)| id), Some("t2"));
         let (col, _) = stop_mark(&r[1]).unwrap();
-        assert_eq!(text[1].chars().nth(col), Some('✕'), "the mark sits on the ✕");
+        assert_eq!(
+            text[1].chars().nth(col),
+            Some('✕'),
+            "the mark sits on the ✕"
+        );
         assert_eq!(stop_mark(&r[3]), None);
     }
 
@@ -843,15 +1061,29 @@ mod tasks_list {
     /// the stop, and cut the label.
     #[test]
     fn mono_says_the_state_and_forty_columns_cut_the_label() {
-        let mono: Vec<String> = rows(&two(), 80, true).iter().map(|l| crate::plain(l)).collect();
-        assert!(mono[1].contains("[running]") && mono[3].contains("[stopped]"), "{mono:?}");
+        let mono: Vec<String> = rows(&two(), 80, true)
+            .iter()
+            .map(|l| crate::plain(l))
+            .collect();
+        assert!(
+            mono[1].contains("[running]") && mono[3].contains("[stopped]"),
+            "{mono:?}"
+        );
         let narrow = rows(&two(), 40, false);
         for l in &narrow {
             assert!(crate::len(l) <= 40, "{}", crate::plain(l));
         }
         let text: Vec<String> = narrow.iter().map(|l| crate::plain(l)).collect();
-        assert!(text[1].contains('…') && text[1].trim_end().ends_with('✕'), "{}", text[1]);
-        assert!(text[2].contains("proc") && text[2].contains(":5173"), "{}", text[2]);
+        assert!(
+            text[1].contains('…') && text[1].trim_end().ends_with('✕'),
+            "{}",
+            text[1]
+        );
+        assert!(
+            text[2].contains("proc") && text[2].contains(":5173"),
+            "{}",
+            text[2]
+        );
     }
 
     /// The footer counts what runs by kind (decision 0031), hidden at 0,
@@ -860,11 +1092,25 @@ mod tasks_list {
     fn the_footer_counts_running_tasks_and_hides_none() {
         let f = |n: Option<u32>, w: usize| -> String {
             let v: FooterView = serde_json::from_value(serde_json::json!({ "model": "claude-sonnet-4-5-long-name", "tokens": "1.2k", "cost": "$0.01", "tasks": n })).unwrap();
-            footer_lines(&v, w, false).iter().map(|l| crate::plain(l)).collect::<Vec<_>>().join("
-")
+            footer_lines(&v, w, false)
+                .iter()
+                .map(|l| crate::plain(l))
+                .collect::<Vec<_>>()
+                .join(
+                    "
+",
+                )
         };
-        assert!(f(Some(2), 80).contains("2 background tasks"), "{}", f(Some(2), 80));
-        assert!(f(Some(1), 80).contains("1 background task "), "{}", f(Some(1), 80));
+        assert!(
+            f(Some(2), 80).contains("2 background tasks"),
+            "{}",
+            f(Some(2), 80)
+        );
+        assert!(
+            f(Some(1), 80).contains("1 background task "),
+            "{}",
+            f(Some(1), 80)
+        );
         assert!(!f(Some(0), 80).contains("task") && !f(None, 80).contains("task"));
         assert!(f(Some(2), 40).contains("2bg"), "{}", f(Some(2), 40));
     }
@@ -872,7 +1118,10 @@ mod tasks_list {
     /// Nothing running says so.
     #[test]
     fn an_empty_list_says_no_tasks_running() {
-        let text: Vec<String> = rows(&view(serde_json::json!({ "items": [] })), 60, false).iter().map(|l| crate::plain(l)).collect();
+        let text: Vec<String> = rows(&view(serde_json::json!({ "items": [] })), 60, false)
+            .iter()
+            .map(|l| crate::plain(l))
+            .collect();
         assert!(text[0].contains("Tasks 0"), "{text:?}");
         assert_eq!(text[1].trim(), "no tasks running");
     }

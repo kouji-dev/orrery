@@ -261,8 +261,11 @@ impl Command for Extensions {
     /// On a screen the host opens the live list instead (`control`). Down a
     /// pipe, the same table is one command away.
     async fn run(&self, _flows: &Flows, _arg: Option<&str>) -> Result<String, FlowError> {
-        Ok("`orrery ext list` prints the extensions; `orrery ext ps` the processes.
-".to_owned())
+        Ok(
+            "`orrery ext list` prints the extensions; `orrery ext ps` the processes.
+"
+            .to_owned(),
+        )
     }
 }
 
@@ -376,8 +379,14 @@ mod tests {
     #[test]
     fn a_name_an_alias_and_the_shell_all_find_their_command() {
         let registry = CommandRegistry::builtin();
-        assert_eq!(registry.find("/extensions").map(|c| c.name()), Some("/extensions"));
-        assert_eq!(registry.find("extensions").map(|c| c.name()), Some("/extensions"));
+        assert_eq!(
+            registry.find("/extensions").map(|c| c.name()),
+            Some("/extensions")
+        );
+        assert_eq!(
+            registry.find("extensions").map(|c| c.name()),
+            Some("/extensions")
+        );
         assert_eq!(registry.find("/model").map(|c| c.name()), Some("/model"));
         assert_eq!(registry.find("models").map(|c| c.name()), Some("/model"));
         assert_eq!(registry.find("shell").map(|c| c.name()), Some("!"));

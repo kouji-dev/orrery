@@ -173,9 +173,9 @@ pub fn scan_str(text: &str, query: &Query) -> Scan {
 #[must_use]
 pub fn subject_of(event: &AuditEvent) -> Option<Subject> {
     match event {
-        AuditEvent::CapabilityDecision { subject, .. } | AuditEvent::SubAgentSpawn {
-            parent: subject,
-            ..
+        AuditEvent::CapabilityDecision { subject, .. }
+        | AuditEvent::SubAgentSpawn {
+            parent: subject, ..
         } => Some(subject.clone()),
         AuditEvent::ExtensionLoad { ext, .. } => Some(Subject::Ext(ext.clone())),
         _ => None,
@@ -192,9 +192,7 @@ pub fn names_rule(event: &AuditEvent, wanted: &str) -> bool {
         return false;
     };
     rule.as_ref().is_some_and(|r| r.to_string() == wanted)
-        || rule_text
-            .as_deref()
-            .is_some_and(|t| t.contains(wanted))
+        || rule_text.as_deref().is_some_and(|t| t.contains(wanted))
 }
 
 #[cfg(test)]

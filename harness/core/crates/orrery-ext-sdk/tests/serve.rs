@@ -129,7 +129,11 @@ impl Handler for Host {
             wire::BROKER_READ => {
                 let p: wire::ReadParams = serde_json::from_value(params).unwrap();
                 assert_eq!(p.path, "notes.txt");
-                Ok(json!(wire::ReadReply::from_bytes(b"from the host", true, Some(13))))
+                Ok(json!(wire::ReadReply::from_bytes(
+                    b"from the host",
+                    true,
+                    Some(13)
+                )))
             }
             other => Err(RpcError::method_not_found(other)),
         }
@@ -151,7 +155,12 @@ fn start(ext: Probe) -> (Peer, JoinHandle<std::io::Result<()>>) {
     (host, guest)
 }
 
-async fn call(host: &Peer, tool: &str, input: Value, cancel: &CancellationToken) -> Result<Outcome, RpcError> {
+async fn call(
+    host: &Peer,
+    tool: &str,
+    input: Value,
+    cancel: &CancellationToken,
+) -> Result<Outcome, RpcError> {
     let params = json!(wire::CallParams {
         call: format!("call-{tool}"),
         tool: tool.to_owned(),
@@ -164,7 +173,8 @@ async fn call(host: &Peer, tool: &str, input: Value, cancel: &CancellationToken)
         caller: Some("agent:main".to_owned()),
         at: None,
     });
-    let reply: wire::CallReply = serde_json::from_value(host.call(wire::CALL, params, cancel).await?).unwrap();
+    let reply: wire::CallReply =
+        serde_json::from_value(host.call(wire::CALL, params, cancel).await?).unwrap();
     Ok(reply.outcome)
 }
 
@@ -186,13 +196,18 @@ async fn ext_load_lists_the_tools_and_takes_the_config() {
     assert_eq!(reply.tools[0].description, "hands its input back");
     assert!(reply.problems.is_empty(), "{:?}", reply.problems);
     assert_eq!(orrery_ext_sdk::config()["model"], "small");
-    assert_eq!(orrery_ext_sdk::data_dir().as_deref(), Some(std::path::Path::new("/data/probe")));
+    assert_eq!(
+        orrery_ext_sdk::data_dir().as_deref(),
+        Some(std::path::Path::new("/data/probe"))
+    );
 }
 
 #[tokio::test]
 async fn tool_call_returns_the_tools_outcome() {
     let (host, _guest) = start(Probe::default());
-    let outcome = call(&host, "echo", json!({ "x": 1 }), &CancellationToken::new()).await.unwrap();
+    let outcome = call(&host, "echo", json!({ "x": 1 }), &CancellationToken::new())
+        .await
+        .unwrap();
     assert_eq!(
         outcome,
         Outcome::Ok {
@@ -205,7 +220,9 @@ async fn tool_call_returns_the_tools_outcome() {
 #[tokio::test]
 async fn a_broker_call_from_the_tool_reaches_the_host() {
     let (host, _guest) = start(Probe::default());
-    let outcome = call(&host, "peek", json!({}), &CancellationToken::new()).await.unwrap();
+    let outcome = call(&host, "peek", json!({}), &CancellationToken::new())
+        .await
+        .unwrap();
     assert_eq!(
         outcome,
         Outcome::Ok {
@@ -270,7 +287,10 @@ async fn cancel_by_id_stops_only_that_call() {
 async fn ext_load_reports_the_state_register_offered() {
     let _one = LOADS.lock().await;
     let (host, _guest) = start(Probe::default());
-    let reply = host.call(wire::LOAD, json!({}), &CancellationToken::new()).await.unwrap();
+    let reply = host
+        .call(wire::LOAD, json!({}), &CancellationToken::new())
+        .await
+        .unwrap();
     let reply: wire::LoadReply = serde_json::from_value(reply).unwrap();
     assert!(reply.problems.is_empty(), "{:?}", reply.problems);
     let turns = reply
@@ -287,7 +307,10 @@ async fn ext_load_reports_the_state_register_offered() {
 async fn ext_load_reports_the_prompt_sections_and_views_register_offered() {
     let _one = LOADS.lock().await;
     let (host, _guest) = start(Probe::default());
-    let reply = host.call(wire::LOAD, json!({}), &CancellationToken::new()).await.unwrap();
+    let reply = host
+        .call(wire::LOAD, json!({}), &CancellationToken::new())
+        .await
+        .unwrap();
     let reply: wire::LoadReply = serde_json::from_value(reply).unwrap();
     assert!(reply.problems.is_empty(), "{:?}", reply.problems);
     assert_eq!(
@@ -304,12 +327,18 @@ async fn ext_load_reports_the_prompt_sections_and_views_register_offered() {
 async fn ext_load_reports_the_policies_register_offered_as_data() {
     let _one = LOADS.lock().await;
     let (host, _guest) = start(Probe::default());
-    let reply = host.call(wire::LOAD, json!({}), &CancellationToken::new()).await.unwrap();
+    let reply = host
+        .call(wire::LOAD, json!({}), &CancellationToken::new())
+        .await
+        .unwrap();
     let reply: wire::LoadReply = serde_json::from_value(reply).unwrap();
     assert!(reply.problems.is_empty(), "{:?}", reply.problems);
     assert_eq!(
         reply.offers.policies,
-        vec![wire::PolicyWire { name: "ls-only".into(), allowlist: ls_only() }]
+        vec![wire::PolicyWire {
+            name: "ls-only".into(),
+            allowlist: ls_only()
+        }]
     );
 }
 
@@ -317,15 +346,23 @@ async fn ext_load_reports_the_policies_register_offered_as_data() {
 async fn ext_load_reports_the_kinds_register_subscribed_to() {
     let _one = LOADS.lock().await;
     let (host, _guest) = start(Probe::default());
-    let reply = host.call(wire::LOAD, json!({}), &CancellationToken::new()).await.unwrap();
+    let reply = host
+        .call(wire::LOAD, json!({}), &CancellationToken::new())
+        .await
+        .unwrap();
     let reply: wire::LoadReply = serde_json::from_value(reply).unwrap();
-    assert_eq!(reply.offers.subscribes, vec![orrery_ext_api::events::EventKind::Turn]);
+    assert_eq!(
+        reply.offers.subscribes,
+        vec![orrery_ext_api::events::EventKind::Turn]
+    );
 }
 
 #[tokio::test]
 async fn ext_shutdown_ends_the_guest() {
     let (host, guest) = start(Probe::default());
-    host.call(wire::SHUTDOWN, json!({}), &CancellationToken::new()).await.unwrap();
+    host.call(wire::SHUTDOWN, json!({}), &CancellationToken::new())
+        .await
+        .unwrap();
     host.close();
     tokio::time::timeout(Duration::from_secs(5), guest)
         .await

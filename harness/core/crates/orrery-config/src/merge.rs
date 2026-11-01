@@ -316,13 +316,12 @@ fn unnamed_git_actions(files: &[LayerFile]) -> Vec<orrery_policy::git::GitAction
         .filter(|a| !named.iter().any(|t| orrery_policy::git::names(t, a.tool())))
         .filter(|a| {
             offered.is_empty()
-                || offered
-                    .iter()
-                    .filter_map(|t| tool_pattern(t))
-                    .any(|p| match p.strip_suffix('*') {
+                || offered.iter().filter_map(|t| tool_pattern(t)).any(|p| {
+                    match p.strip_suffix('*') {
                         Some(prefix) => a.tool().starts_with(prefix),
                         None => p == a.tool(),
-                    })
+                    }
+                })
         })
         .collect()
 }
@@ -510,7 +509,11 @@ where
         // An empty table is still a declaration: `[extensions.theme]` with no
         // keys says "load it" (decision 0010), so it is recorded as a key.
         toml_edit::Item::Table(t) if t.is_empty() => {
-            sink(path, toml::Value::Table(toml::value::Table::new()), key_start);
+            sink(
+                path,
+                toml::Value::Table(toml::value::Table::new()),
+                key_start,
+            );
         }
         toml_edit::Item::Table(t) => walk(t, path, sink),
         toml_edit::Item::ArrayOfTables(arr) => {

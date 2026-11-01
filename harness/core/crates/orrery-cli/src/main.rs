@@ -91,6 +91,12 @@ fn main() {
         style::suppress();
     }
 
+    if cli.prompt_interactive.is_some() && cli.command.is_some() {
+        exit::fail(
+            exit::Exit::Usage,
+            "`-i` opens the interactive session, so it takes no command: `orrery -i \"<prompt>\"`, or `orrery run -p \"<prompt>\"` for one turn without a TUI",
+        );
+    }
     match &cli.command {
         // Bare `orrery` starts an interactive session: the kernel in-process,
         // with a renderer attached over the in-process transport.

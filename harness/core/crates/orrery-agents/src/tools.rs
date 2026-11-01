@@ -57,19 +57,34 @@ const DEFS: &[Def] = &[
     Def {
         name: "agent_done",
         description: "Finish your task. `summary` is what your creator (the agent that started you) is told. End your turn after calling it.",
-        schema: || obj(&[("summary", "string", "What you did, for your creator.")], &["summary"]),
+        schema: || {
+            obj(
+                &[("summary", "string", "What you did, for your creator.")],
+                &["summary"],
+            )
+        },
         applies: |s| !s.is_main,
     },
     Def {
         name: "agent_fail",
         description: "Give up on your task, saying why. Your creator is told.",
-        schema: || obj(&[("reason", "string", "Why you cannot finish.")], &["reason"]),
+        schema: || {
+            obj(
+                &[("reason", "string", "Why you cannot finish.")],
+                &["reason"],
+            )
+        },
         applies: |s| !s.is_main,
     },
     Def {
         name: "report",
         description: "Send your creator a message; it reads it after its current step.",
-        schema: || obj(&[("message", "string", "What to tell your creator.")], &["message"]),
+        schema: || {
+            obj(
+                &[("message", "string", "What to tell your creator.")],
+                &["message"],
+            )
+        },
         applies: |s| !s.is_main,
     },
     Def {
@@ -169,7 +184,12 @@ const DEFS: &[Def] = &[
     Def {
         name: "escalate",
         description: "Raise a question for the person. It goes to the main agent, which asks them.",
-        schema: || obj(&[("question", "string", "What you need the person to decide.")], &["question"]),
+        schema: || {
+            obj(
+                &[("question", "string", "What you need the person to decide.")],
+                &["question"],
+            )
+        },
         applies: |s| !s.is_main,
     },
     Def {
@@ -187,13 +207,23 @@ const DEFS: &[Def] = &[
     Def {
         name: "claim",
         description: "Claim a file or area before you change it. Refused, naming who holds it, if another agent has it.",
-        schema: || obj(&[("resource", "string", "e.g. file:src/auth.rs")], &["resource"]),
+        schema: || {
+            obj(
+                &[("resource", "string", "e.g. file:src/auth.rs")],
+                &["resource"],
+            )
+        },
         applies: |s| s.others,
     },
     Def {
         name: "release",
         description: "Release a claim you hold.",
-        schema: || obj(&[("resource", "string", "What you claimed.")], &["resource"]),
+        schema: || {
+            obj(
+                &[("resource", "string", "What you claimed.")],
+                &["resource"],
+            )
+        },
         applies: |s| s.others,
     },
 ];
@@ -256,8 +286,11 @@ impl AgentTools {
 ",
         );
         for d in DEFS {
-            out.push_str(&format!("- {}: {}
-", d.name, d.description));
+            out.push_str(&format!(
+                "- {}: {}
+",
+                d.name, d.description
+            ));
         }
         out
     }
@@ -305,7 +338,11 @@ impl AgentTools {
 ",
                 d.name,
                 d.description.replace('|', r"\|"),
-                if args.is_empty() { "—".to_owned() } else { args.join(", ") }
+                if args.is_empty() {
+                    "—".to_owned()
+                } else {
+                    args.join(", ")
+                }
             ));
         }
         out.push('\n');
@@ -323,7 +360,10 @@ impl AgentTools {
         if r#ref.ext.as_str() != EXT {
             return true;
         }
-        let offers = self.offers.get().is_some_and(|o| !o.extensions().is_empty());
+        let offers = self
+            .offers
+            .get()
+            .is_some_and(|o| !o.extensions().is_empty());
         let others = self.tree().is_some_and(|a| a.count() > 1);
         if self.tree().is_none() && !offers {
             return false;
@@ -367,7 +407,12 @@ fn arg<'a>(input: &'a Value, key: &str) -> Result<&'a str, Outcome> {
         .get(key)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
-        .ok_or_else(|| failed("bad-arguments", format!("`{key}` is required: a non-empty string")))
+        .ok_or_else(|| {
+            failed(
+                "bad-arguments",
+                format!("`{key}` is required: a non-empty string"),
+            )
+        })
 }
 
 fn timeout(input: &Value) -> Option<Duration> {
@@ -379,7 +424,12 @@ fn timeout(input: &Value) -> Option<Duration> {
 
 #[async_trait]
 impl ToolHost for AgentTools {
-    async fn call(&self, r#ref: &ToolRef, input: Value, ctx: &CallCtx) -> Result<Outcome, ToolError> {
+    async fn call(
+        &self,
+        r#ref: &ToolRef,
+        input: Value,
+        ctx: &CallCtx,
+    ) -> Result<Outcome, ToolError> {
         let me = ctx.scope.agent.clone();
         if let Some(offers) = self.offers.get()
             && let Some(done) = offered_call(offers, &me, &r#ref.name, &input).await
@@ -424,7 +474,12 @@ async fn offered_call(
     })
 }
 
-async fn dispatch(agents: &Arc<Agents>, me: &str, name: &str, input: &Value) -> Result<Outcome, Outcome> {
+async fn dispatch(
+    agents: &Arc<Agents>,
+    me: &str,
+    name: &str,
+    input: &Value,
+) -> Result<Outcome, Outcome> {
     match name {
         "agent_done" => {
             let summary = arg(input, "summary")?;
@@ -470,10 +525,9 @@ async fn dispatch(agents: &Arc<Agents>, me: &str, name: &str, input: &Value) -> 
                 .map_err(|e| failed("wait", e.to_string()))
         }
         "reply" => {
-            let id = input
-                .get("id")
-                .and_then(Value::as_u64)
-                .ok_or_else(|| failed("bad-arguments", "`id` is required: the question's number"))?;
+            let id = input.get("id").and_then(Value::as_u64).ok_or_else(|| {
+                failed("bad-arguments", "`id` is required: the question's number")
+            })?;
             let answer = arg(input, "answer")?;
             agents
                 .reply(me, id, answer)
@@ -488,11 +542,18 @@ async fn dispatch(agents: &Arc<Agents>, me: &str, name: &str, input: &Value) -> 
             let targets: Vec<String> = input
                 .get("agents")
                 .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|v| v.as_str().map(str::to_owned))
+                        .collect()
+                })
                 .filter(|v: &Vec<String>| !v.is_empty())
                 .ok_or_else(|| failed("bad-arguments", "`agents` is required: a list of ids"))?;
             let all = input.get("all").and_then(Value::as_bool).unwrap_or(true);
-            let check_in = input.get("check_in_s").and_then(Value::as_u64).map(Duration::from_secs);
+            let check_in = input
+                .get("check_in_s")
+                .and_then(Value::as_u64)
+                .map(Duration::from_secs);
             agents
                 .wait_for(me, &targets, all, timeout(input), check_in)
                 .await
@@ -504,7 +565,11 @@ async fn dispatch(agents: &Arc<Agents>, me: &str, name: &str, input: &Value) -> 
         }
         "agent_inspect" => {
             let id = arg(input, "id")?;
-            let thread = match input.get("detail").and_then(Value::as_str).unwrap_or("summary") {
+            let thread = match input
+                .get("detail")
+                .and_then(Value::as_str)
+                .unwrap_or("summary")
+            {
                 "summary" => false,
                 "thread" => true,
                 other => {
@@ -563,12 +628,21 @@ async fn dispatch(agents: &Arc<Agents>, me: &str, name: &str, input: &Value) -> 
                 Err(failed("not-claimed", format!("you do not hold {resource}")))
             }
         }
-        other => Err(failed("no-such-tool", format!("no internal tool `{other}`"))),
+        other => Err(failed(
+            "no-such-tool",
+            format!("no internal tool `{other}`"),
+        )),
     }
 }
 
 #[allow(clippy::result_large_err)]
-fn deliver(agents: &Arc<Agents>, me: &str, to: &str, message: &str, mode: MessageMode) -> Result<Outcome, Outcome> {
+fn deliver(
+    agents: &Arc<Agents>,
+    me: &str,
+    to: &str,
+    message: &str,
+    mode: MessageMode,
+) -> Result<Outcome, Outcome> {
     agents
         .send(me, to, message, mode)
         .map(|d| {
@@ -604,7 +678,12 @@ impl std::fmt::Debug for WithAgentTools {
 
 #[async_trait]
 impl ToolHost for WithAgentTools {
-    async fn call(&self, r#ref: &ToolRef, input: Value, ctx: &CallCtx) -> Result<Outcome, ToolError> {
+    async fn call(
+        &self,
+        r#ref: &ToolRef,
+        input: Value,
+        ctx: &CallCtx,
+    ) -> Result<Outcome, ToolError> {
         if r#ref.ext.as_str() == EXT {
             self.tools.call(r#ref, input, ctx).await
         } else {
@@ -629,7 +708,9 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../../docs/reference/agent-tools.md");
         let want = AgentTools::reference_markdown();
-        let got = std::fs::read_to_string(&path).unwrap_or_default().replace("\r\n", "\n");
+        let got = std::fs::read_to_string(&path)
+            .unwrap_or_default()
+            .replace("\r\n", "\n");
         if std::env::var_os("ORRERY_WRITE_REFERENCE").is_some() {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, &want).unwrap();

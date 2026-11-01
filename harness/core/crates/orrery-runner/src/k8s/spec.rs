@@ -676,17 +676,33 @@ mod tests {
             },
         ))
         .unwrap();
-        let mounts = p["spec"]["containers"][0]["volumeMounts"].as_array().unwrap().clone();
+        let mounts = p["spec"]["containers"][0]["volumeMounts"]
+            .as_array()
+            .unwrap()
+            .clone();
         let at = |path: &str| mounts.iter().find(|m| m["mountPath"] == path).cloned();
         assert_eq!(at("/work").unwrap()["subPath"], "work");
-        assert_eq!(at(SESSION_STATE).unwrap()["subPath"], "state", "the store beside the workspace, not in it");
+        assert_eq!(
+            at(SESSION_STATE).unwrap()["subPath"],
+            "state",
+            "the store beside the workspace, not in it"
+        );
         let pnpm = at("/caches/pnpm").unwrap();
-        assert_eq!((pnpm["subPath"].as_str(), pnpm["readOnly"].as_bool()), (Some("pnpm"), Some(true)));
+        assert_eq!(
+            (pnpm["subPath"].as_str(), pnpm["readOnly"].as_bool()),
+            (Some("pnpm"), Some(true))
+        );
         assert!(at("/opt/orrery-fixture/0").is_some());
         let text = serde_json::to_string(&p).unwrap();
-        assert!(!text.contains("hostPath") && !text.contains("/srv/fixtures"), "copied, never mounted from the host");
+        assert!(
+            !text.contains("hostPath") && !text.contains("/srv/fixtures"),
+            "copied, never mounted from the host"
+        );
         let vols = p["spec"]["volumes"].as_array().unwrap();
-        assert!(vols.iter().any(|v| v["persistentVolumeClaim"]["claimName"] == "orrery-caches" && v["persistentVolumeClaim"]["readOnly"] == true));
+        assert!(vols.iter().any(
+            |v| v["persistentVolumeClaim"]["claimName"] == "orrery-caches"
+                && v["persistentVolumeClaim"]["readOnly"] == true
+        ));
     }
 
     #[test]

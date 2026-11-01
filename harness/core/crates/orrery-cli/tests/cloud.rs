@@ -200,11 +200,7 @@ async fn machines_join(State(c): State<Shared>, Json(b): Json<Value>) -> Respons
     .into_response()
 }
 
-async fn node_config_push(
-    State(c): State<Shared>,
-    h: HeaderMap,
-    Json(b): Json<Value>,
-) -> Response {
+async fn node_config_push(State(c): State<Shared>, h: HeaderMap, Json(b): Json<Value>) -> Response {
     if bearer(&h).as_deref() != Some(NODE_TOKEN) {
         return api_error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
@@ -2506,7 +2502,11 @@ async fn config_is_pushed_at_join_queued_offline_and_a_hand_edit_goes_at_once() 
     let queue = home.path().join(".orrery/node/config-push.json");
     let queued: Vec<Value> =
         serde_json::from_str(&std::fs::read_to_string(&queue).unwrap()).unwrap();
-    assert_eq!(queued.len(), 1, "`ui.theme` is the machine's own: {queued:?}");
+    assert_eq!(
+        queued.len(),
+        1,
+        "`ui.theme` is the machine's own: {queued:?}"
+    );
     assert_eq!(
         (&queued[0]["key"], &queued[0]["value"], &queued[0]["origin"]),
         (&json!("permissions.shell"), &json!("ask"), &json!("join"))

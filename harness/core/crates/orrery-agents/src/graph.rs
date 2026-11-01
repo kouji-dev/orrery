@@ -85,7 +85,10 @@ mod tests {
         g.wait("sub-1", &v(&["sub-2"])).unwrap();
         let cycle = g.wait("sub-2", &v(&["main"])).unwrap_err();
         assert_eq!(cycle, v(&["sub-2", "main", "sub-1", "sub-2"]));
-        assert!(g.waits_on("sub-2").is_empty(), "the closing edge was not added");
+        assert!(
+            g.waits_on("sub-2").is_empty(),
+            "the closing edge was not added"
+        );
     }
 
     #[test]

@@ -33,7 +33,10 @@ struct Appends(&'static str);
 #[async_trait::async_trait]
 impl InterceptorHandler for Appends {
     async fn run(&self, _at: &CallAt, mut payload: Value) -> VerdictWire {
-        let trail = payload["input"]["trail"].as_array().cloned().unwrap_or_default();
+        let trail = payload["input"]["trail"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
         let mut trail = trail;
         trail.push(json!(self.0));
         payload["input"]["trail"] = Value::Array(trail);
@@ -48,7 +51,10 @@ fn stage(reg: &Arc<ExtRegistry>, layers: &'static [(&'static str, Layer)]) -> Ex
     }
     ExtStage::new(
         reg.clone(),
-        Arc::new(parking_lot::RwLock::new((SessionId::new(), BranchId::new()))),
+        Arc::new(parking_lot::RwLock::new((
+            SessionId::new(),
+            BranchId::new(),
+        ))),
         limits,
         Arc::new(move |ext: &str| layers.iter().find(|(e, _)| *e == ext).map(|(_, l)| *l)),
         orrery_audit::null(),
@@ -56,15 +62,33 @@ fn stage(reg: &Arc<ExtRegistry>, layers: &'static [(&'static str, Layer)]) -> Ex
 }
 
 fn at() -> StageAt {
-    StageAt { session: SessionId::new(), turn: TurnId::new(), pass: 1, agent: "main".into(), tool: Some("builtin.bash".into()) }
+    StageAt {
+        session: SessionId::new(),
+        turn: TurnId::new(),
+        pass: 1,
+        agent: "main".into(),
+        tool: Some("builtin.bash".into()),
+    }
 }
 
 fn input() -> ToolInput {
-    ToolInput { call: CallId::new(), r#ref: "builtin.bash".parse().unwrap(), input: json!({ "command": "ls" }) }
+    ToolInput {
+        call: CallId::new(),
+        r#ref: "builtin.bash".parse().unwrap(),
+        input: json!({ "command": "ls" }),
+    }
 }
 
-fn add(ctx: &ExtCtx, name: &str, point: &str, mode: InterceptMode, handler: Arc<dyn InterceptorHandler>) {
-    ctx.interceptor(name, point, mode, InterceptFilter::default(), handler).unwrap().keep();
+fn add(
+    ctx: &ExtCtx,
+    name: &str,
+    point: &str,
+    mode: InterceptMode,
+    handler: Arc<dyn InterceptorHandler>,
+) {
+    ctx.interceptor(name, point, mode, InterceptFilter::default(), handler)
+        .unwrap()
+        .keep();
 }
 
 #[tokio::test]
@@ -80,54 +104,112 @@ async fn rewrites_chain_closest_layer_first_and_a_deny_stops_them() {
     let user = ExtCtx::new(reg.clone(), "far", json!({}));
     let project = ExtCtx::new(reg.clone(), "near", json!({}));
     // Registered furthest first: the order is the layer's, not registration's.
-    add(&user, "a", "tool.before", InterceptMode::Rewrite, Arc::new(Appends("far")));
-    add(&project, "b", "tool.before", InterceptMode::Rewrite, Arc::new(Appends("near")));
+    add(
+        &user,
+        "a",
+        "tool.before",
+        InterceptMode::Rewrite,
+        Arc::new(Appends("far")),
+    );
+    add(
+        &project,
+        "b",
+        "tool.before",
+        InterceptMode::Rewrite,
+        Arc::new(Appends("near")),
+    );
     let s = stage(&reg, &[("far", Layer::User), ("near", Layer::Project)]);
-    let Verdict::Rewrite(out) = s.tool_before(&at(), input()).await else { panic!("a rewrite") };
+    let Verdict::Rewrite(out) = s.tool_before(&at(), input()).await else {
+        panic!("a rewrite")
+    };
     assert_eq!(out.input["trail"], json!(["near", "far"]));
 
-    add(&project, "stop", "tool.before", InterceptMode::Rewrite, Arc::new(Says(Some(VerdictWire::Deny { reason: "no".into() }))));
-    assert!(matches!(s.tool_before(&at(), input()).await, Verdict::Deny { reason } if reason.contains("near")));
+    add(
+        &project,
+        "stop",
+        "tool.before",
+        InterceptMode::Rewrite,
+        Arc::new(Says(Some(VerdictWire::Deny {
+            reason: "no".into(),
+        }))),
+    );
+    assert!(
+        matches!(s.tool_before(&at(), input()).await, Verdict::Deny { reason } if reason.contains("near"))
+    );
 }
 
 #[tokio::test]
 async fn a_gate_that_does_not_answer_fails_closed() {
     let reg = ExtRegistry::new();
     let ctx = ExtCtx::new(reg.clone(), "guard", json!({}));
-    add(&ctx, "slow", "tool.before", InterceptMode::Gate, Arc::new(Says(None)));
+    add(
+        &ctx,
+        "slow",
+        "tool.before",
+        InterceptMode::Gate,
+        Arc::new(Says(None)),
+    );
     let s = stage(&reg, &[]);
     let started = std::time::Instant::now();
-    assert!(matches!(s.tool_before(&at(), input()).await, Verdict::Deny { reason } if reason.contains("guard")));
-    assert!(started.elapsed() < Duration::from_secs(2), "bounded by `limits.interceptorMs`");
+    assert!(
+        matches!(s.tool_before(&at(), input()).await, Verdict::Deny { reason } if reason.contains("guard"))
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "bounded by `limits.interceptorMs`"
+    );
 }
 
 #[tokio::test]
 async fn a_rewrite_only_point_fails_open() {
     let reg = ExtRegistry::new();
     let ctx = ExtCtx::new(reg.clone(), "redact", json!({}));
-    add(&ctx, "slow", "tool.after", InterceptMode::Rewrite, Arc::new(Says(None)));
+    add(
+        &ctx,
+        "slow",
+        "tool.after",
+        InterceptMode::Rewrite,
+        Arc::new(Says(None)),
+    );
     let settled = ToolSettled {
         tool: "builtin.bash".parse().unwrap(),
         input: json!({}),
-        outcome: Outcome::Failed { code: "c".into(), message: "m".into() },
+        outcome: Outcome::Failed {
+            code: "c".into(),
+            message: "m".into(),
+        },
     };
-    assert!(matches!(stage(&reg, &[]).tool_after(&at(), settled).await, Verdict::Continue));
+    assert!(matches!(
+        stage(&reg, &[]).tool_after(&at(), settled).await,
+        Verdict::Continue
+    ));
 }
 
 #[tokio::test]
 async fn rules_refuse_and_fill_with_no_call() {
     let reg = ExtRegistry::new();
     let ctx = ExtCtx::new(reg.clone(), "rules", json!({}));
-    ctx.intercept_rule(InterceptRule::Default { tool: "builtin.bash".into(), pointer: "/timeout".into(), value: json!(30) })
-        .unwrap()
-        .keep();
+    ctx.intercept_rule(InterceptRule::Default {
+        tool: "builtin.bash".into(),
+        pointer: "/timeout".into(),
+        value: json!(30),
+    })
+    .unwrap()
+    .keep();
     assert!(ExtStage::any(&reg));
     let s = stage(&reg, &[]);
-    let Verdict::Rewrite(out) = s.tool_before(&at(), input()).await else { panic!("filled") };
+    let Verdict::Rewrite(out) = s.tool_before(&at(), input()).await else {
+        panic!("filled")
+    };
     assert_eq!(out.input["timeout"], 30);
 
-    ctx.intercept_rule(InterceptRule::Refuse { tools: vec!["builtin.*".into()], reason: "offline".into() })
-        .unwrap()
-        .keep();
-    assert!(matches!(s.tool_before(&at(), input()).await, Verdict::Deny { reason } if reason.contains("offline")));
+    ctx.intercept_rule(InterceptRule::Refuse {
+        tools: vec!["builtin.*".into()],
+        reason: "offline".into(),
+    })
+    .unwrap()
+    .keep();
+    assert!(
+        matches!(s.tool_before(&at(), input()).await, Verdict::Deny { reason } if reason.contains("offline"))
+    );
 }

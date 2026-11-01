@@ -35,7 +35,9 @@ pub struct WorkflowRuns {
 
 impl std::fmt::Debug for WorkflowRuns {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("WorkflowRuns").field("in_flight", &self.runs.lock().len()).finish()
+        f.debug_struct("WorkflowRuns")
+            .field("in_flight", &self.runs.lock().len())
+            .finish()
     }
 }
 
@@ -68,23 +70,40 @@ impl WorkflowRuns {
 #[async_trait]
 pub trait GuestCalls: Send + Sync {
     /// One request, cancelled by `cancel`.
-    async fn call(&self, method: &str, params: Value, cancel: &CancellationToken) -> Result<Value, RpcError>;
+    async fn call(
+        &self,
+        method: &str,
+        params: Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, RpcError>;
 }
 
 #[async_trait]
 impl GuestCalls for Peer {
-    async fn call(&self, method: &str, params: Value, cancel: &CancellationToken) -> Result<Value, RpcError> {
+    async fn call(
+        &self,
+        method: &str,
+        params: Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, RpcError> {
         Peer::call(self, method, params, cancel).await
     }
 }
 
 #[async_trait]
 impl GuestCalls for Supervisor {
-    async fn call(&self, method: &str, params: Value, cancel: &CancellationToken) -> Result<Value, RpcError> {
-        Supervisor::call(self, method, params, cancel).await.map_err(|e| match e {
-            CallError::Rpc(e) => e,
-            CallError::Unavailable(why) => RpcError::internal(why),
-        })
+    async fn call(
+        &self,
+        method: &str,
+        params: Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        Supervisor::call(self, method, params, cancel)
+            .await
+            .map_err(|e| match e {
+                CallError::Rpc(e) => e,
+                CallError::Unavailable(why) => RpcError::internal(why),
+            })
     }
 }
 
@@ -96,7 +115,9 @@ pub struct RpcWorkflowEngine {
 
 impl std::fmt::Debug for RpcWorkflowEngine {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RpcWorkflowEngine").field("runs", &self.runs).finish_non_exhaustive()
+        f.debug_struct("RpcWorkflowEngine")
+            .field("runs", &self.runs)
+            .finish_non_exhaustive()
     }
 }
 
@@ -107,12 +128,22 @@ impl RpcWorkflowEngine {
         Self { guest, runs }
     }
 
-    async fn ask<T: DeserializeOwned>(&self, method: &str, params: Value, cancel: &CancellationToken) -> Result<T, String> {
-        let answer = self.guest.call(method, params, cancel).await.map_err(|e| match e {
-            RpcError::Rpc { message, .. } => message,
-            other => other.to_string(),
-        })?;
-        serde_json::from_value(answer).map_err(|e| format!("the engine answered `{method}` with something unusable: {e}"))
+    async fn ask<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: Value,
+        cancel: &CancellationToken,
+    ) -> Result<T, String> {
+        let answer = self
+            .guest
+            .call(method, params, cancel)
+            .await
+            .map_err(|e| match e {
+                RpcError::Rpc { message, .. } => message,
+                other => other.to_string(),
+            })?;
+        serde_json::from_value(answer)
+            .map_err(|e| format!("the engine answered `{method}` with something unusable: {e}"))
     }
 }
 
@@ -120,12 +151,19 @@ impl RpcWorkflowEngine {
 impl WorkflowEngine for RpcWorkflowEngine {
     fn check(&self, text: &str, file: &str) -> Result<WorkflowSummary, String> {
         // `check` is sync and the answer is a round trip away.
-        let handle = tokio::runtime::Handle::try_current()
-            .map_err(|_| "a workflow engine in a process is checked from the host's runtime only".to_owned())?;
+        let handle = tokio::runtime::Handle::try_current().map_err(|_| {
+            "a workflow engine in a process is checked from the host's runtime only".to_owned()
+        })?;
         if handle.runtime_flavor() != tokio::runtime::RuntimeFlavor::MultiThread {
-            return Err("a workflow engine in a process needs a multi-thread runtime to check a file".to_owned());
+            return Err(
+                "a workflow engine in a process needs a multi-thread runtime to check a file"
+                    .to_owned(),
+            );
         }
-        let params = serde_json::json!(protocol::WorkflowCheckParams { text: text.to_owned(), file: file.to_owned() });
+        let params = serde_json::json!(protocol::WorkflowCheckParams {
+            text: text.to_owned(),
+            file: file.to_owned()
+        });
         tokio::task::block_in_place(|| {
             handle.block_on(self.ask(protocol::WORKFLOW_CHECK, params, &CancellationToken::new()))
         })

@@ -383,7 +383,11 @@ async fn the_model_list_is_a_signed_get_of_generating_models() {
     );
     assert_eq!(
         r.cred,
-        Some(orrery_ext_api::CredUse::header("gemini", "x-goog-api-key", None))
+        Some(orrery_ext_api::CredUse::header(
+            "gemini",
+            "x-goog-api-key",
+            None
+        ))
     );
 }
 

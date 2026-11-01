@@ -191,14 +191,22 @@ impl LocalBroker {
     ///
     /// When the token is not good or not for this host, or the transport
     /// refused before the status line ([`BrokerError::NoTransport`] by default).
-    pub async fn net_stream(&self, t: CapabilityToken, req: NetRequest) -> Result<NetStream, BrokerError> {
+    pub async fn net_stream(
+        &self,
+        t: CapabilityToken,
+        req: NetRequest,
+    ) -> Result<NetStream, BrokerError> {
         self.redeem(&t, Aspect::Net, &req.host())?;
         let (method, url, headers, body) = req.parts();
         let out = self.transport.stream(&method, &url, &headers, &body).await;
         self.record(
             &t,
             "broker.net",
-            if out.is_ok() { CallOutcome::Ok } else { CallOutcome::Failed },
+            if out.is_ok() {
+                CallOutcome::Ok
+            } else {
+                CallOutcome::Failed
+            },
         );
         out
     }

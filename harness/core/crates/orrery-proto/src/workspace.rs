@@ -249,13 +249,19 @@ mod tests {
         .unwrap();
         assert_eq!(read.tag(), WORKSPACE_READ);
         assert_eq!(read.session(), "s");
-        assert!(matches!(read, WorkspaceRequest::Read { base: false, .. }), "the disk unless asked");
+        assert!(
+            matches!(read, WorkspaceRequest::Read { base: false, .. }),
+            "the disk unless asked"
+        );
         let base: WorkspaceRequest = serde_json::from_value(serde_json::json!({
             "t": "workspace.read", "session": "s", "path": "a.txt", "base": true,
         }))
         .unwrap();
         assert!(matches!(base, WorkspaceRequest::Read { base: true, .. }));
-        assert!(serde_json::to_value(&read).unwrap().get("base").is_none(), "absent when false");
+        assert!(
+            serde_json::to_value(&read).unwrap().get("base").is_none(),
+            "absent when false"
+        );
         let commit: WorkspaceRequest = serde_json::from_value(serde_json::json!({
             "t": "workspace.commit", "id": "r2", "session": "s", "message": "m",
         }))

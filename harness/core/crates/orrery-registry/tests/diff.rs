@@ -46,7 +46,10 @@ fn new_capability_on_upgrade_is_flagged() {
 
     let approval = diff.apply(&[]);
     assert_eq!(approval.granted, before, "only the old grant survives");
-    assert_eq!(approval.denied, caps(&[(Aspect::Net, &["api.buildgraph.io"])]));
+    assert_eq!(
+        approval.denied,
+        caps(&[(Aspect::Net, &["api.buildgraph.io"])])
+    );
 }
 
 #[test]
@@ -97,7 +100,10 @@ fn renders_as_a_surface() {
     else {
         unreachable!()
     };
-    assert!(prompt.contains("NEW"), "a new row must be distinct: {prompt}");
+    assert!(
+        prompt.contains("NEW"),
+        "a new row must be distinct: {prompt}"
+    );
     assert!(prompt.starts_with('+'), "{prompt}");
     assert_eq!(default.as_deref(), Some("deny"));
 
@@ -112,7 +118,10 @@ fn a_fresh_install_asks_about_everything() {
     let diff = GrantDiff::fresh(
         ExtId::new("buildgraph").unwrap(),
         "1.2.0".parse().unwrap(),
-        &caps(&[(Aspect::Read, &["$WORKSPACE/**"]), (Aspect::Spawn, &["java"])]),
+        &caps(&[
+            (Aspect::Read, &["$WORKSPACE/**"]),
+            (Aspect::Spawn, &["java"]),
+        ]),
     );
     assert!(!diff.has_new(), "nothing is *new* on a first install");
     assert_eq!(diff.rows.len(), 2);

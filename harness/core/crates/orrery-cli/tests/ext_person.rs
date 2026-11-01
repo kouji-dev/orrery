@@ -32,7 +32,8 @@ command = "git.status"
 "#;
 
 fn manifest(key: &str) -> Result<ExtensionManifest, String> {
-    ExtensionManifest::from_toml_str(&KEYED.replace("KEY", key), "git-keys/orrery.toml").map_err(|e| e.to_string())
+    ExtensionManifest::from_toml_str(&KEYED.replace("KEY", key), "git-keys/orrery.toml")
+        .map_err(|e| e.to_string())
 }
 
 #[test]
@@ -53,7 +54,10 @@ fn a_reserved_key_is_refused_naming_it() {
         ("tab", "tab"),
     ] {
         let why = manifest(written).expect_err(written);
-        assert!(why.contains(written) && why.contains(named), "{written}: {why}");
+        assert!(
+            why.contains(written) && why.contains(named),
+            "{written}: {why}"
+        );
     }
 }
 
@@ -69,7 +73,8 @@ fn a_reserved_key_in_config_is_refused_with_its_line() {
     .unwrap();
     let mut paths = orrery_config::ConfigPaths::for_workspace(dir.path());
     paths.user_dir = Some(user);
-    let resolved = orrery_config::resolve(&orrery_config::StartupCtx::new(paths)).expect("resolves");
+    let resolved =
+        orrery_config::resolve(&orrery_config::StartupCtx::new(paths)).expect("resolves");
     let why = resolved.keys().expect_err("^D is the host's").to_string();
     assert!(why.contains("^D") && why.contains("ctrl+d"), "{why}");
 }

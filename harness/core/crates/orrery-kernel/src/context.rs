@@ -23,7 +23,9 @@
 //! at the provider.
 
 use async_trait::async_trait;
-use orrery_proto::{BranchId, Message, MessageRole, Seq, TokenBudget, ToolDescriptor, Usage, UserInput};
+use orrery_proto::{
+    BranchId, Message, MessageRole, Seq, TokenBudget, ToolDescriptor, Usage, UserInput,
+};
 use orrery_session::RecalledEntry;
 use tokio_util::sync::CancellationToken;
 
@@ -387,21 +389,33 @@ pub(crate) fn summary_request(
     plan: &CompactPlan,
 ) -> orrery_provider::ModelRequest {
     let mut system = prompt.to_owned();
-    if let Some(extra) = plan.instructions.as_deref().filter(|t| !t.trim().is_empty()) {
-        system.push_str("
+    if let Some(extra) = plan
+        .instructions
+        .as_deref()
+        .filter(|t| !t.trim().is_empty())
+    {
+        system.push_str(
+            "
 
-");
+",
+        );
         system.push_str(extra);
     }
     let mut ask = String::from("Summarise the conversation above. The summary replaces it.");
     if let Some(focus) = plan.focus.as_deref().filter(|t| !t.trim().is_empty()) {
-        ask.push_str(&format!("
+        ask.push_str(&format!(
+            "
 
-Keep, above all: {focus}"));
+Keep, above all: {focus}"
+        ));
     }
     let mut messages = plan.messages.clone();
     messages.push(Message::text(MessageRole::User, ask));
-    let mut request = orrery_provider::ModelRequest::new(model, std::sync::Arc::from(messages), max_output_tokens);
+    let mut request = orrery_provider::ModelRequest::new(
+        model,
+        std::sync::Arc::from(messages),
+        max_output_tokens,
+    );
     request.system = Some(std::sync::Arc::from(system.as_str()));
     request
 }
@@ -428,8 +442,14 @@ impl Compactor for SummaryCompactor {
             };
             match next {
                 None => break,
-                Some(Err(e)) => return Err(CompactError::Failed { message: e.to_string() }),
-                Some(Ok(orrery_provider::ModelEvent::TextDelta { text })) => summary.push_str(&text),
+                Some(Err(e)) => {
+                    return Err(CompactError::Failed {
+                        message: e.to_string(),
+                    });
+                }
+                Some(Ok(orrery_provider::ModelEvent::TextDelta { text })) => {
+                    summary.push_str(&text)
+                }
                 Some(Ok(orrery_provider::ModelEvent::Usage { usage: u })) => usage += u,
                 Some(Ok(orrery_provider::ModelEvent::Done { .. })) => break,
                 Some(Ok(_)) => {}
@@ -463,15 +483,27 @@ mod summary_tests {
     /// The summariser's prompt replaces the base prompt; instructions follow it.
     #[test]
     fn summariser_prompt_replaces_the_base_prompt() {
-        let r = summary_request("small", "You summarise.", 512, &plan(Some("Drop the logs."), Some("the open bug")));
-        assert_eq!(r.system.as_deref(), Some("You summarise.
+        let r = summary_request(
+            "small",
+            "You summarise.",
+            512,
+            &plan(Some("Drop the logs."), Some("the open bug")),
+        );
+        assert_eq!(
+            r.system.as_deref(),
+            Some(
+                "You summarise.
 
-Drop the logs."));
+Drop the logs."
+            )
+        );
         assert_eq!(r.model, "small");
         assert!(r.tools.is_empty());
         assert_eq!(r.messages.len(), 2);
         let ask = &r.messages[1];
-        assert!(matches!(&ask.content[0], orrery_proto::ContentBlock::Text { text } if text.contains("the open bug")));
+        assert!(
+            matches!(&ask.content[0], orrery_proto::ContentBlock::Text { text } if text.contains("the open bug"))
+        );
 
         let bare = summary_request("small", "You summarise.", 512, &plan(None, None));
         assert_eq!(bare.system.as_deref(), Some("You summarise."));

@@ -25,7 +25,8 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use indexmap::IndexMap;
 use orrery_proto::{
-    AgentScope, Aspect, Capability, ExtId, Layer, Outcome, Placement, Surface, ToolDescriptor, ToolRef,
+    AgentScope, Aspect, Capability, ExtId, Layer, Outcome, Placement, Surface, ToolDescriptor,
+    ToolRef,
 };
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -429,11 +430,18 @@ impl CoreTools {
             (MEMORY_EXT, name) => {
                 let memory = self.memory.read().clone();
                 let Some(memory) = memory else {
-                    return Some(failed("unbound", "no memory extension is chosen (`memory = \"<name>\"`)"));
+                    return Some(failed(
+                        "unbound",
+                        "no memory extension is chosen (`memory = \"<name>\"`)",
+                    ));
                 };
                 let result = match name {
                     "save" => memory
-                        .save(ctx, str_of("text").unwrap_or_default(), str_of("scope").unwrap_or_default())
+                        .save(
+                            ctx,
+                            str_of("text").unwrap_or_default(),
+                            str_of("scope").unwrap_or_default(),
+                        )
                         .await
                         .map(|id| json!({ "id": id })),
                     "search" => memory
@@ -462,23 +470,30 @@ impl CoreTools {
             (UI_EXT, name) => {
                 let ui = self.ui.read().clone();
                 let Some(ui) = ui else {
-                    return Some(failed("unbound", "this host draws nothing: `ui.show` needs a client"));
+                    return Some(failed(
+                        "unbound",
+                        "this host draws nothing: `ui.show` needs a client",
+                    ));
                 };
                 match name {
                     "show" => match serde_json::from_value::<ShowRequest>(input) {
                         Ok(request) => {
                             let said = format!("shown `{}` on {}", request.id, request.placement);
-                            ui.show(ctx, request).map_or_else(|e| failed("ui", e), |()| ok(Value::String(said)))
+                            ui.show(ctx, request)
+                                .map_or_else(|e| failed("ui", e), |()| ok(Value::String(said)))
                         }
                         Err(e) => failed(
                             "ui",
-                            format!("ui.show: {e}. Send {{id, placement, title?}} and one of: `surface` ({{\"kind\": {{\"t\": \"text\", \"value\": \"...\"}}}}, fallback?), `component` + `data`, or `structure` + `data`"),
+                            format!(
+                                "ui.show: {e}. Send {{id, placement, title?}} and one of: `surface` ({{\"kind\": {{\"t\": \"text\", \"value\": \"...\"}}}}, fallback?), `component` + `data`, or `structure` + `data`"
+                            ),
                         ),
                     },
                     "hide" => {
                         let id = str_of("id").unwrap_or_default();
                         let said = format!("hidden `{id}`");
-                        ui.hide(ctx, id).map_or_else(|e| failed("ui", e), |()| ok(Value::String(said)))
+                        ui.hide(ctx, id)
+                            .map_or_else(|e| failed("ui", e), |()| ok(Value::String(said)))
                     }
                     _ => return None,
                 }
@@ -509,8 +524,16 @@ struct WithCoreTools {
 
 #[async_trait]
 impl ToolHost for WithCoreTools {
-    async fn call(&self, r#ref: &ToolRef, input: Value, ctx: &CallCtx) -> Result<Outcome, ToolError> {
-        let core = matches!(r#ref.ext.as_str(), TOOLS_EXT | MEMORY_EXT | CONTEXT_EXT | UI_EXT);
+    async fn call(
+        &self,
+        r#ref: &ToolRef,
+        input: Value,
+        ctx: &CallCtx,
+    ) -> Result<Outcome, ToolError> {
+        let core = matches!(
+            r#ref.ext.as_str(),
+            TOOLS_EXT | MEMORY_EXT | CONTEXT_EXT | UI_EXT
+        );
         if core {
             if let Some(outcome) = self.core.call(r#ref, input.clone(), ctx).await {
                 return Ok(outcome);
@@ -535,15 +558,23 @@ fn show_description() -> String {
 /// `id(prop, prop?)` per catalog id, read from the catalog's own schema so it
 /// never drifts from what the host checks.
 fn catalog_summary() -> String {
-    let schema = serde_json::to_value(schemars::schema_for!(orrery_proto::catalog::Component)).unwrap_or_default();
-    let variants = schema.get("oneOf").and_then(Value::as_array).cloned().unwrap_or_default();
+    let schema = serde_json::to_value(schemars::schema_for!(orrery_proto::catalog::Component))
+        .unwrap_or_default();
+    let variants = schema
+        .get("oneOf")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     orrery_proto::CATALOG_IDS
         .iter()
         .map(|id| {
             let variant = variants
                 .iter()
                 .find(|v| v.pointer("/properties/type/enum/0").and_then(Value::as_str) == Some(id));
-            let Some(props) = variant.and_then(|v| v.get("properties")).and_then(Value::as_object) else {
+            let Some(props) = variant
+                .and_then(|v| v.get("properties"))
+                .and_then(Value::as_object)
+            else {
                 return (*id).to_owned();
             };
             let required: Vec<&str> = variant
@@ -554,7 +585,13 @@ fn catalog_summary() -> String {
             let names: Vec<String> = props
                 .keys()
                 .filter(|k| *k != "type")
-                .map(|k| if required.contains(&k.as_str()) { k.clone() } else { format!("{k}?") })
+                .map(|k| {
+                    if required.contains(&k.as_str()) {
+                        k.clone()
+                    } else {
+                        format!("{k}?")
+                    }
+                })
                 .collect();
             format!("{id}({})", names.join(", "))
         })
@@ -565,7 +602,8 @@ fn catalog_summary() -> String {
 /// `ui.show`'s input schema, the surface's from its type (schemars), so
 /// dispatch checks every element's props before the host sees it.
 fn show_schema() -> Value {
-    let mut schema = serde_json::to_value(schemars::schema_for!(ShowRequest)).expect("a schema serialises");
+    let mut schema =
+        serde_json::to_value(schemars::schema_for!(ShowRequest)).expect("a schema serialises");
     if let Some(map) = schema.as_object_mut() {
         map.remove("$schema");
         map.remove("title");

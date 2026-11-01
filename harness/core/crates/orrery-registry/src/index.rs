@@ -141,11 +141,7 @@ impl EntrySource {
 
     /// A source located by a single key, which is every kind so far.
     #[must_use]
-    pub fn of(
-        kind: impl Into<String>,
-        key: impl Into<String>,
-        value: impl Into<String>,
-    ) -> Self {
+    pub fn of(kind: impl Into<String>, key: impl Into<String>, value: impl Into<String>) -> Self {
         let mut locator = BTreeMap::new();
         locator.insert(key.into(), value.into());
         Self::new(kind, locator)
@@ -217,9 +213,9 @@ impl std::str::FromStr for EntrySource {
             input: text.to_owned(),
             message: message.to_owned(),
         };
-        let (kind, rest) = text.split_once(':').ok_or_else(|| {
-            bad("expected `crates-io:<name>`, `npm:<name>` or `url:<url>`")
-        })?;
+        let (kind, rest) = text
+            .split_once(':')
+            .ok_or_else(|| bad("expected `crates-io:<name>`, `npm:<name>` or `url:<url>`"))?;
         if rest.is_empty() {
             return Err(bad("names nothing after the `:`"));
         }

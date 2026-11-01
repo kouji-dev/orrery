@@ -37,7 +37,12 @@ pub struct StepError {
 #[async_trait]
 pub trait StepCalls: Send + Sync {
     /// Run a sub-agent on `input` under `budget`, and return what it concluded.
-    async fn agent(&self, subagent: &str, input: Value, budget: Budget) -> Result<StepResult, StepError>;
+    async fn agent(
+        &self,
+        subagent: &str,
+        input: Value,
+        budget: Budget,
+    ) -> Result<StepResult, StepError>;
 
     /// Call a tool. No model call.
     async fn tool(&self, r#ref: &str, input: Value) -> Result<StepResult, StepError>;

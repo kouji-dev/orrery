@@ -107,8 +107,8 @@ fn main() {
     let src = manifest.join("../../../ui/styles/tokens.json");
     println!("cargo:rerun-if-changed={}", src.display());
     println!("cargo:rerun-if-changed=build.rs");
-    let text = fs::read_to_string(&src)
-        .unwrap_or_else(|e| panic!("cannot read {}: {e}", src.display()));
+    let text =
+        fs::read_to_string(&src).unwrap_or_else(|e| panic!("cannot read {}: {e}", src.display()));
     let tokens: Value = serde_json::from_str(&text).expect("ui/styles/tokens.json is not JSON");
     let out = format!(
         "{}\n{}",

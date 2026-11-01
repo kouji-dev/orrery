@@ -379,7 +379,10 @@ fn reasoning_is_streamed_and_closed() {
     );
     assert!(matches!(
         &first[0],
-        AguiEvent::ReasoningStart { timestamp: Some(1_000), .. }
+        AguiEvent::ReasoningStart {
+            timestamp: Some(1_000),
+            ..
+        }
     ));
     assert_eq!(
         names(e.encode(&think(2, " more", 1_500))),
@@ -390,10 +393,16 @@ fn reasoning_is_streamed_and_closed() {
         turn: tid(),
         at_ms: 4_000,
     });
-    assert_eq!(names(end.clone()), vec!["REASONING_MESSAGE_END", "REASONING_END"]);
+    assert_eq!(
+        names(end.clone()),
+        vec!["REASONING_MESSAGE_END", "REASONING_END"]
+    );
     assert!(matches!(
         &end[1],
-        AguiEvent::ReasoningEnd { timestamp: Some(4_000), .. }
+        AguiEvent::ReasoningEnd {
+            timestamp: Some(4_000),
+            ..
+        }
     ));
 
     // A second block opens a new message; the turn closes it.
@@ -446,7 +455,10 @@ fn a_notice_is_the_custom_event() {
     match &out[..] {
         [AguiEvent::Custom { name, value }] => {
             assert_eq!(name, orrery_agui::NOTICE);
-            assert_eq!(value, &serde_json::json!({ "ext": "git", "level": "warn", "text": "3 commits behind" }));
+            assert_eq!(
+                value,
+                &serde_json::json!({ "ext": "git", "level": "warn", "text": "3 commits behind" })
+            );
         }
         other => panic!("expected one custom event, got {other:?}"),
     }
@@ -469,7 +481,11 @@ fn a_placement_is_the_custom_event_with_its_text() {
         state: orrery_proto::PlacedState::Loading,
         fallback: None,
     };
-    let out = enc().encode(&Event::Placed { seq: orrery_proto::Seq(1), placed: placed.clone(), surface: surface.clone() });
+    let out = enc().encode(&Event::Placed {
+        seq: orrery_proto::Seq(1),
+        placed: placed.clone(),
+        surface: surface.clone(),
+    });
     match &out[..] {
         [AguiEvent::Custom { name, value }] => {
             assert_eq!(name, orrery_agui::PLACED);
@@ -486,15 +502,28 @@ fn a_placement_is_the_custom_event_with_its_text() {
     let placed = orrery_proto::Placed {
         title: None,
         state: orrery_proto::PlacedState::Live,
-        fallback: Some(Surface::new(SurfaceKind::Text { value: "CI red".into(), style: None })),
+        fallback: Some(Surface::new(SurfaceKind::Text {
+            value: "CI red".into(),
+            style: None,
+        })),
         ..placed
     };
-    let out = enc().encode(&Event::Placed { seq: orrery_proto::Seq(2), placed, surface });
-    let [AguiEvent::Custom { value, .. }] = &out[..] else { panic!("{out:?}") };
+    let out = enc().encode(&Event::Placed {
+        seq: orrery_proto::Seq(2),
+        placed,
+        surface,
+    });
+    let [AguiEvent::Custom { value, .. }] = &out[..] else {
+        panic!("{out:?}")
+    };
     assert_eq!(value["text"], "CI red");
     assert!(value.get("title").is_none() && value.get("state").is_none());
 
-    let out = enc().encode(&Event::Unplaced { seq: orrery_proto::Seq(3), id: "ci".into(), owner: "ext:ci".into() });
+    let out = enc().encode(&Event::Unplaced {
+        seq: orrery_proto::Seq(3),
+        id: "ci".into(),
+        owner: "ext:ci".into(),
+    });
     match &out[..] {
         [AguiEvent::Custom { name, value }] => {
             assert_eq!(name, orrery_agui::UNPLACED);
@@ -551,7 +580,10 @@ fn an_extension_segment_is_a_subagent() {
         } => assert_eq!(subagent_run_id.as_deref(), Some("seg-1")),
         other => panic!("not a message start: {other:?}"),
     }
-    assert_eq!(serde_json::to_value(&text[0]).unwrap()["subagentRunId"], "seg-1");
+    assert_eq!(
+        serde_json::to_value(&text[0]).unwrap()["subagentRunId"],
+        "seg-1"
+    );
 
     let done = e.encode(&Event::ExtSegmentSettled {
         seq: orrery_proto::Seq(3),
@@ -560,11 +592,13 @@ fn an_extension_segment_is_a_subagent() {
         usage: Usage::default(),
     });
     match &done[..] {
-        [AguiEvent::SubagentFinished {
-            subagent_run_id,
-            outcome,
-            ..
-        }] => {
+        [
+            AguiEvent::SubagentFinished {
+                subagent_run_id,
+                outcome,
+                ..
+            },
+        ] => {
             assert_eq!(subagent_run_id, "seg-1");
             assert_eq!(outcome.as_ref().unwrap()["type"], "success");
         }
@@ -595,12 +629,14 @@ fn a_failed_segment_is_a_subagent_error() {
         usage: Usage::default(),
     });
     match &out[..] {
-        [AguiEvent::SubagentError {
-            subagent_run_id,
-            message,
-            code,
-            ..
-        }] => {
+        [
+            AguiEvent::SubagentError {
+                subagent_run_id,
+                message,
+                code,
+                ..
+            },
+        ] => {
             assert_eq!(subagent_run_id, "seg-2");
             assert_eq!(message, "no");
             assert_eq!(code.as_deref(), Some("model.refused"));

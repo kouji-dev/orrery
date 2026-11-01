@@ -46,7 +46,9 @@ impl Flows {
     pub(super) async fn mcp(&self, arg: Option<&str>) -> Result<String, FlowError> {
         let action = match arg.map(|a| a.split_whitespace().collect::<Vec<_>>()) {
             Some(words) if words.first() == Some(&"add") => "add".to_owned(),
-            Some(words) if words.first() == Some(&"resources") => return self.mcp_resources().await,
+            Some(words) if words.first() == Some(&"resources") => {
+                return self.mcp_resources().await;
+            }
             Some(words) if words.first() == Some(&"read") => {
                 return match (words.get(1), words.get(2)) {
                     (Some(server), Some(uri)) => self.mcp_read(server, uri).await,
@@ -93,12 +95,18 @@ impl Flows {
             .iter()
             .map(|r| {
                 let server = r.ext.as_str().trim_start_matches("mcp.");
-                let what = if r.resource.name.is_empty() { &r.resource.description } else { &r.resource.name };
+                let what = if r.resource.name.is_empty() {
+                    &r.resource.description
+                } else {
+                    &r.resource.name
+                };
                 format!("/mcp read {server} {}  {what}", r.resource.uri)
             })
             .collect::<Vec<_>>()
-            .join("
-"))
+            .join(
+                "
+",
+            ))
     }
 
     /// `/mcp read <server> <uri>`: the resource's text, as the server gave it.
@@ -108,7 +116,9 @@ impl Flows {
             .harness()
             .mcp_read(server, uri)
             .await
-            .map_err(|why| FlowError::Said(format!("could not read `{uri}` from `{server}`: {why}")))?;
+            .map_err(|why| {
+                FlowError::Said(format!("could not read `{uri}` from `{server}`: {why}"))
+            })?;
         Ok(resource_text(&read))
     }
 
@@ -744,8 +754,10 @@ pub(crate) fn resource_text(read: &serde_json::Value) -> String {
             ),
         })
         .collect::<Vec<_>>()
-        .join("
-")
+        .join(
+            "
+",
+        )
 }
 
 #[cfg(test)]

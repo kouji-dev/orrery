@@ -94,12 +94,21 @@ pub fn kind_word(kind: Kind) -> String {
 
 /// Kinds for a person: `pane, session store`.
 fn kinds_text(kinds: &[String]) -> String {
-    kinds.iter().map(|k| k.replace('-', " ")).collect::<Vec<_>>().join(", ")
+    kinds
+        .iter()
+        .map(|k| k.replace('-', " "))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// `a · b · c`, empty parts left out.
 fn dotted(parts: &[&str]) -> String {
-    parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" · ")
+    parts
+        .iter()
+        .filter(|p| !p.is_empty())
+        .copied()
+        .collect::<Vec<_>>()
+        .join(" · ")
 }
 
 /// `newer` is a later semver than `than`; anything unparsable is not.
@@ -123,10 +132,22 @@ impl Row {
         }
         .to_owned();
         self.subtitle = if self.installed {
-            let first = if self.builtin { "comes with Orrery" } else { self.version.as_str() };
-            dotted(&[first, &kinds, if self.loaded { "loaded" } else { "unloaded" }])
+            let first = if self.builtin {
+                "comes with Orrery"
+            } else {
+                self.version.as_str()
+            };
+            dotted(&[
+                first,
+                &kinds,
+                if self.loaded { "loaded" } else { "unloaded" },
+            ])
         } else {
-            let by = if self.builtin { "comes with Orrery" } else { self.author.as_deref().unwrap_or("") };
+            let by = if self.builtin {
+                "comes with Orrery"
+            } else {
+                self.author.as_deref().unwrap_or("")
+            };
             dotted(&[&kinds, by, self.description.as_deref().unwrap_or("")])
         };
     }
@@ -177,10 +198,17 @@ pub fn rows(have: &[Have], list: Option<&List>) -> Vec<Row> {
         row.refresh();
         out.push(row);
     }
-    let mut rest: Vec<&Listed> = entries.iter().filter(|e| !have.iter().any(|h| h.id == e.id)).collect();
+    let mut rest: Vec<&Listed> = entries
+        .iter()
+        .filter(|e| !have.iter().any(|h| h.id == e.id))
+        .collect();
     rest.sort_by(|a, b| a.id.cmp(&b.id));
     for e in rest {
-        let mut row = Row { id: e.id.clone(), version: e.version.clone(), ..Row::default() };
+        let mut row = Row {
+            id: e.id.clone(),
+            version: e.version.clone(),
+            ..Row::default()
+        };
         row.listed(e);
         row.refresh();
         out.push(row);
@@ -201,7 +229,10 @@ pub fn matches(row: &Row, query: &str) -> bool {
         || row.description.as_deref().is_some_and(has)
         || row.author.as_deref().is_some_and(has)
         || row.keywords.iter().any(|k| has(k))
-        || row.kinds.iter().any(|k| has(k) || has(&k.replace('-', " ")))
+        || row
+            .kinds
+            .iter()
+            .any(|k| has(k) || has(&k.replace('-', " ")))
 }
 
 /// All · Installed · Updates (Tab).
@@ -279,7 +310,9 @@ pub fn roles(rows: &[Row]) -> Vec<(&'static str, Option<String>)> {
     ["session-store", "provider", "client"]
         .into_iter()
         .map(|k| {
-            let by = rows.iter().find(|r| r.installed && r.loaded && r.kinds.iter().any(|x| x == k));
+            let by = rows
+                .iter()
+                .find(|r| r.installed && r.loaded && r.kinds.iter().any(|x| x == k));
             (k, by.map(|r| r.id.clone()))
         })
         .collect()
@@ -336,10 +369,20 @@ pub fn load(http: &dyn Http, url: &str, cache: &Path) -> Loaded {
     if !crate::install::is_remote(url) {
         return match std::fs::read_to_string(url) {
             Ok(text) => match List::parse(&text, url) {
-                Ok(list) => Loaded { list: Some(list), age_secs: Some(0), ..Loaded::default() },
-                Err(e) => Loaded { failed: Some(e.to_string()), ..Loaded::default() },
+                Ok(list) => Loaded {
+                    list: Some(list),
+                    age_secs: Some(0),
+                    ..Loaded::default()
+                },
+                Err(e) => Loaded {
+                    failed: Some(e.to_string()),
+                    ..Loaded::default()
+                },
             },
-            Err(e) => Loaded { failed: Some(format!("{url}: {e}")), ..Loaded::default() },
+            Err(e) => Loaded {
+                failed: Some(format!("{url}: {e}")),
+                ..Loaded::default()
+            },
         };
     }
     let file = cache_dir(cache, url).join("extensions.json");
@@ -349,7 +392,11 @@ pub fn load(http: &dyn Http, url: &str, cache: &Path) -> Loaded {
             if let Ok(f) = std::fs::File::options().append(true).open(&file) {
                 let _ = f.set_modified(SystemTime::now());
             }
-            Loaded { list: Some(list), age_secs: Some(0), ..Loaded::default() }
+            Loaded {
+                list: Some(list),
+                age_secs: Some(0),
+                ..Loaded::default()
+            }
         }
         Ok((list, _, Some(why))) => Loaded {
             list: Some(list),
@@ -362,7 +409,10 @@ pub fn load(http: &dyn Http, url: &str, cache: &Path) -> Loaded {
             failed: Some(message),
             ..Loaded::default()
         },
-        Err(e) => Loaded { failed: Some(e.to_string()), ..Loaded::default() },
+        Err(e) => Loaded {
+            failed: Some(e.to_string()),
+            ..Loaded::default()
+        },
     }
 }
 
@@ -397,21 +447,36 @@ mod tests {
     }
 
     fn have(id: &str, version: &str, loaded: bool, builtin: bool) -> Have {
-        Have { id: id.into(), version: version.into(), kinds: vec!["tools".into()], loaded, builtin }
+        Have {
+            id: id.into(),
+            version: version.into(),
+            kinds: vec!["tools".into()],
+            loaded,
+            builtin,
+        }
     }
 
     /// Installed first, then listed; an older installed version is an update;
     /// a built-in never is; unloaded says so.
     #[test]
     fn merges_marks_and_subtitles() {
-        let r = rows(&[have("git", "0.3.0", true, true), have("ci-watch", "1.2.0", false, false)], Some(&list()));
+        let r = rows(
+            &[
+                have("git", "0.3.0", true, true),
+                have("ci-watch", "1.2.0", false, false),
+            ],
+            Some(&list()),
+        );
         let ids: Vec<&str> = r.iter().map(|r| r.id.as_str()).collect();
         assert_eq!(ids, ["ci-watch", "git", "jira"]);
         assert_eq!(r[0].mark, "update");
         assert_eq!(r[0].update.as_deref(), Some("1.3.0"));
         assert_eq!(r[0].subtitle, "1.2.0 · ui, tools · unloaded");
         assert_eq!(r[1].mark, "installed");
-        assert!(r[1].update.is_none(), "a built-in is never offered an update");
+        assert!(
+            r[1].update.is_none(),
+            "a built-in is never offered an update"
+        );
         assert_eq!(r[1].subtitle, "comes with Orrery · tools · loaded");
         assert_eq!(r[2].mark, "available");
         assert_eq!(r[2].subtitle, "tools · example · Jira issues as tools.");
@@ -431,7 +496,11 @@ mod tests {
     #[test]
     fn search_and_filters() {
         let r = rows(&[have("ci-watch", "1.2.0", true, false)], Some(&list()));
-        let found: Vec<&str> = r.iter().filter(|r| matches(r, "MCP")).map(|r| r.id.as_str()).collect();
+        let found: Vec<&str> = r
+            .iter()
+            .filter(|r| matches(r, "MCP"))
+            .map(|r| r.id.as_str())
+            .collect();
         assert_eq!(found, ["jira"]);
         assert!(matches(&r[0], "acme") && matches(&r[0], "ui"));
         assert_eq!(r.iter().filter(|r| Filter::Updates.keeps(r)).count(), 1);

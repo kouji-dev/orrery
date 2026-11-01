@@ -170,7 +170,9 @@ impl RequestOptions {
 /// not move past where it was (the stable prefix ends there). `ids` runs
 /// beside `request.messages`: the entry each came from, when one did.
 pub fn apply_options(request: &mut ModelRequest, options: RequestOptions, ids: &[Option<TurnId>]) {
-    request.max_output_tokens = options.max_output_tokens.clamp(1, request.max_output_tokens.max(1));
+    request.max_output_tokens = options
+        .max_output_tokens
+        .clamp(1, request.max_output_tokens.max(1));
     request.cache_breakpoint = match (options.cache_breakpoint, request.cache_breakpoint) {
         (Some(asked), Some(stable)) => Some(asked.min(stable)),
         _ => None,
@@ -183,7 +185,8 @@ pub fn apply_options(request: &mut ModelRequest, options: RequestOptions, ids: &
     for id in options.omit_attachments {
         let at = ids.iter().position(|x| x.as_ref() == Some(&id));
         if let Some(m) = at.and_then(|i| messages.get_mut(i)) {
-            m.content.retain(|b| !matches!(b, ContentBlock::Image { .. }));
+            m.content
+                .retain(|b| !matches!(b, ContentBlock::Image { .. }));
             if m.content.is_empty() {
                 m.content.push(ContentBlock::Text {
                     text: "[attachment left out]".to_owned(),
@@ -241,7 +244,11 @@ pub trait RemoteStage: Send + Sync {
     }
 
     /// `provider.before`: change the request's options.
-    async fn provider_before(&self, at: &StageAt, options: RequestOptions) -> Verdict<RequestOptions> {
+    async fn provider_before(
+        &self,
+        at: &StageAt,
+        options: RequestOptions,
+    ) -> Verdict<RequestOptions> {
         let _ = (at, options);
         Verdict::Continue
     }
@@ -299,7 +306,9 @@ mod tests {
             true
         }
         async fn tool_before(&self, _at: &StageAt, _input: ToolInput) -> Verdict<ToolInput> {
-            Verdict::Deny { reason: "no bash here".into() }
+            Verdict::Deny {
+                reason: "no bash here".into(),
+            }
         }
     }
 
@@ -338,9 +347,18 @@ mod tests {
     async fn remote_deny_at_tool_before_is_a_denied_outcome() {
         let stage = Denier;
         let cancel = CancellationToken::new();
-        let verdict = bounded(&stage, StagePoint::ToolBefore, Duration::from_secs(1), &cancel, stage.tool_before(&at(), input())).await;
+        let verdict = bounded(
+            &stage,
+            StagePoint::ToolBefore,
+            Duration::from_secs(1),
+            &cancel,
+            stage.tool_before(&at(), input()),
+        )
+        .await;
         let outcome = crate::turn::verdict_outcome(verdict).1;
-        assert!(matches!(outcome, Some(Outcome::Denied { reason, .. }) if reason == "no bash here"));
+        assert!(
+            matches!(outcome, Some(Outcome::Denied { reason, .. }) if reason == "no bash here")
+        );
     }
 
     /// No answer in time is the stage's fail mode: closed denies, never hangs.
@@ -348,9 +366,23 @@ mod tests {
     async fn an_elapsed_stage_fails_the_way_it_says() {
         let stage = Silent;
         let cancel = CancellationToken::new();
-        let verdict = bounded(&stage, StagePoint::ToolBefore, Duration::from_millis(20), &cancel, stage.tool_before(&at(), input())).await;
+        let verdict = bounded(
+            &stage,
+            StagePoint::ToolBefore,
+            Duration::from_millis(20),
+            &cancel,
+            stage.tool_before(&at(), input()),
+        )
+        .await;
         assert!(matches!(verdict, Verdict::Deny { .. }));
-        let open: Verdict<()> = bounded(&stage, StagePoint::ToolAfter, Duration::from_millis(20), &cancel, std::future::pending()).await;
+        let open: Verdict<()> = bounded(
+            &stage,
+            StagePoint::ToolAfter,
+            Duration::from_millis(20),
+            &cancel,
+            std::future::pending(),
+        )
+        .await;
         assert!(matches!(open, Verdict::Continue));
     }
 
@@ -364,7 +396,10 @@ mod tests {
         let mut request = ModelRequest::new(
             "m",
             std::sync::Arc::from(vec![
-                Message { role: MessageRole::User, content: vec![ContentBlock::Text { text: "see".into() }, image] },
+                Message {
+                    role: MessageRole::User,
+                    content: vec![ContentBlock::Text { text: "see".into() }, image],
+                },
                 Message::text(MessageRole::User, "now"),
             ]),
             4_096,
@@ -376,18 +411,46 @@ mod tests {
         let ids = [Some(seen), None];
         apply_options(
             &mut request,
-            RequestOptions { max_output_tokens: 1_000_000, cache_breakpoint: Some(5), omit_attachments: vec![seen, TurnId::new()], effort: Some("high".into()) },
+            RequestOptions {
+                max_output_tokens: 1_000_000,
+                cache_breakpoint: Some(5),
+                omit_attachments: vec![seen, TurnId::new()],
+                effort: Some("high".into()),
+            },
             &ids,
         );
-        assert_eq!(request.max_output_tokens, 4_096, "never raised past the kernel's ceiling");
-        assert_eq!(request.cache_breakpoint, Some(1), "never past the stable prefix");
+        assert_eq!(
+            request.max_output_tokens, 4_096,
+            "never raised past the kernel's ceiling"
+        );
+        assert_eq!(
+            request.cache_breakpoint,
+            Some(1),
+            "never past the stable prefix"
+        );
         assert_eq!(request.system, before.system);
         assert_eq!(request.tools, before.tools);
         assert_eq!(request.model, before.model);
-        assert_eq!(request.messages[0].content, vec![ContentBlock::Text { text: "see".into() }]);
+        assert_eq!(
+            request.messages[0].content,
+            vec![ContentBlock::Text { text: "see".into() }]
+        );
         assert_eq!(request.messages[1], before.messages[1]);
-        assert_eq!(request.effort.as_deref(), Some("high"), "effort is an option");
-        apply_options(&mut request, RequestOptions { max_output_tokens: 512, cache_breakpoint: None, omit_attachments: vec![], effort: None }, &ids);
+        assert_eq!(
+            request.effort.as_deref(),
+            Some("high"),
+            "effort is an option"
+        );
+        apply_options(
+            &mut request,
+            RequestOptions {
+                max_output_tokens: 512,
+                cache_breakpoint: None,
+                omit_attachments: vec![],
+                effort: None,
+            },
+            &ids,
+        );
         assert_eq!(request.max_output_tokens, 512);
         assert_eq!(request.cache_breakpoint, None);
     }

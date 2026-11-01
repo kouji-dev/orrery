@@ -270,7 +270,17 @@ fn line_endings_count_as_git_diff_does() {
     std::fs::write(r.path().join("a.txt"), "one\r\nTWO\r\nthree\r\n").unwrap();
     std::fs::write(r.path().join("gone.txt"), "x\r\ny\r\n").unwrap();
     let seen = watch::scan(r.path());
-    let a = seen.iter().find(|f| f.path == "a.txt").expect("a.txt changed");
-    assert_eq!((a.kind, a.add, a.del), (ChangeKind::Modified, 1, 1), "{seen:?}");
-    assert!(seen.iter().all(|f| f.path != "gone.txt"), "a CRLF-only file is clean: {seen:?}");
+    let a = seen
+        .iter()
+        .find(|f| f.path == "a.txt")
+        .expect("a.txt changed");
+    assert_eq!(
+        (a.kind, a.add, a.del),
+        (ChangeKind::Modified, 1, 1),
+        "{seen:?}"
+    );
+    assert!(
+        seen.iter().all(|f| f.path != "gone.txt"),
+        "a CRLF-only file is clean: {seen:?}"
+    );
 }

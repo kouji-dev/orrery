@@ -30,7 +30,10 @@ fn frames(from: u64, n: u64) -> Queue {
             .map(|seq| {
                 Frame::new(
                     seq,
-                    AguiEvent::RunStarted { thread_id: "t".into(), run_id: format!("r{seq}") },
+                    AguiEvent::RunStarted {
+                        thread_id: "t".into(),
+                        run_id: format!("r{seq}"),
+                    },
                 )
             })
             .collect(),
@@ -74,10 +77,16 @@ async fn over_orrery_client_1_the_definition_comes_first_then_the_frames() {
         .expect("attach");
     let all = drain(&mut got).await;
     let seqs: Vec<u64> = all.iter().map(|f| f.seq).collect();
-    assert_eq!(seqs, vec![0, 1, 2, 3], "the definition sits outside the order");
+    assert_eq!(
+        seqs,
+        vec![0, 1, 2, 3],
+        "the definition sits outside the order"
+    );
     assert!(is_anim(&all[0]));
     assert_eq!(all.iter().filter(|f| is_anim(f)).count(), 1, "once");
-    let AguiEvent::Custom { value, .. } = &all[0].event else { unreachable!() };
+    let AguiEvent::Custom { value, .. } = &all[0].event else {
+        unreachable!()
+    };
     let def: orrery_proto::AnimDef = serde_json::from_value(value.clone()).expect("a definition");
     assert_eq!(def.id, "orrery");
     def.validate().unwrap();
@@ -86,9 +95,14 @@ async fn over_orrery_client_1_the_definition_comes_first_then_the_frames() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_in_process_link_sends_it_too() {
     let opts = ServeOpts::linked().with_anims(anim::builtin().to_vec());
-    let (mut got, _c) = wire::link_as(Box::new(frames(7, 2)), Arc::new(NoControl), opts, AttachParams::new())
-        .await
-        .expect("attach");
+    let (mut got, _c) = wire::link_as(
+        Box::new(frames(7, 2)),
+        Arc::new(NoControl),
+        opts,
+        AttachParams::new(),
+    )
+    .await
+    .expect("attach");
     let seqs: Vec<u64> = drain(&mut got).await.iter().map(|f| f.seq).collect();
     assert_eq!(seqs, vec![0, 7, 8]);
 }
@@ -106,7 +120,11 @@ async fn a_client_not_given_definitions_gets_none() {
 fn the_checked_in_definition_matches_the_design() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
     let script = root.join("harness/clients/conformance/anim/generate.mjs");
-    let out = match std::process::Command::new("node").arg(&script).arg("--check").output() {
+    let out = match std::process::Command::new("node")
+        .arg(&script)
+        .arg("--check")
+        .output()
+    {
         Ok(o) => o,
         Err(e) => {
             eprintln!("skipped: no node on PATH ({e})");

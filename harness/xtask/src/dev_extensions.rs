@@ -583,8 +583,23 @@ mod tests {
                     continue;
                 }
                 let doc: DocumentMut = std::fs::read_to_string(&toml).unwrap().parse().unwrap();
-                assert_eq!(doc["runtime"].as_str(), Some("process"), "{}", toml.display());
-                assert_eq!(doc["process"]["channel"].as_str(), Some("pipe"), "{}", toml.display());
+                // A client owns the terminal and talks to the host over ORRERY_ENDPOINT
+                // (decision 0038 §5), never the pipe: the rule is for tool and provider processes.
+                if doc.get("provides").and_then(|p| p.get("clients")).is_some() {
+                    continue;
+                }
+                // `runtime` at the top, or in the `[extension]` table of the newer form.
+                let runtime = doc
+                    .get("runtime")
+                    .or_else(|| doc.get("extension").and_then(|e| e.get("runtime")))
+                    .and_then(|r| r.as_str());
+                assert_eq!(runtime, Some("process"), "{}", toml.display());
+                assert_eq!(
+                    doc["process"]["channel"].as_str(),
+                    Some("pipe"),
+                    "{}",
+                    toml.display()
+                );
             }
         }
     }

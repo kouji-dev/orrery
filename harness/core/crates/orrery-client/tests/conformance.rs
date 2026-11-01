@@ -237,7 +237,10 @@ fn custom_keeps_payload_and_fallback() {
     };
     assert_eq!(kind, "buildgraph.dag");
     assert!(payload.get("nodes").is_some());
-    assert!(matches!(fallback.as_deref().map(|f| &f.kind), Some(SurfaceKind::Text { .. })));
+    assert!(matches!(
+        fallback.as_deref().map(|f| &f.kind),
+        Some(SurfaceKind::Text { .. })
+    ));
 }
 
 /// A notice with no screen (`orrery.notice`, decision 0083 §2) is reported, not

@@ -94,7 +94,11 @@ async fn it_posts_to_v1_responses_with_a_bearer_key() {
     // Named for the transport to sign with; the key itself is not here.
     assert_eq!(
         req.cred,
-        Some(orrery_ext_api::CredUse::header("openai", "authorization", Some("Bearer")))
+        Some(orrery_ext_api::CredUse::header(
+            "openai",
+            "authorization",
+            Some("Bearer")
+        ))
     );
     assert!(!format!("{req:?}").contains("sk-test-not-a-key"), "{req:?}");
     let body: serde_json::Value = serde_json::from_slice(&req.body).expect("json");

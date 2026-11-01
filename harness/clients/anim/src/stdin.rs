@@ -29,20 +29,32 @@ impl StdinReplies {
 #[cfg(unix)]
 impl ReplySource for StdinReplies {
     fn read_timeout(&mut self, buf: &mut [u8], timeout: Duration) -> io::Result<usize> {
-        let mut fd = libc::pollfd { fd: 0, events: libc::POLLIN, revents: 0 };
+        let mut fd = libc::pollfd {
+            fd: 0,
+            events: libc::POLLIN,
+            revents: 0,
+        };
         let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
         // SAFETY: `fd` is a valid pollfd and the count is 1.
         let ready = unsafe { libc::poll(&mut fd, 1, ms) };
         if ready < 0 {
             let e = io::Error::last_os_error();
-            return if e.kind() == io::ErrorKind::Interrupted { Ok(0) } else { Err(e) };
+            return if e.kind() == io::ErrorKind::Interrupted {
+                Ok(0)
+            } else {
+                Err(e)
+            };
         }
         if ready == 0 || fd.revents & libc::POLLIN == 0 {
             return Ok(0);
         }
         // SAFETY: `buf` is valid for `buf.len()` bytes.
         let n = unsafe { libc::read(0, buf.as_mut_ptr().cast(), buf.len()) };
-        if n < 0 { Err(io::Error::last_os_error()) } else { Ok(n as usize) }
+        if n < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(n as usize)
+        }
     }
 }
 
@@ -57,8 +69,8 @@ impl Default for StdinReplies {
 mod win {
     use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Console::{
-        ENABLE_VIRTUAL_TERMINAL_INPUT, FlushConsoleInputBuffer, GetConsoleMode, GetStdHandle, INPUT_RECORD, KEY_EVENT,
-        ReadConsoleInputW, STD_INPUT_HANDLE, SetConsoleMode,
+        ENABLE_VIRTUAL_TERMINAL_INPUT, FlushConsoleInputBuffer, GetConsoleMode, GetStdHandle,
+        INPUT_RECORD, KEY_EVENT, ReadConsoleInputW, STD_INPUT_HANDLE, SetConsoleMode,
     };
     use windows_sys::Win32::System::Threading::WaitForSingleObject;
 
@@ -129,7 +141,9 @@ mod win {
 impl StdinReplies {
     #[must_use]
     pub fn new() -> Self {
-        Self { saved: win::enter() }
+        Self {
+            saved: win::enter(),
+        }
     }
 }
 
@@ -197,7 +211,9 @@ mod tests {
         let mut s = StdinReplies::new();
         let mut buf = [0u8; 16];
         let t = std::time::Instant::now();
-        let n = s.read_timeout(&mut buf, Duration::from_millis(30)).unwrap_or(0);
+        let n = s
+            .read_timeout(&mut buf, Duration::from_millis(30))
+            .unwrap_or(0);
         assert!(t.elapsed() < Duration::from_secs(2));
         // Not asserting 0: a developer's terminal may be sending bytes. It is
         // enough that the call is bounded.

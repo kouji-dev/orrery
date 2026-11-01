@@ -83,15 +83,20 @@ pub fn def() -> ProviderDef {
 fn build() -> BuildProvider {
     Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
         if let Some(json) = settings.get(RECORDED) {
-            let pairs: Vec<(String, String)> = serde_json::from_str(json)
-                .map_err(|e| ProviderError::BadRequest(format!("`{RECORDED}` is not a list of [path, text]: {e}")))?;
+            let pairs: Vec<(String, String)> = serde_json::from_str(json).map_err(|e| {
+                ProviderError::BadRequest(format!(
+                    "`{RECORDED}` is not a list of [path, text]: {e}"
+                ))
+            })?;
             let passes = pairs
                 .iter()
                 .map(|(path, text)| crate::FixtureProvider::parse(std::path::Path::new(path), text))
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| ProviderError::BadRequest(e.to_string()))?;
             if passes.is_empty() {
-                return Err(ProviderError::BadRequest("a fixture provider needs at least one stream".to_owned()));
+                return Err(ProviderError::BadRequest(
+                    "a fixture provider needs at least one stream".to_owned(),
+                ));
             }
             return Ok(Arc::new(Recorded {
                 passes,
@@ -137,10 +142,8 @@ impl Provider for Recorded {
         &self,
         req: orrery_provider::ModelRequest,
         cancel: tokio_util::sync::CancellationToken,
-    ) -> futures_core::stream::BoxStream<
-        'static,
-        Result<orrery_provider::ModelEvent, ProviderError>,
-    > {
+    ) -> futures_core::stream::BoxStream<'static, Result<orrery_provider::ModelEvent, ProviderError>>
+    {
         let i = self.next.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.passes[i.min(self.passes.len() - 1)].stream(req, cancel)
     }
@@ -200,10 +203,8 @@ impl Provider for Brokered {
         &self,
         req: orrery_provider::ModelRequest,
         cancel: tokio_util::sync::CancellationToken,
-    ) -> futures_core::stream::BoxStream<
-        'static,
-        Result<orrery_provider::ModelEvent, ProviderError>,
-    > {
+    ) -> futures_core::stream::BoxStream<'static, Result<orrery_provider::ModelEvent, ProviderError>>
+    {
         use futures_util::StreamExt as _;
         let (path, broker) = (self.path.clone(), self.broker.clone());
         futures_util::stream::once(async move {

@@ -30,17 +30,15 @@
 
 pub mod broker;
 pub mod build;
-pub mod facades;
-pub mod segments;
-pub mod stage;
-pub mod context_parts;
-pub mod core_tools;
-mod declared;
 #[cfg(feature = "rpc-extensions")]
 pub mod client;
 pub mod config;
+pub mod context_parts;
+pub mod core_tools;
 pub mod creds;
+mod declared;
 mod events;
+pub mod facades;
 pub mod features;
 #[cfg(feature = "fixture-provider")]
 pub mod fixture;
@@ -51,7 +49,9 @@ pub mod models;
 pub mod net;
 pub mod plan;
 pub mod resume;
+pub mod segments;
 pub mod skills;
+pub mod stage;
 pub mod status;
 pub mod steps;
 pub mod surfaces;
@@ -67,16 +67,6 @@ use orrery_proto::{AgentScope, BranchId, InputSource, RunStop, SendTarget, Sessi
 use orrery_session::SessionStore;
 use tokio_util::sync::CancellationToken;
 
-/// The local session store and its Cloud outbox, for the node's replication
-/// (platform decision 0013): `orrery-cli` reaches them through this facade
-/// (`cargo xtask deps-check` rule 1), by a name that is not the vendor's.
-pub use features::session_store;
-/// The load-time action check, for `orrery ui preview` (plan 42).
-pub use declared::missing_actions;
-/// The catalog drawer the TUI draws with, for `orrery ui preview` (plan 42):
-/// `orrery-cli` reaches a client crate only through this facade
-/// (`cargo xtask deps-check` rule 1).
-pub use orrery_cells;
 pub use broker::{CallOrigins, LedgerRevoker, PolicyBroker};
 pub use build::{
     BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, ResolvedConfig, StoreChoice,
@@ -87,7 +77,17 @@ pub use config::{
     tree_limits, with_agent_files,
 };
 pub use creds::{FileGrants, UserGrants};
+/// The load-time action check, for `orrery ui preview` (plan 42).
+pub use declared::missing_actions;
+/// The local session store and its Cloud outbox, for the node's replication
+/// (platform decision 0013): `orrery-cli` reaches them through this facade
+/// (`cargo xtask deps-check` rule 1), by a name that is not the vendor's.
+pub use features::session_store;
 pub use memory::KernelMemory;
+/// The catalog drawer the TUI draws with, for `orrery ui preview` (plan 42):
+/// `orrery-cli` reaches a client crate only through this facade
+/// (`cargo xtask deps-check` rule 1).
+pub use orrery_cells;
 pub use plan::{Skip, skip_for};
 pub use steps::KernelSteps;
 pub use surfaces::{KernelSurfaces, NoPatches, SurfacePatches};
@@ -97,8 +97,10 @@ fn windows_of(
     choice: &ProviderChoice,
     served: &[orrery_ext_api::def::ProviderDef],
 ) -> orrery_ext_api::def::WindowSheet {
-    build::served_def(choice, served)
-        .map_or_else(|| features::provider_windows(choice), |def| def.windows.clone())
+    build::served_def(choice, served).map_or_else(
+        || features::provider_windows(choice),
+        |def| def.windows.clone(),
+    )
 }
 
 /// A model's window, first found wins (decision 0070): `[windows."<model>"]`
@@ -276,9 +278,22 @@ impl Harness {
     /// # Errors
     ///
     /// No server is declared, or the server refused.
-    pub async fn mcp_prompt(&self, server: &str, name: &str, arguments: serde_json::Value) -> Result<serde_json::Value, String> {
-        let (connector, _) = self.tools.lock().await.mcp_connector().ok_or("no MCP server is declared")?;
-        connector.prompt(server, name, arguments).await.map_err(|e| e.to_string())
+    pub async fn mcp_prompt(
+        &self,
+        server: &str,
+        name: &str,
+        arguments: serde_json::Value,
+    ) -> Result<serde_json::Value, String> {
+        let (connector, _) = self
+            .tools
+            .lock()
+            .await
+            .mcp_connector()
+            .ok_or("no MCP server is declared")?;
+        connector
+            .prompt(server, name, arguments)
+            .await
+            .map_err(|e| e.to_string())
     }
 
     /// The resources every MCP server offers.
@@ -301,7 +316,12 @@ impl Harness {
     ///
     /// No server is declared, or the server refused.
     pub async fn mcp_read(&self, server: &str, uri: &str) -> Result<serde_json::Value, String> {
-        let (connector, _) = self.tools.lock().await.mcp_connector().ok_or("no MCP server is declared")?;
+        let (connector, _) = self
+            .tools
+            .lock()
+            .await
+            .mcp_connector()
+            .ok_or("no MCP server is declared")?;
         connector.read(server, uri).await.map_err(|e| e.to_string())
     }
 
@@ -328,7 +348,10 @@ impl Harness {
             config_prices,
             config_windows,
             provider: assembled.provider,
-            windows: Arc::new(parking_lot::RwLock::new(windows_of(&config.provider, &served))),
+            windows: Arc::new(parking_lot::RwLock::new(windows_of(
+                &config.provider,
+                &served,
+            ))),
             served,
             state_dir: config.state_dir.clone(),
             holder: parking_lot::Mutex::new(orrery_session::Holder {
@@ -372,10 +395,12 @@ impl Harness {
         #[cfg(feature = "rpc-extensions")]
         {
             let active = Arc::clone(&harness.active);
-            assembled.timers.set_holds(Arc::new(move |ext: &str, timer: u64| {
-                let inbox = active.lock().clone()?;
-                Some(Box::new(inbox.hold(format!("ext:{ext} timer {timer}"))) as Box<dyn Send>)
-            }));
+            assembled
+                .timers
+                .set_holds(Arc::new(move |ext: &str, timer: u64| {
+                    let inbox = active.lock().clone()?;
+                    Some(Box::new(inbox.hold(format!("ext:{ext} timer {timer}"))) as Box<dyn Send>)
+                }));
         }
         #[cfg(not(feature = "rpc-extensions"))]
         let () = assembled.timers;
@@ -390,7 +415,12 @@ impl Harness {
         let (config, declared) = (self.config_windows.clone(), self.windows.clone());
         let provider = self.provider.clone();
         self.kernel.set_windows(Arc::new(move |model: &str| {
-            window_of(model, &config, provider.context_window(model), &declared.read())
+            window_of(
+                model,
+                &config,
+                provider.context_window(model),
+                &declared.read(),
+            )
         }));
         let provider = self.provider.clone();
         self.runtime.spawn(async move {
@@ -409,7 +439,10 @@ impl Harness {
     fn refresh_on_registration(&self) {
         use std::sync::atomic::{AtomicBool, Ordering};
         let (tools, kernel) = (Arc::downgrade(&self.tools), Arc::downgrade(&self.kernel));
-        let (handle, pending) = (self.runtime.handle().clone(), Arc::new(AtomicBool::new(false)));
+        let (handle, pending) = (
+            self.runtime.handle().clone(),
+            Arc::new(AtomicBool::new(false)),
+        );
         self.offers.listen(Arc::new(move |event| {
             let orrery_ext_api::offer::OfferEvent::Registered { kind, .. } = event else {
                 return;
@@ -1048,7 +1081,9 @@ impl Harness {
     pub fn close(&self) -> bool {
         // Component data still waiting for its tick goes to the log first.
         self.ports.flush_components();
-        self.offers.bus().publish(events::session("closed", self.session()));
+        self.offers
+            .bus()
+            .publish(events::session("closed", self.session()));
         let mut closed = self.recorder.close_run().is_some();
         // Main idle, its agents working (decision 0032): the tree is cut
         // off, and a continued session carries them on.
@@ -1169,7 +1204,8 @@ impl Harness {
         input: UserInput,
         cancel: CancellationToken,
     ) -> Result<RunStop, orrery_kernel::KernelError> {
-        self.run_named_by(run, input, orrery_proto::Origin::Person, cancel).await
+        self.run_named_by(run, input, orrery_proto::Origin::Person, cancel)
+            .await
     }
 
     /// [`Harness::run_named`] on input someone other than the person sent:
@@ -1332,7 +1368,11 @@ mod window_tests {
         let m = "window-order-test-model-1";
         let declared = sheet(&[(m, 1_000_000)]);
         let none = WindowSheet::default();
-        assert_eq!(window_of(m, &none, None, &declared), Some(1_000_000), "declared");
+        assert_eq!(
+            window_of(m, &none, None, &declared),
+            Some(1_000_000),
+            "declared"
+        );
 
         let mut live = ModelInfo::new(m);
         live.context_window = Some(500_000);
@@ -1340,14 +1380,30 @@ mod window_tests {
         assert_eq!(window_of(m, &none, None, &declared), Some(500_000), "live");
         // A model listed at 128K but run at 16K (Ollama's `contextLength`):
         // requests get the run window, not the listing's maximum.
-        assert_eq!(window_of(m, &none, Some(16_384), &declared), Some(16_384), "run window before the listing");
+        assert_eq!(
+            window_of(m, &none, Some(16_384), &declared),
+            Some(16_384),
+            "run window before the listing"
+        );
 
         let config = sheet(&[("window-order-test-*", 200_000)]);
-        assert_eq!(window_of(m, &config, Some(16_384), &declared), Some(200_000), "config prefix*");
+        assert_eq!(
+            window_of(m, &config, Some(16_384), &declared),
+            Some(200_000),
+            "config prefix*"
+        );
         let exact = sheet(&[("window-order-test-*", 200_000), (m, 300_000)]);
-        assert_eq!(window_of(m, &exact, None, &declared), Some(300_000), "exact before prefix");
+        assert_eq!(
+            window_of(m, &exact, None, &declared),
+            Some(300_000),
+            "exact before prefix"
+        );
 
-        assert_eq!(window_of("unnamed-model", &none, None, &none), None, "max_context's turn");
+        assert_eq!(
+            window_of("unnamed-model", &none, None, &none),
+            None,
+            "max_context's turn"
+        );
     }
 
     /// The footer for Claude Haiku 5.5: its own 1M window with no
@@ -1355,9 +1411,15 @@ mod window_tests {
     /// set.
     #[test]
     fn claude_haiku_5_5_is_1m_unless_configured() {
-        let declared = sheet(&[("claude-haiku-5-5", 1_000_000), ("claude-haiku-5-5-20*", 1_000_000)]);
+        let declared = sheet(&[
+            ("claude-haiku-5-5", 1_000_000),
+            ("claude-haiku-5-5-20*", 1_000_000),
+        ]);
         let m = "claude-haiku-5-5";
-        assert_eq!(window_of(m, &WindowSheet::default(), None, &declared), Some(1_000_000));
+        assert_eq!(
+            window_of(m, &WindowSheet::default(), None, &declared),
+            Some(1_000_000)
+        );
         let config = sheet(&[(m, 200_000)]);
         assert_eq!(window_of(m, &config, None, &declared), Some(200_000));
     }

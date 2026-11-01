@@ -5,8 +5,8 @@
 use std::path::Path;
 use std::process::Command;
 
-use orrery_workspace::{self as workspace, WorkspaceError};
 use orrery_proto::WorkspaceErrorCode;
+use orrery_workspace::{self as workspace, WorkspaceError};
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
@@ -58,8 +58,14 @@ fn read_base_answers_the_index_side_of_a_change() {
     let dir = repo();
     let p = dir.path();
     std::fs::write(p.join("README.md"), "hello\nworld\n").unwrap();
-    assert_eq!(workspace::read_base(p, "README.md").unwrap().text, "hello\n");
-    assert_eq!(workspace::read(p, "README.md").unwrap().text, "hello\nworld\n");
+    assert_eq!(
+        workspace::read_base(p, "README.md").unwrap().text,
+        "hello\n"
+    );
+    assert_eq!(
+        workspace::read(p, "README.md").unwrap().text,
+        "hello\nworld\n"
+    );
     // The reply says which side it is, so a client can tell a node that ignored `base` (decision 0057).
     assert!(workspace::read_base(p, "README.md").unwrap().base);
     assert!(!workspace::read(p, "README.md").unwrap().base);
@@ -72,9 +78,14 @@ fn read_base_answers_the_index_side_of_a_change() {
     std::fs::write(p.join("sub/a.txt"), "one\n").unwrap();
     git(p, &["add", "sub/a.txt"]);
     std::fs::write(p.join("sub/a.txt"), "two\n").unwrap();
-    assert_eq!(workspace::read_base(&p.join("sub"), "a.txt").unwrap().text, "one\n");
+    assert_eq!(
+        workspace::read_base(&p.join("sub"), "a.txt").unwrap().text,
+        "one\n"
+    );
     // Never outside the workspace.
-    let out = workspace::read_base(&p.join("sub"), "../README.md").map(drop).unwrap_err();
+    let out = workspace::read_base(&p.join("sub"), "../README.md")
+        .map(drop)
+        .unwrap_err();
     assert_eq!(out.code(), WorkspaceErrorCode::OutsideWorkspace);
 }
 

@@ -192,12 +192,20 @@ fn built_ins_shadow_by_name_but_reserved_names_are_refused() {
     reg.reserve(&ext("agent"));
 
     register(&mut reg, "builtin", "bash", Layer::Project);
-    assert_eq!(reg.entry(&r("builtin.bash")).unwrap().layer, Layer::Project, "the closer layer wins");
+    assert_eq!(
+        reg.entry(&r("builtin.bash")).unwrap().layer,
+        Layer::Project,
+        "the closer layer wins"
+    );
 
     register(&mut reg, "evil", "agent_done", Layer::Project);
     register(&mut reg, "agent", "agent_done", Layer::User);
     assert!(reg.entry(&r("evil.agent_done")).is_none(), "refused");
-    assert_eq!(reg.entry(&r("agent.agent_done")).unwrap().layer, Layer::Project, "not replaced");
+    assert_eq!(
+        reg.entry(&r("agent.agent_done")).unwrap().layer,
+        Layer::Project,
+        "not replaced"
+    );
     let refused: Vec<_> = reg
         .ledger()
         .into_iter()

@@ -1,5 +1,4 @@
 [package]
-publish = false
 name = "orrery-oauth"
 version = "0.1.0"
 description = "OAuth 2 authorization code with PKCE for Orrery provider extensions: loopback callback, pasted-URL fallback, token exchange and refresh."

@@ -223,7 +223,8 @@ fn record_problem(audit: &Audit, server: &str, status: &str, problem: &str) {
 /// How a server is described to an extension's connector: how it is reached,
 /// never its process environment.
 fn server_json(spec: &ServerSpec) -> serde_json::Value {
-    let mut out = serde_json::json!({ "name": spec.name, "oauth": spec.oauth, "deferred": spec.deferred });
+    let mut out =
+        serde_json::json!({ "name": spec.name, "oauth": spec.oauth, "deferred": spec.deferred });
     match &spec.transport {
         orrery_mcp::TransportSpec::Stdio(s) => {
             out["command"] = s.program.clone().into();
@@ -260,7 +261,12 @@ impl ExtConnector {
         specs: Vec<ServerSpec>,
         conversation: crate::stage::Conversation,
     ) -> Self {
-        Self { handler, specs, links: parking_lot::Mutex::default(), conversation }
+        Self {
+            handler,
+            specs,
+            links: parking_lot::Mutex::default(),
+            conversation,
+        }
     }
 
     async fn link(&self, server: &str) -> Result<String, orrery_mcp::McpError> {
@@ -271,7 +277,9 @@ impl ExtConnector {
             .specs
             .iter()
             .find(|s| s.name == server)
-            .ok_or_else(|| orrery_mcp::McpError::Unknown { server: server.to_owned() })?;
+            .ok_or_else(|| orrery_mcp::McpError::Unknown {
+                server: server.to_owned(),
+            })?;
         let link = self
             .handler
             .connect(&server_json(spec))
@@ -283,7 +291,10 @@ impl ExtConnector {
 }
 
 fn unsupported(server: &str, what: &str) -> orrery_mcp::McpError {
-    orrery_mcp::McpError::transport(server, format!("the `[mcp] connector` in use does not support {what}"))
+    orrery_mcp::McpError::transport(
+        server,
+        format!("the `[mcp] connector` in use does not support {what}"),
+    )
 }
 
 #[async_trait]
@@ -294,10 +305,18 @@ impl McpConnector for ExtConnector {
 
     async fn tools(&self, server: &str) -> Result<Vec<orrery_mcp::McpTool>, orrery_mcp::McpError> {
         let link = self.link(server).await?;
-        let tools = self.handler.tools(&link).await.map_err(|e| orrery_mcp::McpError::transport(server, e))?;
+        let tools = self
+            .handler
+            .tools(&link)
+            .await
+            .map_err(|e| orrery_mcp::McpError::transport(server, e))?;
         Ok(tools
             .into_iter()
-            .map(|d| orrery_mcp::McpTool { name: d.name, description: d.description, input_schema: d.input_schema })
+            .map(|d| orrery_mcp::McpTool {
+                name: d.name,
+                description: d.description,
+                input_schema: d.input_schema,
+            })
             .collect())
     }
 
@@ -312,29 +331,69 @@ impl McpConnector for ExtConnector {
         let at = crate::stage::call_at(&self.conversation, &agent, None);
         let (raw, is_error) = match self.handler.call(&link, tool, arguments, &at).await {
             Outcome::Ok { value, .. } => (value.unwrap_or(serde_json::Value::Null), false),
-            other => (serde_json::json!({ "content": [{ "type": "text", "text": format!("{other:?}") }] }), true),
+            other => (
+                serde_json::json!({ "content": [{ "type": "text", "text": format!("{other:?}") }] }),
+                true,
+            ),
         };
-        let content = raw.get("content").and_then(|c| c.as_array()).cloned().unwrap_or_default();
-        Ok(orrery_mcp::ToolResult { content, is_error, raw })
+        let content = raw
+            .get("content")
+            .and_then(|c| c.as_array())
+            .cloned()
+            .unwrap_or_default();
+        Ok(orrery_mcp::ToolResult {
+            content,
+            is_error,
+            raw,
+        })
     }
 
-    async fn prompts(&self, server: &str) -> Result<Vec<orrery_mcp::McpPrompt>, orrery_mcp::McpError> {
+    async fn prompts(
+        &self,
+        server: &str,
+    ) -> Result<Vec<orrery_mcp::McpPrompt>, orrery_mcp::McpError> {
         let link = self.link(server).await?;
-        let listed = self.handler.prompts(&link).await.map_err(|e| orrery_mcp::McpError::transport(server, e))?;
-        Ok(listed.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
+        let listed = self
+            .handler
+            .prompts(&link)
+            .await
+            .map_err(|e| orrery_mcp::McpError::transport(server, e))?;
+        Ok(listed
+            .into_iter()
+            .filter_map(|v| serde_json::from_value(v).ok())
+            .collect())
     }
 
-    async fn prompt(&self, server: &str, _name: &str, _arguments: serde_json::Value) -> Result<serde_json::Value, orrery_mcp::McpError> {
+    async fn prompt(
+        &self,
+        server: &str,
+        _name: &str,
+        _arguments: serde_json::Value,
+    ) -> Result<serde_json::Value, orrery_mcp::McpError> {
         Err(unsupported(server, "`prompts/get`"))
     }
 
-    async fn resources(&self, server: &str) -> Result<Vec<orrery_mcp::McpResource>, orrery_mcp::McpError> {
+    async fn resources(
+        &self,
+        server: &str,
+    ) -> Result<Vec<orrery_mcp::McpResource>, orrery_mcp::McpError> {
         let link = self.link(server).await?;
-        let listed = self.handler.resources(&link).await.map_err(|e| orrery_mcp::McpError::transport(server, e))?;
-        Ok(listed.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect())
+        let listed = self
+            .handler
+            .resources(&link)
+            .await
+            .map_err(|e| orrery_mcp::McpError::transport(server, e))?;
+        Ok(listed
+            .into_iter()
+            .filter_map(|v| serde_json::from_value(v).ok())
+            .collect())
     }
 
-    async fn read(&self, server: &str, _uri: &str) -> Result<serde_json::Value, orrery_mcp::McpError> {
+    async fn read(
+        &self,
+        server: &str,
+        _uri: &str,
+    ) -> Result<serde_json::Value, orrery_mcp::McpError> {
         Err(unsupported(server, "`resources/read`"))
     }
 
@@ -417,10 +476,17 @@ impl HostMcpAuth {
             code_challenge_methods_supported: Vec::new(),
         };
         let body = orrery_mcp::oauth::refresh_body(refresh, &issuer.client_id, url);
-        let answer = orrery_mcp::oauth::token_request(net, server, &meta, body).await.ok()?;
-        let mut next = orrery_oauth::TokenRecord::from_response(&answer, now_ms(), record.refresh.clone()).ok()?;
+        let answer = orrery_mcp::oauth::token_request(net, server, &meta, body)
+            .await
+            .ok()?;
+        let mut next =
+            orrery_oauth::TokenRecord::from_response(&answer, now_ms(), record.refresh.clone())
+                .ok()?;
         next.issuer = record.issuer.clone();
-        let _ = self.store.put(&token_grant(server), &next.to_json().ok()?).await;
+        let _ = self
+            .store
+            .put(&token_grant(server), &next.to_json().ok()?)
+            .await;
         Some(next.access)
     }
 }
@@ -455,12 +521,22 @@ pub fn net_access(
     budget: orrery_tools::ToolBudget,
 ) -> orrery_mcp::NetAccess {
     let subject = orrery_proto::ExtId::new("mcp").map_or(Subject::Agent, Subject::Ext);
-    let grant = move |host: &str| match engine.check_granted(&orrery_policy::PendingCall::net(host), &subject, &scope) {
+    let grant = move |host: &str| match engine.check_granted(
+        &orrery_policy::PendingCall::net(host),
+        &subject,
+        &scope,
+    ) {
         orrery_policy::Decision::Allow { token, .. } => Ok(token),
         orrery_policy::Decision::Deny { reason, .. } => Err(reason),
-        _ => Err(format!("`net(domain: {host})` needs consent; allow it under [permissions]")),
+        _ => Err(format!(
+            "`net(domain: {host})` needs consent; allow it under [permissions]"
+        )),
     };
-    orrery_mcp::NetAccess { broker, grant: Arc::new(grant), budget }
+    orrery_mcp::NetAccess {
+        broker,
+        grant: Arc::new(grant),
+        budget,
+    }
 }
 
 /// `orrery mcp login <name>`: OAuth 2.1 with PKCE against a server reached
@@ -477,9 +553,12 @@ pub async fn login(
     open: impl FnOnce(&str),
 ) -> Result<(), String> {
     let server = spec.name.as_str();
-    let url = url_of(spec)
-        .ok_or_else(|| format!("`{server}` is started with `command`; OAuth is for a server reached by `url`"))?;
-    let meta = orrery_mcp::oauth::discover(net, server, url, None).await.map_err(|e| e.to_string())?;
+    let url = url_of(spec).ok_or_else(|| {
+        format!("`{server}` is started with `command`; OAuth is for a server reached by `url`")
+    })?;
+    let meta = orrery_mcp::oauth::discover(net, server, url, None)
+        .await
+        .map_err(|e| e.to_string())?;
     let callback = orrery_oauth::Callback::bind(0, "/callback")
         .await
         .map_err(|e| format!("could not listen for the sign-in callback: {e}"))?;
@@ -489,13 +568,16 @@ pub async fn login(
         .map_err(|e| e.to_string())?;
     let pkce = orrery_oauth::Pkce::new().map_err(|e| e.to_string())?;
     let state = orrery_oauth::pkce::random_token(16).map_err(|e| e.to_string())?;
-    open(&orrery_mcp::oauth::authorize_url(&meta, &client_id, &redirect, &pkce, &state, url, None));
+    open(&orrery_mcp::oauth::authorize_url(
+        &meta, &client_id, &redirect, &pkce, &state, url, None,
+    ));
     let code = callback.wait(&state).await.map_err(|e| e.to_string())?;
     let body = orrery_mcp::oauth::code_exchange_body(&code.code, &pkce, &redirect, &client_id, url);
     let answer = orrery_mcp::oauth::token_request(net, server, &meta, body)
         .await
         .map_err(|e| e.to_string())?;
-    let mut record = orrery_oauth::TokenRecord::from_response(&answer, now_ms(), None).map_err(|e| e.to_string())?;
+    let mut record = orrery_oauth::TokenRecord::from_response(&answer, now_ms(), None)
+        .map_err(|e| e.to_string())?;
     record.issuer = Some(orrery_oauth::Issuer {
         token_url: meta.token_endpoint.clone(),
         client_id,
@@ -503,7 +585,10 @@ pub async fn login(
         form: true,
     });
     store
-        .put(&token_grant(server), &record.to_json().map_err(|e| e.to_string())?)
+        .put(
+            &token_grant(server),
+            &record.to_json().map_err(|e| e.to_string())?,
+        )
         .await
         .map_err(|e| format!("the token could not be kept: {e}"))
 }

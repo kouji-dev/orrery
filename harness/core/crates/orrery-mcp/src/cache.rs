@@ -102,7 +102,11 @@ mod tests {
         cache.store(&spec, &tools).unwrap();
         assert_eq!(cache.load(&spec), Some(tools.clone()));
 
-        let changed = ServerSpec::stdio("notes", StdioSpec::new("notes-mcp").arg("--v2"), Layer::User);
+        let changed = ServerSpec::stdio(
+            "notes",
+            StdioSpec::new("notes-mcp").arg("--v2"),
+            Layer::User,
+        );
         assert_eq!(cache.load(&changed), None);
         cache.store(&changed, &tools).unwrap();
         // The older declaration's entry is gone.

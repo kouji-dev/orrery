@@ -70,7 +70,9 @@ where
     guest.registry.set_agents(tree.clone());
     guest.registry.set_asker(tree);
     // `ctx.call` reaches other extensions through the host (decision 0010 §4).
-    guest.registry.set_dispatch(Arc::new(crate::RpcDispatch::new(peer.clone())));
+    guest
+        .registry
+        .set_dispatch(Arc::new(crate::RpcDispatch::new(peer.clone())));
     // The run, models, the session, tools, the UI and timers: each a request to the host.
     let host = Arc::new(crate::RpcHost::new(peer.clone()));
     guest.registry.set_run(host.clone());
@@ -259,7 +261,10 @@ fn mirror_key(registry: &Arc<ExtRegistry>, id: &str, outbox: &Outbox, key: &str)
         key,
         Arc::new(move |value: &Value| {
             if !first.swap(false, std::sync::atomic::Ordering::SeqCst) {
-                let params = wire::StateSetParams { key: name.clone(), value: value.clone() };
+                let params = wire::StateSetParams {
+                    key: name.clone(),
+                    value: value.clone(),
+                };
                 outbox.send(wire::STATE_SET, serde_json::json!(params));
             }
         }),
@@ -281,7 +286,11 @@ fn caller_of(caller: Option<&str>) -> Caller {
 
 pub(crate) fn params<T: serde::de::DeserializeOwned>(params: Value) -> Result<T, RpcError> {
     // A host that sends no params at all means `{}`.
-    let params = if params.is_null() { Value::Object(Default::default()) } else { params };
+    let params = if params.is_null() {
+        Value::Object(Default::default())
+    } else {
+        params
+    };
     serde_json::from_value(params).map_err(|e| RpcError::invalid_params(e.to_string()))
 }
 
@@ -304,19 +313,32 @@ impl Guest {
         self.mirror_state();
         let runtime_tools = self.registry.tools().into_iter().map(|(_, def)| def);
         let reply = wire::LoadReply {
-            tools: self.ext.tools().into_iter().chain(runtime_tools).map(to_wire).collect(),
+            tools: self
+                .ext
+                .tools()
+                .into_iter()
+                .chain(runtime_tools)
+                .map(to_wire)
+                .collect(),
             offers: self.offers(),
             problems,
             workflow_engine: self.engine.is_some(),
             graders: self
                 .graders
                 .iter()
-                .map(|d| wire::GraderWire { id: d.id.clone(), label: d.label.clone() })
+                .map(|d| wire::GraderWire {
+                    id: d.id.clone(),
+                    label: d.label.clone(),
+                })
                 .collect(),
             providers: self.providers.iter().map(provider_wire).collect(),
         };
         // From here on, what it registers or disposes goes up as it happens.
-        let (outbox, weak, id) = (self.outbox.clone(), Arc::downgrade(&self.registry), self.id.to_string());
+        let (outbox, weak, id) = (
+            self.outbox.clone(),
+            Arc::downgrade(&self.registry),
+            self.id.to_string(),
+        );
         let mirror_outbox = outbox.clone();
         crate::calls::forward(
             &self.registry,
@@ -336,7 +358,11 @@ impl Guest {
     /// (decision 0010 §3), and this registry is only the guest's.
     fn mirror_state(&self) {
         let id = self.id.as_str();
-        let keys = self.registry.show(id).map(|(_, keys, _)| keys).unwrap_or_default();
+        let keys = self
+            .registry
+            .show(id)
+            .map(|(_, keys, _)| keys)
+            .unwrap_or_default();
         for (key, _) in keys {
             mirror_key(&self.registry, id, &self.outbox, &key);
         }
@@ -347,9 +373,12 @@ impl Guest {
         let policy = self
             .registry
             .policy_named(self.id.as_str(), &p.name)
-            .ok_or_else(|| RpcError::invalid_params(format!("`{}` has no policy `{}`", self.id, p.name)))?;
+            .ok_or_else(|| {
+                RpcError::invalid_params(format!("`{}` has no policy `{}`", self.id, p.name))
+            })?;
         let deny = policy.deny_for(&p.agent, &p.subject, &p.tool, &p.input);
-        Ok(serde_json::to_value(wire::PolicyCheckReply { deny }).expect("a policy answer always serialises"))
+        Ok(serde_json::to_value(wire::PolicyCheckReply { deny })
+            .expect("a policy answer always serialises"))
     }
 
     /// `router/route`: one of its routers, by name.
@@ -357,7 +386,9 @@ impl Guest {
         let router = self
             .registry
             .router(&format!("{}.{}", self.id, p.name))
-            .map_err(|_| RpcError::invalid_params(format!("`{}` has no router `{}`", self.id, p.name)))?;
+            .map_err(|_| {
+                RpcError::invalid_params(format!("`{}` has no router `{}`", self.id, p.name))
+            })?;
         let answer = router.route(&p.from, &p.to, &p.mode, &p.text, &p.agents);
         Ok(serde_json::to_value(wire::RouteWire::from(answer)).expect("a route always serialises"))
     }
@@ -405,8 +436,20 @@ impl Guest {
                 .map(|(kind, name)| wire::HookWire::new(kind, name))
                 .chain(crate::hooks::all(&self.registry, id))
                 .collect(),
-            rules: self.registry.intercept_rules().into_iter().filter(|(e, _)| e == id).map(|(_, r)| r).collect(),
-            context_sections: self.registry.sections().into_iter().filter(|(e, _, _)| e == id).map(|(_, d, _)| d).collect(),
+            rules: self
+                .registry
+                .intercept_rules()
+                .into_iter()
+                .filter(|(e, _)| e == id)
+                .map(|(_, r)| r)
+                .collect(),
+            context_sections: self
+                .registry
+                .sections()
+                .into_iter()
+                .filter(|(e, _, _)| e == id)
+                .map(|(_, d, _)| d)
+                .collect(),
             subscribes: self.registry.subscribes(id),
         }
     }
@@ -441,7 +484,11 @@ impl Guest {
             call: p.call.clone(),
         })));
         // The wire names the caller only; a model's call is `agent:<id>`.
-        ctx.agent = p.caller.as_deref().and_then(|c| c.strip_prefix("agent:")).map(str::to_owned);
+        ctx.agent = p
+            .caller
+            .as_deref()
+            .and_then(|c| c.strip_prefix("agent:"))
+            .map(str::to_owned);
         ctx.caller = p.caller;
         let ext = self.id.as_str();
         let answer = if self.registry.has_tool(ext, &p.tool) {
@@ -454,9 +501,15 @@ impl Guest {
                     // A tool may give a client something to draw beside what
                     // the model reads (decision 0021), as the native path splits it.
                     let (value, surface) = orrery_ext_api::offer::split_surface(value);
-                    Ok(Outcome::Ok { surface, value: Some(value) })
+                    Ok(Outcome::Ok {
+                        surface,
+                        value: Some(value),
+                    })
                 }
-                Err(e) => Ok(Outcome::Failed { code: "failed".to_owned(), message: e.to_string() }),
+                Err(e) => Ok(Outcome::Failed {
+                    code: "failed".to_owned(),
+                    message: e.to_string(),
+                }),
             }
         } else {
             crate::agents::scoped(ctx.cancel.clone(), self.ext.call(&p.tool, p.input, &ctx))
@@ -466,13 +519,16 @@ impl Guest {
         self.outbox.flush().await;
         self.calls.lock().expect("calls lock").remove(&id);
         let outcome = answer?;
-        Ok(serde_json::to_value(wire::CallReply { outcome }).expect("an outcome always serialises"))
+        Ok(
+            serde_json::to_value(wire::CallReply { outcome })
+                .expect("an outcome always serialises"),
+        )
     }
 
     fn engine(&self) -> Result<&Arc<dyn WorkflowEngine>, RpcError> {
-        self.engine
-            .as_ref()
-            .ok_or_else(|| RpcError::invalid_params(format!("`{}` serves no workflow engine", self.id)))
+        self.engine.as_ref().ok_or_else(|| {
+            RpcError::invalid_params(format!("`{}` serves no workflow engine", self.id))
+        })
     }
 
     /// One `workflow/run`, cancellable by the request id it arrived under;
@@ -485,7 +541,10 @@ impl Guest {
             .cloned()
             .ok_or_else(|| RpcError::internal("the connection is not up yet"))?;
         let token = CancellationToken::new();
-        self.calls.lock().expect("calls lock").insert(id.clone(), token.clone());
+        self.calls
+            .lock()
+            .expect("calls lock")
+            .insert(id.clone(), token.clone());
         let steps = Arc::new(crate::RpcSteps::new(peer, p.run, token.clone()));
         let report = engine.run(&p.text, &p.file, p.budget, steps, token).await;
         self.calls.lock().expect("calls lock").remove(&id);
@@ -501,7 +560,9 @@ impl Guest {
             .graders
             .iter()
             .find(|d| d.id == p.grader)
-            .ok_or_else(|| RpcError::invalid_params(format!("`{}` serves no grader `{}`", self.id, p.grader)))?;
+            .ok_or_else(|| {
+                RpcError::invalid_params(format!("`{}` serves no grader `{}`", self.id, p.grader))
+            })?;
         let peer = self
             .peer
             .get()
@@ -509,7 +570,11 @@ impl Guest {
             .ok_or_else(|| RpcError::internal("the connection is not up yet"))?;
         let token = CancellationToken::new();
         let store = p.transcripts.then(|| {
-            Arc::new(crate::RpcTranscripts::new(peer.clone(), p.grade, token.clone())) as Arc<dyn orrery_session::SessionStore>
+            Arc::new(crate::RpcTranscripts::new(
+                peer.clone(),
+                p.grade,
+                token.clone(),
+            )) as Arc<dyn orrery_session::SessionStore>
         });
         let judge = p.judge.map(|model| {
             let judge = crate::RpcJudge::new(peer.clone(), p.grade, token.clone());
@@ -521,10 +586,14 @@ impl Guest {
         let reply = match (def.build)(&ctx) {
             None => wire::GradeReply::Error(orrery_grader::GradeError::Unavailable {
                 grader: p.grader,
-                detail: "this host did not bind what it needs (a judge, for the model grader)".to_owned(),
+                detail: "this host did not bind what it needs (a judge, for the model grader)"
+                    .to_owned(),
             }),
             Some(grader) => {
-                self.calls.lock().expect("calls lock").insert(id.clone(), token.clone());
+                self.calls
+                    .lock()
+                    .expect("calls lock")
+                    .insert(id.clone(), token.clone());
                 let graded = tokio::select! {
                     graded = grader.grade(p.input) => Some(graded),
                     () = token.cancelled() => None,
@@ -550,7 +619,12 @@ impl Guest {
             .providers
             .iter()
             .find(|d| d.id == p.provider)
-            .ok_or_else(|| RpcError::invalid_params(format!("`{}` serves no provider `{}`", self.id, p.provider)))?;
+            .ok_or_else(|| {
+                RpcError::invalid_params(format!(
+                    "`{}` serves no provider `{}`",
+                    self.id, p.provider
+                ))
+            })?;
         let peer = self
             .peer
             .get()
@@ -562,9 +636,15 @@ impl Guest {
         let creds = orrery_ext_api::creds::BrokerCredStore::new(self.id.as_str(), broker.clone());
         let ctx = ProviderCtx::new(Arc::new(creds)).with_broker(broker);
         let reply = match (def.build)(&p.settings, &ctx) {
-            Err(e) => wire::ProviderStreamReply { events: 0, error: Some(e) },
+            Err(e) => wire::ProviderStreamReply {
+                events: 0,
+                error: Some(e),
+            },
             Ok(provider) => {
-                self.calls.lock().expect("calls lock").insert(id.clone(), token.clone());
+                self.calls
+                    .lock()
+                    .expect("calls lock")
+                    .insert(id.clone(), token.clone());
                 let mut stream = provider.stream(p.request.into(), token.clone());
                 let (mut events, mut error) = (0u64, None);
                 let ended = loop {
@@ -577,7 +657,10 @@ impl Guest {
                     match next {
                         None => break true,
                         Some(Ok(event)) => {
-                            let params = wire::ProviderEventParams { stream: p.stream, event };
+                            let params = wire::ProviderEventParams {
+                                stream: p.stream,
+                                event,
+                            };
                             peer.notify(wire::PROVIDER_EVENT, serde_json::json!(params));
                             events += 1;
                         }
@@ -604,7 +687,12 @@ impl Guest {
             .providers
             .iter()
             .find(|d| d.id == p.provider)
-            .ok_or_else(|| RpcError::invalid_params(format!("`{}` serves no provider `{}`", self.id, p.provider)))?;
+            .ok_or_else(|| {
+                RpcError::invalid_params(format!(
+                    "`{}` serves no provider `{}`",
+                    self.id, p.provider
+                ))
+            })?;
         let peer = self
             .peer
             .get()
@@ -616,17 +704,29 @@ impl Guest {
         let creds = orrery_ext_api::creds::BrokerCredStore::new(self.id.as_str(), broker.clone());
         let ctx = ProviderCtx::new(Arc::new(creds)).with_broker(broker);
         let reply = match (def.build)(&p.settings, &ctx) {
-            Err(e) => wire::ProviderModelsReply { models: None, error: Some(e) },
+            Err(e) => wire::ProviderModelsReply {
+                models: None,
+                error: Some(e),
+            },
             Ok(provider) => {
-                self.calls.lock().expect("calls lock").insert(id.clone(), token.clone());
+                self.calls
+                    .lock()
+                    .expect("calls lock")
+                    .insert(id.clone(), token.clone());
                 let listed = tokio::select! {
                     listed = provider.models() => Some(listed),
                     () = token.cancelled() => None,
                 };
                 self.calls.lock().expect("calls lock").remove(&id);
                 match listed.ok_or(RpcError::Cancelled)? {
-                    Ok(models) => wire::ProviderModelsReply { models, error: None },
-                    Err(e) => wire::ProviderModelsReply { models: None, error: Some(e) },
+                    Ok(models) => wire::ProviderModelsReply {
+                        models,
+                        error: None,
+                    },
+                    Err(e) => wire::ProviderModelsReply {
+                        models: None,
+                        error: Some(e),
+                    },
                 }
             }
         };
@@ -656,7 +756,10 @@ impl Handler for Guest {
             wire::ROUTER_ROUTE => self.route(params(p)?),
             wire::WORKFLOW_CHECK => {
                 let p: wire::WorkflowCheckParams = params(p)?;
-                let summary = self.engine()?.check(&p.text, &p.file).map_err(RpcError::invalid_params)?;
+                let summary = self
+                    .engine()?
+                    .check(&p.text, &p.file)
+                    .map_err(RpcError::invalid_params)?;
                 Ok(serde_json::to_value(summary).expect("a workflow summary always serialises"))
             }
             wire::SHUTDOWN => {
@@ -684,7 +787,10 @@ impl Handler for Guest {
                 }
             }
             wire::CONFIG_CHANGED => {
-                let config = p.get("config").cloned().unwrap_or_else(|| Value::Object(Default::default()));
+                let config = p
+                    .get("config")
+                    .cloned()
+                    .unwrap_or_else(|| Value::Object(Default::default()));
                 crate::set_settings(Some(config), None);
             }
             _ => {}

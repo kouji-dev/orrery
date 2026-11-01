@@ -159,7 +159,12 @@ pub trait UiPort: Send + Sync {
     /// [`unplace`](Self::unplace) takes the data away with the node.
     /// Default: [`place`](Self::place) the surface, so a client that does
     /// not bind yet draws the text form.
-    fn component(&self, placed: orrery_proto::Placed, surface: orrery_proto::Surface, ops: Vec<orrery_proto::UiOp>) {
+    fn component(
+        &self,
+        placed: orrery_proto::Placed,
+        surface: orrery_proto::Surface,
+        ops: Vec<orrery_proto::UiOp>,
+    ) {
         let _ = ops;
         self.place(placed, surface);
     }
@@ -177,8 +182,11 @@ pub trait UiPort: Send + Sync {
 
 /// A loop event, projected through the view bindings into what to place
 /// outside the thread. Empty for nearly every event.
-pub type Projector =
-    Arc<dyn Fn(&orrery_proto::Event) -> Vec<(orrery_proto::Placed, orrery_proto::Surface)> + Send + Sync>;
+pub type Projector = Arc<
+    dyn Fn(&orrery_proto::Event) -> Vec<(orrery_proto::Placed, orrery_proto::Surface)>
+        + Send
+        + Sync,
+>;
 
 /// How many notices wait for a client before more are dropped (to tracing).
 const EARLY_NOTES_MAX: usize = 256;
@@ -257,16 +265,19 @@ impl Ports {
     }
 
     fn run(&self) -> Result<Arc<dyn RunPort>, String> {
-        self.run
-            .read()
-            .clone()
-            .ok_or_else(|| "this host has no run to send to: `Ports::set_run` was not called".to_owned())
+        self.run.read().clone().ok_or_else(|| {
+            "this host has no run to send to: `Ports::set_run` was not called".to_owned()
+        })
     }
     fn ui(&self) -> Option<Arc<dyn UiPort>> {
         self.ui.read().clone()
     }
     fn inbox(&self) -> Option<Arc<Inbox>> {
-        self.run.read().as_ref().and_then(|r| r.inbox()).filter(|i| i.is_open())
+        self.run
+            .read()
+            .as_ref()
+            .and_then(|r| r.inbox())
+            .filter(|i| i.is_open())
     }
     /// Publish a frame event, when a client is there to draw it.
     /// The next segment event's place in order, from 1.

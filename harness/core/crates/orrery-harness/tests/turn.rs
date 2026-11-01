@@ -638,7 +638,9 @@ async fn the_models_own_window_beats_max_context() {
         config(),
     )
     .with_compactor(Arc::new(NoCompactor));
-    kernel.set_windows(Arc::new(|model: &str| (model == "fixture").then_some(1_000_000)));
+    kernel.set_windows(Arc::new(|model: &str| {
+        (model == "fixture").then_some(1_000_000)
+    }));
     match run(&rig, &kernel).await {
         TurnOutcome::Completed { .. } => {}
         other => panic!("the model's 1M window holds the turn: {other:?}"),
@@ -670,7 +672,11 @@ async fn the_models_own_window_beats_max_context() {
         TurnOutcome::Completed { .. } => {}
         other => panic!("the turn goes ahead: {other:?}"),
     }
-    assert_eq!(kernel.take_elided(), 1, "400 tokens, not 200K, decided what fit");
+    assert_eq!(
+        kernel.take_elided(),
+        1,
+        "400 tokens, not 200K, decided what fit"
+    );
 }
 
 // ---------------------------------------------------------------- Task 9 ---

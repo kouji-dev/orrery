@@ -330,9 +330,11 @@ pub fn discover(roots: &[LayerRoot], values: &Provenanced, walk: &dyn Walk) -> D
                     // folder shadows a further one of the same id, which is
                     // kept in `shadowed`. Only a folder does — a config table
                     // names an extension, it does not replace it.
-                    match manifest.extensions.iter_mut().find(|d| {
-                        kind == ItemKind::Extension && d.name == item.name
-                    }) {
+                    match manifest
+                        .extensions
+                        .iter_mut()
+                        .find(|d| kind == ItemKind::Extension && d.name == item.name)
+                    {
                         // An older first run wrote `runtime = "native"`, which
                         // nothing runs any more (decision 0066 §1): it must not
                         // hide the package that replaced it.

@@ -55,13 +55,21 @@ impl ActiveCalls {
                 shown: None,
             },
         );
-        Entered { calls: self.clone(), call }
+        Entered {
+            calls: self.clone(),
+            call,
+        }
     }
 
     /// The call `named` names; a guest that names none (an SDK older than
     /// [`protocol::CALL_FIELD`]) gets the one call in flight on `ext`, if
     /// there is exactly one. `Err` when it named a call that has settled.
-    fn find<T>(&self, ext: &ExtId, named: Option<&str>, f: impl FnOnce(&mut Active) -> T) -> Result<Option<T>, ()> {
+    fn find<T>(
+        &self,
+        ext: &ExtId,
+        named: Option<&str>,
+        f: impl FnOnce(&mut Active) -> T,
+    ) -> Result<Option<T>, ()> {
         let mut calls = self.0.lock();
         match named {
             Some(call) => calls.get_mut(call).map(f).map(Some).ok_or(()),
@@ -108,7 +116,10 @@ struct Routed {
 impl Routed {
     fn broker(&self) -> Arc<dyn BrokerFacade> {
         let named = CALL.try_with(Clone::clone).ok().flatten();
-        match self.calls.find(&self.ext, named.as_deref(), |a| a.broker.clone()) {
+        match self
+            .calls
+            .find(&self.ext, named.as_deref(), |a| a.broker.clone())
+        {
             Ok(Some(broker)) => broker,
             Ok(None) => self.host.clone(),
             // Its call settled: a cancelled call's late write is refused, as
@@ -120,19 +131,31 @@ impl Routed {
 
 #[async_trait]
 impl BrokerFacade for Routed {
-    async fn read(&self, req: ReadRequest) -> orrery_ext_api::BrokerResult<orrery_ext_api::ReadChunk> {
+    async fn read(
+        &self,
+        req: ReadRequest,
+    ) -> orrery_ext_api::BrokerResult<orrery_ext_api::ReadChunk> {
         self.broker().read(req).await
     }
-    async fn list(&self, req: ListRequest) -> orrery_ext_api::BrokerResult<orrery_ext_api::Listing> {
+    async fn list(
+        &self,
+        req: ListRequest,
+    ) -> orrery_ext_api::BrokerResult<orrery_ext_api::Listing> {
         self.broker().list(req).await
     }
     async fn write(&self, req: WriteRequest) -> orrery_ext_api::BrokerResult<()> {
         self.broker().write(req).await
     }
-    async fn spawn(&self, req: SpawnRequest) -> orrery_ext_api::BrokerResult<orrery_ext_api::SpawnOutput> {
+    async fn spawn(
+        &self,
+        req: SpawnRequest,
+    ) -> orrery_ext_api::BrokerResult<orrery_ext_api::SpawnOutput> {
         self.broker().spawn(req).await
     }
-    async fn fetch(&self, req: NetRequest) -> orrery_ext_api::BrokerResult<orrery_ext_api::NetResponse> {
+    async fn fetch(
+        &self,
+        req: NetRequest,
+    ) -> orrery_ext_api::BrokerResult<orrery_ext_api::NetResponse> {
         self.broker().fetch(req).await
     }
     async fn fetch_stream(
@@ -210,7 +233,11 @@ pub struct BrokerBridge {
     registrations: Option<Arc<crate::runtime::Registrations>>,
 }
 
-type Joins = Arc<parking_lot::Mutex<std::collections::HashMap<orrery_jsonrpc::Id, tokio_util::sync::CancellationToken>>>;
+type Joins = Arc<
+    parking_lot::Mutex<
+        std::collections::HashMap<orrery_jsonrpc::Id, tokio_util::sync::CancellationToken>,
+    >,
+>;
 
 /// Forwarding tasks, stopped when dropped.
 #[derive(Default)]
@@ -259,7 +286,11 @@ impl BrokerBridge {
     /// Let it register after `ext/load` into `registrations`, its hooks and
     /// tools reached through `door` (plan 39 P8).
     #[must_use]
-    pub fn with_runtime(mut self, door: crate::runtime::Door, registrations: Arc<crate::runtime::Registrations>) -> Self {
+    pub fn with_runtime(
+        mut self,
+        door: crate::runtime::Door,
+        registrations: Arc<crate::runtime::Registrations>,
+    ) -> Self {
         self.door = door;
         self.registrations = Some(registrations);
         self
@@ -275,7 +306,10 @@ impl BrokerBridge {
     /// Sign its requests only for the domains `manifest` binds each
     /// credential to.
     #[must_use]
-    pub fn with_manifest(mut self, manifest: Arc<orrery_ext_api::manifest::ExtensionManifest>) -> Self {
+    pub fn with_manifest(
+        mut self,
+        manifest: Arc<orrery_ext_api::manifest::ExtensionManifest>,
+    ) -> Self {
         self.manifest = Some(manifest);
         self
     }
@@ -323,7 +357,9 @@ impl BrokerBridge {
             return Ok(Value::Null);
         };
         let id = ui.emit(p.surface).id;
-        let _ = self.calls.find(&self.ext, Some(&p.call), |a| a.shown = id.or(a.shown));
+        let _ = self
+            .calls
+            .find(&self.ext, Some(&p.call), |a| a.shown = id.or(a.shown));
         Ok(Value::Null)
     }
 
@@ -338,7 +374,11 @@ impl BrokerBridge {
 
     /// `agents/join`, until the agent ends or `cancel` fires. Cancelling ends
     /// the wait; the agent goes on.
-    async fn join(&self, params: Value, cancel: tokio_util::sync::CancellationToken) -> Result<Value, RpcError> {
+    async fn join(
+        &self,
+        params: Value,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<Value, RpcError> {
         let p: protocol::AgentParams = serde_json::from_value(params).map_err(bad_params)?;
         let agents = self.agents()?;
         tokio::select! {
@@ -352,7 +392,11 @@ impl BrokerBridge {
 
     /// `events/subscribe`: the bus, by kind, forwarded to the guest as
     /// `events/event` notifications until it unsubscribes or goes away.
-    fn subscribe(&self, offers: &Arc<orrery_ext_api::offer::ExtRegistry>, p: protocol::EventsSubscribeParams) -> Result<Value, RpcError> {
+    fn subscribe(
+        &self,
+        offers: &Arc<orrery_ext_api::offer::ExtRegistry>,
+        p: protocol::EventsSubscribeParams,
+    ) -> Result<Value, RpcError> {
         let kinds = p
             .kinds
             .iter()
@@ -362,18 +406,26 @@ impl BrokerBridge {
         let Some(peer) = self.peer.lock().clone() else {
             return Err(RpcError::internal("the guest's connection is not up yet"));
         };
-        let subscription = self.next_watch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let subscription = self
+            .next_watch
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let mut sub = offers.bus().subscribe(&kinds);
         let task = tokio::spawn(async move {
             while let Some(received) = sub.next().await {
                 peer.notify(
                     protocol::EVENTS_EVENT,
-                    serde_json::to_value(protocol::EventsEventParams { subscription, received })
-                        .expect("an event always serialises"),
+                    serde_json::to_value(protocol::EventsEventParams {
+                        subscription,
+                        received,
+                    })
+                    .expect("an event always serialises"),
                 );
             }
         });
-        self.subscriptions.0.lock().insert(subscription, task.abort_handle());
+        self.subscriptions
+            .0
+            .lock()
+            .insert(subscription, task.abort_handle());
         Ok(serde_json::json!({ "subscription": subscription }))
     }
 
@@ -390,7 +442,11 @@ impl BrokerBridge {
     }
 
     /// `state/watch`: the registry's `watch`, as this extension.
-    fn watch(&self, offers: &Arc<orrery_ext_api::offer::ExtRegistry>, p: protocol::StateWatchParams) -> Result<Value, RpcError> {
+    fn watch(
+        &self,
+        offers: &Arc<orrery_ext_api::offer::ExtRegistry>,
+        p: protocol::StateWatchParams,
+    ) -> Result<Value, RpcError> {
         use orrery_ext_api::offer::Caller;
         let caller = if p.ext == self.ext.as_str() {
             Caller::Own(p.ext.clone())
@@ -403,7 +459,9 @@ impl BrokerBridge {
         let Some(peer) = self.peer.lock().clone() else {
             return Err(RpcError::internal("the guest's connection is not up yet"));
         };
-        let watch = self.next_watch.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let watch = self
+            .next_watch
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let (ext, key) = (p.ext.clone(), p.key.clone());
         // The registry tells a new watch its value at once; the guest gets it
         // in the answer, so only later values are sent.
@@ -443,16 +501,26 @@ impl BrokerBridge {
     /// `workflow/step`: one step of a run in flight, on the steps the host
     /// gave that run — the kernel's, as on the native path. It stops when the
     /// guest cancels the request or the host cancels the run.
-    async fn step(&self, params: Value, cancel: tokio_util::sync::CancellationToken) -> Result<Value, RpcError> {
+    async fn step(
+        &self,
+        params: Value,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<Value, RpcError> {
         let p: protocol::WorkflowStepParams = serde_json::from_value(params).map_err(bad_params)?;
         let (calls, run_cancel) = self
             .workflows
             .as_ref()
             .and_then(|runs| runs.get(p.run))
-            .ok_or_else(|| RpcError::invalid_params(format!("no workflow run {} is in flight", p.run)))?;
+            .ok_or_else(|| {
+                RpcError::invalid_params(format!("no workflow run {} is in flight", p.run))
+            })?;
         let step = async {
             match p.step {
-                protocol::StepWire::Agent { subagent, input, budget } => calls.agent(&subagent, input, budget).await,
+                protocol::StepWire::Agent {
+                    subagent,
+                    input,
+                    budget,
+                } => calls.agent(&subagent, input, budget).await,
                 protocol::StepWire::Tool { r#ref, input } => calls.tool(&r#ref, input).await,
             }
         };
@@ -486,7 +554,12 @@ impl BrokerBridge {
     }
 
     /// `session/read` or `judge/complete`, for a grading in flight.
-    async fn grading(&self, method: &str, params: Value, cancel: tokio_util::sync::CancellationToken) -> Result<Value, RpcError> {
+    async fn grading(
+        &self,
+        method: &str,
+        params: Value,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> Result<Value, RpcError> {
         let gradings = self
             .gradings
             .as_ref()
@@ -510,14 +583,21 @@ impl BrokerBridge {
         // its origin is theirs to reach, and its credential may go there.
         let setup = self.setup_for(&params).unwrap_or_default();
         let p: protocol::FetchStreamParams = serde_json::from_value(params).map_err(bad_params)?;
-        let to_configured = setup.base_url.as_deref().is_some_and(|base| same_origin(base, &p.request.url));
+        let to_configured = setup
+            .base_url
+            .as_deref()
+            .is_some_and(|base| same_origin(base, &p.request.url));
         let own_cred = p.cred.as_ref().is_some_and(|c| setup.owns_cred(c.name()));
         // What this request is granted outside the rules (plan 39 P7,
         // provisional): a shipped extension's declared `net`/`creds`, and the
         // configured endpoint. A deny rule still wins, in the broker.
         let granted = orrery_ext_api::Granted {
             net: to_configured
-                || (self.shipped && self.manifest.as_ref().is_some_and(|m| m.declares_net(&p.request.url))),
+                || (self.shipped
+                    && self
+                        .manifest
+                        .as_ref()
+                        .is_some_and(|m| m.declares_net(&p.request.url))),
             creds: p.cred.is_some() && (self.shipped || to_configured || own_cred),
         };
         let broker = broker.with_granted(granted).unwrap_or(broker);
@@ -581,7 +661,8 @@ impl BrokerBridge {
             drop(body);
             peer.notify(
                 protocol::NET_END,
-                serde_json::to_value(protocol::NetEndParams { stream, error }).expect("an end always serialises"),
+                serde_json::to_value(protocol::NetEndParams { stream, error })
+                    .expect("an end always serialises"),
             );
         });
         Ok(serde_json::to_value(protocol::FetchStreamReply {
@@ -602,13 +683,20 @@ impl BrokerBridge {
 
 impl BrokerBridge {
     /// One request, with the id a `$/cancel` would name.
-    async fn answer_with_id(&self, id: &orrery_jsonrpc::Id, method: &str, params: Value) -> Result<Value, RpcError> {
+    async fn answer_with_id(
+        &self,
+        id: &orrery_jsonrpc::Id,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, RpcError> {
         let cancel = tokio_util::sync::CancellationToken::new();
         self.joins.lock().insert(id.clone(), cancel.clone());
         let answer = match method {
             protocol::AGENTS_JOIN => self.join(params, cancel).await,
             protocol::WORKFLOW_STEP => self.step(params, cancel).await,
-            protocol::SESSION_READ | protocol::JUDGE_COMPLETE if guest_calls::is_grading(method, &params) => {
+            protocol::SESSION_READ | protocol::JUDGE_COMPLETE
+                if guest_calls::is_grading(method, &params) =>
+            {
                 self.grading(method, params, cancel).await
             }
             // Anything else is dropped when the guest cancels it: a
@@ -666,10 +754,12 @@ impl Handler for BrokerBridge {
                     return Err(RpcError::internal("this host has no event bus"));
                 };
                 if method == protocol::EVENTS_SUBSCRIBE {
-                    let p: protocol::EventsSubscribeParams = serde_json::from_value(params).map_err(bad_params)?;
+                    let p: protocol::EventsSubscribeParams =
+                        serde_json::from_value(params).map_err(bad_params)?;
                     self.subscribe(offers, p)
                 } else {
-                    let p: protocol::EventsUnsubscribeParams = serde_json::from_value(params).map_err(bad_params)?;
+                    let p: protocol::EventsUnsubscribeParams =
+                        serde_json::from_value(params).map_err(bad_params)?;
                     let gone = self.subscriptions.0.lock().remove(&p.subscription);
                     Ok(serde_json::json!({ "stopped": gone.map(|t| t.abort()).is_some() }))
                 }
@@ -679,51 +769,85 @@ impl Handler for BrokerBridge {
                     return Err(RpcError::internal("this host keeps no extension state"));
                 };
                 if method == protocol::STATE_WATCH {
-                    let p: protocol::StateWatchParams = serde_json::from_value(params).map_err(bad_params)?;
+                    let p: protocol::StateWatchParams =
+                        serde_json::from_value(params).map_err(bad_params)?;
                     self.watch(offers, p)
                 } else {
-                    let p: protocol::StateUnwatchParams = serde_json::from_value(params).map_err(bad_params)?;
+                    let p: protocol::StateUnwatchParams =
+                        serde_json::from_value(params).map_err(bad_params)?;
                     let gone = self.watches.lock().remove(&p.watch);
-                    Ok(serde_json::json!({ "stopped": gone.map(orrery_ext_api::offer::Disposer::dispose).is_some() }))
+                    Ok(
+                        serde_json::json!({ "stopped": gone.map(orrery_ext_api::offer::Disposer::dispose).is_some() }),
+                    )
                 }
             }
-            protocol::AGENTS_CHILDREN | protocol::AGENTS_INSPECT | protocol::AGENTS_MESSAGE | protocol::AGENTS_STOP => {
+            protocol::AGENTS_CHILDREN
+            | protocol::AGENTS_INSPECT
+            | protocol::AGENTS_MESSAGE
+            | protocol::AGENTS_STOP => {
                 let Some(offers) = &self.offers else {
                     return Err(RpcError::internal("this host runs no agents"));
                 };
                 // The same handle a native extension holds: core's checks
                 // are the same (decision 0016 §1).
-                let agents = orrery_ext_api::offer::ExtCtx::attach(offers.clone(), self.ext.as_str()).agents();
+                let agents =
+                    orrery_ext_api::offer::ExtCtx::attach(offers.clone(), self.ext.as_str())
+                        .agents();
                 if method == protocol::AGENTS_CHILDREN {
                     return Ok(serde_json::to_value(agents.children()).unwrap_or(Value::Null));
                 }
-                let p: protocol::AgentParams = serde_json::from_value(params).map_err(bad_params)?;
+                let p: protocol::AgentParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
                 let refused = |why: String| RpcError::invalid_params(why);
                 match method {
-                    protocol::AGENTS_INSPECT => agents.inspect(&p.id, p.thread).await.map_err(refused),
+                    protocol::AGENTS_INSPECT => {
+                        agents.inspect(&p.id, p.thread).await.map_err(refused)
+                    }
                     protocol::AGENTS_MESSAGE => {
-                        let text = p.text.ok_or_else(|| RpcError::invalid_params("`text` is required: what to say"))?;
+                        let text = p.text.ok_or_else(|| {
+                            RpcError::invalid_params("`text` is required: what to say")
+                        })?;
                         agents.message(&p.id, &text).map_err(refused)
                     }
-                    _ => agents.stop(&p.id).map(|()| serde_json::json!({ "stopped": true })).map_err(refused),
+                    _ => agents
+                        .stop(&p.id)
+                        .map(|()| serde_json::json!({ "stopped": true }))
+                        .map_err(refused),
                 }
             }
             protocol::EXT_REGISTER | protocol::EXT_UNREGISTER => {
-                let (Some(offers), Some(registrations)) = (&self.offers, &self.registrations) else {
-                    return Err(RpcError::internal("this host takes no registrations after load"));
+                let (Some(offers), Some(registrations)) = (&self.offers, &self.registrations)
+                else {
+                    return Err(RpcError::internal(
+                        "this host takes no registrations after load",
+                    ));
                 };
                 if method == protocol::EXT_UNREGISTER {
-                    let p: protocol::UnregisterParams = serde_json::from_value(params).map_err(bad_params)?;
-                    return Ok(serde_json::json!({ "removed": registrations.remove(&p.kind, &p.name) }));
+                    let p: protocol::UnregisterParams =
+                        serde_json::from_value(params).map_err(bad_params)?;
+                    return Ok(
+                        serde_json::json!({ "removed": registrations.remove(&p.kind, &p.name) }),
+                    );
                 }
-                let mut p: protocol::RegisterParams = serde_json::from_value(params).map_err(bad_params)?;
+                let mut p: protocol::RegisterParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
                 let may = self.manifest.as_ref().is_some_and(|m| {
-                    m.capabilities().iter().any(|c| c.aspect == orrery_proto::Aspect::Intercept)
+                    m.capabilities()
+                        .iter()
+                        .any(|c| c.aspect == orrery_proto::Aspect::Intercept)
                 });
-                let mut problems = crate::runtime::withhold_intercept(&self.ext, &mut p.offers, may);
-                problems.extend(crate::runtime::register(offers, &self.ext, &self.door, p.tools, p.offers, |kind, name, d| {
-                    registrations.put(kind, name, d);
-                }));
+                let mut problems =
+                    crate::runtime::withhold_intercept(&self.ext, &mut p.offers, may);
+                problems.extend(crate::runtime::register(
+                    offers,
+                    &self.ext,
+                    &self.door,
+                    p.tools,
+                    p.offers,
+                    |kind, name, d| {
+                        registrations.put(kind, name, d);
+                    },
+                ));
                 if problems.is_empty() {
                     Ok(serde_json::json!({}))
                 } else {
@@ -738,26 +862,43 @@ impl Handler for BrokerBridge {
                 crate::runtime::call_as(offers, &self.ext, params).await
             }
             protocol::AGENTS_SPAWN => {
-                let p: protocol::AgentSpawnParams = serde_json::from_value(params).map_err(bad_params)?;
+                let p: protocol::AgentSpawnParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
                 let (parent, request) = p.into_request().map_err(RpcError::invalid_params)?;
-                let tree = self
-                    .agents()?
-                    .get()
-                    .ok_or_else(|| RpcError::invalid_params("sub-agents need a run: none is going"))?;
-                let id = tree.spawn(&parent, request).await.map_err(RpcError::invalid_params)?;
-                Ok(serde_json::to_value(protocol::AgentSpawnReply { id }).expect("an id always serialises"))
+                let tree = self.agents()?.get().ok_or_else(|| {
+                    RpcError::invalid_params("sub-agents need a run: none is going")
+                })?;
+                let id = tree
+                    .spawn(&parent, request)
+                    .await
+                    .map_err(RpcError::invalid_params)?;
+                Ok(serde_json::to_value(protocol::AgentSpawnReply { id })
+                    .expect("an id always serialises"))
             }
             // The session's asker, as `ToolCtx::ask_person` reaches it natively.
             protocol::PERSON_ASK => self.person_ask(params).await,
             protocol::AGENTS_LIST => {
-                let list = self.agents()?.get().map(|tree| tree.list()).unwrap_or_default();
+                let list = self
+                    .agents()?
+                    .get()
+                    .map(|tree| tree.list())
+                    .unwrap_or_default();
                 Ok(serde_json::to_value(list).unwrap_or(Value::Null))
             }
             // Without the id a `$/cancel` would name: it waits until the agent ends.
-            protocol::AGENTS_JOIN => self.join(params, tokio_util::sync::CancellationToken::new()).await,
-            protocol::WORKFLOW_STEP => self.step(params, tokio_util::sync::CancellationToken::new()).await,
-            protocol::SESSION_READ | protocol::JUDGE_COMPLETE if guest_calls::is_grading(method, &params) => {
-                self.grading(method, params, tokio_util::sync::CancellationToken::new()).await
+            protocol::AGENTS_JOIN => {
+                self.join(params, tokio_util::sync::CancellationToken::new())
+                    .await
+            }
+            protocol::WORKFLOW_STEP => {
+                self.step(params, tokio_util::sync::CancellationToken::new())
+                    .await
+            }
+            protocol::SESSION_READ | protocol::JUDGE_COMPLETE
+                if guest_calls::is_grading(method, &params) =>
+            {
+                self.grading(method, params, tokio_util::sync::CancellationToken::new())
+                    .await
             }
             // The plan-40 host services, through the registry's facades.
             m if guest_calls::METHODS.contains(&m) => self.guest_call(m, params).await,
@@ -767,12 +908,14 @@ impl Handler for BrokerBridge {
                 };
                 let ctx = orrery_ext_api::offer::ExtCtx::attach(offers.clone(), self.ext.as_str());
                 if method == protocol::STATE_SET {
-                    let p: protocol::StateSetParams = serde_json::from_value(params).map_err(bad_params)?;
+                    let p: protocol::StateSetParams =
+                        serde_json::from_value(params).map_err(bad_params)?;
                     ctx.state_set(&p.key, p.value)
                         .map_err(|e| RpcError::invalid_params(e.to_string()))?;
                     Ok(Value::Null)
                 } else {
-                    let p: protocol::StateGetParams = serde_json::from_value(params).map_err(bad_params)?;
+                    let p: protocol::StateGetParams =
+                        serde_json::from_value(params).map_err(bad_params)?;
                     Ok(ctx.state_get(&p.key).unwrap_or(Value::Null))
                 }
             }
@@ -868,7 +1011,11 @@ impl Handler for BrokerBridge {
                     serde_json::from_value(params).map_err(bad_params)?;
                 // A setup's own credential is the setup's (decision 0003), as a
                 // shipped extension's declared one is (plan 39 P7, provisional).
-                let creds = (self.shipped && self.manifest.as_ref().is_some_and(|m| m.declares_cred(&p.name)))
+                let creds = (self.shipped
+                    && self
+                        .manifest
+                        .as_ref()
+                        .is_some_and(|m| m.declares_cred(&p.name)))
                     || setup.is_some_and(|s| s.owns_cred(&p.name));
                 let broker = broker
                     .with_granted(orrery_ext_api::Granted { net: false, creds })
@@ -891,12 +1038,21 @@ impl Handler for BrokerBridge {
         ORDERED.contains(&method)
     }
 
-    async fn request_with_id(&self, id: &orrery_jsonrpc::Id, method: &str, params: Value) -> Result<Value, RpcError> {
+    async fn request_with_id(
+        &self,
+        id: &orrery_jsonrpc::Id,
+        method: &str,
+        params: Value,
+    ) -> Result<Value, RpcError> {
         if method == protocol::UI_SURFACE {
             return self.surface(params);
         }
-        let call = params.get(protocol::CALL_FIELD).and_then(Value::as_str).map(str::to_owned);
-        CALL.scope(call, self.answer_with_id(id, method, params)).await
+        let call = params
+            .get(protocol::CALL_FIELD)
+            .and_then(Value::as_str)
+            .map(str::to_owned);
+        CALL.scope(call, self.answer_with_id(id, method, params))
+            .await
     }
 
     async fn notify(&self, method: &str, params: Value) {
@@ -1005,13 +1161,20 @@ mod tests {
         }
         let offers = ExtRegistry::new();
         offers.set_agents(Arc::new(Never));
-        let bridge = Arc::new(BrokerBridge::new("x".parse().unwrap(), Arc::new(DeniesEverything)).with_offers(Some(offers)));
+        let bridge = Arc::new(
+            BrokerBridge::new("x".parse().unwrap(), Arc::new(DeniesEverything))
+                .with_offers(Some(offers)),
+        );
         let id = orrery_jsonrpc::Id::Num(7);
         let waiting = {
             let (bridge, id) = (bridge.clone(), id.clone());
             tokio::spawn(async move {
                 bridge
-                    .request_with_id(&id, crate::protocol::AGENTS_JOIN, serde_json::json!({ "id": "sub-1" }))
+                    .request_with_id(
+                        &id,
+                        crate::protocol::AGENTS_JOIN,
+                        serde_json::json!({ "id": "sub-1" }),
+                    )
                     .await
             })
         };
@@ -1019,7 +1182,10 @@ mod tests {
             tokio::task::yield_now().await;
         }
         bridge
-            .notify(orrery_jsonrpc::cancel::METHOD, orrery_jsonrpc::cancel::params(&id))
+            .notify(
+                orrery_jsonrpc::cancel::METHOD,
+                orrery_jsonrpc::cancel::params(&id),
+            )
             .await;
         assert!(matches!(waiting.await.unwrap(), Err(RpcError::Cancelled)));
         assert!(bridge.joins.lock().is_empty());
@@ -1049,9 +1215,21 @@ fn same_origin(a: &str, b: &str) -> bool {
 mod origin_tests {
     #[test]
     fn same_origin_is_scheme_host_and_port() {
-        assert!(super::same_origin("http://127.0.0.1:9/v1", "http://127.0.0.1:9/v1/models"));
-        assert!(!super::same_origin("http://127.0.0.1:9/v1", "http://127.0.0.1:10/v1"));
-        assert!(!super::same_origin("http://a.example/v1", "https://a.example/v1"));
-        assert!(!super::same_origin("http://a.example/v1", "http://evil.example/?a.example"));
+        assert!(super::same_origin(
+            "http://127.0.0.1:9/v1",
+            "http://127.0.0.1:9/v1/models"
+        ));
+        assert!(!super::same_origin(
+            "http://127.0.0.1:9/v1",
+            "http://127.0.0.1:10/v1"
+        ));
+        assert!(!super::same_origin(
+            "http://a.example/v1",
+            "https://a.example/v1"
+        ));
+        assert!(!super::same_origin(
+            "http://a.example/v1",
+            "http://evil.example/?a.example"
+        ));
     }
 }

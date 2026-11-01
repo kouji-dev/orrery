@@ -569,8 +569,7 @@ fn remove_turns_one_of_ours_off_and_install_turns_it_back_on() {
     let folder = ours_pkg(&home.path().join(".orrery").join("extensions"), "theme");
     let config = home.path().join(".orrery").join("config.toml");
 
-    let out = run_ours(home.path(), work.path(), &["remove", "theme"],
-    );
+    let out = run_ours(home.path(), work.path(), &["remove", "theme"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(
         out.status.code(),
@@ -586,8 +585,7 @@ fn remove_turns_one_of_ours_off_and_install_turns_it_back_on() {
     let text = std::fs::read_to_string(&config).expect("the user config is written");
     assert!(text.contains("enabled = false"), "{text}");
 
-    let listed = run_ours(home.path(), work.path(), &["ext", "list", "--json"],
-    );
+    let listed = run_ours(home.path(), work.path(), &["ext", "list", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&listed.stdout).expect("JSON");
     let row = v["extensions"]
         .as_array()
@@ -595,8 +593,7 @@ fn remove_turns_one_of_ours_off_and_install_turns_it_back_on() {
         .unwrap_or_else(|| panic!("not listed: {v}"));
     assert_eq!(row["state"], "disabled", "{row}");
 
-    let out = run_ours(home.path(), work.path(), &["install", "theme"],
-    );
+    let out = run_ours(home.path(), work.path(), &["install", "theme"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(
         out.status.code(),
@@ -608,8 +605,7 @@ fn remove_turns_one_of_ours_off_and_install_turns_it_back_on() {
     let text = std::fs::read_to_string(&config).expect("the user config");
     assert!(text.contains("enabled = true"), "{text}");
 
-    let listed = run_ours(home.path(), work.path(), &["ext", "list", "--json"],
-    );
+    let listed = run_ours(home.path(), work.path(), &["ext", "list", "--json"]);
     let v: serde_json::Value = serde_json::from_slice(&listed.stdout).expect("JSON");
     let row = v["extensions"]
         .as_array()
@@ -627,7 +623,10 @@ fn removing_a_shadowing_workspace_copy_leaves_ours_in_use() {
     let folder = ours_pkg(&home.path().join(".orrery").join("extensions"), "theme");
     let install = ours_pkg(&work.path().join(".orrery").join("extensions"), "theme");
 
-    let out = run_ours(home.path(), work.path(), &["remove", "theme", "--from", "workspace"],
+    let out = run_ours(
+        home.path(),
+        work.path(),
+        &["remove", "theme", "--from", "workspace"],
     );
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert_eq!(
@@ -639,10 +638,7 @@ fn removing_a_shadowing_workspace_copy_leaves_ours_in_use() {
     assert!(stdout.contains("removed"), "{stdout}");
     assert!(stdout.contains("is in use again"), "{stdout}");
     assert!(!install.exists(), "the install is removed");
-    assert!(
-        folder.join("orrery.toml").is_file(),
-        "our folder stays"
-    );
+    assert!(folder.join("orrery.toml").is_file(), "our folder stays");
 }
 
 /// The terminal client is refused, naming why, and nothing is written.

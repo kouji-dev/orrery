@@ -212,14 +212,15 @@ pub fn probe_graphics() {
     let env = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
     let grid = crossterm::terminal::size().unwrap_or((80, 24));
     let mut out = stdout();
-    let mut input = orrery_anim::StdinReplies::new();
-    let caps = orrery_anim::probe(&mut out, &mut input, &env, grid).unwrap_or(Caps {
-        protocol: None,
-        cell_px: DEFAULT_CELL,
-    });
-    // Dropping it gives the console its input mode back and discards the
-    // reply bytes nobody read.
-    drop(input);
+    // `input` ends with this block: that gives the console its input mode back
+    // and discards the reply bytes nobody read (a no-op where it has no Drop).
+    let caps = {
+        let mut input = orrery_anim::StdinReplies::new();
+        orrery_anim::probe(&mut out, &mut input, &env, grid).unwrap_or(Caps {
+            protocol: None,
+            cell_px: DEFAULT_CELL,
+        })
+    };
     let truecolor = crate::host::detect_theme() != crate::paint::ThemeKind::Ansi16;
     crate::marks::configure(caps, truecolor, false);
 }

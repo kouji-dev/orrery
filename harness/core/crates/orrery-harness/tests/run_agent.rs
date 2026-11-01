@@ -223,10 +223,19 @@ async fn an_agents_effort_rides_its_own_requests() {
         .unwrap();
 
     let efforts = r.model.efforts.lock().clone();
-    assert!(efforts.contains(&Some("high".into())), "the child asked with it: {efforts:?}");
-    assert!(efforts.contains(&None), "main kept the session's: {efforts:?}");
+    assert!(
+        efforts.contains(&Some("high".into())),
+        "the child asked with it: {efforts:?}"
+    );
+    assert!(
+        efforts.contains(&None),
+        "main kept the session's: {efforts:?}"
+    );
     let texts = r.model.texts.lock().concat();
-    assert!(!texts.iter().any(|t| t.contains("effort")), "not in its task: {texts:?}");
+    assert!(
+        !texts.iter().any(|t| t.contains("effort")),
+        "not in its task: {texts:?}"
+    );
 }
 
 /// Every `at` a context builder is asked with, in order.
@@ -253,7 +262,10 @@ async fn a_sub_agents_call_at_names_its_own_branch() {
     let seen = Arc::new(SeenAt::default());
     let conversation = Arc::new(parking_lot::RwLock::new((r.rig.session, r.rig.branch)));
     r.kernel.set_context_shaper(Some((
-        Arc::new(orrery_harness::context_parts::RpcShaper::new(seen.clone(), conversation)),
+        Arc::new(orrery_harness::context_parts::RpcShaper::new(
+            seen.clone(),
+            conversation,
+        )),
         Duration::from_secs(5),
     )));
     let hold = r.inbox.hold("the test spawns first");
@@ -265,12 +277,20 @@ async fn a_sub_agents_call_at_names_its_own_branch() {
 
     let id = r
         .agents
-        .spawn(MAIN, SpawnSpec { task: "look at the diff".into(), ..SpawnSpec::default() })
+        .spawn(
+            MAIN,
+            SpawnSpec {
+                task: "look at the diff".into(),
+                ..SpawnSpec::default()
+            },
+        )
         .await
         .expect("spawned");
     idle(&r.agents, &id).await;
     // A second turn: its first pass has no stored entry yet to show a builder.
-    r.agents.send(MAIN, &id, "and the tests", orrery_proto::MessageMode::Queue).expect("sent");
+    r.agents
+        .send(MAIN, &id, "and the tests", orrery_proto::MessageMode::Queue)
+        .expect("sent");
     idle(&r.agents, &id).await;
     drop(hold);
     tokio::time::timeout(Duration::from_secs(10), main)
@@ -280,10 +300,21 @@ async fn a_sub_agents_call_at_names_its_own_branch() {
         .unwrap();
 
     let seen = seen.0.lock().clone();
-    let of = |agent: &str| seen.iter().filter(|a| a.agent == agent).map(|a| a.branch).collect::<Vec<_>>();
+    let of = |agent: &str| {
+        seen.iter()
+            .filter(|a| a.agent == agent)
+            .map(|a| a.branch)
+            .collect::<Vec<_>>()
+    };
     let (mains, subs) = (of(MAIN), of(&id));
-    assert!(!mains.is_empty() && mains.iter().all(|b| *b == r.rig.branch), "main's is the conversation's: {seen:?}");
-    assert!(!subs.is_empty() && subs.iter().all(|b| *b != r.rig.branch), "the sub-agent's is its own: {seen:?}");
+    assert!(
+        !mains.is_empty() && mains.iter().all(|b| *b == r.rig.branch),
+        "main's is the conversation's: {seen:?}"
+    );
+    assert!(
+        !subs.is_empty() && subs.iter().all(|b| *b != r.rig.branch),
+        "the sub-agent's is its own: {seen:?}"
+    );
 }
 
 #[tokio::test]

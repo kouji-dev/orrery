@@ -250,6 +250,21 @@ pub(crate) fn layered_provider(
     (provider, kernel)
 }
 
+/// `--reasoning <level>` over the provider's own `reasoning` key, for this run
+/// only (decision 0049 names the key; decision 0003: a flag beats a file and
+/// writes nothing). A fixture replays a file and has no such key.
+fn with_reasoning(provider: Option<ProviderChoice>, level: Option<&str>) -> Option<ProviderChoice> {
+    match (provider, level) {
+        (Some(ProviderChoice::Named { id, settings }), Some(level)) => {
+            Some(ProviderChoice::Named {
+                id,
+                settings: settings.with(orrery_ext_api::def::REASONING, level),
+            })
+        }
+        (provider, _) => provider,
+    }
+}
+
 /// Turn the global flags into something [`Session::build`] can use.
 ///
 /// [`Session::build`]: crate::session::Session::build
@@ -275,6 +290,7 @@ pub fn setup(cli: &Cli) -> Setup {
     let provider = flagged.or_else(|| {
         orrery_harness::config::provider_choice(&resolved.values, &resolved.profile.name)
     });
+    let provider = with_reasoning(provider, cli.reasoning.as_deref());
     // **The model a provider was named with is the model the turn asks for.**
     //
     // It was not, and the defect was invisible for as long as the only reachable
@@ -481,6 +497,42 @@ mod tests {
             id: "vendorco".to_owned(),
             settings,
         }
+    }
+
+    /// `--reasoning` goes over the provider's own `reasoning` key, and only
+    /// when it was given; a fixture has no key to set.
+    #[test]
+    fn the_reasoning_flag_beats_the_providers_key() {
+        use orrery_ext_api::def::Reasoning;
+        let configured = ProviderChoice::Named {
+            id: "vendorco".to_owned(),
+            settings: ProviderSettings::new().with("reasoning", "low"),
+        };
+        let level = |choice: Option<ProviderChoice>| match choice {
+            Some(ProviderChoice::Named { settings, .. }) => settings.reasoning().unwrap(),
+            _ => None,
+        };
+        assert_eq!(
+            level(with_reasoning(Some(configured.clone()), Some("high"))),
+            Some(Reasoning::High)
+        );
+        assert_eq!(
+            level(with_reasoning(Some(configured), None)),
+            Some(Reasoning::Low),
+            "unset leaves the file's"
+        );
+        assert_eq!(
+            level(with_reasoning(Some(named(None)), Some("off"))),
+            Some(Reasoning::Off)
+        );
+        assert!(matches!(
+            with_reasoning(
+                Some(ProviderChoice::Fixture { passes: vec![] }),
+                Some("high")
+            ),
+            Some(ProviderChoice::Fixture { .. })
+        ));
+        assert!(with_reasoning(None, Some("high")).is_none());
     }
 
     /// The model after the colon is the model the request asks for.

@@ -45,7 +45,10 @@ fn block<T>(fut: impl Future<Output = Result<T, String>>) -> Result<T, String> {
     let handle = tokio::runtime::Handle::try_current()
         .map_err(|_| "the agent tree is reached from the extension's runtime only".to_owned())?;
     if handle.runtime_flavor() != tokio::runtime::RuntimeFlavor::MultiThread {
-        return Err("the agent tree needs a multi-thread runtime: serve with orrery_ext_sdk::serve".to_owned());
+        return Err(
+            "the agent tree needs a multi-thread runtime: serve with orrery_ext_sdk::serve"
+                .to_owned(),
+        );
     }
     tokio::task::block_in_place(|| handle.block_on(fut))
 }
@@ -62,16 +65,33 @@ impl RpcAgents {
     /// The tree behind `peer`, for extension `ext`.
     #[must_use]
     pub fn new(peer: Peer, ext: impl Into<String>) -> Self {
-        Self { peer, ext: ext.into() }
+        Self {
+            peer,
+            ext: ext.into(),
+        }
     }
 
-    async fn ask<T: DeserializeOwned>(&self, method: &str, params: Value, cancel: CancellationToken) -> Result<T, String> {
-        let answer = self.peer.call(method, params, &cancel).await.map_err(words)?;
-        serde_json::from_value(answer).map_err(|e| format!("the host answered `{method}` with something unusable: {e}"))
+    async fn ask<T: DeserializeOwned>(
+        &self,
+        method: &str,
+        params: Value,
+        cancel: CancellationToken,
+    ) -> Result<T, String> {
+        let answer = self
+            .peer
+            .call(method, params, &cancel)
+            .await
+            .map_err(words)?;
+        serde_json::from_value(answer)
+            .map_err(|e| format!("the host answered `{method}` with something unusable: {e}"))
     }
 
     fn agent(id: &str) -> Value {
-        json!(wire::AgentParams { id: id.to_owned(), text: None, thread: false })
+        json!(wire::AgentParams {
+            id: id.to_owned(),
+            text: None,
+            thread: false
+        })
     }
 }
 
@@ -91,12 +111,18 @@ impl AgentsFacade for RpcAgents {
     }
 
     fn limit_exceeded(&self, key: &str, asked: u64, limit: u64) {
-        let params = wire::AgentLimitParams { key: key.to_owned(), asked, limit };
+        let params = wire::AgentLimitParams {
+            key: key.to_owned(),
+            asked,
+            limit,
+        };
         self.peer.notify(wire::AGENTS_LIMIT, json!(params));
     }
 
     async fn join(&self, id: &str) -> Result<String, String> {
-        let reply: wire::AgentJoinReply = self.ask(wire::AGENTS_JOIN, Self::agent(id), current()).await?;
+        let reply: wire::AgentJoinReply = self
+            .ask(wire::AGENTS_JOIN, Self::agent(id), current())
+            .await?;
         Ok(reply.report)
     }
 
@@ -107,12 +133,20 @@ impl AgentsFacade for RpcAgents {
     }
 
     async fn inspect(&self, id: &str, thread: bool) -> Result<Value, String> {
-        let params = json!(wire::AgentParams { id: id.to_owned(), text: None, thread });
+        let params = json!(wire::AgentParams {
+            id: id.to_owned(),
+            text: None,
+            thread
+        });
         self.ask(wire::AGENTS_INSPECT, params, current()).await
     }
 
     fn message(&self, _from: &str, id: &str, text: &str) -> Result<Value, String> {
-        let params = json!(wire::AgentParams { id: id.to_owned(), text: Some(text.to_owned()), thread: false });
+        let params = json!(wire::AgentParams {
+            id: id.to_owned(),
+            text: Some(text.to_owned()),
+            thread: false
+        });
         block(self.ask(wire::AGENTS_MESSAGE, params, current()))
     }
 
@@ -127,7 +161,11 @@ impl AgentsFacade for RpcAgents {
 #[async_trait]
 impl PersonAsker for RpcAgents {
     async fn ask(&self, question: &str, choices: &[String]) -> Result<String, String> {
-        let params = json!(wire::PersonAskParams { question: question.to_owned(), choices: choices.to_vec(), kind: None });
+        let params = json!(wire::PersonAskParams {
+            question: question.to_owned(),
+            choices: choices.to_vec(),
+            kind: None
+        });
         self.ask(wire::PERSON_ASK, params, current()).await
     }
 }

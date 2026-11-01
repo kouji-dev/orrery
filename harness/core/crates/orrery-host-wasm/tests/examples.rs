@@ -47,7 +47,13 @@ fn build_go_example() -> Vec<u8> {
     let wit = Path::new("../../../wit");
 
     let generated = std::process::Command::new("wit-bindgen-go")
-        .args(["generate", "--world", "orrery-extension", "--out", "internal"])
+        .args([
+            "generate",
+            "--world",
+            "orrery-extension",
+            "--out",
+            "internal",
+        ])
         .arg(wit)
         .current_dir(&dir)
         .status()
@@ -97,7 +103,10 @@ async fn hello(bytes: &[u8]) -> Surface {
 /// legitimate difference — the SDK's name in the table — is the only thing that
 /// may differ.
 fn shape(surface: &Surface) -> (String, Vec<String>, Vec<Vec<String>>) {
-    let SurfaceKind::Stack { title, children, .. } = &surface.kind else {
+    let SurfaceKind::Stack {
+        title, children, ..
+    } = &surface.kind
+    else {
         panic!("expected a stack: {surface:?}");
     };
     let SurfaceKind::Text { value, .. } = &children[0].kind else {
@@ -154,8 +163,8 @@ async fn both_load_and_dispatch() {
 /// author's behalf.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_sdk_hides_the_arena() {
-    let source =
-        std::fs::read_to_string(examples_dir().join("wasm-hello-rs/src/lib.rs")).expect("the example");
+    let source = std::fs::read_to_string(examples_dir().join("wasm-hello-rs/src/lib.rs"))
+        .expect("the example");
     assert!(
         !source.contains("children: vec!["),
         "the example touches arena indices; the SDK is not hiding them"

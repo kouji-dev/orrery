@@ -35,7 +35,6 @@ use serde_json::Value;
 
 use crate::memo::{CallMemo, SignatureMemo, valid_signature};
 
-
 /// One `finishReason` onto [`StopReason`].
 ///
 /// # Errors

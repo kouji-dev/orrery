@@ -49,11 +49,19 @@ fn every_aspect_form() {
             Aspect::MemRead,
             Selector::on("session"),
         ),
-        ("model(summariser)", Aspect::Model, Selector::on("summariser")),
+        (
+            "model(summariser)",
+            Aspect::Model,
+            Selector::on("summariser"),
+        ),
         ("run.send(main)", Aspect::RunSend, Selector::on("main")),
         ("session.read", Aspect::SessionRead, Selector::any()),
         ("session.write", Aspect::SessionWrite, Selector::any()),
-        ("intercept(tool.before)", Aspect::Intercept, Selector::on("tool.before")),
+        (
+            "intercept(tool.before)",
+            Aspect::Intercept,
+            Selector::on("tool.before"),
+        ),
         // Unqualified: the whole aspect, not nothing.
         ("creds", Aspect::Creds, Selector::any()),
         // `param:value` matches one named input.

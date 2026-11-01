@@ -306,7 +306,9 @@ fn split(kind: &SurfaceKind) -> (NodeKind, Vec<&Surface>) {
         SurfaceKind::Form { .. } => (NodeKind::Form, Vec::new()),
         SurfaceKind::Markdown { .. } => (NodeKind::Markdown, Vec::new()),
         SurfaceKind::Stack { children, .. } => (NodeKind::Stack, children.iter().collect()),
-        SurfaceKind::Custom { fallback, .. } => (NodeKind::Custom, fallback.as_deref().into_iter().collect()),
+        SurfaceKind::Custom { fallback, .. } => {
+            (NodeKind::Custom, fallback.as_deref().into_iter().collect())
+        }
         // Kinds newer than the frozen WIT ride as a childless `custom` node;
         // the payload keeps their real `t`, which `build` accepts (see LEAF_EXTRAS).
         SurfaceKind::Chart { .. } | SurfaceKind::Raster { .. } | SurfaceKind::Image { .. } => {

@@ -56,9 +56,12 @@ pub(crate) fn register(kind: String, component: Arc<dyn Component>) {
     if let Ok(mut r) = REGISTRY.write() {
         r.insert(kind, component);
     }
-    orrery_cells::catalog::set_custom_draw(Some(Arc::new(|kind: &str, props: &Value, w: usize| {
-        draw(kind, props, u16::try_from(w).unwrap_or(u16::MAX)).map(|ls| ls.iter().map(cells).collect())
-    })));
+    orrery_cells::catalog::set_custom_draw(Some(Arc::new(
+        |kind: &str, props: &Value, w: usize| {
+            draw(kind, props, u16::try_from(w).unwrap_or(u16::MAX))
+                .map(|ls| ls.iter().map(cells).collect())
+        },
+    )));
 }
 
 /// What the registered component draws for `kind`, or `None` when no
@@ -98,17 +101,33 @@ fn class(st: Style) -> String {
         Some(Color::Red | Color::LightRed) => c.push("er"),
         Some(Color::Green | Color::LightGreen) => c.push("ok"),
         Some(Color::Yellow | Color::LightYellow) => c.push("at"),
-        Some(Color::Blue | Color::LightBlue | Color::Cyan | Color::LightCyan | Color::Magenta | Color::LightMagenta) => {
+        Some(
+            Color::Blue
+            | Color::LightBlue
+            | Color::Cyan
+            | Color::LightCyan
+            | Color::Magenta
+            | Color::LightMagenta,
+        ) => {
             c.push("ac");
         }
         Some(Color::Gray) => c.push("d"),
         Some(Color::DarkGray) => c.push("dd"),
         _ => {}
     }
-    for (m, k) in [(Modifier::BOLD, "b"), (Modifier::DIM, "d"), (Modifier::ITALIC, "it"), (Modifier::UNDERLINED, "u")] {
+    for (m, k) in [
+        (Modifier::BOLD, "b"),
+        (Modifier::DIM, "d"),
+        (Modifier::ITALIC, "it"),
+        (Modifier::UNDERLINED, "u"),
+    ] {
         if st.add_modifier.contains(m) {
             c.push(k);
         }
     }
-    if c.is_empty() { "i".into() } else { c.join(" ") }
+    if c.is_empty() {
+        "i".into()
+    } else {
+        c.join(" ")
+    }
 }

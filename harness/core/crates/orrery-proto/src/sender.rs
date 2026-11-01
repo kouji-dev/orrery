@@ -168,12 +168,20 @@ mod tests {
     fn consent_needs_the_element_and_the_grant() {
         assert!(Sender::local().may_answer_consent().is_ok());
         let why = Sender::anonymous().may_answer_consent().unwrap_err();
-        assert!(why.contains("`consent` element") && why.contains("`consent` grant"), "{why}");
+        assert!(
+            why.contains("`consent` element") && why.contains("`consent` grant"),
+            "{why}"
+        );
         let drawn = Sender {
             draws: vec![CONSENT.into()],
             ..Sender::anonymous()
         };
-        assert!(drawn.may_answer_consent().unwrap_err().contains("does not hold"));
+        assert!(
+            drawn
+                .may_answer_consent()
+                .unwrap_err()
+                .contains("does not hold")
+        );
     }
 
     #[test]

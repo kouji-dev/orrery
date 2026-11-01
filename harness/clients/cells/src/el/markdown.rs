@@ -8,7 +8,7 @@
 //! bold; levels 1 and 2 underlined by a rule), emphasis is bold, italic or
 //! struck through, a quote hangs off a bar, a list nests by its indent.
 
-use crate::{Line, fit, g, t, table, Col, TRow, TableOpts};
+use crate::{Col, Line, TRow, TableOpts, fit, g, t, table};
 
 fn with(base: &str, extra: &str) -> String {
     format!("{base} {extra}").trim().to_owned()
@@ -26,7 +26,14 @@ fn span<'a>(rest: &'a str, mark: &str) -> Option<&'a str> {
     (!inner.is_empty() && !inner.ends_with(' ')).then_some(inner)
 }
 
-fn inline(text: &str, base: &str, code: &str, link: Option<usize>, links: &mut usize, w: usize) -> Line {
+fn inline(
+    text: &str,
+    base: &str,
+    code: &str,
+    link: Option<usize>,
+    links: &mut usize,
+    w: usize,
+) -> Line {
     let mut o: Line = Vec::new();
     let mut buf = String::new();
     let flush = |buf: &mut String, o: &mut Line| {
@@ -42,7 +49,14 @@ fn inline(text: &str, base: &str, code: &str, link: Option<usize>, links: &mut u
         // Emphasis, longest marker first; `_` only at a word's edge, so
         // snake_case stays as written.
         let mut found = None;
-        for (mark, extra) in [("***", "b it"), ("**", "b"), ("__", "b"), ("~~", "st d"), ("*", "it"), ("_", "it")] {
+        for (mark, extra) in [
+            ("***", "b it"),
+            ("**", "b"),
+            ("__", "b"),
+            ("~~", "st d"),
+            ("*", "it"),
+            ("_", "it"),
+        ] {
             if mark.starts_with('_') && prev_word {
                 continue;
             }
@@ -79,8 +93,17 @@ fn inline(text: &str, base: &str, code: &str, link: Option<usize>, links: &mut u
             let focused = link == Some(*links);
             *links += 1;
             o.push(t(label, if focused { "u b sel" } else { "u ac" }));
-            let shown = url.trim_start_matches("https://").trim_start_matches("http://");
-            o.push(t(if w >= 60 { format!(" ({shown})") } else { String::new() }, "d"));
+            let shown = url
+                .trim_start_matches("https://")
+                .trim_start_matches("http://");
+            o.push(t(
+                if w >= 60 {
+                    format!(" ({shown})")
+                } else {
+                    String::new()
+                },
+                "d",
+            ));
             i += rest[..close + end + 1].chars().count();
             continue;
         }
@@ -92,7 +115,11 @@ fn inline(text: &str, base: &str, code: &str, link: Option<usize>, links: &mut u
 }
 
 fn cells(line: &str) -> Vec<String> {
-    line.trim().trim_matches('|').split('|').map(|c| c.trim().to_owned()).collect()
+    line.trim()
+        .trim_matches('|')
+        .split('|')
+        .map(|c| c.trim().to_owned())
+        .collect()
 }
 
 /// A thematic break: three or more of one of `-*_`, spaces allowed.
@@ -103,12 +130,19 @@ fn is_break(s: &str) -> bool {
 
 /// The leading indent in columns, a tab counting four.
 fn indent(raw: &str) -> usize {
-    raw.chars().take_while(|c| *c == ' ' || *c == '\t').map(|c| if c == '\t' { 4 } else { 1 }).sum()
+    raw.chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .map(|c| if c == '\t' { 4 } else { 1 })
+        .sum()
 }
 
 /// A list item: its marker (`•`-ish or `3.`) and its text.
 fn item(trimmed: &str) -> Option<(Option<String>, &str)> {
-    if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")).or_else(|| trimmed.strip_prefix("+ ")) {
+    if let Some(rest) = trimmed
+        .strip_prefix("- ")
+        .or_else(|| trimmed.strip_prefix("* "))
+        .or_else(|| trimmed.strip_prefix("+ "))
+    {
         return Some((None, rest));
     }
     let digits = trimmed.chars().take_while(char::is_ascii_digit).count();
@@ -116,7 +150,9 @@ fn item(trimmed: &str) -> Option<(Option<String>, &str)> {
         return None;
     }
     let rest = &trimmed[digits..];
-    let rest = rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") "))?;
+    let rest = rest
+        .strip_prefix(". ")
+        .or_else(|| rest.strip_prefix(") "))?;
     Some((Some(trimmed[..digits].to_owned()), rest))
 }
 
@@ -155,7 +191,10 @@ pub fn render(src: &str, w: usize, m: bool, streaming: bool, link: Option<usize>
                 i += 1;
             }
             let parsed: Vec<Vec<String>> = rows.iter().map(|r| cells(r)).collect();
-            let sep = parsed.get(1).is_some_and(|r| r.iter().all(|c| !c.is_empty() && c.chars().all(|ch| ch == '-' || ch == ':')));
+            let sep = parsed.get(1).is_some_and(|r| {
+                r.iter()
+                    .all(|c| !c.is_empty() && c.chars().all(|ch| ch == '-' || ch == ':'))
+            });
             let n = parsed[0].len();
             let even = parsed.iter().all(|r| r.len() == n);
             if sep && even {
@@ -163,23 +202,44 @@ pub fn render(src: &str, w: usize, m: bool, streaming: bool, link: Option<usize>
                     .iter()
                     .enumerate()
                     .map(|(j, h)| {
-                        let wd = parsed.iter().map(|r| r[j].chars().count()).max().unwrap_or(1);
-                        Col { h: h.clone(), w: wd, ..Default::default() }
+                        let wd = parsed
+                            .iter()
+                            .map(|r| r[j].chars().count())
+                            .max()
+                            .unwrap_or(1);
+                        Col {
+                            h: h.clone(),
+                            w: wd,
+                            ..Default::default()
+                        }
                     })
                     .collect();
-                let body: Vec<TRow> =
-                    parsed[2..].iter().map(|r| TRow { c: r.iter().map(|c| (c.clone(), None)).collect(), ..Default::default() }).collect();
+                let body: Vec<TRow> = parsed[2..]
+                    .iter()
+                    .map(|r| TRow {
+                        c: r.iter().map(|c| (c.clone(), None)).collect(),
+                        ..Default::default()
+                    })
+                    .collect();
                 o.extend(table(&cols, &body, w, &TableOpts::default()));
             } else {
                 for r in &rows {
                     o.push(vec![t(*r, "i")]);
                 }
-                o.push(fit(vec![g(m, "▲", "warn", "at"), t(" table has uneven rows; shown as text", "d")], w));
+                o.push(fit(
+                    vec![
+                        g(m, "▲", "warn", "at"),
+                        t(" table has uneven rows; shown as text", "d"),
+                    ],
+                    w,
+                ));
             }
             continue;
         }
         let trimmed = raw.trim_start();
-        if let Some(level) = (1..=6).find(|n| trimmed.starts_with(&format!("{} ", "#".repeat(*n))) || trimmed == "#".repeat(*n)) {
+        if let Some(level) = (1..=6).find(|n| {
+            trimmed.starts_with(&format!("{} ", "#".repeat(*n))) || trimmed == "#".repeat(*n)
+        }) {
             let title = trimmed[level..].trim().trim_end_matches('#').trim_end();
             let base = if level <= 3 { "b ac" } else { "b" };
             o.push(inline(title, base, code, link, &mut links, w));
@@ -187,7 +247,11 @@ pub fn render(src: &str, w: usize, m: bool, streaming: bool, link: Option<usize>
             // not drag it along.
             if level <= 2 && !(streaming && last) {
                 let n = title.chars().count().clamp(1, w.max(1));
-                o.push(vec![if level == 1 { t("━".repeat(n), "ac") } else { t("─".repeat(n), "dd") }]);
+                o.push(vec![if level == 1 {
+                    t("━".repeat(n), "ac")
+                } else {
+                    t("─".repeat(n), "dd")
+                }]);
             }
         } else if is_break(trimmed) {
             o.push(vec![t("─".repeat(w.max(1)), "dd")]);
@@ -209,13 +273,26 @@ pub fn render(src: &str, w: usize, m: bool, streaming: bool, link: Option<usize>
                 None => t(format!("{pad}{} ", ["•", "◦", "▪"][depth % 3]), "ac"),
             }];
             let task = text.strip_prefix("[ ] ").map(|r| (false, r)).or_else(|| {
-                text.strip_prefix("[x] ").or_else(|| text.strip_prefix("[X] ")).map(|r| (true, r))
+                text.strip_prefix("[x] ")
+                    .or_else(|| text.strip_prefix("[X] "))
+                    .map(|r| (true, r))
             });
             match task {
                 Some((done, r)) => {
-                    l.push(if done { g(m, "■", "x", "ok") } else { g(m, "□", " ", "d") });
+                    l.push(if done {
+                        g(m, "■", "x", "ok")
+                    } else {
+                        g(m, "□", " ", "d")
+                    });
                     l.push(t(" ", ""));
-                    l.extend(inline(r, if done { "d st" } else { "i" }, code, link, &mut links, w));
+                    l.extend(inline(
+                        r,
+                        if done { "d st" } else { "i" },
+                        code,
+                        link,
+                        &mut links,
+                        w,
+                    ));
                 }
                 None => l.extend(inline(text, "i", code, link, &mut links, w)),
             }
@@ -239,7 +316,15 @@ mod tests {
     use crate::Seg;
 
     fn runs(l: &Line) -> Vec<(String, String)> {
-        l.iter().filter_map(|s| if let Seg::T(x, c) = s { Some((x.clone(), c.clone())) } else { None }).collect()
+        l.iter()
+            .filter_map(|s| {
+                if let Seg::T(x, c) = s {
+                    Some((x.clone(), c.clone()))
+                } else {
+                    None
+                }
+            })
+            .collect()
     }
 
     fn text(l: &Line) -> String {
@@ -248,7 +333,13 @@ mod tests {
 
     #[test]
     fn headings_drop_their_hashes_and_carry_the_level() {
-        let o = render("# Title\n## Sub\n### Third\n#### Fourth", 40, false, false, None);
+        let o = render(
+            "# Title\n## Sub\n### Third\n#### Fourth",
+            40,
+            false,
+            false,
+            None,
+        );
         let rows: Vec<String> = o.iter().map(text).collect();
         assert_eq!(rows, ["Title", "━━━━━", "Sub", "───", "Third", "Fourth"]);
         assert_eq!(runs(&o[0]), [("Title".into(), "b ac".into())]);
@@ -264,7 +355,13 @@ mod tests {
 
     #[test]
     fn emphasis_is_formatted_not_shown() {
-        let o = render("a **b** *c* ~~d~~ ***e*** snake_case_name _f_", 80, false, false, None);
+        let o = render(
+            "a **b** *c* ~~d~~ ***e*** snake_case_name _f_",
+            80,
+            false,
+            false,
+            None,
+        );
         let r = runs(&o[0]);
         assert_eq!(text(&o[0]), "a b c d e snake_case_name f");
         assert!(r.contains(&("b".into(), "i b".into())));
@@ -276,9 +373,27 @@ mod tests {
 
     #[test]
     fn lists_nest_quotes_hang_and_breaks_rule() {
-        let o = render("- a\n  - b\n    - c\n1. one\n- [ ] todo\n- [x] done\n> quoted\n---", 20, false, false, None);
+        let o = render(
+            "- a\n  - b\n    - c\n1. one\n- [ ] todo\n- [x] done\n> quoted\n---",
+            20,
+            false,
+            false,
+            None,
+        );
         let rows: Vec<String> = o.iter().map(text).collect();
-        assert_eq!(rows, ["• a", "  ◦ b", "    ▪ c", "1. one", "• □ todo", "• ■ done", "│ quoted", "─".repeat(20).as_str()]);
+        assert_eq!(
+            rows,
+            [
+                "• a",
+                "  ◦ b",
+                "    ▪ c",
+                "1. one",
+                "• □ todo",
+                "• ■ done",
+                "│ quoted",
+                "─".repeat(20).as_str()
+            ]
+        );
         assert_eq!(runs(&o[6])[1].1, "d2 it");
         let mono = render("- [x] done", 20, true, false, None);
         assert_eq!(text(&mono[0]), "• [x] done");

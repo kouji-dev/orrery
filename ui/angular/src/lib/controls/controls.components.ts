@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, model } from "@angular/core";
-import { KjOptionComponent, KjSelectComponent, KjTabComponent, KjTabListComponent, KjTabsComponent } from "@kouji-ui/components";
+import { KjOptionComponent, KjOptionGroup, KjSelectComponent, KjTabComponent, KjTabListComponent, KjTabsComponent } from "@kouji-ui/components";
 
 import { OrrIconComponent } from "../icon/icon.component";
 
@@ -12,12 +12,21 @@ export interface SelectOption {
 export interface SelectGroup {
   label: string;
   options: (string | SelectOption)[];
+  /** The heading folds and unfolds the group (Left / Right on the keyboard). */
+  collapsible?: boolean;
+  /** Starts folded; needs `collapsible`. */
+  collapsed?: boolean;
 }
 
 export interface SelectRun {
   label: string | null;
   options: SelectOption[];
+  collapsible?: boolean;
+  collapsed?: boolean;
 }
+
+/** From this many options on, `searchable="auto"` shows the search field. */
+export const SELECT_SEARCH_FROM = 8;
 
 function isGroup(o: string | SelectOption | SelectGroup): o is SelectGroup {
   return typeof o !== "string" && "options" in o;
@@ -29,7 +38,7 @@ export function selectRuns(options: readonly (string | SelectOption | SelectGrou
   const out: SelectRun[] = [];
   for (const o of options) {
     if (isGroup(o)) {
-      out.push({ label: o.label, options: o.options.map(toOption) });
+      out.push({ label: o.label, options: o.options.map(toOption), collapsible: !!o.collapsible, collapsed: !!o.collapsible && !!o.collapsed });
       continue;
     }
     const tail = out[out.length - 1];
@@ -42,18 +51,29 @@ export function selectRuns(options: readonly (string | SelectOption | SelectGrou
 /**
  * `<orr-select [(value)]="model" [options]="opts" />`: kouji's `<kj-select>` with Orrery's option
  * shapes (from the ADE's `app-select`): strings, `{ value, label }` and `{ label, options }` groups.
+ * A long list gets a search field (`searchable`, "auto" from SELECT_SEARCH_FROM options on);
+ * a group with `collapsible` folds under its heading.
  */
 @Component({
   selector: "orr-select",
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [KjSelectComponent, KjOptionComponent],
+  imports: [KjSelectComponent, KjOptionComponent, KjOptionGroup],
   template: `
-    <kj-select [kjSize]="size()" [placeholder]="placeholder()" [disabled]="disabled()" [value]="value()" (valueChange)="value.set($any($event))">
+    <kj-select [kjSize]="size()" [placeholder]="placeholder()" [disabled]="disabled()" [value]="value()" (valueChange)="value.set($any($event))"
+      [kjSearchable]="search()" [kjSearchPlaceholder]="searchPlaceholder()" [kjDisplayWith]="displayWith()">
+      <span kjSelectEmpty>{{ searchEmpty() }}</span>
       @for (g of runs(); track $index) {
-        @if (g.label) { <div class="o-menu__label" role="presentation">{{ g.label }}</div> }
-        @for (o of g.options; track o.value) {
-          <kj-option [value]="o.value" [kjLabel]="o.label">{{ o.label }}</kj-option>
+        @if (g.label) {
+          <kj-option-group [kjLabel]="g.label" [kjCollapsible]="!!g.collapsible" [kjCollapsed]="!!g.collapsed">
+            @for (o of g.options; track o.value) {
+              <kj-option [value]="o.value" [kjLabel]="o.label">{{ o.label }}</kj-option>
+            }
+          </kj-option-group>
+        } @else {
+          @for (o of g.options; track o.value) {
+            <kj-option [value]="o.value" [kjLabel]="o.label">{{ o.label }}</kj-option>
+          }
         }
       }
     </kj-select>
@@ -65,7 +85,18 @@ export class OrrSelectComponent {
   readonly placeholder = input("Select…");
   readonly size = input<"xs" | "sm" | "md" | "lg">("sm");
   readonly disabled = input(false);
+  /** A search field above the options: always, never, or "auto" (from SELECT_SEARCH_FROM options on). */
+  readonly searchable = input<boolean | "auto">("auto");
+  readonly searchPlaceholder = input("Search…");
+  /** What the search shows when nothing matches, e.g. "No matching projects". */
+  readonly searchEmpty = input("No matches");
+  /** The closed select's text for a value no option has (an archived agent…); unset: the value itself. */
+  readonly displayWith = input<((value: unknown) => string) | null>(null);
   readonly runs = computed(() => selectRuns(this.options()));
+  protected readonly search = computed(() => {
+    const s = this.searchable();
+    return s === "auto" ? this.runs().reduce((n, g) => n + g.options.length, 0) >= SELECT_SEARCH_FROM : s;
+  });
 }
 
 export interface SegOption {

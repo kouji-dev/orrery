@@ -439,7 +439,9 @@ impl UserConfig {
                     let end = rest.find('.').unwrap_or(rest.len());
                     let part = &rest[..end];
                     let plain = !part.is_empty()
-                        && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+                        && part
+                            .chars()
+                            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
                     if !plain {
                         return Err(bad());
                     }
@@ -600,14 +602,27 @@ mod tests {
     #[test]
     fn a_quoted_part_holds_dots_and_the_file_reproduces_the_placement() {
         let (_dir, mut cfg) = open("");
-        cfg.set_key("ui.placements.\"ci.watch\".placement", "\"pane.left\"").unwrap();
+        cfg.set_key("ui.placements.\"ci.watch\".placement", "\"pane.left\"")
+            .unwrap();
         cfg.save().unwrap();
         let text = std::fs::read_to_string(cfg.path()).unwrap();
-        let files = [crate::layer::LayerFile::new(orrery_proto::Layer::User, "config.toml", &text)];
+        let files = [crate::layer::LayerFile::new(
+            orrery_proto::Layer::User,
+            "config.toml",
+            &text,
+        )];
         let values = crate::merge::merge(&files).unwrap().values;
         let placed = crate::placements::read(&values).unwrap().placed;
-        assert_eq!(placed["ci.watch"], orrery_proto::Placement::PaneLeft, "{text}");
-        assert!(cfg.set_key("ui.placements.\"ci.watch.placement", "1").is_err(), "an unclosed quote");
+        assert_eq!(
+            placed["ci.watch"],
+            orrery_proto::Placement::PaneLeft,
+            "{text}"
+        );
+        assert!(
+            cfg.set_key("ui.placements.\"ci.watch.placement", "1")
+                .is_err(),
+            "an unclosed quote"
+        );
         assert!(cfg.set_key("ui..x", "1").is_err(), "an empty part");
     }
 

@@ -75,7 +75,10 @@ async fn discovered_but_not_connected() {
         .unwrap();
     assert!(outcome.is_ok(), "{outcome:?}");
     assert_eq!(host.servers().unwrap().started(), 1);
-    assert_eq!(host.servers().unwrap().health("notes"), Some(Health::Connected));
+    assert_eq!(
+        host.servers().unwrap().health("notes"),
+        Some(Health::Connected)
+    );
 }
 
 #[tokio::test]

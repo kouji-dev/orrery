@@ -36,7 +36,10 @@ impl App {
             }
             AguiEvent::StateDelta { delta } => {
                 let mut hit = false;
-                for op in delta.iter().filter(|op| op.path() == root || op.path().starts_with(&format!("{root}/"))) {
+                for op in delta
+                    .iter()
+                    .filter(|op| op.path() == root || op.path().starts_with(&format!("{root}/")))
+                {
                     // A dropped op leaves the last data in place (see Limits).
                     let _ = orrery_agui::apply_patch(&mut self.data_root, op, op.path());
                     hit = true;
@@ -51,12 +54,16 @@ impl App {
     /// their last good. Nodes that are gone lose theirs.
     pub(super) fn rebind_data(&mut self) {
         let Some(doc) = self.store.ui() else { return };
-        self.data_good.retain(|id, _| doc.nodes.contains_key(&orrery_proto::NodeId(id.clone())));
+        self.data_good
+            .retain(|id, _| doc.nodes.contains_key(&orrery_proto::NodeId(id.clone())));
         for (id, node) in &doc.nodes {
-            let NodeKind::Component { component, data } = &node.kind else { continue };
+            let NodeKind::Component { component, data } = &node.kind else {
+                continue;
+            };
             let values = self.data_root.pointer(data).cloned().unwrap_or(Value::Null);
             if matches!(catalog::bound(doc, component, &values), Bound::Node(_)) {
-                self.data_good.insert(id.as_str().to_owned(), (values, self.now_ms));
+                self.data_good
+                    .insert(id.as_str().to_owned(), (values, self.now_ms));
             }
         }
     }
@@ -66,13 +73,30 @@ impl App {
         let good = self
             .data_good
             .iter()
-            .map(|(id, (v, at))| (id.clone(), (v.clone(), orrery_cells::from::took(self.now_ms.saturating_sub(*at)))))
+            .map(|(id, (v, at))| {
+                (
+                    id.clone(),
+                    (
+                        v.clone(),
+                        orrery_cells::from::took(self.now_ms.saturating_sub(*at)),
+                    ),
+                )
+            })
             .collect();
-        Data { root: self.data_root.clone(), good }
+        Data {
+            root: self.data_root.clone(),
+            good,
+        }
     }
 
     /// A component node's bound tree: its data now, else its last good data.
-    pub(super) fn bound_node(&self, doc: &orrery_proto::UiDoc, component: &str, data: &str, id: &str) -> Option<orrery_proto::catalog::Node> {
+    pub(super) fn bound_node(
+        &self,
+        doc: &orrery_proto::UiDoc,
+        component: &str,
+        data: &str,
+        id: &str,
+    ) -> Option<orrery_proto::catalog::Node> {
         let now = self.data_root.pointer(data).cloned().unwrap_or(Value::Null);
         match catalog::bound(doc, component, &now) {
             Bound::Node(n) => Some(n),

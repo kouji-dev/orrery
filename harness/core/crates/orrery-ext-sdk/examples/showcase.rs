@@ -22,8 +22,8 @@ use orrery_ext_api::hooks::InterceptorHandler;
 use orrery_ext_api::intercept::{InterceptFilter, InterceptMode};
 use orrery_ext_api::offer::ExtCtx;
 use orrery_ext_api::wire::{
-    AskKind, CallAt, ModelCallParams, NotifyLevel, RunSendParams, SessionAppendParams, SessionReadParams,
-    TimerSetParams, UiNotifyParams, UiStatusParams, VerdictWire,
+    AskKind, CallAt, ModelCallParams, NotifyLevel, RunSendParams, SessionAppendParams,
+    SessionReadParams, TimerSetParams, UiNotifyParams, UiStatusParams, VerdictWire,
 };
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_proto::{Message, MessageRole, Outcome, UserInput};
@@ -40,9 +40,9 @@ struct NoRmRf;
 impl InterceptorHandler for NoRmRf {
     async fn run(&self, _at: &CallAt, payload: Value) -> VerdictWire {
         match payload["input"]["command"].as_str() {
-            Some(command) if command.contains("rm -rf") => {
-                VerdictWire::Deny { reason: "showcase refuses `rm -rf`: delete the files by name".to_owned() }
-            }
+            Some(command) if command.contains("rm -rf") => VerdictWire::Deny {
+                reason: "showcase refuses `rm -rf`: delete the files by name".to_owned(),
+            },
             _ => VerdictWire::Continue,
         }
     }
@@ -59,7 +59,10 @@ fn failed(e: impl std::fmt::Display) -> String {
 }
 
 /// Keep a registration for the extension's lifetime, or say on stderr why it failed.
-fn keep(what: &str, registered: Result<orrery_ext_api::offer::Disposer, orrery_ext_api::offer::RegisterError>) {
+fn keep(
+    what: &str,
+    registered: Result<orrery_ext_api::offer::Disposer, orrery_ext_api::offer::RegisterError>,
+) {
     match registered {
         Ok(disposer) => disposer.keep(),
         Err(e) => eprintln!("showcase: {what}: {e}"),
@@ -72,9 +75,13 @@ impl Showcase {
         let host = orrery_ext_sdk::host().ok_or_else(|| failed("not connected to a host"))?;
         let topic = input["topic"].as_str().unwrap_or("the session").to_owned();
 
-        let kind = AskKind::Confirm { detail: Some(format!("showcase will summarise {topic}")) };
+        let kind = AskKind::Confirm {
+            detail: Some(format!("showcase will summarise {topic}")),
+        };
         let asked = match host.ask("Summarise?", kind).await {
-            Ok(answer) if answer != json!("yes") && answer != json!(true) => return Ok(json!({ "skipped": true })),
+            Ok(answer) if answer != json!("yes") && answer != json!(true) => {
+                return Ok(json!({ "skipped": true }));
+            }
             Ok(answer) => answer,
             // Nobody to ask (`orrery run`): say why, and carry on.
             Err(e) => json!(format!("not asked: {e}")),
@@ -82,25 +89,55 @@ impl Showcase {
 
         let info = ctx.session_info().await.map_err(failed)?;
         let page = ctx
-            .session_read(SessionReadParams { grade: None, branch: info.branch, after: None, limit: Some(20) })
+            .session_read(SessionReadParams {
+                grade: None,
+                branch: info.branch,
+                after: None,
+                limit: Some(20),
+            })
             .await
             .map_err(failed)?;
 
-        let prompt = format!("In one line, summarise {topic} ({} messages).", page.messages.len());
-        let reply = ctx.complete(None, ModelCallParams::new(vec![Message::text(MessageRole::User, prompt)])).await.map_err(failed)?;
+        let prompt = format!(
+            "In one line, summarise {topic} ({} messages).",
+            page.messages.len()
+        );
+        let reply = ctx
+            .complete(
+                None,
+                ModelCallParams::new(vec![Message::text(MessageRole::User, prompt)]),
+            )
+            .await
+            .map_err(failed)?;
         let entry = ctx
-            .session_append(SessionAppendParams::new(format!("showcase asked {} for a summary", reply.model)))
+            .session_append(SessionAppendParams::new(format!(
+                "showcase asked {} for a summary",
+                reply.model
+            )))
             .await
             .map_err(failed)?;
 
-        ctx.send(RunSendParams::new(UserInput::text("Carry on from the summary."))).await.map_err(failed)?;
-        let timer = ctx.timer(TimerSetParams::new(1_000, "notes")).await.map_err(failed)?;
-        ctx.ui_notify(UiNotifyParams { level: NotifyLevel::Info, text: format!("showcase: timer {timer} set") })
+        ctx.send(RunSendParams::new(UserInput::text(
+            "Carry on from the summary.",
+        )))
+        .await
+        .map_err(failed)?;
+        let timer = ctx
+            .timer(TimerSetParams::new(1_000, "notes"))
             .await
             .map_err(failed)?;
-        ctx.ui_status(UiStatusParams { key: "showcase".to_owned(), text: Some("summarised".to_owned()) })
-            .await
-            .map_err(failed)?;
+        ctx.ui_notify(UiNotifyParams {
+            level: NotifyLevel::Info,
+            text: format!("showcase: timer {timer} set"),
+        })
+        .await
+        .map_err(failed)?;
+        ctx.ui_status(UiStatusParams {
+            key: "showcase".to_owned(),
+            text: Some("summarised".to_owned()),
+        })
+        .await
+        .map_err(failed)?;
         let said: String = reply
             .events
             .iter()
@@ -109,7 +146,9 @@ impl Showcase {
                 _ => None,
             })
             .collect();
-        Ok(json!({ "asked": asked, "model": reply.model, "said": said, "entry": entry, "timer": timer }))
+        Ok(
+            json!({ "asked": asked, "model": reply.model, "said": said, "entry": entry, "timer": timer }),
+        )
     }
 }
 
@@ -120,22 +159,45 @@ impl NativeExtension for Showcase {
     }
 
     fn tools(&self) -> Vec<ToolDef> {
-        vec![ToolDef::new("demo").described("confirm, read the session, call a model, append, send, set a timer")]
+        vec![
+            ToolDef::new("demo")
+                .described("confirm, read the session, call a model, append, send, set a timer"),
+        ]
     }
 
     async fn register(&self, ctx: &ExtCtx) -> Result<(), HostError> {
         let _ = self.ctx.set(ctx.clone());
         keep("notes", ctx.state_private("notes", json!("")));
-        keep("notes section", ctx.context_section(ContextSectionDecl::from_state("notes", "notes"), None));
-        let filter = InterceptFilter { tools: vec!["builtin.bash".to_owned()], ..InterceptFilter::default() };
-        keep("no-rm-rf", ctx.interceptor("no-rm-rf", "tool.before", InterceptMode::Gate, filter, Arc::new(NoRmRf)));
+        keep(
+            "notes section",
+            ctx.context_section(ContextSectionDecl::from_state("notes", "notes"), None),
+        );
+        let filter = InterceptFilter {
+            tools: vec!["builtin.bash".to_owned()],
+            ..InterceptFilter::default()
+        };
+        keep(
+            "no-rm-rf",
+            ctx.interceptor(
+                "no-rm-rf",
+                "tool.before",
+                InterceptMode::Gate,
+                filter,
+                Arc::new(NoRmRf),
+            ),
+        );
         let notes = ctx.clone();
         orrery_ext_sdk::on_timer(Arc::new(move |fired| {
             let said = format!("timer {} fired ({})", fired.timer, fired.tag);
             let _ = notes.state_set("notes", json!(said.clone()));
             let toast = notes.clone();
             tokio::spawn(async move {
-                let _ = toast.ui_notify(UiNotifyParams { level: NotifyLevel::Info, text: format!("showcase: {said}") }).await;
+                let _ = toast
+                    .ui_notify(UiNotifyParams {
+                        level: NotifyLevel::Info,
+                        text: format!("showcase: {said}"),
+                    })
+                    .await;
             });
         }));
         Ok(())
@@ -144,10 +206,19 @@ impl NativeExtension for Showcase {
     async fn call(&self, tool: &str, input: Value, _ctx: &CallCtx) -> Result<Outcome, HostError> {
         match tool {
             "demo" => Ok(match self.demo(&input).await {
-                Ok(value) => Outcome::Ok { surface: None, value: Some(value) },
-                Err(message) => Outcome::Failed { code: "failed".to_owned(), message },
+                Ok(value) => Outcome::Ok {
+                    surface: None,
+                    value: Some(value),
+                },
+                Err(message) => Outcome::Failed {
+                    code: "failed".to_owned(),
+                    message,
+                },
             }),
-            other => Ok(Outcome::Failed { code: "failed".to_owned(), message: format!("showcase has no tool `{other}`") }),
+            other => Ok(Outcome::Failed {
+                code: "failed".to_owned(),
+                message: format!("showcase has no tool `{other}`"),
+            }),
         }
     }
 }

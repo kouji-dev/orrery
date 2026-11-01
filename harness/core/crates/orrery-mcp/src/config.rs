@@ -52,7 +52,10 @@ pub fn server_from_table(
         match table.get(field) {
             None => Ok(false),
             Some(Value::Bool(b)) => Ok(*b),
-            Some(other) => Err(bad(field, format!("must be `true` or `false`, not `{other}`"))),
+            Some(other) => Err(bad(
+                field,
+                format!("must be `true` or `false`, not `{other}`"),
+            )),
         }
     };
 
@@ -100,7 +103,10 @@ pub fn server_from_table(
                     })
                     .collect::<Result<_, _>>()?,
                 Some(other) => {
-                    return Err(bad("args", format!("must be a list of strings, not `{other}`")));
+                    return Err(bad(
+                        "args",
+                        format!("must be a list of strings, not `{other}`"),
+                    ));
                 }
             };
             stdio.cwd = cwd;
@@ -134,7 +140,10 @@ pub fn server_from_table(
                     }
                 }
                 Some(other) => {
-                    return Err(bad("headers", format!("must be a table of strings, not `{other}`")));
+                    return Err(bad(
+                        "headers",
+                        format!("must be a table of strings, not `{other}`"),
+                    ));
                 }
             }
             TransportSpec::Http(http)
@@ -189,7 +198,10 @@ mod tests {
     fn command_and_url_are_exclusive_and_the_error_names_both() {
         let err = parse(json!({ "command": "x", "url": "https://a" })).unwrap_err();
         let text = err.to_string();
-        assert!(text.contains("`command`") && text.contains("`url`"), "{text}");
+        assert!(
+            text.contains("`command`") && text.contains("`url`"),
+            "{text}"
+        );
         let err = parse(json!({})).unwrap_err().to_string();
         assert!(err.contains("`command`") && err.contains("`url`"), "{err}");
     }

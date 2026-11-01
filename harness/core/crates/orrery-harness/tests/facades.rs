@@ -9,8 +9,9 @@ use std::sync::Arc;
 use common::{Rig, TestHost, fixture, registry};
 use orrery_ext_api::offer::ExtRegistry;
 use orrery_ext_api::wire::{
-    CallAt, Fallback, ModelCallParams, ModelRef, NotifyLevel, RunSendParams, SessionAppendParams, SessionReadParams,
-    Shown, TimerSetParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
+    CallAt, Fallback, ModelCallParams, ModelRef, NotifyLevel, RunSendParams, SessionAppendParams,
+    SessionReadParams, Shown, TimerSetParams, UiHideParams, UiNotifyParams, UiShowParams,
+    UiStatusParams,
 };
 use orrery_harness::facades::{FacadeDeps, Ports, Routed, RunPort, TimerHost, UiPort};
 use orrery_kernel::{Inbox, Kernel, KernelConfig};
@@ -33,11 +34,21 @@ async fn setup(tune: impl FnOnce(&mut FacadeDeps)) -> Setup {
         rig.store.clone(),
         provider.clone(),
         Arc::new(registry(TestHost::echoing())),
-        KernelConfig { model: "main-model".into(), ..KernelConfig::default() },
+        KernelConfig {
+            model: "main-model".into(),
+            ..KernelConfig::default()
+        },
     ));
-    let agents = orrery_agents::Agents::new(kernel.clone(), rig.store.clone(), orrery_agents::AgentLimits::default());
-    let recorder =
-        orrery_harness::resume::Recorder::spawn(rig.store.clone(), rig.session, &tokio::runtime::Handle::current());
+    let agents = orrery_agents::Agents::new(
+        kernel.clone(),
+        rig.store.clone(),
+        orrery_agents::AgentLimits::default(),
+    );
+    let recorder = orrery_harness::resume::Recorder::spawn(
+        rig.store.clone(),
+        rig.session,
+        &tokio::runtime::Handle::current(),
+    );
     let offers = ExtRegistry::new();
     offers.set_config(EXT, serde_json::json!({ "model": "fixture:cheap" }));
     let mut deps = FacadeDeps {
@@ -59,7 +70,12 @@ async fn setup(tune: impl FnOnce(&mut FacadeDeps)) -> Setup {
     };
     tune(&mut deps);
     let ports = orrery_harness::facades::install(&offers, deps);
-    Setup { rig, offers, ports, provider_id: provider.id().to_owned() }
+    Setup {
+        rig,
+        offers,
+        ports,
+        provider_id: provider.id().to_owned(),
+    }
 }
 
 fn ask(text: &str) -> ModelCallParams {
@@ -69,10 +85,19 @@ fn ask(text: &str) -> ModelCallParams {
 #[tokio::test]
 async fn a_model_call_answers_with_the_callers_model() {
     let s = setup(|_| {}).await;
-    let reply = s.offers.model_facade().unwrap().complete(EXT, None, ask("hi")).await.unwrap();
+    let reply = s
+        .offers
+        .model_facade()
+        .unwrap()
+        .complete(EXT, None, ask("hi"))
+        .await
+        .unwrap();
     assert_eq!(reply.model, format!("{}:main-model", s.provider_id));
     assert!(reply.fell_back.is_none());
-    assert!(!reply.events.is_empty(), "the fixture's events come back collected");
+    assert!(
+        !reply.events.is_empty(),
+        "the fixture's events come back collected"
+    );
 }
 
 #[tokio::test]
@@ -95,7 +120,13 @@ async fn a_config_model_is_the_extensions_own_setting() {
     let s = setup(|_| {}).await;
     let mut params = ask("hi");
     params.model = ModelRef::Config("model".into());
-    let reply = s.offers.model_facade().unwrap().complete(EXT, None, params).await.unwrap();
+    let reply = s
+        .offers
+        .model_facade()
+        .unwrap()
+        .complete(EXT, None, params)
+        .await
+        .unwrap();
     assert_eq!(reply.model, "fixture:cheap");
 }
 
@@ -105,11 +136,17 @@ async fn model_calls_are_capped_per_turn() {
     let facade = s.offers.model_facade().unwrap();
     let at = CallAt::new(s.rig.session, s.rig.branch, "main").in_turn(TurnId::new());
     facade.complete(EXT, Some(&at), ask("one")).await.unwrap();
-    let refused = facade.complete(EXT, Some(&at), ask("two")).await.unwrap_err();
+    let refused = facade
+        .complete(EXT, Some(&at), ask("two"))
+        .await
+        .unwrap_err();
     assert!(refused.contains("limits.modelCalls"), "{refused}");
     // A new turn counts again.
     let next = CallAt::new(s.rig.session, s.rig.branch, "main").in_turn(TurnId::new());
-    facade.complete(EXT, Some(&next), ask("three")).await.unwrap();
+    facade
+        .complete(EXT, Some(&next), ask("three"))
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
@@ -118,19 +155,41 @@ async fn spend_with_no_run_paying_stops_at_max_usd() {
         d.max_usd.insert(EXT.into(), 0);
     })
     .await;
-    let refused = s.offers.model_facade().unwrap().complete(EXT, None, ask("hi")).await.unwrap_err();
-    assert!(refused.contains(&format!("extensions.{EXT}.maxUsd")), "{refused}");
+    let refused = s
+        .offers
+        .model_facade()
+        .unwrap()
+        .complete(EXT, None, ask("hi"))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.contains(&format!("extensions.{EXT}.maxUsd")),
+        "{refused}"
+    );
 }
 
 #[tokio::test]
 async fn an_appended_message_is_what_the_model_reads_next() {
     let s = setup(|_| {}).await;
     let session = s.offers.session_facade().unwrap();
-    let entry = session.append(EXT, SessionAppendParams::new("branch is main")).await.unwrap();
+    let entry = session
+        .append(EXT, SessionAppendParams::new("branch is main"))
+        .await
+        .unwrap();
     assert!(!entry.is_empty());
-    assert!(s.rig.materialised().await.contains("[ext:notes] branch is main"));
+    assert!(
+        s.rig
+            .materialised()
+            .await
+            .contains("[ext:notes] branch is main")
+    );
 
-    let read = SessionReadParams { grade: None, branch: s.rig.branch, after: None, limit: None };
+    let read = SessionReadParams {
+        grade: None,
+        branch: s.rig.branch,
+        after: None,
+        limit: None,
+    };
     let page = session.read(EXT, read).await.unwrap();
     assert_eq!(page.messages.len(), 1);
     assert!(page.next.is_none());
@@ -139,8 +198,19 @@ async fn an_appended_message_is_what_the_model_reads_next() {
 #[tokio::test]
 async fn reading_a_branch_that_is_not_its_own_is_refused() {
     let s = setup(|_| {}).await;
-    let read = SessionReadParams { grade: None, branch: BranchId::new(), after: None, limit: None };
-    let refused = s.offers.session_facade().unwrap().read(EXT, read).await.unwrap_err();
+    let read = SessionReadParams {
+        grade: None,
+        branch: BranchId::new(),
+        after: None,
+        limit: None,
+    };
+    let refused = s
+        .offers
+        .session_facade()
+        .unwrap()
+        .read(EXT, read)
+        .await
+        .unwrap_err();
     assert!(refused.contains("neither"), "{refused}");
 }
 
@@ -186,17 +256,36 @@ impl RunPort for Idle {
 async fn sends_start_runs_up_to_the_cap_until_the_person_speaks() {
     let s = setup(|d| d.limits.extension_runs = 1).await;
     let run = s.offers.run_facade().unwrap();
-    let unwired = run.send(EXT, RunSendParams::new(UserInput::text("go"))).await.unwrap_err();
+    let unwired = run
+        .send(EXT, RunSendParams::new(UserInput::text("go")))
+        .await
+        .unwrap_err();
     assert!(unwired.contains("set_run"), "{unwired}");
 
     let idle = Arc::new(Idle::default());
     s.ports.set_run(idle.clone());
-    assert_eq!(run.send(EXT, RunSendParams::new(UserInput::text("go"))).await.unwrap(), SendResult::Started);
-    assert_eq!(idle.started.lock()[0].1, InputSource::Extension { id: EXT.into() });
-    let capped = run.send(EXT, RunSendParams::new(UserInput::text("again"))).await.unwrap_err();
+    assert_eq!(
+        run.send(EXT, RunSendParams::new(UserInput::text("go")))
+            .await
+            .unwrap(),
+        SendResult::Started
+    );
+    assert_eq!(
+        idle.started.lock()[0].1,
+        InputSource::Extension { id: EXT.into() }
+    );
+    let capped = run
+        .send(EXT, RunSendParams::new(UserInput::text("again")))
+        .await
+        .unwrap_err();
     assert!(capped.contains("limits.extensionRuns"), "{capped}");
     s.ports.person_input();
-    assert_eq!(run.send(EXT, RunSendParams::new(UserInput::text("again"))).await.unwrap(), SendResult::Started);
+    assert_eq!(
+        run.send(EXT, RunSendParams::new(UserInput::text("again")))
+            .await
+            .unwrap(),
+        SendResult::Started
+    );
     assert_eq!(run.status(EXT).await.unwrap().state, "idle");
 }
 
@@ -205,7 +294,13 @@ async fn sending_to_an_agent_it_did_not_spawn_is_refused() {
     let s = setup(|_| {}).await;
     let mut params = RunSendParams::new(UserInput::text("hi"));
     params.to = Some("sub-1".into());
-    let refused = s.offers.run_facade().unwrap().send(EXT, params).await.unwrap_err();
+    let refused = s
+        .offers
+        .run_facade()
+        .unwrap()
+        .send(EXT, params)
+        .await
+        .unwrap_err();
     assert!(refused.contains("not one of its agents"), "{refused}");
 }
 
@@ -217,10 +312,14 @@ struct Screen {
 
 impl UiPort for Screen {
     fn notify(&self, ext: &str, level: NotifyLevel, text: &str) {
-        self.drawn.lock().push(format!("toast {ext} {level:?} {text}"));
+        self.drawn
+            .lock()
+            .push(format!("toast {ext} {level:?} {text}"));
     }
     fn status(&self, ext: &str, key: &str, text: Option<&str>) {
-        self.drawn.lock().push(format!("status {ext}/{key} {text:?}"));
+        self.drawn
+            .lock()
+            .push(format!("status {ext}/{key} {text:?}"));
     }
     fn shown(&self, ext: &str, text: &str, _: &Shown) {
         self.drawn.lock().push(format!("shown {ext} {text}"));
@@ -241,9 +340,30 @@ async fn the_ui_draws_toasts_status_and_a_model_calls_segment() {
     let screen = Arc::new(Screen::default());
     s.ports.set_ui(screen.clone());
     let ui = s.offers.ui_facade().unwrap();
-    ui.notify(EXT, UiNotifyParams { level: NotifyLevel::Warn, text: "low disk".into() }).await.unwrap();
-    ui.status(EXT, UiStatusParams { key: "sync".into(), text: Some("3 behind".into()) }).await.unwrap();
-    s.offers.model_facade().unwrap().complete(EXT, None, ask("hi")).await.unwrap();
+    ui.notify(
+        EXT,
+        UiNotifyParams {
+            level: NotifyLevel::Warn,
+            text: "low disk".into(),
+        },
+    )
+    .await
+    .unwrap();
+    ui.status(
+        EXT,
+        UiStatusParams {
+            key: "sync".into(),
+            text: Some("3 behind".into()),
+        },
+    )
+    .await
+    .unwrap();
+    s.offers
+        .model_facade()
+        .unwrap()
+        .complete(EXT, None, ask("hi"))
+        .await
+        .unwrap();
     let drawn = screen.drawn.lock().clone();
     assert_eq!(drawn[0], "toast notes Warn low disk");
     assert_eq!(drawn[1], "status notes/sync Some(\"3 behind\")");
@@ -272,7 +392,10 @@ impl TimerHost for Clock {
 async fn timers_go_to_the_supervisor() {
     let s = setup(|_| {}).await;
     let timers = s.offers.timer_facade().unwrap();
-    let unwired = timers.set(EXT, TimerSetParams::new(10, "t")).await.unwrap_err();
+    let unwired = timers
+        .set(EXT, TimerSetParams::new(10, "t"))
+        .await
+        .unwrap_err();
     assert!(unwired.contains("set_timers"), "{unwired}");
     let clock = Arc::new(Clock::default());
     s.ports.set_timers(clock.clone());
@@ -300,7 +423,9 @@ async fn a_streamed_model_call_hands_each_event_over_and_its_segment_names_the_c
     let events = Arc::new(Events::default());
     s.ports.set_ui(events.clone());
     let call = orrery_proto::CallId::new();
-    let at = CallAt::new(s.rig.session, s.rig.branch, "main").in_turn(TurnId::new()).in_call(call);
+    let at = CallAt::new(s.rig.session, s.rig.branch, "main")
+        .in_turn(TurnId::new())
+        .in_call(call);
     let got = Mutex::new(Vec::new());
     let mut params = ask("hi");
     params.effort = Some("low".into());
@@ -312,10 +437,18 @@ async fn a_streamed_model_call_hands_each_event_over_and_its_segment_names_the_c
         .await
         .unwrap();
     assert!(reply.events.is_empty(), "streamed, the reply carries none");
-    assert!(!got.lock().is_empty(), "each event was handed over as it came");
+    assert!(
+        !got.lock().is_empty(),
+        "each event was handed over as it came"
+    );
     let sent = events.0.lock().clone();
     let started = match &sent[0] {
-        orrery_proto::Event::ExtSegmentStarted { seq, parent_call, parent_turn, .. } => {
+        orrery_proto::Event::ExtSegmentStarted {
+            seq,
+            parent_call,
+            parent_turn,
+            ..
+        } => {
             assert_eq!(*parent_call, Some(call), "parented to the tool call");
             assert!(parent_turn.is_none());
             *seq
@@ -323,7 +456,9 @@ async fn a_streamed_model_call_hands_each_event_over_and_its_segment_names_the_c
         other => panic!("{other:?}"),
     };
     match &sent[1] {
-        orrery_proto::Event::ExtSegmentSettled { seq, .. } => assert!(seq.0 > started.0, "in order"),
+        orrery_proto::Event::ExtSegmentSettled { seq, .. } => {
+            assert!(seq.0 > started.0, "in order")
+        }
         other => panic!("{other:?}"),
     }
 }
@@ -334,14 +469,26 @@ async fn a_send_records_how_it_is_shown() {
     s.ports.set_run(Arc::new(Idle::default()));
     let mut params = RunSendParams::new(UserInput::text("go"));
     params.shown = Shown::Lead("goal".into());
-    s.offers.run_facade().unwrap().send(EXT, params).await.unwrap();
+    s.offers
+        .run_facade()
+        .unwrap()
+        .send(EXT, params)
+        .await
+        .unwrap();
     for _ in 0..200 {
         let log = s.rig.store.entries(s.rig.session, None).await.unwrap();
         if let Some(shown) = log.into_iter().find_map(|e| match e.kind {
-            orrery_session::EntryKind::ExtSend { ext, text, shown } if ext == EXT && text == "go" => Some(shown),
+            orrery_session::EntryKind::ExtSend { ext, text, shown }
+                if ext == EXT && text == "go" =>
+            {
+                Some(shown)
+            }
             _ => None,
         }) {
-            assert_eq!(shown, serde_json::to_value(Shown::Lead("goal".into())).unwrap());
+            assert_eq!(
+                shown,
+                serde_json::to_value(Shown::Lead("goal".into())).unwrap()
+            );
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -359,7 +506,10 @@ impl UiPort for Board {
     fn shown(&self, _: &str, _: &str, _: &Shown) {}
     fn event(&self, _: orrery_proto::Event) {}
     fn place(&self, placed: orrery_proto::Placed, _: orrery_proto::Surface) {
-        self.0.lock().push(format!("place {} {} {} {:?}", placed.owner, placed.id, placed.placement, placed.state));
+        self.0.lock().push(format!(
+            "place {} {} {} {:?}",
+            placed.owner, placed.id, placed.placement, placed.state
+        ));
     }
     fn unplace(&self, owner: &str, id: &str) {
         self.0.lock().push(format!("unplace {owner} {id}"));
@@ -367,7 +517,10 @@ impl UiPort for Board {
 }
 
 fn text(value: &str) -> orrery_proto::Surface {
-    orrery_proto::Surface::new(orrery_proto::SurfaceKind::Text { value: value.into(), style: None })
+    orrery_proto::Surface::new(orrery_proto::SurfaceKind::Text {
+        value: value.into(),
+        style: None,
+    })
 }
 
 fn show(id: &str, placement: orrery_proto::Placement) -> UiShowParams {
@@ -401,37 +554,73 @@ async fn an_extension_places_and_hides_its_own() {
     let board = Arc::new(Board::default());
     s.ports.set_ui(board.clone());
     let ui = s.offers.ui_facade().unwrap();
-    ui.show(EXT, show("ci", orrery_proto::Placement::PaneRight)).await.unwrap();
-    ui.hide(EXT, UiHideParams { id: "ci".into() }).await.unwrap();
-    assert_eq!(*board.0.lock(), ["place ext:notes ci pane.right Live", "unplace ext:notes ci"]);
+    ui.show(EXT, show("ci", orrery_proto::Placement::PaneRight))
+        .await
+        .unwrap();
+    ui.hide(EXT, UiHideParams { id: "ci".into() })
+        .await
+        .unwrap();
+    assert_eq!(
+        *board.0.lock(),
+        ["place ext:notes ci pane.right Live", "unplace ext:notes ci"]
+    );
 }
 
 /// Each refusal names what was wrong and what to do.
 #[tokio::test]
 async fn reserved_ids_bad_fallbacks_and_denied_placements_are_refused() {
-    let s = setup(|d| d.policy = Some(deny("[permissions.\"ext:notes\"]
+    let s = setup(|d| {
+        d.policy = Some(deny(
+            "[permissions.\"ext:notes\"]
 deny = [\"ui(band)\"]
-"))).await;
+",
+        ))
+    })
+    .await;
     let board = Arc::new(Board::default());
     s.ports.set_ui(board.clone());
     let ui = s.offers.ui_facade().unwrap();
 
-    let refused = ui.show(EXT, show("consent", orrery_proto::Placement::Band)).await.unwrap_err();
-    assert!(refused.contains("host's alone") && refused.contains("another id"), "{refused}");
+    let refused = ui
+        .show(EXT, show("consent", orrery_proto::Placement::Band))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.contains("host's alone") && refused.contains("another id"),
+        "{refused}"
+    );
 
     let mut params = show("ci", orrery_proto::Placement::PaneRight);
     params.fallback = Some(
-        serde_json::from_value(serde_json::json!({"kind": {"t": "custom", "kind": "ci.graph", "payload": {}}})).unwrap(),
+        serde_json::from_value(
+            serde_json::json!({"kind": {"t": "custom", "kind": "ci.graph", "payload": {}}}),
+        )
+        .unwrap(),
     );
     let refused = ui.show(EXT, params).await.unwrap_err();
-    assert!(refused.contains("`ci.graph`") && refused.contains("not a core element"), "{refused}");
+    assert!(
+        refused.contains("`ci.graph`") && refused.contains("not a core element"),
+        "{refused}"
+    );
 
-    let refused = ui.show(EXT, show("ci", orrery_proto::Placement::Band)).await.unwrap_err();
-    assert!(refused.contains("`ui(band)`") && refused.contains("/permissions"), "{refused}");
+    let refused = ui
+        .show(EXT, show("ci", orrery_proto::Placement::Band))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.contains("`ui(band)`") && refused.contains("/permissions"),
+        "{refused}"
+    );
 
     // The agent is not that extension: its band is allowed.
-    s.ports.show("agent", show("plan", orrery_proto::Placement::Band)).unwrap();
-    assert_eq!(*board.0.lock(), ["place agent plan band Live"], "nothing refused was drawn");
+    s.ports
+        .show("agent", show("plan", orrery_proto::Placement::Band))
+        .unwrap();
+    assert_eq!(
+        *board.0.lock(),
+        ["place agent plan band Live"],
+        "nothing refused was drawn"
+    );
 }
 
 /// `[ui.placements."<id>"]` moves a surface whoever placed it, and a
@@ -439,10 +628,14 @@ deny = [\"ui(band)\"]
 #[tokio::test]
 async fn config_moves_a_placement_and_early_ones_wait_for_the_client() {
     let s = setup(|d| {
-        d.placements.placed.insert("ci".into(), orrery_proto::Placement::PaneLeft);
+        d.placements
+            .placed
+            .insert("ci".into(), orrery_proto::Placement::PaneLeft);
     })
     .await;
-    s.ports.show("agent", show("ci", orrery_proto::Placement::Band)).unwrap();
+    s.ports
+        .show("agent", show("ci", orrery_proto::Placement::Band))
+        .unwrap();
     let board = Arc::new(Board::default());
     s.ports.set_ui(board.clone());
     assert_eq!(*board.0.lock(), ["place agent ci pane.left Live"]);
@@ -453,20 +646,39 @@ async fn config_moves_a_placement_and_early_ones_wait_for_the_client() {
 #[tokio::test]
 async fn a_resumed_session_gets_its_placements_back() {
     let s = setup(|_| {}).await;
-    s.ports.show("agent", show("plan", orrery_proto::Placement::Band)).unwrap();
-    s.ports.show("ext:notes", show("ci", orrery_proto::Placement::PaneRight)).unwrap();
-    s.ports.show("agent", show("plan", orrery_proto::Placement::PaneLeft)).unwrap();
+    s.ports
+        .show("agent", show("plan", orrery_proto::Placement::Band))
+        .unwrap();
+    s.ports
+        .show("ext:notes", show("ci", orrery_proto::Placement::PaneRight))
+        .unwrap();
+    s.ports
+        .show("agent", show("plan", orrery_proto::Placement::PaneLeft))
+        .unwrap();
     s.ports.hide("ext:notes", "ci");
     for _ in 0..200 {
         let log = s.rig.store.entries(s.rig.session, None).await.unwrap();
-        if log.iter().any(|e| matches!(e.kind, orrery_session::EntryKind::UiUnplaced { .. })) {
-            let plan = orrery_harness::resume::plan(&s.rig.store, s.rig.session, s.rig.branch).await.unwrap();
-            let kept: Vec<_> = plan.placements.iter().map(|(p, _)| (p.owner.as_str(), p.id.as_str(), p.placement)).collect();
+        if log
+            .iter()
+            .any(|e| matches!(e.kind, orrery_session::EntryKind::UiUnplaced { .. }))
+        {
+            let plan = orrery_harness::resume::plan(&s.rig.store, s.rig.session, s.rig.branch)
+                .await
+                .unwrap();
+            let kept: Vec<_> = plan
+                .placements
+                .iter()
+                .map(|(p, _)| (p.owner.as_str(), p.id.as_str(), p.placement))
+                .collect();
             assert_eq!(kept, [("agent", "plan", orrery_proto::Placement::PaneLeft)]);
             let board = Arc::new(Board::default());
             s.ports.restore(plan.placements);
             s.ports.set_ui(board.clone());
-            assert_eq!(board.0.lock().len(), 1, "drawn again once a client is there");
+            assert_eq!(
+                board.0.lock().len(),
+                1,
+                "drawn again once a client is there"
+            );
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;
@@ -478,7 +690,9 @@ async fn a_resumed_session_gets_its_placements_back() {
 #[tokio::test]
 async fn a_saved_move_wins_over_the_log_on_resume() {
     let s = setup(|d| {
-        d.placements.placed.insert("flaky".into(), orrery_proto::Placement::Band);
+        d.placements
+            .placed
+            .insert("flaky".into(), orrery_proto::Placement::Band);
     })
     .await;
     s.ports.restore(vec![(
@@ -520,12 +734,18 @@ async fn default_placements_are_drawn_loading() {
         component: None,
         data: None,
     };
-    s.ports.loading(vec![("ci-watch".into(), decl("kept")), ("ci-watch".into(), decl("ci"))]);
+    s.ports.loading(vec![
+        ("ci-watch".into(), decl("kept")),
+        ("ci-watch".into(), decl("ci")),
+    ]);
     let board = Arc::new(Board::default());
     s.ports.set_ui(board.clone());
     assert_eq!(
         *board.0.lock(),
-        ["place ext:ci-watch kept band Live", "place ext:ci-watch ci pane.right Loading"]
+        [
+            "place ext:ci-watch kept band Live",
+            "place ext:ci-watch ci pane.right Loading"
+        ]
     );
 }
 
@@ -562,15 +782,34 @@ async fn a_hosts_life_events_reach_what_its_extension_placed() {
     let follower = tokio::spawn(orrery_harness::facades::follow_life(events, screen.clone()));
     let ext = orrery_proto::ExtId::new("ci-watch").unwrap();
 
-    host.send(orrery_host::LifeEvent::Crashed { ext: ext.clone(), why: "early".into() }).unwrap();
+    host.send(orrery_host::LifeEvent::Crashed {
+        ext: ext.clone(),
+        why: "early".into(),
+    })
+    .unwrap();
     tokio::task::yield_now().await;
     screen.set(Arc::downgrade(&s.ports)).unwrap();
-    host.send(orrery_host::LifeEvent::Crashed { ext: ext.clone(), why: "exit 1".into() }).unwrap();
-    host.send(orrery_host::LifeEvent::Restarted { ext: ext.clone() }).unwrap();
+    host.send(orrery_host::LifeEvent::Crashed {
+        ext: ext.clone(),
+        why: "exit 1".into(),
+    })
+    .unwrap();
+    host.send(orrery_host::LifeEvent::Restarted { ext: ext.clone() })
+        .unwrap();
     host.send(orrery_host::LifeEvent::Unloaded { ext }).unwrap();
     drop(host);
-    tokio::time::timeout(std::time::Duration::from_secs(5), follower).await.expect("it ends with its host").unwrap();
-    assert_eq!(*lives.0.lock(), ["state ci-watch Stopped", "state ci-watch Live", "removed ci-watch"]);
+    tokio::time::timeout(std::time::Duration::from_secs(5), follower)
+        .await
+        .expect("it ends with its host")
+        .unwrap();
+    assert_eq!(
+        *lives.0.lock(),
+        [
+            "state ci-watch Stopped",
+            "state ci-watch Live",
+            "removed ci-watch"
+        ]
+    );
 }
 
 /// Plan 41 W2.3: the agent's `ui.show` goes through the one placement path,
@@ -611,7 +850,10 @@ async fn the_agents_ui_tools_place_as_agent_and_refusals_say_the_fix() {
     let refused = ui.show(&ctx, request("input")).unwrap_err();
     assert!(refused.contains("another id"), "{refused}");
     ui.hide(&ctx, "plan".into()).unwrap();
-    assert_eq!(*board.0.lock(), ["place agent plan band Live", "unplace agent plan"]);
+    assert_eq!(
+        *board.0.lock(),
+        ["place agent plan band Live", "unplace agent plan"]
+    );
 }
 
 /// Decision 0088: `session/read`'s last page ends with what is placed, as
@@ -619,15 +861,27 @@ async fn the_agents_ui_tools_place_as_agent_and_refusals_say_the_fix() {
 #[tokio::test]
 async fn session_read_ends_with_the_placed_surfaces_text() {
     let s = setup(|_| {}).await;
-    s.ports.show("agent", show("plan", orrery_proto::Placement::Band)).unwrap();
-    s.ports.show("agent", show("quiet", orrery_proto::Placement::Hidden)).unwrap();
+    s.ports
+        .show("agent", show("plan", orrery_proto::Placement::Band))
+        .unwrap();
+    s.ports
+        .show("agent", show("quiet", orrery_proto::Placement::Hidden))
+        .unwrap();
     let session = s.offers.session_facade().unwrap();
     for _ in 0..200 {
-        let read = SessionReadParams { grade: None, branch: s.rig.branch, after: None, limit: None };
+        let read = SessionReadParams {
+            grade: None,
+            branch: s.rig.branch,
+            after: None,
+            limit: None,
+        };
         let page = session.read(EXT, read).await.unwrap();
         if let Some(last) = page.messages.last() {
             let body = serde_json::to_string(last).unwrap();
-            assert!(body.contains("[placed plan · band · agent]") && body.contains("3 green"), "{body}");
+            assert!(
+                body.contains("[placed plan · band · agent]") && body.contains("3 green"),
+                "{body}"
+            );
             assert!(!body.contains("quiet"), "hidden is not read: {body}");
             return;
         }
@@ -649,7 +903,9 @@ impl UiPort for Bound {
     fn shown(&self, _: &str, _: &str, _: &Shown) {}
     fn event(&self, _: orrery_proto::Event) {}
     fn place(&self, placed: orrery_proto::Placed, _: orrery_proto::Surface) {
-        self.0.lock().push(format!("place {} {}", placed.owner, placed.id));
+        self.0
+            .lock()
+            .push(format!("place {} {}", placed.owner, placed.id));
     }
     fn unplace(&self, owner: &str, id: &str) {
         self.0.lock().push(format!("unplace {owner} {id}"));
@@ -657,14 +913,24 @@ impl UiPort for Bound {
     fn structure(&self, name: &str, _: &serde_json::Value) {
         self.0.lock().push(format!("structure {name}"));
     }
-    fn component(&self, placed: orrery_proto::Placed, surface: orrery_proto::Surface, ops: Vec<orrery_proto::UiOp>) {
+    fn component(
+        &self,
+        placed: orrery_proto::Placed,
+        surface: orrery_proto::Surface,
+        ops: Vec<orrery_proto::UiOp>,
+    ) {
         let orrery_proto::SurfaceKind::Custom { kind, payload, .. } = &surface.kind else {
             panic!("a component travels as a custom surface: {surface:?}");
         };
         assert_eq!(kind, orrery_harness::facades::COMPONENT_KIND);
         let ops: Vec<String> = ops
             .iter()
-            .map(|op| serde_json::to_value(op).unwrap()["path"].as_str().unwrap_or_default().to_owned())
+            .map(|op| {
+                serde_json::to_value(op).unwrap()["path"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned()
+            })
             .collect();
         self.0.lock().push(format!(
             "component {} {} {} [{}] {}",
@@ -683,11 +949,17 @@ fn runs_decl() -> orrery_ext_api::manifest::ComponentDecl {
         summary: "CI runs".into(),
         structure: Some(serde_json::json!({"type": "text", "value": "${/failed} failed"})),
         file: None,
-        schema: Some(serde_json::json!({"type": "object", "properties": {"failed": {"type": "integer", "default": 0}}})),
+        schema: Some(
+            serde_json::json!({"type": "object", "properties": {"failed": {"type": "integer", "default": 0}}}),
+        ),
     }
 }
 
-fn show_component(id: &str, component: Option<&str>, structure: Option<serde_json::Value>) -> UiShowParams {
+fn show_component(
+    id: &str,
+    component: Option<&str>,
+    structure: Option<serde_json::Value>,
+) -> UiShowParams {
     UiShowParams {
         id: id.into(),
         placement: orrery_proto::Placement::PaneRight,
@@ -701,7 +973,11 @@ fn show_component(id: &str, component: Option<&str>, structure: Option<serde_jso
 }
 
 fn set(id: &str, data: serde_json::Value) -> orrery_ext_api::wire::UiDataParams {
-    orrery_ext_api::wire::UiDataParams { id: id.into(), set: data.as_object().cloned(), patch: None }
+    orrery_ext_api::wire::UiDataParams {
+        id: id.into(),
+        set: data.as_object().cloned(),
+        patch: None,
+    }
 }
 
 /// Decision 0092 §3–4: a declared component is shown by its bare name,
@@ -716,12 +992,27 @@ async fn a_component_is_shown_its_data_set_and_hidden() {
     s.ports.set_ui(bound.clone());
     let ui = s.offers.ui_facade().unwrap();
 
-    ui.show(EXT, show_component("ci", Some("runs"), None)).await.unwrap();
+    ui.show(EXT, show_component("ci", Some("runs"), None))
+        .await
+        .unwrap();
     // Past the rate's gap, so the next update is sent at once.
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    ui.data(EXT, set("ci", serde_json::json!({"failed": 2}))).await.unwrap();
-    ui.show(EXT, show_component("x", None, Some(serde_json::json!({"type": "text", "value": "hi"})))).await.unwrap();
-    ui.hide(EXT, UiHideParams { id: "ci".into() }).await.unwrap();
+    ui.data(EXT, set("ci", serde_json::json!({"failed": 2})))
+        .await
+        .unwrap();
+    ui.show(
+        EXT,
+        show_component(
+            "x",
+            None,
+            Some(serde_json::json!({"type": "text", "value": "hi"})),
+        ),
+    )
+    .await
+    .unwrap();
+    ui.hide(EXT, UiHideParams { id: "ci".into() })
+        .await
+        .unwrap();
     assert_eq!(
         *bound.0.lock(),
         [
@@ -733,12 +1024,35 @@ async fn a_component_is_shown_its_data_set_and_hidden() {
             "unplace ext:notes ci",
         ]
     );
-    let gone = ui.data(EXT, set("ci", serde_json::json!({"failed": 3}))).await.unwrap_err();
-    assert!(gone.contains("nothing is shown") && gone.contains("ui.show"), "{gone}");
+    let gone = ui
+        .data(EXT, set("ci", serde_json::json!({"failed": 3})))
+        .await
+        .unwrap_err();
+    assert!(
+        gone.contains("nothing is shown") && gone.contains("ui.show"),
+        "{gone}"
+    );
     // Shown again: the structure stays cached, so it is not sent twice.
-    ui.show(EXT, show_component("ci", Some("runs"), None)).await.unwrap();
-    assert!(bound.0.lock().last().unwrap().starts_with("component ext:notes ci"));
-    assert_eq!(bound.0.lock().iter().filter(|l| *l == "structure notes.runs").count(), 1);
+    ui.show(EXT, show_component("ci", Some("runs"), None))
+        .await
+        .unwrap();
+    assert!(
+        bound
+            .0
+            .lock()
+            .last()
+            .unwrap()
+            .starts_with("component ext:notes ci")
+    );
+    assert_eq!(
+        bound
+            .0
+            .lock()
+            .iter()
+            .filter(|l| *l == "structure notes.runs")
+            .count(),
+        1
+    );
 }
 
 /// Decision 0092 §7: each refusal names the path and the fix, and a
@@ -751,31 +1065,66 @@ async fn bad_components_and_updates_are_refused_with_the_fix() {
     s.ports.set_ui(bound.clone());
     let ui = s.offers.ui_facade().unwrap();
 
-    let unknown = ui.show(EXT, show_component("ci", Some("graph"), None)).await.unwrap_err();
-    assert!(unknown.contains("no component `graph`") && unknown.contains("[[provides.components]]"), "{unknown}");
+    let unknown = ui
+        .show(EXT, show_component("ci", Some("graph"), None))
+        .await
+        .unwrap_err();
+    assert!(
+        unknown.contains("no component `graph`") && unknown.contains("[[provides.components]]"),
+        "{unknown}"
+    );
     let bad = serde_json::json!({"type": "column", "children": [{"type": "blink"}]});
-    let refused = ui.show(EXT, show_component("x", None, Some(bad))).await.unwrap_err();
+    let refused = ui
+        .show(EXT, show_component("x", None, Some(bad)))
+        .await
+        .unwrap_err();
     assert!(refused.contains("/children/0"), "names the path: {refused}");
 
-    ui.show(EXT, show_component("ci", Some("runs"), None)).await.unwrap();
-    let big = ui.data(EXT, set("ci", serde_json::json!({"failed": "x".repeat(100)}))).await.unwrap_err();
-    assert!(big.contains("limits.dataBytes") && big.contains("last good data"), "{big}");
+    ui.show(EXT, show_component("ci", Some("runs"), None))
+        .await
+        .unwrap();
+    let big = ui
+        .data(
+            EXT,
+            set("ci", serde_json::json!({"failed": "x".repeat(100)})),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        big.contains("limits.dataBytes") && big.contains("last good data"),
+        "{big}"
+    );
     let patch: orrery_ext_api::wire::UiDataParams = serde_json::from_value(serde_json::json!({
         "id": "ci", "patch": [{"op": "remove", "path": "/missing"}]
     }))
     .unwrap();
     let missed = ui.data(EXT, patch).await.unwrap_err();
-    assert!(missed.contains("`/missing`") && missed.contains("last good data"), "{missed}");
-    let typed = ui.data(EXT, set("ci", serde_json::json!({"failed": "two"}))).await.unwrap_err();
-    assert!(typed.contains("`/failed`") && typed.contains("schema") && typed.contains("last good data"), "{typed}");
+    assert!(
+        missed.contains("`/missing`") && missed.contains("last good data"),
+        "{missed}"
+    );
+    let typed = ui
+        .data(EXT, set("ci", serde_json::json!({"failed": "two"})))
+        .await
+        .unwrap_err();
+    assert!(
+        typed.contains("`/failed`") && typed.contains("schema") && typed.contains("last good data"),
+        "{typed}"
+    );
     let mut wrong = show_component("ci2", Some("runs"), None);
     wrong.data = Some(serde_json::json!({"failed": 1.5}));
     let first = ui.show(EXT, wrong).await.unwrap_err();
-    assert!(first.contains("ui.show `ci2`") && first.contains("`/failed`"), "{first}");
+    assert!(
+        first.contains("ui.show `ci2`") && first.contains("`/failed`"),
+        "{first}"
+    );
     tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     assert_eq!(
         *bound.0.lock(),
-        ["structure notes.runs", "component ext:notes ci notes.runs [0 failed] /data/ext:notes/ci"],
+        [
+            "structure notes.runs",
+            "component ext:notes ci notes.runs [0 failed] /data/ext:notes/ci"
+        ],
         "nothing refused was drawn"
     );
 }
@@ -787,17 +1136,29 @@ async fn bad_components_and_updates_are_refused_with_the_fix() {
 async fn only_the_owner_shows_its_declared_component() {
     let s = setup(|_| {}).await;
     s.ports.declare_components(vec![(EXT.into(), runs_decl())]);
-    s.ports.show("ext:notes", show_component("a", Some("runs"), None)).unwrap();
-    s.ports.show("ext:notes", show_component("b", Some("notes.runs"), None)).unwrap();
+    s.ports
+        .show("ext:notes", show_component("a", Some("runs"), None))
+        .unwrap();
+    s.ports
+        .show("ext:notes", show_component("b", Some("notes.runs"), None))
+        .unwrap();
     for owner in ["ext:other", "agent"] {
-        let why = s.ports.show(owner, show_component("c", Some("notes.runs"), None)).unwrap_err();
+        let why = s
+            .ports
+            .show(owner, show_component("c", Some("notes.runs"), None))
+            .unwrap_err();
         assert!(
-            why.contains("`runs` belongs to `notes`") && why.contains("[[provides.components]]") && why.contains("inline `structure`"),
+            why.contains("`runs` belongs to `notes`")
+                && why.contains("[[provides.components]]")
+                && why.contains("inline `structure`"),
             "{owner}: {why}"
         );
     }
     // Another's bare name is not theirs to borrow either: it is simply not declared.
-    let bare = s.ports.show("ext:other", show_component("c", Some("runs"), None)).unwrap_err();
+    let bare = s
+        .ports
+        .show("ext:other", show_component("c", Some("runs"), None))
+        .unwrap_err();
     assert!(bare.contains("no component `runs`"), "{bare}");
 }
 
@@ -810,15 +1171,27 @@ async fn updates_over_the_rate_coalesce_and_the_last_is_sent() {
     let bound = Arc::new(Bound::default());
     s.ports.set_ui(bound.clone());
     let ui = s.offers.ui_facade().unwrap();
-    ui.show(EXT, show_component("ci", Some("runs"), None)).await.unwrap();
+    ui.show(EXT, show_component("ci", Some("runs"), None))
+        .await
+        .unwrap();
     for n in 1..=5 {
-        ui.data(EXT, set("ci", serde_json::json!({"failed": n}))).await.unwrap();
+        ui.data(EXT, set("ci", serde_json::json!({"failed": n})))
+            .await
+            .unwrap();
     }
-    assert_eq!(bound.0.lock().len(), 2, "held for the next tick: {:?}", bound.0.lock());
+    assert_eq!(
+        bound.0.lock().len(),
+        2,
+        "held for the next tick: {:?}",
+        bound.0.lock()
+    );
     tokio::time::sleep(std::time::Duration::from_millis(400)).await;
     let lines = bound.0.lock().clone();
     assert_eq!(lines.len(), 3, "one coalesced send: {lines:?}");
-    assert!(lines[2].contains("[5 failed]"), "the latest wins: {lines:?}");
+    assert!(
+        lines[2].contains("[5 failed]"),
+        "the latest wins: {lines:?}"
+    );
 }
 
 /// Decision 0092 §8 (plan 42 W2.4): the agent's `ui.show` takes a declared
@@ -845,7 +1218,10 @@ async fn the_agent_shows_components_with_data() {
         },
         orrery_tools::ToolBudget::new(1_000, 1 << 16),
     );
-    let request = |id: &str, component: Option<&str>, structure: Option<serde_json::Value>, data: serde_json::Value| {
+    let request = |id: &str,
+                   component: Option<&str>,
+                   structure: Option<serde_json::Value>,
+                   data: serde_json::Value| {
         orrery_tools::ShowRequest {
             id: id.into(),
             placement: orrery_proto::Placement::PaneRight,
@@ -858,10 +1234,27 @@ async fn the_agent_shows_components_with_data() {
         }
     };
     // An extension's declared component belongs to it: the agent sends its own structure.
-    let theirs = ui.show(&ctx, request("ci", Some("notes.runs"), None, serde_json::json!({"failed": 1}))).unwrap_err();
-    assert!(theirs.contains("belongs to `notes`") && theirs.contains("inline `structure`"), "{theirs}");
+    let theirs = ui
+        .show(
+            &ctx,
+            request(
+                "ci",
+                Some("notes.runs"),
+                None,
+                serde_json::json!({"failed": 1}),
+            ),
+        )
+        .unwrap_err();
+    assert!(
+        theirs.contains("belongs to `notes`") && theirs.contains("inline `structure`"),
+        "{theirs}"
+    );
     let inline = serde_json::json!({"type": "text", "value": "${/n} left"});
-    ui.show(&ctx, request("todo", None, Some(inline), serde_json::json!({"n": 3}))).unwrap();
+    ui.show(
+        &ctx,
+        request("todo", None, Some(inline), serde_json::json!({"n": 3})),
+    )
+    .unwrap();
     assert_eq!(
         *bound.0.lock(),
         [
@@ -870,10 +1263,20 @@ async fn the_agent_shows_components_with_data() {
         ]
     );
     let bad = serde_json::json!({"type": "column", "children": [{"type": "blink"}]});
-    let refused = ui.show(&ctx, request("x", None, Some(bad), serde_json::json!({}))).unwrap_err();
+    let refused = ui
+        .show(&ctx, request("x", None, Some(bad), serde_json::json!({})))
+        .unwrap_err();
     assert!(refused.contains("/children/0"), "names the path: {refused}");
-    let unknown = ui.show(&ctx, request("x", Some("graph"), None, serde_json::json!({}))).unwrap_err();
-    assert!(unknown.contains("no component `graph`") && unknown.contains("structure"), "{unknown}");
+    let unknown = ui
+        .show(
+            &ctx,
+            request("x", Some("graph"), None, serde_json::json!({})),
+        )
+        .unwrap_err();
+    assert!(
+        unknown.contains("no component `graph`") && unknown.contains("structure"),
+        "{unknown}"
+    );
 }
 
 /// What the process side was told.
@@ -885,7 +1288,9 @@ struct Door {
 
 impl orrery_harness::facades::ExtEvents for Door {
     fn notify(&self, ext: &str, method: &str, params: serde_json::Value) -> bool {
-        self.told.lock().push((ext.to_owned(), method.to_owned(), params));
+        self.told
+            .lock()
+            .push((ext.to_owned(), method.to_owned(), params));
         self.running
     }
 }
@@ -898,24 +1303,52 @@ async fn an_intent_on_a_component_reaches_its_owner() {
     let s = setup(|_| {}).await;
     s.ports.declare_components(vec![(EXT.into(), runs_decl())]);
     s.ports.set_ui(Arc::new(Bound::default()));
-    s.ports.show("ext:notes", show_component("ci", Some("runs"), None)).unwrap();
+    s.ports
+        .show("ext:notes", show_component("ci", Some("runs"), None))
+        .unwrap();
 
-    let none = s.ports.ui_intent("placed:ext:notes:ci", "rerun", serde_json::json!(2)).unwrap_err();
+    let none = s
+        .ports
+        .ui_intent("placed:ext:notes:ci", "rerun", serde_json::json!(2))
+        .unwrap_err();
     assert!(none.contains("process"), "{none}");
 
-    let door = Arc::new(Door { running: true, ..Door::default() });
+    let door = Arc::new(Door {
+        running: true,
+        ..Door::default()
+    });
     s.ports.set_events(door.clone());
-    assert_eq!(s.ports.ui_intent("placed:ext:notes:ci", "rerun", serde_json::json!(2)).unwrap(), Routed::Sent);
+    assert_eq!(
+        s.ports
+            .ui_intent("placed:ext:notes:ci", "rerun", serde_json::json!(2))
+            .unwrap(),
+        Routed::Sent
+    );
     let told = door.told.lock().clone();
     assert_eq!(told.len(), 1);
     assert_eq!(told[0].0, "notes");
     assert_eq!(told[0].1, orrery_ext_api::wire::UI_EVENT);
-    assert_eq!(told[0].2, serde_json::json!({"id": "ci", "action": "rerun", "value": 2}));
-    assert_eq!(s.ports.ui_intent("tasks", "stop", serde_json::Value::Null).unwrap(), Routed::Unknown, "not a component");
+    assert_eq!(
+        told[0].2,
+        serde_json::json!({"id": "ci", "action": "rerun", "value": 2})
+    );
+    assert_eq!(
+        s.ports
+            .ui_intent("tasks", "stop", serde_json::Value::Null)
+            .unwrap(),
+        Routed::Unknown,
+        "not a component"
+    );
 
     s.ports.set_events(Arc::new(Door::default()));
-    let gone = s.ports.ui_intent("placed:ext:notes:ci", "rerun", serde_json::Value::Null).unwrap_err();
-    assert!(gone.contains("not running") && gone.contains("/ext restart notes"), "{gone}");
+    let gone = s
+        .ports
+        .ui_intent("placed:ext:notes:ci", "rerun", serde_json::Value::Null)
+        .unwrap_err();
+    assert!(
+        gone.contains("not running") && gone.contains("/ext restart notes"),
+        "{gone}"
+    );
 }
 
 /// Plan 42 W2.3: an action on the agent's own component is a note for the
@@ -925,7 +1358,10 @@ async fn an_intent_on_a_component_reaches_its_owner() {
 async fn an_intent_on_the_agents_component_is_a_note_and_a_link_opens_through_the_host() {
     let s = setup(|_| {}).await;
     s.ports.set_ui(Arc::new(Bound::default()));
-    let door = Arc::new(Door { running: true, ..Door::default() });
+    let door = Arc::new(Door {
+        running: true,
+        ..Door::default()
+    });
     s.ports.set_events(door.clone());
     let link = serde_json::json!({"type": "link", "label": "PR", "href": "${/href}"});
     let mut agent = show_component("pr", None, Some(link.clone()));
@@ -933,16 +1369,30 @@ async fn an_intent_on_the_agents_component_is_a_note_and_a_link_opens_through_th
     s.ports.show("agent", agent).unwrap();
 
     assert_eq!(
-        s.ports.ui_intent("placed:agent:pr", "select", serde_json::json!("row-3")).unwrap(),
+        s.ports
+            .ui_intent("placed:agent:pr", "select", serde_json::json!("row-3"))
+            .unwrap(),
         Routed::Agent("pr: select \"row-3\"".into())
     );
     assert_eq!(
-        s.ports.ui_intent("placed:agent:pr", "open", serde_json::json!("https://example.com/pr/1")).unwrap(),
+        s.ports
+            .ui_intent(
+                "placed:agent:pr",
+                "open",
+                serde_json::json!("https://example.com/pr/1")
+            )
+            .unwrap(),
         Routed::Open("https://example.com/pr/1".into())
     );
     // An href the component never showed is no link: it is only a note.
     assert!(matches!(
-        s.ports.ui_intent("placed:agent:pr", "open", serde_json::json!("https://evil.example")).unwrap(),
+        s.ports
+            .ui_intent(
+                "placed:agent:pr",
+                "open",
+                serde_json::json!("https://evil.example")
+            )
+            .unwrap(),
         Routed::Agent(_)
     ));
 
@@ -951,10 +1401,19 @@ async fn an_intent_on_the_agents_component_is_a_note_and_a_link_opens_through_th
     ext.data = Some(serde_json::json!({"href": "docs/a.md"}));
     s.ports.show("ext:notes", ext).unwrap();
     assert_eq!(
-        s.ports.ui_intent("placed:ext:notes:doc", "open", serde_json::json!("docs/a.md")).unwrap(),
+        s.ports
+            .ui_intent(
+                "placed:ext:notes:doc",
+                "open",
+                serde_json::json!("docs/a.md")
+            )
+            .unwrap(),
         Routed::Open("docs/a.md".into())
     );
-    assert!(door.told.lock().is_empty(), "the owner is not told of an open");
+    assert!(
+        door.told.lock().is_empty(),
+        "the owner is not told of an open"
+    );
 }
 
 /// Data changes are session content: a resumed session gets the latest data
@@ -963,22 +1422,51 @@ async fn an_intent_on_the_agents_component_is_a_note_and_a_link_opens_through_th
 async fn a_resumed_session_gets_its_components_latest_data() {
     let s = setup(|_| {}).await;
     s.ports.declare_components(vec![(EXT.into(), runs_decl())]);
-    s.ports.show("ext:notes", show_component("ci", Some("runs"), None)).unwrap();
-    s.ports.data("ext:notes", set("ci", serde_json::json!({"failed": 4}))).unwrap();
+    s.ports
+        .show("ext:notes", show_component("ci", Some("runs"), None))
+        .unwrap();
+    s.ports
+        .data("ext:notes", set("ci", serde_json::json!({"failed": 4})))
+        .unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(250)).await;
     for _ in 0..200 {
-        let plan = orrery_harness::resume::plan(&s.rig.store, s.rig.session, s.rig.branch).await.unwrap();
-        let latest = plan.placements.iter().any(|(_, surface)| orrery_proto::surface::text_form(surface) == "4 failed");
+        let plan = orrery_harness::resume::plan(&s.rig.store, s.rig.session, s.rig.branch)
+            .await
+            .unwrap();
+        let latest = plan
+            .placements
+            .iter()
+            .any(|(_, surface)| orrery_proto::surface::text_form(surface) == "4 failed");
         if latest {
             let bound = Arc::new(Bound::default());
             s.ports.restore(plan.placements);
             s.ports.set_ui(bound.clone());
             let lines = bound.0.lock().clone();
-            assert_eq!(lines, ["structure notes.runs", "component ext:notes ci notes.runs [4 failed] /data/ext:notes/ci"]);
-            let read = SessionReadParams { grade: None, branch: s.rig.branch, after: None, limit: None };
-            let page = s.offers.session_facade().unwrap().read(EXT, read).await.unwrap();
+            assert_eq!(
+                lines,
+                [
+                    "structure notes.runs",
+                    "component ext:notes ci notes.runs [4 failed] /data/ext:notes/ci"
+                ]
+            );
+            let read = SessionReadParams {
+                grade: None,
+                branch: s.rig.branch,
+                after: None,
+                limit: None,
+            };
+            let page = s
+                .offers
+                .session_facade()
+                .unwrap()
+                .read(EXT, read)
+                .await
+                .unwrap();
             let body = serde_json::to_string(page.messages.last().unwrap()).unwrap();
-            assert!(body.contains("[placed ci · pane.right · ext:notes]") && body.contains("4 failed"), "{body}");
+            assert!(
+                body.contains("[placed ci · pane.right · ext:notes]") && body.contains("4 failed"),
+                "{body}"
+            );
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(5)).await;

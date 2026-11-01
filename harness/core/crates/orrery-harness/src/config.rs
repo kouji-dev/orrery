@@ -569,7 +569,8 @@ pub fn window_table(values: &Provenanced, profile: &str) -> Vec<(String, u64)> {
     for root in roots {
         let dotted = format!("{root}.");
         for key in values.keys_under(&root) {
-            let Some((model, "tokens")) = key.strip_prefix(&dotted).and_then(|r| r.rsplit_once('.'))
+            let Some((model, "tokens")) =
+                key.strip_prefix(&dotted).and_then(|r| r.rsplit_once('.'))
             else {
                 continue;
             };
@@ -838,10 +839,20 @@ tokens = 100000
 ",
         );
         let plain = kernel_config(&vals, "", KernelConfig::default()).windows;
-        assert!(plain.contains(&("claude-haiku-5-5".to_owned(), 200_000)), "{plain:?}");
-        assert!(plain.contains(&("claude-*".to_owned(), 500_000)), "{plain:?}");
+        assert!(
+            plain.contains(&("claude-haiku-5-5".to_owned(), 200_000)),
+            "{plain:?}"
+        );
+        assert!(
+            plain.contains(&("claude-*".to_owned(), 500_000)),
+            "{plain:?}"
+        );
         let small = window_table(&vals, "small");
-        assert_eq!(small[0], ("claude-haiku-5-5".to_owned(), 100_000), "the profile wins");
+        assert_eq!(
+            small[0],
+            ("claude-haiku-5-5".to_owned(), 100_000),
+            "the profile wins"
+        );
         assert_eq!(small.len(), 2, "{small:?}");
     }
 

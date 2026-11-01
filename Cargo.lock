@@ -4484,7 +4484,6 @@ dependencies = [
  "orrery-ext-api",
  "orrery-ext-sdk",
  "orrery-proto",
- "orrery-workspace",
  "serde_json",
  "tempfile",
  "thiserror 2.0.18",

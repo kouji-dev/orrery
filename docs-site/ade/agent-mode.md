@@ -50,6 +50,15 @@ See [Orrery Cloud and your machines](../use/cloud.md) for joining, config histor
 2. **Repository:** each new session gets its own worktree on a branch `agent/<id>`, so two sessions on one repository never share a folder.
 3. **Provider and model:** skipped once `providers.default` is set on that machine. A first-time setup on this machine writes the same keys `orrery providers add` writes. A remote machine without providers says to set them in Orrery Cloud.
 
+## Dropdowns
+
+- **Projects** are ordered by last activity: a worktree created, an agent spawned or launched. The most recent is first.
+- **Search** appears on a list of 8 options or more. The query resets each time the list opens.
+- **Source branches** are in two groups, **Local** (open) then **Remote**; each folds.
+- A **base branch that does not resolve** fails with the fix (fetch it, or pick another) instead of silently starting from HEAD.
+
+**Limits.** Activity outside the app (a plain `git worktree add`) does not count toward the order. A list under 8 options has no search box.
+
 ## Work in it
 
 - The chat draws the same thread as the TUI: messages, folded tool lines, reasoning, the consent bar, the status line and the mark.
@@ -62,3 +71,5 @@ A turn typed in the ADE shows in an attached TUI, and the other way round.
 ## Keys
 
 `Ctrl+K` shows every command. `j` / `k` walk the sessions; `Alt+N` jumps to the next blocked one. Settings → Keymap lists every binding, with a VS Code and an IntelliJ preset.
+
+Related: [Orrery as an agent](orrery-agent.md), [Add-ons](add-ons.md).
