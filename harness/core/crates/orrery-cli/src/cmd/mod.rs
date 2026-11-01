@@ -253,10 +253,7 @@ pub(crate) fn layered_provider(
 /// `--reasoning <level>` over the provider's own `reasoning` key, for this run
 /// only (decision 0049 names the key; decision 0003: a flag beats a file and
 /// writes nothing). A fixture replays a file and has no such key.
-fn with_reasoning(
-    provider: Option<ProviderChoice>,
-    level: Option<&str>,
-) -> Option<ProviderChoice> {
+fn with_reasoning(provider: Option<ProviderChoice>, level: Option<&str>) -> Option<ProviderChoice> {
     match (provider, level) {
         (Some(ProviderChoice::Named { id, settings }), Some(level)) => {
             Some(ProviderChoice::Named {
@@ -529,7 +526,10 @@ mod tests {
             Some(Reasoning::Off)
         );
         assert!(matches!(
-            with_reasoning(Some(ProviderChoice::Fixture { passes: vec![] }), Some("high")),
+            with_reasoning(
+                Some(ProviderChoice::Fixture { passes: vec![] }),
+                Some("high")
+            ),
             Some(ProviderChoice::Fixture { .. })
         ));
         assert!(with_reasoning(None, Some("high")).is_none());
