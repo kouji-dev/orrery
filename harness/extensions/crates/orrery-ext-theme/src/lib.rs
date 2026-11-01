@@ -65,7 +65,11 @@ struct Toggle;
 impl ToolHandler for Toggle {
     async fn call(&self, _input: Value, ctx: &ToolCtx) -> Result<Value, CallError> {
         let now = ctx.state_get("current").unwrap_or_else(|| json!("light"));
-        let next = if now == json!("light") { "dark" } else { "light" };
+        let next = if now == json!("light") {
+            "dark"
+        } else {
+            "light"
+        };
         switch(ctx, next)
     }
 }
@@ -205,7 +209,10 @@ mod tests {
         let (reg, r) = loaded(json!({ "default": "dark" })).await;
         r.unwrap();
         let (tools, state, commands) = reg.show(ID).unwrap();
-        assert_eq!(tools, vec!["set".to_owned(), "show".to_owned(), "toggle".to_owned()]);
+        assert_eq!(
+            tools,
+            vec!["set".to_owned(), "show".to_owned(), "toggle".to_owned()]
+        );
         assert_eq!(state.len(), 2);
         let mut names: Vec<String> = commands.into_iter().map(|c| c.name).collect();
         names.sort();
@@ -219,12 +226,25 @@ mod tests {
     async fn show_toggle_and_set_are_tools() {
         let (reg, _) = loaded(json!({ "default": "dark" })).await;
         let person = Caller::Person;
-        assert_eq!(reg.call_tool(&person, "theme.show", json!({})).await.unwrap(), json!("theme: dark"));
+        assert_eq!(
+            reg.call_tool(&person, "theme.show", json!({}))
+                .await
+                .unwrap(),
+            json!("theme: dark")
+        );
         let main = Caller::Agent("main".into());
-        let said = reg.call_tool(&main, "theme.toggle", json!({})).await.unwrap();
+        let said = reg
+            .call_tool(&main, "theme.toggle", json!({}))
+            .await
+            .unwrap();
         assert_eq!(said, json!("theme is now light"));
-        reg.call_tool(&person, "theme.set", json!({ "to": "dark" })).await.unwrap();
-        assert_eq!(reg.state_read(&person, ID, "current").unwrap(), json!("dark"));
+        reg.call_tool(&person, "theme.set", json!({ "to": "dark" }))
+            .await
+            .unwrap();
+        assert_eq!(
+            reg.state_read(&person, ID, "current").unwrap(),
+            json!("dark")
+        );
         let e = reg
             .call_tool(&person, "theme.set", json!({ "to": "pink" }))
             .await
@@ -235,7 +255,11 @@ mod tests {
     #[tokio::test]
     async fn a_bad_parameter_fails_at_load_naming_the_key() {
         let (_, r) = loaded(json!({ "default": "pink" })).await;
-        assert!(r.unwrap_err().to_string().contains("[extensions.theme] default"));
+        assert!(
+            r.unwrap_err()
+                .to_string()
+                .contains("[extensions.theme] default")
+        );
         let (_, r) = loaded(json!({ "defualt": "dark" })).await;
         assert!(r.unwrap_err().to_string().contains("defualt"));
     }

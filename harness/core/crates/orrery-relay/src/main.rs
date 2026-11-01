@@ -328,8 +328,8 @@ async fn main() {
         .filter(|u| !u.is_empty());
     cfg.limits = args.limits.resolve(file.limits);
     let set = |v: Option<String>| v.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
-    cfg.internal_url = set(args.internal_url.or(file.internal_url))
-        .map(|u| u.trim_end_matches('/').to_owned());
+    cfg.internal_url =
+        set(args.internal_url.or(file.internal_url)).map(|u| u.trim_end_matches('/').to_owned());
     cfg.relay_id = set(args.relay_id.or(file.relay_id));
     cfg.peer_secret = set(args.peer_secret.or(file.peer_secret));
     // Ping often enough that a live socket is never taken for an idle one.

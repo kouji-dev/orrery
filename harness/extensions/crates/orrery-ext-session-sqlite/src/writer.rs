@@ -241,7 +241,11 @@ fn run(mut conn: Connection, mut rx: mpsc::UnboundedReceiver<WriteOp>) {
             WriteOp::DeleteSession { session, reply } => {
                 let _ = reply.send(delete_session(&mut conn, session));
             }
-            WriteOp::Record { session, kind, reply } => {
+            WriteOp::Record {
+                session,
+                kind,
+                reply,
+            } => {
                 let _ = reply.send(record(&mut conn, session, &kind));
             }
             WriteOp::Claim {
@@ -549,9 +553,9 @@ fn alive(pid: u32, claimed_ms: i64) -> bool {
     let pid = Pid::from_u32(pid);
     system.refresh_processes(ProcessesToUpdate::Some(&[pid]), true);
     // `start_time` is whole seconds: a second's slack for the rounding.
-    system.process(pid).is_some_and(|p| {
-        i64::try_from(p.start_time()).is_ok_and(|s| s * 1000 <= claimed_ms + 1000)
-    })
+    system
+        .process(pid)
+        .is_some_and(|p| i64::try_from(p.start_time()).is_ok_and(|s| s * 1000 <= claimed_ms + 1000))
 }
 
 /// Take a session's writer row: free, ours, stale, or held by a dead process.

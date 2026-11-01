@@ -61,9 +61,9 @@ fn reply(value: impl serde::Serialize) -> Result<Value, RpcError> {
 
 impl BrokerBridge {
     fn registry(&self) -> Result<&Arc<ExtRegistry>, RpcError> {
-        self.offers
-            .as_ref()
-            .ok_or_else(|| RpcError::internal("this host has no extension registry: no host services are wired"))
+        self.offers.as_ref().ok_or_else(|| {
+            RpcError::internal("this host has no extension registry: no host services are wired")
+        })
     }
 
     /// `method` needs `aspect` in the manifest's `[requires]`; the person
@@ -100,44 +100,98 @@ impl BrokerBridge {
         let offers = self.registry()?;
         let ext = self.ext.as_str();
         match method {
-            protocol::SESSION_INFO => reply(offers.session_facade().map_err(failed)?.info(ext).await.map_err(failed)?),
+            protocol::SESSION_INFO => reply(
+                offers
+                    .session_facade()
+                    .map_err(failed)?
+                    .info(ext)
+                    .await
+                    .map_err(failed)?,
+            ),
             protocol::SESSION_READ => {
                 self.require(method, Aspect::SessionRead)?;
-                let p: protocol::SessionReadParams = serde_json::from_value(params).map_err(bad_params)?;
-                reply(offers.session_facade().map_err(failed)?.read(ext, p).await.map_err(failed)?)
+                let p: protocol::SessionReadParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
+                reply(
+                    offers
+                        .session_facade()
+                        .map_err(failed)?
+                        .read(ext, p)
+                        .await
+                        .map_err(failed)?,
+                )
             }
             protocol::SESSION_APPEND => {
                 self.require(method, Aspect::SessionWrite)?;
-                let p: protocol::SessionAppendParams = serde_json::from_value(params).map_err(bad_params)?;
-                let entry = offers.session_facade().map_err(failed)?.append(ext, p).await.map_err(failed)?;
+                let p: protocol::SessionAppendParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
+                let entry = offers
+                    .session_facade()
+                    .map_err(failed)?
+                    .append(ext, p)
+                    .await
+                    .map_err(failed)?;
                 Ok(serde_json::json!({ "entry": entry }))
             }
             protocol::MODEL_COMPLETE => self.complete(offers, params).await,
             protocol::MODEL_LIST => {
-                let models = offers.model_facade().map_err(failed)?.list(ext).await.map_err(failed)?;
+                let models = offers
+                    .model_facade()
+                    .map_err(failed)?
+                    .list(ext)
+                    .await
+                    .map_err(failed)?;
                 reply(protocol::ModelListReply { models })
             }
             protocol::RUN_SEND => {
-                let p: protocol::RunSendParams = serde_json::from_value(params).map_err(bad_params)?;
+                let p: protocol::RunSendParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
                 // Its own spawned agents are its to message (decision 0032 §2); main needs the grant.
                 if p.to.as_deref().is_none_or(|to| to == "main") {
                     self.require(method, Aspect::RunSend)?;
                 }
-                reply(offers.run_facade().map_err(failed)?.send(ext, p).await.map_err(failed)?)
+                reply(
+                    offers
+                        .run_facade()
+                        .map_err(failed)?
+                        .send(ext, p)
+                        .await
+                        .map_err(failed)?,
+                )
             }
-            protocol::RUN_STATUS => reply(offers.run_facade().map_err(failed)?.status(ext).await.map_err(failed)?),
+            protocol::RUN_STATUS => reply(
+                offers
+                    .run_facade()
+                    .map_err(failed)?
+                    .status(ext)
+                    .await
+                    .map_err(failed)?,
+            ),
             protocol::TIMER_SET => {
-                let p: protocol::TimerSetParams = serde_json::from_value(params).map_err(bad_params)?;
-                let timer = offers.timer_facade().map_err(failed)?.set(ext, p).await.map_err(failed)?;
+                let p: protocol::TimerSetParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
+                let timer = offers
+                    .timer_facade()
+                    .map_err(failed)?
+                    .set(ext, p)
+                    .await
+                    .map_err(failed)?;
                 reply(protocol::TimerSetReply { timer })
             }
             protocol::TIMER_CANCEL => {
-                let p: protocol::TimerCancelParams = serde_json::from_value(params).map_err(bad_params)?;
-                let cancelled = offers.timer_facade().map_err(failed)?.cancel(ext, p.timer).await.map_err(failed)?;
+                let p: protocol::TimerCancelParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
+                let cancelled = offers
+                    .timer_facade()
+                    .map_err(failed)?
+                    .cancel(ext, p.timer)
+                    .await
+                    .map_err(failed)?;
                 Ok(serde_json::json!({ "cancelled": cancelled }))
             }
             protocol::TOOLS_HIDE | protocol::TOOLS_SHOW => {
-                let p: protocol::ToolsParams = serde_json::from_value(params).map_err(bad_params)?;
+                let p: protocol::ToolsParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
                 let tools = offers.tools_facade().map_err(failed)?;
                 let visible = if method == protocol::TOOLS_HIDE {
                     tools.hide(ext, p.tools).await
@@ -148,28 +202,58 @@ impl BrokerBridge {
                 reply(protocol::ToolsVisibleReply { visible })
             }
             protocol::UI_NOTIFY => {
-                let p: protocol::UiNotifyParams = serde_json::from_value(params).map_err(bad_params)?;
-                offers.ui_facade().map_err(failed)?.notify(ext, p).await.map_err(failed)?;
+                let p: protocol::UiNotifyParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
+                offers
+                    .ui_facade()
+                    .map_err(failed)?
+                    .notify(ext, p)
+                    .await
+                    .map_err(failed)?;
                 Ok(serde_json::json!({}))
             }
             protocol::UI_STATUS => {
-                let p: protocol::UiStatusParams = serde_json::from_value(params).map_err(bad_params)?;
-                offers.ui_facade().map_err(failed)?.status(ext, p).await.map_err(failed)?;
+                let p: protocol::UiStatusParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
+                offers
+                    .ui_facade()
+                    .map_err(failed)?
+                    .status(ext, p)
+                    .await
+                    .map_err(failed)?;
                 Ok(serde_json::json!({}))
             }
             protocol::UI_SHOW => {
-                let p: protocol::UiShowParams = serde_json::from_value(params).map_err(bad_params)?;
-                offers.ui_facade().map_err(failed)?.show(ext, p).await.map_err(failed)?;
+                let p: protocol::UiShowParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
+                offers
+                    .ui_facade()
+                    .map_err(failed)?
+                    .show(ext, p)
+                    .await
+                    .map_err(failed)?;
                 Ok(serde_json::json!({}))
             }
             protocol::UI_HIDE => {
-                let p: protocol::UiHideParams = serde_json::from_value(params).map_err(bad_params)?;
-                offers.ui_facade().map_err(failed)?.hide(ext, p).await.map_err(failed)?;
+                let p: protocol::UiHideParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
+                offers
+                    .ui_facade()
+                    .map_err(failed)?
+                    .hide(ext, p)
+                    .await
+                    .map_err(failed)?;
                 Ok(serde_json::json!({}))
             }
             protocol::UI_DATA => {
-                let p: protocol::UiDataParams = serde_json::from_value(params).map_err(bad_params)?;
-                offers.ui_facade().map_err(failed)?.data(ext, p).await.map_err(failed)?;
+                let p: protocol::UiDataParams =
+                    serde_json::from_value(params).map_err(bad_params)?;
+                offers
+                    .ui_facade()
+                    .map_err(failed)?
+                    .data(ext, p)
+                    .await
+                    .map_err(failed)?;
                 Ok(serde_json::json!({}))
             }
             other => Err(RpcError::method_not_found(other)),
@@ -182,18 +266,23 @@ impl BrokerBridge {
     /// 0074) rides in the params.
     async fn complete(&self, offers: &Arc<ExtRegistry>, params: Value) -> Result<Value, RpcError> {
         self.require(protocol::MODEL_COMPLETE, Aspect::Model)?;
-        let mut p: protocol::ModelCallParams = serde_json::from_value(params).map_err(bad_params)?;
+        let mut p: protocol::ModelCallParams =
+            serde_json::from_value(params).map_err(bad_params)?;
         let at = p.at.take();
         let facade = offers.model_facade().map_err(failed)?;
         let peer = self.peer.lock().clone();
         let answer = match (p.stream, peer) {
             (Some(stream), Some(peer)) => {
                 let chunk = move |event| {
-                    if let Ok(params) = serde_json::to_value(protocol::ModelEventParams { stream, event }) {
+                    if let Ok(params) =
+                        serde_json::to_value(protocol::ModelEventParams { stream, event })
+                    {
                         peer.notify(protocol::MODEL_EVENT, params);
                     }
                 };
-                facade.complete_streaming(self.ext.as_str(), at.as_ref(), p, &chunk).await
+                facade
+                    .complete_streaming(self.ext.as_str(), at.as_ref(), p, &chunk)
+                    .await
             }
             _ => facade.complete(self.ext.as_str(), at.as_ref(), p).await,
         }
@@ -212,11 +301,17 @@ impl BrokerBridge {
             p.kind,
             Some(protocol::AskKind::Choose { many: true, .. } | protocol::AskKind::Form { .. })
         );
-        let answer = offers.ask_person_kind(&p).await.map_err(RpcError::invalid_params)?;
+        let answer = offers
+            .ask_person_kind(&p)
+            .await
+            .map_err(RpcError::invalid_params)?;
         if !json {
             return Ok(Value::String(answer));
         }
-        serde_json::from_str(&answer)
-            .map_err(|e| RpcError::internal(format!("the asker answered `{answer}`, which is not JSON: {e}")))
+        serde_json::from_str(&answer).map_err(|e| {
+            RpcError::internal(format!(
+                "the asker answered `{answer}`, which is not JSON: {e}"
+            ))
+        })
     }
 }

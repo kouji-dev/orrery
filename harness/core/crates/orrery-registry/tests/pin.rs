@@ -44,7 +44,10 @@ fn unpinned_refuses_under_managed() {
     // consulted: that is what "not user-overridable" means.
     let err = decide(&source, Some(&m), Some(Unpinned::Allow), false).unwrap_err();
     assert!(matches!(err, RegistryError::Unpinned { .. }), "{err:?}");
-    assert_eq!(effective_unpinned(Some(&m), Some(Unpinned::Allow)), Unpinned::Refuse);
+    assert_eq!(
+        effective_unpinned(Some(&m), Some(Unpinned::Allow)),
+        Unpinned::Refuse
+    );
 
     // And the refusal is a supply-chain event with the reason and the index in
     // it, not a silent absence.
@@ -117,7 +120,11 @@ fn non_registry_source_is_recorded_unpinned() {
         )
         .expect("a registry install");
     assert!(from_registry.is_pinned());
-    let rule = from_registry.pin.rule.clone().expect("a pinned install names its rule");
+    let rule = from_registry
+        .pin
+        .rule
+        .clone()
+        .expect("a pinned install names its rule");
     assert!(rule.contains("org-2026"), "{rule}");
     ledger.record(from_registry.record.clone());
 
@@ -138,7 +145,11 @@ fn non_registry_source_is_recorded_unpinned() {
     let unpinned = ledger.unpinned();
     assert_eq!(unpinned.len(), 1, "{:?}", ledger.all());
     assert_eq!(unpinned[0].ext.as_str(), "loose");
-    assert!(unpinned[0].line().contains("UNPINNED"), "{}", unpinned[0].line());
+    assert!(
+        unpinned[0].line().contains("UNPINNED"),
+        "{}",
+        unpinned[0].line()
+    );
     assert!(
         ledger.of("signed").unwrap().line().contains("pinned by"),
         "{}",
@@ -197,7 +208,10 @@ fn warn_mode_installs_loudly() {
         .expect("warn installs");
     assert!(!record.is_pinned());
     assert!(record.pin.warning.is_some(), "warn mode must say so");
-    assert!(record.path.join("orrery.toml").exists(), "it really installed");
+    assert!(
+        record.path.join("orrery.toml").exists(),
+        "it really installed"
+    );
 }
 
 #[test]

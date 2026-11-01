@@ -53,8 +53,14 @@ mod tests {
 
     #[test]
     fn dot_dot_is_resolved_against_what_precedes_it() {
-        assert_eq!(normalise("/ws/../outside"), std::path::Path::new("/outside"));
-        assert_eq!(normalise("/ws/sub/../a.txt"), std::path::Path::new("/ws/a.txt"));
+        assert_eq!(
+            normalise("/ws/../outside"),
+            std::path::Path::new("/outside")
+        );
+        assert_eq!(
+            normalise("/ws/sub/../a.txt"),
+            std::path::Path::new("/ws/a.txt")
+        );
         assert_eq!(normalise("/ws/./a.txt"), std::path::Path::new("/ws/a.txt"));
     }
 

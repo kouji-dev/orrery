@@ -24,14 +24,18 @@ fn frame(seq: u64, value: Value) -> Frame {
 
 /// The board's props: `{ base, states }`, merged shallowly.
 fn fixture() -> Value {
-    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../conformance/design/props/extensions.json");
+    let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../conformance/design/props/extensions.json");
     serde_json::from_str(&std::fs::read_to_string(&file).expect("the props fixture")).expect("JSON")
 }
 
 fn state(name: &str) -> Value {
     let f = fixture();
     let mut p = f["base"].as_object().cloned().expect("base");
-    for (k, v) in f["states"][name].as_object().unwrap_or_else(|| panic!("no state {name}")) {
+    for (k, v) in f["states"][name]
+        .as_object()
+        .unwrap_or_else(|| panic!("no state {name}"))
+    {
         p.insert(k.clone(), v.clone());
     }
     Value::Object(p)
@@ -63,7 +67,10 @@ struct S {
 
 impl S {
     fn new(cols: u16, props: Value) -> Self {
-        let mut s = S { app: App::new(cols), seq: 0 };
+        let mut s = S {
+            app: App::new(cols),
+            seq: 0,
+        };
         s.send(serde_json::json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": doc(props) } }));
         s.app.advance(10_000);
         s
@@ -88,7 +95,11 @@ impl S {
 }
 
 fn intent(action: &str, value: Value) -> Outgoing {
-    Outgoing::UiIntent { node: "extensions".into(), action: action.into(), value }
+    Outgoing::UiIntent {
+        node: "extensions".into(),
+        action: action.into(),
+        value,
+    }
 }
 
 /// The element alone at 80, 40 and 40 without colour, one text: what the
@@ -113,7 +124,10 @@ fn three(props: &Value) -> String {
 fn every_state_of_the_board_draws() {
     let f = fixture();
     for name in f["states"].as_object().expect("states").keys() {
-        insta::assert_snapshot!(format!("extensions-{}", name.replace(' ', "-")), three(&state(name)));
+        insta::assert_snapshot!(
+            format!("extensions-{}", name.replace(' ', "-")),
+            three(&state(name))
+        );
     }
 }
 
@@ -122,8 +136,14 @@ fn every_state_of_the_board_draws() {
 fn the_list_draws_in_the_overlay() {
     let mut s = S::new(80, state("default"));
     let screen = s.screen(80);
-    assert!(screen.contains("All 10") && screen.contains("Updates 2"), "{screen}");
-    assert!(screen.contains("↑ ci-watch") && screen.contains("○ jira"), "{screen}");
+    assert!(
+        screen.contains("All 10") && screen.contains("Updates 2"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("↑ ci-watch") && screen.contains("○ jira"),
+        "{screen}"
+    );
     assert!(screen.contains("comes with Orrery"), "{screen}");
 }
 
@@ -133,11 +153,18 @@ fn the_keys_ask_the_host() {
     let mut s = S::new(80, state("default"));
     assert_eq!(s.key(KeyCode::Tab), [intent("filter", Value::Null)]);
     assert_eq!(s.key(KeyCode::Char('r')), [intent("retry", Value::Null)]);
-    assert_eq!(s.key(KeyCode::Enter), [intent("choose", serde_json::json!(0))]);
+    assert_eq!(
+        s.key(KeyCode::Enter),
+        [intent("choose", serde_json::json!(0))]
+    );
     assert_eq!(s.key(KeyCode::Char('p')), [intent("view", Value::Null)]);
     s.props(state("processes"));
     assert!(s.screen(80).contains("Processes 2"), "{}", s.screen(80));
-    assert_eq!(s.key(KeyCode::Tab), [], "Tab on the processes is swallowed, never completion");
+    assert_eq!(
+        s.key(KeyCode::Tab),
+        [],
+        "Tab on the processes is swallowed, never completion"
+    );
     assert_eq!(s.key(KeyCode::Esc), [intent("close", Value::Null)]);
 }
 
@@ -147,13 +174,32 @@ fn the_keys_ask_the_host() {
 #[test]
 fn slash_searches_and_esc_leaves_the_search() {
     let mut s = S::new(80, state("default"));
-    assert_eq!(s.key(KeyCode::Char('/')), [intent("search", serde_json::json!(""))]);
-    assert_eq!(s.key(KeyCode::Char('m')), [intent("search", serde_json::json!("m"))]);
-    assert_eq!(s.key(KeyCode::Char('c')), [intent("search", serde_json::json!("mc"))]);
-    assert_eq!(s.key(KeyCode::Char('p')), [intent("search", serde_json::json!("mcp"))]);
-    assert_eq!(s.key(KeyCode::Backspace), [intent("search", serde_json::json!("mc"))]);
+    assert_eq!(
+        s.key(KeyCode::Char('/')),
+        [intent("search", serde_json::json!(""))]
+    );
+    assert_eq!(
+        s.key(KeyCode::Char('m')),
+        [intent("search", serde_json::json!("m"))]
+    );
+    assert_eq!(
+        s.key(KeyCode::Char('c')),
+        [intent("search", serde_json::json!("mc"))]
+    );
+    assert_eq!(
+        s.key(KeyCode::Char('p')),
+        [intent("search", serde_json::json!("mcp"))]
+    );
+    assert_eq!(
+        s.key(KeyCode::Backspace),
+        [intent("search", serde_json::json!("mc"))]
+    );
     s.props(state("search"));
-    assert!(s.screen(80).contains("/ mcp") && s.screen(80).contains("1 of 10"), "{}", s.screen(80));
+    assert!(
+        s.screen(80).contains("/ mcp") && s.screen(80).contains("1 of 10"),
+        "{}",
+        s.screen(80)
+    );
     assert_eq!(s.key(KeyCode::Esc), [intent("close", Value::Null)]);
     s.props(state("default"));
     assert_eq!(s.key(KeyCode::Char('p')), [intent("view", Value::Null)]);
@@ -164,7 +210,10 @@ fn slash_searches_and_esc_leaves_the_search() {
 fn forty_columns_fit_in_the_overlay() {
     let mut s = S::new(40, state("default"));
     let screen = s.screen(40);
-    assert!(screen.contains("ci-watch") && screen.contains("All 10"), "{screen}");
+    assert!(
+        screen.contains("ci-watch") && screen.contains("All 10"),
+        "{screen}"
+    );
     assert!(screen.lines().all(|l| l.chars().count() <= 40), "{screen}");
 }
 
@@ -173,8 +222,14 @@ fn forty_columns_fit_in_the_overlay() {
 fn the_details_draw_and_name_the_way_back() {
     let mut s = S::new(80, state("details"));
     let screen = s.screen(80);
-    assert!(screen.contains("jira") && screen.contains("esc back"), "{screen}");
-    assert!(screen.contains("0.4.2 · by example · not installed"), "{screen}");
+    assert!(
+        screen.contains("jira") && screen.contains("esc back"),
+        "{screen}"
+    );
+    assert!(
+        screen.contains("0.4.2 · by example · not installed"),
+        "{screen}"
+    );
 }
 
 /// More rows than the screen has (the ConPTY bug: 19 installed + 2 listed at
@@ -210,14 +265,29 @@ fn the_overlay_windows_to_the_screen_and_scrolls() {
         lines_of(&buf).join("\n")
     };
     let screen = draw(&mut s);
-    assert!(screen.contains("Extensions") && screen.contains("10 listed · 6 installed"), "{screen}");
+    assert!(
+        screen.contains("Extensions") && screen.contains("10 listed · 6 installed"),
+        "{screen}"
+    );
     assert!(screen.contains("p processes"), "the keys stay: {screen}");
-    let more = |s: &str, side: &str| s.lines().any(|l| l.trim_end().ends_with(&format!(" more {side}")));
-    assert!(more(&screen, "below") && !more(&screen, "above"), "{screen}");
+    let more = |s: &str, side: &str| {
+        s.lines()
+            .any(|l| l.trim_end().ends_with(&format!(" more {side}")))
+    };
+    assert!(
+        more(&screen, "below") && !more(&screen, "above"),
+        "{screen}"
+    );
     for _ in 0..12 {
         s.key(KeyCode::Down);
     }
     let after = draw(&mut s);
-    assert!(after.contains("❯") && more(&after, "above"), "the window follows the cursor: {after}");
-    assert!(after.contains("10 listed · 6 installed") && after.contains("p processes"), "{after}");
+    assert!(
+        after.contains("❯") && more(&after, "above"),
+        "the window follows the cursor: {after}"
+    );
+    assert!(
+        after.contains("10 listed · 6 installed") && after.contains("p processes"),
+        "{after}"
+    );
 }

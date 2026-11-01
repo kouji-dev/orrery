@@ -19,7 +19,10 @@ fn full() -> Vec<String> {
 }
 
 fn quoted(ids: &[String]) -> String {
-    ids.iter().map(|d| format!("\"{d}\"")).collect::<Vec<_>>().join(", ")
+    ids.iter()
+        .map(|d| format!("\"{d}\""))
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 #[test]
@@ -32,27 +35,42 @@ fn the_full_set_is_drawn_and_reports_nothing() {
 
 #[test]
 fn a_missing_required_element_is_refused_naming_it_and_the_fix() {
-    let draws: Vec<String> = full().into_iter().filter(|d| d != "thread" && d != "input").collect();
+    let draws: Vec<String> = full()
+        .into_iter()
+        .filter(|d| d != "thread" && d != "input")
+        .collect();
     let a = assess(&draws, &BTreeSet::new());
     assert_eq!(a.missing_required, vec!["thread", "input"]);
     let why = a.refusal("acme").expect("refused");
     assert!(why.contains("client \"acme\""), "{why}");
     assert!(why.contains("thread") && why.contains("input"), "{why}");
-    assert!(why.contains("Writing a client"), "the fix points at the docs: {why}");
-    assert!(why.contains("implement"), "and tells the author to implement it: {why}");
+    assert!(
+        why.contains("Writing a client"),
+        "the fix points at the docs: {why}"
+    );
+    assert!(
+        why.contains("implement"),
+        "and tells the author to implement it: {why}"
+    );
 }
 
 #[test]
 fn every_tier_one_element_is_required_including_consent() {
-    for id in ["layout", "banner", "thread", "message", "input", "footer", "status", "overlay", "dock",
-        "consent", "trust", "toast", "retry", "update", "exit", "notify", "mode"]
-    {
+    for id in [
+        "layout", "banner", "thread", "message", "input", "footer", "status", "overlay", "dock",
+        "consent", "trust", "toast", "retry", "update", "exit", "notify", "mode",
+    ] {
         assert!(REQUIRED_TO_RUN.contains(&id), "{id}");
         assert!(elements::is_tier1(id), "{id}");
     }
     let no_consent: Vec<String> = full().into_iter().filter(|d| d != "consent").collect();
-    let why = assess(&no_consent, &BTreeSet::new()).refusal("acme").expect("consent is required");
-    assert!(why.contains("consent") && why.contains("implement"), "{why}");
+    let why = assess(&no_consent, &BTreeSet::new())
+        .refusal("acme")
+        .expect("consent is required");
+    assert!(
+        why.contains("consent") && why.contains("implement"),
+        "{why}"
+    );
 }
 
 #[test]
@@ -76,7 +94,10 @@ fn consent_needs_the_element_and_the_grant() {
         "client \"x\" has no consent screen"
     );
     let why = consent_verdict("x", &full(), &[ClientGrant::Draw]).unwrap_err();
-    assert!(why.contains("client \"x\"") && why.contains("consent") && why.contains("grant"), "{why}");
+    assert!(
+        why.contains("client \"x\"") && why.contains("consent") && why.contains("grant"),
+        "{why}"
+    );
 }
 
 // ---- elements: registry, Tier 1 refusal, fixtures ----
@@ -107,7 +128,9 @@ fn a_tier_one_element_id_is_refused_at_parse() {
             "[extension]\napi = \"orrery-ext/1\"\nname = \"acme\"\nversion = \"0.1.0\"\nruntime = \"node\"\n\
              [[provides.elements]]\nid = \"{id}\"\nfallback = \"text\"\nfixture = \"f.json\"\n"
         );
-        let err = ExtensionManifest::from_toml_str(&src, "acme/orrery.toml").expect_err(id).to_string();
+        let err = ExtensionManifest::from_toml_str(&src, "acme/orrery.toml")
+            .expect_err(id)
+            .to_string();
         assert!(err.contains(id) && err.contains("host"), "{err}");
     }
 }
@@ -121,7 +144,10 @@ fn an_element_fallback_must_be_a_core_element() {
         "[[provides.elements]]\nid = \"acme.card\"\nfallback = \"nope\"\nfixture = \"f.json\"\n",
     );
     let err = check_package(&m, &d).expect_err("refused");
-    assert!(err.contains("acme.card") && err.contains("nope") && err.contains("core"), "{err}");
+    assert!(
+        err.contains("acme.card") && err.contains("nope") && err.contains("core"),
+        "{err}"
+    );
 }
 
 #[test]
@@ -160,16 +186,34 @@ fn a_fixture_is_checked_against_the_props_schema() {
 #[test]
 fn install_refuses_a_client_missing_a_required_element() {
     let d = dir("client");
-    let m = package("acme", &format!("{CLIENT}draws = [\"layout\", \"thread\"]\n{GRANT}"));
+    let m = package(
+        "acme",
+        &format!("{CLIENT}draws = [\"layout\", \"thread\"]\n{GRANT}"),
+    );
     let err = check_package(&m, &d).expect_err("refused");
-    assert!(err.contains("message") && err.contains("implement"), "{err}");
+    assert!(
+        err.contains("message") && err.contains("implement"),
+        "{err}"
+    );
 
-    let m = package("acme", &format!("{CLIENT}draws = [{}]\n{GRANT}", quoted(&full())));
-    assert!(check_package(&m, &d).expect("installs").is_empty(), "the full set warns of nothing");
+    let m = package(
+        "acme",
+        &format!("{CLIENT}draws = [{}]\n{GRANT}", quoted(&full())),
+    );
+    assert!(
+        check_package(&m, &d).expect("installs").is_empty(),
+        "the full set warns of nothing"
+    );
 
     let some: Vec<String> = full().into_iter().filter(|d| d != "consent").collect();
-    let m = package("acme", &format!("{CLIENT}draws = [{}]
-{GRANT}", quoted(&some)));
+    let m = package(
+        "acme",
+        &format!(
+            "{CLIENT}draws = [{}]
+{GRANT}",
+            quoted(&some)
+        ),
+    );
     let err = check_package(&m, &d).expect_err("consent is required too");
     assert!(err.contains("consent"), "{err}");
 }
@@ -178,7 +222,9 @@ fn install_refuses_a_client_missing_a_required_element() {
 fn a_registry_offers_each_element_once() {
     let mut r = ElementRegistry::default();
     r.add(&package("acme", CARD)).expect("first");
-    let err = r.add(&package("other", CARD)).expect_err("shadowing is refused");
+    let err = r
+        .add(&package("other", CARD))
+        .expect_err("shadowing is refused");
     assert!(err.contains("acme.card") && err.contains("acme"), "{err}");
     assert!(r.get("acme.card").is_some());
     assert_eq!(r.fallback_for("acme.card"), Some("text"));
@@ -200,7 +246,10 @@ fn fixtures_client(tag: &str) -> (ExtensionManifest, PathBuf) {
     std::fs::create_dir_all(d.join("fx")).unwrap();
     let m = package(
         "acme",
-        &format!("{CLIENT}fixtures = \"fx\"\ndraws = [{}]\n{GRANT}", quoted(&full())),
+        &format!(
+            "{CLIENT}fixtures = \"fx\"\ndraws = [{}]\n{GRANT}",
+            quoted(&full())
+        ),
     );
     (m, d)
 }
@@ -217,10 +266,25 @@ fn the_cases_are_the_claims_that_ship_a_fixture() {
     // Not claimed, so not run.
     std::fs::write(d.join("fx/ghost.json"), r#"{"props":{}}"#).unwrap();
     let cases = probe_cases(&m.provides.clients[0], &d).expect("reads");
-    let ids: Vec<(&str, &str)> = cases.iter().map(|c| (c.element.as_str(), c.case.as_str())).collect();
-    assert_eq!(ids, vec![("thread", "props"), ("consent", "base"), ("consent", "loading")], "{ids:?}");
+    let ids: Vec<(&str, &str)> = cases
+        .iter()
+        .map(|c| (c.element.as_str(), c.case.as_str()))
+        .collect();
+    assert_eq!(
+        ids,
+        vec![
+            ("thread", "props"),
+            ("consent", "base"),
+            ("consent", "loading")
+        ],
+        "{ids:?}"
+    );
     let loading = cases.iter().find(|c| c.case == "loading").unwrap();
-    assert_eq!(loading.props, serde_json::json!({"a": 1, "b": 2}), "a state is the base with its changes");
+    assert_eq!(
+        loading.props,
+        serde_json::json!({"a": 1, "b": 2}),
+        "a state is the base with its changes"
+    );
 }
 
 #[test]
@@ -228,36 +292,56 @@ fn a_fixture_that_does_not_parse_names_the_file() {
     let (m, d) = fixtures_client("badfx");
     std::fs::write(d.join("fx/consent.json"), "nope").unwrap();
     let err = probe_cases(&m.provides.clients[0], &d).expect_err("refused");
-    assert!(err.contains("consent.json") && err.contains("acme"), "{err}");
+    assert!(
+        err.contains("consent.json") && err.contains("acme"),
+        "{err}"
+    );
 }
 
 #[test]
 fn a_failed_required_claim_refuses_naming_it() {
     let (m, _d) = fixtures_client("req");
     let mut proof = Proof::default();
-    proof.failed.insert("thread".into(), "threw: no rows".into());
+    proof
+        .failed
+        .insert("thread".into(), "threw: no rows".into());
     let err = judge(&m.provides.clients[0], &proof).expect_err("refused");
-    assert!(err.contains("thread") && err.contains("no rows") && err.contains("required"), "{err}");
+    assert!(
+        err.contains("thread") && err.contains("no rows") && err.contains("required"),
+        "{err}"
+    );
 }
 
 #[test]
 fn a_failed_consent_claim_refuses_too() {
     let (m, _d) = fixtures_client("consent");
     let mut proof = Proof::default();
-    proof.failed.insert("consent".into(), "threw: no choices".into());
+    proof
+        .failed
+        .insert("consent".into(), "threw: no choices".into());
     let err = judge(&m.provides.clients[0], &proof).expect_err("consent is required");
-    assert!(err.contains("consent") && err.contains("no choices"), "{err}");
+    assert!(
+        err.contains("consent") && err.contains("no choices"),
+        "{err}"
+    );
 }
 
 #[test]
 fn a_failed_claim_on_a_tier_two_element_counts_as_not_drawn_and_warns() {
     let (m, _d) = fixtures_client("tier2");
     let mut proof = Proof::default();
-    proof.failed.insert("markdown".into(), "threw: no blocks".into());
+    proof
+        .failed
+        .insert("markdown".into(), "threw: no blocks".into());
     let warnings = judge(&m.provides.clients[0], &proof).expect("installs");
-    let all = warnings.join("
-");
-    assert!(all.contains("markdown") && all.contains("not drawn") && all.contains("no blocks"), "{all}");
+    let all = warnings.join(
+        "
+",
+    );
+    assert!(
+        all.contains("markdown") && all.contains("not drawn") && all.contains("no blocks"),
+        "{all}"
+    );
     let effective = proven_draws(&["thread".to_owned(), "markdown".to_owned()], &proof.failed);
     assert_eq!(effective, vec!["thread".to_owned()]);
 }
@@ -265,5 +349,9 @@ fn a_failed_claim_on_a_tier_two_element_counts_as_not_drawn_and_warns() {
 #[test]
 fn a_proof_with_nothing_failed_is_silent() {
     let (m, _d) = fixtures_client("ok");
-    assert!(judge(&m.provides.clients[0], &Proof::default()).unwrap().is_empty());
+    assert!(
+        judge(&m.provides.clients[0], &Proof::default())
+            .unwrap()
+            .is_empty()
+    );
 }

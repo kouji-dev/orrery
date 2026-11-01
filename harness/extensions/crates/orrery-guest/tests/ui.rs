@@ -10,7 +10,10 @@ fn hides_the_arena() {
         "report",
         vec![
             ui::text("two things happened"),
-            ui::table(&["module", "reason"], &[vec!["core".into(), "changed".into()]]),
+            ui::table(
+                &["module", "reason"],
+                &[vec!["core".into(), "changed".into()]],
+            ),
         ],
     );
 
@@ -23,7 +26,10 @@ fn hides_the_arena() {
     assert_eq!(arena.nodes[0].children.as_slice(), &[1, 2]);
     for (i, node) in arena.nodes.iter().enumerate() {
         for &child in node.children.as_slice() {
-            assert!(child as usize > i, "child {child} does not follow parent {i}");
+            assert!(
+                child as usize > i,
+                "child {child} does not follow parent {i}"
+            );
         }
     }
     // Only the stack carries children.

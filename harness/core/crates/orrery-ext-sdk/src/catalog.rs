@@ -192,7 +192,10 @@ macro_rules! children {
         /// Append one node to `children`.
         #[must_use]
         pub fn child(mut self, node: impl Into<Value>) -> Self {
-            let list = self.0.entry("children").or_insert_with(|| Value::Array(Vec::new()));
+            let list = self
+                .0
+                .entry("children")
+                .or_insert_with(|| Value::Array(Vec::new()));
             if let Value::Array(list) = list {
                 list.push(node.into());
             }

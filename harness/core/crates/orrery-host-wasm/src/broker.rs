@@ -81,12 +81,8 @@ impl From<Failure> for crate::bindings::orrery::extension::broker::Error {
 #[async_trait]
 pub trait HostBroker: Send + Sync {
     /// Spawn a process under the call's containment and budget.
-    async fn run_proc(
-        &self,
-        cmd: &str,
-        args: &[String],
-        opts: RunOpts,
-    ) -> Result<ProcOut, Failure>;
+    async fn run_proc(&self, cmd: &str, args: &[String], opts: RunOpts)
+    -> Result<ProcOut, Failure>;
 
     /// Read a file, truncated at `max_bytes`. Never reads to end.
     async fn read_file(&self, path: &str, max_bytes: u64) -> Result<FileOut, Failure>;

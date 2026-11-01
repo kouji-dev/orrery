@@ -67,10 +67,11 @@ impl HttpTransport {
         headers: &BTreeMap<String, String>,
         body: &[u8],
     ) -> Result<reqwest::Response, BrokerError> {
-        let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| BrokerError::Io {
-            path: url.into(),
-            source: std::io::Error::other(format!("`{method}` is not an HTTP method")),
-        })?;
+        let method =
+            reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| BrokerError::Io {
+                path: url.into(),
+                source: std::io::Error::other(format!("`{method}` is not an HTTP method")),
+            })?;
         let mut request = self.client.request(method, url).body(body.to_vec());
         for (name, value) in headers {
             request = request.header(name, value);
@@ -93,7 +94,12 @@ fn headers_of(response: &reqwest::Response) -> BTreeMap<String, String> {
     response
         .headers()
         .iter()
-        .map(|(k, v)| (k.as_str().to_owned(), String::from_utf8_lossy(v.as_bytes()).into_owned()))
+        .map(|(k, v)| {
+            (
+                k.as_str().to_owned(),
+                String::from_utf8_lossy(v.as_bytes()).into_owned(),
+            )
+        })
         .collect()
 }
 

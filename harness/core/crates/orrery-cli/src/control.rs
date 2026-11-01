@@ -183,7 +183,8 @@ impl KernelControl {
     /// clients. Returns at once.
     pub fn start_subscribers(&self) {
         let harness = Arc::clone(&self.harness);
-        self.handle.spawn(async move { harness.start_subscribers().await });
+        self.handle
+            .spawn(async move { harness.start_subscribers().await });
     }
 
     /// `/mcp.<server>.<prompt> [args]`: the prompt filled in by its server,
@@ -193,7 +194,11 @@ impl KernelControl {
             return false;
         };
         let typed = args
-            .and_then(|a| a.as_str().map(str::to_owned).or_else(|| a.get("arg").and_then(|v| v.as_str()).map(str::to_owned)))
+            .and_then(|a| {
+                a.as_str()
+                    .map(str::to_owned)
+                    .or_else(|| a.get("arg").and_then(|v| v.as_str()).map(str::to_owned))
+            })
             .unwrap_or_default();
         let line = format!("/{name} {typed}").trim_end().to_owned();
         let (harness, publisher, me) = (
@@ -381,7 +386,9 @@ impl KernelControl {
             let id = value
                 .as_str()
                 .or_else(|| value.get("id").and_then(serde_json::Value::as_str));
-            return Ok(action == "dismiss" && id.is_some_and(|id| self.publisher.dismiss_notice(id)));
+            return Ok(
+                action == "dismiss" && id.is_some_and(|id| self.publisher.dismiss_notice(id))
+            );
         }
         if node == crate::session::TASKS {
             let id = value
@@ -401,7 +408,11 @@ impl KernelControl {
         // falls through to the flows.
         if node.starts_with("placed:") {
             use orrery_harness::facades::Routed;
-            match self.harness.ports().ui_intent(node, action, value.clone())? {
+            match self
+                .harness
+                .ports()
+                .ui_intent(node, action, value.clone())?
+            {
                 Routed::Unknown => {}
                 Routed::Sent => return Ok(true),
                 // The agent's own component: a host message for its next
@@ -446,7 +457,9 @@ impl KernelControl {
             _ => {
                 say(
                     NotifyLevel::Info,
-                    &format!("The link goes to {target}: this host opens links only on its own screen, so open it yourself"),
+                    &format!(
+                        "The link goes to {target}: this host opens links only on its own screen, so open it yourself"
+                    ),
                 );
                 return true;
             }
@@ -566,13 +579,24 @@ impl KernelControl {
             &placements,
             &self.extensions.browse(),
         ));
-        let (harness, publisher, screen) = (Arc::clone(&self.harness), Arc::clone(&self.publisher), Arc::clone(&self.extensions));
+        let (harness, publisher, screen) = (
+            Arc::clone(&self.harness),
+            Arc::clone(&self.publisher),
+            Arc::clone(&self.extensions),
+        );
         self.handle.spawn(async move {
             loop {
                 tokio::time::sleep(crate::ext_view::TICK).await;
-                let Some(shown) = screen.shown(open_id) else { return };
+                let Some(shown) = screen.shown(open_id) else {
+                    return;
+                };
                 let status = orrery_harness::status::aggregate([harness.extension_rows()]);
-                publisher.ui_extensions(&crate::ext_view::props_with(&status, &shown, &placements, &screen.browse()));
+                publisher.ui_extensions(&crate::ext_view::props_with(
+                    &status,
+                    &shown,
+                    &placements,
+                    &screen.browse(),
+                ));
             }
         });
     }
@@ -582,7 +606,8 @@ impl KernelControl {
     /// next tick draws what it brings.
     // shortcut: the cache is under the user directory, not `--state-dir`; pass the state directory in when a session carries one.
     fn extensions_fetch(&self, open_id: u64) {
-        let state = orrery_config::layer::user_dir().unwrap_or_else(|| std::path::PathBuf::from(".orrery"));
+        let state =
+            orrery_config::layer::user_dir().unwrap_or_else(|| std::path::PathBuf::from(".orrery"));
         let cache = crate::ext_view::list_cache(&state);
         let url = match crate::ext_view::list_url() {
             Ok(url) => url,
@@ -614,7 +639,10 @@ impl KernelControl {
     /// Where each extension comes from, the hidden copies included; empty
     /// without flows (no workspace to resolve the layers of).
     fn placements(&self) -> Vec<crate::ext_view::Placement> {
-        self.flows.as_ref().map(|f| f.placements()).unwrap_or_default()
+        self.flows
+            .as_ref()
+            .map(|f| f.placements())
+            .unwrap_or_default()
     }
 
     /// The list's keys: `p` (`view`) the other table, Tab (`filter`) the next
@@ -625,7 +653,9 @@ impl KernelControl {
     fn extensions_intent(&self, action: &str, value: &serde_json::Value) -> bool {
         use crate::ext_view::{Row, Shown};
         use orrery_registry::browse::Filter;
-        let Some((open_id, shown)) = self.extensions.current() else { return false };
+        let Some((open_id, shown)) = self.extensions.current() else {
+            return false;
+        };
         let browse = self.extensions.browse();
         let next = match (action, &shown) {
             ("close", Shown::Detail(_)) => shown.toggled(),
@@ -661,17 +691,26 @@ impl KernelControl {
             ("choose", Shown::Extensions) => {
                 let (status, placements) = (self.extensions_status(), self.placements());
                 // The index is the row's under the filter and the search on screen.
-                let Some(id) = value
-                    .as_u64()
-                    .and_then(|i| crate::ext_view::list_id_at(&status, &placements, &browse, usize::try_from(i).ok()?))
-                else {
+                let Some(id) = value.as_u64().and_then(|i| {
+                    crate::ext_view::list_id_at(
+                        &status,
+                        &placements,
+                        &browse,
+                        usize::try_from(i).ok()?,
+                    )
+                }) else {
                     return false;
                 };
                 Shown::Detail(Row::Ext(id))
             }
             ("choose", Shown::Processes) => {
                 let procs = crate::ext_view::procs(&self.extensions_status());
-                let Some(p) = value.as_u64().and_then(|i| procs.get(usize::try_from(i).ok()?)) else { return false };
+                let Some(p) = value
+                    .as_u64()
+                    .and_then(|i| procs.get(usize::try_from(i).ok()?))
+                else {
+                    return false;
+                };
                 Shown::Detail(Row::Proc(p.pid))
             }
             _ => return false,
@@ -898,7 +937,12 @@ impl KernelControl {
 
     /// [`Self::start_input`] on input someone other than the person sent:
     /// the run's stored row says who (decision 0076 §1).
-    fn start_input_by(&self, input: UserInput, lead: Option<String>, by: orrery_proto::Origin) -> TurnId {
+    fn start_input_by(
+        &self,
+        input: UserInput,
+        lead: Option<String>,
+        by: orrery_proto::Origin,
+    ) -> TurnId {
         let turn = TurnId::new();
         let echo = echo_line(&input);
         // As sent, for every client's transcript (decision 0053): the
@@ -1260,9 +1304,10 @@ struct ControlRun(std::sync::Weak<KernelControl>);
 
 impl orrery_harness::facades::RunPort for ControlRun {
     fn send(&self, input: UserInput, source: InputSource, target: SendTarget) -> bool {
-        self.0
-            .upgrade()
-            .is_some_and(|c| c.current.lock().expect("current run").is_some() && c.harness.send(input, source, target))
+        self.0.upgrade().is_some_and(|c| {
+            c.current.lock().expect("current run").is_some()
+                && c.harness.send(input, source, target)
+        })
     }
 
     fn inbox(&self) -> Option<Arc<orrery_kernel::Inbox>> {
@@ -1277,11 +1322,17 @@ impl orrery_harness::facades::RunPort for ControlRun {
     ) -> Result<(), String> {
         use orrery_ext_api::wire::Shown;
         let control = self.0.upgrade().ok_or("the session has ended")?;
-        if control.flows.as_ref().is_some_and(|f| f.busy() || f.needs_setup()) {
+        if control
+            .flows
+            .as_ref()
+            .is_some_and(|f| f.busy() || f.needs_setup())
+        {
             return Err("the person has a question on screen, or no model is set up: send again once they are done".to_owned());
         }
         if control.current.lock().expect("current run").is_some() {
-            return Err("a run is starting and takes no input yet: send again in a moment".to_owned());
+            return Err(
+                "a run is starting and takes no input yet: send again in a moment".to_owned(),
+            );
         }
         let ext = match &source {
             InputSource::Extension { id } => id.clone(),
@@ -1294,7 +1345,10 @@ impl orrery_harness::facades::RunPort for ControlRun {
             Shown::Hidden => String::new(),
             _ => format!("{ext} · {}", input.text),
         };
-        let by = orrery_proto::Origin::Extension { id: ext, via: orrery_proto::Via::Input };
+        let by = orrery_proto::Origin::Extension {
+            id: ext,
+            via: orrery_proto::Via::Input,
+        };
         control.start_input_by(input, Some(lead), by);
         Ok(())
     }
@@ -1306,7 +1360,11 @@ pub(crate) fn prompt_text(filled: &serde_json::Value) -> String {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|m| m["content"]["text"].as_str().or_else(|| m["content"].as_str()))
+        .filter_map(|m| {
+            m["content"]["text"]
+                .as_str()
+                .or_else(|| m["content"].as_str())
+        })
         .collect::<Vec<_>>()
         .join("\n\n")
 }

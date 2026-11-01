@@ -132,7 +132,8 @@ impl Reader {
         session: SessionId,
         since: Option<u64>,
     ) -> Result<Vec<orrery_session::Entry>, SessionError> {
-        self.with(move |c| entries_blocking(c, session, since)).await
+        self.with(move |c| entries_blocking(c, session, since))
+            .await
     }
 
     /// Every turn on one branch, ignoring ancestry and ignoring watermarks.
@@ -373,12 +374,18 @@ pub fn entries_blocking(
     since: Option<u64>,
 ) -> Result<Vec<orrery_session::Entry>, SessionError> {
     let mut stmt = c
-        .prepare("SELECT seq, at, payload FROM entries WHERE session = ?1 AND seq > ?2 ORDER BY seq")
+        .prepare(
+            "SELECT seq, at, payload FROM entries WHERE session = ?1 AND seq > ?2 ORDER BY seq",
+        )
         .map_err(map_err)?;
     let since = i64::try_from(since.unwrap_or(0)).unwrap_or(i64::MAX);
     let rows = stmt
         .query_map(params![session.to_string(), since], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, Vec<u8>>(2)?))
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, Vec<u8>>(2)?,
+            ))
         })
         .map_err(map_err)?;
     let mut out = Vec::new();

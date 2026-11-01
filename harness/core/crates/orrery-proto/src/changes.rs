@@ -43,7 +43,9 @@ pub struct FileChange {
 }
 
 /// Totals of a change set.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 pub struct ChangeTotals {
     /// Files.
     pub files: u64,
@@ -86,21 +88,46 @@ mod tests {
     #[test]
     fn shape_matches_the_runner_readme() {
         let c = SessionChanges {
-            changed: vec![FileChange { path: "a.rs".into(), kind: ChangeKind::Modified, add: 2, del: 1, binary: false }],
-            files: vec![FileChange { path: "b.png".into(), kind: ChangeKind::Added, add: 0, del: 0, binary: true }],
-            totals: ChangeTotals { files: 1, add: 0, del: 0 },
+            changed: vec![FileChange {
+                path: "a.rs".into(),
+                kind: ChangeKind::Modified,
+                add: 2,
+                del: 1,
+                binary: false,
+            }],
+            files: vec![FileChange {
+                path: "b.png".into(),
+                kind: ChangeKind::Added,
+                add: 0,
+                del: 0,
+                binary: true,
+            }],
+            totals: ChangeTotals {
+                files: 1,
+                add: 0,
+                del: 0,
+            },
             pushed: None,
         };
         let v = serde_json::to_value(&c).unwrap();
         assert!(v.get("pushed").is_none(), "absent until a push");
-        assert_eq!(v["changed"][0], serde_json::json!({"path":"a.rs","kind":"modified","add":2,"del":1}));
+        assert_eq!(
+            v["changed"][0],
+            serde_json::json!({"path":"a.rs","kind":"modified","add":2,"del":1})
+        );
         assert_eq!(v["files"][0]["binary"], true);
         assert_eq!(serde_json::from_value::<SessionChanges>(v).unwrap(), c);
         let pushed = SessionChanges {
-            pushed: Some(Pushed { branch: "agent/s".into(), pr_url: Some("https://github.com/o/r/pull/1".into()) }),
+            pushed: Some(Pushed {
+                branch: "agent/s".into(),
+                pr_url: Some("https://github.com/o/r/pull/1".into()),
+            }),
             ..c
         };
         let v = serde_json::to_value(&pushed).unwrap();
-        assert_eq!(v["pushed"], serde_json::json!({ "branch": "agent/s", "pr_url": "https://github.com/o/r/pull/1" }));
+        assert_eq!(
+            v["pushed"],
+            serde_json::json!({ "branch": "agent/s", "pr_url": "https://github.com/o/r/pull/1" })
+        );
     }
 }

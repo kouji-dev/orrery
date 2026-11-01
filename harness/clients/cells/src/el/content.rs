@@ -3,8 +3,8 @@
 use serde::Deserialize;
 
 use crate::{
-    BoxKind, BoxOpts, Col, Line, Seg, TRow, TableOpts, boxed, fit, g, keys, len, lr, para, pr, ps, rule, sel, sp, spin, t,
-    table as draw_table, wrap,
+    BoxKind, BoxOpts, Col, Line, Seg, TRow, TableOpts, boxed, fit, g, keys, len, lr, para, pr, ps,
+    rule, sel, sp, spin, t, table as draw_table, wrap,
 };
 
 use super::block::{Block, blocks};
@@ -63,8 +63,18 @@ pub fn text_lines(it: &TextItem, w: usize, m: bool) -> Vec<Line> {
         "accent" => ("ac", ""),
         _ => ("i", ""),
     };
-    let pre = if m && !word.is_empty() { vec![t(format!("[{word}] "), "b")] } else { vec![] };
-    para(pre, &it.value, w, if m && it.style == "accent" { "b" } else { c }, None)
+    let pre = if m && !word.is_empty() {
+        vec![t(format!("[{word}] "), "b")]
+    } else {
+        vec![]
+    };
+    para(
+        pre,
+        &it.value,
+        w,
+        if m && it.style == "accent" { "b" } else { c },
+        None,
+    )
 }
 
 /// Text nodes, one after another.
@@ -200,8 +210,7 @@ pub fn table_parts(p: &TableView, m: bool) -> (Vec<Col>, Vec<TRow>) {
         .rows
         .iter()
         .map(|r| TRow {
-            c: r
-                .cells
+            c: r.cells
                 .iter()
                 .map(|c| match c {
                     CellV::Plain(x) => (x.clone(), None),
@@ -219,12 +228,26 @@ pub fn table_parts(p: &TableView, m: bool) -> (Vec<Col>, Vec<TRow>) {
 #[must_use]
 pub fn table(p: &TableView, w: usize, m: bool) -> Vec<Item> {
     let (cols, rows) = table_parts(p, m);
-    let o = TableOpts { sort: p.sort, sel: p.selected, hfocus: p.column, ..Default::default() };
+    let o = TableOpts {
+        sort: p.sort,
+        sel: p.selected,
+        hfocus: p.column,
+        ..Default::default()
+    };
     let mut l = draw_table(&cols, &rows, w, &o);
     match p.state.as_str() {
-        "loading" => l.push(vec![sp(2), spin("d"), t(format!(" {}", p.note.as_deref().unwrap_or("")), "d")]),
+        "loading" => l.push(vec![
+            sp(2),
+            spin("d"),
+            t(format!(" {}", p.note.as_deref().unwrap_or("")), "d"),
+        ]),
         "empty" => l.push(vec![sp(2), t(p.note.as_deref().unwrap_or(""), "d")]),
-        "error" => l.extend(err_para(p.error.as_deref().unwrap_or(""), w, m, vec![sp(2)])),
+        "error" => l.extend(err_para(
+            p.error.as_deref().unwrap_or(""),
+            w,
+            m,
+            vec![sp(2)],
+        )),
         _ => {}
     }
     out(l)
@@ -276,7 +299,11 @@ fn tree_rows(n: &TreeNodeV, d: usize, w: usize, m: bool, o: &mut Vec<Line>) {
     } else {
         "·"
     };
-    let mut l = vec![t("│ ".repeat(d), "dd"), t(format!("{ic} "), if d == 0 { "d" } else { "dd" }), t(&n.label, if n.disabled { "dd" } else { "i" })];
+    let mut l = vec![
+        t("│ ".repeat(d), "dd"),
+        t(format!("{ic} "), if d == 0 { "d" } else { "dd" }),
+        t(&n.label, if n.disabled { "dd" } else { "i" }),
+    ];
     if let Some(meta) = &n.meta {
         l.push(t(format!("  {meta}"), "d"));
     }
@@ -289,7 +316,12 @@ fn tree_rows(n: &TreeNodeV, d: usize, w: usize, m: bool, o: &mut Vec<Line>) {
     match n.state.as_str() {
         "loading" => o.push(vec![guide, spin("d"), t(" loading…", "d")]),
         "empty" => o.push(vec![guide, t("(empty)", "d")]),
-        "error" => o.extend(err_para(n.error.as_deref().unwrap_or(""), w, m, vec![guide])),
+        "error" => o.extend(err_para(
+            n.error.as_deref().unwrap_or(""),
+            w,
+            m,
+            vec![guide],
+        )),
         _ => {
             for c in &n.children {
                 tree_rows(c, d + 1, w, m, o);
@@ -385,7 +417,10 @@ pub fn sign_class(s: &str) -> &'static str {
 #[must_use]
 pub fn diff_line(n: &str, s: &str, text: &str, w: usize, nw: usize) -> Vec<Line> {
     let c = sign_class(s);
-    let pre = vec![t(format!("{} ", pr(n, nw)), "dd"), t(format!("{s} "), if c.is_empty() { "dd" } else { c })];
+    let pre = vec![
+        t(format!("{} ", pr(n, nw)), "dd"),
+        t(format!("{s} "), if c.is_empty() { "dd" } else { c }),
+    ];
     let tw = w as isize - len(&pre) as isize;
     wrap(text, tw)
         .into_iter()
@@ -394,9 +429,15 @@ pub fn diff_line(n: &str, s: &str, text: &str, w: usize, nw: usize) -> Vec<Line>
             let mut l = if i == 0 {
                 pre.clone()
             } else {
-                vec![t(format!("{} ", " ".repeat(nw)), "dd"), t("↪ ", if c.is_empty() { "dd" } else { c })]
+                vec![
+                    t(format!("{} ", " ".repeat(nw)), "dd"),
+                    t("↪ ", if c.is_empty() { "dd" } else { c }),
+                ]
             };
-            l.push(t(ps(&x, tw.max(0) as usize), if c.is_empty() { "i" } else { c }));
+            l.push(t(
+                ps(&x, tw.max(0) as usize),
+                if c.is_empty() { "i" } else { c },
+            ));
             l
         })
         .collect()
@@ -406,11 +447,21 @@ pub fn diff_line(n: &str, s: &str, text: &str, w: usize, nw: usize) -> Vec<Line>
 #[must_use]
 pub fn diff(p: &DiffView, w: usize, m: bool) -> Vec<Item> {
     let nw = if w >= 60 { 4 } else { 3 };
-    let hd = vec![t(&p.path, "b"), t("  ", ""), t(format!("+{}", p.add), "ok"), t(" ", ""), t(format!("−{}", p.del), "er")];
+    let hd = vec![
+        t(&p.path, "b"),
+        t("  ", ""),
+        t(format!("+{}", p.add), "ok"),
+        t(" ", ""),
+        t(format!("−{}", p.del), "er"),
+    ];
     match p.state.as_str() {
         "empty" => return out(vec![fit(vec![t(&p.path, "b"), t("  no changes", "d")], w)]),
         "summary" => {
-            return out(p.summaries.iter().map(|s| fit(vec![t(&s.path, "b"), t(format!("  {}", s.note), "d")], w)).collect());
+            return out(p
+                .summaries
+                .iter()
+                .map(|s| fit(vec![t(&s.path, "b"), t(format!("  {}", s.note), "d")], w))
+                .collect());
         }
         "error" => {
             let mut o = vec![fit(hd, w)];
@@ -428,7 +479,10 @@ pub fn diff(p: &DiffView, w: usize, m: bool) -> Vec<Item> {
     let total: usize = p.hunks.iter().map(|h| h.lines.len()).sum();
     let mut k = 0;
     for (hi, h) in p.hunks.iter().enumerate() {
-        let l = fit(vec![t(format!("{} ", h.header), "ch"), t(&h.context, "d")], w);
+        let l = fit(
+            vec![t(format!("{} ", h.header), "ch"), t(&h.context, "d")],
+            w,
+        );
         o.push(if p.selected == Some(hi) { sel(l) } else { l });
         for dl in &h.lines {
             k += 1;
@@ -456,7 +510,11 @@ pub fn diff(p: &DiffView, w: usize, m: bool) -> Vec<Item> {
 /// A bar `w` wide: `━` in colour, `[####....]` in mono.
 #[must_use]
 pub fn bar(n: f64, total: f64, w: usize, m: bool, c: &str) -> Line {
-    let f = if total > 0.0 { ((n / total * w as f64).round() as usize).min(w) } else { 0 };
+    let f = if total > 0.0 {
+        ((n / total * w as f64).round() as usize).min(w)
+    } else {
+        0
+    };
     if m {
         vec![t(format!("[{}{}]", "#".repeat(f), ".".repeat(w - f)), "i")]
     } else {
@@ -499,9 +557,16 @@ pub fn progress(p: &ProgressView, w: usize, m: bool) -> Vec<Item> {
     let note = p.note.as_deref().unwrap_or("");
     let Some(total) = p.total else {
         if m {
-            l.push(t(format!("[..####{}]", ".".repeat(bw.saturating_sub(6))), "i"));
+            l.push(t(
+                format!("[..####{}]", ".".repeat(bw.saturating_sub(6))),
+                "i",
+            ));
         } else {
-            l.extend([t("━━", "dd"), t("━━━━", "ac"), t("━".repeat(bw.saturating_sub(6)), "dd")]);
+            l.extend([
+                t("━━", "dd"),
+                t("━━━━", "ac"),
+                t("━".repeat(bw.saturating_sub(6)), "dd"),
+            ]);
         }
         l.push(t(format!("  {note}"), "d"));
         return out(vec![fit(l, w)]);
@@ -676,9 +741,18 @@ pub fn task_row(it: &TaskItemV, w: usize, m: bool) -> Line {
 #[must_use]
 pub fn task(p: &TaskView, w: usize, m: bool) -> Vec<Item> {
     let done = p.items.iter().filter(|i| i.state == "done").count();
-    let mut o = vec![fit(vec![t("Tasks ", "b"), t(format!("{done}/{}", p.items.len()), "d")], w)];
+    let mut o = vec![fit(
+        vec![
+            t("Tasks ", "b"),
+            t(format!("{done}/{}", p.items.len()), "d"),
+        ],
+        w,
+    )];
     if p.items.is_empty() {
-        o.push(vec![sp(2), t("no tasks yet · the agent adds them as it plans", "d")]);
+        o.push(vec![
+            sp(2),
+            t("no tasks yet · the agent adds them as it plans", "d"),
+        ]);
         return out(o);
     }
     for (i, it) in p.items.iter().enumerate() {
@@ -747,19 +821,33 @@ pub fn question(p: &QuestionView, w: usize, m: bool) -> Vec<Item> {
                 g(m, "✓", "done", "ok"),
                 t(format!(" {} ", a.prompt), "d"),
                 t(&a.answer, "i"),
-                t(a.note.as_deref().map(|n| format!("  · {n}")).unwrap_or_default(), "d"),
+                t(
+                    a.note
+                        .as_deref()
+                        .map(|n| format!("  · {n}"))
+                        .unwrap_or_default(),
+                    "d",
+                ),
             ],
             w,
         )]);
     }
     let q = fit(vec![t("? ", "b ac"), t(&p.prompt, "b")], w);
     if p.choices.is_empty() {
-        return out(vec![q, vec![sp(2), t("type an answer in the input below", "d")]]);
+        return out(vec![
+            q,
+            vec![sp(2), t("type an answer in the input below", "d")],
+        ]);
     }
     let mut o = vec![q];
     for (i, c) in p.choices.iter().enumerate() {
         let on = i == p.selected;
-        let mut l = vec![sp(2), t(if on { "❯ " } else { "  " }, if on { "ac" } else { "" }), t(format!("{}. ", i + 1), "d"), t(&c.label, if on { "b" } else { "i" })];
+        let mut l = vec![
+            sp(2),
+            t(if on { "❯ " } else { "  " }, if on { "ac" } else { "" }),
+            t(format!("{}. ", i + 1), "d"),
+            t(&c.label, if on { "b" } else { "i" }),
+        ];
         if let Some(h) = c.hint.as_deref().filter(|h| !h.is_empty()) {
             l.push(t(format!("  {h}"), "d"));
         }
@@ -770,7 +858,11 @@ pub fn question(p: &QuestionView, w: usize, m: bool) -> Vec<Item> {
         o.push(vec![sp(4), t(c, "d")]);
     }
     if let Some(e) = &p.error {
-        o.push(vec![sp(2), g(m, "✗", "error", "er"), t(format!(" {e}"), "er")]);
+        o.push(vec![
+            sp(2),
+            g(m, "✗", "error", "er"),
+            t(format!(" {e}"), "er"),
+        ]);
     }
     out(o)
 }
@@ -862,7 +954,13 @@ fn field_value(f: &FieldV, m: bool) -> String {
             let parts: Vec<String> = f
                 .options
                 .iter()
-                .map(|o| if m { format!("[{}] {}", if o.on { "x" } else { " " }, o.label) } else { format!("{} {}", if o.on { "■" } else { "□" }, o.label) })
+                .map(|o| {
+                    if m {
+                        format!("[{}] {}", if o.on { "x" } else { " " }, o.label)
+                    } else {
+                        format!("{} {}", if o.on { "■" } else { "□" }, o.label)
+                    }
+                })
                 .collect();
             parts.join(if m { " " } else { "  " })
         }
@@ -870,7 +968,13 @@ fn field_value(f: &FieldV, m: bool) -> String {
             let parts: Vec<String> = f
                 .options
                 .iter()
-                .map(|o| if m { format!("({}) {}", if o.on { "•" } else { " " }, o.label) } else { format!("{} {}", if o.on { "●" } else { "○" }, o.label) })
+                .map(|o| {
+                    if m {
+                        format!("({}) {}", if o.on { "•" } else { " " }, o.label)
+                    } else {
+                        format!("{} {}", if o.on { "●" } else { "○" }, o.label)
+                    }
+                })
                 .collect();
             parts.join(if m { " " } else { "  " })
         }
@@ -899,10 +1003,17 @@ pub fn form_lines(p: &FormView, w: usize, m: bool, submit: bool) -> Vec<Line> {
             .map(|(i, f)| {
                 let mut l = vec![t("? ", "b ac"), t(format!("{} ", f.label), "b")];
                 if i < n {
-                    let v = if f.kind == "secret" { mask(&f.value, 8) } else { f.short.clone().unwrap_or_else(|| f.value.clone()) };
+                    let v = if f.kind == "secret" {
+                        mask(&f.value, 8)
+                    } else {
+                        f.short.clone().unwrap_or_else(|| f.value.clone())
+                    };
                     l.push(t(v, "i"));
                 } else {
-                    l.push(t(format!("({}) ", f.short.as_deref().unwrap_or(&f.value)), "d"));
+                    l.push(t(
+                        format!("({}) ", f.short.as_deref().unwrap_or(&f.value)),
+                        "d",
+                    ));
                     l.push(t(" ", "cur"));
                 }
                 l
@@ -916,7 +1027,11 @@ pub fn form_lines(p: &FormView, w: usize, m: bool, submit: bool) -> Vec<Line> {
     for (i, f) in p.fields.iter().enumerate() {
         let on = p.focused == Some(i) && !dis;
         let v = field_value(f, m);
-        let shown = if v.is_empty() { f.placeholder.clone() } else { v.clone() };
+        let shown = if v.is_empty() {
+            f.placeholder.clone()
+        } else {
+            v.clone()
+        };
         let vc = if dis {
             "dd"
         } else if v.is_empty() {
@@ -926,7 +1041,11 @@ pub fn form_lines(p: &FormView, w: usize, m: bool, submit: bool) -> Vec<Line> {
         };
         let arrow = t(if on { "❯ " } else { "  " }, if on { "ac" } else { "" });
         if wide {
-            let mut r = vec![arrow, t(ps(&f.label, lw), if on { "b" } else { "d" }), t(shown, vc)];
+            let mut r = vec![
+                arrow,
+                t(ps(&f.label, lw), if on { "b" } else { "d" }),
+                t(shown, vc),
+            ];
             if on && p.state != "saving" {
                 r.push(t(" ", "cur"));
             }
@@ -938,17 +1057,30 @@ pub fn form_lines(p: &FormView, w: usize, m: bool, submit: bool) -> Vec<Line> {
             o.push(if on { sel(r) } else { r });
         }
         if let Some(e) = &f.error {
-            o.extend(err_para(e, w, m, vec![sp(if wide { lw as isize + 2 } else { 4 })]));
+            o.extend(err_para(
+                e,
+                w,
+                m,
+                vec![sp(if wide { lw as isize + 2 } else { 4 })],
+            ));
         }
     }
     if submit {
         o.push(if p.state == "saving" {
-            vec![sp(2), spin("lv"), t(format!(" {}", p.busy.as_deref().unwrap_or("")), "d")]
+            vec![
+                sp(2),
+                spin("lv"),
+                t(format!(" {}", p.busy.as_deref().unwrap_or("")), "d"),
+            ]
         } else {
             vec![
                 sp(2),
                 t(format!("[ {} ]", p.submit), if dis { "dd" } else { "b" }),
-                if dis { t(format!("  {}", p.reason.as_deref().unwrap_or("")), "d") } else { sp(0) },
+                if dis {
+                    t(format!("  {}", p.reason.as_deref().unwrap_or("")), "d")
+                } else {
+                    sp(0)
+                },
             ]
         });
     }
@@ -973,7 +1105,13 @@ pub struct StackView {
 /// A rule with the title, then the calls under it.
 #[must_use]
 pub fn stack(p: &StackView, w: usize, m: bool) -> Vec<Item> {
-    let mut o = vec![rule(w, Some(vec![t(&p.title, "b")]), p.count.as_ref().map(|c| vec![t(c, "d")]), "dd", '─')];
+    let mut o = vec![rule(
+        w,
+        Some(vec![t(&p.title, "b")]),
+        p.count.as_ref().map(|c| vec![t(c, "d")]),
+        "dd",
+        '─',
+    )];
     if p.blocks.is_empty() {
         o.push(vec![sp(2), t("no calls yet", "d")]);
     } else {
@@ -1035,7 +1173,16 @@ pub fn list(p: &ListView, w: usize, m: bool) -> Vec<Item> {
             let l = fit(
                 vec![
                     t(if on { "❯ " } else { "  " }, if on { "ac" } else { "" }),
-                    t(ps(&it.label, lw), if off { "dd" } else if on { "b" } else { "i" }),
+                    t(
+                        ps(&it.label, lw),
+                        if off {
+                            "dd"
+                        } else if on {
+                            "b"
+                        } else {
+                            "i"
+                        },
+                    ),
                     t(&it.detail, if off { "dd" } else { "d" }),
                 ],
                 w,
@@ -1044,8 +1191,17 @@ pub fn list(p: &ListView, w: usize, m: bool) -> Vec<Item> {
         })
         .collect();
     match p.state.as_str() {
-        "loading" => o.push(vec![sp(2), spin("d"), t(format!(" {}", p.note.as_deref().unwrap_or("")), "d")]),
-        "error" => o.extend(err_para(p.error.as_deref().unwrap_or(""), w, m, vec![sp(2)])),
+        "loading" => o.push(vec![
+            sp(2),
+            spin("d"),
+            t(format!(" {}", p.note.as_deref().unwrap_or("")), "d"),
+        ]),
+        "error" => o.extend(err_para(
+            p.error.as_deref().unwrap_or(""),
+            w,
+            m,
+            vec![sp(2)],
+        )),
         _ => {}
     }
     out(o)
@@ -1099,7 +1255,12 @@ pub fn button(p: &ButtonView, w: usize, m: bool) -> Vec<Item> {
         if p.focused == Some(i) {
             l.push(t(format!("[ {} ]", b.label), "btn"));
         } else if p.pressed == Some(i) {
-            l.extend([t("[ ", "dd"), spin("ac"), t(format!(" {} ", b.busy.as_deref().unwrap_or("")), "d"), t(" ]", "dd")]);
+            l.extend([
+                t("[ ", "dd"),
+                spin("ac"),
+                t(format!(" {} ", b.busy.as_deref().unwrap_or("")), "d"),
+                t(" ]", "dd"),
+            ]);
         } else {
             let c = if b.disabled {
                 "dd"
@@ -1230,16 +1391,42 @@ pub struct CollapsibleView {
 #[must_use]
 pub fn collapsible(p: &CollapsibleView, w: usize, m: bool) -> Vec<Item> {
     let o = match p.state.as_str() {
-        "loading" => vec![fit(vec![t("▾ ", "d"), t(&p.title, "i"), t("  ", ""), spin("d"), t(" loading", "d")], w)],
-        "empty" => vec![fit(vec![t("▸ ", "dd"), t(&p.title, "d"), t("  empty", "d")], w)],
+        "loading" => vec![fit(
+            vec![
+                t("▾ ", "d"),
+                t(&p.title, "i"),
+                t("  ", ""),
+                spin("d"),
+                t(" loading", "d"),
+            ],
+            w,
+        )],
+        "empty" => vec![fit(
+            vec![t("▸ ", "dd"), t(&p.title, "d"), t("  empty", "d")],
+            w,
+        )],
         "error" => {
             let mut o = vec![fit(vec![t("▾ ", "d"), t(&p.title, "i")], w)];
             o.extend(err_para(p.note.as_deref().unwrap_or(""), w, m, vec![sp(2)]));
             o
         }
-        "disabled" => vec![fit(vec![t("▸ ", "dd"), t(&p.title, "dd"), t(format!("  {}", p.note.as_deref().unwrap_or("")), "d")], w)],
+        "disabled" => vec![fit(
+            vec![
+                t("▸ ", "dd"),
+                t(&p.title, "dd"),
+                t(format!("  {}", p.note.as_deref().unwrap_or("")), "d"),
+            ],
+            w,
+        )],
         _ => {
-            let mut hd = fit(vec![t(if p.open { "▾ " } else { "▸ " }, "d"), t(&p.title, "i"), t(format!("  {}", p.count), "d")], w);
+            let mut hd = fit(
+                vec![
+                    t(if p.open { "▾ " } else { "▸ " }, "d"),
+                    t(&p.title, "i"),
+                    t(format!("  {}", p.count), "d"),
+                ],
+                w,
+            );
             if p.selected {
                 hd = sel(hd);
             }
@@ -1296,7 +1483,11 @@ pub fn custom(p: &CustomView, w: usize, m: bool) -> Vec<Item> {
         "dd"
     };
     let mut body: Vec<Line> = if p.fallback.is_empty() {
-        let mut b: Vec<Line> = p.props.iter().map(|(k, v)| vec![t(format!("{k} "), "d"), t(v, "i")]).collect();
+        let mut b: Vec<Line> = p
+            .props
+            .iter()
+            .map(|(k, v)| vec![t(format!("{k} "), "d"), t(v, "i")])
+            .collect();
         b.push(vec![t("(no fallback supplied · showing props)", "d")]);
         b
     } else {
@@ -1315,6 +1506,12 @@ pub fn custom(p: &CustomView, w: usize, m: bool) -> Vec<Item> {
     out(boxed(
         body,
         w,
-        &BoxOpts { k: BoxKind::Dashed, t: Some(vec![t(&p.ns, "d")]), r: Some(vec![t("ext", "d")]), c: c.into(), ..Default::default() },
+        &BoxOpts {
+            k: BoxKind::Dashed,
+            t: Some(vec![t(&p.ns, "d")]),
+            r: Some(vec![t("ext", "d")]),
+            c: c.into(),
+            ..Default::default()
+        },
     ))
 }

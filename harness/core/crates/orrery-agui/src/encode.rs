@@ -251,7 +251,10 @@ impl Encoder {
                 vec![AguiEvent::StateSnapshot { snapshot }]
             }
             Event::Ui { ops, .. } => vec![AguiEvent::StateDelta {
-                delta: ops.iter().filter_map(|op| ui_op(op, map::UI_ROOT)).collect(),
+                delta: ops
+                    .iter()
+                    .filter_map(|op| ui_op(op, map::UI_ROOT))
+                    .collect(),
             }],
             // Already from the state root: under `/data`, a sibling of `/ui`.
             Event::Data { ops, .. } => vec![AguiEvent::StateDelta {

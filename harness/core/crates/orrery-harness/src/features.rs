@@ -113,7 +113,13 @@ pub async fn workflow_engine_in(
     });
     let (source, manifest) = source?;
     // Refused for a run is refused for a check: the same gate.
-    if crate::plan::skip_for(&manifest, &source.root, crate::plan::managed_registry().as_ref()).is_some() {
+    if crate::plan::skip_for(
+        &manifest,
+        &source.root,
+        crate::plan::managed_registry().as_ref(),
+    )
+    .is_some()
+    {
         return None;
     }
     let ext = manifest.name.clone();
@@ -124,7 +130,10 @@ pub async fn workflow_engine_in(
         Arc::new(orrery_ext_api::DeniesEverything),
         None,
     )?;
-    match host.load(Arc::new(manifest), orrery_proto::Grant::default()).await {
+    match host
+        .load(Arc::new(manifest), orrery_proto::Grant::default())
+        .await
+    {
         orrery_proto::LoadOutcome::Ok { .. } | orrery_proto::LoadOutcome::Degraded { .. } => {
             host.workflow_engine(&ext)
         }
@@ -344,7 +353,11 @@ pub fn declared_providers(sources: &[crate::ExtensionSource]) -> Vec<String> {
         .iter()
         .filter_map(|s| {
             let text = std::fs::read_to_string(&s.manifest_path).ok()?;
-            orrery_ext_api::ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string()).ok()
+            orrery_ext_api::ExtensionManifest::from_toml_str(
+                &text,
+                s.manifest_path.display().to_string(),
+            )
+            .ok()
         })
         .flat_map(|m| m.provides.providers)
         .collect();
@@ -386,7 +399,10 @@ pub(crate) fn prices_of(def: &ProviderDef) -> orrery_kernel::PriceTable {
                 input: p.input,
                 output: p.output,
                 cached: p.cached,
-                long: p.long.as_ref().map(|l| (l.over, l.input, l.output, l.cached)),
+                long: p
+                    .long
+                    .as_ref()
+                    .map(|l| (l.over, l.input, l.output, l.cached)),
             })
         })
 }
@@ -430,11 +446,10 @@ pub fn named_provider(
     state_dir: &Path,
 ) -> Result<Arc<dyn Provider>, BuildError> {
     let instance = crate::instance::Instance::split(id, settings);
-    let def = provider(&instance.kind)
-        .ok_or_else(|| BuildError::NoProvider {
-            which: instance.kind.clone(),
-            known: provider_ids(),
-        })?;
+    let def = provider(&instance.kind).ok_or_else(|| BuildError::NoProvider {
+        which: instance.kind.clone(),
+        known: provider_ids(),
+    })?;
     let ctx = ProviderCtx::new(instance.store(&def, state_dir));
     let built = (def.build)(&instance.settings, &ctx).map_err(|e| BuildError::Provider {
         message: e.to_string(),
@@ -561,7 +576,8 @@ pub fn host_for(
             let def = runtime_def(other)?;
             // `~/.orrery/data/<id>/`: where an extension keeps its own files
             // (decision 0066 §6). No home directory means no data folder.
-            let host = orrery_host_rpc::RpcHost::with(def).with_ours(orrery_config::layer::trusted_at);
+            let host =
+                orrery_host_rpc::RpcHost::with(def).with_ours(orrery_config::layer::trusted_at);
             let host = match orrery_config::layer::user_dir() {
                 Some(home) => host.with_data_root(home.join("data")),
                 None => host,
@@ -698,7 +714,9 @@ pub fn graders(
 ) -> Vec<Arc<dyn orrery_grader::Grader>> {
     #[cfg(feature = "in-process-extensions")]
     {
-        let ctx = orrery_ext_api::def::GraderCtx::new(broker).with_store(store).with_judge(judge);
+        let ctx = orrery_ext_api::def::GraderCtx::new(broker)
+            .with_store(store)
+            .with_judge(judge);
         registry()
             .graders()
             .into_iter()

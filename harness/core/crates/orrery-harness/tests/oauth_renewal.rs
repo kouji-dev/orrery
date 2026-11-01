@@ -121,7 +121,8 @@ async fn rig(record: &TokenRecord) -> Rig {
         .unwrap();
     let engine = Arc::new(PolicyEngine::new(rules));
     let transport = Arc::new(Recorded::default());
-    let local = Arc::new(LocalBroker::new(engine.ledger().clone()).with_transport(transport.clone()));
+    let local =
+        Arc::new(LocalBroker::new(engine.ledger().clone()).with_transport(transport.clone()));
     let scope = AgentScope {
         agent: "main".to_owned(),
         branch: BranchId::new(),
@@ -131,9 +132,19 @@ async fn rig(record: &TokenRecord) -> Rig {
             consent: Consent::Always,
         },
     };
-    let facade = PolicyBroker::new(engine, local, dir.path(), Subject::Agent, scope, ToolBudget::new(5_000, 1 << 20));
+    let facade = PolicyBroker::new(
+        engine,
+        local,
+        dir.path(),
+        Subject::Agent,
+        scope,
+        ToolBudget::new(5_000, 1 << 20),
+    );
     let secrets = Arc::new(MemoryCredStore::default());
-    secrets.put("test.oauth", &record.to_json().unwrap()).await.unwrap();
+    secrets
+        .put("test.oauth", &record.to_json().unwrap())
+        .await
+        .unwrap();
     facade.set_secrets(secrets.clone());
 
     let (host_out, mut tap_in) = tokio::io::duplex(1 << 16);
@@ -152,9 +163,14 @@ async fn rig(record: &TokenRecord) -> Rig {
             }
         }
     });
-    let manifest = orrery_ext_api::manifest::ExtensionManifest::from_toml_str(MANIFEST, "orrery.toml".to_owned())
-        .expect("the test manifest parses");
-    let bridge = Arc::new(BrokerBridge::new("oauth-test".parse().unwrap(), facade).with_manifest(Arc::new(manifest)));
+    let manifest = orrery_ext_api::manifest::ExtensionManifest::from_toml_str(
+        MANIFEST,
+        "orrery.toml".to_owned(),
+    )
+    .expect("the test manifest parses");
+    let bridge = Arc::new(
+        BrokerBridge::new("oauth-test".parse().unwrap(), facade).with_manifest(Arc::new(manifest)),
+    );
     let host = Peer::spawn(host_in, host_out, Framing::ContentLength, bridge.clone());
     bridge.set_peer(host);
     let guest = Peer::spawn(guest_in, guest_out, Framing::ContentLength, Arc::new(Guest));
@@ -191,10 +207,14 @@ fn post() -> NetRequest {
 }
 
 async fn ask(rig: &Rig) -> Vec<u8> {
-    let answer = tokio::time::timeout(Duration::from_secs(5), rig.guest.fetch_stream(post(), Some(CredUse::oauth("test.oauth"))))
-        .await
-        .expect("answered")
-        .expect("allowed");
+    let answer = tokio::time::timeout(
+        Duration::from_secs(5),
+        rig.guest
+            .fetch_stream(post(), Some(CredUse::oauth("test.oauth"))),
+    )
+    .await
+    .expect("answered")
+    .expect("allowed");
     assert_eq!(answer.status, 200);
     let chunks: Vec<Vec<u8>> = answer.body.map(Result::unwrap).collect().await;
     chunks.concat()
@@ -207,22 +227,40 @@ async fn an_expired_record_is_renewed_by_the_host_before_it_signs() {
 
     let sent = rig.transport.sent.lock().clone();
     assert_eq!(sent.len(), 2, "{sent:?}");
-    assert_eq!(sent[0].url, TOKEN_URL, "renewed first, at the issuer's endpoint");
+    assert_eq!(
+        sent[0].url, TOKEN_URL,
+        "renewed first, at the issuer's endpoint"
+    );
     let asked: Value = serde_json::from_str(&sent[0].body).unwrap();
     assert_eq!(asked["grant_type"], "refresh_token");
     assert_eq!(asked["refresh_token"], REFRESH);
     assert_eq!(asked["client_id"], "client-1");
     assert_eq!(sent[1].url, API);
-    assert_eq!(sent[1].headers["authorization"], format!("Bearer {NEW_ACCESS}"), "signed with the new token");
+    assert_eq!(
+        sent[1].headers["authorization"],
+        format!("Bearer {NEW_ACCESS}"),
+        "signed with the new token"
+    );
 
-    let stored = TokenRecord::from_json(&rig.secrets.get("test.oauth").await.unwrap().unwrap(), "test").unwrap();
+    let stored = TokenRecord::from_json(
+        &rig.secrets.get("test.oauth").await.unwrap().unwrap(),
+        "test",
+    )
+    .unwrap();
     assert_eq!(stored.access, NEW_ACCESS);
-    assert_eq!(stored.refresh.as_deref(), Some(REFRESH), "the refresh token is kept");
+    assert_eq!(
+        stored.refresh.as_deref(),
+        Some(REFRESH),
+        "the refresh token is kept"
+    );
     assert!(stored.issuer.is_some(), "and who issued it");
 
     let frames = String::from_utf8_lossy(&rig.tapped.lock()).into_owned();
     for token in [OLD_ACCESS, NEW_ACCESS, REFRESH] {
-        assert!(!frames.contains(token), "`{token}` reached the guest: {frames}");
+        assert!(
+            !frames.contains(token),
+            "`{token}` reached the guest: {frames}"
+        );
         assert!(!frames.contains(&orrery_ext_api::wire::encode_b64(token.as_bytes())));
     }
 }
@@ -233,5 +271,8 @@ async fn a_fresh_record_signs_without_a_renewal() {
     ask(&rig).await;
     let sent = rig.transport.sent.lock().clone();
     assert_eq!(sent.len(), 1, "no renewal: {sent:?}");
-    assert_eq!(sent[0].headers["authorization"], format!("Bearer {OLD_ACCESS}"));
+    assert_eq!(
+        sent[0].headers["authorization"],
+        format!("Bearer {OLD_ACCESS}")
+    );
 }

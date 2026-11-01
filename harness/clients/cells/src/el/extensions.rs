@@ -175,7 +175,11 @@ pub struct ExtensionsView {
 fn fit_totals(totals: &str, room: usize) -> String {
     let mut kept = String::new();
     for part in totals.split(" · ") {
-        let next = if kept.is_empty() { part.to_owned() } else { format!("{kept} · {part}") };
+        let next = if kept.is_empty() {
+            part.to_owned()
+        } else {
+            format!("{kept} · {part}")
+        };
         if next.chars().count() > room {
             break;
         }
@@ -200,11 +204,27 @@ pub fn extensions(p: &ExtensionsView, w: usize, m: bool) -> Vec<Item> {
 /// The processes table, the kernel's first.
 fn processes(p: &ExtensionsView, w: usize, m: bool) -> Vec<Line> {
     let wide = w >= WIDE;
-    let mut lines = vec![panel_head(w, "Processes", vec![t(p.procs.len().to_string(), "d")], Some("esc close"), true, m)];
+    let mut lines = vec![panel_head(
+        w,
+        "Processes",
+        vec![t(p.procs.len().to_string(), "d")],
+        Some("esc close"),
+        true,
+        m,
+    )];
     let cells: Vec<Vec<String>> = p
         .procs
         .iter()
-        .map(|r| vec![r.pid.clone(), r.runtime.clone(), r.mem.clone(), r.cpu.clone(), r.up.clone(), r.hosts.clone()])
+        .map(|r| {
+            vec![
+                r.pid.clone(),
+                r.runtime.clone(),
+                r.mem.clone(),
+                r.cpu.clone(),
+                r.up.clone(),
+                r.hosts.clone(),
+            ]
+        })
         .collect();
     let keep: &[usize] = if wide { &[0, 1, 2, 3, 4, 5] } else { &[0, 2] };
     let head = ["PID", "RUNTIME", "MEM", "CPU", "UP", "EXTENSIONS"];
@@ -213,9 +233,16 @@ fn processes(p: &ExtensionsView, w: usize, m: bool) -> Vec<Line> {
         lines.push(vec![sp(2), t("no processes", "d")]);
     }
     if !p.totals.is_empty() {
-        lines.push(vec![sp(2), t(fit_totals(&p.totals, w.saturating_sub(2)), "d")]);
+        lines.push(vec![
+            sp(2),
+            t(fit_totals(&p.totals, w.saturating_sub(2)), "d"),
+        ]);
     }
-    let keys = if wide { "p extensions · enter details · esc close" } else { "p extensions · enter · esc" };
+    let keys = if wide {
+        "p extensions · enter details · esc close"
+    } else {
+        "p extensions · enter · esc"
+    };
     lines.push(vec![sp(2), t(keys, "d")]);
     lines
 }
@@ -231,41 +258,86 @@ fn list(p: &ExtensionsView, w: usize, m: bool) -> Vec<Line> {
     let searching = p.query.is_some();
     let c = p.counts.unwrap_or_default();
     let head = match (&l.age, l.offline, &l.failed) {
-        _ if lost => if l.offline { "offline".to_owned() } else { "no list".to_owned() },
+        _ if lost => {
+            if l.offline {
+                "offline".to_owned()
+            } else {
+                "no list".to_owned()
+            }
+        }
         (Some(age), true, _) => format!("offline · list from {age} ago"),
         (Some(age), _, Some(_)) => format!("list from {age} ago"),
         _ => "esc close".to_owned(),
     };
     let mut lines = vec![panel_head(w, "Extensions", vec![], Some(&head), true, m)];
     // The filters: what the list does not know yet reads `—`.
-    let unknown = |n: usize| if no_list { "—".to_owned() } else { n.to_string() };
-    let tabs = [("All", unknown(c.all), "all"), ("Installed", c.installed.to_string(), "installed"), ("Updates", unknown(c.updates), "updates")];
-    let on = if p.filter.is_empty() { "all" } else { p.filter.as_str() };
+    let unknown = |n: usize| {
+        if no_list {
+            "—".to_owned()
+        } else {
+            n.to_string()
+        }
+    };
+    let tabs = [
+        ("All", unknown(c.all), "all"),
+        ("Installed", c.installed.to_string(), "installed"),
+        ("Updates", unknown(c.updates), "updates"),
+    ];
+    let on = if p.filter.is_empty() {
+        "all"
+    } else {
+        p.filter.as_str()
+    };
     let mut f: Line = vec![sp(2)];
     for (i, (name, n, key)) in tabs.iter().enumerate() {
         if i > 0 {
             f.push(sp(if narrow { 1 } else { 2 }));
         }
         f.push(if *key == on {
-            if m { t(format!("[{name} {n}]"), "b") } else { t(format!(" {name} {n} "), "btn b") }
+            if m {
+                t(format!("[{name} {n}]"), "b")
+            } else {
+                t(format!(" {name} {n} "), "btn b")
+            }
         } else {
             t(format!(" {name} {n} "), "d")
         });
     }
-    lines.push(lr(f, if narrow { vec![] } else { vec![t("tab filter · / search", "dd")] }, w, true));
+    lines.push(lr(
+        f,
+        if narrow {
+            vec![]
+        } else {
+            vec![t("tab filter · / search", "dd")]
+        },
+        w,
+        true,
+    ));
     if let Some(q) = &p.query {
         let total = match on {
             "installed" => c.installed,
             "updates" => c.updates,
             _ => c.all,
         };
-        lines.push(lr(vec![sp(2), t("/ ", "ac"), t(q.clone(), "i"), t(" ", "cur")], vec![t(format!("{} of {total}", p.rows.len()), "d")], w, true));
+        lines.push(lr(
+            vec![sp(2), t("/ ", "ac"), t(q.clone(), "i"), t(" ", "cur")],
+            vec![t(format!("{} of {total}", p.rows.len()), "d")],
+            w,
+            true,
+        ));
     }
     let missing: Vec<&str> = match &p.roles {
         Some(r) => {
             let mut line: Line = vec![sp(2)];
             let mut gone = Vec::new();
-            for (i, (name, by)) in [("session store", &r.session_store), ("provider", &r.provider), ("client", &r.client)].into_iter().enumerate() {
+            for (i, (name, by)) in [
+                ("session store", &r.session_store),
+                ("provider", &r.provider),
+                ("client", &r.client),
+            ]
+            .into_iter()
+            .enumerate()
+            {
                 if i > 0 {
                     line.push(sp(2));
                 }
@@ -298,7 +370,11 @@ fn list(p: &ExtensionsView, w: usize, m: bool) -> Vec<Line> {
     let age = l.age.clone().unwrap_or_default();
     let fail = l.failed.clone().unwrap_or_default();
     let note: Option<(crate::Seg, String, &str)> = if loading {
-        Some((spin("lv"), "fetching the list from orrery-releases · the installed rows work meanwhile".to_owned(), "d"))
+        Some((
+            spin("lv"),
+            "fetching the list from orrery-releases · the installed rows work meanwhile".to_owned(),
+            "d",
+        ))
     } else if lost {
         let text = match (narrow, l.offline) {
             (true, true) => "No list: offline, nothing cached. r retries.".to_owned(),
@@ -311,7 +387,9 @@ fn list(p: &ExtensionsView, w: usize, m: bool) -> Vec<Line> {
         let text = if narrow {
             format!("offline · the list from {age} ago · installing needs the network")
         } else {
-            format!("offline · showing the list from {age} ago · installing and updating need the network")
+            format!(
+                "offline · showing the list from {age} ago · installing and updating need the network"
+            )
         };
         Some((g(m, "○", "offline", "d"), text, "d"))
     } else if l.failed.is_some() {
@@ -332,14 +410,25 @@ fn list(p: &ExtensionsView, w: usize, m: bool) -> Vec<Line> {
         let (fix, why) = match *role {
             "provider" => ("Orrery cannot answer", "Orrery cannot answer until one is"),
             "client" => ("nothing draws Orrery", "nothing draws Orrery until one is"),
-            _ => ("sessions are not kept", "sessions are not kept until one is"),
+            _ => (
+                "sessions are not kept",
+                "sessions are not kept until one is",
+            ),
         };
         let text = if narrow {
             format!("No {role}: {fix}.")
         } else {
-            format!("No {role} is installed: {why}. / {role} finds one; orrery install <id> adds it.")
+            format!(
+                "No {role} is installed: {why}. / {role} finds one; orrery install <id> adds it."
+            )
         };
-        lines.extend(para(vec![sp(2), g(m, "✗", "missing", "er"), sp(1)], &text, w, "er", None));
+        lines.extend(para(
+            vec![sp(2), g(m, "✗", "missing", "er"), sp(1)],
+            &text,
+            w,
+            "er",
+            None,
+        ));
         lines.push(vec![]);
     }
     // The rows, or what an empty list means.
@@ -363,15 +452,24 @@ fn list(p: &ExtensionsView, w: usize, m: bool) -> Vec<Line> {
     }
     let mut tail: Vec<Line> = vec![vec![]];
     if !p.totals.is_empty() {
-        tail.push(vec![sp(2), t(fit_totals(&p.totals, w.saturating_sub(2)), "d")]);
+        tail.push(vec![
+            sp(2),
+            t(fit_totals(&p.totals, w.saturating_sub(2)), "d"),
+        ]);
     }
     // The keys of what is built: no selection and no acts yet (plan 43 W3).
     let retry = lost || (l.failed.is_some() && !l.offline);
     let spec = match (searching, narrow) {
         (true, false) => "↑↓ move|enter details|tab filter|esc clear the search".to_owned(),
         (true, true) => "enter details|esc clear".to_owned(),
-        (false, false) => format!("{}↑↓ move|tab filter|/ search|enter details|p processes|esc close", if retry { "r retry the list|" } else { "" }),
-        (false, true) => format!("{}enter details|esc close", if retry { "r retry|" } else { "" }),
+        (false, false) => format!(
+            "{}↑↓ move|tab filter|/ search|enter details|p processes|esc close",
+            if retry { "r retry the list|" } else { "" }
+        ),
+        (false, true) => format!(
+            "{}enter details|esc close",
+            if retry { "r retry|" } else { "" }
+        ),
     };
     tail.push(keys(&spec, w, 2));
     if narrow && !searching {
@@ -380,7 +478,9 @@ fn list(p: &ExtensionsView, w: usize, m: bool) -> Vec<Line> {
     // Taller than the client's rows: a window of rows around the cursor,
     // `N more above` / `N more below` for the rest (never ↑, the update mark) (two lines a row, one per marker).
     let n = p.rows.len();
-    let room = p.height.map_or(usize::MAX, |h| h.saturating_sub(lines.len() + tail.len()));
+    let room = p
+        .height
+        .map_or(usize::MAX, |h| h.saturating_sub(lines.len() + tail.len()));
     let (from, to) = if 2 * n > room {
         let k = (room.saturating_sub(2) / 2).clamp(1, n);
         let cur = p.cursor.unwrap_or(0).min(n - 1);
@@ -414,8 +514,17 @@ fn row(r: &ExtRowV, cur: bool, w: usize) -> Vec<Line> {
     } else {
         t("●", if dim { "dd" } else { "ok" })
     };
-    let left = vec![t(if cur { "❯ " } else { "  " }, if cur { "ac" } else { "" }), sp(2), mark, sp(1), t(r.id.clone(), if dim { "dd" } else { "b" })];
-    let right = r.update.as_ref().map_or_else(Vec::new, |v| vec![t(format!("↑ {v}"), "ac")]);
+    let left = vec![
+        t(if cur { "❯ " } else { "  " }, if cur { "ac" } else { "" }),
+        sp(2),
+        mark,
+        sp(1),
+        t(r.id.clone(), if dim { "dd" } else { "b" }),
+    ];
+    let right = r
+        .update
+        .as_ref()
+        .map_or_else(Vec::new, |v| vec![t(format!("↑ {v}"), "ac")]);
     let mut first = lr(left, right, w, true);
     if cur {
         first = sel(first);
@@ -433,10 +542,22 @@ fn row(r: &ExtRowV, cur: bool, w: usize) -> Vec<Line> {
 
 /// Header and rows as plain columns, two spaces apart, the cursor's row
 /// marked. Each column is as wide as its widest cell; `keep` picks columns.
-fn grid(head: &[&str], rows: &[Vec<String>], keep: &[usize], cursor: Option<usize>, w: usize) -> Vec<Line> {
+fn grid(
+    head: &[&str],
+    rows: &[Vec<String>],
+    keep: &[usize],
+    cursor: Option<usize>,
+    w: usize,
+) -> Vec<Line> {
     let widths: Vec<usize> = keep
         .iter()
-        .map(|&c| rows.iter().map(|r| r[c].chars().count()).chain([head[c].len()]).max().unwrap_or(0))
+        .map(|&c| {
+            rows.iter()
+                .map(|r| r[c].chars().count())
+                .chain([head[c].len()])
+                .max()
+                .unwrap_or(0)
+        })
         .collect();
     let line = |cells: Vec<&str>, cls: &str, on: Option<bool>| -> Line {
         let mut l: Line = vec![match on {
@@ -453,7 +574,11 @@ fn grid(head: &[&str], rows: &[Vec<String>], keep: &[usize], cursor: Option<usiz
     };
     let mut out = vec![line(keep.iter().map(|&c| head[c]).collect(), "d", None)];
     for (i, r) in rows.iter().enumerate() {
-        out.push(line(keep.iter().map(|&c| r[c].as_str()).collect(), "", Some(cursor == Some(i))));
+        out.push(line(
+            keep.iter().map(|&c| r[c].as_str()).collect(),
+            "",
+            Some(cursor == Some(i)),
+        ));
     }
     out
 }
@@ -530,15 +655,35 @@ mod tests {
     #[test]
     fn eighty_columns_draw_the_one_list() {
         let l = text(&four(), 80, false);
-        assert!(l[0].contains("Extensions") && l[0].contains("esc close"), "{l:?}");
-        assert!(l[1].contains("All 4") && l[1].contains("Installed 3") && l[1].contains("Updates 1"), "{}", l[1]);
-        assert!(l[2].contains("session store session-sqlite") && l[2].contains("provider anthropic"), "{}", l[2]);
+        assert!(
+            l[0].contains("Extensions") && l[0].contains("esc close"),
+            "{l:?}"
+        );
+        assert!(
+            l[1].contains("All 4") && l[1].contains("Installed 3") && l[1].contains("Updates 1"),
+            "{}",
+            l[1]
+        );
+        assert!(
+            l[2].contains("session store session-sqlite") && l[2].contains("provider anthropic"),
+            "{}",
+            l[2]
+        );
         let ci = l.iter().find(|s| s.contains("ci-watch")).expect("ci-watch");
-        assert!(ci.contains("↑ ci-watch") && ci.trim_end().ends_with("↑ 1.3.0"), "{ci}");
+        assert!(
+            ci.contains("↑ ci-watch") && ci.trim_end().ends_with("↑ 1.3.0"),
+            "{ci}"
+        );
         assert!(l.iter().any(|s| s.contains("○ jira")), "{l:?}");
         assert!(l.iter().any(|s| s.contains("comes with Orrery")), "{l:?}");
-        assert!(l.iter().any(|s| s.contains("4 listed · 3 installed")), "{l:?}");
-        assert!(l.last().unwrap().contains("tab filter") && l.last().unwrap().contains("p processes"), "{l:?}");
+        assert!(
+            l.iter().any(|s| s.contains("4 listed · 3 installed")),
+            "{l:?}"
+        );
+        assert!(
+            l.last().unwrap().contains("tab filter") && l.last().unwrap().contains("p processes"),
+            "{l:?}"
+        );
         assert!(l.iter().all(|s| s.chars().count() <= 80), "{l:?}");
     }
 
@@ -546,8 +691,16 @@ mod tests {
     #[test]
     fn an_unloaded_row_is_dim() {
         let s = segs(&four(), 80);
-        assert!(s.iter().any(|x| matches!(x, Seg::T(t, c) if t == "mail" && c == "dd")), "{s:?}");
-        assert!(s.iter().any(|x| matches!(x, Seg::T(t, c) if t.contains("unloaded") && c == "dd")), "{s:?}");
+        assert!(
+            s.iter()
+                .any(|x| matches!(x, Seg::T(t, c) if t == "mail" && c == "dd")),
+            "{s:?}"
+        );
+        assert!(
+            s.iter()
+                .any(|x| matches!(x, Seg::T(t, c) if t.contains("unloaded") && c == "dd")),
+            "{s:?}"
+        );
     }
 
     /// 40 columns: every line within 40, role ids dropped, keys on two lines.
@@ -571,17 +724,32 @@ mod tests {
     #[test]
     fn loading_names_the_fetch() {
         let mut p = four();
-        p.list = ListV { refreshing: true, ..ListV::default() };
+        p.list = ListV {
+            refreshing: true,
+            ..ListV::default()
+        };
         let l = text(&p, 80, false);
-        assert!(l[1].contains("All —") && l[1].contains("Updates —"), "{}", l[1]);
-        assert!(l.iter().any(|s| s.contains("fetching the list from orrery-releases")), "{l:?}");
+        assert!(
+            l[1].contains("All —") && l[1].contains("Updates —"),
+            "{}",
+            l[1]
+        );
+        assert!(
+            l.iter()
+                .any(|s| s.contains("fetching the list from orrery-releases")),
+            "{l:?}"
+        );
     }
 
     /// Offline with nothing cached: the reason and the way that needs no list.
     #[test]
     fn offline_with_nothing_cached_says_how_to_install() {
         let mut p = four();
-        p.list = ListV { offline: true, failed: Some("connection refused".into()), ..ListV::default() };
+        p.list = ListV {
+            offline: true,
+            failed: Some("connection refused".into()),
+            ..ListV::default()
+        };
         let l = text(&p, 80, false);
         assert!(l[0].contains("offline"), "{}", l[0]);
         assert!(l.iter().any(|s| s.contains("No list: offline")), "{l:?}");
@@ -592,10 +760,17 @@ mod tests {
     #[test]
     fn a_failed_list_keeps_the_copy() {
         let mut p = four();
-        p.list = ListV { age: Some("2h".into()), failed: Some("HTTP 503".into()), ..ListV::default() };
+        p.list = ListV {
+            age: Some("2h".into()),
+            failed: Some("HTTP 503".into()),
+            ..ListV::default()
+        };
         let l = text(&p, 80, false);
         assert!(l[0].contains("list from 2h ago"), "{}", l[0]);
-        assert!(l.iter().any(|s| s.contains("the list failed: HTTP 503")), "{l:?}");
+        assert!(
+            l.iter().any(|s| s.contains("the list failed: HTTP 503")),
+            "{l:?}"
+        );
     }
 
     /// A search with no match says what was searched and how to clear it.
@@ -605,8 +780,16 @@ mod tests {
         p.query = Some("kubernetes".into());
         p.rows.clear();
         let l = text(&p, 80, false);
-        assert!(l.iter().any(|s| s.contains("/ kubernetes") && s.contains("0 of 4")), "{l:?}");
-        assert!(l.iter().any(|s| s.contains("Nothing matches \"kubernetes\"")), "{l:?}");
+        assert!(
+            l.iter()
+                .any(|s| s.contains("/ kubernetes") && s.contains("0 of 4")),
+            "{l:?}"
+        );
+        assert!(
+            l.iter()
+                .any(|s| s.contains("Nothing matches \"kubernetes\"")),
+            "{l:?}"
+        );
         assert!(l.last().unwrap().contains("esc clear the search"), "{l:?}");
     }
 
@@ -614,10 +797,17 @@ mod tests {
     #[test]
     fn a_missing_provider_is_said_with_its_fix() {
         let mut p = four();
-        p.roles = Some(RolesV { session_store: Some("session-sqlite".into()), provider: None, client: Some("ratatui".into()) });
+        p.roles = Some(RolesV {
+            session_store: Some("session-sqlite".into()),
+            provider: None,
+            client: Some("ratatui".into()),
+        });
         let l = text(&p, 80, false);
         assert!(l[2].contains("✗ provider none"), "{}", l[2]);
-        assert!(l.iter().any(|s| s.contains("No provider is installed")), "{l:?}");
+        assert!(
+            l.iter().any(|s| s.contains("No provider is installed")),
+            "{l:?}"
+        );
     }
 
     /// Empty, the list names `orrery install`.
@@ -626,8 +816,16 @@ mod tests {
         let p = view(serde_json::json!({ "view": "extensions", "rows": [], "totals": "" }));
         let l = text(&p, 80, true);
         let sep = std::path::MAIN_SEPARATOR;
-        assert!(l.iter().any(|s| s.contains(&format!("No extensions in ~{sep}.orrery{sep}extensions or .orrery{sep}extensions"))), "{l:?}");
-        assert!(l.iter().any(|s| s.trim() == "orrery install <source>"), "{l:?}");
+        assert!(
+            l.iter().any(|s| s.contains(&format!(
+                "No extensions in ~{sep}.orrery{sep}extensions or .orrery{sep}extensions"
+            ))),
+            "{l:?}"
+        );
+        assert!(
+            l.iter().any(|s| s.trim() == "orrery install <source>"),
+            "{l:?}"
+        );
     }
 
     /// `p`: the processes table, its keys naming the way back.
@@ -658,7 +856,10 @@ mod tests {
         assert!(l[0].contains("Extensions"), "{l:?}");
         assert!(l.iter().any(|s| s.contains(" more above")), "{l:?}");
         assert!(l.iter().any(|s| s.contains(" more below")), "{l:?}");
-        assert!(l.iter().any(|s| s.starts_with("❯")), "the cursor's row is in the window: {l:?}");
+        assert!(
+            l.iter().any(|s| s.starts_with("❯")),
+            "the cursor's row is in the window: {l:?}"
+        );
         assert!(l.iter().any(|s| s.contains("4 listed")), "{l:?}");
         assert!(l.last().unwrap().contains("p processes"), "{l:?}");
         p.height = None;
@@ -672,27 +873,46 @@ mod tests {
             fit_totals("3 extensions · 1 shadowed · 1 running · 1.4 MB", 38),
             "3 extensions · 1 shadowed · 1 running"
         );
-        assert_eq!(fit_totals("3 extensions · 1 running", 78), "3 extensions · 1 running");
+        assert_eq!(
+            fit_totals("3 extensions · 1 running", 78),
+            "3 extensions · 1 running"
+        );
     }
 
     /// A detail's third item dims its value: the copy a closer layer hides.
     #[test]
     fn the_shadows_line_is_drawn_dim() {
-        let p = view(serde_json::json!({ "view": "extensions", "detail": { "title": "git", "lines": [
+        let p = view(
+            serde_json::json!({ "view": "extensions", "detail": { "title": "git", "lines": [
             ["from", "workspace · /w/git"],
             ["shadows", "user · /u/git", "d"]
-        ] } }));
+        ] } }),
+        );
         let s = segs(&p, 80);
-        assert!(s.iter().any(|x| matches!(x, Seg::T(t, c) if t == "user · /u/git" && c == "d")), "dim value");
-        assert!(s.iter().any(|x| matches!(x, Seg::T(t, c) if t == "workspace · /w/git" && c.is_empty())), "plain value");
+        assert!(
+            s.iter()
+                .any(|x| matches!(x, Seg::T(t, c) if t == "user · /u/git" && c == "d")),
+            "dim value"
+        );
+        assert!(
+            s.iter()
+                .any(|x| matches!(x, Seg::T(t, c) if t == "workspace · /w/git" && c.is_empty())),
+            "plain value"
+        );
     }
 
     /// The details head is `── git ──…`: one space after a title with no count; Esc goes back.
     #[test]
     fn detail_head_has_one_space_after_the_title() {
-        let p = view(serde_json::json!({ "view": "extensions", "detail": { "title": "git", "lines": [["runtime", "rust"]] } }));
+        let p = view(
+            serde_json::json!({ "view": "extensions", "detail": { "title": "git", "lines": [["runtime", "rust"]] } }),
+        );
         let l = text(&p, 80, false);
-        assert!(l[0].starts_with("── git ─") && l[0].contains("esc back"), "{}", l[0]);
+        assert!(
+            l[0].starts_with("── git ─") && l[0].contains("esc back"),
+            "{}",
+            l[0]
+        );
         assert_eq!(l[0].chars().count(), 80, "{}", l[0]);
     }
 }

@@ -657,7 +657,11 @@ fn resolve_listed(state: &Path, source: &Source, url: &str) -> Source {
         None => {
             let fetched =
                 orrery_registry::fetch_list(&Https, url, &state.join("registry/index-cache"));
-            record_fetch(state, url, fetched.as_ref().map(|(_, text, _)| text.as_str()));
+            record_fetch(
+                state,
+                url,
+                fetched.as_ref().map(|(_, text, _)| text.as_str()),
+            );
             let (list, _, offline) = fetched.unwrap_or_else(|e| match e {
                 RegistryError::IndexFetch { .. } => fail(Exit::Kernel, e),
                 other => fail(Exit::Usage, other),
@@ -670,7 +674,9 @@ fn resolve_listed(state: &Path, source: &Source, url: &str) -> Source {
             list
         }
     };
-    let resolved = list.resolve(source, url).unwrap_or_else(|e| fail(Exit::Usage, e));
+    let resolved = list
+        .resolve(source, url)
+        .unwrap_or_else(|e| fail(Exit::Usage, e));
     println!(
         "{} {} {} {}",
         style::id(&source.label()),

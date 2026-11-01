@@ -356,7 +356,10 @@ pub fn dispatch(
         };
         let Some(mut renderer) = renderer else {
             let (Some(declared), Some(admitted)) = (def.declared(), admitted) else {
-                fail(Exit::Usage, format!("`{}` has no renderer to draw with", def.label()));
+                fail(
+                    Exit::Usage,
+                    format!("`{}` has no renderer to draw with", def.label()),
+                );
             };
             let opts = admitted.opts(orrery_client_host::Answerers::new());
             crate::cmd::interactive::exit_with(

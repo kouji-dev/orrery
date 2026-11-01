@@ -13,7 +13,12 @@ pub struct RgbaImage {
 impl RgbaImage {
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
         let i = ((y * self.w + x) * 4) as usize;
-        [self.data[i], self.data[i + 1], self.data[i + 2], self.data[i + 3]]
+        [
+            self.data[i],
+            self.data[i + 1],
+            self.data[i + 2],
+            self.data[i + 3],
+        ]
     }
 
     /// Any pixel with alpha.
@@ -36,7 +41,11 @@ impl RgbaImage {
 /// centred. A malformed SVG or a zero size gives a blank canvas, never a panic:
 /// a broken mark must not take the terminal down.
 pub fn rasterize(svg: &str, w_px: u32, h_px: u32) -> RgbaImage {
-    let blank = |w: u32, h: u32| RgbaImage { w, h, data: vec![0; (w * h * 4) as usize] };
+    let blank = |w: u32, h: u32| RgbaImage {
+        w,
+        h,
+        data: vec![0; (w * h * 4) as usize],
+    };
     if w_px == 0 || h_px == 0 {
         return blank(w_px, h_px);
     }
@@ -57,7 +66,11 @@ pub fn rasterize(svg: &str, w_px: u32, h_px: u32) -> RgbaImage {
         let c = p.demultiply();
         data.extend_from_slice(&[c.red(), c.green(), c.blue(), c.alpha()]);
     }
-    RgbaImage { w: w_px, h: h_px, data }
+    RgbaImage {
+        w: w_px,
+        h: h_px,
+        data,
+    }
 }
 
 #[cfg(test)]

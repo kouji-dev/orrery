@@ -43,7 +43,11 @@ pub fn expand_one(action: &str, value: &str) -> Result<(&'static str, &'static s
     let Some(rule) = rule_for(action) else {
         return Err(format!(
             "`permissions.{action}` is not an action: use one of {}, or the lists `allow`, `ask`, `deny`",
-            ACTIONS.iter().map(|(a, _)| *a).collect::<Vec<_>>().join(", ")
+            ACTIONS
+                .iter()
+                .map(|(a, _)| *a)
+                .collect::<Vec<_>>()
+                .join(", ")
         ));
     };
     let Some(list) = VALUES.iter().find(|v| **v == value) else {
@@ -81,7 +85,11 @@ pub fn list_with_actions(permissions: Option<&toml::Value>, list: &str) -> Vec<S
     let mut out: Vec<String> = p
         .get(list)
         .and_then(toml::Value::as_array)
-        .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|x| x.as_str().map(str::to_owned))
+                .collect()
+        })
         .unwrap_or_default();
     for (l, rule) in expand(p).unwrap_or_default() {
         if l == list {
@@ -122,21 +130,36 @@ push = \"deny\"
 [permissions.\"agent:critic\"]
 deny = [\"write(./**)\"]
 ";
-        let loaded = crate::parse::load_toml(text, "config.toml", orrery_proto::Layer::User, false).unwrap();
+        let loaded =
+            crate::parse::load_toml(text, "config.toml", orrery_proto::Layer::User, false).unwrap();
         let texts: Vec<(String, String)> = loaded
             .rules
             .iter()
             .map(|r| (format!("{:?}", r.list), r.text.clone()))
             .collect();
-        assert!(texts.contains(&("Ask".into(), "tool(builtin.bash)".into())), "{texts:?}");
-        assert!(texts.contains(&("Deny".into(), "tool(git.push)".into())), "{texts:?}");
-        assert!(texts.contains(&("Allow".into(), "read(./**)".into())), "{texts:?}");
+        assert!(
+            texts.contains(&("Ask".into(), "tool(builtin.bash)".into())),
+            "{texts:?}"
+        );
+        assert!(
+            texts.contains(&("Deny".into(), "tool(git.push)".into())),
+            "{texts:?}"
+        );
+        assert!(
+            texts.contains(&("Allow".into(), "read(./**)".into())),
+            "{texts:?}"
+        );
         assert_eq!(texts.len(), 4, "the subject table still loads: {texts:?}");
-        let bad = crate::parse::load_toml("[permissions]
+        let bad = crate::parse::load_toml(
+            "[permissions]
 docker = \"ask\"
-", "c.toml", orrery_proto::Layer::User, false)
-            .unwrap_err()
-            .to_string();
+",
+            "c.toml",
+            orrery_proto::Layer::User,
+            false,
+        )
+        .unwrap_err()
+        .to_string();
         assert!(bad.contains("not an action"), "{bad}");
         let git = crate::git::GitPolicy::from_config(&toml::from_str(text).unwrap());
         assert_eq!(

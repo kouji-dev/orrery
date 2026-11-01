@@ -7,17 +7,19 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
-use futures_util::stream::BoxStream;
 use futures_util::StreamExt as _;
+use futures_util::stream::BoxStream;
 use orrery_ext_api::def::{ProviderCtx, ProviderDef, ProviderSettings, WindowSheet};
 use orrery_ext_api::testing::MockBroker;
-use orrery_ext_api::{wire, BrokerFacade, CallCtx, HostError, NativeExtension, ReadRequest, ToolDef};
-use orrery_host_rpc::{provider_defs, BrokerBridge, ProviderStreams};
+use orrery_ext_api::{
+    BrokerFacade, CallCtx, HostError, NativeExtension, ReadRequest, ToolDef, wire,
+};
+use orrery_host_rpc::{BrokerBridge, ProviderStreams, provider_defs};
 use orrery_jsonrpc::{Framing, Peer};
 use orrery_proto::{Aspect, Capability, ExtId, Message, MessageRole, Outcome};
 use orrery_provider::{
-    AuthCtx, AuthMethod, AuthState, Capabilities, HeuristicCounter, ModelEvent, ModelRequest, Provider, ProviderAuth,
-    ProviderError, TokenCounter,
+    AuthCtx, AuthMethod, AuthState, Capabilities, HeuristicCounter, ModelEvent, ModelRequest,
+    Provider, ProviderAuth, ProviderError, TokenCounter,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -39,7 +41,13 @@ providers = ["fixture"]
 "#;
 
 const WINDOW: u64 = 200_000;
-const CAPS: Capabilities = Capabilities { tools: true, images: true, cache: true, max_context: WINDOW, max_output: 64_000 };
+const CAPS: Capabilities = Capabilities {
+    tools: true,
+    images: true,
+    cache: true,
+    max_context: WINDOW,
+    max_output: 64_000,
+};
 const CHUNK: u64 = 1 << 20;
 const KEY_VARS: &[orrery_proto::AuthVar] = &[orrery_proto::AuthVar::secret("FIXTURE_API_KEY")];
 
@@ -69,7 +77,8 @@ async fn read_all(broker: &dyn BrokerFacade, path: &str) -> Result<String, Provi
             break;
         }
     }
-    String::from_utf8(bytes).map_err(|e| ProviderError::BadRequest(format!("fixture `{path}` is not UTF-8: {e}")))
+    String::from_utf8(bytes)
+        .map_err(|e| ProviderError::BadRequest(format!("fixture `{path}` is not UTF-8: {e}")))
 }
 
 fn parse(text: &str) -> Result<Vec<(u64, ModelEvent)>, ProviderError> {
@@ -77,7 +86,10 @@ fn parse(text: &str) -> Result<Vec<(u64, ModelEvent)>, ProviderError> {
         .filter(|l| !l.trim().is_empty())
         .map(|l| {
             let bad = |e: serde_json::Error| ProviderError::BadRequest(e.to_string());
-            Ok((serde_json::from_str::<Pace>(l).map_err(bad)?.delay_ms, serde_json::from_str(l).map_err(bad)?))
+            Ok((
+                serde_json::from_str::<Pace>(l).map_err(bad)?.delay_ms,
+                serde_json::from_str(l).map_err(bad)?,
+            ))
         })
         .collect()
 }
@@ -91,7 +103,11 @@ impl Provider for Recorded {
         &CAPS
     }
 
-    fn stream(&self, _req: ModelRequest, cancel: CancellationToken) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
+    fn stream(
+        &self,
+        _req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
         let (path, broker) = (self.path.clone(), self.broker.clone());
         futures_util::stream::once(async move { parse(&read_all(&*broker, &path).await?) })
             .flat_map(move |lines| match lines {
@@ -156,23 +172,39 @@ impl NativeExtension for Guest {
     }
 
     fn providers(&self) -> Vec<ProviderDef> {
-        vec![ProviderDef::new(
-            "fixture",
-            "A recorded stream, replayed",
-            Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
-                let path = settings.get("path").ok_or_else(|| ProviderError::BadRequest("no path".into()))?;
-                let broker = ctx.broker().ok_or_else(|| ProviderError::BadRequest("the host grants no broker".into()))?;
-                Ok(Arc::new(Recorded { path: path.to_owned(), broker }) as Arc<dyn Provider>)
-            }),
-        )
-        .with_capabilities(CAPS)
-        .with_vars(KEY_VARS)
-        .with_auth(Arc::new(|_: &ProviderSettings, _: &ProviderCtx| Arc::new(NoAuth) as Arc<dyn ProviderAuth>))
-        .with_windows(WindowSheet::from("the recording's own capabilities", "").with("fixture", WINDOW))]
+        vec![
+            ProviderDef::new(
+                "fixture",
+                "A recorded stream, replayed",
+                Arc::new(|settings: &ProviderSettings, ctx: &ProviderCtx| {
+                    let path = settings
+                        .get("path")
+                        .ok_or_else(|| ProviderError::BadRequest("no path".into()))?;
+                    let broker = ctx.broker().ok_or_else(|| {
+                        ProviderError::BadRequest("the host grants no broker".into())
+                    })?;
+                    Ok(Arc::new(Recorded {
+                        path: path.to_owned(),
+                        broker,
+                    }) as Arc<dyn Provider>)
+                }),
+            )
+            .with_capabilities(CAPS)
+            .with_vars(KEY_VARS)
+            .with_auth(Arc::new(|_: &ProviderSettings, _: &ProviderCtx| {
+                Arc::new(NoAuth) as Arc<dyn ProviderAuth>
+            }))
+            .with_windows(
+                WindowSheet::from("the recording's own capabilities", "").with("fixture", WINDOW),
+            ),
+        ]
     }
 
     async fn call(&self, tool: &str, _: Value, _: &CallCtx) -> Result<Outcome, HostError> {
-        Err(HostError::NoSuchTool { ext: ExtId::new("fixture").unwrap(), tool: tool.to_owned() })
+        Err(HostError::NoSuchTool {
+            ext: ExtId::new("fixture").unwrap(),
+            tool: tool.to_owned(),
+        })
     }
 }
 
@@ -180,12 +212,16 @@ impl NativeExtension for Guest {
 /// SDK on the other end of a pipe, its broker holding `files`.
 async fn start(files: &[(&str, &str)]) -> (Vec<ProviderDef>, Arc<MockBroker>) {
     let ext = ExtId::new("fixture").unwrap();
-    let broker = Arc::new(MockBroker::new(vec![Capability { aspect: Aspect::Read, scope: vec![] }]));
+    let broker = Arc::new(MockBroker::new(vec![Capability {
+        aspect: Aspect::Read,
+        scope: vec![],
+    }]));
     for (path, text) in files {
         broker.add_file(*path, text.as_bytes().to_vec());
     }
     let streams = ProviderStreams::new();
-    let bridge = BrokerBridge::new(ext.clone(), broker.clone()).with_provider_streams(streams.clone());
+    let bridge =
+        BrokerBridge::new(ext.clone(), broker.clone()).with_provider_streams(streams.clone());
     let (a, b) = tokio::io::duplex(64 * 1024);
     let (ar, aw) = tokio::io::split(a);
     let (br, bw) = tokio::io::split(b);
@@ -193,12 +229,26 @@ async fn start(files: &[(&str, &str)]) -> (Vec<ProviderDef>, Arc<MockBroker>) {
     tokio::spawn(orrery_ext_sdk::serve_on(Arc::new(Guest), br, bw, None));
 
     let loaded = host
-        .call(wire::LOAD, serde_json::json!({ "config": {} }), &CancellationToken::new())
+        .call(
+            wire::LOAD,
+            serde_json::json!({ "config": {} }),
+            &CancellationToken::new(),
+        )
         .await
         .expect("it loads");
     let loaded: wire::LoadReply = serde_json::from_value(loaded).unwrap();
-    assert_eq!(loaded.providers.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["fixture"]);
-    (provider_defs(&ext, Arc::new(host), streams, &loaded.providers), broker)
+    assert_eq!(
+        loaded
+            .providers
+            .iter()
+            .map(|p| p.id.as_str())
+            .collect::<Vec<_>>(),
+        ["fixture"]
+    );
+    (
+        provider_defs(&ext, Arc::new(host), streams, &loaded.providers),
+        broker,
+    )
 }
 
 fn build(def: &ProviderDef, path: &str) -> Arc<dyn Provider> {
@@ -207,20 +257,35 @@ fn build(def: &ProviderDef, path: &str) -> Arc<dyn Provider> {
 }
 
 fn request() -> ModelRequest {
-    ModelRequest::new("fixture", Arc::from(vec![Message::text(MessageRole::User, "hi")]), 64)
+    ModelRequest::new(
+        "fixture",
+        Arc::from(vec![Message::text(MessageRole::User, "hi")]),
+        64,
+    )
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_fixture_streams_a_recorded_turn_in_order() {
     let (defs, broker) = start(&[("turns/tool-call.jsonl", TOOL_CALL)]).await;
-    assert_eq!(defs[0].capabilities, Some(CAPS), "capabilities crossed as data");
-    assert_eq!(defs[0].windows.models.len(), 1, "its window sheet crossed as data");
+    assert_eq!(
+        defs[0].capabilities,
+        Some(CAPS),
+        "capabilities crossed as data"
+    );
+    assert_eq!(
+        defs[0].windows.models.len(),
+        1,
+        "its window sheet crossed as data"
+    );
     let provider = build(&defs[0], "turns/tool-call.jsonl");
     assert_eq!(*provider.capabilities(), CAPS);
 
     let got: Vec<ModelEvent> = tokio::time::timeout(
         Duration::from_secs(5),
-        provider.stream(request(), CancellationToken::new()).map(|e| e.expect("no error")).collect::<Vec<_>>(),
+        provider
+            .stream(request(), CancellationToken::new())
+            .map(|e| e.expect("no error"))
+            .collect::<Vec<_>>(),
     )
     .await
     .expect("it ends");
@@ -230,15 +295,24 @@ async fn the_fixture_streams_a_recorded_turn_in_order() {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(got, want, "every recorded event, in order");
-    assert!(!broker.recorded().is_empty(), "the recording was read through the host's broker");
+    assert!(
+        !broker.recorded().is_empty(),
+        "the recording was read through the host's broker"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_missing_recording_is_the_providers_error() {
     let (defs, _) = start(&[]).await;
     let provider = build(&defs[0], "nowhere.jsonl");
-    let got: Vec<_> = provider.stream(request(), CancellationToken::new()).collect().await;
-    assert!(matches!(got.as_slice(), [Err(ProviderError::BadRequest(_))]), "{got:?}");
+    let got: Vec<_> = provider
+        .stream(request(), CancellationToken::new())
+        .collect()
+        .await;
+    assert!(
+        matches!(got.as_slice(), [Err(ProviderError::BadRequest(_))]),
+        "{got:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -248,21 +322,34 @@ async fn cancelling_mid_stream_stops_it() {
     let cancel = CancellationToken::new();
     let mut stream = provider.stream(request(), cancel.clone());
 
-    let first = tokio::time::timeout(Duration::from_secs(5), stream.next()).await.expect("an event arrives");
-    assert!(matches!(first, Some(Ok(ModelEvent::Started { .. }))), "{first:?}");
+    let first = tokio::time::timeout(Duration::from_secs(5), stream.next())
+        .await
+        .expect("an event arrives");
+    assert!(
+        matches!(first, Some(Ok(ModelEvent::Started { .. }))),
+        "{first:?}"
+    );
     cancel.cancel();
     let rest = tokio::time::timeout(Duration::from_secs(5), stream.collect::<Vec<_>>())
         .await
         .expect("a cancelled stream ends at once, not after the recording's hour-long pause");
-    assert!(rest.len() <= 1, "at most the event already on its way: {rest:?}");
+    assert!(
+        rest.len() <= 1,
+        "at most the event already on its way: {rest:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn its_models_are_listed_over_the_wire() {
     let (defs, _) = start(&[]).await;
     let provider = build(&defs[0], "unused.jsonl");
-    let models = tokio::time::timeout(Duration::from_secs(5), provider.models()).await.expect("it answers");
-    assert_eq!(models, Ok(Some(vec![orrery_provider::ModelInfo::new("replay")])));
+    let models = tokio::time::timeout(Duration::from_secs(5), provider.models())
+        .await
+        .expect("it answers");
+    assert_eq!(
+        models,
+        Ok(Some(vec![orrery_provider::ModelInfo::new("replay")]))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -271,9 +358,12 @@ async fn a_declared_key_is_kept_and_checked_on_the_host() {
     let (defs, _) = start(&[]).await;
     let store = Arc::new(orrery_ext_api::MemoryCredStore::default());
     let ctx = ProviderCtx::new(store.clone());
-    let auth = (defs[0].auth.clone().expect("a login: it declared a key"))(&ProviderSettings::new(), &ctx);
+    let auth =
+        (defs[0].auth.clone().expect("a login: it declared a key"))(&ProviderSettings::new(), &ctx);
     match auth.state().await {
-        Ok(AuthState::NeedsLogin { reason }) => assert!(reason.contains("FIXTURE_API_KEY"), "{reason}"),
+        Ok(AuthState::NeedsLogin { reason }) => {
+            assert!(reason.contains("FIXTURE_API_KEY"), "{reason}")
+        }
         other => panic!("a required key that is missing is a login to do: {other:?}"),
     }
     store.put("fixture", "not-a-real-key").await.unwrap();

@@ -292,7 +292,10 @@ async fn raw(url: &str, token: &str) -> Raw {
     let mut req = url.into_client_request().unwrap();
     req.headers_mut()
         .insert("authorization", format!("Bearer {token}").parse().unwrap());
-    tokio_tungstenite::connect_async(req).await.expect("upgraded").0
+    tokio_tungstenite::connect_async(req)
+        .await
+        .expect("upgraded")
+        .0
 }
 
 async fn close_of(ws: &mut Raw) -> (u16, String) {
@@ -343,7 +346,12 @@ async fn pool_a_client_on_one_replica_reaches_the_node_on_the_other() {
         .await
         .expect("the reply comes back through B");
     assert_eq!(answer["submitted"], true);
-    until(&mut c, "the consent prompt", custom(orrery_agui::CONSENT_REQUEST)).await;
+    until(
+        &mut c,
+        "the consent prompt",
+        custom(orrery_agui::CONSENT_REQUEST),
+    )
+    .await;
     c.request(&Request::ConsentAnswer {
         id: ReqId::new(),
         prompt: prompt_id(),
@@ -395,7 +403,10 @@ async fn pool_the_node_moves_and_its_clients_reattach() {
         while c.next_frame().await.is_some() {}
     })
     .await;
-    assert!(ended.is_ok(), "the carried client's stream ends with the move");
+    assert!(
+        ended.is_ok(),
+        "the carried client's stream ends with the move"
+    );
     eventually("B holds the machine", || {
         p.held_by().as_deref() == Some("relay-b")
     })
@@ -423,14 +434,20 @@ async fn pool_the_node_moves_and_its_clients_reattach() {
 async fn pool_the_replica_that_held_a_moved_node_lets_go() {
     let p = pool(true).await;
     // A node socket to A by hand, which never dials again.
-    let mut old = raw(&format!("{}/node", orrery_relay::cloud::ws_url(&p.a.url())), NODE_TOKEN).await;
+    let mut old = raw(
+        &format!("{}/node", orrery_relay::cloud::ws_url(&p.a.url())),
+        NODE_TOKEN,
+    )
+    .await;
     let challenge: serde_json::Value = match old.next().await {
         Some(Ok(Message::Text(t))) => serde_json::from_str(&t).unwrap(),
         other => panic!("a challenge, not {other:?}"),
     };
     let nonce = challenge["nonce"].as_str().unwrap();
-    let signature = base64::engine::general_purpose::STANDARD
-        .encode(p.key.sign(orrery_relay::challenge_message(MACHINE, nonce).as_bytes()));
+    let signature = base64::engine::general_purpose::STANDARD.encode(
+        p.key
+            .sign(orrery_relay::challenge_message(MACHINE, nonce).as_bytes()),
+    );
     old.send(Message::Text(
         serde_json::json!({ "t": "auth", "signature": signature }).to_string(),
     ))
@@ -459,9 +476,11 @@ async fn pool_a_revoke_on_the_holder_reaches_a_carried_client() {
     })
     .await;
     let mut c = raw(&p.client_url(&p.b), ALICE).await;
-    c.send(Message::Text(serde_json::to_string(&Hello::default()).unwrap()))
-        .await
-        .unwrap();
+    c.send(Message::Text(
+        serde_json::to_string(&Hello::default()).unwrap(),
+    ))
+    .await
+    .unwrap();
     eventually("on the node", || p.session.hub.client_count() == 1).await;
 
     let r = reqwest::Client::new()

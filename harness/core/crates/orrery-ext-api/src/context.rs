@@ -33,7 +33,11 @@ impl ContextView {
     /// A view of `entries` under `budget`, never shown before.
     #[must_use]
     pub fn new(entries: Vec<EntryRef>, budget: TokenBudget) -> Self {
-        Self { entries, since: None, budget }
+        Self {
+            entries,
+            since: None,
+            budget,
+        }
     }
 }
 
@@ -54,8 +58,18 @@ pub struct EntryRef {
 impl EntryRef {
     /// An entry.
     #[must_use]
-    pub fn new(id: impl Into<EntryId>, kind: impl Into<String>, tokens: u64, preview: impl Into<String>) -> Self {
-        Self { id: id.into(), kind: kind.into(), tokens, preview: preview.into() }
+    pub fn new(
+        id: impl Into<EntryId>,
+        kind: impl Into<String>,
+        tokens: u64,
+        preview: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            kind: kind.into(),
+            tokens,
+            preview: preview.into(),
+        }
     }
 }
 
@@ -124,13 +138,19 @@ impl ContextSectionDecl {
     /// A section the host asks for with `context/section`.
     #[must_use]
     pub fn new(name: impl Into<String>) -> Self {
-        Self { name: name.into(), from_state: None }
+        Self {
+            name: name.into(),
+            from_state: None,
+        }
     }
 
     /// A section read from one of the extension's own state keys.
     #[must_use]
     pub fn from_state(name: impl Into<String>, key: impl Into<String>) -> Self {
-        Self { name: name.into(), from_state: Some(key.into()) }
+        Self {
+            name: name.into(),
+            from_state: Some(key.into()),
+        }
     }
 }
 
@@ -141,13 +161,27 @@ mod tests {
 
     #[test]
     fn edits_and_a_pass_round_trip() {
-        let view = ContextView::new(vec![EntryRef::new("e1", "user", 12, "hello")], TokenBudget { max: 1000, reserve: 0 });
+        let view = ContextView::new(
+            vec![EntryRef::new("e1", "user", 12, "hello")],
+            TokenBudget {
+                max: 1000,
+                reserve: 0,
+            },
+        );
         let pass = ContextPass::new(
             view,
             vec![
-                ContextEdit::Omit { entries: vec!["e1".into()] },
-                ContextEdit::Replace { entries: vec!["e2".into()], text: "short".into() },
-                ContextEdit::Insert { after: "e3".into(), text: "note".into() },
+                ContextEdit::Omit {
+                    entries: vec!["e1".into()],
+                },
+                ContextEdit::Replace {
+                    entries: vec!["e2".into()],
+                    text: "short".into(),
+                },
+                ContextEdit::Insert {
+                    after: "e3".into(),
+                    text: "note".into(),
+                },
             ],
         );
         let json = serde_json::to_value(&pass).unwrap();
@@ -160,7 +194,8 @@ mod tests {
     #[test]
     fn a_section_from_state_round_trips_and_a_bare_one_has_none() {
         let decl = ContextSectionDecl::from_state("todo", "items");
-        let back: ContextSectionDecl = serde_json::from_value(serde_json::to_value(&decl).unwrap()).unwrap();
+        let back: ContextSectionDecl =
+            serde_json::from_value(serde_json::to_value(&decl).unwrap()).unwrap();
         assert_eq!(back, decl);
         let bare: ContextSectionDecl = serde_json::from_str(r#"{"name":"clock"}"#).unwrap();
         assert_eq!(bare, ContextSectionDecl::new("clock"));

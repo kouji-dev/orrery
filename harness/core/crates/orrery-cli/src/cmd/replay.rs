@@ -77,7 +77,10 @@ pub fn dispatch(cli: &Cli, session: &str) -> ! {
     let Some(factory) = def.factory().cloned() else {
         let admitted = ui::admit(&def, &catalog).unwrap_or_else(|e| fail(Exit::Usage, e));
         let (Some(declared), Some(admitted)) = (def.declared(), admitted) else {
-            fail(Exit::Usage, format!("`{}` has no renderer to draw with", def.label()));
+            fail(
+                Exit::Usage,
+                format!("`{}` has no renderer to draw with", def.label()),
+            );
         };
         let opts = admitted.opts(orrery_client_host::Answerers::new());
         crate::cmd::interactive::exit_with(rt.block_on(crate::cmd::interactive::spawned(

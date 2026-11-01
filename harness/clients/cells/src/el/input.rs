@@ -11,7 +11,11 @@ use super::content::{Runs, runs};
 use super::{arrow, err_lines, hl, out, ov};
 
 fn chip(text: &str, m: bool) -> crate::Seg {
-    if m { t(format!("[{text}]"), "i") } else { t(format!(" {text} "), "chip") }
+    if m {
+        t(format!("[{text}]"), "i")
+    } else {
+        t(format!(" {text} "), "chip")
+    }
 }
 
 // ── L2·1 · @-mention picker ─────────────────────────────────────────────────
@@ -57,7 +61,11 @@ pub struct MentionView {
 #[must_use]
 pub fn mention(p: &MentionView, w: usize, m: bool) -> Vec<Item> {
     if let Some(c) = &p.chip {
-        let mut o = input_box(vec![chip(c, m), sp(1), t(&p.typed, "i"), t(" ", "cur")], w, m);
+        let mut o = input_box(
+            vec![chip(c, m), sp(1), t(&p.typed, "i"), t(" ", "cur")],
+            w,
+            m,
+        );
         o.push(keys("backspace remove chip|← select chip", w, 2));
         return out(o);
     }
@@ -81,12 +89,26 @@ pub fn mention(p: &MentionView, w: usize, m: bool) -> Vec<Item> {
                 rows.push(if on { sel(l) } else { l });
             }
             if p.state == "indexing" {
-                rows.push(vec![spin("d"), t(format!(" {}", p.note.as_deref().unwrap_or("")), "d")]);
+                rows.push(vec![
+                    spin("d"),
+                    t(format!(" {}", p.note.as_deref().unwrap_or("")), "d"),
+                ]);
             }
         }
     }
-    let mut o = boxed(rows, w, &BoxOpts { t: Some(vec![t("@ files", "d")]), ..Default::default() });
-    o.extend(input_box(vec![t("› ", "ac"), t(&p.typed, "i"), t(" ", "cur")], w, m));
+    let mut o = boxed(
+        rows,
+        w,
+        &BoxOpts {
+            t: Some(vec![t("@ files", "d")]),
+            ..Default::default()
+        },
+    );
+    o.extend(input_box(
+        vec![t("› ", "ac"), t(&p.typed, "i"), t(" ", "cur")],
+        w,
+        m,
+    ));
     out(o)
 }
 
@@ -134,7 +156,11 @@ pub fn attach(p: &AttachView, w: usize, m: bool) -> Vec<Item> {
             r1.push(sp(1));
         }
         r1.push(if p.selected == Some(i) {
-            if m { t(format!("[{}]", c.text), "inv") } else { t(format!(" {} ", c.text), "chip sel2") }
+            if m {
+                t(format!("[{}]", c.text), "inv")
+            } else {
+                t(format!(" {} ", c.text), "chip sel2")
+            }
         } else {
             match c.state.as_str() {
                 "rejected" => {
@@ -158,12 +184,30 @@ pub fn attach(p: &AttachView, w: usize, m: bool) -> Vec<Item> {
     let mut o = boxed(
         vec![r1, vec![t("› ", "ac"), t(&p.typed, "i"), t(" ", "cur")]],
         w,
-        &BoxOpts { c: if m { "i".into() } else { "ac".into() }, k: if m { crate::BoxKind::Heavy } else { crate::BoxKind::Round }, ..Default::default() },
+        &BoxOpts {
+            c: if m { "i".into() } else { "ac".into() },
+            k: if m {
+                crate::BoxKind::Heavy
+            } else {
+                crate::BoxKind::Round
+            },
+            ..Default::default()
+        },
     );
     match &p.message {
         Some((kind, text)) => {
-            let (glyph, word, c) = if kind == "error" { ("✗", "error", "er") } else { ("▲", "warn", "at") };
-            o.extend(para(vec![sp(2), g(m, glyph, word, c), sp(1)], text, w, c, None));
+            let (glyph, word, c) = if kind == "error" {
+                ("✗", "error", "er")
+            } else {
+                ("▲", "warn", "at")
+            };
+            o.extend(para(
+                vec![sp(2), g(m, glyph, word, c), sp(1)],
+                text,
+                w,
+                c,
+                None,
+            ));
         }
         None => o.push(keys(&p.hint, w, 2)),
     }
@@ -224,10 +268,16 @@ pub fn palette(p: &PaletteView, w: usize, m: bool) -> Vec<Item> {
         first.push(t("search commands, settings, sessions", "d"));
     }
     let mut rows = vec![first, vec![]];
-    let none = p.groups.iter().all(|g| g.items.is_empty() && g.loading.is_none() && g.error.is_none());
+    let none = p
+        .groups
+        .iter()
+        .all(|g| g.items.is_empty() && g.loading.is_none() && g.error.is_none());
     if none {
         rows.push(vec![t(format!("nothing matches \"{q}\""), "d")]);
-        rows.push(vec![t("try a command name, a setting key or a session title", "d")]);
+        rows.push(vec![t(
+            "try a command name, a setting key or a session title",
+            "d",
+        )]);
     }
     for grp in p.groups.iter().filter(|_| !none) {
         rows.push(vec![t(&grp.label, "d")]);
@@ -241,7 +291,15 @@ pub fn palette(p: &PaletteView, w: usize, m: bool) -> Vec<Item> {
             }
             // A detail longer than the room left is cut, not dropped.
             let room = (w - 4).saturating_sub(crate::len(&l) + 2);
-            let l = lr(l, vec![t(crate::tr(&it.detail, room), if it.disabled { "dd" } else { "d" })], w - 4, true);
+            let l = lr(
+                l,
+                vec![t(
+                    crate::tr(&it.detail, room),
+                    if it.disabled { "dd" } else { "d" },
+                )],
+                w - 4,
+                true,
+            );
             rows.push(if on { sel(l) } else { l });
         }
         if let Some(x) = &grp.loading {
@@ -258,7 +316,11 @@ pub fn palette(p: &PaletteView, w: usize, m: bool) -> Vec<Item> {
             t: Some(vec![t("ctrl+k", "d")]),
             r: Some(vec![t("esc", "d")]),
             c: if m { "i".into() } else { "ac".into() },
-            k: if m { crate::BoxKind::Heavy } else { crate::BoxKind::Round },
+            k: if m {
+                crate::BoxKind::Heavy
+            } else {
+                crate::BoxKind::Round
+            },
             ..Default::default()
         },
     ))
@@ -300,7 +362,10 @@ pub fn search(p: &SearchView, w: usize, m: bool) -> Vec<Item> {
         let h = if m { "inv" } else { "hl" };
         let mut row = vec![t("history › ", "b ac")];
         let lower = p.entry.to_lowercase();
-        match lower.find(&p.query.to_lowercase()).filter(|_| !p.query.is_empty()) {
+        match lower
+            .find(&p.query.to_lowercase())
+            .filter(|_| !p.query.is_empty())
+        {
             Some(b) => {
                 let i = lower[..b].chars().count();
                 let n = p.query.chars().count();
@@ -316,7 +381,11 @@ pub fn search(p: &SearchView, w: usize, m: bool) -> Vec<Item> {
             w,
             &BoxOpts {
                 c: if m { "i".into() } else { "ac".into() },
-                k: if m { crate::BoxKind::Heavy } else { crate::BoxKind::Round },
+                k: if m {
+                    crate::BoxKind::Heavy
+                } else {
+                    crate::BoxKind::Round
+                },
                 r: Some(vec![t(&p.count, "d")]),
                 ..Default::default()
             },
@@ -324,17 +393,39 @@ pub fn search(p: &SearchView, w: usize, m: bool) -> Vec<Item> {
         o.push(keys("ctrl+r older|enter use|esc cancel", w, 2));
         return out(o);
     }
-    let bar = |right: Line, c: &str| fit(lr(vec![t("/ ", &format!("b {c}")), t(&p.query, "i"), t(" ", "cur")], right, w, true), w);
+    let bar = |right: Line, c: &str| {
+        fit(
+            lr(
+                vec![t("/ ", &format!("b {c}")), t(&p.query, "i"), t(" ", "cur")],
+                right,
+                w,
+                true,
+            ),
+            w,
+        )
+    };
     let th: Vec<Line> = p.rows.iter().map(|r| fit(runs(r), w)).collect();
     let o = match p.state.as_str() {
         "error" => {
             let mut o = vec![bar(vec![g(m, "✗", "regex", "er")], "er")];
-            o.extend(para(vec![sp(2)], p.error.as_deref().unwrap_or(""), w, "er", None));
+            o.extend(para(
+                vec![sp(2)],
+                p.error.as_deref().unwrap_or(""),
+                w,
+                "er",
+                None,
+            ));
             o
         }
         "searching" => {
             let mut o: Vec<Line> = th.into_iter().map(dim).collect();
-            o.push(bar(vec![spin("d"), t(format!(" {}", p.note.as_deref().unwrap_or("")), "d")], "ac"));
+            o.push(bar(
+                vec![
+                    spin("d"),
+                    t(format!(" {}", p.note.as_deref().unwrap_or("")), "d"),
+                ],
+                "ac",
+            ));
             o
         }
         "empty" => {
@@ -345,7 +436,10 @@ pub fn search(p: &SearchView, w: usize, m: bool) -> Vec<Item> {
         }
         _ => {
             let mut o = th;
-            o.push(bar(vec![t(&p.count, "d2"), t("  n next · N prev", "d")], "ac"));
+            o.push(bar(
+                vec![t(&p.count, "d2"), t("  n next · N prev", "d")],
+                "ac",
+            ));
             o
         }
     };
@@ -386,13 +480,23 @@ pub struct HelpView {
 #[must_use]
 pub fn help(p: &HelpView, w: usize, m: bool) -> Vec<Item> {
     let ks: Vec<&KeyV> = match &p.filter {
-        Some(f) => p.keys.iter().filter(|k| k.action.contains(f.as_str())).collect(),
+        Some(f) => p
+            .keys
+            .iter()
+            .filter(|k| k.action.contains(f.as_str()))
+            .collect(),
         None => p.keys.iter().collect(),
     };
     let two = w >= 64;
     let cw = if two { (w - 6) / 2 } else { w - 4 };
     let cell = |k: &KeyV| -> Line {
-        vec![t(ps(&k.key, 12), if k.disabled { "dd" } else { "b" }), t(ps(&k.action, cw.saturating_sub(12)), if k.disabled { "dd" } else { "d" })]
+        vec![
+            t(ps(&k.key, 12), if k.disabled { "dd" } else { "b" }),
+            t(
+                ps(&k.action, cw.saturating_sub(12)),
+                if k.disabled { "dd" } else { "d" },
+            ),
+        ]
     };
     let mut rows: Vec<Line> = Vec::new();
     if let Some(f) = &p.filter {
@@ -485,13 +589,22 @@ pub fn actions(p: &ActionsView, w: usize, m: bool) -> Vec<Item> {
                 row.push(t(format!("{} {}", a.key, a.label), "btn"));
             } else {
                 row.push(t(&a.key, if a.disabled { "dd" } else { "b" }));
-                row.push(t(format!(" {}", a.label), if a.disabled { "dd" } else { "d" }));
+                row.push(t(
+                    format!(" {}", a.label),
+                    if a.disabled { "dd" } else { "d" },
+                ));
             }
         }
         o.push(fit(row, w));
     }
     if let Some(e) = &p.error {
-        o.extend(para(vec![sp(2), g(m, "✗", "error", "er"), sp(1)], e, w, "er", None));
+        o.extend(para(
+            vec![sp(2), g(m, "✗", "error", "er"), sp(1)],
+            e,
+            w,
+            "er",
+            None,
+        ));
     }
     if let Some(n) = &p.note {
         o.push(vec![sp(2), t(n, "d")]);
@@ -556,7 +669,10 @@ pub struct RewindView {
 pub fn rewind(p: &RewindView, w: usize, m: bool) -> Vec<Item> {
     let mut rows: Vec<Line> = Vec::new();
     if p.turns.is_empty() {
-        rows.push(vec![t("no checkpoints yet · they are made before each edit", "d")]);
+        rows.push(vec![t(
+            "no checkpoints yet · they are made before each edit",
+            "d",
+        )]);
     }
     for (i, tn) in p.turns.iter().enumerate() {
         let on = i == p.selected;
@@ -569,7 +685,20 @@ pub fn rewind(p: &RewindView, w: usize, m: bool) -> Vec<Item> {
             tn.at.clone()
         };
         let l = lr(
-            vec![arrow(on), t(format!("{}  ", tn.n), "d"), t(&tn.prompt, if dis { "dd" } else if on { "b" } else { "i" })],
+            vec![
+                arrow(on),
+                t(format!("{}  ", tn.n), "d"),
+                t(
+                    &tn.prompt,
+                    if dis {
+                        "dd"
+                    } else if on {
+                        "b"
+                    } else {
+                        "i"
+                    },
+                ),
+            ],
             vec![t(right, "d")],
             w - 4,
             true,
@@ -584,9 +713,15 @@ pub fn rewind(p: &RewindView, w: usize, m: bool) -> Vec<Item> {
         if on {
             for f in &tn.files {
                 let mk = g(m, "~", "mod", "ch");
-                let crate::Seg::T(glyph, _) = mk else { unreachable!() };
+                let crate::Seg::T(glyph, _) = mk else {
+                    unreachable!()
+                };
                 rows.push(lr(
-                    vec![sp(5), t(glyph, if m { "d" } else { "ch" }), t(format!(" {}", tr_l(&f.path, w.saturating_sub(22))), "d")],
+                    vec![
+                        sp(5),
+                        t(glyph, if m { "d" } else { "ch" }),
+                        t(format!(" {}", tr_l(&f.path, w.saturating_sub(22))), "d"),
+                    ],
                     vec![t(&f.stat, "d")],
                     w - 4,
                     true,

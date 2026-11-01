@@ -294,7 +294,10 @@ impl Provider for AnthropicProvider {
                     headers: brokered_headers(&betas, "application/json", false),
                     body: None,
                 };
-                let answer = broker.fetch_stream(req, Some(cred)).await.map_err(from_broker)?;
+                let answer = broker
+                    .fetch_stream(req, Some(cred))
+                    .await
+                    .map_err(from_broker)?;
                 let text = collect(answer.body).await?;
                 if !(200..300).contains(&answer.status) {
                     return Err(classify(answer.status, None, &text));
@@ -436,7 +439,9 @@ async fn pump(
         return;
     }
 
-    let chunks = response.bytes_stream().map(|c| c.map_err(|e| from_reqwest(&e)));
+    let chunks = response
+        .bytes_stream()
+        .map(|c| c.map_err(|e| from_reqwest(&e)));
     drain(chunks, mapper, &cancel, &tx).await;
 }
 
@@ -476,7 +481,13 @@ async fn pump_brokered(
             .await;
         return;
     }
-    drain(answer.body.map(|c| c.map_err(from_broker)), mapper, &cancel, &tx).await;
+    drain(
+        answer.body.map(|c| c.map_err(from_broker)),
+        mapper,
+        &cancel,
+        &tx,
+    )
+    .await;
 }
 
 /// Parses a body's chunks as SSE and forwards the mapped events, until it

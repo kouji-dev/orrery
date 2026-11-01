@@ -49,7 +49,9 @@ use std::time::{Duration, Instant, SystemTime};
 use orrery_ext_api::events::{EventBus, EventKind, Received};
 use orrery_ext_api::manifest::{DataSource, PlacementDecl};
 use orrery_ext_api::offer::{Caller, ExtRegistry};
-use orrery_ext_api::wire::{NotifyLevel, RunSendParams, UI_EVENT, UiDataParams, UiEventParams, UiNotifyParams, UiShowParams};
+use orrery_ext_api::wire::{
+    NotifyLevel, RunSendParams, UI_EVENT, UiDataParams, UiEventParams, UiNotifyParams, UiShowParams,
+};
 use orrery_ext_api::{ExtensionManifest, RuntimeKind};
 use orrery_kernel::Kernel;
 use orrery_policy::{PendingCall, PolicyEngine, Verdict};
@@ -74,9 +76,11 @@ pub(crate) fn manifests(sources: &[ExtensionSource]) -> Vec<Arc<ExtensionManifes
         .iter()
         .filter_map(|s| {
             let text = std::fs::read_to_string(&s.manifest_path).ok()?;
-            let m = ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string()).ok()?;
-            (m.runtime == RuntimeKind::Declared && crate::plan::skip_for(&m, &s.root, managed.as_ref()).is_none())
-                .then(|| Arc::new(m))
+            let m = ExtensionManifest::from_toml_str(&text, s.manifest_path.display().to_string())
+                .ok()?;
+            (m.runtime == RuntimeKind::Declared
+                && crate::plan::skip_for(&m, &s.root, managed.as_ref()).is_none())
+            .then(|| Arc::new(m))
         })
         .collect()
 }
@@ -116,7 +120,11 @@ pub(crate) struct Declared {
 
 impl Declared {
     /// Show every declared placement with a component and start feeding it.
-    pub(crate) fn start(deps: Deps, exts: Vec<Arc<ExtensionManifest>>, inner: Option<Arc<dyn ExtEvents>>) -> Arc<Self> {
+    pub(crate) fn start(
+        deps: Deps,
+        exts: Vec<Arc<ExtensionManifest>>,
+        inner: Option<Arc<dyn ExtEvents>>,
+    ) -> Arc<Self> {
         let deps = Arc::new(deps);
         let mut host = Vec::new();
         for m in &exts {
@@ -127,11 +135,17 @@ impl Declared {
                     toast(&deps, &ext, why);
                 }
             }
-            for decl in m.provides.placements.iter().filter(|p| p.component.is_some()) {
+            for decl in m
+                .provides
+                .placements
+                .iter()
+                .filter(|p| p.component.is_some())
+            {
                 let mut feed = Feed::new(&ext, decl.clone());
                 match &decl.data {
                     Some(DataSource::File { file }) => {
-                        deps.rt.spawn(watch_file(Arc::clone(&deps), feed, file.clone()));
+                        deps.rt
+                            .spawn(watch_file(Arc::clone(&deps), feed, file.clone()));
                     }
                     Some(DataSource::Host(value)) => host.push((value.clone(), feed)),
                     // No source: the schema's defaults alone.
@@ -149,13 +163,15 @@ impl Declared {
         let exts = exts.into_iter().map(|m| (m.name.to_string(), m)).collect();
         Arc::new(Self { exts, deps, inner })
     }
-
 }
 
 impl ExtEvents for Declared {
     fn notify(&self, ext: &str, method: &str, params: Value) -> bool {
         let Some(manifest) = self.exts.get(ext) else {
-            return self.inner.as_ref().is_some_and(|i| i.notify(ext, method, params));
+            return self
+                .inner
+                .as_ref()
+                .is_some_and(|i| i.notify(ext, method, params));
         };
         // Nothing else is sent to a declared extension: it has no process.
         if method != UI_EVENT {
@@ -164,11 +180,18 @@ impl ExtEvents for Declared {
         let event: UiEventParams = match serde_json::from_value(params) {
             Ok(e) => e,
             Err(e) => {
-                toast(&self.deps, ext, format!("a `ui/event` for `{ext}` does not read ({e}); this is the host's bug: report it"));
+                toast(
+                    &self.deps,
+                    ext,
+                    format!(
+                        "a `ui/event` for `{ext}` does not read ({e}); this is the host's bug: report it"
+                    ),
+                );
                 return true;
             }
         };
-        let action = match action(manifest, &event.action).and_then(|a| a.with_value(&event.value)) {
+        let action = match action(manifest, &event.action).and_then(|a| a.with_value(&event.value))
+        {
             Ok(a) => a,
             Err(why) => {
                 toast(&self.deps, ext, why);
@@ -203,7 +226,11 @@ pub(crate) fn load_checks(ports: &Ports, manifest: &ExtensionManifest) -> Vec<St
                 let why = format!(
                     "it names the action{} {} that `{ext}` does not declare: add [provides.actions.{first}] with `send = \"…\"` or `command = \"/…\"` to its orrery.toml",
                     if missing.len() > 1 { "s" } else { "" },
-                    missing.iter().map(|a| format!("`{a}`")).collect::<Vec<_>>().join(", "),
+                    missing
+                        .iter()
+                        .map(|a| format!("`{a}`"))
+                        .collect::<Vec<_>>()
+                        .join(", "),
                 );
                 ports.refuse_declared(&name, why.clone());
                 why
@@ -225,7 +252,9 @@ pub fn missing_actions(structure: &Value, manifest: &ExtensionManifest) -> Vec<S
             Value::Object(map) => {
                 for (k, x) in map {
                     match (k.as_str(), x) {
-                        ("action" | "rowAction", Value::String(a)) if !out.contains(a) => out.push(a.clone()),
+                        ("action" | "rowAction", Value::String(a)) if !out.contains(a) => {
+                            out.push(a.clone())
+                        }
                         ("props", _) => {}
                         _ => walk(x, out),
                     }
@@ -249,7 +278,15 @@ fn toast(deps: &Deps, ext: &str, text: String) {
     };
     let ext = ext.to_owned();
     deps.rt.spawn(async move {
-        let _ = ui.notify(&ext, UiNotifyParams { level: NotifyLevel::Error, text }).await;
+        let _ = ui
+            .notify(
+                &ext,
+                UiNotifyParams {
+                    level: NotifyLevel::Error,
+                    text,
+                },
+            )
+            .await;
     });
 }
 
@@ -304,7 +341,11 @@ pub(crate) fn action(manifest: &ExtensionManifest, name: &str) -> Result<Action,
         )
     })?;
     if let Some(text) = &decl.send {
-        if !manifest.capabilities().iter().any(|c| c.aspect == Aspect::RunSend) {
+        if !manifest
+            .capabilities()
+            .iter()
+            .any(|c| c.aspect == Aspect::RunSend)
+        {
             return Err(format!(
                 "`{ext}`'s action `{name}` sends a message to the agent, but `{ext}` holds no `run.send` grant: add `\"run.send\" = true` under [requires] in its orrery.toml and reinstall, so the person can grant it"
             ));
@@ -312,7 +353,9 @@ pub(crate) fn action(manifest: &ExtensionManifest, name: &str) -> Result<Action,
         return Ok(Action::Send(text.clone()));
     }
     decl.command.clone().map(Action::Command).ok_or_else(|| {
-        format!("`{ext}`'s action `{name}` has neither `send` nor `command`: give it one in orrery.toml")
+        format!(
+            "`{ext}`'s action `{name}` has neither `send` nor `command`: give it one in orrery.toml"
+        )
     })
 }
 
@@ -333,7 +376,11 @@ async fn run_action(deps: &Deps, ext: &str, name: &str, action: Action) -> Resul
                 .call_tool(&Caller::Extension(ext.to_owned()), &tool, input)
                 .await
                 .map(drop)
-                .map_err(|e| format!("`{ext}`'s action `{name}` ran `{line}`, which was refused or failed: {e}"))
+                .map_err(|e| {
+                    format!(
+                        "`{ext}`'s action `{name}` ran `{line}`, which was refused or failed: {e}"
+                    )
+                })
         }
     }
 }
@@ -346,7 +393,12 @@ fn command_call(kernel: &Kernel, line: &str) -> Result<(String, Value), String> 
     let commands: Vec<(String, String, Value)> = registry
         .entries()
         .filter(|e| e.state == orrery_tools::ExtState::Live)
-        .filter_map(|e| e.spec.command.as_ref().map(|c| (c.clone(), e.r#ref.to_string(), e.spec.input_schema.clone())))
+        .filter_map(|e| {
+            e.spec
+                .command
+                .as_ref()
+                .map(|c| (c.clone(), e.r#ref.to_string(), e.spec.input_schema.clone()))
+        })
         .collect();
     let (command, rest) = orrery_proto::tool::command::resolve(commands.iter().map(|c| c.0.as_str()), typed)
         .ok_or_else(|| {
@@ -354,8 +406,12 @@ fn command_call(kernel: &Kernel, line: &str) -> Result<(String, Value), String> 
                 "no installed tool answers `/{typed}`: an action runs an extension's command, so install the extension that provides it, or fix `command` in orrery.toml"
             )
         })?;
-    let (_, tool, schema) = commands.iter().find(|c| c.0 == command).ok_or("the command list changed")?;
-    let input = orrery_proto::tool::command::input(schema, &rest).map_err(|e| format!("`/{command}` {e}"))?;
+    let (_, tool, schema) = commands
+        .iter()
+        .find(|c| c.0 == command)
+        .ok_or("the command list changed")?;
+    let input = orrery_proto::tool::command::input(schema, &rest)
+        .map_err(|e| format!("`/{command}` {e}"))?;
     Ok((tool.clone(), input))
 }
 
@@ -372,14 +428,27 @@ struct Feed {
 
 impl Feed {
     fn new(ext: &str, decl: PlacementDecl) -> Self {
-        Self { ext: ext.to_owned(), owner: format!("ext:{ext}"), decl, shown: false, refused: false }
+        Self {
+            ext: ext.to_owned(),
+            owner: format!("ext:{ext}"),
+            decl,
+            shown: false,
+            refused: false,
+        }
     }
 
     /// New data, or why there is none: shown, `set`, or refused.
     fn apply(&mut self, ports: &Ports, data: Result<Value, String>) {
         let id = self.decl.id.clone();
         let done = data.and_then(|v| match v {
-            Value::Object(map) if self.shown => ports.data(&self.owner, UiDataParams { id: id.clone(), set: Some(map), patch: None }),
+            Value::Object(map) if self.shown => ports.data(
+                &self.owner,
+                UiDataParams {
+                    id: id.clone(),
+                    set: Some(map),
+                    patch: None,
+                },
+            ),
             Value::Object(map) => ports
                 .show(
                     &self.owner,
@@ -395,7 +464,10 @@ impl Feed {
                     },
                 )
                 .map(|()| self.shown = true),
-            _ => Err("the data is not one JSON object: make the source hold `{ … }` at its top".to_owned()),
+            _ => Err(
+                "the data is not one JSON object: make the source hold `{ … }` at its top"
+                    .to_owned(),
+            ),
         });
         match done {
             Ok(()) if self.refused => {
@@ -417,7 +489,10 @@ impl Feed {
             ports.status(&self.ext, &self.decl.id, Some(&text));
             return;
         }
-        let mut surface = Surface::new(SurfaceKind::Text { value: text, style: Some(orrery_proto::TextStyle::Error) });
+        let mut surface = Surface::new(SurfaceKind::Text {
+            value: text,
+            style: Some(orrery_proto::TextStyle::Error),
+        });
         surface.status = Some(orrery_proto::Status::Failed);
         let shown = ports.show(
             &self.owner,
@@ -455,7 +530,9 @@ async fn watch_file(deps: Arc<Deps>, mut feed: Feed, file: String) {
             }
             let read_at = stamp(&path).await;
             let data = read_json(&deps, &feed.ext, &file, &path).await;
-            let Some(ports) = deps.ports.upgrade() else { return };
+            let Some(ports) = deps.ports.upgrade() else {
+                return;
+            };
             feed.apply(&ports, data);
             seen = Some(read_at);
         } else if deps.ports.strong_count() == 0 {
@@ -467,8 +544,14 @@ async fn watch_file(deps: Arc<Deps>, mut feed: Feed, file: String) {
 
 /// `file`, read as `ext` under the policy, as JSON; else why not, with the
 /// fix.
-pub(crate) async fn read_json(deps: &Deps, ext: &str, file: &str, path: &Path) -> Result<Value, String> {
-    let id = orrery_proto::ExtId::new(ext).map_err(|e| format!("`{ext}` is not an extension id: {e}"))?;
+pub(crate) async fn read_json(
+    deps: &Deps,
+    ext: &str,
+    file: &str,
+    path: &Path,
+) -> Result<Value, String> {
+    let id = orrery_proto::ExtId::new(ext)
+        .map_err(|e| format!("`{ext}` is not an extension id: {e}"))?;
     let call = PendingCall::read(path.display().to_string());
     if deps.engine.explain(&call, &Subject::Ext(id)).verdict != Verdict::Allow {
         return Err(format!(
@@ -485,8 +568,11 @@ pub(crate) async fn read_json(deps: &Deps, ext: &str, file: &str, path: &Path) -
             deps.data_bytes
         ));
     }
-    let bytes = tokio::fs::read(path).await.map_err(|e| format!("`{file}` cannot be read ({e}): check its permissions"))?;
-    serde_json::from_slice(&bytes).map_err(|e| format!("`{file}` is not valid JSON ({e}): fix the file"))
+    let bytes = tokio::fs::read(path)
+        .await
+        .map_err(|e| format!("`{file}` cannot be read ({e}): check its permissions"))?;
+    serde_json::from_slice(&bytes)
+        .map_err(|e| format!("`{file}` is not valid JSON ({e}): fix the file"))
 }
 
 /// What the host values are built from, between refreshes.
@@ -502,19 +588,34 @@ impl HostValues {
         let started_ms = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
-        Self { started: Instant::now(), started_ms, turns: 0, usage: orrery_proto::Usage::default() }
+        Self {
+            started: Instant::now(),
+            started_ms,
+            turns: 0,
+            usage: orrery_proto::Usage::default(),
+        }
     }
 
     /// A settled turn counts: main's as a turn, everyone's usage as cost.
     fn note(&mut self, received: &Received) {
-        let Received::Event { event } = received else { return };
+        let Received::Event { event } = received else {
+            return;
+        };
         if event.kind != EventKind::Turn || event.what != "settled" {
             return;
         }
-        if event.agent.as_deref().is_none_or(|a| a == orrery_agents::MAIN) {
+        if event
+            .agent
+            .as_deref()
+            .is_none_or(|a| a == orrery_agents::MAIN)
+        {
             self.turns += 1;
         }
-        if let Some(usage) = event.detail.get("usage").and_then(|u| serde_json::from_value(u.clone()).ok()) {
+        if let Some(usage) = event
+            .detail
+            .get("usage")
+            .and_then(|u| serde_json::from_value(u.clone()).ok())
+        {
             self.usage += usage;
         }
     }
@@ -523,7 +624,10 @@ impl HostValues {
     /// settled turns. `usd` is a number of dollars, `0` while no provider
     /// reported a price.
     fn cost(&self) -> Value {
-        #[allow(clippy::cast_precision_loss, reason = "a display value; micro-USD stays exact well past any spend")]
+        #[allow(
+            clippy::cast_precision_loss,
+            reason = "a display value; micro-USD stays exact well past any spend"
+        )]
         let usd = self.usage.micro_usd.unwrap_or(0) as f64 / 1_000_000.0;
         json!({ "usd": usd, "tokensIn": self.usage.input_tokens, "tokensOut": self.usage.output_tokens })
     }
@@ -537,7 +641,10 @@ impl HostValues {
 /// - `startedMs`: when, in unix milliseconds (`format = "relative"`).
 fn session(deps: &Deps, host: &HostValues) -> Value {
     let id = deps.conversation.read().0.to_string();
-    let title = deps.workspace.file_name().map(|n| n.to_string_lossy().into_owned());
+    let title = deps
+        .workspace
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned());
     let elapsed = u64::try_from(host.started.elapsed().as_millis()).unwrap_or(u64::MAX);
     json!({ "id": id, "title": title, "turns": host.turns, "elapsed": elapsed, "startedMs": host.started_ms })
 }
@@ -595,25 +702,41 @@ pub(crate) fn parse_git(text: &str) -> Value {
 }
 
 async fn watch_host(deps: Arc<Deps>, mut feeds: Vec<(String, Feed)>) {
-    let mut events = deps.bus.subscribe(&[EventKind::Turn, EventKind::Tool, EventKind::Agent, EventKind::Run]);
+    let mut events = deps.bus.subscribe(&[
+        EventKind::Turn,
+        EventKind::Tool,
+        EventKind::Agent,
+        EventKind::Run,
+    ]);
     let mut host = HostValues::new();
     let git = feeds.iter().any(|(v, _)| v == "$git");
     loop {
-        let git = if git { Some(git_status(&deps.workspace).await) } else { None };
-        let Some(ports) = deps.ports.upgrade() else { return };
+        let git = if git {
+            Some(git_status(&deps.workspace).await)
+        } else {
+            None
+        };
+        let Some(ports) = deps.ports.upgrade() else {
+            return;
+        };
         for (value, feed) in &mut feeds {
             let data = match value.as_str() {
                 "$session" => Ok(session(&deps, &host)),
                 "$cost" => Ok(host.cost()),
                 "$git" => git.clone().unwrap_or_else(|| Ok(json!({}))),
                 "$tasks" => Ok(tasks(&deps)),
-                other => Err(format!("the host holds no `{other}`: use one of {}", DataSource::HOST_VALUES.join(", "))),
+                other => Err(format!(
+                    "the host holds no `{other}`: use one of {}",
+                    DataSource::HOST_VALUES.join(", ")
+                )),
             };
             feed.apply(&ports, data);
         }
         drop(ports);
         // Something changed: let the burst settle, then build once.
-        let Some(first) = events.next().await else { return };
+        let Some(first) = events.next().await else {
+            return;
+        };
         host.note(&first);
         tokio::time::sleep(DEBOUNCE).await;
         while let Some(next) = events.try_next() {
@@ -639,16 +762,27 @@ mod tests {
     }
 
     fn manifest() -> Arc<ExtensionManifest> {
-        manifests(&[source()]).pop().expect("the fixture is a declared extension that loads")
+        manifests(&[source()])
+            .pop()
+            .expect("the fixture is a declared extension that loads")
     }
 
     #[test]
     fn the_fixture_loads_as_declared_with_its_placements_and_actions() {
         let m = manifest();
         assert_eq!(m.name.as_str(), "ci-watch-declared");
-        assert!(m.provides.placements.iter().any(|p| matches!(&p.data, Some(DataSource::File { file }) if file == ".ci/status.json")));
-        assert!(m.provides.placements.iter().any(|p| p.data == Some(DataSource::Host("$session".into()))));
-        assert!(m.provides.actions.contains_key("explain") && m.provides.actions.contains_key("rerun"));
+        assert!(m.provides.placements.iter().any(
+            |p| matches!(&p.data, Some(DataSource::File { file }) if file == ".ci/status.json")
+        ));
+        assert!(
+            m.provides
+                .placements
+                .iter()
+                .any(|p| p.data == Some(DataSource::Host("$session".into())))
+        );
+        assert!(
+            m.provides.actions.contains_key("explain") && m.provides.actions.contains_key("rerun")
+        );
     }
 
     #[test]
@@ -656,8 +790,16 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("orrery-declared-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         let text = std::fs::read_to_string(fixture().join("orrery.toml")).expect("fixture");
-        std::fs::write(dir.join("orrery.toml"), text.replace("runtime = \"none\"", "runtime = \"node\"")).expect("write");
-        let src = ExtensionSource { manifest_path: dir.join("orrery.toml"), root: dir.clone(), layer: orrery_proto::Layer::User };
+        std::fs::write(
+            dir.join("orrery.toml"),
+            text.replace("runtime = \"none\"", "runtime = \"node\""),
+        )
+        .expect("write");
+        let src = ExtensionSource {
+            manifest_path: dir.join("orrery.toml"),
+            root: dir.clone(),
+            layer: orrery_proto::Layer::User,
+        };
         assert!(manifests(&[src]).is_empty());
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -672,31 +814,60 @@ mod tests {
 
         // Without `run.send`, a `send` action is refused naming the grant.
         let text = std::fs::read_to_string(fixture().join("orrery.toml")).expect("fixture");
-        let ungranted = ExtensionManifest::from_toml_str(&text.replace("\"run.send\" = true\n", ""), "x").expect("parses");
+        let ungranted =
+            ExtensionManifest::from_toml_str(&text.replace("\"run.send\" = true\n", ""), "x")
+                .expect("parses");
         let why = action(&ungranted, "explain").expect_err("no grant");
-        assert!(why.contains("run.send") && why.contains("[requires]"), "{why}");
+        assert!(
+            why.contains("run.send") && why.contains("[requires]"),
+            "{why}"
+        );
     }
 
     #[test]
     fn an_action_carries_its_value() {
         let cmd = |l: &str| Action::Command(l.into());
-        assert_eq!(cmd("/ci rerun ${value}").with_value(&json!("build-7")), Ok(cmd("/ci rerun build-7")));
+        assert_eq!(
+            cmd("/ci rerun ${value}").with_value(&json!("build-7")),
+            Ok(cmd("/ci rerun build-7"))
+        );
         assert_eq!(
             Action::Send("Explain ${value}".into()).with_value(&json!({ "a": [1, 2] })),
             Ok(Action::Send("Explain {\"a\":[1,2]}".into()))
         );
-        assert_eq!(cmd("/ci rerun ${value}").with_value(&Value::Null), Ok(cmd("/ci rerun ")));
-        assert_eq!(cmd("/ci rerun").with_value(&json!("x".repeat(VALUE_BYTES + 1))), Ok(cmd("/ci rerun")));
-        let big = cmd("/ci rerun ${value}").with_value(&json!("x".repeat(VALUE_BYTES + 1))).expect_err("over 4 KiB");
-        assert!(big.contains("4096") && big.contains("send a key or a path"), "{big}");
+        assert_eq!(
+            cmd("/ci rerun ${value}").with_value(&Value::Null),
+            Ok(cmd("/ci rerun "))
+        );
+        assert_eq!(
+            cmd("/ci rerun").with_value(&json!("x".repeat(VALUE_BYTES + 1))),
+            Ok(cmd("/ci rerun"))
+        );
+        let big = cmd("/ci rerun ${value}")
+            .with_value(&json!("x".repeat(VALUE_BYTES + 1)))
+            .expect_err("over 4 KiB");
+        assert!(
+            big.contains("4096") && big.contains("send a key or a path"),
+            "{big}"
+        );
     }
 
     #[test]
     fn git_porcelain_reads_as_the_git_value() {
-        let clean = parse_git("# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n");
-        assert_eq!(clean, json!({ "branch": "main", "dirty": false, "ahead": 2, "behind": 1 }));
-        let dirty = parse_git("# branch.head (detached)\n1 .M N... 100644 100644 100644 a b src/x.rs\n? new.txt\n");
-        assert_eq!(dirty, json!({ "branch": null, "dirty": true, "ahead": 0, "behind": 0 }));
+        let clean = parse_git(
+            "# branch.oid abc\n# branch.head main\n# branch.upstream origin/main\n# branch.ab +2 -1\n",
+        );
+        assert_eq!(
+            clean,
+            json!({ "branch": "main", "dirty": false, "ahead": 2, "behind": 1 })
+        );
+        let dirty = parse_git(
+            "# branch.head (detached)\n1 .M N... 100644 100644 100644 a b src/x.rs\n? new.txt\n",
+        );
+        assert_eq!(
+            dirty,
+            json!({ "branch": null, "dirty": true, "ahead": 0, "behind": 0 })
+        );
     }
 
     #[test]
@@ -707,12 +878,20 @@ mod tests {
         }));
         host.note(&Received::Event { event });
         assert_eq!(host.turns, 1);
-        assert_eq!(host.cost(), json!({ "usd": 0.0015, "tokensIn": 100, "tokensOut": 20 }));
+        assert_eq!(
+            host.cost(),
+            json!({ "usd": 0.0015, "tokensIn": 100, "tokensOut": 20 })
+        );
     }
 
     fn deps(workspace: PathBuf, ports: &Arc<Ports>) -> Deps {
         let rules = orrery_policy::PolicyBuilder::new(&workspace)
-            .layer_toml(crate::build::DEFAULT_RULES, workspace.join("orrery.toml"), orrery_proto::Layer::Project, true)
+            .layer_toml(
+                crate::build::DEFAULT_RULES,
+                workspace.join("orrery.toml"),
+                orrery_proto::Layer::Project,
+                true,
+            )
             .and_then(orrery_policy::PolicyBuilder::build)
             .expect("the default rules");
         let engine = Arc::new(PolicyEngine::new(Arc::new(rules)));
@@ -723,7 +902,10 @@ mod tests {
             engine,
             bus: EventBus::default(),
             tasks: orrery_agents::Tasks::new(),
-            conversation: Arc::new(parking_lot::RwLock::new((SessionId::new(), BranchId::new()))),
+            conversation: Arc::new(parking_lot::RwLock::new((
+                SessionId::new(),
+                BranchId::new(),
+            ))),
             workspace,
             data_bytes: 64 * 1024,
             rt: tokio::runtime::Handle::current(),
@@ -734,20 +916,39 @@ mod tests {
     async fn the_sample_reads_and_a_bad_file_is_refused_with_the_fix() {
         let ports = Arc::new(Ports::default());
         let d = deps(fixture(), &ports);
-        let good = read_json(&d, "ci-watch-declared", ".ci/status.json", &fixture().join(".ci/status.json")).await;
+        let good = read_json(
+            &d,
+            "ci-watch-declared",
+            ".ci/status.json",
+            &fixture().join(".ci/status.json"),
+        )
+        .await;
         assert_eq!(good.expect("the sample is JSON")["failed"], 1);
 
-        let missing = read_json(&d, "ci-watch-declared", ".ci/nope.json", &fixture().join(".ci/nope.json"))
-            .await
-            .expect_err("missing");
-        assert!(missing.contains(".ci/nope.json") && missing.contains("create it"), "{missing}");
+        let missing = read_json(
+            &d,
+            "ci-watch-declared",
+            ".ci/nope.json",
+            &fixture().join(".ci/nope.json"),
+        )
+        .await
+        .expect_err("missing");
+        assert!(
+            missing.contains(".ci/nope.json") && missing.contains("create it"),
+            "{missing}"
+        );
 
         let dir = std::env::temp_dir().join(format!("orrery-declared-bad-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("temp dir");
         std::fs::write(dir.join("bad.json"), "{ nope").expect("write");
         let d = deps(dir.clone(), &ports);
-        let bad = read_json(&d, "ci-watch-declared", "bad.json", &dir.join("bad.json")).await.expect_err("not JSON");
-        assert!(bad.contains("bad.json") && bad.contains("not valid JSON"), "{bad}");
+        let bad = read_json(&d, "ci-watch-declared", "bad.json", &dir.join("bad.json"))
+            .await
+            .expect_err("not JSON");
+        assert!(
+            bad.contains("bad.json") && bad.contains("not valid JSON"),
+            "{bad}"
+        );
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -776,17 +977,42 @@ mod tests {
             schema: None,
         };
         ports.declare_components(vec![
-            ("ci-watch-declared".into(), decl("ci", json!({ "type": "button", "label": "Go", "action": "deploy" }))),
-            ("ci-watch-declared".into(), decl("session", json!({ "type": "nope" }))),
+            (
+                "ci-watch-declared".into(),
+                decl(
+                    "ci",
+                    json!({ "type": "button", "label": "Go", "action": "deploy" }),
+                ),
+            ),
+            (
+                "ci-watch-declared".into(),
+                decl("session", json!({ "type": "nope" })),
+            ),
         ]);
         let notices = load_checks(&ports, &m);
         assert_eq!(notices.len(), 2, "{notices:?}");
-        assert!(notices[0].contains("`deploy`") && notices[0].contains("[provides.actions.deploy]"), "{}", notices[0]);
-        assert!(notices[1].contains("ci-watch-declared.session"), "{}", notices[1]);
-        assert!(matches!(ports.declared_structure("ci-watch-declared.ci"), Some(Err(why)) if why.contains("deploy")));
+        assert!(
+            notices[0].contains("`deploy`") && notices[0].contains("[provides.actions.deploy]"),
+            "{}",
+            notices[0]
+        );
+        assert!(
+            notices[1].contains("ci-watch-declared.session"),
+            "{}",
+            notices[1]
+        );
+        assert!(
+            matches!(ports.declared_structure("ci-watch-declared.ci"), Some(Err(why)) if why.contains("deploy"))
+        );
 
         // The placement draws the refusal in its place.
-        let decl = m.provides.placements.iter().find(|p| p.id == "ci").cloned().expect("ci placement");
+        let decl = m
+            .provides
+            .placements
+            .iter()
+            .find(|p| p.id == "ci")
+            .cloned()
+            .expect("ci placement");
         let mut feed = Feed::new("ci-watch-declared", decl);
         feed.apply(&ports, Ok(json!({})));
         assert!(feed.refused && !feed.shown);
@@ -795,9 +1021,18 @@ mod tests {
     #[test]
     fn a_refusal_before_any_data_is_drawn_in_its_place() {
         let ports = Ports::default();
-        let decl = manifest().provides.placements.iter().find(|p| p.id == "ci").cloned().expect("ci placement");
+        let decl = manifest()
+            .provides
+            .placements
+            .iter()
+            .find(|p| p.id == "ci")
+            .cloned()
+            .expect("ci placement");
         let mut feed = Feed::new("ci-watch-declared", decl);
-        feed.apply(&ports, Err("`.ci/status.json` is missing: create it".into()));
+        feed.apply(
+            &ports,
+            Err("`.ci/status.json` is missing: create it".into()),
+        );
         assert!(feed.refused && !feed.shown);
         // An array is not a data object.
         feed.apply(&ports, Ok(json!([1, 2])));

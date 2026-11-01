@@ -184,7 +184,8 @@ pub fn dispatch(cli: &Cli, command: &NodeCommand) -> ! {
                 env_file: env_file.as_deref(),
                 force: *force,
                 autostart: !*no_autostart
-                    && std::env::var_os("ORRERY_NO_AUTOSTART").is_none_or(|v| v.is_empty() || v == "0"),
+                    && std::env::var_os("ORRERY_NO_AUTOSTART")
+                        .is_none_or(|v| v.is_empty() || v == "0"),
             },
         ),
     }
@@ -2523,7 +2524,10 @@ mod tests {
         };
         assert!(is_node(&me));
         // The same pid named by a record written before it started: reused.
-        assert!(!is_node(&NodeFile { started_ms: 1_000, ..me }));
+        assert!(!is_node(&NodeFile {
+            started_ms: 1_000,
+            ..me
+        }));
         assert!(started_before(100, 100_500), "same second");
         assert!(!started_before(200, 100_000), "started after the record");
     }

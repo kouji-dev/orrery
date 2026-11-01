@@ -50,7 +50,10 @@ fn sdk_url() -> String {
         .expect("the SDK is in the tree");
     format!(
         "file:///{}",
-        sdk.display().to_string().trim_start_matches(r"\\?\").replace('\\', "/")
+        sdk.display()
+            .to_string()
+            .trim_start_matches(r"\\?\")
+            .replace('\\', "/")
     )
 }
 
@@ -58,7 +61,9 @@ async fn load(host: Arc<RpcHost>, ext: &ExtId, dir: &Path) -> (Arc<ExtensionTabl
     host.install(ext, dir.to_path_buf());
     let table = ExtensionTable::new();
     let manifest = Arc::new(ExtensionManifest::from_path(dir.join("orrery.toml")).unwrap());
-    let outcome = table.load(host, manifest, Layer::Project, Grant::nothing()).await;
+    let outcome = table
+        .load(host, manifest, Layer::Project, Grant::nothing())
+        .await;
     (table, outcome)
 }
 
@@ -173,7 +178,10 @@ socket.on("error", () => {});
 #[tokio::test]
 async fn a_guest_that_names_no_channel_keeps_stdio() {
     assert_eq!(orrery_host_rpc::first_party::node().channel, Channel::Stdio);
-    assert_eq!(orrery_host_rpc::first_party::process().channel, Channel::Stdio);
+    assert_eq!(
+        orrery_host_rpc::first_party::process().channel,
+        Channel::Stdio
+    );
     if !node_or_skip() {
         return;
     }

@@ -60,7 +60,9 @@ const OS_ENV: &[&str] = &[
 
 /// What an extension's process may inherit from the host, off Windows.
 #[cfg(not(windows))]
-const OS_ENV: &[&str] = &["PATH", "HOME", "TMPDIR", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TZ"];
+const OS_ENV: &[&str] = &[
+    "PATH", "HOME", "TMPDIR", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TZ",
+];
 
 /// Inherited on every platform.
 const ANY_ENV: &[&str] = &["RUST_BACKTRACE"];
@@ -122,8 +124,10 @@ mod guest_env_tests {
 
     /// Whether a dump of an environment has `name` (case-blind on Windows).
     fn has(dump: &str, name: &str) -> bool {
-        dump.lines()
-            .any(|line| line.split_once('=').is_some_and(|(k, _)| k.eq_ignore_ascii_case(name)))
+        dump.lines().any(|line| {
+            line.split_once('=')
+                .is_some_and(|(k, _)| k.eq_ignore_ascii_case(name))
+        })
     }
 
     /// A variable the test process has that the allowlist does not name, as a
@@ -149,10 +153,16 @@ mod guest_env_tests {
     async fn a_host_variable_outside_the_allowlist_is_absent() {
         let secret = host_variable_outside_the_allowlist();
         let seen = child_env(false).await;
-        assert!(!has(&seen, &secret), "{secret} reached the guest:
-{seen}");
-        assert!(has(&seen, "PATH"), "PATH was not passed:
-{seen}");
+        assert!(
+            !has(&seen, &secret),
+            "{secret} reached the guest:
+{seen}"
+        );
+        assert!(
+            has(&seen, "PATH"),
+            "PATH was not passed:
+{seen}"
+        );
     }
 
     /// `tty` adds each terminal variable the host has, and only then.
@@ -161,11 +171,17 @@ mod guest_env_tests {
         let plain = child_env(false).await;
         let tty = child_env(true).await;
         for name in TTY_ENV {
-            assert!(!has(&plain, name), "{name} reached a non-tty guest:
-{plain}");
+            assert!(
+                !has(&plain, name),
+                "{name} reached a non-tty guest:
+{plain}"
+            );
             if std::env::var_os(name).is_some() {
-                assert!(has(&tty, name), "{name} is missing from a tty guest:
-{tty}");
+                assert!(
+                    has(&tty, name),
+                    "{name} is missing from a tty guest:
+{tty}"
+                );
             }
         }
     }
@@ -186,7 +202,11 @@ mod tests {
 
     #[tokio::test]
     async fn tokio_command_runs_and_pipes_output() {
-        let out = tokio_command("cmd").args(["/c", "echo hi"]).output().await.unwrap();
+        let out = tokio_command("cmd")
+            .args(["/c", "echo hi"])
+            .output()
+            .await
+            .unwrap();
         assert!(out.status.success());
         assert!(String::from_utf8_lossy(&out.stdout).contains("hi"));
     }

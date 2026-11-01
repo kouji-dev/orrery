@@ -19,7 +19,12 @@ type Chunk<'a> = Option<&'a (dyn Fn(ModelEvent) + Send + Sync)>;
 
 #[async_trait::async_trait]
 impl ModelFacade for HostFacades {
-    async fn complete(&self, ext: &str, at: Option<&CallAt>, params: ModelCallParams) -> Result<ModelCallReply, String> {
+    async fn complete(
+        &self,
+        ext: &str,
+        at: Option<&CallAt>,
+        params: ModelCallParams,
+    ) -> Result<ModelCallReply, String> {
         self.call(ext, at, params, None).await
     }
 
@@ -35,7 +40,14 @@ impl ModelFacade for HostFacades {
 
     async fn list(&self, ext: &str) -> Result<Vec<String>, String> {
         let mut models = vec![self.session_model()];
-        models.extend(self.deps.named_models.get(ext).into_iter().flatten().cloned());
+        models.extend(
+            self.deps
+                .named_models
+                .get(ext)
+                .into_iter()
+                .flatten()
+                .cloned(),
+        );
         models.extend(self.deps.role_models.values().cloned());
         if let Some(own) = self.config_of(ext).get("model").and_then(|m| m.as_str()) {
             models.push(own.to_owned());
@@ -49,7 +61,13 @@ impl ModelFacade for HostFacades {
 impl HostFacades {
     /// One `model/complete`, its events handed to `chunk` as they arrive when
     /// there is one (and then left out of the reply).
-    async fn call(&self, ext: &str, at: Option<&CallAt>, params: ModelCallParams, chunk: Chunk<'_>) -> Result<ModelCallReply, String> {
+    async fn call(
+        &self,
+        ext: &str,
+        at: Option<&CallAt>,
+        params: ModelCallParams,
+        chunk: Chunk<'_>,
+    ) -> Result<ModelCallReply, String> {
         let at = at.cloned().or_else(|| params.at.clone());
         let at = at.as_ref();
         let id = ext_id(ext)?;
@@ -76,7 +94,9 @@ impl HostFacades {
             &last_text(&params.messages),
         );
         let mut answered = asked.clone();
-        let mut result = self.stream(&asked, system.clone(), &params.messages, max, effort, chunk).await;
+        let mut result = self
+            .stream(&asked, system.clone(), &params.messages, max, effort, chunk)
+            .await;
         // The model asked for failed: the caller's answers instead, unless it asked to fail.
         if let Err(why) = &result
             && params.fallback == Fallback::Caller
@@ -86,7 +106,9 @@ impl HostFacades {
             answered = caller.clone();
             // shortcut: a stream that failed part-way has already sent its
             // events; the caller's follow them on the same stream.
-            result = self.stream(&caller, system, &params.messages, max, effort, chunk).await;
+            result = self
+                .stream(&caller, system, &params.messages, max, effort, chunk)
+                .await;
         }
         let (events, usage) = match result {
             Ok(done) => done,
@@ -94,7 +116,10 @@ impl HostFacades {
                 segment.close(
                     &self.ports,
                     &self.deps.recorder,
-                    Outcome::Failed { code: "model".into(), message: why.clone() },
+                    Outcome::Failed {
+                        code: "model".into(),
+                        message: why.clone(),
+                    },
                     json!(null),
                     Usage::default(),
                 );
@@ -102,12 +127,14 @@ impl HostFacades {
             }
         };
         let usage = self.charge(ext, &answered, usage);
-        self.deps.audit.append(orrery_audit::AuditEvent::ModelRequest {
-            model: answered.clone(),
-            input_tokens: usage.input_tokens,
-            output_tokens: usage.output_tokens,
-            micro_usd: usage.micro_usd,
-        });
+        self.deps
+            .audit
+            .append(orrery_audit::AuditEvent::ModelRequest {
+                model: answered.clone(),
+                input_tokens: usage.input_tokens,
+                output_tokens: usage.output_tokens,
+                micro_usd: usage.micro_usd,
+            });
         segment.close(
             &self.ports,
             &self.deps.recorder,
@@ -182,10 +209,18 @@ impl HostFacades {
         if agent == orrery_agents::MAIN {
             return self.session_model();
         }
-        let own = self.deps.agents.log().into_iter().rev().find_map(|event| match event {
-            orrery_agents::AgentEvent::Spawned { info, model, .. } if info.id == agent => Some(model),
-            _ => None,
-        });
+        let own = self
+            .deps
+            .agents
+            .log()
+            .into_iter()
+            .rev()
+            .find_map(|event| match event {
+                orrery_agents::AgentEvent::Spawned { info, model, .. } if info.id == agent => {
+                    Some(model)
+                }
+                _ => None,
+            });
         own.flatten().unwrap_or_else(|| self.session_model())
     }
 
@@ -198,17 +233,22 @@ impl HostFacades {
                 .get(key)
                 .and_then(|v| v.as_str())
                 .map(str::to_owned)
-                .ok_or_else(|| format!("`extensions.{ext}.{key}` is not set; set it in config.toml")),
+                .ok_or_else(|| {
+                    format!("`extensions.{ext}.{key}` is not set; set it in config.toml")
+                }),
             ModelRef::Role(role) => {
                 let word = orrery_router::roles::role_word(*role);
-                self.deps
-                    .role_models
-                    .get(word)
-                    .cloned()
-                    .ok_or_else(|| format!("role `{word}` is bound to no model; bind it under `[roles]`"))
+                self.deps.role_models.get(word).cloned().ok_or_else(|| {
+                    format!("role `{word}` is bound to no model; bind it under `[roles]`")
+                })
             }
             ModelRef::Named(name) => {
-                if self.deps.named_models.get(ext).is_some_and(|m| m.iter().any(|n| n == name)) {
+                if self
+                    .deps
+                    .named_models
+                    .get(ext)
+                    .is_some_and(|m| m.iter().any(|n| n == name))
+                {
                     Ok(name.clone())
                 } else {
                     Err(format!(
@@ -237,7 +277,11 @@ impl HostFacades {
         effort: Option<&str>,
         chunk: Chunk<'_>,
     ) -> Result<(Vec<ModelEvent>, Usage), String> {
-        let mut request = ModelRequest::new(self.bare(model), Arc::from(messages.to_vec().into_boxed_slice()), max);
+        let mut request = ModelRequest::new(
+            self.bare(model),
+            Arc::from(messages.to_vec().into_boxed_slice()),
+            max,
+        );
         request.system = system.map(Arc::from);
         request.effort = effort.map(str::to_owned);
         let stop = CancellationToken::new();

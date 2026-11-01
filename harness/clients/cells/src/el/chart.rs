@@ -88,7 +88,19 @@ struct Cls {
 
 impl Cls {
     fn of(d: bool) -> Self {
-        if d { Self { bar: "dd", val: "dd", dim: true } } else { Self { bar: "ac", val: "i", dim: false } }
+        if d {
+            Self {
+                bar: "dd",
+                val: "dd",
+                dim: true,
+            }
+        } else {
+            Self {
+                bar: "ac",
+                val: "i",
+                dim: false,
+            }
+        }
     }
     fn part(&self, i: usize) -> &'static str {
         if self.dim { "dd" } else { pal(i) }
@@ -97,7 +109,11 @@ impl Cls {
 
 /// `█` and an eighth for `v` of `max` across `w` cells.
 fn hbar(v: f64, max: f64, w: usize) -> String {
-    let e = if max > 0.0 { ((v.max(0.0) / max) * w as f64 * 8.0).round() as usize } else { 0 };
+    let e = if max > 0.0 {
+        ((v.max(0.0) / max) * w as f64 * 8.0).round() as usize
+    } else {
+        0
+    };
     let e = e.min(w * 8);
     let mut s = "█".repeat(e / 8);
     if e % 8 != 0 {
@@ -107,15 +123,24 @@ fn hbar(v: f64, max: f64, w: usize) -> String {
 }
 
 fn label(labels: &[String], i: usize) -> String {
-    labels.get(i).cloned().unwrap_or_else(|| (i + 1).to_string())
+    labels
+        .get(i)
+        .cloned()
+        .unwrap_or_else(|| (i + 1).to_string())
 }
 
 /// Bars across: label · bar · value in its own right-aligned column. Narrower
 /// than label + 14 cells (a pane), each label sits over its bar.
 fn bars(labels: &[String], values: &[f64], unit: &str, w: usize, c: &Cls) -> Vec<Line> {
     let max = values.iter().copied().fold(0.0_f64, f64::max);
-    let vals: Vec<String> = values.iter().map(|v| format!("{}{unit}", num(*v))).collect();
-    let lw = (0..values.len()).map(|i| chars(&label(labels, i))).max().unwrap_or(0);
+    let vals: Vec<String> = values
+        .iter()
+        .map(|v| format!("{}{unit}", num(*v)))
+        .collect();
+    let lw = (0..values.len())
+        .map(|i| chars(&label(labels, i)))
+        .max()
+        .unwrap_or(0);
     let vw = vals.iter().map(|v| chars(v)).max().unwrap_or(0).max(2);
     if w < lw + 14 {
         let bw = w.saturating_sub(vw + 1).max(1);
@@ -125,7 +150,11 @@ fn bars(labels: &[String], values: &[f64], unit: &str, w: usize, c: &Cls) -> Vec
             .flat_map(|(i, v)| {
                 [
                     vec![t(tr(&label(labels, i), w), if c.dim { "dd" } else { "i" })],
-                    vec![t(ps(&hbar(*v, max, bw), bw), c.bar), sp(1), t(pr(&vals[i], vw), c.val)],
+                    vec![
+                        t(ps(&hbar(*v, max, bw), bw), c.bar),
+                        sp(1),
+                        t(pr(&vals[i], vw), c.val),
+                    ],
                 ]
             })
             .collect();
@@ -154,15 +183,33 @@ fn columns(labels: &[String], values: &[f64], w: usize, c: &Cls) -> Vec<Line> {
     let max = values.iter().copied().fold(0.0_f64, f64::max);
     let vals: Vec<String> = values.iter().map(|v| num(*v)).collect();
     let n = values.len();
-    let cw = (0..n).map(|i| chars(&label(labels, i)).max(chars(&vals[i]))).max().unwrap_or(0).max(3);
-    let gap = if 2 + n * cw + n.saturating_sub(1) * 2 > w { 1 } else { 2 };
-    let at = |i: usize| if i > 0 { vec![sp(gap as isize)] } else { vec![] };
+    let cw = (0..n)
+        .map(|i| chars(&label(labels, i)).max(chars(&vals[i])))
+        .max()
+        .unwrap_or(0)
+        .max(3);
+    let gap = if 2 + n * cw + n.saturating_sub(1) * 2 > w {
+        1
+    } else {
+        2
+    };
+    let at = |i: usize| {
+        if i > 0 {
+            vec![sp(gap as isize)]
+        } else {
+            vec![]
+        }
+    };
     let mut out = Vec::new();
     for r in 0..H {
         let mut l = vec![sp(2)];
         for (i, v) in values.iter().enumerate() {
             l.extend(at(i));
-            let e = if max > 0.0 { ((v.max(0.0) / max) * (H * 8) as f64).round() as i64 } else { 0 } - ((H - 1 - r) * 8) as i64;
+            let e = if max > 0.0 {
+                ((v.max(0.0) / max) * (H * 8) as f64).round() as i64
+            } else {
+                0
+            } - ((H - 1 - r) * 8) as i64;
             let ch = if e >= 8 {
                 '█'
             } else if e > 0 {
@@ -190,12 +237,24 @@ fn columns(labels: &[String], values: &[f64], w: usize, c: &Cls) -> Vec<Line> {
 /// Parts of a whole per label, to one scale (absolute only: the wire has no
 /// 100% flag); each part's
 /// value in its own column; a colour per part, a pattern per part in mono.
-fn stacked(labels: &[String], series: &[Series], unit: &str, w: usize, m: bool, c: &Cls) -> Vec<Line> {
+fn stacked(
+    labels: &[String],
+    series: &[Series],
+    unit: &str,
+    w: usize,
+    m: bool,
+    c: &Cls,
+) -> Vec<Line> {
     let rows = series.iter().map(|s| s.values.len()).max().unwrap_or(0);
     let at = |s: &Series, r: usize| s.values.get(r).copied().unwrap_or(0.0).max(0.0);
-    let tot: Vec<f64> = (0..rows).map(|r| series.iter().map(|s| at(s, r)).sum()).collect();
+    let tot: Vec<f64> = (0..rows)
+        .map(|r| series.iter().map(|s| at(s, r)).sum())
+        .collect();
     let max = tot.iter().copied().fold(0.0_f64, f64::max);
-    let lw = (0..rows).map(|r| chars(&label(labels, r))).max().unwrap_or(0);
+    let lw = (0..rows)
+        .map(|r| chars(&label(labels, r)))
+        .max()
+        .unwrap_or(0);
     let shown = |r: usize, s: &Series| format!("{}{unit}", num(at(s, r)));
     let vw = (0..rows)
         .flat_map(|r| series.iter().map(move |s| (r, s)))
@@ -224,7 +283,14 @@ fn stacked(labels: &[String], series: &[Series], unit: &str, w: usize, m: bool, 
             let e = ((cum * sc).round() as usize).min(bw);
             if e > prev {
                 let ch = if m { pat(i) } else { '█' };
-                l.push(t(ch.to_string().repeat(e - prev), if m { if c.dim { "dd" } else { "i" } } else { c.part(i) }));
+                l.push(t(
+                    ch.to_string().repeat(e - prev),
+                    if m {
+                        if c.dim { "dd" } else { "i" }
+                    } else {
+                        c.part(i)
+                    },
+                ));
                 prev = e;
             }
         }
@@ -237,7 +303,12 @@ fn stacked(labels: &[String], series: &[Series], unit: &str, w: usize, m: bool, 
         }
         out.push(l);
     }
-    out.push(legend(series.iter().map(|s| s.label.as_str()), 2 + lw + 2, m, c));
+    out.push(legend(
+        series.iter().map(|s| s.label.as_str()),
+        2 + lw + 2,
+        m,
+        c,
+    ));
     out
 }
 
@@ -246,8 +317,14 @@ fn legend<'a>(names: impl Iterator<Item = &'a str>, lead: usize, m: bool, c: &Cl
     let names: Vec<&str> = names.collect();
     let mut l = vec![sp(lead as isize)];
     for (i, n) in names.iter().enumerate() {
-        l.push(t(if m { pat(i).to_string() } else { "■".into() }, if m { "i" } else { c.part(i) }));
-        l.push(t(format!(" {n}{}", if i + 1 < names.len() { "   " } else { "" }), "d"));
+        l.push(t(
+            if m { pat(i).to_string() } else { "■".into() },
+            if m { "i" } else { c.part(i) },
+        ));
+        l.push(t(
+            format!(" {n}{}", if i + 1 < names.len() { "   " } else { "" }),
+            "d",
+        ));
     }
     l
 }
@@ -264,7 +341,12 @@ const BB: [[u8; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]
 
 impl Canvas {
     fn new(cw: usize, ch: usize) -> Self {
-        Self { cw, ch, bits: vec![0; cw * ch], cls: vec![""; cw * ch] }
+        Self {
+            cw,
+            ch,
+            bits: vec![0; cw * ch],
+            cls: vec![""; cw * ch],
+        }
     }
 
     fn set(&mut self, x: f64, y: f64, c: &'static str) {
@@ -290,7 +372,14 @@ impl Canvas {
             let (ch, c) = if b == 0 {
                 (' ', "")
             } else {
-                (char::from_u32(0x2800 + u32::from(b)).unwrap_or(' '), if self.cls[r * self.cw + i].is_empty() { base } else { self.cls[r * self.cw + i] })
+                (
+                    char::from_u32(0x2800 + u32::from(b)).unwrap_or(' '),
+                    if self.cls[r * self.cw + i].is_empty() {
+                        base
+                    } else {
+                        self.cls[r * self.cw + i]
+                    },
+                )
             };
             match l.last_mut() {
                 Some(Seg::T(s, k)) if k == c => s.push(ch),
@@ -330,12 +419,22 @@ struct Axes<'a> {
 
 /// An axis plot: ticks right-aligned in their own column, `┤` marks, the
 /// braille field, the `└` axis, x labels at both ends.
-fn plot(w: usize, a: &Axes<'_>, c: &Cls, draw: impl FnOnce(&mut Canvas, usize, usize)) -> Vec<Line> {
+fn plot(
+    w: usize,
+    a: &Axes<'_>,
+    c: &Cls,
+    draw: impl FnOnce(&mut Canvas, usize, usize),
+) -> Vec<Line> {
     let h = a.rows;
     let tick = |r: usize| -> Option<String> {
-        (r == 0 || r == h - 1 || r == h / 2).then(|| num((a.hi - (a.hi - a.lo) * r as f64 / (h - 1).max(1) as f64).round()))
+        (r == 0 || r == h - 1 || r == h / 2)
+            .then(|| num((a.hi - (a.hi - a.lo) * r as f64 / (h - 1).max(1) as f64).round()))
     };
-    let aw = (0..h).filter_map(tick).map(|s| chars(&s)).max().unwrap_or(1);
+    let aw = (0..h)
+        .filter_map(tick)
+        .map(|s| chars(&s))
+        .max()
+        .unwrap_or(1);
     let pw = w.saturating_sub(aw + 2).clamp(4, 60);
     let mut cv = Canvas::new(pw, h);
     draw(&mut cv, pw * 2, h * 4);
@@ -350,13 +449,24 @@ fn plot(w: usize, a: &Axes<'_>, c: &Cls, draw: impl FnOnce(&mut Canvas, usize, u
     }
     for r in 0..h {
         let mark = tick(r);
-        let mut l = vec![t(format!("{} ", pr(mark.as_deref().unwrap_or(""), aw)), "d"), t(if mark.is_some() { "┤" } else { "│" }, "dd")];
+        let mut l = vec![
+            t(format!("{} ", pr(mark.as_deref().unwrap_or(""), aw)), "d"),
+            t(if mark.is_some() { "┤" } else { "│" }, "dd"),
+        ];
         l.extend(cv.row(r, c.bar));
         out.push(l);
     }
-    out.push(vec![sp(aw as isize + 1), t(format!("└{}", "─".repeat(pw)), "dd")]);
+    out.push(vec![
+        sp(aw as isize + 1),
+        t(format!("└{}", "─".repeat(pw)), "dd"),
+    ]);
     let gap = pw.saturating_sub(chars(&a.x.0) + chars(&a.x.1));
-    out.push(vec![sp(aw as isize + 2), t(&a.x.0, "d"), sp(gap as isize), t(&a.x.1, "d")]);
+    out.push(vec![
+        sp(aw as isize + 2),
+        t(&a.x.0, "d"),
+        sp(gap as isize),
+        t(&a.x.1, "d"),
+    ]);
     out
 }
 
@@ -365,7 +475,9 @@ fn y_of(lo: f64, hi: f64, v: f64, hd: usize) -> f64 {
 }
 
 fn range(vals: impl Iterator<Item = f64>) -> (f64, f64) {
-    let (lo, hi) = vals.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| (a.min(v), b.max(v)));
+    let (lo, hi) = vals.fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), v| {
+        (a.min(v), b.max(v))
+    });
     if !lo.is_finite() {
         return (0.0, 1.0);
     }
@@ -381,8 +493,22 @@ fn lines(p: &ChartView, w: usize, m: bool, fill: bool, c: &Cls) -> Vec<Line> {
         Some(l) => format!("{l} {}{unit}", num(*v)),
         None => format!("{}{unit}", num(*v)),
     });
-    let x = (p.labels.first().cloned().unwrap_or_default(), if p.labels.len() > 1 { p.labels.last().cloned().unwrap_or_default() } else { String::new() });
-    let axes = Axes { rows: if fill { 5 } else { 6 }, lo, hi, title: p.title.as_deref(), right, x };
+    let x = (
+        p.labels.first().cloned().unwrap_or_default(),
+        if p.labels.len() > 1 {
+            p.labels.last().cloned().unwrap_or_default()
+        } else {
+            String::new()
+        },
+    );
+    let axes = Axes {
+        rows: if fill { 5 } else { 6 },
+        lo,
+        hi,
+        title: p.title.as_deref(),
+        right,
+        x,
+    };
     let series = &p.series;
     let mut out = plot(w, &axes, c, |cv, wd, hd| {
         for (k, s) in series.iter().enumerate() {
@@ -390,7 +516,11 @@ fn lines(p: &ChartView, w: usize, m: bool, fill: bool, c: &Cls) -> Vec<Line> {
             let mut py: Option<f64> = None;
             for (x, v) in resample(&s.values, wd).into_iter().enumerate() {
                 let y = y_of(lo, hi, v, hd);
-                let (a, b) = if fill { (y, (hd - 1) as f64) } else { (py.unwrap_or(y).min(y), py.unwrap_or(y).max(y)) };
+                let (a, b) = if fill {
+                    (y, (hd - 1) as f64)
+                } else {
+                    (py.unwrap_or(y).min(y), py.unwrap_or(y).max(y))
+                };
                 let mut k = a;
                 while k <= b {
                     cv.set(x as f64, k, cls);
@@ -401,14 +531,20 @@ fn lines(p: &ChartView, w: usize, m: bool, fill: bool, c: &Cls) -> Vec<Line> {
         }
     });
     if p.series.len() > 1 {
-        out.push(legend(p.series.iter().map(|s| s.label.as_str()), axes_lead(&out), m, c));
+        out.push(legend(
+            p.series.iter().map(|s| s.label.as_str()),
+            axes_lead(&out),
+            m,
+            c,
+        ));
     }
     out
 }
 
 /// Where the field starts: under the title, past the ticks and the `┤`.
 fn axes_lead(rows: &[Line]) -> usize {
-    rows.get(1).map_or(2, |r| r.iter().take(2).map(Seg::width).sum())
+    rows.get(1)
+        .map_or(2, |r| r.iter().take(2).map(Seg::width).sum())
 }
 
 fn scatter(p: &ChartView, w: usize, m: bool, c: &Cls) -> Vec<Line> {
@@ -424,7 +560,14 @@ fn scatter(p: &ChartView, w: usize, m: bool, c: &Cls) -> Vec<Line> {
         (Some(a), Some(b)) if p.labels.len() > 1 => (a.clone(), b.clone()),
         _ => (num(xlo), num(xhi)),
     };
-    let axes = Axes { rows: 6, lo: ylo, hi: yhi, title: p.title.as_deref(), right: None, x };
+    let axes = Axes {
+        rows: 6,
+        lo: ylo,
+        hi: yhi,
+        title: p.title.as_deref(),
+        right: None,
+        x,
+    };
     let mut out = plot(w, &axes, c, |cv, wd, hd| {
         for (k, x, y) in &pts {
             let cls = if c.dim || m { "" } else { pal(*k) };
@@ -436,20 +579,30 @@ fn scatter(p: &ChartView, w: usize, m: bool, c: &Cls) -> Vec<Line> {
         }
     });
     if p.series.len() > 1 {
-        out.push(legend(p.series.iter().map(|s| s.label.as_str()), axes_lead(&out), m, c));
+        out.push(legend(
+            p.series.iter().map(|s| s.label.as_str()),
+            axes_lead(&out),
+            m,
+            c,
+        ));
     }
     out
 }
 
 fn spark(a: &[f64]) -> String {
     let (lo, hi) = range(a.iter().copied());
-    a.iter().map(|v| SPK[(((v - lo) / (hi - lo)) * 7.0).round().clamp(0.0, 7.0) as usize]).collect()
+    a.iter()
+        .map(|v| SPK[(((v - lo) / (hi - lo)) * 7.0).round().clamp(0.0, 7.0) as usize])
+        .collect()
 }
 
 /// One series a row: label, the line, the last value right-aligned, its unit.
 fn sparks(series: &[Series], unit: &str, w: usize, c: &Cls) -> Vec<Line> {
     let lw = (series.iter().map(|s| chars(&s.label)).max().unwrap_or(0) + 2).min(16);
-    let last: Vec<String> = series.iter().map(|s| s.values.last().map(|v| num(*v)).unwrap_or_default()).collect();
+    let last: Vec<String> = series
+        .iter()
+        .map(|s| s.values.last().map(|v| num(*v)).unwrap_or_default())
+        .collect();
     let vw = last.iter().map(|v| chars(v)).max().unwrap_or(0).max(2);
     let uw = if unit.is_empty() { 0 } else { chars(unit) + 1 };
     let room = w.saturating_sub(2 + lw + 2 + vw + uw).max(1);
@@ -457,7 +610,11 @@ fn sparks(series: &[Series], unit: &str, w: usize, c: &Cls) -> Vec<Line> {
         .iter()
         .zip(&last)
         .map(|(s, v)| {
-            let vals = if s.values.len() > room { resample(&s.values, room) } else { s.values.clone() };
+            let vals = if s.values.len() > room {
+                resample(&s.values, room)
+            } else {
+                s.values.clone()
+            };
             let mut l = vec![
                 sp(2),
                 t(ps(&s.label, lw), if c.dim { "dd" } else { "i" }),
@@ -477,17 +634,42 @@ fn sparks(series: &[Series], unit: &str, w: usize, c: &Cls) -> Vec<Line> {
 /// bar where braille cannot tell the parts apart (no colour) or does not fit.
 fn donut(p: &ChartView, w: usize, m: bool, c: &Cls) -> Vec<Line> {
     let parts: Vec<(String, f64)> = if p.labels.is_empty() {
-        p.series.iter().map(|s| (s.label.clone(), s.values.iter().sum())).collect()
+        p.series
+            .iter()
+            .map(|s| (s.label.clone(), s.values.iter().sum()))
+            .collect()
     } else {
-        let v = p.series.first().map(|s| s.values.as_slice()).unwrap_or_default();
-        p.labels.iter().enumerate().map(|(i, l)| (l.clone(), v.get(i).copied().unwrap_or(0.0).max(0.0))).collect()
+        let v = p
+            .series
+            .first()
+            .map(|s| s.values.as_slice())
+            .unwrap_or_default();
+        p.labels
+            .iter()
+            .enumerate()
+            .map(|(i, l)| (l.clone(), v.get(i).copied().unwrap_or(0.0).max(0.0)))
+            .collect()
     };
     let total: f64 = parts.iter().map(|p| p.1).sum();
-    let share = |v: f64| if total > 0.0 { (v / total * 100.0).round() } else { 0.0 };
-    let nw = parts.iter().map(|p| chars(&p.0)).max().unwrap_or(0).clamp(4, 12);
+    let share = |v: f64| {
+        if total > 0.0 {
+            (v / total * 100.0).round()
+        } else {
+            0.0
+        }
+    };
+    let nw = parts
+        .iter()
+        .map(|p| chars(&p.0))
+        .max()
+        .unwrap_or(0)
+        .clamp(4, 12);
     let leg = |i: usize| -> Line {
         vec![
-            t(if m { pat(i).to_string() } else { "■".into() }, if m { "i" } else { c.part(i) }),
+            t(
+                if m { pat(i).to_string() } else { "■".into() },
+                if m { "i" } else { c.part(i) },
+            ),
             t(format!(" {}", ps(&parts[i].0, nw)), "d"),
             t(pr(&format!("{}%", share(parts[i].1)), 5), c.val),
         ]
@@ -498,10 +680,17 @@ fn donut(p: &ChartView, w: usize, m: bool, c: &Cls) -> Vec<Line> {
         let mut bar = vec![sp(2)];
         for (i, (_, v)) in parts.iter().enumerate() {
             cum += v;
-            let e = if total > 0.0 { ((cum / total) * bw as f64).round() as usize } else { 0 };
+            let e = if total > 0.0 {
+                ((cum / total) * bw as f64).round() as usize
+            } else {
+                0
+            };
             if e > prev {
                 let ch = if m { pat(i) } else { '█' };
-                bar.push(t(ch.to_string().repeat(e - prev), if m { "i" } else { c.part(i) }));
+                bar.push(t(
+                    ch.to_string().repeat(e - prev),
+                    if m { "i" } else { c.part(i) },
+                ));
                 prev = e;
             }
         }
@@ -527,7 +716,10 @@ fn donut(p: &ChartView, w: usize, m: bool, c: &Cls) -> Vec<Line> {
                 continue;
             }
             let a = ((fx - cc).atan2(cc - fy) / std::f64::consts::TAU + 1.0) % 1.0;
-            let k = edges.iter().position(|e| a < *e).unwrap_or(parts.len().saturating_sub(1));
+            let k = edges
+                .iter()
+                .position(|e| a < *e)
+                .unwrap_or(parts.len().saturating_sub(1));
             cv.set(fx, fy, c.part(k));
         }
     }
@@ -553,7 +745,11 @@ fn gauges(series: &[Series], unit: &str, w: usize, c: &Cls) -> Vec<Line> {
     for (k, s) in series.iter().enumerate() {
         let v = s.values.first().copied().unwrap_or(0.0);
         let max = s.values.get(1).copied().unwrap_or(100.0);
-        let share = if max > 0.0 { (v / max).clamp(0.0, 1.0) } else { 0.0 };
+        let share = if max > 0.0 {
+            (v / max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
         let text = format!("{} / {}{unit}", num(v), num(max));
         let vw = chars(&text);
         let bw = w.saturating_sub(2 + 2 + vw + 2 + 4).clamp(4, 40);
@@ -580,7 +776,20 @@ fn gauges(series: &[Series], unit: &str, w: usize, c: &Cls) -> Vec<Line> {
             sp(2),
             t(text, c.val),
             sp(2),
-            t(pr(&format!("{}%", if max > 0.0 { (v / max * 100.0).round() } else { 0.0 }), 4), if c.dim { "dd" } else { "b" }),
+            t(
+                pr(
+                    &format!(
+                        "{}%",
+                        if max > 0.0 {
+                            (v / max * 100.0).round()
+                        } else {
+                            0.0
+                        }
+                    ),
+                    4,
+                ),
+                if c.dim { "dd" } else { "b" },
+            ),
         ]);
     }
     out
@@ -688,7 +897,9 @@ pub fn rgb_class(top: u32, bot: Option<u32>) -> String {
 /// Parse an `rgb:` class: the foreground, then the background if any.
 #[must_use]
 pub fn parse_rgb(cls: &str) -> Option<(u32, Option<u32>)> {
-    let rest = cls.split_whitespace().find_map(|c| c.strip_prefix("rgb:"))?;
+    let rest = cls
+        .split_whitespace()
+        .find_map(|c| c.strip_prefix("rgb:"))?;
     let mut it = rest.split(':');
     let fg = u32::from_str_radix(it.next()?, 16).ok()?;
     let bg = it.next().and_then(|b| u32::from_str_radix(b, 16).ok());
@@ -696,7 +907,11 @@ pub fn parse_rgb(cls: &str) -> Option<(u32, Option<u32>)> {
 }
 
 fn lum(c: u32) -> f64 {
-    let (r, g, b) = (f64::from((c >> 16) & 0xff), f64::from((c >> 8) & 0xff), f64::from(c & 0xff));
+    let (r, g, b) = (
+        f64::from((c >> 16) & 0xff),
+        f64::from((c >> 8) & 0xff),
+        f64::from(c & 0xff),
+    );
     (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255.0
 }
 
@@ -704,7 +919,9 @@ fn lum(c: u32) -> f64 {
 /// `░▒▓█`), or its brightness where there is no legend.
 fn glyph(c: u32, legend: Option<&[LegendItem]>) -> char {
     const STEPS: [char; 5] = ['·', '░', '▒', '▓', '█'];
-    if let Some(i) = legend.and_then(|l| l.iter().position(|x| x.colour & 0xff_ffff == c & 0xff_ffff)) {
+    if let Some(i) =
+        legend.and_then(|l| l.iter().position(|x| x.colour & 0xff_ffff == c & 0xff_ffff))
+    {
         return STEPS[i.min(4)];
     }
     STEPS[(lum(c) * 4.0).round().clamp(0.0, 4.0) as usize]
@@ -730,16 +947,33 @@ pub fn raster_lines(p: &RasterView, w: usize, m: bool) -> Vec<Line> {
         return para(vec![g(m, "▦", "raster", "d"), sp(1)], &p.alt, w, "i", None);
     }
     let px = |r: usize, c: usize| p.cells[r * pw + c];
-    let rows = p.labels.as_ref().map(|l| l.rows.as_slice()).filter(|r| !r.is_empty());
-    let cols = p.labels.as_ref().map(|l| l.cols.as_slice()).filter(|c| !c.is_empty());
+    let rows = p
+        .labels
+        .as_ref()
+        .map(|l| l.rows.as_slice())
+        .filter(|r| !r.is_empty());
+    let cols = p
+        .labels
+        .as_ref()
+        .map(|l| l.cols.as_slice())
+        .filter(|c| !c.is_empty());
     let legend = p.legend.as_deref();
     let rc = if p.dim { "dd" } else { "d" };
     let mut out: Vec<Line> = Vec::new();
     let cols_row = |lead: usize, span: usize| -> Line {
         let cs = cols.unwrap_or_default();
         let a = cs.first().cloned().unwrap_or_default();
-        let b = if cs.len() > 1 { cs.last().cloned().unwrap_or_default() } else { String::new() };
-        vec![sp(lead as isize), t(&a, "d"), sp(span.saturating_sub(chars(&a) + chars(&b)) as isize), t(&b, "d")]
+        let b = if cs.len() > 1 {
+            cs.last().cloned().unwrap_or_default()
+        } else {
+            String::new()
+        };
+        vec![
+            sp(lead as isize),
+            t(&a, "d"),
+            sp(span.saturating_sub(chars(&a) + chars(&b)) as isize),
+            t(&b, "d"),
+        ]
     };
     if m || p.dim {
         // No colour to split a cell with: one pixel a cell (two when it fits),
@@ -750,16 +984,29 @@ pub fn raster_lines(p: &RasterView, w: usize, m: bool) -> Vec<Line> {
             out.push(cols_row(lw, if two { pw * 2 } else { pw }));
         }
         for r in 0..ph {
-            let name = rows.and_then(|n| n.get(r)).map_or_else(|| " ".repeat(lw), |n| ps(n, lw));
-            let body: String = (0..pw).map(|c| {
-                let gch = glyph(px(r, c), legend);
-                if two { format!("{gch} ") } else { gch.to_string() }
-            }).collect();
+            let name = rows
+                .and_then(|n| n.get(r))
+                .map_or_else(|| " ".repeat(lw), |n| ps(n, lw));
+            let body: String = (0..pw)
+                .map(|c| {
+                    let gch = glyph(px(r, c), legend);
+                    if two {
+                        format!("{gch} ")
+                    } else {
+                        gch.to_string()
+                    }
+                })
+                .collect();
             out.push(vec![t(name, rc), t(body, if p.dim { "dd" } else { "i" })]);
         }
         if let Some(l) = legend {
             const STEPS: [char; 5] = ['·', '░', '▒', '▓', '█'];
-            let text = l.iter().enumerate().map(|(i, x)| format!("{} {}", STEPS[i.min(4)], x.label)).collect::<Vec<_>>().join("  ");
+            let text = l
+                .iter()
+                .enumerate()
+                .map(|(i, x)| format!("{} {}", STEPS[i.min(4)], x.label))
+                .collect::<Vec<_>>()
+                .join("  ");
             out.push(vec![sp(lw as isize), t(text, "d")]);
         }
         return out.into_iter().map(|l| hfit(l, w)).collect();
@@ -775,7 +1022,11 @@ pub fn raster_lines(p: &RasterView, w: usize, m: bool) -> Vec<Line> {
             cells.push(t("▀", &rgb_class(px(r, c), bot)));
         }
         let mut l: Line = match rows {
-            Some(n) => vec![t("▀ ", "dd"), t(ps(n.get(r).map_or("", String::as_str), 8), rc), sp(2)],
+            Some(n) => vec![
+                t("▀ ", "dd"),
+                t(ps(n.get(r).map_or("", String::as_str), 8), rc),
+                sp(2),
+            ],
             None => vec![sp(lead as isize)],
         };
         l.extend(cells);
@@ -788,7 +1039,10 @@ pub fn raster_lines(p: &RasterView, w: usize, m: bool) -> Vec<Line> {
         let mut row = vec![sp(lead as isize)];
         for (i, x) in l.iter().enumerate() {
             row.push(t("■", &rgb_class(x.colour, None)));
-            row.push(t(format!(" {}{}", x.label, if i + 1 < l.len() { "  " } else { "" }), "d"));
+            row.push(t(
+                format!(" {}{}", x.label, if i + 1 < l.len() { "  " } else { "" }),
+                "d",
+            ));
         }
         out.push(row);
     }
@@ -837,7 +1091,10 @@ struct Pictures {
     recent: VecDeque<(String, String, std::sync::Arc<str>)>,
 }
 
-static PICTURES: Mutex<Pictures> = Mutex::new(Pictures { shows: Vec::new(), recent: VecDeque::new() });
+static PICTURES: Mutex<Pictures> = Mutex::new(Pictures {
+    shows: Vec::new(),
+    recent: VecDeque::new(),
+});
 
 /// The client says which images its terminal draws (a prefix: `image/png`,
 /// or `image/` for any); empty, every image is its `alt`.
@@ -855,7 +1112,10 @@ fn shows(mime: &str) -> bool {
 #[must_use]
 pub fn picture(key: &str) -> Option<(String, std::sync::Arc<str>)> {
     let g = PICTURES.lock().unwrap_or_else(PoisonError::into_inner);
-    g.recent.iter().find(|(k, _, _)| k == key).map(|(_, m, d)| (m.clone(), d.clone()))
+    g.recent
+        .iter()
+        .find(|(k, _, _)| k == key)
+        .map(|(_, m, d)| (m.clone(), d.clone()))
 }
 
 fn remember(mime: &str, data: &str) -> String {
@@ -870,7 +1130,8 @@ fn remember(mime: &str, data: &str) -> String {
         if g.recent.len() >= 16 {
             g.recent.pop_front();
         }
-        g.recent.push_back((key.clone(), mime.to_owned(), data.into()));
+        g.recent
+            .push_back((key.clone(), mime.to_owned(), data.into()));
     }
     key
 }
@@ -888,7 +1149,9 @@ fn kb(data: &str) -> String {
 /// and the width, as tall as its aspect says (a cell is twice as tall as wide).
 #[must_use]
 pub fn image_box(pw: Option<u32>, ph: Option<u32>, w: usize) -> (usize, usize) {
-    let cols = pw.map_or(IMAGE_MAX_COLS, |x| (x as usize).div_ceil(8)).clamp(1, IMAGE_MAX_COLS.min(w.max(1)));
+    let cols = pw
+        .map_or(IMAGE_MAX_COLS, |x| (x as usize).div_ceil(8))
+        .clamp(1, IMAGE_MAX_COLS.min(w.max(1)));
     let aspect = match (pw, ph) {
         (Some(a), Some(b)) if a > 0 => f64::from(b) / f64::from(a),
         _ => 10.0 / 16.0,
@@ -907,20 +1170,39 @@ pub fn image(p: &ImageView, w: usize, m: bool) -> Vec<Item> {
 #[must_use]
 pub fn image_lines(p: &ImageView, w: usize, m: bool) -> Vec<Line> {
     let name = p.title.clone().unwrap_or_else(|| "image".into());
-    let dims = p.w.zip(p.h).map(|(a, b)| format!(" · {a}×{b}")).unwrap_or_default();
+    let dims =
+        p.w.zip(p.h)
+            .map(|(a, b)| format!(" · {a}×{b}"))
+            .unwrap_or_default();
     if !m && !p.dim && !p.data.is_empty() && shows(&p.mime) {
         let (cols, rows) = image_box(p.w, p.h, w);
         let key = remember(&p.mime, &p.data);
-        let mut out: Vec<Line> = vec![vec![t("", &format!("{IMAGE_MARK}{cols}x{rows}:{key}")), sp(cols as isize)]];
+        let mut out: Vec<Line> = vec![vec![
+            t("", &format!("{IMAGE_MARK}{cols}x{rows}:{key}")),
+            sp(cols as isize),
+        ]];
         out.extend((1..rows).map(|_| vec![sp(cols as isize)]));
-        out.push(hfit(vec![t(&name, "d"), t(format!("{dims} · {}", kb(&p.data)), "d")], w));
+        out.push(hfit(
+            vec![t(&name, "d"), t(format!("{dims} · {}", kb(&p.data)), "d")],
+            w,
+        ));
         return out;
     }
     // Matches `@getorrery/cells`: `▧ title-or-mime · dims (60+ cols) · size`.
     let label = p.title.clone().unwrap_or_else(|| p.mime.clone());
-    let head = format!(" {label}{} · {}", if w < 60 { "" } else { dims.as_str() }, kb(&p.data));
+    let head = format!(
+        " {label}{} · {}",
+        if w < 60 { "" } else { dims.as_str() },
+        kb(&p.data)
+    );
     let mut out = vec![hfit(vec![g(m, "▧", "image", "d"), t(head, "d")], w)];
-    out.extend(para(vec![sp(2)], &p.alt, w, if p.dim { "dd" } else { "i" }, None));
+    out.extend(para(
+        vec![sp(2)],
+        &p.alt,
+        w,
+        if p.dim { "dd" } else { "i" },
+        None,
+    ));
     if p.dim {
         out = out.into_iter().map(dim).collect();
     }
@@ -937,7 +1219,10 @@ mod tests {
             kind,
             title: Some("t".into()),
             unit: None,
-            series: vec![Series { label: "s".into(), values: values.to_vec() }],
+            series: vec![Series {
+                label: "s".into(),
+                values: values.to_vec(),
+            }],
             labels: labels.iter().map(|s| (*s).to_owned()).collect(),
             dim: false,
         }
@@ -945,41 +1230,86 @@ mod tests {
 
     #[test]
     fn bars_put_values_right_aligned_in_their_own_column() {
-        let rows = chart_lines(&view(ChartKind::Bars, &["a", "bbb"], &[7.0, 12.0]), 60, false);
+        let rows = chart_lines(
+            &view(ChartKind::Bars, &["a", "bbb"], &[7.0, 12.0]),
+            60,
+            false,
+        );
         let text: Vec<String> = rows.iter().map(|r| plain(r)).collect();
         assert_eq!(text[0], "t");
-        assert!(text[1].ends_with(" 7") && text[2].ends_with("12"), "{text:?}");
+        assert!(
+            text[1].ends_with(" 7") && text[2].ends_with("12"),
+            "{text:?}"
+        );
         assert_eq!(chars(&text[1]), chars(&text[2]));
     }
 
     #[test]
     fn every_kind_draws_within_the_width_in_colour_and_mono() {
         for kind in [
-            ChartKind::Bars, ChartKind::Columns, ChartKind::Stacked, ChartKind::Line, ChartKind::Area,
-            ChartKind::Scatter, ChartKind::Sparkline, ChartKind::Donut, ChartKind::Gauge,
+            ChartKind::Bars,
+            ChartKind::Columns,
+            ChartKind::Stacked,
+            ChartKind::Line,
+            ChartKind::Area,
+            ChartKind::Scatter,
+            ChartKind::Sparkline,
+            ChartKind::Donut,
+            ChartKind::Gauge,
         ] {
             for (w, m) in [(80, false), (40, false), (40, true), (24, false)] {
-                let rows = chart_lines(&view(kind, &["a", "b", "c", "d"], &[1.0, 5.0, 3.0, 8.0]), w, m);
+                let rows = chart_lines(
+                    &view(kind, &["a", "b", "c", "d"], &[1.0, 5.0, 3.0, 8.0]),
+                    w,
+                    m,
+                );
                 assert!(rows.len() > 1, "{kind:?}");
-                assert!(rows.iter().all(|r| len(r) <= w), "{kind:?} at {w}: {:?}", rows.iter().map(|r| plain(r)).collect::<Vec<_>>());
+                assert!(
+                    rows.iter().all(|r| len(r) <= w),
+                    "{kind:?} at {w}: {:?}",
+                    rows.iter().map(|r| plain(r)).collect::<Vec<_>>()
+                );
             }
         }
     }
 
     #[test]
     fn a_raster_is_two_pixels_a_cell_and_patterns_in_mono() {
-        let p = RasterView { w: 2, h: 2, cells: vec![0xff0000, 0x00ff00, 0x0000ff, 0xffffff], labels: None, legend: None, alt: "x".into(), dim: false };
+        let p = RasterView {
+            w: 2,
+            h: 2,
+            cells: vec![0xff0000, 0x00ff00, 0x0000ff, 0xffffff],
+            labels: None,
+            legend: None,
+            alt: "x".into(),
+            dim: false,
+        };
         let rows = raster_lines(&p, 40, false);
         assert_eq!(rows.len(), 1);
-        assert!(rows[0].iter().any(|s| matches!(s, Seg::T(x, c) if x == "▀" && c == "rgb:ff0000:0000ff")));
+        assert!(
+            rows[0]
+                .iter()
+                .any(|s| matches!(s, Seg::T(x, c) if x == "▀" && c == "rgb:ff0000:0000ff"))
+        );
         let mono = raster_lines(&p, 40, true);
         assert_eq!(mono.len(), 2);
-        assert_eq!(parse_rgb("rgb:ff0000:0000ff"), Some((0xff0000, Some(0x0000ff))));
+        assert_eq!(
+            parse_rgb("rgb:ff0000:0000ff"),
+            Some((0xff0000, Some(0x0000ff)))
+        );
     }
 
     #[test]
     fn an_image_is_its_alt_unless_the_terminal_shows_it() {
-        let p = ImageView { mime: "image/png".into(), data: "iVBORw0KGgo=".into(), alt: "a cat".into(), title: None, w: Some(256), h: Some(160), dim: false };
+        let p = ImageView {
+            mime: "image/png".into(),
+            data: "iVBORw0KGgo=".into(),
+            alt: "a cat".into(),
+            title: None,
+            w: Some(256),
+            h: Some(160),
+            dim: false,
+        };
         let rows = image_lines(&p, 40, false);
         assert!(plain(&rows[1]).contains("a cat"));
         assert_eq!(image_box(Some(1280), Some(800), 80), (32, 10));

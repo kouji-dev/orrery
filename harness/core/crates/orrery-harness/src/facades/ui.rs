@@ -14,7 +14,9 @@ use std::sync::{Arc, Weak};
 
 use orrery_ext_api::facades::UiFacade;
 use orrery_ext_api::offer::ExtRegistry;
-use orrery_ext_api::wire::{UiDataParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams};
+use orrery_ext_api::wire::{
+    UiDataParams, UiHideParams, UiNotifyParams, UiShowParams, UiStatusParams,
+};
 use orrery_proto::{Event, Placed, PlacedState, Placement, Surface, SurfaceKind};
 use parking_lot::Mutex;
 
@@ -88,8 +90,13 @@ impl Placing {
     /// A client arrived: what config hides, what waited, and the view
     /// bindings' projector.
     pub(crate) fn attach(&self, port: &dyn UiPort) {
-        let hidden: Vec<String> =
-            self.config.shown.iter().filter(|(_, shown)| !**shown).map(|(e, _)| e.clone()).collect();
+        let hidden: Vec<String> = self
+            .config
+            .shown
+            .iter()
+            .filter(|(_, shown)| !**shown)
+            .map(|(e, _)| e.clone())
+            .collect();
         if !hidden.is_empty() {
             port.chrome(&hidden);
         }
@@ -103,7 +110,10 @@ impl Placing {
                 None => port.place(placed, surface),
             }
         }
-        port.views(view_projector(self.offers.clone(), self.config.views.clone()));
+        port.views(view_projector(
+            self.offers.clone(),
+            self.config.views.clone(),
+        ));
     }
 }
 
@@ -129,11 +139,22 @@ impl Ports {
         if params.surface.is_none() {
             return self.show_component(owner, params);
         }
-        let UiShowParams { id, placement, surface, fallback, title, .. } = params;
-        let Some(surface) = surface else { unreachable!("checked above") };
-        surface
-            .validate()
-            .map_err(|e| format!("ui.show `{id}`: `surface` is not valid: {e}. Fix the surface and show it again"))?;
+        let UiShowParams {
+            id,
+            placement,
+            surface,
+            fallback,
+            title,
+            ..
+        } = params;
+        let Some(surface) = surface else {
+            unreachable!("checked above")
+        };
+        surface.validate().map_err(|e| {
+            format!(
+                "ui.show `{id}`: `surface` is not valid: {e}. Fix the surface and show it again"
+            )
+        })?;
         if let Some(fallback) = &fallback {
             fallback
                 .validate()
@@ -144,13 +165,29 @@ impl Ports {
                 ));
             }
         }
-        let placement = self.placing.config.placed.get(&id).copied().unwrap_or(placement);
+        let placement = self
+            .placing
+            .config
+            .placed
+            .get(&id)
+            .copied()
+            .unwrap_or(placement);
         self.allowed(owner, &id, placement)?;
         // A surface under a component's id replaces the component.
         self.placing.components.forget(owner, &id);
-        let placed = Placed { id, placement, owner: owner.to_owned(), title, state: PlacedState::Live, fallback };
+        let placed = Placed {
+            id,
+            placement,
+            owner: owner.to_owned(),
+            title,
+            state: PlacedState::Live,
+            fallback,
+        };
         if let Some(log) = &self.placing.recorder {
-            log.record(orrery_session::EntryKind::UiPlaced { placed: placed.clone(), surface: surface.clone() });
+            log.record(orrery_session::EntryKind::UiPlaced {
+                placed: placed.clone(),
+                surface: surface.clone(),
+            });
         }
         self.place(placed, surface);
         Ok(())
@@ -161,11 +198,18 @@ impl Ports {
         // Its data goes; a structure stays cached (decision 0092 §4).
         self.placing.components.forget(owner, id);
         if let Some(log) = &self.placing.recorder {
-            log.record(orrery_session::EntryKind::UiUnplaced { id: id.to_owned(), owner: owner.to_owned() });
+            log.record(orrery_session::EntryKind::UiUnplaced {
+                id: id.to_owned(),
+                owner: owner.to_owned(),
+            });
         }
         match self.ui() {
             Some(ui) => ui.unplace(owner, id),
-            None => self.placing.pending.lock().retain(|(p, _)| !(p.owner == owner && p.id == id)),
+            None => self
+                .placing
+                .pending
+                .lock()
+                .retain(|(p, _)| !(p.owner == owner && p.id == id)),
         }
     }
 
@@ -185,7 +229,11 @@ impl Ports {
         self.placing.components.forget_owner(&owner);
         match self.ui() {
             Some(ui) => ui.ext_removed(ext),
-            None => self.placing.pending.lock().retain(|(p, _)| p.owner != owner),
+            None => self
+                .placing
+                .pending
+                .lock()
+                .retain(|(p, _)| p.owner != owner),
         }
     }
 
@@ -211,10 +259,22 @@ impl Ports {
     pub fn loading(&self, decls: Vec<(String, orrery_ext_api::manifest::PlacementDecl)>) {
         for (ext, decl) in decls {
             let owner = format!("ext:{ext}");
-            if self.placing.pending.lock().iter().any(|(p, _)| p.owner == owner && p.id == decl.id) {
+            if self
+                .placing
+                .pending
+                .lock()
+                .iter()
+                .any(|(p, _)| p.owner == owner && p.id == decl.id)
+            {
                 continue;
             }
-            let placement = self.placing.config.placed.get(&decl.id).copied().unwrap_or(decl.placement);
+            let placement = self
+                .placing
+                .config
+                .placed
+                .get(&decl.id)
+                .copied()
+                .unwrap_or(decl.placement);
             if self.allowed(&owner, &decl.id, placement).is_err() {
                 // Its own `ui.show` says why; nothing to draw meanwhile.
                 continue;
@@ -248,8 +308,13 @@ impl Ports {
     /// `(owner, id)`, moved to the end when its placement changed.
     pub(super) fn hold(&self, placed: Placed, surface: Surface) {
         let mut pending = self.placing.pending.lock();
-        match pending.iter().position(|(p, _)| p.owner == placed.owner && p.id == placed.id) {
-            Some(at) if pending[at].0.placement == placed.placement => pending[at] = (placed, surface),
+        match pending
+            .iter()
+            .position(|(p, _)| p.owner == placed.owner && p.id == placed.id)
+        {
+            Some(at) if pending[at].0.placement == placed.placement => {
+                pending[at] = (placed, surface)
+            }
             Some(at) => {
                 pending.remove(at);
                 pending.push((placed, surface));
@@ -259,17 +324,22 @@ impl Ports {
     }
 
     /// `ui(<placement>)` for `owner`, naming the rule when it is not allowed.
-    pub(super) fn allowed(&self, owner: &str, id: &str, placement: Placement) -> Result<(), String> {
+    pub(super) fn allowed(
+        &self,
+        owner: &str,
+        id: &str,
+        placement: Placement,
+    ) -> Result<(), String> {
         let Some(policy) = &self.placing.policy else {
             return Ok(());
         };
         let subject: orrery_proto::Subject =
             owner.parse().map_err(|e| format!("ui.show `{id}`: {e}"))?;
         let decision = policy.check_placement(placement, &subject);
-        let rule = policy
-            .rules()
-            .rule(decision.rule())
-            .map_or_else(|| "the default rules".to_owned(), |r| format!("the rule `{}`", r.text));
+        let rule = policy.rules().rule(decision.rule()).map_or_else(
+            || "the default rules".to_owned(),
+            |r| format!("the rule `{}`", r.text),
+        );
         match decision.verdict() {
             orrery_policy::Verdict::Allow => Ok(()),
             orrery_policy::Verdict::Deny => Err(format!(
@@ -291,7 +361,10 @@ pub type Screen = Arc<std::sync::OnceLock<Weak<Ports>>>;
 /// or the session is gone: a crash marks what its extension placed `stopped`,
 /// a restart `live` again, an unload removes it. Holds no lock across an
 /// await; an event before the session's ports exist has nothing to mark.
-pub async fn follow_life(mut events: tokio::sync::broadcast::Receiver<orrery_host::LifeEvent>, screen: Screen) {
+pub async fn follow_life(
+    mut events: tokio::sync::broadcast::Receiver<orrery_host::LifeEvent>,
+    screen: Screen,
+) {
     use tokio::sync::broadcast::error::RecvError;
     loop {
         let event = match events.recv().await {
@@ -306,8 +379,12 @@ pub async fn follow_life(mut events: tokio::sync::broadcast::Receiver<orrery_hos
             continue;
         };
         match event {
-            orrery_host::LifeEvent::Crashed { ext, .. } => ports.ext_state(ext.as_str(), PlacedState::Stopped),
-            orrery_host::LifeEvent::Restarted { ext } => ports.ext_state(ext.as_str(), PlacedState::Live),
+            orrery_host::LifeEvent::Crashed { ext, .. } => {
+                ports.ext_state(ext.as_str(), PlacedState::Stopped)
+            }
+            orrery_host::LifeEvent::Restarted { ext } => {
+                ports.ext_state(ext.as_str(), PlacedState::Live)
+            }
             orrery_host::LifeEvent::Unloaded { ext } => ports.ext_removed(ext.as_str()),
         }
     }
@@ -321,7 +398,12 @@ fn non_core(surface: &Surface) -> Option<String> {
             serde_json::Value::Object(map) => {
                 if let Some(serde_json::Value::String(t)) = map.get("t") {
                     if t == "custom" {
-                        return Some(map.get("kind").and_then(|k| k.as_str()).unwrap_or("custom").to_owned());
+                        return Some(
+                            map.get("kind")
+                                .and_then(|k| k.as_str())
+                                .unwrap_or("custom")
+                                .to_owned(),
+                        );
                     }
                     if !orrery_ext_api::elements::is_core(t) {
                         return Some(t.clone());
@@ -369,7 +451,10 @@ fn view_projector(
             if decl.event != kind {
                 continue;
             }
-            let placement = overrides.get(kind.as_str()).copied().unwrap_or(decl.placement);
+            let placement = overrides
+                .get(kind.as_str())
+                .copied()
+                .unwrap_or(decl.placement);
             if !outside(placement) {
                 continue;
             }
@@ -401,7 +486,10 @@ mod tests {
 
     #[test]
     fn a_fallback_naming_a_custom_kind_is_not_core() {
-        let core = Surface::new(SurfaceKind::Text { value: "x".into(), style: None });
+        let core = Surface::new(SurfaceKind::Text {
+            value: "x".into(),
+            style: None,
+        });
         assert_eq!(non_core(&core), None);
         let custom: Surface = serde_json::from_value(serde_json::json!({
             "kind": {"t": "custom", "kind": "ci.graph", "payload": {}}

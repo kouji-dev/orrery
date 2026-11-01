@@ -1300,17 +1300,31 @@ impl App {
         let (lp, rp, bp) = orrery_cells::placed::regions(&doc, &|id| dismissed.contains(id));
         let split = orrery_cells::placed::split(fw, !lp.is_empty(), !rp.is_empty());
         let folded: Vec<Vec<orrery_proto::NodeId>> = if split.folded {
-            [lp.clone(), rp.clone()].into_iter().filter(|p| !p.is_empty()).collect()
+            [lp.clone(), rp.clone()]
+                .into_iter()
+                .filter(|p| !p.is_empty())
+                .collect()
         } else {
             Vec::new()
         };
         self.placed_order = if split.folded {
-            folded.iter().filter_map(|p| p.first().map(|id| (id.clone(), 2))).collect()
+            folded
+                .iter()
+                .filter_map(|p| p.first().map(|id| (id.clone(), 2)))
+                .collect()
         } else {
-            lp.iter().map(|id| (id.clone(), 0)).chain(rp.iter().map(|id| (id.clone(), 1))).collect()
+            lp.iter()
+                .map(|id| (id.clone(), 0))
+                .chain(rp.iter().map(|id| (id.clone(), 1)))
+                .collect()
         };
-        self.placed_order.extend(bp.iter().map(|id| (id.clone(), 2)));
-        if self.pane_focus.as_ref().is_some_and(|f| !self.placed_order.iter().any(|(id, _)| id == f)) {
+        self.placed_order
+            .extend(bp.iter().map(|id| (id.clone(), 2)));
+        if self
+            .pane_focus
+            .as_ref()
+            .is_some_and(|f| !self.placed_order.iter().any(|(id, _)| id == f))
+        {
             self.pane_focus = None;
         }
         let lx = if split.left > 0 { split.left + 1 } else { 0 };
@@ -1320,7 +1334,14 @@ impl App {
             ..screen
         };
         let w = usize::from(area.width);
-        let band = orrery_cells::placed::band_rows(&doc, &folded, &bp, w, self.pane_focus.as_ref(), self.mono());
+        let band = orrery_cells::placed::band_rows(
+            &doc,
+            &folded,
+            &bp,
+            w,
+            self.pane_focus.as_ref(),
+            self.mono(),
+        );
 
         let (dock, hidden, docked_node) = self.dock_rows(&doc, w);
         // Keys go to the dock only when it asks something: a question, or the
@@ -1420,7 +1441,8 @@ impl App {
             height: full.height - hh,
             ..full
         };
-        let chrome_h = dock.len() + band.len() + consent_rows.len() + input_rows.len() + footer.len();
+        let chrome_h =
+            dock.len() + band.len() + consent_rows.len() + input_rows.len() + footer.len();
         // A cloud session's setup and changes, between the thread and the dock.
         let session = self.session_rows(
             w,
@@ -1724,7 +1746,11 @@ impl App {
             let k = usize::from(!left);
             self.pane_scroll[k] = self.pane_scroll[k].min(rows.len().saturating_sub(ph));
             let top = self.pane_scroll[k];
-            let x = if left { screen.x } else { area.x + area.width + 1 };
+            let x = if left {
+                screen.x
+            } else {
+                area.x + area.width + 1
+            };
             for (i, y) in (screen.y..).take(ph).enumerate() {
                 let row = rows.get(top + i);
                 let mut l = orrery_cells::placed::pane_side(row, iw, focus.is_some(), left, m);
@@ -1733,7 +1759,13 @@ impl App {
                 }
                 self.paint_row(&paint, &l, x, y, u16::try_from(pw).unwrap_or(0), buf);
                 if let Some(r) = row {
-                    self.picture_at(r, x + if left { 0 } else { 2 }, y, screen.y + u16::try_from(ph).unwrap_or(0), buf);
+                    self.picture_at(
+                        r,
+                        x + if left { 0 } else { 2 },
+                        y,
+                        screen.y + u16::try_from(ph).unwrap_or(0),
+                        buf,
+                    );
                 }
             }
         }
@@ -1741,7 +1773,13 @@ impl App {
         let bottom = area.y + u16::try_from(th).unwrap_or(0);
         if overlay.is_empty() {
             for (i, l) in view.iter().enumerate() {
-                self.picture_at(l, area.x, area.y + u16::try_from(i).unwrap_or(0), bottom, buf);
+                self.picture_at(
+                    l,
+                    area.x,
+                    area.y + u16::try_from(i).unwrap_or(0),
+                    bottom,
+                    buf,
+                );
             }
         }
         self.caret = self

@@ -158,7 +158,11 @@ async fn a_crash_fails_the_call_and_the_next_call_restarts() {
         }
     })
     .await;
-    assert!(crashed.is_ok(), "the crash is reported: {:?}", instance.health());
+    assert!(
+        crashed.is_ok(),
+        "the crash is reported: {:?}",
+        instance.health()
+    );
     assert!(!instance.is_healthy());
 
     // The next call restarts it, after the backoff.
@@ -202,14 +206,22 @@ async fn status_after_a_call_names_the_process_and_its_memory() {
 
     // Through the trait, as `extensions/status` asks it.
     let rows = orrery_host::ExtensionHost::status(host.as_ref());
-    let row = rows.iter().find(|r| r.id == id("echo")).expect("a row for echo");
+    let row = rows
+        .iter()
+        .find(|r| r.id == id("echo"))
+        .expect("a row for echo");
     assert_eq!(row.state, "running", "{row:?}");
     assert_eq!(row.runtime, "node");
     assert!(row.pid.is_some(), "a running guest has a pid: {row:?}");
     assert!(row.memory_bytes.is_some_and(|m| m > 0), "{row:?}");
     assert_eq!(row.restarts, Some(0));
     // And through the table, which is what the harness aggregates.
-    assert!(table.status().iter().any(|r| r.id == id("echo") && r.pid == row.pid));
+    assert!(
+        table
+            .status()
+            .iter()
+            .any(|r| r.id == id("echo") && r.pid == row.pid)
+    );
 
     table
         .unload(&id("echo"), Duration::from_secs(2))

@@ -171,7 +171,12 @@ impl Inbox {
     /// [`Inbox::send`], saying which id the input got, so the sender can
     /// [`withdraw`](Inbox::withdraw) it. `None` when the run has stopped
     /// taking input.
-    pub fn send_tracked(&self, input: UserInput, source: InputSource, target: SendTarget) -> Option<u64> {
+    pub fn send_tracked(
+        &self,
+        input: UserInput,
+        source: InputSource,
+        target: SendTarget,
+    ) -> Option<u64> {
         let mut lists = self.lists.lock();
         if !lists.open {
             return None;
@@ -403,7 +408,8 @@ impl Kernel {
         budget: Option<orrery_proto::Budget>,
         model: Option<String>,
     ) -> Result<RunStop, KernelError> {
-        self.run_as_agent(lease, first, inbox, cancel, budget, model, None).await
+        self.run_as_agent(lease, first, inbox, cancel, budget, model, None)
+            .await
     }
 
     /// [`Kernel::run_as`], for an agent with its own system prompt (decision
@@ -426,7 +432,8 @@ impl Kernel {
     ) -> Result<RunStop, KernelError> {
         let agent = first.scope.agent.clone();
         let branch = lease.branch();
-        let run = crate::turn::CURRENT_AGENT.scope(agent, self.run_inner(lease, first, &inbox, cancel, budget));
+        let run = crate::turn::CURRENT_AGENT
+            .scope(agent, self.run_inner(lease, first, &inbox, cancel, budget));
         let run = crate::turn::CURRENT_BRANCH.scope(branch, run);
         let run = async move {
             match system_prompt {
@@ -442,7 +449,9 @@ impl Kernel {
             // Stopped on purpose, for a reason somebody wrote down.
             Ok(RunStop::Cancelled { reason, usage }) => Ok(inbox
                 .take_stop()
-                .map_or(RunStop::Cancelled { reason, usage }, |s| with_usage(s, usage))),
+                .map_or(RunStop::Cancelled { reason, usage }, |s| {
+                    with_usage(s, usage)
+                })),
             other => other,
         }
     }
@@ -533,7 +542,11 @@ impl Kernel {
                 }
             };
             let (next, by) = next;
-            input = TurnInput { input: next, by, ..input };
+            input = TurnInput {
+                input: next,
+                by,
+                ..input
+            };
         }
     }
 }
@@ -642,8 +655,12 @@ mod tests {
         let seen = Arc::new(parking_lot::Mutex::new(Vec::new()));
         let log = Arc::clone(&seen);
         inbox.observe(Arc::new(move |e: &InboxEvent| log.lock().push(e.clone())));
-        let a = inbox.send_tracked(text("report"), InputSource::Person, SendTarget::Queue).unwrap();
-        let b = inbox.send_tracked(text("later"), InputSource::Person, SendTarget::Queue).unwrap();
+        let a = inbox
+            .send_tracked(text("report"), InputSource::Person, SendTarget::Queue)
+            .unwrap();
+        let b = inbox
+            .send_tracked(text("later"), InputSource::Person, SendTarget::Queue)
+            .unwrap();
         assert!(inbox.withdraw(a));
         assert!(!inbox.withdraw(a), "only once");
         assert_eq!(inbox.pending(), (0, 1));

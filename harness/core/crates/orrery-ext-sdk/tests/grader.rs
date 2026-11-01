@@ -17,16 +17,16 @@ use orrery_grader::{CaseRef, EvalOutcome, GradeError, GradeInput, Grader, Score}
 use orrery_host_rpc::{BrokerBridge, Gradings, grader_defs};
 use orrery_jsonrpc::{Framing, Peer};
 use orrery_proto::{
-    BranchId, ContentBlock, ExtId, Message, MessageRole, Outcome, Seq, SessionId, SessionRef, TokenBudget, TurnId,
-    Usage,
+    BranchId, ContentBlock, ExtId, Message, MessageRole, Outcome, Seq, SessionId, SessionRef,
+    TokenBudget, TurnId, Usage,
 };
 use orrery_provider::{
-    AuthCtx, AuthMethod, AuthState, Capabilities, HeuristicCounter, ModelEvent, ModelRequest, Provider, ProviderAuth,
-    ProviderError, TokenCounter,
+    AuthCtx, AuthMethod, AuthState, Capabilities, HeuristicCounter, ModelEvent, ModelRequest,
+    Provider, ProviderAuth, ProviderError, TokenCounter,
 };
 use orrery_session::{
-    BranchLease, BranchOutcome, CharsOverFour, CompactResult, Materialised, NewTurn, SessionError, SessionHandle,
-    SessionStore, SessionSummary, StoredEvent, TurnRow,
+    BranchLease, BranchOutcome, CharsOverFour, CompactResult, Materialised, NewTurn, SessionError,
+    SessionHandle, SessionStore, SessionSummary, StoredEvent, TurnRow,
 };
 use serde_json::Value;
 use tokio::sync::Notify;
@@ -63,20 +63,38 @@ struct ReadsAndJudges {
 #[async_trait]
 impl Grader for ReadsAndJudges {
     fn id(&self) -> &str {
-        if self.stall.is_some() { "stalls" } else { "reads-and-judges" }
+        if self.stall.is_some() {
+            "stalls"
+        } else {
+            "reads-and-judges"
+        }
     }
 
     async fn grade(&self, input: GradeInput) -> Result<Score, GradeError> {
         let _stopped = self.stall.clone().map(Stopped);
-        let failed = |detail: String| GradeError::Failed { grader: self.id().to_owned(), detail };
+        let failed = |detail: String| GradeError::Failed {
+            grader: self.id().to_owned(),
+            detail,
+        };
         let store = self.ctx.store().ok_or_else(|| failed("no store".into()))?;
         let view = store
-            .materialise(input.transcript.branch, TokenBudget { max: 1000, reserve: 0 }, &CharsOverFour)
+            .materialise(
+                input.transcript.branch,
+                TokenBudget {
+                    max: 1000,
+                    reserve: 0,
+                },
+                &CharsOverFour,
+            )
             .await
             .map_err(|e| failed(e.to_string()))?;
         let (judge, model) = self.ctx.judge().ok_or_else(|| failed("no judge".into()))?;
         let prompt = format!("{} messages", view.messages.len());
-        let request = ModelRequest::new(model, Arc::from(vec![Message::text(MessageRole::User, prompt)]), 64);
+        let request = ModelRequest::new(
+            model,
+            Arc::from(vec![Message::text(MessageRole::User, prompt)]),
+            64,
+        );
         let mut stream = judge.stream(request, CancellationToken::new());
         let (mut text, mut cost) = (String::new(), Usage::default());
         while let Some(event) = stream.next().await {
@@ -86,7 +104,15 @@ impl Grader for ReadsAndJudges {
                 _ => {}
             }
         }
-        Ok(Score::new(if text == "pass" { EvalOutcome::Pass } else { EvalOutcome::Fail }, text).with_judge_cost(cost))
+        Ok(Score::new(
+            if text == "pass" {
+                EvalOutcome::Pass
+            } else {
+                EvalOutcome::Fail
+            },
+            text,
+        )
+        .with_judge_cost(cost))
     }
 }
 
@@ -111,21 +137,30 @@ impl NativeExtension for Judging {
                 "reads-and-judges",
                 "reads, then asks",
                 Arc::new(|ctx: &GraderCtx| {
-                    Some(Arc::new(ReadsAndJudges { ctx: ctx.clone(), stall: None }) as Arc<dyn Grader>)
+                    Some(Arc::new(ReadsAndJudges {
+                        ctx: ctx.clone(),
+                        stall: None,
+                    }) as Arc<dyn Grader>)
                 }),
             ),
             GraderDef::new(
                 "stalls",
                 "waits on the judge",
                 Arc::new(move |ctx: &GraderCtx| {
-                    Some(Arc::new(ReadsAndJudges { ctx: ctx.clone(), stall: Some(stopped.clone()) }) as Arc<dyn Grader>)
+                    Some(Arc::new(ReadsAndJudges {
+                        ctx: ctx.clone(),
+                        stall: Some(stopped.clone()),
+                    }) as Arc<dyn Grader>)
                 }),
             ),
         ]
     }
 
     async fn call(&self, tool: &str, _: Value, _: &CallCtx) -> Result<Outcome, HostError> {
-        Err(HostError::NoSuchTool { ext: ExtId::new("judging").unwrap(), tool: tool.to_owned() })
+        Err(HostError::NoSuchTool {
+            ext: ExtId::new("judging").unwrap(),
+            tool: tool.to_owned(),
+        })
     }
 }
 
@@ -168,19 +203,31 @@ impl SessionStore for Transcripts {
     ) -> Result<Materialised, SessionError> {
         assert_eq!(branch, self.branch);
         Ok(Materialised {
-            messages: vec![Message::text(MessageRole::User, "fix it"), Message::text(MessageRole::Assistant, "fixed")],
+            messages: vec![
+                Message::text(MessageRole::User, "fix it"),
+                Message::text(MessageRole::Assistant, "fixed"),
+            ],
             tokens_estimated: 4,
             elided: Vec::new(),
             watermark: None,
         })
     }
-    async fn compact(&self, _: &BranchLease, _: Seq, _: NewTurn) -> Result<CompactResult, SessionError> {
+    async fn compact(
+        &self,
+        _: &BranchLease,
+        _: Seq,
+        _: NewTurn,
+    ) -> Result<CompactResult, SessionError> {
         unreachable!("a grader only reads")
     }
     async fn turns(&self, _: BranchId) -> Result<Vec<TurnRow>, SessionError> {
         unreachable!("a grader only reads")
     }
-    async fn events_since(&self, _: SessionId, _: Option<Seq>) -> Result<Vec<StoredEvent>, SessionError> {
+    async fn events_since(
+        &self,
+        _: SessionId,
+        _: Option<Seq>,
+    ) -> Result<Vec<StoredEvent>, SessionError> {
         unreachable!("a grader only reads")
     }
 }
@@ -201,11 +248,21 @@ impl Provider for Judge {
     }
 
     fn capabilities(&self) -> &Capabilities {
-        const CAPS: Capabilities = Capabilities { tools: false, images: false, cache: false, max_context: 8192, max_output: 64 };
+        const CAPS: Capabilities = Capabilities {
+            tools: false,
+            images: false,
+            cache: false,
+            max_context: 8192,
+            max_output: 64,
+        };
         &CAPS
     }
 
-    fn stream(&self, req: ModelRequest, cancel: CancellationToken) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
+    fn stream(
+        &self,
+        req: ModelRequest,
+        cancel: CancellationToken,
+    ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
         let prompt = req
             .messages
             .iter()
@@ -227,8 +284,15 @@ impl Provider for Judge {
             .boxed();
         }
         futures_util::stream::iter(vec![
-            Ok(ModelEvent::TextDelta { text: "pass".into() }),
-            Ok(ModelEvent::Usage { usage: Usage { input_tokens: 7, ..Usage::default() } }),
+            Ok(ModelEvent::TextDelta {
+                text: "pass".into(),
+            }),
+            Ok(ModelEvent::Usage {
+                usage: Usage {
+                    input_tokens: 7,
+                    ..Usage::default()
+                },
+            }),
         ])
         .boxed()
     }
@@ -268,7 +332,8 @@ impl ProviderAuth for NoAuth {
 async fn start(guest: Judging, store: Arc<Transcripts>, judge: Arc<Judge>) -> Vec<Arc<dyn Grader>> {
     let gradings = Gradings::new();
     let broker = Arc::new(MockBroker::new(Vec::new()));
-    let bridge = BrokerBridge::new(ExtId::new("judging").unwrap(), broker.clone()).with_gradings(gradings.clone());
+    let bridge = BrokerBridge::new(ExtId::new("judging").unwrap(), broker.clone())
+        .with_gradings(gradings.clone());
     let (a, b) = tokio::io::duplex(64 * 1024);
     let (ar, aw) = tokio::io::split(a);
     let (br, bw) = tokio::io::split(b);
@@ -276,12 +341,20 @@ async fn start(guest: Judging, store: Arc<Transcripts>, judge: Arc<Judge>) -> Ve
     tokio::spawn(orrery_ext_sdk::serve_on(Arc::new(guest), br, bw, None));
 
     let loaded = host
-        .call(wire::LOAD, serde_json::json!({ "config": {} }), &CancellationToken::new())
+        .call(
+            wire::LOAD,
+            serde_json::json!({ "config": {} }),
+            &CancellationToken::new(),
+        )
         .await
         .expect("it loads");
     let loaded: wire::LoadReply = serde_json::from_value(loaded).unwrap();
     let ids: Vec<_> = loaded.graders.iter().map(|g| g.id.as_str()).collect();
-    assert_eq!(ids, ["reads-and-judges", "stalls"], "ext/load lists the graders");
+    assert_eq!(
+        ids,
+        ["reads-and-judges", "stalls"],
+        "ext/load lists the graders"
+    );
 
     let ctx = GraderCtx::new(broker)
         .with_store(Some(store as Arc<dyn SessionStore>))
@@ -293,7 +366,11 @@ async fn start(guest: Judging, store: Arc<Transcripts>, judge: Arc<Judge>) -> Ve
 }
 
 fn case(branch: BranchId) -> GradeInput {
-    let transcript = SessionRef { session: SessionId::new(), branch, turn: None };
+    let transcript = SessionRef {
+        session: SessionId::new(),
+        branch,
+        turn: None,
+    };
     GradeInput::new("/work", transcript, CaseRef::new("suite", "case-1"))
 }
 
@@ -301,7 +378,14 @@ fn case(branch: BranchId) -> GradeInput {
 async fn a_grader_reads_the_transcript_and_asks_the_hosts_judge() {
     let branch = BranchId::new();
     let judge = Arc::new(Judge::default());
-    let graders = start(Judging { stopped: Arc::default() }, Arc::new(Transcripts { branch }), judge.clone()).await;
+    let graders = start(
+        Judging {
+            stopped: Arc::default(),
+        },
+        Arc::new(Transcripts { branch }),
+        judge.clone(),
+    )
+    .await;
 
     let score = tokio::time::timeout(Duration::from_secs(5), graders[0].grade(case(branch)))
         .await
@@ -309,7 +393,11 @@ async fn a_grader_reads_the_transcript_and_asks_the_hosts_judge() {
         .expect("it grades");
 
     assert_eq!(score.outcome, EvalOutcome::Pass);
-    assert_eq!(score.judge_cost.map(|u| u.input_tokens), Some(7), "the judge's usage came back");
+    assert_eq!(
+        score.judge_cost.map(|u| u.input_tokens),
+        Some(7),
+        "the judge's usage came back"
+    );
     assert_eq!(
         *judge.asked.lock().unwrap(),
         vec![("judge-model".to_owned(), "2 messages".to_owned())],
@@ -320,10 +408,19 @@ async fn a_grader_reads_the_transcript_and_asks_the_hosts_judge() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dropping_a_grade_cancels_it_in_the_guest_and_on_the_host() {
     let branch = BranchId::new();
-    let judge = Arc::new(Judge { hang: true, ..Judge::default() });
+    let judge = Arc::new(Judge {
+        hang: true,
+        ..Judge::default()
+    });
     let guest_stopped = Arc::new(Notify::new());
-    let graders =
-        start(Judging { stopped: guest_stopped.clone() }, Arc::new(Transcripts { branch }), judge.clone()).await;
+    let graders = start(
+        Judging {
+            stopped: guest_stopped.clone(),
+        },
+        Arc::new(Transcripts { branch }),
+        judge.clone(),
+    )
+    .await;
 
     let grading = tokio::spawn({
         let grader = graders[1].clone();

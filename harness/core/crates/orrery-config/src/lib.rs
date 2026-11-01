@@ -57,10 +57,10 @@ pub use explain::Explanation;
 pub use import::{ImportFn, Imported, ImporterDef, Importers};
 pub use layer::{CONFIG_DIR, CONFIG_FILE, ConfigPaths, LayerFile};
 pub use limits::Limits;
-pub use placements::Placements;
 pub use merge::{
     DEFAULT_PERMISSIONS, DEFAULT_PERMISSIONS_SOURCE, IgnoredClaim, MergeReport, Relaxation,
 };
+pub use placements::Placements;
 pub use profile::{AgentDef, Assembled, Profile, Shorthand};
 pub use provenance::{Fold, Origin, Provenanced, Slot};
 pub use trust::{TrustDecision, TrustSource, TrustState, TrustStore};
@@ -271,14 +271,19 @@ impl ResolvedConfig {
                 return Err(ConfigError::invalid(
                     &slot.origin.file,
                     slot.origin.line,
-                    format!("`[keys] \"{name}\"` binds {reserved}, which is the host's; pick another key"),
+                    format!(
+                        "`[keys] \"{name}\"` binds {reserved}, which is the host's; pick another key"
+                    ),
                 ));
             }
             let Some(command) = slot.value.as_str() else {
                 return Err(ConfigError::invalid(
                     &slot.origin.file,
                     slot.origin.line,
-                    format!("`[keys] \"{name}\"` must be a command name, got {}", slot.value),
+                    format!(
+                        "`[keys] \"{name}\"` must be a command name, got {}",
+                        slot.value
+                    ),
                 ));
             };
             out.insert(name, command.trim_start_matches('/').to_owned());

@@ -48,7 +48,8 @@ mod surface {
             "kind": { "t": "custom", "kind": "buildgraph.graph", "payload": {} }
         });
         // Decision 0086: the fallback is optional; with none, the text form draws.
-        let surface: Surface = serde_json::from_value(no_fallback).expect("parses without a fallback");
+        let surface: Surface =
+            serde_json::from_value(no_fallback).expect("parses without a fallback");
         assert!(surface.validate().is_ok());
     }
 

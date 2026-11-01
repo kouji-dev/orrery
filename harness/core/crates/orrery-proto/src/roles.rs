@@ -118,7 +118,6 @@ pub fn bind_scope(step: &AgentScope, def: &RoleAgentDef) -> AgentScope {
     }
 }
 
-
 /// Whether a visible-tool list covers a tool, or a narrower pattern, that a
 /// child asks for: `*`, the same entry, or `ext.*` over `ext.name` and
 /// `ext.sub*`. A pattern wider than any entry is not covered.
@@ -160,8 +159,15 @@ mod tests {
             tools: v(&["*"]),
             grant: Grant::nothing(),
         };
-        let bound = bind_scope(&step, &RoleAgentDef::named("reviewer").seeing(["builtin.read"]));
-        assert_eq!(bound.tools, v(&["builtin.read"]), "not emptied by a pattern");
+        let bound = bind_scope(
+            &step,
+            &RoleAgentDef::named("reviewer").seeing(["builtin.read"]),
+        );
+        assert_eq!(
+            bound.tools,
+            v(&["builtin.read"]),
+            "not emptied by a pattern"
+        );
     }
 
     #[test]
@@ -174,8 +180,13 @@ mod tests {
             .with_effort("low");
         let json = serde_json::to_value(&def).unwrap();
         assert_eq!(serde_json::from_value::<RoleAgentDef>(json).unwrap(), def);
-        let bare: RoleAgentDef = serde_json::from_value(serde_json::json!({ "name": "x" })).unwrap();
-        assert_eq!(bare, RoleAgentDef::named("x"), "every field but the name is optional");
+        let bare: RoleAgentDef =
+            serde_json::from_value(serde_json::json!({ "name": "x" })).unwrap();
+        assert_eq!(
+            bare,
+            RoleAgentDef::named("x"),
+            "every field but the name is optional"
+        );
         let step = AgentScope {
             agent: "main".into(),
             branch: BranchId::new(),

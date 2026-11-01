@@ -21,7 +21,7 @@ pub mod stdin;
 
 pub use detect::{Caps, Protocol, ReplySource, probe, resolve};
 pub use glue::{Draw, Player, Sprite, frame_at, glyph_for, pixel_for, sprite_of, svg_for};
-pub use stdin::StdinReplies;
 pub use mode::{Mode, choose};
 pub use player::{FrameCache, FrameKey, frame_index};
 pub use raster::{RgbaImage, rasterize};
+pub use stdin::StdinReplies;

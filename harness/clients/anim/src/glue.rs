@@ -42,11 +42,20 @@ pub fn frame_at(spec: &AnimState, elapsed_ms: u64) -> usize {
 /// `box_px` is the drawn size; the view box scales to it, so it only picks the
 /// size-dependent values (thicker strokes when small).
 #[must_use]
-pub fn svg_for(def: &AnimDef, theme: &str, state: &str, frame: usize, box_px: (u32, u32)) -> String {
+pub fn svg_for(
+    def: &AnimDef,
+    theme: &str,
+    state: &str,
+    frame: usize,
+    box_px: (u32, u32),
+) -> String {
     let Some(th) = theme_of(def, theme) else {
         return String::new();
     };
-    let row = th.frames.get(state).and_then(|f| f.get(frame % f.len().max(1)));
+    let row = th
+        .frames
+        .get(state)
+        .and_then(|f| f.get(frame % f.len().max(1)));
     let drawn = f64::from(box_px.0.min(box_px.1));
     let size = def.sizes.iter().find(|s| s.below.is_none_or(|b| drawn < b));
     let lookup = |name: &str| -> &str {
@@ -87,13 +96,20 @@ impl Sprite {
     /// The colour at (`x`, `y`); `None` outside or transparent.
     #[must_use]
     pub fn at(&self, x: usize, y: usize) -> Option<u32> {
-        if x < self.w && y < self.h { self.px[y * self.w + x] } else { None }
+        if x < self.w && y < self.h {
+            self.px[y * self.w + x]
+        } else {
+            None
+        }
     }
 }
 
 fn pixel_state<'a>(def: &'a AnimDef, theme: &str, state: &str) -> Option<&'a AnimPixelState> {
     let p = def.pixel.as_ref()?;
-    p.themes.get(theme).or_else(|| p.themes.values().next())?.get(state)
+    p.themes
+        .get(theme)
+        .or_else(|| p.themes.values().next())?
+        .get(state)
 }
 
 /// Which pixel frame plays `elapsed_ms` in (they always repeat).
@@ -119,7 +135,9 @@ pub fn sprite_of(st: &AnimPixelState, index: usize) -> Option<Sprite> {
     // A key is the character `a` plus the palette index, in code points: a
     // palette past 26 colours runs on into the characters after `z`.
     let colour = |key: char| -> Option<u32> {
-        let hex = st.palette.get(usize::try_from(u32::from(key).checked_sub(u32::from('a'))?).ok()?)?;
+        let hex = st
+            .palette
+            .get(usize::try_from(u32::from(key).checked_sub(u32::from('a'))?).ok()?)?;
         u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()
     };
     let h = rows.len();
@@ -170,7 +188,11 @@ pub struct Player {
 impl Player {
     #[must_use]
     pub fn new(def: Arc<AnimDef>, kitty_id: u32) -> Self {
-        Self { def, cache: FrameCache::default(), kitty_id }
+        Self {
+            def,
+            cache: FrameCache::default(),
+            kitty_id,
+        }
     }
 
     #[must_use]
@@ -187,14 +209,31 @@ impl Player {
     /// Pixel size of a box of `cells` at the terminal's cell size.
     #[must_use]
     pub fn box_px(cells: (u16, u16), caps: &Caps) -> (u32, u32) {
-        (u32::from(cells.0) * u32::from(caps.cell_px.0), u32::from(cells.1) * u32::from(caps.cell_px.1))
+        (
+            u32::from(cells.0) * u32::from(caps.cell_px.0),
+            u32::from(cells.1) * u32::from(caps.cell_px.1),
+        )
     }
 
     /// The escape sequence of frame `frame` of `state` for `protocol`, in a box
     /// of `cells`: rasterised and encoded on the first call, cached after.
-    pub fn image(&mut self, state: &str, frame: usize, cells: (u16, u16), caps: &Caps, protocol: Protocol, theme: &str) -> &[u8] {
+    pub fn image(
+        &mut self,
+        state: &str,
+        frame: usize,
+        cells: (u16, u16),
+        caps: &Caps,
+        protocol: Protocol,
+        theme: &str,
+    ) -> &[u8] {
         let (w, h) = Self::box_px(cells, caps);
-        let key = FrameKey { state: state.to_owned(), frame, w, h, theme: theme.to_owned() };
+        let key = FrameKey {
+            state: state.to_owned(),
+            frame,
+            w,
+            h,
+            theme: theme.to_owned(),
+        };
         // A resize or a theme change makes new keys: drop the stale ones.
         if self.cache.len() > 512 {
             self.cache.retain_size(w, h, theme);
@@ -202,7 +241,11 @@ impl Player {
         let (def, id) = (self.def.clone(), self.kitty_id);
         let (theme_owned, state_owned) = (theme.to_owned(), state.to_owned());
         self.cache.get_or_insert_with(key, || {
-            let img: RgbaImage = rasterize(&svg_for(&def, &theme_owned, &state_owned, frame, (w, h)), w, h);
+            let img: RgbaImage = rasterize(
+                &svg_for(&def, &theme_owned, &state_owned, frame, (w, h)),
+                w,
+                h,
+            );
             match protocol {
                 Protocol::Kitty => encode::kitty(&img, id, cells.0, cells.1),
                 Protocol::Iterm2 => encode::iterm2(&img, cells.0, cells.1),
@@ -212,7 +255,15 @@ impl Player {
     }
 
     /// What to draw for `state` `elapsed_ms` into it, in a box of `cells`.
-    pub fn draw(&mut self, state: &str, elapsed_ms: u64, cells: (u16, u16), caps: &Caps, mode: Mode, theme: &str) -> Draw<'_> {
+    pub fn draw(
+        &mut self,
+        state: &str,
+        elapsed_ms: u64,
+        cells: (u16, u16),
+        caps: &Caps,
+        mode: Mode,
+        theme: &str,
+    ) -> Draw<'_> {
         match mode {
             Mode::Image(protocol) => match self.frame(state, elapsed_ms) {
                 Some(frame) => Draw::Image(self.image(state, frame, cells, caps, protocol, theme)),
@@ -220,9 +271,11 @@ impl Player {
             },
             Mode::Pixel => match pixel_for(&self.def, theme, state, elapsed_ms) {
                 Some(s) => Draw::Pixel(s),
-                None => glyph_for(&self.def, state, elapsed_ms).map_or(Draw::None, |g| Draw::Glyph(g.to_owned())),
+                None => glyph_for(&self.def, state, elapsed_ms)
+                    .map_or(Draw::None, |g| Draw::Glyph(g.to_owned())),
             },
-            Mode::Glyphs => glyph_for(&self.def, state, elapsed_ms).map_or(Draw::None, |g| Draw::Glyph(g.to_owned())),
+            Mode::Glyphs => glyph_for(&self.def, state, elapsed_ms)
+                .map_or(Draw::None, |g| Draw::Glyph(g.to_owned())),
         }
     }
 }
@@ -275,7 +328,10 @@ mod tests {
         assert!(svg.contains("r=\"4\"") && svg.contains("fill=\"#00ff00\""));
         assert!(svg.contains("stroke=\"#ffffff\""), "theme static");
         assert!(svg.contains("stroke-width=\"6\""), "small box");
-        assert!(svg_for(&d, "paper", "a", 0, (200, 200)).contains("stroke-width=\"2\""), "big box");
+        assert!(
+            svg_for(&d, "paper", "a", 0, (200, 200)).contains("stroke-width=\"2\""),
+            "big box"
+        );
         assert!(svg_for(&d, "paper", "a", 0, (200, 200)).contains("stroke=\"#000000\""));
         // A frame past the end wraps; an unknown theme falls back to the first.
         assert!(svg_for(&d, "nope", "a", 3, (16, 16)).contains("fill=\"#00ff00\""));
@@ -292,14 +348,30 @@ mod tests {
 
     #[test]
     fn frame_at_loops_from_loop_from_and_holds_one_shots() {
-        let spec = |looping, from| AnimState { fps: 10.0, frames: 5, looping, loop_from: from };
+        let spec = |looping, from| AnimState {
+            fps: 10.0,
+            frames: 5,
+            looping,
+            loop_from: from,
+        };
         assert_eq!(frame_at(&spec(true, None), 0), 0);
         assert_eq!(frame_at(&spec(true, None), 500), 0);
         assert_eq!(frame_at(&spec(true, Some(3)), 500), 3);
         assert_eq!(frame_at(&spec(true, Some(3)), 600), 4);
         assert_eq!(frame_at(&spec(true, Some(3)), 700), 3);
         assert_eq!(frame_at(&spec(false, None), 99_999), 4);
-        assert_eq!(frame_at(&AnimState { fps: 0.0, frames: 5, looping: true, loop_from: None }, 900), 0);
+        assert_eq!(
+            frame_at(
+                &AnimState {
+                    fps: 0.0,
+                    frames: 5,
+                    looping: true,
+                    loop_from: None
+                },
+                900
+            ),
+            0
+        );
     }
 
     #[test]
@@ -308,7 +380,11 @@ mod tests {
         let s = pixel_for(&d, "paper", "a", 0).unwrap(); // paper lacks pixels: graphite's
         assert_eq!((s.w, s.h), (2, 2));
         assert_eq!((s.at(0, 0), s.at(1, 0)), (Some(0xff0000), None));
-        assert_eq!(pixel_for(&d, "graphite", "a", 100).unwrap().at(0, 0), None, "second frame");
+        assert_eq!(
+            pixel_for(&d, "graphite", "a", 100).unwrap().at(0, 0),
+            None,
+            "second frame"
+        );
         assert!(pixel_for(&d, "graphite", "b", 0).is_none());
         assert_eq!(glyph_for(&d, "a", 0), Some("x"));
         assert_eq!(glyph_for(&d, "a", 150), Some("y"));
@@ -319,34 +395,81 @@ mod tests {
     fn keys_past_z_index_the_palette_by_code_point() {
         let palette: Vec<String> = (0..40).map(|i| format!("#{i:02x}0000")).collect();
         let high = char::from_u32(u32::from('a') + 35).unwrap(); // past `z`: not ASCII
-        let st = AnimPixelState { fps: 1.0, palette, frames: vec![vec![format!("a{high}.")]] };
+        let st = AnimPixelState {
+            fps: 1.0,
+            palette,
+            frames: vec![vec![format!("a{high}.")]],
+        };
         let s = sprite_of(&st, 0).unwrap();
         assert_eq!((s.w, s.h), (3, 1), "one pixel per key, not per byte");
-        assert_eq!((s.at(0, 0), s.at(1, 0), s.at(2, 0)), (Some(0), Some(0x23_0000), None));
+        assert_eq!(
+            (s.at(0, 0), s.at(1, 0), s.at(2, 0)),
+            (Some(0), Some(0x23_0000), None)
+        );
     }
 
     #[test]
     fn the_player_picks_by_mode_and_caches_images() {
         let mut p = Player::new(Arc::new(def()), 5);
-        let caps = Caps { protocol: Some(Protocol::Kitty), cell_px: (8, 16) };
-        let a = match p.draw("a", 0, (2, 1), &caps, Mode::Image(Protocol::Kitty), "graphite") {
+        let caps = Caps {
+            protocol: Some(Protocol::Kitty),
+            cell_px: (8, 16),
+        };
+        let a = match p.draw(
+            "a",
+            0,
+            (2, 1),
+            &caps,
+            Mode::Image(Protocol::Kitty),
+            "graphite",
+        ) {
             Draw::Image(b) => b.to_vec(),
             other => panic!("{other:?}"),
         };
         assert!(a.starts_with(b"\x1b_Ga=T"));
-        let again = match p.draw("a", 0, (2, 1), &caps, Mode::Image(Protocol::Kitty), "graphite") {
+        let again = match p.draw(
+            "a",
+            0,
+            (2, 1),
+            &caps,
+            Mode::Image(Protocol::Kitty),
+            "graphite",
+        ) {
             Draw::Image(b) => b.to_vec(),
             other => panic!("{other:?}"),
         };
         assert_eq!(a, again);
         assert_eq!(p.cache.len(), 1);
-        match p.draw("a", 100, (2, 1), &caps, Mode::Image(Protocol::Sixel), "graphite") {
+        match p.draw(
+            "a",
+            100,
+            (2, 1),
+            &caps,
+            Mode::Image(Protocol::Sixel),
+            "graphite",
+        ) {
             Draw::Image(b) => assert!(b.starts_with(b"\x1bP")),
             other => panic!("{other:?}"),
         }
-        assert!(matches!(p.draw("a", 0, (2, 1), &caps, Mode::Pixel, "graphite"), Draw::Pixel(_)));
-        assert_eq!(p.draw("a", 100, (2, 1), &caps, Mode::Glyphs, "graphite"), Draw::Glyph("y".into()));
-        assert_eq!(p.draw("nope", 0, (2, 1), &caps, Mode::Image(Protocol::Kitty), "graphite"), Draw::None);
+        assert!(matches!(
+            p.draw("a", 0, (2, 1), &caps, Mode::Pixel, "graphite"),
+            Draw::Pixel(_)
+        ));
+        assert_eq!(
+            p.draw("a", 100, (2, 1), &caps, Mode::Glyphs, "graphite"),
+            Draw::Glyph("y".into())
+        );
+        assert_eq!(
+            p.draw(
+                "nope",
+                0,
+                (2, 1),
+                &caps,
+                Mode::Image(Protocol::Kitty),
+                "graphite"
+            ),
+            Draw::None
+        );
         assert_eq!(p.frame("a", 100), Some(1));
     }
 }

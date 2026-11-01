@@ -131,7 +131,9 @@ impl Options {
     /// of that level. An effort neither knows leaves them as they are.
     #[must_use]
     pub fn with_effort(mut self, effort: Option<&str>) -> Self {
-        let Some(effort) = effort.map(str::trim) else { return self };
+        let Some(effort) = effort.map(str::trim) else {
+            return self;
+        };
         if let Thinking::Adaptive(_) = self.thinking {
             if let Some(e) = EFFORTS.iter().find(|e| **e == effort) {
                 self.thinking = Thinking::Adaptive(e);

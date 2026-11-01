@@ -40,9 +40,14 @@ impl Drop for Dropped {
 
 #[async_trait]
 impl BrokerFacade for Host {
-    async fn fetch_stream(&self, req: NetRequest, cred: Option<CredUse>) -> BrokerResult<FetchStream> {
+    async fn fetch_stream(
+        &self,
+        req: NetRequest,
+        cred: Option<CredUse>,
+    ) -> BrokerResult<FetchStream> {
         self.asked.lock().push((req, cred));
-        let chunks: Vec<BrokerResult<Vec<u8>>> = self.body.chunks(7).map(|c| Ok(c.to_vec())).collect();
+        let chunks: Vec<BrokerResult<Vec<u8>>> =
+            self.body.chunks(7).map(|c| Ok(c.to_vec())).collect();
         let guard = Dropped(self.dropped.clone());
         let hang = self.hang;
         let tail = futures_util::stream::once(async move {
@@ -62,7 +67,9 @@ impl BrokerFacade for Host {
 }
 
 fn fixture(name: &str) -> Vec<u8> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
     std::fs::read(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
 }
 
@@ -70,19 +77,31 @@ async fn provider(host: Arc<Host>) -> orrery_openai_wire::OpenAiCompatProvider {
     let store = Arc::new(MemoryCredStore::default());
     store.put(orrery_openai_wire::GRANT, SECRET).await.unwrap();
     let ctx = ProviderCtx::new(store).with_broker(host);
-    orrery_openai_wire::connect("https://gateway.example/v1", &ctx).expect("a broker needs no http feature")
+    orrery_openai_wire::connect("https://gateway.example/v1", &ctx)
+        .expect("a broker needs no http feature")
 }
 
 fn request() -> ModelRequest {
-    ModelRequest::new("qwen2.5-coder", Arc::from([Message::text(MessageRole::User, "hello")]), 1024)
+    ModelRequest::new(
+        "qwen2.5-coder",
+        Arc::from([Message::text(MessageRole::User, "hello")]),
+        1024,
+    )
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_recorded_turn_streams_through_the_broker_signed_by_name() {
-    let host = Arc::new(Host { body: fixture("text-turn.sse"), ..Host::default() });
+    let host = Arc::new(Host {
+        body: fixture("text-turn.sse"),
+        ..Host::default()
+    });
     let events: Vec<ModelEvent> = tokio::time::timeout(
         Duration::from_secs(5),
-        provider(host.clone()).await.stream(request(), CancellationToken::new()).map(Result::unwrap).collect(),
+        provider(host.clone())
+            .await
+            .stream(request(), CancellationToken::new())
+            .map(Result::unwrap)
+            .collect(),
     )
     .await
     .expect("the turn ends");
@@ -95,7 +114,10 @@ async fn a_recorded_turn_streams_through_the_broker_signed_by_name() {
         })
         .collect();
     assert_eq!(text, "Hello, world");
-    assert!(events.iter().any(|e| matches!(e, ModelEvent::Done { .. })), "{events:?}");
+    assert!(
+        events.iter().any(|e| matches!(e, ModelEvent::Done { .. })),
+        "{events:?}"
+    );
 
     let asked = host.asked.lock();
     let (req, cred) = &asked[0];
@@ -103,22 +125,42 @@ async fn a_recorded_turn_streams_through_the_broker_signed_by_name() {
     assert_eq!(req.url, "https://gateway.example/v1/chat/completions");
     assert_eq!(
         cred.as_ref(),
-        Some(&CredUse::header(orrery_openai_wire::GRANT, "authorization", Some("Bearer"))),
+        Some(&CredUse::header(
+            orrery_openai_wire::GRANT,
+            "authorization",
+            Some("Bearer")
+        )),
         "the grant is named, for the host to sign with"
     );
-    assert!(!format!("{req:?}").contains(SECRET), "the secret reached the request: {req:?}");
+    assert!(
+        !format!("{req:?}").contains(SECRET),
+        "the secret reached the request: {req:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dropping_the_stream_drops_the_brokers_body() {
     // The first two frames, then silence: the turn is still open.
     let all = String::from_utf8(fixture("text-turn.sse")).unwrap();
-    let two: String = all.split_inclusive("
+    let two: String = all
+        .split_inclusive(
+            "
 
-").take(2).collect();
-    let host = Arc::new(Host { body: two.into_bytes(), hang: true, ..Host::default() });
-    let mut stream = provider(host.clone()).await.stream(request(), CancellationToken::new());
-    let first = tokio::time::timeout(Duration::from_secs(5), stream.next()).await.expect("an event");
+",
+        )
+        .take(2)
+        .collect();
+    let host = Arc::new(Host {
+        body: two.into_bytes(),
+        hang: true,
+        ..Host::default()
+    });
+    let mut stream = provider(host.clone())
+        .await
+        .stream(request(), CancellationToken::new());
+    let first = tokio::time::timeout(Duration::from_secs(5), stream.next())
+        .await
+        .expect("an event");
     assert!(first.is_some());
     assert!(!host.dropped.load(Ordering::SeqCst), "still streaming");
     drop(stream);

@@ -856,7 +856,9 @@ impl ExtensionManifest {
         let allowed = if !self.declares_cred(name) {
             false
         } else if let Some(domains) = self.cred_domains.get(name) {
-            domains.iter().any(|d| scope_matches(d, bare) || scope_matches(d, host))
+            domains
+                .iter()
+                .any(|d| scope_matches(d, bare) || scope_matches(d, host))
         } else {
             self.declares_net(url)
         };
@@ -1169,7 +1171,11 @@ impl RawManifest {
             requires.insert(aspect, requirement);
         }
 
-        validate_file_sources(&file, &self.provides.placements, requires.get(&Aspect::Read))?;
+        validate_file_sources(
+            &file,
+            &self.provides.placements,
+            requires.get(&Aspect::Read),
+        )?;
 
         Ok(ExtensionManifest {
             api,
@@ -1261,7 +1267,9 @@ fn validate_placements(file: &str, placements: &[PlacementDecl]) -> Result<(), M
     let mut seen = std::collections::BTreeSet::new();
     for p in placements {
         if p.id.trim().is_empty() || p.title.trim().is_empty() {
-            return Err(bad("`[[provides.placements]]` needs `id`, `placement` and `title`".to_owned()));
+            return Err(bad(
+                "`[[provides.placements]]` needs `id`, `placement` and `title`".to_owned(),
+            ));
         }
         if !seen.insert(p.id.as_str()) {
             return Err(bad(format!(
@@ -1269,7 +1277,10 @@ fn validate_placements(file: &str, placements: &[PlacementDecl]) -> Result<(), M
                 p.id
             )));
         }
-        if matches!(p.placement, crate::Placement::Inline | crate::Placement::Hidden) {
+        if matches!(
+            p.placement,
+            crate::Placement::Inline | crate::Placement::Hidden
+        ) {
             return Err(bad(format!(
                 "`[[provides.placements]]` `{}` uses `placement = \"{}\"`, which a manifest cannot declare: use band, pane.left, pane.right or footer",
                 p.id, p.placement
@@ -1290,7 +1301,9 @@ fn validate_components(file: &str, provides: &Provides) -> Result<(), ManifestEr
     let mut names = std::collections::BTreeSet::new();
     for c in &provides.components {
         if c.name.trim().is_empty() || c.summary.trim().is_empty() {
-            return Err(bad("`[[provides.components]]` needs `name` and `summary`".to_owned()));
+            return Err(bad(
+                "`[[provides.components]]` needs `name` and `summary`".to_owned()
+            ));
         }
         if !names.insert(c.name.as_str()) {
             return Err(bad(format!(
@@ -1360,7 +1373,12 @@ fn validate_components(file: &str, provides: &Provides) -> Result<(), ManifestEr
 }
 
 /// `runtime = "none"`: nothing that needs code to answer it.
-fn validate_declared(file: &str, runtime: &RuntimeKind, provides: &Provides, process: bool) -> Result<(), ManifestError> {
+fn validate_declared(
+    file: &str,
+    runtime: &RuntimeKind,
+    provides: &Provides,
+    process: bool,
+) -> Result<(), ManifestError> {
     if *runtime != RuntimeKind::Declared {
         return Ok(());
     }
@@ -1397,11 +1415,17 @@ fn validate_file_sources(
     read: Option<&Requirement>,
 ) -> Result<(), ManifestError> {
     for p in placements {
-        let Some(DataSource::File { file: path }) = &p.data else { continue };
+        let Some(DataSource::File { file: path }) = &p.data else {
+            continue;
+        };
         let covered = match read {
             Some(Requirement::Unqualified(true)) => true,
             Some(Requirement::Scoped(scope)) => scope.iter().any(|pat| {
-                scope_matches(pat, path) || scope_matches(pat, &format!("$WORKSPACE/{}", path.trim_start_matches("./")))
+                scope_matches(pat, path)
+                    || scope_matches(
+                        pat,
+                        &format!("$WORKSPACE/{}", path.trim_start_matches("./")),
+                    )
             }),
             _ => false,
         };
@@ -1477,7 +1501,11 @@ fn validate_clients(
                 client.id
             )));
         }
-        if client.fixtures.as_deref().is_some_and(|f| f.trim().is_empty()) {
+        if client
+            .fixtures
+            .as_deref()
+            .is_some_and(|f| f.trim().is_empty())
+        {
             return Err(bad(format!(
                 "client `{}` has an empty `fixtures`: name the directory of conformance fixtures, relative to the extension's directory, or remove the key",
                 client.id
@@ -1600,6 +1628,9 @@ fn url_host(url: &str) -> (&str, &str) {
         .next()
         .unwrap_or_default();
     let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
-    let bare = host.rsplit_once(':').filter(|(_, p)| p.parse::<u16>().is_ok()).map_or(host, |(h, _)| h);
+    let bare = host
+        .rsplit_once(':')
+        .filter(|(_, p)| p.parse::<u16>().is_ok())
+        .map_or(host, |(h, _)| h);
     (host, bare)
 }

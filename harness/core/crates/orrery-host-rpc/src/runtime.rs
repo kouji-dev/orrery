@@ -24,8 +24,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use orrery_ext_api::offer::{
-    CallError, Caller, Disposer, ExtCtx, ExtRegistry, PolicyHandler, RouteAnswer, RouterHandler, ToolCtx, ToolHandler,
-    Visibility,
+    CallError, Caller, Disposer, ExtCtx, ExtRegistry, PolicyHandler, RouteAnswer, RouterHandler,
+    ToolCtx, ToolHandler, Visibility,
 };
 use orrery_jsonrpc::RpcError;
 use orrery_proto::{ExtId, Outcome};
@@ -38,8 +38,8 @@ use crate::workflow::GuestCalls;
 pub mod hooks;
 
 pub use hooks::{
-    ExtLimits, RpcCompactor, RpcConnector, RpcContextBuilder, RpcDriver, RpcInterceptor, RpcMemory, RpcSection,
-    RpcSelector,
+    ExtLimits, RpcCompactor, RpcConnector, RpcContextBuilder, RpcDriver, RpcInterceptor, RpcMemory,
+    RpcSection, RpcSelector,
 };
 
 /// How long the host waits on a guest's policy or router hook before it
@@ -62,7 +62,9 @@ pub struct HookEnv {
 
 impl std::fmt::Debug for HookEnv {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("HookEnv").field("limits", &*self.limits.read()).finish_non_exhaustive()
+        f.debug_struct("HookEnv")
+            .field("limits", &*self.limits.read())
+            .finish_non_exhaustive()
     }
 }
 
@@ -100,7 +102,9 @@ pub struct Door {
 
 impl std::fmt::Debug for Door {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Door").field("open", &self.to.get().is_some()).finish()
+        f.debug_struct("Door")
+            .field("open", &self.to.get().is_some())
+            .finish()
     }
 }
 
@@ -114,7 +118,10 @@ impl Door {
     /// Closed, sharing its host's `env`.
     #[must_use]
     pub fn sharing(env: Arc<HookEnv>) -> Self {
-        Self { to: Arc::default(), env }
+        Self {
+            to: Arc::default(),
+            env,
+        }
     }
 
     /// From now on, calls go to `to`. A second open is ignored.
@@ -137,7 +144,12 @@ impl Door {
 
 #[async_trait]
 impl GuestCalls for Door {
-    async fn call(&self, method: &str, params: Value, cancel: &CancellationToken) -> Result<Value, RpcError> {
+    async fn call(
+        &self,
+        method: &str,
+        params: Value,
+        cancel: &CancellationToken,
+    ) -> Result<Value, RpcError> {
         match self.to.get().and_then(Weak::upgrade) {
             Some(to) => to.call(method, params, cancel).await,
             None => Err(RpcError::internal("the extension is not loaded")),
@@ -162,7 +174,9 @@ pub struct Registrations(parking_lot::Mutex<HashMap<(String, String), Disposer>>
 
 impl std::fmt::Debug for Registrations {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Registrations").field("held", &self.len()).finish()
+        f.debug_struct("Registrations")
+            .field("held", &self.len())
+            .finish()
     }
 }
 
@@ -175,7 +189,10 @@ impl Registrations {
 
     /// Keep `disposer` under `(kind, name)`.
     pub fn put(&self, kind: &str, name: &str, disposer: Disposer) {
-        let old = self.0.lock().insert((kind.to_owned(), name.to_owned()), disposer);
+        let old = self
+            .0
+            .lock()
+            .insert((kind.to_owned(), name.to_owned()), disposer);
         drop(old);
     }
 
@@ -207,7 +224,11 @@ impl Registrations {
 /// Interceptors and intercept rules need `intercept` under `[requires]`
 /// (decision 0081): without it they are taken out of `offered`, each named
 /// in a problem, and the rest registers as usual.
-pub fn withhold_intercept(ext: &ExtId, offered: &mut protocol::OffersWire, may: bool) -> Vec<String> {
+pub fn withhold_intercept(
+    ext: &ExtId,
+    offered: &mut protocol::OffersWire,
+    may: bool,
+) -> Vec<String> {
     if may {
         return Vec::new();
     }
@@ -220,7 +241,10 @@ pub fn withhold_intercept(ext: &ExtId, offered: &mut protocol::OffersWire, may: 
         .collect();
     offered.hooks.retain(|h| h.kind != "interceptor");
     if !offered.rules.is_empty() {
-        problems.push(format!("`{ext}` may not register {} intercept rule(s): {fix}", offered.rules.len()));
+        problems.push(format!(
+            "`{ext}` may not register {} intercept rule(s): {fix}",
+            offered.rules.len()
+        ));
         offered.rules.clear();
     }
     problems
@@ -267,7 +291,12 @@ pub fn register(
             tool: name.clone(),
             budget: def.ceiling.unwrap_or_default(),
         });
-        put("tool", &name, ctx.tool(def, handler).map_err(|e| format!("tool `{name}`: {e}")));
+        put(
+            "tool",
+            &name,
+            ctx.tool(def, handler)
+                .map_err(|e| format!("tool `{name}`: {e}")),
+        );
     }
     for s in offered.state {
         let visibility = match s.visibility.as_str() {
@@ -275,19 +304,36 @@ pub fn register(
             "run" => Visibility::Run,
             "private" => Visibility::Private,
             other => {
-                put("state", &s.key, Err(format!("state `{}`: visibility `{other}` is not private, run or public", s.key)));
+                put(
+                    "state",
+                    &s.key,
+                    Err(format!(
+                        "state `{}`: visibility `{other}` is not private, run or public",
+                        s.key
+                    )),
+                );
                 continue;
             }
         };
         let key = s.key.clone();
-        put("state", &key, ctx.state_shared(&s.key, s.initial, visibility).map_err(|e| e.to_string()));
+        put(
+            "state",
+            &key,
+            ctx.state_shared(&s.key, s.initial, visibility)
+                .map_err(|e| e.to_string()),
+        );
     }
     for a in offered.agents {
         let name = a.name.clone();
         put("agent", &name, ctx.agent(a).map_err(|e| e.to_string()));
     }
     for p in offered.prompt_sections {
-        put("prompt-section", &p.name, ctx.prompt_section(&p.name, p.text.clone()).map_err(|e| format!("prompt section `{}`: {e}", p.name)));
+        put(
+            "prompt-section",
+            &p.name,
+            ctx.prompt_section(&p.name, p.text.clone())
+                .map_err(|e| format!("prompt section `{}`: {e}", p.name)),
+        );
     }
     for v in offered.views {
         let name = v.event.to_string();
@@ -296,21 +342,37 @@ pub fn register(
     // Data: evaluated here, in-process; a tool call never waits on the guest.
     for p in offered.policies {
         let name = p.name.clone();
-        put("policy", &name, ctx.command_allowlist(&p.name, p.allowlist).map_err(|e| format!("policy `{name}`: {e}")));
+        put(
+            "policy",
+            &name,
+            ctx.command_allowlist(&p.name, p.allowlist)
+                .map_err(|e| format!("policy `{name}`: {e}")),
+        );
     }
     // Interceptor rules are data too (decision 0081 §3), named by what they
     // say: the guest names its `ext/unregister` the same way.
     for (i, rule) in offered.rules.into_iter().enumerate() {
         let name = rule_name(&rule);
-        put("intercept-rule", &name, ctx.intercept_rule(rule).map_err(|e| format!("interceptor rule {i}: {e}")));
+        put(
+            "intercept-rule",
+            &name,
+            ctx.intercept_rule(rule)
+                .map_err(|e| format!("interceptor rule {i}: {e}")),
+        );
     }
     // A section from state costs no call; one without is asked (decision 0080 §4).
     for decl in offered.context_sections {
         let name = decl.name.clone();
         let handler = decl.from_state.is_none().then(|| {
-            Arc::new(hooks::RpcSection::new(door.clone(), ext.clone(), &name)) as Arc<dyn orrery_ext_api::hooks::ContextSectionHandler>
+            Arc::new(hooks::RpcSection::new(door.clone(), ext.clone(), &name))
+                as Arc<dyn orrery_ext_api::hooks::ContextSectionHandler>
         });
-        put("section", &name, ctx.context_section(decl, handler).map_err(|e| format!("context section `{name}`: {e}")));
+        put(
+            "section",
+            &name,
+            ctx.context_section(decl, handler)
+                .map_err(|e| format!("context section `{name}`: {e}")),
+        );
     }
     // Code: asked over the wire with a deadline (decisions 0067, 0078, 0080-0084).
     let cap = door.limits().interceptors_per_phase;
@@ -349,7 +411,11 @@ pub fn register(
                 continue;
             }
         };
-        put(&h.kind, &h.name, done.map_err(|e| format!("{} `{}`: {e}", h.kind, h.name)));
+        put(
+            &h.kind,
+            &h.name,
+            done.map_err(|e| format!("{} `{}`: {e}", h.kind, h.name)),
+        );
     }
     problems
 }
@@ -367,10 +433,18 @@ fn interceptor(
 ) -> Result<Result<Disposer, orrery_ext_api::offer::RegisterError>, String> {
     use orrery_ext_api::intercept::{InterceptMode, PHASES};
     let Some(asked) = h.phase.as_deref() else {
-        return Err(format!("interceptor `{}` names no point; give it `phase`, one of {}", h.name, PHASES.join(", ")));
+        return Err(format!(
+            "interceptor `{}` names no point; give it `phase`, one of {}",
+            h.name,
+            PHASES.join(", ")
+        ));
     };
     // An unknown point: the registry refuses it below, so any name does here.
-    let phase = PHASES.iter().copied().find(|p| *p == asked).unwrap_or("tool.before");
+    let phase = PHASES
+        .iter()
+        .copied()
+        .find(|p| *p == asked)
+        .unwrap_or("tool.before");
     // shortcut: counts in-process interceptors at the point too; production
     // registers none (decision 0081), split the count if that changes.
     if offers.interceptors_at(phase).len() >= cap {
@@ -382,7 +456,13 @@ fn interceptor(
     }
     let mode = h.mode.unwrap_or(InterceptMode::Rewrite);
     let handler = Arc::new(hooks::RpcInterceptor::new(door, ext, &h.name, phase, mode));
-    Ok(ctx.interceptor(&h.name, asked, mode, h.filter.clone().unwrap_or_default(), handler))
+    Ok(ctx.interceptor(
+        &h.name,
+        asked,
+        mode,
+        h.filter.clone().unwrap_or_default(),
+        handler,
+    ))
 }
 
 /// Wait for `f` from a synchronous hook: only on a multi-thread runtime,
@@ -431,13 +511,22 @@ impl ToolHandler for RemoteTool {
                 _ => None,
             },
         };
-        let deadline = Duration::from_millis(self.budget.wall_clock_ms.max(1)) + crate::node::CALL_GRACE;
+        let deadline =
+            Duration::from_millis(self.budget.wall_clock_ms.max(1)) + crate::node::CALL_GRACE;
         // shortcut: no cancel token reaches a runtime tool (as on the native
         // path, `ToolCtx` has none); the deadline is its only stop.
-        let asked = tokio::time::timeout(deadline, self.door.call(protocol::CALL, json!(params), &CancellationToken::new())).await;
+        let asked = tokio::time::timeout(
+            deadline,
+            self.door
+                .call(protocol::CALL, json!(params), &CancellationToken::new()),
+        )
+        .await;
         let fail = |why: String| CallError::Failed(format!("`{}.{}`: {why}", self.ext, self.tool));
-        let answer = asked.map_err(|_| fail("it did not answer in time".to_owned()))?.map_err(|e| fail(e.to_string()))?;
-        let reply: protocol::CallReply = serde_json::from_value(answer).map_err(|e| fail(format!("its answer is not an outcome: {e}")))?;
+        let answer = asked
+            .map_err(|_| fail("it did not answer in time".to_owned()))?
+            .map_err(|e| fail(e.to_string()))?;
+        let reply: protocol::CallReply = serde_json::from_value(answer)
+            .map_err(|e| fail(format!("its answer is not an outcome: {e}")))?;
         match reply.outcome {
             Outcome::Ok { surface, value } => {
                 let value = value.unwrap_or(Value::Null);
@@ -464,7 +553,11 @@ impl RpcPolicy {
     /// Policy `name` of `ext`, behind `door`.
     #[must_use]
     pub fn new(door: Door, ext: ExtId, name: &str) -> Self {
-        Self { door, ext, name: name.to_owned() }
+        Self {
+            door,
+            ext,
+            name: name.to_owned(),
+        }
     }
 
     fn refused(&self, why: &str) -> Option<String> {
@@ -483,9 +576,17 @@ impl RpcPolicy {
             input: input.clone(),
             at: self.door.at(agent),
         });
-        let asked = tokio::time::timeout(HOOK_DEADLINE, self.door.call(protocol::POLICY_CHECK, params, &CancellationToken::new())).await;
+        let asked = tokio::time::timeout(
+            HOOK_DEADLINE,
+            self.door
+                .call(protocol::POLICY_CHECK, params, &CancellationToken::new()),
+        )
+        .await;
         match asked {
-            Err(_) => self.refused(&format!("did not answer within {}s", HOOK_DEADLINE.as_secs())),
+            Err(_) => self.refused(&format!(
+                "did not answer within {}s",
+                HOOK_DEADLINE.as_secs()
+            )),
             Ok(Err(e)) => self.refused(&format!("could not answer ({e})")),
             Ok(Ok(v)) => match serde_json::from_value::<protocol::PolicyCheckReply>(v) {
                 Ok(reply) => reply.deny,
@@ -528,12 +629,23 @@ impl RpcRouter {
     /// Router `name` of `ext`, behind `door`.
     #[must_use]
     pub fn new(door: Door, ext: ExtId, name: &str) -> Self {
-        Self { door, ext, name: name.to_owned() }
+        Self {
+            door,
+            ext,
+            name: name.to_owned(),
+        }
     }
 }
 
 impl RouterHandler for RpcRouter {
-    fn route(&self, from: &str, to: &str, mode: &str, text: &str, agents: &[orrery_proto::AgentInfo]) -> RouteAnswer {
+    fn route(
+        &self,
+        from: &str,
+        to: &str,
+        mode: &str,
+        text: &str,
+        agents: &[orrery_proto::AgentInfo],
+    ) -> RouteAnswer {
         let params = json!(protocol::RouterRouteParams {
             name: self.name.clone(),
             from: from.to_owned(),
@@ -544,7 +656,12 @@ impl RouterHandler for RpcRouter {
             at: self.door.at(from),
         });
         let asked = wait(async {
-            tokio::time::timeout(HOOK_DEADLINE, self.door.call(protocol::ROUTER_ROUTE, params, &CancellationToken::new())).await
+            tokio::time::timeout(
+                HOOK_DEADLINE,
+                self.door
+                    .call(protocol::ROUTER_ROUTE, params, &CancellationToken::new()),
+            )
+            .await
         });
         let why = match asked {
             Some(Ok(Ok(v))) => match serde_json::from_value::<protocol::RouteWire>(v) {
@@ -573,8 +690,16 @@ impl RouterHandler for RpcRouter {
 ///
 /// The refusal or failure, its kind in the error's data.
 pub async fn call_as(offers: &ExtRegistry, ext: &ExtId, params: Value) -> Result<Value, RpcError> {
-    let p: protocol::ExtCallParams = serde_json::from_value(params).map_err(|e| RpcError::invalid_params(e.to_string()))?;
-    match offers.call_tool(&Caller::Extension(ext.as_str().to_owned()), &p.tool, p.input).await {
+    let p: protocol::ExtCallParams =
+        serde_json::from_value(params).map_err(|e| RpcError::invalid_params(e.to_string()))?;
+    match offers
+        .call_tool(
+            &Caller::Extension(ext.as_str().to_owned()),
+            &p.tool,
+            p.input,
+        )
+        .await
+    {
         Ok(value) => Ok(json!(protocol::ExtCallReply { value })),
         Err(e) => {
             let (message, data) = protocol::ExtCallErrorData::of(&e);

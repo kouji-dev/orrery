@@ -102,7 +102,10 @@ fn a_whole_update_round_trips_in_microseconds() {
         rebuild(&a).expect("a flattened surface rebuilds");
     }
     let per = started.elapsed().as_micros() as f64 / UPDATES as f64;
-    println!("round trip: {per:.2} us/update over {} nodes", arena.nodes.len());
+    println!(
+        "round trip: {per:.2} us/update over {} nodes",
+        arena.nodes.len()
+    );
     assert!(
         per < 200.0,
         "a {}-node update round-trips in {per:.2}us; that is the JSON parse \

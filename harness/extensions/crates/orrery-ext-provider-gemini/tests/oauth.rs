@@ -95,7 +95,11 @@ async fn a_key_wins_unless_oauth_is_pinned() {
     let (headers, cred) = signed_cred(Arc::clone(&store), &ProviderSettings::new()).await;
     assert_eq!(
         cred,
-        Some(orrery_ext_api::CredUse::header("gemini", "x-goog-api-key", None))
+        Some(orrery_ext_api::CredUse::header(
+            "gemini",
+            "x-goog-api-key",
+            None
+        ))
     );
     assert_eq!(header(&headers, "authorization"), None);
 

@@ -233,8 +233,7 @@ impl GitPolicy {
     #[must_use]
     pub fn from_config(config: &toml::Value) -> Self {
         // The lists, and the per-action keys (`commit = "allow"`).
-        let list =
-            |key: &str| crate::actions::list_with_actions(config.get("permissions"), key);
+        let list = |key: &str| crate::actions::list_with_actions(config.get("permissions"), key);
         Self::from_lists(&list("allow"), &list("ask"), &list("deny"))
     }
 

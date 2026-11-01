@@ -109,11 +109,7 @@ impl ProviderSettings {
     /// them and the key, so a typo fails when the provider is built rather
     /// than as a 400 from the first turn.
     pub fn reasoning(&self) -> Result<Option<Reasoning>, ProviderError> {
-        let Some(raw) = self
-            .get(REASONING)
-            .map(str::trim)
-            .filter(|v| !v.is_empty())
-        else {
+        let Some(raw) = self.get(REASONING).map(str::trim).filter(|v| !v.is_empty()) else {
             return Ok(None);
         };
         Reasoning::parse(raw).map(Some).ok_or_else(|| {
@@ -211,7 +207,10 @@ impl ProviderCtx {
     /// A context over one credential store.
     #[must_use]
     pub fn new(creds: Arc<dyn CredStore>) -> Self {
-        Self { creds, broker: None }
+        Self {
+            creds,
+            broker: None,
+        }
     }
 
     /// Give it the broker its files are read through: set when the provider
@@ -505,10 +504,13 @@ impl WindowSheet {
                 }?;
                 Some((rank, w.tokens))
             })
-            .fold(None, |best: Option<(usize, u64)>, (rank, tokens)| match best {
-                Some((b, _)) if b >= rank => best,
-                _ => Some((rank, tokens)),
-            })
+            .fold(
+                None,
+                |best: Option<(usize, u64)>, (rank, tokens)| match best {
+                    Some((b, _)) if b >= rank => best,
+                    _ => Some((rank, tokens)),
+                },
+            )
             .map(|(_, tokens)| tokens)
             .filter(|t| *t > 0)
     }
@@ -924,11 +926,27 @@ mod window_tests {
             .with("vendorco-large-20*", 180_000)
             .with("broken", 0);
         assert_eq!(sheet.window("vendorco-large"), Some(200_000), "exact");
-        assert_eq!(sheet.window("vendorco-large-1m"), Some(1_000_000), "exact beats prefix");
-        assert_eq!(sheet.window("vendorco-large-20251001"), Some(180_000), "longer prefix wins");
+        assert_eq!(
+            sheet.window("vendorco-large-1m"),
+            Some(1_000_000),
+            "exact beats prefix"
+        );
+        assert_eq!(
+            sheet.window("vendorco-large-20251001"),
+            Some(180_000),
+            "longer prefix wins"
+        );
         assert_eq!(sheet.window("vendorco-small"), Some(32_000), "prefix");
-        assert_eq!(sheet.window("models/vendorco-large"), Some(200_000), "Gemini's spelling");
-        assert_eq!(sheet.window("someone-else"), None, "unlisted: unknown, not guessed");
+        assert_eq!(
+            sheet.window("models/vendorco-large"),
+            Some(200_000),
+            "Gemini's spelling"
+        );
+        assert_eq!(
+            sheet.window("someone-else"),
+            None,
+            "unlisted: unknown, not guessed"
+        );
         assert_eq!(sheet.window("broken"), None, "a zero window is no window");
         assert_eq!(WindowSheet::default().window("vendorco-large"), None);
     }

@@ -182,7 +182,6 @@ pub fn write_signed(index_path: &Path, signed: &Signed) -> Result<PathBuf, Regis
     Ok(sig_path)
 }
 
-
 /// A fresh 32-byte ed25519 seed, from the platform's own randomness.
 ///
 /// The seed, not the key pair, because a seed is what [`SigningKey::from_seed`]

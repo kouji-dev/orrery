@@ -69,7 +69,9 @@ pub struct AuthServer {
 /// `scheme://authority` of a URL.
 fn origin(url: &str) -> &str {
     let after = url.find("://").map_or(0, |i| i + 3);
-    let end = url[after..].find(['/', '?', '#']).map_or(url.len(), |i| after + i);
+    let end = url[after..]
+        .find(['/', '?', '#'])
+        .map_or(url.len(), |i| after + i);
     &url[..end]
 }
 
@@ -251,7 +253,11 @@ pub fn authorize_url(
     if let Some(scope) = scope {
         pairs.push(("scope", scope.to_owned()));
     }
-    let sep = if meta.authorization_endpoint.contains('?') { '&' } else { '?' };
+    let sep = if meta.authorization_endpoint.contains('?') {
+        '&'
+    } else {
+        '?'
+    };
     format!(
         "{}{sep}{}",
         meta.authorization_endpoint,
@@ -341,7 +347,10 @@ mod tests {
             auth_server_metadata_urls("https://auth.example.com")[0],
             "https://auth.example.com/.well-known/oauth-authorization-server"
         );
-        assert_eq!(auth_server_metadata_urls("https://a.example.com/t1").len(), 3);
+        assert_eq!(
+            auth_server_metadata_urls("https://a.example.com/t1").len(),
+            3
+        );
     }
 
     #[test]
@@ -365,10 +374,24 @@ mod tests {
             code_challenge_methods_supported: vec!["S256".into()],
         };
         let pkce = Pkce::from_verifier("v".repeat(43));
-        let url = authorize_url(&meta, "cid", "http://127.0.0.1:1/cb", &pkce, "st", "https://m/mcp", None);
-        assert!(url.starts_with("https://a/authorize?response_type=code"), "{url}");
+        let url = authorize_url(
+            &meta,
+            "cid",
+            "http://127.0.0.1:1/cb",
+            &pkce,
+            "st",
+            "https://m/mcp",
+            None,
+        );
+        assert!(
+            url.starts_with("https://a/authorize?response_type=code"),
+            "{url}"
+        );
         assert!(url.contains("code_challenge_method=S256"), "{url}");
-        assert!(url.contains(&format!("code_challenge={}", pkce.challenge)), "{url}");
+        assert!(
+            url.contains(&format!("code_challenge={}", pkce.challenge)),
+            "{url}"
+        );
         assert!(url.contains("resource=https%3A%2F%2Fm%2Fmcp"), "{url}");
         let body = code_exchange_body("c", &pkce, "r", "cid", "https://m/mcp");
         assert!(body.contains("code_verifier=") && body.contains("grant_type=authorization_code"));

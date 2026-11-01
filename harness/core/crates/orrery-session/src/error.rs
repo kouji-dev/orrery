@@ -83,7 +83,9 @@ pub enum SessionError {
 
     /// Another process holds the right to write this session (plan 25 step
     /// 4). Never taken from a live holder.
-    #[error("session {session} is open in another orrery (pid {pid}, {kind}): close it there, or continue a different session")]
+    #[error(
+        "session {session} is open in another orrery (pid {pid}, {kind}): close it there, or continue a different session"
+    )]
     WriterHeld {
         /// Which session.
         session: SessionId,

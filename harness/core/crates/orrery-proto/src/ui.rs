@@ -50,7 +50,9 @@ use crate::surface::{Status, Surface};
 
 /// A node's handle. Chosen by whoever declares the node — `banner`, `input`,
 /// `notice-3` — and unique within the document.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(transparent)]
 pub struct NodeId(pub String);
 
@@ -140,7 +142,9 @@ pub enum AgentState {
 /// is drawn plain, done green (`name ✓`), failed red (`name ✗`), stopped dim
 /// (`name ■`).
 #[non_exhaustive]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum ViewState {
     /// Working.
@@ -478,8 +482,22 @@ pub fn placed_node(owner: &str, id: &str) -> String {
 /// Elements only the host may declare: they speak for the host or the
 /// policy engine, so an extension that could emit one could fake them.
 pub const TIER1_ELEMENTS: &[&str] = &[
-    "banner", "thread", "message", "status", "dock", "consent", "input", "footer", "trust", "toast", "retry",
-    "update", "exit", "notify", "mode", "agentview",
+    "banner",
+    "thread",
+    "message",
+    "status",
+    "dock",
+    "consent",
+    "input",
+    "footer",
+    "trust",
+    "toast",
+    "retry",
+    "update",
+    "exit",
+    "notify",
+    "mode",
+    "agentview",
 ];
 
 /// The one list of core ids: the screen's own structure first (`layout`, its
@@ -487,16 +505,92 @@ pub const TIER1_ELEMENTS: &[&str] = &[
 /// [`ELEMENTS`]. What every client draws and what a fallback may name;
 /// `orrery-ext-api` re-exports it as `elements::CORE`.
 pub const CORE_IDS: &[&str] = &[
-    "layout", "fullscreen", "overlay",
-    "banner", "thread", "message", "status", "fold", "dock", "consent", "input", "slash", "queue", "footer",
-    "text", "markdown", "table", "tree", "diff", "progress", "stream", "task", "question", "form", "stack", "list",
-    "button", "command", "collapsible", "custom", "mention", "attach", "palette", "search", "help", "vim", "actions",
-    "rewind", "mode", "plan", "todos", "editapprove", "toolcard", "agents", "bg", "steer", "ctxmeter", "context",
-    "cost", "models", "compact", "resume", "tree2", "oauth", "mcp", "skills", "trust", "firstrun", "theme", "toast",
-    "retry", "update", "git", "statusline", "exit", "notify", "tasks", "agentview",
-    "extensions", "chart", "raster", "image",
-    "row", "column", "box", "tabs", "divider", "heading", "link", "badge", "callout", "kv", "code",
-    "stat", "files", "textarea",
+    "layout",
+    "fullscreen",
+    "overlay",
+    "banner",
+    "thread",
+    "message",
+    "status",
+    "fold",
+    "dock",
+    "consent",
+    "input",
+    "slash",
+    "queue",
+    "footer",
+    "text",
+    "markdown",
+    "table",
+    "tree",
+    "diff",
+    "progress",
+    "stream",
+    "task",
+    "question",
+    "form",
+    "stack",
+    "list",
+    "button",
+    "command",
+    "collapsible",
+    "custom",
+    "mention",
+    "attach",
+    "palette",
+    "search",
+    "help",
+    "vim",
+    "actions",
+    "rewind",
+    "mode",
+    "plan",
+    "todos",
+    "editapprove",
+    "toolcard",
+    "agents",
+    "bg",
+    "steer",
+    "ctxmeter",
+    "context",
+    "cost",
+    "models",
+    "compact",
+    "resume",
+    "tree2",
+    "oauth",
+    "mcp",
+    "skills",
+    "trust",
+    "firstrun",
+    "theme",
+    "toast",
+    "retry",
+    "update",
+    "git",
+    "statusline",
+    "exit",
+    "notify",
+    "tasks",
+    "agentview",
+    "extensions",
+    "chart",
+    "raster",
+    "image",
+    "row",
+    "column",
+    "box",
+    "tabs",
+    "divider",
+    "heading",
+    "link",
+    "badge",
+    "callout",
+    "kv",
+    "code",
+    "stat",
+    "files",
+    "textarea",
 ];
 
 /// The screen's structure ids at the head of [`CORE_IDS`]: Tier 1, drawn by
@@ -516,7 +610,9 @@ pub const NOTICES: &str = "notices";
 
 /// How loud a notice is.
 #[non_exhaustive]
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(
+    Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
+)]
 #[serde(rename_all = "kebab-case")]
 pub enum NoticeLevel {
     /// For information.
@@ -579,7 +675,9 @@ pub const RESERVED_KEYS: &[&str] = &["esc", "ctrl+c", "ctrl+d", "enter", "tab"];
 #[must_use]
 pub fn reserved_key(key: &str) -> Option<&'static str> {
     let k = key.trim().to_ascii_lowercase().replace(['-', ' '], "+");
-    let k = k.strip_prefix('^').map_or(k.clone(), |rest| format!("ctrl+{rest}"));
+    let k = k
+        .strip_prefix('^')
+        .map_or(k.clone(), |rest| format!("ctrl+{rest}"));
     let k = k.replace("control+", "ctrl+");
     let k = match k.as_str() {
         "escape" => "esc",
@@ -602,7 +700,11 @@ impl NodeKind {
     /// A layout with nothing placed beside the thread.
     #[must_use]
     pub fn layout(mode: LayoutMode) -> Self {
-        NodeKind::Layout { mode, left: Vec::new(), right: Vec::new() }
+        NodeKind::Layout {
+            mode,
+            left: Vec::new(),
+            right: Vec::new(),
+        }
     }
 
     /// A dock with no band rows.
@@ -833,7 +935,9 @@ pub enum UiError {
     )]
     NotPlaced(NodeId),
     /// `placed` names a node that is not in the document.
-    #[error("`placed` names node `{0}`, which is not in the document: add the node, or drop the entry")]
+    #[error(
+        "`placed` names node `{0}`, which is not in the document: add the node, or drop the entry"
+    )]
     MissingPlaced(NodeId),
 }
 
@@ -1017,12 +1121,16 @@ impl AnimDef {
     pub fn validate(&self) -> Result<(), String> {
         let id = &self.id;
         if self.themes.is_empty() {
-            return Err(format!("anim `{id}`: `themes` is empty; give it at least `graphite`"));
+            return Err(format!(
+                "anim `{id}`: `themes` is empty; give it at least `graphite`"
+            ));
         }
         for (state, spec) in &self.states {
             for (theme, t) in &self.themes {
                 let Some(frames) = t.frames.get(state) else {
-                    return Err(format!("anim `{id}`: `themes.{theme}.frames.{state}` is missing; `states.{state}` needs its frames in every theme"));
+                    return Err(format!(
+                        "anim `{id}`: `themes.{theme}.frames.{state}` is missing; `states.{state}` needs its frames in every theme"
+                    ));
                 };
                 if frames.len() != spec.frames as usize {
                     return Err(format!(
@@ -1040,7 +1148,9 @@ impl AnimDef {
                 }
             }
             if spec.loop_from.is_some_and(|f| f >= spec.frames) {
-                return Err(format!("anim `{id}`: `states.{state}.loopFrom` is past its last frame"));
+                return Err(format!(
+                    "anim `{id}`: `states.{state}.loopFrom` is past its last frame"
+                ));
             }
         }
         let mut rest = self.template.as_str();
@@ -1051,7 +1161,8 @@ impl AnimDef {
             let name = &rest[open + 2..open + len];
             let known = self.slots.iter().any(|s| s == name)
                 || self.themes.values().all(|t| t.statics.contains_key(name))
-                || (!self.sizes.is_empty() && self.sizes.iter().all(|s| s.statics.contains_key(name)));
+                || (!self.sizes.is_empty()
+                    && self.sizes.iter().all(|s| s.statics.contains_key(name)));
             if !known {
                 return Err(format!(
                     "anim `{id}`: `template` names `{{{{{name}}}}}`, which is in no `slots`, theme `statics` or size `statics`"
@@ -1076,8 +1187,13 @@ mod tests {
         let mut nodes = BTreeMap::new();
         nodes.insert(
             id("root"),
-            Node::new(NodeKind::layout(LayoutMode::Fullscreen))
-            .with_children([id("banner"), id("thread"), id("dock"), id("input"), id("footer")]),
+            Node::new(NodeKind::layout(LayoutMode::Fullscreen)).with_children([
+                id("banner"),
+                id("thread"),
+                id("dock"),
+                id("input"),
+                id("footer"),
+            ]),
         );
         nodes.insert(
             id("banner"),
@@ -1140,7 +1256,10 @@ mod tests {
 
     fn surface(text: &str) -> Node {
         Node::new(NodeKind::Surface {
-            surface: Surface::new(SurfaceKind::Text { value: text.into(), style: None }),
+            surface: Surface::new(SurfaceKind::Text {
+                value: text.into(),
+                style: None,
+            }),
         })
     }
 
@@ -1166,8 +1285,10 @@ mod tests {
         if let NodeKind::Dock { band } = &mut doc.nodes.get_mut(&id("dock")).unwrap().kind {
             band.push(id("deploy"));
         }
-        doc.placed.insert(id("ci"), placed("ci", crate::Placement::PaneRight));
-        doc.placed.insert(id("deploy"), placed("deploy", crate::Placement::Band));
+        doc.placed
+            .insert(id("ci"), placed("ci", crate::Placement::PaneRight));
+        doc.placed
+            .insert(id("deploy"), placed("deploy", crate::Placement::Band));
         doc
     }
 
@@ -1176,13 +1297,17 @@ mod tests {
     #[test]
     fn an_old_document_round_trips_byte_identical() {
         let old = serde_json::to_string(&screen()).unwrap();
-        assert!(!old.contains("left") && !old.contains("band") && !old.contains("placed"), "{old}");
+        assert!(
+            !old.contains("left") && !old.contains("band") && !old.contains("placed"),
+            "{old}"
+        );
         let back: UiDoc = serde_json::from_str(&old).unwrap();
         assert_eq!(serde_json::to_string(&back).unwrap(), old);
         let dock: Node = serde_json::from_str(r#"{"type":"dock"}"#).unwrap();
         assert_eq!(dock.kind, NodeKind::dock());
         assert_eq!(serde_json::to_string(&dock).unwrap(), r#"{"type":"dock"}"#);
-        let layout: Node = serde_json::from_str(r#"{"type":"layout","mode":"fullscreen"}"#).unwrap();
+        let layout: Node =
+            serde_json::from_str(r#"{"type":"layout","mode":"fullscreen"}"#).unwrap();
         assert_eq!(layout.kind, NodeKind::layout(LayoutMode::Fullscreen));
     }
 
@@ -1218,21 +1343,31 @@ mod tests {
         assert_eq!(doc.validate(), Err(UiError::SharedChild(id("deploy"))));
 
         let mut doc = placed_screen();
-        doc.nodes.get_mut(&id("thread")).unwrap().children.push(id("ci"));
+        doc.nodes
+            .get_mut(&id("thread"))
+            .unwrap()
+            .children
+            .push(id("ci"));
         assert_eq!(doc.validate(), Err(UiError::SharedChild(id("ci"))));
 
         let mut doc = placed_screen();
-        doc.nodes.get_mut(&id("root")).unwrap().children.retain(|c| c != &id("input"));
+        doc.nodes
+            .get_mut(&id("root"))
+            .unwrap()
+            .children
+            .retain(|c| c != &id("input"));
         if let NodeKind::Dock { band } = &mut doc.nodes.get_mut(&id("dock")).unwrap().kind {
             band.push(id("input"));
         }
-        doc.placed.insert(id("input"), placed("input", crate::Placement::Band));
+        doc.placed
+            .insert(id("input"), placed("input", crate::Placement::Band));
         let e = doc.validate().unwrap_err();
         assert_eq!(e, UiError::StructureInPlacement(id("input")));
         assert!(e.to_string().contains("Tier 2"));
 
         let mut doc = placed_screen();
-        doc.placed.insert(id("gone"), placed("gone", crate::Placement::PaneLeft));
+        doc.placed
+            .insert(id("gone"), placed("gone", crate::Placement::PaneLeft));
         assert_eq!(doc.validate(), Err(UiError::MissingPlaced(id("gone"))));
     }
 
@@ -1240,7 +1375,15 @@ mod tests {
     fn one_element_list() {
         assert_eq!(STRUCTURE_IDS, ["layout", "fullscreen", "overlay"]);
         assert_eq!(STRUCTURE_IDS.len() + ELEMENTS.len(), CORE_IDS.len());
-        for el in ["chart", "raster", "image", "agents", "tasks", "agentview", "extensions"] {
+        for el in [
+            "chart",
+            "raster",
+            "image",
+            "agents",
+            "tasks",
+            "agentview",
+            "extensions",
+        ] {
             assert!(ELEMENTS.contains(&el), "{el}");
         }
         for el in TIER1_ELEMENTS {
@@ -1263,7 +1406,10 @@ mod tests {
         assert_eq!(json["nodes"]["status"]["state"], "idle");
         assert_eq!(json["nodes"]["input"]["commands"][0]["name"], "/model");
         assert_eq!(json["nodes"]["dock"]["type"], "dock");
-        assert!(json["nodes"]["input"].get("label").is_none(), "no label is not on the wire");
+        assert!(
+            json["nodes"]["input"].get("label").is_none(),
+            "no label is not on the wire"
+        );
         let back: UiDoc = serde_json::from_value(json).expect("round-trips");
         assert_eq!(back, screen());
     }
@@ -1271,11 +1417,19 @@ mod tests {
     #[test]
     fn a_broken_tree_says_where() {
         let mut doc = screen();
-        doc.nodes.get_mut(&id("footer")).unwrap().children.push(id("ghost"));
+        doc.nodes
+            .get_mut(&id("footer"))
+            .unwrap()
+            .children
+            .push(id("ghost"));
         assert!(matches!(doc.validate(), Err(UiError::MissingChild { .. })));
 
         let mut doc = screen();
-        doc.nodes.get_mut(&id("thread")).unwrap().children.push(id("status"));
+        doc.nodes
+            .get_mut(&id("thread"))
+            .unwrap()
+            .children
+            .push(id("status"));
         assert!(matches!(doc.validate(), Err(UiError::SharedChild(_))));
 
         let mut doc = screen();
@@ -1383,7 +1537,14 @@ mod tests {
     /// Decision 0083 §4: the host's keys, however they are written.
     #[test]
     fn reserved_keys_are_found_however_written() {
-        for (written, key) in [("Esc", "esc"), ("Escape", "esc"), ("^C", "ctrl+c"), ("Ctrl-D", "ctrl+d"), ("return", "enter"), ("TAB", "tab")] {
+        for (written, key) in [
+            ("Esc", "esc"),
+            ("Escape", "esc"),
+            ("^C", "ctrl+c"),
+            ("Ctrl-D", "ctrl+d"),
+            ("return", "enter"),
+            ("TAB", "tab"),
+        ] {
             assert_eq!(reserved_key(written), Some(key), "{written}");
         }
         for free in ["ctrl+g", "f5", "alt+r", "ctrl+shift+c"] {
@@ -1395,8 +1556,11 @@ mod tests {
     /// parse, and the new ones are on the wire only when set.
     #[test]
     fn ext_status_multiline_and_keys_are_additive() {
-        let footer: Node = serde_json::from_value(serde_json::json!({ "type": "footer" })).expect("an old footer");
-        assert!(matches!(footer.kind, NodeKind::Footer { ref ext_status, .. } if ext_status.is_empty()));
+        let footer: Node =
+            serde_json::from_value(serde_json::json!({ "type": "footer" })).expect("an old footer");
+        assert!(
+            matches!(footer.kind, NodeKind::Footer { ref ext_status, .. } if ext_status.is_empty())
+        );
         let json = serde_json::to_value(Node::new(NodeKind::footer())).unwrap();
         assert!(json.get("ext_status").is_none());
         let input: Node = serde_json::from_value(serde_json::json!({
@@ -1404,7 +1568,8 @@ mod tests {
             "keys": [{ "key": "ctrl+g", "command": "git.status" }]
         }))
         .expect("an input with keys");
-        assert!(matches!(input.kind, NodeKind::Input { multiline: true, ref keys, .. } if keys[0].command == "git.status"));
+        assert!(
+            matches!(input.kind, NodeKind::Input { multiline: true, ref keys, .. } if keys[0].command == "git.status")
+        );
     }
 }
-

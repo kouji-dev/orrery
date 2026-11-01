@@ -18,8 +18,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_ext_api::{BrokerError, CredUse};
 use orrery_ext_api::def::ProviderSettings;
+use orrery_ext_api::{BrokerError, CredUse};
 use orrery_oauth::OAuthAuth;
 use orrery_proto::{Field, FieldKind, Surface, SurfaceKind};
 use orrery_provider::{
@@ -369,7 +369,11 @@ impl Signer {
     /// resolves from `ANTHROPIC_API_KEY`, and names what is missing.
     pub async fn cred_use(&self) -> CredUse {
         let key = CredUse::header(self.grant.clone(), "x-api-key", None);
-        let token = CredUse::header(format!("{}.{TOKEN_PART}", self.grant), "authorization", Some("Bearer"));
+        let token = CredUse::header(
+            format!("{}.{TOKEN_PART}", self.grant),
+            "authorization",
+            Some("Bearer"),
+        );
         let oauth = CredUse::oauth(format!("{}{}", self.grant, orrery_oauth::GRANT_SUFFIX));
         match self.pinned {
             Some(Pinned::ApiKey) => return key,

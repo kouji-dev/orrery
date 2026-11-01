@@ -125,11 +125,19 @@ fn a_snapshot_never_carries_an_untracked_secret() {
     repo(&repo_dir);
     let ws = worktree(&repo_dir, &src.path().join("root"), S);
     wip(&ws);
-    std::fs::write(ws.join(".env.local"), "TOKEN=x
-").unwrap();
+    std::fs::write(
+        ws.join(".env.local"),
+        "TOKEN=x
+",
+    )
+    .unwrap();
     std::fs::create_dir_all(ws.join("keys")).unwrap();
-    std::fs::write(ws.join("keys/id_rsa"), "key
-").unwrap();
+    std::fs::write(
+        ws.join("keys/id_rsa"),
+        "key
+",
+    )
+    .unwrap();
     let snap = snapshot(&ws, S, Untracked::Include).unwrap();
     let files = run(&ws, &["ls-tree", "-r", "--name-only", &snap.commit]);
     assert!(files.contains("src/new.rs"), "{files}");

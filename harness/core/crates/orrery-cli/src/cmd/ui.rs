@@ -30,8 +30,17 @@ use crate::style::{self, Report};
 
 /// `orrery ui …`.
 pub fn dispatch(cli: &Cli, command: &UiCommand) -> ! {
-    let UiCommand::Preview { component, name, data, width, mono, fixture, now } = command;
-    let found = find(cli, component, name.as_deref()).unwrap_or_else(|r| fail_with(Exit::Usage, &r));
+    let UiCommand::Preview {
+        component,
+        name,
+        data,
+        width,
+        mono,
+        fixture,
+        now,
+    } = command;
+    let found =
+        find(cli, component, name.as_deref()).unwrap_or_else(|r| fail_with(Exit::Usage, &r));
     let data = match data {
         Some(p) => read_json(p, "data").unwrap_or_else(|r| fail_with(Exit::Usage, &r)),
         None => json!({}),
@@ -41,7 +50,12 @@ pub fn dispatch(cli: &Cli, command: &UiCommand) -> ! {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
     });
-    let Found { id, structure, schema, manifest } = found;
+    let Found {
+        id,
+        structure,
+        schema,
+        manifest,
+    } = found;
 
     if let Err(e) = orrery_bind::check_structure(&structure, orrery_proto::CATALOG_IDS) {
         fail_with(
@@ -52,7 +66,10 @@ pub fn dispatch(cli: &Cli, command: &UiCommand) -> ! {
     }
     // Only a declared extension (`runtime = "none"`) must declare its actions: a
     // process extension hears every action as `ui/event` (decision 0092 §3).
-    if let Some(m) = manifest.as_ref().filter(|m| m.runtime == orrery_ext_api::manifest::RuntimeKind::Declared) {
+    if let Some(m) = manifest
+        .as_ref()
+        .filter(|m| m.runtime == orrery_ext_api::manifest::RuntimeKind::Declared)
+    {
         let missing = orrery_harness::missing_actions(&structure, m);
         if let Some(first) = missing.first() {
             fail_with(
@@ -79,16 +96,22 @@ pub fn dispatch(cli: &Cli, command: &UiCommand) -> ! {
         fail_with(Exit::Usage, &Report::failure(format!("`{id}`: {why}")));
     }
     for (at, pointer) in dangling(&structure, &data) {
-        Report::warning(format!("`{id}`: the pointer `{pointer}` resolves to nothing in the data"))
-            .note(format!("at `{at}` in the structure; it draws empty. Add it to the data, or fix the pointer"))
-            .eprint();
+        Report::warning(format!(
+            "`{id}`: the pointer `{pointer}` resolves to nothing in the data"
+        ))
+        .note(format!(
+            "at `{at}` in the structure; it draws empty. Add it to the data, or fix the pointer"
+        ))
+        .eprint();
     }
     let node = match orrery_bind::bind_checked(&structure, &data, &orrery_bind::BindCtx::new(now)) {
         Ok(n) => n,
         Err(e) => fail_with(
             Exit::Usage,
-            &Report::failure(format!("`{id}`: the structure cannot bind this data, at {e}"))
-                .note("fix the data the structure reads there, or the structure"),
+            &Report::failure(format!(
+                "`{id}`: the structure cannot bind this data, at {e}"
+            ))
+            .note("fix the data the structure reads there, or the structure"),
         ),
     };
 
@@ -105,14 +128,27 @@ pub fn dispatch(cli: &Cli, command: &UiCommand) -> ! {
     }
 
     let Some(node) = node else {
-        Report::warning(format!("`{id}` is hidden: its root's `visible` is false for this data")).eprint();
+        Report::warning(format!(
+            "`{id}` is hidden: its root's `visible` is false for this data"
+        ))
+        .eprint();
         Exit::Ok.exit()
     };
     let colour = !mono && style::enabled();
-    let lines = catalog::draw(&node, &catalog::View::default(), false, usize::from(*width), *mono);
+    let lines = catalog::draw(
+        &node,
+        &catalog::View::default(),
+        false,
+        usize::from(*width),
+        *mono,
+    );
     let mut out = String::new();
     for l in &lines {
-        let row = if colour { painted(l) } else { orrery_harness::orrery_cells::plain(l) };
+        let row = if colour {
+            painted(l)
+        } else {
+            orrery_harness::orrery_cells::plain(l)
+        };
         out.push_str(row.trim_end());
         out.push('\n');
     }
@@ -135,21 +171,35 @@ fn find(cli: &Cli, component: &str, name: Option<&str>) -> Result<Found, Report>
         if path.extension().is_some_and(|e| e == "toml") {
             let manifest = read_manifest(path)?;
             let Some(name) = name else {
-                return Err(Report::failure(format!("{component} is a manifest: say which component"))
-                    .step("name one", format!("orrery ui preview {component} --name <name>"))
-                    .note(format!("it declares: {}", names(&manifest))));
+                return Err(Report::failure(format!(
+                    "{component} is a manifest: say which component"
+                ))
+                .step(
+                    "name one",
+                    format!("orrery ui preview {component} --name <name>"),
+                )
+                .note(format!("it declares: {}", names(&manifest))));
             };
             return from_manifest(manifest, path, name);
         }
-        let stem = path.file_stem().map_or_else(|| "component".into(), |s| s.to_string_lossy().into_owned());
-        return Ok(Found { id: format!("preview.{stem}"), structure: read_json(path, "structure")?, schema: None, manifest: None });
+        let stem = path
+            .file_stem()
+            .map_or_else(|| "component".into(), |s| s.to_string_lossy().into_owned());
+        return Ok(Found {
+            id: format!("preview.{stem}"),
+            structure: read_json(path, "structure")?,
+            schema: None,
+            manifest: None,
+        });
     }
     let Some((ext, comp)) = component.split_once('.') else {
         return Err(unknown(component));
     };
     let resolved = layers::resolve(cli);
     for s in orrery_harness::extension_sources(&resolved) {
-        let Ok(manifest) = read_manifest(&s.manifest_path) else { continue };
+        let Ok(manifest) = read_manifest(&s.manifest_path) else {
+            continue;
+        };
         if manifest.name.to_string() == ext {
             return from_manifest(manifest, &s.manifest_path, comp);
         }
@@ -158,24 +208,55 @@ fn find(cli: &Cli, component: &str, name: Option<&str>) -> Result<Found, Report>
 }
 
 fn unknown(component: &str) -> Report {
-    Report::failure(format!("unknown component `{component}`: no such file, and no installed extension declares it"))
-        .step("preview a structure file", "orrery ui preview ./structure.json --data data.json")
-        .step("or one from a manifest", "orrery ui preview ./orrery.toml --name <name>")
-        .step("or see what is installed", "orrery ext list")
+    Report::failure(format!(
+        "unknown component `{component}`: no such file, and no installed extension declares it"
+    ))
+    .step(
+        "preview a structure file",
+        "orrery ui preview ./structure.json --data data.json",
+    )
+    .step(
+        "or one from a manifest",
+        "orrery ui preview ./orrery.toml --name <name>",
+    )
+    .step("or see what is installed", "orrery ext list")
 }
 
 fn names(m: &ExtensionManifest) -> String {
-    let n: Vec<&str> = m.provides.components.iter().map(|c| c.name.as_str()).collect();
-    if n.is_empty() { "no components".into() } else { n.join(", ") }
+    let n: Vec<&str> = m
+        .provides
+        .components
+        .iter()
+        .map(|c| c.name.as_str())
+        .collect();
+    if n.is_empty() {
+        "no components".into()
+    } else {
+        n.join(", ")
+    }
 }
 
 fn from_manifest(manifest: ExtensionManifest, file: &Path, name: &str) -> Result<Found, Report> {
     let ext = manifest.name.to_string();
-    let Some(decl) = manifest.provides.components.iter().find(|c| c.name == name).cloned() else {
-        return Err(Report::failure(format!("unknown component `{ext}.{name}`: {} declares no `{name}`", file.display()))
-            .note(format!("it declares: {}", names(&manifest))));
+    let Some(decl) = manifest
+        .provides
+        .components
+        .iter()
+        .find(|c| c.name == name)
+        .cloned()
+    else {
+        return Err(Report::failure(format!(
+            "unknown component `{ext}.{name}`: {} declares no `{name}`",
+            file.display()
+        ))
+        .note(format!("it declares: {}", names(&manifest))));
     };
-    let ComponentDecl { structure, file: rel, schema, .. } = decl;
+    let ComponentDecl {
+        structure,
+        file: rel,
+        schema,
+        ..
+    } = decl;
     let structure = match (structure, rel) {
         (Some(s), _) => s,
         (None, Some(rel)) => {
@@ -183,23 +264,41 @@ fn from_manifest(manifest: ExtensionManifest, file: &Path, name: &str) -> Result
             orrery_harness::facades::Ports::structure_file(dir, &rel)
                 .map_err(|why| Report::failure(format!("`{ext}.{name}`: {why}")))?
         }
-        (None, None) => return Err(Report::failure(format!("`{ext}.{name}` has neither `structure` nor `file`"))),
+        (None, None) => {
+            return Err(Report::failure(format!(
+                "`{ext}.{name}` has neither `structure` nor `file`"
+            )));
+        }
     };
-    Ok(Found { id: format!("{ext}.{name}"), structure, schema, manifest: Some(manifest) })
+    Ok(Found {
+        id: format!("{ext}.{name}"),
+        structure,
+        schema,
+        manifest: Some(manifest),
+    })
 }
 
 fn read_manifest(path: &Path) -> Result<ExtensionManifest, Report> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| Report::failure(format!("could not read {} ({e})", path.display())))?;
-    ExtensionManifest::from_toml_str(&text, path.display().to_string())
-        .map_err(|e| Report::failure(e.to_string()).note("fix the manifest; `orrery ext test <dir>` checks it"))
+    ExtensionManifest::from_toml_str(&text, path.display().to_string()).map_err(|e| {
+        Report::failure(e.to_string()).note("fix the manifest; `orrery ext test <dir>` checks it")
+    })
 }
 
 fn read_json(path: &Path, what: &str) -> Result<Value, Report> {
-    let text = std::fs::read_to_string(path)
-        .map_err(|e| Report::failure(format!("could not read the {what} file {} ({e})", path.display())))?;
+    let text = std::fs::read_to_string(path).map_err(|e| {
+        Report::failure(format!(
+            "could not read the {what} file {} ({e})",
+            path.display()
+        ))
+    })?;
     serde_json::from_str(&text).map_err(|e| {
-        Report::failure(format!("the {what} file {} is not valid JSON: {e}", path.display())).note("fix the JSON at that line and column")
+        Report::failure(format!(
+            "the {what} file {} is not valid JSON: {e}",
+            path.display()
+        ))
+        .note("fix the JSON at that line and column")
     })
 }
 
@@ -219,7 +318,9 @@ fn dangling(structure: &Value, data: &Value) -> Vec<(String, String)> {
                 // `$${` is a literal `${`, not a pointer.
                 let mut rest = s.replace("$${", "");
                 while let Some(i) = rest.find("${") {
-                    let Some(end) = rest[i + 2..].find('}') else { break };
+                    let Some(end) = rest[i + 2..].find('}') else {
+                        break;
+                    };
                     let p = &rest[i + 2..i + 2 + end];
                     if scope.pointer(p).is_none() {
                         miss(p);
@@ -311,26 +412,52 @@ fn painted(l: &Line) -> String {
         };
         let has = |k: &str| cls.split_whitespace().any(|c| c == k);
         let mut sgr: Vec<&str> = Vec::new();
-        for (k, code) in [("d", "2"), ("b", "1"), ("it", "3"), ("u", "4"), ("hl2", "4"), ("st", "9"), ("inv", "7")] {
+        for (k, code) in [
+            ("d", "2"),
+            ("b", "1"),
+            ("it", "3"),
+            ("u", "4"),
+            ("hl2", "4"),
+            ("st", "9"),
+            ("inv", "7"),
+        ] {
             if has(k) {
                 sgr.push(code);
             }
         }
         let fg = [
-            ("dd", "90"), ("ok", "32"), ("er", "31"), ("at", "33"), ("lv", "36"), ("ch", "34"), ("ac", "35"),
-            ("code", "35"), ("addb", "32"), ("delb", "31"),
+            ("dd", "90"),
+            ("ok", "32"),
+            ("er", "31"),
+            ("at", "33"),
+            ("lv", "36"),
+            ("ch", "34"),
+            ("ac", "35"),
+            ("code", "35"),
+            ("addb", "32"),
+            ("delb", "31"),
         ]
         .iter()
         .rev()
         .find(|(k, _)| has(k))
         .map(|(_, c)| *c);
-        let bg = [("sel", "100"), ("chip", "100"), ("sel2", "47"), ("btn", "45"), ("hl", "43")]
-            .iter()
-            .rev()
-            .find(|(k, _)| has(k))
-            .map(|(_, c)| *c);
+        let bg = [
+            ("sel", "100"),
+            ("chip", "100"),
+            ("sel2", "47"),
+            ("btn", "45"),
+            ("hl", "43"),
+        ]
+        .iter()
+        .rev()
+        .find(|(k, _)| has(k))
+        .map(|(_, c)| *c);
         // On a filled background the text is black, as the TUI draws it.
-        let fg = if bg.is_some_and(|b| b != "100") { Some("30") } else { fg };
+        let fg = if bg.is_some_and(|b| b != "100") {
+            Some("30")
+        } else {
+            fg
+        };
         sgr.extend(fg);
         sgr.extend(bg);
         if sgr.is_empty() {

@@ -137,9 +137,7 @@ impl Servers {
     #[must_use]
     pub fn for_path(&self, path: &Path) -> Option<&ServerSpec> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-        self.0
-            .iter()
-            .find(|s| s.extensions.contains(&ext))
+        self.0.iter().find(|s| s.extensions.contains(&ext))
     }
 }
 

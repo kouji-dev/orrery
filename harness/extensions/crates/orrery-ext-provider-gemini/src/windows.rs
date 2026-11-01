@@ -28,11 +28,10 @@ const TABLE: &[(&str, u64)] = &[
 /// The sheet this provider declares.
 #[must_use]
 pub fn sheet() -> WindowSheet {
-    TABLE
-        .iter()
-        .fold(WindowSheet::from(SOURCE, AS_OF), |sheet, &(model, tokens)| {
-            sheet.with(model, tokens)
-        })
+    TABLE.iter().fold(
+        WindowSheet::from(SOURCE, AS_OF),
+        |sheet, &(model, tokens)| sheet.with(model, tokens),
+    )
 }
 
 #[cfg(test)]

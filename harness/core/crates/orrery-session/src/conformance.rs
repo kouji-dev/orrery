@@ -495,12 +495,21 @@ pub async fn sessions_can_be_enumerated(store: &dyn SessionStore) {
     let older = store.create("/ws/older", "default").await.expect("create");
     let newer = store.create("/ws/newer", "review").await.expect("create");
 
-    let lease = store.lease(store.open(newer).await.expect("open").root).await.expect("lease");
+    let lease = store
+        .lease(store.open(newer).await.expect("open").root)
+        .await
+        .expect("lease");
     store.append(&lease, user("one")).await.expect("append");
-    store.append(&lease, assistant("two")).await.expect("append");
+    store
+        .append(&lease, assistant("two"))
+        .await
+        .expect("append");
     drop(lease);
 
-    let listed = store.list_sessions().await.expect("a backend enumerates its sessions");
+    let listed = store
+        .list_sessions()
+        .await
+        .expect("a backend enumerates its sessions");
 
     let a = listed
         .iter()
@@ -517,7 +526,10 @@ pub async fn sessions_can_be_enumerated(store: &dyn SessionStore) {
     assert_eq!(b.workspace, "/ws/newer");
     assert_eq!(b.profile, "review");
     assert_eq!(b.turns, 2, "every turn on every branch is counted");
-    assert!(b.created_at >= a.created_at, "the later session is not older");
+    assert!(
+        b.created_at >= a.created_at,
+        "the later session is not older"
+    );
 
     let times: Vec<i64> = listed.iter().map(|s| s.created_at).collect();
     assert!(
@@ -547,7 +559,10 @@ pub async fn a_session_can_be_deleted(store: &dyn SessionStore) {
         .await
         .expect("lease");
     store.append(&lease, user("one")).await.expect("append");
-    store.append(&lease, assistant("two")).await.expect("append");
+    store
+        .append(&lease, assistant("two"))
+        .await
+        .expect("append");
     drop(lease);
 
     let lease = store
@@ -557,7 +572,10 @@ pub async fn a_session_can_be_deleted(store: &dyn SessionStore) {
     store.append(&lease, user("kept")).await.expect("append");
     drop(lease);
 
-    store.delete(doomed).await.expect("a backend deletes sessions");
+    store
+        .delete(doomed)
+        .await
+        .expect("a backend deletes sessions");
 
     assert!(
         matches!(
@@ -587,7 +605,10 @@ pub async fn a_session_can_be_deleted(store: &dyn SessionStore) {
         "and it is out of the listing"
     );
 
-    let survivor = store.open(keeper).await.expect("the neighbour is untouched");
+    let survivor = store
+        .open(keeper)
+        .await
+        .expect("the neighbour is untouched");
     let view = store
         .materialise(survivor.root, unbounded(), &CharsOverFour)
         .await
@@ -610,8 +631,14 @@ pub async fn turns_come_back_in_order(store: &dyn SessionStore) {
     let session = store.create("/ws", "default").await.expect("create");
     let root = store.open(session).await.expect("open").root;
     let lease = store.lease(root).await.expect("lease");
-    store.append(&lease, user("do the thing")).await.expect("append");
-    store.append(&lease, assistant("on it")).await.expect("append");
+    store
+        .append(&lease, user("do the thing"))
+        .await
+        .expect("append");
+    store
+        .append(&lease, assistant("on it"))
+        .await
+        .expect("append");
     let call = CallId::new();
     store
         .append(
@@ -626,7 +653,10 @@ pub async fn turns_come_back_in_order(store: &dyn SessionStore) {
         .expect("append");
     drop(lease);
 
-    let rows = store.turns(root).await.expect("a backend reads back its rows");
+    let rows = store
+        .turns(root)
+        .await
+        .expect("a backend reads back its rows");
     assert_eq!(rows.len(), 3, "every row, and nothing else");
     let seqs: Vec<u64> = rows.iter().map(|r| r.seq.0).collect();
     assert_eq!(seqs, vec![1, 2, 3], "in order, one-based, contiguous");

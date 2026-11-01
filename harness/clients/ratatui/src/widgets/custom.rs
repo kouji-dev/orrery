@@ -18,8 +18,16 @@ use crate::theme::Theme;
 /// (decision 0086).
 fn parts(surface: &Surface) -> Option<(&String, std::borrow::Cow<'_, Surface>)> {
     match &surface.kind {
-        SurfaceKind::Custom { kind, fallback: Some(fallback), .. } => Some((kind, std::borrow::Cow::Borrowed(&**fallback))),
-        SurfaceKind::Custom { kind, payload, fallback: None } => Some((
+        SurfaceKind::Custom {
+            kind,
+            fallback: Some(fallback),
+            ..
+        } => Some((kind, std::borrow::Cow::Borrowed(&**fallback))),
+        SurfaceKind::Custom {
+            kind,
+            payload,
+            fallback: None,
+        } => Some((
             kind,
             std::borrow::Cow::Owned(Surface::new(SurfaceKind::Text {
                 value: orrery_proto::surface::props_text(payload),

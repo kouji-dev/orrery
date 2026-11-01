@@ -107,7 +107,8 @@ pub struct NetStream {
     /// The headers.
     pub headers: BTreeMap<String, String>,
     /// The body, chunk by chunk, exactly as it arrived: bytes, never text.
-    pub body: std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<Vec<u8>, BrokerError>> + Send>>,
+    pub body:
+        std::pin::Pin<Box<dyn futures_core::Stream<Item = Result<Vec<u8>, BrokerError>> + Send>>,
 }
 
 impl std::fmt::Debug for NetStream {
@@ -156,7 +157,9 @@ pub trait NetTransport: Send + Sync + std::fmt::Debug {
         Ok(NetStream {
             status: whole.status,
             headers: whole.headers,
-            body: Box::pin(futures_util::stream::once(std::future::ready(Ok(whole.body)))),
+            body: Box::pin(futures_util::stream::once(std::future::ready(Ok(
+                whole.body
+            )))),
         })
     }
 }

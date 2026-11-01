@@ -132,7 +132,10 @@ pub fn resolve(parts: &[ContentPart], reads: Reads) -> Result<Vec<ContentBlock>,
 }
 
 /// The decoded bytes, the media type and the base64 as sent.
-fn inline<'a>(name: &str, source: &'a PartSource) -> Result<(Vec<u8>, String, &'a str), AttachError> {
+fn inline<'a>(
+    name: &str,
+    source: &'a PartSource,
+) -> Result<(Vec<u8>, String, &'a str), AttachError> {
     match source {
         PartSource::Data { value, mime_type } => {
             // Refuse an oversized file before decoding it.
@@ -142,7 +145,9 @@ fn inline<'a>(name: &str, source: &'a PartSource) -> Result<(Vec<u8>, String, &'
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(value.trim())
                 .map_err(|e| {
-                    AttachError(format!("{name} did not arrive whole (its base64 is bad: {e}); attach it again"))
+                    AttachError(format!(
+                        "{name} did not arrive whole (its base64 is bad: {e}); attach it again"
+                    ))
                 })?;
             if bytes.len() > MAX_FILE_BYTES {
                 return Err(too_big(name, bytes.len()));
@@ -221,7 +226,8 @@ mod tests {
         assert_eq!(
             out,
             [ContentBlock::Text {
-                text: "<file name=\"notes.md\" type=\"text/markdown\">\n# hi\nthere\n</file>".into()
+                text: "<file name=\"notes.md\" type=\"text/markdown\">\n# hi\nthere\n</file>"
+                    .into()
             }]
         );
     }
@@ -235,9 +241,16 @@ mod tests {
 
     #[test]
     fn a_binary_document_is_refused_by_name() {
-        let part = ContentPart::file("a.pdf", "application/pdf", b64(&[0x25, 0x50, 0, 0xff, 0xfe]));
+        let part = ContentPart::file(
+            "a.pdf",
+            "application/pdf",
+            b64(&[0x25, 0x50, 0, 0xff, 0xfe]),
+        );
         let err = resolve(&[part], IMAGES).unwrap_err().to_string();
-        assert!(err.contains("a.pdf") && err.contains("only text files and images"), "{err}");
+        assert!(
+            err.contains("a.pdf") && err.contains("only text files and images"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -258,10 +271,16 @@ mod tests {
     #[test]
     fn over_the_limit_says_the_size_and_the_limit() {
         let big = vec![b'a'; MAX_FILE_BYTES + 1];
-        let err = resolve(&[ContentPart::file("big.txt", "text/plain", b64(&big))], IMAGES)
-            .unwrap_err()
-            .to_string();
-        assert!(err.contains("big.txt is 5.0 MB") && err.contains("up to 5.0 MB"), "{err}");
+        let err = resolve(
+            &[ContentPart::file("big.txt", "text/plain", b64(&big))],
+            IMAGES,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            err.contains("big.txt is 5.0 MB") && err.contains("up to 5.0 MB"),
+            "{err}"
+        );
 
         let half = vec![b'a'; MAX_FILE_BYTES - 10];
         let parts: Vec<_> = (0..3)

@@ -71,7 +71,11 @@ async fn load(
     root: &Path,
     cache: &Path,
     lazy: bool,
-) -> (Arc<RpcHost>, Arc<ExtensionTable>, orrery_host_rpc::SupervisorStatus) {
+) -> (
+    Arc<RpcHost>,
+    Arc<ExtensionTable>,
+    orrery_host_rpc::SupervisorStatus,
+) {
     let host = Arc::new(
         RpcHost::node()
             .with_offers_cache(cache.to_path_buf())
@@ -134,7 +138,10 @@ async fn a_cached_load_starts_nothing_and_the_first_call_starts_it() {
     let (root, cache) = (package(tmp.path()), tmp.path().join("cache"));
 
     let (_host, table, first) = load(&root, &cache, true).await;
-    assert!(first.pid.is_some(), "nothing cached: the load starts it once");
+    assert!(
+        first.pid.is_some(),
+        "nothing cached: the load starts it once"
+    );
     assert_eq!(entries(&cache).len(), 1, "and keeps what it said");
     unload(&table).await;
 
@@ -224,11 +231,17 @@ async fn a_changed_config_is_a_cache_miss() {
     let (root, cache) = (package(tmp.path()), tmp.path().join("cache"));
 
     let first = load_declared(&root, &cache, serde_json::json!({ "maxTurns": 10 })).await;
-    assert!(first.pid.is_some(), "nothing cached: the load starts it once");
+    assert!(
+        first.pid.is_some(),
+        "nothing cached: the load starts it once"
+    );
     let same = load_declared(&root, &cache, serde_json::json!({ "maxTurns": 10 })).await;
     assert_eq!(same.pid, None, "the same config: answered from the cache");
     let changed = load_declared(&root, &cache, serde_json::json!({ "maxTurns": 11 })).await;
-    assert!(changed.pid.is_some(), "a changed config starts it to ask again");
+    assert!(
+        changed.pid.is_some(),
+        "a changed config starts it to ask again"
+    );
     assert_eq!(entries(&cache).len(), 1);
 }
 
@@ -294,7 +307,10 @@ async fn a_cached_engine_and_graders_are_reachable_through_the_table_unstarted()
     // What the harness asks: the instance's own host, by id.
     let instance = table.get(&id()).expect("loaded");
     let host = instance.host_ref();
-    assert!(host.workflow_engine(&id()).is_some(), "the engine comes from the cache");
+    assert!(
+        host.workflow_engine(&id()).is_some(),
+        "the engine comes from the cache"
+    );
     let graders: Vec<String> = host.graders(&id()).into_iter().map(|g| g.id).collect();
     assert_eq!(graders, vec!["command".to_owned()]);
     let other: ExtId = "other".parse().unwrap();

@@ -12,7 +12,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use orrery_kernel::Inbox;
-use orrery_proto::{BranchId, Budget, BudgetKind, CancelReason, ContentBlock, Outcome, RunStop, Usage};
+use orrery_proto::{
+    BranchId, Budget, BudgetKind, CancelReason, ContentBlock, Outcome, RunStop, Usage,
+};
 use orrery_session::{SessionStore, TurnKind, TurnRow};
 use serde::Serialize;
 
@@ -69,7 +71,10 @@ impl OutcomeKind {
     pub fn ended(self) -> bool {
         matches!(
             self,
-            OutcomeKind::Report | OutcomeKind::Failed | OutcomeKind::BudgetStop | OutcomeKind::Cancelled
+            OutcomeKind::Report
+                | OutcomeKind::Failed
+                | OutcomeKind::BudgetStop
+                | OutcomeKind::Cancelled
         )
     }
 }
@@ -138,15 +143,33 @@ impl AgentOutcome {
     pub fn body(&self) -> String {
         let mut lines = Vec::new();
         let head = match self.outcome {
-            OutcomeKind::Report => self.report.clone().unwrap_or_else(|| "(it said nothing)".to_owned()),
-            OutcomeKind::Failed => format!("failed: {}", self.why.as_deref().unwrap_or("no reason given")),
+            OutcomeKind::Report => self
+                .report
+                .clone()
+                .unwrap_or_else(|| "(it said nothing)".to_owned()),
+            OutcomeKind::Failed => format!(
+                "failed: {}",
+                self.why.as_deref().unwrap_or("no reason given")
+            ),
             OutcomeKind::BudgetStop => {
-                format!("stopped on its budget: {}", self.why.as_deref().unwrap_or("a budget ran out"))
+                format!(
+                    "stopped on its budget: {}",
+                    self.why.as_deref().unwrap_or("a budget ran out")
+                )
             }
-            OutcomeKind::Cancelled => format!("cancelled by {}", self.why.as_deref().unwrap_or("a stop request")),
-            OutcomeKind::Blocked => format!("blocked: {}", self.why.as_deref().unwrap_or("waiting")),
-            OutcomeKind::Stalled => format!("stalled: {}", self.why.as_deref().unwrap_or("no progress")),
-            OutcomeKind::Running => format!("running: {}", self.why.as_deref().unwrap_or("working")),
+            OutcomeKind::Cancelled => format!(
+                "cancelled by {}",
+                self.why.as_deref().unwrap_or("a stop request")
+            ),
+            OutcomeKind::Blocked => {
+                format!("blocked: {}", self.why.as_deref().unwrap_or("waiting"))
+            }
+            OutcomeKind::Stalled => {
+                format!("stalled: {}", self.why.as_deref().unwrap_or("no progress"))
+            }
+            OutcomeKind::Running => {
+                format!("running: {}", self.why.as_deref().unwrap_or("working"))
+            }
         };
         lines.push(head);
         if let Some(note) = &self.note {
@@ -270,7 +293,11 @@ pub struct Look {
 impl Look {
     /// Read an agent's branch. A store that cannot answer gives an empty look.
     pub async fn of(store: &dyn SessionStore, branch: BranchId) -> Self {
-        store.turns(branch).await.map(|rows| Self::from_rows(&rows)).unwrap_or_default()
+        store
+            .turns(branch)
+            .await
+            .map(|rows| Self::from_rows(&rows))
+            .unwrap_or_default()
     }
 
     /// Build it from the rows of one branch.
@@ -286,7 +313,9 @@ impl Look {
                     let text: Vec<&str> = content
                         .iter()
                         .filter_map(|b| match b {
-                            ContentBlock::Text { text } if !text.trim().is_empty() => Some(text.trim()),
+                            ContentBlock::Text { text } if !text.trim().is_empty() => {
+                                Some(text.trim())
+                            }
                             _ => None,
                         })
                         .collect();
@@ -307,10 +336,16 @@ impl Look {
                     }
                 }
                 TurnKind::ToolResult { call, outcome, .. } => {
-                    let Some(i) = open.iter().position(|(c, _)| c == call) else { continue };
+                    let Some(i) = open.iter().position(|(c, _)| c == call) else {
+                        continue;
+                    };
                     let (_, mut step) = open.remove(i);
                     if let Some(said) = output_text(outcome) {
-                        look.outputs.push(format!("{}: {}", step_head(&step), trim_middle(&said, OUTPUT_CAP)));
+                        look.outputs.push(format!(
+                            "{}: {}",
+                            step_head(&step),
+                            trim_middle(&said, OUTPUT_CAP)
+                        ));
                         if look.outputs.len() > OUTPUTS_KEPT {
                             look.outputs.remove(0);
                         }
@@ -337,7 +372,11 @@ impl Look {
     /// last: bash `dir /AD` → ok`.
     #[must_use]
     pub fn steps_line(&self) -> String {
-        let mut parts = vec![format!("{} turn{}", self.turns, if self.turns == 1 { "" } else { "s" })];
+        let mut parts = vec![format!(
+            "{} turn{}",
+            self.turns,
+            if self.turns == 1 { "" } else { "s" }
+        )];
         if self.tools.is_empty() {
             parts.push("no tool calls".to_owned());
         } else {
@@ -374,7 +413,10 @@ impl Look {
             return None;
         }
         Some(cut(
-            &format!("it wrote no message; its last tool output:\n{}", self.outputs.join("\n")),
+            &format!(
+                "it wrote no message; its last tool output:\n{}",
+                self.outputs.join("\n")
+            ),
             MESSAGE_CAP,
         ))
     }
@@ -384,7 +426,9 @@ impl Look {
     pub fn cost(&self) -> Option<String> {
         match self.usage.micro_usd {
             Some(m) => Some(format!("${:.4}", m as f64 / 1_000_000.0)),
-            None if self.usage.total_tokens() > 0 => Some(format!("{} tokens", self.usage.total_tokens())),
+            None if self.usage.total_tokens() > 0 => {
+                Some(format!("{} tokens", self.usage.total_tokens()))
+            }
             None => None,
         }
     }
@@ -412,7 +456,9 @@ fn step_head(step: &Step) -> String {
 /// What a tool said back, when it said anything in words.
 fn output_text(outcome: &Outcome) -> Option<String> {
     let text = match outcome {
-        Outcome::Ok { value: Some(v), .. } => v.as_str().map_or_else(|| v.to_string(), str::to_owned),
+        Outcome::Ok { value: Some(v), .. } => {
+            v.as_str().map_or_else(|| v.to_string(), str::to_owned)
+        }
         Outcome::Failed { message, .. } => message.clone(),
         _ => return None,
     };
@@ -435,11 +481,16 @@ fn trim_middle(text: &str, max: usize) -> String {
 
 /// The one argument that says what a call was for.
 fn main_arg(input: &serde_json::Value) -> String {
-    const KEYS: &[&str] = &["command", "path", "pattern", "query", "url", "task", "tasks", "agents", "id", "to"];
+    const KEYS: &[&str] = &[
+        "command", "path", "pattern", "query", "url", "task", "tasks", "agents", "id", "to",
+    ];
     let Some(obj) = input.as_object() else {
         return String::new();
     };
-    let value = KEYS.iter().find_map(|k| obj.get(*k)).or_else(|| obj.values().next());
+    let value = KEYS
+        .iter()
+        .find_map(|k| obj.get(*k))
+        .or_else(|| obj.values().next());
     let text = match value {
         Some(serde_json::Value::String(s)) => s.clone(),
         Some(serde_json::Value::Array(a)) => a
@@ -457,7 +508,10 @@ fn result_word(outcome: &Outcome) -> String {
     match outcome {
         Outcome::Ok { .. } => "ok".to_owned(),
         Outcome::Failed { code, message } => {
-            let first = message.lines().find(|l| !l.trim().is_empty()).unwrap_or(code);
+            let first = message
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or(code);
             format!("failed: {}", cut(first.trim(), 80))
         }
         Outcome::Denied { .. } => "denied".to_owned(),
@@ -473,7 +527,10 @@ pub fn cut(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         text.to_owned()
     } else {
-        format!("{}…", text.chars().take(max.saturating_sub(1)).collect::<String>())
+        format!(
+            "{}…",
+            text.chars().take(max.saturating_sub(1)).collect::<String>()
+        )
     }
 }
 
@@ -557,13 +614,20 @@ pub(crate) fn ended(
             out.outcome = OutcomeKind::BudgetStop;
             out.why = Some(budget_words(*kind, budget));
         }
-        RunStop::LimitExceeded { key, asked, limit, .. } => {
+        RunStop::LimitExceeded {
+            key, asked, limit, ..
+        } => {
             out.outcome = OutcomeKind::BudgetStop;
             out.why = Some(format!("asked for {asked}, the limit is {limit} ({key})"));
         }
         RunStop::Cancelled { reason, .. } => {
             out.outcome = OutcomeKind::Cancelled;
-            out.why = Some(watch.stopped_by.clone().unwrap_or_else(|| cancel_words(*reason).to_owned()));
+            out.why = Some(
+                watch
+                    .stopped_by
+                    .clone()
+                    .unwrap_or_else(|| cancel_words(*reason).to_owned()),
+            );
         }
         RunStop::Closed { .. } => {
             out.outcome = OutcomeKind::Cancelled;
@@ -725,7 +789,10 @@ mod tests {
             }],
             ..Look::default()
         };
-        assert_eq!(look.steps_line(), "16 turns · bash ×9 (3 failed), glob ×2 · last: bash `dir /AD` → ok");
+        assert_eq!(
+            look.steps_line(),
+            "16 turns · bash ×9 (3 failed), glob ×2 · last: bash `dir /AD` → ok"
+        );
     }
 
     #[test]
@@ -743,11 +810,26 @@ mod tests {
             budget: BudgetKind::Turns,
             usage: Usage::default(),
         };
-        let o = ended("dir-finder-1", &stop, None, &Watch::default(), &budget, &look);
+        let o = ended(
+            "dir-finder-1",
+            &stop,
+            None,
+            &Watch::default(),
+            &budget,
+            &look,
+        );
         assert_eq!(o.outcome, OutcomeKind::BudgetStop);
         assert_eq!(o.why.as_deref(), Some("16 turns"));
-        assert_eq!(o.found_so_far.as_deref(), Some("AppData is the largest so far"));
-        assert!(o.body().starts_with("stopped on its budget: 16 turns\nfound so far: AppData"), "{}", o.body());
+        assert_eq!(
+            o.found_so_far.as_deref(),
+            Some("AppData is the largest so far")
+        );
+        assert!(
+            o.body()
+                .starts_with("stopped on its budget: 16 turns\nfound so far: AppData"),
+            "{}",
+            o.body()
+        );
     }
 
     /// Decision 0029: the stop says which level set the cap.
@@ -758,8 +840,14 @@ mod tests {
             orrery_ext_api::offer::SpawnCap::default(),
             orrery_ext_api::offer::SpawnCap::default(),
         );
-        assert_eq!(with_level("16 turns".into(), BudgetKind::Turns, &cap), "16 turns (sub-agent default)");
-        assert_eq!(with_level("10 s of wall clock".into(), BudgetKind::WallClock, &cap), "10 s of wall clock");
+        assert_eq!(
+            with_level("16 turns".into(), BudgetKind::Turns, &cap),
+            "16 turns (sub-agent default)"
+        );
+        assert_eq!(
+            with_level("10 s of wall clock".into(), BudgetKind::WallClock, &cap),
+            "10 s of wall clock"
+        );
     }
 
     fn row(kind: TurnKind) -> TurnRow {
@@ -812,7 +900,14 @@ mod tests {
         let rows: Vec<TurnRow> = [
             called("builtin.bash", "echo one", said("one")),
             called("builtin.bash", "echo two", said("two")),
-            called("builtin.bash", "dir /s", Outcome::Failed { code: "exit-1".into(), message: "Access denied".into() }),
+            called(
+                "builtin.bash",
+                "dir /s",
+                Outcome::Failed {
+                    code: "exit-1".into(),
+                    message: "Access denied".into(),
+                },
+            ),
             called("builtin.bash", "du -sh *", said(&long)),
         ]
         .into_iter()
@@ -820,39 +915,100 @@ mod tests {
         .collect();
         let look = Look::from_rows(&rows);
         assert_eq!(look.last_message, None);
-        assert_eq!(look.outputs.len(), OUTPUTS_KEPT, "only the last few: {:?}", look.outputs);
-        assert!(look.outputs[0].starts_with("builtin.bash `echo two`: two"), "{:?}", look.outputs);
+        assert_eq!(
+            look.outputs.len(),
+            OUTPUTS_KEPT,
+            "only the last few: {:?}",
+            look.outputs
+        );
+        assert!(
+            look.outputs[0].starts_with("builtin.bash `echo two`: two"),
+            "{:?}",
+            look.outputs
+        );
 
-        let budget = Budget { max_turns: 10, ..Budget::default() };
-        let stop = RunStop::BudgetExhausted { budget: BudgetKind::Turns, usage: Usage::default() };
+        let budget = Budget {
+            max_turns: 10,
+            ..Budget::default()
+        };
+        let stop = RunStop::BudgetExhausted {
+            budget: BudgetKind::Turns,
+            usage: Usage::default(),
+        };
         let o = ended("sub-1", &stop, None, &Watch::default(), &budget, &look);
         let found = o.found_so_far.clone().expect("found so far");
         assert!(!found.contains("nothing yet"), "{found}");
-        assert!(found.contains("Access denied") && found.contains("AppData 41 GB"), "the head and the tail: {found}");
-        assert!(found.chars().count() <= MESSAGE_CAP, "trimmed: {}", found.chars().count());
-        assert!(!found.contains(&"x".repeat(OUTPUT_CAP)), "the middle is cut");
+        assert!(
+            found.contains("Access denied") && found.contains("AppData 41 GB"),
+            "the head and the tail: {found}"
+        );
+        assert!(
+            found.chars().count() <= MESSAGE_CAP,
+            "trimmed: {}",
+            found.chars().count()
+        );
+        assert!(
+            !found.contains(&"x".repeat(OUTPUT_CAP)),
+            "the middle is cut"
+        );
 
         // A run that completed without a word reports the same.
-        let done = RunStop::Completed { text: String::new(), usage: Usage::default() };
+        let done = RunStop::Completed {
+            text: String::new(),
+            usage: Usage::default(),
+        };
         let o = ended("sub-1", &done, None, &Watch::default(), &budget, &look);
-        assert!(o.report.as_deref().is_some_and(|r| r.contains("AppData 41 GB")), "{:?}", o.report);
+        assert!(
+            o.report
+                .as_deref()
+                .is_some_and(|r| r.contains("AppData 41 GB")),
+            "{:?}",
+            o.report
+        );
 
         // A message still wins over tool output, and no output at all is
         // still "nothing yet".
-        let spoke = Look { last_message: Some("AppData".into()), ..look.clone() };
+        let spoke = Look {
+            last_message: Some("AppData".into()),
+            ..look.clone()
+        };
         assert_eq!(spoke.found().as_deref(), Some("AppData"));
-        let silent = ended("sub-1", &stop, None, &Watch::default(), &budget, &Look::default());
-        assert!(silent.found_so_far.is_some_and(|f| f.starts_with("nothing yet")));
+        let silent = ended(
+            "sub-1",
+            &stop,
+            None,
+            &Watch::default(),
+            &budget,
+            &Look::default(),
+        );
+        assert!(
+            silent
+                .found_so_far
+                .is_some_and(|f| f.starts_with("nothing yet"))
+        );
     }
 
     /// Decision 0032 §5: the report lists what the agent left running, with
     /// its id and log, so the producer can read or stop it.
     #[test]
     fn a_report_lists_the_processes_left_running() {
-        let stop = RunStop::BudgetExhausted { budget: BudgetKind::Turns, usage: Usage::default() };
-        let mut o = ended("sub-1", &stop, None, &Watch::default(), &Budget::default(), &Look::default());
+        let stop = RunStop::BudgetExhausted {
+            budget: BudgetKind::Turns,
+            usage: Usage::default(),
+        };
+        let mut o = ended(
+            "sub-1",
+            &stop,
+            None,
+            &Watch::default(),
+            &Budget::default(),
+            &Look::default(),
+        );
         assert!(!o.body().contains("still running"), "none, no line");
-        assert!(serde_json::to_value(&o).unwrap().get("processes").is_none(), "none, no field");
+        assert!(
+            serde_json::to_value(&o).unwrap().get("processes").is_none(),
+            "none, no field"
+        );
         o.processes = vec![LeftRunning {
             id: "t3".into(),
             command: "dir /s / > sizes.txt".into(),
@@ -860,8 +1016,14 @@ mod tests {
         }];
         let body = o.body();
         assert!(body.contains("still running"), "{body}");
-        assert!(body.contains("t3 `dir /s / > sizes.txt` · log /tmp/logs/t3.log"), "{body}");
-        assert!(body.contains("tasks.stop") && body.contains("builtin.read"), "what to do: {body}");
+        assert!(
+            body.contains("t3 `dir /s / > sizes.txt` · log /tmp/logs/t3.log"),
+            "{body}"
+        );
+        assert!(
+            body.contains("tasks.stop") && body.contains("builtin.read"),
+            "what to do: {body}"
+        );
         let v = serde_json::to_value(&o).unwrap();
         assert_eq!(v["processes"][0]["id"], "t3");
         assert_eq!(v["processes"][0]["log"], "/tmp/logs/t3.log");

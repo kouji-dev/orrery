@@ -350,10 +350,18 @@ mod frame {
             "t": "ui.snapshot", "seq": 1, "doc": { "root": "root", "nodes": {} }
         }))
         .expect("an old snapshot parses");
-        let Event::UiSnapshot { data, .. } = &old else { panic!("{old:?}") };
+        let Event::UiSnapshot { data, .. } = &old else {
+            panic!("{old:?}")
+        };
         assert!(data.is_empty());
-        assert!(serde_json::to_value(&old).unwrap().get("data").is_none(), "empty data stays off the wire");
-        assert_eq!(orrery_proto::placed_node("ext:ci", "runs"), "placed:ext:ci:runs");
+        assert!(
+            serde_json::to_value(&old).unwrap().get("data").is_none(),
+            "empty data stays off the wire"
+        );
+        assert_eq!(
+            orrery_proto::placed_node("ext:ci", "runs"),
+            "placed:ext:ci:runs"
+        );
     }
 
     #[test]

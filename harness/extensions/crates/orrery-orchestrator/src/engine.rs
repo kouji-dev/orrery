@@ -8,8 +8,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_ext_api::workflow::{
-    StepCalls, StepError, WorkflowEnding, WorkflowEngine, WorkflowReport,
-    WorkflowSummary,
+    StepCalls, StepError, WorkflowEnding, WorkflowEngine, WorkflowReport, WorkflowSummary,
 };
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_proto::{Budget, ExtId, Outcome as ToolOutcome};
@@ -47,7 +46,12 @@ impl NativeExtension for Workflows {
         Some(Arc::new(Engine))
     }
 
-    async fn call(&self, tool: &str, _input: Value, _ctx: &CallCtx) -> Result<ToolOutcome, HostError> {
+    async fn call(
+        &self,
+        tool: &str,
+        _input: Value,
+        _ctx: &CallCtx,
+    ) -> Result<ToolOutcome, HostError> {
         Err(HostError::NoSuchTool {
             ext: ExtId::new(ID).expect("a literal ext id"),
             tool: tool.to_owned(),
@@ -64,7 +68,12 @@ struct Calls(Arc<dyn StepCalls>);
 
 #[async_trait]
 impl StepExecutor for Calls {
-    async fn agent(&self, subagent: &str, input: Value, budget: Budget) -> Result<StepOutput, StepFailure> {
+    async fn agent(
+        &self,
+        subagent: &str,
+        input: Value,
+        budget: Budget,
+    ) -> Result<StepOutput, StepFailure> {
         self.0
             .agent(subagent, input, budget)
             .await
@@ -144,7 +153,11 @@ impl WorkflowEngine for Engine {
             ending: ending(run.outcome),
             steps_run: run.steps_run,
             usage: run.usage,
-            caps: run.caps.into_iter().map(|c| (c.step, c.iterations)).collect(),
+            caps: run
+                .caps
+                .into_iter()
+                .map(|c| (c.step, c.iterations))
+                .collect(),
             steps: serde_json::to_value(&run.env).unwrap_or(Value::Null),
         })
     }

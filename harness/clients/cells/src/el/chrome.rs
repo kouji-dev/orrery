@@ -4,15 +4,19 @@
 use serde::Deserialize;
 
 use crate::{
-    Blk, BoxKind, BoxOpts, Fill, Item, Line, Seg, boxed, center, dim, fit, g, keys, len, lr, pad, para, ps, rule_d, sel,
-    sp, spin, t, tr_l, wrap,
+    Blk, BoxKind, BoxOpts, Fill, Item, Line, Seg, boxed, center, dim, fit, g, keys, len, lr, pad,
+    para, ps, rule_d, sel, sp, spin, t, tr_l, wrap,
 };
 
 use super::block::{Block, blocks};
 use super::{de_flag, out};
 
 fn accent_box(m: bool) -> BoxOpts {
-    BoxOpts { c: if m { "i".into() } else { "ac".into() }, k: if m { BoxKind::Heavy } else { BoxKind::Round }, ..Default::default() }
+    BoxOpts {
+        c: if m { "i".into() } else { "ac".into() },
+        k: if m { BoxKind::Heavy } else { BoxKind::Round },
+        ..Default::default()
+    }
 }
 
 /// The input's own box: `› typed▏`, accent (heavy in mono).
@@ -73,14 +77,24 @@ pub fn banner(p: &BannerView, w: usize, m: bool) -> Vec<Item> {
     let tl = if p.trusted {
         vec![g(m, "✓", "trusted", "ok"), t(" trusted workspace", "d")]
     } else {
-        vec![g(m, "▲", "untrusted", "at"), t(" untrusted · tools off · /trust", "at")]
+        vec![
+            g(m, "▲", "untrusted", "at"),
+            t(" untrusted · tools off · /trust", "at"),
+        ]
     };
     let ml = if p.state == "loading" {
         vec![spin("lv"), t(" resolving model…", "d")]
     } else if let Some(model) = &p.model {
-        vec![t("model ", "d"), t(model, "i"), t(format!(" · {}", p.provider.as_deref().unwrap_or("")), "d")]
+        vec![
+            t("model ", "d"),
+            t(model, "i"),
+            t(format!(" · {}", p.provider.as_deref().unwrap_or("")), "d"),
+        ]
     } else {
-        vec![g(m, "▲", "no model", "at"), t(" none · /model to pick one", "at")]
+        vec![
+            g(m, "▲", "no model", "at"),
+            t(" none · /model to pick one", "at"),
+        ]
     };
     let br = p.branch.as_deref();
     if w >= 64 && !m {
@@ -124,14 +138,25 @@ pub fn banner(p: &BannerView, w: usize, m: bool) -> Vec<Item> {
             body.push(vec![t(x, "er")]);
         }
     }
-    let title = if m { vec![t("orrery", "b")] } else { vec![crate::Seg::Px(crate::AnimRef::orrery(p.state.clone())), t(" orrery", "b")] };
+    let title = if m {
+        vec![t("orrery", "b")]
+    } else {
+        vec![
+            crate::Seg::Px(crate::AnimRef::orrery(p.state.clone())),
+            t(" orrery", "b"),
+        ]
+    };
     out(boxed(
         body,
         w,
         &BoxOpts {
             t: Some(title),
             r: Some(vec![t(version_label(p), "d")]),
-            c: if p.error.is_some() { "er".into() } else { "dd".into() },
+            c: if p.error.is_some() {
+                "er".into()
+            } else {
+                "dd".into()
+            },
             ..Default::default()
         },
     ))
@@ -194,7 +219,14 @@ pub fn new_pill(n: usize, w: usize) -> Line {
     if n == 0 {
         return center(vec![t("── ", "ac"), t("↓ end", "b ac"), t(" ──", "ac")], w);
     }
-    center(vec![t("── ", "ac"), t(format!("↓ {n} new"), "b ac"), t(" · end ──", "ac")], w)
+    center(
+        vec![
+            t("── ", "ac"),
+            t(format!("↓ {n} new"), "b ac"),
+            t(" · end ──", "ac"),
+        ],
+        w,
+    )
 }
 
 /// The thread: a window on its rows, the last column kept for the scroll
@@ -215,7 +247,13 @@ pub fn thread(p: &ThreadView, w: usize, m: bool) -> Vec<Item> {
             vec![],
         ],
         ThreadMode::Error => {
-            let mut r = para(vec![g(m, "✗", "error", "er"), sp(1)], p.error.as_deref().unwrap_or(""), cw, "er", None);
+            let mut r = para(
+                vec![g(m, "✗", "error", "er"), sp(1)],
+                p.error.as_deref().unwrap_or(""),
+                cw,
+                "er",
+                None,
+            );
             r.push(vec![]);
             r.extend(tail(h.saturating_sub(4)));
             r
@@ -235,7 +273,11 @@ pub fn thread(p: &ThreadView, w: usize, m: bool) -> Vec<Item> {
     if p.mode == ThreadMode::Dim {
         rows = rows.into_iter().map(dim).collect();
     }
-    let trk = if p.mode == ThreadMode::Scrolled { p.track } else { None };
+    let trk = if p.mode == ThreadMode::Scrolled {
+        p.track
+    } else {
+        None
+    };
     out(rows
         .into_iter()
         .enumerate()
@@ -336,12 +378,19 @@ pub fn status(p: &StatusView, w: usize, m: bool) -> Vec<Item> {
     } else {
         crate::Seg::Px(crate::AnimRef::orrery(p.state.clone()))
     };
-    let l1 = vec![mk, t(format!(" {}", p.title), if m { "b" } else { c }), t(format!(" · {}", p.elapsed), "d")];
+    let l1 = vec![
+        mk,
+        t(format!(" {}", p.title), if m { "b" } else { c }),
+        t(format!(" · {}", p.elapsed), "d"),
+    ];
     let right = match p.tokens.as_deref() {
         Some(x) if !x.is_empty() => vec![t(x, "d")],
         _ => vec![],
     };
-    out(vec![lr(l1, right, w, false), fit(vec![sp(if m { 1 } else { 3 }), t(&p.detail, "d")], w)])
+    out(vec![
+        lr(l1, right, w, false),
+        fit(vec![sp(if m { 1 } else { 3 }), t(&p.detail, "d")], w),
+    ])
 }
 
 // ── 5 · Reasoning fold ──────────────────────────────────────────────────────
@@ -378,7 +427,11 @@ fn done() -> String {
 pub fn fold(p: &FoldView, w: usize, m: bool) -> Vec<Item> {
     let run = p.state == "streaming";
     let ic = if m {
-        if run { t("[thinking]", "b") } else { t("[thought]", "i") }
+        if run {
+            t("[thinking]", "b")
+        } else {
+            t("[thought]", "i")
+        }
     } else if run {
         spin("ac")
     } else {
@@ -416,7 +469,10 @@ pub fn fold(p: &FoldView, w: usize, m: bool) -> Vec<Item> {
         }
     }
     if p.state == "cut" {
-        o.push(vec![sp(2), t("network dropped; the turn will retry · r retry now", "d")]);
+        o.push(vec![
+            sp(2),
+            t("network dropped; the turn will retry · r retry now", "d"),
+        ]);
     }
     out(o)
 }
@@ -479,7 +535,12 @@ fn asking() -> String {
 #[must_use]
 pub fn dock(p: &DockView, w: usize, m: bool) -> Vec<Item> {
     let step = p.step.as_ref().map(|s| vec![t(s, "d")]);
-    let hd = rule_d(w, vec![t(&p.title, "b")], step.clone(), if p.state == "error" { "er" } else { "ac" });
+    let hd = rule_d(
+        w,
+        vec![t(&p.title, "b")],
+        step.clone(),
+        if p.state == "error" { "er" } else { "ac" },
+    );
     let q = vec![sp(2), t(&p.prompt, "i")];
     let rows: Vec<Line> = match p.state.as_str() {
         "answered" => vec![vec![
@@ -487,15 +548,35 @@ pub fn dock(p: &DockView, w: usize, m: bool) -> Vec<Item> {
             t(format!(" {}", p.title), "i"),
             t(format!(" · {}", p.summary.as_deref().unwrap_or("")), "d"),
         ]],
-        "busy" => vec![hd, q, vec![sp(2), spin("lv"), t(format!(" {}", p.busy.as_deref().unwrap_or("")), "d")]],
+        "busy" => vec![
+            hd,
+            q,
+            vec![
+                sp(2),
+                spin("lv"),
+                t(format!(" {}", p.busy.as_deref().unwrap_or("")), "d"),
+            ],
+        ],
         "empty" => {
             let mut r = vec![hd, q];
-            r.extend(para(vec![sp(2)], p.note.as_deref().unwrap_or(""), w, "d", None));
+            r.extend(para(
+                vec![sp(2)],
+                p.note.as_deref().unwrap_or(""),
+                w,
+                "d",
+                None,
+            ));
             r
         }
         "error" => {
             let mut r = vec![hd, q];
-            r.extend(para(vec![sp(2), g(m, "✗", "error", "er"), sp(1)], p.error.as_deref().unwrap_or(""), w, "er", None));
+            r.extend(para(
+                vec![sp(2), g(m, "✗", "error", "er"), sp(1)],
+                p.error.as_deref().unwrap_or(""),
+                w,
+                "er",
+                None,
+            ));
             r
         }
         "locked" => vec![
@@ -508,7 +589,12 @@ pub fn dock(p: &DockView, w: usize, m: bool) -> Vec<Item> {
             if !p.prompt.is_empty() {
                 r.push(q.clone());
             }
-            r.extend(super::content::form_lines(p.form.as_ref().expect("checked"), w, m, false));
+            r.extend(super::content::form_lines(
+                p.form.as_ref().expect("checked"),
+                w,
+                m,
+                false,
+            ));
             r
         }
         _ => {
@@ -519,7 +605,15 @@ pub fn dock(p: &DockView, w: usize, m: bool) -> Vec<Item> {
             let lw = if w < 60 { 17 } else { 20 };
             for (i, it) in p.items.iter().enumerate() {
                 let on = i == p.selected;
-                let detail = if w < 60 { it.detail.split(" · ").nth(1).unwrap_or(&it.detail).to_owned() } else { it.detail.clone() };
+                let detail = if w < 60 {
+                    it.detail
+                        .split(" · ")
+                        .nth(1)
+                        .unwrap_or(&it.detail)
+                        .to_owned()
+                } else {
+                    it.detail.clone()
+                };
                 let l = vec![
                     sp(2),
                     t(if on { "❯ " } else { "  " }, if on { "ac" } else { "" }),
@@ -577,7 +671,10 @@ pub fn consent(p: &ConsentView, w: usize, m: bool) -> Vec<Item> {
     let c = if block { "er" } else { "at" };
     let wide = w >= 64;
     let title = if m {
-        vec![t("[permission]", "b"), t(format!(" Allow {}?", p.tool), "b")]
+        vec![
+            t("[permission]", "b"),
+            t(format!(" Allow {}?", p.tool), "b"),
+        ]
     } else {
         vec![t(format!("Allow {}?", p.tool), &format!("b {c}"))]
     };
@@ -600,7 +697,10 @@ pub fn consent(p: &ConsentView, w: usize, m: bool) -> Vec<Item> {
     let item = |i: usize, ch: &ConsentChoice| -> Line {
         let on = i == p.selected;
         let dis = off && i < 2;
-        let s = vec![t(&ch.key, if dis { "dd" } else { "b" }), t(format!(" {}", ch.label), if dis { "dd" } else { "i" })];
+        let s = vec![
+            t(&ch.key, if dis { "dd" } else { "b" }),
+            t(format!(" {}", ch.label), if dis { "dd" } else { "i" }),
+        ];
         if on && !dis {
             let mut l = vec![t("❯ ", "ac")];
             l.extend(s);
@@ -615,7 +715,15 @@ pub fn consent(p: &ConsentView, w: usize, m: bool) -> Vec<Item> {
     if p.state == "busy" {
         body = vec![cmd, vec![spin("lv"), t(" allowed once · starting", "d")]];
     } else if block {
-        body = vec![cmd, why, vec![], vec![t("Edit the policy, or tell Orrery another way. esc dismisses.", "d")]];
+        body = vec![
+            cmd,
+            why,
+            vec![],
+            vec![t(
+                "Edit the policy, or tell Orrery another way. esc dismisses.",
+                "d",
+            )],
+        ];
     } else if wide {
         let mut l = Vec::new();
         for (i, ch) in p.choices.iter().enumerate() {
@@ -731,7 +839,11 @@ pub fn input_lines(p: &InputView, w: usize, m: bool) -> Vec<Line> {
             .iter()
             .enumerate()
             .map(|(i, x)| {
-                let mut l = if i == 0 { pre.clone() } else { vec![sp(len(&pre) as isize)] };
+                let mut l = if i == 0 {
+                    pre.clone()
+                } else {
+                    vec![sp(len(&pre) as isize)]
+                };
                 l.push(t(x, "i"));
                 if i == lines.len() - 1 {
                     l.extend(cur.clone());
@@ -758,17 +870,42 @@ pub fn input_lines(p: &InputView, w: usize, m: bool) -> Vec<Line> {
         vec![l]
     };
     if let Some(chip) = &p.chip {
-        body.insert(0, vec![t(format!(" {chip} "), "chip"), sp(1), t("ctrl+o view", "d")]);
+        body.insert(
+            0,
+            vec![t(format!(" {chip} "), "chip"), sp(1), t("ctrl+o view", "d")],
+        );
     }
-    let bl = p.vim.as_ref().map(|v| vec![t(v, if v == "NORMAL" { "b ac" } else { "d" })]);
-    let r = p.lines.as_ref().map(|ls| vec![t(format!("{} lines", ls.len()), "d")]);
+    let bl = p
+        .vim
+        .as_ref()
+        .map(|v| vec![t(v, if v == "NORMAL" { "b ac" } else { "d" })]);
+    let r = p
+        .lines
+        .as_ref()
+        .map(|ls| vec![t(format!("{} lines", ls.len()), "d")]);
     let mut o = boxed(
         body,
         w,
-        &BoxOpts { k: if f && m { BoxKind::Heavy } else { BoxKind::Round }, c: c.into(), t: bl, r, ..Default::default() },
+        &BoxOpts {
+            k: if f && m {
+                BoxKind::Heavy
+            } else {
+                BoxKind::Round
+            },
+            c: c.into(),
+            t: bl,
+            r,
+            ..Default::default()
+        },
     );
     match &p.error {
-        Some(e) => o.extend(para(vec![sp(2), g(m, "✗", "error", "er"), sp(1)], e, w, "er", None)),
+        Some(e) => o.extend(para(
+            vec![sp(2), g(m, "✗", "error", "er"), sp(1)],
+            e,
+            w,
+            "er",
+            None,
+        )),
         None => o.push(keys(&p.hint, w, 2)),
     }
     o
@@ -845,15 +982,27 @@ pub fn slash(p: &SlashView, w: usize, m: bool) -> Vec<Item> {
         vec![t(head, if m { "b u" } else { "b ac" }), t(rest, "i")]
     };
     if p.state == "shell" {
-        rows.push(vec![t("!", "b ac"), t(format!(" {}", p.shell.as_deref().unwrap_or("")), "i")]);
-        rows.push(vec![t("runs in your shell · output goes to the thread", "d")]);
+        rows.push(vec![
+            t("!", "b ac"),
+            t(format!(" {}", p.shell.as_deref().unwrap_or("")), "i"),
+        ]);
+        rows.push(vec![t(
+            "runs in your shell · output goes to the thread",
+            "d",
+        )]);
     } else if it.is_empty() && p.state == "ready" {
-        rows.push(vec![g(m, "✗", "none", "d"), t(format!(" no command {q}"), "d")]);
+        rows.push(vec![
+            g(m, "✗", "none", "d"),
+            t(format!(" no command {q}"), "d"),
+        ]);
         rows.push(vec![t("tab clears · ! runs a shell command", "d")]);
     } else {
         // A window of `SLASH_ROWS` that follows the cursor, so every
         // command is reachable. The design has no "more" marker yet.
-        let top = p.selected.saturating_sub(SLASH_ROWS - 1).min(it.len().saturating_sub(SLASH_ROWS));
+        let top = p
+            .selected
+            .saturating_sub(SLASH_ROWS - 1)
+            .min(it.len().saturating_sub(SLASH_ROWS));
         for (i, c) in it.iter().enumerate().skip(top).take(SLASH_ROWS) {
             let on = i == p.selected;
             let nl = c.name.chars().count();
@@ -864,7 +1013,11 @@ pub fn slash(p: &SlashView, w: usize, m: bool) -> Vec<Item> {
                 l.extend(name(&c.name));
             }
             if wide {
-                let u = if c.usage.is_empty() { String::new() } else { format!(" {}", c.usage) };
+                let u = if c.usage.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {}", c.usage)
+                };
                 l.push(t(ps(&u, 22usize.saturating_sub(nl)), "d"));
                 // One row per command: a long description is cut, not wrapped.
                 let room = iw.saturating_sub(len(&l));
@@ -885,22 +1038,43 @@ pub fn slash(p: &SlashView, w: usize, m: bool) -> Vec<Item> {
             && p.state != "loading"
             && let Some(c) = it.get(p.selected)
         {
-            let u = if c.usage.is_empty() { String::new() } else { format!("{} · ", c.usage) };
+            let u = if c.usage.is_empty() {
+                String::new()
+            } else {
+                format!("{} · ", c.usage)
+            };
             rows.push(vec![t(format!("  {u}{}", c.desc), "d")]);
         }
         if p.state == "loading" {
-            rows.push(vec![spin("d"), t(format!(" {}", p.loading.as_deref().unwrap_or("")), "d")]);
+            rows.push(vec![
+                spin("d"),
+                t(format!(" {}", p.loading.as_deref().unwrap_or("")), "d"),
+            ]);
         }
         if p.state == "error" {
-            rows.extend(para(vec![g(m, "✗", "error", "er"), sp(1)], p.error.as_deref().unwrap_or(""), iw, "er", None));
+            rows.extend(para(
+                vec![g(m, "✗", "error", "er"), sp(1)],
+                p.error.as_deref().unwrap_or(""),
+                iw,
+                "er",
+                None,
+            ));
         }
     }
     let mut o = boxed(
         rows,
         w,
-        &BoxOpts { t: Some(vec![t("commands", "d")]), b: Some(vec![t("tab complete", "d")]), ..Default::default() },
+        &BoxOpts {
+            t: Some(vec![t("commands", "d")]),
+            b: Some(vec![t("tab complete", "d")]),
+            ..Default::default()
+        },
     );
-    o.extend(input_box(vec![t("› ", "ac"), t(q, "i"), t(" ", "cur")], w, m));
+    o.extend(input_box(
+        vec![t("› ", "ac"), t(q, "i"), t(" ", "cur")],
+        w,
+        m,
+    ));
     out(o)
 }
 
@@ -939,14 +1113,28 @@ pub fn queue(p: &QueueView, w: usize, m: bool) -> Vec<Item> {
     let mut o = Vec::new();
     for (i, q) in p.items.iter().enumerate() {
         let l = match q.state.as_str() {
-            "sending" => vec![t("⎿ ", "dd"), spin("lv"), t(" sending: ", "d"), t(&q.text, "i")],
-            "dropped" => vec![t("⎿ ", "dd"), g(m, "✗", "dropped", "er"), t(" dropped: ", "er"), t(&q.text, "i")],
+            "sending" => vec![
+                t("⎿ ", "dd"),
+                spin("lv"),
+                t(" sending: ", "d"),
+                t(&q.text, "i"),
+            ],
+            "dropped" => vec![
+                t("⎿ ", "dd"),
+                g(m, "✗", "dropped", "er"),
+                t(" dropped: ", "er"),
+                t(&q.text, "i"),
+            ],
             "held" => vec![t("⎿ ", "dd"), t("held: ", "at"), t(&q.text, "i")],
             "kept" => vec![t("⎿ ", "dd"), t("kept: ", "at"), t(&q.text, "i")],
             _ => vec![t("⎿ ", "dd"), t("queued: ", "d"), t(&q.text, "i")],
         };
         let l = fit(l, w);
-        o.push(if p.selected == Some(i) { sel(lr(l, vec![t("e edit · x drop", "d2")], w, false)) } else { l });
+        o.push(if p.selected == Some(i) {
+            sel(lr(l, vec![t("e edit · x drop", "d2")], w, false))
+        } else {
+            l
+        });
     }
     if p.selected.is_some() {
         o.push(vec![]);
@@ -1056,10 +1244,18 @@ pub fn switcher(
     let narrow = w < 64;
     let seg = |i: usize, v: &str| {
         let (c, glyph) = view_state(states.get(v).map_or("running", String::as_str));
-        let name: String = if narrow { v.chars().take(SWITCHER_NARROW).collect() } else { v.to_owned() };
+        let name: String = if narrow {
+            v.chars().take(SWITCHER_NARROW).collect()
+        } else {
+            v.to_owned()
+        };
         let (open, focused) = (i == at, cursor == Some(i));
         if m {
-            let mut x = if glyph.is_empty() { name } else { format!("{name} {glyph}") };
+            let mut x = if glyph.is_empty() {
+                name
+            } else {
+                format!("{name} {glyph}")
+            };
             if open {
                 x = format!("›{x}");
             }
@@ -1068,7 +1264,11 @@ pub fn switcher(
             }
             return t(x, if open || focused { "b" } else { c });
         }
-        let mut cls = if open { format!("inv {c}") } else { c.to_owned() };
+        let mut cls = if open {
+            format!("inv {c}")
+        } else {
+            c.to_owned()
+        };
         if focused {
             cls.push_str(" u b");
         }
@@ -1129,7 +1329,13 @@ pub fn indicator_mark(l: &[Seg]) -> Option<(usize, usize)> {
 /// `2 agents · 1 background task`, `2a · 1bg` under 64 columns — hidden when
 /// nothing does. Focused, it is inverse, or `›` in mono.
 #[must_use]
-pub fn indicator(agents: Option<u32>, tasks: Option<u32>, w: usize, focused: bool, m: bool) -> Option<Line> {
+pub fn indicator(
+    agents: Option<u32>,
+    tasks: Option<u32>,
+    w: usize,
+    focused: bool,
+    m: bool,
+) -> Option<Line> {
     let a = agents.unwrap_or(0);
     let b = tasks.unwrap_or(0);
     if a == 0 && b == 0 {
@@ -1139,10 +1345,18 @@ pub fn indicator(agents: Option<u32>, tasks: Option<u32>, w: usize, focused: boo
     let s = |n: u32| if n == 1 { "" } else { "s" };
     let mut parts = Vec::new();
     if a > 0 {
-        parts.push(if wide { format!("{a} agent{}", s(a)) } else { format!("{a}a") });
+        parts.push(if wide {
+            format!("{a} agent{}", s(a))
+        } else {
+            format!("{a}a")
+        });
     }
     if b > 0 {
-        parts.push(if wide { format!("{b} background task{}", s(b)) } else { format!("{b}bg") });
+        parts.push(if wide {
+            format!("{b} background task{}", s(b))
+        } else {
+            format!("{b}bg")
+        });
     }
     let text = parts.join(" · ");
     let seg = match (focused, m) {
@@ -1173,7 +1387,10 @@ pub fn mode_badge(mode: &str) -> (&'static str, &'static str, &'static str) {
 pub fn ctx_meter(pct: u32, m: bool) -> Line {
     let f = ((f64::from(pct) / 10.0).round() as usize).min(10);
     if m {
-        vec![t(format!("ctx [{}{}] {pct}%", "#".repeat(f), ".".repeat(10 - f)), "d")]
+        vec![t(
+            format!("ctx [{}{}] {pct}%", "#".repeat(f), ".".repeat(10 - f)),
+            "d",
+        )]
     } else {
         let c = if pct >= 80 { "at" } else { "ac" };
         vec![
@@ -1190,7 +1407,14 @@ pub fn ctx_meter(pct: u32, m: bool) -> Line {
 #[must_use]
 pub fn footer_lines(p: &FooterView, w: usize, m: bool) -> Vec<Line> {
     let mut rows = footer_rows(p, w, m);
-    if let Some(l) = switcher(&p.views, p.view.as_deref(), &p.view_states, p.switcher, w, m) {
+    if let Some(l) = switcher(
+        &p.views,
+        p.view.as_deref(),
+        &p.view_states,
+        p.switcher,
+        w,
+        m,
+    ) {
         rows.insert(0, l);
     }
     rows
@@ -1198,7 +1422,11 @@ pub fn footer_lines(p: &FooterView, w: usize, m: bool) -> Vec<Line> {
 
 fn footer_rows(p: &FooterView, w: usize, m: bool) -> Vec<Line> {
     let (glyph, c, word) = mode_badge(&p.mode);
-    let badge = if m { t(format!("[{word}]"), "b") } else { t(glyph, c) };
+    let badge = if m {
+        t(format!("[{word}]"), "b")
+    } else {
+        t(glyph, c)
+    };
     let tok = match &p.tokens {
         None => "— tok · $ —".to_owned(),
         Some(x) => format!("{x} · {}", p.cost),
@@ -1218,7 +1446,11 @@ fn footer_rows(p: &FooterView, w: usize, m: bool) -> Vec<Line> {
     let count = indicator(p.agents, p.tasks, w, p.indicator, m);
     if p.armed {
         let q = vec![t("press ctrl+c again to quit", "at")];
-        return if w >= 64 { vec![lr(q, right, w, true)] } else { vec![q, lr(vec![], right, w, true)] };
+        return if w >= 64 {
+            vec![lr(q, right, w, true)]
+        } else {
+            vec![q, lr(vec![], right, w, true)]
+        };
     }
     if w >= 64 {
         let left = vec![badge, sp(2)];
@@ -1240,9 +1472,20 @@ fn footer_rows(p: &FooterView, w: usize, m: bool) -> Vec<Line> {
     }
     let bw = badge.width();
     let mut first = vec![badge, sp(2)];
-    first.extend(keys(&p.hints, (w as isize - bw as isize - 2).max(0) as usize, 0));
+    first.extend(keys(
+        &p.hints,
+        (w as isize - bw as isize - 2).max(0) as usize,
+        0,
+    ));
     let mut left = if extra.is_empty() {
-        vec![t(if p.tokens.is_none() { "— tok".to_owned() } else { p.tokens.clone().unwrap_or_default() }, "d")]
+        vec![t(
+            if p.tokens.is_none() {
+                "— tok".to_owned()
+            } else {
+                p.tokens.clone().unwrap_or_default()
+            },
+            "d",
+        )]
     } else {
         extra
     };
@@ -1300,9 +1543,15 @@ mod slash_window {
     #[test]
     fn the_window_follows_the_cursor_so_every_command_is_reachable() {
         let first = shown(0);
-        assert!(first.contains("❯ /c00") && first.contains("/c05") && !first.contains("/c06"), "{first}");
+        assert!(
+            first.contains("❯ /c00") && first.contains("/c05") && !first.contains("/c06"),
+            "{first}"
+        );
         let last = shown(9);
-        assert!(last.contains("❯ /c09") && last.contains("/c04") && !last.contains("/c03"), "{last}");
+        assert!(
+            last.contains("❯ /c09") && last.contains("/c04") && !last.contains("/c03"),
+            "{last}"
+        );
     }
 }
 
@@ -1319,22 +1568,51 @@ mod task_indicator {
     #[test]
     fn the_indicator_counts_by_kind_and_shows_focus() {
         let base = serde_json::json!({ "model": "m" });
-        assert!(!crate::plain(&row(base.clone(), 80, false)[0]).contains("agent"), "hidden at none");
+        assert!(
+            !crate::plain(&row(base.clone(), 80, false)[0]).contains("agent"),
+            "hidden at none"
+        );
         let v = serde_json::json!({ "model": "m", "agents": 2, "tasks": 1 });
         let wide = &row(v.clone(), 100, false)[0];
-        assert!(crate::plain(wide).contains("2 agents · 1 background task"), "{}", crate::plain(wide));
+        assert!(
+            crate::plain(wide).contains("2 agents · 1 background task"),
+            "{}",
+            crate::plain(wide)
+        );
         let (col, w) = indicator_mark(wide).expect("marked");
         assert_eq!(w, "2 agents · 1 background task".chars().count());
-        assert_eq!(crate::plain(wide).chars().skip(col).take(w).collect::<String>(), "2 agents · 1 background task");
+        assert_eq!(
+            crate::plain(wide)
+                .chars()
+                .skip(col)
+                .take(w)
+                .collect::<String>(),
+            "2 agents · 1 background task"
+        );
         let narrow = row(v.clone(), 40, false);
-        assert!(crate::plain(&narrow[1]).starts_with("2a · 1bg"), "{}", crate::plain(&narrow[1]));
-        assert!(crate::plain(&row(serde_json::json!({ "agents": 1 }), 100, false)[0]).contains("1 agent "));
+        assert!(
+            crate::plain(&narrow[1]).starts_with("2a · 1bg"),
+            "{}",
+            crate::plain(&narrow[1])
+        );
+        assert!(
+            crate::plain(&row(serde_json::json!({ "agents": 1 }), 100, false)[0])
+                .contains("1 agent ")
+        );
         let mut f = v.clone();
         f["indicator"] = serde_json::json!(true);
         let on = &row(f.clone(), 100, false)[0];
-        assert!(on.iter().any(|s| matches!(s, Seg::T(x, c) if x.starts_with("2 agents") && c == "inv")), "inverse");
+        assert!(
+            on.iter()
+                .any(|s| matches!(s, Seg::T(x, c) if x.starts_with("2 agents") && c == "inv")),
+            "inverse"
+        );
         let mono = &row(f, 100, true)[0];
-        assert!(crate::plain(mono).contains("› 2 agents · 1 background task"), "{}", crate::plain(mono));
+        assert!(
+            crate::plain(mono).contains("› 2 agents · 1 background task"),
+            "{}",
+            crate::plain(mono)
+        );
     }
 }
 
@@ -1343,7 +1621,10 @@ mod view_switcher {
     use super::*;
 
     fn rows(v: serde_json::Value, w: usize, m: bool) -> Vec<String> {
-        footer_lines(&serde_json::from_value(v).unwrap(), w, m).iter().map(|l| crate::plain(l)).collect()
+        footer_lines(&serde_json::from_value(v).unwrap(), w, m)
+            .iter()
+            .map(|l| crate::plain(l))
+            .collect()
     }
 
     /// Decision 0031 §4: the switcher's row sits over the footer while
@@ -1353,28 +1634,68 @@ mod view_switcher {
     /// that does not fit, `‹ view ›  i/n`.
     #[test]
     fn the_switcher_names_every_view_and_marks_the_one_on_screen() {
-        assert_eq!(rows(serde_json::json!({ "model": "m", "views": ["main"] }), 100, false).len(), 1, "one view: no switcher");
+        assert_eq!(
+            rows(
+                serde_json::json!({ "model": "m", "views": ["main"] }),
+                100,
+                false
+            )
+            .len(),
+            1,
+            "one view: no switcher"
+        );
         let v = serde_json::json!({ "model": "m", "views": ["main", "dir-finder-1", "dir-finder-win-2"], "view": "dir-finder-1" });
         let wide = rows(v.clone(), 100, false);
         assert_eq!(wide.len(), 2);
-        assert!(wide[0].starts_with("views main · dir-finder-1 · dir-finder-win-2"), "{}", wide[0]);
+        assert!(
+            wide[0].starts_with("views main · dir-finder-1 · dir-finder-win-2"),
+            "{}",
+            wide[0]
+        );
         let line = &footer_lines(&serde_json::from_value(v.clone()).unwrap(), 100, false)[0];
-        assert!(line.iter().any(|s| matches!(s, Seg::T(x, c) if x == "dir-finder-1" && c == "inv i")), "the view on screen: {line:?}");
-        assert!(rows(v.clone(), 100, true)[0].contains("›dir-finder-1 "), "mono marks it with `›`");
+        assert!(
+            line.iter()
+                .any(|s| matches!(s, Seg::T(x, c) if x == "dir-finder-1" && c == "inv i")),
+            "the view on screen: {line:?}"
+        );
+        assert!(
+            rows(v.clone(), 100, true)[0].contains("›dir-finder-1 "),
+            "mono marks it with `›`"
+        );
         let mut f = v.clone();
         f["switcher"] = serde_json::json!(2);
         let line = &footer_lines(&serde_json::from_value(f.clone()).unwrap(), 100, false)[0];
-        assert!(line.iter().any(|s| matches!(s, Seg::T(x, c) if x == "dir-finder-win-2" && c == "i u b")), "the cursor");
-        assert!(rows(f.clone(), 100, true)[0].contains("[dir-finder-win-2]"), "mono focus");
+        assert!(
+            line.iter()
+                .any(|s| matches!(s, Seg::T(x, c) if x == "dir-finder-win-2" && c == "i u b")),
+            "the cursor"
+        );
+        assert!(
+            rows(f.clone(), 100, true)[0].contains("[dir-finder-win-2]"),
+            "mono focus"
+        );
         let narrow = rows(f.clone(), 40, true);
         assert_eq!(narrow.len(), 3, "the switcher, then the footer's two rows");
-        assert_eq!(narrow[0], "views main · ›dir-find · [dir-find]", "cut to 8 characters");
+        assert_eq!(
+            narrow[0], "views main · ›dir-find · [dir-find]",
+            "cut to 8 characters"
+        );
         assert!(narrow.iter().all(|r| r.chars().count() <= 40));
         let mut many = f;
-        many["views"] = serde_json::json!(["main", "alpha-agent-1", "beta-agent-2", "gamma-agent-3", "delta-agent-4"]);
+        many["views"] = serde_json::json!([
+            "main",
+            "alpha-agent-1",
+            "beta-agent-2",
+            "gamma-agent-3",
+            "delta-agent-4"
+        ]);
         many["view"] = serde_json::json!("beta-agent-2");
         many["switcher"] = serde_json::Value::Null;
-        assert_eq!(rows(many, 40, false)[0], "views ‹ beta-age ›  3/5", "too many to fit: the one on screen");
+        assert_eq!(
+            rows(many, 40, false)[0],
+            "views ‹ beta-age ›  3/5",
+            "too many to fit: the one on screen"
+        );
     }
 
     /// Decision 0033 §2: each entry in its state's colour — running plain,
@@ -1398,10 +1719,23 @@ mod view_switcher {
                 .unwrap()
         };
         assert_eq!(
-            [cls("main"), cls("run-1"), cls("ok-2"), cls("bad-3"), cls("halt-4")],
+            [
+                cls("main"),
+                cls("run-1"),
+                cls("ok-2"),
+                cls("bad-3"),
+                cls("halt-4")
+            ],
             ["i", "i", "inv ok", "er", "dd"].map(String::from)
         );
-        assert_eq!(rows(v.clone(), 100, true)[0], "views main · run-1 · ›ok-2 ✓ · bad-3 ✗ · halt-4 ■");
-        assert_eq!(rows(v, 40, true)[0], "views ‹ ›ok-2 ✓ ›  3/5", "too many for 40 columns: the one on screen");
+        assert_eq!(
+            rows(v.clone(), 100, true)[0],
+            "views main · run-1 · ›ok-2 ✓ · bad-3 ✗ · halt-4 ■"
+        );
+        assert_eq!(
+            rows(v, 40, true)[0],
+            "views ‹ ›ok-2 ✓ ›  3/5",
+            "too many for 40 columns: the one on screen"
+        );
     }
 }

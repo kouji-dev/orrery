@@ -3,9 +3,12 @@
 
 use serde::Deserialize;
 
-use crate::{Blk, BoxKind, BoxOpts, Fill, Item, Line, boxed, center, dim, fit, g, keys, len, lr, pad, para, ps, sel, sp, spin, t};
+use crate::{
+    Blk, BoxKind, BoxOpts, Fill, Item, Line, boxed, center, dim, fit, g, keys, len, lr, pad, para,
+    ps, sel, sp, spin, t,
+};
 
-use super::block::{ToolSt, blocks, Block};
+use super::block::{Block, ToolSt, blocks};
 use super::content::{Runs, bar, runs};
 use super::{arrow, err_lines, out, ov, warn_lines};
 
@@ -60,7 +63,16 @@ pub fn resume(p: &ResumeView, w: usize, m: bool) -> Vec<Item> {
         return out(ov(err_lines(e, w - 4, m), w, m, "Resume", None));
     }
     if p.items.is_empty() {
-        return out(ov(vec![vec![t("no sessions in this folder", "i")], vec![t("start one by typing a prompt", "d")]], w, m, "Resume", None));
+        return out(ov(
+            vec![
+                vec![t("no sessions in this folder", "i")],
+                vec![t("start one by typing a prompt", "d")],
+            ],
+            w,
+            m,
+            "Resume",
+            None,
+        ));
     }
     let wide = w >= 64;
     let lw = if wide { 38 } else { w - 4 };
@@ -68,8 +80,31 @@ pub fn resume(p: &ResumeView, w: usize, m: bool) -> Vec<Item> {
     for (i, s) in p.items.iter().enumerate() {
         let on = i == p.selected;
         let dis = s.locked.is_some();
-        let top = lr(vec![arrow(on), t(&s.title, if dis { "dd" } else if on { "b" } else { "i" })], vec![t(&s.at, "d")], lw, true);
-        let mut sub = vec![sp(4), t(format!("⎇ {} · {} · {} turns", s.branch, s.cost, s.turns), "d")];
+        let top = lr(
+            vec![
+                arrow(on),
+                t(
+                    &s.title,
+                    if dis {
+                        "dd"
+                    } else if on {
+                        "b"
+                    } else {
+                        "i"
+                    },
+                ),
+            ],
+            vec![t(&s.at, "d")],
+            lw,
+            true,
+        );
+        let mut sub = vec![
+            sp(4),
+            t(
+                format!("⎇ {} · {} · {} turns", s.branch, s.cost, s.turns),
+                "d",
+            ),
+        ];
         if let Some(x) = &s.locked {
             sub.push(t(format!(" · {x}"), "d"));
         }
@@ -104,7 +139,13 @@ pub fn resume(p: &ResumeView, w: usize, m: bool) -> Vec<Item> {
     } else {
         l
     };
-    out(ov(rows, w, m, "Resume", if wide { Some("/ filter") } else { None }))
+    out(ov(
+        rows,
+        w,
+        m,
+        "Resume",
+        if wide { Some("/ filter") } else { None },
+    ))
 }
 
 // ── L2·23 · Session tree / branches ─────────────────────────────────────────
@@ -148,7 +189,10 @@ pub struct SessionTreeView {
 #[must_use]
 pub fn session_tree(p: &SessionTreeView, w: usize, m: bool) -> Vec<Item> {
     if p.turns.is_empty() {
-        return out(vec![vec![t("one branch · f on any turn forks from it", "d")]]);
+        return out(vec![vec![t(
+            "one branch · f on any turn forks from it",
+            "d",
+        )]]);
     }
     let mut o: Vec<Line> = p
         .turns
@@ -163,8 +207,17 @@ pub fn session_tree(p: &SessionTreeView, w: usize, m: bool) -> Vec<Item> {
                 (false, false) => "●",
             };
             let l = lr(
-                vec![arrow(on), t(&x.lane, "dd"), t(format!("{mk} "), if x.current { "ac" } else { "d" }), t(format!("{}  ", x.n), "d"), t(&x.prompt, if on { "b" } else { "i" })],
-                x.branch.as_ref().map(|b| vec![t(b, if x.current { "d2" } else { "d" })]).unwrap_or_default(),
+                vec![
+                    arrow(on),
+                    t(&x.lane, "dd"),
+                    t(format!("{mk} "), if x.current { "ac" } else { "d" }),
+                    t(format!("{}  ", x.n), "d"),
+                    t(&x.prompt, if on { "b" } else { "i" }),
+                ],
+                x.branch
+                    .as_ref()
+                    .map(|b| vec![t(b, if x.current { "d2" } else { "d" })])
+                    .unwrap_or_default(),
                 w,
                 true,
             );
@@ -208,25 +261,59 @@ fn waiting() -> String {
 /// The URL, the code large in a heavy box, a spinner with the expiry.
 #[must_use]
 pub fn oauth(p: &OAuthView, w: usize, m: bool) -> Vec<Item> {
-    let code = if w >= 64 { p.code.chars().map(String::from).collect::<Vec<_>>().join(" ") } else { p.code.clone() };
+    let code = if w >= 64 {
+        p.code
+            .chars()
+            .map(String::from)
+            .collect::<Vec<_>>()
+            .join(" ")
+    } else {
+        p.code.clone()
+    };
     let expired = p.state == "expired";
     let cw = len(&[t(&code, "")]) + 4;
     let cb = boxed(
         vec![vec![t(&code, "b")]],
         cw,
-        &BoxOpts { k: BoxKind::Heavy, c: if expired { "dd".into() } else if m { "i".into() } else { "ac".into() }, ..Default::default() },
+        &BoxOpts {
+            k: BoxKind::Heavy,
+            c: if expired {
+                "dd".into()
+            } else if m {
+                "i".into()
+            } else {
+                "ac".into()
+            },
+            ..Default::default()
+        },
     );
-    let mut rows = vec![vec![t("Open this URL on any device:", "i")], vec![t(&p.url, "u ac")], vec![]];
+    let mut rows = vec![
+        vec![t("Open this URL on any device:", "i")],
+        vec![t(&p.url, "u ac")],
+        vec![],
+    ];
     rows.extend(cb.into_iter().map(|l| center(l, w - 4)));
     rows.push(vec![]);
     match p.state.as_str() {
-        "approved" => rows.push(vec![g(m, "✓", "done", "ok"), t(format!(" {}", p.note), "i")]),
+        "approved" => rows.push(vec![
+            g(m, "✓", "done", "ok"),
+            t(format!(" {}", p.note), "i"),
+        ]),
         "error" => rows.extend(err_lines(&p.note, w - 4, m)),
-        "expired" => rows.push(vec![g(m, "▲", "expired", "at"), t(format!(" {}", p.note), "at")]),
+        "expired" => rows.push(vec![
+            g(m, "▲", "expired", "at"),
+            t(format!(" {}", p.note), "at"),
+        ]),
         _ => rows.push(vec![spin("lv"), t(format!(" {}", p.note), "d")]),
     }
     rows.push(keys("c copy code|o open browser|esc cancel", w - 4, 0));
-    out(ov(rows, w, m, &p.title, if w >= 64 { p.step.as_deref() } else { None }))
+    out(ov(
+        rows,
+        w,
+        m,
+        &p.title,
+        if w >= 64 { p.step.as_deref() } else { None },
+    ))
 }
 
 // ── L2·25 · MCP servers view ────────────────────────────────────────────────
@@ -265,7 +352,16 @@ pub struct McpView {
 #[must_use]
 pub fn mcp(p: &McpView, w: usize, m: bool) -> Vec<Item> {
     if p.servers.is_empty() {
-        return out(ov(vec![vec![t("no MCP servers configured", "i")], vec![t("add one in .orrery/mcp.toml, or /mcp add", "d")]], w, m, "MCP", None));
+        return out(ov(
+            vec![
+                vec![t("no MCP servers configured", "i")],
+                vec![t("add one in .orrery/mcp.toml, or /mcp add", "d")],
+            ],
+            w,
+            m,
+            "MCP",
+            None,
+        ));
     }
     let mut rows: Vec<Line> = Vec::new();
     for (i, s) in p.servers.iter().enumerate() {
@@ -279,17 +375,33 @@ pub fn mcp(p: &McpView, w: usize, m: bool) -> Vec<Item> {
         };
         let mut l = vec![
             arrow(on),
-            if m { t(format!("[{word}]"), "b") } else { t(glyph, c) },
-            t(format!(" {}", ps(&s.name, 10)), if on { "b" } else if s.state == "off" { "dd" } else { "i" }),
+            if m {
+                t(format!("[{word}]"), "b")
+            } else {
+                t(glyph, c)
+            },
+            t(
+                format!(" {}", ps(&s.name, 10)),
+                if on {
+                    "b"
+                } else if s.state == "off" {
+                    "dd"
+                } else {
+                    "i"
+                },
+            ),
         ];
         if w >= 64 {
             l.push(t(ps(&s.transport, 6), "d"));
         }
-        l.push(t(&s.detail, match s.state.as_str() {
-            "failed" => "er",
-            "auth" => "at",
-            _ => "d",
-        }));
+        l.push(t(
+            &s.detail,
+            match s.state.as_str() {
+                "failed" => "er",
+                "auth" => "at",
+                _ => "d",
+            },
+        ));
         let l = fit(l, w - 4);
         rows.push(if on { sel(l) } else { l });
         if on && let Some(tools) = &p.tools {
@@ -303,7 +415,13 @@ pub fn mcp(p: &McpView, w: usize, m: bool) -> Vec<Item> {
         rows.extend(para(vec![sp(2)], n, w - 4, "d", None));
     }
     let count = format!("{} servers", p.servers.len());
-    out(ov(rows, w, m, "MCP", if w >= 64 { Some(&count) } else { None }))
+    out(ov(
+        rows,
+        w,
+        m,
+        "MCP",
+        if w >= 64 { Some(&count) } else { None },
+    ))
 }
 
 // ── L2·26 · Skills / extensions manager ─────────────────────────────────────
@@ -350,9 +468,26 @@ fn installed() -> String {
 #[must_use]
 pub fn skills(p: &SkillsView, w: usize, m: bool) -> Vec<Item> {
     if p.items.is_empty() {
-        return out(ov(vec![vec![t("Installed", "btn")], vec![], vec![t("no skills installed · tab to Available", "d")]], w, m, "Skills", None));
+        return out(ov(
+            vec![
+                vec![t("Installed", "btn")],
+                vec![],
+                vec![t("no skills installed · tab to Available", "d")],
+            ],
+            w,
+            m,
+            "Skills",
+            None,
+        ));
     }
-    let tabs = vec![if m { t("[Installed]", "b") } else { t(" Installed ", "btn") }, t("  Available", "d")];
+    let tabs = vec![
+        if m {
+            t("[Installed]", "b")
+        } else {
+            t(" Installed ", "btn")
+        },
+        t("  Available", "d"),
+    ];
     let mut rows = vec![tabs, vec![]];
     let wide = w >= 64;
     for (i, s) in p.items.iter().enumerate() {
@@ -371,8 +506,24 @@ pub fn skills(p: &SkillsView, w: usize, m: bool) -> Vec<Item> {
         let l = lr(
             vec![
                 arrow(on),
-                t(ps(&s.name, if wide { 22 } else { 16 }), if s.state == "off" { "dd" } else if on { "b" } else { "i" }),
-                t(if wide { s.version.clone() } else { String::new() }, "d"),
+                t(
+                    ps(&s.name, if wide { 22 } else { 16 }),
+                    if s.state == "off" {
+                        "dd"
+                    } else if on {
+                        "b"
+                    } else {
+                        "i"
+                    },
+                ),
+                t(
+                    if wide {
+                        s.version.clone()
+                    } else {
+                        String::new()
+                    },
+                    "d",
+                ),
             ],
             st,
             w - 4,
@@ -384,7 +535,17 @@ pub fn skills(p: &SkillsView, w: usize, m: bool) -> Vec<Item> {
         rows.push(vec![]);
         rows.extend(err_lines(e, w - 4, m));
     }
-    out(ov(rows, w, m, "Skills", if wide { Some("space toggle · u update") } else { None }))
+    out(ov(
+        rows,
+        w,
+        m,
+        "Skills",
+        if wide {
+            Some("space toggle · u update")
+        } else {
+            None
+        },
+    ))
 }
 
 // ── L2·27 · Workspace trust prompt ──────────────────────────────────────────
@@ -423,7 +584,14 @@ fn plural(n: usize, one: &str, many: &str) -> String {
 pub fn trust(p: &TrustView, w: usize, m: bool) -> Vec<Item> {
     let mut o = vec![
         vec![],
-        fit(vec![sp(2), g(m, "▲", "trust", "at"), t(" Do you trust the files in this folder?", "b")], w),
+        fit(
+            vec![
+                sp(2),
+                g(m, "▲", "trust", "at"),
+                t(" Do you trust the files in this folder?", "b"),
+            ],
+            w,
+        ),
         vec![],
         fit(vec![sp(4), t(&p.path, "b")], w),
         vec![],
@@ -440,7 +608,13 @@ pub fn trust(p: &TrustView, w: usize, m: bool) -> Vec<Item> {
             o.push(fit(vec![sp(6), t(f, "i")], w));
         }
     } else if p.hooks.is_empty() && p.mcp.is_empty() {
-        o.extend(para(vec![sp(4)], "Orrery can read, edit and run files here. It found no hooks or servers in .orrery/.", w - 2, "d", None));
+        o.extend(para(
+            vec![sp(4)],
+            "Orrery can read, edit and run files here. It found no hooks or servers in .orrery/.",
+            w - 2,
+            "d",
+            None,
+        ));
     } else {
         let found = format!(
             "Orrery can read, edit and run files here. It found {} and {} in .orrery/ that will run with your permissions:",
@@ -449,24 +623,61 @@ pub fn trust(p: &TrustView, w: usize, m: bool) -> Vec<Item> {
         );
         o.extend(para(vec![sp(4)], &found, w - 2, "d", None));
         if !p.hooks.is_empty() {
-            o.push(fit(vec![sp(6), t("hooks  ", "d"), t(p.hooks.join(" · "), "i")], w));
+            o.push(fit(
+                vec![sp(6), t("hooks  ", "d"), t(p.hooks.join(" · "), "i")],
+                w,
+            ));
         }
         if !p.mcp.is_empty() {
-            o.push(fit(vec![sp(6), t("mcp    ", "d"), t(p.mcp.join(" · "), "i")], w));
+            o.push(fit(
+                vec![sp(6), t("mcp    ", "d"), t(p.mcp.join(" · "), "i")],
+                w,
+            ));
         }
     }
     o.push(vec![]);
     if let Some(e) = &p.error {
-        o.extend(para(vec![sp(4), g(m, "✗", "error", "er"), sp(1)], e, w, "er", None));
+        o.extend(para(
+            vec![sp(4), g(m, "✗", "error", "er"), sp(1)],
+            e,
+            w,
+            "er",
+            None,
+        ));
         o.push(vec![]);
     }
-    let dflt = ["Yes, trust this folder", "Trust for this session only", "No, exit"];
-    let opts: Vec<&str> = if p.options.is_empty() { dflt.to_vec() } else { p.options.iter().map(String::as_str).collect() };
+    let dflt = [
+        "Yes, trust this folder",
+        "Trust for this session only",
+        "No, exit",
+    ];
+    let opts: Vec<&str> = if p.options.is_empty() {
+        dflt.to_vec()
+    } else {
+        p.options.iter().map(String::as_str).collect()
+    };
     let n = opts.len();
     for (i, opt) in opts.into_iter().enumerate() {
         let on = i == p.selected;
         let dis = p.error.is_some() && i == 0;
-        let l = fit(vec![sp(2), arrow(on), t(format!("{}. ", i + 1), "d"), t(opt, if dis { "dd" } else if on { "b" } else { "i" })], w);
+        let l = fit(
+            vec![
+                sp(2),
+                arrow(on),
+                t(format!("{}. ", i + 1), "d"),
+                t(
+                    opt,
+                    if dis {
+                        "dd"
+                    } else if on {
+                        "b"
+                    } else {
+                        "i"
+                    },
+                ),
+            ],
+            w,
+        );
         o.push(if on && !dis { sel(l) } else { l });
     }
     o.push(vec![]);
@@ -501,12 +712,29 @@ pub struct WelcomeView {
 pub fn welcome(p: &WelcomeView, w: usize, m: bool) -> Vec<Item> {
     let mut o = vec![fit(vec![t("Try", "b")], w)];
     match p.state.as_str() {
-        "scanning" => o.push(vec![sp(2), spin("d"), t(" reading the repo for suggestions…", "d")]),
-        "empty" => o.push(vec![sp(2), t("This folder is empty. Ask for a new project, or /help.", "d")]),
+        "scanning" => o.push(vec![
+            sp(2),
+            spin("d"),
+            t(" reading the repo for suggestions…", "d"),
+        ]),
+        "empty" => o.push(vec![
+            sp(2),
+            t(
+                "This folder is empty. Ask for a new project, or /help.",
+                "d",
+            ),
+        ]),
         _ => {
             for (i, s) in p.suggestions.iter().enumerate() {
                 let on = p.selected == Some(i);
-                let l = fit(vec![sp(2), t(format!("{} ", i + 1), "b"), t(s, if on { "b" } else { "i" })], w);
+                let l = fit(
+                    vec![
+                        sp(2),
+                        t(format!("{} ", i + 1), "b"),
+                        t(s, if on { "b" } else { "i" }),
+                    ],
+                    w,
+                );
                 o.push(if on { sel(l) } else { l });
             }
         }
@@ -551,14 +779,38 @@ pub struct ThemeView {
 #[must_use]
 pub fn theme_sample(w: usize, m: bool) -> Vec<Line> {
     let mut s = blocks(
-        &[Block::Tool { name: "Update".into(), args: "src/webhooks/stripe.ts".into(), st: ToolSt::Ok, dur: Some("0.4s".into()), sel: false }],
+        &[Block::Tool {
+            name: "Update".into(),
+            args: "src/webhooks/stripe.ts".into(),
+            st: ToolSt::Ok,
+            dur: Some("0.4s".into()),
+            sel: false,
+        }],
         w - 4,
         m,
     );
-    s.push(vec![t("  ", ""), t("- ", "delb"), t("await dispatchEvent(event);", "delb")]);
-    s.push(vec![t("  ", ""), t("+ ", "addb"), t("await withRetry(() => dispatch(e));", "addb")]);
-    s.push(fit(vec![g(m, "✓", "done", "ok"), t(" done · 9 tools · $0.46", "d")], w - 4));
-    boxed(s, w, &BoxOpts { t: Some(vec![t("preview", "d")]), ..Default::default() })
+    s.push(vec![
+        t("  ", ""),
+        t("- ", "delb"),
+        t("await dispatchEvent(event);", "delb"),
+    ]);
+    s.push(vec![
+        t("  ", ""),
+        t("+ ", "addb"),
+        t("await withRetry(() => dispatch(e));", "addb"),
+    ]);
+    s.push(fit(
+        vec![g(m, "✓", "done", "ok"), t(" done · 9 tools · $0.46", "d")],
+        w - 4,
+    ));
+    boxed(
+        s,
+        w,
+        &BoxOpts {
+            t: Some(vec![t("preview", "d")]),
+            ..Default::default()
+        },
+    )
 }
 
 /// The list; under it, a fixed sample redrawn in the highlighted theme.
@@ -570,7 +822,14 @@ pub fn theme(p: &ThemeView, w: usize, m: bool) -> Vec<Item> {
         .enumerate()
         .map(|(i, x)| {
             let on = i == p.selected;
-            let l = fit(vec![arrow(on), t(ps(&x.id, 10), if on { "b" } else { "i" }), t(&x.label, "d")], w);
+            let l = fit(
+                vec![
+                    arrow(on),
+                    t(ps(&x.id, 10), if on { "b" } else { "i" }),
+                    t(&x.label, "d"),
+                ],
+                w,
+            );
             Item::Line(if on { sel(l) } else { l })
         })
         .collect();
@@ -579,12 +838,19 @@ pub fn theme(p: &ThemeView, w: usize, m: bool) -> Vec<Item> {
         o.extend(err_lines(e, w, m).into_iter().map(Item::Line));
         return o;
     }
-    let id = p.themes.get(p.selected).map(|x| x.id.clone()).unwrap_or_default();
+    let id = p
+        .themes
+        .get(p.selected)
+        .map(|x| x.id.clone())
+        .unwrap_or_default();
     let mono = id == "mono" || m;
     o.push(Item::Blk(Blk {
         w,
         h: None,
-        fill: Fill::Preview { lines: theme_sample(w, mono).into_iter().map(Item::Line).collect(), theme: id },
+        fill: Fill::Preview {
+            lines: theme_sample(w, mono).into_iter().map(Item::Line).collect(),
+            theme: id,
+        },
         lines: vec![],
     }));
     o

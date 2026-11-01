@@ -69,8 +69,7 @@ fn ctx() -> CallCtx {
 /// The runtime, read from the table a stranger wrote.
 fn declared() -> DeclaredRuntime {
     let path = fixture("stub-runtime-ext").join("runtime.toml");
-    let src = std::fs::read_to_string(&path)
-        .unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let src = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let table: RuntimeTable = toml::from_str(&src).expect("the [runtime] table parses");
     table.runtime
 }
@@ -111,7 +110,11 @@ async fn a_runtime_core_never_heard_of_loads_and_answers() {
     );
 
     let answered = table
-        .call_tool(&"stubext.ping".parse().unwrap(), serde_json::json!({}), &ctx())
+        .call_tool(
+            &"stubext.ping".parse().unwrap(),
+            serde_json::json!({}),
+            &ctx(),
+        )
         .await
         .unwrap();
 
@@ -183,7 +186,10 @@ fn the_first_party_runtimes_go_through_the_same_door() {
         .launch(LaunchCtx::new(&manifest.name, root, &manifest))
         .expect("it launches");
     assert_eq!(launch.program, "python");
-    assert_eq!(launch.args, vec![root.join("main.py").display().to_string()]);
+    assert_eq!(
+        launch.args,
+        vec![root.join("main.py").display().to_string()]
+    );
 
     // `process` implies nothing, and says so.
     let process = orrery_host_rpc::first_party::process();

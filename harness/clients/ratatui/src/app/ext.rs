@@ -233,7 +233,10 @@ impl App {
             .iter()
             .filter(|seg| {
                 seg.turn.as_deref() == Some(turn.id.as_str())
-                    || turn.surfaces.iter().any(|s| member(s).as_ref() == Some(&seg.id))
+                    || turn
+                        .surfaces
+                        .iter()
+                        .any(|s| member(s).as_ref() == Some(&seg.id))
             })
             .collect();
         if mine.is_empty() {
@@ -261,9 +264,15 @@ impl App {
             }
             surfaces.push(s.clone());
             // A segment with nothing said yet sits under its call.
-            for seg in mine.iter().filter(|g| g.parent.as_deref() == Some(s.id.as_str())) {
+            for seg in mine
+                .iter()
+                .filter(|g| g.parent.as_deref() == Some(s.id.as_str()))
+            {
                 if !placed.contains(&seg.id.as_str())
-                    && !turn.surfaces.iter().any(|x| member(x).as_ref() == Some(&seg.id))
+                    && !turn
+                        .surfaces
+                        .iter()
+                        .any(|x| member(x).as_ref() == Some(&seg.id))
                 {
                     placed.push(&seg.id);
                     surfaces.push(view(seg));
@@ -287,8 +296,10 @@ impl App {
         let Some(doc) = self.store.ui() else {
             return Vec::new();
         };
-        let Some(NodeKind::Element { el, props }) =
-            doc.nodes.get(&orrery_proto::NodeId(orrery_proto::ui::NOTICES.into())).map(|n| &n.kind)
+        let Some(NodeKind::Element { el, props }) = doc
+            .nodes
+            .get(&orrery_proto::NodeId(orrery_proto::ui::NOTICES.into()))
+            .map(|n| &n.kind)
         else {
             return Vec::new();
         };
@@ -388,9 +399,15 @@ impl App {
     /// adds one, and Enter sends it, as in the composer (decision 0083 §1).
     pub(crate) fn input_multiline(&self) -> bool {
         self.store.ui().is_some_and(|doc| {
-            doc.nodes
-                .values()
-                .any(|n| matches!(n.kind, NodeKind::Input { multiline: true, .. }))
+            doc.nodes.values().any(|n| {
+                matches!(
+                    n.kind,
+                    NodeKind::Input {
+                        multiline: true,
+                        ..
+                    }
+                )
+            })
         })
     }
 

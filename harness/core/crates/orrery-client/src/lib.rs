@@ -33,7 +33,6 @@ pub use endpoint::Endpoint;
 pub use error::ClientError;
 pub use session::AguiSession;
 pub use store::{
-    ReasoningView,
-    DETACHED_TURN, Gap, PromptView, Resolution, StoreChange, StoreState, SurfaceStore, SurfaceView,
-    TurnError, TurnView,
+    DETACHED_TURN, Gap, PromptView, ReasoningView, Resolution, StoreChange, StoreState,
+    SurfaceStore, SurfaceView, TurnError, TurnView,
 };

@@ -277,10 +277,7 @@ pub fn verify_entry(
 ///
 /// [`RegistryError::RequiresMismatch`] naming the extra capabilities, and
 /// [`RegistryError::Syntax`] when a `requires` string does not parse.
-pub fn check_requires(
-    entry: &Entry,
-    manifest: &ExtensionManifest,
-) -> Result<(), RegistryError> {
+pub fn check_requires(entry: &Entry, manifest: &ExtensionManifest) -> Result<(), RegistryError> {
     let indexed = merge_capabilities(&entry.requires, &entry.id)?;
     let asked = manifest.capabilities();
     let mut extra: Vec<String> = Vec::new();

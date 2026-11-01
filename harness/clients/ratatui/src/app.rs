@@ -2077,7 +2077,9 @@ impl App {
     /// Whether the composer is taking a secret: the form field being answered
     /// is one, so nothing typed may be drawn.
     fn answering_secret(&self) -> bool {
-        let Some((_, surface)) = self.asking().filter(|_| self.choosing_elsewhere().is_none())
+        let Some((_, surface)) = self
+            .asking()
+            .filter(|_| self.choosing_elsewhere().is_none())
         else {
             return false;
         };

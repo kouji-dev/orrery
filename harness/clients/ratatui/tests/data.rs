@@ -54,7 +54,11 @@ fn runs(list: Value) -> Value {
 #[test]
 fn a_data_event_redraws_the_component() {
     let mut app = App::new(100);
-    app.apply(&snapshot(1, ui(), Some(runs(json!([{ "name": "build", "status": "running" }])))));
+    app.apply(&snapshot(
+        1,
+        ui(),
+        Some(runs(json!([{ "name": "build", "status": "running" }]))),
+    ));
     app.advance(10_000);
     let before = screen(&mut app);
     assert!(before.contains("build: running"), "{before}");
@@ -67,7 +71,10 @@ fn a_data_event_redraws_the_component() {
         ]),
     ));
     let after = screen(&mut app);
-    assert!(after.contains("build: ok") && after.contains("test: failed"), "{after}");
+    assert!(
+        after.contains("build: ok") && after.contains("test: failed"),
+        "{after}"
+    );
     insta::assert_snapshot!("data-event-redraws", after);
 }
 
@@ -80,7 +87,11 @@ fn a_late_snapshot_with_data_draws_at_once() {
     let empty = screen(&mut app);
     assert!(!empty.contains("refused"), "{empty}");
     // A later snapshot brings the data whole (a reattach).
-    app.apply(&snapshot(2, ui(), Some(runs(json!([{ "name": "lint", "status": "ok" }])))));
+    app.apply(&snapshot(
+        2,
+        ui(),
+        Some(runs(json!([{ "name": "lint", "status": "ok" }]))),
+    ));
     let s = screen(&mut app);
     assert!(s.contains("lint: ok"), "{s}");
     insta::assert_snapshot!("data-late-snapshot", s);
@@ -89,13 +100,23 @@ fn a_late_snapshot_with_data_draws_at_once() {
 #[test]
 fn a_refused_update_keeps_the_last_good_data() {
     let mut app = App::new(100);
-    app.apply(&snapshot(1, ui(), Some(runs(json!([{ "name": "build", "status": "ok" }])))));
+    app.apply(&snapshot(
+        1,
+        ui(),
+        Some(runs(json!([{ "name": "build", "status": "ok" }]))),
+    ));
     app.advance(10_000);
     // `each` over a number is refused by the binder.
-    app.apply(&delta(2, json!([{ "op": "replace", "path": "/data/ci-watch/runs/runs", "value": 5 }])));
+    app.apply(&delta(
+        2,
+        json!([{ "op": "replace", "path": "/data/ci-watch/runs/runs", "value": 5 }]),
+    ));
     app.advance(4_000); // good since 0: 14s old
     let s = screen(&mut app);
-    assert!(s.contains("build: ok"), "the last good data stays drawn: {s}");
+    assert!(
+        s.contains("build: ok"),
+        "the last good data stays drawn: {s}"
+    );
     assert!(s.contains("update refused ·"), "{s}");
     assert!(s.contains("Showing data from 14s ago."), "{s}");
     insta::assert_snapshot!("data-refused-update", s);
@@ -120,13 +141,23 @@ fn an_update_keeps_the_selected_tab() {
         "components": { "ci-watch.panel": structure }
     });
     let mut app = App::new(120);
-    app.apply(&snapshot(1, ui, Some(json!({ "ci-watch": { "run": { "log": "line one" } } }))));
+    app.apply(&snapshot(
+        1,
+        ui,
+        Some(json!({ "ci-watch": { "run": { "log": "line one" } } })),
+    ));
     app.advance(10_000);
     screen(&mut app);
     app.key(KeyEvent::new(KeyCode::F(6), KeyModifiers::NONE));
     app.key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
     assert!(screen(&mut app).contains("line one"));
-    app.apply(&delta(2, json!([{ "op": "replace", "path": "/data/ci-watch/run/log", "value": "line two" }])));
+    app.apply(&delta(
+        2,
+        json!([{ "op": "replace", "path": "/data/ci-watch/run/log", "value": "line two" }]),
+    ));
     let s = screen(&mut app);
-    assert!(s.contains("line two"), "the Logs tab stayed selected through the update: {s}");
+    assert!(
+        s.contains("line two"),
+        "the Logs tab stayed selected through the update: {s}"
+    );
 }

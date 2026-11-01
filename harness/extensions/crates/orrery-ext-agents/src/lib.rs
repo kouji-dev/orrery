@@ -34,11 +34,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use orrery_ext_api::offer::{
-    AgentsHandle, CallError, Caller, ExtCtx, SpawnCap, SpawnContext, SpawnRequest,
-    ToolCtx, ToolHandler, usd_to_micro,
-};
 use orrery_ext_api::allowlist::CommandAllowlist;
+use orrery_ext_api::offer::{
+    AgentsHandle, CallError, Caller, ExtCtx, SpawnCap, SpawnContext, SpawnRequest, ToolCtx,
+    ToolHandler, usd_to_micro,
+};
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
 use orrery_proto::{ExtId, Outcome};
 use serde_json::Value;
@@ -272,7 +272,8 @@ async fn run_spawn(
     let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
     // The person's block is the agent's words; the `steps:` line is for
     // the model, which gets the whole of it below (decision 0030).
-    let surface = orrery_ext_api::offer::agent_result_surface(label, state, ms, &without_steps(&text));
+    let surface =
+        orrery_ext_api::offer::agent_result_surface(label, state, ms, &without_steps(&text));
     // Under the agent's id (decision 0025): the block the host drew while it
     // ran is replaced by its result, one block from spawn to end.
     Ok(orrery_ext_api::offer::with_surface_id(
@@ -297,8 +298,10 @@ fn without_steps(text: &str) -> String {
     text.lines()
         .filter(|l| !l.starts_with("steps: "))
         .collect::<Vec<_>>()
-        .join("
-")
+        .join(
+            "
+",
+        )
 }
 
 /// `agents.spawn`: the tool the model calls — "review my code" — naming the
@@ -348,9 +351,21 @@ impl ToolHandler for Spawn {
                 .get("max_turns")
                 .and_then(Value::as_u64)
                 .and_then(|t| u32::try_from(t).ok()),
-            max_micro_usd: input.get("max_usd").and_then(Value::as_f64).and_then(usd_to_micro),
+            max_micro_usd: input
+                .get("max_usd")
+                .and_then(Value::as_f64)
+                .and_then(usd_to_micro),
         };
-        run_one(&self.agents, &ctx.caller, file, task, context, &self.brief, asked).await
+        run_one(
+            &self.agents,
+            &ctx.caller,
+            file,
+            task,
+            context,
+            &self.brief,
+            asked,
+        )
+        .await
     }
 }
 
@@ -369,7 +384,16 @@ impl ToolHandler for One {
             .get("task")
             .and_then(Value::as_str)
             .unwrap_or_default();
-        run_one(&self.agents, &ctx.caller, &self.file, task, None, &self.brief, SpawnCap::default()).await
+        run_one(
+            &self.agents,
+            &ctx.caller,
+            &self.file,
+            task,
+            None,
+            &self.brief,
+            SpawnCap::default(),
+        )
+        .await
     }
 }
 
@@ -402,7 +426,16 @@ impl ToolHandler for Run {
                 ),
             });
         };
-        run_one(&self.agents, &ctx.caller, file, task.trim(), None, &self.brief, SpawnCap::default()).await
+        run_one(
+            &self.agents,
+            &ctx.caller,
+            file,
+            task.trim(),
+            None,
+            &self.brief,
+            SpawnCap::default(),
+        )
+        .await
     }
 }
 
@@ -1227,7 +1260,10 @@ mod tests {
             .description;
         assert!(spawn.contains("It runs attached"), "{spawn}");
         assert!(spawn.contains("this call returns its result"), "{spawn}");
-        assert!(spawn.contains("use it when your next step needs that result"), "{spawn}");
+        assert!(
+            spawn.contains("use it when your next step needs that result"),
+            "{spawn}"
+        );
         assert!(spawn.contains("nothing to wait_for afterwards"), "{spawn}");
         let one = &tools
             .iter()
@@ -1317,9 +1353,11 @@ mod tests {
     #[test]
     fn the_persons_block_has_no_steps_line() {
         assert_eq!(
-            without_steps("Two findings.
+            without_steps(
+                "Two findings.
 found so far: x
-steps: 2 turns · read ×1"),
+steps: 2 turns · read ×1"
+            ),
             "Two findings.
 found so far: x"
         );
@@ -1456,7 +1494,11 @@ found so far: x"
         assert_eq!(r.tools.as_deref(), Some(&["builtin.read".to_owned()][..]));
         assert_eq!(r.model.as_deref(), Some("small"));
         assert_eq!(r.effort.as_deref(), Some("low"));
-        assert_eq!(r.context, SpawnContext::Summary, "a brief by default (decision 0026)");
+        assert_eq!(
+            r.context,
+            SpawnContext::Summary,
+            "a brief by default (decision 0026)"
+        );
         assert_eq!(r.brief_prompt.as_deref(), Some(BRIEF_PROMPT));
     }
 
@@ -1475,20 +1517,40 @@ You review.";
         let reg = ExtRegistry::new();
         let tree = Arc::new(FakeTree::default());
         reg.set_agents(tree.clone());
-        let ctx = ExtCtx::new(reg.clone(), ID, json!({ "$found": found, "maxTurns": 10, "maxUsd": 0.5 }));
+        let ctx = ExtCtx::new(
+            reg.clone(),
+            ID,
+            json!({ "$found": found, "maxTurns": 10, "maxUsd": 0.5 }),
+        );
         Agents.register(&ctx).await.unwrap();
         let main = Caller::Agent("main".into());
-        reg.call(&main, ID, "spawn", json!({ "name": "code-reviewer", "task": "x", "max_turns": 4, "max_usd": 1.25 }))
+        reg.call(
+            &main,
+            ID,
+            "spawn",
+            json!({ "name": "code-reviewer", "task": "x", "max_turns": 4, "max_usd": 1.25 }),
+        )
+        .await
+        .unwrap();
+        reg.call(&main, ID, "code-reviewer", json!({ "task": "y" }))
             .await
             .unwrap();
-        reg.call(&main, ID, "code-reviewer", json!({ "task": "y" })).await.unwrap();
         let spawned = tree.spawned.lock();
         let (_, _, called) = &spawned[0];
-        assert_eq!((called.max_turns, called.max_micro_usd), (Some(4), Some(1_250_000)));
+        assert_eq!(
+            (called.max_turns, called.max_micro_usd),
+            (Some(4), Some(1_250_000))
+        );
         let (_, _, plain) = &spawned[1];
         assert_eq!((plain.max_turns, plain.max_micro_usd), (None, None));
         for (_, _, r) in spawned.iter() {
-            assert_eq!(r.config_cap, SpawnCap { max_turns: Some(10), max_micro_usd: Some(500_000) });
+            assert_eq!(
+                r.config_cap,
+                SpawnCap {
+                    max_turns: Some(10),
+                    max_micro_usd: Some(500_000)
+                }
+            );
         }
     }
 
@@ -1508,23 +1570,48 @@ You review.";
         let reg = ExtRegistry::new();
         let tree = Arc::new(FakeTree::default());
         reg.set_agents(tree.clone());
-        let ctx = ExtCtx::new(reg.clone(), ID, json!({ "$found": found, "briefPrompt": "Brief the reviewer tersely." }));
+        let ctx = ExtCtx::new(
+            reg.clone(),
+            ID,
+            json!({ "$found": found, "briefPrompt": "Brief the reviewer tersely." }),
+        );
         Agents.register(&ctx).await.unwrap();
         let person = Caller::Agent("main".into());
-        reg.call(&person, ID, "code-reviewer", json!({ "task": "look" })).await.unwrap();
-        reg.call(&person, ID, "fresh-one", json!({ "task": "go" })).await.unwrap();
-        reg.call(&person, ID, "spawn", json!({ "name": "code-reviewer", "task": "x", "context": "fork" }))
+        reg.call(&person, ID, "code-reviewer", json!({ "task": "look" }))
             .await
             .unwrap();
+        reg.call(&person, ID, "fresh-one", json!({ "task": "go" }))
+            .await
+            .unwrap();
+        reg.call(
+            &person,
+            ID,
+            "spawn",
+            json!({ "name": "code-reviewer", "task": "x", "context": "fork" }),
+        )
+        .await
+        .unwrap();
         let spawned = tree.spawned.lock();
         let (_, _, configured) = &spawned[0];
         assert_eq!(configured.context, SpawnContext::Summary);
-        assert_eq!(configured.brief_prompt.as_deref(), Some("Brief the reviewer tersely."), "the config's prompt");
+        assert_eq!(
+            configured.brief_prompt.as_deref(),
+            Some("Brief the reviewer tersely."),
+            "the config's prompt"
+        );
         let (_, _, header) = &spawned[1];
-        assert_eq!(header.context, SpawnContext::Fresh, "the file's `context:` wins");
+        assert_eq!(
+            header.context,
+            SpawnContext::Fresh,
+            "the file's `context:` wins"
+        );
         assert_eq!(header.brief_prompt, None, "no brief for a fresh start");
         let (_, _, asked) = &spawned[2];
-        assert_eq!(asked.context, SpawnContext::Fork, "the call's `context` wins");
+        assert_eq!(
+            asked.context,
+            SpawnContext::Fork,
+            "the call's `context` wins"
+        );
         assert!(BRIEF_PROMPT.contains("What not to touch"), "{BRIEF_PROMPT}");
     }
 

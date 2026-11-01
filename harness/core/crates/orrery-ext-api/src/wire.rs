@@ -473,7 +473,13 @@ impl HookWire {
     /// A hook of `kind` named `name`, with no interceptor fields.
     #[must_use]
     pub fn new(kind: impl Into<String>, name: impl Into<String>) -> Self {
-        Self { kind: kind.into(), name: name.into(), phase: None, mode: None, filter: None }
+        Self {
+            kind: kind.into(),
+            name: name.into(),
+            phase: None,
+            mode: None,
+            filter: None,
+        }
     }
 }
 
@@ -546,8 +552,13 @@ impl ExtCallErrorData {
     pub fn of(error: &crate::offer::CallError) -> (String, Self) {
         use crate::offer::CallError;
         let data = match error {
-            CallError::NoSuch { tool, hint } => Self::NoSuch { tool: tool.clone(), hint: hint.clone() },
-            CallError::BadArgument { field, .. } => Self::BadArgument { field: field.clone() },
+            CallError::NoSuch { tool, hint } => Self::NoSuch {
+                tool: tool.clone(),
+                hint: hint.clone(),
+            },
+            CallError::BadArgument { field, .. } => Self::BadArgument {
+                field: field.clone(),
+            },
             CallError::Denied(_) => Self::Denied,
             CallError::Failed(_) => Self::Failed,
         };
@@ -1616,7 +1627,10 @@ impl NetChunkParams {
     /// A chunk of `stream`.
     #[must_use]
     pub fn new(stream: u64, bytes: &[u8]) -> Self {
-        Self { stream, bytes: B64.encode(bytes) }
+        Self {
+            stream,
+            bytes: B64.encode(bytes),
+        }
     }
 }
 
@@ -1659,8 +1673,18 @@ pub struct CallAt {
 impl CallAt {
     /// `agent`, on `branch` of `session`, between turns.
     #[must_use]
-    pub fn new(session: orrery_proto::SessionId, branch: orrery_proto::BranchId, agent: impl Into<String>) -> Self {
-        Self { session, branch, turn: None, agent: agent.into(), call: None }
+    pub fn new(
+        session: orrery_proto::SessionId,
+        branch: orrery_proto::BranchId,
+        agent: impl Into<String>,
+    ) -> Self {
+        Self {
+            session,
+            branch,
+            turn: None,
+            agent: agent.into(),
+            call: None,
+        }
     }
 
     /// Inside tool call `call`.
@@ -1808,8 +1832,17 @@ pub struct ModelCallReply {
 impl ModelCallReply {
     /// `model` answered with `events`, costing `usage`.
     #[must_use]
-    pub fn new(model: impl Into<String>, events: Vec<orrery_provider::ModelEvent>, usage: orrery_proto::Usage) -> Self {
-        Self { events, usage, model: model.into(), fell_back: None }
+    pub fn new(
+        model: impl Into<String>,
+        events: Vec<orrery_provider::ModelEvent>,
+        usage: orrery_proto::Usage,
+    ) -> Self {
+        Self {
+            events,
+            usage,
+            model: model.into(),
+            fell_back: None,
+        }
     }
 }
 
@@ -1856,7 +1889,12 @@ impl RunSendParams {
     /// `input` to main, steering, shown as the extension's.
     #[must_use]
     pub fn new(input: orrery_proto::UserInput) -> Self {
-        Self { input, target: orrery_proto::SendTarget::default(), shown: Shown::Message, to: None }
+        Self {
+            input,
+            target: orrery_proto::SendTarget::default(),
+            shown: Shown::Message,
+            to: None,
+        }
     }
 }
 
@@ -1876,7 +1914,10 @@ impl RunStatusReply {
     /// A run in `state` with `pending` inputs waiting.
     #[must_use]
     pub fn new(state: impl Into<String>, pending: u32) -> Self {
-        Self { state: state.into(), pending }
+        Self {
+            state: state.into(),
+            pending,
+        }
     }
 }
 
@@ -1898,7 +1939,12 @@ impl DriverAfterTaskParams {
     /// Driver `name`, after `tasks` tasks ending on `last`.
     #[must_use]
     pub fn new(name: impl Into<String>, at: CallAt, last: impl Into<String>, tasks: u32) -> Self {
-        Self { name: name.into(), at, last: last.into(), tasks }
+        Self {
+            name: name.into(),
+            at,
+            last: last.into(),
+            tasks,
+        }
     }
 }
 
@@ -1928,7 +1974,11 @@ impl TimerSetParams {
     /// A timer firing `tag` after `after_ms`, holding nothing.
     #[must_use]
     pub fn new(after_ms: u64, tag: impl Into<String>) -> Self {
-        Self { after_ms, tag: tag.into(), hold: false }
+        Self {
+            after_ms,
+            tag: tag.into(),
+            hold: false,
+        }
     }
 }
 
@@ -1970,7 +2020,10 @@ impl SessionAppendParams {
     /// `text`, shown as the extension's.
     #[must_use]
     pub fn new(text: impl Into<String>) -> Self {
-        Self { text: text.into(), shown: Shown::Message }
+        Self {
+            text: text.into(),
+            shown: Shown::Message,
+        }
     }
 }
 
@@ -2016,7 +2069,10 @@ impl ToolSelection {
     /// `declared` up front, `searchable` behind the search.
     #[must_use]
     pub fn new(declared: Vec<String>, searchable: Vec<String>) -> Self {
-        Self { declared, searchable }
+        Self {
+            declared,
+            searchable,
+        }
     }
 }
 
@@ -2094,10 +2150,18 @@ impl UiShowParams {
     /// What is wrong, and what to send instead.
     pub fn check(&self) -> Result<(), String> {
         let id = &self.id;
-        let given = [self.surface.is_some(), self.component.is_some(), self.structure.is_some()];
+        let given = [
+            self.surface.is_some(),
+            self.component.is_some(),
+            self.structure.is_some(),
+        ];
         match given.iter().filter(|g| **g).count() {
             1 => {}
-            0 => return Err(format!("ui.show `{id}`: give one of `surface`, `component` or `structure`")),
+            0 => {
+                return Err(format!(
+                    "ui.show `{id}`: give one of `surface`, `component` or `structure`"
+                ));
+            }
             _ => {
                 return Err(format!(
                     "ui.show `{id}`: give only one of `surface`, `component` or `structure`, not several"
@@ -2108,9 +2172,9 @@ impl UiShowParams {
             Some(_) if self.surface.is_some() => Err(format!(
                 "ui.show `{id}`: `data` goes with a `component` or a `structure`, not a `surface`: drop `data`, or show a component"
             )),
-            Some(d) if !d.is_object() => {
-                Err(format!("ui.show `{id}`: `data` must be one JSON object, like {{\"failed\": 0}}"))
-            }
+            Some(d) if !d.is_object() => Err(format!(
+                "ui.show `{id}`: `data` must be one JSON object, like {{\"failed\": 0}}"
+            )),
             _ => Ok(()),
         }
     }
@@ -2190,7 +2254,10 @@ impl UiDataParams {
                 "ui.data `{}`: give `set` (an object) or `patch` (RFC 6902 operations)",
                 self.id
             )),
-            (Some(_), Some(_)) => Err(format!("ui.data `{}`: give `set` or `patch`, not both: send two calls", self.id)),
+            (Some(_), Some(_)) => Err(format!(
+                "ui.data `{}`: give `set` or `patch`, not both: send two calls",
+                self.id
+            )),
         }
     }
 }
@@ -2455,18 +2522,27 @@ mod tests {
         let mut views = floor_decls();
         views[2].when = Some(PredicateDecl::OutcomeIsNotOk);
         let offers = OffersWire {
-            prompt_sections: vec![PromptSectionWire { name: "theme".into(), text: "It is dark.".into() }],
+            prompt_sections: vec![PromptSectionWire {
+                name: "theme".into(),
+                text: "It is dark.".into(),
+            }],
             views: views.clone(),
             ..OffersWire::default()
         };
         let json = serde_json::to_value(&offers).unwrap();
         assert_eq!(json["prompt_sections"][0]["name"], "theme");
-        assert_eq!(json["views"][0], serde_json::json!({ "event": "assistant.text", "placement": "inline", "render": "floor" }));
+        assert_eq!(
+            json["views"][0],
+            serde_json::json!({ "event": "assistant.text", "placement": "inline", "render": "floor" })
+        );
         assert_eq!(json["views"][2]["when"], "outcome-is-not-ok");
         let back: OffersWire = serde_json::from_value(json).unwrap();
         assert_eq!(back.prompt_sections, offers.prompt_sections);
         assert_eq!(back.views, views);
-        assert!(back.views.iter().all(|v| v.binding().is_ok()), "every floor view binds");
+        assert!(
+            back.views.iter().all(|v| v.binding().is_ok()),
+            "every floor view binds"
+        );
     }
 
     #[test]
@@ -2489,7 +2565,10 @@ mod tests {
         let back: OffersWire = serde_json::from_value(json).unwrap();
         assert_eq!(back.policies, offers.policies);
         let none = serde_json::to_value(OffersWire::default()).unwrap();
-        assert!(none.get("policies").is_none(), "no policies, no field: {none}");
+        assert!(
+            none.get("policies").is_none(),
+            "no policies, no field: {none}"
+        );
     }
 
     /// A guest that predates prompt sections and views still loads.
@@ -2538,11 +2617,15 @@ mod tests {
             brief_prompt: Some("brief".into()),
             max_turns: Some(8),
             max_micro_usd: Some(500_000),
-            config_cap: SpawnCap { max_turns: Some(10), max_micro_usd: None },
+            config_cap: SpawnCap {
+                max_turns: Some(10),
+                max_micro_usd: None,
+            },
             check_in_secs: Some(120),
             ..SpawnRequest::default()
         };
-        let json = serde_json::to_value(super::AgentSpawnParams::new("main", request.clone())).unwrap();
+        let json =
+            serde_json::to_value(super::AgentSpawnParams::new("main", request.clone())).unwrap();
         assert_eq!(json["context"], "summary");
         assert!(json.get("grant").is_none(), "an unset field is left out");
         let back: super::AgentSpawnParams = serde_json::from_value(json).unwrap();
@@ -2561,25 +2644,36 @@ mod tests {
             output_bytes: Some(4096),
             shell_line: true,
         };
-        let back: super::SpawnParams = serde_json::from_value(serde_json::to_value(&params).unwrap()).unwrap();
+        let back: super::SpawnParams =
+            serde_json::from_value(serde_json::to_value(&params).unwrap()).unwrap();
         assert_eq!(back.args, params.args);
         assert_eq!(back.timeout_ms, Some(2000));
         assert_eq!(back.output_bytes, Some(4096));
         assert!(back.shell_line);
         let old: super::SpawnParams = serde_json::from_str(r#"{"program":"git"}"#).unwrap();
         assert!(!old.shell_line && old.output_bytes.is_none());
-        let reply: super::SpawnReply =
-            serde_json::from_str(r#"{"stdout":"before","stderr":"","truncated":false,"timed_out":true}"#).unwrap();
+        let reply: super::SpawnReply = serde_json::from_str(
+            r#"{"stdout":"before","stderr":"","truncated":false,"timed_out":true}"#,
+        )
+        .unwrap();
         assert!(reply.timed_out);
     }
 
     #[test]
     fn a_bare_spawn_is_fresh_and_a_bad_context_names_the_good_ones() {
-        let p: super::AgentSpawnParams = serde_json::from_str(r#"{"parent":"main","task":"t"}"#).unwrap();
-        assert_eq!(p.into_request().unwrap().1.context, crate::offer::SpawnContext::Fresh);
+        let p: super::AgentSpawnParams =
+            serde_json::from_str(r#"{"parent":"main","task":"t"}"#).unwrap();
+        assert_eq!(
+            p.into_request().unwrap().1.context,
+            crate::offer::SpawnContext::Fresh
+        );
         let p: super::AgentSpawnParams =
             serde_json::from_str(r#"{"parent":"main","task":"t","context":"clone"}"#).unwrap();
-        assert!(p.into_request().unwrap_err().contains("fresh, fork or summary"));
+        assert!(
+            p.into_request()
+                .unwrap_err()
+                .contains("fresh, fork or summary")
+        );
     }
 
     #[test]
@@ -2629,13 +2723,25 @@ mod tests {
         use crate::offer::{CallError, RouteAnswer};
         let route = super::RouteWire::from(RouteAnswer::Redirect("boss".into()));
         let json = serde_json::to_value(&route).unwrap();
-        assert_eq!(json, serde_json::json!({ "route": "redirect", "to": "boss" }));
+        assert_eq!(
+            json,
+            serde_json::json!({ "route": "redirect", "to": "boss" })
+        );
         let back: super::RouteWire = serde_json::from_value(json).unwrap();
-        assert_eq!(RouteAnswer::from(back), RouteAnswer::Redirect("boss".into()));
+        assert_eq!(
+            RouteAnswer::from(back),
+            RouteAnswer::Redirect("boss".into())
+        );
 
         for error in [
-            CallError::NoSuch { tool: "a.b".into(), hint: "`a` has c".into() },
-            CallError::BadArgument { field: "n".into(), message: "not a number".into() },
+            CallError::NoSuch {
+                tool: "a.b".into(),
+                hint: "`a` has c".into(),
+            },
+            CallError::BadArgument {
+                field: "n".into(),
+                message: "not a number".into(),
+            },
             CallError::Denied("no".into()),
             CallError::Failed("broke".into()),
         ] {
@@ -2646,7 +2752,11 @@ mod tests {
         }
     }
 
-    fn round_trip<T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug>(value: &T) -> serde_json::Value {
+    fn round_trip<
+        T: serde::Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    >(
+        value: &T,
+    ) -> serde_json::Value {
         let json = serde_json::to_value(value).unwrap();
         let back: T = serde_json::from_value(json.clone()).unwrap();
         assert_eq!(&back, value);
@@ -2654,8 +2764,12 @@ mod tests {
     }
 
     fn at() -> super::CallAt {
-        super::CallAt::new(orrery_proto::SessionId::new(), orrery_proto::BranchId::new(), "main")
-            .in_turn(orrery_proto::TurnId::new())
+        super::CallAt::new(
+            orrery_proto::SessionId::new(),
+            orrery_proto::BranchId::new(),
+            "main",
+        )
+        .in_turn(orrery_proto::TurnId::new())
     }
 
     /// Decision 0074: `at` is optional both ways, so an older host and an
@@ -2663,11 +2777,16 @@ mod tests {
     #[test]
     fn a_call_says_where_it_runs_and_an_old_one_says_nothing() {
         let old: super::PolicyCheckParams =
-            serde_json::from_str(r#"{"name":"p","agent":"main","subject":"agent","tool":"a.b"}"#).unwrap();
+            serde_json::from_str(r#"{"name":"p","agent":"main","subject":"agent","tool":"a.b"}"#)
+                .unwrap();
         assert!(old.at.is_none());
         let json = round_trip(&at());
         assert_eq!(json["agent"], "main");
-        let between = super::CallAt::new(orrery_proto::SessionId::new(), orrery_proto::BranchId::new(), "sub-1");
+        let between = super::CallAt::new(
+            orrery_proto::SessionId::new(),
+            orrery_proto::BranchId::new(),
+            "sub-1",
+        );
         assert!(round_trip(&between).get("turn").is_none());
         let info = super::SessionInfo {
             session: orrery_proto::SessionId::new(),
@@ -2687,7 +2806,10 @@ mod tests {
         let hook = super::HookWire {
             phase: Some("tool.before".into()),
             mode: Some(InterceptMode::Gate),
-            filter: Some(InterceptFilter { tools: vec!["builtin.bash".into()], agents: vec![] }),
+            filter: Some(InterceptFilter {
+                tools: vec!["builtin.bash".into()],
+                agents: vec![],
+            }),
             ..super::HookWire::new("interceptor", "guard")
         };
         let json = round_trip(&hook);
@@ -2697,9 +2819,17 @@ mod tests {
         assert!(serde_json::to_value(&old).unwrap().get("phase").is_none());
 
         let offers = OffersWire {
-            subscribes: vec![crate::events::EventKind::Turn, crate::events::EventKind::Tool],
-            rules: vec![InterceptRule::Refuse { tools: vec!["x.*".into()], reason: "no".into() }],
-            context_sections: vec![crate::context::ContextSectionDecl::from_state("todo", "items")],
+            subscribes: vec![
+                crate::events::EventKind::Turn,
+                crate::events::EventKind::Tool,
+            ],
+            rules: vec![InterceptRule::Refuse {
+                tools: vec!["x.*".into()],
+                reason: "no".into(),
+            }],
+            context_sections: vec![crate::context::ContextSectionDecl::from_state(
+                "todo", "items",
+            )],
             ..OffersWire::default()
         };
         let json = serde_json::to_value(&offers).unwrap();
@@ -2708,15 +2838,24 @@ mod tests {
         assert_eq!(back.rules, offers.rules);
         assert_eq!(back.context_sections, offers.context_sections);
         let none = serde_json::to_value(OffersWire::default()).unwrap();
-        assert!(none.get("subscribes").is_none() && none.get("rules").is_none(), "{none}");
+        assert!(
+            none.get("subscribes").is_none() && none.get("rules").is_none(),
+            "{none}"
+        );
     }
 
     /// Decision 0075: the model reference spells as the decision's table.
     #[test]
     fn a_model_call_round_trips_with_its_reference_and_fallback() {
         use super::{Fallback, ModelRef};
-        assert_eq!(serde_json::to_value(ModelRef::Caller).unwrap(), serde_json::json!("caller"));
-        assert_eq!(serde_json::to_value(ModelRef::Config("model".into())).unwrap(), serde_json::json!({ "config": "model" }));
+        assert_eq!(
+            serde_json::to_value(ModelRef::Caller).unwrap(),
+            serde_json::json!("caller")
+        );
+        assert_eq!(
+            serde_json::to_value(ModelRef::Config("model".into())).unwrap(),
+            serde_json::json!({ "config": "model" })
+        );
         assert_eq!(
             serde_json::to_value(ModelRef::Role(orrery_proto::Role::Summariser)).unwrap(),
             serde_json::json!({ "role": "summariser" })
@@ -2729,23 +2868,36 @@ mod tests {
         assert_eq!(json["fallback"], "fail");
         let bare: super::ModelCallParams = serde_json::from_str(r#"{"messages":[]}"#).unwrap();
         assert_eq!(bare, super::ModelCallParams::new(vec![]));
-        let mut reply = super::ModelCallReply::new("fixture:echo", vec![], orrery_proto::Usage::default());
+        let mut reply =
+            super::ModelCallReply::new("fixture:echo", vec![], orrery_proto::Usage::default());
         reply.fell_back = Some("not granted".into());
         round_trip(&reply);
-        round_trip(&super::ModelListReply { models: vec!["fixture:echo".into()] });
+        round_trip(&super::ModelListReply {
+            models: vec!["fixture:echo".into()],
+        });
     }
 
     /// Decision 0078: input, the driver and timers.
     #[test]
     fn run_driver_and_timer_shapes_round_trip() {
         use super::Shown;
-        assert_eq!(serde_json::to_value(Shown::Lead("checkpoint".into())).unwrap(), serde_json::json!({ "lead": "checkpoint" }));
-        assert_eq!(serde_json::to_value(Shown::Hidden).unwrap(), serde_json::json!("hidden"));
-        let mut send = super::RunSendParams::new(orrery_proto::UserInput { text: "go on".into(), ..Default::default() });
+        assert_eq!(
+            serde_json::to_value(Shown::Lead("checkpoint".into())).unwrap(),
+            serde_json::json!({ "lead": "checkpoint" })
+        );
+        assert_eq!(
+            serde_json::to_value(Shown::Hidden).unwrap(),
+            serde_json::json!("hidden")
+        );
+        let mut send = super::RunSendParams::new(orrery_proto::UserInput {
+            text: "go on".into(),
+            ..Default::default()
+        });
         send.target = orrery_proto::SendTarget::Queue;
         send.shown = Shown::Lead("goal".into());
         round_trip(&send);
-        let bare: super::RunSendParams = serde_json::from_str(r#"{"input":{"text":"hi"}}"#).unwrap();
+        let bare: super::RunSendParams =
+            serde_json::from_str(r#"{"input":{"text":"hi"}}"#).unwrap();
         assert_eq!(bare.shown, Shown::Message);
         round_trip(&super::RunStatusReply::new("running", 2));
         round_trip(&super::DriverAfterTaskParams::new("goal", at(), "done", 3));
@@ -2755,7 +2907,10 @@ mod tests {
         round_trip(&timer);
         round_trip(&super::TimerSetReply { timer: 1 });
         round_trip(&super::TimerCancelParams { timer: 1 });
-        round_trip(&super::TimerFiredParams { timer: 1, tag: "poll".into() });
+        round_trip(&super::TimerFiredParams {
+            timer: 1,
+            tag: "poll".into(),
+        });
     }
 
     /// Decision 0079: `grade` became optional; a grader's read is unchanged.
@@ -2765,9 +2920,17 @@ mod tests {
         let grader: super::SessionReadParams =
             serde_json::from_value(serde_json::json!({ "grade": 4, "branch": branch })).unwrap();
         assert_eq!(grader.grade, Some(4));
-        let page = super::SessionReadParams { grade: None, branch, after: Some("e9".into()), limit: Some(50) };
+        let page = super::SessionReadParams {
+            grade: None,
+            branch,
+            after: Some("e9".into()),
+            limit: Some(50),
+        };
         assert!(round_trip(&page).get("grade").is_none());
-        let reply = super::SessionReadReply { messages: vec![], next: Some("e59".into()) };
+        let reply = super::SessionReadReply {
+            messages: vec![],
+            next: Some("e59".into()),
+        };
         round_trip(&reply);
         let old: super::SessionReadReply = serde_json::from_str(r#"{"messages":[]}"#).unwrap();
         assert!(old.next.is_none());
@@ -2777,15 +2940,29 @@ mod tests {
     /// Decisions 0082 and 0083.
     #[test]
     fn tools_ask_and_ui_shapes_round_trip() {
-        round_trip(&super::ToolsParams { tools: vec!["mcp.github.*".into()] });
-        round_trip(&super::ToolsVisibleReply { visible: vec!["builtin.read".into()] });
-        round_trip(&super::ToolsSelectParams { name: "lean".into(), at: at(), visible: vec![] });
-        round_trip(&super::ToolSelection::new(vec!["builtin.read".into()], vec!["mcp.github.issue".into()]));
+        round_trip(&super::ToolsParams {
+            tools: vec!["mcp.github.*".into()],
+        });
+        round_trip(&super::ToolsVisibleReply {
+            visible: vec!["builtin.read".into()],
+        });
+        round_trip(&super::ToolsSelectParams {
+            name: "lean".into(),
+            at: at(),
+            visible: vec![],
+        });
+        round_trip(&super::ToolSelection::new(
+            vec!["builtin.read".into()],
+            vec!["mcp.github.issue".into()],
+        ));
 
         let ask = super::PersonAskParams {
             question: "Which?".into(),
             choices: vec![],
-            kind: Some(super::AskKind::Choose { choices: vec!["a".into(), "b".into()], many: true }),
+            kind: Some(super::AskKind::Choose {
+                choices: vec!["a".into(), "b".into()],
+                many: true,
+            }),
         };
         let json = serde_json::to_value(&ask).unwrap();
         assert_eq!(json["kind"]["t"], "choose");
@@ -2795,21 +2972,32 @@ mod tests {
         assert!(old.kind.is_none());
         for kind in [
             super::AskKind::Confirm { detail: None },
-            super::AskKind::Text { placeholder: Some("name".into()), multiline: true },
+            super::AskKind::Text {
+                placeholder: Some("name".into()),
+                multiline: true,
+            },
             super::AskKind::Form { fields: vec![] },
         ] {
             round_trip(&kind);
         }
-        let notify = round_trip(&super::UiNotifyParams { level: super::NotifyLevel::Warn, text: "slow".into() });
+        let notify = round_trip(&super::UiNotifyParams {
+            level: super::NotifyLevel::Warn,
+            text: "slow".into(),
+        });
         assert_eq!(notify["level"], "warn");
-        round_trip(&super::UiStatusParams { key: "git".into(), text: None });
+        round_trip(&super::UiStatusParams {
+            key: "git".into(),
+            text: None,
+        });
         let show = round_trip(&super::UiShowParams {
             id: "todo".into(),
             placement: crate::Placement::PaneRight,
-            surface: Some(orrery_proto::Surface::new(orrery_proto::SurfaceKind::Markdown {
-                value: "- [ ] ship".into(),
-                complete: true,
-            })),
+            surface: Some(orrery_proto::Surface::new(
+                orrery_proto::SurfaceKind::Markdown {
+                    value: "- [ ] ship".into(),
+                    complete: true,
+                },
+            )),
             component: None,
             structure: None,
             data: None,
@@ -2818,7 +3006,10 @@ mod tests {
         });
         assert_eq!(show["placement"], "pane.right");
         assert!(show.get("fallback").is_none());
-        assert!(show.get("component").is_none() && show.get("data").is_none(), "old shape unchanged: {show}");
+        assert!(
+            show.get("component").is_none() && show.get("data").is_none(),
+            "old shape unchanged: {show}"
+        );
         round_trip(&super::UiHideParams { id: "todo".into() });
     }
 
@@ -2842,16 +3033,27 @@ mod tests {
         }))
         .unwrap();
         inline.check().unwrap();
-        let none: super::UiShowParams = serde_json::from_value(json!({"id": "n", "placement": "band"})).unwrap();
+        let none: super::UiShowParams =
+            serde_json::from_value(json!({"id": "n", "placement": "band"})).unwrap();
         assert!(none.check().unwrap_err().contains("give one of"));
-        let both = super::UiShowParams { component: Some("runs".into()), ..old.clone() };
+        let both = super::UiShowParams {
+            component: Some("runs".into()),
+            ..old.clone()
+        };
         assert!(both.check().unwrap_err().contains("only one"));
-        let data_on_surface = super::UiShowParams { data: Some(json!({})), ..old };
+        let data_on_surface = super::UiShowParams {
+            data: Some(json!({})),
+            ..old
+        };
         assert!(data_on_surface.check().unwrap_err().contains("drop `data`"));
-        let not_object = super::UiShowParams { data: Some(json!([1])), ..comp };
+        let not_object = super::UiShowParams {
+            data: Some(json!([1])),
+            ..comp
+        };
         assert!(not_object.check().unwrap_err().contains("one JSON object"));
 
-        let set: super::UiDataParams = serde_json::from_value(json!({"id": "ci", "set": {"failed": 2}})).unwrap();
+        let set: super::UiDataParams =
+            serde_json::from_value(json!({"id": "ci", "set": {"failed": 2}})).unwrap();
         set.check().unwrap();
         round_trip(&set);
         let patch: super::UiDataParams = serde_json::from_value(json!({"id": "ci", "patch": [
@@ -2864,12 +3066,19 @@ mod tests {
         assert_eq!(round_trip(&patch)["patch"][1]["op"], "move");
         let neither: super::UiDataParams = serde_json::from_value(json!({"id": "ci"})).unwrap();
         assert!(neither.check().is_err());
-        let both = super::UiDataParams { patch: Some(vec![]), ..set };
+        let both = super::UiDataParams {
+            patch: Some(vec![]),
+            ..set
+        };
         assert!(both.check().unwrap_err().contains("not both"));
         let unknown = json!({"id": "ci", "patch": [{"op": "frob", "path": "/"}]});
         assert!(serde_json::from_value::<super::UiDataParams>(unknown).is_err());
 
-        let event = round_trip(&super::UiEventParams { id: "ci".into(), action: "rerun".into(), value: json!(2) });
+        let event = round_trip(&super::UiEventParams {
+            id: "ci".into(),
+            action: "rerun".into(),
+            value: json!(2),
+        });
         assert_eq!(event["action"], "rerun");
     }
 
@@ -2885,27 +3094,69 @@ mod tests {
         });
         for verdict in [
             VerdictWire::Continue,
-            VerdictWire::Rewrite { payload: serde_json::json!({ "x": 1 }) },
-            VerdictWire::Deny { reason: "no".into() },
-            VerdictWire::Handled { result: Outcome::Failed { code: "c".into(), message: "m".into() } },
+            VerdictWire::Rewrite {
+                payload: serde_json::json!({ "x": 1 }),
+            },
+            VerdictWire::Deny {
+                reason: "no".into(),
+            },
+            VerdictWire::Handled {
+                result: Outcome::Failed {
+                    code: "c".into(),
+                    message: "m".into(),
+                },
+            },
         ] {
             round_trip(&super::InterceptorRunReply { verdict });
         }
         let continue_json = serde_json::to_value(VerdictWire::Continue).unwrap();
         assert_eq!(continue_json, serde_json::json!({ "t": "continue" }));
 
-        let view = crate::context::ContextView::new(vec![], orrery_proto::TokenBudget { max: 1000, reserve: 0 });
-        round_trip(&super::ContextBuildParams { name: "lean".into(), at: at(), view });
-        round_trip(&super::ContextBuildReply {
-            edits: vec![crate::context::ContextEdit::Omit { entries: vec!["e1".into()] }],
+        let view = crate::context::ContextView::new(
+            vec![],
+            orrery_proto::TokenBudget {
+                max: 1000,
+                reserve: 0,
+            },
+        );
+        round_trip(&super::ContextBuildParams {
+            name: "lean".into(),
+            at: at(),
+            view,
         });
-        round_trip(&super::ContextSectionParams { name: "todo".into(), at: at() });
-        round_trip(&super::ContextSectionReply { text: Some("- one".into()) });
-        round_trip(&super::MemorySaveParams { name: "m".into(), at: at(), text: "t".into(), scope: "project".into() });
+        round_trip(&super::ContextBuildReply {
+            edits: vec![crate::context::ContextEdit::Omit {
+                entries: vec!["e1".into()],
+            }],
+        });
+        round_trip(&super::ContextSectionParams {
+            name: "todo".into(),
+            at: at(),
+        });
+        round_trip(&super::ContextSectionReply {
+            text: Some("- one".into()),
+        });
+        round_trip(&super::MemorySaveParams {
+            name: "m".into(),
+            at: at(),
+            text: "t".into(),
+            scope: "project".into(),
+        });
         round_trip(&super::MemorySaveReply { id: "m1".into() });
-        round_trip(&super::MemorySearchParams { name: "m".into(), at: at(), query: "q".into(), scope: None });
-        round_trip(&super::MemoryEntriesReply { entries: vec![serde_json::json!({ "id": "m1" })] });
-        round_trip(&super::MemoryForgetParams { name: "m".into(), at: at(), id: "m1".into() });
+        round_trip(&super::MemorySearchParams {
+            name: "m".into(),
+            at: at(),
+            query: "q".into(),
+            scope: None,
+        });
+        round_trip(&super::MemoryEntriesReply {
+            entries: vec![serde_json::json!({ "id": "m1" })],
+        });
+        round_trip(&super::MemoryForgetParams {
+            name: "m".into(),
+            at: at(),
+            id: "m1".into(),
+        });
         round_trip(&super::CompactorCompactParams {
             name: "c".into(),
             at: at(),
@@ -2914,15 +3165,23 @@ mod tests {
             focus: Some("decisions".into()),
             instructions: None,
         });
-        round_trip(&super::CompactorCompactReply { compacted: serde_json::json!({ "summary": "s" }) });
+        round_trip(&super::CompactorCompactReply {
+            compacted: serde_json::json!({ "summary": "s" }),
+        });
     }
 
     /// Decision 0084: the connector's hooks.
     #[test]
     fn mcp_connector_shapes_round_trip() {
-        round_trip(&super::McpConnectParams { name: "c".into(), server: serde_json::json!({ "url": "http://x" }) });
+        round_trip(&super::McpConnectParams {
+            name: "c".into(),
+            server: serde_json::json!({ "url": "http://x" }),
+        });
         round_trip(&super::McpLinkReply { link: "l1".into() });
-        round_trip(&super::McpLinkParams { name: "c".into(), link: "l1".into() });
+        round_trip(&super::McpLinkParams {
+            name: "c".into(),
+            link: "l1".into(),
+        });
         round_trip(&super::McpToolsReply::default());
         round_trip(&super::McpCallParams {
             name: "c".into(),

@@ -83,7 +83,14 @@ pub fn rows(items: &[Item], w: usize) -> Vec<Value> {
 pub fn normalise(v: &Value) -> Value {
     if let Some(lines) = v.get("lines") {
         let mut o = v.clone();
-        o["lines"] = Value::Array(lines.as_array().into_iter().flatten().map(normalise).collect());
+        o["lines"] = Value::Array(
+            lines
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(normalise)
+                .collect(),
+        );
         return o;
     }
     let runs = v["c"].as_array().cloned().unwrap_or_default();
@@ -141,7 +148,14 @@ pub fn mono_paint(c: &str) -> String {
 fn mono_row(v: &Value) -> Value {
     if let Some(lines) = v.get("lines") {
         let mut o = v.clone();
-        o["lines"] = Value::Array(lines.as_array().into_iter().flatten().map(mono_row).collect());
+        o["lines"] = Value::Array(
+            lines
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(mono_row)
+                .collect(),
+        );
         return o;
     }
     let runs: Vec<Value> = v["c"]
@@ -174,8 +188,12 @@ pub fn diff(want: &[Value], got: &[Value]) -> Option<String> {
         rs.iter()
             .map(|r| {
                 if r.get("blk").is_some() {
-                    let inner: Vec<String> =
-                        r["lines"].as_array().into_iter().flatten().map(|l| l["t"].as_str().unwrap_or("").to_owned()).collect();
+                    let inner: Vec<String> = r["lines"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .map(|l| l["t"].as_str().unwrap_or("").to_owned())
+                        .collect();
                     format!("[blk {}] {}", r["blk"], inner.join(" ⏎ "))
                 } else {
                     format!("|{}|", r["t"].as_str().unwrap_or(""))
@@ -197,7 +215,11 @@ pub fn diff(want: &[Value], got: &[Value]) -> Option<String> {
                     format!("row {i}: text differs\n  want |{at}|\n  got  |{bt}|")
                 } else {
                     let (ac, bc) = (cell_classes(a), cell_classes(b));
-                    let j = ac.iter().zip(&bc).position(|(x, y)| x != y).unwrap_or(ac.len().min(bc.len()));
+                    let j = ac
+                        .iter()
+                        .zip(&bc)
+                        .position(|(x, y)| x != y)
+                        .unwrap_or(ac.len().min(bc.len()));
                     format!(
                         "row {i}: classes differ at cell {j} ({:?}): want {:?}, got {:?}",
                         at.chars().nth(j).unwrap_or(' '),
@@ -210,5 +232,9 @@ pub fn diff(want: &[Value], got: &[Value]) -> Option<String> {
         };
         break;
     }
-    Some(format!("{first}\n--- want\n{}\n--- got\n{}", text(&want), text(&got)))
+    Some(format!(
+        "{first}\n--- want\n{}\n--- got\n{}",
+        text(&want),
+        text(&got)
+    ))
 }

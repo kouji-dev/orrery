@@ -138,7 +138,9 @@ where
         }
     };
     if sessions.bridge_only() && !sessions.is_bridge(hello.bridge.as_deref()) {
-        let _ = out.send(refusal(crate::node::Sessions::BRIDGE_ONLY.to_owned())).await;
+        let _ = out
+            .send(refusal(crate::node::Sessions::BRIDGE_ONLY.to_owned()))
+            .await;
         return Ok(());
     }
     let local = opts.admission == Admission::Local;
@@ -183,7 +185,8 @@ where
     };
     // Who every request on this connection is from (decision 0058). The
     // relay's word on the account is taken only from the relay.
-    let mut sender = crate::listener::sender_of(sessions.next_conn(), &declared, session.gate.as_ref());
+    let mut sender =
+        crate::listener::sender_of(sessions.next_conn(), &declared, session.gate.as_ref());
     if opts.admission == Admission::Relayed {
         sender.user.clone_from(&hello.user);
         sender.account.clone_from(&hello.account);

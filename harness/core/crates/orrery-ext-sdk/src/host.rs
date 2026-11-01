@@ -19,7 +19,9 @@ use std::sync::{Arc, LazyLock, Mutex, RwLock};
 
 use async_trait::async_trait;
 use orrery_ext_api::context::EntryId;
-use orrery_ext_api::facades::{ModelFacade, RunFacade, SessionFacade, TimerFacade, ToolsFacade, UiFacade};
+use orrery_ext_api::facades::{
+    ModelFacade, RunFacade, SessionFacade, TimerFacade, ToolsFacade, UiFacade,
+};
 use orrery_ext_api::wire::{self, AskKind, CallAt};
 use orrery_jsonrpc::Peer;
 use orrery_provider::ModelEvent;
@@ -37,7 +39,8 @@ pub struct RpcHost {
 static HOST: RwLock<Option<RpcHost>> = RwLock::new(None);
 
 /// Streamed completions in flight, by the stream id `model/complete` named.
-static STREAMS: LazyLock<Mutex<HashMap<u64, mpsc::UnboundedSender<ModelEvent>>>> = LazyLock::new(Default::default);
+static STREAMS: LazyLock<Mutex<HashMap<u64, mpsc::UnboundedSender<ModelEvent>>>> =
+    LazyLock::new(Default::default);
 static NEXT_STREAM: AtomicU64 = AtomicU64::new(1);
 
 /// Told of each `timer/fired`.
@@ -81,7 +84,12 @@ pub fn component(
 /// `ui.show` params for an inline structure over the catalog (checked by the
 /// host against `orrery/1`), with its first data.
 #[must_use]
-pub fn structure(id: impl Into<String>, placement: orrery_ext_api::Placement, structure: Value, data: Value) -> wire::UiShowParams {
+pub fn structure(
+    id: impl Into<String>,
+    placement: orrery_ext_api::Placement,
+    structure: Value,
+    data: Value,
+) -> wire::UiShowParams {
     wire::UiShowParams {
         structure: Some(structure),
         component: None,
@@ -106,9 +114,17 @@ impl UiData {
     /// id); the last good data stays drawn.
     pub async fn set(&self, value: Value) -> Result<(), String> {
         let Value::Object(set) = value else {
-            return Err(format!("ui.data `{}`: `set` takes one JSON object, like {{\"failed\": 0}}", self.id));
+            return Err(format!(
+                "ui.data `{}`: `set` takes one JSON object, like {{\"failed\": 0}}",
+                self.id
+            ));
         };
-        self.send(wire::UiDataParams { id: self.id.clone(), set: Some(set), patch: None }).await
+        self.send(wire::UiDataParams {
+            id: self.id.clone(),
+            set: Some(set),
+            patch: None,
+        })
+        .await
     }
 
     /// Apply RFC 6902 operations, in order, all or none.
@@ -117,11 +133,19 @@ impl UiData {
     ///
     /// The host's refusal; the last good data stays drawn.
     pub async fn patch(&self, ops: Vec<wire::PatchOp>) -> Result<(), String> {
-        self.send(wire::UiDataParams { id: self.id.clone(), set: None, patch: Some(ops) }).await
+        self.send(wire::UiDataParams {
+            id: self.id.clone(),
+            set: None,
+            patch: Some(ops),
+        })
+        .await
     }
 
     async fn send(&self, params: wire::UiDataParams) -> Result<(), String> {
-        self.host.request::<Value>(wire::UI_DATA, json!(params)).await.map(|_| ())
+        self.host
+            .request::<Value>(wire::UI_DATA, json!(params))
+            .await
+            .map(|_| ())
     }
 }
 
@@ -200,7 +224,10 @@ impl RpcHost {
     /// The data of the component it showed under `id` (`ui/data`).
     #[must_use]
     pub fn ui_data(&self, id: impl Into<String>) -> UiData {
-        UiData { host: self.clone(), id: id.into() }
+        UiData {
+            host: self.clone(),
+            id: id.into(),
+        }
     }
 
     /// One request, under the current tool call's cancel token.
@@ -210,7 +237,8 @@ impl RpcHost {
             .call(method, params, &crate::agents::current())
             .await
             .map_err(crate::agents::words)?;
-        serde_json::from_value(answer).map_err(|e| format!("the host answered `{method}` with something unusable: {e}"))
+        serde_json::from_value(answer)
+            .map_err(|e| format!("the host answered `{method}` with something unusable: {e}"))
     }
 
     /// One completion, streamed: `model/complete` with a stream id, each
@@ -238,14 +266,23 @@ impl RpcHost {
     ///
     /// The host's refusal: nobody can answer here, or the person cancelled.
     pub async fn ask(&self, question: &str, kind: AskKind) -> Result<Value, String> {
-        let params = wire::PersonAskParams { question: question.to_owned(), choices: Vec::new(), kind: Some(kind) };
+        let params = wire::PersonAskParams {
+            question: question.to_owned(),
+            choices: Vec::new(),
+            kind: Some(kind),
+        };
         self.request(wire::PERSON_ASK, json!(params)).await
     }
 }
 
 #[async_trait]
 impl ModelFacade for RpcHost {
-    async fn complete(&self, _ext: &str, at: Option<&CallAt>, mut params: wire::ModelCallParams) -> Result<wire::ModelCallReply, String> {
+    async fn complete(
+        &self,
+        _ext: &str,
+        at: Option<&CallAt>,
+        mut params: wire::ModelCallParams,
+    ) -> Result<wire::ModelCallReply, String> {
         // `at` rides in the params: what `ModelRef::Caller` resolves through
         // and the segment is parented to.
         if params.at.is_none() {
@@ -262,7 +299,11 @@ impl ModelFacade for RpcHost {
 
 #[async_trait]
 impl RunFacade for RpcHost {
-    async fn send(&self, _ext: &str, params: wire::RunSendParams) -> Result<orrery_proto::SendResult, String> {
+    async fn send(
+        &self,
+        _ext: &str,
+        params: wire::RunSendParams,
+    ) -> Result<orrery_proto::SendResult, String> {
         self.request(wire::RUN_SEND, json!(params)).await
     }
 
@@ -277,11 +318,19 @@ impl SessionFacade for RpcHost {
         self.request(wire::SESSION_INFO, json!({})).await
     }
 
-    async fn read(&self, _ext: &str, params: wire::SessionReadParams) -> Result<wire::SessionReadReply, String> {
+    async fn read(
+        &self,
+        _ext: &str,
+        params: wire::SessionReadParams,
+    ) -> Result<wire::SessionReadReply, String> {
         self.request(wire::SESSION_READ, json!(params)).await
     }
 
-    async fn append(&self, _ext: &str, params: wire::SessionAppendParams) -> Result<EntryId, String> {
+    async fn append(
+        &self,
+        _ext: &str,
+        params: wire::SessionAppendParams,
+    ) -> Result<EntryId, String> {
         let reply: Value = self.request(wire::SESSION_APPEND, json!(params)).await?;
         reply["entry"]
             .as_str()
@@ -293,12 +342,16 @@ impl SessionFacade for RpcHost {
 #[async_trait]
 impl ToolsFacade for RpcHost {
     async fn hide(&self, _ext: &str, tools: Vec<String>) -> Result<Vec<String>, String> {
-        let reply: wire::ToolsVisibleReply = self.request(wire::TOOLS_HIDE, json!(wire::ToolsParams { tools })).await?;
+        let reply: wire::ToolsVisibleReply = self
+            .request(wire::TOOLS_HIDE, json!(wire::ToolsParams { tools }))
+            .await?;
         Ok(reply.visible)
     }
 
     async fn show(&self, _ext: &str, tools: Vec<String>) -> Result<Vec<String>, String> {
-        let reply: wire::ToolsVisibleReply = self.request(wire::TOOLS_SHOW, json!(wire::ToolsParams { tools })).await?;
+        let reply: wire::ToolsVisibleReply = self
+            .request(wire::TOOLS_SHOW, json!(wire::ToolsParams { tools }))
+            .await?;
         Ok(reply.visible)
     }
 }
@@ -306,19 +359,27 @@ impl ToolsFacade for RpcHost {
 #[async_trait]
 impl UiFacade for RpcHost {
     async fn notify(&self, _ext: &str, params: wire::UiNotifyParams) -> Result<(), String> {
-        self.request::<Value>(wire::UI_NOTIFY, json!(params)).await.map(|_| ())
+        self.request::<Value>(wire::UI_NOTIFY, json!(params))
+            .await
+            .map(|_| ())
     }
 
     async fn status(&self, _ext: &str, params: wire::UiStatusParams) -> Result<(), String> {
-        self.request::<Value>(wire::UI_STATUS, json!(params)).await.map(|_| ())
+        self.request::<Value>(wire::UI_STATUS, json!(params))
+            .await
+            .map(|_| ())
     }
 
     async fn show(&self, _ext: &str, params: wire::UiShowParams) -> Result<(), String> {
-        self.request::<Value>(wire::UI_SHOW, json!(params)).await.map(|_| ())
+        self.request::<Value>(wire::UI_SHOW, json!(params))
+            .await
+            .map(|_| ())
     }
 
     async fn hide(&self, _ext: &str, params: wire::UiHideParams) -> Result<(), String> {
-        self.request::<Value>(wire::UI_HIDE, json!(params)).await.map(|_| ())
+        self.request::<Value>(wire::UI_HIDE, json!(params))
+            .await
+            .map(|_| ())
     }
 }
 
@@ -330,7 +391,9 @@ impl TimerFacade for RpcHost {
     }
 
     async fn cancel(&self, _ext: &str, timer: u64) -> Result<bool, String> {
-        let reply: Value = self.request(wire::TIMER_CANCEL, json!(wire::TimerCancelParams { timer })).await?;
+        let reply: Value = self
+            .request(wire::TIMER_CANCEL, json!(wire::TimerCancelParams { timer }))
+            .await?;
         Ok(reply["cancelled"].as_bool().unwrap_or(false))
     }
 }

@@ -127,7 +127,11 @@ impl PackageFetcher for DirFetcher {
 /// The last path-ish segment of a locator, which is all a directory name can be.
 fn last_segment(value: &str) -> &str {
     let trimmed = value.trim_end_matches('/');
-    trimmed.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or("package")
+    trimmed
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("package")
 }
 
 /// Something a package could ask to have run once it is installed.
@@ -269,7 +273,9 @@ fn collect(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), Registr
     for entry in entries {
         let entry = entry.map_err(|e| RegistryError::io(dir, &e))?;
         let path = entry.path();
-        let kind = entry.file_type().map_err(|e| RegistryError::io(&path, &e))?;
+        let kind = entry
+            .file_type()
+            .map_err(|e| RegistryError::io(&path, &e))?;
         if kind.is_dir() {
             // `.git` is clone bookkeeping, not package content: two clones of
             // one commit differ inside it, and hashing it would make a git

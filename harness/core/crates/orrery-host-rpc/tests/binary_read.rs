@@ -11,9 +11,9 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_ext_api::{BrokerFacade, BrokerResult, ReadChunk, ReadRequest};
+use orrery_host_rpc::BrokerBridge;
 use orrery_host_rpc::protocol::{self, ReadReply};
 use orrery_jsonrpc::Handler;
-use orrery_host_rpc::BrokerBridge;
 
 /// A broker that hands back whatever bytes it was built with.
 struct Bytes(Vec<u8>);

@@ -43,7 +43,7 @@ pub mod imports;
 pub mod limits;
 pub mod store;
 
-pub use broker::{DenyAll, FetchOpts, FetchOut, Failure, FileOut, HostBroker, ProcOut, RunOpts};
+pub use broker::{DenyAll, Failure, FetchOpts, FetchOut, FileOut, HostBroker, ProcOut, RunOpts};
 pub use cancel::{CancelHandle, Coarseness, Ticker};
 pub use engine::{EngineOpts, WasmHost};
 pub use limits::Ceilings;

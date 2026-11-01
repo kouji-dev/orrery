@@ -151,13 +151,24 @@ mod tests {
 
         assert_eq!(answer.kernel.pid, std::process::id());
         assert_eq!(answer.kernel.runtime, "kernel");
-        let skipped: Vec<_> = answer.extensions.iter().filter(|r| r.id == id("lsp")).collect();
+        let skipped: Vec<_> = answer
+            .extensions
+            .iter()
+            .filter(|r| r.id == id("lsp"))
+            .collect();
         assert_eq!(skipped.len(), 1, "{answer:?}");
         assert_eq!(skipped[0].state, "skipped");
-        assert_eq!(skipped[0].runtime, "python", "the runtime the manifest named");
+        assert_eq!(
+            skipped[0].runtime, "python",
+            "the runtime the manifest named"
+        );
         assert_eq!(skipped[0].pid, None);
         assert_eq!(
-            answer.extensions.iter().filter(|r| r.state == "linked").count(),
+            answer
+                .extensions
+                .iter()
+                .filter(|r| r.state == "linked")
+                .count(),
             1
         );
     }

@@ -1039,7 +1039,11 @@ fn an_install_of_the_same_id_shadows_the_shipped_copy() {
     let rows = json_rows(&out);
     let matching: Vec<&serde_json::Value> =
         rows.iter().filter(|r| r["id"] == "shipped-tool").collect();
-    assert_eq!(matching.len(), 2, "the copy in use, then the one it hides: {rows:?}");
+    assert_eq!(
+        matching.len(),
+        2,
+        "the copy in use, then the one it hides: {rows:?}"
+    );
     assert_eq!(matching[0]["from"], "user", "{rows:?}");
     assert!(matching[0].get("shadowed").is_none(), "{rows:?}");
     assert_eq!(matching[1]["from"], "shipped", "{rows:?}");
@@ -1078,7 +1082,11 @@ fn the_listing_keeps_a_hidden_copy_under_its_row_at_every_width() {
     let shipped = home.path().join("bin").join("extensions");
     staged(&shipped.join("shipped-tool"), "shipped-tool");
     staged(
-        &home.path().join(".orrery").join("extensions").join("shipped-tool"),
+        &home
+            .path()
+            .join(".orrery")
+            .join("extensions")
+            .join("shipped-tool"),
         "shipped-tool",
     );
     for (cols, has, lacks) in [
@@ -1087,26 +1095,49 @@ fn the_listing_keeps_a_hidden_copy_under_its_row_at_every_width() {
         ("40", &["ID", "STATE", "MEM"][..], &["FROM", "RESTARTS"][..]),
     ] {
         let out = run_at(home.path(), work.path(), &shipped, cols, &["ext", "list"]);
-        assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
         let lines: Vec<&str> = stdout.lines().collect();
         for word in has {
-            assert!(lines[0].contains(word), "{cols} columns: `{word}` in {}", lines[0]);
+            assert!(
+                lines[0].contains(word),
+                "{cols} columns: `{word}` in {}",
+                lines[0]
+            );
         }
         for word in lacks {
-            assert!(!lines[0].contains(word), "{cols} columns: no `{word}` in {}", lines[0]);
+            assert!(
+                !lines[0].contains(word),
+                "{cols} columns: no `{word}` in {}",
+                lines[0]
+            );
         }
         let row = lines
             .iter()
             .position(|l| l.starts_with("shipped-tool"))
             .unwrap_or_else(|| panic!("listed: {stdout}"));
         let copy = lines[row + 1];
-        assert!(copy.contains("shadowed"), "{cols} columns: the copy row: {copy}");
+        assert!(
+            copy.contains("shadowed"),
+            "{cols} columns: the copy row: {copy}"
+        );
         // The second cell is FROM where it shows, else the STATE the copy reads.
         let second = copy.split_whitespace().nth(1);
-        let want = if has.contains(&"FROM") { "shipped" } else { "shadowed" };
+        let want = if has.contains(&"FROM") {
+            "shipped"
+        } else {
+            "shadowed"
+        };
         assert_eq!(second, Some(want), "{cols} columns: {copy}");
-        assert!(stdout.contains(" · 1 shadowed · "), "{cols} columns: {stdout}");
+        assert!(
+            stdout.contains(" · 1 shadowed · "),
+            "{cols} columns: {stdout}"
+        );
     }
 }
 
@@ -1189,7 +1220,11 @@ const BROWSE_LIST: &str = r#"{ "schema": 1, "extensions": [
 fn registry_index(home: &std::path::Path, index: &str) {
     let dir = home.join(".orrery");
     std::fs::create_dir_all(&dir).expect("the user directory");
-    std::fs::write(dir.join("config.toml"), format!("[registry]\nindex = '{index}'\n")).expect("the user config");
+    std::fs::write(
+        dir.join("config.toml"),
+        format!("[registry]\nindex = '{index}'\n"),
+    )
+    .expect("the user config");
 }
 
 /// Installed `buildgraph` 1.2.0 against a local list at 1.3.0: marked an
@@ -1200,15 +1235,28 @@ fn browse_merges_what_is_installed_with_the_list() {
     let home = tempfile::tempdir().expect("a sandboxed home");
     let work = tempfile::tempdir().expect("a workspace");
     package(work.path(), "buildgraph", "native");
-    let installed = sandboxed(home.path(), work.path(), &["install", "./buildgraph", "--yes"]);
-    assert!(installed.status.success(), "install: {}", String::from_utf8_lossy(&installed.stderr));
+    let installed = sandboxed(
+        home.path(),
+        work.path(),
+        &["install", "./buildgraph", "--yes"],
+    );
+    assert!(
+        installed.status.success(),
+        "install: {}",
+        String::from_utf8_lossy(&installed.stderr)
+    );
     let list = home.path().join("extensions.json");
     std::fs::write(&list, BROWSE_LIST).expect("the list");
     registry_index(home.path(), &list.display().to_string());
 
     let out = sandboxed(home.path(), work.path(), &["ext", "browse"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(0), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     let line = |id: &str| {
         stdout
             .lines()
@@ -1217,12 +1265,21 @@ fn browse_merges_what_is_installed_with_the_list() {
             .to_owned()
     };
     assert!(line("buildgraph").contains("↑ update 1.3.0"), "{stdout}");
-    assert!(line("jira").contains("○ available") && line("jira").contains("example"), "{stdout}");
-    assert!(stdout.contains(" installed · 1 update"), "the totals: {stdout}");
+    assert!(
+        line("jira").contains("○ available") && line("jira").contains("example"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains(" installed · 1 update"),
+        "the totals: {stdout}"
+    );
 
     let updates = sandboxed(home.path(), work.path(), &["ext", "browse", "--updates"]);
     let text = String::from_utf8_lossy(&updates.stdout);
-    assert!(text.contains("buildgraph") && !text.contains("jira"), "{text}");
+    assert!(
+        text.contains("buildgraph") && !text.contains("jira"),
+        "{text}"
+    );
 
     let json = sandboxed(home.path(), work.path(), &["--json", "ext", "browse"]);
     let v: serde_json::Value = serde_json::from_slice(&json.stdout).expect("one JSON document");
@@ -1231,7 +1288,10 @@ fn browse_merges_what_is_installed_with_the_list() {
     assert_eq!(jira["mark"], "available", "{jira}");
     assert_eq!(jira["installed"], false, "{jira}");
     assert_eq!(jira["kinds"], serde_json::json!(["tools"]), "{jira}");
-    let bg = rows.iter().find(|r| r["id"] == "buildgraph").expect("buildgraph");
+    let bg = rows
+        .iter()
+        .find(|r| r["id"] == "buildgraph")
+        .expect("buildgraph");
     assert_eq!(bg["update"], "1.3.0", "{bg}");
     assert_eq!(v["totals"]["updates"], 1, "{v}");
 }
@@ -1248,7 +1308,11 @@ fn browse_narrows_by_query_kind_tag_and_sorts_by_date() {
         let mut all = vec!["--json", "ext", "browse"];
         all.extend_from_slice(args);
         let out = sandboxed(home.path(), work.path(), &all);
-        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
         let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("one JSON document");
         v["extensions"]
             .as_array()
@@ -1261,13 +1325,27 @@ fn browse_narrows_by_query_kind_tag_and_sorts_by_date() {
     assert_eq!(ids(&["modules"]), ["buildgraph"]);
     assert_eq!(ids(&["--kind", "provider"]), ["ollama-x"]);
     assert_eq!(ids(&["--tag", "MCP"]), ["jira"]);
-    assert_eq!(ids(&["--sort", "added"]), ["jira", "buildgraph", "ollama-x"], "newest first, undated last");
-    assert_eq!(ids(&["--sort", "updated"]), ["buildgraph", "jira", "ollama-x"]);
+    assert_eq!(
+        ids(&["--sort", "added"]),
+        ["jira", "buildgraph", "ollama-x"],
+        "newest first, undated last"
+    );
+    assert_eq!(
+        ids(&["--sort", "updated"]),
+        ["buildgraph", "jira", "ollama-x"]
+    );
 
-    let bad = sandboxed(home.path(), work.path(), &["ext", "browse", "--kind", "widget"]);
+    let bad = sandboxed(
+        home.path(),
+        work.path(),
+        &["ext", "browse", "--kind", "widget"],
+    );
     assert_eq!(bad.status.code(), Some(2), "a usage error");
     let err = String::from_utf8_lossy(&bad.stderr);
-    assert!(err.contains("no kind `widget`") && err.contains("session-store"), "{err}");
+    assert!(
+        err.contains("no kind `widget`") && err.contains("session-store"),
+        "{err}"
+    );
 }
 
 /// Offline with a cached copy: the cached list, and a line saying so.
@@ -1278,15 +1356,24 @@ fn browse_offline_shows_the_cached_list_and_says_so() {
     // A loopback port nothing listens on: refused, never the network.
     let url = "http://127.0.0.1:1/extensions.json";
     registry_index(home.path(), url);
-    let cache = orrery_registry::remote::cache_dir(&home.path().join(".orrery/registry/index-cache"), url);
+    let cache =
+        orrery_registry::remote::cache_dir(&home.path().join(".orrery/registry/index-cache"), url);
     std::fs::create_dir_all(&cache).expect("the cache");
     std::fs::write(cache.join("extensions.json"), BROWSE_LIST).expect("the cached list");
 
     let out = sandboxed(home.path(), work.path(), &["ext", "browse"]);
     let stdout = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(out.status.code(), Some(0), "{stdout}{}", String::from_utf8_lossy(&out.stderr));
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     assert!(stdout.lines().any(|l| l.starts_with("jira")), "{stdout}");
-    assert!(stdout.contains("offline: showing the list from"), "{stdout}");
+    assert!(
+        stdout.contains("offline: showing the list from"),
+        "{stdout}"
+    );
 }
 
 /// Offline with nothing cached: refused, with the way that needs no list.
@@ -1298,5 +1385,8 @@ fn browse_with_no_list_fails_with_the_fix() {
     let out = sandboxed(home.path(), work.path(), &["ext", "browse"]);
     let stderr = String::from_utf8_lossy(&out.stderr);
     assert_eq!(out.status.code(), Some(6), "{stderr}");
-    assert!(stderr.contains("No list") && stderr.contains("orrery install"), "{stderr}");
+    assert!(
+        stderr.contains("No list") && stderr.contains("orrery install"),
+        "{stderr}"
+    );
 }

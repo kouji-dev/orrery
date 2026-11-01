@@ -22,7 +22,12 @@ const LEASE_WAIT: Duration = Duration::from_millis(50);
 impl SessionFacade for HostFacades {
     async fn info(&self, _ext: &str) -> Result<SessionInfo, String> {
         let (session, branch) = *self.deps.conversation.read();
-        let handle = self.deps.store.open(session).await.map_err(|e| e.to_string())?;
+        let handle = self
+            .deps
+            .store
+            .open(session)
+            .await
+            .map_err(|e| e.to_string())?;
         let model = self.session_model();
         let bare = self.deps.kernel.model();
         let window = self
@@ -32,18 +37,12 @@ impl SessionFacade for HostFacades {
             .and_then(|of| of(&bare))
             .or_else(|| self.deps.provider.context_window(&bare))
             .unwrap_or_else(|| self.deps.provider.capabilities().max_context);
-        let used = self
-            .deps
-            .store
-            .turns(branch)
-            .await
-            .ok()
-            .and_then(|rows| {
-                rows.into_iter().rev().find_map(|r| match r.kind {
-                    TurnKind::Assistant { usage, .. } => Some(usage.total_tokens()),
-                    _ => None,
-                })
-            });
+        let used = self.deps.store.turns(branch).await.ok().and_then(|rows| {
+            rows.into_iter().rev().find_map(|r| match r.kind {
+                TurnKind::Assistant { usage, .. } => Some(usage.total_tokens()),
+                _ => None,
+            })
+        });
         // shortcut: `SessionInfo` is non-exhaustive with no constructor, so it is
         // built through serde; replace once orrery-ext-api gives it a `new`.
         serde_json::from_value(serde_json::json!({
@@ -60,10 +59,17 @@ impl SessionFacade for HostFacades {
 
     async fn read(&self, ext: &str, params: SessionReadParams) -> Result<SessionReadReply, String> {
         if params.grade.is_some() {
-            return Err("`session/read` with `grade` is a grader's, served while it grades".to_owned());
+            return Err(
+                "`session/read` with `grade` is a grader's, served while it grades".to_owned(),
+            );
         }
         self.readable(ext, params.branch)?;
-        let rows = self.deps.store.turns(params.branch).await.map_err(|e| e.to_string())?;
+        let rows = self
+            .deps
+            .store
+            .turns(params.branch)
+            .await
+            .map_err(|e| e.to_string())?;
         let view = since_compaction(rows);
         let start = match &params.after {
             Some(after) => {
@@ -79,14 +85,22 @@ impl SessionFacade for HostFacades {
         let next = (start + page.len() < view.len())
             .then(|| page.last().map(|r| r.id.to_string()))
             .flatten();
-        let whole = TokenBudget { max: u64::MAX, reserve: 0 };
+        let whole = TokenBudget {
+            max: u64::MAX,
+            reserve: 0,
+        };
         // shortcut: bodies come whole, not as previews with a blob hash
         // (decision 0079 §1); upgrade when the store keeps blobs.
         let messages = page
             .iter()
             .flat_map(|r| {
-                orrery_session::materialise(std::slice::from_ref(r), None, whole, &orrery_session::CharsOverFour)
-                    .messages
+                orrery_session::materialise(
+                    std::slice::from_ref(r),
+                    None,
+                    whole,
+                    &orrery_session::CharsOverFour,
+                )
+                .messages
             })
             .collect::<Vec<_>>();
         let mut messages = messages;
@@ -114,10 +128,17 @@ impl SessionFacade for HostFacades {
         if let Some(ui) = self.ports.ui() {
             ui.shown(ext, &params.text, &params.shown);
         }
-        let turn = NewTurn::new(TurnKind::ExtMessage { ext: ext.to_owned(), text: params.text });
+        let turn = NewTurn::new(TurnKind::ExtMessage {
+            ext: ext.to_owned(),
+            text: params.text,
+        });
         let store = self.deps.store.clone();
         match tokio::time::timeout(LEASE_WAIT, store.lease(branch)).await {
-            Ok(Ok(lease)) => store.append(&lease, turn).await.map(|id| id.to_string()).map_err(|e| e.to_string()),
+            Ok(Ok(lease)) => store
+                .append(&lease, turn)
+                .await
+                .map(|id| id.to_string())
+                .map_err(|e| e.to_string()),
             Ok(Err(orrery_session::SessionError::BranchBusy { .. })) | Err(_) => {
                 // A turn holds the branch, maybe the very one whose tool call
                 // asked: the row lands when it lets go (`lease` does not wait).
@@ -158,7 +179,8 @@ impl HostFacades {
         }
         let agents = &self.deps.agents;
         let mine = agents.list().iter().any(|a| {
-            agents.owner(&a.id).as_deref() == Some(ext) && orrery_agents::branch_of(agents, &a.id) == Some(branch)
+            agents.owner(&a.id).as_deref() == Some(ext)
+                && orrery_agents::branch_of(agents, &a.id) == Some(branch)
         });
         if mine {
             Ok(())
@@ -196,18 +218,36 @@ fn since_compaction(rows: Vec<TurnRow>) -> Vec<TurnRow> {
 
 /// One message holding every shown placed surface's text form, or `None`
 /// with nothing shown (`hidden` is not drawn, so not read either).
-fn placed_text(placed: &[(orrery_proto::Placed, orrery_proto::Surface)]) -> Option<orrery_proto::Message> {
-    let shown: Vec<_> = placed.iter().filter(|(p, _)| p.placement != orrery_proto::Placement::Hidden).collect();
+fn placed_text(
+    placed: &[(orrery_proto::Placed, orrery_proto::Surface)],
+) -> Option<orrery_proto::Message> {
+    let shown: Vec<_> = placed
+        .iter()
+        .filter(|(p, _)| p.placement != orrery_proto::Placement::Hidden)
+        .collect();
     if shown.is_empty() {
         return None;
     }
     let body = shown
         .iter()
-        .map(|(p, s)| format!("[placed {} · {} · {}]
-{}", p.id, p.placement, p.owner, orrery_proto::surface::text_form(s)))
+        .map(|(p, s)| {
+            format!(
+                "[placed {} · {} · {}]
+{}",
+                p.id,
+                p.placement,
+                p.owner,
+                orrery_proto::surface::text_form(s)
+            )
+        })
         .collect::<Vec<_>>()
-        .join("
+        .join(
+            "
 
-");
-    Some(orrery_proto::Message::text(orrery_proto::MessageRole::User, body))
+",
+        );
+    Some(orrery_proto::Message::text(
+        orrery_proto::MessageRole::User,
+        body,
+    ))
 }

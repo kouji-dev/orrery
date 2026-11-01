@@ -193,7 +193,8 @@ async fn a_method_orrery_does_not_serve_is_a_method_not_found() {
     let client = connected(handle).await;
 
     let err = client
-        .peer().expect("a piped client")
+        .peer()
+        .expect("a piped client")
         .call(
             "resources/list",
             serde_json::json!({}),

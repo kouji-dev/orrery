@@ -249,7 +249,9 @@ fn three_empty_briefs_cost_no_agent() {
             .unwrap()
             .into_iter()
             .filter_map(|t| match t.kind {
-                orrery_session::TurnKind::User { input, .. } if input.text.contains(" finished") => {
+                orrery_session::TurnKind::User { input, .. }
+                    if input.text.contains(" finished") =>
+                {
                     Some(input.text)
                 }
                 _ => None,

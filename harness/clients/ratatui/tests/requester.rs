@@ -120,7 +120,10 @@ fn keys_send_nothing(app: &mut App) {
 
 fn assert_fits(lines: &[String], width: u16) {
     for l in lines {
-        assert!(l.chars().count() <= usize::from(width), "wider than {width}: {l}");
+        assert!(
+            l.chars().count() <= usize::from(width),
+            "wider than {width}: {l}"
+        );
     }
 }
 
@@ -131,13 +134,27 @@ fn another_connections_question_is_read_only_at_80_and_40() {
         let lines = screen(&mut app, width);
         let s = lines.join("\n");
         assert!(s.contains("Which model?") && s.contains("model-b"), "{s}");
-        assert_eq!(s.matches("ink is choosing…").count(), 1, "said once, at {width}:\n{s}");
-        assert!(!s.contains('❯'), "no cursor on their choices at {width}:\n{s}");
-        assert!(!s.contains("enter choose"), "no keys for it at {width}:\n{s}");
+        assert_eq!(
+            s.matches("ink is choosing…").count(),
+            1,
+            "said once, at {width}:\n{s}"
+        );
+        assert!(
+            !s.contains('❯'),
+            "no cursor on their choices at {width}:\n{s}"
+        );
+        assert!(
+            !s.contains("enter choose"),
+            "no keys for it at {width}:\n{s}"
+        );
         assert_fits(&lines, width);
         insta::assert_snapshot!(format!("foreign_question_{width}"), s);
         keys_send_nothing(&mut app);
-        assert!(screen(&mut app, width).join("\n").contains("ink is choosing…"));
+        assert!(
+            screen(&mut app, width)
+                .join("\n")
+                .contains("ink is choosing…")
+        );
     }
 }
 
@@ -149,7 +166,10 @@ fn inline_too_their_question_takes_no_keys() {
     }
     let lines = screen(&mut app, 40);
     let s = lines.join("\n");
-    assert!(s.contains("ink is choosing…") && !s.contains("enter to select"), "{s}");
+    assert!(
+        s.contains("ink is choosing…") && !s.contains("enter to select"),
+        "{s}"
+    );
     assert!(!s.contains("> model-a"), "no cursor:\n{s}");
     assert_fits(&lines, 40);
     keys_send_nothing(&mut app);
@@ -184,9 +204,19 @@ fn another_connections_picker_is_read_only_at_80_and_40() {
         let lines = screen(&mut app, width);
         let s = lines.join("\n");
         assert!(s.contains("qwen3-coder:30b"), "the picker is drawn:\n{s}");
-        assert_eq!(s.matches("ink is choosing…").count(), 1, "said once, at {width}:\n{s}");
-        assert!(!s.contains('❯'), "no cursor on their picker at {width}:\n{s}");
-        assert!(!s.contains("enter choose"), "no keys for it at {width}:\n{s}");
+        assert_eq!(
+            s.matches("ink is choosing…").count(),
+            1,
+            "said once, at {width}:\n{s}"
+        );
+        assert!(
+            !s.contains('❯'),
+            "no cursor on their picker at {width}:\n{s}"
+        );
+        assert!(
+            !s.contains("enter choose"),
+            "no keys for it at {width}:\n{s}"
+        );
         assert_fits(&lines, width);
         insta::assert_snapshot!(format!("foreign_picker_{width}"), s);
         keys_send_nothing(&mut app);

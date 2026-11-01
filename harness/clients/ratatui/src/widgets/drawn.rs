@@ -12,12 +12,21 @@ use crate::paint::{Paint, ThemeKind};
 use crate::theme::Theme;
 
 fn rows(surface: &Surface, width: u16, theme: &Theme) -> Vec<orrery_cells::Line> {
-    surface_lines(surface, &Local::default(), usize::from(width), !theme.colour)
+    surface_lines(
+        surface,
+        &Local::default(),
+        usize::from(width),
+        !theme.colour,
+    )
 }
 
 /// Draw it.
 pub fn render(surface: &Surface, area: Rect, buf: &mut Buffer, theme: &Theme) {
-    let kind = if theme.colour { ThemeKind::Graphite } else { ThemeKind::Mono };
+    let kind = if theme.colour {
+        ThemeKind::Graphite
+    } else {
+        ThemeKind::Mono
+    };
     let paint = Paint::new(kind, 0);
     for (y, l) in (area.y..area.y + area.height).zip(rows(surface, area.width, theme)) {
         paint.row(&l, area.x, y, area.width, buf);

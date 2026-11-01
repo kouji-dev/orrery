@@ -44,7 +44,10 @@ impl Answerers {
     pub fn register(self: &Arc<Self>, ability: Result<(), String>) -> AnswererGuard {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         self.entries.lock().push((id, ability));
-        AnswererGuard { board: Arc::clone(self), id }
+        AnswererGuard {
+            board: Arc::clone(self),
+            id,
+        }
     }
 
     /// How many clients are on the board.
@@ -65,6 +68,9 @@ impl Answerers {
             .iter()
             .filter_map(|(_, a)| a.as_ref().err().map(String::as_str))
             .collect();
-        Some(format!("no attached client can answer consent ({})", whys.join("; ")))
+        Some(format!(
+            "no attached client can answer consent ({})",
+            whys.join("; ")
+        ))
     }
 }

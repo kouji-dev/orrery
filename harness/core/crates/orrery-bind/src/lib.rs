@@ -49,7 +49,10 @@ pub struct Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max_depth: MAX_DEPTH, max_nodes: MAX_NODES }
+        Self {
+            max_depth: MAX_DEPTH,
+            max_nodes: MAX_NODES,
+        }
     }
 }
 
@@ -63,7 +66,10 @@ pub struct BindCtx {
 
 impl BindCtx {
     pub fn new(now_ms: i64) -> Self {
-        Self { now_ms, limits: Limits::default() }
+        Self {
+            now_ms,
+            limits: Limits::default(),
+        }
     }
 }
 
@@ -80,7 +86,10 @@ pub struct BindError {
 type Result<T> = std::result::Result<T, BindError>;
 
 fn err<T>(path: &str, message: impl Into<String>) -> Result<T> {
-    Err(BindError { path: path.to_owned(), message: message.into() })
+    Err(BindError {
+        path: path.to_owned(),
+        message: message.into(),
+    })
 }
 
 fn child(path: &str, key: &str) -> String {
@@ -105,7 +114,10 @@ fn is_combinator(m: &Map<String, Value>) -> bool {
 
 /// Check a structure: every node's `type` is in `catalog_ids`, `children` are node arrays,
 /// bindings are well formed. Uses [`Limits::default`].
-pub fn check_structure(structure: &Value, catalog_ids: &[&str]) -> std::result::Result<(), BindError> {
+pub fn check_structure(
+    structure: &Value,
+    catalog_ids: &[&str],
+) -> std::result::Result<(), BindError> {
     check_structure_with_limits(structure, catalog_ids, Limits::default())
 }
 
@@ -115,7 +127,12 @@ pub fn check_structure_with_limits(
     catalog_ids: &[&str],
     limits: Limits,
 ) -> std::result::Result<(), BindError> {
-    Checker { ids: Some(catalog_ids), limits, nodes: 0 }.node(structure, "", 0)
+    Checker {
+        ids: Some(catalog_ids),
+        limits,
+        nodes: 0,
+    }
+    .node(structure, "", 0)
 }
 
 struct Checker<'a> {
@@ -130,7 +147,10 @@ impl Checker<'_> {
         if depth > self.limits.max_depth {
             return err(
                 path,
-                format!("structure is deeper than {} levels; flatten it", self.limits.max_depth),
+                format!(
+                    "structure is deeper than {} levels; flatten it",
+                    self.limits.max_depth
+                ),
             );
         }
         Ok(())
@@ -139,19 +159,35 @@ impl Checker<'_> {
     fn node(&mut self, v: &Value, path: &str, depth: usize) -> Result<()> {
         self.depth(path, depth)?;
         let Value::Object(m) = v else {
-            return err(path, r#"expected a node: an object with a `type`, like {"type": "text", "value": "…"}"#);
+            return err(
+                path,
+                r#"expected a node: an object with a `type`, like {"type": "text", "value": "…"}"#,
+            );
         };
         self.nodes += 1;
         if self.nodes > self.limits.max_nodes {
             return err(
                 path,
-                format!("more than {} nodes; split the component", self.limits.max_nodes),
+                format!(
+                    "more than {} nodes; split the component",
+                    self.limits.max_nodes
+                ),
             );
         }
         let ty = match m.get("type") {
             Some(Value::String(t)) => t.as_str(),
-            Some(_) => return err(&child(path, "type"), "`type` must be a string naming a catalog id"),
-            None => return err(path, r#"a node needs a `type`, like {"type": "text", "value": "…"}"#),
+            Some(_) => {
+                return err(
+                    &child(path, "type"),
+                    "`type` must be a string naming a catalog id",
+                );
+            }
+            None => {
+                return err(
+                    path,
+                    r#"a node needs a `type`, like {"type": "text", "value": "…"}"#,
+                );
+            }
         };
         if let Some(ids) = self.ids {
             if !ids.contains(&ty) {
@@ -193,14 +229,27 @@ impl Checker<'_> {
             Value::Object(m) if m.contains_key("$data") => {
                 self.pointer(m, path)?;
                 if let Some(k) = m.keys().find(|k| *k != "$data" && *k != "each") {
-                    return err(&child(path, k), format!("a {what} list from data takes only `$data` and `each`"));
+                    return err(
+                        &child(path, k),
+                        format!("a {what} list from data takes only `$data` and `each`"),
+                    );
                 }
                 let Some(t) = m.get("each") else {
-                    return err(path, format!(r#"a {what} list from data needs `each`: {{"$data": "/items", "each": <{what}>}}"#));
+                    return err(
+                        path,
+                        format!(
+                            r#"a {what} list from data needs `each`: {{"$data": "/items", "each": <{what}>}}"#
+                        ),
+                    );
                 };
                 self.list_item(t, &child(path, "each"), depth + 1, tabs)
             }
-            _ => err(path, format!(r#"expected an array of {what}s, or {{"$data": "/items", "each": <{what}>}}"#)),
+            _ => err(
+                path,
+                format!(
+                    r#"expected an array of {what}s, or {{"$data": "/items", "each": <{what}>}}"#
+                ),
+            ),
         }
     }
 
@@ -210,7 +259,10 @@ impl Checker<'_> {
         }
         self.depth(path, depth)?;
         let Value::Object(m) = v else {
-            return err(path, r#"expected a tab: {"key": "…", "label": "…", "children": [ … ]}"#);
+            return err(
+                path,
+                r#"expected a tab: {"key": "…", "label": "…", "children": [ … ]}"#,
+            );
         };
         for (k, val) in m {
             let p = child(path, k);
@@ -237,7 +289,10 @@ impl Checker<'_> {
             Value::Object(m) if is_combinator(m) => self.combinator(m, path, depth, true),
             Value::Object(m) => {
                 if m.contains_key("each") {
-                    return err(path, r#"`each` needs `$data`: {"$data": "/items", "each": <template>}"#);
+                    return err(
+                        path,
+                        r#"`each` needs `$data`: {"$data": "/items", "each": <template>}"#,
+                    );
                 }
                 for (k, val) in m {
                     let p = child(path, k);
@@ -256,25 +311,47 @@ impl Checker<'_> {
         let p = child(path, "$data");
         match m.get("$data") {
             Some(Value::String(s)) => check_pointer(s).or_else(|m| err(&p, m)),
-            _ => err(&p, "`$data` must be a JSON Pointer string, like \"/runs/0/name\""),
+            _ => err(
+                &p,
+                "`$data` must be a JSON Pointer string, like \"/runs/0/name\"",
+            ),
         }
     }
 
     /// A `$data` object. `choice` is false where only a condition fits (`visible`, `all`/`any`).
-    fn binding(&mut self, m: &Map<String, Value>, path: &str, depth: usize, choice: bool) -> Result<()> {
+    fn binding(
+        &mut self,
+        m: &Map<String, Value>,
+        path: &str,
+        depth: usize,
+        choice: bool,
+    ) -> Result<()> {
         self.pointer(m, path)?;
         for (k, val) in m {
             let p = child(path, k);
             match k.as_str() {
                 "$data" => {}
                 "each" | "then" | "else" | "format" if !choice => {
-                    return err(&p, format!("a condition takes ops only; `{k}` is not allowed here"));
+                    return err(
+                        &p,
+                        format!("a condition takes ops only; `{k}` is not allowed here"),
+                    );
                 }
                 "format" => match val.as_str() {
                     Some(f) if format::FORMATS.contains(&f) => {}
-                    _ => return err(&p, format!("unknown format {val}; use one of {}", format::FORMATS.join(", "))),
+                    _ => {
+                        return err(
+                            &p,
+                            format!(
+                                "unknown format {val}; use one of {}",
+                                format::FORMATS.join(", ")
+                            ),
+                        );
+                    }
                 },
-                "in" if !val.is_array() => return err(&p, "`in` takes an array, like [\"queued\", \"running\"]"),
+                "in" if !val.is_array() => {
+                    return err(&p, "`in` takes an array, like [\"queued\", \"running\"]");
+                }
                 "empty" if !val.is_boolean() => return err(&p, "`empty` takes true or false"),
                 op if OPS.contains(&op) => {}
                 "each" | "then" | "else" => self.value(val, &p, depth + 1)?,
@@ -282,22 +359,37 @@ impl Checker<'_> {
                 _ => {
                     return err(
                         &p,
-                        format!("unknown op `{k}`; a binding takes format, each, then, else and the ops {}", OPS.join(" ")),
+                        format!(
+                            "unknown op `{k}`; a binding takes format, each, then, else and the ops {}",
+                            OPS.join(" ")
+                        ),
                     );
                 }
             }
         }
         let tested = has_op(m) || m.contains_key("then") || m.contains_key("else");
         if m.contains_key("each") && (tested || m.contains_key("format")) {
-            return err(path, "`each` cannot be combined with `format`, ops or `then`/`else`; split it");
+            return err(
+                path,
+                "`each` cannot be combined with `format`, ops or `then`/`else`; split it",
+            );
         }
         if m.contains_key("format") && tested {
-            return err(path, "`format` cannot be combined with ops; put the formatted binding in `then`/`else`");
+            return err(
+                path,
+                "`format` cannot be combined with ops; put the formatted binding in `then`/`else`",
+            );
         }
         Ok(())
     }
 
-    fn combinator(&mut self, m: &Map<String, Value>, path: &str, depth: usize, choice: bool) -> Result<()> {
+    fn combinator(
+        &mut self,
+        m: &Map<String, Value>,
+        path: &str,
+        depth: usize,
+        choice: bool,
+    ) -> Result<()> {
         for (k, val) in m {
             let p = child(path, k);
             match k.as_str() {
@@ -309,7 +401,12 @@ impl Checker<'_> {
                         self.cond(c, &child(&p, &i.to_string()), depth + 2)?;
                     }
                 }
-                _ if !choice => return err(&p, format!("a condition takes ops only; `{k}` is not allowed here")),
+                _ if !choice => {
+                    return err(
+                        &p,
+                        format!("a condition takes ops only; `{k}` is not allowed here"),
+                    );
+                }
                 _ => self.value(val, &p, depth + 1)?,
             }
         }
@@ -331,13 +428,21 @@ impl Checker<'_> {
 }
 
 fn reserved<T>(path: &str, key: &str) -> Result<T> {
-    err(path, format!("`{key}`: keys starting with `$` are reserved; only `$data` is used, rename it"))
+    err(
+        path,
+        format!("`{key}`: keys starting with `$` are reserved; only `$data` is used, rename it"),
+    )
 }
 
 fn check_pointer(p: &str) -> std::result::Result<(), String> {
-    let bad_escape = p.split('~').skip(1).any(|s| !(s.starts_with('0') || s.starts_with('1')));
+    let bad_escape = p
+        .split('~')
+        .skip(1)
+        .any(|s| !(s.starts_with('0') || s.starts_with('1')));
     if !(p.is_empty() || p.starts_with('/')) || bad_escape {
-        return Err(format!("`{p}` is not a JSON Pointer; write it like \"/runs/0/name\" (`~0` is ~, `~1` is /)"));
+        return Err(format!(
+            "`{p}` is not a JSON Pointer; write it like \"/runs/0/name\" (`~0` is ~, `~1` is /)"
+        ));
     }
     Ok(())
 }
@@ -384,9 +489,20 @@ fn parse_interp(s: &str) -> std::result::Result<Vec<Piece<'_>>, String> {
 /// Bind `structure` to `data`. The structure is checked first (shape and bindings, not
 /// catalog membership: use [`check_structure`] for that), so a malformed structure fails the
 /// same way whatever the data. Returns `Value::Null` when the root's `visible` is false.
-pub fn bind(structure: &Value, data: &Value, ctx: &BindCtx) -> std::result::Result<Value, BindError> {
-    Checker { ids: None, limits: ctx.limits, nodes: 0 }.node(structure, "", 0)?;
-    Ok(Binder { ctx, nodes: 0 }.node(structure, data, "")?.unwrap_or(Value::Null))
+pub fn bind(
+    structure: &Value,
+    data: &Value,
+    ctx: &BindCtx,
+) -> std::result::Result<Value, BindError> {
+    Checker {
+        ids: None,
+        limits: ctx.limits,
+        nodes: 0,
+    }
+    .node(structure, "", 0)?;
+    Ok(Binder { ctx, nodes: 0 }
+        .node(structure, data, "")?
+        .unwrap_or(Value::Null))
 }
 
 // ---------------------------------------------------------------------------------------
@@ -430,7 +546,11 @@ fn pointer(path: &serde_path_to_error::Path) -> String {
 /// # Errors
 ///
 /// A structure error (path into the structure), or a bound-tree error from [`check_bound`].
-pub fn bind_checked(structure: &Value, data: &Value, ctx: &BindCtx) -> std::result::Result<Option<Node>, BindError> {
+pub fn bind_checked(
+    structure: &Value,
+    data: &Value,
+    ctx: &BindCtx,
+) -> std::result::Result<Option<Node>, BindError> {
     check_structure_with_limits(structure, CATALOG_IDS, ctx.limits)?;
     match bind(structure, data, ctx)? {
         Value::Null => Ok(None),
@@ -440,8 +560,15 @@ pub fn bind_checked(structure: &Value, data: &Value, ctx: &BindCtx) -> std::resu
 
 /// The text form (decision 0086) of [`bind_checked`]'s node: plain lines for headless output
 /// and `session/read`. A hidden root gives `""`. Errors as [`bind_checked`].
-pub fn text(structure: &Value, data: &Value, ctx: &BindCtx) -> std::result::Result<String, BindError> {
-    Ok(bind_checked(structure, data, ctx)?.as_ref().map(text_form).unwrap_or_default())
+pub fn text(
+    structure: &Value,
+    data: &Value,
+    ctx: &BindCtx,
+) -> std::result::Result<String, BindError> {
+    Ok(bind_checked(structure, data, ctx)?
+        .as_ref()
+        .map(text_form)
+        .unwrap_or_default())
 }
 
 static NULL: Value = Value::Null;
@@ -459,7 +586,9 @@ struct Binder<'a> {
 impl Binder<'_> {
     /// `None` when the node's `visible` is false.
     fn node(&mut self, v: &Value, scope: &Value, path: &str) -> Result<Option<Value>> {
-        let Some(m) = v.as_object() else { return Ok(None) };
+        let Some(m) = v.as_object() else {
+            return Ok(None);
+        };
         if let Some(c) = m.get("visible") {
             if !self.cond(c, scope) {
                 return Ok(None);
@@ -469,7 +598,10 @@ impl Binder<'_> {
         if self.nodes > self.ctx.limits.max_nodes {
             return err(
                 path,
-                format!("the bound tree has more than {} nodes; page the data", self.ctx.limits.max_nodes),
+                format!(
+                    "the bound tree has more than {} nodes; page the data",
+                    self.ctx.limits.max_nodes
+                ),
             );
         }
         let ty = m.get("type").and_then(Value::as_str).unwrap_or("");
@@ -492,7 +624,13 @@ impl Binder<'_> {
         Ok(Some(Value::Object(out)))
     }
 
-    fn node_list(&mut self, v: &Value, scope: &Value, path: &str, tabs: bool) -> Result<Vec<Value>> {
+    fn node_list(
+        &mut self,
+        v: &Value,
+        scope: &Value,
+        path: &str,
+        tabs: bool,
+    ) -> Result<Vec<Value>> {
         let mut out = Vec::new();
         match v {
             Value::Array(a) => {
@@ -512,11 +650,19 @@ impl Binder<'_> {
         Ok(out)
     }
 
-    fn list_item(&mut self, v: &Value, scope: &Value, path: &str, tab: bool) -> Result<Option<Value>> {
+    fn list_item(
+        &mut self,
+        v: &Value,
+        scope: &Value,
+        path: &str,
+        tab: bool,
+    ) -> Result<Option<Value>> {
         if !tab {
             return self.node(v, scope, path);
         }
-        let Some(m) = v.as_object() else { return Ok(None) };
+        let Some(m) = v.as_object() else {
+            return Ok(None);
+        };
         let mut out = Map::new();
         for (k, val) in m {
             let p = child(path, k);
@@ -576,7 +722,13 @@ impl Binder<'_> {
     }
 
     /// `then`/`else` when present (a missing branch is `null`), else the bool itself.
-    fn choose(&mut self, m: &Map<String, Value>, ok: bool, scope: &Value, path: &str) -> Result<Value> {
+    fn choose(
+        &mut self,
+        m: &Map<String, Value>,
+        ok: bool,
+        scope: &Value,
+        path: &str,
+    ) -> Result<Value> {
         if !m.contains_key("then") && !m.contains_key("else") {
             return Ok(Value::Bool(ok));
         }
@@ -687,16 +839,20 @@ fn test(m: &Map<String, Value>, scope: &Value) -> bool {
     if !has_op(m) {
         return truthy(d);
     }
-    OPS.iter().filter_map(|op| m.get(*op).map(|x| (*op, x))).all(|(op, x)| match op {
-        "eq" => json_eq(d, x),
-        "ne" => !json_eq(d, x),
-        "gt" => order(d, x) == Some(Greater),
-        "ge" => matches!(order(d, x), Some(Greater | Equal)),
-        "lt" => order(d, x) == Some(Less),
-        "le" => matches!(order(d, x), Some(Less | Equal)),
-        "in" => x.as_array().is_some_and(|a| a.iter().any(|y| json_eq(d, y))),
-        _ => is_empty(d) == x.as_bool().unwrap_or(true),
-    })
+    OPS.iter()
+        .filter_map(|op| m.get(*op).map(|x| (*op, x)))
+        .all(|(op, x)| match op {
+            "eq" => json_eq(d, x),
+            "ne" => !json_eq(d, x),
+            "gt" => order(d, x) == Some(Greater),
+            "ge" => matches!(order(d, x), Some(Greater | Equal)),
+            "lt" => order(d, x) == Some(Less),
+            "le" => matches!(order(d, x), Some(Less | Equal)),
+            "in" => x
+                .as_array()
+                .is_some_and(|a| a.iter().any(|y| json_eq(d, y))),
+            _ => is_empty(d) == x.as_bool().unwrap_or(true),
+        })
 }
 
 // ---------------------------------------------------------------------------------------
@@ -720,7 +876,9 @@ pub fn apply_defaults(schema: &Value, data: &Value) -> Value {
 fn fill(schema: &Value, v: &mut Value) {
     match v {
         Value::Object(m) => {
-            let Some(Value::Object(props)) = schema.get("properties") else { return };
+            let Some(Value::Object(props)) = schema.get("properties") else {
+                return;
+            };
             for (k, s) in props {
                 match m.get_mut(k) {
                     Some(x) => fill(s, x),

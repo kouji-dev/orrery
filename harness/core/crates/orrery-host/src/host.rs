@@ -281,8 +281,7 @@ pub fn budget_of(ceiling: orrery_ext_api::ToolBudget) -> orrery_tools::ToolBudge
 /// `gemini` under a manifest that declared only itself.
 ///
 /// [`ProviderDef`]: orrery_ext_api::def::ProviderDef
-pub const CHECKED: &[ContributionKind] =
-    &[ContributionKind::Tool, ContributionKind::Provider];
+pub const CHECKED: &[ContributionKind] = &[ContributionKind::Tool, ContributionKind::Provider];
 
 /// What a manifest promised and the code did not hand over.
 ///
@@ -357,13 +356,28 @@ mod tests {
     #[test]
     fn config_overrides_the_manifest_either_way() {
         let none = BTreeMap::new();
-        assert!(!resident_of("ci-watch", false, &none), "no override: the manifest's false");
-        assert!(resident_of("ci-watch", true, &none), "no override: the manifest's true");
+        assert!(
+            !resident_of("ci-watch", false, &none),
+            "no override: the manifest's false"
+        );
+        assert!(
+            resident_of("ci-watch", true, &none),
+            "no override: the manifest's true"
+        );
 
         let off: BTreeMap<String, bool> = [("ci-watch".to_owned(), false)].into();
-        assert!(!resident_of("ci-watch", true, &off), "config false beats manifest true");
+        assert!(
+            !resident_of("ci-watch", true, &off),
+            "config false beats manifest true"
+        );
         let on: BTreeMap<String, bool> = [("ci-watch".to_owned(), true)].into();
-        assert!(resident_of("ci-watch", false, &on), "config true beats manifest false");
-        assert!(!resident_of("other", false, &on), "an override names one extension");
+        assert!(
+            resident_of("ci-watch", false, &on),
+            "config true beats manifest false"
+        );
+        assert!(
+            !resident_of("other", false, &on),
+            "an override names one extension"
+        );
     }
 }

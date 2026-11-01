@@ -63,8 +63,8 @@
 
 mod agents;
 mod broker;
-pub mod catalog;
 mod calls;
+pub mod catalog;
 mod grader;
 mod guest;
 mod hooks;
@@ -82,7 +82,10 @@ pub use broker::{RpcBroker, net_notification};
 pub use calls::RpcDispatch;
 pub use grader::{RpcJudge, RpcTranscripts};
 pub use guest::serve_on;
-pub use host::{ModelStream, RpcHost, TimerHandler, UiData, UiEventHandler, component, host, on_timer, on_ui_event, structure};
+pub use host::{
+    ModelStream, RpcHost, TimerHandler, UiData, UiEventHandler, component, host, on_timer,
+    on_ui_event, structure,
+};
 pub use workflow::RpcSteps;
 
 /// The variable naming the channel: `pipe:<name>`, or unset for stdio.

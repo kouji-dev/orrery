@@ -40,7 +40,10 @@ async fn entries_are_contiguous_ordered_and_read_from_a_cursor() {
         },
     ];
     for (i, kind) in kinds.iter().enumerate() {
-        assert_eq!(store.record(session, kind.clone()).await.unwrap(), i as u64 + 1);
+        assert_eq!(
+            store.record(session, kind.clone()).await.unwrap(),
+            i as u64 + 1
+        );
     }
     let all = store.entries(session, None).await.unwrap();
     assert_eq!(all.iter().map(|e| e.seq).collect::<Vec<_>>(), [1, 2, 3]);
@@ -69,7 +72,10 @@ async fn a_live_writer_is_never_displaced_and_a_dead_one_is() {
             .spawn()
             .unwrap()
     } else {
-        std::process::Command::new("sleep").arg("30").spawn().unwrap()
+        std::process::Command::new("sleep")
+            .arg("30")
+            .spawn()
+            .unwrap()
     };
     store.claim(session, holder(child.id())).await.unwrap();
     match store.claim(session, holder(std::process::id())).await {
@@ -86,6 +92,9 @@ async fn a_live_writer_is_never_displaced_and_a_dead_one_is() {
         .await
         .expect("a dead holder's claim is taken over");
     // Claiming again as the same process is fine; releasing frees it.
-    store.claim(session, holder(std::process::id())).await.unwrap();
+    store
+        .claim(session, holder(std::process::id()))
+        .await
+        .unwrap();
     store.release(session).await.unwrap();
 }

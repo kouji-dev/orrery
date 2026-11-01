@@ -58,7 +58,10 @@ fn doc(right: &[(&str, &str, &str, Value)], band: &[(&str, &str, &str, Value)]) 
 
 fn app(width: u16, ui: Value) -> App {
     let mut app = App::new(width);
-    app.apply(&frame(1, json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": ui } })));
+    app.apply(&frame(
+        1,
+        json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui": ui } }),
+    ));
     app.advance(10_000);
     app
 }
@@ -114,13 +117,19 @@ fn a_stopped_pane_is_dimmed_with_its_fix() {
     let mut a = app(80, doc(&[("ci", "ext:ci-watch", "stopped", chart())], &[]));
     let s = draw(&mut a, 80, 20);
     // 20 columns wrap the fix; both halves are there.
-    assert!(s.contains("/ext restart") && s.contains("ci-watch stopped"), "{s}");
+    assert!(
+        s.contains("/ext restart") && s.contains("ci-watch stopped"),
+        "{s}"
+    );
     insta::assert_snapshot!("pane-stopped", s);
 }
 
 #[test]
 fn a_loading_band_row_spins_in_its_owners_name() {
-    let mut a = app(80, doc(&[], &[("d", "ext:deploy-bot", "loading", progress("x"))]));
+    let mut a = app(
+        80,
+        doc(&[], &[("d", "ext:deploy-bot", "loading", progress("x"))]),
+    );
     let s = draw(&mut a, 80, 10);
     assert!(s.contains("deploy-bot starting"), "{s}");
     insta::assert_snapshot!("band-loading", s);
@@ -128,7 +137,11 @@ fn a_loading_band_row_spins_in_its_owners_name() {
 
 #[test]
 fn without_colour_glyphs_and_labels_carry_the_pane() {
-    let mut a = app(80, doc(&ci(), &[("d", "ext:deploy-bot", "stopped", progress("x"))])).with_theme_kind(ThemeKind::Mono);
+    let mut a = app(
+        80,
+        doc(&ci(), &[("d", "ext:deploy-bot", "stopped", progress("x"))]),
+    )
+    .with_theme_kind(ThemeKind::Mono);
     let s = draw(&mut a, 80, 20);
     assert!(s.contains("[error]"), "mono names the state: {s}");
     insta::assert_snapshot!("pane-mono", s);
@@ -139,25 +152,45 @@ fn empty_placements_draw_nothing() {
     let mut with = app(80, doc(&[], &[]));
     let s = draw(&mut with, 80, 10);
     // No column and no band row: nothing but the input's own box.
-    assert!(!s.contains('▸') && !s.contains('✕') && !s.lines().any(|l| l.ends_with('│') && !l.starts_with('│')), "{s}");
+    assert!(
+        !s.contains('▸')
+            && !s.contains('✕')
+            && !s.lines().any(|l| l.ends_with('│') && !l.starts_with('│')),
+        "{s}"
+    );
 }
 
 #[test]
 fn f6_moves_the_keys_in_and_x_or_esc_close_for_this_session() {
-    let mut a = app(80, doc(&ci(), &[("d", "ext:deploy-bot", "live", progress("staging"))]));
+    let mut a = app(
+        80,
+        doc(
+            &ci(),
+            &[("d", "ext:deploy-bot", "live", progress("staging"))],
+        ),
+    );
     draw(&mut a, 80, 20);
     let key = |a: &mut App, c: KeyCode| a.key(KeyEvent::new(c, KeyModifiers::NONE));
     assert!(key(&mut a, KeyCode::F(6)).is_empty());
     let s = draw(&mut a, 80, 20);
-    assert!(s.contains('┃') && s.contains("esc close"), "focus shows: {s}");
+    assert!(
+        s.contains('┃') && s.contains("esc close"),
+        "focus shows: {s}"
+    );
     // x (the ✕) closes it and moves to the next.
     key(&mut a, KeyCode::Char('x'));
     let s = draw(&mut a, 80, 20);
-    assert!(!s.contains("ci title") && s.contains("esc close"), "dismissed, the band row has the keys: {s}");
+    assert!(
+        !s.contains("ci title") && s.contains("esc close"),
+        "dismissed, the band row has the keys: {s}"
+    );
     // Esc closes that one too and gives the keys back.
     key(&mut a, KeyCode::Esc);
     let s = draw(&mut a, 80, 20);
-    assert!(!s.contains("staging") && !s.contains("esc close"), "closed, keys back at the input: {s}");
+    assert!(
+        !s.contains("staging") && !s.contains("esc close"),
+        "closed, keys back at the input: {s}"
+    );
 }
 
 #[test]
@@ -168,7 +201,10 @@ fn f6_past_the_last_leaves_without_closing() {
     key(&mut a, KeyCode::F(6));
     key(&mut a, KeyCode::F(6));
     let s = draw(&mut a, 80, 20);
-    assert!(s.contains("ci title") && !s.contains("esc close"), "still drawn, keys at the input: {s}");
+    assert!(
+        s.contains("ci title") && !s.contains("esc close"),
+        "still drawn, keys at the input: {s}"
+    );
 }
 
 #[test]
@@ -176,8 +212,11 @@ fn a_band_row_does_not_move_the_threads_scroll() {
     let mut a = app(80, doc(&[], &[]));
     draw(&mut a, 80, 20);
     let before = a.scroll_offset();
-    a.apply(&frame(2, json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui":
-        doc(&[], &[("d", "ext:deploy-bot", "live", progress("staging"))]) } })));
+    a.apply(&frame(
+        2,
+        json!({ "type": "STATE_SNAPSHOT", "snapshot": { "ui":
+        doc(&[], &[("d", "ext:deploy-bot", "live", progress("staging"))]) } }),
+    ));
     draw(&mut a, 80, 20);
     assert_eq!(a.scroll_offset(), before);
 }
@@ -206,26 +245,51 @@ fn every_chart_kind_draws() {
         ("stacked", labels.clone(), parts),
         ("line", labels.clone(), one.clone()),
         ("area", labels.clone(), one.clone()),
-        ("scatter", json!([]), json!([{ "label": "runs", "values": [2, 3, 5, 4, 8, 5, 11, 6, 14, 6.5, 17, 7] }])),
-        ("sparkline", json!([]), json!([{ "label": "p95 latency", "values": [120, 180, 160, 240, 380, 520, 460, 300] }])),
-        ("donut", json!(["test", "build", "deploy", "lint"]), json!([{ "label": "share", "values": [62, 21, 11, 6] }])),
-        ("gauge", json!([]), json!([{ "label": "CI minutes", "values": [1240, 2000] }])),
+        (
+            "scatter",
+            json!([]),
+            json!([{ "label": "runs", "values": [2, 3, 5, 4, 8, 5, 11, 6, 14, 6.5, 17, 7] }]),
+        ),
+        (
+            "sparkline",
+            json!([]),
+            json!([{ "label": "p95 latency", "values": [120, 180, 160, 240, 380, 520, 460, 300] }]),
+        ),
+        (
+            "donut",
+            json!(["test", "build", "deploy", "lint"]),
+            json!([{ "label": "share", "values": [62, 21, 11, 6] }]),
+        ),
+        (
+            "gauge",
+            json!([]),
+            json!([{ "label": "CI minutes", "values": [1240, 2000] }]),
+        ),
     ];
     for (kind, labels, series) in cases {
-        let s = surface(json!({ "kind": { "t": "chart", "kind": kind, "title": kind, "labels": labels, "series": series } }));
+        let s = surface(
+            json!({ "kind": { "t": "chart", "kind": kind, "title": kind, "labels": labels, "series": series } }),
+        );
         insta::assert_snapshot!(format!("chart-{kind}"), widget(&s, 60, Theme::colour()));
-        insta::assert_snapshot!(format!("chart-{kind}-mono-40"), widget(&s, 40, Theme::monochrome()));
+        insta::assert_snapshot!(
+            format!("chart-{kind}-mono-40"),
+            widget(&s, 40, Theme::monochrome())
+        );
     }
 }
 
 #[test]
 fn a_raster_draws_two_pixels_a_cell() {
-    let cells: Vec<u32> = (0..14 * 8).map(|i| [0x2b2f36, 0x8b4652, 0xe06c7a][i % 3]).collect();
-    let s = surface(json!({ "kind": { "t": "raster", "w": 14, "h": 8, "cells": cells,
+    let cells: Vec<u32> = (0..14 * 8)
+        .map(|i| [0x2b2f36, 0x8b4652, 0xe06c7a][i % 3])
+        .collect();
+    let s = surface(
+        json!({ "kind": { "t": "raster", "w": 14, "h": 8, "cells": cells,
         "labels": { "rows": ["webhooks", "checkout", "auth", "search", "billing", "sync", "export", "admin"],
                     "cols": ["Oct 18", "Oct 31"] },
         "legend": [{ "colour": 0x2b2f36, "label": "0" }, { "colour": 0x8b4652, "label": "2" }, { "colour": 0xe06c7a, "label": "5+" }],
-        "alt": "Test failures, 14 days × 8 suites" } }));
+        "alt": "Test failures, 14 days × 8 suites" } }),
+    );
     let colour = widget(&s, 60, Theme::colour());
     assert!(colour.contains('▀'), "{colour}");
     insta::assert_snapshot!("raster", colour);
@@ -234,9 +298,14 @@ fn a_raster_draws_two_pixels_a_cell() {
 
 #[test]
 fn an_image_without_a_protocol_is_its_alt() {
-    let s = surface(json!({ "kind": { "t": "image", "mime": "image/png", "data": "iVBORw0KGgo=",
-        "alt": "Checkout page with the Pay button disabled", "title": "checkout-page.png", "w": 1280, "h": 800 } }));
+    let s = surface(
+        json!({ "kind": { "t": "image", "mime": "image/png", "data": "iVBORw0KGgo=",
+        "alt": "Checkout page with the Pay button disabled", "title": "checkout-page.png", "w": 1280, "h": 800 } }),
+    );
     let out = widget(&s, 60, Theme::colour());
-    assert!(out.contains("Checkout page with the Pay button disabled"), "{out}");
+    assert!(
+        out.contains("Checkout page with the Pay button disabled"),
+        "{out}"
+    );
     insta::assert_snapshot!("image-alt", out);
 }

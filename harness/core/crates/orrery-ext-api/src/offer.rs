@@ -186,8 +186,15 @@ impl ToolCtx {
     ///
     /// [`CallError::Failed`] when nobody can answer — a non-interactive run —
     /// or the person cancelled. Never a silent default.
-    pub async fn ask_person(&self, question: &str, choices: &[String]) -> Result<String, CallError> {
-        self.registry.ask_person(question, choices).await.map_err(CallError::Failed)
+    pub async fn ask_person(
+        &self,
+        question: &str,
+        choices: &[String],
+    ) -> Result<String, CallError> {
+        self.registry
+            .ask_person(question, choices)
+            .await
+            .map_err(CallError::Failed)
     }
 }
 
@@ -210,20 +217,31 @@ pub trait PersonAsker: Send + Sync {
         let question = params.question.clone();
         match &params.kind {
             None => self.ask(&question, &params.choices).await,
-            Some(AskKind::Choose { choices, many: false }) => self.ask(&question, choices).await,
-            Some(AskKind::Choose { choices, many: true }) => {
+            Some(AskKind::Choose {
+                choices,
+                many: false,
+            }) => self.ask(&question, choices).await,
+            Some(AskKind::Choose {
+                choices,
+                many: true,
+            }) => {
                 let one = self.ask(&question, choices).await?;
                 Ok(serde_json::json!([one]).to_string())
             }
             Some(AskKind::Confirm { detail }) => {
-                let question = detail.as_ref().map_or(question.clone(), |d| format!("{question}
-{d}"));
-                self.ask(&question, &["yes".to_owned(), "no".to_owned()]).await
+                let question = detail.as_ref().map_or(question.clone(), |d| {
+                    format!(
+                        "{question}
+{d}"
+                    )
+                });
+                self.ask(&question, &["yes".to_owned(), "no".to_owned()])
+                    .await
             }
             Some(AskKind::Text { .. }) => self.ask(&question, &[]).await,
-            Some(AskKind::Form { .. }) => {
-                Err("this host's asker cannot draw a `form`: ask its fields one at a time".to_owned())
-            }
+            Some(AskKind::Form { .. }) => Err(
+                "this host's asker cannot draw a `form`: ask its fields one at a time".to_owned(),
+            ),
         }
     }
 }
@@ -259,8 +277,9 @@ pub fn with_surface_id(value: Value, id: &str, surface: &orrery_proto::Surface) 
 #[must_use]
 pub fn surface_id(id: &str) -> orrery_proto::SurfaceId {
     let fnv = |seed: u64| {
-        id.bytes()
-            .fold(seed, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+        id.bytes().fold(seed, |h, b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
     };
     let hi = fnv(0xcbf2_9ce4_8422_2325);
     let lo = fnv(0x8422_2325_cbf2_9ce4 ^ 0x5375_7266_6163_6531);
@@ -329,7 +348,8 @@ pub trait ToolHandler: Send + Sync {
 #[async_trait]
 pub trait ToolDispatch: Send + Sync {
     /// Call `tool` (`<ext>.<name>`) as `caller`.
-    async fn dispatch(&self, caller: &Caller, tool: &str, input: Value) -> Result<Value, CallError>;
+    async fn dispatch(&self, caller: &Caller, tool: &str, input: Value)
+    -> Result<Value, CallError>;
 }
 
 /// What a sub-agent extension asks core for (decision 0009 section 2).
@@ -476,7 +496,12 @@ pub trait AgentsFacade: Send + Sync {
 
     /// Spawn, recorded as `ext`'s (decision 0014 §6). The default forgets who
     /// asked.
-    async fn spawn_as(&self, ext: &str, parent: &str, request: SpawnRequest) -> Result<String, String> {
+    async fn spawn_as(
+        &self,
+        ext: &str,
+        parent: &str,
+        request: SpawnRequest,
+    ) -> Result<String, String> {
         let _ = ext;
         self.spawn(parent, request).await
     }
@@ -546,7 +571,12 @@ impl AgentsFacade for Owned {
         self.tree.limit_exceeded(key, asked, limit);
     }
 
-    async fn spawn_as(&self, ext: &str, parent: &str, request: SpawnRequest) -> Result<String, String> {
+    async fn spawn_as(
+        &self,
+        ext: &str,
+        parent: &str,
+        request: SpawnRequest,
+    ) -> Result<String, String> {
         self.tree.spawn_as(ext, parent, request).await
     }
 
@@ -603,7 +633,9 @@ pub trait PolicyHandler: Send + Sync {
         tool: &'a str,
         input: &'a Value,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<String>> + Send + 'a>> {
-        Box::pin(std::future::ready(self.deny_for(agent, subject, tool, input)))
+        Box::pin(std::future::ready(
+            self.deny_for(agent, subject, tool, input),
+        ))
     }
 }
 
@@ -655,7 +687,10 @@ impl AgentsHandle {
     pub fn get(&self) -> Option<Arc<dyn AgentsFacade>> {
         let tree = self.registry.agents()?;
         Some(match &self.ext {
-            Some(ext) => Arc::new(Owned { tree, ext: ext.clone() }),
+            Some(ext) => Arc::new(Owned {
+                tree,
+                ext: ext.clone(),
+            }),
             None => tree,
         })
     }
@@ -749,7 +784,10 @@ impl AgentsHandle {
         Err(if mine.is_empty() {
             format!("`{id}` is not an agent `{ext}` spawned; it has spawned none")
         } else {
-            format!("`{id}` is not an agent `{ext}` spawned; its agents are: {}", mine.join(", "))
+            format!(
+                "`{id}` is not an agent `{ext}` spawned; its agents are: {}",
+                mine.join(", ")
+            )
         })
     }
 }
@@ -764,7 +802,12 @@ pub trait DriverHandler: Send + Sync {
 
     /// The same, knowing where it runs: what a process extension's
     /// `driver/afterTask` needs. An in-process driver need not override it.
-    async fn after_task_at(&self, _at: &crate::wire::CallAt, last: &str, tasks: u32) -> Option<String> {
+    async fn after_task_at(
+        &self,
+        _at: &crate::wire::CallAt,
+        last: &str,
+        tasks: u32,
+    ) -> Option<String> {
         self.after_task(last, tasks).await
     }
 }
@@ -968,17 +1011,24 @@ impl ExtRegistry {
     pub async fn ask_person(&self, question: &str, choices: &[String]) -> Result<String, String> {
         let asker = self.asker.read().clone();
         let Some(asker) = asker else {
-            return Err("nobody can answer a question here: this is a non-interactive run".to_owned());
+            return Err(
+                "nobody can answer a question here: this is a non-interactive run".to_owned(),
+            );
         };
         asker.ask(question, choices).await
     }
 
     /// [`ask_person`](Self::ask_person) with a kind, the params whole, as
     /// [`PersonAsker::ask_kind`] answers it.
-    pub async fn ask_person_kind(&self, params: &crate::wire::PersonAskParams) -> Result<String, String> {
+    pub async fn ask_person_kind(
+        &self,
+        params: &crate::wire::PersonAskParams,
+    ) -> Result<String, String> {
         let asker = self.asker.read().clone();
         let Some(asker) = asker else {
-            return Err("nobody can answer a question here: this is a non-interactive run".to_owned());
+            return Err(
+                "nobody can answer a question here: this is a non-interactive run".to_owned(),
+            );
         };
         asker.ask_kind(params).await
     }
@@ -999,7 +1049,9 @@ impl ExtRegistry {
     /// these names is refused at registration, naming it, rather than having
     /// its tool quietly left out later (decision 0014 §4).
     pub fn reserve_names(&self, names: impl IntoIterator<Item = impl Into<String>>) {
-        self.reserved.write().extend(names.into_iter().map(Into::into));
+        self.reserved
+            .write()
+            .extend(names.into_iter().map(Into::into));
     }
 
     /// Give extensions core's agent tree (the host does, once it exists).
@@ -1014,7 +1066,9 @@ impl ExtRegistry {
     }
 
     fn arc(&self) -> Arc<Self> {
-        self.me.upgrade().expect("the registry is alive while it is used")
+        self.me
+            .upgrade()
+            .expect("the registry is alive while it is used")
     }
 
     /// Send every tool call made through this registry — by an extension, a
@@ -1087,7 +1141,11 @@ impl ExtRegistry {
     /// The bus kinds `ext` declared with [`ExtCtx::subscribes`].
     #[must_use]
     pub fn subscribes(&self, ext: &str) -> Vec<crate::events::EventKind> {
-        self.exts.read().get(ext).map(|e| e.subscribes.clone()).unwrap_or_default()
+        self.exts
+            .read()
+            .get(ext)
+            .map(|e| e.subscribes.clone())
+            .unwrap_or_default()
     }
 
     /// Which extensions registered anything.
@@ -1104,8 +1162,14 @@ impl ExtRegistry {
         let e = exts.get(ext)?;
         Some((
             e.tools.keys().cloned().collect(),
-            e.state.iter().map(|(k, s)| (k.clone(), s.visibility)).collect(),
-            e.tools.values().filter_map(|t| command_info(ext, &t.def)).collect(),
+            e.state
+                .iter()
+                .map(|(k, s)| (k.clone(), s.visibility))
+                .collect(),
+            e.tools
+                .values()
+                .filter_map(|t| command_info(ext, &t.def))
+                .collect(),
         ))
     }
 
@@ -1123,7 +1187,10 @@ impl ExtRegistry {
     /// Whether `ext` registered a tool called `name` at runtime.
     #[must_use]
     pub fn has_tool(&self, ext: &str, name: &str) -> bool {
-        self.exts.read().get(ext).is_some_and(|e| e.tools.contains_key(name))
+        self.exts
+            .read()
+            .get(ext)
+            .is_some_and(|e| e.tools.contains_key(name))
     }
 
     /// Run a runtime tool's handler, as `caller`. The **harness's host**
@@ -1133,7 +1200,13 @@ impl ExtRegistry {
     /// # Errors
     ///
     /// No such tool, or the handler's own failure.
-    pub async fn run(&self, caller: &Caller, ext: &str, name: &str, input: Value) -> Result<Value, CallError> {
+    pub async fn run(
+        &self,
+        caller: &Caller,
+        ext: &str,
+        name: &str,
+        input: Value,
+    ) -> Result<Value, CallError> {
         let handler = self
             .exts
             .read()
@@ -1158,7 +1231,10 @@ impl ExtRegistry {
         let exts = self.exts.read();
         match exts.get(ext) {
             Some(e) if !e.tools.is_empty() => {
-                format!("`{ext}` has {}", e.tools.keys().cloned().collect::<Vec<_>>().join(", "))
+                format!(
+                    "`{ext}` has {}",
+                    e.tools.keys().cloned().collect::<Vec<_>>().join(", ")
+                )
             }
             Some(_) => format!("`{ext}` has no tools"),
             None => format!("no extension `{ext}` registered anything"),
@@ -1173,7 +1249,9 @@ impl ExtRegistry {
     /// Every driver that exists, when none has that name.
     pub fn driver(&self, name: &str) -> Result<Arc<dyn DriverHandler>, Vec<String>> {
         let exts = self.exts.read();
-        let (ext, short) = name.split_once('.').map_or((None, name), |(e, n)| (Some(e), n));
+        let (ext, short) = name
+            .split_once('.')
+            .map_or((None, name), |(e, n)| (Some(e), n));
         let found: Vec<Arc<dyn DriverHandler>> = exts
             .iter()
             .filter(|(e, _)| ext.is_none_or(|x| x == e.as_str()))
@@ -1199,7 +1277,11 @@ impl ExtRegistry {
                     .allowlists
                     .values()
                     .map(|a| Arc::new(a.clone()) as Arc<dyn PolicyHandler>);
-                x.policies.values().cloned().chain(data).map(move |p| (e.clone(), p))
+                x.policies
+                    .values()
+                    .cloned()
+                    .chain(data)
+                    .map(move |p| (e.clone(), p))
             })
             .collect()
     }
@@ -1208,7 +1290,10 @@ impl ExtRegistry {
     /// what a process extension's `policy/check` runs.
     #[must_use]
     pub fn policy_named(&self, ext: &str, name: &str) -> Option<Arc<dyn PolicyHandler>> {
-        self.exts.read().get(ext).and_then(|x| x.policies.get(name).cloned())
+        self.exts
+            .read()
+            .get(ext)
+            .and_then(|x| x.policies.get(name).cloned())
     }
 
     /// The hooks one extension registered as code: `("policy", name)` for
@@ -1228,11 +1313,19 @@ impl ExtRegistry {
     /// The command allowlists one extension registered, by name: what a
     /// process extension reports in its `ext/load` reply.
     #[must_use]
-    pub fn command_allowlists(&self, ext: &str) -> Vec<(String, crate::allowlist::CommandAllowlist)> {
+    pub fn command_allowlists(
+        &self,
+        ext: &str,
+    ) -> Vec<(String, crate::allowlist::CommandAllowlist)> {
         self.exts
             .read()
             .get(ext)
-            .map(|x| x.allowlists.iter().map(|(n, a)| (n.clone(), a.clone())).collect())
+            .map(|x| {
+                x.allowlists
+                    .iter()
+                    .map(|(n, a)| (n.clone(), a.clone()))
+                    .collect()
+            })
             .unwrap_or_default()
     }
 
@@ -1243,7 +1336,9 @@ impl ExtRegistry {
     /// Every router that exists, when none has that name.
     pub fn router(&self, name: &str) -> Result<Arc<dyn RouterHandler>, Vec<String>> {
         let exts = self.exts.read();
-        let (ext, short) = name.split_once('.').map_or((None, name), |(e, n)| (Some(e), n));
+        let (ext, short) = name
+            .split_once('.')
+            .map_or((None, name), |(e, n)| (Some(e), n));
         let found: Vec<Arc<dyn RouterHandler>> = exts
             .iter()
             .filter(|(e, _)| ext.is_none_or(|x| x == e.as_str()))
@@ -1318,7 +1413,11 @@ impl ExtRegistry {
         self.exts
             .read()
             .iter()
-            .flat_map(|(e, x)| x.tools.values().filter_map(move |t| command_info(e, &t.def)))
+            .flat_map(|(e, x)| {
+                x.tools
+                    .values()
+                    .filter_map(move |t| command_info(e, &t.def))
+            })
             .collect()
     }
 
@@ -1329,7 +1428,12 @@ impl ExtRegistry {
     ///
     /// [`CallError`]: no such tool (with what exists), a refusal, a bad
     /// input naming the field, or the tool's own failure.
-    pub async fn call_tool(&self, caller: &Caller, tool: &str, input: Value) -> Result<Value, CallError> {
+    pub async fn call_tool(
+        &self,
+        caller: &Caller,
+        tool: &str,
+        input: Value,
+    ) -> Result<Value, CallError> {
         let Some((ext, name)) = tool.split_once('.') else {
             return Err(CallError::NoSuch {
                 tool: tool.to_owned(),
@@ -1344,12 +1448,20 @@ impl ExtRegistry {
     /// # Errors
     ///
     /// As [`ExtRegistry::call_tool`].
-    pub async fn call(&self, caller: &Caller, ext: &str, name: &str, input: Value) -> Result<Value, CallError> {
+    pub async fn call(
+        &self,
+        caller: &Caller,
+        ext: &str,
+        name: &str,
+        input: Value,
+    ) -> Result<Value, CallError> {
         // Taken out of the lock first: a guard held across the await would
         // make this future `!Send`.
         let dispatch = self.dispatch.read().clone();
         if let Some(dispatch) = dispatch {
-            return dispatch.dispatch(caller, &format!("{ext}.{name}"), input).await;
+            return dispatch
+                .dispatch(caller, &format!("{ext}.{name}"), input)
+                .await;
         }
         // A bare registry (tests): the schema's required fields and types,
         // then the handler.
@@ -1375,7 +1487,12 @@ impl ExtRegistry {
     ///
     /// [`RegisterError::NoState`] when it does not exist or is private to
     /// another extension.
-    pub fn state_read(&self, caller: &Caller, ext: &str, key: &str) -> Result<Value, RegisterError> {
+    pub fn state_read(
+        &self,
+        caller: &Caller,
+        ext: &str,
+        key: &str,
+    ) -> Result<Value, RegisterError> {
         let exts = self.exts.read();
         let entry = exts
             .get(ext)
@@ -1434,7 +1551,13 @@ impl ExtRegistry {
     ///
     /// [`RegisterError::NoState`] when the key does not exist or `caller` may
     /// not read it — a private key is its own extension's only.
-    pub fn watch(&self, caller: &Caller, ext: &str, key: &str, watcher: StateWatcher) -> Result<Disposer, RegisterError> {
+    pub fn watch(
+        &self,
+        caller: &Caller,
+        ext: &str,
+        key: &str,
+        watcher: StateWatcher,
+    ) -> Result<Disposer, RegisterError> {
         let now = self.state_read(caller, ext, key)?;
         let by = match caller {
             Caller::Extension(e) | Caller::Own(e) => e.clone(),
@@ -1442,13 +1565,19 @@ impl ExtRegistry {
             Caller::Person => "person".to_owned(),
             Caller::Client => "client".to_owned(),
         };
-        let id = self.next_watch.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = self
+            .next_watch
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let at = (ext.to_owned(), key.to_owned());
-        self.watches.lock().entry(at.clone()).or_default().push(Watch {
-            id,
-            by,
-            watcher: watcher.clone(),
-        });
+        self.watches
+            .lock()
+            .entry(at.clone())
+            .or_default()
+            .push(Watch {
+                id,
+                by,
+                watcher: watcher.clone(),
+            });
         watcher(&now);
         let reg = self.arc();
         Ok(Disposer::new(move || {
@@ -1487,7 +1616,12 @@ impl ExtRegistry {
     /// Put a state value back as it was saved (resume), without the type
     /// check a live write gets, and without an event.
     pub fn restore_state(&self, ext: &str, key: &str, value: Value) {
-        if let Some(entry) = self.exts.write().get_mut(ext).and_then(|e| e.state.get_mut(key)) {
+        if let Some(entry) = self
+            .exts
+            .write()
+            .get_mut(ext)
+            .and_then(|e| e.state.get_mut(key))
+        {
             entry.value = value;
         }
     }
@@ -1533,7 +1667,11 @@ fn check_args(schema: &Value, args: &Value) -> Result<(), CallError> {
     }
     if let (Some(props), Some(args)) = (props, args.as_object()) {
         for (field, value) in args {
-            let Some(ty) = props.get(field).and_then(|p| p.get("type")).and_then(Value::as_str) else {
+            let Some(ty) = props
+                .get(field)
+                .and_then(|p| p.get("type"))
+                .and_then(Value::as_str)
+            else {
                 continue;
             };
             let ok = match ty {
@@ -1551,7 +1689,10 @@ fn check_args(schema: &Value, args: &Value) -> Result<(), CallError> {
                     message: format!("expected {ty}, got {}", kind_of(value)),
                 });
             }
-            if let Some(allowed) = props.get(field).and_then(|p| p.get("enum")).and_then(Value::as_array)
+            if let Some(allowed) = props
+                .get(field)
+                .and_then(|p| p.get("enum"))
+                .and_then(Value::as_array)
                 && !allowed.contains(value)
             {
                 return Err(CallError::BadArgument {
@@ -1587,7 +1728,9 @@ impl Clone for ExtCtx {
 
 impl std::fmt::Debug for ExtCtx {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ExtCtx").field("ext", &self.ext).finish_non_exhaustive()
+        f.debug_struct("ExtCtx")
+            .field("ext", &self.ext)
+            .finish_non_exhaustive()
     }
 }
 
@@ -1675,7 +1818,12 @@ impl ExtCtx {
         &self.params
     }
 
-    fn state(&self, key: &str, initial: Value, visibility: Visibility) -> Result<Disposer, RegisterError> {
+    fn state(
+        &self,
+        key: &str,
+        initial: Value,
+        visibility: Visibility,
+    ) -> Result<Disposer, RegisterError> {
         {
             let mut exts = self.registry.exts.write();
             let e = exts.entry(self.ext.clone()).or_default();
@@ -1710,7 +1858,12 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When the key is taken.
-    pub fn state_shared(&self, key: &str, initial: Value, visibility: Visibility) -> Result<Disposer, RegisterError> {
+    pub fn state_shared(
+        &self,
+        key: &str,
+        initial: Value,
+        visibility: Visibility,
+    ) -> Result<Disposer, RegisterError> {
         self.state(key, initial, visibility)
     }
 
@@ -1743,7 +1896,12 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When the key does not exist or is another extension's private key.
-    pub fn watch(&self, ext: &str, key: &str, watcher: StateWatcher) -> Result<Disposer, RegisterError> {
+    pub fn watch(
+        &self,
+        ext: &str,
+        key: &str,
+        watcher: StateWatcher,
+    ) -> Result<Disposer, RegisterError> {
         let caller = if ext == self.ext {
             Caller::Own(self.ext.clone())
         } else {
@@ -1768,7 +1926,11 @@ impl ExtCtx {
     ///
     /// The name is taken in this extension, its command is taken by another
     /// tool, or the command cannot take typed text — each naming the tool.
-    pub fn tool(&self, def: crate::tool::ToolDef, handler: Arc<dyn ToolHandler>) -> Result<Disposer, RegisterError> {
+    pub fn tool(
+        &self,
+        def: crate::tool::ToolDef,
+        handler: Arc<dyn ToolHandler>,
+    ) -> Result<Disposer, RegisterError> {
         def.check_command().map_err(RegisterError::BadTool)?;
         let name = def.name.clone();
         if self.registry.reserved.read().contains(&name) {
@@ -1888,7 +2050,10 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When it registered one already.
-    pub fn lifecycle(&self, handler: Arc<dyn crate::lifecycle::AgentLifecycle>) -> Result<Disposer, RegisterError> {
+    pub fn lifecycle(
+        &self,
+        handler: Arc<dyn crate::lifecycle::AgentLifecycle>,
+    ) -> Result<Disposer, RegisterError> {
         {
             let mut all = self.registry.lifecycles.write();
             if all.contains_key(&self.ext) {
@@ -1907,7 +2072,11 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When the name is taken.
-    pub fn policy(&self, name: &str, handler: Arc<dyn PolicyHandler>) -> Result<Disposer, RegisterError> {
+    pub fn policy(
+        &self,
+        name: &str,
+        handler: Arc<dyn PolicyHandler>,
+    ) -> Result<Disposer, RegisterError> {
         let key = name.to_owned();
         self.insert(
             name,
@@ -1959,7 +2128,11 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When the name is taken.
-    pub fn router(&self, name: &str, handler: Arc<dyn RouterHandler>) -> Result<Disposer, RegisterError> {
+    pub fn router(
+        &self,
+        name: &str,
+        handler: Arc<dyn RouterHandler>,
+    ) -> Result<Disposer, RegisterError> {
         let key = name.to_owned();
         self.insert(
             name,
@@ -1983,7 +2156,11 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When the name is taken.
-    pub fn prompt_section(&self, name: &str, text: impl Into<String>) -> Result<Disposer, RegisterError> {
+    pub fn prompt_section(
+        &self,
+        name: &str,
+        text: impl Into<String>,
+    ) -> Result<Disposer, RegisterError> {
         let (key, text) = (name.to_owned(), text.into());
         self.insert(
             name,
@@ -2073,13 +2250,23 @@ impl ExtCtx {
             name: name.to_owned(),
             present: true,
         });
-        let (reg, ext, name, kind) = (self.registry.clone(), self.ext.clone(), name.to_owned(), kind.to_owned());
+        let (reg, ext, name, kind) = (
+            self.registry.clone(),
+            self.ext.clone(),
+            name.to_owned(),
+            kind.to_owned(),
+        );
         Ok(Disposer::new(move || {
             if let Some(e) = reg.exts.write().get_mut(&ext) {
                 remove(e, &name);
             }
             // A process extension's host hears of it as `ext/unregister`.
-            reg.emit(OfferEvent::Registered { ext, kind, name, present: false });
+            reg.emit(OfferEvent::Registered {
+                ext,
+                kind,
+                name,
+                present: false,
+            });
         }))
     }
 
@@ -2088,7 +2275,11 @@ impl ExtCtx {
     /// # Errors
     ///
     /// When the name is taken.
-    pub fn driver(&self, name: &str, handler: Arc<dyn DriverHandler>) -> Result<Disposer, RegisterError> {
+    pub fn driver(
+        &self,
+        name: &str,
+        handler: Arc<dyn DriverHandler>,
+    ) -> Result<Disposer, RegisterError> {
         {
             let mut exts = self.registry.exts.write();
             let e = exts.entry(self.ext.clone()).or_default();
@@ -2140,14 +2331,23 @@ mod tests {
     #[test]
     fn a_surface_id_is_stable_and_the_old_form_has_none() {
         let block = agent_result_surface("code-reviewer", "done", 12, "ok");
-        let (value, surface) = split_surface(with_surface_id(json!("seen"), "code-reviewer-1", &block));
+        let (value, surface) =
+            split_surface(with_surface_id(json!("seen"), "code-reviewer-1", &block));
         assert_eq!(value, json!("seen"));
         let id = surface.and_then(|s| s.id).expect("an id");
-        assert_eq!(id, surface_id("code-reviewer-1"), "the same string, the same id");
+        assert_eq!(
+            id,
+            surface_id("code-reviewer-1"),
+            "the same string, the same id"
+        );
         assert_ne!(id, surface_id("code-reviewer-2"));
         assert_eq!(id.as_uuid().get_version_num(), 8);
         let (_, plain) = split_surface(with_surface(json!("seen"), &block));
-        assert_eq!(plain.and_then(|s| s.id), None, "no id: drawn once, as before");
+        assert_eq!(
+            plain.and_then(|s| s.id),
+            None,
+            "no id: drawn once, as before"
+        );
     }
 
     #[test]
@@ -2165,8 +2365,12 @@ mod tests {
     fn unload_removes_everything_it_kept() {
         let reg = ExtRegistry::new();
         let ctx = ExtCtx::new(reg.clone(), "x", json!({}));
-        ctx.tool(go().with_command("x"), Arc::new(Echo)).unwrap().keep();
-        ctx.state_shared("s", json!(1), Visibility::Public).unwrap().keep();
+        ctx.tool(go().with_command("x"), Arc::new(Echo))
+            .unwrap()
+            .keep();
+        ctx.state_shared("s", json!(1), Visibility::Public)
+            .unwrap()
+            .keep();
         assert_eq!(reg.commands()[0].tool, "go");
         reg.unload("x");
         assert!(reg.tools().is_empty());
@@ -2180,11 +2384,24 @@ mod tests {
     fn a_command_is_the_tools_and_one_tool_has_it() {
         let reg = ExtRegistry::new();
         let theme = ExtCtx::new(reg.clone(), "theme", json!({}));
-        theme.tool(go().with_command("theme"), Arc::new(Echo)).unwrap().keep();
+        theme
+            .tool(go().with_command("theme"), Arc::new(Echo))
+            .unwrap()
+            .keep();
         let other = ExtCtx::new(reg.clone(), "other", json!({}));
-        let e = other.tool(crate::tool::ToolDef::new("t").with_command("theme"), Arc::new(Echo)).unwrap_err();
+        let e = other
+            .tool(
+                crate::tool::ToolDef::new("t").with_command("theme"),
+                Arc::new(Echo),
+            )
+            .unwrap_err();
         assert!(e.to_string().contains("`theme.go` already has"), "{e}");
-        let e = other.tool(crate::tool::ToolDef::new("t").with_command("Bad"), Arc::new(Echo)).unwrap_err();
+        let e = other
+            .tool(
+                crate::tool::ToolDef::new("t").with_command("Bad"),
+                Arc::new(Echo),
+            )
+            .unwrap_err();
         assert!(e.to_string().contains("tool `t`"), "{e}");
         let (tools, _, commands) = reg.show("theme").unwrap();
         assert_eq!(tools, vec!["go".to_owned()]);
@@ -2196,7 +2413,10 @@ mod tests {
         let reg = ExtRegistry::new();
         let ctx = ExtCtx::new(reg.clone(), "x", json!({}));
         ctx.state_private("secret", json!("s")).unwrap().keep();
-        assert!(reg.state_read(&Caller::Extension("y".into()), "x", "secret").is_err());
+        assert!(
+            reg.state_read(&Caller::Extension("y".into()), "x", "secret")
+                .is_err()
+        );
         assert_eq!(ctx.state_get("secret"), Some(json!("s")));
     }
 
@@ -2205,12 +2425,27 @@ mod tests {
         let reg = ExtRegistry::new();
         let ctx = ExtCtx::new(reg.clone(), "theme", json!({}));
         let schema = json!({ "type": "object", "properties": { "to": { "type": "string", "enum": ["light", "dark"] } }, "required": ["to"] });
-        ctx.tool(crate::tool::ToolDef::new("set").with_schema(schema), Arc::new(Echo)).unwrap().keep();
+        ctx.tool(
+            crate::tool::ToolDef::new("set").with_schema(schema),
+            Arc::new(Echo),
+        )
+        .unwrap()
+        .keep();
         let e = block(reg.call(&Caller::Person, "theme", "set", json!({}))).unwrap_err();
-        assert_eq!(e, CallError::BadArgument { field: "to".into(), message: "is required".into() });
+        assert_eq!(
+            e,
+            CallError::BadArgument {
+                field: "to".into(),
+                message: "is required".into()
+            }
+        );
         let e = block(reg.call(&Caller::Person, "theme", "set", json!({ "to": 3 }))).unwrap_err();
-        assert!(matches!(e, CallError::BadArgument { ref field, .. } if field == "to"), "{e}");
-        let e = block(reg.call(&Caller::Person, "theme", "set", json!({ "to": "pink" }))).unwrap_err();
+        assert!(
+            matches!(e, CallError::BadArgument { ref field, .. } if field == "to"),
+            "{e}"
+        );
+        let e =
+            block(reg.call(&Caller::Person, "theme", "set", json!({ "to": "pink" }))).unwrap_err();
         assert!(e.to_string().contains("light"), "{e}");
         let e = block(reg.call_tool(&Caller::Person, "theme.toggle", json!({}))).unwrap_err();
         assert!(e.to_string().contains("`theme` has set"), "{e}");
@@ -2220,18 +2455,32 @@ mod tests {
     fn a_state_write_of_the_wrong_type_names_the_key() {
         let reg = ExtRegistry::new();
         let ctx = ExtCtx::new(reg.clone(), "theme", json!({}));
-        ctx.state_shared("current", json!("light"), Visibility::Public).unwrap().keep();
+        ctx.state_shared("current", json!("light"), Visibility::Public)
+            .unwrap()
+            .keep();
         let e = ctx.state_set("current", json!(3)).unwrap_err();
         assert!(e.to_string().contains("theme.current"), "{e}");
         ctx.state_set("current", json!("dark")).unwrap();
-        assert_eq!(reg.state_read(&Caller::Agent("main".into()), "theme", "current").unwrap(), json!("dark"));
-        assert!(matches!(reg.events().last(), Some(OfferEvent::State { .. })));
+        assert_eq!(
+            reg.state_read(&Caller::Agent("main".into()), "theme", "current")
+                .unwrap(),
+            json!("dark")
+        );
+        assert!(matches!(
+            reg.events().last(),
+            Some(OfferEvent::State { .. })
+        ));
     }
 
     struct Refuse;
     #[async_trait]
     impl ToolDispatch for Refuse {
-        async fn dispatch(&self, caller: &Caller, tool: &str, _input: Value) -> Result<Value, CallError> {
+        async fn dispatch(
+            &self,
+            caller: &Caller,
+            tool: &str,
+            _input: Value,
+        ) -> Result<Value, CallError> {
             Err(CallError::Denied(format!("{caller:?} may not call {tool}")))
         }
     }
@@ -2243,10 +2492,16 @@ mod tests {
         let reg = ExtRegistry::new();
         let ctx = ExtCtx::new(reg.clone(), "x", json!({}));
         ctx.tool(go(), Arc::new(Echo)).unwrap().keep();
-        assert!(block(reg.call(&Caller::Person, "x", "go", json!({}))).is_ok(), "a bare registry runs it");
+        assert!(
+            block(reg.call(&Caller::Person, "x", "go", json!({}))).is_ok(),
+            "a bare registry runs it"
+        );
         reg.set_dispatch(Arc::new(Refuse));
         let e = block(ctx.call("x.go", json!({}))).unwrap_err();
-        assert!(e.to_string().contains("Extension(\"x\") may not call x.go"), "{e}");
+        assert!(
+            e.to_string().contains("Extension(\"x\") may not call x.go"),
+            "{e}"
+        );
         let e = block(reg.call_tool(&Caller::Person, "x.go", json!({}))).unwrap_err();
         assert!(matches!(e, CallError::Denied(_)), "{e}");
         let ran = block(reg.run(&Caller::Person, "x", "go", json!({}))).unwrap();
@@ -2259,14 +2514,25 @@ mod tests {
     fn disposing_a_registration_emits_its_removal_and_subscribes_is_kept() {
         let reg = ExtRegistry::new();
         let ctx = ExtCtx::new(reg.clone(), "x", json!({}));
-        ctx.agent(orrery_proto::RoleAgentDef::named("reviewer")).unwrap().dispose();
+        ctx.agent(orrery_proto::RoleAgentDef::named("reviewer"))
+            .unwrap()
+            .dispose();
         assert!(matches!(
             reg.events().last(),
             Some(OfferEvent::Registered { kind, name, present: false, .. }) if kind == "agent" && name == "reviewer"
         ));
         ctx.subscribes(&[crate::events::EventKind::Turn]);
-        ctx.subscribes(&[crate::events::EventKind::Turn, crate::events::EventKind::Tool]);
-        assert_eq!(reg.subscribes("x"), vec![crate::events::EventKind::Turn, crate::events::EventKind::Tool]);
+        ctx.subscribes(&[
+            crate::events::EventKind::Turn,
+            crate::events::EventKind::Tool,
+        ]);
+        assert_eq!(
+            reg.subscribes("x"),
+            vec![
+                crate::events::EventKind::Turn,
+                crate::events::EventKind::Tool
+            ]
+        );
         assert!(reg.subscribes("y").is_empty());
     }
 
@@ -2280,11 +2546,23 @@ mod tests {
                 Ok(choices.first().cloned().unwrap_or_default())
             }
         }
-        let ask = |kind| crate::wire::PersonAskParams { question: "q".into(), choices: Vec::new(), kind: Some(kind) };
-        let many = crate::wire::AskKind::Choose { choices: vec!["a".into(), "b".into()], many: true };
+        let ask = |kind| crate::wire::PersonAskParams {
+            question: "q".into(),
+            choices: Vec::new(),
+            kind: Some(kind),
+        };
+        let many = crate::wire::AskKind::Choose {
+            choices: vec!["a".into(), "b".into()],
+            many: true,
+        };
         assert_eq!(block(First.ask_kind(&ask(many))).unwrap(), r#"["a"]"#);
-        assert_eq!(block(First.ask_kind(&ask(crate::wire::AskKind::Confirm { detail: None }))).unwrap(), "yes");
-        assert!(block(First.ask_kind(&ask(crate::wire::AskKind::Form { fields: Vec::new() }))).is_err());
+        assert_eq!(
+            block(First.ask_kind(&ask(crate::wire::AskKind::Confirm { detail: None }))).unwrap(),
+            "yes"
+        );
+        assert!(
+            block(First.ask_kind(&ask(crate::wire::AskKind::Form { fields: Vec::new() }))).is_err()
+        );
     }
 
     struct Once;
@@ -2302,7 +2580,10 @@ mod tests {
         ctx.driver("verify", Arc::new(Once)).unwrap().keep();
         assert!(reg.driver("verify").is_ok());
         assert!(reg.driver("flow.verify").is_ok());
-        assert_eq!(reg.driver("nope").err().unwrap(), vec!["flow.verify".to_owned()]);
+        assert_eq!(
+            reg.driver("nope").err().unwrap(),
+            vec!["flow.verify".to_owned()]
+        );
         let d = reg.driver("verify").ok().unwrap();
         assert_eq!(block(d.after_task("done", 1)), Some("verify".to_owned()));
     }
@@ -2310,13 +2591,21 @@ mod tests {
     struct NoShell;
     impl PolicyHandler for NoShell {
         fn deny(&self, _subject: &str, tool: &str, _input: &Value) -> Option<String> {
-            tool.starts_with("builtin.bash").then(|| "no shell here".to_owned())
+            tool.starts_with("builtin.bash")
+                .then(|| "no shell here".to_owned())
         }
     }
 
     struct ToParent;
     impl RouterHandler for ToParent {
-        fn route(&self, _from: &str, _to: &str, _mode: &str, _text: &str, _agents: &[orrery_proto::AgentInfo]) -> RouteAnswer {
+        fn route(
+            &self,
+            _from: &str,
+            _to: &str,
+            _mode: &str,
+            _text: &str,
+            _agents: &[orrery_proto::AgentInfo],
+        ) -> RouteAnswer {
             RouteAnswer::Redirect("main".into())
         }
     }
@@ -2327,25 +2616,46 @@ mod tests {
         let ctx = ExtCtx::new(reg.clone(), "house", json!({}));
         let p = ctx.policy("no-shell", Arc::new(NoShell)).unwrap();
         ctx.router("to-parent", Arc::new(ToParent)).unwrap().keep();
-        ctx.prompt_section("style", "Answer in one line.").unwrap().keep();
+        ctx.prompt_section("style", "Answer in one line.")
+            .unwrap()
+            .keep();
         ctx.agent(orrery_proto::RoleAgentDef::named("reviewer").seeing(["builtin.read"]))
             .unwrap()
             .keep();
         assert_eq!(reg.policies().len(), 1);
         assert_eq!(
-            reg.policies()[0].1.deny("agent", "builtin.bash", &json!({})).as_deref(),
+            reg.policies()[0]
+                .1
+                .deny("agent", "builtin.bash", &json!({}))
+                .as_deref(),
             Some("no shell here")
         );
         assert!(reg.router("to-parent").is_ok());
         assert!(reg.router("house.to-parent").is_ok());
-        assert_eq!(reg.router("nope").err().unwrap(), vec!["house.to-parent".to_owned()]);
+        assert_eq!(
+            reg.router("nope").err().unwrap(),
+            vec!["house.to-parent".to_owned()]
+        );
         assert_eq!(reg.prompt_sections()[0].2, "Answer in one line.");
-        ctx.view(crate::view::ViewDecl::floor("error")).unwrap().keep();
-        assert!(ctx.view(crate::view::ViewDecl::floor("error")).is_err(), "taken");
-        assert!(ctx.view(crate::view::ViewDecl::floor("router.decided")).is_err(), "no floor renderer");
+        ctx.view(crate::view::ViewDecl::floor("error"))
+            .unwrap()
+            .keep();
+        assert!(
+            ctx.view(crate::view::ViewDecl::floor("error")).is_err(),
+            "taken"
+        );
+        assert!(
+            ctx.view(crate::view::ViewDecl::floor("router.decided"))
+                .is_err(),
+            "no floor renderer"
+        );
         assert_eq!(reg.views()[0].1.event.as_str(), "error");
         assert_eq!(reg.agent_definitions()[0].name, "reviewer");
-        assert!(ctx.agent(orrery_proto::RoleAgentDef::named("reviewer")).is_err(), "taken");
+        assert!(
+            ctx.agent(orrery_proto::RoleAgentDef::named("reviewer"))
+                .is_err(),
+            "taken"
+        );
         p.dispose();
         assert!(reg.policies().is_empty());
         reg.unload("house");
@@ -2371,28 +2681,44 @@ mod tests {
     fn a_watch_is_told_the_value_now_and_every_change_until_disposed() {
         let reg = ExtRegistry::new();
         let theme = ExtCtx::new(reg.clone(), "theme", json!({}));
-        theme.state_shared("current", json!("light"), Visibility::Public).unwrap().keep();
+        theme
+            .state_shared("current", json!("light"), Visibility::Public)
+            .unwrap()
+            .keep();
         theme.state_private("history", json!([])).unwrap().keep();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let other = ExtCtx::new(reg.clone(), "status-line", json!({}));
         let s = seen.clone();
         let watch = other
-            .watch("theme", "current", Arc::new(move |v| s.lock().push(v.clone())))
+            .watch(
+                "theme",
+                "current",
+                Arc::new(move |v| s.lock().push(v.clone())),
+            )
             .unwrap();
         theme.state_set("current", json!("dark")).unwrap();
         assert_eq!(*seen.lock(), vec![json!("light"), json!("dark")]);
         watch.dispose();
         theme.state_set("current", json!("light")).unwrap();
         assert_eq!(seen.lock().len(), 2, "disposed, it hears nothing more");
-        assert!(other.watch("theme", "history", Arc::new(|_| {})).is_err(), "private");
-        assert!(other.watch("theme", "nope", Arc::new(|_| {})).is_err(), "no such key");
+        assert!(
+            other.watch("theme", "history", Arc::new(|_| {})).is_err(),
+            "private"
+        );
+        assert!(
+            other.watch("theme", "nope", Arc::new(|_| {})).is_err(),
+            "no such key"
+        );
     }
 
     #[test]
     fn unloading_the_watcher_removes_its_watches() {
         let reg = ExtRegistry::new();
         let theme = ExtCtx::new(reg.clone(), "theme", json!({}));
-        theme.state_shared("current", json!("light"), Visibility::Public).unwrap().keep();
+        theme
+            .state_shared("current", json!("light"), Visibility::Public)
+            .unwrap()
+            .keep();
         let seen = Arc::new(Mutex::new(0));
         let s = seen.clone();
         ExtCtx::new(reg.clone(), "status-line", json!({}))
@@ -2402,10 +2728,12 @@ mod tests {
         reg.unload("status-line");
         theme.state_set("current", json!("dark")).unwrap();
         assert_eq!(*seen.lock(), 1, "only the value at the time of watching");
-        assert_eq!(reg.public_state(), vec![("theme".to_owned(), "current".to_owned(), json!("dark"))]);
+        assert_eq!(
+            reg.public_state(),
+            vec![("theme".to_owned(), "current".to_owned(), json!("dark"))]
+        );
         assert!(reg.is_public("theme", "current"));
     }
-
 
     #[test]
     fn a_core_agent_tools_name_is_refused_at_registration_naming_it() {
@@ -2424,8 +2752,12 @@ mod tests {
             .map(Disposer::keep)
             .unwrap_err()
             .to_string();
-        assert!(err.contains("`ask` is one of core's agent tools") && err.contains("`agents`"), "{err}");
-        ctx.tool(crate::tool::ToolDef::new("ask-person"), Arc::new(Noop)).unwrap().keep();
+        assert!(
+            err.contains("`ask` is one of core's agent tools") && err.contains("`agents`"),
+            "{err}"
+        );
+        ctx.tool(crate::tool::ToolDef::new("ask-person"), Arc::new(Noop))
+            .unwrap()
+            .keep();
     }
-
 }

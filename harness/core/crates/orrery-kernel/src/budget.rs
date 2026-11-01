@@ -62,10 +62,13 @@ impl Price {
     #[must_use]
     pub fn micro_usd(&self, usage: &Usage) -> u64 {
         let cost = |tokens: u64, per_million: u64| {
-            u64::try_from(u128::from(tokens) * u128::from(per_million) / 1_000_000).unwrap_or(u64::MAX)
+            u64::try_from(u128::from(tokens) * u128::from(per_million) / 1_000_000)
+                .unwrap_or(u64::MAX)
         };
         let (input, output, cached_rate) = match self.long {
-            Some((over, input, output, cached)) if usage.input_tokens > over => (input, output, cached),
+            Some((over, input, output, cached)) if usage.input_tokens > over => {
+                (input, output, cached)
+            }
             _ => (self.input, self.output, self.cached),
         };
         // Cache hits are already counted in `input_tokens` (the `Usage`
@@ -99,7 +102,13 @@ impl PriceTable {
 
     /// Price one model (or a `prefix*`), with its cached-input price.
     #[must_use]
-    pub fn with_cached(self, pattern: impl Into<String>, input: u64, output: u64, cached: Option<u64>) -> Self {
+    pub fn with_cached(
+        self,
+        pattern: impl Into<String>,
+        input: u64,
+        output: u64,
+        cached: Option<u64>,
+    ) -> Self {
         self.with_price(Price {
             pattern: pattern.into(),
             input,
@@ -316,12 +325,29 @@ mod tests {
     #[test]
     fn a_price_bills_cache_hits_at_the_cached_rate_and_the_rest_as_input() {
         // $0.50 in, $3.00 out, $0.05 cached, per million.
-        let t = PriceTable::empty().with_cached("gemini-3-flash-preview", 500_000, 3_000_000, Some(50_000));
-        let usage = Usage { input_tokens: 1_000_000, output_tokens: 100_000, cache_hits: 400_000, micro_usd: None };
+        let t = PriceTable::empty().with_cached(
+            "gemini-3-flash-preview",
+            500_000,
+            3_000_000,
+            Some(50_000),
+        );
+        let usage = Usage {
+            input_tokens: 1_000_000,
+            output_tokens: 100_000,
+            cache_hits: 400_000,
+            micro_usd: None,
+        };
         // 600k × 0.50 + 400k × 0.05 + 100k × 3.00 = 0.30 + 0.02 + 0.30
         assert_eq!(t.micro_usd("gemini-3-flash-preview", &usage), Some(620_000));
-        assert_eq!(t.micro_usd("models/gemini-3-flash-preview", &usage), Some(620_000));
-        assert_eq!(t.micro_usd("gemini-2.5-pro", &usage), None, "unknown stays unknown");
+        assert_eq!(
+            t.micro_usd("models/gemini-3-flash-preview", &usage),
+            Some(620_000)
+        );
+        assert_eq!(
+            t.micro_usd("gemini-2.5-pro", &usage),
+            None,
+            "unknown stays unknown"
+        );
     }
 
     /// Claude Haiku 5.5: $0.10 / $0.50 up to a 100K-token prompt, $0.50 / $2.50
@@ -335,10 +361,20 @@ mod tests {
             cached: Some(10_000),
             long: Some((100_000, 500_000, 2_500_000, Some(50_000))),
         });
-        let short = Usage { input_tokens: 100_000, output_tokens: 10_000, cache_hits: 0, micro_usd: None };
+        let short = Usage {
+            input_tokens: 100_000,
+            output_tokens: 10_000,
+            cache_hits: 0,
+            micro_usd: None,
+        };
         // 100k × 0.10 + 10k × 0.50 = 0.010 + 0.005
         assert_eq!(t.micro_usd("claude-haiku-5-5", &short), Some(15_000));
-        let long = Usage { input_tokens: 200_000, output_tokens: 10_000, cache_hits: 100_000, micro_usd: None };
+        let long = Usage {
+            input_tokens: 200_000,
+            output_tokens: 10_000,
+            cache_hits: 100_000,
+            micro_usd: None,
+        };
         // 100k × 0.50 + 100k × 0.05 + 10k × 2.50 = 0.05 + 0.005 + 0.025
         assert_eq!(t.micro_usd("claude-haiku-5-5", &long), Some(80_000));
     }
@@ -349,13 +385,23 @@ mod tests {
             .with("claude-opus-5*", 5, 25)
             .with("claude-opus-5-5*", 4, 20)
             .with("*", 0, 0);
-        assert_eq!(sheet.price("claude-opus-5-20260101").map(|p| p.input), Some(5));
+        assert_eq!(
+            sheet.price("claude-opus-5-20260101").map(|p| p.input),
+            Some(5)
+        );
         assert_eq!(sheet.price("claude-opus-5-5").map(|p| p.input), Some(4));
         assert_eq!(sheet.price("anything").map(|p| p.input), Some(0));
         let config = PriceTable::empty().with("claude-opus-5-5", 1, 2);
         let both = sheet.overlaid(&config);
-        assert_eq!(both.price("claude-opus-5-5").map(|p| p.input), Some(1), "configuration wins");
-        assert_eq!(both.price("claude-opus-5-9").map(|p| p.input), Some(5), "the sheet still prices the rest");
+        assert_eq!(
+            both.price("claude-opus-5-5").map(|p| p.input),
+            Some(1),
+            "configuration wins"
+        );
+        assert_eq!(
+            both.price("claude-opus-5-9").map(|p| p.input),
+            Some(5),
+            "the sheet still prices the rest"
+        );
     }
-
 }

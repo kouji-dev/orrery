@@ -208,14 +208,24 @@ mod tests {
             ..orrery_proto::Sender::default()
         };
         let raw = serde_json::json!({ "t": "turn.submit", FROM: { "conn": 2, "client": "web" } });
-        assert_eq!(forwarded(&carrier, &raw, false), carrier, "a client's `from` is ignored");
+        assert_eq!(
+            forwarded(&carrier, &raw, false),
+            carrier,
+            "a client's `from` is ignored"
+        );
         let named = forwarded(&carrier, &raw, true);
-        assert_eq!((named.conn, named.client.as_deref()), (orrery_proto::ConnId(2), Some("web")));
+        assert_eq!(
+            (named.conn, named.client.as_deref()),
+            (orrery_proto::ConnId(2), Some("web"))
+        );
 
         let table = crate::node::Sessions::new().with_bridge(Some("s3cret".into()));
         assert!(table.is_bridge(Some("s3cret")));
         assert!(!table.is_bridge(Some("s3creT")) && !table.is_bridge(None));
-        assert!(!crate::node::Sessions::new().is_bridge(Some("")), "no secret, no bridge");
+        assert!(
+            !crate::node::Sessions::new().is_bridge(Some("")),
+            "no secret, no bridge"
+        );
     }
 
     #[test]

@@ -169,7 +169,6 @@ impl PolicyCheck for EngineGate {
     }
 }
 
-
 /// The aspects an extension is offered whether or not its manifest names one.
 ///
 /// This is what the run path handed out unconditionally: `Capability::all` for
@@ -261,11 +260,12 @@ fn grant_with(
         let targets = declared_targets(wants, aspect);
         let granted = targets.iter().all(|target| {
             let call = PendingCall::new(aspect, target.clone());
-            let decision = if shipped && shipped_grants(aspect) && wants.iter().any(|w| w.aspect == aspect) {
-                engine.check_granted(&call, &subject, scope)
-            } else {
-                engine.check(&call, &subject, scope)
-            };
+            let decision =
+                if shipped && shipped_grants(aspect) && wants.iter().any(|w| w.aspect == aspect) {
+                    engine.check_granted(&call, &subject, scope)
+                } else {
+                    engine.check(&call, &subject, scope)
+                };
             matches!(decision, Decision::Allow { .. })
         });
         if granted {

@@ -518,8 +518,12 @@ impl SurfaceKind {
                 check_custom_kind(kind)?;
                 fallback.as_deref().map_or(Ok(()), Surface::validate)
             }
-            SurfaceKind::Raster { w, h, cells, alt, .. } => check_raster(*w, *h, cells, alt),
-            SurfaceKind::Image { mime, data, alt, .. } => check_image(mime, data, alt),
+            SurfaceKind::Raster {
+                w, h, cells, alt, ..
+            } => check_raster(*w, *h, cells, alt),
+            SurfaceKind::Image {
+                mime, data, alt, ..
+            } => check_image(mime, data, alt),
             SurfaceKind::Stack { children, .. } => {
                 for child in children {
                     child.validate()?;
@@ -536,7 +540,13 @@ pub(crate) fn check_custom_kind(kind: &str) -> Result<(), SurfaceError> {
     let namespaced = kind
         .split_once('.')
         .is_some_and(|(ext, name)| !ext.is_empty() && !name.is_empty());
-    if namespaced { Ok(()) } else { Err(SurfaceError::UnnamespacedCustomKind { kind: kind.to_owned() }) }
+    if namespaced {
+        Ok(())
+    } else {
+        Err(SurfaceError::UnnamespacedCustomKind {
+            kind: kind.to_owned(),
+        })
+    }
 }
 
 /// A raster fits its cap, carries `w * h` cells and has an `alt`.
@@ -545,7 +555,11 @@ pub(crate) fn check_raster(w: u16, h: u16, cells: &[u32], alt: &str) -> Result<(
         return Err(SurfaceError::RasterTooLarge { w, h });
     }
     if cells.len() != usize::from(w) * usize::from(h) {
-        return Err(SurfaceError::RasterCellCount { w, h, cells: cells.len() });
+        return Err(SurfaceError::RasterCellCount {
+            w,
+            h,
+            cells: cells.len(),
+        });
     }
     if alt.trim().is_empty() {
         return Err(SurfaceError::MissingAlt { kind: "raster" });
@@ -556,7 +570,9 @@ pub(crate) fn check_raster(w: u16, h: u16, cells: &[u32], alt: &str) -> Result<(
 /// An image is `image/*`, base64, under [`IMAGE_MAX_BYTES`] and has an `alt`.
 pub(crate) fn check_image(mime: &str, data: &str, alt: &str) -> Result<(), SurfaceError> {
     if mime.strip_prefix("image/").is_none_or(str::is_empty) {
-        return Err(SurfaceError::ImageMime { mime: mime.to_owned() });
+        return Err(SurfaceError::ImageMime {
+            mime: mime.to_owned(),
+        });
     }
     let bytes = base64_len(data).ok_or(SurfaceError::ImageNotBase64)?;
     if bytes > IMAGE_MAX_BYTES {
@@ -605,13 +621,20 @@ pub fn text_form(surface: &Surface) -> String {
             let mut out = columns.join(" | ");
             for row in rows {
                 out.push('\n');
-                out.push_str(&row.iter().map(|c| c.text.as_str()).collect::<Vec<_>>().join(" | "));
+                out.push_str(
+                    &row.iter()
+                        .map(|c| c.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" | "),
+                );
             }
             out
         }
-        SurfaceKind::Tree { nodes } => {
-            nodes.iter().map(|n| n.label.clone()).collect::<Vec<_>>().join("\n")
-        }
+        SurfaceKind::Tree { nodes } => nodes
+            .iter()
+            .map(|n| n.label.clone())
+            .collect::<Vec<_>>()
+            .join("\n"),
         SurfaceKind::Diff { path, hunks } => format!("{path} ({} hunks)", hunks.len()),
         SurfaceKind::Progress { label, done, total } => match (done, total) {
             (Some(done), Some(total)) => format!("{label} {done}/{total}"),
@@ -623,14 +646,22 @@ pub fn text_form(surface: &Surface) -> String {
             .map(|i| format!("[{:?}] {}", i.status, i.label))
             .collect::<Vec<_>>()
             .join("\n"),
-        SurfaceKind::Question { prompt, choices, .. } => {
-            let choices = choices.iter().map(|c| c.label.as_str()).collect::<Vec<_>>().join(", ");
+        SurfaceKind::Question {
+            prompt, choices, ..
+        } => {
+            let choices = choices
+                .iter()
+                .map(|c| c.label.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
             format!("{prompt} [{choices}]")
         }
         SurfaceKind::Form { fields, submit } => {
             format!("{} fields, submit `{submit}`", fields.len())
         }
-        SurfaceKind::Stack { title, children, .. } => {
+        SurfaceKind::Stack {
+            title, children, ..
+        } => {
             let mut out = title.clone().unwrap_or_default();
             for child in children {
                 if !out.is_empty() {
@@ -641,11 +672,19 @@ pub fn text_form(surface: &Surface) -> String {
             out
         }
         // Its fallback, else its payload as `key value` lines.
-        SurfaceKind::Custom { fallback, payload, .. } => {
-            fallback.as_deref().map_or_else(|| props_text(payload), text_form)
-        }
+        SurfaceKind::Custom {
+            fallback, payload, ..
+        } => fallback
+            .as_deref()
+            .map_or_else(|| props_text(payload), text_form),
         // Decision 0090: a chart gives its values; a raster and an image, `alt`.
-        SurfaceKind::Chart { title, unit, series, labels, .. } => {
+        SurfaceKind::Chart {
+            title,
+            unit,
+            series,
+            labels,
+            ..
+        } => {
             let unit = unit.as_deref().unwrap_or("");
             let mut out: Vec<String> = title.iter().cloned().collect();
             for s in series {
@@ -673,7 +712,9 @@ fn base64_len(data: &str) -> Option<usize> {
     let body = data.trim_end_matches('=');
     let pad = data.len() - body.len();
     let ok = pad <= 2
-        && body.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
+        && body
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/')
         && body.len() % 4 != 1
         && (pad == 0 || data.len() % 4 == 0);
     ok.then_some(body.len() * 3 / 4)
@@ -763,15 +804,32 @@ mod tests {
     use serde_json::json;
 
     fn text(value: &str) -> Surface {
-        Surface::new(SurfaceKind::Text { value: value.into(), style: None })
+        Surface::new(SurfaceKind::Text {
+            value: value.into(),
+            style: None,
+        })
     }
 
     fn raster(w: u16, h: u16, cells: usize, alt: &str) -> SurfaceKind {
-        SurfaceKind::Raster { w, h, cells: vec![0x2b2f36; cells], labels: None, legend: None, alt: alt.into() }
+        SurfaceKind::Raster {
+            w,
+            h,
+            cells: vec![0x2b2f36; cells],
+            labels: None,
+            legend: None,
+            alt: alt.into(),
+        }
     }
 
     fn image(mime: &str, data: &str, alt: &str) -> SurfaceKind {
-        SurfaceKind::Image { mime: mime.into(), data: data.into(), alt: alt.into(), title: None, w: None, h: None }
+        SurfaceKind::Image {
+            mime: mime.into(),
+            data: data.into(),
+            alt: alt.into(),
+            title: None,
+            w: None,
+            h: None,
+        }
     }
 
     /// Decision 0086: a custom surface without a fallback parses and goes
@@ -788,7 +846,12 @@ mod tests {
             "fallback": {"kind": {"t": "text", "value": "red"}}});
         let kind: SurfaceKind = serde_json::from_value(old.clone()).unwrap();
         assert_eq!(serde_json::to_value(&kind).unwrap(), old);
-        let SurfaceKind::Custom { fallback: Some(f), .. } = &kind else { panic!("{kind:?}") };
+        let SurfaceKind::Custom {
+            fallback: Some(f), ..
+        } = &kind
+        else {
+            panic!("{kind:?}")
+        };
         assert_eq!(**f, text("red"));
     }
 
@@ -799,14 +862,27 @@ mod tests {
             payload: json!({}),
             fallback: Some(Box::new(Surface::new(raster(2, 2, 3, "x")))),
         };
-        assert!(matches!(kind.validate(), Err(SurfaceError::RasterCellCount { .. })));
-        let bad = SurfaceKind::Custom { kind: "run".into(), payload: json!({}), fallback: None };
-        assert!(matches!(bad.validate(), Err(SurfaceError::UnnamespacedCustomKind { .. })));
+        assert!(matches!(
+            kind.validate(),
+            Err(SurfaceError::RasterCellCount { .. })
+        ));
+        let bad = SurfaceKind::Custom {
+            kind: "run".into(),
+            payload: json!({}),
+            fallback: None,
+        };
+        assert!(matches!(
+            bad.validate(),
+            Err(SurfaceError::UnnamespacedCustomKind { .. })
+        ));
     }
 
     #[test]
     fn props_read_as_key_value_lines() {
-        assert_eq!(props_text(&json!({"state": "red", "runs": 3})), "runs 3\nstate red");
+        assert_eq!(
+            props_text(&json!({"state": "red", "runs": 3})),
+            "runs 3\nstate red"
+        );
         assert_eq!(props_text(&serde_json::Value::Null), "");
     }
 
@@ -814,38 +890,81 @@ mod tests {
     fn every_kind_has_a_text_form() {
         let s = |v: serde_json::Value| Surface::new(serde_json::from_value(v).unwrap());
         assert_eq!(text_form(&text("hi")), "hi");
-        assert_eq!(text_form(&s(json!({"t": "markdown", "value": "# h", "complete": true}))), "# h");
         assert_eq!(
-            text_form(&s(json!({"t": "table", "columns": ["a", "b"], "rows": [[{"text": "1"}, {"text": "2"}]]}))),
+            text_form(&s(
+                json!({"t": "markdown", "value": "# h", "complete": true})
+            )),
+            "# h"
+        );
+        assert_eq!(
+            text_form(&s(
+                json!({"t": "table", "columns": ["a", "b"], "rows": [[{"text": "1"}, {"text": "2"}]]})
+            )),
             "a | b\n1 | 2"
         );
         assert_eq!(
-            text_form(&s(json!({"t": "tree", "nodes": [{"label": "x", "expanded": true}, {"label": "y", "expanded": false}]}))),
+            text_form(&s(
+                json!({"t": "tree", "nodes": [{"label": "x", "expanded": true}, {"label": "y", "expanded": false}]})
+            )),
             "x\ny"
         );
-        assert_eq!(text_form(&s(json!({"t": "diff", "path": "a.rs"}))), "a.rs (0 hunks)");
-        assert_eq!(text_form(&s(json!({"t": "progress", "label": "dl", "done": 1, "total": 4}))), "dl 1/4");
-        assert_eq!(text_form(&s(json!({"t": "progress", "label": "dl"}))), "dl");
-        assert_eq!(text_form(&s(json!({"t": "stream", "id": "stdout"}))), "<stream stdout>");
         assert_eq!(
-            text_form(&s(json!({"t": "question", "prompt": "go?", "choices": [{"value": "y", "label": "yes"}, {"value": "n", "label": "no"}], "multi": false, "free": false}))),
+            text_form(&s(json!({"t": "diff", "path": "a.rs"}))),
+            "a.rs (0 hunks)"
+        );
+        assert_eq!(
+            text_form(&s(
+                json!({"t": "progress", "label": "dl", "done": 1, "total": 4})
+            )),
+            "dl 1/4"
+        );
+        assert_eq!(text_form(&s(json!({"t": "progress", "label": "dl"}))), "dl");
+        assert_eq!(
+            text_form(&s(json!({"t": "stream", "id": "stdout"}))),
+            "<stream stdout>"
+        );
+        assert_eq!(
+            text_form(&s(
+                json!({"t": "question", "prompt": "go?", "choices": [{"value": "y", "label": "yes"}, {"value": "n", "label": "no"}], "multi": false, "free": false})
+            )),
             "go? [yes, no]"
         );
-        assert_eq!(text_form(&s(json!({"t": "form", "fields": [], "submit": "ok"}))), "0 fields, submit `ok`");
         assert_eq!(
-            text_form(&s(json!({"t": "stack", "dir": "column", "title": "T", "collapsed": false, "children": [{"kind": {"t": "text", "value": "a"}}]}))),
+            text_form(&s(json!({"t": "form", "fields": [], "submit": "ok"}))),
+            "0 fields, submit `ok`"
+        );
+        assert_eq!(
+            text_form(&s(
+                json!({"t": "stack", "dir": "column", "title": "T", "collapsed": false, "children": [{"kind": {"t": "text", "value": "a"}}]})
+            )),
             "T\na"
         );
         assert_eq!(
-            text_form(&s(json!({"t": "chart", "kind": "line", "title": "p95", "unit": "ms",
-                "series": [{"label": "api", "values": [1.5, 2.0]}], "labels": ["mon", "tue"]}))),
+            text_form(&s(
+                json!({"t": "chart", "kind": "line", "title": "p95", "unit": "ms",
+                "series": [{"label": "api", "values": [1.5, 2.0]}], "labels": ["mon", "tue"]})
+            )),
             "p95\napi: mon 1.5ms, tue 2ms"
         );
-        assert_eq!(text_form(&Surface::new(raster(1, 1, 1, "one cell"))), "one cell");
-        assert_eq!(text_form(&Surface::new(image("image/png", "AAAA", "a dot"))), "a dot");
-        let bare = SurfaceKind::Custom { kind: "ci.run".into(), payload: json!({"state": "red", "runs": 3}), fallback: None };
+        assert_eq!(
+            text_form(&Surface::new(raster(1, 1, 1, "one cell"))),
+            "one cell"
+        );
+        assert_eq!(
+            text_form(&Surface::new(image("image/png", "AAAA", "a dot"))),
+            "a dot"
+        );
+        let bare = SurfaceKind::Custom {
+            kind: "ci.run".into(),
+            payload: json!({"state": "red", "runs": 3}),
+            fallback: None,
+        };
         assert_eq!(text_form(&Surface::new(bare)), "runs 3\nstate red");
-        let with = SurfaceKind::Custom { kind: "ci.run".into(), payload: json!({"state": "red"}), fallback: Some(Box::new(text("CI red"))) };
+        let with = SurfaceKind::Custom {
+            kind: "ci.run".into(),
+            payload: json!({"state": "red"}),
+            fallback: Some(Box::new(text("CI red"))),
+        };
         assert_eq!(text_form(&Surface::new(with)), "CI red");
     }
 
@@ -857,9 +976,22 @@ mod tests {
         assert_eq!(serde_json::to_value(&kind).unwrap(), wire);
         kind.validate().unwrap();
         let bare: SurfaceKind = serde_json::from_value(json!({"t": "chart", "kind": "sparkline",
-            "series": [{"label": "cpu", "values": [3.0]}]})).unwrap();
-        assert!(matches!(bare, SurfaceKind::Chart { kind: ChartKind::Sparkline, ref labels, .. } if labels.is_empty()));
-        for k in ["bars", "columns", "stacked", "line", "area", "scatter", "sparkline", "donut", "gauge"] {
+            "series": [{"label": "cpu", "values": [3.0]}]}))
+        .unwrap();
+        assert!(
+            matches!(bare, SurfaceKind::Chart { kind: ChartKind::Sparkline, ref labels, .. } if labels.is_empty())
+        );
+        for k in [
+            "bars",
+            "columns",
+            "stacked",
+            "line",
+            "area",
+            "scatter",
+            "sparkline",
+            "donut",
+            "gauge",
+        ] {
             serde_json::from_value::<ChartKind>(json!(k)).unwrap();
         }
     }
@@ -875,19 +1007,35 @@ mod tests {
         kind.validate().unwrap();
 
         let too_wide = raster(65, 1, 65, "x").validate().unwrap_err();
-        assert!(matches!(too_wide, SurfaceError::RasterTooLarge { w: 65, h: 1 }));
+        assert!(matches!(
+            too_wide,
+            SurfaceError::RasterTooLarge { w: 65, h: 1 }
+        ));
         assert!(too_wide.to_string().contains("scale it down"));
-        assert!(matches!(raster(1, 33, 33, "x").validate(), Err(SurfaceError::RasterTooLarge { .. })));
+        assert!(matches!(
+            raster(1, 33, 33, "x").validate(),
+            Err(SurfaceError::RasterTooLarge { .. })
+        ));
         let short = raster(2, 2, 3, "x").validate().unwrap_err();
-        assert!(matches!(short, SurfaceError::RasterCellCount { cells: 3, .. }));
+        assert!(matches!(
+            short,
+            SurfaceError::RasterCellCount { cells: 3, .. }
+        ));
         assert!(short.to_string().contains("exactly `w * h`"));
-        assert!(matches!(raster(1, 1, 1, " ").validate(), Err(SurfaceError::MissingAlt { kind: "raster" })));
+        assert!(matches!(
+            raster(1, 1, 1, " ").validate(),
+            Err(SurfaceError::MissingAlt { kind: "raster" })
+        ));
     }
 
     #[test]
     fn an_image_is_an_image_inline_and_small() {
-        image("image/png", "iVBORw0KGgo=", "a logo").validate().unwrap();
-        image("image/png", "iVBORw0KGgo", "unpadded").validate().unwrap();
+        image("image/png", "iVBORw0KGgo=", "a logo")
+            .validate()
+            .unwrap();
+        image("image/png", "iVBORw0KGgo", "unpadded")
+            .validate()
+            .unwrap();
         let wire = json!({"t": "image", "mime": "image/png", "data": "AAAA", "alt": "a dot",
             "title": "dot", "w": 1, "h": 1});
         let kind: SurfaceKind = serde_json::from_value(wire.clone()).unwrap();
@@ -898,8 +1046,18 @@ mod tests {
             assert!(matches!(e, SurfaceError::ImageMime { .. }), "{mime}");
             assert!(e.to_string().contains("image/png"));
         }
-        for data in ["./logo.png", "C:\\logo.png", "https://x/y.png", "AAAAA", "A==="] {
-            assert_eq!(image("image/png", data, "x").validate(), Err(SurfaceError::ImageNotBase64), "{data}");
+        for data in [
+            "./logo.png",
+            "C:\\logo.png",
+            "https://x/y.png",
+            "AAAAA",
+            "A===",
+        ] {
+            assert_eq!(
+                image("image/png", data, "x").validate(),
+                Err(SurfaceError::ImageNotBase64),
+                "{data}"
+            );
         }
         let big = "A".repeat((IMAGE_MAX_BYTES / 3 + 1) * 4);
         let e = image("image/png", &big, "x").validate().unwrap_err();
@@ -907,6 +1065,9 @@ mod tests {
         assert!(e.to_string().contains("resize"));
         let at_cap = "A".repeat(IMAGE_MAX_BYTES / 3 * 4);
         image("image/png", &at_cap, "x").validate().unwrap();
-        assert!(matches!(image("image/png", "AAAA", "").validate(), Err(SurfaceError::MissingAlt { kind: "image" })));
+        assert!(matches!(
+            image("image/png", "AAAA", "").validate(),
+            Err(SurfaceError::MissingAlt { kind: "image" })
+        ));
     }
 }

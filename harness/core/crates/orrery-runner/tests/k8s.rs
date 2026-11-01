@@ -345,7 +345,11 @@ async fn hibernate_keeps_the_volume_and_resume_makes_a_fresh_pod() {
     // which this fake does not answer, so the copy itself fails here).
     let out = tempfile::tempdir().unwrap();
     assert!(r.snapshot(&c, out.path()).await.is_err());
-    assert_eq!(r.state(&c).await.unwrap(), State::Running, "brought up for the copy");
+    assert_eq!(
+        r.state(&c).await.unwrap(),
+        State::Running,
+        "brought up for the copy"
+    );
 
     r.resume(&c).await.expect("resume");
     let pods = objects(&store, "pods", "orrery.session=s1");

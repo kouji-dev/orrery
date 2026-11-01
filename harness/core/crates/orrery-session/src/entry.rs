@@ -521,7 +521,9 @@ mod tests {
                 name: "model".into(),
                 status: "ok".into(),
             },
-            EntryKind::SettingChange { key: "model".into() },
+            EntryKind::SettingChange {
+                key: "model".into(),
+            },
             EntryKind::TaskStarted {
                 id: "t1".into(),
                 kind: "process".into(),

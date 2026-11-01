@@ -47,7 +47,9 @@ pub struct Gradings {
 
 impl std::fmt::Debug for Gradings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Gradings").field("in_flight", &self.open.lock().len()).finish()
+        f.debug_struct("Gradings")
+            .field("in_flight", &self.open.lock().len())
+            .finish()
     }
 }
 
@@ -76,8 +78,19 @@ impl Gradings {
     fn open(&self, ctx: GraderCtx, branch: BranchId) -> Open<'_> {
         let grade = self.next.fetch_add(1, Ordering::SeqCst) + 1;
         let cancel = CancellationToken::new();
-        self.open.lock().insert(grade, Grading { ctx, branch, cancel: cancel.clone() });
-        Open { gradings: self, grade, cancel }
+        self.open.lock().insert(
+            grade,
+            Grading {
+                ctx,
+                branch,
+                cancel: cancel.clone(),
+            },
+        );
+        Open {
+            gradings: self,
+            grade,
+            cancel,
+        }
     }
 
     fn get(&self, grade: u64) -> Result<Grading, RpcError> {
@@ -90,10 +103,16 @@ impl Gradings {
 
     /// `session/read`: the transcript of the case being graded, from the
     /// host's store. Any other branch is refused.
-    pub(crate) async fn session_read(&self, params: Value, cancel: CancellationToken) -> Result<Value, RpcError> {
+    pub(crate) async fn session_read(
+        &self,
+        params: Value,
+        cancel: CancellationToken,
+    ) -> Result<Value, RpcError> {
         let p: protocol::SessionReadParams =
             serde_json::from_value(params).map_err(|e| RpcError::invalid_params(e.to_string()))?;
-        let grade = p.grade.ok_or_else(|| RpcError::invalid_params("`session/read` outside a grading is not served yet"))?;
+        let grade = p.grade.ok_or_else(|| {
+            RpcError::invalid_params("`session/read` outside a grading is not served yet")
+        })?;
         let grading = self.get(grade)?;
         if p.branch != grading.branch {
             return Err(RpcError::invalid_params(format!(
@@ -105,7 +124,10 @@ impl Gradings {
             .ctx
             .store()
             .ok_or_else(|| RpcError::internal("this host bound no session store for graders"))?;
-        let whole = TokenBudget { max: u64::MAX, reserve: 0 };
+        let whole = TokenBudget {
+            max: u64::MAX,
+            reserve: 0,
+        };
         tokio::select! {
             view = store.materialise(p.branch, whole, &orrery_session::CharsOverFour) => {
                 let view = view.map_err(|e| RpcError::internal(e.to_string()))?;
@@ -119,7 +141,11 @@ impl Gradings {
 
     /// `judge/complete`: one completion from the host's judge, its events
     /// collected. The host's provider, the host's model.
-    pub(crate) async fn judge_complete(&self, params: Value, cancel: CancellationToken) -> Result<Value, RpcError> {
+    pub(crate) async fn judge_complete(
+        &self,
+        params: Value,
+        cancel: CancellationToken,
+    ) -> Result<Value, RpcError> {
         let p: protocol::JudgeCompleteParams =
             serde_json::from_value(params).map_err(|e| RpcError::invalid_params(e.to_string()))?;
         let grading = self.get(p.grade)?;
@@ -127,7 +153,11 @@ impl Gradings {
             .ctx
             .judge()
             .ok_or_else(|| RpcError::internal("this host bound no judge for graders"))?;
-        let mut request = ModelRequest::new(model, Arc::from(p.messages.into_boxed_slice()), p.max_output_tokens);
+        let mut request = ModelRequest::new(
+            model,
+            Arc::from(p.messages.into_boxed_slice()),
+            p.max_output_tokens,
+        );
         request.system = p.system.map(Arc::from);
         // Either side stopping stops the provider's request.
         let stop = CancellationToken::new();
@@ -149,7 +179,8 @@ impl Gradings {
         // Told through its token, then given a moment to wind down, rather
         // than dropped mid-request before it ever sees the cancel.
         stop.cancel();
-        let _ = tokio::time::timeout(WIND_DOWN, async { while stream.next().await.is_some() {} }).await;
+        let _ =
+            tokio::time::timeout(WIND_DOWN, async { while stream.next().await.is_some() {} }).await;
         Err(RpcError::Cancelled)
     }
 }
@@ -164,7 +195,9 @@ pub struct RpcGrader {
 
 impl std::fmt::Debug for RpcGrader {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("RpcGrader").field("id", &self.id).finish_non_exhaustive()
+        f.debug_struct("RpcGrader")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
     }
 }
 
@@ -172,12 +205,25 @@ impl RpcGrader {
     /// Grader `id` behind `guest`, answering its callbacks from `ctx` through
     /// the bridge that holds `gradings`.
     #[must_use]
-    pub fn new(id: impl Into<String>, guest: Arc<dyn GuestCalls>, ctx: GraderCtx, gradings: Gradings) -> Self {
-        Self { id: id.into(), guest, ctx, gradings }
+    pub fn new(
+        id: impl Into<String>,
+        guest: Arc<dyn GuestCalls>,
+        ctx: GraderCtx,
+        gradings: Gradings,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            guest,
+            ctx,
+            gradings,
+        }
     }
 
     fn failed(&self, detail: impl Into<String>) -> GradeError {
-        GradeError::Failed { grader: self.id.clone(), detail: detail.into() }
+        GradeError::Failed {
+            grader: self.id.clone(),
+            detail: detail.into(),
+        }
     }
 }
 
@@ -190,7 +236,9 @@ impl Grader for RpcGrader {
     /// Dropping the future cancels the guest's grading (`$/cancel`) and
     /// anything it still has running on the host.
     async fn grade(&self, input: GradeInput) -> Result<Score, GradeError> {
-        let open = self.gradings.open(self.ctx.clone(), input.transcript.branch);
+        let open = self
+            .gradings
+            .open(self.ctx.clone(), input.transcript.branch);
         let params = serde_json::json!(protocol::GraderGradeParams {
             grade: open.grade,
             grader: self.id.clone(),
@@ -214,7 +262,11 @@ impl Grader for RpcGrader {
 /// The graders a guest's `ext/load` listed, as the host registers them: each
 /// builds an [`RpcGrader`] over the [`GraderCtx`] the host already makes.
 #[must_use]
-pub fn grader_defs(guest: Arc<dyn GuestCalls>, gradings: Gradings, listed: &[protocol::GraderWire]) -> Vec<GraderDef> {
+pub fn grader_defs(
+    guest: Arc<dyn GuestCalls>,
+    gradings: Gradings,
+    listed: &[protocol::GraderWire],
+) -> Vec<GraderDef> {
     listed
         .iter()
         .map(|wire| {
@@ -226,8 +278,12 @@ pub fn grader_defs(guest: Arc<dyn GuestCalls>, gradings: Gradings, listed: &[pro
                 wire.id.clone(),
                 wire.label.clone(),
                 Arc::new(move |ctx: &GraderCtx| {
-                    Some(Arc::new(RpcGrader::new(id.clone(), guest.clone(), ctx.clone(), gradings.clone()))
-                        as Arc<dyn Grader>)
+                    Some(Arc::new(RpcGrader::new(
+                        id.clone(),
+                        guest.clone(),
+                        ctx.clone(),
+                        gradings.clone(),
+                    )) as Arc<dyn Grader>)
                 }),
             )
         })

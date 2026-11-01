@@ -61,8 +61,10 @@ fn login(cli: &Cli, server: &str) -> ! {
     if !spec.oauth {
         fail_with(
             Exit::Usage,
-            &style::Report::failure(format!("`{server}` does not sign in with OAuth"))
-                .step("turn it on", format!("oauth = true under [mcp_servers.{server}]")),
+            &style::Report::failure(format!("`{server}` does not sign in with OAuth")).step(
+                "turn it on",
+                format!("oauth = true under [mcp_servers.{server}]"),
+            ),
         );
     }
     let mut config = orrery_harness::ResolvedConfig::from_layers(
@@ -78,11 +80,13 @@ fn login(cli: &Cli, server: &str) -> ! {
     let store = orrery_harness::features::grant_store_for(&config.state_dir, "", &[]);
     let rt = crate::cmd::session::runtime();
     let signed = rt.block_on(orrery_harness::mcp::login(spec, store, &net, |url| {
-        eprintln!("Open this page to sign in to `{server}`:
+        eprintln!(
+            "Open this page to sign in to `{server}`:
 
   {url}
 
-Waiting for the answer...");
+Waiting for the answer..."
+        );
     }));
     match signed {
         Ok(()) => {

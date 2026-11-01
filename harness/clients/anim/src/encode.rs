@@ -57,7 +57,10 @@ pub fn kitty_png_b64(png_b64: &str, id: u32, cols: u16, rows: u16) -> Vec<u8> {
     for (i, c) in chunks.iter().enumerate() {
         let more = u8::from(i + 1 < chunks.len());
         if i == 0 {
-            out.extend_from_slice(format!("{ESC}_Ga=T,f=100,i={id},p=1,c={cols},r={rows},C=1,q=2,m={more};").as_bytes());
+            out.extend_from_slice(
+                format!("{ESC}_Ga=T,f=100,i={id},p=1,c={cols},r={rows},C=1,q=2,m={more};")
+                    .as_bytes(),
+            );
         } else {
             out.extend_from_slice(format!("{ESC}_Gm={more},q=2;").as_bytes());
         }
@@ -83,7 +86,9 @@ const SIXEL_COLOURS: usize = 255;
 /// the mean of the pixels in its box.
 fn quantise(img: &RgbaImage, max: usize) -> (Vec<[u8; 3]>, Vec<u16>) {
     use std::collections::HashMap;
-    let key = |p: &[u8]| (u32::from(p[0] >> 2) << 12) | (u32::from(p[1] >> 2) << 6) | u32::from(p[2] >> 2);
+    let key = |p: &[u8]| {
+        (u32::from(p[0] >> 2) << 12) | (u32::from(p[1] >> 2) << 6) | u32::from(p[2] >> 2)
+    };
     // bin -> (sum r, sum g, sum b, count)
     let mut bins: HashMap<u32, [u64; 4]> = HashMap::new();
     for p in img.data.chunks_exact(4).filter(|p| p[3] >= 128) {
@@ -109,7 +114,10 @@ fn quantise(img: &RgbaImage, max: usize) -> (Vec<[u8; 3]>, Vec<u16>) {
             let v = b.iter().map(|(k, _)| (*k >> ch) & 63);
             v.clone().max().unwrap_or(0) - v.min().unwrap_or(0)
         };
-        let ch = [12, 6, 0].into_iter().max_by_key(|&c| range(c)).unwrap_or(10);
+        let ch = [12, 6, 0]
+            .into_iter()
+            .max_by_key(|&c| range(c))
+            .unwrap_or(10);
         b.sort_by_key(|(k, _)| (*k >> ch) & 63);
         let total: u64 = b.iter().map(|(_, e)| e[3]).sum();
         let (mut run, mut cut) = (0u64, 1usize);
@@ -137,7 +145,13 @@ fn quantise(img: &RgbaImage, max: usize) -> (Vec<[u8; 3]>, Vec<u16>) {
     let idx = img
         .data
         .chunks_exact(4)
-        .map(|p| if p[3] < 128 { u16::MAX } else { of_bin[&key(p)] })
+        .map(|p| {
+            if p[3] < 128 {
+                u16::MAX
+            } else {
+                of_bin[&key(p)]
+            }
+        })
         .collect();
     (palette, idx)
 }
@@ -224,14 +238,27 @@ mod tests {
     fn png_data_goes_to_kitty_and_iterm2_as_it_came() {
         let b64 = "iVBORw0KGgo=";
         let k = String::from_utf8(kitty_png_b64(b64, 7, 4, 2)).unwrap();
-        assert!(k.starts_with("\x1b_Ga=T,f=100,i=7,p=1,c=4,r=2") && k.contains(b64) && k.ends_with("\x1b\\"), "{k:?}");
+        assert!(
+            k.starts_with("\x1b_Ga=T,f=100,i=7,p=1,c=4,r=2")
+                && k.contains(b64)
+                && k.ends_with("\x1b\\"),
+            "{k:?}"
+        );
         let i = String::from_utf8(iterm2_b64(b64, 4, 2)).unwrap();
-        assert!(i.starts_with("\x1b]1337;File=inline=1;size=8;width=4;height=2") && i.ends_with(":iVBORw0KGgo=\x07"), "{i:?}");
+        assert!(
+            i.starts_with("\x1b]1337;File=inline=1;size=8;width=4;height=2")
+                && i.ends_with(":iVBORw0KGgo=\x07"),
+            "{i:?}"
+        );
     }
     use crate::raster::rasterize;
 
     fn solid(w: u32, h: u32, px: [u8; 4]) -> RgbaImage {
-        RgbaImage { w, h, data: px.repeat((w * h) as usize) }
+        RgbaImage {
+            w,
+            h,
+            data: px.repeat((w * h) as usize),
+        }
     }
 
     /// Pixels that do not compress, so the encoders chunk.
@@ -259,7 +286,10 @@ mod tests {
             .map(|p| p.split_once(';').unwrap().1.to_owned())
             .collect();
         let packed = B64.decode(body).unwrap();
-        assert_eq!(miniz_oxide::inflate::decompress_to_vec_zlib(&packed).unwrap(), img.data);
+        assert_eq!(
+            miniz_oxide::inflate::decompress_to_vec_zlib(&packed).unwrap(),
+            img.data
+        );
         // A flat image is much smaller than its raw base64.
         let flat = kitty(&solid(64, 64, [1, 2, 3, 255]), 3, 2, 1);
         assert!(flat.len() < 400, "{}", flat.len());
@@ -268,7 +298,9 @@ mod tests {
     #[test]
     fn sixel_keeps_a_gradients_colours_apart_with_a_cut_palette() {
         // 256 distinct greys: the old 6x7x6 cube had 6 grey levels at best.
-        let data: Vec<u8> = (0..256u32).flat_map(|v| [v as u8, v as u8, v as u8, 255]).collect();
+        let data: Vec<u8> = (0..256u32)
+            .flat_map(|v| [v as u8, v as u8, v as u8, 255])
+            .collect();
         let img = RgbaImage { w: 256, h: 1, data };
         let t = String::from_utf8(sixel(&img)).unwrap();
         let defs = t.matches(";2;").count();
@@ -284,7 +316,10 @@ mod tests {
     #[test]
     fn sixel_has_the_dcs_header_and_string_terminator() {
         let s = sixel(&solid(4, 12, [255, 0, 0, 255]));
-        assert!(s.starts_with(b"\x1bP0;1;0q"), "P2=1 for a transparent background");
+        assert!(
+            s.starts_with(b"\x1bP0;1;0q"),
+            "P2=1 for a transparent background"
+        );
         assert!(s.ends_with(b"\x1b\\"));
         let t = String::from_utf8(s).unwrap();
         assert!(t.contains("\"1;1;4;12"));
@@ -294,7 +329,10 @@ mod tests {
     #[test]
     fn sixel_skips_transparent_pixels_and_caps_the_palette() {
         let blank = String::from_utf8(sixel(&solid(3, 6, [0, 0, 0, 0]))).unwrap();
-        assert!(!blank.contains(";2;"), "no colour defined for an empty image");
+        assert!(
+            !blank.contains(";2;"),
+            "no colour defined for an empty image"
+        );
         let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs><rect width="10" height="10" fill="url(#g)"/></svg>"##;
         let t = String::from_utf8(sixel(&rasterize(svg, 64, 12))).unwrap();
         assert!(t.matches(";2;").count() <= 256);

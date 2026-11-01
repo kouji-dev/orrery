@@ -302,7 +302,9 @@ impl ExtensionTable {
             if rows.iter().any(|r| &r.id == ext) {
                 continue;
             }
-            let Some(last) = self.ledger.of(ext) else { continue };
+            let Some(last) = self.ledger.of(ext) else {
+                continue;
+            };
             let state = match last {
                 LoadOutcome::Skipped { .. } => "skipped",
                 LoadOutcome::Failed { .. } => "failed",
