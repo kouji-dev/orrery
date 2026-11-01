@@ -71,7 +71,8 @@ is on a registry today.
   `client`, `cells`, `anim`, `bind`, `ui`, `chat`.
 - [ ] **C2** crates.io (`scripts/release/publish-crates.mjs`): `orrery-proto`, `wit`, `ext-api`,
   `ext-sdk`, `client`, `agui`, `transport`, `jsonrpc`, `grader`, `provider`, `session`, `policy`,
-  `config`, `audit`.
+  `config`, `audit`, and `oauth` (newly published: the Anthropic and Gemini providers use it, and an
+  extension depends on core only through published crates; `cargo xtask deps-check`).
 
 ### D · Releases, in order
 - [ ] **D1** Harness v0.2.1: merge harness PRs #3 and #4 and this work; the release publishes C1 and C2.

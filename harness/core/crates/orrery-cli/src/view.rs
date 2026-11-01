@@ -1361,8 +1361,7 @@ mod tests {
 
     #[test]
     fn the_branch_is_read_from_head_in_a_worktree_too() {
-        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        assert!(git_branch(&dir).is_some(), "this checkout has a branch");
+        // Not this checkout: CI checks a pull request out on a detached HEAD.
         let tmp = std::env::temp_dir().join(format!("orrery-git-{}", std::process::id()));
         let _ = std::fs::create_dir_all(tmp.join("real/.git"));
         std::fs::write(
@@ -1377,6 +1376,10 @@ mod tests {
             format!("gitdir: {}", tmp.join("real/.git").display()),
         )
         .unwrap();
+        assert_eq!(
+            git_branch(&tmp.join("real")).as_deref(),
+            Some("fix/stripe-retry")
+        );
         assert_eq!(
             git_branch(&tmp.join("wt")).as_deref(),
             Some("fix/stripe-retry")

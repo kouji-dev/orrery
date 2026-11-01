@@ -84,7 +84,7 @@ export function stamp(files, version) {
 export const SDK_CRATES = [
   'orrery-proto', 'orrery-wit', 'orrery-ext-api', 'orrery-ext-sdk', 'orrery-client', 'orrery-agui',
   'orrery-transport', 'orrery-jsonrpc', 'orrery-grader', 'orrery-provider', 'orrery-session',
-  'orrery-policy', 'orrery-config', 'orrery-audit',
+  'orrery-policy', 'orrery-config', 'orrery-audit', 'orrery-oauth',
 ].map((name) => ({ name, toml: `harness/core/crates/${name}/Cargo.toml` }));
 export const PACKAGES = [
   'harness/protocol', 'harness/clients/sdk-ts', 'harness/clients/cells-ts', 'harness/clients/anim-ts', 'harness/clients/bind-ts',

@@ -16,6 +16,9 @@ const ALLOWED: &[&str] = &[
     // Decision 0040 §3, 0066 §11: json is the kernel's machine output, a
     // library that is not an extension.
     "orrery-client-json",
+    // Plan 42: the catalog drawer behind `orrery ui preview`. Pure drawing, no
+    // terminal, no orrery.toml: a library, not an extension.
+    "orrery-cells",
 ];
 
 #[test]

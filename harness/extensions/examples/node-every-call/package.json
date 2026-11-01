@@ -1,0 +1,8 @@
+{
+  "name": "orrery-example-node-every-call",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@getorrery/ext": "workspace:*"
+  }
+}

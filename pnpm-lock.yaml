@@ -303,6 +303,24 @@ importers:
         specifier: ^8.21.3
         version: 8.21.3
 
+  harness/extensions/examples/node-client:
+    dependencies:
+      '@getorrery/ext':
+        specifier: workspace:*
+        version: link:../../node/ext-sdk
+
+  harness/extensions/examples/node-every-call:
+    dependencies:
+      '@getorrery/ext':
+        specifier: workspace:*
+        version: link:../../node/ext-sdk
+
+  harness/extensions/examples/node-hello:
+    dependencies:
+      '@getorrery/ext':
+        specifier: workspace:*
+        version: link:../../node/ext-sdk
+
   harness/extensions/node/ext-sdk: {}
 
   harness/protocol: {}
