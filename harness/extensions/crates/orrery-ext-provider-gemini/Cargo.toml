@@ -29,7 +29,7 @@ orrery-ext-api = { version = "0.2.0", path = "../../../core/crates/orrery-ext-ap
 orrery-ext-sdk = { workspace = true }
 uuid = { workspace = true }
 # Google OAuth with the person's own client: authorization code + PKCE, refresh.
-orrery-oauth = { version = "0.1", path = "../../../core/crates/orrery-oauth" }
+orrery-oauth = { version = "0.2.0", path = "../../../core/crates/orrery-oauth" }
 async-trait = { workspace = true }
 futures-core = { workspace = true }
 futures-util = { workspace = true }
