@@ -50,5 +50,8 @@ Options:
       --budget <USD>
           Stop the main agent once a run has cost this many US dollars (`--budget 3.5` is $3.50), priced from the provider's usage. Unset: no limit. Same as `[budget] maxUsd`
 
+      --reasoning <LEVEL>
+          How hard the model thinks in this run: `off`, `low`, `medium` or `high`. Overrides `[providers.<name>] reasoning` for the provider in use; the file is not changed
+
   -h, --help
           Print help (see a summary with '-h')

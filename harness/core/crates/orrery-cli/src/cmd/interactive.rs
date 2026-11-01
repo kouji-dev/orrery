@@ -89,6 +89,14 @@ fn linked(
             ),
         );
     }
+    // `-i` is a person's first message. The machine client reads its prompts
+    // from stdin and ends at EOF, before a prompt it did not send has run.
+    if matches!(def_role, orrery_client_host::Role::Machine) && cli.prompt_interactive.is_some() {
+        fail(
+            Exit::Usage,
+            "`-i` needs a terminal to open the session in. Without one, use `orrery run -p \"<prompt>\"`, or pipe it: `echo \"<prompt>\" | orrery --json`",
+        );
+    }
     // The session first, the renderer second. Opening a drawing client puts
     // the terminal in raw mode, and every way out of building a session is a
     // `process::exit` that never restores it: the shell was left unusable by
@@ -192,6 +200,9 @@ fn linked(
         // agents and all (decision 0011 section 4).
         if session_resumes(&control) {
             control.0.submit(CONTINUE.to_owned());
+        }
+        if let Some(prompt) = &cli.prompt_interactive {
+            control.0.submit(prompt.clone());
         }
         // The renderer returns when the person leaves: Ctrl+D, `/quit`. The
         // terminal closing does not wait for it.
@@ -502,6 +513,7 @@ fn packaged(
         .build()
         .unwrap_or_else(|e| fail(Exit::Kernel, format!("could not start a runtime: {e}")));
     let source = config_source(cli);
+    let prompt = cli.prompt_interactive.clone();
 
     // The session comes back out, kept alive to the exit: dropping it here,
     // inside a runtime, would drop the harness's own runtime in one.
@@ -522,6 +534,9 @@ fn packaged(
                 control.0.start_subscribers();
                 if session_resumes(&control) {
                     control.0.submit(CONTINUE.to_owned());
+                }
+                if let Some(prompt) = prompt {
+                    control.0.submit(prompt);
                 }
                 deferred.ready(Arc::clone(&control) as Arc<dyn Control>);
                 Ok((session, control))
