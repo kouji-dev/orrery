@@ -1,0 +1,28 @@
+name: Copy the ADE signing key (one-off)
+
+# One-off, by hand: copies the Tauri updater key and its password (which signed
+# v0.24.9 from this repository) into kouji-dev/orrery-ade, whose copy has the
+# wrong password. The values go from secret to secret and are never printed.
+# Needs ADE_SECRETS_TOKEN: fine-grained, repository orrery-ade only, Secrets
+# read and write, 1-day expiry. Delete this file and the token afterwards.
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set TAURI_SIGNING_PRIVATE_KEY and _PASSWORD on orrery-ade
+        env:
+          GH_TOKEN: ${{ secrets.ADE_SECRETS_TOKEN }}
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          [ -n "$GH_TOKEN" ] || { echo "::error::ADE_SECRETS_TOKEN is not set: gh secret set ADE_SECRETS_TOKEN -R kouji-dev/orrery"; exit 1; }
+          [ -n "$KEY" ] && [ -n "$PASSWORD" ] || { echo "::error::this repository has no TAURI_SIGNING_* secrets"; exit 1; }
+          printf '%s' "$KEY" | gh secret set TAURI_SIGNING_PRIVATE_KEY -R kouji-dev/orrery-ade
+          printf '%s' "$PASSWORD" | gh secret set TAURI_SIGNING_PRIVATE_KEY_PASSWORD -R kouji-dev/orrery-ade
+          echo "copied both secrets to kouji-dev/orrery-ade"
