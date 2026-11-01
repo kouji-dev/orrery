@@ -25,6 +25,7 @@ const T = ctx.TUI;
 
 const badgeOf = (t) => '<span class="o-badge o-badge--attn">' + t + '</span>';
 const P41 = badgeOf('designed · not built · plan 41'), P42 = badgeOf('designed · not built · plan 42'), P42S = badgeOf('plan 42 states · designed · not built');
+const P43 = badgeOf('designed · not built · plan 43');
 const B42 = '<span class="o-badge o-badge--add">built · plan 42</span>';
 const BOARDS = [
   ['H1-Chrome-31-pane', 'pane', 4113],
@@ -65,6 +66,8 @@ const BOARDS = [
   ['H1-Content-54-task-pipeline', 'task-pipeline', 1535, B42],
   ['H1-Content-55-own-client', 'own-client', 2173, B42],
   ['H1-Chrome-56-band-panels', 'band-panels', 3390, B42],
+  // plan 43 (decision 0098): /extensions browses, installs and manages; designed, not built
+  ['H2-Sessions-40-extensions-manage', 'ext-manage', 11775, P43],
 ];
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');

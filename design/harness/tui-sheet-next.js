@@ -914,4 +914,106 @@ NA('empty','A panel with no rows draws its empty text in one row.'),
 NA('disabled','An overlay has focus: band rows dim with the thread.'),
 ['with another placement',{two:1},'—','deploy-bot\'s row follows the panel\'s +1 more: each placement keeps its owner and lifetime.',{tag:'variant',figs:F3}]]});
 
+/* ==== Plan 43 (decision 0098): /extensions browses, installs and manages. Designed, not built.
+   Board 2.31 (built) is the overlay this grows from: same rule title, table and totals; it gains
+   the Installed / Available tabs and the five acts. Keys: tab or ←→ switch tab · ↑↓ j k move ·
+   enter details · i install · space load/unload · u update · x remove · / filter · r retry the
+   list · p processes (2.31) · esc back, then close. Consent (install, build step, remove) is the
+   host's box (board 1.7's colours); y/n there, enter/space in the remove box (H2·38). ==== */
+const XI=[{id:'ci-watch',v:'1.2.0',rt:'node',st:'on',up:'1.3.0'},{id:'git',v:'0.3.0',rt:'rust',st:'on',bi:1},{id:'mail',v:'0.4.0',rt:'node',st:'off'},
+ {id:'provider-ollama',v:'0.3.0',rt:'rust',st:'off',bi:1},{id:'tools-builtin',v:'0.3.0',rt:'rust',st:'on',bi:1}];
+const XA=[{id:'jira',v:'0.4.2',rt:'node',au:'example',d:'Jira issues as tools through a bundled MCP server.'},
+ {id:'buildgraph',v:'1.3.0',rt:'rust',au:'example',d:'Which modules a change touches, from your build graph.'},
+ {id:'changelog',v:'2.0.0',rt:'wasm',au:'someone-else',d:'Writes a changelog entry from the commits since the last tag.'},
+ {id:'ci-watch',v:'1.3.0',rt:'node',au:'acme',d:'CI runs for this branch, in a pane.',up:1},
+ {id:'provider-gemini',v:'0.3.0',rt:'rust',au:'Orrery',d:'Gemini models. Comes with Orrery; removed here, so it can be restored.',bi:1},
+ {id:'git',v:'0.3.0',rt:'rust',au:'Orrery',d:'Status, diff and commit tools.',bi:1,inst:1}];
+const xHead=(t,r,W)=>rule(W,[[t,'b']],[[r||'esc close','d']]);
+const xTabs=(t,M,nA,nI)=>[sp(2),...[['Installed',nI==null?XI.length:nI],['Available',nA==null?XA.length:nA]].flatMap(([n,c],i)=>{const lab=n+' '+c;return[...(i?[sp(2)]:[]),i===t?(M?['['+lab+']','b']:[' '+lab+' ','btn b']):[' '+lab+' ','d']]})];
+const XST={on:['● loaded','ok'],off:['○ unloaded','dd'],busy:['✻ updating','lv'],gone:['✗ removed','er']};
+const xNote=r=>r.up&&r.st!=='busy'?['↑ '+r.up,'ac']:r.bi?['built-in','d']:['',''];
+const XIC=[{h:'ID',w:16,flex:1},{h:'VERSION',w:7,p:2},{h:'RUNTIME',w:7,p:3},{h:'STATE',w:10},{h:'',w:8}];
+const xInst=(W,o={})=>table(XIC,XI.filter(r=>!o.only||o.only(r)).map(r0=>{const r={...r0,...(o.over&&o.over[r0.id]||{})};return{c:[r.id,r.v,r.rt,XST[r.st],xNote(r)],dis:r.st==='off'}}),W,{sel:o.sel});
+const XAC=[{h:'ID',w:15,flex:1},{h:'VERSION',w:7,p:2},{h:'RUNTIME',w:7,p:3},{h:'AUTHOR',w:12,p:4},{h:'',w:11}];
+const xAvNote=r=>r.up?['↑ update','ac']:r.inst?['✓ installed','ok']:r.bi?['built-in','d']:['',''];
+const xAvail=(W,o={})=>{const out=table(XAC,XA.map(r=>({c:[r.id,r.v,r.rt,r.au,xAvNote(r)],dis:o.dim})),W,{sel:o.sel});
+ if(o.sel!=null&&!o.dim)out.splice(o.sel+2,0,...para([sp(4)],XA[o.sel].d,W,'d'));return out};
+const xKeys=(s,W)=>keys(s,W,2);
+const xTot=(W,s)=>[sp(2),[tr(s||(W<60?'5 installed · 3 loaded · 1 update':'5 installed · 3 loaded · 3 built-in · 1 update'),W-2),'d']];
+const xBox=(rows,W,M,t,r,c)=>box(rows,W,{t:M?[['[ask] ','b'],[t,'b']]:[[t,'b '+(c||'at')]],r:r?[[r,'d']]:null,c:M?'i':(c||'at'),k:M?'h':'r'});
+const xKv=(k,v,W,c,kw)=>para([sp(2),[ps(k,kw||10),'d']],v,W,c||'i');
+// install steps: [state, step, detail]; state ok | run | err | todo
+const XS={ok:['✓','ok'],run:null,err:['✗','er'],todo:['·','dd'],ask:['?','at']};
+const xStep=([s,n,d],W,M)=>{const gl=s==='run'?spin('lv'):[XS[s][0],XS[s][1]],nc=s==='todo'?'dd':s==='err'?'er b':'i',dc=s==='todo'?'dd':s==='err'?'er':'d';
+ return W<60?[[sp(2),gl,sp(1),[n,nc]],...para([sp(4)],d,W,dc)]:para([sp(2),gl,sp(1),[ps(n,13),nc]],d,W,dc)};
+// a step [state, name, detail]; ['+', text, cls, lead] a line under the detail column; ['=', text, cls] a paragraph; [] a blank
+const xSteps=(L,W,M)=>L.flatMap(x=>!x.length?[[]]:x[0]==='+'?para([sp(W<60?4:17),...(x[3]?[[x[3],'dd']]:[])],x[1],W,x[2]||'d'):x[0]==='='?para([sp(2)],x[1],W,x[2]||'d'):xStep(x,W,M));
+const xConsent=(W,M,o={})=>{const narrow=W<60,b=[];
+ if(o.agent)b.push(...para([],'The agent suggests it: "jira would let me read PAY-412 directly." Only you can install it.',W-4,'d'),[]);
+ b.push(...para([],'github:example/orrery-ext-jira · by example · node',W-4,'d'),[]);
+ b.push([['It may','b']]);
+ [['net','*.atlassian.net'],['creds','jira'],['spawn','node']].forEach(([k,v])=>b.push([sp(2),[ps(k,7),'d'],[v,'i']]));
+ b.push([],[['It runs, if you say yes','b']]);
+ b.push(...para([sp(2),['$ ','dd']],'pnpm install --frozen-lockfile --ignore-scripts',W-4,'i'),...para([sp(2),['$ ','dd']],'pnpm run build',W-4,'b'));
+ b.push(...para([sp(4)],'[install] build in its orrery.toml: the author\'s code, run once.',W-4,'d'));
+ b.push([],...para([],'Downloaded and checked; nothing has run yet.',W-4,'d'),[]);
+ const ch=[['y','install'],['n','cancel'],['d','details']];
+ if(narrow)ch.forEach(([k,l],i)=>b.push([[i===o.s?'❯ ':'  ',i===o.s?'ac':''],[k,'b'],[' '+l,'i']]));
+ else b.push(ch.flatMap(([k,l],i)=>[...(i?[sp(3)]:[]),...(i===o.s?sel([['❯ ','ac'],[k,'b'],[' '+l,'i']]):[sp(2),[k,'b'],[' '+l,'i']])]));
+ return xBox(b,W,M,narrow?'Install jira?':'Install jira 0.4.2?',narrow?null:'esc cancel')};
+const xRemove=(W,M,o={})=>{const b=[...para([],'Deletes ~/.orrery/extensions/mail (2.3 MB). Stops it first if it runs.',W-4,'d'),[]];
+ const box1=o.tick?(M?'[x]':'■'):(M?'[ ]':'□');
+ b.push(sel([['❯ ','ac'],[box1+' ',o.tick?'b':'i'],['also remove its configuration','i']]));
+ b.push(...para([sp(6)],'[extensions.mail] in ~/.orrery/config.toml · 4 keys',W-4,'d'),[]);
+ b.push(...para([],o.tick?'Its configuration goes too: installing mail again starts from its defaults.':'Kept unless ticked: installing mail again picks it back up.',W-4,o.tick?'at':'d'),[]);
+ b.push(keys('enter remove|space tick|esc cancel',W-4));
+ return xBox(b,W,M,'Remove mail 0.4.0?',W<60?null:'esc cancel','er')};
+def({id:'ext-manage',list:2,no:'40',name:'/extensions · browse, install, manage',grp:'Sessions & setup',
+desc:'Plan 43 (decision 0098): the /extensions overlay of board 2.31 gains two tabs, Installed (opens first) and Available (extensions.json plus any configured index; the cached copy first, refreshed), and the five acts with the same names as orrery ext: browse, install (i), load / unload (space), remove (x), update (u). Enter shows one extension; Esc goes back, then closes. Every act is a config or file change you could make by hand: unload writes enabled = false, remove deletes the files and keeps [extensions.<id>] unless you tick it. Install shows each step (download, verify, dependencies, build, grants); the host asks before anything runs, showing the grants and the build command. Built-ins say built-in and update with Orrery. States are glyph + word, so they read without colour; under 60 columns VERSION, RUNTIME and AUTHOR drop.',
+vs:'VS Code\'s extensions view and Claude Code\'s /plugin browse and install in place; Claude Code asks no grants and VS Code none before code runs. Here the host asks once, before anything runs, naming every grant and the exact build command, and removing keeps the configuration unless asked.',
+node:['element',{el:'"extensions"','tab':'"installed" | "available"','view':'"list" | "detail" | "install" | "remove"','rows':'{ id, version, runtime, state: "loaded" | "unloaded", builtin, update? } · available: { id, version, runtime, author, description, installed, builtin }','install':'{ id, version, source, steps: { name, state, detail }[], ask?: { grants, run: string[] } }','remove':'{ id, path, size, config: { table, keys }, also: boolean (default false) }','list':'{ age, refreshing, failed?: string } · from extensions.json (decision 0097)','keys':'tab / ←→ tab · ↑↓ j k · enter details · i install · space load/unload · u update · x remove · / filter · r retry list · p processes · esc back/close'}],
+base:{},
+fn:(p,W,M)=>{const n=W<60,v=p.v||'inst';
+ if(v==='inst'){const o=[xHead('Extensions',null,W),xTabs(0,M),[],...xInst(W,{sel:p.sel==null?0:p.sel,over:p.over})];
+  if(p.unl)o.push(...para([sp(4)],'unloaded · wrote [extensions.ci-watch] enabled = false to ~/.orrery/config.toml · its pane closed · space loads it',W,'d'));
+  if(p.bi)o.splice(6,0,...para([sp(4),g(M,'!','refused','at'),sp(1)],'git updates with Orrery: 0.3.0 is the version this Orrery ships. /update for a newer Orrery.',W,'at'));
+  return[...o,[],xTot(W,p.tot),xKeys(p.k||(n?'space unload|u update|x remove|tab|esc':'space unload|u update|x remove|enter details|tab Available|esc close'),W)]}
+ if(v==='builtins'){const o=[xHead('Extensions',null,W),xTabs(0,M),[],...table(XIC,XI.filter(r=>r.bi).map(r=>({c:[r.id,r.v,r.rt,XST[r.st],xNote(r)],dis:r.st==='off'})),W,{sel:0})];
+  return[...o,[],...para([sp(2)],'Only what comes with Orrery. tab Available to browse the list, or orrery install <source>.',W,'d'),xKeys('tab Available|esc close',W)]}
+ if(v==='avail'){const o=[xHead('Extensions',p.load?'refreshing':null,W),xTabs(1,M)];
+  if(p.load)o.push([sp(2),spin('lv'),[n?' list from 2h ago · refreshing':' the list from 2h ago · refreshing extensions.json','d']]);
+  if(p.fail)o.push(...para([sp(2),g(M,'!','warn','at'),sp(1)],n?'list failed (HTTP 503) · copy from 2h ago · r retry':'the list failed: HTTP 503 from github.com · showing the copy from 2h ago · r retries',W,'at'));
+  o.push([],...xAvail(W,{sel:p.sel==null?0:p.sel,dim:p.fail}));
+  return[...o,[],xTot(W,n?'6 listed · 2 installed':'6 listed · 2 installed · 1 update · from orrery-releases'),xKeys(n?'i install|enter|/ filter|esc':'i install|enter details|/ filter|tab Installed|esc close',W)]}
+ if(v==='nolist')return[xHead('Extensions',null,W),xTabs(1,M,'—'),[],...para([sp(2),g(M,'!','warn','at'),sp(1)],'No list: offline, and no copy cached yet.',W,'at'),...para([sp(4)],'r tries again. Installing from a source works without it: orrery install github:<owner>/<repo>, a path or npm:<package>.',W,'d'),[],xKeys('r retry|tab Installed|esc close',W)];
+ if(v==='detail')return[xHead('jira','esc back',W),...para([sp(2)],XA[0].d,W,'i'),[],...xKv('version','0.4.2 · by example · listed',W),...xKv('source','github:example/orrery-ext-jira',W),...xKv('runtime','node · pnpm-lock.yaml, installed with scripts off',W),...xKv('build','pnpm run build (asked before it runs)',W),...xKv('grants','net(*.atlassian.net) · creds(jira) · spawn(node)',W),...xKv('config','none yet · [extensions.jira] after install',W),[],xKeys('i install|o open repository|esc back',W)];
+ if(v==='consent')return[xHead('Extensions',null,W),xTabs(1,M),[],...table(XAC,XA.slice(0,2).map(r=>({c:[r.id,r.v,r.rt,r.au,xAvNote(r)],dis:1})),W,{}),[],...xConsent(W,M,{s:0,agent:p.agent})];
+ if(v==='prog'){const L=p.L;return[xHead(p.t?(n?p.t.split(' ').slice(0,2).join(' '):p.t):n?'Installing jira':'Installing jira 0.4.2',p.done?'esc close':p.t?'esc back':'esc cancel',W),[],...xSteps(L,W,M),[],xKeys(p.k||'esc cancel · removes what was written',W)]}
+ if(v==='remove')return[xHead('Extensions',null,W),xTabs(0,M),[],...xInst(W,{sel:2}).map(dim),[],...xRemove(W,M,{tick:p.tick})];
+ if(v==='removed')return[xHead('Extensions',null,W),xTabs(0,M,null,4),[],...xInst(W,{sel:2,only:r=>r.id!=='mail'}),[],...para([sp(2),g(M,'✓','done','ok'),sp(1)],'mail removed · [extensions.mail] kept in config.toml · i on Available reinstalls it with that configuration',W,'d'),[],xTot(W,'4 installed · 3 loaded · 1 update'),xKeys('space unload|u update|x remove|tab Available|esc close',W)];
+ return[]},
+st:(()=>{const OK1=['ok','download','github:example/orrery-ext-jira @ v0.4.2 · 184 KB'],OKV=['ok','verify','pnpm-lock.yaml present · tag v0.4.2 = 3f2a91c'],ASK=['ok','allowed','by you · 3 grants and the build step'];
+ const D=(s,d)=>['ok'===s?'ok':s,'dependencies',d||'pnpm install --frozen-lockfile --ignore-scripts · 41 packages'];
+ return[
+ ['default',{},'tab Available|↑↓ j k move|space unload|u update|x remove|enter details|p processes|esc close','Opens on Installed: one row per extension, its state as glyph and word (● loaded, ○ unloaded), built-in or ↑ the newer version in the last column. ci-watch has 1.3.0 in the list.'],
+ ['focused',null,'','The overlay holds focus while open (2.31); the prompt keeps its draft.'],
+ ['loading',{v:'avail',load:1},'i install|enter details|r retry|esc close','Available opens on the cached copy at once, with a spinner row while extensions.json refreshes; rows never jump: new entries land in place when it arrives.',{figs:[[80,0],[40,0]]}],
+ ['empty',{v:'builtins'},'tab Available','Nothing installed beyond the built-ins: they are listed (they are extensions too), with the way to the list and to orrery install.',{figs:[[80,0]]}],
+ ['error',{v:'avail',fail:1},'r retry|tab Installed','The list failed to refresh: the cached copy stays, dimmed, with the reason, its age and the fix. Installing from it still works; versions may be old.',{figs:[[80,0],[40,0],[40,1]]}],
+ ['disabled',{over:{'ci-watch':{st:'off'}},unl:1,tot:'5 installed · 2 loaded · 3 built-in · 1 update',k:'space load|u update|x remove|enter details|tab Available|esc close'},'space load','Unload (space on ci-watch): it stops for this session and those after; the line under it says which key was written. Its files and configuration stay; space loads it again.',{figs:[[80,0],[80,1]]}],
+ ['available',{v:'avail',sel:0},'tab / ←→ tab|↑↓ j k move|i install|enter details|/ filter|esc close','The list (decision 0097): what is installed is marked ✓, a newer version ↑, built-ins built-in. The selected row shows its description. At 40 only ID and the mark stay.',{tag:'variant',figs:F3}],
+ ['details · enter',{v:'detail'},'i install|o open repository|esc back','Enter on jira: everything the consent will show, before you ask for it: source, runtime and how it installs, the build step, the grants.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['install · the host asks',{v:'consent'},'y install|n cancel|d details|esc cancel','i on jira, after download and verify: the host\'s box, not the extension\'s (decision 0083). It lists every grant and the exact commands it will run; the build step is the author\'s code and says so. One answer covers the install; nothing ran before it.',{tag:'variant',figs:F3}],
+ ['install · suggested by the agent',{v:'consent',agent:1},'y install|n cancel','The agent asked for jira (its tool call ext.suggest): the same box, with the agent\'s reason quoted above. The agent cannot answer it; n tells the agent no.',{tag:'variant',figs:[[80,0]]}],
+ ['install · progress',{v:'prog',L:[OK1,OKV,ASK,D('ok'),['run','build','pnpm run build · 6s'],['+','tsc -p . · dist/index.js','dd'],['todo','grants','record in ~/.orrery/config.toml'],['todo','load','start it for this session']]},'esc cancel','Each step on its own row: download, verify, your answer, dependencies (scripts off), build, grants recorded, loaded. The running step shows its last output line. Esc cancels and removes what was written.',{tag:'variant',figs:F3}],
+ ['install · done',{v:'prog',done:1,k:'enter back to the list|esc close',L:[OK1,OKV,ASK,D('ok'),['ok','build','pnpm run build · 9s'],['ok','grants','[extensions.jira] in ~/.orrery/config.toml'],['ok','load','loaded · 3 tools: jira.search, jira.get, jira.comment']]},'enter back','Done: the last row names what it added. A compiled one has no dependencies or build: download, verify (checksums.txt), your answer, grants, load.',{tag:'variant',figs:[[80,0]]}],
+ ['refused · no zip for this machine',{v:'prog',t:'Install buildgraph 1.3.0',L:[['err','download','no zip for this machine (aarch64-pc-windows-msvc)'],['+','the release v1.3.0 has:'],['+','x86_64-pc-windows-msvc','i','  '],['+','x86_64-unknown-linux-gnu','i','  '],['+','aarch64-apple-darwin','i','  '],['+','x86_64-apple-darwin','i','  '],[],['=','Nothing was downloaded. Ask example for this target (o opens the repository), or build it yourself and orrery install <folder>.']],k:'o open repository|esc back'},'o open repository','A compiled extension installs from its release, never builds: without a zip for this machine it is refused, naming the targets that exist.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['refused · checksum mismatch',{v:'prog',t:'Install buildgraph 1.3.0',L:[['ok','download','buildgraph-1.3.0-x86_64-pc-windows-msvc.zip · 2.1 MB'],['err','verify','sha256 differs from the release\'s checksums.txt'],['+','expected 9f2c…41ab · got 03de…77c0'],[],['=','The zip was deleted; nothing was unpacked. r downloads it again; if it still differs, the release changed after it was listed: tell example.']],k:'r retry|o open repository|esc back'},'r retry','A zip that does not match checksums.txt is never unpacked.',{tag:'variant',figs:[[80,0],[80,1]]}],
+ ['refused · build failed',{v:'prog',t:'Install jira 0.4.2',L:[OK1,OKV,ASK,D('ok'),['err','build','pnpm run build exited 1 after 4s'],['+','src/index.ts(12,3): error TS2307: Cannot find module \'jira.js\'','er','│ '],[],['=','Nothing recorded: jira is not installed and its files are removed. Log: ~/.orrery/logs/install-jira.log. r retries; o opens its repository.']],k:'r retry|l open log|o open repository|esc back'},'r retry|l open log','The build step failed: its last lines, the log, and what was undone. Nothing half-installed stays.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['refused · offline, no list',{v:'nolist'},'r retry','Offline and nothing cached: the Available tab says so and gives the way that needs no list.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['refused · built-in update',{bi:1,sel:1},'/update','u on git: a built-in updates with Orrery (decision 0098 §2), so it is refused in place, with the fix.',{tag:'variant',figs:[[80,0]]}],
+ ['remove · keeps configuration',{v:'remove'},'enter remove|space tick|esc cancel','x on mail: the host asks. "also remove its configuration" is unticked: the default keeps [extensions.mail], and the box says what keeping means.',{tag:'variant',figs:F3}],
+ ['remove · configuration too',{v:'remove',tick:1},'space untick|enter remove','Space ticked it: the box now says the configuration goes too.',{tag:'variant',figs:[[80,0],[80,1]]}],
+ ['removed',{v:'removed'},'tab Available','mail is gone from Installed; the line says its configuration was kept and how to get it back.',{tag:'variant',figs:[[80,0],[40,0]]}]]})()});
+
 })();
