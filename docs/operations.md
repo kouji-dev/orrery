@@ -55,9 +55,13 @@ pnpm release:harness patch            # or: release (next minor); --dry-run prin
 
 Stamps `orrery-cli` and `orrery-relay` to one version, commits, tags `harness-vX.Y.Z`, pushes. The
 tag runs `harness-release.yml` (four targets, `SHA256SUMS`, `harness-latest.json`, release in
-`orrery-releases`, never marked latest — that is the ADE's) and `relay.yml` (multi-arch image). The
-ADE's `pnpm release` and its `v*` tags are separate and untouched. A build without publishing:
-dispatch `Harness release` with the tag and `publish` off.
+`orrery-releases`, never marked latest — that is the ADE's), `relay.yml` (multi-arch image), and, in
+parallel, `release-crates.yml` (the SDK crates on crates.io) and `release-npm.yml` (`@getorrery/*` on
+npm, a check that every package resolves, then the orrery-ade bump pull request). The ADE's
+`pnpm release` and its `v*` tags are separate and untouched. Each of the three runs by hand for an
+existing tag: dispatch `Harness release`, `Release crates` or `Release npm` with the tag; `publish`
+off is a dry run. A failed npm or crates.io publish never holds the binaries back, and re-running
+publishes only what is missing.
 
 Secrets: `ORRERY_GH_TOKEN` (write to `kouji-dev/orrery-releases`, same as the ADE release);
 `GITHUB_TOKEN` (packages: write) for ghcr.io.

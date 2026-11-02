@@ -84,6 +84,26 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (bad.length) throw new Error(`publish order is wrong: ${bad.join('; ')}`);
   console.log(`order: ${Object.keys(byName).join(' ')}`);
 
+  // --verify [--wait <s>]: every package resolves on npm at its version, else exit 1 naming
+  // the missing ones. npm has answered "published" for a version it never served (bind 0.2.2).
+  if (process.argv.includes('--verify')) {
+    const i = process.argv.indexOf('--wait');
+    const deadline = Date.now() + (i > 0 ? Number(process.argv[i + 1]) : 0) * 1000;
+    let missing;
+    for (;;) {
+      missing = Object.entries(versions).filter(([n, v]) => !onNpm(n, v)).map(([n, v]) => `${n}@${v}`);
+      if (!missing.length || Date.now() >= deadline) break;
+      console.log(`not on npm yet: ${missing.join(' ')}; checking again in 30 s`);
+      await new Promise((r) => setTimeout(r, 30_000));
+    }
+    if (missing.length) {
+      console.error(`::error::not on npm after publishing: ${missing.join(' ')}. Re-run the Release npm workflow for this tag (it publishes only what is missing).`);
+      process.exit(1);
+    }
+    console.log(`all ${Object.keys(versions).length} packages resolve on npm`);
+    process.exit(0);
+  }
+
   for (const p of PACKAGES) {
     const m = manifests[p.dir];
     if (!m.scripts?.build) continue;

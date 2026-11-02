@@ -10,6 +10,10 @@ name: Harness release
 #  - manual: dispatch with an existing tag; `publish: false` builds and packages
 #    without publishing (a dry run of the whole pipeline).
 #
+# The SDKs are released by their own workflows, from the same tag and in parallel:
+# release-crates.yml (crates.io) and release-npm.yml (npm, then the ADE bump). Each
+# also runs by hand for an existing tag.
+#
 # Also: extensions.json on orrery-releases main gets the visible built-ins' entries
 # (xtask list-entries + scripts/release/merge-list.mjs, decision 0104 §5).
 #
@@ -41,11 +45,6 @@ on:
         type: string
       publish:
         description: "Publish to orrery-releases (off: build + package only)"
-        required: false
-        type: boolean
-        default: false
-      packages_only:
-        description: "Only npm + crates.io (no binaries): when only the libraries changed"
         required: false
         type: boolean
         default: false
@@ -141,7 +140,6 @@ jobs:
 
   build:
     needs: prepare
-    if: ${{ !inputs.packages_only }}
     strategy:
       fail-fast: true
       matrix:
@@ -352,97 +350,3 @@ jobs:
             git reset --hard HEAD~1
           done
           echo "::error::could not push extensions.json to orrery-releases main after 3 attempts"; exit 1
-
-  # The SDKs at the release's version (decision 0032): @getorrery/* on npm,
-  # the orrery-* SDK crates on crates.io. After the binaries, so a failed
-  # publish never holds them back; re-running skips what is already out.
-  # A dry run packs and verifies both without uploading.
-  packages:
-    needs: [prepare, publish]
-    # After the binaries, or alone with `packages_only`.
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.publish.result == 'success' || inputs.packages_only) }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 180 # crates.io rate-limits brand-new crates (first release only)
-    env:
-      DRY: ${{ needs.prepare.outputs.publish != 'true' && '--dry-run' || '' }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 11
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-          cache: pnpm
-          registry-url: https://registry.npmjs.org
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.RUST_VERSION }}
-          targets: wasm32-unknown-unknown # @getorrery/bind is orrery-bind compiled to WebAssembly
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: .
-          key: harness-packages
-      - name: wasm-bindgen CLI (the version in Cargo.lock)
-        run: |
-          set -euo pipefail
-          v=$(grep -A1 '^name = "wasm-bindgen"$' Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
-          cargo install --locked wasm-bindgen-cli --version "$v"
-      - run: pnpm install --frozen-lockfile
-      - name: npm (@getorrery/*)
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -z "$DRY" ] && [ -z "${NODE_AUTH_TOKEN:-}" ]; then
-            echo "::error::NPM_TOKEN is not set: create an automation token for the getorrery org on npmjs.com and add it: gh secret set NPM_TOKEN"; exit 1
-          fi
-          node scripts/release/publish-npm.mjs $DRY
-      - name: crates.io (orrery-* SDK crates)
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: node scripts/release/publish-crates.mjs $DRY
-
-  # The ADE follows: a pull request in orrery-ade bumping every @getorrery/* range to
-  # this version, with its lockfile. Skipped on a dry run; a no-op while the ADE has
-  # no @getorrery/* dependency.
-  ade-bump:
-    needs: [prepare, packages]
-    if: ${{ !cancelled() && needs.packages.result == 'success' && needs.prepare.outputs.publish == 'true' }}
-    runs-on: ubuntu-latest
-    env:
-      VERSION: ${{ needs.prepare.outputs.version }}
-      GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          repository: kouji-dev/orrery-ade
-          token: ${{ secrets.ORRERY_GH_TOKEN }}
-      - uses: pnpm/action-setup@v6
-        with:
-          version: 11
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 22
-      - name: Bump @getorrery/* and open the pull request
-        run: |
-          set -euo pipefail
-          if ! grep -q '"@getorrery/' package.json; then
-            echo "orrery-ade has no @getorrery/* dependency yet; nothing to bump"; exit 0
-          fi
-          # npm's metadata lags a publish by a minute or two.
-          for i in $(seq 1 20); do
-            [ "$(npm view @getorrery/chat version 2>/dev/null)" = "$VERSION" ] && break
-            sleep 15
-          done
-          sed -i -E 's/("@getorrery\/[a-z-]+": )"[^"]*"/\1"^'"$VERSION"'"/' package.json
-          pnpm install --lockfile-only
-          branch="chore/getorrery-$VERSION"
-          git config user.name "orrery-release"
-          git config user.email "orrery-release@users.noreply.github.com"
-          git checkout -b "$branch"
-          git commit -am "chore: @getorrery/* $VERSION"
-          git push -u origin "$branch"
-          gh pr create --repo kouji-dev/orrery-ade --head "$branch"             --title "chore: @getorrery/* $VERSION"             --body "Opened by the harness release ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}: every @getorrery/* range moves to ^$VERSION, with the lockfile."

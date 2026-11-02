@@ -1,0 +1,68 @@
+name: Release crates
+
+# The orrery-* SDK crates on crates.io at the release's version (decision 0032).
+# Runs beside the Harness release (the same `harness-vX.Y.Z` tag, in parallel), or by
+# hand for an existing tag. Re-runnable: a version already on crates.io is skipped. A
+# dry run packages and verifies every crate without uploading.
+#
+# Brand-new crates are rate-limited by crates.io (a burst of about 5, then one every 10
+# minutes); publish-crates.mjs waits and retries. New versions of existing crates are not.
+on:
+  push:
+    tags: ["harness-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag (harness-vX.Y.Z)"
+        required: true
+        type: string
+      publish:
+        description: "Upload to crates.io (off: package + verify only)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-crates-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RUST_VERSION: "1.95.0"
+  CARGO_TERM_COLOR: never
+
+jobs:
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180 # new crates: one every 10 minutes after the first few
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      DRY: ${{ (github.event_name == 'push' || inputs.publish) && '' || '--dry-run' }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: The tag matches the crates
+        run: |
+          set -euo pipefail
+          case "$TAG" in harness-v*) ;; *) echo "::error::$TAG is not a harness-vX.Y.Z tag"; exit 1 ;; esac
+          got=$(sed -n 's/^version = "\(.*\)"/\1/p' harness/core/crates/orrery-cli/Cargo.toml | head -n1)
+          if [ "$got" != "${TAG#harness-v}" ]; then
+            echo "::error::$TAG but orrery-cli is $got: bump with pnpm release:harness"; exit 1
+          fi
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: .
+          key: release-crates
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: crates.io (orrery-* SDK crates)
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: node scripts/release/publish-crates.mjs $DRY
