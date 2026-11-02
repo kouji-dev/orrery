@@ -281,9 +281,12 @@ async fn hello(
 
 /// The folder a copy of a linked guest's executable goes in: `<home>/run`.
 ///
-/// shortcut: `$HOME` (or `%USERPROFILE%`) + `.orrery`, the same folder as
+/// shortcut: `ORRERY_HOME`, else `$HOME` (or `%USERPROFILE%`) + `.orrery`, the same folder as
 /// `orrery_config::layer::user_dir`; host-rpc does not depend on orrery-config.
 fn run_home() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("ORRERY_HOME").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
     std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(|home| PathBuf::from(home).join(".orrery"))

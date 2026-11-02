@@ -148,8 +148,15 @@ by hand does the same ([decision 0003](harness/docs/decisions/0003-config-is-the
 - Build output goes where `CARGO_TARGET_DIR` points when it is set (one folder for every
   worktree), else to cargo's default. Docs, scripts and tests never hardcode a target folder or
   a path on someone's machine.
-- `orrery` runs from the target folder (`debug/orrery`); `cargo xtask dev-extensions --shipped`
-  installs its extensions into `~/.orrery/extensions`.
+- **A dev build never touches the installed Orrery's `~/.orrery`.** Test it against the dev home
+  (`ORRERY_HOME`, default `~/.orrery-dev`):
+  - `pnpm orrery:dev [args]` runs `<target>/debug/orrery` with `ORRERY_HOME` set;
+  - `pnpm orrery:dev:extensions` installs the build's extensions into the dev home;
+  - `pnpm orrery:dev:where` prints the dev home and the binary;
+  - the ADE's `pnpm dev` takes `ORRERY_HOME` and `ORRERY_HARNESS_BIN` from the shell, so its
+    harness uses the same dev home.
+
+  Run `cargo xtask dev-extensions --shipped` bare only when you mean `~/.orrery`.
 
 ## Working with subagents
 

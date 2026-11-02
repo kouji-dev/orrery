@@ -119,7 +119,10 @@ impl Default for RunnerConfig {
             .map_or_else(|| PathBuf::from("."), PathBuf::from);
         Self {
             image: format!("{UNIVERSAL}:latest"),
-            cache_root: home.join(".orrery").join("caches"),
+            cache_root: std::env::var_os("ORRERY_HOME")
+                .filter(|d| !d.is_empty())
+                .map_or_else(|| home.join(".orrery"), PathBuf::from)
+                .join("caches"),
             writable_caches: false,
             pull: true,
             labels: BTreeMap::new(),

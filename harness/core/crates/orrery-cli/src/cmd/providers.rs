@@ -448,7 +448,7 @@ fn list(cli: &Cli) -> ! {
     if defs.is_empty() {
         Report::failure("no provider is installed")
             .step("add one", "orrery install <source>")
-            .note("providers ship in `extensions/` beside orrery: is that folder there?")
+            .note("the first run installs openai-compat; any other: `orrery install anthropic` (or gemini, ollama, openai, vllm)")
             .eprint();
         Exit::Usage.exit();
     }
@@ -561,7 +561,7 @@ fn kinds_report(report: Report) -> Report {
     if defs.is_empty() {
         return report
             .note("no provider is installed")
-            .note("providers ship in `extensions/` beside orrery, or `orrery install <source>`");
+            .note("`orrery install anthropic` (or openai-compat, gemini, ollama, openai, vllm), or `orrery install <source>`");
     }
     defs.iter().fold(report, |report, def| {
         report.step(short_label(def), format!("orrery providers add {}", def.id))

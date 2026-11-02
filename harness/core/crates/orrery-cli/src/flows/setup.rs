@@ -97,7 +97,7 @@ impl Flows {
     pub(super) async fn providers(&self, arg: Option<&str>) -> Result<String, FlowError> {
         if kinds().is_empty() && arg.is_none() {
             return Err(FlowError::Said(
-                "no model provider is installed: providers ship in `extensions/` beside orrery, or `orrery install <source>`".to_owned(),
+                "no model provider is installed: `orrery install anthropic` (or openai-compat, gemini, ollama, openai, vllm), or `orrery install <source>`".to_owned(),
             ));
         }
         let (setups, saved) = self.setups()?;

@@ -206,7 +206,11 @@ fn run_shipped(
         }
         return finish(failed);
     };
-    let extensions = home.join(".orrery").join("extensions");
+    // `ORRERY_HOME` (a dev home beside an installed Orrery) wins over `~/.orrery`.
+    let extensions = std::env::var_os("ORRERY_HOME")
+        .filter(|d| !d.is_empty())
+        .map_or_else(|| home.join(".orrery"), PathBuf::from)
+        .join("extensions");
     for (id, stage) in &staged {
         let dest = extensions.join(id);
         match copy_package(stage, &dest) {
@@ -221,10 +225,11 @@ fn run_shipped(
             }
         }
     }
-    println!("dev-extensions: home {}", home.display());
-    if is_user_profile(&home, userprofile.as_deref()) {
+    let dev_home = std::env::var_os("ORRERY_HOME").is_some_and(|d| !d.is_empty());
+    println!("dev-extensions: into {}", extensions.display());
+    if !dev_home && is_user_profile(&home, userprofile.as_deref()) {
         println!(
-            "dev-extensions: note: an installed Orrery uses these too; set HOME to a sandbox to keep them apart"
+            "dev-extensions: note: an installed Orrery uses these too; use `pnpm orrery:build` (a dev home, ORRERY_HOME) to keep them apart"
         );
     }
     finish(failed)

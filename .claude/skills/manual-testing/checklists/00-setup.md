@@ -2,27 +2,23 @@
 
 ## 1 · Build
 
-From the repo root. Builds go to the repo's shared target dir; your own
-terminal does not have it set (only Claude's tools do), so set it first or
-cargo fills `<worktree>\target`:
+From the repo root; the commands are in `harness/docs/manual-testing.md`. A dev home
+(`ORRERY_HOME`, default `~/.orrery-dev`) keeps the installed Orrery's `~/.orrery` apart:
 
 ```powershell
-$env:CARGO_TARGET_DIR = node ~/.claude/scripts/cargo-shared-target.mjs
-$env:HOME = "$env:TEMP\orrery-home"; mkdir $env:HOME -Force   # sandbox: keeps the installed Orrery's extensions apart
-cargo xtask dev-extensions --shipped                 # orrery + every extension copied into $env:HOME\.orrery\extensions
-pnpm -C harness/clients/ink run package              # Ink bundle + package → harness/clients/ink/pkg/
+pnpm orrery:build                       # orrery + every extension, into the dev home
+pnpm orrery:where                       # the dev home and the binary
+$env:ORRERY_HOME = "$HOME\.orrery-dev"  # every orrery command of the session uses it
+$orrery = "<the debug binary orrery:where printed>"
+& $orrery providers                     # the shipped providers must be listed
+pnpm -C harness/clients/ink run package # only for the Ink client
 ```
 
 Providers are not cargo features: each is an extension in
-`$env:HOME\.orrery\extensions` (decision 0069). Run every `orrery` command of
-the session with the same `HOME`.
+`$env:ORRERY_HOME\extensions` (decision 0069). `pnpm orrery:dev [args]` is the same binary with the
+dev home already set.
 
-```powershell
-$orrery = "$env:CARGO_TARGET_DIR\debug\orrery.exe"
-& $orrery providers        # gemini, ollama, … must be listed
-```
-
-- [ ] `--version` lists `openai-compat` → right binary.
+- [ ] `& $orrery ext list` lists the providers as `user` → the dev home is in use.
 
 ## 2 · Providers
 
@@ -42,11 +38,11 @@ declaring its client. **ratatui** is installed for you — by the first run of
 bare `orrery` / `attach` / `replay`, or by hand:
 
 ```powershell
-& $orrery install ratatui              # writes ~/.orrery/extensions/ratatui/
+& $orrery install ratatui              # writes $env:ORRERY_HOME/extensions/ratatui/
 & $orrery ext list                     # ratatui, native, a client
 ```
 
-- [ ] Fresh home (`$env:USERPROFILE` pointed at an empty dir): `& $orrery`
+- [ ] Fresh home (`pnpm orrery:reset`, then `pnpm orrery:dev`): `& $orrery`
   installs ratatui and opens it. `& $orrery remove ratatui`, then `& $orrery`
   again → `no client installed — orrery install ratatui, or set [ui] default`
   (a removal sticks; `install ratatui` puts it back).

@@ -9,7 +9,7 @@ providers is expected (no `net` grant by default).
 
 Build with `cargo xtask dev-extensions --shipped` first (setup step 1, with
 the sandbox `HOME`): it copies every extension into
-`$env:HOME\.orrery\extensions\<id>\` (decision 0069). Nothing is read from
+`$env:ORRERY_HOME\extensions\<id>\` (decision 0069). Nothing is read from
 beside `orrery.exe`.
 
 - [ ] `ext list` at ≥ 90 columns → ID FROM RUNTIME STATE PID MEM CPU UP
@@ -38,11 +38,11 @@ beside `orrery.exe`.
   use.
 - [ ] Ours off/on (decisions 0068, 0069): `& $orrery remove git` → `turned off`,
   `config.toml` gains `[extensions.git] enabled = false`, the folder in
-  `$env:HOME\.orrery\extensions\git` is untouched; `ext show git` → `turned off by … in <file>`; `git.*` tools
+  `$env:ORRERY_HOME\extensions\git` is untouched; `ext show git` → `turned off by … in <file>`; `git.*` tools
   are gone from a new session. `& $orrery install git` → back on. Writing or
   deleting the key by hand does the same.
 - [ ] `& $orrery remove ratatui` → refused: it is the default client.
-- [ ] Shadowing: copy `$env:HOME\.orrery\extensions\git` to
+- [ ] Shadowing: copy `$env:ORRERY_HOME\extensions\git` to
   `<workspace>\.orrery\extensions\git` (trusted workspace) → `ext list` shows
   `git  workspace` in use and `git  user  shadowed` under it; the workspace
   copy is not trusted as ours (its `net`/`creds` go through policy). Delete

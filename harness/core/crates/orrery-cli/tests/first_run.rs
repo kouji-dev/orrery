@@ -324,3 +324,35 @@ fn copy_dir(from: &Path, to: &PathBuf) {
         }
     }
 }
+
+/// `ORRERY_HOME` is the user layer: a dev build tested beside an installed
+/// Orrery never reads or writes `~/.orrery`.
+#[test]
+fn orrery_home_replaces_the_user_folder() {
+    let home = tempfile::tempdir().unwrap();
+    let dev = tempfile::tempdir().unwrap();
+    let rel = release();
+    let ws = common::workspace();
+    let nothing = tempfile::tempdir().unwrap();
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_orrery"));
+    for var in common::PROVIDER_KEYS {
+        cmd.env_remove(var);
+    }
+    let out = cmd
+        .args(where_(ws.path()))
+        .args(["run", "-p", "hi", "--json"])
+        .env("HOME", home.path())
+        .env("USERPROFILE", home.path())
+        .env("ProgramData", home.path().join("ProgramData"))
+        .env("ORRERY_HOME", dev.path())
+        .env("ORRERY_SHIPPED_DIR", nothing.path())
+        .env("ORRERY_GITHUB_API", rel.path())
+        .env("GITHUB_TOKEN", "fixture")
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    let text = said(&out);
+    assert!(dev.path().join("config.toml").is_file(), "{text}");
+    assert!(dev.path().join("extensions/openai-compat/orrery.toml").is_file(), "{text}");
+    assert!(!home.path().join(".orrery").exists(), "{text}");
+}

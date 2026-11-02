@@ -291,9 +291,13 @@ pub fn managed_path() -> PathBuf {
     }
 }
 
-/// `~/.orrery`, when a home directory is known.
+/// The user layer: `ORRERY_HOME` when set (a separate home, e.g. for a dev build
+/// beside an installed Orrery), else `~/.orrery` when a home directory is known.
 #[must_use]
 pub fn user_dir() -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os("ORRERY_HOME").filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(dir));
+    }
     let home = std::env::var_os("HOME")
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)?;

@@ -42,61 +42,46 @@ The step-by-step checklists per area are the `manual-testing` skill
 
 ## 1 · Build
 
-From the **repo root** (a virtual workspace; name harness crates with `-p`).
-Every worktree of this repo builds into **one shared target directory**;
-without `CARGO_TARGET_DIR` cargo writes a fresh `<worktree>\target` (tens of
-GB each). It is set for Claude's tools by `.claude/settings.local.json`, not
-for your terminal, so set it in the shell you build from:
+**Start with [manual-testing.md](manual-testing.md):** `pnpm orrery:build` builds `orrery` and every
+shipped extension and installs them into a dev home (`ORRERY_HOME`, default `~/.orrery-dev`);
+`pnpm orrery:dev [args]` runs the build against it. The rest of this page uses `$orrery` and assumes
+the same dev home.
 
 ```powershell
-$env:CARGO_TARGET_DIR = node ~/.claude/scripts/cargo-shared-target.mjs   # prints (and creates) this repo's shared target
-$env:HOME = "$env:TEMP\orrery-home"; mkdir $env:HOME -Force               # a sandbox home (§2), before building
-cargo xtask dev-extensions --shipped     # orrery, and every extension copied into $env:HOME\.orrery\extensions
-pnpm -C harness/clients/ink run package  # only for the Ink client
+pnpm orrery:build                                   # orrery + every extension → $HOME\.orrery-dev\extensions
+$env:ORRERY_HOME = "$HOME\.orrery-dev"             # the same dev home for the commands below
+$orrery = "<the debug path pnpm orrery:where prints>"
+$streams = "$PWD\harness\clients\conformance\streams"
+& $orrery --version
 ```
 
 `cargo xtask` is an alias (`.cargo/config.toml`) for the repo's own task
 runner in `harness/xtask`. **`cargo build -p orrery-cli` alone is not a
 runnable harness:** nothing is compiled in ([plan 39](plans/39-every-extension-a-process.md)),
 so every extension — builtin, git, the providers, ratatui — loads as a process
-from `.orrery\extensions` ([decision 0069](decisions/0069-extensions-live-in-dot-orrery.md)).
-`dev-extensions --shipped` builds each one, stages it under
-`<target>\debug\extensions\<id>\` (what the release archive and the tests
-use), and copies it into `$env:HOME\.orrery\extensions\<id>\`. Without a
-sandbox `HOME` that is your real `~\.orrery\extensions`, which an installed
-Orrery uses too: it says so when it does. `--no-install` stages only;
-`--profile release` builds under `release`.
-
-```powershell
-$orrery = "$env:CARGO_TARGET_DIR\debug\orrery.exe"
-$streams = "$PWD\harness\clients\conformance\streams"
-& $orrery --version
-```
-
-```
-orrery 0.0.0
-  providers          orrery providers
-  add one            orrery install <source>
-  what it can reach  orrery --provider ?
-```
+from the user layer's `extensions/` ([decision 0069](decisions/0069-extensions-live-in-dot-orrery.md)).
+`pnpm orrery:build` runs `cargo xtask dev-extensions --shipped`, which builds each one, stages it under
+`<target>\debug\extensions\<id>\` (what the release packs and the tests use), and copies it
+into `$env:ORRERY_HOME\extensions\<id>\`. Run bare `cargo xtask dev-extensions --shipped` only when
+you mean the installed Orrery's `~\.orrery`. `pnpm orrery:build:release` builds under `release`.
 
 ## 2 · A sandbox: home, workspace, trust
 
-Never test against your own `~\.orrery`: it holds your real config, sign-ins
-and installed extensions. `orrery` finds its home through `HOME` (then
-`USERPROFILE`), so point it at an empty folder for the shell you test in:
+Never test against `~\.orrery`: it holds the installed Orrery's config, sign-ins and extensions.
+`ORRERY_HOME` replaces it for every command of the shell; a scratch workspace keeps your
+repositories out of it:
 
 ```powershell
-$env:HOME = "$env:TEMP\orrery-home"; mkdir $env:HOME -Force
+$env:ORRERY_HOME = "$HOME\.orrery-dev"                  # or any empty folder
 $ws = "$env:TEMP\orrery-ws"; mkdir $ws -Force; cd $ws
 git init -q; "hello from notes" > notes.txt
 & $orrery trust grant $ws
 ```
 
 An untrusted workspace loads none of its own configuration, extensions or
-interceptors, and every command says so; the user layer (`$env:HOME\.orrery\config.toml`)
+interceptors, and every command says so; the user layer (`$env:ORRERY_HOME\config.toml`)
 needs no trust. `ORRERY_SHIPPED_DIR` adds one more extensions folder, for
-tests only (they stage packages there). Delete both folders when done.
+tests only (they stage packages there). `pnpm orrery:reset` deletes the dev home.
 
 ## 3 · Looking without a model
 
@@ -175,7 +160,7 @@ hello from the flag
 `ollama:` carries its own endpoint (`http://localhost:11434/v1`);
 `ollama:<model>@http://host:port/v1` points elsewhere. To set it once in the
 sandbox, `orrery providers add ollama --model qwen3:4b --use`, which writes
-`[providers.ollama]` to `$env:HOME\.orrery\config.toml` — writing that table by
+`[providers.ollama]` to `$env:ORRERY_HOME\config.toml` — writing that table by
 hand does exactly the same, and a test of a setup flow checks both routes
 ([decision 0003](decisions/0003-config-is-the-setup.md)). Every provider key
 is in [`docs-site/use/providers.md`](../../docs-site/use/providers.md).
@@ -287,12 +272,12 @@ copy is used ([decision 0069](decisions/0069-extensions-live-in-dot-orrery.md)):
 | FROM | Folder | Filled by |
 |---|---|---|
 | `workspace` | `<workspace>\.orrery\extensions\<id>\` — the folder `orrery` runs in, or `--workspace` | `orrery install <source> --to workspace` (a trusted workspace only) |
-| `user` | `$env:HOME\.orrery\extensions\<id>\` | `orrery install <source>`; ours by the installer or `cargo xtask dev-extensions --shipped` |
+| `user` | `$env:ORRERY_HOME\extensions\<id>\` | `orrery install <source>`; ours by the first run, `orrery install <id>`, or `pnpm orrery:build` (the dev home) |
 
 Nothing is read from beside `orrery.exe`. Ours (builtin, git, the providers,
 ratatui, …) are trusted when they are in the user folder; the same id in a
 workspace is that project's code and goes through policy and consent like any
-other. To see shadowing, copy `$env:HOME\.orrery\extensions\git` into
+other. To see shadowing, copy `$env:ORRERY_HOME\extensions\git` into
 `<workspace>\.orrery\extensions\git`: `ext list` shows `git  workspace` in
 use and `git  user  shadowed` under it; delete the copy and the user one is
 used again.
@@ -394,8 +379,8 @@ through the TUI; the caps are `[extensions.subagents]` and `[tree]` keys
 the sandbox:
 
 1. Copy `harness/extensions/crates/orrery-ext-agents/examples/code-reviewer.md`
-   to `$env:HOME\.orrery\agents\` and declare `[extensions.agents]` in
-   `$env:HOME\.orrery\config.toml`.
+   to `$env:ORRERY_HOME\agents\` and declare `[extensions.agents]` in
+   `$env:ORRERY_HOME\config.toml`.
 2. Interactive: `/agents` lists it; `/code-reviewer review the last commit`
    runs it, folded as `▸ code-reviewer · done · 12s` (`ctrl+o` opens it).
    `/agents create <what it is for>` runs the agent-creator, which asks
@@ -457,7 +442,7 @@ What `attach` accepts is in `orrery attach --help` and
 `attach` or consent:
 
 1. In the sandbox home, put `ask = ["write(./docs/**)"]` under `[permissions]`
-   in `$env:HOME\.orrery\config.toml`, make `docs/` in the workspace.
+   in `$env:ORRERY_HOME\config.toml`, make `docs/` in the workspace.
 2. `& $orrery --provider fixture:$streams\tool-call-write-docs.jsonl --provider fixture:$streams\text-turn.jsonl node up`.
 3. Terminal A: `orrery attach new`. Terminal B: `orrery attach <the id
    node status lists>`. Both draw the banner; `node status` shows 2 clients.
@@ -535,7 +520,7 @@ and two nodes. No administrator. `node down` keeps the task;
 scheduled task …` or `startup  none`. Test it in a sandbox home only:
 
 ```powershell
-$env:HOME = "$env:TEMP\node-home-a"                   # never your own ~/.orrery
+$env:ORRERY_HOME = "$env:TEMP\node-home-a"                   # never your own ~/.orrery
 & $orrery node up --install                           # ... scheduled task `orrery-node-<hash>`
 schtasks /query /tn orrery-node-<hash> /xml           # trigger, user, cmd line, working dir
 Stop-Process -Id <node pid>                           # by pid, never by name
@@ -560,12 +545,12 @@ itself so the node holds none of the caller's handles. Test:
 
 | Symptom | Cause |
 |---|---|
-| `` `ollama` is not a provider `` | Nothing in `$env:HOME\.orrery\extensions`, or a stale copy: run `cargo xtask dev-extensions --shipped` with the same `HOME` you run `orrery` with. The message lists what *is* installed. |
+| `` `ollama` is not a provider `` | Nothing in `$env:ORRERY_HOME\extensions`, or a stale copy: run `pnpm orrery:build` with the same `ORRERY_HOME` you run `orrery` with. The message lists what *is* installed. |
 | `unrecognized subcommand` | Stale binary — rebuild. |
 | `no model named`, from `run -p` | Nothing is set up. Pass `--provider fixture:…` or `--provider ollama:<model>`. |
 | `no_such_model: model 'fixture' not found` | A provider is named with no model. `/model` picks one, or add `model =` to its `[providers.<id>]` table. |
 | `connection` / refused, on a local model | Ollama is not running, or is not on `11434`. `curl http://localhost:11434/api/tags`. |
-| `is not trusted, so its own configuration is not in force` | `orrery trust grant <path>` — or put the setting in `$env:HOME\.orrery\config.toml`. |
+| `is not trusted, so its own configuration is not in force` | `orrery trust grant <path>` — or put the setting in `$env:ORRERY_HOME\config.toml`. |
 | `branch … is busy: one turn at a time per branch` | Two prompts submitted at once down a pipe. Wait for `RUN_FINISHED`. |
 | It hangs on a prompt | `--json` refuses to prompt on purpose; run without it to answer interactively. |
 | `<id> is broken` in `ext list` | It crashed 3 times in 5 minutes and is left stopped. See `orrery ext show <id>`. A call once those crashes are older than 5 minutes, or a new session, starts it again. |
