@@ -1,6 +1,6 @@
 [package]
 name = "orrery-cli"
-version = "0.2.2"
+version = "0.2.3"
 description = "The orrery command tree. Links no renderer: the facade registers them."
 edition.workspace = true
 rust-version.workspace = true
