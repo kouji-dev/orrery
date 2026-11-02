@@ -277,7 +277,53 @@ pub fn summary(what: Do, items: &[Item]) -> String {
         1 => out.push_str(", 1 failed: see its fix"),
         n => out.push_str(&format!(", {n} failed: see their fixes")),
     }
+    // Nothing attaches by itself (decision 0108): say how, where it is needed.
+    if done > 0 && what != Do::Remove {
+        out.push_str(". ");
+        out.push_str(ATTACH_HINT);
+    }
     out
+}
+
+/// What attaches an installed, updated or turned-on extension to the session.
+pub const ATTACH_HINT: &str = "Type /extensions reload to attach them.";
+
+/// Whether the act left something to attach: an install, an update or a
+/// turn-on that went through.
+#[must_use]
+pub fn installed_any(act: &Act, done: &Batch) -> bool {
+    act.what != Do::Remove && done.items.iter().any(|i| i.state == "done")
+}
+
+/// What `/extensions reload` says: what changed, each by id, or that nothing
+/// needed it.
+#[must_use]
+pub fn reload_report(done: Option<&orrery_harness::Reloaded>) -> String {
+    let Some(done) = done.filter(|d| {
+        !(d.attached.is_empty() && d.reloaded.is_empty() && d.detached.is_empty() && d.failed.is_empty())
+    }) else {
+        return "Every installed extension is attached; nothing to reload.
+".to_owned();
+    };
+    let mut lines = Vec::new();
+    for (ids, what) in [
+        (&done.attached, "Attached"),
+        (&done.reloaded, "Restarted (updated)"),
+        (&done.detached, "Detached"),
+    ] {
+        if !ids.is_empty() {
+            lines.push(format!("{what}: {}.", ids.join(", ")));
+        }
+    }
+    if !done.failed.is_empty() {
+        lines.push(format!(
+            "Did not start: {}. `orrery ext ps` says why; fix it and reload again.",
+            done.failed.join(", ")
+        ));
+    }
+    lines.join("
+") + "
+"
 }
 
 /// A package on this machine, not yet installed.
@@ -576,7 +622,7 @@ mod tests {
         assert_eq!(b.items[2].state, "done");
         assert_eq!(
             b.summary.as_deref(),
-            Some("2 installed, 1 failed: see its fix")
+            Some("2 installed, 1 failed: see its fix. Type /extensions reload to attach them.")
         );
         let home = root.path().join("home");
         assert!(home.join("extensions/alpha/orrery.toml").is_file());
@@ -624,9 +670,50 @@ mod tests {
             |_| Ok(vec!["beta".to_owned()]),
             &|_| {},
         );
-        assert_eq!(b.summary.as_deref(), Some("1 installed, 1 declined"));
+        assert_eq!(
+            b.summary.as_deref(),
+            Some("1 installed, 1 declined. Type /extensions reload to attach them.")
+        );
         assert!(!root.path().join("home/extensions/alpha").exists());
         assert!(root.path().join("home/extensions/beta").exists());
+    }
+
+    /// Decision 0108: `/extensions reload` names what changed, each by id, the
+    /// failed with the command that says why; nothing changed says so.
+    #[test]
+    fn the_reload_report_names_what_changed() {
+        let none = reload_report(None);
+        assert!(none.contains("nothing to reload"), "{none}");
+        assert_eq!(reload_report(Some(&orrery_harness::Reloaded::default())), none);
+        let done = orrery_harness::Reloaded {
+            attached: vec!["anthropic".into(), "git".into()],
+            reloaded: vec!["lsp".into()],
+            detached: vec!["old".into()],
+            failed: vec!["broken".into()],
+        };
+        let said = reload_report(Some(&done));
+        assert!(said.contains("Attached: anthropic, git."), "{said}");
+        assert!(said.contains("Restarted (updated): lsp."), "{said}");
+        assert!(said.contains("Detached: old."), "{said}");
+        assert!(said.contains("Did not start: broken. `orrery ext ps` says why"), "{said}");
+    }
+
+    /// A removal attaches nothing, so it says nothing about reloading; an
+    /// install that went through is left to attach.
+    #[test]
+    fn only_what_needs_attaching_asks_for_a_reload() {
+        let item = |state: &'static str| Item {
+            id: "a".into(),
+            step: "install",
+            state,
+            fix: None,
+        };
+        assert!(!summary(Do::Remove, &[item("done")]).contains("reload"));
+        assert!(!summary(Do::Install, &[item("failed")]).contains("reload"));
+        let batch = |state| Batch { items: vec![item(state)], summary: None };
+        assert!(installed_any(&act(Do::Install, &["a"]), &batch("done")));
+        assert!(!installed_any(&act(Do::Install, &["a"]), &batch("failed")));
+        assert!(!installed_any(&act(Do::Remove, &["a"]), &batch("done")));
     }
 
     /// `x` on one of Orrery's own turns it off by the key `orrery remove`

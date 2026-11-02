@@ -76,6 +76,7 @@ impl CommandRegistry {
         registry.register(Arc::new(Shell));
         registry.register(Arc::new(Handoff));
         registry.register(Arc::new(Extensions));
+        registry.register(Arc::new(Ps));
         registry.register(Arc::new(Ui));
         registry.register(Arc::new(Ext));
         registry.register(Arc::new(Help));
@@ -255,17 +256,44 @@ impl Command for Extensions {
     fn name(&self) -> &'static str {
         "/extensions"
     }
+    fn args(&self) -> &'static str {
+        "[reload]"
+    }
     fn summary(&self) -> &'static str {
-        "the extensions and their processes, live: state, memory, CPU, restarts"
+        "the extensions and their processes, live; reload attaches what was installed"
     }
     /// On a screen the host opens the live list instead (`control`). Down a
-    /// pipe, the same table is one command away.
-    async fn run(&self, _flows: &Flows, _arg: Option<&str>) -> Result<String, FlowError> {
+    /// pipe, the same table is one command away. `reload` is the same on both.
+    async fn run(&self, flows: &Flows, arg: Option<&str>) -> Result<String, FlowError> {
+        match arg.map(str::trim) {
+            Some("reload") => return flows.reload_extensions().await,
+            Some(other) => {
+                return Err(FlowError::Said(format!(
+                    "`/extensions {other}` is not a command: `/extensions` opens the list, `/extensions reload` attaches what was installed"
+                )));
+            }
+            None => {}
+        }
         Ok(
             "`orrery ext list` prints the extensions; `orrery ext ps` the processes.
 "
             .to_owned(),
         )
+    }
+}
+
+struct Ps;
+#[async_trait]
+impl Command for Ps {
+    fn name(&self) -> &'static str {
+        "/ps"
+    }
+    fn summary(&self) -> &'static str {
+        "the extensions' processes, live: state, memory, CPU, restarts"
+    }
+    /// On a screen the host opens the list on its processes (`control`).
+    async fn run(&self, _flows: &Flows, _arg: Option<&str>) -> Result<String, FlowError> {
+        Ok("`orrery ext ps` prints the processes.\n".to_owned())
     }
 }
 
@@ -387,6 +415,8 @@ mod tests {
             registry.find("extensions").map(|c| c.name()),
             Some("/extensions")
         );
+        assert_eq!(registry.find("/ps").map(|c| c.name()), Some("/ps"));
+        assert_eq!(registry.find("/ps").map(|c| c.name()), Some("/ps"));
         assert_eq!(registry.find("/model").map(|c| c.name()), Some("/model"));
         assert_eq!(registry.find("models").map(|c| c.name()), Some("/model"));
         assert_eq!(registry.find("shell").map(|c| c.name()), Some("!"));

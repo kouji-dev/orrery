@@ -602,8 +602,25 @@ pub fn dock(p: &DockView, w: usize, m: bool) -> Vec<Item> {
             if !p.prompt.is_empty() || !p.items.is_empty() {
                 r.push(q);
             }
-            let lw = if w < 60 { 17 } else { 20 };
-            for (i, it) in p.items.iter().enumerate() {
+            // The label column fits the longest label (a model id is never
+            // cut) up to the width; at least the column the short lists use.
+            let base = if w < 60 { 17 } else { 20 };
+            let longest = p.items.iter().map(|it| crate::chars(&it.label)).max().unwrap_or(0);
+            let lw = (longest + 1).max(base).min(w.saturating_sub(4).max(base));
+            // A long list (a provider's models) is a window around the cursor,
+            // the rest counted.
+            let n = p.items.len();
+            let (from, to) = if n > DOCK_ROWS {
+                let cur = p.selected.min(n - 1);
+                let from = cur.saturating_sub(DOCK_ROWS / 2).min(n - DOCK_ROWS);
+                (from, from + DOCK_ROWS)
+            } else {
+                (0, n)
+            };
+            if from > 0 {
+                r.push(vec![sp(4), t(format!("{from} more above"), "d")]);
+            }
+            for (i, it) in p.items.iter().enumerate().take(to).skip(from) {
                 let on = i == p.selected;
                 let detail = if w < 60 {
                     it.detail
@@ -622,11 +639,17 @@ pub fn dock(p: &DockView, w: usize, m: bool) -> Vec<Item> {
                 ];
                 r.push(if on { sel(l) } else { l });
             }
+            if to < n {
+                r.push(vec![sp(4), t(format!("{} more below", n - to), "d")]);
+            }
             r
         }
     };
     out(rows)
 }
+
+/// The most choices the dock shows at once; a longer list scrolls.
+pub const DOCK_ROWS: usize = 10;
 
 // ── 7 · Consent bar ─────────────────────────────────────────────────────────
 

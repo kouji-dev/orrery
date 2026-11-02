@@ -11,6 +11,7 @@ import {
   type Seg,
   boxed,
   center,
+  chars,
   dim,
   fit,
   g,
@@ -322,18 +323,38 @@ export function dock(p: DockView, w: number, m: boolean): Item[] {
   } else {
     rows = [hd];
     if (prompt !== "" || (p.items ?? []).length > 0) rows.push(q);
-    const lw = w < 60 ? 17 : 20;
+    // The label column fits the longest label (a model id is never cut) up to
+    // the width; at least the column the short lists use.
+    const items = p.items ?? [];
+    const base = w < 60 ? 17 : 20;
+    const longest = Math.max(0, ...items.map((it) => chars(it.label)));
+    const lw = Math.min(Math.max(longest + 1, base), Math.max(w - 4, base));
     const sl = p.selected ?? 0;
-    (p.items ?? []).forEach((it, i) => {
+    // A long list (a provider's models) is a window around the cursor, the rest counted.
+    const n = items.length;
+    let from = 0;
+    let to = n;
+    if (n > DOCK_ROWS) {
+      const cur = Math.min(sl, n - 1);
+      from = Math.min(Math.max(cur - Math.floor(DOCK_ROWS / 2), 0), n - DOCK_ROWS);
+      to = from + DOCK_ROWS;
+    }
+    if (from > 0) rows.push([sp(4), t(`${from} more above`, "d")]);
+    items.forEach((it, i) => {
+      if (i < from || i >= to) return;
       const on = i === sl;
       const d0 = it.detail ?? "";
       const detail = w < 60 ? (d0.split(" · ")[1] ?? d0) : d0;
       const l: Line = [sp(2), t(on ? "❯ " : "  ", on ? "ac" : ""), t(ps(it.label, lw), on ? "b" : "i"), t(detail, "d")];
       rows.push(on ? sel(l) : l);
     });
+    if (to < n) rows.push([sp(4), t(`${n - to} more below`, "d")]);
   }
   return out(rows);
 }
+
+/** The most choices the dock shows at once; a longer list scrolls. */
+export const DOCK_ROWS = 10;
 
 // ── 7 · Consent bar ─────────────────────────────────────────────────────────
 

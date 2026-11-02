@@ -1,6 +1,6 @@
 # 0060 · A profile carries its environment; `default` is the empty profile; MCP servers are named as extensions
 
-**Status.** accepted, from platform decision [0017](../../../docs/decisions/0017-profiles-sync.md), 2026-10-17
+**Status.** accepted, from platform decision [0017](../../../docs/decisions/0017-profiles-sync.md), 2026-10-17; §5 amended for extensions by [0108](0108-extensions-attach-on-reload.md) (an install attaches on `/extensions reload`; a removal at once).
 **Date.** 2026-10-17
 **Amends.** `orrery-config/src/profile.rs`'s `[profile.<name>]` (adds `env`); decision 0052 §3 is
 kept.

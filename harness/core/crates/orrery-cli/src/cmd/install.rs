@@ -616,7 +616,7 @@ pub(crate) fn remove_folder(
     let mut removed = orrery_registry::remove(layout, name, target);
     // On Windows a running session's guest holds the directory (its working
     // directory). Without its manifest it is no extension any more, so every
-    // session unloads it at its next look (decision 0060 §5) and lets go.
+    // session detaches it within its next tick (decision 0108) and lets go.
     if cfg!(windows) && matches!(removed, Err(RegistryError::Io { .. })) {
         for (_, dir) in layout
             .installed(name)

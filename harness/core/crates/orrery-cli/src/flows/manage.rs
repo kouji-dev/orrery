@@ -238,10 +238,11 @@ impl Flows {
         ))
     }
 
-    /// Build the tool registry again from what the layers declare now
-    /// (decision 0060 §5): the next message sees the change.
+    /// Build the tool registry again over the MCP servers the layers declare
+    /// now: the next message sees the change. Extensions installed meanwhile
+    /// stay unattached (decision 0108).
     async fn reload_tools(&self) -> Result<(), FlowError> {
-        self.apply_tools().await
+        self.apply_tools(false).await.map(|_| ())
     }
 
     async fn mcp_remove(&self, only: Option<&str>) -> Result<String, FlowError> {

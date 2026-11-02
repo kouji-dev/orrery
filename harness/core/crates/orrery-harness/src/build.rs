@@ -1076,8 +1076,9 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
         deferred,
     )));
     // What `features::providers` lists from here on: the set this session serves.
-    if !tools.providers.is_empty() {
-        crate::features::serve_providers(tools.providers.clone());
+    let served = tools.served();
+    if !served.is_empty() {
+        crate::features::serve_providers(served.clone());
     }
     // A linked engine first; otherwise the one the `workflows` extension
     // serves from its process (plan 39 P8). Graders likewise, by every host.
@@ -1115,7 +1116,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     //     found are rendered into section 4 of the system prompt here, which is
     //     the only place that can do it: `KernelConfig` is taken by value and
     //     the kernel is built once.
-    let provider = match process_provider(&config.provider, &tools.providers, &config.state_dir) {
+    let provider = match process_provider(&config.provider, &served, &config.state_dir) {
         Some(provider) => provider?,
         None => provider_for(&config.provider, &config.state_dir)?,
     };
@@ -1123,7 +1124,7 @@ pub(crate) async fn assemble(config: &ResolvedConfig) -> Result<Assembled, Build
     let mut kernel_config = config.kernel.clone();
     // What tokens cost: the provider's own sheet, with `[prices]` over it
     // (decision 0019).
-    kernel_config.prices = served_def(&config.provider, &tools.providers)
+    kernel_config.prices = served_def(&config.provider, &served)
         .map_or_else(
             || crate::features::provider_prices(&config.provider),
             crate::features::prices_of,
@@ -1493,11 +1494,13 @@ pub(crate) struct Tools {
     facade: Arc<PolicyBroker>,
     scope: AgentScope,
     managed: Option<orrery_registry::ManagedRegistry>,
-    /// The installed extensions loaded, by the manifest they came from.
-    installed: Vec<(PathBuf, orrery_proto::ExtId)>,
+    /// The installed extensions loaded, by the manifest they came from and
+    /// its text when loaded: a manifest that reads otherwise now was updated.
+    installed: Vec<(PathBuf, orrery_proto::ExtId, Option<Vec<u8>>)>,
     /// The providers installed extensions serve from their own processes
-    /// (plan 39 P7), preferred over a linked one of the same id.
-    providers: Vec<ProviderDef>,
+    /// (plan 39 P7), preferred over a linked one of the same id, by the
+    /// extension serving each: a removed one takes its own with it.
+    providers: Vec<(orrery_proto::ExtId, ProviderDef)>,
     /// Each installed extension's runtime, by id, whether it loaded or not:
     /// the ledger does not keep it, and `extensions/status` shows it.
     runtimes: crate::status::Runtimes,
@@ -1557,7 +1560,7 @@ struct Prepared {
 impl Tools {
     /// The providers installed extensions serve from their own processes.
     pub(crate) fn served(&self) -> Vec<ProviderDef> {
-        self.providers.clone()
+        self.providers.iter().map(|(_, def)| def.clone()).collect()
     }
 
     /// What `extensions/status` reads, kept outside the lock reloads hold.
@@ -1609,8 +1612,10 @@ impl Tools {
             record_load(&self.audit, &outcome);
             match outcome {
                 LoadOutcome::Ok { .. } | LoadOutcome::Degraded { .. } => {
-                    self.providers.extend(p.host.providers(&ext));
-                    self.installed.push((p.manifest_path, ext));
+                    self.providers
+                        .extend(p.host.providers(&ext).into_iter().map(|d| (ext.clone(), d)));
+                    let text = std::fs::read(&p.manifest_path).ok();
+                    self.installed.push((p.manifest_path, ext, text));
                 }
                 other => {
                     tracing::warn!(
@@ -1952,28 +1957,43 @@ impl Tools {
         (registry, admitted)
     }
 
-    /// The extension set changed (an install or a remove, decision 0060 §5):
-    /// unload what is gone through the host's disposer, load what is new, and
-    /// build the registry again over `mcp_servers`.
+    /// Bring the loaded set to `extensions` (decision 0108): unload what is
+    /// gone through the host's disposer and build the registry again over
+    /// `mcp_servers`. With `attach` (`/extensions reload`), also load what is
+    /// new, restart what was updated and retry what failed; without it, only a
+    /// removal takes effect. `None`: nothing changed.
     pub(crate) async fn reload(
         &mut self,
         extensions: &[ExtensionSource],
         mcp_servers: &[orrery_mcp::ServerSpec],
-    ) -> Option<Registry> {
-        let inputs = (
-            extensions.iter().map(|s| s.manifest_path.clone()).collect(),
-            mcp_servers.to_vec(),
-        );
-        // The same set: nothing to unload, load or reconnect.
-        if inputs == self.inputs {
-            return None;
-        }
-        self.inputs = inputs;
+        attach: bool,
+    ) -> (Option<Registry>, Reloaded) {
+        let listed = |path: &PathBuf| extensions.iter().any(|s| &s.manifest_path == path);
         let (kept, gone): (Vec<_>, Vec<_>) = std::mem::take(&mut self.installed)
             .into_iter()
-            .partition(|(path, _)| extensions.iter().any(|s| &s.manifest_path == path));
+            .partition(|(path, _, text)| {
+                listed(path) && (!attach || std::fs::read(path).ok() == *text)
+            });
         self.installed = kept;
-        for (_, ext) in gone {
+        // A client (the screen in use), a hidden program and a declared-only
+        // one are never started by a session: nothing to attach or report.
+        let new: Vec<&ExtensionSource> = extensions
+            .iter()
+            .filter(|s| attach && !self.installed.iter().any(|(p, ..)| p == &s.manifest_path))
+            .filter(|s| starts_in_a_session(&s.manifest_path))
+            .collect();
+        let mut done = Reloaded::default();
+        // The same set: nothing to unload, load or reconnect.
+        if gone.is_empty() && new.is_empty() && mcp_servers == self.inputs.1.as_slice() {
+            return (None, done);
+        }
+        for (path, ext, _) in gone {
+            if listed(&path) {
+                done.reloaded.push(ext.to_string());
+            } else {
+                done.detached.push(ext.to_string());
+            }
+            self.providers.retain(|(by, _)| by != &ext);
             if let Err(e) = self
                 .table
                 .unload(&ext, orrery_host::unload::DEFAULT_GRACE)
@@ -1982,18 +2002,52 @@ impl Tools {
                 tracing::warn!(target: "orrery.harness.build", %ext, error = %e, "could not unload a removed extension");
             }
         }
-        let new: Vec<_> = extensions
-            .iter()
-            .filter(|source| {
-                !self
-                    .installed
-                    .iter()
-                    .any(|(path, _)| path == &source.manifest_path)
-            })
-            .collect();
+        let paths: Vec<PathBuf> = new.iter().map(|s| s.manifest_path.clone()).collect();
         self.load_installed(new).await;
-        Some(self.registry(mcp_servers).await)
+        for path in paths {
+            match self.installed.iter().find(|(p, ..)| p == &path) {
+                Some((_, ext, _)) if done.reloaded.contains(&ext.to_string()) => {}
+                Some((_, ext, _)) => done.attached.push(ext.to_string()),
+                None => done.failed.push(
+                    path.parent()
+                        .and_then(|d| d.file_name())
+                        .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned()),
+                ),
+            }
+        }
+        self.inputs = (
+            self.installed.iter().map(|(p, ..)| p.clone()).collect(),
+            mcp_servers.to_vec(),
+        );
+        (Some(self.registry(mcp_servers).await), done)
     }
+}
+
+/// Whether a session starts the extension at `manifest`: not a client alone,
+/// a hidden program or a declared-only one (`runtime = "none"`), which load no
+/// guest. An unreadable manifest counts as one, so its failure is reported.
+fn starts_in_a_session(manifest: &std::path::Path) -> bool {
+    let Some(m) = std::fs::read_to_string(manifest).ok().and_then(|text| {
+        ExtensionManifest::from_toml_str(&text, manifest.display().to_string()).ok()
+    }) else {
+        return true;
+    };
+    !(m.is_client_only()
+        || m.is_program_only()
+        || m.runtime == orrery_ext_api::RuntimeKind::Declared)
+}
+
+/// What a reload changed, by extension id: what `/extensions reload` reports.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reloaded {
+    /// Loaded for the first time in this session.
+    pub attached: Vec<String>,
+    /// Updated on disk, so stopped and started again.
+    pub reloaded: Vec<String>,
+    /// Removed, so stopped.
+    pub detached: Vec<String>,
+    /// Listed but did not start: `orrery ext ps` says why.
+    pub failed: Vec<String>,
 }
 
 /// What one extension is loaded under: its manifest's ask, put to the policy
@@ -2772,6 +2826,24 @@ pub fn mcp_net_for(config: &ResolvedConfig) -> Result<orrery_mcp::NetAccess, Bui
         scope,
         config.kernel.tool_budget,
     ))
+}
+
+#[cfg(test)]
+mod reload_tests {
+    use std::path::Path;
+
+    /// `/extensions reload` neither starts nor reports the terminal client: it
+    /// is the screen in use. A tools extension it does; an unreadable manifest
+    /// too, so its failure is said.
+    #[test]
+    fn a_client_is_never_started_by_a_reload() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        assert!(!super::starts_in_a_session(&repo.join("clients/ratatui/orrery.toml")));
+        assert!(super::starts_in_a_session(
+            &repo.join("extensions/crates/orrery-ext-git/orrery.toml")
+        ));
+        assert!(super::starts_in_a_session(Path::new("no/such/orrery.toml")));
+    }
 }
 
 #[cfg(test)]

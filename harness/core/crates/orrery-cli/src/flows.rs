@@ -73,9 +73,10 @@ const ADD_PROVIDER: &str = "\u{0}providers";
 /// The choice that adds a model id to a provider and saves it.
 const ADD_MODEL: &str = "\u{0}add ";
 
-/// How often a session looks for an extension set another process changed.
+
+/// How often a session looks for an extension removed by another process.
 // shortcut: a config resolve per session every 2 s; a filesystem watch if many sessions make that cost.
-const TOOLS_POLL: std::time::Duration = std::time::Duration::from_secs(2);
+const DETACH_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Why a flow stopped before it finished.
 #[derive(Debug, thiserror::Error)]
@@ -235,6 +236,9 @@ pub struct Flows {
     /// The MCP servers' prompts, typeable as `/mcp.<server>.<prompt>`
     /// (decision 0084 §4), as of the session's start.
     mcp_prompts: std::sync::RwLock<Vec<orrery_mcp::PromptCommand>>,
+    /// Something was installed or updated in this session and is not
+    /// attached yet: closing the list says how (decision 0108).
+    unattached: AtomicBool,
 }
 
 /// The code an answer to another connection's question is refused with
@@ -318,46 +322,80 @@ impl Flows {
             place: std::sync::OnceLock::new(),
             requester: std::sync::Mutex::new(None),
             mcp_prompts: std::sync::RwLock::new(Vec::new()),
+            unattached: AtomicBool::new(false),
         });
-        // Between turns too, so a slash command an install just added is
-        // typeable before the next message (a turn checks again itself).
+        // A removal elsewhere (`orrery remove` in another terminal) detaches
+        // here within a tick, so its files are let go; nothing attaches by
+        // itself (decision 0108).
         let weak = Arc::downgrade(&flows);
         flows.handle.spawn(async move {
-            let mut tick = tokio::time::interval(TOOLS_POLL);
+            let mut tick = tokio::time::interval(DETACH_POLL);
             tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
             loop {
                 tick.tick().await;
                 let Some(flows) = weak.upgrade() else { return };
-                flows.pick_up_tools().await;
+                if let Err(e) = flows.apply_tools(false).await {
+                    tracing::warn!(error = %e, "the extension set could not be read again; the tools stay");
+                }
             }
         });
         flows
     }
 
-    /// Build the tool registry again when the extensions or MCP servers the
-    /// layers declare are not the ones it was built from — another process
-    /// installed or removed one (decision 0060 §5). The next call, and the
-    /// commands a person can type, follow it.
-    pub async fn pick_up_tools(&self) {
-        if let Err(e) = self.apply_tools().await {
+    /// After an act on `/extensions` (decision 0108): what was removed or
+    /// turned off detaches now; what was installed or updated waits for
+    /// `/extensions reload`, and closing the list says so.
+    pub async fn after_act(&self, installed: bool) {
+        if installed {
+            self.unattached.store(true, Ordering::SeqCst);
+        }
+        if let Err(e) = self.apply_tools(false).await {
             tracing::warn!(error = %e, "the extension set could not be read again; the tools stay");
         }
     }
 
-    /// [`Self::pick_up_tools`], saying why it could not.
-    async fn apply_tools(&self) -> Result<(), FlowError> {
+    /// The list closed with something installed but not attached: one line
+    /// saying how to attach it, once.
+    pub fn remind_to_attach(&self) {
+        use orrery_harness::facades::UiPort as _;
+        if self.unattached.swap(false, Ordering::SeqCst) {
+            self.publisher.notify(
+                "orrery",
+                orrery_ext_api::wire::NotifyLevel::Info,
+                crate::ext_view::act::ATTACH_HINT,
+            );
+        }
+    }
+
+    /// `/extensions reload` (decision 0108): attach what is installed and not
+    /// attached, restart what was updated, retry what failed, detach what was
+    /// removed; then say what changed.
+    pub(crate) async fn reload_extensions(&self) -> Result<String, FlowError> {
+        self.unattached.store(false, Ordering::SeqCst);
+        Ok(crate::ext_view::act::reload_report(
+            self.apply_tools(true).await?.as_ref(),
+        ))
+    }
+
+    /// Bring the tool registry to what the layers declare now: a removal
+    /// always, a new or updated extension only with `attach`.
+    async fn apply_tools(
+        &self,
+        attach: bool,
+    ) -> Result<Option<orrery_harness::Reloaded>, FlowError> {
         let resolved = self.config.resolve()?;
-        if self
+        let done = self
             .switcher
             .reload_tools(
                 orrery_harness::extension_sources(&resolved),
                 crate::cmd::mcp::declared_in(&resolved),
+                attach,
             )
-            .await
-        {
+            .await;
+        if done.is_some() {
             self.set_tool_commands(self.switcher.tool_commands());
         }
-        Ok(())
+        Ok(done)
     }
 
     /// The session works somewhere else than the configuration's workspace

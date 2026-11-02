@@ -2503,13 +2503,15 @@ impl Switcher {
     }
 
     /// Apply the extensions and MCP servers the layers declare now, from the
-    /// next call on (decision 0060 §5): whether anything changed.
+    /// next call on (decision 0108): a removal always, a new or updated
+    /// extension with `attach`. `None`: nothing changed.
     pub async fn reload_tools(
         &self,
         extensions: Vec<orrery_harness::ExtensionSource>,
         mcp_servers: Vec<orrery_mcp::ServerSpec>,
-    ) -> bool {
-        self.harness.reload_tools(extensions, mcp_servers).await
+        attach: bool,
+    ) -> Option<orrery_harness::Reloaded> {
+        self.harness.reload_tools(extensions, mcp_servers, attach).await
     }
 
     /// Every tool that carries a command, in the registry in force.

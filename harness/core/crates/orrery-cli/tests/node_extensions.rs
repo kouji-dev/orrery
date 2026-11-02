@@ -412,12 +412,13 @@ fn greet_package(at: &Path) -> PathBuf {
     dir
 }
 
-/// Decision 0060 §5: an extension installed by **another process** while a
-/// session runs reaches that session's next turn — its tool and its slash
-/// command — and `orrery remove` takes both away again, with no restart.
+/// Decision 0108: an extension installed by **another process** while a
+/// session runs is not attached until `/extensions reload`; then its tool and
+/// its slash command reach the next turn, and `orrery remove` takes both away
+/// again by itself, with no restart.
 /// The session is driven a line at a time (`orrery --json`).
 #[test]
-fn an_extension_installed_by_another_process_reaches_the_next_turn() {
+fn an_extension_installed_by_another_process_attaches_on_reload() {
     use std::io::{BufRead, BufReader, Write};
     if !node_or_skip() {
         return;
@@ -494,6 +495,18 @@ fn an_extension_installed_by_another_process_reaches_the_next_turn() {
 
     // Installed by another process after the session opened.
     other(&["install", "./greet", "--to", "user", "--yes"]);
+    say("/hi");
+    let before = until_finished();
+    assert!(
+        before.contains("`/hi` is not a command"),
+        "nothing attaches by itself: {before}"
+    );
+    say("/extensions reload");
+    let reloaded = until_finished();
+    assert!(
+        reloaded.contains("Attached: greet"),
+        "the reload says what: {reloaded}"
+    );
     say("greet me");
     let first = until_finished();
     assert!(

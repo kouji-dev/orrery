@@ -1,6 +1,6 @@
 # 0100 · Finding, installing and updating extensions from the harness
 
-**Status.** accepted · 2026-11-01 (the user, in session); §1 and §2 amended by [0107](0107-extensions-list-rows-search-box-and-arrows.md) (two-line rows, the search box at the top, the arrows).
+**Status.** accepted · 2026-11-01 (the user, in session); §1 and §2 amended by [0107](0107-extensions-list-rows-search-box-and-arrows.md) (two-line rows, the search box at the top, the arrows); §4 by [0108](0108-extensions-attach-on-reload.md) (the summary says to type `/extensions reload`).
 **Date.** 2026-11-01
 **Amends.** decision [0098](0098-install-by-runtime-and-managing-extensions.md) §3 (the five acts
 get their shape in `/extensions`: one list, a selection, batches, updates). Builds on

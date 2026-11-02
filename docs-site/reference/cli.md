@@ -152,6 +152,9 @@ Typed in a session; [The TUI](../use/tui.md#commands) lists them all.
 
 | Command | What it does |
 |---|---|
+| `/extensions` | Opens the list of every extension ([In a session](../extend/install.md#in-a-session)). Down a pipe, it names `orrery ext list` and `orrery ext ps`. |
+| `/extensions reload` | Attaches what is installed and not attached, restarts what was updated, detaches what was removed, and says what changed, by id. Installing attaches nothing by itself; a removal detaches at once ([Attaching](../extend/install.md#attaching-extensions-reload)). |
+| `/ps` | Opens the processes view of `/extensions` (what `p` shows there): one row per process, the kernel's first. Down a pipe, it names `orrery ext ps`. |
 | `/ext restart <id>` | Stops the extension's process, forgets its crashes and starts it again. What it placed, marked `stopped`, is live again. `/ext` alone prints the usage. |
 
 **Limits**

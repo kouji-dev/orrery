@@ -261,9 +261,18 @@ impl KernelControl {
             self.tasks(action);
             return;
         }
-        // `/extensions` on a screen opens the live list (plan 39 T3.5).
-        if self.publisher.declared() && crate::ext_view::is_command(name) {
-            self.extensions_open();
+        // `/extensions` on a screen opens the live list (plan 39 T3.5);
+        // `/extensions reload` is a flow.
+        if self.publisher.declared()
+            && crate::ext_view::is_command(name)
+            && crate::ext_view::arg_of(args.as_ref()).is_none()
+        {
+            self.extensions_open(crate::ext_view::Shown::Extensions);
+            return;
+        }
+        // `/ps`: the same list on its processes, as `p` in it shows them.
+        if self.publisher.declared() && crate::ext_view::is_ps(name) {
+            self.extensions_open(crate::ext_view::Shown::Processes);
             return;
         }
         if self.mcp_prompt(name.trim_start_matches('/'), args.as_ref()) {
@@ -574,15 +583,16 @@ impl KernelControl {
     /// it closes (plan 39 T3.5). The installed rows draw at once; the list
     /// lands on a later tick (decision 0100 §1). The tick ends when the list
     /// is no longer open.
-    fn extensions_open(&self) {
+    fn extensions_open(&self, shown: crate::ext_view::Shown) {
         let open_id = self.extensions.open();
+        self.extensions.set(open_id, shown.clone());
         self.extensions_fetch(open_id);
         // Where each comes from is read once per opening, and again after an
         // act: the folders do not move under a running session otherwise.
         self.extensions.set_placements(self.placements());
         self.publisher.ui_extensions(&crate::ext_view::props_with(
             &self.extensions_status(),
-            &crate::ext_view::Shown::Extensions,
+            &shown,
             &self.extensions.placements(),
             &self.extensions.browse(),
         ));
@@ -681,6 +691,9 @@ impl KernelControl {
             ("close", _) => {
                 self.extensions.close();
                 self.publisher.ui_extensions_close();
+                if let Some(flows) = &self.flows {
+                    flows.remind_to_attach();
+                }
                 return true;
             }
             ("view", _) => shown.toggled(),
@@ -793,8 +806,11 @@ impl KernelControl {
             };
             let consent = |asks: &[act::Ask]| ask_consent(flows.as_deref(), &handle, asks);
             let done = act::run(&env, &act, &rows, consent, &draw);
-            // The rows change with what the act did.
+            // The rows change with what the act did. A removal or a turn-off
+            // detaches now; what was installed waits for `/extensions reload`
+            // (decision 0108).
             if let Some(flows) = &flows {
+                handle.block_on(flows.after_act(act::installed_any(&act, &done)));
                 screen.set_placements(flows.placements());
             }
             draw(&done);
@@ -1142,7 +1158,6 @@ impl KernelControl {
         let turns = self.turns.clone();
         let running = Arc::clone(&self.running);
         let current = Arc::clone(&self.current);
-        let flows = self.flows.clone();
         *current.lock().expect("current run") = Some(turn);
         turns.fetch_add(1, Ordering::SeqCst);
         self.handle.spawn(async move {
@@ -1150,11 +1165,6 @@ impl KernelControl {
                 text: prompt,
                 ..input
             };
-            // An extension installed or removed by another process since the
-            // last turn reaches this one (decision 0060 §5).
-            if let Some(flows) = &flows {
-                flows.pick_up_tools().await;
-            }
             let _ = Session::submit_led_by(harness, publisher, turn, input, cancel, lead, by).await;
             turns.fetch_sub(1, Ordering::SeqCst);
             running.lock().expect("running turns").remove(&turn);

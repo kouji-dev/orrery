@@ -69,7 +69,7 @@ use tokio_util::sync::CancellationToken;
 
 pub use broker::{CallOrigins, LedgerRevoker, PolicyBroker};
 pub use build::{
-    BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, ResolvedConfig, StoreChoice,
+    BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, Reloaded, ResolvedConfig, StoreChoice,
     default_tool_budget, extension_sources, provider_for,
 };
 pub use config::{
@@ -184,8 +184,9 @@ pub struct Harness {
     /// The graders installed extensions serve from their processes (plan 39 P8).
     graders: Vec<orrery_ext_api::def::GraderDef>,
     /// The providers installed extensions serve from their processes (plan 39
-    /// P7, P9): the shipped build links none.
-    served: Vec<orrery_ext_api::def::ProviderDef>,
+    /// P7, P9): the shipped build links none. Read again when the extension
+    /// set changes, so an installed provider is choosable without a restart.
+    served: Arc<parking_lot::RwLock<Vec<orrery_ext_api::def::ProviderDef>>>,
     /// Where a served provider's stored credentials are read.
     state_dir: std::path::PathBuf,
     /// `[prices]` from configuration, laid over whichever provider is in use
@@ -352,7 +353,7 @@ impl Harness {
                 &config.provider,
                 &served,
             ))),
-            served,
+            served: Arc::new(parking_lot::RwLock::new(served)),
             state_dir: config.state_dir.clone(),
             holder: parking_lot::Mutex::new(orrery_session::Holder {
                 pid: std::process::id(),
@@ -466,7 +467,7 @@ impl Harness {
     /// Price turns as this provider's sheet says, with configuration over
     /// it: what switching provider does (decision 0019).
     pub fn use_prices_of(&self, choice: &ProviderChoice) {
-        let prices = match build::served_def(choice, &self.served) {
+        let prices = match build::served_def(choice, &self.served.read()) {
             Some(def) => features::prices_of(def),
             None => features::provider_prices(choice),
         };
@@ -481,13 +482,13 @@ impl Harness {
         &self,
         choice: &ProviderChoice,
     ) -> Option<Result<Arc<dyn orrery_provider::Provider>, BuildError>> {
-        build::process_provider(choice, &self.served, &self.state_dir)
+        build::process_provider(choice, &self.served.read(), &self.state_dir)
     }
 
     /// Measure context against this provider's catalog: what switching
     /// provider does to the footer's meter.
     pub fn use_windows_of(&self, choice: &ProviderChoice) {
-        *self.windows.write() = windows_of(choice, &self.served);
+        *self.windows.write() = windows_of(choice, &self.served.read());
     }
 
     /// How many tokens the model in use holds: the window the kernel budgets
@@ -561,27 +562,36 @@ impl Harness {
         self.kernel.registry()
     }
 
-    /// Apply a changed extension set without a restart (decision 0060 §5):
-    /// an extension no longer in `extensions` is unloaded through the host's
-    /// disposer, a new one is loaded, and the tool registry is built again
-    /// over `mcp_servers`. The next call resolves against it; a call already
-    /// resolved finishes where it was. The same set as last time changes
-    /// nothing; the answer is whether anything changed.
+    /// Apply a changed extension set without a restart (decision 0108): an
+    /// extension no longer in `extensions` is unloaded through the host's
+    /// disposer and the tool registry is built again over `mcp_servers`; with
+    /// `attach` (`/extensions reload`) a new one is loaded and an updated one
+    /// restarted too. The next call resolves against it; a call already
+    /// resolved finishes where it was. `None`: nothing changed.
     pub async fn reload_tools(
         &self,
         extensions: Vec<ExtensionSource>,
         mcp_servers: Vec<orrery_mcp::ServerSpec>,
-    ) -> bool {
-        let (tools, kernel) = (self.tools.clone(), self.kernel.clone());
+        attach: bool,
+    ) -> Option<Reloaded> {
+        let (tools, kernel, served) = (self.tools.clone(), self.kernel.clone(), self.served.clone());
         // On the harness's own runtime: the servers' and extensions' tasks
         // live as long as the session, whoever asked.
         let rebuilt = self.runtime.spawn(async move {
-            let registry = tools.lock().await.reload(&extensions, &mcp_servers).await;
-            registry.map(|r| kernel.set_registry(Arc::new(r))).is_some()
+            let mut tools = tools.lock().await;
+            let (registry, done) = tools.reload(&extensions, &mcp_servers, attach).await;
+            let registry = registry?;
+            // What an extension serves besides tools: its providers, for
+            // `/providers`, `/model` and a switch.
+            let now = tools.served();
+            features::serve_providers(now.clone());
+            *served.write() = now;
+            kernel.set_registry(Arc::new(registry));
+            Some(done)
         });
         rebuilt.await.unwrap_or_else(|e| {
             tracing::warn!(error = %e, "the tool registry could not be rebuilt; the old one stays");
-            false
+            None
         })
     }
 

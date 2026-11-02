@@ -29,6 +29,8 @@ Type `/` to list them. Tab completes.
 | `/mcp [add \| remove <name> \| resources \| read <server> <uri>]` | The MCP servers, adding or removing one, and the resources they offer. |
 | `/mcp.<server>.<prompt> [args]` | Send an MCP server's prompt, filled in by the server ([MCP servers](../extend/mcp.md#prompts-and-resources)). |
 | `/skills [add]` | The skills the model is given, and adding one. |
+| `/extensions [reload]` | Every extension: find, install, update, remove ([In a session](../extend/install.md#in-a-session)). `reload` attaches what was installed or updated since the session opened ([Attaching](../extend/install.md#attaching-extensions-reload)). |
+| `/ps` | The extensions' processes, live: state, memory, CPU, restarts. The same view as `p` in `/extensions`; `p` there goes back to the extensions, Esc closes. |
 | `/profile [new \| edit <name> \| use <name>]` | The profiles, and writing one. |
 | `/ui [move <id> <placement> \| hide <id> \| save <id>]` | What is placed on screen (id, placement, owner, state), and moving, hiding or keeping one as config ([CLI reference](../reference/cli.md#slash-commands)). |
 | `/new` | A fresh conversation: same model, no history. |

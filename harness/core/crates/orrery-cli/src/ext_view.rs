@@ -31,6 +31,21 @@ pub fn is_command(name: &str) -> bool {
     name.trim_start_matches('/') == "extensions"
 }
 
+/// `/ps`: the same list, opened on its processes (what `p` shows).
+#[must_use]
+pub fn is_ps(name: &str) -> bool {
+    name.trim_start_matches('/') == "ps"
+}
+
+/// The words after a command, as a client sends them (a string, or
+/// `{ "arg": ... }`); `None` when there are none.
+#[must_use]
+pub fn arg_of(args: Option<&serde_json::Value>) -> Option<&str> {
+    args.and_then(|a| a.as_str().or_else(|| a.get("arg")?.as_str()))
+        .map(str::trim)
+        .filter(|a| !a.is_empty())
+}
+
 /// What the overlay shows now.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Shown {
@@ -689,6 +704,31 @@ fn up(secs: Option<u64>) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// `/ps` opens the same list on its processes; `p` and Esc then work as
+    /// in `/extensions`.
+    #[test]
+    fn ps_opens_the_list_on_its_processes() {
+        assert!(super::is_ps("/ps") && super::is_ps("ps"));
+        assert!(!super::is_ps("/extensions") && !super::is_command("/ps"));
+        let screen = super::Screen::default();
+        let id = screen.open();
+        screen.set(id, super::Shown::Processes);
+        assert_eq!(screen.current(), Some((id, super::Shown::Processes)));
+        assert_eq!(super::Shown::Processes.toggled(), super::Shown::Extensions);
+    }
+
+    /// `/extensions reload` is a flow, bare `/extensions` the list, whatever
+    /// form the words come in.
+    #[test]
+    fn the_words_after_extensions_pick_the_flow() {
+        use serde_json::json;
+        assert_eq!(super::arg_of(None), None);
+        assert_eq!(super::arg_of(Some(&json!(""))), None);
+        assert_eq!(super::arg_of(Some(&json!("  "))), None);
+        assert_eq!(super::arg_of(Some(&json!("reload"))), Some("reload"));
+        assert_eq!(super::arg_of(Some(&json!({ "arg": " reload " }))), Some("reload"));
+    }
+
     use orrery_harness::status::{ExtensionsStatus, KernelProcess};
     use orrery_host::ExtStatus;
     use orrery_proto::ExtId;

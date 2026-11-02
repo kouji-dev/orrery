@@ -113,26 +113,49 @@ Extensions load from `~/.orrery/extensions` (`FROM` `user`) and the project's `.
 
 The mark is `●` installed, `○` not installed, `↑` an update (its version on the right); `✓` before it means selected; an unloaded row is dimmed and says `unloaded`. The second line is its kinds, its author and its description. Above the rows, the required roles (session store, provider, client) and what fills each, `✗` when none does.
 
-Focus moves between the search box, the filters and the list (the list has it when the screen opens):
+Focus moves between the filters, the search box under them and the list (the list has it when the screen opens). There is no key to search: move to the box and type.
 
-| Key | On the list | On the filters | In the search box |
+| Key | On the list | In the search box | On the filters |
 |---|---|---|---|
-| ↑ ↓ (j k on the list) | move; ↑ on the first row goes to the filters | ↑ the search box, ↓ the list | ↓ the filters |
-| ← → · Tab | the previous / next filter | the previous / next filter | Tab: the next filter |
-| `/` | to the search box | to the search box | types `/` |
-| typing | — | — | filters live: names, descriptions, authors, tags, kinds |
-| Space | select or unselect the row | — | — |
-| `i` `u` `x` `l` | install, update, remove, load or unload the selection (else the row) | — | — |
+| ↑ ↓ (j k on the list) | move; ↑ on the first row goes to the search box | ↑ the filters, ↓ the list | ↓ the search box |
+| ← → | the previous / next filter | move in the text | the previous / next filter |
+| Tab | the next filter | the next filter | the next filter |
+| typing | — | filters live: names, descriptions, authors, tags, kinds | — |
+| Space | select or unselect the row | types a space | — |
+| `i` `u` `x` `l` | install, update, remove, load or unload the selection (else the row) | types the letter | — |
 | Enter | the row's details | the list | the list |
-| `r` · `p` | fetch the list again · the processes | | |
-| Esc | clear the selection, then close | the list | empty it, then the list |
+| `r` · `p` | fetch the list again · the processes (also `/ps`) | | |
+| Esc | clear the selection, then close | empty it, then the list | the list |
 
-Acting on several asks once: one question lists each extension and what it asks for, then **Install all**, **Choose which** (leave any out) or **Cancel**. Each then shows its step (download, verify, consent, install) and ✓ or ✗ with its fix; a failure does not stop the others, and a summary ends it ("3 installed, 1 failed: see its fix"). The list stays usable meanwhile.
+Acting on several asks once: one question lists each extension and what it asks for, then **Install all**, **Choose which** (leave any out) or **Cancel**. Each then shows its step (download, verify, consent, install) and ✓ or ✗ with its fix; a failure does not stop the others, and a summary ends it ("3 installed, 1 failed: see its fix. Type /extensions reload to attach them."). The list stays usable meanwhile.
+
+### Attaching: `/extensions reload`
+
+Installing does not change the running session. What you install or update (from the list, `orrery install` in another terminal, the ADE or Cloud, or a hand edit of `config.toml`) reaches it when you type:
+
+```
+/extensions reload
+```
+
+It attaches what is installed and not attached, restarts what was updated, retries what failed to start, and detaches what was removed, then says what changed:
+
+```
+Attached: anthropic, git.
+Restarted (updated): lsp.
+Did not start: broken. `orrery ext ps` says why; fix it and reload again.
+```
+
+Everything an extension serves follows: its tools, its slash commands and its providers (`/providers`, `/model`). Closing the list with something still unattached reminds you once. A new session starts with everything installed.
+
+A removal is the exception: removing or turning one off (`x` in the list, `orrery remove`, `enabled = false`) detaches it at once.
 
 The installed rows draw at once; the rest land when the list arrives, and a cached copy shows meanwhile. When the rows do not fit, the list shows the ones around the cursor, with `N more above` and `N more below`; the heading, the roles, the totals and the keys stay on screen.
 
 **Limits**
 - One batch at a time; installs go to the user layer (`orrery install --to workspace` for the project's).
+- Nothing installed attaches until `/extensions reload`; a session left open keeps an updated extension's old version until then.
+- Removing the extension that serves the model in use leaves the session without it: the next turn fails, and `/model` picks another.
+- A session looks for removed extensions every 2 s (a config read).
 - A built-in is turned off rather than removed (as `orrery remove` does), and updates only with Orrery.
 - From the list, sources other than Orrery's folders or releases and `github:` (an `npm:` or git entry) fail with `orrery install <id>` as the fix.
 - A batch keeps running if you close the list; its progress is then not shown.
