@@ -171,35 +171,36 @@ fn the_keys_ask_the_host() {
     assert_eq!(s.key(KeyCode::Esc), [intent("close", Value::Null)]);
 }
 
-/// `/` starts the search; each key sends the whole query (`p` is typed, not
-/// the processes); Backspace too; Esc empties the search, a second Esc gives
-/// the list the keys back (decision 0107 §3); after it, `p` is the processes again.
+/// ↑ from the first row is the search box: every printable key types (`p`,
+/// Space, `i`, `j`, `k` included) and sends the whole query; Backspace too;
+/// ←→ there never switch the filter; Esc empties the search, a second Esc
+/// gives the list the keys back (decision 0107 §3); after it, `p` is the
+/// processes again, and `/` on the list is nothing.
 #[test]
-fn slash_searches_and_esc_leaves_the_search() {
+fn the_search_box_types_and_esc_leaves_it() {
     let mut s = S::new(80, state("default"));
-    assert_eq!(
-        s.key(KeyCode::Char('/')),
-        [intent("search", serde_json::json!(""))]
-    );
-    assert_eq!(
-        s.key(KeyCode::Char('m')),
-        [intent("search", serde_json::json!("m"))]
-    );
-    assert_eq!(
-        s.key(KeyCode::Char('c')),
-        [intent("search", serde_json::json!("mc"))]
-    );
-    assert_eq!(
-        s.key(KeyCode::Char('p')),
-        [intent("search", serde_json::json!("mcp"))]
-    );
+    assert_eq!(s.key(KeyCode::Char('/')), [], "no key opens the search");
+    assert_eq!(s.key(KeyCode::Up), []);
+    let mut q = String::new();
+    for c in ['m', 'c', 'p', ' ', 'i', 'j', 'k'] {
+        q.push(c);
+        assert_eq!(
+            s.key(KeyCode::Char(c)),
+            [intent("search", serde_json::json!(q))]
+        );
+    }
+    assert_eq!(s.key(KeyCode::Left), [], "←→ in the box: not the filter");
+    assert_eq!(s.key(KeyCode::Right), []);
+    for _ in 0..4 {
+        s.key(KeyCode::Backspace);
+    }
     assert_eq!(
         s.key(KeyCode::Backspace),
         [intent("search", serde_json::json!("mc"))]
     );
     s.props(state("search"));
     assert!(
-        s.screen(80).contains("/ mcp") && s.screen(80).contains("1 of 10"),
+        s.screen(80).contains("│ mcp") && s.screen(80).contains("1 of 10"),
         "{}",
         s.screen(80)
     );
@@ -323,34 +324,35 @@ fn left_and_right_send_the_filter_by_name() {
     );
 }
 
-/// ↑ on the first row goes to the filters, ↑ again to the search box, ↓
-/// back down; the focused place leads with `❯` on screen.
+/// Top to bottom: the filters, the search box, the list. ↑ on the first row
+/// goes to the search box, ↑ again to the filters (led by `❯`), ↓ back down.
 #[test]
 fn up_from_the_first_row_moves_the_focus() {
     let mut s = S::new(80, state("default"));
-    let line = |s: &mut S, what: &str| {
+    let filters = |s: &mut S| {
         s.screen(80)
             .lines()
-            .find(|l| l.contains(what))
+            .find(|l| l.contains("All 10"))
             .unwrap_or_default()
             .trim_start()
-            .to_owned()
+            .starts_with("❯")
     };
     assert_eq!(s.key(KeyCode::Up), []);
-    assert!(line(&mut s, "All 10").starts_with("❯"), "{}", s.screen(80));
-    assert_eq!(s.key(KeyCode::Up), []);
-    assert!(
-        line(&mut s, "search extensions").starts_with("❯"),
-        "{}",
-        s.screen(80)
-    );
+    assert!(!filters(&mut s), "{}", s.screen(80));
     assert_eq!(
         s.key(KeyCode::Char('g')),
         [intent("search", serde_json::json!("g"))],
         "the search box types"
     );
+    assert_eq!(s.key(KeyCode::Up), []);
+    assert!(filters(&mut s), "{}", s.screen(80));
+    assert_eq!(s.key(KeyCode::Char('g')), [], "the filters do not type");
     assert_eq!(s.key(KeyCode::Down), []);
-    assert!(line(&mut s, "All 10").starts_with("❯"), "{}", s.screen(80));
+    assert_eq!(
+        s.key(KeyCode::Char('i')),
+        [intent("search", serde_json::json!("gi"))],
+        "↓ from the filters is the box"
+    );
     assert_eq!(s.key(KeyCode::Down), []);
     assert_eq!(
         s.key(KeyCode::Down),
@@ -359,7 +361,8 @@ fn up_from_the_first_row_moves_the_focus() {
     );
     assert_eq!(s.key(KeyCode::Up), []);
     assert_eq!(s.key(KeyCode::Up), []);
-    assert!(line(&mut s, "All 10").starts_with("❯"), "{}", s.screen(80));
+    assert_eq!(s.key(KeyCode::Up), []);
+    assert!(filters(&mut s), "{}", s.screen(80));
     assert_eq!(
         s.key(KeyCode::Enter),
         [],
@@ -410,4 +413,118 @@ fn esc_drops_the_marks_then_closes() {
     assert_eq!(s.key(KeyCode::Esc), []);
     assert!(!s.screen(80).contains("✓ ↑ ci-watch"), "{}", s.screen(80));
     assert_eq!(s.key(KeyCode::Esc), [intent("close", Value::Null)]);
+}
+
+/// Props an element cannot read (here `rows` is not a list) draw the error;
+/// they never trap the keyboard: typing reaches the input, Esc asks to close.
+#[test]
+fn bad_props_never_trap_the_keyboard() {
+    let mut s = S::new(
+        80,
+        serde_json::json!({ "view": "extensions", "rows": "bad", "summary": 3 }),
+    );
+    assert!(s.screen(80).contains("do not fit"), "{}", s.screen(80));
+    for c in ['h', 'i', ' ', 'j'] {
+        s.key(KeyCode::Char(c));
+    }
+    let screen = s.screen(80);
+    assert_eq!(s.app.composer().text(), "hi j", "{screen}");
+    assert_eq!(s.key(KeyCode::Esc), [intent("close", Value::Null)]);
+}
+
+/// The person's flow: Space toggles a mark, Enter opens a row's details, `i`
+/// with marks sends one `act` with every marked id (the marks are spent), and
+/// a batch where one fails draws the others done, with the fix.
+#[test]
+fn mark_open_act_and_a_batch_with_one_failure() {
+    let mut s = S::new(80, state("default"));
+    s.key(KeyCode::Char(' '));
+    s.key(KeyCode::Char(' '));
+    assert!(!s.screen(80).contains("✓ ↑ ci-watch"), "Space toggles");
+    s.key(KeyCode::Char(' '));
+    s.key(KeyCode::Down);
+    s.key(KeyCode::Char(' '));
+    assert_eq!(
+        s.key(KeyCode::Enter),
+        [intent("choose", serde_json::json!(1))]
+    );
+    assert_eq!(
+        s.key(KeyCode::Char('i')),
+        [intent(
+            "act",
+            serde_json::json!({ "do": "install", "ids": ["ci-watch", "mail"] })
+        )]
+    );
+    let mut p = state("default");
+    p["batch"] = serde_json::json!({ "items": [
+        { "id": "ci-watch", "step": "installed", "state": "done", "fix": null },
+        { "id": "mail", "step": "verify", "state": "failed", "fix": "The checksum differs: r retries the list." },
+        { "id": "anthropic", "step": "installed", "state": "done", "fix": null }
+    ], "summary": null });
+    s.props(p);
+    let screen = s.screen(80);
+    assert!(!screen.contains("do not fit"), "{screen}");
+    assert!(screen.contains("✓ ci-watch · installed"), "{screen}");
+    assert!(screen.contains("✓ anthropic · installed"), "{screen}");
+    assert!(screen.contains("✗ mail · verify"), "{screen}");
+    assert!(screen.contains("The checksum differs"), "{screen}");
+    assert!(
+        !screen.contains("✓ ↑ ci-watch"),
+        "the marks are spent: {screen}"
+    );
+}
+
+/// `i` with the list open: the host runs the batch and asks one consent
+/// (`ask_consent` → `Flows::ask_kind`: a pending `question` surface, the
+/// status `waiting`, the input in answer mode) while the overlay stays.
+/// The question is on screen, its keys answer it, and after it the list
+/// is back and the input types.
+#[test]
+fn a_consent_over_the_open_list_is_seen_and_answered() {
+    let mut s = S::new(80, state("default"));
+    s.key(KeyCode::Down);
+    s.key(KeyCode::Down);
+    assert_eq!(
+        s.key(KeyCode::Char('i')),
+        [intent(
+            "act",
+            serde_json::json!({ "do": "install", "ids": ["anthropic"] })
+        )]
+    );
+    s.send(serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "replace", "path": "/surfaces/ask-1", "value": {
+            "id": "ask-1", "status": "pending",
+            "kind": { "t": "question", "prompt": "Install 1 extension? It asks for:\n  anthropic 0.3.0: network", "multi": false, "free": false,
+                      "choices": [ { "value": "Install", "label": "Install" }, { "value": "Cancel", "label": "Cancel" } ] } } },
+        { "op": "replace", "path": "/ui/nodes/status/props/state", "value": "waiting" },
+        { "op": "replace", "path": "/ui/nodes/input/mode", "value": "answer" }
+    ]}));
+    let screen = s.screen(80);
+    assert!(
+        screen.contains("Install 1 extension?"),
+        "the question is seen: {screen}"
+    );
+    assert!(screen.contains("Cancel"), "{screen}");
+    assert_eq!(
+        s.key(KeyCode::Enter),
+        [Outgoing::Intent {
+            surface: "ask-1".into(),
+            value: serde_json::json!({ "choice": "Install" })
+        }],
+        "Enter answers the question, not the list"
+    );
+    s.send(serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "replace", "path": "/surfaces/ask-1/status", "value": "done" },
+        { "op": "replace", "path": "/ui/nodes/status/props/state", "value": "idle" },
+        { "op": "replace", "path": "/ui/nodes/input/mode", "value": "prompt" }
+    ]}));
+    let screen = s.screen(80);
+    assert!(screen.contains("All 10"), "the list is back: {screen}");
+    assert_eq!(s.key(KeyCode::Esc), [intent("close", Value::Null)]);
+    s.send(serde_json::json!({ "type": "STATE_DELTA", "delta": [
+        { "op": "replace", "path": "/ui/nodes/overlay/children", "value": [] }
+    ]}));
+    s.key(KeyCode::Char('h'));
+    s.key(KeyCode::Char('i'));
+    assert_eq!(s.app.composer().text(), "hi", "the input types");
 }

@@ -125,6 +125,19 @@ const REGISTRY: Record<string, El> = {
 };
 
 /**
+ * A `null` object member is the member absent, as the Rust crate reads it:
+ * every defaulted field takes its default rather than failing on `null`.
+ * Nulls in arrays stay. Returns a copy; the host's props are not changed.
+ */
+export function dropNulls(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(dropNulls);
+  if (v === null || typeof v !== "object") return v;
+  const o: Record<string, unknown> = {};
+  for (const [k, x] of Object.entries(v)) if (x !== null) o[k] = dropNulls(x);
+  return o;
+}
+
+/**
  * Draw element `id` from its props at `w` columns, in mono when `m`.
  *
  * @throws {BadProps} when the id is unknown or the props are not an object.
@@ -135,7 +148,8 @@ export function render(id: string, props: unknown, w: number, m: boolean): Item[
   if (props === null || typeof props !== "object" || Array.isArray(props)) throw new BadProps(id, "expected an object");
   let items: Item[];
   try {
-    items = soft(() => f(props, w, m));
+    const p = dropNulls(props);
+    items = soft(() => f(p, w, m));
   } catch (e) {
     if (e instanceof BadProps) throw e;
     throw new BadProps(id, e instanceof Error ? e.message : String(e));

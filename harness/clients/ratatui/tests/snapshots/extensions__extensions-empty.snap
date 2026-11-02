@@ -4,8 +4,10 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ───────────────────────────────────────────────────── esc close ──
-  / kubernetes                                                           0 of 10
-   All 10    Installed 6    Updates 2                       ←→ filter · / search
+   All 10    Installed 6    Updates 2                                  ←→ filter
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ kubernetes                                                           0 of 10 │
+╰──────────────────────────────────────────────────────────────────────────────╯
   ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
 
   Nothing matches "kubernetes" in names, descriptions, authors, tags or kinds.
@@ -13,12 +15,14 @@ expression: three(&state(name))
   folder or npm:<package>.
 
   0 of 10 match "kubernetes"
-  ↑↓ move · space select · enter details · ←→ filter · / search · esc close
+  ↑↓ move · space select · enter details · ←→ filter · esc close
   i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ───────────── esc close ──
-  / kubernetes                   0 of 10
    All 10   Installed 6   Updates 2
+╭──────────────────────────────────────╮
+│ kubernetes                   0 of 10 │
+╰──────────────────────────────────────╯
   ✓ session store  ✓ provider  ✓ client
 
   Nothing matches "kubernetes" in names,
@@ -29,11 +33,13 @@ expression: three(&state(name))
 
   0 of 10 match "kubernetes"
   space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes
 ── 40 mono ──
 ── Extensions ───────────── esc close ──
-  / kubernetes                   0 of 10
   [All 10]  Installed 6   Updates 2
+╭──────────────────────────────────────╮
+│ kubernetes                   0 of 10 │
+╰──────────────────────────────────────╯
   [ok] session store  [ok] provider
   [ok] client
 
@@ -45,4 +51,4 @@ expression: three(&state(name))
 
   0 of 10 match "kubernetes"
   space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes

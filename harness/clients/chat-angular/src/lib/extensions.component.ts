@@ -3,8 +3,8 @@
  * the chat draws it: the same states, keys and order as ratatui and Ink
  * (`cells-ts/src/el/extensions.ts`, fixture
  * `conformance/design/props/extensions.json`), laid out as a web page (boards
- * ADE-18 §01b, Phone-05 §03). Decision 0107: the search box always on top, the
- * filters as tabs, two-line rows, Space marks, i/u/x/l act on the marks (else
+ * ADE-18 §01b, Phone-05 §03). Decision 0107: the filters as tabs with the search
+ * box under them, above the rows, two-line rows, Space marks, i/u/x/l act on the marks (else
  * the focused row), a batch in flight under the list. Focus (search, filters,
  * list) and marks are this component's; the host sends `filter`, `search`,
  * `retry`, `view`, `choose`, `act` and `close` (Esc, through the chat's overlay).
@@ -92,10 +92,6 @@ const MARK_WORD: Record<string, string> = { update: "update available", installe
           @if (headNote(); as h) { <span class="muted note">{{ h }}</span> }
           <kj-button kjVariant="ghost" kjSize="sm" kjAriaLabel="Show the processes (p)" (click)="send('view', null)">Processes</kj-button>
         </div>
-        <div class="search">
-          <kj-input type="search" size="sm" [value]="q()" placeholder="Search extensions…  ( / )" ariaLabel="Search extensions" (input)="typed($event)" />
-          @if (searching()) { <span class="muted">{{ rows().length }} of {{ total() }}</span> }
-        </div>
         <div class="bar">
           <kj-tabs variant="pills" [value]="filter()" (valueChange)="send('filter', $event)">
             <kj-tab-list>
@@ -104,6 +100,10 @@ const MARK_WORD: Record<string, string> = { update: "update available", installe
               }
             </kj-tab-list>
           </kj-tabs>
+        </div>
+        <div class="search">
+          <kj-input type="search" size="sm" [value]="q()" placeholder="Search extensions…" ariaLabel="Search extensions" (input)="typed($event)" />
+          @if (searching()) { <span class="muted">{{ rows().length }} of {{ total() }}</span> }
         </div>
         @if (roles().length > 0) {
           <div class="roles" aria-label="Required roles">
@@ -420,12 +420,13 @@ export class OrreryExtensionsComponent {
   }
 
   /**
-   * The keys of decision 0107 §3, by where the focus is: the search box
-   * (↓ filters, Tab next filter, Enter the list, Esc empties then leaves),
-   * the filters (←→ Tab filter, ↑ search, ↓ Enter Esc the list) and the list
-   * (↑↓ j k, ↑ on the first row to the filters, ←→ Tab filter, Space mark,
-   * i u x l act, Enter details, / search, p processes, r retry). Esc on the
-   * list clears the marks, else it is the chat's (`close` on the overlay).
+   * The keys of decision 0107 §3, by where the focus is, top to bottom: the
+   * filters (←→ Tab filter, ↓ the search box, Enter Esc the list), the search
+   * box (typing filters; ↑ filters, ↓ Enter the list, Tab next filter, Esc
+   * empties then leaves) and the list (↑↓ j k, ↑ on the first row to the
+   * search box, ←→ Tab filter, Space mark, i u x l act, Enter details, p
+   * processes, r retry). Esc on the list clears the marks, else it is the
+   * chat's (`close` on the overlay).
    */
   private key(e: KeyboardEvent): void {
     if (e.ctrlKey || e.metaKey || e.altKey || this.shown() === "detail") return;
@@ -438,8 +439,8 @@ export class OrreryExtensionsComponent {
       e.stopPropagation();
     };
     if (list && at === "search") {
-      if (k === "ArrowDown") (eat(), this.go("filters"));
-      else if (k === "ArrowUp") eat();
+      if (k === "ArrowUp") (eat(), this.go("filters"));
+      else if (k === "ArrowDown") (eat(), this.go("list"));
       else if (k === "Tab" && !e.shiftKey) (eat(), this.filterBy(1, false));
       else if (k === "Enter") (eat(), this.go("list"));
       else if (k === "Escape") {
@@ -452,8 +453,9 @@ export class OrreryExtensionsComponent {
       return;
     }
     if (list && at === "filters") {
-      if (k === "ArrowUp" || k === "/") (eat(), this.go("search"));
-      else if (k === "ArrowDown" || k === "Enter" || k === "Escape") (eat(), this.go("list"));
+      if (k === "ArrowDown") (eat(), this.go("search"));
+      else if (k === "ArrowUp") eat();
+      else if (k === "Enter" || k === "Escape") (eat(), this.go("list"));
       else if (k === "ArrowLeft") (eat(), this.filterBy(-1, true));
       else if (k === "ArrowRight" || (k === "Tab" && !e.shiftKey)) (eat(), this.filterBy(1, true));
       else if (k === "r" && this.canRetry()) (eat(), this.send("retry", null));
@@ -467,11 +469,10 @@ export class OrreryExtensionsComponent {
       eat();
       const row = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[role=option]");
       const i = row ? rows.indexOf(row) : -1;
-      if (up && list && i === 0) this.go("filters");
+      if (up && list && i === 0) this.go("search");
       else rows[i < 0 ? 0 : (i + (up ? -1 : 1) + rows.length) % rows.length]!.focus();
     } else if (k === "p") (eat(), this.send("view", null));
     else if (!list) return;
-    else if (k === "/") (eat(), this.go("search"), this.send("search", this.q()));
     else if (k === "r" && this.canRetry()) (eat(), this.send("retry", null));
     else if (k === "ArrowLeft") (eat(), this.filterBy(-1, false));
     else if (k === "ArrowRight" || (k === "Tab" && !e.shiftKey && at === "list")) (eat(), this.filterBy(1, false));

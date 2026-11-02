@@ -4,8 +4,10 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ───────────────────────────────────────────────────── esc close ──
-  / search extensions…
-   All 10    Installed 6    Updates 2                       ←→ filter · / search
+   All 10    Installed 6    Updates 2                                  ←→ filter
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Search extensions…                                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
   ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
 
 ❯   ↑ ci-watch (1.2.0)                                                   ↑ 1.3.0
@@ -22,12 +24,14 @@ expression: three(&state(name))
       session-store · comes with Orrery · Sessions in SQLite.
 
   6 installed · 5 loaded · 4 come with Orrery
-  ↑↓ move · space select · enter details · ←→ filter · / search · esc close
+  ↑↓ move · space select · enter details · ←→ filter · esc close
   i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ───────────── esc close ──
-  / search extensions…
    All 10   Installed 6   Updates 2
+╭──────────────────────────────────────╮
+│ Search extensions…                   │
+╰──────────────────────────────────────╯
   ✓ session store  ✓ provider  ✓ client
 
 ❯   ↑ ci-watch (1.2.0)           ↑ 1.3.0
@@ -45,11 +49,13 @@ expression: three(&state(name))
 
   6 installed · 5 loaded
   space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes
 ── 40 mono ──
 ── Extensions ───────────── esc close ──
-  / search extensions…
    All 10  [Installed 6]  Updates 2
+╭──────────────────────────────────────╮
+│ Search extensions…                   │
+╰──────────────────────────────────────╯
   [ok] session store  [ok] provider
   [ok] client
 
@@ -68,4 +74,4 @@ expression: three(&state(name))
 
   6 installed · 5 loaded
   space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes

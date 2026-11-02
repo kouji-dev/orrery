@@ -4,8 +4,10 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ────────────────────────────────────────────── list from 2h ago ──
-  / search extensions…
-   All 10    Installed 6    Updates 2                       ←→ filter · / search
+   All 10    Installed 6    Updates 2                                  ←→ filter
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Search extensions…                                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
   ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
 
   ! the list failed: HTTP 503 · showing the copy from 2h ago · r retries
@@ -36,8 +38,10 @@ expression: three(&state(name))
   i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ────── list from 2h ago ──
-  / search extensions…
    All 10   Installed 6   Updates 2
+╭──────────────────────────────────────╮
+│ Search extensions…                   │
+╰──────────────────────────────────────╯
   ✓ session store  ✓ provider  ✓ client
 
   ! list failed (HTTP 503) · the copy
@@ -66,11 +70,13 @@ expression: three(&state(name))
 
   10 listed · 6 installed · 2 updates
   r retry · space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes
 ── 40 mono ──
 ── Extensions ────── list from 2h ago ──
-  / search extensions…
   [All 10]  Installed 6   Updates 2
+╭──────────────────────────────────────╮
+│ Search extensions…                   │
+╰──────────────────────────────────────╯
   [ok] session store  [ok] provider
   [ok] client
 
@@ -100,4 +106,4 @@ expression: three(&state(name))
 
   10 listed · 6 installed · 2 updates
   r retry · space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes

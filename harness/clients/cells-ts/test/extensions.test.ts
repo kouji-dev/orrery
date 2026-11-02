@@ -37,10 +37,10 @@ describe("the extensions list", () => {
     const l = text(frame, 80, false);
     expect(l[0]).toContain("Extensions");
     expect(l[0]).toContain("esc close");
-    expect(l[1]).toContain("/ search extensions…");
-    expect(l[2]).toContain("All 4");
-    expect(l[2]).toContain("Updates 1");
-    expect(l[3]).toContain("provider anthropic");
+    expect(l[1]).toContain("All 4");
+    expect(l[1]).toContain("Updates 1");
+    expect(l[3]).toContain("Search extensions…");
+    expect(l[5]).toContain("provider anthropic");
     const ci = l.find((s) => s.includes("ci-watch"))!;
     expect(ci).toContain("↑ ci-watch");
     expect(ci.trimEnd().endsWith("↑ 1.3.0")).toBe(true);
@@ -59,18 +59,18 @@ describe("the extensions list", () => {
 
   it("at 40 columns every line fits and the role ids drop", () => {
     for (const line of lines(extensions(frame, 40, false))) expect(len(line)).toBeLessThanOrEqual(40);
-    expect(text(frame, 40, false)[3]).not.toContain("anthropic");
+    expect(text(frame, 40, false)[5]).not.toContain("anthropic");
   });
 
   it("mono puts the active filter in brackets and the roles' marks in words", () => {
     const l = text(frame, 80, true);
-    expect(l[2]).toContain("[All 4]");
-    expect(l[3]).toContain("[ok]");
+    expect(l[1]).toContain("[All 4]");
+    expect(l[5]).toContain("[ok]");
   });
 
   it("loading: `—` for what the list does not know yet, and the fetch named", () => {
     const l = text({ ...frame, list: { refreshing: true } }, 80, false);
-    expect(l[2]).toContain("All —");
+    expect(l[1]).toContain("All —");
     expect(l.some((s) => s.includes("fetching the list from orrery-releases"))).toBe(true);
   });
 
@@ -83,13 +83,13 @@ describe("the extensions list", () => {
 
   it("an empty search says what was searched", () => {
     const l = text({ ...frame, query: "kubernetes", rows: [] }, 80, false);
-    expect(l.some((s) => s.includes("/ kubernetes") && s.includes("0 of 4"))).toBe(true);
+    expect(l.some((s) => s.includes("│ kubernetes") && s.includes("0 of 4"))).toBe(true);
     expect(l.some((s) => s.includes('Nothing matches "kubernetes"'))).toBe(true);
   });
 
   it("a missing provider: ✗ in the roles and the fix above the rows", () => {
     const l = text({ ...frame, roles: { "session-store": "session-sqlite", provider: null, client: "ratatui" } }, 80, false);
-    expect(l[3]).toContain("✗ provider none");
+    expect(l[5]).toContain("✗ provider none");
     expect(l.some((s) => s.includes("No provider is installed"))).toBe(true);
   });
 

@@ -447,9 +447,11 @@ export class Screen {
     return a && choosingLine(a[0].requester, this.conn) === null ? [a[0].id, a[1]] : null;
   }
 
-  /** The live run's open question or form, whoever asked it. */
+  /** The live run's open question or form, whoever asked it; else the newest
+   * unsettled turn's: a host asks outside any run too (the `/extensions`
+   * batch's consent, decision 0107 §4), and its keys must reach it. */
   private openQuestion(): [SurfaceView, Surface] | null {
-    const live = this.store.live();
+    const live = this.askingTurn();
     if (!live) return null;
     for (const v of live.surfaces) {
       if (v.status === "done" || v.status === "failed" || v.status === "cancelled") continue;
@@ -470,7 +472,12 @@ export class Screen {
   private askingView(): SurfaceView | null {
     const a = this.asking();
     if (!a) return null;
-    return this.store.live()?.surfaces.find((s) => s.id === a[0]) ?? null;
+    return this.askingTurn()?.surfaces.find((s) => s.id === a[0]) ?? null;
+  }
+
+  /** Where a question waits: the live run, else the newest unsettled turn (as ratatui's `asking_turn`). */
+  private askingTurn(): TurnView | null {
+    return this.store.live() ?? [...this.store.state().turns].reverse().find((t) => !t.settled) ?? null;
   }
 
   private inputNode(): Extract<Node, { type: "input" }> | null {
@@ -721,8 +728,8 @@ export class Screen {
   /**
    * Keys while `/extensions` is open (decisions 0100, 0107 §3): the focus moves
    * between the search box, the filters and the list. ←→ (and Tab) send
-   * `filter` with the previous or next name; `/` goes to the search, where
-   * typing (and Backspace) sends the whole query; Space marks the row under
+   * `filter` with the previous or next name; ↑ from the first row moves to
+   * the search box, where every printable key types and sends the whole query (no `/`); Space marks the row under
    * the cursor; `i` `u` `x` `l` send `act` for the marked rows, else the row;
    * `r` retries the list, `p` the processes. Esc steps back: the search
    * empties then gives the list the keys, the filters give it back, the list
@@ -783,27 +790,26 @@ export class Screen {
         case "esc":
           return q !== "" ? typed("") : focus("list");
         case "enter":
-          return focus("list");
         case "down":
+          return focus("list");
+        case "up":
           return focus("filters");
         case "tab":
           return toFilter(1);
-        // shortcut: no caret inside the query, so ←→ (and ↑) do nothing; a text caret when someone asks.
+        // shortcut: no caret inside the query, so ←→ do nothing (never the filter); a text caret when someone asks.
         default:
           return [];
       }
     }
     if (this.extFocus === "filters") {
-      if (char === "/") return focus("search");
       if (char === "r") return send("retry", null);
       if (char === "p") {
         this.nodeCursor.delete(id);
         return send("view", null);
       }
       switch (k.code) {
-        case "up":
-          return focus("search");
         case "down":
+          return focus("search");
         case "esc":
         case "enter":
           return focus("list");
@@ -818,16 +824,12 @@ export class Screen {
     }
     const moved = this.nodeCursor.get(id);
     const cur = Math.min(moved !== undefined && /^[0-9]+$/.test(moved) ? Number(moved) : (open.cursor ?? 0), Math.max(rows.length - 1, 0));
-    if ((k.code === "up" || char === "k") && cur === 0) return focus("filters");
+    if ((k.code === "up" || char === "k") && cur === 0) return focus("search");
     // j k move as ↓ ↑ do: the element's own keys.
     if (char === "k") return this.nodeKey({ code: "up" });
     if (char === "j") return this.nodeKey({ code: "down" });
     if (k.code === "left") return toFilter(FILTERS.length - 1);
     if (k.code === "right" || k.code === "tab") return toFilter(1);
-    if (char === "/") {
-      this.extFocus = "search";
-      return send("search", this.extQuery ?? "");
-    }
     if (char === " ") {
       const row = rows[cur];
       if (row !== undefined) {
@@ -863,7 +865,8 @@ export class Screen {
       }
       return close();
     }
-    return null;
+    // No key opens the search (0107 §3): `/` on the list is nothing, never the prompt.
+    return char === "/" ? [] : null;
   }
 
   /**

@@ -106,9 +106,10 @@ describe("every state of the fixture draws", () => {
     expect(el.querySelector(".row .up")!.textContent).toContain("↑ 1.3.0");
     expect(el.querySelector(".row .sub")!.textContent).toBe("ui, tools · by acme · CI runs in a pane, and tools to read them.");
     expect(el.querySelector(".row .ver")!.textContent).toBe("(1.2.0)");
-    // The search box is always on top, empty, before the filters.
+    // The search box is always there, empty, under the filters and above the rows.
     expect(el.querySelector<HTMLInputElement>(".search input")!.value).toBe("");
-    expect(el.querySelector(".search")!.compareDocumentPosition(el.querySelector(".bar")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el.querySelector(".bar")!.compareDocumentPosition(el.querySelector(".search")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(el.querySelector(".search")!.compareDocumentPosition(el.querySelector(".rows")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect([...el.querySelectorAll("kj-tab")].map((t) => text(t).trim())).toEqual(["All 10", "Installed 6", "Updates 2"]);
     expect(text(el.querySelector(".roles")!)).toContain("session store session-sqlite");
     expect(text(el)).toContain("10 listed · 6 installed · 2 updates · 1 unloaded");
@@ -276,16 +277,15 @@ describe("every state of the fixture draws", () => {
 });
 
 describe("the list's keys and clicks", () => {
-  it("opens with the cursor's row focused; Tab, /, p, Enter and Esc send their intents", async () => {
+  it("opens with the cursor's row focused; Tab, p, Enter and Esc send their intents", async () => {
     const { conn } = await mount(state("default"));
     const row = document.activeElement as HTMLElement;
     expect(row.querySelector(".name")?.textContent).toBe("ci-watch");
     press(row, "Tab");
-    press(row, "/");
     press(row, "p");
     row.click(); // Enter on a focused button is its click
     press(row, "Escape");
-    expect(conn.sent).toEqual([ui("filter", "installed"), ui("search", ""), ui("view", null), ui("choose", 0), ui("close", null)]);
+    expect(conn.sent).toEqual([ui("filter", "installed"), ui("view", null), ui("choose", 0), ui("close", null)]);
   });
 
   it("Shift+Tab and r without a failed list are left alone", async () => {
@@ -296,7 +296,7 @@ describe("the list's keys and clicks", () => {
     expect(conn.sent).toEqual([]);
   });
 
-  it("↑↓ and j k move between rows; ↑ on the first row goes to the filters, ↑ again to the search box, ↓ back", async () => {
+  it("↑↓ and j k move between rows; ↑ on the first row goes to the search box, ↑ again to the filters, ↓ back", async () => {
     const { el } = await mount(state("default"));
     const name = () => document.activeElement?.querySelector(".name")?.textContent;
     press(document.activeElement!, "ArrowDown");
@@ -307,11 +307,11 @@ describe("the list's keys and clicks", () => {
     press(document.activeElement!, "ArrowUp");
     expect(name()).toBe("ci-watch");
     press(document.activeElement!, "ArrowUp");
-    expect(document.activeElement).toBe(tabs(el)[0]);
-    press(document.activeElement!, "ArrowUp");
     expect(document.activeElement).toBe(el.querySelector(".search input"));
-    press(document.activeElement!, "ArrowDown");
+    press(document.activeElement!, "ArrowUp");
     expect(document.activeElement).toBe(tabs(el)[0]);
+    press(document.activeElement!, "ArrowDown");
+    expect(document.activeElement).toBe(el.querySelector(".search input"));
     press(document.activeElement!, "ArrowDown");
     expect(name()).toBe("ci-watch");
     // Down from the last row wraps to the first.
@@ -342,28 +342,46 @@ describe("the list's keys and clicks", () => {
     expect(document.activeElement).toBe(row);
   });
 
-  it("the search box: / goes there; typing is its own; Esc empties then leaves; ↓ filters", async () => {
+  it("the search box: typing is its own; Esc empties then leaves; ↑ filters, ↓ the list; no / shortcut", async () => {
     const { el, conn } = await mount(state("search"));
-    press(document.activeElement!, "/");
     const box = el.querySelector<HTMLInputElement>(".search input")!;
-    expect(document.activeElement).toBe(box);
-    expect(conn.sent).toEqual([ui("search", "mcp")]);
+    press(document.activeElement!, "/");
+    expect(conn.sent).toEqual([]);
+    box.focus();
     press(box, "r");
     press(box, "j");
     press(box, " ");
+    press(box, "i");
+    press(box, "/");
     press(box, "ArrowLeft");
-    expect(conn.sent).toHaveLength(1);
+    expect(conn.sent).toEqual([]);
     // Esc with a query empties it and stays; with none it leaves for the list.
     press(box, "Escape");
-    expect(conn.sent[1]).toEqual(ui("search", ""));
+    expect(conn.sent).toEqual([ui("search", "")]);
     expect(box.value).toBe("");
     expect(document.activeElement).toBe(box);
-    press(box, "ArrowDown");
+    press(box, "ArrowUp");
     expect(document.activeElement).toBe(tabs(el)[0]);
-    press(document.activeElement!, "ArrowUp");
+    press(document.activeElement!, "ArrowDown");
     expect(document.activeElement).toBe(box);
-    press(box, "Enter");
+    press(box, "ArrowDown");
     expect(document.activeElement?.classList).toContain("row");
+  });
+
+  it("Esc in an empty search box leaves for the list", async () => {
+    const { el } = await mount(state("search focused"));
+    const box = el.querySelector<HTMLInputElement>(".search input")!;
+    press(box, "Escape");
+    expect(document.activeElement?.classList).toContain("row");
+  });
+
+  it("tolerates null for every optional field the host may send", async () => {
+    const nulls = { query: null, cursor: null, focus: null, marked: null, batch: { items: [{ id: "git", step: null, state: null, fix: null }], summary: null }, list: null, counts: null, roles: null, detail: null, procs: null, totals: null };
+    const rows = [{ id: "git", name: null, version: null, kinds: null, author: null, description: null, update: null, installed: null, loaded: null, builtin: null, failed: null, subtitle: null }];
+    const { el } = await mount({ ...nulls, rows });
+    expect(names(el)).toEqual(["git"]);
+    expect(el.querySelectorAll(".batch li")).toHaveLength(1);
+    expect(el.querySelector(".summary")).toBeNull();
   });
 
   it("Space marks the focused row; i acts on the marks, else the row; Esc clears the marks before it closes", async () => {

@@ -4,12 +4,14 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ───────────────────────────────────────────────────── esc close ──
-  / provider                                                             2 of 10
-   All 10    Installed 5    Updates 2                       ←→ filter · / search
+   All 10    Installed 5    Updates 2                                  ←→ filter
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ provider                                                             2 of 10 │
+╰──────────────────────────────────────────────────────────────────────────────╯
   ✓ session store session-sqlite  ✗ provider none  ✓ client ratatui
 
-  ✗ No provider is installed: Orrery cannot answer until one is. / provider
-    finds one; orrery install <id> adds it.
+  ✗ No provider is installed: Orrery cannot answer until one is. Search
+    "provider" to find one; orrery install <id> adds it.
 
 ❯   ○ anthropic (0.3.0)
       provider · by orrery · Claude models · an API key or sign in.
@@ -17,12 +19,14 @@ expression: three(&state(name))
       provider · by orrery · Local models through Ollama; no account.
 
   2 of 10 match "provider"
-  ↑↓ move · space select · enter details · ←→ filter · / search · esc close
+  ↑↓ move · space select · enter details · ←→ filter · esc close
   i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ───────────── esc close ──
-  / provider                     2 of 10
    All 10   Installed 5   Updates 2
+╭──────────────────────────────────────╮
+│ provider                     2 of 10 │
+╰──────────────────────────────────────╯
   ✓ session store  ✗ provider  ✓ client
 
   ✗ No provider: Orrery cannot answer.
@@ -34,11 +38,13 @@ expression: three(&state(name))
 
   2 of 10 match "provider"
   space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes
 ── 40 mono ──
 ── Extensions ───────────── esc close ──
-  / provider                     2 of 10
   [All 10]  Installed 5   Updates 2
+╭──────────────────────────────────────╮
+│ provider                     2 of 10 │
+╰──────────────────────────────────────╯
   [ok] session store  [missing]
   provider  [ok] client
 
@@ -52,4 +58,4 @@ expression: three(&state(name))
 
   2 of 10 match "provider"
   space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes

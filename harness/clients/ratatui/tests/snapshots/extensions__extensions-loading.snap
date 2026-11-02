@@ -4,8 +4,10 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ───────────────────────────────────────────────────── esc close ──
-  / search extensions…
-   All —    Installed 6    Updates —                        ←→ filter · / search
+   All —    Installed 6    Updates —                                   ←→ filter
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Search extensions…                                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
   ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
 
   ✻ fetching the list from orrery-releases · the installed rows work meanwhile
@@ -24,12 +26,14 @@ expression: three(&state(name))
       session-store · comes with Orrery · Sessions in SQLite.
 
   6 installed · fetching the list from orrery-releases
-  ↑↓ move · space select · enter details · ←→ filter · / search · esc close
+  ↑↓ move · space select · enter details · ←→ filter · esc close
   i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ───────────── esc close ──
-  / search extensions…
    All —   Installed 6   Updates —
+╭──────────────────────────────────────╮
+│ Search extensions…                   │
+╰──────────────────────────────────────╯
   ✓ session store  ✓ provider  ✓ client
 
   ✻ fetching the list from
@@ -51,11 +55,13 @@ expression: three(&state(name))
 
   6 installed
   space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes
 ── 40 mono ──
 ── Extensions ───────────── esc close ──
-  / search extensions…
   [All —]  Installed 6   Updates —
+╭──────────────────────────────────────╮
+│ Search extensions…                   │
+╰──────────────────────────────────────╯
   [ok] session store  [ok] provider
   [ok] client
 
@@ -78,4 +84,4 @@ expression: three(&state(name))
 
   6 installed
   space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes

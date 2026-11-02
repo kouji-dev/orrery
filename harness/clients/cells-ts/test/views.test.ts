@@ -115,3 +115,12 @@ describe("the view switcher", () => {
     }
   });
 });
+
+describe("null props", () => {
+  it("a null member draws as absent, in any view", () => {
+    const ext = { view: "extensions", rows: [], batch: { items: [{ id: "anthropic", step: "download", state: "running", fix: null }], summary: null } };
+    expect(lines(render("extensions", ext, 80, false)).map(plain).some((s) => s.includes("anthropic · download"))).toBe(true);
+    const st = { state: "idle", title: "ready", elapsed: "1s", detail: null, tokens: null };
+    expect(() => render("status", st, 80, false)).not.toThrow();
+  });
+});

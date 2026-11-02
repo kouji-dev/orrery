@@ -4,33 +4,39 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ───────────────────────────────────────────────────── esc close ──
-  / search extensions…
-   All —    Installed 0    Updates —                        ←→ filter · / search
+   All —    Installed 0    Updates —                                   ←→ filter
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Search extensions…                                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
 
   No extensions in ~\.orrery\extensions or .orrery\extensions
   orrery install <source>
 
-  ↑↓ move · space select · enter details · ←→ filter · / search · esc close
+  ↑↓ move · space select · enter details · ←→ filter · esc close
   i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ───────────── esc close ──
-  / search extensions…
    All —   Installed 0   Updates —
+╭──────────────────────────────────────╮
+│ Search extensions…                   │
+╰──────────────────────────────────────╯
 
   No extensions in ~\.orrery\extensions
   or .orrery\extensions
   orrery install <source>
 
   space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes
 ── 40 mono ──
 ── Extensions ───────────── esc close ──
-  / search extensions…
   [All —]  Installed 0   Updates —
+╭──────────────────────────────────────╮
+│ Search extensions…                   │
+╰──────────────────────────────────────╯
 
   No extensions in ~\.orrery\extensions
   or .orrery\extensions
   orrery install <source>
 
   space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes

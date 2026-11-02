@@ -148,11 +148,26 @@ impl std::fmt::Display for BadProps {
     }
 }
 
-fn props<T: DeserializeOwned>(id: &str, v: Value) -> Result<T, BadProps> {
+fn props<T: DeserializeOwned>(id: &str, mut v: Value) -> Result<T, BadProps> {
+    drop_nulls(&mut v);
     serde_json::from_value(v).map_err(|e| BadProps {
         id: id.into(),
         reason: e.to_string(),
     })
+}
+
+/// A `null` object member is the member absent: every `#[serde(default)]`
+/// field takes its default rather than failing on `null` (a host that sends
+/// `"summary": null` must not break the view). Nulls in arrays stay.
+fn drop_nulls(v: &mut Value) {
+    match v {
+        Value::Object(o) => {
+            o.retain(|_, x| !x.is_null());
+            o.values_mut().for_each(drop_nulls);
+        }
+        Value::Array(a) => a.iter_mut().for_each(drop_nulls),
+        _ => {}
+    }
 }
 
 /// Draw element `id` from its props at `w` columns, in mono when `m`.
@@ -379,4 +394,18 @@ pub(crate) fn panel_head(
         "dd"
     };
     crate::rule(w, Some(l), key.map(|k| vec![crate::t(k, "d")]), c, '─')
+}
+
+#[cfg(test)]
+mod null_props {
+    /// `null` in a defaulted String field is the field absent, in any view:
+    /// a running batch's `summary` (the bug) and a status's `detail`.
+    #[test]
+    fn a_null_member_draws_as_absent() {
+        let ext = serde_json::json!({ "view": "extensions", "rows": [],
+            "batch": { "items": [{ "id": "anthropic", "step": "download", "state": "running", "fix": null }], "summary": null } });
+        assert!(super::render("extensions", ext, 80, false).is_ok());
+        let st = serde_json::json!({ "state": "idle", "title": "ready", "elapsed": "1s", "detail": null, "tokens": null });
+        assert!(super::render("status", st, 80, false).is_ok());
+    }
 }

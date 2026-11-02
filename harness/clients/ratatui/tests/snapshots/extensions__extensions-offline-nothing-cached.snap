@@ -4,8 +4,10 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ─────────────────────────────────────────────────────── offline ──
-  / search extensions…
-   All —    Installed 6    Updates —                        ←→ filter · / search
+   All —    Installed 6    Updates —                                   ←→ filter
+╭──────────────────────────────────────────────────────────────────────────────╮
+│ Search extensions…                                                           │
+╰──────────────────────────────────────────────────────────────────────────────╯
   ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
 
   ! No list: offline, and no copy cached yet. r tries again. orrery install
@@ -29,8 +31,10 @@ expression: three(&state(name))
   i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ─────────────── offline ──
-  / search extensions…
    All —   Installed 6   Updates —
+╭──────────────────────────────────────╮
+│ Search extensions…                   │
+╰──────────────────────────────────────╯
   ✓ session store  ✓ provider  ✓ client
 
   ! No list: offline, nothing cached. r
@@ -51,11 +55,13 @@ expression: three(&state(name))
 
   6 installed · 1 unloaded
   r retry · space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes
 ── 40 mono ──
 ── Extensions ─────────────── offline ──
-  / search extensions…
   [All —]  Installed 6   Updates —
+╭──────────────────────────────────────╮
+│ Search extensions…                   │
+╰──────────────────────────────────────╯
   [ok] session store  [ok] provider
   [ok] client
 
@@ -77,4 +83,4 @@ expression: three(&state(name))
 
   6 installed · 1 unloaded
   r retry · space select · enter details
-  i install · x remove · / search
+  i install · x remove · p processes

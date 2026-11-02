@@ -948,7 +948,10 @@ mod tests {
                 .any(|s| s.contains("Nothing matches \"kubernetes\"")),
             "{l:?}"
         );
-        assert!(l[3].contains("kubernetes"), "the box is under the filters: {l:?}");
+        assert!(
+            l[3].contains("kubernetes"),
+            "the box is under the filters: {l:?}"
+        );
     }
 
     /// A missing provider: ✗ in the roles line and the fix above the rows.
@@ -1135,11 +1138,18 @@ mod tests {
         let mut p = modern();
         let l = text(&p, 80, false);
         assert!(l[2].starts_with("╭") && l[4].starts_with("╰"), "{l:?}");
-        assert_eq!(l[3].trim_matches(|c| c == '│' || c == ' '), "Search extensions…");
+        assert_eq!(
+            l[3].trim_matches(|c| c == '│' || c == ' '),
+            "Search extensions…"
+        );
         p.query = Some("git".into());
         p.rows.truncate(1);
         let l = text(&p, 80, false);
-        assert!(l[3].contains("│ git") && l[3].ends_with("1 of 3 │"), "{}", l[3]);
+        assert!(
+            l[3].contains("│ git") && l[3].ends_with("1 of 3 │"),
+            "{}",
+            l[3]
+        );
         // An empty query is the placeholder, never `0 of N`.
         p.query = Some(String::new());
         assert!(text(&p, 80, false)[3].contains("Search extensions…"));
@@ -1157,7 +1167,8 @@ mod tests {
         assert!(l.last().unwrap().contains("esc clear"), "{l:?}");
         let s = segs(&p, 80);
         assert!(
-            s.iter().any(|x| matches!(x, Seg::T(t, c) if t.starts_with("╭") && c == "ac")),
+            s.iter()
+                .any(|x| matches!(x, Seg::T(t, c) if t.starts_with("╭") && c == "ac")),
             "accent in colour: {s:?}"
         );
         p.focus = Some("filters".into());
@@ -1167,7 +1178,10 @@ mod tests {
         assert!(l.last().unwrap().contains("←→ filter"), "{l:?}");
         p.focus = None;
         let l = text(&p, 80, false);
-        assert!(!l.iter().any(|s| s.contains("/ search")), "no `/` key: {l:?}");
+        assert!(
+            !l.iter().any(|s| s.contains("/ search")),
+            "no `/` key: {l:?}"
+        );
     }
 
     /// A marked row shows ✓ before its mark; Esc then reads `unselect`.

@@ -220,6 +220,24 @@ impl App {
     /// The node that takes the keys: the newest list with an action, or
     /// button, in the dock, else in the thread — the question the host is
     /// waiting on.
+    /// The first overlay element whose props it cannot draw: it shows its
+    /// error, Esc closes it, and it takes no other key.
+    pub(super) fn failed_overlay(&self) -> Option<String> {
+        let doc = self.store.ui()?;
+        let ov = doc
+            .nodes
+            .values()
+            .find(|n| matches!(n.kind, NodeKind::Overlay {}))?;
+        ov.children
+            .iter()
+            .find_map(|id| match doc.nodes.get(id).map(|n| &n.kind) {
+                Some(NodeKind::Element { el, props }) if !draws(el, props) => {
+                    Some(id.as_str().to_owned())
+                }
+                _ => None,
+            })
+    }
+
     pub(super) fn active_node(&self) -> Option<(NodeId, NodeKind)> {
         // Another connection's picker is theirs to answer (decision 0058 §5).
         if self.overlay_requester().is_some_and(|r| r.conn != self.own) {
@@ -257,7 +275,8 @@ impl App {
                     | NodeKind::Button { .. } => Some((id.clone(), node.kind.clone())),
                     NodeKind::Element { el, props }
                         if live
-                            && orrery_cells::from::options(el, props).is_some_and(|n| n > 0) =>
+                            && orrery_cells::from::options(el, props).is_some_and(|n| n > 0)
+                            && draws(el, props) =>
                     {
                         Some((id.clone(), node.kind.clone()))
                     }
@@ -625,7 +644,9 @@ impl App {
                 .children
                 .iter()
                 .find_map(|id| match doc.nodes.get(id).map(|n| &n.kind) {
-                    Some(NodeKind::Element { el, props }) if el == "extensions" => {
+                    Some(NodeKind::Element { el, props })
+                        if el == "extensions" && draws(el, props) =>
+                    {
                         let detail = props.get("detail").is_some_and(|d| !d.is_null());
                         let procs = props.get("view").and_then(Value::as_str) == Some("processes");
                         let filter = props
@@ -664,7 +685,8 @@ impl App {
                     _ => None,
                 })
         }) else {
-            // Closed: a search, a focus and marks from an earlier list are gone with it.
+            // Closed, or its props fail (`failed_overlay` has Esc): a
+            // search, a focus and marks from an earlier list are gone with it.
             self.ext_query = None;
             self.ext_focus = "list";
             self.ext_marked.clear();
@@ -956,4 +978,9 @@ impl App {
     pub fn scrolled(&self) -> u16 {
         self.scroll
     }
+}
+
+/// Whether an element's props draw: a node that cannot draw only shows its error.
+fn draws(el: &str, props: &serde_json::Value) -> bool {
+    orrery_cells::el::render(el, props.clone(), 80, true).is_ok()
 }

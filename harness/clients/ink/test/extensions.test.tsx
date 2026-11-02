@@ -28,9 +28,10 @@ const fixture = JSON.parse(readFileSync(join(clients, "conformance", "design", "
 
 const state = (name: string) => ({ ...fixture.base, ...fixture.states[name] });
 
-function open(props: object): [Screen, SurfaceStore] {
+function open(props: object, dock = false): [Screen, SurfaceStore] {
   const nodes = {
-    root: { type: "layout", mode: "fullscreen", children: ["banner", "thread", "overlay", "input", "footer"] },
+    root: { type: "layout", mode: "fullscreen", children: ["banner", "thread", "overlay", ...(dock ? ["dock"] : []), "input", "footer"] },
+    ...(dock ? { dock: { type: "dock" } } : {}),
     banner: { type: "banner", name: "Orrery", version: "0.1.0", workspace: "~/w", trusted: true, model: "local · m" },
     thread: { type: "thread" },
     overlay: { type: "overlay", children: ["extensions"] },
@@ -64,16 +65,22 @@ describe("the extensions list's keys", () => {
     expect(s.key({ code: "esc" })).toEqual(ui("close", null));
   });
 
-  it("/ starts the search, each key sends the whole query (p is typed), Esc empties it then gives the list the keys", () => {
+  it("↑ from the first row is the search box: every printable key types, ←→ never switch the filter, Esc empties it then gives the list the keys", () => {
     const [s, store] = open(state("default"));
-    expect(s.key({ code: "char", ch: "/" })).toEqual(ui("search", ""));
-    expect(s.key({ code: "char", ch: "m" })).toEqual(ui("search", "m"));
-    expect(s.key({ code: "char", ch: "c" })).toEqual(ui("search", "mc"));
-    expect(s.key({ code: "char", ch: "p" })).toEqual(ui("search", "mcp"));
+    expect(s.key({ code: "char", ch: "/" })).toEqual([]);
+    expect(s.key({ code: "up" })).toEqual([]);
+    let q = "";
+    for (const ch of ["m", "c", "p", " ", "i", "j", "k"]) {
+      q += ch;
+      expect(s.key({ code: "char", ch })).toEqual(ui("search", q));
+    }
+    expect(s.key({ code: "left" })).toEqual([]);
+    expect(s.key({ code: "right" })).toEqual([]);
+    for (let i = 0; i < 4; i++) s.key({ code: "backspace" });
     expect(s.key({ code: "backspace" })).toEqual(ui("search", "mc"));
     swap(s, store, state("search"), 2);
     const screen = Screen.text(s.draw(80, 24));
-    expect(screen).toContain("/ mcp");
+    expect(screen).toContain("│ mcp");
     expect(screen).toContain("1 of 10");
     expect(s.key({ code: "esc" })).toEqual(ui("search", ""));
     expect(s.key({ code: "esc" })).toEqual([]);
@@ -90,25 +97,27 @@ describe("the extensions list's keys", () => {
     expect(s.key({ code: "left" })).toEqual(ui("filter", "installed"));
   });
 
-  it("↑ from the first row moves the focus to the filters, then the search box; ↓ comes back; ❯ leads the focused place", () => {
+  it("top to bottom: filters, search box, list; ↑ on the first row is the search box, ↑ again the filters (led by ❯), ↓ back down", () => {
     const [s] = open(state("default"));
-    const line = (what: string) =>
-      Screen.text(s.draw(80, 24))
+    const onFilters = () =>
+      (Screen.text(s.draw(80, 24))
         .split("\n")
-        .find((l) => l.includes(what))
-        ?.trim() ?? "";
+        .find((l) => l.includes("All 10"))
+        ?.trim() ?? "").startsWith("❯");
     expect(s.key({ code: "up" })).toEqual([]);
-    expect(line("All 10").startsWith("❯")).toBe(true);
-    expect(s.key({ code: "up" })).toEqual([]);
-    expect(line("search extensions").startsWith("❯")).toBe(true);
+    expect(onFilters()).toBe(false);
     expect(s.key({ code: "char", ch: "g" })).toEqual(ui("search", "g"));
+    expect(s.key({ code: "up" })).toEqual([]);
+    expect(onFilters()).toBe(true);
+    expect(s.key({ code: "char", ch: "g" })).toEqual([]);
     expect(s.key({ code: "down" })).toEqual([]);
-    expect(line("All 10").startsWith("❯")).toBe(true);
+    expect(s.key({ code: "char", ch: "i" })).toEqual(ui("search", "gi"));
     expect(s.key({ code: "down" })).toEqual([]);
     expect(s.key({ code: "down" })).toEqual([]);
     expect(s.key({ code: "up" })).toEqual([]);
     expect(s.key({ code: "up" })).toEqual([]);
-    expect(line("All 10").startsWith("❯")).toBe(true);
+    expect(s.key({ code: "up" })).toEqual([]);
+    expect(onFilters()).toBe(true);
     expect(s.key({ code: "enter" })).toEqual([]);
     expect(s.key({ code: "enter" })).toEqual(ui("choose", 0));
   });
@@ -119,18 +128,18 @@ describe("the extensions list's keys", () => {
     s.key({ code: "down" });
     s.key({ code: "down" });
     expect(s.key({ code: "char", ch: " " })).toEqual([]);
-    expect(Screen.text(s.draw(80, 24))).toContain("✓ ↑ ci-watch");
+    expect(Screen.text(s.draw(80, 50))).toContain("✓ ↑ ci-watch");
     expect(s.key({ code: "char", ch: "i" })).toEqual(ui("act", { do: "install", ids: ["ci-watch", "anthropic"] }));
-    expect(Screen.text(s.draw(80, 24))).not.toContain("✓ ↑ ci-watch");
+    expect(Screen.text(s.draw(80, 50))).not.toContain("✓ ↑ ci-watch");
     expect(s.key({ code: "char", ch: "x" })).toEqual(ui("act", { do: "remove", ids: ["anthropic"] }));
   });
 
   it("Esc drops the marks first, then asks to close", () => {
     const [s] = open(state("default"));
     s.key({ code: "char", ch: " " });
-    expect(Screen.text(s.draw(80, 24))).toContain("✓ ↑ ci-watch");
+    expect(Screen.text(s.draw(80, 50))).toContain("✓ ↑ ci-watch");
     expect(s.key({ code: "esc" })).toEqual([]);
-    expect(Screen.text(s.draw(80, 24))).not.toContain("✓ ↑ ci-watch");
+    expect(Screen.text(s.draw(80, 50))).not.toContain("✓ ↑ ci-watch");
     expect(s.key({ code: "esc" })).toEqual(ui("close", null));
   });
 });
@@ -190,5 +199,28 @@ describe("a list taller than the screen", () => {
     const after = Screen.text(s.draw(80, 24));
     expect(after).toMatch(/\d+ more above/);
     expect(after).toContain("p processes");
+  });
+});
+
+describe("a consent over the open list", () => {
+  it("the host's question outside any run is seen, its keys answer it, then the list and the input are back", () => {
+    const [s, store] = open(state("default"), true);
+    s.key({ code: "down" });
+    s.key({ code: "down" });
+    expect(s.key({ code: "char", ch: "i" })).toEqual(ui("act", { do: "install", ids: ["anthropic"] }));
+    store.apply({ type: "STATE_DELTA", seq: 2, delta: [
+      { op: "replace", path: "/surfaces/ask-1", value: {
+        id: "ask-1", status: "pending",
+        kind: { t: "question", prompt: "Install 1 extension? It asks for:\n  anthropic 0.3.0: network", multi: false, free: false,
+                choices: [{ value: "Install", label: "Install" }, { value: "Cancel", label: "Cancel" }] } } },
+    ] } as unknown as Frame);
+    s.sync();
+    const screen = Screen.text(s.draw(80, 40));
+    expect(screen).toContain("Install 1 extension?");
+    expect(s.key({ code: "enter" })).toEqual([{ t: "intent", surface: "ask-1", value: { choice: "Install" } }]);
+    store.apply({ type: "STATE_DELTA", seq: 3, delta: [{ op: "replace", path: "/surfaces/ask-1/status", value: "done" }] } as unknown as Frame);
+    s.sync();
+    expect(Screen.text(s.draw(80, 40))).toContain("All 10");
+    expect(s.key({ code: "esc" })).toEqual(ui("close", null));
   });
 });

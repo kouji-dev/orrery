@@ -1122,7 +1122,7 @@ impl App {
     /// is waiting on; the question inside it has none of its own.
     #[must_use]
     pub fn asking(&self) -> Option<(String, orrery_proto::Surface)> {
-        let turn = self.store.live()?;
+        let turn = self.asking_turn()?;
         turn.surfaces
             .iter()
             .filter(|s| {
@@ -1141,13 +1141,22 @@ impl App {
             })
     }
 
+    /// Where a question waits: the live run, else the newest unsettled turn.
+    /// A host asks outside any run too (the `/extensions` batch's consent,
+    /// decision 0107 §4): its surface lands in the store's detached turn,
+    /// and its keys must reach it, or they go to whatever is behind it.
+    fn asking_turn(&self) -> Option<&orrery_client::TurnView> {
+        self.store
+            .live()
+            .or_else(|| self.store.state().turns.iter().rev().find(|t| !t.settled))
+    }
+
     /// The surface the live run put up to ask, whole — a stack with its
     /// title, not only the question inside: what the dock draws (decision
     /// 0004).
     fn asking_view(&self) -> Option<orrery_client::SurfaceView> {
         let (id, _) = self.asking()?;
-        self.store
-            .live()?
+        self.asking_turn()?
             .surfaces
             .iter()
             .find(|s| s.id == id)
@@ -1894,6 +1903,18 @@ impl App {
         }
         if let Some(out) = self.answer_key(key) {
             return out;
+        }
+        // An overlay element whose props fail draws its error; Esc closes it
+        // and every other key goes on as if it were not there.
+        if self.fullscreen()
+            && key.code == crossterm::event::KeyCode::Esc
+            && let Some(node) = self.failed_overlay()
+        {
+            return vec![crate::event::Outgoing::UiIntent {
+                node,
+                action: "close".to_owned(),
+                value: serde_json::Value::Null,
+            }];
         }
         // `/extensions` (decision 0100): its keys and its search, before the list's own keys.
         if self.fullscreen()

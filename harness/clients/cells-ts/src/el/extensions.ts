@@ -9,7 +9,8 @@
  * merged into the props before drawing; a batch in flight is drawn under the list.
  */
 
-import { type Item, type Line, type Seg, fit, g, keys, lr, para, ps, sel, sp, spin, t, tr } from "../cells";
+import { type Item, type Line, type Seg, boxed, fit, g, keys, lr, para, ps, sel, sp, spin, t, tr } from "../cells";
+import { inputBox } from "./chrome";
 import { arrow, out, panelHead } from "./helpers";
 
 /** Under this many columns the narrow layout draws (decision 0066 §9). */
@@ -185,15 +186,6 @@ function list(p: ExtensionsView, w: number, m: boolean): Line[] {
   const focus = p.focus ?? "list";
   // The focused place leads with `❯`, as the cursor's row does: the same in mono.
   const lead = (at: string): Seg => (focus === at ? t("❯ ", "ac") : sp(2));
-  // The search box, always on top (decision 0107 §2).
-  const typing = focus === "search";
-  const caret: Seg[] = typing ? [t(" ", "cur")] : [];
-  if (query != null) {
-    const total = on === "installed" ? (c.installed ?? 0) : on === "updates" ? (c.updates ?? 0) : (c.all ?? 0);
-    lines.push(lr([lead("search"), t("/ ", "ac"), t(query, "i"), ...caret], [t(`${rows.length} of ${total}`, "d")], w, true));
-  } else {
-    lines.push(fit([lead("search"), t("/ ", typing ? "ac" : "d"), ...caret, t("search extensions…", "dd")], w));
-  }
   // The filters: what the list does not know yet reads `—`.
   const unknown = (n: number | undefined) => (noList ? "—" : String(n ?? 0));
   const tabs: [string, string, string][] = [
@@ -206,7 +198,17 @@ function list(p: ExtensionsView, w: number, m: boolean): Line[] {
     if (i > 0) f.push(sp(narrow ? 1 : 2));
     f.push(key === on ? (m ? t(`[${name} ${n}]`, "b") : t(` ${name} ${n} `, "btn b")) : t(` ${name} ${n} `, "d"));
   });
-  lines.push(lr(f, narrow ? [] : [t("←→ filter · / search", "dd")], w, true));
+  lines.push(lr(f, narrow ? [] : [t("←→ filter", "dd")], w, true));
+  // The search box: the input's box, under the filters (decision 0107 §2). Focused it is drawn as the input is, else dim.
+  const typing = focus === "search";
+  let sbox: Line = query != null ? [t(query, "i")] : [];
+  if (typing) sbox.push(t(" ", "cur"));
+  if (query == null) sbox.push(t("Search extensions…", "dd"));
+  if (query != null) {
+    const total = on === "installed" ? (c.installed ?? 0) : on === "updates" ? (c.updates ?? 0) : (c.all ?? 0);
+    sbox = lr(sbox, [t(`${rows.length} of ${total}`, "d")], Math.max(w - 4, 0), true);
+  }
+  lines.push(...(typing ? inputBox(sbox, w, m) : boxed([sbox], w)));
   const missing: string[] = [];
   if (p.roles) {
     const r = p.roles;
@@ -266,7 +268,7 @@ function list(p: ExtensionsView, w: number, m: boolean): Line[] {
         : role === "client"
           ? ["nothing draws Orrery", "nothing draws Orrery until one is"]
           : ["sessions are not kept", "sessions are not kept until one is"];
-    const text = narrow ? `No ${role}: ${fix}.` : `No ${role} is installed: ${why}. / ${role} finds one; orrery install <id> adds it.`;
+    const text = narrow ? `No ${role}: ${fix}.` : `No ${role} is installed: ${why}. Search "${role}" to find one; orrery install <id> adds it.`;
     lines.push(...para([sp(2), g(m, "✗", "missing", "er"), sp(1)], text, w, "er"));
     lines.push([]);
   }
@@ -308,14 +310,14 @@ function list(p: ExtensionsView, w: number, m: boolean): Line[] {
   let first: string;
   let then: string | null = null;
   if (focus === "search") {
-    first = narrow ? "enter the list|esc clear" : "type to search|↓ filters|←→ filter|enter the list|esc clear";
+    first = narrow ? "enter the list|esc clear" : "type to search|↑ filters|↓ the list|enter the list|esc clear";
   } else if (focus === "filters") {
-    first = narrow ? "←→ filter|enter the list" : "←→ filter|↑ search|↓ the list|enter the list|esc the list";
+    first = narrow ? "←→ filter|enter the list" : "←→ filter|↓ search|enter the list|esc the list";
   } else if (narrow) {
     first = `${retry ? "r retry|" : ""}space select|enter details|${esc}`;
-    then = "i install|x remove|/ search|p processes";
+    then = "i install|x remove|p processes";
   } else {
-    first = `${retry ? "r retry the list|" : ""}↑↓ move|space select|enter details|←→ filter|/ search|${esc}`;
+    first = `${retry ? "r retry the list|" : ""}↑↓ move|space select|enter details|←→ filter|${esc}`;
     then = "i install|u update|x remove|l load or unload|p processes";
   }
   tail.push(keys(first, w, 2));
