@@ -43,14 +43,14 @@ export function siteNav(page) {
   return `<orr-site-nav page="${page}">
 <div class="sn-in">
 <a class="sn-brand" href="/" aria-label="Orrery home"><orr-logo wordmark=""></orr-logo><span class="sn-tags"><span class="sn-b sn-attn">BETA</span><span class="sn-b sn-ver js-harness-ver">${HARNESS_VERSION}</span></span></a>
-<nav class="sn-links" aria-label="Site">${links}<a href="/cloud/">Cloud<span class="sn-soon">soon</span><span class="sn-arr">↗</span></a><a class="sn-menu-only" href="${REPO_URL}" rel="noopener">GitHub ↗</a></nav>
+<nav class="sn-links" aria-label="Site">${links}<a aria-disabled="true">Cloud<span class="sn-soon">soon</span></a><a class="sn-menu-only" href="${REPO_URL}" rel="noopener">GitHub ↗</a></nav>
 <div class="sn-r"><a class="sn-gh" href="${REPO_URL}" rel="noopener">${ext}GitHub</a><a class="sn-install" href="/#install">Install</a><button class="sn-menu" type="button" aria-label="Menu" aria-expanded="false">${burger}${close}</button></div>
 </div>
 </orr-site-nav>`;
 }
 
 /** The tags the element needs in <head>. */
-export const SITE_NAV_HEAD = '<link rel="stylesheet" href="/css/site-nav.css">\n<script src="/site-nav.js" defer></script>';
+export const SITE_NAV_HEAD = '<style>a[aria-disabled="true"]{cursor:default}</style>\n<link rel="stylesheet" href="/css/site-nav.css">\n<script src="/site-nav.js" defer></script>';
 
 const PAGES = {
   'index.html': 'home',
@@ -73,6 +73,8 @@ export function withSiteNav(html, page) {
   // Scroll motion (site-motion.css): the landing pages only, never the docs.
   if (!s.includes('/css/site-motion.css')) s = s.replace('<link rel="stylesheet" href="/css/site-nav.css">', '$&\n<link rel="stylesheet" href="/css/site-motion.css">');
   if (!s.includes('/site-nav.js')) s = s.replace('</head>', SITE_NAV_HEAD + '\n</head>');
+  // Cloud is not open yet: its links go nowhere, and the cursor says so.
+  if (!s.includes('a[aria-disabled')) s = s.replace('</head>', '<style>a[aria-disabled="true"]{cursor:default}</style>\n</head>');
   // The footer's brand badge too: the harness's version, not the ADE's.
   s = s.replace(/o-badge o-badge--neutral js-ver" style="font-family:var\(--font-mono\)">v[0-9.]+/g,
     `o-badge o-badge--neutral js-harness-ver" style="font-family:var(--font-mono)">${HARNESS_VERSION}`);

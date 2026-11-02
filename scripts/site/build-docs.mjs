@@ -139,7 +139,7 @@ const siteBar = siteNav('docs');
 
 const siteFoot = `<footer class="foot"><div class="foot-in">
   <span class="l"><orr-logo wordmark></orr-logo></span>
-  <nav><a href="/docs/">Docs</a><a href="/extensions/">Extensions</a><a href="/changelog.html">Changelog</a><a href="/cloud/">Cloud</a><a href="${REPO_URL}">GitHub</a></nav>
+  <nav><a href="/docs/">Docs</a><a href="/extensions/">Extensions</a><a href="/changelog.html">Changelog</a><a aria-disabled="true">Cloud</a><a href="${REPO_URL}">GitHub</a></nav>
   <span class="r">© 2026 Orrery</span>
 </div></footer>`;
 
