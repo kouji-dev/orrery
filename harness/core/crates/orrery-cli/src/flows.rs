@@ -73,7 +73,6 @@ const ADD_PROVIDER: &str = "\u{0}providers";
 /// The choice that adds a model id to a provider and saves it.
 const ADD_MODEL: &str = "\u{0}add ";
 
-
 /// How often a session looks for an extension removed by another process.
 // shortcut: a config resolve per session every 2 s; a filesystem watch if many sessions make that cost.
 const DETACH_POLL: std::time::Duration = std::time::Duration::from_secs(2);

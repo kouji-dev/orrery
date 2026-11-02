@@ -1424,17 +1424,18 @@ fn browse_takes_ours_from_extension_sources() {
     .expect("the user config");
 
     let json = sandboxed(home.path(), work.path(), &["--json", "ext", "browse"]);
-    let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap_or_else(|e| {
-        panic!("{e}: {}", String::from_utf8_lossy(&json.stderr))
-    });
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout)
+        .unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&json.stderr)));
     let rows = v["extensions"].as_array().expect("rows");
-    let row = rows.iter().find(|r| r["id"] == "tracer").expect("tracer, from the folder");
+    let row = rows
+        .iter()
+        .find(|r| r["id"] == "tracer")
+        .expect("tracer, from the folder");
     assert_eq!(row["version"], "7.7.7", "{row}");
     assert_eq!(row["builtin"], true, "{row}");
-    assert_eq!(
-        row["source"],
-        format!("path:{}", git.display()),
-        "{row}"
+    assert_eq!(row["source"], format!("path:{}", git.display()), "{row}");
+    assert!(
+        rows.iter().any(|r| r["id"] == "jira"),
+        "third party kept: {v}"
     );
-    assert!(rows.iter().any(|r| r["id"] == "jira"), "third party kept: {v}");
 }

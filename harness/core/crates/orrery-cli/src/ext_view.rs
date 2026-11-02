@@ -726,7 +726,10 @@ mod tests {
         assert_eq!(super::arg_of(Some(&json!(""))), None);
         assert_eq!(super::arg_of(Some(&json!("  "))), None);
         assert_eq!(super::arg_of(Some(&json!("reload"))), Some("reload"));
-        assert_eq!(super::arg_of(Some(&json!({ "arg": " reload " }))), Some("reload"));
+        assert_eq!(
+            super::arg_of(Some(&json!({ "arg": " reload " }))),
+            Some("reload")
+        );
     }
 
     use orrery_harness::status::{ExtensionsStatus, KernelProcess};

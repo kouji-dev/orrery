@@ -2511,7 +2511,9 @@ impl Switcher {
         mcp_servers: Vec<orrery_mcp::ServerSpec>,
         attach: bool,
     ) -> Option<orrery_harness::Reloaded> {
-        self.harness.reload_tools(extensions, mcp_servers, attach).await
+        self.harness
+            .reload_tools(extensions, mcp_servers, attach)
+            .await
     }
 
     /// Every tool that carries a command, in the registry in force.

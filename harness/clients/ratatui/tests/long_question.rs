@@ -72,7 +72,13 @@ fn a_long_question_scrolls_with_the_cursor() {
     }
     let last = screen(&mut app, w, h);
 
-    assert!(last.contains("claude-sonnet-4-5-20250940"), "the last is reachable: {last}");
-    assert!(last.contains("Which model to use?"), "the prompt stays: {last}");
+    assert!(
+        last.contains("claude-sonnet-4-5-20250940"),
+        "the last is reachable: {last}"
+    );
+    assert!(
+        last.contains("Which model to use?"),
+        "the prompt stays: {last}"
+    );
     assert!(last.contains("30 more above"), "counted: {last}");
 }

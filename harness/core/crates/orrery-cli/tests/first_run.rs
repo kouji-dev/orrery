@@ -353,7 +353,12 @@ fn orrery_home_replaces_the_user_folder() {
         .unwrap();
     let text = said(&out);
     assert!(dev.path().join("config.toml").is_file(), "{text}");
-    assert!(dev.path().join("extensions/openai-compat/orrery.toml").is_file(), "{text}");
+    assert!(
+        dev.path()
+            .join("extensions/openai-compat/orrery.toml")
+            .is_file(),
+        "{text}"
+    );
     assert!(!home.path().join(".orrery").exists(), "{text}");
 }
 
@@ -412,7 +417,9 @@ fn extension_sources_install_the_defaults_from_the_folder() {
                 .is_file(),
             "{id} installed: {text}"
         );
-        let source = table["extensions"][id]["source"].as_str().unwrap_or_default();
+        let source = table["extensions"][id]["source"]
+            .as_str()
+            .unwrap_or_default();
         assert_eq!(
             source,
             format!("path:{}", src.path().join(id).display()),

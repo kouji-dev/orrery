@@ -605,7 +605,12 @@ pub fn dock(p: &DockView, w: usize, m: bool) -> Vec<Item> {
             // The label column fits the longest label (a model id is never
             // cut) up to the width; at least the column the short lists use.
             let base = if w < 60 { 17 } else { 20 };
-            let longest = p.items.iter().map(|it| crate::chars(&it.label)).max().unwrap_or(0);
+            let longest = p
+                .items
+                .iter()
+                .map(|it| crate::chars(&it.label))
+                .max()
+                .unwrap_or(0);
             let lw = (longest + 1).max(base).min(w.saturating_sub(4).max(base));
             // A long list (a provider's models) is a window around the cursor,
             // the rest counted.

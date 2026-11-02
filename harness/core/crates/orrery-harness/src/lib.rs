@@ -69,8 +69,8 @@ use tokio_util::sync::CancellationToken;
 
 pub use broker::{CallOrigins, LedgerRevoker, PolicyBroker};
 pub use build::{
-    BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, Reloaded, ResolvedConfig, StoreChoice,
-    default_tool_budget, extension_sources, provider_for,
+    BuildError, DEFAULT_RULES, ExtensionSource, ProviderChoice, Reloaded, ResolvedConfig,
+    StoreChoice, default_tool_budget, extension_sources, provider_for,
 };
 pub use config::{
     agent_timing, configured_providers, extension_params, kernel_config, price_table, saved_models,
@@ -574,7 +574,8 @@ impl Harness {
         mcp_servers: Vec<orrery_mcp::ServerSpec>,
         attach: bool,
     ) -> Option<Reloaded> {
-        let (tools, kernel, served) = (self.tools.clone(), self.kernel.clone(), self.served.clone());
+        let (tools, kernel, served) =
+            (self.tools.clone(), self.kernel.clone(), self.served.clone());
         // On the harness's own runtime: the servers' and extensions' tasks
         // live as long as the session, whoever asked.
         let rebuilt = self.runtime.spawn(async move {

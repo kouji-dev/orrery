@@ -2008,11 +2008,12 @@ impl Tools {
             match self.installed.iter().find(|(p, ..)| p == &path) {
                 Some((_, ext, _)) if done.reloaded.contains(&ext.to_string()) => {}
                 Some((_, ext, _)) => done.attached.push(ext.to_string()),
-                None => done.failed.push(
-                    path.parent()
-                        .and_then(|d| d.file_name())
-                        .map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned()),
-                ),
+                None => done
+                    .failed
+                    .push(path.parent().and_then(|d| d.file_name()).map_or_else(
+                        || path.display().to_string(),
+                        |n| n.to_string_lossy().into_owned(),
+                    )),
             }
         }
         self.inputs = (
@@ -2838,7 +2839,9 @@ mod reload_tests {
     #[test]
     fn a_client_is_never_started_by_a_reload() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        assert!(!super::starts_in_a_session(&repo.join("clients/ratatui/orrery.toml")));
+        assert!(!super::starts_in_a_session(
+            &repo.join("clients/ratatui/orrery.toml")
+        ));
         assert!(super::starts_in_a_session(
             &repo.join("extensions/crates/orrery-ext-git/orrery.toml")
         ));

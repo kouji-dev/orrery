@@ -300,10 +300,14 @@ pub fn installed_any(act: &Act, done: &Batch) -> bool {
 #[must_use]
 pub fn reload_report(done: Option<&orrery_harness::Reloaded>) -> String {
     let Some(done) = done.filter(|d| {
-        !(d.attached.is_empty() && d.reloaded.is_empty() && d.detached.is_empty() && d.failed.is_empty())
+        !(d.attached.is_empty()
+            && d.reloaded.is_empty()
+            && d.detached.is_empty()
+            && d.failed.is_empty())
     }) else {
         return "Every installed extension is attached; nothing to reload.
-".to_owned();
+"
+        .to_owned();
     };
     let mut lines = Vec::new();
     for (ids, what) in [
@@ -321,8 +325,10 @@ pub fn reload_report(done: Option<&orrery_harness::Reloaded>) -> String {
             done.failed.join(", ")
         ));
     }
-    lines.join("
-") + "
+    lines.join(
+        "
+",
+    ) + "
 "
 }
 
@@ -684,7 +690,10 @@ mod tests {
     fn the_reload_report_names_what_changed() {
         let none = reload_report(None);
         assert!(none.contains("nothing to reload"), "{none}");
-        assert_eq!(reload_report(Some(&orrery_harness::Reloaded::default())), none);
+        assert_eq!(
+            reload_report(Some(&orrery_harness::Reloaded::default())),
+            none
+        );
         let done = orrery_harness::Reloaded {
             attached: vec!["anthropic".into(), "git".into()],
             reloaded: vec!["lsp".into()],
@@ -695,7 +704,10 @@ mod tests {
         assert!(said.contains("Attached: anthropic, git."), "{said}");
         assert!(said.contains("Restarted (updated): lsp."), "{said}");
         assert!(said.contains("Detached: old."), "{said}");
-        assert!(said.contains("Did not start: broken. `orrery ext ps` says why"), "{said}");
+        assert!(
+            said.contains("Did not start: broken. `orrery ext ps` says why"),
+            "{said}"
+        );
     }
 
     /// A removal attaches nothing, so it says nothing about reloading; an
@@ -710,7 +722,10 @@ mod tests {
         };
         assert!(!summary(Do::Remove, &[item("done")]).contains("reload"));
         assert!(!summary(Do::Install, &[item("failed")]).contains("reload"));
-        let batch = |state| Batch { items: vec![item(state)], summary: None };
+        let batch = |state| Batch {
+            items: vec![item(state)],
+            summary: None,
+        };
         assert!(installed_any(&act(Do::Install, &["a"]), &batch("done")));
         assert!(!installed_any(&act(Do::Install, &["a"]), &batch("failed")));
         assert!(!installed_any(&act(Do::Remove, &["a"]), &batch("done")));
