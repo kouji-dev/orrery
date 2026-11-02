@@ -5,7 +5,7 @@
 //! Trust is who can push to that `main` (maintainers, behind a ruleset) and
 //! HTTPS. A bare name resolves to the entry's own `source` — the same string
 //! `orrery install` takes — so a listed extension installs exactly as
-//! `npm:…`, `crate:…` or its git URL would: `pinned: false`, grants asked.
+//! `github:…` or `npm:…` would: `pinned: false`, grants asked.
 //!
 //! A signed, pinned index (`index.toml`, plan 15) is still what an
 //! organisation configures with `[registry] index` + `key`; a `.json` index is
@@ -47,7 +47,7 @@ pub struct Listed {
     pub description: String,
     /// The author's GitHub login.
     pub author: String,
-    /// What `orrery install` takes: `npm:<pkg>`, `crate:<name>` or a git URL.
+    /// What `orrery install` takes: `github:owner/repo` or `npm:<pkg>`.
     pub source: String,
     /// Where the code is read.
     pub repository: String,
@@ -203,7 +203,7 @@ impl List {
     }
 
     /// The source a bare name installs from: the entry's `source`, at the
-    /// version asked for or else the listed one (npm and crates; a git source
+    /// version asked for or else the listed one (npm and GitHub; a git source
     /// keeps its own `#ref`).
     ///
     /// # Errors
@@ -233,18 +233,25 @@ impl List {
                 name,
                 version: Some(wanted),
             },
-            Source::Crate {
-                name,
+            Source::GitHub {
+                owner,
+                repo,
+                id,
                 version: None,
-            } => Source::Crate {
-                name,
+                tag,
+            } => Source::GitHub {
+                owner,
+                repo,
+                // A multi-extension repository: the entry's own id picks.
+                id: id.or_else(|| Some(entry.id.clone())),
                 version: wanted.parse().ok(),
+                tag,
             },
             Source::Registry { .. } => {
                 return Err(RegistryError::SourceSyntax {
                     input: entry.source.clone(),
                     message: format!(
-                        "the list entry `{}` names another bare name; it must be `npm:`, `crate:` or a git URL",
+                        "the list entry `{}` names another bare name; it must be `github:owner/repo` or `npm:<pkg>`",
                         entry.id
                     ),
                 });

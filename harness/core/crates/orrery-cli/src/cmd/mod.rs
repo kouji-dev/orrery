@@ -13,6 +13,7 @@ pub mod cloud_wire;
 pub mod config;
 pub mod eval;
 pub mod ext;
+pub mod first_run;
 #[cfg(feature = "cloud")]
 pub mod handoff;
 pub mod import;

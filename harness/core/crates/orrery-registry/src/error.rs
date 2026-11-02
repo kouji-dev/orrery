@@ -181,7 +181,7 @@ pub enum RegistryError {
     /// index <url>" for an index that was never opened reads as "I looked and
     /// it is not there", which is the one thing that did not happen.
     #[error(
-        "{id}: the registry index {index} was not fetched, so it was never consulted.          Fetch it with `orrery install` (it does so itself), or pass `--index <path>` with a          local copy."
+        "{id}: the registry index {index} was not fetched, so it was never consulted. Fetch it with `orrery install` (it does so itself), or pass `--index <path>` with a local copy."
     )]
     RemoteIndex {
         /// What was asked for.
@@ -192,7 +192,7 @@ pub enum RegistryError {
 
     /// Fetching the index (or its signature) over the network failed.
     #[error(
-        "could not fetch the registry index {index}: {message}. Check the network, or pass          `--index <path>` with a local copy"
+        "could not fetch the registry index {index}: {message}. Check the network, or pass `--index <path>` with a local copy"
     )]
     IndexFetch {
         /// The URL.
@@ -203,7 +203,7 @@ pub enum RegistryError {
 
     /// An index URL that is neither `https://` nor `http://` on this machine.
     #[error(
-        "{index}: a registry index is fetched over https:// only (http:// is accepted for          127.0.0.1 and localhost); fix `[registry] index`"
+        "{index}: a registry index is fetched over https:// only (http:// is accepted for 127.0.0.1 and localhost); fix `[registry] index`"
     )]
     InsecureIndex {
         /// The URL.
@@ -212,7 +212,7 @@ pub enum RegistryError {
 
     /// The managed layer forbids the public index and names no other.
     #[error(
-        "{file} sets `registry.public = false` and names no `registry.index`, so bare names          have no index to resolve against; install by source (`npm:`, `crate:`, a path) or ask          the administrator for the organisation's index"
+        "{file} sets `registry.public = false` and names no `registry.index`, so bare names have no index to resolve against; install by source (`github:`, `npm:`, a path) or ask the administrator for the organisation's index"
     )]
     PublicIndexForbidden {
         /// The managed file.
@@ -222,7 +222,7 @@ pub enum RegistryError {
     /// There is no key to check an index's signature with, so it is not
     /// fetched at all: an unverifiable index is never read.
     #[error(
-        "no key to verify the registry index {index}: set `[registry] key = \"<hex>\"` beside          `[registry] index` in ~/.orrery/config.toml (or the managed layer)"
+        "no key to verify the registry index {index}: set `[registry] key = \"<hex>\"` beside `[registry] index` in ~/.orrery/config.toml (or the managed layer)"
     )]
     NoIndexKey {
         /// The URL.

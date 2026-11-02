@@ -30,18 +30,40 @@ fn parses_every_form() {
         ),
         (
             "github:owner/repo",
-            Source::Git {
-                url: "https://github.com/owner/repo.git".to_owned(),
-                reference: GitRef::Default,
-                shorthand: Some("github:owner/repo".to_owned()),
+            Source::GitHub {
+                owner: "owner".to_owned(),
+                repo: "repo".to_owned(),
+                id: None,
+                version: None,
+                tag: None,
             },
         ),
         (
-            "github:owner/repo#v1.2",
+            "github:owner/repo#lint@1.2.0",
+            Source::GitHub {
+                owner: "owner".to_owned(),
+                repo: "repo".to_owned(),
+                id: Some("lint".to_owned()),
+                version: Some("1.2.0".parse().unwrap()),
+                tag: None,
+            },
+        ),
+        (
+            "https://github.com/owner/repo.git",
+            Source::GitHub {
+                owner: "owner".to_owned(),
+                repo: "repo".to_owned(),
+                id: None,
+                version: None,
+                tag: None,
+            },
+        ),
+        (
+            "gitlab:owner/repo#v1.2",
             Source::Git {
-                url: "https://github.com/owner/repo.git".to_owned(),
+                url: "https://gitlab.com/owner/repo.git".to_owned(),
                 reference: GitRef::Named("v1.2".to_owned()),
-                shorthand: Some("github:owner/repo#v1.2".to_owned()),
+                shorthand: Some("gitlab:owner/repo#v1.2".to_owned()),
             },
         ),
         (
@@ -50,13 +72,6 @@ fn parses_every_form() {
                 url: "https://git.corp.internal/x/repo.git".to_owned(),
                 reference: GitRef::Default,
                 shorthand: None,
-            },
-        ),
-        (
-            "crate:orrery-ext-buildgraph",
-            Source::Crate {
-                name: "orrery-ext-buildgraph".to_owned(),
-                version: None,
             },
         ),
         (
@@ -86,7 +101,7 @@ fn parses_every_form() {
 
     // A 40-hex ref is a sha and is reproducible; a tag is not.
     let sha = "a".repeat(40);
-    let Source::Git { reference, .. } = Source::from_str(&format!("github:o/r#{sha}")).unwrap()
+    let Source::Git { reference, .. } = Source::from_str(&format!("gitlab:o/r#{sha}")).unwrap()
     else {
         panic!()
     };
@@ -129,18 +144,45 @@ fn an_absolute_path_is_a_path() {
     }
 }
 
-/// One concept, one spelling out. `crates-io:` is what an index shows, so it is
-/// what a source displays as — whichever of the two a person typed.
+/// Decision 0104 §2: `crate:` is no longer an install source, under either
+/// spelling, and the refusal names what replaces it.
 #[test]
-fn crate_and_crates_io_are_one_source() {
-    let short = Source::from_str("crate:orrery-ext-x").expect("`crate:` still parses");
-    let long = Source::from_str("crates-io:orrery-ext-x").expect("`crates-io:` parses too");
-    assert_eq!(short, long, "two spellings, one source");
-    assert_eq!(
-        short.to_string(),
-        "crates-io:orrery-ext-x",
-        "and one spelling in the ledger and beside an index entry"
-    );
+fn crate_is_no_longer_an_install_source() {
+    for raw in ["crate:orrery-ext-x", "crates-io:orrery-ext-x"] {
+        let err = Source::from_str(raw).unwrap_err().to_string();
+        assert!(
+            err.contains("is no longer an install source (decision 0104)")
+                && err.contains("github:owner/repo")
+                && err.contains("npm:<pkg>"),
+            "`{raw}`: {err}"
+        );
+    }
+}
+
+/// A GitHub source displays the way it is typed, and refuses a malformed one
+/// with its shape.
+#[test]
+fn a_github_source_round_trips_and_refuses_its_wrong_shapes() {
+    for raw in [
+        "github:o/r",
+        "github:o/r#x",
+        "github:o/r#x@1.0.0",
+        "github:o/r@2.0.0",
+    ] {
+        assert_eq!(Source::from_str(raw).unwrap().to_string(), raw);
+    }
+    for raw in [
+        "github:o",
+        "github:o/r/extra",
+        "github:o/r@latest",
+        "github:o/r#Bad",
+    ] {
+        let err = Source::from_str(raw).unwrap_err();
+        assert!(
+            matches!(err, RegistryError::SourceSyntax { .. }),
+            "`{raw}`: {err:?}"
+        );
+    }
 }
 
 /// The refusal names the one vocabulary, so a person who read the other
@@ -149,7 +191,7 @@ fn crate_and_crates_io_are_one_source() {
 #[test]
 fn a_refusal_names_the_shared_vocabulary() {
     let err = Source::from_str("owner/repo").unwrap_err().to_string();
-    assert!(err.contains("crates-io:"), "{err}");
+    assert!(!err.contains("crates-io:"), "no longer offered: {err}");
     assert!(err.contains("npm:"), "{err}");
     assert!(err.contains("github:owner/repo"), "{err}");
 }

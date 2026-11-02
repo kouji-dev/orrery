@@ -32,13 +32,41 @@ image    = "docs/card.png"
 
 | Key | Required | Meaning |
 |---|---|---|
-| `api` | Yes | The extension API major, `"orrery-ext/1"`. Another major is refused at load. |
+| `api` | Yes | The extension API major, `"orrery-ext/1"`. A newer major is refused with "needs Orrery newer than X" and how to update; an older one with the fix. It is never a parse error. See [Newer manifests](#newer-manifests-and-unknown-fields). |
 | `name` | Yes | The extension id: the namespace of every tool it provides. |
 | `version` | Yes | Its own semver version. |
 | `runtime` | Yes | `native`, `wasm`, `node`, `python`, `process` or `none`. `none` starts no process: see [Declared extensions](#declared-extensions-runtime-none). Another name is looked up among the runtimes an extension registered. |
+| `hidden` | No | `true` keeps it out of every list: `/extensions`, `orrery ext browse`, the gallery, the ADE and suggestions. It is installed only by naming it (`orrery install relay`). Default `false`. Unlisted, not secret. |
 | `resident` | No | `true` keeps its process running for the whole session, so it is never parked. Default `false`. `[extensions.<id>] resident` in config overrides it. Costs one process while the session lasts ([Show things: placements](placements.md#limits)). |
 
 An older spelling, with `api` and `runtime` at the top level and `id` instead of `name` under `[extension]`, is also accepted.
+
+## `[lang.<name>]`
+
+One table per language the extension ships in. The key is the language in the zip name (`<id>-<version>[-<target>]-<lang>.zip`, [Publish](publish.md#the-zip)): `rust`, `go`, `node`, `python`, `wasm` or `none`.
+
+```toml
+[extension]
+api     = "orrery-ext/1"
+name    = "jira"
+version = "0.4.0"
+
+[lang.rust]
+runtime = "process"
+command = "./orrery-jira"
+
+[lang.node]
+runtime = "node"
+entry   = "dist/index.js"
+```
+
+| Key | Meaning |
+|---|---|
+| `runtime` | Required. How this language runs: `process`, `node`, `python`, `wasm`, `none`. |
+| `command` · `args` · `protocol` · `env` · `channel` · `repeatable` · `cache_offers` | As [`[process]`](#process). `runtime = "process"` needs a `command`. |
+| `path` · `entry` · `build` | Its folder in the repository, its entry file, its build command. |
+
+Additive: a manifest with one top-level `runtime` (and `[process]`) keeps working and is read as one language. With no top-level `runtime`, the default language runs: compiled, then `node`, then `python`. `orrery ext pack --lang <name>` packs another.
 
 ## `[provides]`
 
@@ -179,6 +207,11 @@ An extension with `runtime = "none"` has no process and no code. The host shows 
 
 It may provide only what the host draws or runs itself: `[[provides.components]]`, `[[provides.placements]]`, `[provides.actions]`, `[[provides.keys]]`, `[[provides.elements]]` and `skills`. Anything else (tools, providers, a client) is refused at load, naming what needs code. A `[process]` table is refused too.
 
+## Newer manifests and unknown fields
+
+- A field an older Orrery does not know is **warned about and ignored**, not an error: `orrery install` and `orrery ext test` print one warning per field. Within one `api` major, fields are only added.
+- A manifest whose `api` major is newer than the running Orrery is refused, naming the Orrery it needs and how to update (run its installer again).
+
 ## `[listing]`
 
 Optional, and not read yet: the [gallery](https://getorrery.dev/extensions/) shows the fields of your `extensions.json` entry (see [Publish an extension](publish.md)).
@@ -196,6 +229,11 @@ Optional, and not read yet: the [gallery](https://getorrery.dev/extensions/) sho
 - A structure `file` is read once, at session start. A change to it shows in the next session.
 - An action a structure names but `[provides.actions]` lacks is found only when it is pressed: a notice names the table to add.
 - `[provides.actions]` is read only for `runtime = "none"`. A code extension's actions go to its own process.
+
+- **A `[lang.<name>]` key is not empty and has no `-`**: it ends the zip name. Write `[lang.nodejs]`, not `[lang.node-js]`.
+- **An unknown field is ignored, so a typo is only a warning.** Read the warnings of `orrery ext test`. An unknown key inside a nested value (not a table of its own) still fails the load.
+- **`hidden` is unlisted, not secret**: a release's assets show the extension.
+- **A compiled `[lang.*]` is packed per target.** One with no zip for a person's machine cannot be installed there.
 
 ## Errors
 

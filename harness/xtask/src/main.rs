@@ -4,6 +4,8 @@
 //! `publish-check` says whether every published crate could be uploaded; `typegen`
 //! regenerates `harness/protocol`; `agui-drift` checks the vendored AG-UI enum
 //! against upstream. `wit-check` runs `orrery-wit`'s `.wit` drift tests.
+//! `package-extensions` packs a release's assets from the shipped stage;
+//! `list-entries` prints the list entries of the built-ins in it.
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
@@ -73,6 +75,36 @@ enum Task {
         /// `--shipped`: build with `--locked`.
         #[arg(long)]
         locked: bool,
+    },
+    /// Pack the release's assets from what `dev-extensions --shipped --profile release
+    /// --target <T> --package orrery-relay` built: `orrery-<v>-<T>` (the binary only),
+    /// one `<id>-<v>[-<T>]-<lang>.zip` per shipped extension and
+    /// `relay-<v>-<T>-rust.zip` (decision 0104).
+    PackageExtensions {
+        /// The release's version (`0.2.1`); stamped into every manifest packed.
+        #[arg(long)]
+        version: String,
+        /// The target triple the stage was built for.
+        #[arg(long, value_name = "TRIPLE")]
+        target: String,
+        /// Where the assets are written.
+        #[arg(long, value_name = "DIR")]
+        out: PathBuf,
+        /// Print the asset names and their entries; write nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Print the list entries (`extensions.json`) of the visible built-ins in a stage, as JSON.
+    ///
+    /// Read from the manifests `package-extensions` packs; a hidden one (the relay) is
+    /// never written. `scripts/release/merge-list.mjs` merges the output into the list.
+    ListEntries {
+        /// The release's version (`0.2.1`).
+        #[arg(long)]
+        version: String,
+        /// The staged extensions: `<target dir>/<T>/release/extensions`.
+        #[arg(long, value_name = "DIR")]
+        stage: PathBuf,
     },
     /// Diff the vendored AG-UI event enum against the published upstream schema.
     ///
@@ -200,6 +232,46 @@ fn main() -> ExitCode {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("dev-extensions: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Task::PackageExtensions {
+            version,
+            target,
+            out,
+            dry_run,
+        } => {
+            let options = xtask::package_extensions::Options {
+                version,
+                target,
+                out,
+                dry_run,
+            };
+            match xtask::package_extensions::run(&root, &options) {
+                Ok(names) => {
+                    println!("package-extensions: {} asset(s)", names.len());
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("package-extensions: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Task::ListEntries { version, stage } => {
+            let run = || -> Result<String, String> {
+                let descriptions = xtask::list_entries::crate_descriptions(&root)?;
+                let entries = xtask::list_entries::entries(&stage, &version, &descriptions)?;
+                serde_json::to_string_pretty(&entries).map_err(|e| e.to_string())
+            };
+            match run() {
+                Ok(json) => {
+                    println!("{json}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("list-entries: {e}");
                     ExitCode::FAILURE
                 }
             }

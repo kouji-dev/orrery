@@ -1,0 +1,16 @@
+# The relay as an extension (decision 0104 §4): `orrery install relay` installs
+# it from the harness release; it is never listed, shown or suggested.
+#
+# `cargo xtask package-extensions` packs this file beside the built
+# `orrery-relay[.exe]` as `relay-<v>-<target>-rust.zip`, with `[process]
+# command` naming the executable and `version` stamped to the release's.
+api = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id = "relay"
+version = "0.0.0"
+hidden = true
+
+[process]
+command = "./orrery-relay"

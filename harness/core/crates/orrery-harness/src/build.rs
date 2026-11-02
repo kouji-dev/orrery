@@ -1689,6 +1689,11 @@ impl Tools {
             return None;
         }
 
+        // A hidden program (the relay, decision 0104 §4) is installed as an
+        // extension but never started as one.
+        if manifest.is_program_only() {
+            return None;
+        }
         // A package of clients alone has no guest to start: its clients run
         // when selected (decision 0037 §4, plan 36 task 2).
         if manifest.is_client_only() {

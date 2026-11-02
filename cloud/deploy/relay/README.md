@@ -154,13 +154,16 @@ respond @hint_outside 404
 ## Deploy (systemd, no Docker)
 
 ```bash
-curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_WITH_RELAY=1 sh   # /usr/local/bin/orrery-relay
+curl -fsSL https://getorrery.dev/install.sh | sh   # the orrery binary only
+orrery install relay --yes                          # the relay extension, in ~/.orrery/extensions/relay
 install -m 0644 orrery-relay.service /etc/systemd/system/
 install -d -m 0750 /etc/orrery
 printf 'CLOUD_URL=%s\nRELAY_TOKEN=%s\nRELAY_LISTEN=127.0.0.1:8790\n' https://cloud.example.com '<token>' \
   | install -m 0600 /dev/stdin /etc/orrery/relay.env
 systemctl daemon-reload && systemctl enable --now orrery-relay
 ```
+
+The installer downloads the `orrery` binary only; `ORRERY_WITH_RELAY=1` runs the same `orrery install relay`. The relay is a hidden extension (`relay-<v>-<target>-rust.zip` on the harness release), installed at the running Orrery's version, and is not on `PATH`: point `orrery-relay.service`'s `ExecStart` at the program in `~/.orrery/extensions/relay/` (`orrery ext show relay` prints the folder). Limits: it needs the network and a zip for this target; the Docker image is unchanged.
 
 Put a TLS proxy on 443 in front of `127.0.0.1:8790` (the `Caddyfile` here works with
 `reverse_proxy 127.0.0.1:8790`; add `RELAY_TRUST_FORWARDED=1` to `relay.env`), or use built-in TLS: uncomment the five lines in the unit, set
@@ -185,7 +188,8 @@ session content. Compose rotates container logs at 20 MB × 5.
 sed -i 's/^ORRERY_RELAY_TAG=.*/ORRERY_RELAY_TAG=0.3.0/' .env
 docker compose pull relay && docker compose up -d relay
 # systemd:
-curl -fsSL https://orrery.kouji.dev/install.sh | ORRERY_VERSION=0.3.0 ORRERY_WITH_RELAY=1 sh
+curl -fsSL https://getorrery.dev/install.sh | ORRERY_VERSION=0.3.0 sh   # a relay installs at the running orrery's version
+orrery install relay --force --yes
 systemctl restart orrery-relay
 ```
 

@@ -189,22 +189,22 @@ range bumped to that version.
   docs pages' header in `build-docs.mjs`).
 
 ### Wave 2 · One manifest, install by language
-- [ ] **W2.0** The installer trait (decision 0099 §4) and its first implementations, the
+- [ ] **W2.0** The installer trait (decision 0099 §4) and its first implementations, the **Moved to [plan 46](46-separate-releases-and-defaults.md) (decision 0104).**
   existing sources (`npm:`, `crate:`, git, path) moved behind it unchanged.
-- [ ] **W2.1** `[lang.<name>]` in the manifest (`orrery-ext-api`), additive; `--lang`; the choice
+- [ ] **W2.1** `[lang.<name>]` in the manifest (`orrery-ext-api`), additive; `--lang`; the choice **Moved to [plan 46](46-separate-releases-and-defaults.md) (decision 0104).**
   order; `orrery ext test` per language.
-- [ ] **W2.2** Compiled: read `<id>-<version>-orrery.toml` from the release, download the
+- [ ] **W2.2** Compiled: read `<id>-<version>-orrery.toml` from the release, download the **Moved to [plan 46](46-separate-releases-and-defaults.md) (decision 0104).**
   `<lang>-<target>` zip, verify `checksums.txt`, unpack; refusals name the targets that exist.
-- [ ] **W2.3** Node: a bundled `-node-any.zip` or an `npm:` package, nothing installed. Python:
+- [ ] **W2.3** Node: a bundled `-node-any.zip` or an `npm:` package, nothing installed. Python: **Moved to [plan 46](46-separate-releases-and-defaults.md) (decision 0104).**
   pinned requirements. A repo with no release: sparse clone (manifest + the declared `path`),
   a lockfile required, installed with scripts off, the `build` step after consent.
 - [ ] **W2.5 Ink**: `@resvg/resvg-wasm` in `anim-ts`'s rasteriser, timed against native on the
   animation fixtures (fallback: each platform's native build in the package); the npm package
   becomes library and client (`orrery.toml` + bundle at its root).
-- [ ] **W2.4** A template workflow for authors (build matrix, zips, manifest asset, checksums).
+- [ ] **W2.4** A template workflow for authors (build matrix, zips, manifest asset, checksums). **Moved to [plan 46](46-separate-releases-and-defaults.md) (decision 0104).**
 
 ### Wave 3 · Built-ins published, managed everywhere
-- [ ] **W3.1** The harness release (one script, `scripts/release/package-extensions.mjs`) zips
+- [ ] **W3.1** The harness release (one script, `scripts/release/package-extensions.mjs`) zips **Moved to [plan 46](46-separate-releases-and-defaults.md) (decision 0104).**
   each Rust extension per target in the build matrix and Ink once (`-node-any`), uploads them with
   each manifest and one `checksums.txt` to `harness-vX.Y.Z`, publishes Ink to npm, and writes the
   `builtin` entries (with `kinds`) into `extensions.json` on `orrery-releases` `main`. **Only after

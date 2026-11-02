@@ -101,6 +101,26 @@ pub fn install(
     let managed = managed_registry();
     let state = state_dir(cli);
     let chosen = chosen_index(managed.as_ref(), index);
+    // One of Orrery's own (the relay included, though never listed) resolves
+    // against orrery-releases at this Orrery's version (decision 0104 §6), and
+    // never at another (0098 §2).
+    let source = match &source {
+        Source::Registry { name, version } if is_builtin(name) => {
+            let running = env!("CARGO_PKG_VERSION");
+            if let Some(v) = version.as_ref().filter(|v| v.to_string() != running) {
+                fail_with(
+                    Exit::Usage,
+                    &Report::failure(format!(
+                        "`{name}` is one of Orrery's own: it installs only at this Orrery's version, {running}, not {v}"
+                    ))
+                    .step("install it", format!("orrery install {name}"))
+                    .note("another version comes with another Orrery (https://getorrery.dev)"),
+                );
+            }
+            orrery_registry::github::builtin(name, running).unwrap_or_else(|e| fail(Exit::Usage, e))
+        }
+        _ => source,
+    };
     // A list (Orrery's public one, or any `.json` index) names a source: the
     // bare name becomes that source and installs as it would (decision 0097).
     let source = if source.is_registry() && orrery_registry::is_list(&chosen.index) {
@@ -119,29 +139,6 @@ pub fn install(
     };
     let index_url = chosen.index.clone();
 
-    let hooks = ClientProbe;
-    let git = SystemGit;
-    let fetcher = orrery_registry::HttpFetcher {
-        http: &Https,
-        hosts: hosts(),
-        mirror: orrery_registry::DirFetcher::new(mirror_dir(&state)),
-    };
-
-    let installer = Installer {
-        layout: layout.clone(),
-        index: index_doc.as_ref(),
-        index_url,
-        keyring: &keyring,
-        now: now(),
-        managed: managed.as_ref(),
-        user_unpinned: None,
-        fetcher: &fetcher,
-        git: &git,
-        hooks: &hooks,
-        cache: state.join("registry/cache"),
-        quarantine: state.join("registry/quarantine"),
-    };
-
     // The grant diff has to be shown before anything is granted, and the
     // answers have to come from somewhere. On a terminal that is the person; in
     // CI it is the defaults, which deny.
@@ -156,7 +153,15 @@ pub fn install(
         allow_all: yes,
     };
 
-    let record = match installer.install(&source, &options) {
+    let installed = installing(
+        cli,
+        managed.as_ref(),
+        index_doc.as_ref(),
+        index_url,
+        &keyring,
+        |installer| installer.install(&source, &options),
+    );
+    let record = match installed {
         Ok(record) => record,
         // A refusal to install is a **decision**, and section 8 phase 3 is
         // that every decision is logged. It used to exit 4 with a good message
@@ -175,6 +180,7 @@ pub fn install(
     };
 
     print_diff(&record.diff, yes);
+    record_in_config(&record, &layout);
     // What was installed, what version, and where it landed — in that order,
     // with the name and the path in their own colours. It was one sentence with
     // four facts buried in it.
@@ -200,7 +206,12 @@ pub fn install(
             .eprint();
     }
     if let Some(sha) = &record.resolved {
-        println!("{} {}", style::quiet("resolved commit"), style::id(sha));
+        let what = if matches!(record.source, Source::GitHub { .. }) {
+            "from"
+        } else {
+            "resolved commit"
+        };
+        println!("{} {}", style::quiet(what), style::id(sha));
     }
     if let Err(why) = capture_offers(&record.path) {
         Report::warning(format!("could not learn what {} offers", record.ext))
@@ -226,6 +237,108 @@ pub fn install(
     }
 }
 
+/// Run `f` with an installer over this machine's fetchers: GitHub, npm and
+/// crates.io (or their mirrors), git, and the client probe.
+fn installing<R>(
+    cli: &Cli,
+    managed: Option<&ManagedRegistry>,
+    index: Option<&Index>,
+    index_url: String,
+    keyring: &Keyring,
+    f: impl FnOnce(&Installer<'_>) -> R,
+) -> R {
+    let state = state_dir(cli);
+    let hooks = ClientProbe;
+    let git = SystemGit;
+    let mut github = orrery_registry::GitHub::new(&Https);
+    // Test seam: a fixture GitHub (a local server, or a folder laid out like the
+    // API) so the first-run and release installs are proved offline.
+    if let Ok(api) = std::env::var("ORRERY_GITHUB_API") {
+        github.api = api;
+    }
+    let fetcher = orrery_registry::HttpFetcher {
+        http: &Https,
+        hosts: hosts(),
+        mirror: orrery_registry::DirFetcher::new(mirror_dir(&state)),
+    };
+    let installer = Installer {
+        layout: layout(cli),
+        index,
+        index_url,
+        keyring,
+        now: now(),
+        managed,
+        user_unpinned: None,
+        fetcher: &fetcher,
+        git: &git,
+        github: Some(&github),
+        hooks: &hooks,
+        cache: state.join("registry/cache"),
+        quarantine: state.join("registry/quarantine"),
+    };
+    f(&installer)
+}
+
+/// One of Orrery's own, from `orrery-releases` at this Orrery's version, into
+/// the user layer, saying nothing on stdout (a `--json` run's stdout is its
+/// events): the first run's defaults (decision 0103). What it declares is
+/// granted, as for every one of ours in the user layer (decision 0069 §5).
+///
+/// # Errors
+///
+/// Whatever the resolve, download or verify returns: offline, a missing
+/// release, a hash that does not match.
+pub fn install_default(
+    cli: &Cli,
+    id: &str,
+) -> Result<orrery_registry::InstallRecord, RegistryError> {
+    let source = orrery_registry::github::builtin(id, env!("CARGO_PKG_VERSION"))?;
+    let managed = managed_registry();
+    let keyring = keyring(managed.as_ref());
+    let options = InstallOptions {
+        target: Target::User,
+        link: false,
+        answers: Vec::new(),
+        force: false,
+        allow_all: true,
+    };
+    let record = installing(cli, managed.as_ref(), None, String::new(), &keyring, |i| {
+        i.install(&source, &options)
+    })?;
+    record_in_config(&record, &layout(cli));
+    Ok(record)
+}
+
+/// `[extensions.<id>] source` and `version` in the layer it was installed
+/// into (decision 0104 §8): where it came from, readable and reproducible from
+/// the file (decision 0003). Best effort: the extension is installed either way.
+fn record_in_config(record: &orrery_registry::InstallRecord, layout: &Layout) {
+    let path = layout
+        .layer_root(record.target)
+        .join(orrery_config::CONFIG_FILE);
+    let id = record.ext.to_string();
+    let quoted = |s: String| toml::Value::String(s).to_string();
+    let written = orrery_config::UserConfig::open(&path).and_then(|user| {
+        let mut user = user.tagged(orrery_config::journal::FLOW);
+        user.set_key(
+            &format!("extensions.{id}.source"),
+            &quoted(record.source.label()),
+        )?;
+        user.set_key(
+            &format!("extensions.{id}.version"),
+            &quoted(record.version.to_string()),
+        )?;
+        user.save()
+    });
+    if let Err(e) = written {
+        Report::warning(format!(
+            "{id} is installed, but its source was not recorded"
+        ))
+        .note(e.to_string())
+        .eprint();
+    }
+}
+
 /// Run the installed extension once, through the host a session uses, so what
 /// it offers is cached by its executable's hash and a session need not start
 /// it to know (decision 0066 §8). A package with nothing to start (a client, or
@@ -235,7 +348,7 @@ fn capture_offers(dir: &Path) -> Result<(), String> {
         dir.join(orrery_registry::install::MANIFEST_FILE),
     )
     .map_err(|e| e.to_string())?;
-    if manifest.is_client_only() {
+    if manifest.is_client_only() || manifest.is_program_only() {
         return Ok(());
     }
     let ext = manifest.name.clone();
@@ -323,6 +436,11 @@ fn record_refusal(state: &Path, source: &Source, why: &RegistryError) {
             problems: vec![why.to_string()],
         },
     );
+}
+
+/// One of Orrery's own: shipped with it, or the relay (hidden, decision 0104 §4).
+fn is_builtin(id: &str) -> bool {
+    id == "relay" || orrery_config::layer::is_ours(id)
 }
 
 /// Extensions the binary cannot run a session without. Removing one is refused,
@@ -799,6 +917,36 @@ impl Http for Https {
                 }
                 status => Err(format!("HTTP {status}")),
             }
+        })
+    }
+}
+
+impl orrery_registry::GitHubHttp for Https {
+    fn get(&self, url: &str, token: Option<&str>) -> Result<(u16, Vec<u8>), String> {
+        // `ORRERY_GITHUB_API` naming a folder: each URL is a file in it.
+        if !url.starts_with("http://") && !url.starts_with("https://") {
+            return match std::fs::read(url) {
+                Ok(bytes) => Ok((200, bytes)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok((404, Vec::new())),
+                Err(e) => Err(format!("{url}: {e}")),
+            };
+        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        runtime.block_on(async {
+            // GitHub refuses a request with no User-Agent.
+            let mut request = orrery_relay::cloud::http_client()
+                .get(url)
+                .header("User-Agent", concat!("orrery/", env!("CARGO_PKG_VERSION")));
+            if let Some(token) = token {
+                request = request.bearer_auth(token);
+            }
+            let response = request.send().await.map_err(|e| e.to_string())?;
+            let status = response.status().as_u16();
+            let bytes = response.bytes().await.map_err(|e| e.to_string())?;
+            Ok((status, bytes.to_vec()))
         })
     }
 }

@@ -493,10 +493,10 @@ fn a_remote_index_that_cannot_be_fetched_says_so_rather_than_that_it_looked() {
     );
 }
 
-/// DEFECT: `install` took `crate:`, the index took `crates-io:`, and neither
-/// took the other's word for the same concept. One vocabulary.
+/// Decision 0104 §2: `crate:` / `crates-io:` are no longer install sources;
+/// the refusal names what replaces them, and nothing is fetched.
 #[test]
-fn one_vocabulary_for_a_crates_io_source() {
+fn crate_is_no_longer_an_install_source() {
     let home = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();
 
@@ -507,9 +507,10 @@ fn one_vocabulary_for_a_crates_io_source() {
             &args(&quiet(work.path()), &["install", spelling]),
         );
         let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_ne!(out.status.code(), Some(0), "`{spelling}`: {stderr}");
         assert!(
-            !stderr.contains("is not an install source"),
-            "`{spelling}` is one of the vocabulary: {stderr}"
+            stderr.contains("no longer an install source") && stderr.contains("github:owner/repo"),
+            "`{spelling}` names the replacement: {stderr}"
         );
     }
 }

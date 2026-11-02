@@ -8,9 +8,10 @@
 #   ORRERY_INSTALL_DIR=DIR     where `orrery` goes (default: /usr/local/bin
 #                              when writable or root, else ~/.local/bin).
 #                              On Unix the binary goes to ../lib/orrery, and
-#                              DIR/orrery links to it. The archive's extensions/
-#                              are copied to ~/.orrery/extensions, not beside it
-#   ORRERY_WITH_RELAY=1        also install `orrery-relay` (self-hosted relay)
+#                              DIR/orrery links to it. Only the binary: extensions
+#                              are zips `orrery install <id>` fetches (decision 0104)
+#   ORRERY_WITH_RELAY=1        then `orrery install relay` (self-hosted relay), into
+#                              ~/.orrery/extensions/relay
 #   ORRERY_JOIN_ENV=FILE       a cloud instance's join file: after installing,
 #                              `orrery node join --env-file FILE`, then make
 #                              sure the node runs and starts at boot; the file
@@ -225,33 +226,23 @@ main() {
   mkdir -p "$lib" || die "cannot create $lib (set ORRERY_INSTALL_DIR)"
   [ -w "$lib" ] || die "$lib is not writable: run as root, or set ORRERY_INSTALL_DIR=\$HOME/.local/bin"
   place "$tmp/x/orrery$exe" "$lib/orrery$exe"
-  # An extensions/ left beside the binary by an older install goes.
+  # An extensions/ left beside the binary by an older install goes; the
+  # archive carries none (decision 0104).
   rm -rf "$lib/extensions"
-  # Our extensions go to ~/.orrery/extensions (decision 0069), one folder per
-  # id the archive carries; other folders there are left alone.
-  if [ -d "$tmp/x/extensions" ]; then
-    ext="$HOME/.orrery/extensions"
-    mkdir -p "$ext" || die "cannot create $ext"
-    for src in "$tmp/x/extensions"/*/; do
-      [ -d "$src" ] || continue
-      id=$(basename "$src")
-      rm -rf "$ext/$id"
-      cp -R "$src" "$ext/$id"
-    done
-    say "extensions installed to $ext"
-  fi
   if [ "$lib" != "$dir" ]; then
     ln -sf "$lib/orrery$exe" "$dir/orrery$exe"
   fi
   say "installed $dir/orrery$exe"
-  if [ "${ORRERY_WITH_RELAY:-}" = 1 ]; then
-    [ -f "$tmp/x/orrery-relay$exe" ] || die "the archive has no orrery-relay$exe"
-    place "$tmp/x/orrery-relay$exe" "$dir/orrery-relay$exe"
-    say "installed $dir/orrery-relay$exe"
-  fi
 
   orrery="$dir/orrery$exe"
   "$orrery" --version >/dev/null 2>&1 || die "$orrery does not run on this machine"
+
+  # The relay is a hidden extension in the same release (decision 0104 section 4).
+  if [ "${ORRERY_WITH_RELAY:-}" = 1 ]; then
+    say "installing the relay: orrery install relay"
+    "$orrery" install relay --yes ||
+      die "orrery is installed, but \`orrery install relay\` failed (this orrery may predate it); run it again, or use the relay image ghcr.io/kouji-dev/orrery-relay"
+  fi
 
   case ":$PATH:" in
     *":$dir:"*) ;;

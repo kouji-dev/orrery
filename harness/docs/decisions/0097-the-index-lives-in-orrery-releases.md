@@ -1,6 +1,6 @@
 # 0097 · The extension list is `extensions.json` in `orrery-releases`, unsigned
 
-**Status.** accepted · 2026-11-01 (the user, in session); amended by [0098](0098-install-by-runtime-and-managing-extensions.md) (`builtin` entries; a `github:` source of a compiled extension is its release) and [0099](0099-everything-that-runs-is-an-extension.md) (entries gain `kinds` and `npm`)
+**Status.** accepted · 2026-11-01 (the user, in session); amended by [0098](0098-install-by-runtime-and-managing-extensions.md) (`builtin` entries; a `github:` source of a compiled extension is its release) and [0099](0099-everything-that-runs-is-an-extension.md) (entries gain `kinds` and `npm`); amended by [0104](0104-one-extension-zip-discovery-and-install-from-a-repo.md): the list's CI scans each entry's source, and a hidden extension is never listed.
 **Date.** 2026-11-01
 **Amends.** supersedes decision [0065](0065-extensions-listed-and-verified.md) §1 (the
 npm/crates keyword crawl), §2 (the signed public index and `orrery publish`), §3 (bare names

@@ -616,7 +616,7 @@ pub enum ResolveError {
     },
     /// Nothing of the fitting role.
     #[error("{}", match .role {
-        Role::Human => "no client installed — ratatui ships beside orrery in extensions/; reinstall orrery, or use --ui json or run -p".to_owned(),
+        Role::Human => "no client installed — `orrery install ratatui` installs the terminal client; or use --ui json or run -p".to_owned(),
         _ => "no machine client available — set [ui] default, or use --json".to_owned(),
     })]
     NoClient {
@@ -678,7 +678,7 @@ mod tests {
         let err = catalog.resolve(None, None, true).expect_err("nothing fits");
         assert_eq!(
             err.to_string(),
-            "no client installed — ratatui ships beside orrery in extensions/; reinstall orrery, or use --ui json or run -p"
+            "no client installed — `orrery install ratatui` installs the terminal client; or use --ui json or run -p"
         );
         assert!(catalog.resolve(None, None, false).is_err());
     }

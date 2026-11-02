@@ -64,6 +64,10 @@ W3.5 (read-only part), W3.8; the user's ADE reports.
   agent its pane shows (a project shell included).
 - [x] **D2b** kouji-ui 0.15 (components 0.15.0, core 0.13.0) (B12's `kjToastExpand`, B14) released; harness and ADE bumped.
 
+- [ ] **B15 (later, parked by the user 2026-11-02)** A project with no agents has no row in the left
+  sidebar (it lists agents only); its tab opens, but the project is invisible on the left. Rework with
+  a mockup first.
+
 ### C · Packages never published
 The v0.2.0 harness release ran before `NPM_TOKEN` and `CARGO_REGISTRY_TOKEN` existed: none of these
 is on a registry today.

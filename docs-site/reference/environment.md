@@ -18,6 +18,8 @@ A variable and the config key it stands for are the same setting. Where both exi
 | `ORRERY_GRAPHICS` | How the animated mark is drawn: `kitty`, `iterm2`, `sixel` or `none`. Overrides the terminal probe. |
 | `ORRERY_NODE_TOKEN` | The token `orrery attach` presents, instead of `--token`. |
 | `ORRERY_NO_AUTOSTART` | `1`: `orrery node join` does not install the start-at-login. Same as `--no-autostart`. |
+| `GITHUB_TOKEN` | A GitHub token `orrery install github:...` sends to GitHub: raises the 60-an-hour limit. Else `gh auth token` is used. Never stored. |
+| `ORRERY_GITHUB_API` | Where `orrery install` and the first run reach GitHub's API instead of `https://api.github.com`: a URL, or a folder of recorded answers. For tests and mirrors; unset in normal use. |
 | `ORRERY_TLS_CA` | A PEM file of extra certificate authorities, for the relay and the control plane. Same as `cloud.tls_ca`. |
 
 ## Provider keys
@@ -39,7 +41,7 @@ Read by `install.sh` and `install.ps1` only.
 |---|---|
 | `ORRERY_VERSION` | Install this version instead of the latest. |
 | `ORRERY_INSTALL_DIR` | Where the binary goes. |
-| `ORRERY_WITH_RELAY` | `1` also installs `orrery-relay`. |
+| `ORRERY_WITH_RELAY` | `1` then runs `orrery install relay` (a hidden extension, into `~/.orrery/extensions/relay`); the installer itself downloads the `orrery` binary only. |
 | `ORRERY_RELAY` | Join this relay with a device code, then start the node at login. |
 | `ORRERY_JOIN_ENV` | A cloud instance's join file: join without a device code. |
 | `ORRERY_JOIN_KIND` | In a join file: `instance` (default) or `machine`, the kind of one-time token it holds. |
@@ -67,5 +69,6 @@ Read by the ADE (`orrery-ade.exe`). `pnpm dev` in `orrery-ade` sets the first tw
 
 **Limits**
 
+- `GITHUB_TOKEN` does not open a private repository's zips: the download fails ([Install](../extend/install.md#limits)).
 - A dev build never checks `orrery-releases` for updates; Settings says "updates are off in a dev build".
 - `ORRERY_DEV_CLOUD` only affects a local Cloud. A sign-in to a Cloud on another host is used as in a release.

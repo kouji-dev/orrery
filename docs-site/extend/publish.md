@@ -13,23 +13,47 @@ Orrery's extension list is one file, `extensions.json`, at the root of
 https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json
 ```
 
-To be listed, publish your extension somewhere `orrery install` can fetch it, then open a pull request that adds your entry. That is the whole process.
+To be listed, publish your extension somewhere `orrery install` can fetch it, then open a pull request that adds your entry. That is the whole process. Anyone can also install an unlisted extension straight from its repository: `orrery install github:you/buildgraph`.
 
 ## 1. Publish the package
 
-Anywhere `orrery install` takes:
+### The zip
 
-| Source | Example |
+Publish **one zip per language** on a GitHub release, plus one `SHA256SUMS` for the release. A zip is named:
+
+```text
+<id>-<version>[-<target>]-<lang>.zip
+```
+
+| Zip | Language |
 |---|---|
-| npm | `npm:orrery-ext-buildgraph` |
-| crates.io | `crate:orrery-ext-buildgraph` |
-| a git URL | `https://github.com/you/buildgraph.git` (add `#<tag>` or `#<sha>` to fix a version) |
+| `git-0.2.1-x86_64-pc-windows-msvc-rust.zip` | compiled (`rust`, `go`, ...): one zip per target Orrery ships for |
+| `jira-0.4.0-node.zip` | `node`, `python`, `wasm`, `none`: one zip for every platform |
 
-`orrery.toml` must be at the package root. Check it first:
+- `<lang>` is the key of the `[lang.<name>]` table in `orrery.toml` ([Manifest reference](manifest.md#langname)), never a runtime. `<target>` is present only for a compiled language.
+- Read from the right: `<lang>` after the last `-`, `<version>` is the first segment that is a semver, `<id>` before it, `<target>` between.
+- An id is never a semver; a language and a pre-release (`1.0.0-beta.1`) never contain `-`.
+- Inside: `orrery.toml` at the root, and the program (a binary, a Node bundle with its dependencies inside, a component, files). The manifest exists only inside the zip.
+- `SHA256SUMS` has a line `<sha256>  <file name>` for every zip. `orrery install` refuses a zip with no line, or a hash that differs.
+- One release may carry several extensions and versions: the names carry them. The tag is yours.
+
+`orrery install` also takes `npm:orrery-ext-buildgraph` for a Node bundle, and a git URL.
+
+### Pack it
+
+```bash
+orrery ext pack [DIR] [--lang NAME] [--target TRIPLE] [--out DIR]
+```
+
+Checks `DIR/orrery.toml` (default: the current folder), then writes the correctly named zip into `--out` (default: here). `--lang` picks a `[lang.*]` table (default: compiled, then node, then python); `--target` is a compiled language's triple (default: this machine) and is refused for a language with one zip for every platform. It only packs: nothing is built or uploaded. A missing program file or a name the zip cannot carry is refused with the fix.
+
+### The template workflow
+
+Copy `docs-site/extend/templates/release-extension.yml` to `.github/workflows/release.yml` and keep the matrix rows for your `[lang.*]` tables. Push a tag `vX.Y.Z` matching `[extension] version`: each row builds one language (one target when compiled), packs it with `orrery ext pack`, and the last job writes `SHA256SUMS` and uploads everything to the release. Then check it:
 
 ```bash
 orrery ext test ./buildgraph
-orrery install npm:orrery-ext-buildgraph   # what a bare-name install will run
+orrery install github:you/buildgraph        # what a person will run
 ```
 
 ## 2. Add your entry
@@ -56,9 +80,9 @@ Fork `kouji-dev/orrery-releases`, add one object to the `extensions` array of `e
 | `name` | yes | The name the gallery shows. |
 | `description` | yes | One or two sentences, your own words. |
 | `author` | yes | Your GitHub login. |
-| `source` | yes | What `orrery install` takes: `npm:<pkg>`, `crate:<name>`, or a git URL. |
+| `source` | yes | What `orrery install` takes: `github:owner/repo[#id][@version]` (or a GitHub URL), `npm:<pkg>`, or a git URL. |
 | `repository` | yes | Where the code is read. |
-| `version` | yes | The version a bare name installs (for npm and crates.io). |
+| `version` | yes | The version a bare name installs (for npm; a GitHub source takes the newest release). |
 | `keywords` | no | Words the gallery searches. A keyword that names a category puts the entry under that gallery chip: `tool(s)`, `provider(s)`, `agent(s)`, `workflow(s)`, `skill(s)`, `mcp` (or `mcp-server`), `client(s)`, `view(s)`, `grader(s)`, `memory`, `session`. The first match wins; with none, the entry shows only under All. |
 | `capabilities` | no | What your manifest's `[requires]` asks for, as the gallery shows it. |
 | `kinds` | no | What it is, for the gallery's filters. Any of `client`, `provider`, `session-store`, `tools`, `commands`, `ui`, `agents`. Unknown values fail the list. |
@@ -67,7 +91,7 @@ Fork `kouji-dev/orrery-releases`, add one object to the `extensions` array of `e
 | `added` | no | `YYYY-MM-DD`: when the entry was first listed. |
 | `updated` | no | `YYYY-MM-DD`: when the listed version last changed. |
 
-The pull request's check validates the file: valid JSON, `schema` 1, every required field a non-empty string, a unique `id`, a `source` in one of the three forms, `kinds` from the list above, and `added` / `updated` as `YYYY-MM-DD`. A maintainer merges it.
+The pull request's check also scans the entry's GitHub source and **fails when it holds no validly named zip and no `orrery.toml` in its code**, or when the extension is `hidden` (a hidden extension is never listed). An `npm:` source is skipped: the registry is the check. The check validates the file: valid JSON, `schema` 1, every required field a non-empty string, a unique `id`, a `source` in one of those forms, `kinds` from the list above, and `added` / `updated` as `YYYY-MM-DD`. A maintainer merges it.
 
 A new version is a pull request that changes `version`. Delisting is one that removes the entry.
 
@@ -85,12 +109,21 @@ A new version is a pull request that changes `version`. Delisting is one that re
 
 - **Listed is not reviewed.** The check reads the file's shape, not your code. The grant prompt and the runtime are what protect a person who installs it.
 - **Not signed, not pinned.** The list is trusted because only maintainers can push to `orrery-releases` `main`, and it is read over HTTPS. An entry names a source, not a hash.
-- **A git source can move.** npm and crates.io never reuse a published version; a branch or tag can change. Use `#<sha>` in `source` for a reproducible install.
+- **A git source can move.** npm never reuses a published version; a branch or tag can change. Use `#<sha>` in `source` for a reproducible install.
 - **A git source ignores `@version`.** `orrery install notes@2.0.0` installs whatever the entry's `source` names.
 - **Not instant.** GitHub caches raw files for a few minutes after a merge.
 - **Conflicts.** Two pull requests that both append an entry conflict; rebase yours on `main`.
 - **Delisting does not uninstall.** A person keeps an installed copy until they `orrery remove` it.
 - **First come, first listed.** A maintainer refuses an `id` that takes another project's name.
+- **Rate limit.** The list check and the install scan use GitHub's API: 60 requests an hour without a token. Set `GITHUB_TOKEN`.
+- **Private repositories.** A private repository's zips cannot be downloaded by `orrery install` (a token does not open the browser URL): publish on a public release.
+- **First 100 releases only.** An older release is not seen; the newest 100 and the default branch are scanned.
+- **A compiled extension needs a zip per target** Orrery ships for. An install on a target with none is refused, naming the targets that exist. Linux means the static musl build.
+- **Node and Python from source without a release are refused.** Publish the zip.
+- **Zips are hashed, not signed.** `SHA256SUMS` catches a damaged or swapped download, not a malicious author.
+- **Several extensions in one repository** install by `#id` (`github:you/tools#jira`); there is no picker yet.
+- **Hidden means unlisted, not secret.** `[extension] hidden = true` keeps an extension out of the list and every browser; anyone reading the release's assets sees it. The list check refuses to list one.
+- **`crate:` is gone.** It is no longer an install source or a `source` in an entry; crates.io keeps only the SDK crates.
 - **No `orrery publish`.** It was removed with the signed public index (decision 0097). Open the pull request yourself.
 - **One bad entry fails the whole list.** The list is read as one file, so a bad `kinds`, a bad date or a repeated `id` makes every bare-name install fail until the entry is fixed or removed. The pull-request check catches it first.
 - **`kinds` is a fixed set.** A new kind value needs an Orrery release that knows it: an older build refuses the whole list over it. A build from before these fields ignores them.

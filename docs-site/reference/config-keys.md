@@ -178,6 +178,7 @@ Declaring the table loads the extension; its keys are settings that extension re
 |---|---|
 | `extensions.<id>.model` | The model an extension's `{ config: "model" }` model call uses ([Models and sessions](../extend/models-and-session.md#which-model)). |
 | `extensions.<id>.maxUsd` | Dollars the extension may spend when no run pays. See [Limits](#limits). |
+| `extensions.<id>.source` · `extensions.<id>.version` | Where an extension was installed from and which version: written by `orrery install`. |
 | `extensions.<id>.resident` | `true` keeps the extension's process running for the whole session; `false` lets it park after a quiet spell. Default: the manifest's `resident` (false unless it says otherwise). Must be `true` or `false`. |
 
 **Limits of `resident`:**

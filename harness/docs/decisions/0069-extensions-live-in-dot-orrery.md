@@ -1,6 +1,7 @@
 # 0069 · Extensions live in `.orrery/extensions`, ours included
 
-**Status.** accepted · 2026-10-23 (the user, in session)
+**Status.** accepted · 2026-10-23 (the user, in session); §3 amended by
+[0104](0104-one-extension-zip-discovery-and-install-from-a-repo.md): installers no longer copy extensions; the first run installs the defaults ([0103](0103-the-defaults-install-on-first-run.md)).
 **Supersedes.** [decision 0068](0068-shipped-extensions-trust-grants-and-off.md) §1 (trusted by
 location in a folder beside the binary); answers [decision 0066](0066-every-extension-is-a-process.md)
 open question 2 with its other option

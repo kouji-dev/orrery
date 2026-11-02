@@ -744,7 +744,7 @@ pub enum ManifestError {
     /// implement.
     #[error(
         "{file}: this extension is written against orrery-ext/{found}, \
-         and this build implements orrery-ext/{supported}"
+         and this build implements orrery-ext/{supported}: {hint}"
     )]
     UnknownApi {
         /// Which file.
@@ -753,6 +753,9 @@ pub enum ManifestError {
         found: u64,
         /// What there is.
         supported: u64,
+        /// What to do: update Orrery (a newer api), or get a build of the
+        /// extension for this api (an older one).
+        hint: String,
     },
     /// The extension id is not an [`ExtId`].
     #[error("{file}: {message}")]
@@ -841,6 +844,44 @@ pub struct ExtensionManifest {
     pub listing: ExtensionListing,
     /// `[extension] resident`: the supervisor never parks it (decision 0089).
     pub resident: bool,
+    /// `[extension] hidden`: never listed, shown or suggested; installed only
+    /// by name (decision 0104 §4).
+    pub hidden: bool,
+    /// `[lang.<name>]`, by name (decision 0098 §1). Empty for a manifest with
+    /// one top-level `runtime`.
+    pub langs: BTreeMap<String, Lang>,
+    /// Keys this build does not know, ignored rather than refused (decision
+    /// 0104 §10). Each names the key and the keys its table does know.
+    pub warnings: Vec<String>,
+}
+
+/// `[lang.<name>]`: one language an extension ships in (decision 0098 §1).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lang {
+    /// How it runs.
+    pub runtime: RuntimeKind,
+    /// `command`, `args`, `channel`…, as `[process]` takes them, when the
+    /// table names a `command`.
+    pub process: Option<ProcessSpec>,
+    /// Its folder in the repository, for a build from source.
+    pub path: Option<String>,
+    /// Its entry file.
+    pub entry: Option<String>,
+    /// Its build command.
+    pub build: Option<String>,
+}
+
+impl Lang {
+    /// Default-order rank: compiled, then node, then python, then the rest
+    /// (decision 0098 §1).
+    fn rank(&self, name: &str) -> u8 {
+        match (&self.runtime, name) {
+            (RuntimeKind::Process | RuntimeKind::Native, _) => 0,
+            (RuntimeKind::Node, _) | (_, "node") => 1,
+            (RuntimeKind::Python, _) | (_, "python") => 2,
+            _ => 3,
+        }
+    }
 }
 
 impl ExtensionManifest {
@@ -870,11 +911,46 @@ impl ExtensionManifest {
         })
     }
 
+    /// The `[lang.*]` names in the default order: compiled, then node, then
+    /// python, then the rest by name. Empty for a single top-level `runtime`.
+    #[must_use]
+    pub fn languages(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = self.langs.keys().map(String::as_str).collect();
+        out.sort_by_key(|name| self.langs[*name].rank(name));
+        out
+    }
+
+    /// The `[lang.*]` table `--lang <name>` picks, or the first in the default
+    /// order when `name` is `None`. `Ok(None)`: no `[lang.*]` table, the
+    /// manifest runs as its top-level `runtime`.
+    ///
+    /// # Errors
+    ///
+    /// [`ManifestError::Invalid`] when `name` has no table, naming the ones there are.
+    pub fn lang(&self, name: Option<&str>) -> Result<Option<(&str, &Lang)>, ManifestError> {
+        let Some(name) = name else {
+            return Ok(self.languages().first().map(|n| (*n, &self.langs[*n])));
+        };
+        if let Some((key, lang)) = self.langs.get_key_value(name) {
+            return Ok(Some((key.as_str(), lang)));
+        }
+        let have = if self.langs.is_empty() {
+            format!("it has no [lang.*] table and runs as `runtime = \"{}\"`", self.runtime)
+        } else {
+            format!("it has {}", self.languages().join(", "))
+        };
+        Err(ManifestError::Invalid {
+            file: self.name.to_string(),
+            message: format!("`{}` is not written in `{name}`: {have}", self.name),
+        })
+    }
+
     /// What loading this manifest should tell its author, without refusing
-    /// it: fields that still parse but no longer do anything.
+    /// it: keys this build does not know, and fields that still parse but no
+    /// longer do anything.
     #[must_use]
     pub fn notes(&self) -> Vec<String> {
-        let mut out = Vec::new();
+        let mut out = self.warnings.clone();
         if !self.provides.renderers.is_empty() {
             out.push(
                 "renderers is unused: an extension never draws (decision 0085); \
@@ -918,11 +994,40 @@ impl ExtensionManifest {
     /// [`ManifestError`], always at [`LoadStage::Manifest`].
     pub fn from_toml_str(src: &str, file: impl Into<String>) -> Result<Self, ManifestError> {
         let file = file.into();
-        let raw: RawManifest = toml::from_str(src).map_err(|e| ManifestError::Syntax {
+        let syntax = |e: toml::de::Error| ManifestError::Syntax {
             file: file.clone(),
             message: e.message().to_owned(),
-        })?;
-        raw.resolve(file)
+        };
+        let mut table: toml::Table = toml::from_str(src).map_err(syntax)?;
+        // A newer api is refused before its shape is read: its fields may not
+        // parse here, and "update Orrery" is the fix, not a field.
+        let api = table
+            .get("extension")
+            .and_then(|e| e.get("api"))
+            .or_else(|| table.get("api"))
+            .and_then(toml::Value::as_str)
+            .and_then(|s| s.parse::<ApiVersion>().ok());
+        if let Some(api) = api.filter(|a| !a.is_supported()) {
+            return Err(unknown_api(file, api.major));
+        }
+        // Unknown keys warn and are dropped, one per pass (decision 0104 §10);
+        // a wrong value still fails.
+        let mut warnings = Vec::new();
+        let raw: RawManifest = loop {
+            match toml::Value::Table(table.clone()).try_into() {
+                Ok(raw) => break raw,
+                Err(e) => match drop_unknown_key(&mut table, e.message()) {
+                    Some(warning) => {
+                        tracing::warn!(file = %file, "{warning}");
+                        warnings.push(warning);
+                    }
+                    None => return Err(syntax(e)),
+                },
+            }
+        };
+        let mut manifest = raw.resolve(file)?;
+        manifest.warnings = warnings;
+        Ok(manifest)
     }
 
     /// Read and parse a manifest from disk.
@@ -957,6 +1062,13 @@ impl ExtensionManifest {
     #[must_use]
     pub fn contributions(&self) -> Vec<Contribution> {
         self.provides.contributions()
+    }
+
+    /// A hidden package that offers nothing (the relay, decision 0104 §4): a
+    /// program delivered as an extension zip, never started as one.
+    #[must_use]
+    pub fn is_program_only(&self) -> bool {
+        self.hidden && self.provides.contributions().is_empty() && !self.is_client_only()
     }
 
     /// Whether the package provides clients or elements and nothing a guest
@@ -1059,6 +1171,32 @@ struct RawManifest {
     grants: RawGrants,
     #[serde(default)]
     listing: ExtensionListing,
+    #[serde(default)]
+    lang: BTreeMap<String, RawLang>,
+}
+
+/// `[lang.<name>]` as written: a runtime, and `[process]`'s keys or
+/// `path`/`entry`/`build`.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawLang {
+    runtime: RuntimeKind,
+    command: Option<String>,
+    #[serde(default)]
+    args: Vec<String>,
+    #[serde(default = "ApiVersion::current")]
+    protocol: ApiVersion,
+    #[serde(default)]
+    env: BTreeMap<String, String>,
+    #[serde(default)]
+    channel: Channel,
+    #[serde(default)]
+    repeatable: Vec<String>,
+    #[serde(default = "cache_offers_default")]
+    cache_offers: bool,
+    path: Option<String>,
+    entry: Option<String>,
+    build: Option<String>,
 }
 
 /// One `[requires]` entry as written: a [`Requirement`], or a `creds` list
@@ -1098,6 +1236,78 @@ struct RawExtension {
     version: semver::Version,
     #[serde(default)]
     resident: bool,
+    #[serde(default)]
+    hidden: bool,
+}
+
+/// The refusal for an api major this build does not implement, with the fix.
+fn unknown_api(file: String, found: u64) -> ManifestError {
+    let hint = if found > SUPPORTED_API_MAJOR {
+        format!(
+            "it needs an Orrery newer than {}: update Orrery by running its installer again",
+            env!("CARGO_PKG_VERSION")
+        )
+    } else {
+        format!("install a version of it written for orrery-ext/{SUPPORTED_API_MAJOR}")
+    };
+    ManifestError::UnknownApi {
+        file,
+        found,
+        supported: SUPPORTED_API_MAJOR,
+        hint,
+    }
+}
+
+/// Drop the key an "unknown field" error (in `[requires]`, "unknown variant")
+/// names, and say so. `None` when the error is anything else or the key is
+/// not found: the error then stands.
+fn drop_unknown_key(table: &mut toml::Table, message: &str) -> Option<String> {
+    let in_requires = message.starts_with("unknown variant `");
+    if !in_requires && !message.starts_with("unknown field `") {
+        return None;
+    }
+    let mut quoted = message.split('`').skip(1).step_by(2);
+    let key = quoted.next()?.to_owned();
+    let known: Vec<&str> = quoted.collect();
+    let path = if in_requires {
+        // A value's unknown variant (`channel = "tcp"`) is not here: only
+        // `[requires]` is keyed by an enum.
+        table.get_mut("requires")?.as_table_mut()?.remove(&key)?;
+        format!("requires.{key}")
+    } else {
+        remove_in(table, &key, &known, "")?
+    };
+    let known = if known.is_empty() {
+        "no keys".to_owned()
+    } else {
+        known.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")
+    };
+    Some(format!(
+        "unknown key `{path}` ignored (from a newer Orrery, or a typo): its table knows {known}"
+    ))
+}
+
+/// Remove `key` from the first table holding it whose other keys are all
+/// `known`, depth first; its dotted path.
+fn remove_in(table: &mut toml::Table, key: &str, known: &[&str], at: &str) -> Option<String> {
+    if table.contains_key(key) && table.keys().all(|k| k == key || known.contains(&k.as_str())) {
+        table.remove(key);
+        return Some(format!("{at}{key}"));
+    }
+    for (name, value) in table.iter_mut() {
+        let found = match value {
+            toml::Value::Table(t) => remove_in(t, key, known, &format!("{at}{name}.")),
+            toml::Value::Array(items) => items.iter_mut().enumerate().find_map(|(i, v)| {
+                v.as_table_mut()
+                    .and_then(|t| remove_in(t, key, known, &format!("{at}{name}[{i}].")))
+            }),
+            _ => None,
+        };
+        if found.is_some() {
+            return found;
+        }
+    }
+    None
 }
 
 impl RawManifest {
@@ -1111,11 +1321,7 @@ impl RawManifest {
                 field: "api",
             })?;
         if !api.is_supported() {
-            return Err(ManifestError::UnknownApi {
-                file,
-                found: api.major,
-                supported: SUPPORTED_API_MAJOR,
-            });
+            return Err(unknown_api(file, api.major));
         }
 
         let name = self.extension.name.or(self.extension.id).ok_or_else(|| {
@@ -1129,8 +1335,55 @@ impl RawManifest {
             message: e.to_string(),
         })?;
 
-        let runtime = self.extension.runtime.or(self.runtime).unwrap_or_default();
-        if runtime == RuntimeKind::Process && self.process.is_none() {
+        let mut langs = BTreeMap::new();
+        for (key, raw) in self.lang {
+            if key.is_empty() || key.contains('-') {
+                return Err(ManifestError::Invalid {
+                    file,
+                    message: format!(
+                        "`[lang.{key}]`: a language name is not empty and has no `-` \
+                         (it ends the zip name); write `[lang.{}]`",
+                        key.replace('-', "")
+                    ),
+                });
+            }
+            let process = raw.command.map(|command| ProcessSpec {
+                command,
+                args: raw.args,
+                protocol: raw.protocol,
+                env: raw.env,
+                channel: raw.channel,
+                repeatable: raw.repeatable,
+                cache_offers: raw.cache_offers,
+            });
+            if raw.runtime == RuntimeKind::Process && process.is_none() {
+                return Err(ManifestError::Invalid {
+                    file,
+                    message: format!(
+                        "`[lang.{key}]` has `runtime = \"process\"` and no `command`: \
+                         name the program to run, `command = \"./{name}\"`"
+                    ),
+                });
+            }
+            let lang = Lang {
+                runtime: raw.runtime,
+                process,
+                path: raw.path,
+                entry: raw.entry,
+                build: raw.build,
+            };
+            langs.insert(key, lang);
+        }
+        // No top-level runtime: the default language's (decision 0098 §1).
+        let default_lang = langs
+            .iter()
+            .min_by_key(|(k, l)| l.rank(k))
+            .map(|(_, l)| l.clone());
+        let (runtime, process) = match (self.extension.runtime.or(self.runtime), default_lang) {
+            (None, Some(lang)) => (lang.runtime, self.process.or(lang.process)),
+            (top, _) => (top.unwrap_or_default(), self.process),
+        };
+        if runtime == RuntimeKind::Process && process.is_none() {
             return Err(ManifestError::ProcessSpecMissing { file, runtime });
         }
 
@@ -1138,7 +1391,7 @@ impl RawManifest {
         validate_keys(&file, &self.provides.keys)?;
         validate_placements(&file, &self.provides.placements)?;
         validate_components(&file, &self.provides)?;
-        validate_declared(&file, &runtime, &self.provides, self.process.is_some())?;
+        validate_declared(&file, &runtime, &self.provides, process.is_some())?;
         validate_listing(&file, &self.listing)?;
 
         let mut requires = BTreeMap::new();
@@ -1185,10 +1438,13 @@ impl RawManifest {
             provides: self.provides,
             requires,
             cred_domains,
-            process: self.process,
+            process,
             grants,
             listing: self.listing,
             resident: self.extension.resident,
+            hidden: self.extension.hidden,
+            langs,
+            warnings: Vec::new(),
         })
     }
 }

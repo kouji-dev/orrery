@@ -1,0 +1,10 @@
+api = "orrery-ext/1"
+runtime = "native"
+
+[extension]
+id = "relay"
+version = "2.0.0"
+hidden = true
+
+[provides]
+tools = ["r"]

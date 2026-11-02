@@ -4225,6 +4225,7 @@ dependencies = [
  "blake3",
  "clap",
  "crossterm",
+ "flate2",
  "futures-util",
  "interprocess",
  "orrery-agents",
@@ -8946,11 +8947,15 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "flate2",
  "orrery-agui",
+ "orrery-ext-api",
  "orrery-proto",
+ "orrery-registry",
  "schemars 0.8.22",
  "serde",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.18",
  "toml_edit 0.22.27",
 ]

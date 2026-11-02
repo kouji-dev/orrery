@@ -4,10 +4,12 @@
 #
 #   pwsh harness/install/test/fake-release.ps1 -BinDir "$env:CARGO_TARGET_DIR\release"
 #
-# Checks: clean install (with the relay), its extensions\<id> land in
-# $HOME\.orrery\extensions (HOME is a temp dir) and not beside orrery.exe;
-# reinstall over it, which leaves other folders there alone; a pinned version
-# that differs is refused; a tampered archive is refused and nothing installed.
+# Checks: clean install of the binary-only archive (decision 0104), which removes
+# an extensions\ an older install left beside orrery.exe; ORRERY_WITH_RELAY=1
+# runs `orrery install relay` and, if that fails, says so with orrery kept;
+# reinstall over it, which leaves $HOME\.orrery\extensions alone (HOME is a temp
+# dir); a pinned version that differs is refused; a tampered archive is refused
+# and nothing installed.
 # The user PATH is restored afterwards.
 param(
     [Parameter(Mandatory)] [string]$BinDir,
@@ -39,12 +41,11 @@ function Invoke-Installer([hashtable]$vars) {
 }
 
 try {
-    Copy-Item (Join-Path $BinDir 'orrery.exe'), (Join-Path $BinDir 'orrery-relay.exe') $stage
-    $fakeExt = Join-Path $stage 'extensions\fake-ext'
-    New-Item -ItemType Directory -Force -Path $fakeExt | Out-Null
-    Set-Content -Path (Join-Path $fakeExt 'orrery.toml') -Value '[extension]'
+    Copy-Item (Join-Path $BinDir 'orrery.exe') $stage
     $name = "orrery-$Version-$target.zip"
     Compress-Archive -Path (Join-Path $stage '*') -DestinationPath (Join-Path $rel $name)
+    # An extension zip beside it, as package-extensions writes: summed, never installed.
+    Set-Content -Path (Join-Path $rel "git-$Version-$target-rust.zip") -Value 'zip'
     $port = Get-Random -Minimum 20000 -Maximum 40000
     $base = "http://127.0.0.1:$port"
     node (Join-Path $root 'harness\install\make-manifest.mjs') --version $Version --dir $rel --base-url $base --allow-missing | Out-Null
@@ -56,16 +57,27 @@ try {
     $common = @{ ORRERY_MANIFEST_URL = "$base/harness-latest.json" }
 
     $dir = Join-Path $work 'bin1'
-    $r = Invoke-Installer ($common + @{ ORRERY_INSTALL_DIR = $dir; ORRERY_WITH_RELAY = '1' })
+    New-Item -ItemType Directory -Force -Path (Join-Path $dir 'extensions\old') | Out-Null
+    $r = Invoke-Installer ($common + @{ ORRERY_INSTALL_DIR = $dir })
     Write-Output $r.log
     if ($r.code -ne 0) { Fail 'clean install' }
     $v = & (Join-Path $dir 'orrery.exe') --version | Select-Object -First 1
-    & (Join-Path $dir 'orrery-relay.exe') --version | Out-Null
-    if ($LASTEXITCODE -ne 0) { Fail 'orrery-relay.exe does not run' }
     Pass "clean install: $v"
-    if (-not (Test-Path (Join-Path $fakeHome '.orrery\extensions\fake-ext\orrery.toml'))) { Fail 'extension not in ~\.orrery\extensions' }
-    if (Test-Path (Join-Path $dir 'extensions')) { Fail 'extensions left beside orrery.exe' }
-    Pass 'extensions in ~\.orrery\extensions, none beside orrery.exe'
+    if ((Get-Content -Raw (Join-Path $rel 'SHA256SUMS')) -notmatch "git-$Version-$target-rust\.zip") { Fail 'the extension zip is not in SHA256SUMS' }
+    if (Test-Path (Join-Path $dir 'extensions')) { Fail "an older install's extensions left beside orrery.exe" }
+    Pass 'binary only; the old extensions\ beside it removed'
+
+    # `orrery install relay` lands with plan 46 wave 2: until then it fails, and
+    # the installer must say so with orrery already in place.
+    $dir5 = Join-Path $work 'bin5'
+    $r = Invoke-Installer ($common + @{ ORRERY_INSTALL_DIR = $dir5; ORRERY_WITH_RELAY = '1' })
+    if ($r.code -eq 0) {
+        Pass 'ORRERY_WITH_RELAY=1: orrery install relay ran'
+    } else {
+        if ($r.log -notmatch 'orrery install relay') { Write-Output $r.log; Fail 'relay failure message' }
+        if (-not (Test-Path (Join-Path $dir5 'orrery.exe'))) { Fail 'a failed relay install removed orrery.exe' }
+        Pass 'ORRERY_WITH_RELAY=1 failure named, orrery.exe kept'
+    }
 
     $keep = Join-Path $fakeHome '.orrery\extensions\user-ext\keep.txt'
     New-Item -ItemType Directory -Force -Path (Split-Path $keep) | Out-Null

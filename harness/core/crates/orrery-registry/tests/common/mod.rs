@@ -318,6 +318,7 @@ impl Fixture {
             user_unpinned: self.user_unpinned,
             fetcher: &self.fetcher,
             git: &self.git,
+            github: None,
             hooks: &self.hooks,
             cache: self.tmp.path().join("cache"),
             quarantine: self.tmp.path().join("quarantine"),

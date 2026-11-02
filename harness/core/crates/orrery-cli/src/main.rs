@@ -97,6 +97,12 @@ fn main() {
             "`-i` opens the interactive session, so it takes no command: `orrery -i \"<prompt>\"`, or `orrery run -p \"<prompt>\"` for one turn without a TUI",
         );
     }
+    // The first run sets up `~/.orrery/` and installs the defaults (decision
+    // 0103); a client only for bare `orrery` drawing for a person.
+    if matches!(cli.command, None | Some(Command::Run { .. })) {
+        let client = cli.command.is_none() && !cmd::layers::wants_json(&cli);
+        cmd::first_run::ensure(&cli, client);
+    }
     match &cli.command {
         // Bare `orrery` starts an interactive session: the kernel in-process,
         // with a renderer attached over the in-process transport.

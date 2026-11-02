@@ -629,7 +629,7 @@ mod tests {
         let err = resolve(None, None, false, true, &catalog).expect_err("nothing draws");
         assert_eq!(
             err.to_string(),
-            "no client installed — ratatui ships beside orrery in extensions/; reinstall orrery, or use --ui json or run -p"
+            "no client installed — `orrery install ratatui` installs the terminal client; or use --ui json or run -p"
         );
         assert_eq!(
             resolve(None, None, false, false, &catalog).unwrap().id,

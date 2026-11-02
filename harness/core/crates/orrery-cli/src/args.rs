@@ -326,11 +326,11 @@ pub enum Command {
     },
     /// Install an extension. A bare name is looked up in Orrery's extension list.
     ///
-    /// Seven source forms, disambiguated by prefix, in the one vocabulary
-    /// `orrery registry add --source` also speaks: `name`, `name@1.2.0`,
-    /// `github:owner/repo#ref`, a git URL, `crates-io:<name>` (also spelled
-    /// `crate:<name>`), `npm:<name>`, and a path — `./path`, `../path`,
-    /// `file:path` or an absolute one.
+    /// Six source forms, disambiguated by prefix: `name`, `name@1.2.0`,
+    /// `github:owner/repo[#id][@version]` (or a `https://github.com/…` URL: its
+    /// release zips), another git URL, `npm:<name>`, and a path — `./path`,
+    /// `../path`, `file:path` or an absolute one. One of Orrery's own installs
+    /// from its release at this Orrery's version.
     Install {
         /// What to install.
         #[arg(value_name = "SOURCE")]
@@ -694,6 +694,26 @@ pub enum ExtCommand {
         /// workspace directory.
         #[arg(value_name = "NAME|PATH")]
         path: Option<std::path::PathBuf>,
+    },
+    /// Check an extension folder's `orrery.toml` and write its release zip
+    /// (`<id>-<version>[-<target>]-<lang>.zip`, decision 0104). It only packs:
+    /// nothing is built or uploaded.
+    Pack {
+        /// The folder holding `orrery.toml` and the program. Defaults to the
+        /// current directory.
+        #[arg(value_name = "DIR", default_value = ".")]
+        dir: std::path::PathBuf,
+        /// Which `[lang.<name>]` to pack. Defaults to the first (compiled, then
+        /// node, then python).
+        #[arg(long, value_name = "NAME")]
+        lang: Option<String>,
+        /// A compiled language's target triple; defaults to this machine's.
+        /// Refused for a language that has one zip for every platform.
+        #[arg(long, value_name = "TRIPLE")]
+        target: Option<String>,
+        /// Where the zip is written.
+        #[arg(long, value_name = "DIR", default_value = ".")]
+        out: std::path::PathBuf,
     },
 }
 

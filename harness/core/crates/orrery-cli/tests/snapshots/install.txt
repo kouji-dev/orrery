@@ -1,6 +1,6 @@
 Install an extension. A bare name is looked up in Orrery's extension list.
 
-Seven source forms, disambiguated by prefix, in the one vocabulary `orrery registry add --source` also speaks: `name`, `name@1.2.0`, `github:owner/repo#ref`, a git URL, `crates-io:<name>` (also spelled `crate:<name>`), `npm:<name>`, and a path — `./path`, `../path`, `file:path` or an absolute one.
+Six source forms, disambiguated by prefix: `name`, `name@1.2.0`, `github:owner/repo[#id][@version]` (or a `https://github.com/…` URL: its release zips), another git URL, `npm:<name>`, and a path — `./path`, `../path`, `file:path` or an absolute one. One of Orrery's own installs from its release at this Orrery's version.
 
 Usage: orrery install [OPTIONS] <SOURCE>
 

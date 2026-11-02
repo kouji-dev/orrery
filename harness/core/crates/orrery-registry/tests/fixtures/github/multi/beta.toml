@@ -1,0 +1,9 @@
+api = "orrery-ext/1"
+runtime = "native"
+
+[extension]
+id = "beta"
+version = "2.0.0"
+
+[provides]
+tools = ["b"]

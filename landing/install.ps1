@@ -5,9 +5,10 @@
 # Settings (environment variables, all optional):
 #   ORRERY_VERSION=0.2.0       install this version instead of the latest
 #   ORRERY_INSTALL_DIR=DIR     where the binary goes (default: ~\.orrery\bin,
-#                              added to the user PATH). Extensions go to
-#                              ~\.orrery\extensions whatever this is
-#   ORRERY_WITH_RELAY=1        also install `orrery-relay.exe`
+#                              added to the user PATH). Only the binary:
+#                              extensions are zips `orrery install <id>` fetches
+#   ORRERY_WITH_RELAY=1        then `orrery install relay` (self-hosted relay),
+#                              into ~\.orrery\extensions\relay
 #   ORRERY_JOIN_ENV=FILE       a join file: `orrery node join --env-file FILE`,
 #                              then `orrery node up --install`; deleted after
 #   ORRERY_RELAY=URL           join this relay with a device code, then
@@ -83,12 +84,7 @@ function Install-Orrery {
         $dir = if ($env:ORRERY_INSTALL_DIR) { $env:ORRERY_INSTALL_DIR } else { Join-Path $HOME '.orrery\bin' }
         New-Item -ItemType Directory -Force -Path $dir | Out-Null
 
-        $bins = @('orrery.exe')
-        if ($env:ORRERY_WITH_RELAY -eq '1') {
-            if (-not (Test-Path (Join-Path $x 'orrery-relay.exe'))) { Fail 'the archive has no orrery-relay.exe' }
-            $bins += 'orrery-relay.exe'
-        }
-        foreach ($bin in $bins) {
+        foreach ($bin in @('orrery.exe')) {
             $dest = Join-Path $dir $bin
             if (Test-Path $dest) {
                 # A running node keeps its .exe locked against writes, not
@@ -101,31 +97,25 @@ function Install-Orrery {
             Copy-Item -Path (Join-Path $x $bin) -Destination $dest
             Say "installed $dest"
         }
-        # A leftover extensions\ beside orrery.exe (an older install) goes.
+        # A leftover extensions\ beside orrery.exe (an older install) goes; the
+        # archive carries none (decision 0104).
         $oldExt = Join-Path $dir 'extensions'
         if (Test-Path $oldExt) { Remove-Item -Recurse -Force $oldExt }
-        # Our extensions go to ~\.orrery\extensions (decision 0069), one folder
-        # per id the archive carries; other folders there are left alone.
-        $shipped = Join-Path $x 'extensions'
-        if (Test-Path $shipped) {
-            # The home orrery reads: HOME, then USERPROFILE (PowerShell's own $HOME
-            # ignores a HOME variable, and would put them where orrery never looks).
-            $orreryHome = if ($env:HOME) { $env:HOME } else { $env:USERPROFILE }
-            $extRoot = Join-Path $orreryHome '.orrery\extensions'
-            New-Item -ItemType Directory -Force -Path $extRoot | Out-Null
-            foreach ($folder in Get-ChildItem -Path $shipped -Directory) {
-                $extItem = Join-Path $extRoot $folder.Name
-                if (Test-Path $extItem) { Remove-Item -Recurse -Force $extItem }
-                Copy-Item -Recurse -Path $folder.FullName -Destination $extItem
-            }
-            Say "extensions installed to $extRoot"
-        }
         Get-ChildItem -Path $dir -Filter '*.old' -ErrorAction SilentlyContinue |
             ForEach-Object { Remove-Item -Force -ErrorAction SilentlyContinue $_.FullName }
 
         $orrery = Join-Path $dir 'orrery.exe'
         & $orrery --version *> $null
         if ($LASTEXITCODE -ne 0) { Fail "$orrery does not run on this machine" }
+
+        # The relay is a hidden extension in the same release (decision 0104 section 4).
+        if ($env:ORRERY_WITH_RELAY -eq '1') {
+            Say 'installing the relay: orrery install relay'
+            & $orrery install relay --yes
+            if ($LASTEXITCODE -ne 0) {
+                Fail "orrery is installed, but ``orrery install relay`` failed (this orrery may predate it); run it again, or use the relay image ghcr.io/kouji-dev/orrery-relay"
+            }
+        }
 
         if ($env:ORRERY_NO_PATH -eq '1') {
             Say "ORRERY_NO_PATH=1: your PATH is untouched; run $orrery"

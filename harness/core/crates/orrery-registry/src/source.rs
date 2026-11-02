@@ -13,19 +13,16 @@
 //!
 //! # One vocabulary, for the index and for the install
 //!
-//! There used to be two, for one concept. `orrery registry add --source` took
-//! `crates-io:<name>`, `npm:<name>` and `url:<url>`; `orrery install` took
-//! `crate:<name>` and would not answer to `crates-io:`, while the index would
-//! not answer to `crate:`. A person who read one command's help and typed it at
-//! the other was told their source did not exist.
+//! [`SourceRegistry::vocabulary`] is printed by every parser that refuses.
+//! `crate:` / `crates-io:` are no longer install sources (decision 0104 §2): they
+//! parse to a refusal naming `github:` and `npm:`. A signed index still pins a
+//! `crates-io:` entry ([`crate::EntrySource`]); that is the index, not this.
 //!
-//! Now there is one list — [`SourceRegistry::vocabulary`] — printed by both
-//! parsers when either refuses, and one spelling per concept: **`crates-io:`**,
-//! which is what an index shows. `crate:` is still accepted, because people have
-//! typed it, and is displayed back as `crates-io:` so one string means one thing
-//! everywhere. And an absolute path is a path: `./x` was accepted and the
-//! absolute path it resolves to was not, which is a distinction nothing
-//! downstream makes.
+//! # GitHub is a scan, not a clone
+//!
+//! `github:owner/repo[#id][@version]` and `https://github.com/owner/repo` are
+//! [`Source::GitHub`]: its releases' zips and its `orrery.toml` files
+//! ([`crate::github`]). Other git hosts and URLs still clone.
 //!
 //! # The list of forms is data now, not a function
 //!
@@ -118,12 +115,21 @@ pub enum Source {
         /// record shows the person typing.
         shorthand: Option<String>,
     },
-    /// A crates.io crate.
-    Crate {
-        /// The crate name.
-        name: String,
-        /// The version, when one was named.
+    /// A GitHub repository, scanned (decision 0104 §6, §7): its releases'
+    /// zips and the `orrery.toml` files on its default branch.
+    GitHub {
+        /// The owner (user or organisation).
+        owner: String,
+        /// The repository.
+        repo: String,
+        /// `#id`: which extension, when the repository holds several.
+        id: Option<String>,
+        /// `@version`: an exact released version.
         version: Option<semver::Version>,
+        /// One release tag to read instead of the whole release list. Set only
+        /// for Orrery's own (`harness-v<version>`, [`crate::github::builtin`]);
+        /// never typed, never displayed.
+        tag: Option<String>,
     },
     /// An npm package.
     Npm {
@@ -170,9 +176,8 @@ impl Source {
     #[must_use]
     pub fn provisional_id(&self) -> String {
         match self {
-            Source::Registry { name, .. } | Source::Crate { name, .. } => {
-                name.trim_start_matches("orrery-ext-").to_owned()
-            }
+            Source::Registry { name, .. } => name.trim_start_matches("orrery-ext-").to_owned(),
+            Source::GitHub { id, repo, .. } => id.clone().unwrap_or_else(|| repo.clone()),
             Source::Npm { name, .. } => name
                 .rsplit('/')
                 .next()
@@ -227,13 +232,22 @@ impl fmt::Display for Source {
                     r => write!(f, "{base}#{r}"),
                 }
             }
-            // `crates-io:`, whichever spelling was typed: this string ends up
-            // in the supply-chain ledger and beside an index entry, and one
-            // concept spelled two ways there is one concept nobody can grep.
-            Source::Crate { name, version } => match version {
-                Some(v) => write!(f, "crates-io:{name}@{v}"),
-                None => write!(f, "crates-io:{name}"),
-            },
+            Source::GitHub {
+                owner,
+                repo,
+                id,
+                version,
+                ..
+            } => {
+                write!(f, "github:{owner}/{repo}")?;
+                if let Some(id) = id {
+                    write!(f, "#{id}")?;
+                }
+                match version {
+                    Some(v) => write!(f, "@{v}"),
+                    None => Ok(()),
+                }
+            }
             Source::Npm { name, version } => match version {
                 Some(v) => write!(f, "npm:{name}@{v}"),
                 None => write!(f, "npm:{name}"),
@@ -350,8 +364,9 @@ impl SourceRegistry {
             resolvers: vec![
                 Arc::new(RegistryResolver),
                 Arc::new(PathResolver),
+                Arc::new(GitHubResolver),
                 Arc::new(GitResolver::new()),
-                Arc::new(CrateResolver),
+                Arc::new(CrateRefusal),
                 Arc::new(NpmResolver),
                 Arc::new(TarballResolver),
             ],
@@ -484,7 +499,6 @@ impl FromStr for Source {
 /// `source::a_gitlab_shorthand_expands_without_new_code` is the proof that it
 /// took no code.
 pub const HOSTS: &[(&str, &str)] = &[
-    ("github", "https://github.com/{repo}.git"),
     ("gitlab", "https://gitlab.com/{repo}.git"),
     ("https", "https:{rest}"),
     ("http", "http:{rest}"),
@@ -656,48 +670,123 @@ impl SourceResolver for GitResolver {
     }
 }
 
-/// crates.io, under either of the two spellings people have typed.
-struct CrateResolver;
+/// `github:owner/repo[#id][@version]`, and a `https://github.com/…` URL: a
+/// repository scan (decision 0104 §6), not a clone.
+struct GitHubResolver;
 
-impl SourceResolver for CrateResolver {
+/// The pseudo-scheme a GitHub URL is parsed under.
+const GITHUB_URL: &str = "github-url";
+
+impl SourceResolver for GitHubResolver {
     fn schemes(&self) -> &[&str] {
-        // One concept, two spellings. `crates-io:` is what an index shows and
-        // is therefore the canonical one; `crate:` is kept because it is what
-        // this command's own help said for two rounds.
-        &["crates-io", "crate"]
+        &["github"]
     }
 
-    fn parse(&self, _scheme: &str, rest: &str) -> Result<Source, RegistryError> {
-        let bad = |message: &str| RegistryError::SourceSyntax {
-            input: rest.to_owned(),
-            message: message.to_owned(),
+    fn claims<'a>(&self, input: &'a str) -> Option<(&'static str, &'a str)> {
+        [
+            "https://github.com/",
+            "http://github.com/",
+            "https://www.github.com/",
+        ]
+        .iter()
+        .find_map(|p| input.strip_prefix(p))
+        .map(|rest| (GITHUB_URL, rest))
+    }
+
+    fn parse(&self, scheme: &str, rest: &str) -> Result<Source, RegistryError> {
+        let typed = if scheme == GITHUB_URL {
+            format!("https://github.com/{rest}")
+        } else {
+            format!("github:{rest}")
         };
-        let (name, version) = split_version(rest);
-        if name.is_empty() {
-            return Err(bad("a `crate:` source needs a crate name"));
+        let bad = |message: String| RegistryError::SourceSyntax {
+            input: typed.clone(),
+            message,
+        };
+        let (body, version) =
+            match rest.rsplit_once('@') {
+                Some((body, v)) if !v.is_empty() => (
+                    body,
+                    Some(semver::Version::parse(v).map_err(|e| {
+                        bad(format!("`{v}` is not an exact version (`@1.2.0`): {e}"))
+                    })?),
+                ),
+                Some((body, _)) => (body, None),
+                None => (rest, None),
+            };
+        let (path, id) = match body.split_once('#') {
+            Some((path, id)) if !id.is_empty() => (path, Some(id)),
+            Some((path, _)) => (path, None),
+            None => (body, None),
+        };
+        let path = path.trim_end_matches('/');
+        let path = path.strip_suffix(".git").unwrap_or(path);
+        let parts: Vec<&str> = path.split('/').collect();
+        let [owner, repo] = parts[..] else {
+            return Err(bad(
+                "a GitHub source is `github:owner/repo[#id][@version]` or `https://github.com/owner/repo`"
+                    .to_owned(),
+            ));
+        };
+        if owner.is_empty() || repo.is_empty() {
+            return Err(bad(
+                "the owner and the repository are both needed".to_owned()
+            ));
         }
-        let version = match version {
-            None => None,
-            Some(v) => Some(
-                semver::Version::parse(v)
-                    .map_err(|e| bad(&format!("`{v}` is not a version: {e}")))?,
-            ),
-        };
-        Ok(Source::Crate {
-            name: name.to_owned(),
+        if let Some(id) = id
+            && !is_bare_name(id)
+        {
+            return Err(bad(format!(
+                "`#{id}` is not an extension id (lowercase letters, digits and `-`)"
+            )));
+        }
+        Ok(Source::GitHub {
+            owner: owner.to_owned(),
+            repo: repo.to_owned(),
+            id: id.map(ToOwned::to_owned),
             version,
+            tag: None,
         })
     }
 
     fn stage(&self, source: &Source, _into: &Path) -> Result<(), RegistryError> {
         Err(staged_by_the_installer(
             source,
-            "fetched by a package fetcher",
+            "scanned and verified against SHA256SUMS",
         ))
     }
 
     fn vocabulary(&self) -> Option<String> {
-        Some("`crates-io:<name>`, also spelled `crate:<name>`".to_owned())
+        Some("`github:owner/repo[#id][@version]` or a `https://github.com/…` URL".to_owned())
+    }
+}
+
+/// `crate:` and `crates-io:` are no longer install sources (decision 0104 §2):
+/// a crate is source, and a runnable extension is never built on install.
+/// Answered rather than unknown, so the refusal names what replaces it.
+struct CrateRefusal;
+
+impl SourceResolver for CrateRefusal {
+    fn schemes(&self) -> &[&str] {
+        &["crate", "crates-io"]
+    }
+
+    fn parse(&self, scheme: &str, rest: &str) -> Result<Source, RegistryError> {
+        Err(RegistryError::SourceSyntax {
+            input: format!("{scheme}:{rest}"),
+            message: format!(
+                "{scheme}: is no longer an install source (decision 0104): use github:owner/repo or npm:<pkg>"
+            ),
+        })
+    }
+
+    fn stage(&self, source: &Source, _into: &Path) -> Result<(), RegistryError> {
+        Err(staged_by_the_installer(source, "not an install source"))
+    }
+
+    fn vocabulary(&self) -> Option<String> {
+        // Not offered: it only refuses.
+        Some(String::new())
     }
 }
 

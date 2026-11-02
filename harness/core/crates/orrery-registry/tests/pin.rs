@@ -163,7 +163,7 @@ fn managed_refuse_blocks_every_non_registry_source() {
     let sources = [
         "github:owner/repo#v1",
         "https://git.corp.internal/x/repo.git",
-        "crate:orrery-ext-x",
+        "https://github.com/owner/repo",
         "npm:@scope/orrery-ext-x",
         "./local",
     ];

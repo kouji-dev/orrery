@@ -10,23 +10,22 @@
 //! organisation, so that "these versions, these signatures, nothing else" is a
 //! statement the harness can enforce.
 //!
-//! # Seven sources, one of them verified
+//! # Six sources, one of them verified
 //!
 //! ```text
 //! orrery install buildgraph                  a configured signed index (pinned), else
 //!                                            Orrery's public list (resolves to a source below)
 //! orrery install buildgraph@1.2.0            the same, at a version
-//! orrery install github:owner/repo#sha       a git host
+//! orrery install github:owner/repo#id@1.0.0  a GitHub repository's release zips
 //! orrery install https://…/repo.git          any git URL
-//! orrery install crate:orrery-ext-buildgraph crates.io
 //! orrery install npm:@scope/orrery-ext-x     npm
 //! orrery install ./path [--link]             a local directory
 //! ```
 //!
-//! **Five of those seven bypass the index.** That is a deliberate ergonomic
+//! **Four of those six bypass the index.** That is a deliberate ergonomic
 //! choice, and it is only safe because the boundary is explicit: every
 //! non-registry install is recorded `pinned: false` in the supply-chain ledger,
-//! with the source named, and managed `unpinned = "refuse"` blocks all five
+//! with the source named, and managed `unpinned = "refuse"` blocks all four
 //! outright. The rule, in one line: **the registry is how you trust an
 //! extension; the other sources are how you try one.**
 //!
@@ -72,6 +71,7 @@ pub mod browse;
 pub mod diff;
 pub mod error;
 pub mod fetch;
+pub mod github;
 pub mod index;
 pub mod install;
 pub mod list;
@@ -79,14 +79,16 @@ pub mod pin;
 pub mod remote;
 pub mod source;
 pub mod verify;
+pub mod zipname;
 
-pub use artifact::{Hosts, HttpFetcher, stage_published, unpack_tgz};
+pub use artifact::{Hosts, HttpFetcher, stage_published, unpack_tgz, unpack_zip};
 pub use author::{
     Signed, entry_from_fetch, generate_seed, new_index, sign_index, signature_path, write_signed,
 };
 pub use diff::{Approval, Decision, GrantDiff, GrantRow, RowState};
 pub use error::RegistryError;
 pub use fetch::{DirFetcher, NoHooks, PackageFetcher, PackageHooks, Verified, tree_sha256};
+pub use github::{GitHub, GitHubHttp};
 pub use index::{Entry, EntrySource, Index, Revoked, SCHEMA, Timestamp};
 pub use list::{List, Listed, PUBLIC_LIST, fetch_list, is_list};
 pub use remote::{

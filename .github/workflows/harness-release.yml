@@ -10,11 +10,16 @@ name: Harness release
 #  - manual: dispatch with an existing tag; `publish: false` builds and packages
 #    without publishing (a dry run of the whole pipeline).
 #
+# Also: extensions.json on orrery-releases main gets the visible built-ins' entries
+# (xtask list-entries + scripts/release/merge-list.mjs, decision 0104 §5).
+#
 # Output, in kouji-dev/orrery-releases (public; never marked "latest", that is
 # the ADE's):
-#   release `harness-vX.Y.Z` with orrery-X.Y.Z-<triple>.tar.gz|zip, SHA256SUMS
-#   and harness-latest.json; and harness-latest.json committed on main, the URL
-#   landing/install.sh and install.ps1 read.
+#   release `harness-vX.Y.Z` with orrery-X.Y.Z-<triple>.tar.gz|zip (the binary
+#   only), one <id>-X.Y.Z-<triple>-rust.zip per shipped extension and the relay
+#   (cargo xtask package-extensions, decision 0104), SHA256SUMS over all of them
+#   and harness-latest.json (the binary only); and harness-latest.json committed
+#   on main, the URL landing/install.sh and install.ps1 read.
 #
 # No Actions artifacts: the Actions storage quota is small and counted per hour
 # over the month. `prepare` opens a draft release (never public), every build
@@ -178,11 +183,10 @@ jobs:
       - if: matrix.zig
         run: cargo install --locked cargo-zigbuild --version "$ZIGBUILD_VERSION"
       # Plan 39 P5 (decision 0066): the tool extensions are not compiled into
-      # `orrery`; each ships as an executable in the archive's `extensions/<id>/`.
-      # The installers copy that folder into ~/.orrery/extensions (decision 0069),
-      # never beside the binary. Runs before the main build: `--shipped` also
-      # builds a plain `orrery`, which the featured build below replaces. Trusted
-      # by id in the user layer; signing the archive is later (plan 39 T4.4/T4.5).
+      # `orrery`; each is staged in `<target>/release/extensions/<id>/`, which the
+      # Package step turns into one zip per extension (decision 0104). The
+      # installers fetch the binary only; `orrery install <id>` fetches a zip.
+      # Signing the zips is later (plan 39 T4.4/T4.5).
       - name: Build orrery, orrery-relay and the shipped extensions
         shell: bash
         env:
@@ -193,34 +197,34 @@ jobs:
           # One cargo run: every shipped extension, orrery-cli and orrery-relay with the
           # release features (separate runs rebuilt the shared crates once per feature set).
           cargo xtask dev-extensions --shipped --no-install --profile release --target "$TARGET" $zig             --features "$FEATURES" --package orrery-relay --locked
+      # Decision 0104: `orrery-<v>-<target>` holds the `orrery` binary only; every
+      # shipped extension is its own `<id>-<v>-<target>-rust.zip`, the relay
+      # `relay-<v>-<target>-rust.zip` (hidden). Deterministic: sorted entries, fixed
+      # times (SOURCE_DATE_EPOCH for the tar), owner root, gzip without a timestamp.
       - name: Package (deterministic)
         shell: bash
+        env:
+          # The same as the build step's, so the xtask built there is reused.
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build ${{ matrix.rustflags }}"
         run: |
           set -euo pipefail
-          mkdir -p stage dist
-          out="target/$TARGET/release"
-          name="orrery-$VERSION-$TARGET"
-          if [[ "$TARGET" == *windows* ]]; then
-            cp "$out/orrery.exe" "$out/orrery-relay.exe" stage/
-            cp -R "$out/extensions" stage/
-            find stage -exec touch -d "@$SOURCE_DATE_EPOCH" {} + 2>/dev/null || true
-            (cd stage && 7z a -tzip -mx=9 "../dist/$name.zip" orrery.exe orrery-relay.exe extensions >/dev/null)
-          else
-            cp "$out/orrery" "$out/orrery-relay" stage/
-            chmod 755 stage/*
-            cp -R "$out/extensions" stage/
-            if tar --version 2>/dev/null | grep -q GNU; then
-              tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner \
-                -C stage -cf - orrery orrery-relay extensions | gzip -9n > "dist/$name.tar.gz"
-            else
-              # bsdtar (macOS): no --sort; fixed names, and the staged folders
-              # are written in id order.
-              find stage -exec touch -t "$(date -u -r "$SOURCE_DATE_EPOCH" +%Y%m%d%H%M.%S)" {} +
-              tar --uid 0 --gid 0 --uname root --gname root -C stage -cf - orrery orrery-relay extensions \
-                | gzip -9n > "dist/$name.tar.gz"
-            fi
-          fi
+          cargo xtask package-extensions --version "$VERSION" --target "$TARGET" --out dist
           ls -l dist
+      # Decision 0104 §5: the list's entries for the visible built-ins, from the
+      # manifests just packed (the relay is hidden and never written). The same for
+      # every target, so one build writes them; `publish` merges them into the list
+      # and removes this file from the release.
+      - name: List entries of the visible built-ins
+        if: matrix.target == 'x86_64-unknown-linux-musl'
+        shell: bash
+        env:
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build ${{ matrix.rustflags }}"
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          cargo xtask list-entries --version "$VERSION" --stage "target/$TARGET/release/extensions" > list-entries.json
+          cat list-entries.json
+          gh release upload "$TAG" list-entries.json --repo kouji-dev/orrery-releases --clobber
       - name: Smoke the binaries (native targets)
         if: matrix.target != 'aarch64-unknown-linux-musl'
         shell: bash
@@ -260,12 +264,16 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
-      - name: Download the archives from the draft release
+      - name: Download every archive and extension zip from the draft release
         env:
           GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
         run: >
           gh release download "$TAG" --repo kouji-dev/orrery-releases --dir dist
           --pattern '*.tar.gz' --pattern '*.zip'
+      - name: "Download the list entries (not a release asset, removed before publishing)"
+        env:
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+        run: gh release download "$TAG" --repo kouji-dev/orrery-releases --dir list --pattern list-entries.json
       - name: Manifest + SHA256SUMS
         run: |
           set -euo pipefail
@@ -299,7 +307,10 @@ jobs:
         if: needs.prepare.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
-        run: gh release edit "$TAG" --repo kouji-dev/orrery-releases --draft=false --latest=false
+        run: |
+          set -euo pipefail
+          gh release delete-asset "$TAG" list-entries.json --repo kouji-dev/orrery-releases --yes
+          gh release edit "$TAG" --repo kouji-dev/orrery-releases --draft=false --latest=false
       - name: Point harness-latest.json at it (orrery-releases main)
         if: needs.prepare.outputs.publish == 'true'
         env:
@@ -316,6 +327,31 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -m "chore(harness): $TAG"
           git push
+      # Decision 0104 §5, plan 46 step 6: the visible built-ins' entries into the list
+      # (extensions.json, main). Built-in entries are replaced, a third party's are
+      # untouched, hidden extensions are never written. The list's own CI runs on pull
+      # requests only, so this push is not scanned: its source is the release just published.
+      - name: List the built-ins (orrery-releases main)
+        if: needs.prepare.outputs.publish == 'true'
+        env:
+          RELEASES_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd releases-repo
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git pull --rebase origin main
+            node ../scripts/release/merge-list.mjs --list extensions.json --entries ../list/list-entries.json \
+              --date "$(date -u -d "@$SOURCE_DATE_EPOCH" +%F)"
+            git add extensions.json
+            if git diff --cached --quiet; then echo "list unchanged"; exit 0; fi
+            git commit -m "chore(list): built-ins at $TAG"
+            git push && exit 0
+            echo "push raced another commit (attempt $attempt); retrying"
+            git reset --hard HEAD~1
+          done
+          echo "::error::could not push extensions.json to orrery-releases main after 3 attempts"; exit 1
 
   # The SDKs at the release's version (decision 0032): @getorrery/* on npm,
   # the orrery-* SDK crates on crates.io. After the binaries, so a failed

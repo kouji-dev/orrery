@@ -1,0 +1,9 @@
+api = "orrery-ext/1"
+runtime = "node"
+
+[extension]
+id = "gamma"
+version = "0.3.0"
+
+[provides]
+tools = ["g"]

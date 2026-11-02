@@ -1,0 +1,15 @@
+[
+  {
+    "tag_name": "v2",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      { "name": "alpha-1.0.0-node.zip", "browser_download_url": "https://dl.test/acme/tools/v2/alpha-1.0.0-node.zip" },
+      { "name": "beta-2.0.0-x86_64-pc-windows-msvc-rust.zip", "browser_download_url": "https://dl.test/acme/tools/v2/beta-2.0.0-x86_64-pc-windows-msvc-rust.zip" },
+      { "name": "beta-2.0.0-aarch64-apple-darwin-rust.zip", "browser_download_url": "https://dl.test/acme/tools/v2/beta-2.0.0-aarch64-apple-darwin-rust.zip" },
+      { "name": "relay-2.0.0-x86_64-unknown-linux-musl-rust.zip", "browser_download_url": "https://dl.test/acme/tools/v2/relay-2.0.0-x86_64-unknown-linux-musl-rust.zip" },
+      { "name": "old-0.1.0-node.zip", "browser_download_url": "https://dl.test/acme/tools/v2/old-0.1.0-node.zip" },
+      { "name": "SHA256SUMS", "browser_download_url": "https://dl.test/acme/tools/v2/SHA256SUMS" }
+    ]
+  }
+]

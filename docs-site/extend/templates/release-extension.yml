@@ -1,0 +1,127 @@
+# Release an Orrery extension (decision 0104 §11): copy to .github/workflows/release.yml.
+#
+# Push a tag `vX.Y.Z` whose version is the one in orrery.toml. Each matrix row builds
+# one language (one target when it is compiled), packs it with `orrery ext pack` and
+# the last job writes SHA256SUMS and uploads everything to the GitHub release. Then
+# `orrery install github:you/your-repo` installs it, and a pull request to
+# kouji-dev/orrery-releases lists it (docs-site/extend/publish.md).
+#
+# Edit the matrix: keep the rows for the `[lang.*]` tables your orrery.toml has and
+# delete the rest. Each row's `stage` command puts the program beside orrery.toml in
+# `stage/`; the path `[process] command` or `entry` names must exist there.
+#
+# Limits:
+# - One release holds every zip and one SHA256SUMS: a repository with several
+#   extensions repeats the rows with their own `dir`, in this one workflow.
+# - A compiled language needs a row per target Orrery ships for (the four below); an
+#   install on a target with no zip is refused, naming the ones that exist.
+# - The tag and `[extension] version` must agree; the last job refuses otherwise.
+# - Zips are not signed; SHA256SUMS only catches a damaged download.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  pack:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # A compiled extension (Rust here; Go and others the same): one row per target.
+          # The aarch64 musl row cross-compiles: build it with `cargo zigbuild` (below).
+          - { lang: rust, dir: ".", os: ubuntu-latest, target: x86_64-unknown-linux-musl }
+          - { lang: rust, dir: ".", os: ubuntu-latest, target: aarch64-unknown-linux-musl }
+          - { lang: rust, dir: ".", os: windows-latest, target: x86_64-pc-windows-msvc }
+          - { lang: rust, dir: ".", os: macos-15, target: aarch64-apple-darwin }
+          # A Node bundle: one zip for every platform, dependencies inside.
+          - { lang: node, dir: ".", os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
+    env:
+      LANG_NAME: ${{ matrix.lang }}
+      TARGET: ${{ matrix.target }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: ${{ matrix.dir }}
+    steps:
+      - uses: actions/checkout@v6
+
+      # The `orrery` binary only; `ext pack` needs nothing else.
+      - name: Install orrery
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsSL https://getorrery.dev/install.sh | ORRERY_INSTALL_DIR="$RUNNER_TEMP/orrery" sh
+          echo "$RUNNER_TEMP/orrery" >> "$GITHUB_PATH"
+      - name: Install orrery (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $env:ORRERY_INSTALL_DIR = "$env:RUNNER_TEMP\orrery"; $env:ORRERY_NO_PATH = "1"
+          irm https://getorrery.dev/install.ps1 | iex
+          "$env:RUNNER_TEMP\orrery" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+
+      # --- Rust ---------------------------------------------------------------
+      - name: Build (rust)
+        if: matrix.lang == 'rust'
+        run: |
+          rustup target add "$TARGET"
+          if [ "$TARGET" = aarch64-unknown-linux-musl ]; then
+            pip install ziglang && cargo install --locked cargo-zigbuild && cargo zigbuild --release --target "$TARGET"
+          else
+            cargo build --release --target "$TARGET"
+          fi
+      - name: Stage (rust)
+        if: matrix.lang == 'rust'
+        run: |
+          # Replace `my-ext` with the binary `[process] command` names.
+          exe=""; [[ "$TARGET" == *windows* ]] && exe=".exe"
+          mkdir stage && cp orrery.toml stage/
+          cp "target/$TARGET/release/my-ext$exe" stage/
+
+      # --- Node ---------------------------------------------------------------
+      - name: Build and stage (node)
+        if: matrix.lang == 'node'
+        run: |
+          pnpm install --frozen-lockfile && pnpm build
+          mkdir stage && cp orrery.toml stage/
+          # The entry file `[lang.node] entry` names, and the dependencies it needs.
+          cp -r dist node_modules stage/
+
+      # `ext pack` checks the manifest and the program, and names the zip by the
+      # manifest: <id>-<version>[-<target>]-<lang>.zip. It only packs.
+      - name: Pack
+        run: orrery ext pack stage --lang "$LANG_NAME" ${TARGET:+--target "$TARGET"} --out "$GITHUB_WORKSPACE/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: zip-${{ matrix.lang }}-${{ matrix.target || 'any' }}
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    needs: pack
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: zip-*
+          path: dist
+          merge-multiple: true
+      - name: SHA256SUMS
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          for z in *.zip; do
+            case "$z" in *"-$version-"*) ;; *) echo "::error::$z is not version $version: the tag and [extension] version in orrery.toml must agree"; exit 1 ;; esac
+          done
+          sha256sum *.zip > SHA256SUMS
+          cat SHA256SUMS
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --generate-notes

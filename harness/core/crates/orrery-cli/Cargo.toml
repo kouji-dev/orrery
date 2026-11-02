@@ -92,6 +92,8 @@ orrery-bind = { path = "../orrery-bind" }
 orrery-ext-api = { workspace = true }
 orrery-client-host = { workspace = true }
 orrery-registry = { path = "../orrery-registry" }
+# `ext pack` writes a zip.
+flate2 = "1"
 orrery-client = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

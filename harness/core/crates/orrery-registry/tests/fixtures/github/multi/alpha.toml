@@ -1,0 +1,9 @@
+api = "orrery-ext/1"
+runtime = "node"
+
+[extension]
+id = "alpha"
+version = "1.0.0"
+
+[provides]
+tools = ["a"]

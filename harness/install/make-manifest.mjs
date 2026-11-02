@@ -7,8 +7,10 @@
 //     --base-url https://github.com/kouji-dev/orrery-releases/releases/download/harness-v0.2.0
 //
 // Archive names are `orrery-<version>-<triple>.tar.gz` (Unix) or `.zip`
-// (Windows). Every archive in --dir with that shape becomes one target. The
-// manifest is the install scripts' whole contract:
+// (Windows). Every archive in --dir with that shape becomes one target; the
+// extension zips beside them (`<id>-<version>[-<triple>]-<lang>.zip`, from
+// `cargo xtask package-extensions`) go into SHA256SUMS only. The manifest is
+// the install scripts' whole contract:
 //
 //   { "version": "0.2.0", "tag": "harness-v0.2.0", "pub_date": "…",
 //     "targets": { "<triple>": { "url": "…", "sha256": "…", "size": 123 } } }
@@ -49,12 +51,14 @@ export function buildManifest({ version, dir, baseUrl, pubDate, require = TARGET
   const targets = {};
   const sums = [];
   for (const file of readdirSync(dir).sort()) {
-    const triple = tripleOf(file, version);
-    if (!triple) continue;
+    // SHA256SUMS covers every asset: the orrery archives and every extension zip
+    // (decision 0104, section 1); the manifest names only the orrery archives.
+    if (!/\.(tar\.gz|zip)$/.test(file)) continue;
     const path = join(dir, file);
     const hash = sha256(path);
-    targets[triple] = { url: `${base}/${file}`, sha256: hash, size: statSync(path).size };
     sums.push(`${hash}  ${file}`);
+    const triple = tripleOf(file, version);
+    if (triple) targets[triple] = { url: `${base}/${file}`, sha256: hash, size: statSync(path).size };
   }
   const missing = require.filter((t) => !targets[t]);
   if (missing.length) {

@@ -628,6 +628,57 @@ kj-select { display: block; min-width: 0; }
 .kj-option[aria-selected="true"], .kj-option[aria-selected="true"]:hover { background: var(--ui-sel); color: var(--ink); font-weight: var(--fw-medium); }
 .kj-option[aria-disabled="true"], .kj-option[data-disabled] { opacity: 0.45; cursor: not-allowed; background: transparent; }
 
+/* ─── tree select = the select's look: same trigger, panel and 28 px rows (the source-branch picker) ─── */
+kj-tree-select { display: block; min-width: 0; }
+.kj-tree-select-trigger {
+  min-height: 0;
+  height: var(--ctl-h);
+  padding: 0 var(--sp-4) 0 var(--sp-5);
+  background: var(--panel-2);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font: var(--fw-normal) var(--fs-body) / 1.4 var(--font-ui);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
+}
+.kj-tree-select-trigger:hover { border-color: var(--hair-2); }
+.kj-tree-select-trigger:focus-visible, .kj-tree-select-trigger[aria-expanded="true"] { outline: none; border-color: var(--ui-focus); box-shadow: var(--ui-ring); }
+.kj-tree-select-caret { color: var(--ink-3); font-size: var(--fs-badge); }
+.kj-tree-select[data-disabled] .kj-tree-select-trigger { opacity: 0.5; }
+.kj-tree-select-panel {
+  min-width: 200px;
+  padding: var(--sp-2);
+  background: var(--elev);
+  border: 1px solid var(--hair-2);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+}
+.kj-tree-select-node {
+  min-height: 0;
+  height: 28px;
+  padding-block: 0;
+  gap: var(--sp-3);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font: var(--fw-normal) var(--fs-body) / 28px var(--font-ui);
+}
+.kj-tree-select-node:hover, .kj-tree-select-node:focus-visible { background: var(--elev-hover); outline: none; }
+.kj-tree-select-node[data-selected], .kj-tree-select-node[data-selected]:hover { background: var(--ui-sel); font-weight: var(--fw-medium); }
+.kj-tree-select-node[data-has-children="true"] { color: var(--ink-3); font-size: var(--fs-meta); }
+.kj-tree-select-toggle { color: var(--ink-3); }
+.kj-tree-select-search, .kj-select-search {
+  height: var(--ctl-h);
+  padding: 0 var(--sp-4);
+  background: var(--panel-2);
+  border: 1px solid var(--hair);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  font: var(--fw-normal) var(--fs-body) / 1.4 var(--font-ui);
+}
+.kj-tree-select-search:focus-visible, .kj-select-search:focus-visible { outline: none; border-color: var(--ui-focus); box-shadow: var(--ui-ring); }
+.kj-tree-select-empty { color: var(--ink-3); font: var(--fw-normal) var(--fs-body) / 1.4 var(--font-ui); }
+
 /* ─── switch = .o-switch: 34 × 19 track, 15 px knob ────────────────────────────────────────────────────────── */
 .kj-toggle--switch {
   --kj-switch-w: 34px;

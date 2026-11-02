@@ -12,17 +12,16 @@ order: 2
 orrery install <source>
 ```
 
-One argument, in seven forms:
+One argument, in four forms:
 
 | Form | Installs from | Pinned |
 |---|---|---|
-| `buildgraph` · `buildgraph@1.2.0` | Orrery's extension list, which names one of the sources below; or your organisation's signed index. | Only from a signed index |
-| `github:owner/repo` · `…#tag` · `…#sha` | A git host. Only a `sha` is reproducible. | No |
-| `https://host/repo.git` | Any git URL. | No |
-| `crate:orrery-ext-x` (also `crates-io:`) | crates.io. | No |
+| `buildgraph` · `buildgraph@1.2.0` | Orrery's extension list, which names one of the sources below; or your organisation's signed index. One of Orrery's own (`ratatui`, `builtin`, `git`, `relay`, ...) comes from its release on `kouji-dev/orrery-releases`, at this Orrery's version only. | Only from a signed index |
+| `github:owner/repo` · `…#id` · `…@1.2.0` · `https://github.com/owner/repo` | A GitHub repository's release zips ([below](#from-a-github-repository)). | No (the zip is hash-checked) |
 | `npm:@scope/orrery-ext-x` | npm. | No |
-| `./path` · `../path` · `file:path` · `/abs/path` | A local folder. | No |
-| `./path --link` | A symlink to a local folder, for development. | No |
+| `./path` · `../path` · `file:path` · `/abs/path` · `./path --link` | A local folder; `--link` symlinks it for development. | No |
+
+Any other git URL (`https://host/repo.git`, `…#tag`, `…#sha`) still clones the repository; only a `sha` is reproducible. `crate:` and `crates-io:` are no longer sources: a crate is source, and nothing builds a runnable extension on install. The error says to use the extension's release zip.
 
 A bare name resolves against the first index it finds: `--index <path>`, then `[registry] index` in the managed layer, then in your user layer, then Orrery's extension list:
 
@@ -32,6 +31,29 @@ https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json
 
 - **A list** (any index ending in `.json`, Orrery's included) names a source for each extension. `orrery install buildgraph` prints `buildgraph is listed as npm:orrery-ext-buildgraph@1.2.0` and installs that, exactly as if you had typed it: unpinned, grants asked. The [gallery](/extensions/) shows the same list, grouped by the categories authors name in `keywords` (`tools`, `mcp`, ...). How to get listed: [Publish an extension](publish.md).
 - **A signed index** (`index.toml`, with `[registry] key`) pins a version and a `sha256` and lists what the extension asks for. It is what an organisation uses to say "these versions and nothing else"; see [Grants and the supply chain](../work-safely/supply-chain.md#for-an-organisation).
+
+### From a GitHub repository
+
+```bash
+orrery install github:you/buildgraph            # the newest release for this machine
+orrery install github:you/tools#jira@0.4.0     # one extension of several, at a version
+```
+
+Orrery scans the repository without downloading a zip:
+
+- **Releases:** the asset names (`<id>-<version>[-<target>]-<lang>.zip`, see [Publish](publish.md#the-zip)) give each extension's versions, targets and language.
+- **Code:** the default branch's file tree is listed once and every `orrery.toml` is read raw.
+- The two are joined per extension: released for this machine, in the code only, or released for other targets only.
+
+It then downloads the zip and the release's `SHA256SUMS`, and **refuses** unless:
+
+- the zip's sha256 is the one in `SHA256SUMS` (a missing file or line is refused, naming what the author must publish);
+- the `orrery.toml` inside agrees with the name: id, version, language, and for a compiled language the target;
+- it is a zip for this machine: a compiled language needs its target's zip, any other language one platform-free zip.
+
+Consent comes after the download and the check, and nothing runs before it. The install is then recorded in `config.toml` as `extensions.<id>.source` and `version`.
+
+**Token.** Unauthenticated, GitHub allows 60 API requests an hour; a scan uses two. Set `GITHUB_TOKEN`, or sign in with `gh auth login` and Orrery reads `gh auth token`. The token is sent to GitHub and never stored.
 
 A URL is fetched by `orrery install` itself over HTTPS, cached by ETag under `<state-dir>/registry/index-cache/`, and the fetch is recorded in the audit stream. Offline, the cached copy is used, with a warning. A managed `[registry] public = false` turns Orrery's list off.
 
@@ -110,7 +132,26 @@ The installed rows draw at once; the rest land when the list arrives, and a cach
 
 Under a managed `[registry] unpinned = "refuse"`, every unpinned source is refused, and the ledger says why. See [Grants and the supply chain](../work-safely/supply-chain.md).
 
+## What the first run installs
+
+The `orrery` download is the binary alone. A new install fetches three of Orrery's own extensions the first time you run `orrery`, without asking, and says so in one line: `ratatui` (the terminal client), `openai-compat` (a provider) and `builtin` (the read, write, edit, bash, grep and glob tools), from the release at this Orrery's version. The session store is linked into `orrery`. It creates `~/.orrery/` and `~/.orrery/config.toml` when missing, records each install there and sets `[ui] default`; an existing `config.toml` is never overwritten, only missing keys are added. The provider is set up by `/providers` (or `--provider` for one run, which then installs no provider). `orrery run -p` and `--json` install the provider and the tools, never the client. Every other built-in (`git`, `agents`, `subagents`, `workflows`, ...) is `orrery install <id>`.
+
+`openai-compat` is the only provider installed by default: set its base URL and key, or pick another with `/model` or `--provider`. Others are one `orrery install` away.
+
 ## Limits
+
+- **Rate limit.** 60 GitHub requests an hour without a token; with one, 5000. A rate-limited scan says so and names `GITHUB_TOKEN` and `gh auth login`.
+- **Private repositories.** The scan works with a token, but the zips download by their browser URL, which a token does not open: such an install fails at the download. Install from a path, or make the release public.
+- **First 100 releases only**, and a repository tree GitHub truncates may miss a manifest.
+- **GitHub only.** Another host needs `npm:`, a git URL or a path.
+- **Linux means musl.** Zips for Linux are the static musl builds; another libc is not matched.
+- **No zip for this machine.** A compiled extension released for other targets only is refused, naming the targets that exist and the repository. It is never built on install.
+- **No release, code only.** A `node` or `python` extension found only in a repository's code is refused for now; install it from a path or from `npm:`.
+- **Several extensions in one repository.** The install lists them as `orrery install github:owner/repo#id` and stops; there is no picker yet, so name the `#id`.
+- **Hidden is unlisted, not secret.** A hidden extension (`relay`) is installed only by naming it; anyone reading a release's assets sees it.
+- **The first run needs the network.** Offline, a new install says what is missing and the commands to run. Three extensions are installed that you did not choose; each is listed in `/extensions` and removable.
+- **Built-ins match the running Orrery.** One of Orrery's own never installs at another version; update Orrery to update it. Installs from harness-v0.2.x keep unpacked extensions beside the old `orrery` until you reinstall.
+- A first run that installs the defaults is specified (decision 0103) and lands in the same release as the zips.
 
 - **Orrery's list is not signed and not reviewed.** It is trusted because only maintainers push to `kouji-dev/orrery-releases` `main`, and it is read over HTTPS. A listed extension is as trusted as its source: read the grants before you say yes.
 - **A bare name from the list is unpinned.** It installs the entry's source; nothing checks a hash. A git source on a branch or tag can change under the same name.

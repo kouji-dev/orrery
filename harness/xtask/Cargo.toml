@@ -2,7 +2,7 @@
 publish = false
 name = "xtask"
 version = "0.0.0"
-description = "Repo automation: deps-check, publish-check, typegen, wit-check, agui-drift, dev-extensions."
+description = "Repo automation: deps-check, publish-check, typegen, wit-check, agui-drift, dev-extensions, package-extensions, list-entries."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -17,3 +17,11 @@ orrery-proto = { workspace = true }
 orrery-agui = { version = "0.2.0", path = "../core/crates/orrery-agui" }
 thiserror = { workspace = true }
 toml_edit = { workspace = true }
+# package-extensions: the zip name, and deterministic .zip / .tar.gz written here.
+orrery-registry = { path = "../core/crates/orrery-registry" }
+# list-entries: the manifests of the shipped extensions, read as Orrery reads them.
+orrery-ext-api = { workspace = true }
+flate2 = "1"
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -28,10 +28,10 @@ const LIST: &str = r#"{
       "repository": "https://github.com/kouji-dev/buildgraph", "version": "1.2.0",
       "keywords": ["build"], "capabilities": ["read", "spawn"] },
     { "id": "lint", "name": "Lint", "description": "Lints.", "author": "someone",
-      "source": "crate:orrery-ext-lint", "repository": "https://github.com/someone/lint",
+      "source": "github:someone/lint", "repository": "https://github.com/someone/lint",
       "version": "0.3.1" },
     { "id": "notes", "name": "Notes", "description": "Notes.", "author": "someone",
-      "source": "https://github.com/someone/notes.git#v2", "repository": "https://github.com/someone/notes",
+      "source": "https://gitlab.com/someone/notes.git#v2", "repository": "https://github.com/someone/notes",
       "version": "2.0.0" }
   ]
 }"#;
@@ -64,10 +64,14 @@ fn a_bare_name_resolves_to_its_entrys_source_at_the_listed_or_asked_version() {
         to("buildgraph@1.1.0"),
         "npm:@kouji/orrery-ext-buildgraph@1.1.0"
     );
-    assert_eq!(to("lint"), "crates-io:orrery-ext-lint@0.3.1");
+    assert_eq!(
+        to("lint"),
+        "github:someone/lint#lint@0.3.1",
+        "the entry's id picks in the repository"
+    );
     assert_eq!(
         to("notes"),
-        "https://github.com/someone/notes.git#v2",
+        "https://gitlab.com/someone/notes.git#v2",
         "a git source keeps its own ref"
     );
     // Not a bare name: untouched.

@@ -1,0 +1,37 @@
+# Copy to kouji-dev/orrery-releases as .github/workflows/check-list.yml, with
+# check-list.mjs beside it as .github/list-ci/check-list.mjs (plan 46 step 6,
+# decision 0104 §5): every entry of extensions.json is scanned and the pull request
+# fails when an entry's source holds no validly named zip and no orrery.toml in its
+# code, or is hidden.
+#
+# Pull requests only (the scan reaches GitHub for every entry), and never with a
+# secret: `pull_request` from a fork gets a read-only token. The script runs from
+# the base branch, so a pull request cannot change the check it is held to.
+name: Check the list
+
+on:
+  pull_request:
+    paths: [extensions.json]
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Scan every entry's source
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node base/.github/list-ci/check-list.mjs head/extensions.json

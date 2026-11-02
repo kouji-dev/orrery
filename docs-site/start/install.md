@@ -27,14 +27,14 @@ On Windows, in PowerShell:
 irm https://getorrery.dev/install.ps1 | iex
 ```
 
-The installer reads the release manifest (`harness-latest.json` in `kouji-dev/orrery-releases`), downloads the archive for your machine and **checks its sha256 before it writes anything**.
+The installer reads the release manifest (`harness-latest.json` in `kouji-dev/orrery-releases`), downloads the archive for your machine, **the `orrery` binary only**, and **checks its sha256 before it writes anything**.
 
 It installs `orrery` to:
 
 - `/usr/local/bin` when you are root or it is writable, otherwise `~/.local/bin`;
 - `~\.orrery\bin` on Windows, added to your user `PATH`.
 
-Release builds carry every provider. Run the installer again to upgrade in place.
+Run the installer again to upgrade the binary in place. Extensions are separate downloads: see [what the first run installs](../extend/install.md#what-the-first-run-installs).
 
 ### Installer settings
 
@@ -44,7 +44,7 @@ All optional, as environment variables:
 |---|---|
 | `ORRERY_VERSION=0.2.0` | Install that version instead of the latest. |
 | `ORRERY_INSTALL_DIR=DIR` | Install into `DIR`. |
-| `ORRERY_WITH_RELAY=1` | Also install `orrery-relay`, for a self-hosted relay. |
+| `ORRERY_WITH_RELAY=1` | Then run `orrery install relay`, for a self-hosted relay. |
 | `ORRERY_RELAY=URL` | Then join that relay with a device code and start the node at login. |
 | `ORRERY_JOIN_ENV=FILE` | A cloud instance's join file: join without a device code. |
 | `ORRERY_MANIFEST_URL=URL` | Read another release manifest (a mirror, a test). |
@@ -60,7 +60,15 @@ orrery --version
 orrery providers
 ```
 
-`--version` prints the version. `orrery providers` lists every model provider installed. The installer puts Orrery's own extensions (the tools, the providers, the terminal client) in `~/.orrery/extensions`; running it again updates them.
+`--version` prints the version. `orrery providers` lists every model provider installed. The first `orrery` run installs the defaults (`ratatui`, `openai-compat`, `builtin`) into `~/.orrery/extensions` and creates `~/.orrery/config.toml`; `orrery install <id>` adds any other.
+
+**Limits**
+
+- **The first run needs the network**, to fetch the three defaults from the release at this version; offline it says what is missing and the commands to run.
+- **Only `openai-compat` is a provider by default.** Set its base URL and key, or install another provider.
+- **`ORRERY_WITH_RELAY` needs the network and a release that carries the relay.** If `orrery install relay` fails, the installer says so and the `orrery` binary stays installed. The relay no longer lands on `PATH`: it is an extension.
+- **Linux builds are the static musl ones.**
+- Extensions left unpacked by harness-v0.2.x beside the old `orrery` are ignored by the new one; the first run installs from the release.
 
 
 ## Install the ADE

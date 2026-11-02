@@ -8,6 +8,7 @@ Commands:
   ps      Every process: the kernel's and each extension's, with memory, CPU, uptime and the extensions it hosts. `--json` and `--watch` as `list`
   show    What one extension registered at runtime: tools, actions, state, commands (decision 0010)
   test    Run an extension's tests against the mock broker, with no model and no network
+  pack    Check an extension folder's `orrery.toml` and write its release zip (`<id>-<version>[-<target>]-<lang>.zip`, decision 0104). It only packs: nothing is built or uploaded
   help    Print this message or the help of the given subcommand(s)
 
 Options:

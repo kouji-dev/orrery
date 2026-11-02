@@ -125,6 +125,12 @@ pub fn dispatch(cli: &Cli, command: &ExtCommand) -> ! {
         ExtCommand::Ps { watch } => ps(cli, *watch),
         ExtCommand::Show { name } => show(cli, name),
         ExtCommand::Test { path } => test(cli, path.as_deref()),
+        ExtCommand::Pack {
+            dir,
+            lang,
+            target,
+            out,
+        } => pack(dir, lang.as_deref(), target.as_deref(), out),
     }
 }
 
@@ -1831,6 +1837,325 @@ fn reports(found: &[orrery_config::Discovered]) -> Vec<orrery_relay::cloud::Exte
     out
 }
 
+/// `orrery ext pack [dir]` (decision 0104 §11): check the folder's `orrery.toml`
+/// and write the correctly named release zip. It only packs: nothing is built,
+/// uploaded or listed.
+fn pack(dir: &Path, lang: Option<&str>, target: Option<&str>, out: &Path) -> ! {
+    match pack::run(dir, lang, target, out) {
+        Ok(done) => {
+            for note in &done.notes {
+                eprintln!("{}", style::quiet(note));
+            }
+            println!("packed {} ({} files)", done.path.display(), done.files);
+            println!(
+                "{}",
+                style::quiet(
+                    "next: upload it to a release with a SHA256SUMS file (docs-site/extend/publish.md)"
+                )
+            );
+            Exit::Ok.exit()
+        }
+        Err(message) => fail(Exit::Usage, message),
+    }
+}
+
+/// The zip writer and the checks behind `ext pack`.
+///
+/// # Limits
+///
+/// - Packs the whole folder (a Node bundle carries its `node_modules`), minus
+///   `.git`, the output folder and, for a compiled language, `target/`. Symlinks
+///   are skipped.
+/// - A program file is checked by name only: that `./orrery-foo` exists, not that
+///   it runs or was built for `--target`.
+/// - No zip64: a file over 4 GiB is refused.
+// shortcut: the zip writer is a copy of xtask's `package_extensions::zip`; move both into `orrery-registry` once its owner is done.
+mod pack {
+    use std::io::Write;
+    use std::path::{Path, PathBuf};
+
+    use flate2::Compression;
+    use flate2::write::DeflateEncoder;
+    use orrery_ext_api::ExtensionManifest;
+    use orrery_ext_api::manifest::RuntimeKind;
+    use orrery_registry::zipname::{ZipName, is_compiled};
+
+    /// What was written.
+    #[derive(Debug)]
+    pub struct Packed {
+        pub path: PathBuf,
+        pub files: usize,
+        pub notes: Vec<String>,
+    }
+
+    /// Orrery's own target for this machine (the static musl build on Linux).
+    pub fn host_target() -> String {
+        let arch = std::env::consts::ARCH;
+        match std::env::consts::OS {
+            "windows" => format!("{arch}-pc-windows-msvc"),
+            "macos" => format!("{arch}-apple-darwin"),
+            _ => format!("{arch}-unknown-linux-musl"),
+        }
+    }
+
+    /// Check `dir` and write its zip into `out`.
+    ///
+    /// # Errors
+    ///
+    /// A sentence with the fix: no manifest, a manifest that does not load, a
+    /// language it does not have, a missing program, an id or version the zip name
+    /// cannot carry.
+    pub fn run(
+        dir: &Path,
+        lang: Option<&str>,
+        target: Option<&str>,
+        out: &Path,
+    ) -> Result<Packed, String> {
+        let file = dir.join("orrery.toml");
+        let text = std::fs::read_to_string(&file).map_err(|e| {
+            format!(
+                "no readable {}: {e}. Run `orrery ext pack` in the extension's folder, or name it: `orrery ext pack ./my-ext`",
+                file.display()
+            )
+        })?;
+        let m = ExtensionManifest::from_toml_str(&text, file.display().to_string())
+            .map_err(|e| e.to_string())?;
+
+        let (lang_name, process, entry) = if m.langs.is_empty() {
+            let name = match (lang, &m.runtime) {
+                (Some(l), _) => l.to_owned(),
+                (None, RuntimeKind::Node) => "node".to_owned(),
+                (None, RuntimeKind::Python) => "python".to_owned(),
+                (None, RuntimeKind::Wasm) => "wasm".to_owned(),
+                (None, RuntimeKind::Declared) => "none".to_owned(),
+                (None, RuntimeKind::Process) => {
+                    return Err("this manifest names no language: add a `[lang.<name>]` table (rust, go, ...) or pass `--lang <name>`".to_owned());
+                }
+                (None, other) => {
+                    return Err(format!(
+                        "runtime `{other}` cannot be packed: add a `[lang.<name>]` table with a runtime that runs from a folder (process, node, python, wasm, none)"
+                    ));
+                }
+            };
+            (name, m.process.clone(), None)
+        } else {
+            let (name, l) = m
+                .lang(lang)
+                .map_err(|e| e.to_string())?
+                .ok_or("the manifest has no language")?;
+            (
+                name.to_owned(),
+                l.process.clone().or_else(|| m.process.clone()),
+                l.entry.clone(),
+            )
+        };
+
+        let compiled = is_compiled(&lang_name);
+        let target = match (compiled, target) {
+            (true, t) => Some(t.map_or_else(host_target, str::to_owned)),
+            (false, None) => None,
+            (false, Some(t)) => {
+                return Err(format!(
+                    "`{lang_name}` has one zip for every platform: drop `--target {t}`"
+                ));
+            }
+        };
+
+        // The program must be in the folder: this command never builds.
+        let mut program = None;
+        let mut need = Vec::new();
+        if let Some(p) = &process
+            && (p.command.starts_with("./") || p.command.starts_with("../"))
+        {
+            program = Some(p.command.trim_start_matches("./").to_owned());
+            need.push(p.command.trim_start_matches("./").to_owned());
+        } else if compiled {
+            return Err(format!(
+                "`{lang_name}` is compiled: add `[process] command = \"./<your-binary>\"` (or the same under `[lang.{lang_name}]`)"
+            ));
+        }
+        need.extend(entry);
+        for n in &need {
+            if !dir.join(n).is_file() {
+                let hint = match &target {
+                    Some(t) => format!("build it for {t} and copy it into {}", dir.display()),
+                    None => format!("put it in {}", dir.display()),
+                };
+                return Err(format!(
+                    "`{n}` is missing from {}: {hint}, then run `orrery ext pack` again",
+                    dir.display()
+                ));
+            }
+        }
+
+        let name = ZipName {
+            id: m.name.to_string(),
+            version: m.version.clone(),
+            target,
+            lang: lang_name,
+        };
+        let file_name = name.to_string();
+        if ZipName::parse(&file_name).as_ref() != Ok(&name) {
+            return Err(format!(
+                "`{file_name}` would not read back as id `{}`: an id is words in a-z0-9_ joined by `-`, none of them a version",
+                name.id
+            ));
+        }
+
+        std::fs::create_dir_all(out)
+            .map_err(|e| format!("could not create {}: {e}", out.display()))?;
+        let path = out.join(&file_name);
+        let skip_out = std::fs::canonicalize(out)
+            .ok()
+            .filter(|o| std::fs::canonicalize(dir).is_ok_and(|d| o != &d && o.starts_with(&d)));
+        let mut files = Vec::new();
+        collect(dir, dir, compiled, skip_out.as_deref(), &mut files)?;
+        let mut entries = vec![("orrery.toml".to_owned(), text.into_bytes(), false)];
+        for (rel, p) in files {
+            let data =
+                std::fs::read(&p).map_err(|e| format!("could not read {}: {e}", p.display()))?;
+            let exec = program.as_deref() == Some(rel.as_str()) || has_exec_bit(&p);
+            entries.push((rel, data, exec));
+        }
+        let bytes = zip(&entries)?;
+        std::fs::write(&path, &bytes)
+            .map_err(|e| format!("could not write {}: {e}", path.display()))?;
+        Ok(Packed {
+            path,
+            files: entries.len(),
+            notes: m.notes(),
+        })
+    }
+
+    #[cfg(unix)]
+    fn has_exec_bit(p: &Path) -> bool {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::metadata(p).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+    }
+
+    #[cfg(not(unix))]
+    fn has_exec_bit(_: &Path) -> bool {
+        false
+    }
+
+    /// Every regular file under `dir` but the root `orrery.toml`, sorted.
+    fn collect(
+        base: &Path,
+        dir: &Path,
+        compiled: bool,
+        skip: Option<&Path>,
+        out: &mut Vec<(String, PathBuf)>,
+    ) -> Result<(), String> {
+        let mut entries: Vec<_> = std::fs::read_dir(dir)
+            .map_err(|e| format!("could not read {}: {e}", dir.display()))?
+            .filter_map(Result::ok)
+            .collect();
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for e in entries {
+            let path = e.path();
+            let Ok(kind) = e.file_type() else { continue };
+            let name = e.file_name();
+            if kind.is_dir() {
+                let at_root = dir == base;
+                if name == ".git"
+                    || (compiled && at_root && name == "target")
+                    || skip.is_some_and(|s| std::fs::canonicalize(&path).is_ok_and(|p| p == s))
+                {
+                    continue;
+                }
+                collect(base, &path, compiled, skip, out)?;
+            } else if kind.is_file() {
+                let rel = path.strip_prefix(base).unwrap_or(&path);
+                let rel: Vec<String> = rel
+                    .components()
+                    .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                    .collect();
+                let rel = rel.join("/");
+                if rel != "orrery.toml" {
+                    out.push((rel, path));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// A deflated zip, every time 1980-01-01 00:00, made by Unix (so the mode survives).
+    fn zip(entries: &[(String, Vec<u8>, bool)]) -> Result<Vec<u8>, String> {
+        const DOS_DATE: u16 = (1 << 5) | 1;
+        let big = |n: usize| {
+            u32::try_from(n).map_err(|_| "a file over 4 GiB needs zip64, which is not written")
+        };
+        let mut out = Vec::new();
+        let mut central = Vec::new();
+        let le16 = |v: &mut Vec<u8>, n: u16| v.extend_from_slice(&n.to_le_bytes());
+        let le32 = |v: &mut Vec<u8>, n: u32| v.extend_from_slice(&n.to_le_bytes());
+        for (path, data, executable) in entries {
+            let mut crc = flate2::Crc::new();
+            crc.update(data);
+            let mut enc = DeflateEncoder::new(Vec::new(), Compression::best());
+            enc.write_all(data).map_err(|e| e.to_string())?;
+            let packed = enc.finish().map_err(|e| e.to_string())?;
+            let offset = big(out.len())?;
+            let (csize, size) = (big(packed.len())?, big(data.len())?);
+            let name = path.as_bytes();
+            let nlen = u16::try_from(name.len()).map_err(|_| format!("`{path}` is too long"))?;
+
+            le32(&mut out, 0x0403_4b50);
+            for n in [20, 0, 8, 0, DOS_DATE] {
+                le16(&mut out, n);
+            }
+            for n in [crc.sum(), csize, size] {
+                le32(&mut out, n);
+            }
+            le16(&mut out, nlen);
+            le16(&mut out, 0);
+            out.extend_from_slice(name);
+            out.extend_from_slice(&packed);
+
+            le32(&mut central, 0x0201_4b50);
+            for n in [0x0314, 20, 0, 8, 0, DOS_DATE] {
+                le16(&mut central, n);
+            }
+            for n in [crc.sum(), csize, size] {
+                le32(&mut central, n);
+            }
+            for n in [nlen, 0, 0, 0, 0] {
+                le16(&mut central, n);
+            }
+            let mode: u32 = if *executable { 0o100_755 } else { 0o100_644 };
+            le32(&mut central, mode << 16);
+            le32(&mut central, offset);
+            central.extend_from_slice(name);
+        }
+        let count = u16::try_from(entries.len()).map_err(|_| "too many entries".to_owned())?;
+        let (cd_size, cd_offset) = (big(central.len())?, big(out.len())?);
+        out.extend_from_slice(&central);
+        le32(&mut out, 0x0605_4b50);
+        for n in [0, 0, count, count] {
+            le16(&mut out, n);
+        }
+        le32(&mut out, cd_size);
+        le32(&mut out, cd_offset);
+        le16(&mut out, 0);
+        Ok(out)
+    }
+
+    /// The entry names of a zip written here (end of central directory, then the directory).
+    #[cfg(test)]
+    pub fn names_in(zip: &[u8]) -> Vec<String> {
+        let eocd = zip.len() - 22;
+        let count = u16::from_le_bytes([zip[eocd + 10], zip[eocd + 11]]) as usize;
+        let mut at = u32::from_le_bytes(zip[eocd + 16..eocd + 20].try_into().unwrap()) as usize;
+        let mut names = Vec::new();
+        for _ in 0..count {
+            let n = u16::from_le_bytes([zip[at + 28], zip[at + 29]]) as usize;
+            names.push(String::from_utf8(zip[at + 46..at + 46 + n].to_vec()).unwrap());
+            at += 46 + n;
+        }
+        names
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2165,6 +2490,114 @@ read = [\"./**\"]
         assert_eq!(text, HINT);
         assert_eq!(json["live"], false);
         assert_eq!(json["processes"], serde_json::json!([]));
+    }
+
+    // `ext pack` (decision 0104 §11).
+
+    const PACKABLE: &str = r#"
+[extension]
+api     = "orrery-ext/1"
+name    = "git"
+version = "0.2.1"
+
+[lang.node]
+runtime = "node"
+entry   = "dist/index.js"
+
+[lang.rust]
+runtime = "process"
+command = "./git"
+channel = "pipe"
+"#;
+
+    /// A folder with the manifest, the compiled program and the node bundle.
+    fn packable() -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("orrery.toml"), PACKABLE).unwrap();
+        std::fs::write(dir.path().join("git"), "bin").unwrap();
+        std::fs::create_dir_all(dir.path().join("dist")).unwrap();
+        std::fs::write(dir.path().join("dist/index.js"), "js").unwrap();
+        dir
+    }
+
+    #[test]
+    fn pack_a_compiled_language_names_the_target() {
+        let dir = packable();
+        let out = tempfile::tempdir().unwrap();
+        let done = pack::run(
+            dir.path(),
+            Some("rust"),
+            Some("aarch64-apple-darwin"),
+            out.path(),
+        )
+        .unwrap();
+        assert_eq!(
+            done.path.file_name().unwrap(),
+            "git-0.2.1-aarch64-apple-darwin-rust.zip"
+        );
+        let names = pack::names_in(&std::fs::read(&done.path).unwrap());
+        assert_eq!(names, ["orrery.toml", "dist/index.js", "git"]);
+    }
+
+    #[test]
+    fn pack_a_platform_free_language_has_no_target_and_refuses_one() {
+        let dir = packable();
+        let out = tempfile::tempdir().unwrap();
+        let done = pack::run(dir.path(), Some("node"), None, out.path()).unwrap();
+        assert_eq!(done.path.file_name().unwrap(), "git-0.2.1-node.zip");
+        let err = pack::run(
+            dir.path(),
+            Some("node"),
+            Some("x86_64-pc-windows-msvc"),
+            out.path(),
+        )
+        .unwrap_err();
+        assert!(err.contains("drop `--target"), "{err}");
+    }
+
+    #[test]
+    fn pack_defaults_to_the_first_language_and_this_machines_target() {
+        let dir = packable();
+        let out = tempfile::tempdir().unwrap();
+        let done = pack::run(dir.path(), None, None, out.path()).unwrap();
+        assert_eq!(
+            done.path.file_name().unwrap().to_string_lossy(),
+            format!("git-0.2.1-{}-rust.zip", pack::host_target())
+        );
+    }
+
+    #[test]
+    fn pack_refuses_a_missing_program_with_the_fix() {
+        let dir = packable();
+        std::fs::remove_file(dir.path().join("git")).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let err = pack::run(
+            dir.path(),
+            Some("rust"),
+            Some("x86_64-unknown-linux-musl"),
+            out.path(),
+        )
+        .unwrap_err();
+        assert!(
+            err.contains("`git` is missing")
+                && err.contains("build it for x86_64-unknown-linux-musl"),
+            "{err}"
+        );
+        assert!(std::fs::read_dir(out.path()).unwrap().next().is_none());
+        let err = pack::run(dir.path(), Some("go"), None, out.path()).unwrap_err();
+        assert!(
+            err.contains("rust") && err.contains("node"),
+            "names the languages there are: {err}"
+        );
+    }
+
+    #[test]
+    fn pack_into_the_folder_itself_does_not_pack_the_zip() {
+        let dir = packable();
+        let out = dir.path().join("dist-zips");
+        let first = pack::run(dir.path(), Some("node"), None, &out).unwrap();
+        let again = pack::run(dir.path(), Some("node"), None, &out).unwrap();
+        assert_eq!(first.files, again.files, "the output folder is left out");
     }
 
     #[test]

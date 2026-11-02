@@ -12,11 +12,13 @@
 #     sh -c 'apt-get update -qq && apt-get install -y -qq python3 curl nodejs >/dev/null &&
 #            bash harness/install/test/fake-release.sh /bin-in x86_64-unknown-linux-musl'
 #
-# Checks: a clean install runs `orrery --version`, and its extensions/<id> land
-# in $HOME/.orrery/extensions (HOME is a temp dir) and nowhere beside the binary;
-# a reinstall over it works and leaves other folders there alone; a pinned
-# version that differs is refused; a target the release lacks is refused; a
-# tampered archive is refused and nothing is installed.
+# Checks: a clean install of the binary-only archive (decision 0104) runs
+# `orrery --version` and removes an extensions/ an older install left beside the
+# binary; ORRERY_WITH_RELAY=1 runs `orrery install relay` and, if that fails,
+# says so with orrery still installed; a reinstall works and leaves
+# $HOME/.orrery/extensions alone (HOME is a temp dir); a pinned version that
+# differs is refused; a target the release lacks is refused; a tampered archive
+# is refused and nothing is installed.
 set -euo pipefail
 
 bin=${1:?usage: fake-release.sh <bin-dir> <target> [version]}
@@ -44,18 +46,18 @@ fail() {
 mkdir -p "$work/stage" "$work/rel"
 ext=""
 case "$target" in *windows*) ext=".exe" ;; esac
-cp "$bin/orrery$ext" "$bin/orrery-relay$ext" "$work/stage/"
-mkdir -p "$work/stage/extensions/fake-ext"
-printf '[extension]\n' >"$work/stage/extensions/fake-ext/orrery.toml"
+cp "$bin/orrery$ext" "$work/stage/"
 home="$work/home"
 mkdir -p "$home"
 name="orrery-$version-$target"
 if [ -n "$ext" ]; then
-  (cd "$work/stage" && "$py" -m zipfile -c "$work/rel/$name.zip" "orrery$ext" "orrery-relay$ext" extensions)
+  (cd "$work/stage" && "$py" -m zipfile -c "$work/rel/$name.zip" "orrery$ext")
 else
   chmod 755 "$work/stage/"*
-  tar -C "$work/stage" -czf "$work/rel/$name.tar.gz" orrery orrery-relay extensions
+  tar -C "$work/stage" -czf "$work/rel/$name.tar.gz" orrery
 fi
+# An extension zip beside it, as package-extensions writes: summed, never installed.
+printf 'zip' >"$work/rel/git-$version-$target-rust.zip"
 
 port=$((20000 + RANDOM % 20000))
 base="http://127.0.0.1:$port"
@@ -79,17 +81,28 @@ run_install() { # run_install DIR [VAR=VALUE ...]
 
 # ---------------------------------------------------------------- cases
 out="$work/bin1"
-run_install "$out" ORRERY_WITH_RELAY=1 2>"$work/log" || {
+mkdir -p "$out/extensions/old" "$work/lib/orrery/extensions/old"
+run_install "$out" 2>"$work/log" || {
   cat "$work/log"
   fail "clean install"
 }
 cat "$work/log"
 "$out/orrery$ext" --version >/dev/null || fail "installed orrery does not run"
-"$out/orrery-relay$ext" --version >/dev/null || fail "installed orrery-relay does not run"
 pass "clean install: $("$out/orrery$ext" --version | head -n1)"
-[ -f "$home/.orrery/extensions/fake-ext/orrery.toml" ] || fail "extension not in ~/.orrery/extensions"
-[ ! -e "$out/extensions" ] && [ ! -e "$work/lib/orrery/extensions" ] || fail "extensions left beside the binary"
-pass "extensions in ~/.orrery/extensions, none beside the binary"
+grep -q "git-$version-$target-rust.zip" "$work/rel/SHA256SUMS" || fail "the extension zip is not in SHA256SUMS"
+if [ -n "$ext" ]; then left="$out/extensions"; else left="$work/lib/orrery/extensions"; fi
+[ ! -e "$left" ] || fail "an older install's extensions/ left beside the binary"
+pass "binary only; the old extensions/ beside it removed"
+
+# `orrery install relay` lands with plan 46 wave 2: until then it fails, and the
+# installer must say so with orrery already in place.
+if run_install "$work/bin5" ORRERY_WITH_RELAY=1 2>"$work/log"; then
+  pass "ORRERY_WITH_RELAY=1: orrery install relay ran"
+else
+  grep -q "orrery install relay" "$work/log" || fail "relay failure message: $(cat "$work/log")"
+  [ -e "$work/bin5/orrery$ext" ] || fail "a failed relay install removed orrery"
+  pass "ORRERY_WITH_RELAY=1 failure named, orrery kept: $(tail -n1 "$work/log")"
+fi
 
 mkdir -p "$home/.orrery/extensions/user-ext"
 printf 'mine\n' >"$home/.orrery/extensions/user-ext/keep.txt"

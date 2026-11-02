@@ -26,7 +26,7 @@ test('every target gets url, sha256 and size; SHA256SUMS matches', () => {
   const files = Object.fromEntries(
     TARGETS.map((t) => [`orrery-0.3.0-${t}.${t.includes('windows') ? 'zip' : 'tar.gz'}`, `bytes of ${t}`]),
   );
-  const dir = release({ ...files, 'notes.md': 'x' });
+  const dir = release({ ...files, 'git-0.3.0-x86_64-pc-windows-msvc-rust.zip': 'git', 'notes.md': 'x' });
   const { manifest, sums } = buildManifest({
     version: '0.3.0', dir, baseUrl: 'https://example.test/dl/', pubDate: '2026-10-13T00:00:00Z',
   });
@@ -36,7 +36,9 @@ test('every target gets url, sha256 and size; SHA256SUMS matches', () => {
   assert.equal(linux.url, 'https://example.test/dl/orrery-0.3.0-x86_64-unknown-linux-musl.tar.gz');
   assert.equal(linux.sha256, hex('bytes of x86_64-unknown-linux-musl'));
   assert.equal(linux.size, 'bytes of x86_64-unknown-linux-musl'.length);
-  assert.equal(sums.trim().split('\n').length, TARGETS.length);
+  // Every asset is summed, the extension zip too; only orrery archives are targets.
+  assert.equal(sums.trim().split('\n').length, TARGETS.length + 1);
+  assert.match(sums, new RegExp(`^${hex('git')}  git-0\\.3\\.0-x86_64-pc-windows-msvc-rust\\.zip$`, 'm'));
   assert.match(sums, new RegExp(`^${linux.sha256}  orrery-0\.3\.0-x86_64-unknown-linux-musl\.tar\.gz$`, 'm'));
 });
 

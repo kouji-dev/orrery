@@ -233,12 +233,12 @@ pub struct InstallRecord {
     pub path: PathBuf,
     /// Which layer.
     pub target: Target,
-    /// The source, as typed.
+    /// The source, as typed; a GitHub one at the id and version it came to.
     pub source: Source,
     /// Whether it is pinned, and what verified it.
     pub pin: PinDecision,
-    /// The commit sha a git install resolved to, so the install is auditable
-    /// even when the ref was a mutable tag.
+    /// What the source resolved to: the commit sha of a git install (auditable
+    /// even when the ref was a mutable tag), or the zip file of a GitHub one.
     pub resolved: Option<String>,
     /// The prompt that was shown.
     pub diff: GrantDiff,
@@ -286,6 +286,9 @@ pub struct Installer<'a> {
     pub fetcher: &'a dyn PackageFetcher,
     /// How git sources are fetched.
     pub git: &'a dyn GitRunner,
+    /// How a `github:` source is scanned and its zip fetched; `None` refuses
+    /// one, saying so.
+    pub github: Option<&'a crate::github::GitHub<'a>>,
     /// What may run after a package is placed, and only after.
     pub hooks: &'a dyn PackageHooks,
     /// Where verified packages are kept so a second install needs no network.
@@ -490,6 +493,20 @@ impl Installer<'_> {
             other => other,
         };
 
+        // A repository install is recorded at the id and version it came to,
+        // so the receipt names what an update rescans for (0104 §8, §9).
+        let source = &match source {
+            Source::GitHub {
+                owner, repo, tag, ..
+            } => Source::GitHub {
+                owner: owner.clone(),
+                repo: repo.clone(),
+                id: Some(ext.to_string()),
+                version: Some(manifest.version.clone()),
+                tag: tag.clone(),
+            },
+            other => other.clone(),
+        };
         let record = SupplyChainRecord {
             ext: ext.clone(),
             source: source.label(),
@@ -640,24 +657,34 @@ impl Installer<'_> {
                     resolved: None,
                 })
             }
-            Source::Crate { name, .. } | Source::Npm { name, .. } => {
-                // crates.io and npm without an index entry: there is nothing to
-                // verify against, so this is the unpinned path by definition.
-                // The fetcher decides how the bytes arrive; offline, that is a
+            Source::GitHub { .. } => {
+                // A release zip: hash-checked against its SHA256SUMS and its
+                // manifest held to its name before it leaves the quarantine.
+                let github = self.github.ok_or_else(|| RegistryError::Fetch {
+                    id: source.provisional_id(),
+                    origin: source.label(),
+                    message: "this command was given no GitHub client; install from a path or `npm:` instead"
+                        .to_owned(),
+                })?;
+                let zip = github.stage(source, &scratch)?;
+                Ok(Staged {
+                    dir: scratch,
+                    verified: None,
+                    resolved: Some(zip),
+                })
+            }
+            Source::Npm { name, version } => {
+                // npm without an index entry: there is nothing to verify
+                // against, so this is the unpinned path by definition. The
+                // fetcher decides how the bytes arrive; offline, that is a
                 // local mirror directory.
-                let entry_source = match source {
-                    Source::Crate { .. } => crate::index::EntrySource::crates_io(name.clone()),
-                    _ => crate::index::EntrySource::npm(name.clone()),
-                };
+                let entry_source = crate::index::EntrySource::npm(name.clone());
                 std::fs::create_dir_all(&scratch).map_err(|e| RegistryError::io(&scratch, &e))?;
                 // An exact version is downloaded when the mirror lacks it (a
                 // bare name from a list always names one, decision 0097).
                 // shortcut: no version (or an npm range) is the mirror only; resolve `latest` if asked.
-                let version = match source {
-                    Source::Crate { version, .. } => version.clone(),
-                    Source::Npm { version, .. } => version.as_deref().and_then(|v| v.parse().ok()),
-                    _ => None,
-                };
+                let version: Option<semver::Version> =
+                    version.as_deref().and_then(|v| v.parse().ok());
                 let id = source.provisional_id();
                 match version {
                     Some(v) => self

@@ -202,6 +202,102 @@ pub fn unpack_tgz(bytes: &[u8], into: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Unpack an extension zip (decision 0104 §1) into `into`, entries at the root.
+///
+/// Stored and deflated entries only (what `cargo xtask package-extensions` and
+/// every common zipper write); no zip64. A path that is absolute or climbs out
+/// with `..` refuses the whole archive. Unix: an entry whose mode has an execute
+/// bit is made executable. CRCs are not re-checked: the `SHA256SUMS` hash over
+/// the whole zip is the integrity check, done before this.
+///
+/// # Errors
+///
+/// A sentence saying what is wrong with the archive.
+pub fn unpack_zip(bytes: &[u8], into: &Path) -> Result<(), String> {
+    let u16_at = |at: usize| -> Result<usize, String> {
+        bytes
+            .get(at..at + 2)
+            .map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])))
+            .ok_or_else(|| "a truncated zip".to_owned())
+    };
+    let u32_at = |at: usize| -> Result<usize, String> {
+        bytes
+            .get(at..at + 4)
+            .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+            .ok_or_else(|| "a truncated zip".to_owned())
+    };
+    // The end-of-central-directory record: the last `PK\5\6`, within the
+    // 64 KiB a comment may take.
+    let floor = bytes.len().saturating_sub(22 + 65_535);
+    let eocd = (floor..bytes.len().saturating_sub(21))
+        .rev()
+        .find(|&i| bytes[i..i + 4] == [0x50, 0x4b, 0x05, 0x06])
+        .ok_or("not a zip archive (no end of central directory)")?;
+    let count = u16_at(eocd + 10)?;
+    let mut at = u32_at(eocd + 16)?;
+    for _ in 0..count {
+        if u32_at(at)? != 0x0201_4b50 {
+            return Err("a damaged zip central directory".to_owned());
+        }
+        let method = u16_at(at + 10)?;
+        let compressed = u32_at(at + 20)?;
+        let size = u32_at(at + 24)?;
+        let (name_len, extra_len, comment_len) =
+            (u16_at(at + 28)?, u16_at(at + 30)?, u16_at(at + 32)?);
+        let mode = u32_at(at + 38)? >> 16;
+        let local = u32_at(at + 42)?;
+        let name = String::from_utf8_lossy(
+            bytes
+                .get(at + 46..at + 46 + name_len)
+                .ok_or("a truncated zip")?,
+        )
+        .replace('\\', "/");
+        at += 46 + name_len + extra_len + comment_len;
+
+        if name.ends_with('/') {
+            continue;
+        }
+        let rel = Path::new(&name);
+        if name.starts_with('/') || rel.components().any(|c| !matches!(c, Component::Normal(_))) {
+            return Err(format!("`{name}` leaves the package"));
+        }
+        if u32_at(local)? != 0x0403_4b50 {
+            return Err(format!("`{name}`: a damaged zip entry"));
+        }
+        let data_at = local + 30 + u16_at(local + 26)? + u16_at(local + 28)?;
+        let raw = bytes
+            .get(data_at..data_at + compressed)
+            .ok_or_else(|| format!("`{name}` runs past the end of the zip"))?;
+        let data = match method {
+            0 => raw.to_vec(),
+            // 512 MiB: a package, not a disk image.
+            8 => miniz_oxide::inflate::decompress_to_vec_with_limit(raw, 512 << 20)
+                .map_err(|e| format!("`{name}`: deflate: {e:?}"))?,
+            other => {
+                return Err(format!(
+                    "`{name}` uses zip method {other}; only stored and deflated are read"
+                ));
+            }
+        };
+        if data.len() != size {
+            return Err(format!("`{name}`: unpacked size differs from the zip's"));
+        }
+        let path = into.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        std::fs::write(&path, &data).map_err(|e| format!("{}: {e}", path.display()))?;
+        #[cfg(unix)]
+        if mode & 0o111 != 0 {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        }
+        #[cfg(not(unix))]
+        let _ = mode;
+    }
+    Ok(())
+}
+
 /// The members of a gzip stream, inflated. The sha256 pin is the integrity
 /// check, so the CRC is not re-checked.
 fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {

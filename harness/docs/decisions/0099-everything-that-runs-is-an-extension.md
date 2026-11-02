@@ -1,7 +1,11 @@
 # 0099 · Everything that runs is an extension; the SDK is what creators build with
 
-**Status.** accepted · 2026-11-01 (the user, in session). Its open questions were answered the same Amended by [0102](0102-the-cli-from-releases-only-examples-in-orrery-releases.md): the examples' source is published in `orrery-releases/examples/`.
-day, before it was committed, and are folded in here.
+**Status.** accepted · 2026-11-01 (the user, in session). Its open questions were answered the same
+day, before it was committed, and are folded in here. Amended by
+[0102](0102-the-cli-from-releases-only-examples-in-orrery-releases.md): the examples' source is
+published in `orrery-releases/examples/`. §2 amended by
+[0103](0103-the-defaults-install-on-first-run.md): the defaults install on first run without asking. §1 and §8 amended by
+[0104](0104-one-extension-zip-discovery-and-install-from-a-repo.md): one zip per extension (per target only when compiled), the relay a hidden extension.
 **Date.** 2026-11-01
 **Amends.** decision [0098](0098-install-by-runtime-and-managing-extensions.md) §1 (a Node
 extension installs from a bundle, by release zip or npm; cloning is the fallback, sparse) and §2

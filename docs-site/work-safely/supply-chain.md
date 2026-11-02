@@ -38,7 +38,7 @@ If you are choosing a runtime because you do not trust the code, choose `wasm`.
 |---|---|
 | A bare name from your organisation's signed index | Index signature, then the pinned sha256, then the manifest's requests against the index's copy. Nothing runs before the signature check. |
 | A bare name from Orrery's extension list | The list is fetched over HTTPS from `kouji-dev/orrery-releases`, where only maintainers can push. It is not signed and pins nothing: the name becomes the entry's source, below. |
-| `npm:`, `crate:`, `github:`, a git URL, a local path, `--link` | No signature and no hash. Installed `pinned: false`, and the ledger says so. |
+| `npm:`, `github:` (release zips: hash-checked against `SHA256SUMS`, not signed), a git URL, a local path, `--link` | No signature and no hash. Installed `pinned: false`, and the ledger says so. |
 
 **A signed index is how an organisation trusts an extension; the other sources are how you try one.** A mismatch between what a signed index says an extension asks for and what its manifest asks for is a hard failure: it is a sign of tampering.
 

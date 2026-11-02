@@ -119,11 +119,14 @@ router      = "p"
 }
 
 #[test]
-fn an_unknown_provides_field_is_an_error_not_a_shrug() {
+fn an_unknown_provides_field_warns_and_names_the_known_keys() {
+    // decision 0104 §10: within one api, an unknown field warns and is ignored.
     let src = CANONICAL.replace("tools = [\"impacted\", \"deps\"]", "toolz = [\"impacted\"]");
-    let err = ExtensionManifest::from_toml_str(&src, "typo/orrery.toml").unwrap_err();
-    assert_eq!(err.stage(), LoadStage::Manifest);
-    assert!(err.to_string().contains("toolz"), "{err}");
+    let m = ExtensionManifest::from_toml_str(&src, "typo/orrery.toml").expect("warns, loads");
+    assert!(m.provides.tools.is_empty());
+    let w = m.warnings.join("
+");
+    assert!(w.contains("provides.toolz") && w.contains("`tools`"), "{w}");
 }
 
 #[test]
@@ -469,13 +472,19 @@ fn listing_is_optional_and_checked() {
         ("homepage = \"http://example.dev\"", "https://"),
         ("image = \"../outside.png\"", "inside the package"),
         ("image = \"C:/card.png\"", "inside the package"),
-        ("colour = \"red\"", "colour"),
     ] {
         let src = format!("{CANONICAL}\n[listing]\n{table}\n");
         let err = ExtensionManifest::from_toml_str(&src, "orrery.toml")
             .expect_err("a bad [listing] is refused");
         assert!(err.to_string().contains(needle), "{table}: {err}");
     }
+    // An unknown [listing] key warns (0104 §10).
+    let src = format!("{CANONICAL}
+[listing]
+colour = \"red\"
+");
+    let m = ExtensionManifest::from_toml_str(&src, "orrery.toml").expect("warns, loads");
+    assert!(m.warnings.iter().any(|w| w.contains("listing.colour")));
 }
 
 /// Plan 41 W1.2: `[[provides.placements]]` (decision 0088 §5).
@@ -712,4 +721,170 @@ fn a_file_data_source_needs_a_read_grant_over_it() {
     );
     let elsewhere = DECLARED.replacen("$WORKSPACE/.ci/**", "$WORKSPACE/docs/**", 1);
     assert!(declared_err(&elsewhere).contains("does not cover"));
+}
+
+// Decision 0104 §1, §4, §10: `[lang.*]`, `hidden`, and manifests that evolve.
+
+const PROCESS: &str = r#"
+[extension]
+api     = "orrery-ext/1"
+name    = "bg"
+version = "0.1.0"
+runtime = "process"
+
+[process]
+command = "./bg"
+"#;
+
+#[test]
+fn an_unknown_top_level_key_warns_and_is_ignored() {
+    let src = format!("future_table_key = 3\n{PROCESS}");
+    let m = ExtensionManifest::from_toml_str(&src, "bg/orrery.toml").expect("warns, loads");
+    assert_eq!(m.warnings.len(), 1, "{:?}", m.warnings);
+    let w = &m.warnings[0];
+    assert!(w.contains("`future_table_key`") && w.contains("`extension`"), "{w}");
+    assert!(m.notes().contains(w), "warnings surface through notes()");
+}
+
+#[test]
+fn an_unknown_key_in_process_warns_and_names_the_known_keys() {
+    let src = format!("{PROCESS}comand_typo = \"x\"\n");
+    let m = ExtensionManifest::from_toml_str(&src, "bg/orrery.toml").expect("warns, loads");
+    assert_eq!(m.process.unwrap().command, "./bg");
+    let w = &m.warnings[0];
+    assert!(w.contains("`process.comand_typo`") && w.contains("`command`"), "{w}");
+}
+
+#[test]
+fn unknown_keys_in_several_tables_each_warn() {
+    let src = PROCESS.replacen(
+        "runtime = \"process\"",
+        "runtime = \"process\"\nsparkle = true",
+        1,
+    ) + "glitter = 1\n[requires]\nquantum = true\n";
+    let m = ExtensionManifest::from_toml_str(&src, "bg/orrery.toml").expect("warns, loads");
+    let all = m.warnings.join("\n");
+    assert_eq!(m.warnings.len(), 3, "{all}");
+    for key in ["extension.sparkle", "process.glitter", "requires.quantum"] {
+        assert!(all.contains(key), "{key} in {all}");
+    }
+}
+
+#[test]
+fn a_wrong_value_still_fails() {
+    let src = format!("{PROCESS}cache_offers = \"yes\"\n");
+    let err = ExtensionManifest::from_toml_str(&src, "bg/orrery.toml").unwrap_err();
+    assert!(matches!(err, ManifestError::Syntax { .. }), "{err:?}");
+    let tcp = format!("{PROCESS}channel = \"tcp\"\n");
+    ExtensionManifest::from_toml_str(&tcp, "bg/orrery.toml").expect_err("only pipe or stdio");
+}
+
+#[test]
+fn a_newer_api_says_update_orrery_even_with_fields_this_build_cannot_read() {
+    let src = PROCESS.replacen("orrery-ext/1", "orrery-ext/9", 1) + "[process.future]\nx = 1\n";
+    let err = ExtensionManifest::from_toml_str(&src, "bg/orrery.toml").unwrap_err();
+    assert!(matches!(err, ManifestError::UnknownApi { found: 9, .. }), "{err:?}");
+    let msg = err.to_string();
+    assert!(msg.contains("needs an Orrery newer than") && msg.contains("update Orrery"), "{msg}");
+}
+
+const LANGS: &str = r#"
+[extension]
+api     = "orrery-ext/1"
+name    = "git"
+version = "0.2.1"
+
+[lang.node]
+runtime = "node"
+path    = "node"
+entry   = "dist/index.js"
+build   = "pnpm build"
+
+[lang.rust]
+runtime = "process"
+command = "./git"
+args    = ["--stdio"]
+channel = "pipe"
+"#;
+
+#[test]
+fn lang_tables_list_compiled_first_and_resolve_by_name() {
+    let m = ExtensionManifest::from_toml_str(LANGS, "git/orrery.toml").unwrap();
+    assert_eq!(m.languages(), ["rust", "node"]);
+    // No top-level runtime: the default language's.
+    assert_eq!(m.runtime, RuntimeKind::Process);
+    assert_eq!(m.process.as_ref().unwrap().command, "./git");
+
+    let (name, rust) = m.lang(None).unwrap().unwrap();
+    assert_eq!(name, "rust");
+    let process = rust.process.as_ref().unwrap();
+    assert_eq!(process.args, ["--stdio"]);
+    assert_eq!(process.channel, orrery_ext_api::manifest::Channel::Pipe);
+
+    let (_, node) = m.lang(Some("node")).unwrap().unwrap();
+    assert_eq!(node.runtime, RuntimeKind::Node);
+    assert_eq!(node.entry.as_deref(), Some("dist/index.js"));
+    assert_eq!(node.build.as_deref(), Some("pnpm build"));
+    assert!(node.process.is_none());
+
+    let err = m.lang(Some("python")).unwrap_err().to_string();
+    assert!(err.contains("rust, node"), "{err}");
+    assert!(m.warnings.is_empty(), "{:?}", m.warnings);
+}
+
+#[test]
+fn a_lang_table_is_checked() {
+    let no_command = LANGS.replacen("command = \"./git\"\n", "", 1);
+    let err = ExtensionManifest::from_toml_str(&no_command, "git/orrery.toml").unwrap_err();
+    assert!(err.to_string().contains("[lang.rust]"), "{err}");
+    let dashed = LANGS.replacen("[lang.node]", "[lang.node-js]", 1);
+    let err = ExtensionManifest::from_toml_str(&dashed, "git/orrery.toml").unwrap_err();
+    assert!(err.to_string().contains("no `-`"), "{err}");
+    let unknown = LANGS.replacen("[lang.rust]", "[lang.rust]\ntarget_cpu = \"x\"", 1);
+    let m = ExtensionManifest::from_toml_str(&unknown, "git/orrery.toml").unwrap();
+    assert!(m.warnings[0].contains("lang.rust.target_cpu"), "{:?}", m.warnings);
+}
+
+#[test]
+fn hidden_defaults_off() {
+    let m = ExtensionManifest::from_toml_str(PROCESS, "bg/orrery.toml").unwrap();
+    assert!(!m.hidden);
+    let src = PROCESS.replacen("[extension]", "[extension]\nhidden = true", 1);
+    assert!(ExtensionManifest::from_toml_str(&src, "bg/orrery.toml").unwrap().hidden);
+}
+
+#[test]
+fn both_old_shapes_load_unchanged_with_no_lang_table() {
+    // `[extension] runtime` + `[process]`.
+    let m = ExtensionManifest::from_toml_str(PROCESS, "bg/orrery.toml").unwrap();
+    assert_eq!(m.runtime, RuntimeKind::Process);
+    assert!(m.langs.is_empty() && m.languages().is_empty());
+    assert!(m.lang(None).unwrap().is_none());
+    assert!(m.warnings.is_empty());
+    // Scaffolded: `api` and `runtime` at the top, `id` for the name.
+    let scaffolded = r#"
+api     = "orrery-ext/1"
+runtime = "process"
+
+[extension]
+id      = "bg"
+version = "0.1.0"
+
+[process]
+command = "./bg"
+"#;
+    let m = ExtensionManifest::from_toml_str(scaffolded, "bg/orrery.toml").unwrap();
+    assert_eq!(m.runtime, RuntimeKind::Process);
+    assert_eq!(m.name.as_str(), "bg");
+    assert!(m.warnings.is_empty());
+}
+
+/// The relay ships as a hidden extension zip and is never started as one (0104 §4).
+#[test]
+fn a_hidden_package_offering_nothing_is_a_program_only() {
+    let relay = include_str!("../../orrery-relay/orrery.toml");
+    let m = ExtensionManifest::from_toml_str(relay, "relay/orrery.toml").unwrap();
+    assert!(m.hidden && m.is_program_only());
+    let m = ExtensionManifest::from_toml_str(CANONICAL, "orrery.toml").unwrap();
+    assert!(!m.is_program_only());
 }

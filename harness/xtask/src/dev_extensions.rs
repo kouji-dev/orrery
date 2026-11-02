@@ -300,7 +300,7 @@ fn copy_dir(src: &Path, dest: &Path) -> Result<(), String> {
 }
 
 /// `cargo metadata` for the workspace, as JSON.
-fn cargo_metadata(root: &Path) -> Result<serde_json::Value, String> {
+pub(crate) fn cargo_metadata(root: &Path) -> Result<serde_json::Value, String> {
     let out = Command::new(env!("CARGO"))
         .args(["metadata", "--no-deps", "--format-version", "1"])
         .current_dir(root)
@@ -325,7 +325,7 @@ fn examples_root(metadata: &serde_json::Value) -> PathBuf {
 ///
 /// A crate with no `orrery.toml` is skipped with a note: without a manifest there
 /// is no id to install it under.
-fn discover(metadata: &serde_json::Value) -> Result<Vec<DevExt>, String> {
+pub(crate) fn discover(metadata: &serde_json::Value) -> Result<Vec<DevExt>, String> {
     let workspace = PathBuf::from(
         metadata["workspace_root"]
             .as_str()
