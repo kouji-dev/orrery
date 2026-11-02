@@ -1,6 +1,6 @@
 [package]
 name = "orrery-session"
-version = "0.2.1"
+version = "0.2.2"
 description = "The turn tree, the SessionStore trait, the branch lease, and the pure materialise/compact algebra."
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "orrery-transport"
-version = "0.2.1"
+version = "0.2.2"
 description = "Framing, seq authority, the replay ring, the per-client coalescer and every listener."
 edition.workspace = true
 rust-version.workspace = true

@@ -1,6 +1,6 @@
 [package]
 name = "orrery-client"
-version = "0.2.1"
+version = "0.2.2"
 description = "The Rust Orrery client SDK: an AG-UI session and a SurfaceStore. Pure data, no drawing."
 edition.workspace = true
 rust-version.workspace = true
