@@ -4,53 +4,57 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ─────────────────────────────────────────────────────── offline ──
-   All —    Installed 6    Updates —                       tab filter · / search
+  / search extensions…
+   All —    Installed 6    Updates —                        ←→ filter · / search
   ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
 
   ! No list: offline, and no copy cached yet. r tries again. orrery install
     <source> needs no list: a git URL, a folder or npm:<package>.
 
-❯   ● ci-watch
-      1.2.0 · ui, tools · loaded
-    ● mail
-      0.4.0 · tools · unloaded
-    ● anthropic
-      comes with Orrery · provider · loaded
-    ● git
-      comes with Orrery · tools · loaded
-    ● ratatui
-      comes with Orrery · client · loaded
-    ● session-sqlite
-      comes with Orrery · session store · loaded
+❯   ● ci-watch (1.2.0)
+      ui, tools · by acme · CI runs in a pane, and tools to read them.
+    ● mail (0.4.0 · unloaded)
+      tools · by acme · Reads and drafts mail.
+    ● anthropic (0.3.0)
+      provider · comes with Orrery · Claude models.
+    ● git (0.3.0)
+      tools · comes with Orrery · Git as tools.
+    ● ratatui (0.3.0)
+      client · comes with Orrery · The terminal client.
+    ● session-sqlite (0.3.0)
+      session-store · comes with Orrery · Sessions in SQLite.
 
   6 installed · 1 unloaded
-  r retry the list · ↑↓ move · tab filter · / search · enter details
+  r retry the list · ↑↓ move · space select · enter details · ←→ filter
+  i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ─────────────── offline ──
+  / search extensions…
    All —   Installed 6   Updates —
   ✓ session store  ✓ provider  ✓ client
 
   ! No list: offline, nothing cached. r
     retries.
 
-❯   ● ci-watch
-      1.2.0 · ui, tools · loaded
-    ● mail
-      0.4.0 · tools · unloaded
-    ● anthropic
-      comes with Orrery · provider · lo…
-    ● git
-      comes with Orrery · tools · loaded
-    ● ratatui
-      comes with Orrery · client · load…
-    ● session-sqlite
-      comes with Orrery · session store…
+❯   ● ci-watch (1.2.0)
+      ui, tools · by acme
+    ● mail (0.4.0 · unloaded)
+      tools · by acme
+    ● anthropic (0.3.0)
+      provider · comes with Orrery
+    ● git (0.3.0)
+      tools · comes with Orrery
+    ● ratatui (0.3.0)
+      client · comes with Orrery
+    ● session-sqlite (0.3.0)
+      session-store · comes with Orrery
 
   6 installed · 1 unloaded
-  r retry · enter details · esc close
-  tab filter · / search · p processes
+  r retry · space select · enter details
+  i install · x remove · / search
 ── 40 mono ──
 ── Extensions ─────────────── offline ──
+  / search extensions…
   [All —]  Installed 6   Updates —
   [ok] session store  [ok] provider
   [ok] client
@@ -58,19 +62,19 @@ expression: three(&state(name))
   [warn] No list: offline, nothing
          cached. r retries.
 
-❯   ● ci-watch
-      1.2.0 · ui, tools · loaded
-    ● mail
-      0.4.0 · tools · unloaded
-    ● anthropic
-      comes with Orrery · provider · lo…
-    ● git
-      comes with Orrery · tools · loaded
-    ● ratatui
-      comes with Orrery · client · load…
-    ● session-sqlite
-      comes with Orrery · session store…
+❯   ● ci-watch (1.2.0)
+      ui, tools · by acme
+    ● mail (0.4.0 · unloaded)
+      tools · by acme
+    ● anthropic (0.3.0)
+      provider · comes with Orrery
+    ● git (0.3.0)
+      tools · comes with Orrery
+    ● ratatui (0.3.0)
+      client · comes with Orrery
+    ● session-sqlite (0.3.0)
+      session-store · comes with Orrery
 
   6 installed · 1 unloaded
-  r retry · enter details · esc close
-  tab filter · / search · p processes
+  r retry · space select · enter details
+  i install · x remove · / search

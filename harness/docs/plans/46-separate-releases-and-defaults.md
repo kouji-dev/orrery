@@ -93,6 +93,12 @@ W2.0–W2.4 and W3.1 (their rules moved into 0104).
   `api`), `reference/cli.md` (`install`, `ext pack`), the release page; Limits on each; the `crate:`
   text goes.
 
+### 9 · Extension sources and local installs (decision 0106)
+
+- [ ] `[registry] extensionSources`: Orrery's own ids resolve and list from folders of staged extensions.
+- [ ] `orrery install <path>` (folder, release zip, folder `#id`) checked like a release install.
+- [x] `pnpm orrery:build` stages only; `pnpm orrery:dev` writes `extensionSources` into the dev home.
+
 ## Order
 
 1 → 2 → 3 and 4 → 5 → 6 → 7 → 8, in one harness release, so nothing listed or installed by default

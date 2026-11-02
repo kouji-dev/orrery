@@ -27,6 +27,9 @@ pub struct Have {
     pub loaded: bool,
     /// Comes with Orrery (compiled in or shipped): updated with Orrery only.
     pub builtin: bool,
+    /// The installed copy's folder, when known: a list entry from
+    /// `extensionSources` with newer files than it is an update.
+    pub dir: Option<std::path::PathBuf>,
 }
 
 /// One row of the list, as every client draws it.
@@ -34,6 +37,9 @@ pub struct Have {
 pub struct Row {
     /// Its id: what `orrery install <id>` takes.
     pub id: String,
+    /// What the row is called: its listing's title, else its id (decision 0107 §5).
+    #[serde(default)]
+    pub name: String,
     /// The installed version, else the listed one.
     pub version: String,
     /// What it is, kebab-case (`tools`, `session-store`).
@@ -153,6 +159,9 @@ impl Row {
     }
 
     fn listed(&mut self, e: &Listed) {
+        if !e.name.is_empty() {
+            self.name.clone_from(&e.name);
+        }
         if !e.kinds.is_empty() {
             self.kinds = e.kinds.iter().map(|k| kind_word(*k)).collect();
         }
@@ -182,6 +191,7 @@ pub fn rows(have: &[Have], list: Option<&List>) -> Vec<Row> {
         }
         let mut row = Row {
             id: h.id.clone(),
+            name: h.id.clone(),
             version: h.version.clone(),
             kinds: h.kinds.clone(),
             installed: true,
@@ -191,7 +201,19 @@ pub fn rows(have: &[Have], list: Option<&List>) -> Vec<Row> {
         };
         if let Some(e) = entries.iter().find(|e| e.id == h.id) {
             row.listed(e);
-            if !row.builtin && is_newer(&e.version, &h.version) {
+            let newer = is_newer(&e.version, &h.version);
+            // From `extensionSources`: a newer build is an update, built-in or not.
+            let rebuilt = |from: &Path| {
+                e.version == h.version
+                    && h.dir
+                        .as_deref()
+                        .is_some_and(|d| crate::local::newer_files(from, d))
+            };
+            let update = match &e.local {
+                Some(from) => newer || rebuilt(from),
+                None => !row.builtin && newer,
+            };
+            if update {
                 row.update = Some(e.version.clone());
             }
         }
@@ -206,6 +228,7 @@ pub fn rows(have: &[Have], list: Option<&List>) -> Vec<Row> {
     for e in rest {
         let mut row = Row {
             id: e.id.clone(),
+            name: e.id.clone(),
             version: e.version.clone(),
             ..Row::default()
         };
@@ -226,6 +249,7 @@ pub fn matches(row: &Row, query: &str) -> bool {
     }
     let has = |s: &str| s.to_lowercase().contains(&q);
     has(&row.id)
+        || has(&row.name)
         || row.description.as_deref().is_some_and(has)
         || row.author.as_deref().is_some_and(has)
         || row.keywords.iter().any(|k| has(k))
@@ -453,6 +477,7 @@ mod tests {
             kinds: vec!["tools".into()],
             loaded,
             builtin,
+            dir: None,
         }
     }
 
@@ -517,6 +542,41 @@ mod tests {
         let roles = roles(&r);
         assert_eq!(roles[1], ("provider", Some("anthropic".to_owned())));
         assert_eq!(roles[0], ("session-store", None));
+    }
+
+    /// `extensionSources`: a built-in is offered the folder's newer version,
+    /// and the list shows the folder's entry instead of the released one.
+    #[test]
+    fn a_folder_entry_updates_a_builtin() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = dir.path().join("git");
+        std::fs::create_dir_all(&git).unwrap();
+        std::fs::write(
+            git.join("orrery.toml"),
+            "[extension]
+api = \"orrery-ext/1\"
+name = \"git\"
+version = \"0.5.0\"
+             runtime = \"native\"
+
+[provides]
+tools = [\"git\"]
+",
+        )
+        .unwrap();
+        let list = crate::local::overlay(Some(list()), &[dir.path().to_path_buf()]);
+        let r = rows(&[have("git", "0.3.0", true, true)], list.as_ref());
+        let row = r.iter().find(|r| r.id == "git").unwrap();
+        assert_eq!(row.update.as_deref(), Some("0.5.0"));
+        assert_eq!(
+            row.source.as_deref(),
+            Some(&*format!("path:{}", git.display()))
+        );
+        // The same version, an installed copy at least as new: no update.
+        let mut same = have("git", "0.5.0", true, true);
+        same.dir = Some(git.clone());
+        let r = rows(&[same], list.as_ref());
+        assert_eq!(r.iter().find(|r| r.id == "git").unwrap().update, None);
     }
 
     #[test]

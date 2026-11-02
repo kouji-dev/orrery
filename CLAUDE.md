@@ -148,15 +148,18 @@ by hand does the same ([decision 0003](harness/docs/decisions/0003-config-is-the
 - Build output goes where `CARGO_TARGET_DIR` points when it is set (one folder for every
   worktree), else to cargo's default. Docs, scripts and tests never hardcode a target folder or
   a path on someone's machine.
-- **A dev build never touches the installed Orrery's `~/.orrery`.** Test it against the dev home
-  (`ORRERY_HOME`, default `~/.orrery-dev`):
-  - `pnpm orrery:dev [args]` runs `<target>/debug/orrery` with `ORRERY_HOME` set;
-  - `pnpm orrery:dev:extensions` installs the build's extensions into the dev home;
-  - `pnpm orrery:dev:where` prints the dev home and the binary;
-  - the ADE's `pnpm dev` takes `ORRERY_HOME` and `ORRERY_HARNESS_BIN` from the shell, so its
-    harness uses the same dev home.
+- **A dev build never touches the installed Orrery's `~/.orrery`.** It runs against a dev home
+  (`ORRERY_HOME`, default `~/.orrery-dev`), which gets its extensions the way a user's does, by
+  installing them ([decision 0106](harness/docs/decisions/0106-extension-sources-and-validated-local-installs.md)):
+  - `pnpm orrery:build` builds `orrery` and stages every extension in `<target>/debug/extensions`;
+    it copies nothing;
+  - `pnpm orrery:dev [args]` runs the build, after adding `[registry] extensionSources` (that folder)
+    to the dev home's `config.toml` when missing: the first run and `orrery install <id>` install
+    from the build;
+  - `pnpm orrery:where` prints the dev home and the binaries; `pnpm orrery:reset` deletes the dev home;
+  - the ADE's `pnpm dev` takes `ORRERY_HOME` and `ORRERY_HARNESS_BIN` from the shell.
 
-  Run `cargo xtask dev-extensions --shipped` bare only when you mean `~/.orrery`.
+  Guide: `harness/docs/manual-testing.md`.
 
 ## Working with subagents
 

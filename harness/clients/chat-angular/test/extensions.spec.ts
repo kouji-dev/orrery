@@ -2,7 +2,8 @@
  * `/extensions` in the chat (decision 0101 §3): every state of the shared
  * props fixture (`conformance/design/props/extensions.json`, the one ratatui
  * and Ink snapshot) is drawn, and the keys and clicks send the intents the
- * host reads (`filter`, `search`, `retry`, `view`, `choose`, `close`).
+ * host reads (`filter`, `search`, `retry`, `view`, `choose`, `act`, `close`),
+ * decision 0107: the search box on top, the focus, the marks, the batch.
  */
 
 import { readFileSync } from "node:fs";
@@ -60,8 +61,9 @@ async function mount(props: object) {
   f.detectChanges();
   const el = (f.nativeElement as HTMLElement).querySelector<HTMLElement>("orrery-extensions")!;
   expect(el, "the extensions element is drawn").not.toBeNull();
-  return { conn, el };
+  return { conn, el, fixture: f };
 }
+const mountWith = (name: string) => mount(state(name));
 
 afterEach(() => {
   for (const h of attached.splice(0)) h.remove();
@@ -71,6 +73,8 @@ afterEach(() => {
 const text = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ");
 const names = (el: Element) => [...el.querySelectorAll(".row .name")].map((n) => n.textContent!.trim());
 const ui = (action: string, value: unknown) => ({ t: "ui", node: "extensions", action, value });
+const rowOf = (el: Element, id: string) => el.querySelector<HTMLElement>(`.row[data-id="${id}"]`)!;
+const tabs = (el: Element) => [...el.querySelectorAll<HTMLElement>("kj-tab [role=tab]")];
 const press = (target: Element, key: string, shiftKey = false) =>
   target.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey, bubbles: true, cancelable: true }));
 
@@ -78,7 +82,7 @@ describe("every state of the fixture draws", () => {
   it("covers each state the fixture has", () => {
     // A state added to the fixture must be drawn here too.
     expect(Object.keys(fixture.states).sort()).toEqual(
-      ["default", "details", "disabled", "empty", "error", "filter installed", "filter updates", "focused", "loading", "nothing installed", "offline", "offline nothing cached", "processes", "provider missing", "search"].sort(),
+      ["default", "details", "disabled", "empty", "error", "filter installed", "filter updates", "focused", "loading", "nothing installed", "offline", "offline nothing cached", "processes", "provider missing", "search", "search focused", "filters focused", "marked", "batch"].sort(),
     );
   });
 
@@ -100,7 +104,11 @@ describe("every state of the fixture draws", () => {
       "not installed",
     ]);
     expect(el.querySelector(".row .up")!.textContent).toContain("↑ 1.3.0");
-    expect(el.querySelector(".row .sub")!.textContent).toBe("1.2.0 · ui, tools · loaded");
+    expect(el.querySelector(".row .sub")!.textContent).toBe("ui, tools · by acme · CI runs in a pane, and tools to read them.");
+    expect(el.querySelector(".row .ver")!.textContent).toBe("(1.2.0)");
+    // The search box is always on top, empty, before the filters.
+    expect(el.querySelector<HTMLInputElement>(".search input")!.value).toBe("");
+    expect(el.querySelector(".search")!.compareDocumentPosition(el.querySelector(".bar")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect([...el.querySelectorAll("kj-tab")].map((t) => text(t).trim())).toEqual(["All 10", "Installed 6", "Updates 2"]);
     expect(text(el.querySelector(".roles")!)).toContain("session store session-sqlite");
     expect(text(el)).toContain("10 listed · 6 installed · 2 updates · 1 unloaded");
@@ -117,7 +125,7 @@ describe("every state of the fixture draws", () => {
     const row = el.querySelectorAll(".row")[1]!;
     expect(row.classList).toContain("dim");
     expect(row.getAttribute("aria-selected")).toBe("true");
-    expect(row.querySelector(".sub")!.textContent).toContain("unloaded");
+    expect(row.querySelector(".ver")!.textContent).toBe("(0.4.0 · unloaded)");
   });
 
   it("loading: a spinner, the installed rows, and — for what the list does not know", async () => {
@@ -181,6 +189,34 @@ describe("every state of the fixture draws", () => {
     const up = await mount(state("filter updates"));
     expect(names(up.el)).toEqual(["ci-watch", "mail"]);
     expect(text(up.el)).toContain("2 updates · built-ins update with Orrery (/update)");
+  });
+
+  it("search focused and filters focused: the keys start where the host says", async () => {
+    const s = await mount(state("search focused"));
+    expect(document.activeElement).toBe(s.el.querySelector(".search input"));
+    expect(s.el.getAttribute("data-focus")).toBe("search");
+    TestBed.resetTestingModule();
+    const f = await mount(state("filters focused"));
+    expect(document.activeElement).toBe(tabs(f.el)[0]);
+    expect(f.el.getAttribute("data-focus")).toBe("filters");
+  });
+
+  it("marked: the marked rows are checked and the footer counts them", async () => {
+    const { el } = await mount(state("marked"));
+    const checked = [...el.querySelectorAll<HTMLElement>(".row")].filter((r) => r.dataset["marked"] === "true").map((r) => r.dataset["id"]);
+    expect(checked).toEqual(["jira", "buildgraph"]);
+    expect(text(el.querySelector(".acts")!)).toContain("2 selected · Esc clears");
+  });
+
+  it("batch: a line per extension with its step, the fix on a failure, the summary", async () => {
+    const { el } = await mount(state("batch"));
+    const items = [...el.querySelectorAll<HTMLElement>(".batch li")];
+    expect(items.map((li) => li.dataset["state"])).toEqual(["done", "failed", "running"]);
+    expect(text(items[0]!).replace(/ /g, "")).toContain("✓jira·installed");
+    expect(text(items[1]!).replace(/ /g, "")).toContain("✗buildgraph·verify");
+    expect(text(items[1]!)).toContain("The checksum differs from the list: r retries the list, then i again.");
+    expect(items[2]!.querySelector("kj-spinner")).not.toBeNull();
+    expect(text(el.querySelector(".summary")!)).toBe("1 installed · 1 failed · 1 running");
   });
 
   it("an empty Updates filter says every extension is current", async () => {
@@ -249,7 +285,7 @@ describe("the list's keys and clicks", () => {
     press(row, "p");
     row.click(); // Enter on a focused button is its click
     press(row, "Escape");
-    expect(conn.sent).toEqual([ui("filter", null), ui("search", ""), ui("view", null), ui("choose", 0), ui("close", null)]);
+    expect(conn.sent).toEqual([ui("filter", "installed"), ui("search", ""), ui("view", null), ui("choose", 0), ui("close", null)]);
   });
 
   it("Shift+Tab and r without a failed list are left alone", async () => {
@@ -260,20 +296,132 @@ describe("the list's keys and clicks", () => {
     expect(conn.sent).toEqual([]);
   });
 
-  it("↑↓ move the focus between rows", async () => {
+  it("↑↓ and j k move between rows; ↑ on the first row goes to the filters, ↑ again to the search box, ↓ back", async () => {
     const { el } = await mount(state("default"));
+    const name = () => document.activeElement?.querySelector(".name")?.textContent;
     press(document.activeElement!, "ArrowDown");
-    expect(document.activeElement?.querySelector(".name")?.textContent).toBe("mail");
+    expect(name()).toBe("mail");
+    press(document.activeElement!, "j");
+    expect(name()).toBe("anthropic");
+    press(document.activeElement!, "k");
     press(document.activeElement!, "ArrowUp");
+    expect(name()).toBe("ci-watch");
     press(document.activeElement!, "ArrowUp");
-    expect(document.activeElement?.querySelector(".name")?.textContent).toBe("ollama");
-    expect(el.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement).toBe(tabs(el)[0]);
+    press(document.activeElement!, "ArrowUp");
+    expect(document.activeElement).toBe(el.querySelector(".search input"));
+    press(document.activeElement!, "ArrowDown");
+    expect(document.activeElement).toBe(tabs(el)[0]);
+    press(document.activeElement!, "ArrowDown");
+    expect(name()).toBe("ci-watch");
+    // Down from the last row wraps to the first.
+    rowOf(el, "ollama").focus();
+    press(document.activeElement!, "ArrowDown");
+    expect(name()).toBe("ci-watch");
   });
 
-  it("a filter clicked sends it by name; Search starts the search", async () => {
+  it("on the filters ←→ and Tab switch by name and wrap; Enter goes to the list", async () => {
+    const { el, conn } = await mount(state("filters focused"));
+    press(document.activeElement!, "ArrowRight");
+    expect(document.activeElement).toBe(tabs(el)[1]);
+    press(document.activeElement!, "Tab");
+    press(document.activeElement!, "Tab");
+    press(document.activeElement!, "ArrowLeft");
+    // One intent per key: the tab selects itself on focus, the roving keys are swallowed.
+    expect(conn.sent.map((m) => (m as { value: unknown }).value)).toEqual(["installed", "updates", "all", "updates"]);
+    press(document.activeElement!, "Enter");
+    expect(document.activeElement?.classList).toContain("row");
+  });
+
+  it("on the list ←→ switch the filter without leaving it", async () => {
+    const { conn } = await mount(state("default"));
+    const row = document.activeElement!;
+    press(row, "ArrowRight");
+    press(row, "ArrowLeft");
+    expect(conn.sent).toEqual([ui("filter", "installed"), ui("filter", "updates")]);
+    expect(document.activeElement).toBe(row);
+  });
+
+  it("the search box: / goes there; typing is its own; Esc empties then leaves; ↓ filters", async () => {
+    const { el, conn } = await mount(state("search"));
+    press(document.activeElement!, "/");
+    const box = el.querySelector<HTMLInputElement>(".search input")!;
+    expect(document.activeElement).toBe(box);
+    expect(conn.sent).toEqual([ui("search", "mcp")]);
+    press(box, "r");
+    press(box, "j");
+    press(box, " ");
+    press(box, "ArrowLeft");
+    expect(conn.sent).toHaveLength(1);
+    // Esc with a query empties it and stays; with none it leaves for the list.
+    press(box, "Escape");
+    expect(conn.sent[1]).toEqual(ui("search", ""));
+    expect(box.value).toBe("");
+    expect(document.activeElement).toBe(box);
+    press(box, "ArrowDown");
+    expect(document.activeElement).toBe(tabs(el)[0]);
+    press(document.activeElement!, "ArrowUp");
+    expect(document.activeElement).toBe(box);
+    press(box, "Enter");
+    expect(document.activeElement?.classList).toContain("row");
+  });
+
+  it("Space marks the focused row; i acts on the marks, else the row; Esc clears the marks before it closes", async () => {
+    const { el, conn, fixture: f } = await mountWith("default");
+    const git = rowOf(el, "git");
+    git.focus();
+    press(git, " ");
+    f.detectChanges();
+    const ck = (id: string) => rowOf(el, id).dataset["marked"];
+    expect([ck("git"), ck("mail")]).toEqual(["true", "false"]);
+    press(git, "Escape");
+    f.detectChanges();
+    expect(conn.sent).toEqual([]);
+    expect(ck("git")).toBe("false");
+    // Two marks, then an act: they are spent.
+    press(git, " ");
+    press(git, "ArrowDown");
+    press(document.activeElement!, " ");
+    press(document.activeElement!, "i");
+    f.detectChanges();
+    expect(conn.sent).toEqual([ui("act", { do: "install", ids: ["git", "ratatui"] })]);
+    expect(ck("git")).toBe("false");
+    // No marks: the focused row.
+    rowOf(el, "mail").focus();
+    press(document.activeElement!, "u");
+    press(document.activeElement!, "x");
+    press(document.activeElement!, "l");
+    expect(conn.sent.slice(1)).toEqual([
+      ui("act", { do: "update", ids: ["mail"] }),
+      ui("act", { do: "remove", ids: ["mail"] }),
+      ui("act", { do: "load", ids: ["mail"] }),
+    ]);
+  });
+
+  it("the buttons act as the keys do", async () => {
+    const { el, conn } = await mount(state("marked"));
+    const btn = (w: string) => [...el.querySelectorAll<HTMLElement>(".acts kj-button")].find((b) => text(b).includes(w))!;
+    btn("Install").click();
+    expect(conn.sent).toEqual([ui("act", { do: "install", ids: ["jira", "buildgraph"] })]);
+  });
+
+  it("a click on the checkbox marks the row and does not open it", async () => {
+    const { el, conn, fixture: f } = await mountWith("default");
+    rowOf(el, "git").querySelector<HTMLElement>("kj-checkbox [role=checkbox]")!.click();
+    f.detectChanges();
+    expect(rowOf(el, "git").dataset["marked"]).toBe("true");
+    expect(conn.sent).toEqual([]);
+  });
+
+  it("Enter on a row sends its details", async () => {
+    const { el, conn } = await mount(state("default"));
+    press(rowOf(el, "git"), "Enter");
+    expect(conn.sent).toEqual([ui("choose", 3)]);
+  });
+
+  it("a filter tab clicked sends it by name", async () => {
     const { el, conn } = await mount(state("default"));
     el.querySelectorAll<HTMLElement>("kj-tab button")[2]!.click();
-    [...el.querySelectorAll<HTMLElement>(".bar kj-button")].find((b) => text(b).includes("Search"))!.click();
-    expect(conn.sent).toEqual([ui("filter", "updates"), ui("search", "")]);
+    expect(conn.sent).toEqual([ui("filter", "updates")]);
   });
 });

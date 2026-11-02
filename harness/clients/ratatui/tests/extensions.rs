@@ -147,11 +147,14 @@ fn the_list_draws_in_the_overlay() {
     assert!(screen.contains("comes with Orrery"), "{screen}");
 }
 
-/// Tab asks for the next filter; `r` retries the list; `p` the processes; Enter a row; Esc closes.
+/// Tab asks for the next filter by name; `r` retries the list; `p` the processes; Enter a row; Esc closes.
 #[test]
 fn the_keys_ask_the_host() {
     let mut s = S::new(80, state("default"));
-    assert_eq!(s.key(KeyCode::Tab), [intent("filter", Value::Null)]);
+    assert_eq!(
+        s.key(KeyCode::Tab),
+        [intent("filter", serde_json::json!("installed"))]
+    );
     assert_eq!(s.key(KeyCode::Char('r')), [intent("retry", Value::Null)]);
     assert_eq!(
         s.key(KeyCode::Enter),
@@ -169,8 +172,8 @@ fn the_keys_ask_the_host() {
 }
 
 /// `/` starts the search; each key sends the whole query (`p` is typed, not
-/// the processes); Backspace too; Esc asks to close, which the host reads as
-/// leaving the search; after it, `p` is the processes again.
+/// the processes); Backspace too; Esc empties the search, a second Esc gives
+/// the list the keys back (decision 0107 §3); after it, `p` is the processes again.
 #[test]
 fn slash_searches_and_esc_leaves_the_search() {
     let mut s = S::new(80, state("default"));
@@ -200,7 +203,11 @@ fn slash_searches_and_esc_leaves_the_search() {
         "{}",
         s.screen(80)
     );
-    assert_eq!(s.key(KeyCode::Esc), [intent("close", Value::Null)]);
+    assert_eq!(
+        s.key(KeyCode::Esc),
+        [intent("search", serde_json::json!(""))]
+    );
+    assert_eq!(s.key(KeyCode::Esc), []);
     s.props(state("default"));
     assert_eq!(s.key(KeyCode::Char('p')), [intent("view", Value::Null)]);
 }
@@ -290,4 +297,117 @@ fn the_overlay_windows_to_the_screen_and_scrolls() {
         after.contains("10 listed · 6 installed") && after.contains("p processes"),
         "{after}"
     );
+}
+
+/// ← → send the previous and next filter by name, wrapping (decision 0107 §5).
+#[test]
+fn left_and_right_send_the_filter_by_name() {
+    let mut s = S::new(80, state("default"));
+    assert_eq!(
+        s.key(KeyCode::Right),
+        [intent("filter", serde_json::json!("installed"))]
+    );
+    assert_eq!(
+        s.key(KeyCode::Left),
+        [intent("filter", serde_json::json!("updates"))],
+        "← from all wraps to updates"
+    );
+    s.props(state("filter updates"));
+    assert_eq!(
+        s.key(KeyCode::Right),
+        [intent("filter", serde_json::json!("all"))]
+    );
+    assert_eq!(
+        s.key(KeyCode::Left),
+        [intent("filter", serde_json::json!("installed"))]
+    );
+}
+
+/// ↑ on the first row goes to the filters, ↑ again to the search box, ↓
+/// back down; the focused place leads with `❯` on screen.
+#[test]
+fn up_from_the_first_row_moves_the_focus() {
+    let mut s = S::new(80, state("default"));
+    let line = |s: &mut S, what: &str| {
+        s.screen(80)
+            .lines()
+            .find(|l| l.contains(what))
+            .unwrap_or_default()
+            .trim_start()
+            .to_owned()
+    };
+    assert_eq!(s.key(KeyCode::Up), []);
+    assert!(line(&mut s, "All 10").starts_with("❯"), "{}", s.screen(80));
+    assert_eq!(s.key(KeyCode::Up), []);
+    assert!(
+        line(&mut s, "search extensions").starts_with("❯"),
+        "{}",
+        s.screen(80)
+    );
+    assert_eq!(
+        s.key(KeyCode::Char('g')),
+        [intent("search", serde_json::json!("g"))],
+        "the search box types"
+    );
+    assert_eq!(s.key(KeyCode::Down), []);
+    assert!(line(&mut s, "All 10").starts_with("❯"), "{}", s.screen(80));
+    assert_eq!(s.key(KeyCode::Down), []);
+    assert_eq!(
+        s.key(KeyCode::Down),
+        [],
+        "the list has the keys again: ↓ moves the cursor"
+    );
+    assert_eq!(s.key(KeyCode::Up), []);
+    assert_eq!(s.key(KeyCode::Up), []);
+    assert!(line(&mut s, "All 10").starts_with("❯"), "{}", s.screen(80));
+    assert_eq!(
+        s.key(KeyCode::Enter),
+        [],
+        "Enter on the filters is the list"
+    );
+    assert_eq!(
+        s.key(KeyCode::Enter),
+        [intent("choose", serde_json::json!(0))]
+    );
+}
+
+/// Space marks the row under the cursor (✓ on screen); `i` sends `act` with
+/// the marked ids, in the order marked; without marks, the row's id.
+#[test]
+fn space_marks_and_i_acts_on_the_marks() {
+    let mut s = S::new(80, state("default"));
+    assert_eq!(s.key(KeyCode::Char(' ')), []);
+    s.key(KeyCode::Down);
+    s.key(KeyCode::Down);
+    assert_eq!(s.key(KeyCode::Char(' ')), []);
+    assert!(s.screen(80).contains("✓ ↑ ci-watch"), "{}", s.screen(80));
+    assert_eq!(
+        s.key(KeyCode::Char('i')),
+        [intent(
+            "act",
+            serde_json::json!({ "do": "install", "ids": ["ci-watch", "anthropic"] })
+        )]
+    );
+    assert!(
+        !s.screen(80).contains("✓ ↑ ci-watch"),
+        "the marks are spent"
+    );
+    assert_eq!(
+        s.key(KeyCode::Char('x')),
+        [intent(
+            "act",
+            serde_json::json!({ "do": "remove", "ids": ["anthropic"] })
+        )]
+    );
+}
+
+/// Esc on the list drops the marks first, then asks to close.
+#[test]
+fn esc_drops_the_marks_then_closes() {
+    let mut s = S::new(80, state("default"));
+    s.key(KeyCode::Char(' '));
+    assert!(s.screen(80).contains("✓ ↑ ci-watch"), "{}", s.screen(80));
+    assert_eq!(s.key(KeyCode::Esc), []);
+    assert!(!s.screen(80).contains("✓ ↑ ci-watch"), "{}", s.screen(80));
+    assert_eq!(s.key(KeyCode::Esc), [intent("close", Value::Null)]);
 }

@@ -5,6 +5,7 @@ before it was committed: the zip name's order, the target only for compiled lang
 only inside the zip, the relay as a hidden extension and the repository scan were each answered and
 are folded in here. §2 and §10's four defaults (no `crate:`, compiled never built, Python as a zip,
 unknown fields warned) were proposed and taken as written; a later decision may revisit any of them.
+**Amended by** [0106](0106-extension-sources-and-validated-local-installs.md) (§6: `extensionSources`; §8: local installs checked like a release).
 **Date.** 2026-11-02
 **Amends.** decision [0098](0098-install-by-runtime-and-managing-extensions.md) §1 (the zip's name, its
 checksum file, multi-extension repositories, the `crate:` source) and §2 (built-ins are published as

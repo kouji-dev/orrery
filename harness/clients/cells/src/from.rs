@@ -1184,8 +1184,10 @@ pub fn with_cursor(el: &str, props: &serde_json::Value, cursor: Option<&str>) ->
     let Some(at) = cursor.and_then(|c| c.parse::<usize>().ok()) else {
         return props.clone();
     };
-    // The tasks list (decision 0027) names its cursor `cursor`.
-    if el == "tasks" {
+    // The tasks list (decision 0027) and `/extensions` name their cursor
+    // `cursor`: inserting the `selected` alias beside a host's `cursor` is a
+    // duplicate field.
+    if el == "tasks" || el == "extensions" {
         let mut p = props.clone();
         if let Some(o) = p.as_object_mut() {
             o.insert("cursor".into(), serde_json::json!(at));
@@ -1203,12 +1205,14 @@ pub fn with_cursor(el: &str, props: &serde_json::Value, cursor: Option<&str>) ->
 }
 
 /// An overlay's child as rows: as [`node`], and an element that windows its
-/// rows (`/extensions`) is told the `rows` the overlay has.
+/// rows (`/extensions`) is told the `rows` the overlay has and gets the
+/// client's own state merged in (`view`, an object: its focus and marks).
 #[must_use]
 pub fn overlay_node(
     doc: &UiDoc,
     id: &NodeId,
     cursor: Option<&str>,
+    view: &serde_json::Value,
     rows: usize,
     w: usize,
     m: bool,
@@ -1219,6 +1223,9 @@ pub fn overlay_node(
         let mut p = with_cursor(el, props, cursor);
         if let Some(o) = p.as_object_mut() {
             o.insert("height".into(), serde_json::json!(rows));
+            if let Some(v) = view.as_object() {
+                o.extend(v.clone());
+            }
         }
         return match crate::el::render(el, p, w, m) {
             Ok(i) => lines_of(i),

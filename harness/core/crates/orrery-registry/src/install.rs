@@ -251,6 +251,9 @@ pub struct InstallRecord {
     /// What a client or element of the package lacks, none of which stops it
     /// installing (decision 0040 §5): the elements a client does not draw.
     pub warnings: Vec<String>,
+    /// What the install should say beside it: keys the manifest has that this
+    /// Orrery ignores, a zip with no `SHA256SUMS` to check against.
+    pub notes: Vec<String>,
 }
 
 impl InstallRecord {
@@ -330,6 +333,13 @@ impl Installer<'_> {
         if let Some(verified) = &staged.verified {
             check_requires(&verified.entry, &manifest)?;
         }
+        // From this machine: the program it starts must be there before it is
+        // asked about (decision 0104 §8).
+        if staged.origin.is_some() {
+            crate::local::check_folder(&staged.dir, &manifest)?;
+        }
+        let mut notes = staged.notes.clone();
+        notes.extend(manifest.warnings.iter().cloned());
         // Clients and elements are held to their conformance before anything
         // is placed: a client that cannot run, or an element that names
         // chrome or ships a broken fixture, never reaches a layer.
@@ -505,6 +515,10 @@ impl Installer<'_> {
                 version: Some(manifest.version.clone()),
                 tag: tag.clone(),
             },
+            // The folder or zip it came to, absolute (`#<id>` applied).
+            Source::Path { .. } => Source::Path {
+                path: staged.origin.clone().unwrap_or_default(),
+            },
             other => other.clone(),
         };
         let record = SupplyChainRecord {
@@ -546,6 +560,7 @@ impl Installer<'_> {
             outcome,
             record,
             warnings,
+            notes,
         })
     }
 
@@ -613,6 +628,7 @@ impl Installer<'_> {
                         dir: scratch,
                         verified: Some(verified),
                         resolved: None,
+                        ..Staged::default()
                     });
                 }
 
@@ -622,6 +638,7 @@ impl Installer<'_> {
                     dir: scratch,
                     verified: Some(verified),
                     resolved: None,
+                    ..Staged::default()
                 })
             }
             Source::Git { url, reference, .. } => {
@@ -630,24 +647,41 @@ impl Installer<'_> {
                     dir: scratch,
                     verified: None,
                     resolved: Some(sha),
+                    ..Staged::default()
                 })
             }
             Source::Path { path } => {
-                let from = absolute(path);
-                if !from.is_dir() {
-                    return Err(RegistryError::Fetch {
-                        id: source.provisional_id(),
-                        origin: source.label(),
-                        message: format!("{} is not a directory", from.display()),
-                    });
-                }
+                let from = match crate::local::resolve(&absolute(path))? {
+                    crate::local::Local::Zip(zip) => {
+                        if options.link {
+                            return Err(RegistryError::SourceSyntax {
+                                input: source.label(),
+                                message: "--link takes an extension folder, not a zip; unpack it, or install without --link".to_owned(),
+                            });
+                        }
+                        let target = self
+                            .github
+                            .map_or_else(crate::github::this_target, |g| g.target.clone());
+                        let note = crate::local::stage_zip(&zip, &target, &scratch)?;
+                        return Ok(Staged {
+                            dir: scratch,
+                            verified: None,
+                            resolved: None,
+                            origin: Some(zip),
+                            notes: note.into_iter().collect(),
+                        });
+                    }
+                    crate::local::Local::Folder(dir) => dir,
+                };
                 if options.link {
                     // Nothing is copied: the link is the install. The manifest
                     // is still read from the real directory.
                     return Ok(Staged {
-                        dir: from,
+                        dir: from.clone(),
                         verified: None,
                         resolved: None,
+                        origin: Some(from),
+                        notes: Vec::new(),
                     });
                 }
                 copy_tree(&from, &scratch)?;
@@ -655,6 +689,8 @@ impl Installer<'_> {
                     dir: scratch,
                     verified: None,
                     resolved: None,
+                    origin: Some(from),
+                    notes: Vec::new(),
                 })
             }
             Source::GitHub { .. } => {
@@ -671,6 +707,7 @@ impl Installer<'_> {
                     dir: scratch,
                     verified: None,
                     resolved: Some(zip),
+                    ..Staged::default()
                 })
             }
             Source::Npm { name, version } => {
@@ -696,6 +733,7 @@ impl Installer<'_> {
                     dir: scratch,
                     verified: None,
                     resolved: None,
+                    ..Staged::default()
                 })
             }
             // A form this build has never heard of: whoever understood the
@@ -708,6 +746,7 @@ impl Installer<'_> {
                     dir: scratch,
                     verified: None,
                     resolved: None,
+                    ..Staged::default()
                 })
             }
         }
@@ -731,10 +770,15 @@ impl PackageFetcher for CachedFetcher {
     }
 }
 
+#[derive(Default)]
 struct Staged {
     dir: PathBuf,
     verified: Option<Verified>,
     resolved: Option<String>,
+    /// For a path install: the absolute folder or zip it came from.
+    origin: Option<PathBuf>,
+    /// What to say beside the install.
+    notes: Vec<String>,
 }
 
 /// Remove an installed extension.

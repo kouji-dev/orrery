@@ -4,29 +4,33 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ───────────────────────────────────────────────────── esc close ──
-   All —    Installed 0    Updates —                       tab filter · / search
+  / search extensions…
+   All —    Installed 0    Updates —                        ←→ filter · / search
 
   No extensions in ~\.orrery\extensions or .orrery\extensions
   orrery install <source>
 
-  ↑↓ move · tab filter · / search · enter details · p processes · esc close
+  ↑↓ move · space select · enter details · ←→ filter · / search · esc close
+  i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ───────────── esc close ──
+  / search extensions…
    All —   Installed 0   Updates —
 
   No extensions in ~\.orrery\extensions
   or .orrery\extensions
   orrery install <source>
 
-  enter details · esc close
-  tab filter · / search · p processes
+  space select · enter details
+  i install · x remove · / search
 ── 40 mono ──
 ── Extensions ───────────── esc close ──
+  / search extensions…
   [All —]  Installed 0   Updates —
 
   No extensions in ~\.orrery\extensions
   or .orrery\extensions
   orrery install <source>
 
-  enter details · esc close
-  tab filter · / search · p processes
+  space select · enter details
+  i install · x remove · / search

@@ -1,0 +1,95 @@
+---
+source: harness/clients/ratatui/tests/extensions.rs
+expression: three(&state(name))
+---
+── 80 ──
+── Extensions ───────────────────────────────────────────────────── esc close ──
+  / search extensions…
+   All 10    Installed 6    Updates 2                       ←→ filter · / search
+  ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
+
+    ↑ ci-watch (1.2.0)                                                   ↑ 1.3.0
+      ui, tools · by acme · CI runs in a pane, and tools to read them.
+    ↑ mail (0.4.0 · unloaded)                                            ↑ 0.5.0
+      tools · by acme · Reads and drafts mail.
+    ● anthropic (0.3.0)
+      provider · comes with Orrery · Claude models.
+    ● git (0.3.0)
+      tools · comes with Orrery · Git as tools.
+    ● ratatui (0.3.0)
+      client · comes with Orrery · The terminal client.
+    ● session-sqlite (0.3.0)
+      session-store · comes with Orrery · Sessions in SQLite.
+  ✓ ○ jira (0.4.2)
+      tools · by example · Jira issues as tools through a bundled MCP server.
+❯ ✓ ○ buildgraph (1.3.0)
+      tools · by example · Which modules a change touches, from your build grap…
+    ○ changelog (2.0.0)
+      commands · by someone-else · Writes a changelog entry from the commits si…
+    ○ ollama (0.3.0)
+      provider · by orrery · Local models through Ollama; no account.
+
+  10 listed · 6 installed · 2 updates · 1 unloaded
+  ↑↓ move · space select · enter details · ←→ filter · / search · esc unselect
+  i install · u update · x remove · l load or unload · p processes
+── 40 ──
+── Extensions ───────────── esc close ──
+  / search extensions…
+   All 10   Installed 6   Updates 2
+  ✓ session store  ✓ provider  ✓ client
+
+    ↑ ci-watch (1.2.0)           ↑ 1.3.0
+      ui, tools · by acme
+    ↑ mail (0.4.0 · unloaded)    ↑ 0.5.0
+      tools · by acme
+    ● anthropic (0.3.0)
+      provider · comes with Orrery
+    ● git (0.3.0)
+      tools · comes with Orrery
+    ● ratatui (0.3.0)
+      client · comes with Orrery
+    ● session-sqlite (0.3.0)
+      session-store · comes with Orrery
+  ✓ ○ jira (0.4.2)
+      tools · by example
+❯ ✓ ○ buildgraph (1.3.0)
+      tools · by example
+    ○ changelog (2.0.0)
+      commands · by someone-else
+    ○ ollama (0.3.0)
+      provider · by orrery
+
+  10 listed · 6 installed · 2 updates
+  space select · enter details
+  i install · x remove · / search
+── 40 mono ──
+── Extensions ───────────── esc close ──
+  / search extensions…
+  [All 10]  Installed 6   Updates 2
+  [ok] session store  [ok] provider
+  [ok] client
+
+    ↑ ci-watch (1.2.0)           ↑ 1.3.0
+      ui, tools · by acme
+    ↑ mail (0.4.0 · unloaded)    ↑ 0.5.0
+      tools · by acme
+    ● anthropic (0.3.0)
+      provider · comes with Orrery
+    ● git (0.3.0)
+      tools · comes with Orrery
+    ● ratatui (0.3.0)
+      client · comes with Orrery
+    ● session-sqlite (0.3.0)
+      session-store · comes with Orrery
+  ✓ ○ jira (0.4.2)
+      tools · by example
+❯ ✓ ○ buildgraph (1.3.0)
+      tools · by example
+    ○ changelog (2.0.0)
+      commands · by someone-else
+    ○ ollama (0.3.0)
+      provider · by orrery
+
+  10 listed · 6 installed · 2 updates
+  space select · enter details
+  i install · x remove · / search

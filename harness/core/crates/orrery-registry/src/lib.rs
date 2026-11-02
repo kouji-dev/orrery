@@ -75,6 +75,7 @@ pub mod github;
 pub mod index;
 pub mod install;
 pub mod list;
+pub mod local;
 pub mod pin;
 pub mod remote;
 pub mod source;

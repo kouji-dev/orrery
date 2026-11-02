@@ -599,18 +599,24 @@ impl App {
         }
     }
 
-    /// `/extensions` (plan 39 T3.5, decision 0100 §1): on the list, Tab asks
-    /// for the next filter, `/` starts the search and typing (and Backspace)
-    /// sends the whole query, `r` retries the list, `p` the processes; Esc
-    /// asks to close, which the host reads as back from a detail, then out
-    /// of the search, then close. ↑↓ and Enter are the element's own
+    /// `/extensions` (decisions 0100, 0107 §3): the focus moves between the
+    /// filters, the search box and the list, top to bottom. ←→ (and Tab)
+    /// send `filter` with the previous or next name, except in the search
+    /// box, where every printable key types and typing (and Backspace) sends
+    /// the whole query; Space marks the row under the
+    /// cursor; `i` `u` `x` `l` send `act` for the marked rows, else the row;
+    /// `r` retries the list, `p` the processes. Esc steps back: the search
+    /// empties then gives the list the keys, the filters give it back, the
+    /// list drops its marks, then asks to close (the host backs out of a
+    /// detail first). ↑↓ and Enter on the list are the element's own
     /// (`node_key`).
     pub(super) fn extensions_key(
         &mut self,
         key: crossterm::event::KeyEvent,
     ) -> Option<Vec<crate::event::Outgoing>> {
-        use crossterm::event::{KeyCode, KeyModifiers};
-        let Some((id, on_list)) = self.store.ui().and_then(|doc| {
+        use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+        use serde_json::{Value, json};
+        let Some((id, on_list, filter, rows, host_cursor)) = self.store.ui().and_then(|doc| {
             let overlay = doc
                 .nodes
                 .values()
@@ -621,15 +627,47 @@ impl App {
                 .find_map(|id| match doc.nodes.get(id).map(|n| &n.kind) {
                     Some(NodeKind::Element { el, props }) if el == "extensions" => {
                         let detail = props.get("detail").is_some_and(|d| !d.is_null());
-                        let procs = props.get("view").and_then(serde_json::Value::as_str)
-                            == Some("processes");
-                        Some((id.as_str().to_owned(), !detail && !procs))
+                        let procs = props.get("view").and_then(Value::as_str) == Some("processes");
+                        let filter = props
+                            .get("filter")
+                            .and_then(Value::as_str)
+                            .filter(|f| !f.is_empty())
+                            .unwrap_or("all")
+                            .to_owned();
+                        let rows: Vec<String> = props
+                            .get("rows")
+                            .and_then(Value::as_array)
+                            .map(|rs| {
+                                rs.iter()
+                                    .map(|r| {
+                                        r.get("id")
+                                            .and_then(Value::as_str)
+                                            .unwrap_or_default()
+                                            .to_owned()
+                                    })
+                                    .collect()
+                            })
+                            .unwrap_or_default();
+                        let cursor = props
+                            .get("cursor")
+                            .or_else(|| props.get("selected"))
+                            .and_then(Value::as_u64)
+                            .and_then(|v| usize::try_from(v).ok());
+                        Some((
+                            id.as_str().to_owned(),
+                            !detail && !procs,
+                            filter,
+                            rows,
+                            cursor,
+                        ))
                     }
                     _ => None,
                 })
         }) else {
-            // Closed: a search typed into an earlier list is gone with it.
+            // Closed: a search, a focus and marks from an earlier list are gone with it.
             self.ext_query = None;
+            self.ext_focus = "list";
+            self.ext_marked.clear();
             return None;
         };
         if key
@@ -638,48 +676,146 @@ impl App {
         {
             return None;
         }
-        let send = |action: &str, value: serde_json::Value| {
+        let send = |action: &str, value: Value| {
             Some(vec![crate::event::Outgoing::UiIntent {
                 node: id.clone(),
                 action: action.to_owned(),
                 value,
             }])
         };
-        if key.code == KeyCode::Esc {
-            self.ext_query = None;
-            self.node_cursor.remove(id.as_str());
-            return send("close", serde_json::Value::Null);
-        }
-        if on_list && let Some(q) = self.ext_query.as_mut() {
-            match key.code {
-                KeyCode::Char(c) => q.push(c),
-                KeyCode::Backspace => {
-                    q.pop();
+        let close = |me: &mut Self| {
+            me.ext_query = None;
+            me.ext_focus = "list";
+            me.ext_marked.clear();
+            me.node_cursor.remove(id.as_str());
+            send("close", Value::Null)
+        };
+        if !on_list {
+            // The details and the processes: Esc backs out, `p` toggles, Tab is swallowed.
+            return match key.code {
+                KeyCode::Esc => close(self),
+                KeyCode::Char('p') => {
+                    self.node_cursor.remove(id.as_str());
+                    send("view", Value::Null)
                 }
-                KeyCode::Tab => return send("filter", serde_json::Value::Null),
-                _ => return None,
-            }
-            let q = q.clone();
-            self.node_cursor.remove(id.as_str());
-            return send("search", serde_json::Value::String(q));
+                KeyCode::Tab | KeyCode::Char('/') => Some(Vec::new()),
+                _ => None,
+            };
         }
-        match key.code {
-            KeyCode::Char('p') => {
-                self.node_cursor.remove(id.as_str());
-                send("view", serde_json::Value::Null)
+        const FILTERS: [&str; 3] = ["all", "installed", "updates"];
+        let at = FILTERS.iter().position(|f| *f == filter).unwrap_or(0);
+        let to_filter = |me: &mut Self, step: usize| {
+            me.node_cursor.remove(id.as_str());
+            send("filter", json!(FILTERS[(at + step) % FILTERS.len()]))
+        };
+        let focus = |me: &mut Self, to: &'static str| {
+            me.ext_focus = to;
+            me.dirty = true;
+            Some(Vec::new())
+        };
+        match self.ext_focus {
+            "search" => match key.code {
+                KeyCode::Char(c) => {
+                    let q = self.ext_query.get_or_insert_with(String::new);
+                    q.push(c);
+                    let q = q.clone();
+                    self.node_cursor.remove(id.as_str());
+                    send("search", Value::String(q))
+                }
+                KeyCode::Backspace => {
+                    let q = self.ext_query.get_or_insert_with(String::new);
+                    q.pop();
+                    let q = q.clone();
+                    self.node_cursor.remove(id.as_str());
+                    send("search", Value::String(q))
+                }
+                KeyCode::Esc if self.ext_query.as_deref().is_some_and(|q| !q.is_empty()) => {
+                    self.ext_query = Some(String::new());
+                    self.node_cursor.remove(id.as_str());
+                    send("search", Value::String(String::new()))
+                }
+                KeyCode::Esc | KeyCode::Enter | KeyCode::Down => focus(self, "list"),
+                KeyCode::Up => focus(self, "filters"),
+                KeyCode::Tab => to_filter(self, 1),
+                // shortcut: no caret inside the query, so ←→ do nothing (never the filter); a text caret when someone asks.
+                _ => Some(Vec::new()),
+            },
+            "filters" => match key.code {
+                KeyCode::Down => focus(self, "search"),
+                KeyCode::Esc | KeyCode::Enter => focus(self, "list"),
+                KeyCode::Left => to_filter(self, FILTERS.len() - 1),
+                KeyCode::Right | KeyCode::Tab => to_filter(self, 1),
+                KeyCode::Char('r') => send("retry", Value::Null),
+                KeyCode::Char('p') => {
+                    self.node_cursor.remove(id.as_str());
+                    send("view", Value::Null)
+                }
+                _ => Some(Vec::new()),
+            },
+            _ => {
+                let n = rows.len();
+                let cur = self
+                    .node_cursor
+                    .get(id.as_str())
+                    .and_then(|c| c.parse::<usize>().ok())
+                    .or(host_cursor)
+                    .unwrap_or(0)
+                    .min(n.saturating_sub(1));
+                match key.code {
+                    KeyCode::Up | KeyCode::Char('k') if cur == 0 => focus(self, "search"),
+                    // j k move as ↓ ↑ do: the element's own keys.
+                    KeyCode::Char('k') => self.node_key(KeyEvent::new(KeyCode::Up, key.modifiers)),
+                    KeyCode::Char('j') => {
+                        self.node_key(KeyEvent::new(KeyCode::Down, key.modifiers))
+                    }
+                    KeyCode::Left => to_filter(self, FILTERS.len() - 1),
+                    KeyCode::Right | KeyCode::Tab => to_filter(self, 1),
+                    KeyCode::Char(' ') => {
+                        if let Some(row) = rows.get(cur) {
+                            if let Some(i) = self.ext_marked.iter().position(|m| m == row) {
+                                self.ext_marked.remove(i);
+                            } else {
+                                self.ext_marked.push(row.clone());
+                            }
+                            self.dirty = true;
+                        }
+                        Some(Vec::new())
+                    }
+                    KeyCode::Char(c @ ('i' | 'u' | 'x' | 'l')) => {
+                        let ids = if self.ext_marked.is_empty() {
+                            match rows.get(cur) {
+                                Some(row) => vec![row.clone()],
+                                None => return Some(Vec::new()),
+                            }
+                        } else {
+                            // The batch's progress is the host's; the marks are spent.
+                            std::mem::take(&mut self.ext_marked)
+                        };
+                        let what = match c {
+                            'i' => "install",
+                            'u' => "update",
+                            'x' => "remove",
+                            _ => "load",
+                        };
+                        self.dirty = true;
+                        send("act", json!({ "do": what, "ids": ids }))
+                    }
+                    KeyCode::Char('r') => send("retry", Value::Null),
+                    KeyCode::Char('p') => {
+                        self.node_cursor.remove(id.as_str());
+                        send("view", Value::Null)
+                    }
+                    KeyCode::Esc if !self.ext_marked.is_empty() => {
+                        self.ext_marked.clear();
+                        self.dirty = true;
+                        Some(Vec::new())
+                    }
+                    KeyCode::Esc => close(self),
+                    // No key opens the search (0107 §3): `/` on the list is nothing, never the prompt.
+                    KeyCode::Char('/') => Some(Vec::new()),
+                    _ => None,
+                }
             }
-            KeyCode::Char('/') if on_list => {
-                self.ext_query = Some(String::new());
-                send("search", serde_json::Value::String(String::new()))
-            }
-            KeyCode::Tab if on_list => {
-                self.node_cursor.remove(id.as_str());
-                send("filter", serde_json::Value::Null)
-            }
-            KeyCode::Char('r') if on_list => send("retry", serde_json::Value::Null),
-            // Not this view's: swallowed, never the prompt's completion.
-            KeyCode::Tab | KeyCode::Char('/') => Some(Vec::new()),
-            _ => None,
         }
     }
 
@@ -750,7 +886,8 @@ impl App {
                     .and_then(|c| c.parse::<usize>().ok())
                     .or_else(|| {
                         props
-                            .get("selected")
+                            .get("cursor")
+                            .or_else(|| props.get("selected"))
                             .and_then(serde_json::Value::as_u64)
                             .and_then(|v| usize::try_from(v).ok())
                     })

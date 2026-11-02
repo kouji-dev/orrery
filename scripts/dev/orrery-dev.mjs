@@ -1,8 +1,8 @@
 // Build and run the orrery from this checkout against a dev home, apart from the
 // installed Orrery (`~/.orrery` is never read or written).
 //
-//   pnpm orrery:build [--fresh]    orrery + every shipped extension (debug), installed into the dev home;
-//                                  --fresh empties the dev home's extensions/ first (drops removed ones)
+//   pnpm orrery:build              orrery + every shipped extension (debug), staged in <target>/debug/extensions;
+//                                  nothing is copied into the dev home
 //   pnpm orrery:build:release      the same, release profile
 //   pnpm orrery:dev [args...]      run the debug build:   <target>/debug/orrery   [args]
 //   pnpm orrery:dev:release [...]  run the release build: <target>/release/orrery [args]
@@ -12,8 +12,13 @@
 // The dev home is ORRERY_HOME when set, else ~/.orrery-dev. The build folder is
 // CARGO_TARGET_DIR when set, else this repo's shared cache when the machine has one
 // (~/.claude/scripts/cargo-shared-target.mjs), else ./target. Cargo runs with -j 6.
+//
+// orrery:dev makes the dev home install Orrery's own extensions from the build, the way a
+// release installs them from GitHub: it adds [registry] extensionSources =
+// ["<target>/<profile>/extensions"] to the dev home's config.toml when the key is missing
+// (nothing else is written). The first run, `orrery install <id>` and updates then read there.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -57,6 +62,19 @@ export function newestSource(root = process.cwd()) {
   return newest;
 }
 
+/**
+ * `text` (a config.toml) with `[registry] extensionSources = [folder]` added when no
+ * extensionSources key is there; otherwise `text` unchanged. Comments and keys are kept.
+ */
+export function withExtensionSources(text, folder) {
+  if (/^\s*extensionSources\s*=/m.test(text)) return text;
+  const line = `extensionSources = [${JSON.stringify(folder.replace(/\\/g, '/'))}]`;
+  const header = /^\[registry\]\s*$/m;
+  if (header.test(text)) return text.replace(header, (h) => `${h}\n${line}`);
+  const sep = text ? (text.endsWith('\n') ? '\n' : '\n\n') : '';
+  return `${text}${sep}[registry]\n${line}\n`;
+}
+
 /** Refuse to delete anything that is the installed Orrery's home. */
 export function safeToReset(home) {
   return resolve(home) !== resolve(join(homedir(), '.orrery'));
@@ -84,25 +102,11 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     process.exit(0);
   }
   if (mode === 'build' || mode === 'build:release') {
-    mkdirSync(home, { recursive: true });
     const profile = mode === 'build:release' ? ['--profile', 'release'] : [];
-    if (args.includes('--fresh')) {
-      args.splice(args.indexOf('--fresh'), 1);
-      if (!safeToReset(home)) {
-        console.error(`orrery:build --fresh: ${home} is the installed Orrery's home; refusing.`);
-        process.exit(1);
-      }
-      try {
-        rmSync(join(home, 'extensions'), { recursive: true, force: true });
-      } catch (e) {
-        if (e.code !== 'EBUSY' && e.code !== 'EPERM') throw e;
-        console.error(`orrery:build --fresh: ${e.path} is in use: an orrery on the dev home is running. Close it (/exit, or Ctrl+C), then run this again.`);
-        process.exit(1);
-      }
-      console.error(`orrery:build: emptied ${join(home, 'extensions')}`);
-    }
-    console.error(`orrery:build: orrery + extensions into ${join(home, 'extensions')} (target ${target})`);
-    const r = spawnSync('cargo', ['xtask', 'dev-extensions', '--shipped', ...profile, ...args], { stdio: 'inherit', env, shell });
+    const staged = join(target, mode === 'build:release' ? 'release' : 'debug', 'extensions');
+    console.error(`orrery:build: orrery + extensions, staged in ${staged} (the dev home is not touched)`);
+    const r = spawnSync('cargo', ['xtask', 'dev-extensions', '--shipped', '--no-install', ...profile, ...args], { stdio: 'inherit', env, shell });
+    if (r.status === 0) console.error('orrery:build: done. pnpm orrery:dev installs what it needs from there; pnpm orrery:dev install <id> for more');
     process.exit(r.status ?? 1);
   }
   if (mode === 'run' || mode === 'run:release') {
@@ -112,6 +116,14 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       process.exit(1);
     }
     mkdirSync(home, { recursive: true });
+    const config = join(home, 'config.toml');
+    const before = existsSync(config) ? readFileSync(config, 'utf8') : '';
+    const sources = join(target, mode === 'run:release' ? 'release' : 'debug', 'extensions');
+    const after = withExtensionSources(before, sources);
+    if (after !== before) {
+      writeFileSync(config, after);
+      console.error(`orrery:dev: ${config}: [registry] extensionSources = ["${sources}"]`);
+    }
     if (statSync(bin).mtimeMs < newestSource()) {
       console.error(`orrery:dev: warning: ${bin} is older than your latest change; rebuild: pnpm orrery:build${mode === 'run:release' ? ':release' : ''}`);
     }

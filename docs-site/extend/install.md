@@ -19,7 +19,7 @@ One argument, in four forms:
 | `buildgraph` · `buildgraph@1.2.0` | Orrery's extension list, which names one of the sources below; or your organisation's signed index. One of Orrery's own (`ratatui`, `builtin`, `git`, `relay`, ...) comes from its release on `kouji-dev/orrery-releases`, at this Orrery's version only. | Only from a signed index |
 | `github:owner/repo` · `…#id` · `…@1.2.0` · `https://github.com/owner/repo` | A GitHub repository's release zips ([below](#from-a-github-repository)). | No (the zip is hash-checked) |
 | `npm:@scope/orrery-ext-x` | npm. | No |
-| `./path` · `../path` · `file:path` · `/abs/path` · `./path --link` | A local folder; `--link` symlinks it for development. | No |
+| `./path` · `C:\path` · `/abs/path` · `file:path` · `./path --link` | A local extension folder, a release zip (`git-0.2.2-…-rust.zip`), or a folder of extensions with `#id` (`./extensions#git`); checked like a release install ([Local extensions](#local-extensions)); `--link` symlinks a folder for development. | A zip, against a `SHA256SUMS` beside it |
 
 Any other git URL (`https://host/repo.git`, `…#tag`, `…#sha`) still clones the repository; only a `sha` is reproducible. `crate:` and `crates-io:` are no longer sources: a crate is source, and nothing builds a runnable extension on install. The error says to use the extension's release zip.
 
@@ -104,22 +104,39 @@ Extensions load from `~/.orrery/extensions` (`FROM` `user`) and the project's `.
 
 ## In a session
 
-`/extensions` opens one list of every extension, installed or not, the same rows `orrery ext browse` prints. Each row has a mark, `●` installed, `○` not installed, `↑` an update (the new version on the right), and a line under its name: installed shows its version, kinds and loaded or unloaded (an unloaded one is dimmed); not installed shows its kinds, author and description; a built-in says "comes with Orrery". Above the rows, the required roles (session store, provider, client) and what fills each, `✗` when none does.
+`/extensions` opens one list of every extension, installed or not, the same rows `orrery ext browse` prints. A search box sits at the top, the filters **All · Installed · Updates** (with their counts) under it, then the rows. Each row is two lines:
 
-| Key | Does |
-|---|---|
-| ↑ ↓ | Move |
-| Tab | All · Installed · Updates |
-| `/` | Search names, descriptions, authors, tags and kinds as you type |
-| Enter | The row's details: version, kinds, source, repository; for an installed one, where it is from and its process |
-| `r` | Fetch the list again |
-| `p` | The processes, and back |
-| Esc | Back from the details, then out of the search, then close |
+```
+● git (0.2.2)                                         ↑ 0.2.3
+  tools · by kouji-dev · Git status, diffs, commits and branches as agent tools.
+```
+
+The mark is `●` installed, `○` not installed, `↑` an update (its version on the right); `✓` before it means selected; an unloaded row is dimmed and says `unloaded`. The second line is its kinds, its author and its description. Above the rows, the required roles (session store, provider, client) and what fills each, `✗` when none does.
+
+Focus moves between the search box, the filters and the list (the list has it when the screen opens):
+
+| Key | On the list | On the filters | In the search box |
+|---|---|---|---|
+| ↑ ↓ (j k on the list) | move; ↑ on the first row goes to the filters | ↑ the search box, ↓ the list | ↓ the filters |
+| ← → · Tab | the previous / next filter | the previous / next filter | Tab: the next filter |
+| `/` | to the search box | to the search box | types `/` |
+| typing | — | — | filters live: names, descriptions, authors, tags, kinds |
+| Space | select or unselect the row | — | — |
+| `i` `u` `x` `l` | install, update, remove, load or unload the selection (else the row) | — | — |
+| Enter | the row's details | the list | the list |
+| `r` · `p` | fetch the list again · the processes | | |
+| Esc | clear the selection, then close | the list | empty it, then the list |
+
+Acting on several asks once: one question lists each extension and what it asks for, then **Install all**, **Choose which** (leave any out) or **Cancel**. Each then shows its step (download, verify, consent, install) and ✓ or ✗ with its fix; a failure does not stop the others, and a summary ends it ("3 installed, 1 failed: see its fix"). The list stays usable meanwhile.
 
 The installed rows draw at once; the rest land when the list arrives, and a cached copy shows meanwhile. When the rows do not fit, the list shows the ones around the cursor, with `N more above` and `N more below`; the heading, the roles, the totals and the keys stay on screen.
 
 **Limits**
-- Read-only for now: installing, updating, removing and loading from the list come later; use `orrery install <id>` and `orrery remove <id>`.
+- One batch at a time; installs go to the user layer (`orrery install --to workspace` for the project's).
+- A built-in is turned off rather than removed (as `orrery remove` does), and updates only with Orrery.
+- From the list, sources other than Orrery's folders or releases and `github:` (an `npm:` or git entry) fail with `orrery install <id>` as the fix.
+- A batch keeps running if you close the list; its progress is then not shown.
+- At 40 columns the second line keeps the kinds and the author only.
 - Offline it shows the cached list and its age; with nothing cached only the installed rows, and `orrery install <source>` (a git URL, a folder or `npm:<package>`) still works.
 - The roles line counts what is installed and loaded by its kinds; a provider named with `--provider` that is not an extension reads as missing.
 - The list is cached under `~/.orrery/registry/index-cache/` even when `--state-dir` points elsewhere.
@@ -138,12 +155,32 @@ The `orrery` download is the binary alone. A new install fetches three of Orrery
 
 `openai-compat` is the only provider installed by default: set its base URL and key, or pick another with `/model` or `--provider`. Others are one `orrery install` away.
 
+## Local extensions
+
+`orrery install <path>` checks what it installs the way an install from a release does, and refuses
+with the fix:
+
+| Path | Checked |
+|---|---|
+| an extension folder (`orrery.toml` at its root) | the manifest parses (unknown fields warn), its `api` is not newer than this Orrery, the program `[process]` names exists, the language chosen exists |
+| a release zip | the same, the name against the manifest's id, version, language and target, and the hash against a `SHA256SUMS` beside it when there is one |
+| a folder of extensions | `<path>#<id>` picks one; without `#id` the error lists the ids |
+
+Consent comes before anything runs. The install is recorded as `[extensions.<id>] source = "path:<absolute path>"` with its `version`.
+
+`[registry] extensionSources` makes a folder of extensions the place Orrery's own come from, instead
+of the release on GitHub: the first run, `orrery install <id>` and updates install from it, and the
+list shows what it holds. A dev build is tested this way; a mirror or an offline machine can be too.
+
 ## Limits
 
 - **Rate limit.** 60 GitHub requests an hour without a token; with one, 5000. A rate-limited scan says so and names `GITHUB_TOKEN` and `gh auth login`.
 - **Private repositories.** The scan works with a token, but the zips download by their browser URL, which a token does not open: such an install fails at the download. Install from a path, or make the release public.
 - **First 100 releases only**, and a repository tree GitHub truncates may miss a manifest.
 - **GitHub only.** Another host needs `npm:`, a git URL or a path.
+- **A folder is not hash-checked.** It has no `SHA256SUMS`; install the release zip to have the hash checked.
+- **A path source must stay put.** `[extensions.<id>] source = "path:…"` is where an update looks again; a moved folder is reported missing.
+- **`extensionSources` serves Orrery's own ids only.** A third party's id still resolves through its list entry.
 - **Linux means musl.** Zips for Linux are the static musl builds; another libc is not matched.
 - **No zip for this machine.** A compiled extension released for other targets only is refused, naming the targets that exist and the repository. It is never built on install.
 - **No release, code only.** A `node` or `python` extension found only in a repository's code is refused for now; install it from a path or from `npm:`.

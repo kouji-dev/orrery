@@ -696,8 +696,8 @@ export function options(el: string, props: unknown): number | null {
 /** An element's props with this client's cursor put in them. */
 export function withCursor(el: string, props: unknown, cursor: string | null | undefined): unknown {
   if (cursor == null || !/^\d+$/.test(cursor)) return props;
-  // The tasks list (decision 0027) names its cursor `cursor`.
-  if (el === "tasks" && props !== null && typeof props === "object" && !Array.isArray(props)) {
+  // The tasks list (decision 0027) and `/extensions` name their cursor `cursor`.
+  if ((el === "tasks" || el === "extensions") && props !== null && typeof props === "object" && !Array.isArray(props)) {
     return { ...(props as Record<string, unknown>), cursor: Number(cursor) };
   }
   if (options(el, props) == null) return props;
@@ -705,13 +705,13 @@ export function withCursor(el: string, props: unknown, cursor: string | null | u
   return { ...(props as Record<string, unknown>), selected: Number(cursor) };
 }
 
-/** An overlay's child as rows: as {@link node}, and an element that windows its rows (`/extensions`) is told the `rows` the overlay has. */
-export function overlayNode(doc: UiDoc, id: string, cursor: string | null | undefined, rows: number, w: number, m: boolean): Line[] {
+/** An overlay's child as rows: as {@link node}, and an element that windows its rows (`/extensions`) is told the `rows` the overlay has and gets the client's own state merged in (`view`: its focus and marks). */
+export function overlayNode(doc: UiDoc, id: string, cursor: string | null | undefined, view: Record<string, unknown>, rows: number, w: number, m: boolean): Line[] {
   const n = doc.nodes[id];
   if (n?.type !== "element" || n.el !== "extensions") return node(doc, id, cursor, w, m);
   const p = withCursor(n.el, n.props ?? {}, cursor);
   try {
-    return linesOf(render(n.el, p !== null && typeof p === "object" ? { ...(p as Record<string, unknown>), height: rows } : p, w, m));
+    return linesOf(render(n.el, p !== null && typeof p === "object" ? { ...(p as Record<string, unknown>), ...view, height: rows } : p, w, m));
   } catch (e) {
     const msg = e instanceof BadProps ? e.message : e instanceof Error ? e.message : String(e);
     return para([g(m, "✗", "error", "er"), sp(1)], msg, w, "er", null);

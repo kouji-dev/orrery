@@ -4,64 +4,68 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ───────────────────────────────────────────────────── esc close ──
-   All 10    Installed 6    Updates 2                      tab filter · / search
+  / search extensions…
+   All 10    Installed 6    Updates 2                       ←→ filter · / search
   ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
 
-❯   ↑ ci-watch                                                           ↑ 1.3.0
-      1.2.0 · ui, tools · loaded
-    ↑ mail                                                               ↑ 0.5.0
-      0.4.0 · tools · unloaded
-    ● anthropic
-      comes with Orrery · provider · loaded
-    ● git
-      comes with Orrery · tools · loaded
-    ● ratatui
-      comes with Orrery · client · loaded
-    ● session-sqlite
-      comes with Orrery · session store · loaded
+❯   ↑ ci-watch (1.2.0)                                                   ↑ 1.3.0
+      ui, tools · by acme · CI runs in a pane, and tools to read them.
+    ↑ mail (0.4.0 · unloaded)                                            ↑ 0.5.0
+      tools · by acme · Reads and drafts mail.
+    ● anthropic (0.3.0)
+      provider · comes with Orrery · Claude models.
+    ● git (0.3.0)
+      tools · comes with Orrery · Git as tools.
+    ● ratatui (0.3.0)
+      client · comes with Orrery · The terminal client.
+    ● session-sqlite (0.3.0)
+      session-store · comes with Orrery · Sessions in SQLite.
 
   6 installed · 5 loaded · 4 come with Orrery
-  ↑↓ move · tab filter · / search · enter details · p processes · esc close
+  ↑↓ move · space select · enter details · ←→ filter · / search · esc close
+  i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ───────────── esc close ──
+  / search extensions…
    All 10   Installed 6   Updates 2
   ✓ session store  ✓ provider  ✓ client
 
-❯   ↑ ci-watch                   ↑ 1.3.0
-      1.2.0 · ui, tools · loaded
-    ↑ mail                       ↑ 0.5.0
-      0.4.0 · tools · unloaded
-    ● anthropic
-      comes with Orrery · provider · lo…
-    ● git
-      comes with Orrery · tools · loaded
-    ● ratatui
-      comes with Orrery · client · load…
-    ● session-sqlite
-      comes with Orrery · session store…
+❯   ↑ ci-watch (1.2.0)           ↑ 1.3.0
+      ui, tools · by acme
+    ↑ mail (0.4.0 · unloaded)    ↑ 0.5.0
+      tools · by acme
+    ● anthropic (0.3.0)
+      provider · comes with Orrery
+    ● git (0.3.0)
+      tools · comes with Orrery
+    ● ratatui (0.3.0)
+      client · comes with Orrery
+    ● session-sqlite (0.3.0)
+      session-store · comes with Orrery
 
   6 installed · 5 loaded
-  enter details · esc close
-  tab filter · / search · p processes
+  space select · enter details
+  i install · x remove · / search
 ── 40 mono ──
 ── Extensions ───────────── esc close ──
+  / search extensions…
    All 10  [Installed 6]  Updates 2
   [ok] session store  [ok] provider
   [ok] client
 
-❯   ↑ ci-watch                   ↑ 1.3.0
-      1.2.0 · ui, tools · loaded
-    ↑ mail                       ↑ 0.5.0
-      0.4.0 · tools · unloaded
-    ● anthropic
-      comes with Orrery · provider · lo…
-    ● git
-      comes with Orrery · tools · loaded
-    ● ratatui
-      comes with Orrery · client · load…
-    ● session-sqlite
-      comes with Orrery · session store…
+❯   ↑ ci-watch (1.2.0)           ↑ 1.3.0
+      ui, tools · by acme
+    ↑ mail (0.4.0 · unloaded)    ↑ 0.5.0
+      tools · by acme
+    ● anthropic (0.3.0)
+      provider · comes with Orrery
+    ● git (0.3.0)
+      tools · comes with Orrery
+    ● ratatui (0.3.0)
+      client · comes with Orrery
+    ● session-sqlite (0.3.0)
+      session-store · comes with Orrery
 
   6 installed · 5 loaded
-  enter details · esc close
-  tab filter · / search · p processes
+  space select · enter details
+  i install · x remove · / search

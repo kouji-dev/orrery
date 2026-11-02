@@ -356,3 +356,107 @@ fn orrery_home_replaces_the_user_folder() {
     assert!(dev.path().join("extensions/openai-compat/orrery.toml").is_file(), "{text}");
     assert!(!home.path().join(".orrery").exists(), "{text}");
 }
+
+/// What `pnpm orrery:build` stages: `<id>/orrery.toml` and its program, one
+/// folder each, for `[registry] extensionSources`.
+fn staged() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    for (id, manifest, program) in [
+        ("ratatui", ratatui(), "orrery-ratatui"),
+        (
+            "openai-compat",
+            openai_compat(),
+            "orrery-ext-provider-openai-compat",
+        ),
+        ("builtin", builtin(), "orrery-ext-tools-builtin"),
+    ] {
+        let ext = dir.path().join(id);
+        std::fs::create_dir_all(&ext).unwrap();
+        std::fs::write(ext.join("orrery.toml"), manifest).unwrap();
+        std::fs::write(ext.join(program), "not a program").unwrap();
+    }
+    dir
+}
+
+/// A home whose user config sets `[registry] extensionSources = [<dir>]`.
+fn home_with_sources(dir: &Path) -> tempfile::TempDir {
+    common::home_with(&format!(
+        "[registry]\nextensionSources = ['{}']\n",
+        dir.display()
+    ))
+}
+
+/// The defaults install from the folders, never the network (GitHub points at
+/// a closed port), and are recorded as `path:<folder>`.
+#[test]
+fn extension_sources_install_the_defaults_from_the_folder() {
+    let src = staged();
+    let home = home_with_sources(src.path());
+    let nothing = tempfile::tempdir().unwrap();
+    let ws = common::workspace();
+    let out = orrery(
+        home.path(),
+        nothing.path(),
+        "http://127.0.0.1:9",
+        &where_(ws.path()),
+    );
+    let text = said(&out);
+    assert!(text.contains("installing the defaults"), "{text}");
+    let (_, table) = config(home.path());
+    for id in ["ratatui", "openai-compat", "builtin"] {
+        assert!(
+            home.path()
+                .join(".orrery/extensions")
+                .join(id)
+                .join("orrery.toml")
+                .is_file(),
+            "{id} installed: {text}"
+        );
+        let source = table["extensions"][id]["source"].as_str().unwrap_or_default();
+        assert_eq!(
+            source,
+            format!("path:{}", src.path().join(id).display()),
+            "{id}: {text}"
+        );
+    }
+}
+
+/// An id in none of the folders names them and the build; nothing falls back
+/// to GitHub.
+#[test]
+fn extension_sources_without_the_id_name_the_folders_and_the_build() {
+    let src = staged();
+    let home = home_with_sources(src.path());
+    let nothing = tempfile::tempdir().unwrap();
+    let ws = common::workspace();
+    let out = orrery(
+        home.path(),
+        nothing.path(),
+        "http://127.0.0.1:9",
+        &common::args(&where_(ws.path()), &["install", "git", "--yes"]),
+    );
+    let text = said(&out);
+    assert_ne!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("pnpm orrery:build"), "{text}");
+    assert!(text.contains(&src.path().display().to_string()), "{text}");
+}
+
+/// A value that is not a folder fails naming the key and the fix.
+#[test]
+fn extension_sources_that_are_not_folders_fail_with_the_fix() {
+    let home = common::home_with("[registry]\nextensionSources = ['relative/extensions']\n");
+    let nothing = tempfile::tempdir().unwrap();
+    let ws = common::workspace();
+    let out = orrery(
+        home.path(),
+        nothing.path(),
+        "http://127.0.0.1:9",
+        &common::args(&where_(ws.path()), &["install", "git", "--yes"]),
+    );
+    let text = said(&out);
+    assert_eq!(out.status.code(), Some(2), "{text}");
+    assert!(
+        text.contains("[registry] extensionSources") && text.contains("relative"),
+        "{text}"
+    );
+}

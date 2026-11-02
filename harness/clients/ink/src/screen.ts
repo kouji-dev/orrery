@@ -302,6 +302,10 @@ export class Screen {
   nodeCursor = new Map<string, string>();
   /** The `/extensions` search as typed here, sent whole on every key so fast typing loses nothing; null when no search is on. */
   private extQuery: string | null = null;
+  /** Where `/extensions` has the keys (decision 0107 §3): `search`, `filters` or `list`. */
+  private extFocus: "search" | "filters" | "list" = "list";
+  /** The `/extensions` rows marked with Space, by id, in order. */
+  private extMarked: string[] = [];
   /** Each catalog component's local state (the focused control, the selected tab, open, a list's cursor), by node id. Never sent (decision 0092 §6). */
   readonly catalogViews = new Map<string, catalog.View>();
   toasts: [string, string, number][] = [];
@@ -693,66 +697,172 @@ export class Screen {
     return [];
   }
 
-  /** The `/extensions` element in the overlay, while the list is open (plan 39 T3.5), and whether it shows the list (not the processes or a detail). */
-  private extensionsNode(): [string, boolean] | null {
+  /** The `/extensions` element in the overlay, while the list is open (plan 39 T3.5): its id, whether it shows the list (not the processes or a detail), and the props the keys need. */
+  private extensionsNode(): { id: string; onList: boolean; filter: string; rows: string[]; cursor: number | null } | null {
     const doc = this.doc();
     if (!doc) return null;
     for (const id of nodeOf(doc, "overlay")?.children ?? []) {
       const n = doc.nodes[id];
       if (n?.type === "element" && n.el === "extensions") {
-        const p = (n.props ?? {}) as { view?: string; detail?: unknown };
-        return [id, p.detail == null && p.view !== "processes"];
+        const p = (n.props ?? {}) as { view?: string; detail?: unknown; filter?: string; rows?: { id?: string }[]; cursor?: unknown; selected?: unknown };
+        const at = p.cursor ?? p.selected;
+        return {
+          id,
+          onList: p.detail == null && p.view !== "processes",
+          filter: p.filter ? p.filter : "all",
+          rows: (p.rows ?? []).map((r) => r.id ?? ""),
+          cursor: typeof at === "number" ? at : null,
+        };
       }
     }
     return null;
   }
 
   /**
-   * Keys while `/extensions` is open (plan 39 T3.5, decision 0100 §1): on the
-   * list, Tab asks for the next filter, `/` starts the search and typing (and
-   * Backspace) sends the whole query, `r` retries the list, `p` the
-   * processes; Esc asks to close, which the host reads as back from a detail,
-   * then out of the search, then close. ↑↓ and Enter are the element's own
-   * (`nodeKey`) — as ratatui's `extensions_key`.
+   * Keys while `/extensions` is open (decisions 0100, 0107 §3): the focus moves
+   * between the search box, the filters and the list. ←→ (and Tab) send
+   * `filter` with the previous or next name; `/` goes to the search, where
+   * typing (and Backspace) sends the whole query; Space marks the row under
+   * the cursor; `i` `u` `x` `l` send `act` for the marked rows, else the row;
+   * `r` retries the list, `p` the processes. Esc steps back: the search
+   * empties then gives the list the keys, the filters give it back, the list
+   * drops its marks, then asks to close (the host backs out of a detail
+   * first). ↑↓ and Enter on the list are the element's own (`nodeKey`) — as
+   * ratatui's `extensions_key`.
    */
   private extensionsKey(k: Key): Out[] | null {
     const open = this.extensionsNode();
     if (!open) {
-      // Closed: a search typed into an earlier list is gone with it.
+      // Closed: a search, a focus and marks from an earlier list are gone with it.
       this.extQuery = null;
+      this.extFocus = "list";
+      this.extMarked = [];
       return null;
     }
     if (k.ctrl) return null;
-    const [id, onList] = open;
+    const { id, onList, filter, rows } = open;
     const send = (action: string, value: unknown): Out[] => [{ t: "ui", node: id, action, value }];
-    if (k.code === "esc") {
+    const close = (): Out[] => {
       this.extQuery = null;
+      this.extFocus = "list";
+      this.extMarked = [];
       this.nodeCursor.delete(id);
       return send("close", null);
+    };
+    const char = k.code === "char" ? k.ch : undefined;
+    if (!onList) {
+      // The details and the processes: Esc backs out, `p` toggles, Tab is swallowed.
+      if (k.code === "esc") return close();
+      if (char === "p") {
+        this.nodeCursor.delete(id);
+        return send("view", null);
+      }
+      return k.code === "tab" || char === "/" ? [] : null;
     }
-    if (onList && this.extQuery !== null) {
-      if (k.code === "char" && k.ch) this.extQuery += k.ch;
-      else if (k.code === "backspace") this.extQuery = [...this.extQuery].slice(0, -1).join("");
-      else if (k.code === "tab") return send("filter", null);
-      else return null;
+    const FILTERS = ["all", "installed", "updates"];
+    const at = Math.max(FILTERS.indexOf(filter), 0);
+    const toFilter = (step: number): Out[] => {
       this.nodeCursor.delete(id);
-      return send("search", this.extQuery);
+      return send("filter", FILTERS[(at + step) % FILTERS.length]);
+    };
+    const focus = (to: "search" | "filters" | "list"): Out[] => {
+      this.extFocus = to;
+      return [];
+    };
+    const typed = (q: string): Out[] => {
+      this.extQuery = q;
+      this.nodeCursor.delete(id);
+      return send("search", q);
+    };
+    if (this.extFocus === "search") {
+      const q = this.extQuery ?? "";
+      if (char) return typed(q + char);
+      switch (k.code) {
+        case "backspace":
+          return typed([...q].slice(0, -1).join(""));
+        case "esc":
+          return q !== "" ? typed("") : focus("list");
+        case "enter":
+          return focus("list");
+        case "down":
+          return focus("filters");
+        case "tab":
+          return toFilter(1);
+        // shortcut: no caret inside the query, so ←→ (and ↑) do nothing; a text caret when someone asks.
+        default:
+          return [];
+      }
     }
-    if (k.code === "char" && k.ch === "p") {
+    if (this.extFocus === "filters") {
+      if (char === "/") return focus("search");
+      if (char === "r") return send("retry", null);
+      if (char === "p") {
+        this.nodeCursor.delete(id);
+        return send("view", null);
+      }
+      switch (k.code) {
+        case "up":
+          return focus("search");
+        case "down":
+        case "esc":
+        case "enter":
+          return focus("list");
+        case "left":
+          return toFilter(FILTERS.length - 1);
+        case "right":
+        case "tab":
+          return toFilter(1);
+        default:
+          return [];
+      }
+    }
+    const moved = this.nodeCursor.get(id);
+    const cur = Math.min(moved !== undefined && /^[0-9]+$/.test(moved) ? Number(moved) : (open.cursor ?? 0), Math.max(rows.length - 1, 0));
+    if ((k.code === "up" || char === "k") && cur === 0) return focus("filters");
+    // j k move as ↓ ↑ do: the element's own keys.
+    if (char === "k") return this.nodeKey({ code: "up" });
+    if (char === "j") return this.nodeKey({ code: "down" });
+    if (k.code === "left") return toFilter(FILTERS.length - 1);
+    if (k.code === "right" || k.code === "tab") return toFilter(1);
+    if (char === "/") {
+      this.extFocus = "search";
+      return send("search", this.extQuery ?? "");
+    }
+    if (char === " ") {
+      const row = rows[cur];
+      if (row !== undefined) {
+        const i = this.extMarked.indexOf(row);
+        if (i >= 0) this.extMarked.splice(i, 1);
+        else this.extMarked.push(row);
+      }
+      return [];
+    }
+    if (char === "i" || char === "u" || char === "x" || char === "l") {
+      let ids: string[];
+      if (this.extMarked.length === 0) {
+        const row = rows[cur];
+        if (row === undefined) return [];
+        ids = [row];
+      } else {
+        // The batch's progress is the host's; the marks are spent.
+        ids = this.extMarked;
+        this.extMarked = [];
+      }
+      const what = { i: "install", u: "update", x: "remove", l: "load" }[char];
+      return send("act", { do: what, ids });
+    }
+    if (char === "r") return send("retry", null);
+    if (char === "p") {
       this.nodeCursor.delete(id);
       return send("view", null);
     }
-    if (onList && k.code === "char" && k.ch === "/") {
-      this.extQuery = "";
-      return send("search", "");
+    if (k.code === "esc") {
+      if (this.extMarked.length > 0) {
+        this.extMarked = [];
+        return [];
+      }
+      return close();
     }
-    if (onList && k.code === "tab") {
-      this.nodeCursor.delete(id);
-      return send("filter", null);
-    }
-    if (onList && k.code === "char" && k.ch === "r") return send("retry", null);
-    // Not this view's: swallowed, never the prompt's completion.
-    if (k.code === "tab" || (k.code === "char" && k.ch === "/")) return [];
     return null;
   }
 
@@ -1048,7 +1158,7 @@ export class Screen {
     const n = doc.nodes[id];
     if (n?.type === "component") return this.componentRows(doc, id, w, m);
     // `h`: the rows an overlay has, for an element that windows its rows.
-    const rest = () => (h === undefined ? from.node(doc, id, cursor, w, m) : from.overlayNode(doc, id, cursor, h, w, m));
+    const rest = () => (h === undefined ? from.node(doc, id, cursor, w, m) : from.overlayNode(doc, id, cursor, { focus: this.extFocus, marked: this.extMarked }, h, w, m));
     return (n?.type === "element" ? catalog.element(n.el, n.props, w, m) : null) ?? rest();
   }
 
@@ -1737,7 +1847,8 @@ export class Screen {
     if (n.type === "element") {
       const count = from.options(n.el, n.props ?? {});
       if (count === null) return null;
-      const sel = (n.props ?? {})["selected"];
+      const props = n.props ?? {};
+      const sel = props["cursor"] ?? props["selected"];
       const cur = this.nodeCursor.get(id);
       const at0 = cur !== undefined && /^\d+$/.test(cur) ? Number(cur) : typeof sel === "number" ? sel : 0;
       const at = Math.min(at0, Math.max(count - 1, 0));

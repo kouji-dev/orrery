@@ -659,6 +659,45 @@
    },
    "cursor": null,
    "totals": ""
+  },
+  "search focused": {
+   "focus": "search"
+  },
+  "filters focused": {
+   "focus": "filters"
+  },
+  "marked": {
+   "marked": [
+    "jira",
+    "buildgraph"
+   ],
+   "cursor": 7
+  },
+  "batch": {
+   "marked": [],
+   "batch": {
+    "items": [
+     {
+      "id": "jira",
+      "step": "installed",
+      "state": "done",
+      "fix": null
+     },
+     {
+      "id": "buildgraph",
+      "step": "verify",
+      "state": "failed",
+      "fix": "The checksum differs from the list: r retries the list, then i again."
+     },
+     {
+      "id": "changelog",
+      "step": "download",
+      "state": "running",
+      "fix": null
+     }
+    ],
+    "summary": "1 installed · 1 failed · 1 running"
+   }
   }
  }
 }

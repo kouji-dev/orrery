@@ -142,6 +142,11 @@ pub struct App {
     /// Fullscreen: the `/extensions` search as typed here, sent whole on
     /// every key so fast typing loses nothing; `None` when no search is on.
     ext_query: Option<String>,
+    /// Fullscreen: where `/extensions` has the keys (decision 0107 §3):
+    /// `search`, `filters` or `list`.
+    ext_focus: &'static str,
+    /// Fullscreen: the `/extensions` rows marked with Space, by id, in order.
+    ext_marked: Vec<String>,
     /// Fullscreen: each catalog component's local state (the focused control,
     /// the selected tab, open, a list's cursor), by node id. Never sent
     /// (decision 0092 §6).
@@ -341,6 +346,8 @@ impl App {
             thread_rows: 0,
             node_cursor: HashMap::new(),
             ext_query: None,
+            ext_focus: "list",
+            ext_marked: Vec::new(),
             catalog_views: orrery_cells::catalog::Views::new(),
             data_root: serde_json::Value::Object(serde_json::Map::new()),
             data_good: std::collections::BTreeMap::new(),

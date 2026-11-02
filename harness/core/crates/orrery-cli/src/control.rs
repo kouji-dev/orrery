@@ -47,6 +47,10 @@ pub struct KernelControl {
     me: std::sync::OnceLock<std::sync::Weak<Self>>,
     /// The workspace root a `link` path resolves in; `None` without flows.
     workspace: Option<std::path::PathBuf>,
+    /// Where the flows read configuration; what an act on `/extensions` writes.
+    config: Option<ConfigSource>,
+    /// An act on `/extensions` is running: one batch at a time.
+    acting: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl std::fmt::Debug for KernelControl {
@@ -69,6 +73,7 @@ impl KernelControl {
 
     fn build(session: &Session, config: Option<ConfigSource>) -> Arc<Self> {
         let workspace = config.as_ref().map(|c| c.workspace.clone());
+        let config_source = config.clone();
         let turns = Arc::new(AtomicUsize::new(0));
         let flows = config.map(|config| {
             Flows::new(
@@ -102,6 +107,8 @@ impl KernelControl {
             extensions: Arc::new(crate::ext_view::Screen::default()),
             me: std::sync::OnceLock::new(),
             workspace,
+            config: config_source,
+            acting: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         });
         let _ = control.me.set(Arc::downgrade(&control));
         // What extensions reach late (plan 40 W3.3): this session's run, and
@@ -570,13 +577,13 @@ impl KernelControl {
     fn extensions_open(&self) {
         let open_id = self.extensions.open();
         self.extensions_fetch(open_id);
-        // Where each comes from is read once per opening: the folders do not
-        // move under a running session, the processes do.
-        let placements = self.placements();
+        // Where each comes from is read once per opening, and again after an
+        // act: the folders do not move under a running session otherwise.
+        self.extensions.set_placements(self.placements());
         self.publisher.ui_extensions(&crate::ext_view::props_with(
             &self.extensions_status(),
             &crate::ext_view::Shown::Extensions,
-            &placements,
+            &self.extensions.placements(),
             &self.extensions.browse(),
         ));
         let (harness, publisher, screen) = (
@@ -594,7 +601,7 @@ impl KernelControl {
                 publisher.ui_extensions(&crate::ext_view::props_with(
                     &status,
                     &shown,
-                    &placements,
+                    &screen.placements(),
                     &screen.browse(),
                 ));
             }
@@ -619,10 +626,16 @@ impl KernelControl {
                 return;
             }
         };
+        // `[registry] extensionSources`: Orrery's own come from those folders.
+        let sources = self
+            .flows
+            .as_ref()
+            .map(|f| f.extension_sources())
+            .unwrap_or_default();
         let cached = orrery_registry::browse::cached(&url, &cache);
         self.extensions.edit(open_id, |b| {
             if let Some((list, age)) = cached {
-                b.loaded.list = Some(list);
+                b.loaded.list = orrery_registry::local::overlay(Some(list), &sources);
                 b.loaded.age_secs = Some(age);
             }
             b.loaded.failed = None;
@@ -631,7 +644,9 @@ impl KernelControl {
         });
         let screen = Arc::clone(&self.extensions);
         std::thread::spawn(move || {
-            let loaded = orrery_registry::browse::load(&crate::cmd::install::Https, &url, &cache);
+            let mut loaded =
+                orrery_registry::browse::load(&crate::cmd::install::Https, &url, &cache);
+            loaded.list = orrery_registry::local::overlay(loaded.list.take(), &sources);
             screen.landed(open_id, loaded);
         });
     }
@@ -688,6 +703,12 @@ impl KernelControl {
                 self.extensions_fetch(open_id);
                 shown.clone()
             }
+            ("act", Shown::Extensions | Shown::Detail(Row::Ext(_))) => {
+                if !self.extensions_act(open_id, value) {
+                    return false;
+                }
+                shown.clone()
+            }
             ("choose", Shown::Extensions) => {
                 let (status, placements) = (self.extensions_status(), self.placements());
                 // The index is the row's under the filter and the search on screen.
@@ -723,6 +744,107 @@ impl KernelControl {
             &self.extensions.browse(),
         ));
         true
+    }
+
+    /// `act` (decision 0107 §4 §5): run the batch off the caller's thread,
+    /// its progress the view's `batch`. `false` while another batch runs.
+    fn extensions_act(&self, open_id: u64, value: &serde_json::Value) -> bool {
+        use crate::ext_view::act;
+        use std::sync::atomic::Ordering as O;
+        let (act, env) = match (act::Act::parse(value), self.act_env()) {
+            (Ok(a), Ok(e)) => (a, e),
+            (Err(why), _) | (_, Err(why)) => {
+                self.extensions.edit(open_id, |b| {
+                    b.batch = Some(act::Batch {
+                        items: Vec::new(),
+                        summary: Some(why),
+                    });
+                });
+                return true;
+            }
+        };
+        if self.acting.swap(true, O::SeqCst) {
+            return false;
+        }
+        let rows = crate::ext_view::list_rows(
+            &self.extensions_status(),
+            &self.extensions.placements(),
+            &self.extensions.browse(),
+        );
+        let (harness, publisher, screen, flows, handle, acting) = (
+            Arc::clone(&self.harness),
+            Arc::clone(&self.publisher),
+            Arc::clone(&self.extensions),
+            self.flows.clone(),
+            self.handle.clone(),
+            Arc::clone(&self.acting),
+        );
+        std::thread::spawn(move || {
+            let draw = |batch: &act::Batch| {
+                screen.edit(open_id, |b| b.batch = Some(batch.clone()));
+                if let Some(shown) = screen.shown(open_id) {
+                    publisher.ui_extensions(&crate::ext_view::props_with(
+                        &orrery_harness::status::aggregate([harness.extension_rows()]),
+                        &shown,
+                        &screen.placements(),
+                        &screen.browse(),
+                    ));
+                }
+            };
+            let consent = |asks: &[act::Ask]| ask_consent(flows.as_deref(), &handle, asks);
+            let done = act::run(&env, &act, &rows, consent, &draw);
+            // The rows change with what the act did.
+            if let Some(flows) = &flows {
+                screen.set_placements(flows.placements());
+            }
+            draw(&done);
+            acting.store(false, O::SeqCst);
+        });
+        true
+    }
+
+    /// Where an act writes: the session's user layer and workspace, its
+    /// `extensionSources`, and what is turned off where.
+    fn act_env(&self) -> Result<crate::ext_view::act::Env, String> {
+        let user_dir = self
+            .config
+            .as_ref()
+            .and_then(|c| c.user_dir.clone())
+            .or_else(orrery_config::layer::user_dir)
+            .ok_or("no home directory, so there is no user layer to install into: `orrery install <id> --to workspace`")?;
+        let workspace = match &self.workspace {
+            Some(w) => w.clone(),
+            None => std::env::current_dir().map_err(|e| format!("no workspace: {e}"))?,
+        };
+        let off = match self.config.as_ref().map(ConfigSource::resolve) {
+            Some(Ok(resolved)) => resolved
+                .manifest
+                .disabled
+                .iter()
+                .filter_map(|d| {
+                    let file = resolved
+                        .values
+                        .winner(&format!("extensions.{}.enabled", d.name))?
+                        .origin
+                        .file
+                        .clone();
+                    Some((d.name.to_string(), file))
+                })
+                .collect(),
+            Some(Err(e)) => return Err(format!("{e}: `orrery config doctor` names the fix")),
+            None => Vec::new(),
+        };
+        Ok(crate::ext_view::act::Env {
+            layout: orrery_registry::Layout::new(user_dir.clone(), workspace),
+            // shortcut: staged under the user directory, not `--state-dir`, as the list's cache is; pass the session's state directory when it carries one.
+            state: user_dir,
+            sources: self
+                .flows
+                .as_ref()
+                .map(|f| f.extension_sources())
+                .unwrap_or_default(),
+            off,
+        })
     }
 
     /// Stopping a row calls `tasks.stop` as the person, through every check
@@ -1355,6 +1477,60 @@ impl orrery_harness::facades::RunPort for ControlRun {
 }
 
 /// The text a filled-in MCP prompt says: its messages' text, in order.
+/// The one consent of an act (decision 0100 §3): every extension's asks, then
+/// install them all, choose which (the rest left out), or cancel. The ids to
+/// install; `Err` when nobody here can answer.
+fn ask_consent(
+    flows: Option<&Flows>,
+    handle: &tokio::runtime::Handle,
+    asks: &[crate::ext_view::act::Ask],
+) -> Result<Vec<String>, String> {
+    use orrery_ext_api::wire::AskKind;
+    let Some(flows) = flows else {
+        return Err(
+            "nobody here can answer a consent: `orrery install <id>` at a terminal".to_owned(),
+        );
+    };
+    let all = if asks.len() == 1 {
+        "Install".to_owned()
+    } else {
+        format!("Install all {}", asks.len())
+    };
+    let mut choices = vec![all.clone()];
+    if asks.len() > 1 {
+        choices.push("Choose which".to_owned());
+    }
+    choices.push("Cancel".to_owned());
+    let asked = |question: &str, choices: Vec<String>, many: bool| match handle
+        .block_on(flows.ask_kind(question, &AskKind::Choose { choices, many }))
+    {
+        Ok(answer) => Ok(answer),
+        Err(crate::flows::FlowError::Cancelled) => Ok(serde_json::Value::Null),
+        Err(crate::flows::FlowError::Said(why)) => Err(why),
+    };
+    let label = |a: &crate::ext_view::act::Ask| format!("{} {}", a.id, a.version);
+    let pick = asked(&crate::ext_view::act::consent_text(asks), choices, false)?;
+    match pick.as_str() {
+        Some(p) if p == all => Ok(asks.iter().map(|a| a.id.clone()).collect()),
+        Some("Choose which") => {
+            // shortcut: nothing is ticked at first (the multi-pick has no default set); tick all when the question takes one.
+            let picked = asked("Which to install?", asks.iter().map(label).collect(), true)?;
+            let picked: Vec<&str> = picked
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+                .collect();
+            Ok(asks
+                .iter()
+                .filter(|a| picked.contains(&label(a).as_str()))
+                .map(|a| a.id.clone())
+                .collect())
+        }
+        _ => Ok(Vec::new()),
+    }
+}
+
 pub(crate) fn prompt_text(filled: &serde_json::Value) -> String {
     filled["messages"]
         .as_array()

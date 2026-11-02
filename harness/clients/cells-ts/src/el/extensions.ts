@@ -4,7 +4,9 @@
  * the processes behind `p`; one row's details behind Enter — port of
  * `el/extensions.rs`. The host formats every row (`orrery_registry::browse`);
  * this draws them. The marks are glyphs (● ○ ↑) and every state is also in
- * words, so mono reads the same. Read-only for now: no selection, no acts.
+ * words, so mono reads the same. Decision 0107: two-line rows, the search box
+ * on top, the focus (search, filters, list) and the marks are the client's,
+ * merged into the props before drawing; a batch in flight is drawn under the list.
  */
 
 import { type Item, type Line, type Seg, fit, g, keys, lr, para, ps, sel, sp, spin, t, tr } from "../cells";
@@ -16,6 +18,8 @@ const WIDE = 60;
 /** One row of the list, as the host formats it (`orrery_registry::browse::Row`). The chat draws the same fields. */
 export interface ExtRowV {
   id: string;
+  /** Its name; the id when absent. */
+  name?: string;
   /** The installed version, else the listed one. */
   version?: string;
   /** What it is, kebab-case: `tools`, `session-store`. */
@@ -47,6 +51,23 @@ export interface ProcRowV {
   cpu: string;
   up: string;
   hosts: string;
+}
+
+/** One extension of a batch in flight (decision 0107 §4). */
+export interface BatchItemV {
+  id: string;
+  /** `download`, `verify`, `consent`, `install`. */
+  step?: string;
+  /** `running`, `done` or `failed`. */
+  state?: string;
+  /** What to do when it failed. */
+  fix?: string | null;
+}
+
+/** A batch in flight: a line per extension and a summary (empty while it runs). */
+export interface BatchV {
+  items?: BatchItemV[];
+  summary?: string;
 }
 
 /** One row's details. A third item is the value's style class (`d` is dim). */
@@ -97,6 +118,12 @@ export interface ExtensionsView {
   selected?: number | null;
   /** The screen rows the client has for the overlay: past it the rows are windowed around the cursor, the head, totals and keys always drawn. */
   height?: number | null;
+  /** Where the keys are (the client's): `search`, `filters` or `list` (the default). */
+  focus?: string | null;
+  /** The ids marked with Space (the client's). */
+  marked?: string[];
+  /** A batch in flight (the host's). */
+  batch?: BatchV | null;
 }
 
 /** The totals in `room` cells: whole ` · ` parts from the left, as many as fit. */
@@ -140,7 +167,6 @@ function list(p: ExtensionsView, w: number, m: boolean): Line[] {
   const noList = l.age == null;
   const loading = noList && l.refreshing === true;
   const lost = noList && l.refreshing !== true && (l.offline === true || l.failed != null);
-  const searching = p.query != null;
   const c = p.counts ?? {};
   const age = l.age ?? "";
   const fail = l.failed ?? "";
@@ -154,6 +180,20 @@ function list(p: ExtensionsView, w: number, m: boolean): Line[] {
         ? `list from ${age} ago`
         : "esc close";
   const lines: Line[] = [panelHead(w, "Extensions", [], head, true, m)];
+  const on = p.filter ? p.filter : "all";
+  const query = p.query != null && p.query !== "" ? p.query : null;
+  const focus = p.focus ?? "list";
+  // The focused place leads with `❯`, as the cursor's row does: the same in mono.
+  const lead = (at: string): Seg => (focus === at ? t("❯ ", "ac") : sp(2));
+  // The search box, always on top (decision 0107 §2).
+  const typing = focus === "search";
+  const caret: Seg[] = typing ? [t(" ", "cur")] : [];
+  if (query != null) {
+    const total = on === "installed" ? (c.installed ?? 0) : on === "updates" ? (c.updates ?? 0) : (c.all ?? 0);
+    lines.push(lr([lead("search"), t("/ ", "ac"), t(query, "i"), ...caret], [t(`${rows.length} of ${total}`, "d")], w, true));
+  } else {
+    lines.push(fit([lead("search"), t("/ ", typing ? "ac" : "d"), ...caret, t("search extensions…", "dd")], w));
+  }
   // The filters: what the list does not know yet reads `—`.
   const unknown = (n: number | undefined) => (noList ? "—" : String(n ?? 0));
   const tabs: [string, string, string][] = [
@@ -161,17 +201,12 @@ function list(p: ExtensionsView, w: number, m: boolean): Line[] {
     ["Installed", String(c.installed ?? 0), "installed"],
     ["Updates", unknown(c.updates), "updates"],
   ];
-  const on = p.filter ? p.filter : "all";
-  const f: Line = [sp(2)];
+  const f: Line = [lead("filters")];
   tabs.forEach(([name, n, key], i) => {
     if (i > 0) f.push(sp(narrow ? 1 : 2));
     f.push(key === on ? (m ? t(`[${name} ${n}]`, "b") : t(` ${name} ${n} `, "btn b")) : t(` ${name} ${n} `, "d"));
   });
-  lines.push(lr(f, narrow ? [] : [t("tab filter · / search", "dd")], w, true));
-  if (p.query != null) {
-    const total = on === "installed" ? (c.installed ?? 0) : on === "updates" ? (c.updates ?? 0) : (c.all ?? 0);
-    lines.push(lr([sp(2), t("/ ", "ac"), t(p.query, "i"), t(" ", "cur")], [t(`${rows.length} of ${total}`, "d")], w, true));
-  }
+  lines.push(lr(f, narrow ? [] : [t("←→ filter · / search", "dd")], w, true));
   const missing: string[] = [];
   if (p.roles) {
     const r = p.roles;
@@ -239,8 +274,8 @@ function list(p: ExtensionsView, w: number, m: boolean): Line[] {
   if (rows.length === 0) {
     let first: string;
     let then: string;
-    if (p.query != null) {
-      first = `Nothing matches "${p.query}" in names, descriptions, authors, tags or kinds.`;
+    if (query != null) {
+      first = `Nothing matches "${query}" in names, descriptions, authors, tags or kinds.`;
       then = "Esc clears the search. Not in the list? orrery install takes a git URL, a folder or npm:<package>.";
     } else if (on === "updates") {
       first = "No updates: every installed extension is on its listed version.";
@@ -256,18 +291,35 @@ function list(p: ExtensionsView, w: number, m: boolean): Line[] {
     lines.push(...para([sp(2)], then, w, "d"));
   }
   const tail: Line[] = [[]];
+  // A batch in flight: a line per extension, then the summary (0107 §4).
+  if (p.batch) {
+    for (const it of p.batch.items ?? []) {
+      const mark =
+        it.state === "done" ? g(m, "✓", "done", "ok") : it.state === "failed" ? g(m, "✗", "failed", "er") : m ? t("[running]", "i") : spin("lv");
+      tail.push(fit([sp(2), mark, sp(1), t(it.id, "b"), t(` · ${it.step ?? ""}`, "d")], w));
+      if (it.state === "failed" && it.fix) tail.push(...para([sp(4)], it.fix, w, "er"));
+    }
+    if (p.batch.summary) tail.push(fit([sp(2), t(p.batch.summary, "d")], w));
+  }
   if (p.totals) tail.push([sp(2), t(fitTotals(p.totals, w - 2), "d")]);
-  // The keys of what is built: no selection and no acts yet (plan 43 W3).
+  // The keys of the focused place (decision 0107 §3).
   const retry = lost || (l.failed != null && l.offline !== true);
-  const spec = searching
-    ? narrow
-      ? "enter details|esc clear"
-      : "↑↓ move|enter details|tab filter|esc clear the search"
-    : narrow
-      ? `${retry ? "r retry|" : ""}enter details|esc close`
-      : `${retry ? "r retry the list|" : ""}↑↓ move|tab filter|/ search|enter details|p processes|esc close`;
-  tail.push(keys(spec, w, 2));
-  if (narrow && !searching) tail.push(keys("tab filter|/ search|p processes", w, 2));
+  const esc = (p.marked ?? []).length === 0 ? "esc close" : "esc unselect";
+  let first: string;
+  let then: string | null = null;
+  if (focus === "search") {
+    first = narrow ? "enter the list|esc clear" : "type to search|↓ filters|←→ filter|enter the list|esc clear";
+  } else if (focus === "filters") {
+    first = narrow ? "←→ filter|enter the list" : "←→ filter|↑ search|↓ the list|enter the list|esc the list";
+  } else if (narrow) {
+    first = `${retry ? "r retry|" : ""}space select|enter details|${esc}`;
+    then = "i install|x remove|/ search|p processes";
+  } else {
+    first = `${retry ? "r retry the list|" : ""}↑↓ move|space select|enter details|←→ filter|/ search|${esc}`;
+    then = "i install|u update|x remove|l load or unload|p processes";
+  }
+  tail.push(keys(first, w, 2));
+  if (then) tail.push(keys(then, w, 2));
   // Taller than the client's rows: a window of rows around the cursor,
   // `N more above` / `N more below` for the rest (never ↑, the update mark) (two lines a row, one per marker).
   const n = rows.length;
@@ -281,23 +333,46 @@ function list(p: ExtensionsView, w: number, m: boolean): Line[] {
     to = from + k;
   }
   if (from > 0) lines.push([sp(4), t(`${from} more above`, "d")]);
-  for (let i = from; i < to; i++) lines.push(...row(rows[i]!, cursor === i, w));
+  for (let i = from; i < to; i++) {
+    const r = rows[i]!;
+    lines.push(...row(r, focus === "list" && cursor === i, (p.marked ?? []).includes(r.id), w));
+  }
   if (to < n) lines.push([sp(4), t(`${n - to} more below`, "d")]);
   lines.push(...tail);
   return lines;
 }
 
-/** One row: the cursor, the mark, the name, the new version on the right; the subtitle under it. */
-function row(r: ExtRowV, cur: boolean, w: number): Line[] {
+/**
+ * One row, two lines (decision 0107 §1): the cursor, ✓ when marked, the mark, the name and its version, the
+ * new version on the right; under it the kinds, the author and the description (dropped under 60 columns).
+ * An unloaded row is dimmed and says so in its parentheses; a failed one's line is the host's subtitle, in red.
+ */
+function row(r: ExtRowV, cur: boolean, marked: boolean, w: number): Line[] {
   const installed = r.installed === true;
   const dim = installed && r.loaded !== true;
   const mark = r.update != null ? t("↑", "ac") : !installed ? t("○", "d") : t("●", dim ? "dd" : "ok");
-  const left: Line = [t(cur ? "❯ " : "  ", cur ? "ac" : ""), sp(2), mark, sp(1), t(r.id, dim ? "dd" : "b")];
+  const name = r.name ? r.name : r.id;
+  const left: Line = [t(cur ? "❯ " : "  ", cur ? "ac" : ""), marked ? t("✓ ", "ok") : sp(2), mark, sp(1), t(name, dim ? "dd" : "b")];
+  if (r.version) left.push(t(dim ? ` (${r.version} · unloaded)` : ` (${r.version})`, dim ? "dd" : "d"));
   const right: Line = r.update != null ? [t(`↑ ${r.update}`, "ac")] : [];
   let first = lr(left, right, w, true);
   if (cur) first = sel(first);
   const cls = r.failed === true ? "er" : dim ? "dd" : "d";
-  const second = fit([sp(6), t(tr(r.subtitle ?? "", Math.max(w - 6, 0)), cls)], w);
+  const author = r.author ?? "";
+  const description = r.description ?? "";
+  const old = r.failed === true || (author === "" && description === "");
+  let text: string;
+  if (old && r.subtitle) {
+    text = r.subtitle;
+  } else {
+    const parts: string[] = [];
+    if ((r.kinds ?? []).length > 0) parts.push(r.kinds!.join(", "));
+    if (author) parts.push(`by ${author}`);
+    else if (r.builtin === true) parts.push("comes with Orrery");
+    if (w >= WIDE && description) parts.push(description);
+    text = parts.join(" · ");
+  }
+  const second = fit([sp(6), t(tr(text, Math.max(w - 6, 0)), cls)], w);
   return [first, second];
 }
 

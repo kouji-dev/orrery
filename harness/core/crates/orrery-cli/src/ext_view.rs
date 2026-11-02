@@ -4,8 +4,10 @@
 //! browse` prints), and the processes `ext ps` prints. The host formats every
 //! row and declares the `extensions` element; the clients draw it and send
 //! `p` (`view`), Tab (`filter`), `/` and typing (`search`), `r` (`retry`),
-//! Enter (`choose`) and Esc (`close`) back as intents. Read-only for now: no
-//! install, update, remove or load from the list (plan 43 W3).
+//! Enter (`choose`), Esc (`close`) and `i` `u` `x` `l` on a selection
+//! (`act`, decision 0107 §4 §5, run by [`act`]) back as intents.
+
+pub mod act;
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -68,6 +70,8 @@ impl Shown {
 pub struct Screen {
     open: Mutex<Option<(u64, Shown)>>,
     browse: Mutex<Browse>,
+    /// Where each extension comes from: read at open, again after an act.
+    placements: Mutex<Vec<Placement>>,
     next: AtomicU64,
 }
 
@@ -83,6 +87,8 @@ pub struct Browse {
     pub loaded: Loaded,
     /// A fetch is running: the rows on screen may change when it lands.
     pub refreshing: bool,
+    /// The last act on a selection, as it moves (decision 0107 §5).
+    pub batch: Option<act::Batch>,
 }
 
 impl Screen {
@@ -132,6 +138,23 @@ impl Screen {
             b.loaded = loaded;
             b.refreshing = false;
         });
+    }
+
+    /// The copies on disk, as last read.
+    #[must_use]
+    pub fn placements(&self) -> Vec<Placement> {
+        self.placements
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Read the copies on disk again: at open, and after an act changed them.
+    pub fn set_placements(&self, placements: Vec<Placement>) {
+        *self
+            .placements
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = placements;
     }
 
     /// Close it: the redraws stop.
@@ -198,25 +221,7 @@ pub struct Placement {
 /// provider, a session store, a client, tools, commands, UI, agents.
 #[must_use]
 pub fn kinds_of(m: &orrery_ext_api::ExtensionManifest) -> Vec<String> {
-    let p = &m.provides;
-    let ui = !p.views.is_empty()
-        || !p.renderers.is_empty()
-        || !p.elements.is_empty()
-        || !p.components.is_empty()
-        || !p.placements.is_empty();
-    let has = [
-        ("provider", !p.providers.is_empty()),
-        ("session-store", p.session.is_some()),
-        ("client", !p.clients.is_empty()),
-        ("tools", !p.tools.is_empty() || !p.mcp.is_empty()),
-        ("commands", !p.commands.is_empty()),
-        ("ui", ui),
-        ("agents", !p.agents.is_empty()),
-    ];
-    has.into_iter()
-        .filter(|(_, on)| *on)
-        .map(|(k, _)| k.to_owned())
-        .collect()
+    orrery_registry::local::kinds_of(m)
 }
 
 /// The list `/extensions` and `orrery ext browse` read: the managed or user
@@ -277,6 +282,7 @@ fn haves(status: &ExtensionsStatus, placements: &[Placement]) -> Vec<Have> {
             kinds: p.kinds.clone(),
             loaded: p.loaded,
             builtin: matches!(p.from.as_str(), "built-in" | "shipped"),
+            dir: Some(std::path::PathBuf::from(&p.path)),
         });
     }
     for r in &status.extensions {
@@ -294,7 +300,11 @@ fn haves(status: &ExtensionsStatus, placements: &[Placement]) -> Vec<Have> {
 
 /// Every row of the list: installed merged with the list, a live row that
 /// crashed or broke saying so in its subtitle.
-fn list_rows(status: &ExtensionsStatus, placements: &[Placement], b: &Browse) -> Vec<ListRow> {
+pub(crate) fn list_rows(
+    status: &ExtensionsStatus,
+    placements: &[Placement],
+    b: &Browse,
+) -> Vec<ListRow> {
     let mut rows = browse::rows(&haves(status, placements), b.loaded.list.as_ref());
     for row in &mut rows {
         if let Some(s) = status
@@ -446,6 +456,7 @@ pub fn props_with(
         "procs": procs(status).iter().map(proc_json).collect::<Vec<_>>(),
         "totals": totals,
         "detail": detail,
+        "batch": b.batch,
     })
 }
 
@@ -762,6 +773,7 @@ mod tests {
                 ..Loaded::default()
             },
             refreshing: false,
+            batch: None,
         }
     }
 
@@ -782,6 +794,16 @@ mod tests {
         assert_eq!(all["rows"][0]["mark"], "update", "{all}");
         assert_eq!(all["rows"][0]["update"], "0.5.0", "{all}");
         assert_eq!(all["rows"][3]["id"], "jira", "{all}");
+        // Decision 0107 §5: the name, author and description apart, the subtitle kept.
+        assert_eq!(all["rows"][3]["name"], "Jira", "{all}");
+        assert_eq!(all["rows"][3]["author"], "example", "{all}");
+        assert_eq!(
+            all["rows"][3]["description"], "Jira issues as tools.",
+            "{all}"
+        );
+        assert!(all["rows"][3]["subtitle"].is_string(), "{all}");
+        assert_eq!(all["rows"][0]["name"], "git", "{all}");
+        assert!(all["batch"].is_null(), "no act yet: {all}");
         assert_eq!(all["rows"][3]["mark"], "available", "{all}");
         assert_eq!(all["list"]["age"], "2h", "{all}");
         assert_eq!(all["counts"]["updates"], 1, "{all}");
@@ -928,6 +950,28 @@ mod tests {
         assert_eq!(
             d["detail"]["lines"][1],
             json!(["shadows", "user · /home/u/.orrery/extensions/git", "d"])
+        );
+    }
+
+    /// A batch in flight is the view's `batch`, as the act left it.
+    #[test]
+    fn a_batch_is_in_the_props() {
+        let b = Browse {
+            batch: Some(act::Batch {
+                items: vec![act::Item {
+                    id: "jira".into(),
+                    step: "consent",
+                    state: "running",
+                    fix: None,
+                }],
+                summary: None,
+            }),
+            ..Browse::default()
+        };
+        let p = props_with(&status(), &Shown::Extensions, &[], &b);
+        assert_eq!(
+            p["batch"],
+            json!({ "items": [{ "id": "jira", "step": "consent", "state": "running" }], "summary": null })
         );
     }
 

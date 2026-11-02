@@ -1093,12 +1093,14 @@ impl App {
                 self.node_cursor.get(id.as_str()).map(String::as_str)
             }
         };
+        // `/extensions`: the focus and the marks are this client's (decision 0107 §5).
+        let view = serde_json::json!({ "focus": self.ext_focus, "marked": self.ext_marked });
         // An agent's view is not drawn over the thread's foot: it is the
         // thread (decision 0031 §4).
         ov.children
             .iter()
             .filter(|id| !matches!(doc.nodes.get(*id).map(|n| &n.kind), Some(NodeKind::Element { el, .. }) if el == "agentview"))
-            .flat_map(|id| from::overlay_node(doc, id, cursor(id), h, w, m))
+            .flat_map(|id| from::overlay_node(doc, id, cursor(id), &view, h, w, m))
             .collect()
     }
 

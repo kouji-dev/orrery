@@ -6,11 +6,13 @@ From the repo root; the commands are in `harness/docs/manual-testing.md`. A dev 
 (`ORRERY_HOME`, default `~/.orrery-dev`) keeps the installed Orrery's `~/.orrery` apart:
 
 ```powershell
-pnpm orrery:build                       # orrery + every extension, into the dev home
+pnpm orrery:build                       # orrery + every extension, staged in <target>/debug/extensions
+pnpm orrery:dev ext list                # once: extensionSources + the first run's defaults
 pnpm orrery:where                       # the dev home and the binary
 $env:ORRERY_HOME = "$HOME\.orrery-dev"  # every orrery command of the session uses it
 $orrery = "<the debug binary orrery:where printed>"
-& $orrery providers                     # the shipped providers must be listed
+& $orrery install anthropic             # any other provider, from the build
+& $orrery providers                     # openai-compat (and what you installed) must be listed
 pnpm -C harness/clients/ink run package # only for the Ink client
 ```
 
@@ -18,7 +20,7 @@ Providers are not cargo features: each is an extension in
 `$env:ORRERY_HOME\extensions` (decision 0069). `pnpm orrery:dev [args]` is the same binary with the
 dev home already set.
 
-- [ ] `& $orrery ext list` lists the providers as `user` → the dev home is in use.
+- [ ] `& $orrery ext list` lists `ratatui`, `openai-compat`, `builtin` as `user`, nothing else → the dev home installs only what is asked.
 
 ## 2 · Providers
 

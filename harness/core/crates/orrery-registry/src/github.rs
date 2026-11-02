@@ -462,18 +462,51 @@ impl<'a> GitHub<'a> {
         let bytes = self
             .get(repo, &zip.url)?
             .ok_or_else(|| fail("the zip is listed but not there".to_owned()))?;
-        let actual = hex::encode(Sha256::digest(&bytes));
-        if actual != expected {
+        unpack_checked(
+            &zip.zip,
+            &bytes,
+            Some(&expected),
+            &self.target,
+            into,
+            &zip.url,
+        )
+    }
+}
+
+/// Check `bytes` against `expected` (a `SHA256SUMS` hash; `None` skips the
+/// check), unpack into `into`, and refuse when the `orrery.toml` inside is not
+/// what the zip's name says (0104 §8). One check for a downloaded zip and a
+/// zip on disk (`orrery install ./x-1.0.0-node.zip`).
+///
+/// # Errors
+///
+/// [`RegistryError::HashMismatch`], a bad archive, or
+/// [`RegistryError::Rejected`] for a manifest that disagrees with the name.
+pub fn unpack_checked(
+    name: &ZipName,
+    bytes: &[u8],
+    expected: Option<&str>,
+    target: &str,
+    into: &Path,
+    origin: &str,
+) -> Result<(), RegistryError> {
+    if let Some(expected) = expected {
+        let actual = hex::encode(Sha256::digest(bytes));
+        if actual != expected.to_ascii_lowercase() {
             return Err(RegistryError::HashMismatch {
-                id,
-                expected,
+                id: name.id.clone(),
+                expected: expected.to_owned(),
                 actual,
             });
         }
-        std::fs::create_dir_all(into).map_err(|e| RegistryError::io(into, &e))?;
-        crate::artifact::unpack_zip(&bytes, into).map_err(fail)?;
-        check_unpacked(&zip.zip, &self.target, into)
     }
+    std::fs::create_dir_all(into).map_err(|e| RegistryError::io(into, &e))?;
+    crate::artifact::unpack_zip(bytes, into).map_err(|message| RegistryError::Fetch {
+        id: name.id.clone(),
+        origin: origin.to_owned(),
+        message,
+    })?;
+    check_unpacked(name, target, into)
 }
 
 fn rate_limited(had_token: bool) -> String {

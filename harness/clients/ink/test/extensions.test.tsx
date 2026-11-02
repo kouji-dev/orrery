@@ -53,9 +53,9 @@ function swap(s: Screen, store: SurfaceStore, props: object, seq: number): void 
 const ui = (action: string, value: unknown) => [{ t: "ui", node: "extensions", action, value }];
 
 describe("the extensions list's keys", () => {
-  it("Tab asks for the next filter, r retries, Enter asks for the row, p the processes, Esc closes", () => {
+  it("Tab asks for the next filter by name, r retries, Enter asks for the row, p the processes, Esc closes", () => {
     const [s, store] = open(state("default"));
-    expect(s.key({ code: "tab" })).toEqual(ui("filter", null));
+    expect(s.key({ code: "tab" })).toEqual(ui("filter", "installed"));
     expect(s.key({ code: "char", ch: "r" })).toEqual(ui("retry", null));
     expect(s.key({ code: "enter" })).toEqual(ui("choose", 0));
     expect(s.key({ code: "char", ch: "p" })).toEqual(ui("view", null));
@@ -64,16 +64,74 @@ describe("the extensions list's keys", () => {
     expect(s.key({ code: "esc" })).toEqual(ui("close", null));
   });
 
-  it("/ starts the search, each key sends the whole query (p is typed), Esc leaves it", () => {
+  it("/ starts the search, each key sends the whole query (p is typed), Esc empties it then gives the list the keys", () => {
     const [s, store] = open(state("default"));
     expect(s.key({ code: "char", ch: "/" })).toEqual(ui("search", ""));
     expect(s.key({ code: "char", ch: "m" })).toEqual(ui("search", "m"));
     expect(s.key({ code: "char", ch: "c" })).toEqual(ui("search", "mc"));
     expect(s.key({ code: "char", ch: "p" })).toEqual(ui("search", "mcp"));
     expect(s.key({ code: "backspace" })).toEqual(ui("search", "mc"));
-    expect(s.key({ code: "esc" })).toEqual(ui("close", null));
-    swap(s, store, state("default"), 2);
+    swap(s, store, state("search"), 2);
+    const screen = Screen.text(s.draw(80, 24));
+    expect(screen).toContain("/ mcp");
+    expect(screen).toContain("1 of 10");
+    expect(s.key({ code: "esc" })).toEqual(ui("search", ""));
+    expect(s.key({ code: "esc" })).toEqual([]);
+    swap(s, store, state("default"), 3);
     expect(s.key({ code: "char", ch: "p" })).toEqual(ui("view", null));
+  });
+
+  it("← → send the previous and next filter by name, wrapping", () => {
+    const [s, store] = open(state("default"));
+    expect(s.key({ code: "right" })).toEqual(ui("filter", "installed"));
+    expect(s.key({ code: "left" })).toEqual(ui("filter", "updates"));
+    swap(s, store, state("filter updates"), 2);
+    expect(s.key({ code: "right" })).toEqual(ui("filter", "all"));
+    expect(s.key({ code: "left" })).toEqual(ui("filter", "installed"));
+  });
+
+  it("↑ from the first row moves the focus to the filters, then the search box; ↓ comes back; ❯ leads the focused place", () => {
+    const [s] = open(state("default"));
+    const line = (what: string) =>
+      Screen.text(s.draw(80, 24))
+        .split("\n")
+        .find((l) => l.includes(what))
+        ?.trim() ?? "";
+    expect(s.key({ code: "up" })).toEqual([]);
+    expect(line("All 10").startsWith("❯")).toBe(true);
+    expect(s.key({ code: "up" })).toEqual([]);
+    expect(line("search extensions").startsWith("❯")).toBe(true);
+    expect(s.key({ code: "char", ch: "g" })).toEqual(ui("search", "g"));
+    expect(s.key({ code: "down" })).toEqual([]);
+    expect(line("All 10").startsWith("❯")).toBe(true);
+    expect(s.key({ code: "down" })).toEqual([]);
+    expect(s.key({ code: "down" })).toEqual([]);
+    expect(s.key({ code: "up" })).toEqual([]);
+    expect(s.key({ code: "up" })).toEqual([]);
+    expect(line("All 10").startsWith("❯")).toBe(true);
+    expect(s.key({ code: "enter" })).toEqual([]);
+    expect(s.key({ code: "enter" })).toEqual(ui("choose", 0));
+  });
+
+  it("Space marks the row (✓), i acts on the marks in order, else on the row", () => {
+    const [s] = open(state("default"));
+    expect(s.key({ code: "char", ch: " " })).toEqual([]);
+    s.key({ code: "down" });
+    s.key({ code: "down" });
+    expect(s.key({ code: "char", ch: " " })).toEqual([]);
+    expect(Screen.text(s.draw(80, 24))).toContain("✓ ↑ ci-watch");
+    expect(s.key({ code: "char", ch: "i" })).toEqual(ui("act", { do: "install", ids: ["ci-watch", "anthropic"] }));
+    expect(Screen.text(s.draw(80, 24))).not.toContain("✓ ↑ ci-watch");
+    expect(s.key({ code: "char", ch: "x" })).toEqual(ui("act", { do: "remove", ids: ["anthropic"] }));
+  });
+
+  it("Esc drops the marks first, then asks to close", () => {
+    const [s] = open(state("default"));
+    s.key({ code: "char", ch: " " });
+    expect(Screen.text(s.draw(80, 24))).toContain("✓ ↑ ci-watch");
+    expect(s.key({ code: "esc" })).toEqual([]);
+    expect(Screen.text(s.draw(80, 24))).not.toContain("✓ ↑ ci-watch");
+    expect(s.key({ code: "esc" })).toEqual(ui("close", null));
   });
 });
 

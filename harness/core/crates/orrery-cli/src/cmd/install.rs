@@ -117,7 +117,8 @@ pub fn install(
                     .note("another version comes with another Orrery (https://getorrery.dev)"),
                 );
             }
-            orrery_registry::github::builtin(name, running).unwrap_or_else(|e| fail(Exit::Usage, e))
+            builtin_source(name, extension_sources(cli).as_deref())
+                .unwrap_or_else(|e| fail(Exit::Usage, e))
         }
         _ => source,
     };
@@ -205,6 +206,9 @@ pub fn install(
             .note("the package is installed; the claim is not counted (orrery ext show)")
             .eprint();
     }
+    for note in &record.notes {
+        Report::warning(note.clone()).eprint();
+    }
     if let Some(sha) = &record.resolved {
         let what = if matches!(record.source, Source::GitHub { .. }) {
             "from"
@@ -247,7 +251,27 @@ fn installing<R>(
     keyring: &Keyring,
     f: impl FnOnce(&Installer<'_>) -> R,
 ) -> R {
-    let state = state_dir(cli);
+    installing_at(
+        layout(cli),
+        &state_dir(cli),
+        managed,
+        index,
+        index_url,
+        keyring,
+        f,
+    )
+}
+
+/// [`installing`] without a command line: into `layout`, staging under `state`.
+fn installing_at<R>(
+    layout: Layout,
+    state: &Path,
+    managed: Option<&ManagedRegistry>,
+    index: Option<&Index>,
+    index_url: String,
+    keyring: &Keyring,
+    f: impl FnOnce(&Installer<'_>) -> R,
+) -> R {
     let hooks = ClientProbe;
     let git = SystemGit;
     let mut github = orrery_registry::GitHub::new(&Https);
@@ -259,10 +283,10 @@ fn installing<R>(
     let fetcher = orrery_registry::HttpFetcher {
         http: &Https,
         hosts: hosts(),
-        mirror: orrery_registry::DirFetcher::new(mirror_dir(&state)),
+        mirror: orrery_registry::DirFetcher::new(mirror_dir(state)),
     };
     let installer = Installer {
-        layout: layout(cli),
+        layout,
         index,
         index_url,
         keyring,
@@ -291,8 +315,9 @@ fn installing<R>(
 pub fn install_default(
     cli: &Cli,
     id: &str,
+    sources: Option<&[PathBuf]>,
 ) -> Result<orrery_registry::InstallRecord, RegistryError> {
-    let source = orrery_registry::github::builtin(id, env!("CARGO_PKG_VERSION"))?;
+    let source = builtin_source(id, sources)?;
     let managed = managed_registry();
     let keyring = keyring(managed.as_ref());
     let options = InstallOptions {
@@ -309,6 +334,79 @@ pub fn install_default(
     Ok(record)
 }
 
+/// A package already fetched and verified into `dir` (by `/extensions`, before
+/// its consent, decision 0099 §6), installed into the user layer of `layout`
+/// with what it declares granted (the person said yes to the list of asks),
+/// and recorded as `[extensions.<id>] source`/`version` with `source`, where
+/// it came from. Nothing exits: every failure is returned.
+///
+/// # Errors
+///
+/// The managed layer will not read or refuses it, or the install does.
+pub(crate) fn install_fetched(
+    layout: &Layout,
+    state: &Path,
+    dir: &Path,
+    source: &Source,
+) -> Result<orrery_registry::InstallRecord, RegistryError> {
+    let managed = try_managed_registry()?;
+    let keyring = match managed.as_ref().and_then(|m| m.key.as_deref()) {
+        Some(key) => orrery_registry::remote::configured_keyring("managed", key)?,
+        None => Keyring::default(),
+    };
+    let options = InstallOptions {
+        target: Target::User,
+        link: false,
+        answers: Vec::new(),
+        // An update replaces the copy in place.
+        force: true,
+        allow_all: true,
+    };
+    let fetched = Source::Path {
+        path: dir.to_path_buf(),
+    };
+    let mut record = installing_at(
+        layout.clone(),
+        state,
+        managed.as_ref(),
+        None,
+        String::new(),
+        &keyring,
+        |i| i.install(&fetched, &options),
+    )?;
+    record.source = source.clone();
+    record_in_config(&record, layout);
+    // Best effort, as `orrery install`: its first session learns it otherwise.
+    let _ = capture_offers(&record.path);
+    Ok(record)
+}
+
+/// One of Orrery's own: the first `[registry] extensionSources` folder holding
+/// `<id>/orrery.toml` when the key is set, else `orrery-releases` at this
+/// Orrery's version (decision 0104 §6).
+///
+/// # Errors
+///
+/// The id is in none of the folders (naming them and `pnpm orrery:build`), or
+/// this Orrery's version is not a semver.
+pub(crate) fn builtin_source(
+    id: &str,
+    sources: Option<&[PathBuf]>,
+) -> Result<Source, RegistryError> {
+    match sources {
+        Some(dirs) => orrery_registry::local::find(dirs, id).map(|path| Source::Path { path }),
+        None => orrery_registry::github::builtin(id, env!("CARGO_PKG_VERSION")),
+    }
+}
+
+/// `[registry] extensionSources` from the layers in force, checked; `None`
+/// when unset. A bad value exits naming the file, the key and the fix.
+pub fn extension_sources(cli: &Cli) -> Option<Vec<PathBuf>> {
+    layers::resolve_quietly(cli, cli.profile.as_deref())
+        .extension_sources()
+        .unwrap_or_else(|e| fail(Exit::Usage, e))
+}
+
 /// `[extensions.<id>] source` and `version` in the layer it was installed
 /// into (decision 0104 §8): where it came from, readable and reproducible from
 /// the file (decision 0003). Best effort: the extension is installed either way.
@@ -320,10 +418,11 @@ fn record_in_config(record: &orrery_registry::InstallRecord, layout: &Layout) {
     let quoted = |s: String| toml::Value::String(s).to_string();
     let written = orrery_config::UserConfig::open(&path).and_then(|user| {
         let mut user = user.tagged(orrery_config::journal::FLOW);
-        user.set_key(
-            &format!("extensions.{id}.source"),
-            &quoted(record.source.label()),
-        )?;
+        let source = match &record.source {
+            Source::Path { path } => format!("path:{}", path.display()),
+            other => other.label(),
+        };
+        user.set_key(&format!("extensions.{id}.source"), &quoted(source))?;
         user.set_key(
             &format!("extensions.{id}.version"),
             &quoted(record.version.to_string()),
@@ -439,13 +538,13 @@ fn record_refusal(state: &Path, source: &Source, why: &RegistryError) {
 }
 
 /// One of Orrery's own: shipped with it, or the relay (hidden, decision 0104 §4).
-fn is_builtin(id: &str) -> bool {
+pub(crate) fn is_builtin(id: &str) -> bool {
     id == "relay" || orrery_config::layer::is_ours(id)
 }
 
 /// Extensions the binary cannot run a session without. Removing one is refused,
 /// because the next command would fail with nothing to draw or run with.
-const REQUIRED_SHIPPED: &[&str] = &["ratatui"];
+pub(crate) const REQUIRED_SHIPPED: &[&str] = &["ratatui"];
 
 /// `orrery remove <name>`.
 ///
@@ -467,26 +566,7 @@ pub fn remove(cli: &Cli, name: &str, from: Option<Layer>) -> ! {
     {
         turn_off_shipped(cli, name, target);
     }
-    let mut removed = orrery_registry::remove(&layout, name, target);
-    // On Windows a running session's guest holds the directory (its working
-    // directory). Without its manifest it is no extension any more, so every
-    // session unloads it at its next look (decision 0060 §5) and lets go.
-    if cfg!(windows) && matches!(removed, Err(RegistryError::Io { .. })) {
-        for (_, dir) in layout
-            .installed(name)
-            .iter()
-            .filter(|(t, _)| target.is_none_or(|w| w == *t))
-        {
-            let _ = std::fs::remove_file(dir.join("orrery.toml"));
-        }
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        while matches!(removed, Err(RegistryError::Io { .. })) && std::time::Instant::now() < until
-        {
-            std::thread::sleep(std::time::Duration::from_millis(250));
-            removed = orrery_registry::remove(&layout, name, target);
-        }
-    }
-    match removed {
+    match remove_folder(&layout, name, target) {
         Ok(path) => {
             println!(
                 "{} {} {} {}",
@@ -522,6 +602,39 @@ pub fn remove(cli: &Cli, name: &str, from: Option<Layer>) -> ! {
     }
 }
 
+/// Delete `name`'s folder at `target` (any layer when `None`), its config kept.
+///
+/// # Errors
+///
+/// Not installed, installed at two layers with no `target`, or the folder will
+/// not go.
+pub(crate) fn remove_folder(
+    layout: &Layout,
+    name: &str,
+    target: Option<Target>,
+) -> Result<PathBuf, RegistryError> {
+    let mut removed = orrery_registry::remove(layout, name, target);
+    // On Windows a running session's guest holds the directory (its working
+    // directory). Without its manifest it is no extension any more, so every
+    // session unloads it at its next look (decision 0060 §5) and lets go.
+    if cfg!(windows) && matches!(removed, Err(RegistryError::Io { .. })) {
+        for (_, dir) in layout
+            .installed(name)
+            .iter()
+            .filter(|(t, _)| target.is_none_or(|w| w == *t))
+        {
+            let _ = std::fs::remove_file(dir.join("orrery.toml"));
+        }
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while matches!(removed, Err(RegistryError::Io { .. })) && std::time::Instant::now() < until
+        {
+            std::thread::sleep(std::time::Duration::from_millis(250));
+            removed = orrery_registry::remove(layout, name, target);
+        }
+    }
+    removed
+}
+
 /// `orrery remove <one of ours>` with no other install at that layer: turn it off.
 fn turn_off_shipped(cli: &Cli, name: &str, target: Option<Target>) -> ! {
     if REQUIRED_SHIPPED.contains(&name) {
@@ -553,7 +666,7 @@ fn turn_off_shipped(cli: &Cli, name: &str, target: Option<Target>) -> ! {
 }
 
 /// The user-layer folder of one of ours (decision 0069 §5), when it is there.
-fn ours_folder(layout: &Layout, name: &str) -> Option<PathBuf> {
+pub(crate) fn ours_folder(layout: &Layout, name: &str) -> Option<PathBuf> {
     Some(layout.dir_for(Target::User, name))
         .filter(|_| orrery_config::layer::is_ours(name))
         .filter(|dir| dir.join(orrery_registry::install::MANIFEST_FILE).is_file())
@@ -582,18 +695,28 @@ fn turned_off_at(cli: &Cli, id: &str) -> Option<PathBuf> {
 /// extension off or on, whichever flow or hand wrote it (decision 0003). Returns
 /// whether the file changed.
 fn set_enabled(path: &Path, id: &str, on: bool) -> bool {
+    write_enabled(path, id, on).unwrap_or_else(|e| fail(Exit::Kernel, e))
+}
+
+/// [`set_enabled`], returning the failure instead of exiting.
+///
+/// # Errors
+///
+/// The file will not read or write.
+pub(crate) fn write_enabled(
+    path: &Path,
+    id: &str,
+    on: bool,
+) -> Result<bool, orrery_config::ConfigError> {
     let key = format!("extensions.{id}.enabled");
     let value = if on { "true" } else { "false" };
-    let mut user = orrery_config::UserConfig::open(path)
-        .unwrap_or_else(|e| fail(Exit::Kernel, e))
-        .tagged(orrery_config::journal::FLOW);
+    let mut user = orrery_config::UserConfig::open(path)?.tagged(orrery_config::journal::FLOW);
     if user.get_key(&key).as_deref() == Some(value) {
-        return false;
+        return Ok(false);
     }
-    user.set_key(&key, value)
-        .unwrap_or_else(|e| fail(Exit::Kernel, e));
-    user.save().unwrap_or_else(|e| fail(Exit::Kernel, e));
-    true
+    user.set_key(&key, value)?;
+    user.save()?;
+    Ok(true)
 }
 
 /// Print the grant diff the way §4.7 writes it, from the surface itself.
@@ -679,11 +802,12 @@ pub fn managed_keyring() -> Keyring {
 }
 
 fn managed_registry() -> Option<ManagedRegistry> {
-    let path = orrery_config::layer::managed_path();
-    match ManagedRegistry::read(&path) {
-        Ok(found) => found,
-        Err(e) => fail(Exit::Usage, e),
-    }
+    try_managed_registry().unwrap_or_else(|e| fail(Exit::Usage, e))
+}
+
+/// The managed `[registry]` table, or why it will not read.
+fn try_managed_registry() -> Result<Option<ManagedRegistry>, RegistryError> {
+    ManagedRegistry::read(&orrery_config::layer::managed_path())
 }
 
 /// The keys the managed layer distributes.

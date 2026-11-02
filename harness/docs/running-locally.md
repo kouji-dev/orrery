@@ -42,13 +42,15 @@ The step-by-step checklists per area are the `manual-testing` skill
 
 ## 1 · Build
 
-**Start with [manual-testing.md](manual-testing.md):** `pnpm orrery:build` builds `orrery` and every
-shipped extension and installs them into a dev home (`ORRERY_HOME`, default `~/.orrery-dev`);
-`pnpm orrery:dev [args]` runs the build against it. The rest of this page uses `$orrery` and assumes
+**Start with [manual-testing.md](manual-testing.md):** `pnpm orrery:build` builds `orrery` and stages
+every shipped extension; `pnpm orrery:dev [args]` runs the build against a dev home (`ORRERY_HOME`,
+default `~/.orrery-dev`) whose `[registry] extensionSources` points at the staged extensions, so it
+installs them as a user's Orrery installs a release. The rest of this page uses `$orrery` and assumes
 the same dev home.
 
 ```powershell
-pnpm orrery:build                                   # orrery + every extension → $HOME\.orrery-dev\extensions
+pnpm orrery:build                                   # orrery + every extension, staged (nothing copied)
+pnpm orrery:dev ext list                            # once: writes extensionSources; the first run installs the defaults
 $env:ORRERY_HOME = "$HOME\.orrery-dev"             # the same dev home for the commands below
 $orrery = "<the debug path pnpm orrery:where prints>"
 $streams = "$PWD\harness\clients\conformance\streams"
@@ -60,10 +62,10 @@ runner in `harness/xtask`. **`cargo build -p orrery-cli` alone is not a
 runnable harness:** nothing is compiled in ([plan 39](plans/39-every-extension-a-process.md)),
 so every extension — builtin, git, the providers, ratatui — loads as a process
 from the user layer's `extensions/` ([decision 0069](decisions/0069-extensions-live-in-dot-orrery.md)).
-`pnpm orrery:build` runs `cargo xtask dev-extensions --shipped`, which builds each one, stages it under
-`<target>\debug\extensions\<id>\` (what the release packs and the tests use), and copies it
-into `$env:ORRERY_HOME\extensions\<id>\`. Run bare `cargo xtask dev-extensions --shipped` only when
-you mean the installed Orrery's `~\.orrery`. `pnpm orrery:build:release` builds under `release`.
+`pnpm orrery:build` runs `cargo xtask dev-extensions --shipped --no-install`, which builds each one and
+stages it under `<target>\debug\extensions\<id>\` (what the release packs and the tests use). The
+dev home installs from there through `extensionSources` (`orrery install <id>`, the first run).
+Bare `cargo xtask dev-extensions --shipped` still copies into `~\.orrery`: only when you mean it. `pnpm orrery:build:release` builds under `release`.
 
 ## 2 · A sandbox: home, workspace, trust
 
@@ -545,7 +547,7 @@ itself so the node holds none of the caller's handles. Test:
 
 | Symptom | Cause |
 |---|---|
-| `` `ollama` is not a provider `` | Nothing in `$env:ORRERY_HOME\extensions`, or a stale copy: run `pnpm orrery:build` with the same `ORRERY_HOME` you run `orrery` with. The message lists what *is* installed. |
+| `` `ollama` is not a provider `` | Nothing in `$env:ORRERY_HOME\extensions`, or a stale copy: `pnpm orrery:build`, then `pnpm orrery:dev install ollama`. The message lists what *is* installed. |
 | `unrecognized subcommand` | Stale binary — rebuild. |
 | `no model named`, from `run -p` | Nothing is set up. Pass `--provider fixture:…` or `--provider ollama:<model>`. |
 | `no_such_model: model 'fixture' not found` | A provider is named with no model. `/model` picks one, or add `model =` to its `[providers.<id>]` table. |

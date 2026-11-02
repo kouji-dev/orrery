@@ -29,45 +29,7 @@ fn text(rel: &str) -> String {
     String::from_utf8(fixture(rel)).unwrap()
 }
 
-/// A stored (uncompressed) zip of `(name, bytes)`.
-fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
-    let n16 = |n: usize| u16::try_from(n).unwrap().to_le_bytes();
-    let n32 = |n: usize| u32::try_from(n).unwrap().to_le_bytes();
-    let (mut out, mut central) = (Vec::new(), Vec::new());
-    for (name, data) in files {
-        let offset = out.len();
-        out.extend(0x0403_4b50u32.to_le_bytes());
-        out.extend([20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        out.extend(0u32.to_le_bytes());
-        out.extend(n32(data.len()));
-        out.extend(n32(data.len()));
-        out.extend(n16(name.len()));
-        out.extend(n16(0));
-        out.extend(name.as_bytes());
-        out.extend(*data);
-
-        central.extend(0x0201_4b50u32.to_le_bytes());
-        central.extend([20, 3, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
-        central.extend(0u32.to_le_bytes());
-        central.extend(n32(data.len()));
-        central.extend(n32(data.len()));
-        central.extend(n16(name.len()));
-        central.extend([0u8; 8]);
-        central.extend((0o100_755u32 << 16).to_le_bytes());
-        central.extend(n32(offset));
-        central.extend(name.as_bytes());
-    }
-    let at = out.len();
-    out.extend(&central);
-    out.extend(0x0605_4b50u32.to_le_bytes());
-    out.extend([0u8; 4]);
-    out.extend(n16(files.len()));
-    out.extend(n16(files.len()));
-    out.extend(n32(central.len()));
-    out.extend(n32(at));
-    out.extend([0u8; 2]);
-    out
-}
+use common::zip;
 
 fn sha(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))

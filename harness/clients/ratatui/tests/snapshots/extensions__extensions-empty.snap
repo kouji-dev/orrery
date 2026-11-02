@@ -4,8 +4,8 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ───────────────────────────────────────────────────── esc close ──
-   All 10    Installed 6    Updates 2                      tab filter · / search
   / kubernetes                                                           0 of 10
+   All 10    Installed 6    Updates 2                       ←→ filter · / search
   ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
 
   Nothing matches "kubernetes" in names, descriptions, authors, tags or kinds.
@@ -13,11 +13,12 @@ expression: three(&state(name))
   folder or npm:<package>.
 
   0 of 10 match "kubernetes"
-  ↑↓ move · enter details · tab filter · esc clear the search
+  ↑↓ move · space select · enter details · ←→ filter · / search · esc close
+  i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ───────────── esc close ──
-   All 10   Installed 6   Updates 2
   / kubernetes                   0 of 10
+   All 10   Installed 6   Updates 2
   ✓ session store  ✓ provider  ✓ client
 
   Nothing matches "kubernetes" in names,
@@ -27,11 +28,12 @@ expression: three(&state(name))
   a folder or npm:<package>.
 
   0 of 10 match "kubernetes"
-  enter details · esc clear
+  space select · enter details
+  i install · x remove · / search
 ── 40 mono ──
 ── Extensions ───────────── esc close ──
-  [All 10]  Installed 6   Updates 2
   / kubernetes                   0 of 10
+  [All 10]  Installed 6   Updates 2
   [ok] session store  [ok] provider
   [ok] client
 
@@ -42,4 +44,5 @@ expression: three(&state(name))
   a folder or npm:<package>.
 
   0 of 10 match "kubernetes"
-  enter details · esc clear
+  space select · enter details
+  i install · x remove · / search

@@ -74,6 +74,10 @@ pub struct Listed {
     /// `YYYY-MM-DD`: when the listed version last changed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub updated: Option<String>,
+    /// The folder an `[registry] extensionSources` entry was read from
+    /// ([`crate::local::listed`]); never part of the JSON.
+    #[serde(skip)]
+    pub local: Option<std::path::PathBuf>,
 }
 
 /// What an extension is, as a list entry's `kinds` names it (decision 0099).

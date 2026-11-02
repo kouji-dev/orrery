@@ -206,11 +206,14 @@ fn browse(cli: &Cli, pick: &Pick) -> ! {
     use orrery_registry::browse::{self, Have};
     let url = crate::ext_view::list_url().unwrap_or_else(|e| fail(Exit::Usage, e));
     let state = crate::cmd::install::state_dir(cli);
-    let loaded = browse::load(
+    let mut loaded = browse::load(
         &crate::cmd::install::Https,
         &url,
         &crate::ext_view::list_cache(&state),
     );
+    // `[registry] extensionSources`: Orrery's own come from those folders.
+    let sources = crate::cmd::install::extension_sources(cli).unwrap_or_default();
+    loaded.list = orrery_registry::local::overlay(loaded.list.take(), &sources);
     if loaded.list.is_none() {
         let why = loaded
             .failed
@@ -236,6 +239,7 @@ fn browse(cli: &Cli, pick: &Pick) -> ! {
             kinds: crate::ext_view::kinds_of(m),
             loaded: true,
             builtin: true,
+            dir: None,
         })
         .collect();
     for found in installed(cli).into_iter().filter(|f| !f.shadowed) {
@@ -245,6 +249,7 @@ fn browse(cli: &Cli, pick: &Pick) -> ! {
             kinds: crate::ext_view::kinds_of(&found.manifest),
             loaded: found.off.is_none(),
             builtin: found.layer == "shipped",
+            dir: Some(found.root.clone()),
         });
     }
     let all = browse::rows(&have, loaded.list.as_ref());

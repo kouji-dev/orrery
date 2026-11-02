@@ -291,6 +291,63 @@ impl ResolvedConfig {
         Ok(out)
     }
 
+    /// `[registry] extensionSources`: folders of extension folders
+    /// (`<id>/orrery.toml`, as `pnpm orrery:build` stages them) that Orrery's
+    /// own extensions install and list from instead of `orrery-releases`.
+    /// Read from the winning layer (an untrusted workspace's is never read).
+    /// `None` when unset or empty. Each entry is absolute or starts with `~/`.
+    ///
+    /// # Errors
+    ///
+    /// A value that is not a list of strings, a relative path, or one that is
+    /// not a folder, naming the file, the line and the fix.
+    pub fn extension_sources(&self) -> Result<Option<Vec<PathBuf>>, ConfigError> {
+        let Some(slot) = self.values.winner("registry.extensionSources") else {
+            return Ok(None);
+        };
+        let bad = |message: String| {
+            ConfigError::invalid(
+                &slot.origin.file,
+                slot.origin.line,
+                format!("`[registry] extensionSources`: {message}"),
+            )
+        };
+        let items = slot.value.as_array().ok_or_else(|| {
+            bad(format!(
+                "must be a list of folders, e.g. [\"~/orrery/target/debug/extensions\"]; got {}",
+                slot.value
+            ))
+        })?;
+        let home = std::env::var_os("HOME")
+            .or_else(|| std::env::var_os("USERPROFILE"))
+            .map(PathBuf::from);
+        let mut out = Vec::new();
+        for item in items {
+            let text = item.as_str().ok_or_else(|| {
+                bad(format!("each entry is a folder path in quotes; got {item}"))
+            })?;
+            let path = match (text.strip_prefix("~/").or(text.strip_prefix("~\\")), &home) {
+                (Some(rest), Some(home)) => home.join(rest),
+                _ if text == "~" => home.clone().unwrap_or_default(),
+                _ => PathBuf::from(text),
+            };
+            if !path.is_absolute() {
+                return Err(bad(format!(
+                    "`{text}` is relative; write an absolute path or one starting with `~/`"
+                )));
+            }
+            if !path.is_dir() {
+                return Err(bad(format!(
+                    "`{text}` is not a folder ({}); run `pnpm orrery:build` to stage the \
+                     extensions there, or remove it from the list",
+                    path.display()
+                )));
+            }
+            out.push(path);
+        }
+        Ok((!out.is_empty()).then_some(out))
+    }
+
     /// The startup steps, in the order they ran.
     #[must_use]
     pub fn steps(&self) -> &[Step] {

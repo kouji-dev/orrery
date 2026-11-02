@@ -4,35 +4,38 @@ expression: three(&state(name))
 ---
 ── 80 ──
 ── Extensions ───────────────────────────────────────────────────── esc close ──
-   All 10    Installed 6    Updates 2                      tab filter · / search
   / mcp                                                                  1 of 10
+   All 10    Installed 6    Updates 2                       ←→ filter · / search
   ✓ session store session-sqlite  ✓ provider anthropic  ✓ client ratatui
 
-❯   ○ jira
-      tools · example · Jira issues as tools through a bundled MCP server.
+❯   ○ jira (0.4.2)
+      tools · by example · Jira issues as tools through a bundled MCP server.
 
   1 of 10 match "mcp"
-  ↑↓ move · enter details · tab filter · esc clear the search
+  ↑↓ move · space select · enter details · ←→ filter · / search · esc close
+  i install · u update · x remove · l load or unload · p processes
 ── 40 ──
 ── Extensions ───────────── esc close ──
-   All 10   Installed 6   Updates 2
   / mcp                          1 of 10
+   All 10   Installed 6   Updates 2
   ✓ session store  ✓ provider  ✓ client
 
-❯   ○ jira
-      tools · example · Jira issues as …
+❯   ○ jira (0.4.2)
+      tools · by example
 
   1 of 10 match "mcp"
-  enter details · esc clear
+  space select · enter details
+  i install · x remove · / search
 ── 40 mono ──
 ── Extensions ───────────── esc close ──
-  [All 10]  Installed 6   Updates 2
   / mcp                          1 of 10
+  [All 10]  Installed 6   Updates 2
   [ok] session store  [ok] provider
   [ok] client
 
-❯   ○ jira
-      tools · example · Jira issues as …
+❯   ○ jira (0.4.2)
+      tools · by example
 
   1 of 10 match "mcp"
-  enter details · esc clear
+  space select · enter details
+  i install · x remove · / search

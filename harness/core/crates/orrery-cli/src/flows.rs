@@ -262,6 +262,16 @@ impl std::fmt::Debug for Flows {
 }
 
 impl Flows {
+    /// `[registry] extensionSources`, for `/extensions`. Empty when unset, and
+    /// when the layers or the key will not read (`orrery install` names why).
+    pub(crate) fn extension_sources(&self) -> Vec<std::path::PathBuf> {
+        self.config
+            .resolve()
+            .ok()
+            .and_then(|r| r.extension_sources().ok().flatten())
+            .unwrap_or_default()
+    }
+
     /// Where each extension comes from, for `/extensions` (decision 0069 §2).
     pub(crate) fn placements(&self) -> Vec<crate::ext_view::Placement> {
         self.config.placements()

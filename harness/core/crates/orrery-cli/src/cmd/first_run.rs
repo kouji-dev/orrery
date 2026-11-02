@@ -15,6 +15,8 @@
 //!
 //! Each comes from `orrery-releases` at this Orrery's version by the ordinary
 //! install (download, `SHA256SUMS`, the manifest checked against the name),
+//! or, when `[registry] extensionSources` is set, from the first of its folders
+//! holding `<id>/orrery.toml` (a path install, no network),
 //! then is recorded as `[extensions.<id>] source`/`version`; `ratatui` is also
 //! written as `[ui] default` when that key is missing.
 //!
@@ -98,9 +100,12 @@ pub fn ensure(cli: &Cli, client: bool) {
 
     // stderr: a `--json` run's stdout is its events.
     eprintln!("installing the defaults: {}", wanted.join(", "));
+    let sources = resolved
+        .extension_sources()
+        .unwrap_or_else(|e| crate::exit::fail(Exit::Usage, e));
     let mut failed = Vec::new();
     for id in &wanted {
-        match install::install_default(cli, id) {
+        match install::install_default(cli, id, sources.as_deref()) {
             Ok(_) if *id == CLIENT => set_ui_default(&config),
             Ok(_) => {}
             Err(e) => failed.push((*id, matches!(e, RegistryError::Fetch { .. }), e.to_string())),

@@ -1390,3 +1390,51 @@ fn browse_with_no_list_fails_with_the_fix() {
         "{stderr}"
     );
 }
+
+/// `[registry] extensionSources`: Orrery's own rows come from the folder (its
+/// version, `path:` source, `[listing]` text), third-party rows still from the
+/// list.
+#[test]
+fn browse_takes_ours_from_extension_sources() {
+    let home = tempfile::tempdir().expect("a sandboxed home");
+    let work = tempfile::tempdir().expect("a workspace");
+    let src = tempfile::tempdir().expect("a staged folder");
+    // An id nothing else installs: the row is the folder's alone.
+    let git = src.path().join("tracer");
+    std::fs::create_dir_all(&git).expect("the extension folder");
+    std::fs::write(
+        git.join("orrery.toml"),
+        "[extension]\napi = \"orrery-ext/1\"\nname = \"tracer\"\nversion = \"7.7.7\"\nruntime = \"native\"\n\n\
+         [provides]\ntools = [\"trace\"]\n\n[listing]\ntitle = \"Tracer\"\n\
+         description = \"Traces of every tool call, kept for the agent to read.\"\n",
+    )
+    .expect("the manifest");
+    let list = home.path().join("extensions.json");
+    std::fs::write(&list, BROWSE_LIST).expect("the list");
+    let dir = home.path().join(".orrery");
+    std::fs::create_dir_all(&dir).expect("the user directory");
+    std::fs::write(
+        dir.join("config.toml"),
+        format!(
+            "[registry]\nindex = '{}'\nextensionSources = ['{}']\n",
+            list.display(),
+            src.path().display()
+        ),
+    )
+    .expect("the user config");
+
+    let json = sandboxed(home.path(), work.path(), &["--json", "ext", "browse"]);
+    let v: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap_or_else(|e| {
+        panic!("{e}: {}", String::from_utf8_lossy(&json.stderr))
+    });
+    let rows = v["extensions"].as_array().expect("rows");
+    let row = rows.iter().find(|r| r["id"] == "tracer").expect("tracer, from the folder");
+    assert_eq!(row["version"], "7.7.7", "{row}");
+    assert_eq!(row["builtin"], true, "{row}");
+    assert_eq!(
+        row["source"],
+        format!("path:{}", git.display()),
+        "{row}"
+    );
+    assert!(rows.iter().any(|r| r["id"] == "jira"), "third party kept: {v}");
+}

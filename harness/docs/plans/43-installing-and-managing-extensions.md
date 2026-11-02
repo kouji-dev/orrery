@@ -214,7 +214,7 @@ range bumped to that version.
 - [ ] **W3.3** CLI `orrery ext install|load|unload|remove [--config]|update`, several ids at once,
   `browse --updates`, `update --all`, each with `--json`; remove keeps `[extensions.<id>]` unless
   `--config`; reinstall picks it back up.
-- [ ] **W3.4** TUI `/extensions` (decision 0100 §2–§4): Space selects, `i` / `u` / `x` / `l`,
+- [~] **W3.4** TUI `/extensions` (decision 0100 §2–§4; rows, search box and arrows by decision 0107, building 2026-11-02): Space selects, `i` / `u` / `x` / `l`,
   Enter details; one consent for a batch listing each extension's asks, untick any; progress per
   extension and a summary; the list stays usable while a batch runs. Ink in the same change.
 - [ ] **W3.5** The same acts as client requests on the wire; the ADE's **Add-ons** (rename with

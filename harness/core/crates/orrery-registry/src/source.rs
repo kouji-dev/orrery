@@ -560,7 +560,8 @@ struct PathResolver;
 
 impl SourceResolver for PathResolver {
     fn schemes(&self) -> &[&str] {
-        &["file"]
+        // `path:` is how an install from a path is recorded (`[extensions.<id>] source`).
+        &["file", "path"]
     }
 
     fn claims<'a>(&self, input: &'a str) -> Option<(&'static str, &'a str)> {
