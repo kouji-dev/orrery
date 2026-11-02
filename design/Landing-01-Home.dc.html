@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="system/layout.css">
 <link rel="stylesheet" href="system/components.css">
 <script src="system/components.js"></script>
+<link rel="stylesheet" href="system/site-nav.css">
+<script src="system/site-nav.js"></script>
 </head>
 <body>
 <x-dc>
@@ -728,9 +730,9 @@ a{color:#c39afc}
 .isoh .oi-seg{all:unset;cursor:pointer;display:flex;flex-direction:column;gap:8px;opacity:.5;transition:opacity 1s ease}
 .isoh .oi-seg span{font:500 11px/1 Inter,sans-serif;color:var(--tx2);white-space:nowrap}
 .isoh .oi-seg em{display:block;height:3px;border-radius:2px;background:var(--ln2);overflow:hidden}
-.isoh .oi-seg em i{display:block;height:100%;width:0}
+.isoh .oi-seg em i{display:block;height:100%;width:100%;clip-path:inset(0 100% 0 0)}
 @media (prefers-reduced-motion:reduce){.isoh .oi-drw,.isoh .oi-drwt{animation:none!important}
-.isoh .oi-seg em i{animation:none!important;width:100%} }
+.isoh .oi-seg em i{animation:none!important;clip-path:none} }
 .isoh .oi-lv-0 .oi-sl0{transform:translateY(-22px)}
 .isoh .oi-lv-0 .oi-lt0{opacity:1;translate:0 -22px}
 .isoh .oi-lv-0 .oi-sl1,.isoh .oi-lv-0 .oi-sl2,.isoh .oi-lv-0 .oi-sl3,.isoh .oi-lv-0 .oi-sl4,.isoh .oi-lv-0 .oi-sl5,.isoh .oi-lv-0 .oi-sl6,.isoh .oi-lv-0 .oi-sl7,.isoh .oi-lv-0 .oi-sl8{transform:translateY(-44px)}
@@ -759,7 +761,7 @@ a{color:#c39afc}
 .isoh .oi-lv-0.oi-py .oi-nl0 code s{opacity:.45}
 .isoh .oi-lv-0 .oi-sg0{opacity:1}
 .isoh .oi-lv-0 .oi-sg0 em i{animation:oi-segfill 8.0s linear forwards}
-.isoh .oi-lv-0 .oi-sgall em i{width:100%}
+.isoh .oi-lv-0 .oi-sgall em i{clip-path:none}
 .isoh .oi-lv-1 .oi-sl1{transform:translateY(-22px)}
 .isoh .oi-lv-1 .oi-lt1{opacity:1;translate:0 -22px}
 .isoh .oi-lv-1 .oi-sl2,.isoh .oi-lv-1 .oi-sl3,.isoh .oi-lv-1 .oi-sl4,.isoh .oi-lv-1 .oi-sl5,.isoh .oi-lv-1 .oi-sl6,.isoh .oi-lv-1 .oi-sl7,.isoh .oi-lv-1 .oi-sl8{transform:translateY(-44px)}
@@ -788,8 +790,8 @@ a{color:#c39afc}
 .isoh .oi-lv-1.oi-py .oi-nl1 code s{opacity:.45}
 .isoh .oi-lv-1 .oi-sg1{opacity:1}
 .isoh .oi-lv-1 .oi-sg1 em i{animation:oi-segfill 8.0s linear forwards}
-.isoh .oi-lv-1 .oi-sgall em i{width:100%}
-.isoh .oi-lv-1 .oi-sg0 em i{width:100%}
+.isoh .oi-lv-1 .oi-sgall em i{clip-path:none}
+.isoh .oi-lv-1 .oi-sg0 em i{clip-path:none}
 .isoh .oi-lv-2 .oi-sl2{transform:translateY(-22px)}
 .isoh .oi-lv-2 .oi-lt2{opacity:1;translate:0 -22px}
 .isoh .oi-lv-2 .oi-sl3,.isoh .oi-lv-2 .oi-sl4,.isoh .oi-lv-2 .oi-sl5,.isoh .oi-lv-2 .oi-sl6,.isoh .oi-lv-2 .oi-sl7,.isoh .oi-lv-2 .oi-sl8{transform:translateY(-44px)}
@@ -818,8 +820,8 @@ a{color:#c39afc}
 .isoh .oi-lv-2.oi-py .oi-nl2 code s{opacity:.45}
 .isoh .oi-lv-2 .oi-sg2{opacity:1}
 .isoh .oi-lv-2 .oi-sg2 em i{animation:oi-segfill 8.0s linear forwards}
-.isoh .oi-lv-2 .oi-sgall em i{width:100%}
-.isoh .oi-lv-2 .oi-sg0 em i,.isoh .oi-lv-2 .oi-sg1 em i{width:100%}
+.isoh .oi-lv-2 .oi-sgall em i{clip-path:none}
+.isoh .oi-lv-2 .oi-sg0 em i,.isoh .oi-lv-2 .oi-sg1 em i{clip-path:none}
 .isoh .oi-lv-3 .oi-sl3{transform:translateY(-22px)}
 .isoh .oi-lv-3 .oi-lt3{opacity:1;translate:0 -22px}
 .isoh .oi-lv-3 .oi-sl4,.isoh .oi-lv-3 .oi-sl5,.isoh .oi-lv-3 .oi-sl6,.isoh .oi-lv-3 .oi-sl7,.isoh .oi-lv-3 .oi-sl8{transform:translateY(-44px)}
@@ -848,8 +850,8 @@ a{color:#c39afc}
 .isoh .oi-lv-3.oi-py .oi-nl3 code s{opacity:.45}
 .isoh .oi-lv-3 .oi-sg3{opacity:1}
 .isoh .oi-lv-3 .oi-sg3 em i{animation:oi-segfill 8.0s linear forwards}
-.isoh .oi-lv-3 .oi-sgall em i{width:100%}
-.isoh .oi-lv-3 .oi-sg0 em i,.isoh .oi-lv-3 .oi-sg1 em i,.isoh .oi-lv-3 .oi-sg2 em i{width:100%}
+.isoh .oi-lv-3 .oi-sgall em i{clip-path:none}
+.isoh .oi-lv-3 .oi-sg0 em i,.isoh .oi-lv-3 .oi-sg1 em i,.isoh .oi-lv-3 .oi-sg2 em i{clip-path:none}
 .isoh .oi-lv-4 .oi-sl4{transform:translateY(-22px)}
 .isoh .oi-lv-4 .oi-lt4{opacity:1;translate:0 -22px}
 .isoh .oi-lv-4 .oi-sl5,.isoh .oi-lv-4 .oi-sl6,.isoh .oi-lv-4 .oi-sl7,.isoh .oi-lv-4 .oi-sl8{transform:translateY(-44px)}
@@ -878,8 +880,8 @@ a{color:#c39afc}
 .isoh .oi-lv-4.oi-py .oi-nl4 code s{opacity:.45}
 .isoh .oi-lv-4 .oi-sg4{opacity:1}
 .isoh .oi-lv-4 .oi-sg4 em i{animation:oi-segfill 8.0s linear forwards}
-.isoh .oi-lv-4 .oi-sgall em i{width:100%}
-.isoh .oi-lv-4 .oi-sg0 em i,.isoh .oi-lv-4 .oi-sg1 em i,.isoh .oi-lv-4 .oi-sg2 em i,.isoh .oi-lv-4 .oi-sg3 em i{width:100%}
+.isoh .oi-lv-4 .oi-sgall em i{clip-path:none}
+.isoh .oi-lv-4 .oi-sg0 em i,.isoh .oi-lv-4 .oi-sg1 em i,.isoh .oi-lv-4 .oi-sg2 em i,.isoh .oi-lv-4 .oi-sg3 em i{clip-path:none}
 .isoh .oi-lv-5 .oi-sl5{transform:translateY(-22px)}
 .isoh .oi-lv-5 .oi-lt5{opacity:1;translate:0 -22px}
 .isoh .oi-lv-5 .oi-sl6,.isoh .oi-lv-5 .oi-sl7,.isoh .oi-lv-5 .oi-sl8{transform:translateY(-44px)}
@@ -908,8 +910,8 @@ a{color:#c39afc}
 .isoh .oi-lv-5.oi-py .oi-nl5 code s{opacity:.45}
 .isoh .oi-lv-5 .oi-sg5{opacity:1}
 .isoh .oi-lv-5 .oi-sg5 em i{animation:oi-segfill 8.0s linear forwards}
-.isoh .oi-lv-5 .oi-sgall em i{width:100%}
-.isoh .oi-lv-5 .oi-sg0 em i,.isoh .oi-lv-5 .oi-sg1 em i,.isoh .oi-lv-5 .oi-sg2 em i,.isoh .oi-lv-5 .oi-sg3 em i,.isoh .oi-lv-5 .oi-sg4 em i{width:100%}
+.isoh .oi-lv-5 .oi-sgall em i{clip-path:none}
+.isoh .oi-lv-5 .oi-sg0 em i,.isoh .oi-lv-5 .oi-sg1 em i,.isoh .oi-lv-5 .oi-sg2 em i,.isoh .oi-lv-5 .oi-sg3 em i,.isoh .oi-lv-5 .oi-sg4 em i{clip-path:none}
 .isoh .oi-lv-6 .oi-sl6{transform:translateY(-22px)}
 .isoh .oi-lv-6 .oi-lt6{opacity:1;translate:0 -22px}
 .isoh .oi-lv-6 .oi-sl7,.isoh .oi-lv-6 .oi-sl8{transform:translateY(-44px)}
@@ -938,8 +940,8 @@ a{color:#c39afc}
 .isoh .oi-lv-6.oi-py .oi-nl6 code s{opacity:.45}
 .isoh .oi-lv-6 .oi-sg6{opacity:1}
 .isoh .oi-lv-6 .oi-sg6 em i{animation:oi-segfill 8.0s linear forwards}
-.isoh .oi-lv-6 .oi-sgall em i{width:100%}
-.isoh .oi-lv-6 .oi-sg0 em i,.isoh .oi-lv-6 .oi-sg1 em i,.isoh .oi-lv-6 .oi-sg2 em i,.isoh .oi-lv-6 .oi-sg3 em i,.isoh .oi-lv-6 .oi-sg4 em i,.isoh .oi-lv-6 .oi-sg5 em i{width:100%}
+.isoh .oi-lv-6 .oi-sgall em i{clip-path:none}
+.isoh .oi-lv-6 .oi-sg0 em i,.isoh .oi-lv-6 .oi-sg1 em i,.isoh .oi-lv-6 .oi-sg2 em i,.isoh .oi-lv-6 .oi-sg3 em i,.isoh .oi-lv-6 .oi-sg4 em i,.isoh .oi-lv-6 .oi-sg5 em i{clip-path:none}
 .isoh .oi-lv-7 .oi-sl7{transform:translateY(-22px)}
 .isoh .oi-lv-7 .oi-lt7{opacity:1;translate:0 -22px}
 .isoh .oi-lv-7 .oi-sl8{transform:translateY(-44px)}
@@ -968,8 +970,8 @@ a{color:#c39afc}
 .isoh .oi-lv-7.oi-py .oi-nl7 code s{opacity:.45}
 .isoh .oi-lv-7 .oi-sg7{opacity:1}
 .isoh .oi-lv-7 .oi-sg7 em i{animation:oi-segfill 8.0s linear forwards}
-.isoh .oi-lv-7 .oi-sgall em i{width:100%}
-.isoh .oi-lv-7 .oi-sg0 em i,.isoh .oi-lv-7 .oi-sg1 em i,.isoh .oi-lv-7 .oi-sg2 em i,.isoh .oi-lv-7 .oi-sg3 em i,.isoh .oi-lv-7 .oi-sg4 em i,.isoh .oi-lv-7 .oi-sg5 em i,.isoh .oi-lv-7 .oi-sg6 em i{width:100%}
+.isoh .oi-lv-7 .oi-sgall em i{clip-path:none}
+.isoh .oi-lv-7 .oi-sg0 em i,.isoh .oi-lv-7 .oi-sg1 em i,.isoh .oi-lv-7 .oi-sg2 em i,.isoh .oi-lv-7 .oi-sg3 em i,.isoh .oi-lv-7 .oi-sg4 em i,.isoh .oi-lv-7 .oi-sg5 em i,.isoh .oi-lv-7 .oi-sg6 em i{clip-path:none}
 .isoh .oi-lv-8 .oi-sl8{transform:translateY(-22px)}
 .isoh .oi-lv-8 .oi-lt8{opacity:1;translate:0 -22px}
 .isoh .oi-lv-8.oi-py .oi-amb-l8{opacity:var(--amb-l,.9)}
@@ -995,9 +997,9 @@ a{color:#c39afc}
 .isoh .oi-lv-8.oi-py .oi-nl8 code s{opacity:.45}
 .isoh .oi-lv-8 .oi-sg8{opacity:1}
 .isoh .oi-lv-8 .oi-sg8 em i{animation:oi-segfill 8.0s linear forwards}
-.isoh .oi-lv-8 .oi-sgall em i{width:100%}
-.isoh .oi-lv-8 .oi-sg0 em i,.isoh .oi-lv-8 .oi-sg1 em i,.isoh .oi-lv-8 .oi-sg2 em i,.isoh .oi-lv-8 .oi-sg3 em i,.isoh .oi-lv-8 .oi-sg4 em i,.isoh .oi-lv-8 .oi-sg5 em i,.isoh .oi-lv-8 .oi-sg6 em i,.isoh .oi-lv-8 .oi-sg7 em i{width:100%}
-@keyframes oi-segfill{from{width:0}to{width:100%} }
+.isoh .oi-lv-8 .oi-sgall em i{clip-path:none}
+.isoh .oi-lv-8 .oi-sg0 em i,.isoh .oi-lv-8 .oi-sg1 em i,.isoh .oi-lv-8 .oi-sg2 em i,.isoh .oi-lv-8 .oi-sg3 em i,.isoh .oi-lv-8 .oi-sg4 em i,.isoh .oi-lv-8 .oi-sg5 em i,.isoh .oi-lv-8 .oi-sg6 em i,.isoh .oi-lv-8 .oi-sg7 em i{clip-path:none}
+@keyframes oi-segfill{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)} }
 .isoh .oi-lv-all .oi-ovy{opacity:1}
 .isoh .oi-lv-all .oi-pill .oi-pc{opacity:1}
 .isoh .oi-lv-all .oi-pill text.oi-nm{fill:#0b0b10}
@@ -1106,7 +1108,7 @@ a{color:#c39afc}
 .isoh .oi-lv-ext .oi-pl8 .oi-lead-hot{opacity:.8;transition-delay:2.50s}
 .isoh .oi-lv-ext .oi-sgext{opacity:1}
 .isoh .oi-lv-ext .oi-sgext em i{animation:oi-segfill 8.0s linear forwards}
-.isoh .oi-lv-ext .oi-sg0 em i,.isoh .oi-lv-ext .oi-sg1 em i,.isoh .oi-lv-ext .oi-sg2 em i,.isoh .oi-lv-ext .oi-sg3 em i,.isoh .oi-lv-ext .oi-sg4 em i,.isoh .oi-lv-ext .oi-sg5 em i,.isoh .oi-lv-ext .oi-sg6 em i,.isoh .oi-lv-ext .oi-sg7 em i,.isoh .oi-lv-ext .oi-sg8 em i,.isoh .oi-lv-ext .oi-sgall em i{width:100%}
+.isoh .oi-lv-ext .oi-sg0 em i,.isoh .oi-lv-ext .oi-sg1 em i,.isoh .oi-lv-ext .oi-sg2 em i,.isoh .oi-lv-ext .oi-sg3 em i,.isoh .oi-lv-ext .oi-sg4 em i,.isoh .oi-lv-ext .oi-sg5 em i,.isoh .oi-lv-ext .oi-sg6 em i,.isoh .oi-lv-ext .oi-sg7 em i,.isoh .oi-lv-ext .oi-sg8 em i,.isoh .oi-lv-ext .oi-sgall em i{clip-path:none}
 .isoh .oi-lv-lang .oi-slab:not(.oi-slx) .oi-side,.isoh .oi-lv-lang .oi-slab:not(.oi-slx) .oi-top{fill-opacity:0;stroke-opacity:.9}
 .isoh .oi-lv-lang .oi-slx{transform:translateY(-6px)}
 .isoh .oi-lv-lang .oi-slx .oi-ovx{opacity:1}
@@ -1192,7 +1194,7 @@ a{color:#c39afc}
 .isoh .oi-lv-lang .oi-pl8 .oi-lead-hot{opacity:.8}
 .isoh .oi-lv-lang .oi-sglang{opacity:1}
 .isoh .oi-lv-lang .oi-sglang em i{animation:oi-segfill 8.5s linear forwards}
-.isoh .oi-lv-lang .oi-sg0 em i,.isoh .oi-lv-lang .oi-sg1 em i,.isoh .oi-lv-lang .oi-sg2 em i,.isoh .oi-lv-lang .oi-sg3 em i,.isoh .oi-lv-lang .oi-sg4 em i,.isoh .oi-lv-lang .oi-sg5 em i,.isoh .oi-lv-lang .oi-sg6 em i,.isoh .oi-lv-lang .oi-sg7 em i,.isoh .oi-lv-lang .oi-sg8 em i,.isoh .oi-lv-lang .oi-sgall em i,.isoh .oi-lv-lang .oi-sgext em i{width:100%}
+.isoh .oi-lv-lang .oi-sg0 em i,.isoh .oi-lv-lang .oi-sg1 em i,.isoh .oi-lv-lang .oi-sg2 em i,.isoh .oi-lv-lang .oi-sg3 em i,.isoh .oi-lv-lang .oi-sg4 em i,.isoh .oi-lv-lang .oi-sg5 em i,.isoh .oi-lv-lang .oi-sg6 em i,.isoh .oi-lv-lang .oi-sg7 em i,.isoh .oi-lv-lang .oi-sg8 em i,.isoh .oi-lv-lang .oi-sgall em i,.isoh .oi-lv-lang .oi-sgext em i{clip-path:none}
 .isoh .oi-hd h1.oi-h2{font:600 46px/1.05 'Space Grotesk',sans-serif;letter-spacing:-.035em;color:var(--hd);margin:16px 0 0}
 .isoh{position:relative;padding:84px 20px 64px;--bg:#08090d;--floor:rgba(255,255,255,.012);--side:#11131a;--topf:#0c0d13;--ln:rgba(255,255,255,.22);--ln2:rgba(255,255,255,.13);--ln3:rgba(255,255,255,.34);--pill:#0f1017;--tx1:#f4f4f5;--tx2:#c9cad3;--tx3:#8a8b95;--hd:#f7f7f8;--sub:#a3a4ad;--chip:#101118;--grid:rgba(255,255,255,.025);--amb-b:.6;--ov-b:.34;--amb-l:.85;--tint:.16}
 .isoh .isoh-cta{display:flex;justify-content:center;gap:12px;margin:30px auto 8px}
@@ -1234,25 +1236,13 @@ a{color:#c39afc}
 </helmet>
 <div class="lp pg pg--d" data-theme="graphite" data-preset="nebula" style="width: 100%;">
 <div class="lp-glow"></div>
-<header class="nav">
-  <div class="wrap">
-    <a class="brand" href="Landing-01-Home.dc.html"><orr-logo wordmark></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
-    <nav class="nav-links" aria-label="Site">
-      <a href="Landing-01-Home.dc.html#harness">Harness</a>
-      <a href="Landing-08-ADE.dc.html">ADE</a>
-      <a href="Landing-02-Docs.dc.html">Docs</a>
-      <a href="Landing-03-Extensions.dc.html">Extensions</a>
-      <a href="Landing-07-Compare.dc.html">Compare</a>
-      <a href="Landing-05-Changelog.dc.html">Changelog</a>
-      <a href="CloudLanding-01-Home.dc.html">Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span><span class="arr">↗</span></a>
-    </nav>
-    <div class="nav-r">
-      <a class="gh" href="https://github.com/kouji-dev/orrery"><orr-icon name="external" size="sm"></orr-icon>GitHub</a>
-      <a class="lp-btn lp-btn--fill lp-btn--sm" href="Landing-01-Home.dc.html#install">Install</a>
-      <button class="o-btn o-btn--ghost o-btn--icon menu-btn" type="button" aria-label="Menu" aria-expanded="{{menuOpen}}" onClick="{{toggleMenu}}"><orr-icon name="{{menuIcon}}"></orr-icon></button>
-    </div>
-  </div>
-</header>
+<orr-site-nav page="home">
+<div class="sn-in">
+<a class="sn-brand" href="Landing-01-Home.dc.html" aria-label="Orrery home"><orr-logo wordmark=""></orr-logo><span class="sn-tags"><span class="sn-b sn-attn">BETA</span><span class="sn-b sn-ver js-harness-ver">v0.2.2</span></span></a>
+<nav class="sn-links" aria-label="Site"><a href="Landing-01-Home.dc.html#harness">Harness</a><a href="Landing-08-ADE.dc.html">ADE</a><a href="Landing-02-Docs.dc.html">Docs</a><a href="Landing-03-Extensions.dc.html">Extensions</a><a href="Landing-07-Compare.dc.html">Compare</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-01-Home.dc.html">Cloud<span class="sn-soon">soon</span><span class="sn-arr">↗</span></a><a class="sn-menu-only" href="https://github.com/kouji-dev/orrery-releases" rel="noopener">GitHub ↗</a></nav>
+<div class="sn-r"><a class="sn-gh" href="https://github.com/kouji-dev/orrery-releases" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg>GitHub</a><a class="sn-install" href="Landing-01-Home.dc.html#install">Install</a><button class="sn-menu" type="button" aria-label="Menu" aria-expanded="false"><svg class="sn-burger" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><svg class="sn-x" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>
+</div>
+</orr-site-nav>
 <main>
 <section class="isoh" id="harness" data-theme="graphite"><div class="oi-hd oi-hd-sec"><span class="oi-kick">Orrery harness</span><h1 class="oi-h2">Shape every level, down to the loop.</h1><p>The built-in harness is only the default assembly. Pull any level out, slide your own in, and it is still a first-class citizen of the <code>orrery</code> CLI.</p></div><div class="isoh-install"><div class="install" id="install">
         <div class="o-tabs" role="tablist" aria-label="Install">

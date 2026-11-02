@@ -114,25 +114,17 @@
     document.getElementById("favicon").setAttribute("href","data:image/svg+xml,"+svg.replace(/#/g,"%23"));
   })();
 </script>
+<link rel="stylesheet" href="/css/site-nav.css">
+<script src="/site-nav.js" defer></script>
 </head>
 <body>
-<header class="nav">
-  <div class="nav-in">
-    <a class="nav-brand" href="index.html"><orr-logo wordmark style="font-family:var(--font-brand);font-weight:600;font-size:18px;letter-spacing:-.01em;color:var(--ink)"></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
-    <nav class="nav-links">
-      <a href="/#harness">Harness</a>
-      <a href="/ade.html">ADE</a>
-      <a href="/docs/">Docs</a>
-      <a href="/extensions/">Extensions</a>
-      <a href="/compare.html">Compare</a>
-      <a href="changelog.html" class="on">Changelog</a>
-      <a href="/cloud/">Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span> ↗</a>
-    </nav>
-    <div class="nav-r">
-      <a class="o-btn o-btn--default btn-dl" href="https://github.com/kouji-dev/orrery-releases/releases/latest" target="_blank" rel="noopener"><span>Download</span><span class="sub js-ver">v0.4.0</span></a>
-    </div>
-  </div>
-</header>
+<orr-site-nav page="changelog">
+<div class="sn-in">
+<a class="sn-brand" href="/" aria-label="Orrery home"><orr-logo wordmark=""></orr-logo><span class="sn-tags"><span class="sn-b sn-attn">BETA</span><span class="sn-b sn-ver js-harness-ver">v0.2.2</span></span></a>
+<nav class="sn-links" aria-label="Site"><a href="/#harness">Harness</a><a href="/ade.html">ADE</a><a href="/docs/">Docs</a><a href="/extensions/">Extensions</a><a href="/compare.html">Compare</a><a href="/changelog.html" class="on" aria-current="page">Changelog</a><a href="/cloud/">Cloud<span class="sn-soon">soon</span><span class="sn-arr">↗</span></a><a class="sn-menu-only" href="https://github.com/kouji-dev/orrery-releases" rel="noopener">GitHub ↗</a></nav>
+<div class="sn-r"><a class="sn-gh" href="https://github.com/kouji-dev/orrery-releases" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg>GitHub</a><a class="sn-install" href="/#install">Install</a><button class="sn-menu" type="button" aria-label="Menu" aria-expanded="false"><svg class="sn-burger" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><svg class="sn-x" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>
+</div>
+</orr-site-nav>
 
 <section class="cl-head">
   <span class="cl-eyebrow"><span class="d"></span>Release notes</span>

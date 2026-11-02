@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="system/layout.css">
 <link rel="stylesheet" href="system/components.css">
 <script src="system/components.js"></script>
+<link rel="stylesheet" href="system/site-nav.css">
+<script src="system/site-nav.js"></script>
 </head>
 <body>
 <x-dc>
@@ -352,20 +354,14 @@ a{color:#c39afc}
 </helmet>
 <div class="lp site ph" data-theme="graphite" data-preset="nebula" style="width: 100%; min-height: 844px">
 <div class="lp-glow"></div>
-<div class="bstate" role="group" aria-label="Board state">state<sc-for list="{{states}}" as="t" hint-placeholder-count="5"><button class="o-chip" type="button" aria-selected="{{t.sel}}" onClick="{{t.pick}}">{{t.label}}</button></sc-for><span class="o-badge o-badge--add">built · landing/extensions/ · decision 0097</span></div>
 
-<header class="nav"><div class="nav-in">
-  <a class="nav-brand" href="Landing-01b-Home-phone.dc.html"><orr-logo wordmark style="font-family:var(--font-brand);font-weight:600;font-size:18px;letter-spacing:-.01em;color:var(--ink)"></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
-  <div class="nav-r">
-    <a class="lp-btn lp-btn--fill lp-btn--sm" href="Landing-01b-Home-phone.dc.html#install">Install</a>
-    <button class="burger" type="button" aria-label="Menu" onClick="{{toggleMenu}}"><orr-icon name="menu" size="sm"></orr-icon></button>
-  </div>
+<orr-site-nav page="extensions" phone="">
+<div class="sn-in">
+<a class="sn-brand" href="Landing-01b-Home-phone.dc.html" aria-label="Orrery home"><orr-logo wordmark=""></orr-logo><span class="sn-tags"><span class="sn-b sn-attn">BETA</span><span class="sn-b sn-ver js-harness-ver">v0.2.2</span></span></a>
+<nav class="sn-links" aria-label="Site"><a href="Landing-01b-Home-phone.dc.html#harness">Harness</a><a href="Landing-08b-ADE-phone.dc.html">ADE</a><a href="Landing-02b-Docs-phone.dc.html">Docs</a><a href="Landing-03b-Extensions-phone.dc.html" class="on" aria-current="page">Extensions</a><a href="Landing-07b-Compare-phone.dc.html">Compare</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-02-Home-phone.dc.html">Cloud<span class="sn-soon">soon</span><span class="sn-arr">↗</span></a><a class="sn-menu-only" href="https://github.com/kouji-dev/orrery-releases" rel="noopener">GitHub ↗</a></nav>
+<div class="sn-r"><a class="sn-gh" href="https://github.com/kouji-dev/orrery-releases" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg>GitHub</a><a class="sn-install" href="Landing-01b-Home-phone.dc.html#install">Install</a><button class="sn-menu" type="button" aria-label="Menu" aria-expanded="false"><svg class="sn-burger" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><svg class="sn-x" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>
 </div>
-<sc-if value="{{menu}}" hint-placeholder-val="{{ false }}">
-<nav class="nav-menu" aria-label="Site">
-  <a href="Landing-01b-Home-phone.dc.html#harness">Harness</a><a href="Landing-08b-ADE-phone.dc.html">ADE</a><a href="Landing-02b-Docs-phone.dc.html">Docs</a><a href="Landing-03b-Extensions-phone.dc.html" class="on">Extensions</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-02-Home-phone.dc.html">Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span> ↗</a><a href="https://github.com/kouji-dev/orrery-releases">GitHub</a>
-</nav>
-</sc-if></header>
+</orr-site-nav>
 <div class="wrap">
 <section class="ghead"><div>
 <span class="eyebrow-s">Community</span>

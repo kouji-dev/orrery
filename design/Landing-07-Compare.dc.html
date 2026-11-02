@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="system/layout.css">
 <link rel="stylesheet" href="system/components.css">
 <script src="system/components.js"></script>
+<link rel="stylesheet" href="system/site-nav.css">
+<script src="system/site-nav.js"></script>
 </head>
 <body>
 <x-dc>
@@ -440,25 +442,13 @@ a{color:#c39afc}
 </helmet>
 <div class="lp pg pg--d" data-theme="graphite" data-preset="nebula" style="width: 100%;">
 <div class="lp-glow"></div>
-<header class="nav">
-  <div class="wrap">
-    <a class="brand" href="Landing-01-Home.dc.html"><orr-logo wordmark></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
-    <nav class="nav-links" aria-label="Site">
-      <a href="Landing-01-Home.dc.html#harness">Harness</a>
-      <a href="Landing-08-ADE.dc.html">ADE</a>
-      <a href="Landing-02-Docs.dc.html">Docs</a>
-      <a href="Landing-03-Extensions.dc.html">Extensions</a>
-      <a href="Landing-07-Compare.dc.html" class="on" aria-current="page">Compare</a>
-      <a href="Landing-05-Changelog.dc.html">Changelog</a>
-      <a href="CloudLanding-01-Home.dc.html">Cloud<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span><span class="arr">↗</span></a>
-    </nav>
-    <div class="nav-r">
-      <a class="gh" href="https://github.com/kouji-dev/orrery"><orr-icon name="external" size="sm"></orr-icon>GitHub</a>
-      <a class="lp-btn lp-btn--fill lp-btn--sm" href="Landing-01-Home.dc.html#install">Install</a>
-      <button class="o-btn o-btn--ghost o-btn--icon menu-btn" type="button" aria-label="Menu" aria-expanded="{{menuOpen}}" onClick="{{toggleMenu}}"><orr-icon name="{{menuIcon}}"></orr-icon></button>
-    </div>
-  </div>
-</header>
+<orr-site-nav page="compare">
+<div class="sn-in">
+<a class="sn-brand" href="Landing-01-Home.dc.html" aria-label="Orrery home"><orr-logo wordmark=""></orr-logo><span class="sn-tags"><span class="sn-b sn-attn">BETA</span><span class="sn-b sn-ver js-harness-ver">v0.2.2</span></span></a>
+<nav class="sn-links" aria-label="Site"><a href="Landing-01-Home.dc.html#harness">Harness</a><a href="Landing-08-ADE.dc.html">ADE</a><a href="Landing-02-Docs.dc.html">Docs</a><a href="Landing-03-Extensions.dc.html">Extensions</a><a href="Landing-07-Compare.dc.html" class="on" aria-current="page">Compare</a><a href="Landing-05-Changelog.dc.html">Changelog</a><a href="CloudLanding-01-Home.dc.html">Cloud<span class="sn-soon">soon</span><span class="sn-arr">↗</span></a><a class="sn-menu-only" href="https://github.com/kouji-dev/orrery-releases" rel="noopener">GitHub ↗</a></nav>
+<div class="sn-r"><a class="sn-gh" href="https://github.com/kouji-dev/orrery-releases" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"></path></svg>GitHub</a><a class="sn-install" href="Landing-01-Home.dc.html#install">Install</a><button class="sn-menu" type="button" aria-label="Menu" aria-expanded="false"><svg class="sn-burger" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg><svg class="sn-x" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></div>
+</div>
+</orr-site-nav>
 <main>
 <section class="cmp-hero" id="compare">
   <div class="wrap">

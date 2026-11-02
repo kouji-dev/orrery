@@ -1,0 +1,51 @@
+/* Pages style bare links with strong rules, so colours and fonts here are !important.
+   The one header of the harness + ADE landing pages (the artboards and the site). Markup is written by
+   scripts/site/site-nav.mjs, behaviour by site-nav.js; this file is the look. Its links are real links in the page,
+   so the canvas follows them in Play. Near-black at the top; translucent and blurred once the page scrolls. */
+orr-site-nav{display:block;position:sticky;top:0;z-index:60;background:#07080d;border-bottom:1px solid transparent;
+  transition:background .25s ease,border-color .25s ease,backdrop-filter .25s ease,-webkit-backdrop-filter .25s ease}
+orr-site-nav[scrolled]{background:rgba(7,8,13,.5);border-bottom-color:rgba(255,255,255,.07);
+  -webkit-backdrop-filter:blur(16px) saturate(140%);backdrop-filter:blur(16px) saturate(140%)}
+orr-site-nav *{box-sizing:border-box}
+orr-site-nav a{text-decoration:none;-webkit-tap-highlight-color:transparent}
+orr-site-nav .sn-in{position:relative;max-width:1240px;margin-inline:auto;padding-inline:clamp(20px,4vw,48px);height:60px;display:flex;align-items:center;gap:28px}
+orr-site-nav .sn-brand{display:flex;align-items:center;gap:8px;color:var(--ink,#ededef)!important;font:600 18px/1 var(--font-brand,'Space Grotesk',sans-serif)!important;letter-spacing:-.01em}
+orr-site-nav .sn-tags{display:inline-flex;align-items:center;gap:5px;margin-left:-2px}
+orr-site-nav .sn-b{display:inline-flex;align-items:center;height:18px;padding:0 6px;border-radius:999px;font:500 10.5px/1 var(--font-ui,Inter,sans-serif)!important;white-space:nowrap}
+orr-site-nav .sn-attn{color:var(--sem-attn,#d9a441)!important;background:color-mix(in oklch,var(--sem-attn,#d9a441),transparent 88%)}
+orr-site-nav .sn-ver{color:var(--ink-2,#c8c9ce)!important;background:var(--panel-2,#16171d);box-shadow:inset 0 0 0 1px var(--hair,rgba(255,255,255,.08));font-family:var(--font-mono,'JetBrains Mono',monospace)!important}
+orr-site-nav .sn-links{display:flex;align-items:center;gap:28px}
+orr-site-nav .sn-links a,orr-site-nav .sn-gh{white-space:nowrap;font:12.5px/1 var(--font-mono,'JetBrains Mono',monospace)!important;color:var(--ink-3,#8b8c94)!important;transition:color .15s}
+orr-site-nav .sn-links a:hover,orr-site-nav .sn-gh:hover,orr-site-nav .sn-links a.on{color:var(--ink,#ededef)}
+orr-site-nav .sn-links .sn-menu-only{display:none}
+orr-site-nav .sn-soon{margin-left:6px;padding:1px 6px;border-radius:999px;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:#c39afc!important;border:1px solid rgba(195,154,252,.45);vertical-align:1px}
+orr-site-nav .sn-arr{color:var(--ink-4,#5d5e66)!important;margin-left:2px}
+orr-site-nav .sn-r{margin-left:auto;display:flex;align-items:center;gap:18px}
+orr-site-nav .sn-gh{display:flex;align-items:center;gap:6px}
+orr-site-nav .sn-install{display:inline-flex;align-items:center;height:36px;padding:0 14px;border-radius:9px;font:600 13.5px/1 var(--font-brand,'Space Grotesk',sans-serif)!important;
+  background:var(--accent-fill,#a855f7);color:var(--accent-on,#fff)!important;box-shadow:0 12px 32px -12px rgba(168,85,247,.85),inset 0 1px 0 rgba(255,255,255,.25)}
+orr-site-nav .sn-menu{display:none;align-items:center;justify-content:center;width:36px;height:36px;border-radius:9px;border:1px solid rgba(255,255,255,.1);background:transparent;color:var(--ink,#ededef)!important;cursor:pointer;padding:0}
+orr-site-nav .sn-menu .sn-x,orr-site-nav[open] .sn-menu .sn-burger{display:none}
+orr-site-nav[open] .sn-menu .sn-x{display:block}
+/* phone: the links fold into the menu button; open, they drop below the bar as one column */
+orr-site-nav[phone] .sn-in{height:56px;gap:14px}
+orr-site-nav[phone] .sn-links,orr-site-nav[phone] .sn-gh{display:none}
+orr-site-nav[phone] .sn-menu{display:inline-flex}
+orr-site-nav[phone][open] .sn-links{display:flex;flex-direction:column;align-items:stretch;gap:0;position:absolute;left:0;right:0;top:100%;
+  padding:8px clamp(20px,4vw,48px) 18px;background:#07080d;border-top:1px solid rgba(255,255,255,.07);border-bottom:1px solid rgba(255,255,255,.07)}
+orr-site-nav[phone][open] .sn-links a{padding:13px 0;border-bottom:1px solid rgba(255,255,255,.06);font:500 15px/1 var(--font-ui,Inter,sans-serif)!important;color:var(--ink-2,#c8c9ce)}
+orr-site-nav[phone][open] .sn-links a.on{color:var(--ink,#ededef)}
+orr-site-nav[phone][open] .sn-links a:last-child{border-bottom:0}
+orr-site-nav[phone][open] .sn-links .sn-menu-only{display:block}
+/* the site: the phone layout follows the viewport (an artboard keeps the layout it was drawn at) */
+@media (max-width:760px){
+  orr-site-nav:not([artboard]) .sn-in{height:56px;gap:14px}
+  orr-site-nav:not([artboard]) .sn-links,orr-site-nav:not([artboard]) .sn-gh{display:none}
+  orr-site-nav:not([artboard]) .sn-menu{display:inline-flex}
+  orr-site-nav:not([artboard])[open] .sn-links{display:flex;flex-direction:column;align-items:stretch;gap:0;position:absolute;left:0;right:0;top:100%;
+    padding:8px clamp(20px,4vw,48px) 18px;background:#07080d;border-top:1px solid rgba(255,255,255,.07);border-bottom:1px solid rgba(255,255,255,.07)}
+  orr-site-nav:not([artboard])[open] .sn-links a{padding:13px 0;border-bottom:1px solid rgba(255,255,255,.06);font:500 15px/1 var(--font-ui,Inter,sans-serif)!important;color:var(--ink-2,#c8c9ce)}
+  orr-site-nav:not([artboard])[open] .sn-links a.on{color:var(--ink,#ededef)}
+  orr-site-nav:not([artboard])[open] .sn-links .sn-menu-only{display:block}
+}
+@media (prefers-reduced-motion:reduce){orr-site-nav{transition:none}}

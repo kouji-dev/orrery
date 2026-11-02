@@ -807,7 +807,7 @@
     // the shader field: the colours, then the streaks on top (overlay), one pattern in the mark's own 200 × 200 space
     const field = (id, t) => lin(id + 'c', t) + '<pattern id="' + id + '" patternUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">'
       + '<rect width="200" height="200" fill="url(#' + id + 'c)"/><image href="' + TEX + '" x="-120" y="-10" width="440" height="220" preserveAspectRatio="none" style="mix-blend-mode:overlay">'
-      + (still() ? '' : '<animate attributeName="x" values="-120;-40;-120" dur="16s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>') + '</image></pattern>';
+      + '' + '</image></pattern>';
     const grad = (id, t) => SHADE ? field(id, t) : lin(id, t);
     const mask = (id, inner) => '<mask id="' + id + '" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/>' + inner + '</mask>';
 

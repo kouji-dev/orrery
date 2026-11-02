@@ -10,6 +10,9 @@
  *     latest.json update-check fetches are NOT counted) — hidden until known.
  * If the API fails, the baked releases-page fallback stays in place. Results
  * cached in localStorage (6h) to avoid hammering the API on every visit.
+ * Separately, every `.js-harness-ver` (the nav badge, the docs) gets the
+ * harness's version, `vX.Y.Z` from harness-latest.json: the file the install
+ * scripts read, so the badge names what `install.sh` installs.
  * Dependency-free; load with `defer` AFTER dl-button.js. */
 (function () {
   "use strict";
@@ -18,6 +21,35 @@
   var TTL = 6 * 60 * 60 * 1000; // 6 hours
   var API = "https://api.github.com/repos/kouji-dev/orrery-releases/releases/latest";
   var API_ALL = "https://api.github.com/repos/kouji-dev/orrery-releases/releases?per_page=100";
+  var HARNESS_KEY = "orrery:harness-ver:1";
+  var HARNESS =
+    "https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/harness-latest.json";
+
+  function applyHarness(v) {
+    if (!v) return;
+    var els = document.querySelectorAll(".js-harness-ver");
+    for (var i = 0; i < els.length; i++) els[i].textContent = "v" + v;
+  }
+  try {
+    var h = JSON.parse(localStorage.getItem(HARNESS_KEY) || "null");
+    if (h && h.v && Date.now() - h.t < TTL) applyHarness(h.v);
+  } catch (e) {
+    /* private mode / corrupt cache: the baked version stands */
+  }
+  fetch(HARNESS)
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (j) {
+      if (!j || !/^\d+\.\d+\.\d+/.test(j.version || "")) return;
+      applyHarness(j.version);
+      try {
+        localStorage.setItem(HARNESS_KEY, JSON.stringify({ v: j.version, t: Date.now() }));
+      } catch (e) {
+        /* storage unavailable: the live value still applied */
+      }
+    })
+    .catch(function () {
+      /* offline: the baked/cached version stays */
+    });
 
   function pickAsset(assets, re) {
     for (var i = 0; i < (assets || []).length; i++)

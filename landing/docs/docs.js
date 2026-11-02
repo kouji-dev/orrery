@@ -6,16 +6,11 @@
   var root = document.querySelector(".lp.site.app");
   var phone = window.matchMedia("(max-width:860px)");
 
-  // phone: site menu, docs drawer, "On this page"
-  var burger = $("docs-burger"), menu = $("docs-menu");
-  burger.addEventListener("click", function () {
-    menu.hidden = !menu.hidden;
-    burger.setAttribute("aria-expanded", String(!menu.hidden));
-  });
+  // phone: docs drawer, "On this page" (the site menu is <orr-site-nav>'s own)
   var drawer = function (open) { root.classList.toggle("drawer-open", open); };
   $("docs-open").addEventListener("click", function () { drawer(true); });
   $("docs-scrim").addEventListener("click", function () { drawer(false); });
-  document.addEventListener("keydown", function (e) { if (e.key === "Escape") { drawer(false); menu.hidden = true; } });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape") drawer(false); });
   var onpage = $("docs-onpage"), list = $("docs-toclist");
   if (onpage) onpage.addEventListener("click", function () {
     list.hidden = !list.hidden;

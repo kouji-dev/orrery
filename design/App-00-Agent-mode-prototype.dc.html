@@ -173,11 +173,11 @@ button:hover>.sb-act,.sb-act.on{display:grid!important}
 .bc-n{display:flex;flex-wrap:wrap;align-items:baseline;gap:8px;font-weight:500;color:var(--ink)}
 .bc-n .mono{color:var(--ink-4);font-weight:400}
 .bc--off .bc-n{color:var(--ink-4);text-decoration:line-through}
-.pg{display:flex;flex-direction:column;gap:5px;padding:9px 0}
-.pg-h{display:flex;align-items:center;gap:8px;font-size:13px}
-.pg-h b{font-weight:500}
-.pg-h .mono{color:var(--ink-4)}
-.pg-s{margin-left:auto;font-size:12px;color:var(--ink-3)}
+.xpg{display:flex;flex-direction:column;gap:5px;padding:9px 0}
+.xpg-h{display:flex;align-items:center;gap:8px;font-size:13px}
+.xpg-h b{font-weight:500}
+.xpg-h .mono{color:var(--ink-4)}
+.xpg-s{margin-left:auto;font-size:12px;color:var(--ink-3)}
 .cmdrow{display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;gap:8px;font-size:12.5px;color:var(--ink-3)}
 .cmdrow code{display:block;padding:6px 9px;border:1px solid var(--hair);border-radius:var(--r-sm);background:var(--well);font:12px var(--font-mono);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hr .o-check{flex:none}
@@ -1276,7 +1276,7 @@ class Component extends DCLogic {
       if (i === it.ph && run) return '<div class="st st--run"><span class="o-spin o-spin--sm"></span><b>' + s + '</b><span class="mono">' + this.xe(this.xStepTxt(it, s)) + '</span></div>';
       return '<div class="st st--todo"><span class="g-todo">·</span><b>' + s + '</b><span class="mono">' + this.xe(this.xStepTxt(it, s)) + '</span></div>';
     }).join('');
-    return '<div class="pg"><div class="pg-h">' + ico + '<b>' + this.xe(it.id) + '</b><span class="mono">' + (it.up ? it.from + ' → ' + it.to : it.to) + '</span><span class="pg-s' + (it.err ? ' g-err' : '') + '">' + (it.err ? 'failed' : fin ? (it.up ? 'updated' : 'installed') : (it.up ? 'updating' : 'installing')) + '</span></div><div class="steps">' + steps + '</div></div>';
+    return '<div class="xpg"><div class="xpg-h">' + ico + '<b>' + this.xe(it.id) + '</b><span class="mono">' + (it.up ? it.from + ' → ' + it.to : it.to) + '</span><span class="xpg-s' + (it.err ? ' g-err' : '') + '">' + (it.err ? 'failed' : fin ? (it.up ? 'updated' : 'installed') : (it.up ? 'updating' : 'installing')) + '</span></div><div class="steps">' + steps + '</div></div>';
   }
   xProgHtml(m) {
     const p = m.xProg; const ni = p.items.filter((i) => !i.up).length, nu = p.items.filter((i) => i.up).length;
@@ -1549,7 +1549,7 @@ class Component extends DCLogic {
     const items = [f.store ? { key: 's', id: 'session-sqlite', role: 'session store: session-sqlite' } : null, f.provOn ? { key: 'p', id: f.prov, role: 'provider: ' + f.prov } : null].filter(Boolean);
     const pg = (it, ph) => {
       const steps = ['download', 'verify', 'done']; const fin = ph >= 3; const txt = [it.id === 'session-sqlite' ? 'x86_64-pc-windows-msvc.zip · 3.1 MB' : 'x86_64-pc-windows-msvc.zip · 5.8 MB', 'checksums.txt · sha256 ok', it.role];
-      return '<div class="pg"><div class="pg-h">' + (fin ? '<span class="g-ok">' + this.xi('check', 'sm') + '</span>' : ph > 0 ? '<span class="o-spin o-spin--sm"></span>' : '<span class="g-todo">·</span>') + '<b>' + this.xe(it.id) + '</b><span class="mono">0.3.0</span><span class="pg-s">' + (fin ? 'installed' : ph > 0 ? 'installing' : 'waiting') + '</span></div><div class="steps">'
+      return '<div class="xpg"><div class="xpg-h">' + (fin ? '<span class="g-ok">' + this.xi('check', 'sm') + '</span>' : ph > 0 ? '<span class="o-spin o-spin--sm"></span>' : '<span class="g-todo">·</span>') + '<b>' + this.xe(it.id) + '</b><span class="mono">0.3.0</span><span class="xpg-s">' + (fin ? 'installed' : ph > 0 ? 'installing' : 'waiting') + '</span></div><div class="steps">'
         + steps.map((s, i) => (i < ph ? '<div class="st st--ok"><span class="g-ok">' + this.xi('check', 'sm') + '</span><b>' + s + '</b><span class="mono">' + this.xe(txt[i]) + '</span></div>' : i === ph && ph > 0 ? '<div class="st st--run"><span class="o-spin o-spin--sm"></span><b>' + s + '</b><span class="mono">' + this.xe(txt[i]) + '</span></div>' : '<div class="st st--todo"><span class="g-todo">·</span><b>' + s + '</b><span class="mono">' + this.xe(txt[i]) + '</span></div>')).join('') + '</div></div>';
     };
     const ck = (on, act, label) => '<button type="button" class="o-check" role="checkbox" aria-checked="' + on + '" aria-label="' + label + '" data-act="' + act + '"><span class="o-check__box">' + this.xCk() + '</span></button>';
@@ -1566,7 +1566,7 @@ class Component extends DCLogic {
     if (f.st === 'ready') return shell('Ready', this.xHead('check', 'Ready', this.xe(items.map((i) => i.id).join(' and ')) + ' installed and loaded', ''), this.xRolesHtml(m) + '<div class="hint-run" style="margin-top:10px">' + this.xe(f.prov) + ' needs a key: <code>ANTHROPIC_API_KEY</code>, or sign in. The first agent asks if neither is set.</div>',
       '<div class="o-dialog__foot">' + this.xBtn('fr-addons', '', 'Open Add-ons', '', 'o-btn--outline') + this.xBtn('fr-start', '', 'Start an agent', '', 'o-btn--default') + '</div>');
     if (f.st === 'off') return shell('Offline', this.xHead('alert', 'Can’t reach orrery-releases', 'The first run needs the network: Orrery’s archive carries no extension', ''),
-      '<div class="pg"><div class="pg-h"><span class="g-err">' + this.xi('x', 'sm') + '</span><b>session-sqlite</b><span class="mono">0.3.0</span><span class="pg-s g-err">not downloaded</span></div><div class="steps"><div class="st st--err"><span class="g-err">' + this.xi('x', 'sm') + '</span><b>download</b><span class="mono">github.com: could not resolve host</span></div></div></div>'
+      '<div class="xpg"><div class="xpg-h"><span class="g-err">' + this.xi('x', 'sm') + '</span><b>session-sqlite</b><span class="mono">0.3.0</span><span class="xpg-s g-err">not downloaded</span></div><div class="steps"><div class="st st--err"><span class="g-err">' + this.xi('x', 'sm') + '</span><b>download</b><span class="mono">github.com: could not resolve host</span></div></div></div>'
       + '<div class="hint-run" style="margin:8px 0">Nothing was installed. Connect and Try again, or later run, in a terminal:</div><div class="o-consent__cmd"><span class="p">$ </span>orrery install session-sqlite\n<span class="p">$ </span>orrery install anthropic <span class="p"># or another provider</span></div>',
       '<div class="o-dialog__foot">' + this.xBtn('fr-no', '', 'Not now', '', 'o-btn--outline') + '<button type="button" class="o-btn o-btn--default" data-act="fr-retry">' + this.xi('refresh', 'sm') + 'Try again</button></div>');
     return '';

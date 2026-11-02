@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Marked } from 'marked';
+import { SITE_NAV_HEAD, siteNav } from './site-nav.mjs';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
@@ -133,24 +134,8 @@ const ICONS = {
 };
 const icon = (name, px = 14) => `<span class="o-icon" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="${px}" height="${px}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[name]}</svg></span>`;
 
-/** The site bar, as in the Landing-02 mockup; the phone gets the burger and its menu (02b). */
-const SOON = '<span style="margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 9.5px; letter-spacing: .06em; text-transform: uppercase; color: #c39afc; border: 1px solid rgba(195,154,252,.45); vertical-align: 1px">soon</span>';
-const CLOUD = `Cloud${SOON} ↗`;
-const SITE_LINKS = [['Harness', '/#harness'], ['ADE', '/ade.html'], ['Docs', '/docs/'], ['Extensions', '/extensions/'], ['Changelog', '/changelog.html'], [CLOUD, 'https://cloud.getorrery.dev/']];
-const siteBar = `<header class="nav"><div class="nav-in">
-  <a class="nav-brand" href="/"><orr-logo wordmark style="font-family:var(--font-brand);font-weight:600;font-size:18px;letter-spacing:-.01em;color:var(--ink)"></orr-logo><span class="lp-rel" style="display:inline-flex;align-items:center;gap:5px;margin-left:-4px"><span class="o-badge o-badge--attn">BETA</span><span class="o-badge o-badge--neutral js-ver" style="font-family:var(--font-mono)">v0.24.11</span></span></a>
-  <nav class="nav-links">
-    ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : t === CLOUD ? ' class="ext"' : ''}>${t}</a>`).join('\n    ')}
-  </nav>
-  <div class="nav-r">
-    <a class="gh" href="${REPO_URL}">GitHub</a>
-    <a class="lp-btn lp-btn--fill lp-btn--sm" href="/#install">Install</a>
-    <button class="burger" type="button" id="docs-burger" aria-label="Menu" aria-expanded="false" aria-controls="docs-menu">${icon('menu')}</button>
-  </div>
-</div>
-<nav class="nav-menu" id="docs-menu" aria-label="Site" hidden>
-  ${SITE_LINKS.map(([t, h]) => `<a href="${h}"${t === 'Docs' ? ' class="on"' : ''}>${t}</a>`).join('')}<a href="${REPO_URL}">GitHub</a>
-</nav></header>`;
+/** The site bar: the shared <orr-site-nav> (scripts/site/site-nav.mjs, the Landing-02 boards). */
+const siteBar = siteNav('docs');
 
 const siteFoot = `<footer class="foot"><div class="foot-in">
   <span class="l"><orr-logo wordmark></orr-logo></span>
@@ -160,7 +145,7 @@ const siteFoot = `<footer class="foot"><div class="foot-in">
 
 function sidebar(pages, current) {
   const search = `<div class="sbox">${icon('search')}<input class="o-input" type="search" id="docs-q" placeholder="Search docs" aria-label="Search docs" autocomplete="off"><span class="hint">⌘ K</span></div>`;
-  const ver = '<div class="ver"><span>orrery <b class="js-ver">latest</b> · latest</span></div>';
+  const ver = '<div class="ver"><span>orrery <b class="js-harness-ver">latest</b> · latest</span></div>';
   const secs = SECTIONS.map((s) => {
     const items = pages.filter((p) => p.section === s).map((p) =>
       `<a href="${p.url}"${p === current ? ' class="on" aria-current="page"' : ''}>${esc(p.title)}</a>`).join('');
@@ -188,6 +173,7 @@ function shell({ title, description, canonical, sidebarHtml, main, toc = '', mob
 <link rel="stylesheet" href="/css/components.css">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap">
 <link rel="stylesheet" href="/docs/docs.css">
+${SITE_NAV_HEAD}
 </head>
 <body>
 <div class="lp site app" data-theme="graphite" data-preset="nebula">
