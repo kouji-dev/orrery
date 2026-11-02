@@ -64,6 +64,15 @@ enum Task {
         /// Build with `cargo zigbuild` (static musl release archives).
         #[arg(long)]
         zig: bool,
+        /// `--shipped`: features for the one build (`orrery-cli/k8s`; comma-separated or repeated).
+        #[arg(long, value_delimiter = ',')]
+        features: Vec<String>,
+        /// `--shipped`: more packages whose bins join the one build (the release adds `orrery-relay`).
+        #[arg(long = "package", value_delimiter = ',')]
+        packages: Vec<String>,
+        /// `--shipped`: build with `--locked`.
+        #[arg(long)]
+        locked: bool,
     },
     /// Diff the vendored AG-UI event enum against the published upstream schema.
     ///
@@ -172,6 +181,9 @@ fn main() -> ExitCode {
             profile,
             target,
             zig,
+            features,
+            packages,
+            locked,
         } => {
             let options = xtask::dev_extensions::Options {
                 only,
@@ -180,6 +192,9 @@ fn main() -> ExitCode {
                 release: profile == "release",
                 target,
                 zig,
+                features,
+                packages,
+                locked,
             };
             match xtask::dev_extensions::run(&root, &options) {
                 Ok(()) => ExitCode::SUCCESS,

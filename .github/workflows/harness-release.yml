@@ -39,6 +39,11 @@ on:
         required: false
         type: boolean
         default: false
+      packages_only:
+        description: "Only npm + crates.io (no binaries): when only the libraries changed"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -131,6 +136,7 @@ jobs:
 
   build:
     needs: prepare
+    if: ${{ !inputs.packages_only }}
     strategy:
       fail-fast: true
       matrix:
@@ -177,24 +183,16 @@ jobs:
       # never beside the binary. Runs before the main build: `--shipped` also
       # builds a plain `orrery`, which the featured build below replaces. Trusted
       # by id in the user layer; signing the archive is later (plan 39 T4.4/T4.5).
-      - name: Stage shipped extensions
+      - name: Build orrery, orrery-relay and the shipped extensions
         shell: bash
         env:
           RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build ${{ matrix.rustflags }}"
         run: |
           set -euo pipefail
           zig=""; [ "${{ matrix.zig }}" = "true" ] && zig="--zig"
-          cargo xtask dev-extensions --shipped --no-install --profile release --target "$TARGET" $zig
-      - name: Build
-        shell: bash
-        env:
-          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build ${{ matrix.rustflags }}"
-        run: |
-          set -euo pipefail
-          build=build
-          [ "${{ matrix.zig }}" = "true" ] && build=zigbuild
-          cargo "$build" --release --locked --target "$TARGET" \
-            -p orrery-cli -p orrery-relay --features "$FEATURES"
+          # One cargo run: every shipped extension, orrery-cli and orrery-relay with the
+          # release features (separate runs rebuilt the shared crates once per feature set).
+          cargo xtask dev-extensions --shipped --no-install --profile release --target "$TARGET" $zig             --features "$FEATURES" --package orrery-relay --locked
       - name: Package (deterministic)
         shell: bash
         run: |
@@ -325,6 +323,8 @@ jobs:
   # A dry run packs and verifies both without uploading.
   packages:
     needs: [prepare, publish]
+    # After the binaries, or alone with `packages_only`.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.publish.result == 'success' || inputs.packages_only) }}
     runs-on: ubuntu-latest
     timeout-minutes: 180 # crates.io rate-limits brand-new crates (first release only)
     env:
@@ -368,3 +368,45 @@ jobs:
         env:
           CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
         run: node scripts/release/publish-crates.mjs $DRY
+
+  # The ADE follows: a pull request in orrery-ade bumping every @getorrery/* range to
+  # this version, with its lockfile. Skipped on a dry run; a no-op while the ADE has
+  # no @getorrery/* dependency.
+  ade-bump:
+    needs: [prepare, packages]
+    if: ${{ !cancelled() && needs.packages.result == 'success' && needs.prepare.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          repository: kouji-dev/orrery-ade
+          token: ${{ secrets.ORRERY_GH_TOKEN }}
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Bump @getorrery/* and open the pull request
+        run: |
+          set -euo pipefail
+          if ! grep -q '"@getorrery/' package.json; then
+            echo "orrery-ade has no @getorrery/* dependency yet; nothing to bump"; exit 0
+          fi
+          # npm's metadata lags a publish by a minute or two.
+          for i in $(seq 1 20); do
+            [ "$(npm view @getorrery/chat version 2>/dev/null)" = "$VERSION" ] && break
+            sleep 15
+          done
+          sed -i -E 's/("@getorrery\/[a-z-]+": )"[^"]*"/\1"^'"$VERSION"'"/' package.json
+          pnpm install --lockfile-only
+          branch="chore/getorrery-$VERSION"
+          git config user.name "orrery-release"
+          git config user.email "orrery-release@users.noreply.github.com"
+          git checkout -b "$branch"
+          git commit -am "chore: @getorrery/* $VERSION"
+          git push -u origin "$branch"
+          gh pr create --repo kouji-dev/orrery-ade --head "$branch"             --title "chore: @getorrery/* $VERSION"             --body "Opened by the harness release ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}: every @getorrery/* range moves to ^$VERSION, with the lockfile."

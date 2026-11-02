@@ -4,6 +4,7 @@ name: test
 on:
   push:
     branches: [main]
+    paths-ignore: ["docs-site/**", "design/**", "landing/**", "docs/**", "**/*.md"]
   workflow_dispatch:
 jobs:
   test:
@@ -45,18 +46,17 @@ jobs:
                      | select(.manifest_path | startswith($r + "/harness/"))
                      | "-p " + .name' \
             | tr '\n' ' ')
+          echo "HARNESS_PKGS=$pkgs" >> "$GITHUB_ENV"
           cargo fmt $pkgs -- --check
-      - run: cargo clippy --workspace -- -D warnings
+      # The harness crates only: --workspace also compiled what is not the harness.
+      - name: cargo clippy (harness crates)
+        run: cargo clippy $HARNESS_PKGS -- -D warnings
       - run: cargo test -p orrery-proto
       # Plan 39 P5: the tool extensions load as processes from the shipped
       # folder beside `orrery`; stage it before the CLI tests run the binary.
       - run: cargo xtask dev-extensions --shipped --no-install
-      - run: cargo test -p orrery-cli
-      - run: cargo test -p xtask
-      - run: cargo test -p orrery-agui
-      - run: cargo test -p orrery-transport
-      - run: cargo test -p orrery-client
-      - run: cargo test -p orrery-client-json
+      # One cargo run: one build of the test binaries, not six.
+      - run: cargo test -p orrery-cli -p xtask -p orrery-agui -p orrery-transport -p orrery-client -p orrery-client-json
       - run: cargo xtask deps-check
       # Plan 18. The offline half: the manifest preconditions `cargo publish`
       # evaluates before it opens a socket. `cargo test -p xtask` covers it too;

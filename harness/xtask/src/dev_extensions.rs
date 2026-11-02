@@ -47,6 +47,13 @@ pub struct Options {
     pub target: Option<String>,
     /// Build with `cargo zigbuild` rather than `cargo build` (static musl).
     pub zig: bool,
+    /// `--shipped` only: passed to the one build as `--features` (`pkg/feat`).
+    pub features: Vec<String>,
+    /// `--shipped` only: more workspace packages whose bins join the one build
+    /// (the release adds `orrery-relay`).
+    pub packages: Vec<String>,
+    /// `--shipped` only: build with `--locked`.
+    pub locked: bool,
 }
 
 impl Options {
@@ -101,7 +108,16 @@ pub fn run(root: &Path, options: &Options) -> Result<(), String> {
         return Err("no in-repo extension with a bin target matched; check --only and that the crate has a `[[bin]]` named after it".to_owned());
     }
     if options.shipped {
-        return run_shipped(root, &target, &exts, options);
+        let mut extra = vec![(
+            "orrery-cli".to_owned(),
+            package_bins(&metadata, "orrery-cli")?,
+        )];
+        for p in &options.packages {
+            if !extra.iter().any(|(n, _)| n == p) {
+                extra.push((p.clone(), package_bins(&metadata, p)?));
+            }
+        }
+        return run_shipped(root, &target, &exts, &extra, options);
     }
 
     let orrery = if options.no_install {
@@ -137,13 +153,14 @@ pub fn run(root: &Path, options: &Options) -> Result<(), String> {
     finish(failed)
 }
 
-/// `--shipped`: build `orrery`, stage every package beside it, then copy each
-/// staged folder into `$HOME/.orrery/extensions` (decision 0069 §3) unless
-/// `no_install`.
+/// `--shipped`: build `orrery`, every extension and `extra` in one cargo run, stage
+/// every package beside `orrery`, then copy each staged folder into
+/// `$HOME/.orrery/extensions` (decision 0069 §3) unless `no_install`.
 fn run_shipped(
     root: &Path,
     target: &Path,
     exts: &[DevExt],
+    extra: &[(String, Vec<String>)],
     options: &Options,
 ) -> Result<(), String> {
     // Resolved before the build, so a missing home fails before the long step.
@@ -153,14 +170,28 @@ fn run_shipped(
     } else {
         Some(user_home(std::env::var_os("HOME"), userprofile.clone())?)
     };
-    // Always rebuilt: the shipped folder is only right beside the `orrery` it was built with.
-    build_orrery(root, target, options)?;
+    // One cargo run for everything: separate runs with different feature sets
+    // rebuild the shared dependencies once per run. Always rebuilt: the shipped
+    // folder is only right beside the `orrery` it was built with.
+    let selection = shipped_selection(exts, extra, options);
+    let ok = cargo_build(root, options, &selection)
+        .map_err(|e| format!("could not run cargo build: {e}"))?
+        .success();
+    let orrery = options
+        .out_dir(target)
+        .join(format!("orrery{}", exe_suffix(options)));
+    if !ok || !orrery.is_file() {
+        return Err(format!(
+            "cargo build failed; run `cargo {}` to see the error",
+            build_args(options, &selection).join(" ")
+        ));
+    }
     let stage_root = options.out_dir(target).join("extensions");
 
     let mut failed = Vec::new();
     let mut staged = Vec::new();
     for ext in exts {
-        match build_and_stage(root, target, &stage_root, options, ext) {
+        match stage(target, &stage_root, options, ext) {
             Ok(stage) => staged.push((&ext.id, stage)),
             Err(e) => {
                 eprintln!("dev-extensions: {} not built: {e}", ext.id);
@@ -375,21 +406,82 @@ fn discover(metadata: &serde_json::Value) -> Result<Vec<DevExt>, String> {
 }
 
 /// `cargo build|zigbuild -j 6 [--release] [--target <triple>] <rest>`.
+/// `build|zigbuild -j 6 [--release] [--target <triple>] <rest>`: cargo's arguments.
+fn build_args(options: &Options, rest: &[String]) -> Vec<String> {
+    let mut args = vec![
+        if options.zig { "zigbuild" } else { "build" }.to_owned(),
+        "-j".to_owned(),
+        "6".to_owned(),
+    ];
+    if options.release {
+        args.push("--release".to_owned());
+    }
+    if let Some(triple) = &options.target {
+        args.extend(["--target".to_owned(), triple.clone()]);
+    }
+    args.extend(rest.iter().cloned());
+    args
+}
+
 fn cargo_build(
     root: &Path,
     options: &Options,
-    rest: &[&str],
+    rest: &[String],
 ) -> std::io::Result<std::process::ExitStatus> {
-    let mut cmd = Command::new(env!("CARGO"));
-    cmd.arg(if options.zig { "zigbuild" } else { "build" })
-        .args(["-j", "6"]);
-    if options.release {
-        cmd.arg("--release");
+    Command::new(env!("CARGO"))
+        .args(build_args(options, rest))
+        .current_dir(root)
+        .status()
+}
+
+/// The one `--shipped` build: every extension's bin, `extra`'s bins (`orrery-cli`
+/// and what the release adds), the release features and `--locked`.
+fn shipped_selection(
+    exts: &[DevExt],
+    extra: &[(String, Vec<String>)],
+    options: &Options,
+) -> Vec<String> {
+    let mut args = Vec::new();
+    for ext in exts {
+        args.extend([
+            "-p".to_owned(),
+            ext.package.clone(),
+            "--bin".to_owned(),
+            ext.bin.clone(),
+        ]);
     }
-    if let Some(triple) = &options.target {
-        cmd.args(["--target", triple]);
+    for (package, bins) in extra {
+        args.extend(["-p".to_owned(), package.clone()]);
+        for bin in bins {
+            args.extend(["--bin".to_owned(), bin.clone()]);
+        }
     }
-    cmd.args(rest).current_dir(root).status()
+    if !options.features.is_empty() {
+        args.extend(["--features".to_owned(), options.features.join(",")]);
+    }
+    if options.locked {
+        args.push("--locked".to_owned());
+    }
+    args
+}
+
+/// A workspace package's bin targets, from `cargo metadata`.
+fn package_bins(metadata: &serde_json::Value, package: &str) -> Result<Vec<String>, String> {
+    let pkg = metadata["packages"]
+        .as_array()
+        .and_then(|ps| ps.iter().find(|p| p["name"] == package))
+        .ok_or_else(|| format!("no workspace package named `{package}`"))?;
+    Ok(pkg["targets"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| {
+            t["kind"]
+                .as_array()
+                .is_some_and(|k| k.iter().any(|k| k == "bin"))
+        })
+        .filter_map(|t| t["name"].as_str().map(str::to_owned))
+        .collect())
 }
 
 /// Build the bin, then write `<stage_root>/<id>/`. Returns the folder.
@@ -400,15 +492,25 @@ fn build_and_stage(
     options: &Options,
     ext: &DevExt,
 ) -> Result<PathBuf, String> {
-    let status = cargo_build(root, options, &["-p", &ext.package, "--bin", &ext.bin])
-        .map_err(|e| format!("could not run cargo build: {e}"))?;
+    let rest = ["-p", &ext.package, "--bin", &ext.bin].map(str::to_owned);
+    let status =
+        cargo_build(root, options, &rest).map_err(|e| format!("could not run cargo build: {e}"))?;
     if !status.success() {
         return Err(format!(
             "cargo build failed; run `cargo build -p {} --bin {}` to see the error",
             ext.package, ext.bin
         ));
     }
+    stage(target, stage_root, options, ext)
+}
 
+/// Write `<stage_root>/<id>/` from a bin already built. Returns the folder.
+fn stage(
+    target: &Path,
+    stage_root: &Path,
+    options: &Options,
+    ext: &DevExt,
+) -> Result<PathBuf, String> {
     let exe_name = format!("{}{}", ext.bin, exe_suffix(options));
     let built = options.out_dir(target).join(&exe_name);
     let stage = stage_root.join(&ext.id);
@@ -495,22 +597,6 @@ fn exe_suffix(options: &Options) -> &'static str {
     }
 }
 
-/// `cargo build -p orrery-cli` in the asked profile, for `--shipped`.
-fn build_orrery(root: &Path, target: &Path, options: &Options) -> Result<(), String> {
-    let bin = options
-        .out_dir(target)
-        .join(format!("orrery{}", exe_suffix(options)));
-    let ok = cargo_build(root, options, &["-p", "orrery-cli"])
-        .map_err(|e| format!("could not run cargo build -p orrery-cli: {e}"))?
-        .success();
-    if !ok || !bin.is_file() {
-        return Err(
-            "could not build `orrery`; run `cargo build -p orrery-cli` to see the error".to_owned(),
-        );
-    }
-    Ok(())
-}
-
 /// `orrery install --link <stage> --yes --force`.
 fn link(root: &Path, orrery: &Path, stage: &Path) -> Result<(), String> {
     let out = Command::new(orrery)
@@ -573,6 +659,64 @@ mod tests {
 
     /// Every first-party manifest with a bin says `runtime = "process"` over the
     /// pipe as written (plan 39 P9).
+    #[test]
+    fn shipped_builds_everything_in_one_cargo_run() {
+        let ext = |id: &str| DevExt {
+            id: id.into(),
+            package: format!("orrery-ext-{id}"),
+            bin: format!("orrery-ext-{id}"),
+            dir: PathBuf::new(),
+            client: false,
+        };
+        let options = Options {
+            release: true,
+            target: Some("x86_64-pc-windows-msvc".into()),
+            features: vec!["orrery-cli/k8s".into()],
+            locked: true,
+            ..Options::default()
+        };
+        let extra = [
+            ("orrery-cli".to_owned(), vec!["orrery".to_owned()]),
+            ("orrery-relay".to_owned(), vec!["orrery-relay".to_owned()]),
+        ];
+        let rest = shipped_selection(&[ext("git"), ext("theme")], &extra, &options);
+        assert_eq!(
+            build_args(&options, &rest),
+            [
+                "build",
+                "-j",
+                "6",
+                "--release",
+                "--target",
+                "x86_64-pc-windows-msvc",
+                "-p",
+                "orrery-ext-git",
+                "--bin",
+                "orrery-ext-git",
+                "-p",
+                "orrery-ext-theme",
+                "--bin",
+                "orrery-ext-theme",
+                "-p",
+                "orrery-cli",
+                "--bin",
+                "orrery",
+                "-p",
+                "orrery-relay",
+                "--bin",
+                "orrery-relay",
+                "--features",
+                "orrery-cli/k8s",
+                "--locked",
+            ]
+        );
+        let zig = Options {
+            zig: true,
+            ..Options::default()
+        };
+        assert_eq!(build_args(&zig, &[])[0], "zigbuild");
+    }
+
     #[test]
     fn first_party_manifests_are_pipe_processes() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../extensions");
