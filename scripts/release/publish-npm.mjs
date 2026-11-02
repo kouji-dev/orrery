@@ -83,6 +83,15 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const bad = orderViolations(PACKAGES.map((p) => manifests[p.dir].name), Object.fromEntries(Object.keys(byName).map((n) => [n, manifests[byName[n].dir]])));
   if (bad.length) throw new Error(`publish order is wrong: ${bad.join('; ')}`);
   console.log(`order: ${Object.keys(byName).join(' ')}`);
+  // --only a,b: build and publish only these (`@getorrery/` may be left off); the rest are untouched.
+  const oi = process.argv.indexOf('--only');
+  const only = oi > 0 ? process.argv[oi + 1].split(',').map((n) => (n.startsWith('@') ? n : `@getorrery/${n.trim()}`)) : null;
+  if (only) {
+    const unknown = only.filter((n) => !byName[n]);
+    if (unknown.length) throw new Error(`--only: not a published package: ${unknown.join(', ')} (known: ${Object.keys(byName).join(' ')})`);
+    console.log(`only: ${only.join(' ')}`);
+  }
+  const chosen = PACKAGES.filter((p) => !only || only.includes(manifests[p.dir].name));
 
   // --verify [--wait <s>]: every package resolves on npm at its version, else exit 1 naming
   // the missing ones. npm has answered "published" for a version it never served (bind 0.2.2).
@@ -91,7 +100,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     const deadline = Date.now() + (i > 0 ? Number(process.argv[i + 1]) : 0) * 1000;
     let missing;
     for (;;) {
-      missing = Object.entries(versions).filter(([n, v]) => !onNpm(n, v)).map(([n, v]) => `${n}@${v}`);
+      missing = Object.entries(versions).filter(([n]) => !only || only.includes(n)).filter(([n, v]) => !onNpm(n, v)).map(([n, v]) => `${n}@${v}`);
       if (!missing.length || Date.now() >= deadline) break;
       console.log(`not on npm yet: ${missing.join(' ')}; checking again in 30 s`);
       await new Promise((r) => setTimeout(r, 30_000));
@@ -104,14 +113,15 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     process.exit(0);
   }
 
-  for (const p of PACKAGES) {
+  for (const p of chosen) {
     const m = manifests[p.dir];
     if (!m.scripts?.build) continue;
     console.log(`\n== build ${m.name}`);
     if (run('pnpm', ['run', 'build'], { cwd: p.dir }).status !== 0) throw new Error(`build failed: ${m.name}`);
     if (p.ng) writeFileSync(join(p.dir, 'dist/package.json'), JSON.stringify(distManifest(readJson(join(p.dir, 'dist/package.json')), versions), null, 2) + '\n');
   }
-  for (const p of PACKAGES) {
+  const skipped = [];
+  for (const p of chosen) {
     const m = manifests[p.dir];
     if (p.ng && !existsSync(join(p.dir, 'dist/package.json'))) throw new Error(`${m.name}: dist/ is missing`);
     if (!shouldPublish(onNpm(m.name, m.version))) {
@@ -123,7 +133,17 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
     // ng-packagr libraries publish from dist/ itself: a publishConfig.directory would make pnpm
     // link dist/ into the workspace, so a checkout without a build could not resolve them.
     const cwd = p.ng ? join(p.dir, 'dist') : p.dir;
-    if (run('pnpm', args, { cwd }).status !== 0) throw new Error(`publish failed: ${m.name}`);
+    const r = run('pnpm', args, { cwd, stdio: ['inherit', 'inherit', 'pipe'], encoding: 'utf8' });
+    process.stderr.write(r.stderr ?? '');
+    // Already published, or held by npm (staged, never served): skip it and carry on;
+    // --verify names what is still missing at the end.
+    if (r.status !== 0 && /E409|previously (published|staged)/.test(r.stderr ?? '')) {
+      console.log(`::warning::${m.name}@${m.version}: npm refuses this version (already published or staged); skipped`);
+      skipped.push(`${m.name}@${m.version}`);
+      continue;
+    }
+    if (r.status !== 0) throw new Error(`publish failed: ${m.name}`);
     if (dry) listTarball(cwd);
   }
+  if (skipped.length) console.log(`skipped by npm: ${skipped.join(' ')}`);
 }

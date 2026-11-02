@@ -19,6 +19,11 @@ on:
         required: false
         type: boolean
         default: false
+      only:
+        description: "Only these packages, from this branch's code at their own versions (e.g. bind); no ADE pull request"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -39,10 +44,12 @@ jobs:
       publish: ${{ steps.ver.outputs.publish }}
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
+      ONLY: ${{ inputs.only }}
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          # `only` publishes a fix from the dispatched branch; otherwise the tag's code.
+          ref: ${{ inputs.only && github.sha || inputs.tag || github.ref }}
       - name: The tag matches the packages
         id: ver
         env:
@@ -51,6 +58,7 @@ jobs:
           set -euo pipefail
           case "$TAG" in harness-v*) ;; *) echo "::error::$TAG is not a harness-vX.Y.Z tag"; exit 1 ;; esac
           v="${TAG#harness-v}"
+          if [ -n "$ONLY" ]; then { echo "version=$v"; echo "publish=$PUBLISH"; } >> "$GITHUB_OUTPUT"; exit 0; fi
           got=$(node -p "require('./harness/clients/chat-angular/package.json').version")
           if [ "$got" != "$v" ]; then
             echo "::error::$TAG but @getorrery/chat is $got: bump with pnpm release:harness"; exit 1
@@ -87,16 +95,16 @@ jobs:
           if [ -z "$DRY" ] && [ -z "${NODE_AUTH_TOKEN:-}" ]; then
             echo "::error::NPM_TOKEN is not set: create an automation token for the getorrery org on npmjs.com and add it: gh secret set NPM_TOKEN"; exit 1
           fi
-          node scripts/release/publish-npm.mjs $DRY
+          node scripts/release/publish-npm.mjs $DRY ${ONLY:+--only "$ONLY"}
       # npm can answer "published" for a version it does not serve yet (or ever: bind
       # 0.2.2). Every package must resolve before the ADE is pointed at them.
       - name: Every package resolves on npm
         if: steps.ver.outputs.publish == 'true'
-        run: node scripts/release/publish-npm.mjs --verify --wait 600
+        run: node scripts/release/publish-npm.mjs --verify --wait 600 ${ONLY:+--only "$ONLY"}
 
   ade-bump:
     needs: npm
-    if: needs.npm.outputs.publish == 'true'
+    if: needs.npm.outputs.publish == 'true' && !inputs.only
     runs-on: ubuntu-latest
     env:
       VERSION: ${{ needs.npm.outputs.version }}
