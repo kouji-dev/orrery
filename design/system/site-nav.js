@@ -25,6 +25,28 @@
       };
       document.addEventListener('scroll', this._onScroll, { passive: true, capture: true });
       this._onScroll();
+      // site-motion.css: its parallax runs only where the page itself scrolls ([data-scrolls]); its reveal marks every
+      // block below the hero and lets it in the first time it is on screen, however the page is scrolled
+      const root = document.documentElement;
+      this._fits = () => root.toggleAttribute('data-scrolls', root.scrollHeight > innerHeight + 40);
+      this._fits(); addEventListener('resize', this._fits);
+      try { this._ro = new ResizeObserver(this._fits); this._ro.observe(document.body); } catch (e) {}
+      const GRID = '.grid, .tgrid, .prices, .tiers';
+      const BLOCKS = `main > section:not(:first-child) > .wrap > :not(${GRID}), main > section:not(:first-child) > .wrap > :is(${GRID}) > *`;
+      const reveal = () => {
+        if (!this.isConnected || !('IntersectionObserver' in window)) return;
+        if (!getComputedStyle(root).getPropertyValue('--sm').trim()) return;   // no site-motion.css, or reduced motion
+        this._io = this._io || new IntersectionObserver((es) => {
+          for (const e of es) if (e.isIntersecting) { e.target.setAttribute('data-sm-in', ''); this._io.unobserve(e.target); }
+        });
+        root.setAttribute('data-sm', '');
+        document.querySelectorAll(BLOCKS).forEach((el) => {
+          if (el.hasAttribute('data-sm-el')) return;
+          if (el.parentElement.matches(GRID)) el.style.setProperty('--sm-d', Math.min(Array.prototype.indexOf.call(el.parentElement.children, el), 4) * 90 + 'ms');
+          el.setAttribute('data-sm-el', ''); this._io.observe(el);
+        });
+      };
+      reveal(); requestAnimationFrame(reveal); setTimeout(reveal, 400);   // the runtime may render the page after us
       this._onClick = (e) => {
         const btn = e.target.closest && e.target.closest('.sn-menu');
         if (btn && this.contains(btn)) {
@@ -39,6 +61,7 @@
     }
     disconnectedCallback() {
       document.removeEventListener('scroll', this._onScroll, { capture: true });
+      removeEventListener('resize', this._fits); if (this._ro) this._ro.disconnect(); if (this._io) this._io.disconnect();
       this.removeEventListener('click', this._onClick);
     }
   }

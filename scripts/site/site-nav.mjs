@@ -3,8 +3,9 @@
 // Landing-* boards): one markup for every landing page and the docs.
 //
 //   node scripts/site/site-nav.mjs   writes it into the landing pages, replacing
-//                                    their header and phone menu, and copies the
-//                                    element's css and js beside them.
+//                                    their header and phone menu, links the scroll
+//                                    motion (design/system/site-motion.css; not the
+//                                    docs), and copies the css and js beside them.
 //
 // build-docs.mjs imports siteNav() for the docs pages.
 //
@@ -69,6 +70,8 @@ export function withSiteNav(html, page) {
   const re = now.test(s) ? now : old;
   if (!re.test(s)) throw new Error(`no site header to replace (page ${page})`);
   s = s.replace(re, siteNav(page) + '\n');
+  // Scroll motion (site-motion.css): the landing pages only, never the docs.
+  if (!s.includes('/css/site-motion.css')) s = s.replace('<link rel="stylesheet" href="/css/site-nav.css">', '$&\n<link rel="stylesheet" href="/css/site-motion.css">');
   if (!s.includes('/site-nav.js')) s = s.replace('</head>', SITE_NAV_HEAD + '\n</head>');
   // The footer's brand badge too: the harness's version, not the ADE's.
   s = s.replace(/o-badge o-badge--neutral js-ver" style="font-family:var\(--font-mono\)">v[0-9.]+/g,
@@ -79,6 +82,7 @@ export function withSiteNav(html, page) {
 if (import.meta.url === `file://${process.argv[1].replace(/\\/g, '/')}` || process.argv[1]?.endsWith('site-nav.mjs')) {
   fs.copyFileSync(path.join(ROOT, 'design/system/site-nav.css'), path.join(LANDING, 'css/site-nav.css'));
   fs.copyFileSync(path.join(ROOT, 'design/system/site-nav.js'), path.join(LANDING, 'site-nav.js'));
+  fs.copyFileSync(path.join(ROOT, 'design/system/site-motion.css'), path.join(LANDING, 'css/site-motion.css'));
   for (const [file, page] of Object.entries(PAGES)) {
     const at = path.join(LANDING, file);
     fs.writeFileSync(at, withSiteNav(fs.readFileSync(at, 'utf8'), page));
