@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { ORRERY_LOGO, logoMarkup } from "../src/lib/logo/logo.component";
+import { ORRERY_LOGO, logoMarkup, syncMotion } from "../src/lib/logo/logo.component";
 import { OrrLogo } from "../src/lib/logo/logo-art";
 
 describe("orr-logo", () => {
@@ -42,5 +42,22 @@ describe("orr-logo", () => {
 
   it("an unknown logo or type falls back and warns", () => {
     expect(logoMarkup({ logo: "nope", type: "neon" })).toBe(logoMarkup({}));
+  });
+
+  it("syncMotion gives every animation one start time after two frames; no getAnimations is a no-op", () => {
+    const frames: Array<() => void> = [];
+    vi.stubGlobal("requestAnimationFrame", (cb: () => void) => frames.push(cb));
+    vi.stubGlobal("document", { timeline: { currentTime: 1234 } });
+    try {
+      const a = { startTime: 1 }, b = { startTime: 2 };
+      syncMotion({ getAnimations: () => [a, b] as unknown as Animation[] });
+      syncMotion({});
+      expect(frames).toHaveLength(1);
+      frames.shift()!();
+      frames.shift()!();
+      expect([a.startTime, b.startTime]).toEqual([1234, 1234]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

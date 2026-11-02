@@ -803,6 +803,8 @@ button.o-composer__chip:focus-visible { outline: none; box-shadow: var(--ui-ring
 .o-changes__row--gone .o-changes__dname { color: var(--ink-4); text-decoration: line-through; opacity: 0.7; }
 .o-changes__counts { flex: none; margin-left: auto; }
 .o-changes__row--dir .o-changes__counts { opacity: 0.75; }
+.o-state--none { background: transparent; }
+.o-changes__row--clean .o-changes__name { color: var(--ink-2); }
 /* +/- counts (ADE app-add-del) */
 .o-addel { display: inline-flex; gap: var(--sp-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; flex: none; }
 .o-addel__add { color: var(--code-add-ink); }

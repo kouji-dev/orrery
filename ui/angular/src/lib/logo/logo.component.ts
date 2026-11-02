@@ -75,6 +75,15 @@ export function logoMarkup(o: LogoOptions): string {
   return `<style>${CSS}</style>` + html;
 }
 
+/** A mask's content animates on its own clock in Chrome, so a planet and the gap cut around it drift apart: give every animation in the mark one start time, two frames after render. */
+export function syncMotion(root: { getAnimations?: () => Animation[] }): void {
+  if (typeof requestAnimationFrame === "undefined" || typeof document === "undefined" || !root.getAnimations || !document.timeline) return;
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const t0 = document.timeline.currentTime;
+    for (const a of root.getAnimations!()) { try { a.startTime = t0; } catch { /* not timeline-bound */ } }
+  }));
+}
+
 /**
  * `<orr-logo>`: the Orrery mark in every agent state, as vector or pixel art, the same generator as
  * the design (`scripts/design/sync-logo.mjs`). `wordmark` writes "Orrery" with the mark as its O;
@@ -118,6 +127,7 @@ export class OrrLogoComponent {
         logo: this.logo(), type: this.type(), state: this.state(), size, wordmark: this.wordmark(),
         plate: this.plate(), label: this.label(), color: this.color(), light, shader: this.shader(),
       });
+      syncMotion(root);
     });
   }
 }

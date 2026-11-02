@@ -441,6 +441,17 @@
         ? '<span class="m plate" style="' + box(1) + '"><span class="m" style="' + box(.78) + '">' + svg + '</span></span>'
         : '<span class="m" style="' + box(1) + '">' + svg + '</span>';
       this.html('<style>' + d.css + '</style>' + inner);
+      this.syncMotion();
+    }
+    // A mask's content animates on its own clock in Chrome, so a planet and the gap cut around it drift apart.
+    // Give every animation in the mark one start time, two frames after render, once the mask's have started too.
+    syncMotion() {
+      const root = this.shadowRoot || this;
+      if (!root.getAnimations || !document.timeline) return;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const t0 = document.timeline.currentTime;
+        root.getAnimations().forEach((a) => { try { a.startTime = t0; } catch (e) {} });
+      }));
     }
     refresh() { const k = [OrrLogo.resolve(this), OrrLogo.state(this.a('state')), (this.a('type', 'default') || 'default').toLowerCase(), OrrLogo.light(this), this.a('color'), this.has('shader')].join('/'); if (k !== this._key) this.render(); }
   });
