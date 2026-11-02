@@ -20,3 +20,8 @@ version = "0.0.0"
 [process]
 command = "./orrery-ext-theme"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Theme"
+description = "Switch the colour theme with a command, and a worked example of shared state and actions."

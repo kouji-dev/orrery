@@ -24,3 +24,8 @@ creds = [{ name = "openai", domains = ["api.openai.com"] }]
 [process]
 command = "./orrery-ext-provider-openai"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "OpenAI"
+description = "OpenAI models through the Responses API, with reasoning carried across turns."

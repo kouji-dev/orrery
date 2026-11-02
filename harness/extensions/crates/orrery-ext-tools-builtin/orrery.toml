@@ -18,3 +18,8 @@ spawn = ["*"]
 [process]
 command = "./orrery-ext-tools-builtin"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Built-in tools"
+description = "Read, write, edit, bash, grep and glob: the file and shell tools an agent works with."

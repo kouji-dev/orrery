@@ -35,3 +35,8 @@ write = ["$HOME/.orrery/agents/**", "$WORKSPACE/.orrery/agents/**"]
 command = "./orrery-ext-agents"
 channel = "pipe"
 cache_offers = false
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Agents"
+description = "Agents written as Markdown files, each one a slash command, plus /agents to create and list them."

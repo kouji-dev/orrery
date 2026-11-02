@@ -706,6 +706,65 @@ pub struct ExtensionListing {
     /// The project's page, `https://` only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub homepage: Option<String>,
+    /// The name the list shows (`OpenAI-compatible`), when the id title-cased
+    /// would read wrong. Rules: [`listing_problems`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// One sentence the list shows under the name. Rules: [`listing_problems`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+}
+
+/// What is wrong with a list name and description, as the list shows them
+/// (`extensions.json`, `/extensions`, the site). Empty when both read well.
+///
+/// - **Title**: 2 to 32 characters, no full stop at the end.
+/// - **Description**: one sentence of 20 to 140 characters, starting with a capital
+///   letter or a digit and ending with a full stop; it says what the person gets.
+///   No decision or plan numbers, no file paths, no code (backticks), no Markdown
+///   links, no "as an Orrery …" filler.
+#[must_use]
+pub fn listing_problems(title: &str, description: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let t = title.trim();
+    if !(2..=32).contains(&t.chars().count()) {
+        out.push(format!("title `{t}`: 2 to 32 characters"));
+    }
+    if t.ends_with('.') {
+        out.push(format!("title `{t}`: no full stop at the end"));
+    }
+    let d = description.trim();
+    let n = d.chars().count();
+    if !(20..=140).contains(&n) {
+        out.push(format!("description: 20 to 140 characters, this one has {n}"));
+    }
+    if !d.chars().next().is_some_and(|c| c.is_uppercase() || c.is_ascii_digit()) {
+        out.push("description: start with a capital letter or a digit".to_owned());
+    }
+    if !d.ends_with('.') {
+        out.push("description: end with a full stop".to_owned());
+    }
+    if d.trim_end_matches('.').contains(". ") {
+        out.push("description: one sentence".to_owned());
+    }
+    let lower = d.to_lowercase();
+    let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).collect();
+    let numbered = |word: &str| {
+        words.windows(2).any(|w| w[0] == word && w[1].chars().all(|c| c.is_ascii_digit()) && !w[1].is_empty())
+    };
+    if numbered("decision") || numbered("plan") {
+        out.push("description: no decision or plan numbers; say what it does".to_owned());
+    }
+    if d.contains('`') || d.contains("](") {
+        out.push("description: plain text, no code or Markdown".to_owned());
+    }
+    if d.split_whitespace().any(|w| w.matches('/').count() >= 2) {
+        out.push("description: no file paths".to_owned());
+    }
+    if lower.contains("as an orrery") || lower.contains("as a first-party extension") {
+        out.push("description: drop the \"as an Orrery …\" filler".to_owned());
+    }
+    out
 }
 
 /// A manifest that is not a manifest.

@@ -130,10 +130,31 @@ function github(token) {
   };
 }
 
+// The list's text conventions: the same rules as orrery_ext_api::manifest::listing_problems
+// (CLAUDE.md, "Extension names and descriptions"). Keep the two in step.
+export function textProblems(title = '', description = '') {
+  const out = [];
+  const t = title.trim();
+  const d = description.trim();
+  const len = (x) => [...x].length;
+  if (len(t) < 2 || len(t) > 32) out.push(`title \`${t}\`: 2 to 32 characters`);
+  if (t.endsWith('.')) out.push(`title \`${t}\`: no full stop at the end`);
+  if (len(d) < 20 || len(d) > 140) out.push(`description: 20 to 140 characters, this one has ${len(d)}`);
+  if (!/^[\p{Lu}0-9]/u.test(d)) out.push('description: start with a capital letter or a digit');
+  if (!d.endsWith('.')) out.push('description: end with a full stop');
+  if (d.replace(/\.+$/, '').includes('. ')) out.push('description: one sentence');
+  if (/\b(decision|plan)\s+\d+/i.test(d)) out.push('description: no decision or plan numbers; say what it does');
+  if (d.includes('`') || d.includes('](')) out.push('description: plain text, no code or Markdown');
+  if (d.split(/\s+/).some((w) => (w.match(/\//g) ?? []).length >= 2)) out.push('description: no file paths');
+  if (/as an orrery|as a first-party extension/i.test(d)) out.push('description: drop the "as an Orrery …" filler');
+  return out;
+}
+
 export async function checkList(list, gh) {
   const problems = [];
   const notes = [];
   for (const entry of list.extensions ?? []) {
+    for (const p of textProblems(entry.name, entry.description)) problems.push(`${entry.id}: ${p}`);
     try {
       const r = await checkEntry(entry, gh);
       problems.push(...r.problems);

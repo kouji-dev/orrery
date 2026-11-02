@@ -31,3 +31,8 @@ draws = ["layout", "banner", "thread", "message", "dock", "input", "footer", "st
 
 [grants]
 client = ["draw", "consent", "tty"]
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Terminal UI"
+description = "The default terminal interface: the conversation, prompts, panes and keys."

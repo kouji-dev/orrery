@@ -214,12 +214,22 @@ It may provide only what the host draws or runs itself: `[[provides.components]]
 
 ## `[listing]`
 
-Optional, and not read yet: the [gallery](https://getorrery.dev/extensions/) shows the fields of your `extensions.json` entry (see [Publish an extension](publish.md)).
+Optional. Orrery's own extensions take their list name and description from here; for yours, copy the same text into your `extensions.json` entry (see [Publish an extension](publish.md)).
 
 | Key | Meaning |
 |---|---|
+| `title` | The name the list shows, when your id title-cased would read wrong: `OpenAI-compatible`, `vLLM`. 2 to 32 characters, no full stop. |
+| `description` | One sentence the list shows: what a person gets, 20 to 140 characters, capital first, full stop last. |
 | `image` | A card image: an `https://` URL or a path inside the package. |
 | `homepage` | The project's page, `https://` only. |
+
+```toml
+[listing]
+title = "Git"
+description = "Git status, diffs, commits and branches as agent tools, without a git install."
+```
+
+The text rules are under [Publish an extension](publish.md#names-and-descriptions).
 
 ## Limits
 

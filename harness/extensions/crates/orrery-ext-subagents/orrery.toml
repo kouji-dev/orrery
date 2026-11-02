@@ -30,3 +30,8 @@ tools = ["spawn_agents"]
 [process]
 command = "./orrery-ext-subagents"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Sub-agents"
+description = "Lets an agent start sub-agents for parallel work, with limits on how many and how deep."

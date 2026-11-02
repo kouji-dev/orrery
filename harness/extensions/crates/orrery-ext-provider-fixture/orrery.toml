@@ -17,3 +17,8 @@ read = ["$WORKSPACE/**"]
 [process]
 command = "./orrery-ext-provider-fixture"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Fixture provider"
+description = "Replays a recorded model stream from a file, for tests and demos with no API key."

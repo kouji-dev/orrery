@@ -888,3 +888,26 @@ fn a_hidden_package_offering_nothing_is_a_program_only() {
     let m = ExtensionManifest::from_toml_str(CANONICAL, "orrery.toml").unwrap();
     assert!(!m.is_program_only());
 }
+
+/// The list's text conventions (CLAUDE.md, "Extension names and descriptions").
+#[test]
+fn listing_text_follows_the_conventions() {
+    use orrery_ext_api::manifest::listing_problems;
+    assert!(listing_problems("Git", "Git status, diffs, commits and branches as agent tools.").is_empty());
+    let bad = |d: &str| listing_problems("Agents", d).join("; ");
+    assert!(bad("Decision 0021: agents as Markdown files, run through core.").contains("decision"));
+    assert!(bad("Git tools reusing the knowledge in ade/src-tauri/src/git/.").contains("file paths"));
+    assert!(bad("Runs `orrery-ratatui` with no components at all.").contains("no code"));
+    assert!(bad("Ollama, as an Orrery provider: no credential needed.").contains("filler"));
+    assert!(bad("No full stop at the end of this one").contains("full stop"));
+    assert!(bad("two sentences here. And another one.").contains("capital"));
+    assert!(bad("Two sentences here. And another one.").contains("one sentence"));
+    assert!(bad("Too short.").contains("20 to 140"));
+    assert!(listing_problems("Git.", "Git status, diffs and commits as tools.").join(";").contains("title"));
+    let m = ExtensionManifest::from_toml_str(
+        &format!("{CANONICAL}\n[listing]\ntitle = \"Build graph\"\ndescription = \"Which targets a change touches.\"\n"),
+        "orrery.toml",
+    )
+    .unwrap();
+    assert_eq!(m.listing.title.as_deref(), Some("Build graph"));
+}

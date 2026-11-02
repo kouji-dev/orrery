@@ -25,3 +25,8 @@ net = ["http://localhost:11434/**"]
 [process]
 command = "./orrery-ext-provider-ollama"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Ollama"
+description = "Local models served by Ollama on this machine, with no key and no network."

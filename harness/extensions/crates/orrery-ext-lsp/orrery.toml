@@ -25,3 +25,8 @@ spawn = ["*"]
 [process]
 command = "./orrery-ext-lsp"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "LSP"
+description = "Hover, definitions, references and diagnostics from your language servers."

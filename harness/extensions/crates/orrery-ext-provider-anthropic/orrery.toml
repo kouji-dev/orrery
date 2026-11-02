@@ -24,3 +24,8 @@ creds = [
 [process]
 command = "./orrery-ext-provider-anthropic"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Anthropic"
+description = "Claude models through the Anthropic Messages API, with tool use, prompt caching and usage."

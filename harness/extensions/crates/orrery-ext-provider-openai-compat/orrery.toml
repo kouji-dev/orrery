@@ -31,3 +31,8 @@ creds = ["openai-compat"]
 [process]
 command = "./orrery-ext-provider-openai-compat"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "OpenAI-compatible"
+description = "Any OpenAI-compatible chat endpoint you point it at, local or hosted."

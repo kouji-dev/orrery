@@ -26,3 +26,8 @@ spawn = ["git", "gh"]
 [process]
 command = "./orrery-ext-git"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Git"
+description = "Git status, diffs, commits and branches as agent tools, without a git install."

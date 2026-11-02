@@ -61,7 +61,7 @@ pub fn entries(
             continue;
         }
         let id = manifest.name.to_string();
-        let name = id
+        let titled = id
             .split('-')
             .map(|w| {
                 let mut c = w.chars();
@@ -71,10 +71,22 @@ pub fn entries(
             })
             .collect::<Vec<_>>()
             .join(" ");
-        let description = descriptions
-            .get(&id)
-            .cloned()
-            .unwrap_or_else(|| format!("{name}, shipped with Orrery."));
+        // `[listing]` first: the crate's description is written for crates.io.
+        let name = manifest.listing.title.clone().unwrap_or(titled);
+        let description = manifest
+            .listing
+            .description
+            .clone()
+            .or_else(|| descriptions.get(&id).cloned())
+            .unwrap_or_default();
+        let problems = orrery_ext_api::manifest::listing_problems(&name, &description);
+        if !problems.is_empty() {
+            return Err(format!(
+                "{}: the list text does not follow the conventions (CLAUDE.md, \"Extension names and descriptions\"): {}; set `[listing] title` / `description`",
+                file.display(),
+                problems.join("; ")
+            ));
+        }
         out.push(json!({
             "id": id,
             "name": name,
@@ -170,7 +182,7 @@ mod tests {
         };
         write(
             "openai-compat",
-            "api = \"orrery-ext/1\"\nruntime = \"process\"\n[extension]\nid = \"openai-compat\"\nversion = \"0.1.0\"\n[provides]\nproviders = [\"openai-compat\"]\n[requires]\nnet = [\"*\"]\nspawn = []\nread = false\n[process]\ncommand = \"./x\"\n",
+            "api = \"orrery-ext/1\"\nruntime = \"process\"\n[extension]\nid = \"openai-compat\"\nversion = \"0.1.0\"\n[provides]\nproviders = [\"openai-compat\"]\n[requires]\nnet = [\"*\"]\nspawn = []\nread = false\n[process]\ncommand = \"./x\"\n[listing]\ntitle = \"OpenAI-compatible\"\ndescription = \"Any OpenAI-compatible chat endpoint you point it at.\"\n",
         );
         write(
             "relay",
@@ -182,13 +194,19 @@ mod tests {
     #[test]
     fn a_visible_builtin_is_listed_and_a_hidden_one_never() {
         let tmp = stage();
-        let d = BTreeMap::from([("openai-compat".to_owned(), "Any OpenAI API.".to_owned())]);
+        let d = BTreeMap::from([(
+            "openai-compat".to_owned(),
+            "The crate's own description, for crates.io.".to_owned(),
+        )]);
         let got = entries(tmp.path(), "0.2.1", &d).unwrap();
         assert_eq!(got.len(), 1);
         let e = &got[0];
         assert_eq!(e["id"], "openai-compat");
-        assert_eq!(e["name"], "Openai Compat");
-        assert_eq!(e["description"], "Any OpenAI API.");
+        assert_eq!(e["name"], "OpenAI-compatible");
+        assert_eq!(
+            e["description"],
+            "Any OpenAI-compatible chat endpoint you point it at."
+        );
         assert_eq!(e["builtin"], true);
         assert_eq!(e["version"], "0.2.1");
         assert_eq!(e["kinds"], json!(["provider"]));
@@ -197,6 +215,32 @@ mod tests {
             e["source"],
             "github:kouji-dev/orrery-releases#openai-compat@0.2.1"
         );
+    }
+
+    #[test]
+    fn list_text_that_breaks_the_conventions_fails_the_release() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("agents");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("orrery.toml"),
+            "api = \"orrery-ext/1\"
+runtime = \"process\"
+[extension]
+id = \"agents\"
+version = \"0.1.0\"
+[process]
+command = \"./x\"
+",
+        )
+        .unwrap();
+        let d = BTreeMap::from([(
+            "agents".to_owned(),
+            "Decision 0021: agents as Markdown files, run through core.".to_owned(),
+        )]);
+        let err = entries(tmp.path(), "0.2.1", &d).unwrap_err();
+        assert!(err.contains("decision or plan numbers"), "{err}");
+        assert!(err.contains("[listing]"), "{err}");
     }
 
     #[test]

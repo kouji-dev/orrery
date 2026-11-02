@@ -20,3 +20,8 @@ net = ["http://localhost:8000/**"]
 [process]
 command = "./orrery-ext-provider-vllm"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "vLLM"
+description = "Models served by a local vLLM server, with no key and no other network."

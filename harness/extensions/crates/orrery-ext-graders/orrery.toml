@@ -22,3 +22,8 @@ read = ["$WORKSPACE/**"]
 [process]
 command = "./orrery-ext-graders"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Graders"
+description = "Grade a run by a command, an assertion or a model, for evals and checks."

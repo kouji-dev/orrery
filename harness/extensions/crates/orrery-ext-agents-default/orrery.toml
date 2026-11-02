@@ -18,3 +18,8 @@ agents = ["planner", "executor", "verifier", "compactor", "summariser"]
 [process]
 command = "./orrery-ext-agents-default"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Default agents"
+description = "The planner, executor, verifier, compactor and summariser agents Orrery starts with."

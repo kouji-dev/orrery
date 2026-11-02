@@ -30,3 +30,8 @@ creds = [
 [process]
 command = "./orrery-ext-provider-gemini"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Gemini"
+description = "Google Gemini models through the native Gemini API, with one host and one key."

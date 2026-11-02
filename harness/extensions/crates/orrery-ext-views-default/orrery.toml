@@ -16,3 +16,8 @@ views = ["assistant.text", "tool.started", "tool.settled", "consent.request", "a
 [process]
 command = "./orrery-ext-views-default"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Default views"
+description = "How replies, tool calls, consent prompts and errors are shown in a session."

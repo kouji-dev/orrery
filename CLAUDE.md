@@ -104,6 +104,24 @@ it, and link to `docs-site/` rather than repeat it.
 - `node scripts/site/build-docs.mjs` after every edit: it fails on a broken link.
 - Say in the reply which docs pages, mockups and apps a change touched.
 
+## Extension names and descriptions
+
+What `extensions.json`, `/extensions`, `orrery ext browse`, the site and the ADE's Add-ons show
+comes from `[listing] title` and `[listing] description` in the extension's `orrery.toml`. The
+crate's Cargo `description` is for crates.io and is only a fallback. The release refuses text that
+breaks these rules (`orrery_ext_api::manifest::listing_problems`, run by `cargo xtask list-entries`).
+
+- **Id** (`[extension] id`): lowercase words joined by `-` (`openai-compat`), never a semver, never
+  prefixed `orrery-`.
+- **Title**: what a person calls it, 2 to 32 characters, brands spelled as their owners spell them
+  (`OpenAI`, `vLLM`, `LSP`), no full stop. Set it whenever the id title-cased reads wrong.
+- **Description**: one sentence, 20 to 140 characters, capital letter first, full stop last. It says
+  what the person gets, in their words: `Git status, diffs, commits and branches as agent tools.`
+- Never in a description: decision or plan numbers, file paths, code or backticks, Markdown, crate
+  or type names, how it is built (`over gitoxide`, `SSE parser`), and filler (`as an Orrery
+  provider`, `shipped as a first-party extension`).
+- Same rules for a third party's list entry: the list's CI checks them.
+
 ## Configuration is the setup
 
 Whatever a command, a flow or the UI configures is a key in `config.toml`, and writing the key

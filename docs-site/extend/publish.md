@@ -77,8 +77,8 @@ Fork `kouji-dev/orrery-releases`, add one object to the `extensions` array of `e
 | Field | Required | What |
 |---|---|---|
 | `id` | yes | The bare name: `orrery install buildgraph`. The `id` in your `orrery.toml`. Lowercase letters, digits and `-`; unique in the list. |
-| `name` | yes | The name the gallery shows. |
-| `description` | yes | One or two sentences, your own words. |
+| `name` | yes | The name the gallery shows ([rules](#names-and-descriptions)). |
+| `description` | yes | One sentence, your own words ([rules](#names-and-descriptions)). |
 | `author` | yes | Your GitHub login. |
 | `source` | yes | What `orrery install` takes: `github:owner/repo[#id][@version]` (or a GitHub URL), `npm:<pkg>`, or a git URL. |
 | `repository` | yes | Where the code is read. |
@@ -94,6 +94,14 @@ Fork `kouji-dev/orrery-releases`, add one object to the `extensions` array of `e
 The pull request's check also scans the entry's GitHub source and **fails when it holds no validly named zip and no `orrery.toml` in its code**, or when the extension is `hidden` (a hidden extension is never listed). An `npm:` source is skipped: the registry is the check. The check validates the file: valid JSON, `schema` 1, every required field a non-empty string, a unique `id`, a `source` in one of those forms, `kinds` from the list above, and `added` / `updated` as `YYYY-MM-DD`. A maintainer merges it.
 
 A new version is a pull request that changes `version`. Delisting is one that removes the entry.
+
+### Names and descriptions
+
+The list's CI refuses an entry whose text breaks these, naming the rule:
+
+- **Name**: what a person calls it, 2 to 32 characters, brands spelled as their owners spell them (`OpenAI`, `vLLM`), no full stop.
+- **Description**: one sentence of 20 to 140 characters, capital letter first, full stop last, saying what a person gets: `Git status, diffs, commits and branches as agent tools.`
+- **Never in a description**: decision or plan numbers, file paths, code or backticks, Markdown, crate or type names, how it is built, and filler such as "as an Orrery provider".
 
 ## How a listed extension installs
 

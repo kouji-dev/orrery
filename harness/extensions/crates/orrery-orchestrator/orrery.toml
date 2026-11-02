@@ -15,3 +15,8 @@ version = "0.0.0"
 [process]
 command = "./orrery-orchestrator"
 channel = "pipe"
+
+# What the extension list shows (CLAUDE.md, "Extension names and descriptions").
+[listing]
+title = "Workflows"
+description = "Multi-step workflows with parallel branches, checked for type errors before they run."

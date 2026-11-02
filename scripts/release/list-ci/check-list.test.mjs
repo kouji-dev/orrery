@@ -1,7 +1,7 @@
 // node --test scripts/release/list-ci/check-list.test.mjs   (no network: fixture responses)
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { checkEntry, checkList, parseSource, parseZipName } from './check-list.mjs';
+import { checkEntry, checkList, parseSource, parseZipName, textProblems } from './check-list.mjs';
 
 test('zip names parse as zipname.rs does', () => {
   const T = 'x86_64-pc-windows-msvc';
@@ -30,7 +30,7 @@ const fake = ({ assets = [], files = {} } = {}) => ({
   tree: async () => Object.keys(files),
   raw: async (_o, _r, p) => files[p],
 });
-const entry = (over = {}) => ({ id: 'buildgraph', version: '1.2.0', source: 'github:you/buildgraph', ...over });
+const entry = (over = {}) => ({ id: 'buildgraph', version: '1.2.0', source: 'github:you/buildgraph', name: 'Build graph', description: 'Which build targets a change touches.', ...over });
 const MANIFEST = (extra = '') => `[extension]\nid = "buildgraph"\nversion = "1.0.0"\n${extra}`;
 
 test('a valid zip passes', async () => {
@@ -67,4 +67,15 @@ test('an npm source is skipped with a note; a failing fetch is a problem on its 
   const r = await checkList(list, gh);
   assert.equal(r.notes.length, 1);
   assert.deepEqual(r.problems, ['b: GitHub answered 404']);
+});
+
+test('list text follows the conventions (same rules as listing_problems)', () => {
+  assert.deepEqual(textProblems('Git', 'Git status, diffs, commits and branches as agent tools.'), []);
+  const bad = (d) => textProblems('Agents', d).join('; ');
+  assert.match(bad('Decision 0021: agents as Markdown files, run through core.'), /decision/);
+  assert.match(bad('Git tools reusing the knowledge in ade/src-tauri/src/git/.'), /file paths/);
+  assert.match(bad('Runs `orrery-ratatui` with no components at all.'), /no code/);
+  assert.match(bad('Ollama, as an Orrery provider: no credential needed.'), /filler/);
+  assert.match(bad('Two sentences here. And another one.'), /one sentence/);
+  assert.match(textProblems('Git.', 'Git status, diffs and commits as tools.').join(';'), /title/);
 });
