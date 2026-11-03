@@ -114,6 +114,53 @@ reasoning = "medium"   # off | low | medium | high
 
 Each provider maps it to its own parameter. Providers without one (`openai-compat`, `vllm`) accept the key and ignore it.
 
+## Gateways and compatible endpoints
+
+Anthropic's provider can sit behind a gateway or a compatible endpoint. Four tables say what to send and what it accepts:
+
+```toml
+[providers.work]
+kind = "anthropic"
+baseUrl = "https://gateway.example.com/anthropic"
+apiKey = "$GATEWAY_KEY"
+auth = "bearer"                        # bearer (Authorization) | apiKey (x-api-key, the default)
+headers = { "x-team" = "infra", "Ocp-Apim-Subscription-Key" = "$APIM_KEY" }
+query = { "api-version" = "2025-01-01" }
+
+[providers.work.compat]                # what the endpoint accepts; left out = Anthropic's behaviour
+"cache_control" = true
+"cache_control.ttl" = true
+"thinking.type" = "adaptive"           # adaptive | enabled | disabled
+"output_config.effort" = true
+"anthropic-beta" = ["interleaved-thinking-2025-05-14"]
+
+[providers.work.options]               # your choices, under Anthropic's names
+"output_config.effort" = "high"        # low | medium | high | xhigh | max
+"thinking.display" = "summarized"      # summarized | omitted
+"cache_control.ttl" = "1h"             # 5m | 1h
+"inference_geo" = "us"
+"service_tier" = "auto"                # auto | standard_only
+"speed" = "fast"                       # adds the fast-mode beta itself
+```
+
+- `headers` and `query` go on every request, the model list too. A value is a literal or `"$VAR"`, the variable's value.
+- `auth` picks how the key goes out: `"apiKey"` as `x-api-key` (the default), `"bearer"` as `Authorization: Bearer`, or `"oauth"` for a sign-in.
+- `compat` is a promise about the endpoint. A `false` removes that field from every request; a missing key keeps Anthropic's behaviour.
+- `options` are your choices. The older names still work: `effort` is `options."output_config.effort"`, `cacheTtl` is `options."cache_control.ttl"`.
+
+### Limits
+
+- **Refused headers:** `x-api-key`, `authorization`, `anthropic-version`, `anthropic-beta`, `accept` and `content-type` are set by the provider. Setting one fails at start, naming the key and what to use instead (`apiKey`, `auth`, or `compat.anthropic-beta`).
+- **`"$VAR"` is read when the provider starts.** An unset variable (or one that is blank) fails at start, naming the key. To change a value, restart or run `/extensions reload`.
+- **No commands.** A value starting with `!` is refused; write the value, or `"$VAR"` for a variable.
+- **Refused options come from the endpoint.** An endpoint that rejects `cache_control`, a `1h` lifetime, `output_config` or a beta answers with an error. Set the matching `compat` key to `false` and the field stops being sent.
+- **Literal values belong in your user config.** A literal `apiKey` is accepted only in the user layer; the same rule for literal header and query values is not checked yet, so keep them out of a committed workspace file.
+- **Config must carry each value.** A `compat` flag or a `compat.anthropic-beta` list set in a file is not yet passed to the provider in full, and header names with capital letters may arrive lower-cased. Until that is fixed, set those in the user layer and check with `orrery config explain`.
+- **Other hosts are not granted yet.** A `baseUrl` on a host other than `api.anthropic.com` is not yet allowed network access or your key. That consent step is coming.
+- **The fine-grained tool-streaming beta is no longer sent.** Tools stream their input without it, as `eager_input_streaming` on each tool. An endpoint that needs that beta has to accept tools without it.
+- **Thinking shapes only what you asked for.** `compat."thinking.type"` never turns thinking on; with no `reasoning` or `effort`, nothing is sent.
+- `options.inference_geo` takes any value and is sent as written; `options.speed` takes only `fast`.
+
 ## Rate limits
 
 A 429 or quota error is retried with back-off, 3 attempts by default (`[retry] maxAttempts`). Then the run stops and says when to try again.

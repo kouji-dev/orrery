@@ -22,6 +22,7 @@
 
 pub mod auth;
 pub mod bundle;
+pub mod endpoint;
 pub mod map;
 pub mod oauth;
 pub mod prices;
@@ -45,6 +46,7 @@ use orrery_ext_api::def::ProviderSettings;
 use orrery_ext_api::{BrokerError, BrokerFacade, ByteStream, CredUse, NetRequest};
 
 use crate::auth::{CredStore, Credential, Pinned, Signer};
+use crate::endpoint::Extra;
 use crate::map::EventMapper;
 use crate::reasoning::ReasoningMemory;
 use crate::request::Options;
@@ -73,6 +75,8 @@ pub struct AnthropicProvider {
     broker: Option<Arc<dyn BrokerFacade>>,
     auth: Arc<dyn ProviderAuth>,
     options: Options,
+    /// The `headers` and `query` every request carries (decision 0109).
+    extra: Arc<Extra>,
     memory: Arc<ReasoningMemory>,
     capabilities: Capabilities,
 }
@@ -103,7 +107,8 @@ impl AnthropicProvider {
     }
 
     /// A provider configured by its `[providers.<name>]` table: `base_url`,
-    /// `auth`, `thinking`, `effort`, `cache_ttl`, `oauth_client_id`.
+    /// `auth`, `headers`, `query`, `compat`, `options`, and the older
+    /// `thinking`, `effort`, `cache_ttl`, `oauth_client_id`.
     ///
     /// # Errors
     ///
@@ -115,10 +120,12 @@ impl AnthropicProvider {
     ) -> Result<Self, ProviderError> {
         install_crypto_provider();
         let options = Options::from_settings(settings)?;
+        let extra = Extra::from_settings(settings)?;
         let pinned = Pinned::from_settings(settings)?;
         let oauth = Arc::new(oauth::auth(GRANT, Arc::clone(&store), settings)?);
         Ok(Self::assemble(store, oauth, pinned, options)
-            .with_base_url(settings.base_url().unwrap_or(BASE_URL)))
+            .with_base_url(settings.base_url().unwrap_or(BASE_URL))
+            .with_extra(extra))
     }
 
     /// The same, with the OAuth half supplied: what a test points at a
@@ -143,6 +150,7 @@ impl AnthropicProvider {
             broker: None,
             auth: Arc::new(auth::sign_in(GRANT, &store, oauth)),
             options,
+            extra: Arc::new(Extra::default()),
             memory: Arc::new(ReasoningMemory::new()),
             capabilities: Capabilities {
                 tools: true,
@@ -158,6 +166,14 @@ impl AnthropicProvider {
     #[must_use]
     pub fn with_base_url(mut self, base_url: impl Into<String>) -> Self {
         self.base_url = base_url.into().trim_end_matches('/').to_owned();
+        self
+    }
+
+    /// Add these headers and query pairs to every request, messages and model
+    /// list alike (decision 0109).
+    #[must_use]
+    pub fn with_extra(mut self, extra: Extra) -> Self {
+        self.extra = Arc::new(extra);
         self
     }
 
@@ -220,7 +236,12 @@ impl Provider for AnthropicProvider {
         let child = cancel.child_token();
         let guard = child.clone().drop_guard();
         let client = self.client.clone();
-        let url = format!("{}/v1/messages", self.base_url);
+        // shortcut: a non-Anthropic base URL needs its host granted net and the
+        // key's grant; that consent is decision 0109's host half, not yet built.
+        let url = self
+            .extra
+            .append_query(&format!("{}/v1/messages", self.base_url));
+        let extra = Arc::clone(&self.extra);
         let has_tools = body.get("tools").is_some();
         let mapper = EventMapper::with_memory(Arc::clone(&self.memory))
             .with_tool_names(req.tools.iter().map(|t| t.name.as_str()));
@@ -236,7 +257,7 @@ impl Provider for AnthropicProvider {
                 let req = NetRequest {
                     method: "POST".to_owned(),
                     url,
-                    headers: brokered_headers(&betas, "text/event-stream", true),
+                    headers: brokered_headers(&betas, "text/event-stream", true, extra.headers()),
                     body: Some(body.to_string().into_bytes()),
                 };
                 pump_brokered(broker, req, cred, mapper, child, tx).await;
@@ -260,6 +281,7 @@ impl Provider for AnthropicProvider {
             let signed = Signed {
                 credential,
                 betas: betas.join(","),
+                headers: extra.headers().to_vec(),
             };
             pump(client, url, signed, body, mapper, child, tx).await;
         });
@@ -282,16 +304,20 @@ impl Provider for AnthropicProvider {
     /// currently serves; it pages at a size no model list has reached.
     fn models(&self) -> ModelList {
         let client = self.client.clone();
-        let url = format!("{}/v1/models?limit=1000", self.base_url);
+        let url = self
+            .extra
+            .append_query(&format!("{}/v1/models?limit=1000", self.base_url));
         let signer = Arc::clone(&self.signer);
+        let options = self.options.clone();
+        let extra = Arc::clone(&self.extra);
         if let Some(broker) = self.broker.clone() {
             return Box::pin(async move {
                 let cred = signer.cred_use().await;
-                let betas = request::betas(&Options::default(), false, is_oauth(&cred));
+                let betas = request::betas(&options, false, is_oauth(&cred));
                 let req = NetRequest {
                     method: "GET".to_owned(),
                     url,
-                    headers: brokered_headers(&betas, "application/json", false),
+                    headers: brokered_headers(&betas, "application/json", false, extra.headers()),
                     body: None,
                 };
                 let answer = broker
@@ -308,7 +334,8 @@ impl Provider for AnthropicProvider {
         Box::pin(async move {
             let credential = signer.credential().await?;
             let signed = Signed {
-                betas: request::betas(&Options::default(), false, credential.is_oauth()).join(","),
+                betas: request::betas(&options, false, credential.is_oauth()).join(","),
+                headers: extra.headers().to_vec(),
                 credential,
             };
             let response = signed
@@ -373,19 +400,22 @@ pub fn parse_models(body: &str) -> Result<Vec<ModelInfo>, ProviderError> {
 struct Signed {
     credential: Credential,
     betas: String,
+    headers: Vec<(String, String)>,
 }
 
 impl Signed {
     fn apply(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         let (name, value) = self.credential.header();
-        let request = request
+        let mut request = request
             .header(name, value)
             .header("anthropic-version", API_VERSION);
-        if self.betas.is_empty() {
-            request
-        } else {
-            request.header("anthropic-beta", &self.betas)
+        if !self.betas.is_empty() {
+            request = request.header("anthropic-beta", &self.betas);
         }
+        for (name, value) in &self.headers {
+            request = request.header(name.as_str(), value.as_str());
+        }
+        request
     }
 }
 
@@ -534,7 +564,12 @@ async fn drain<B: AsRef<[u8]>>(
 
 /// The headers a brokered request carries. Never a credential: the host adds
 /// that from the [`CredUse`].
-fn brokered_headers(betas: &[&str], accept: &str, json_body: bool) -> Vec<(String, String)> {
+fn brokered_headers(
+    betas: &[&str],
+    accept: &str,
+    json_body: bool,
+    extra: &[(String, String)],
+) -> Vec<(String, String)> {
     let mut headers = vec![
         ("anthropic-version".to_owned(), API_VERSION.to_owned()),
         ("accept".to_owned(), accept.to_owned()),
@@ -545,6 +580,7 @@ fn brokered_headers(betas: &[&str], accept: &str, json_body: bool) -> Vec<(Strin
     if !betas.is_empty() {
         headers.push(("anthropic-beta".to_owned(), betas.join(",")));
     }
+    headers.extend(extra.iter().cloned());
     headers
 }
 

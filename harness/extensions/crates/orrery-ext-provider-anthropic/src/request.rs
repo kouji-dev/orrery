@@ -4,21 +4,22 @@
 //! dependency would buy us a second opinion about serde versions and a
 //! translation layer to debug when the API adds a field.
 //!
-//! The provider's own settings shape it too ([`Options`]): `reasoning`
-//! (a budget; `thinking` is its older name), `effort` (adaptive thinking),
-//! `cacheTtl`.
+//! The provider's own settings shape it too ([`Options`], decision 0109):
+//! `reasoning` (a budget; `thinking` is its older name), `effort` (adaptive
+//! thinking) and `cacheTtl`, with their `options.*` and `compat.*` successors.
 
 use orrery_ext_api::def::{ProviderSettings, Reasoning};
 use orrery_proto::{ContentBlock, Message, MessageRole, Outcome};
 use orrery_provider::{Capabilities, ModelRequest, ProviderError};
 use serde_json::{Map, Value, json};
 
+use crate::endpoint::{entries, entry};
 use crate::reasoning::{ReasoningMemory, anchor_of};
 
 /// The beta that lets thinking continue between tool calls.
 pub const INTERLEAVED_THINKING_BETA: &str = "interleaved-thinking-2025-05-14";
-/// The beta that streams tool input without buffering.
-pub const FINE_GRAINED_TOOL_STREAMING_BETA: &str = "fine-grained-tool-streaming-2025-05-14";
+/// The beta `options.speed = "fast"` needs. Added by this provider itself.
+pub const FAST_MODE_BETA: &str = "fast-mode-2026-02-01";
 /// The smallest thinking budget the API accepts.
 pub const MIN_THINKING_BUDGET: u64 = 1_024;
 
@@ -52,31 +53,178 @@ pub enum CacheTtl {
     OneHour,
 }
 
+/// Which thinking form the endpoint takes (`compat."thinking.type"`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ThinkingType {
+    /// `thinking{type:"adaptive"}` with an effort.
+    Adaptive,
+    /// `thinking{type:"enabled", budget_tokens}`.
+    Enabled,
+    /// No thinking is ever sent.
+    Disabled,
+}
+
+/// What the endpoint accepts (`compat`, decision 0109). A key left out is
+/// Anthropic's own behaviour.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Compat {
+    /// `cache_control` on the breakpoint. `false`: never sent.
+    pub cache_control: bool,
+    /// `cache_control.ttl`. `false`: a `1h` lifetime is sent as the default.
+    pub cache_control_ttl: bool,
+    /// `thinking.type`. `None`: the form the person's settings ask for.
+    pub thinking_type: Option<ThinkingType>,
+    /// `output_config.effort`. `false`: `output_config` is never sent.
+    pub output_config_effort: bool,
+    /// `anthropic-beta`: the betas allowed through. `None`: all of them.
+    pub betas: Option<Vec<String>>,
+}
+
+impl Default for Compat {
+    fn default() -> Self {
+        Self {
+            cache_control: true,
+            cache_control_ttl: true,
+            thinking_type: None,
+            output_config_effort: true,
+            betas: None,
+        }
+    }
+}
+
 /// What the provider's settings say about the request body.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Options {
-    /// `thinking` / `effort`.
+    /// `thinking` / `effort`, after `compat."thinking.type"` has shaped it.
     pub thinking: Thinking,
-    /// `cacheTtl`.
+    /// `cacheTtl` / `options."cache_control.ttl"`.
     pub cache_ttl: CacheTtl,
+    /// What the endpoint accepts.
+    pub compat: Compat,
+    /// `options."thinking.display"`: `summarized` or `omitted`.
+    pub display: Option<&'static str>,
+    /// `options.service_tier`: `auto` or `standard_only`.
+    pub service_tier: Option<&'static str>,
+    /// `options.inference_geo`, sent as written.
+    pub inference_geo: Option<String>,
+    /// `options.speed = "fast"`: `speed` on the body and the fast-mode beta.
+    pub fast: bool,
 }
 
 /// The `thinking` levels and their budgets.
 pub const THINKING_LEVELS: &[(&str, u64)] = &[("low", 1_024), ("medium", 8_192), ("high", 32_768)];
 /// The `effort` levels.
-pub const EFFORTS: &[&str] = &["low", "medium", "high", "max"];
+pub const EFFORTS: &[&str] = &["low", "medium", "high", "xhigh", "max"];
+/// `options."thinking.display"` values.
+pub const DISPLAYS: &[&str] = &["summarized", "omitted"];
+/// `options.service_tier` values.
+pub const SERVICE_TIERS: &[&str] = &["auto", "standard_only"];
+
+/// The effort a budget stands for, when the endpoint takes adaptive thinking
+/// and the person chose a budget.
+fn effort_for_budget(budget: u64) -> &'static str {
+    match budget {
+        0..=1_024 => "low",
+        1_025..=8_192 => "medium",
+        _ => "high",
+    }
+}
+
+/// The budget an effort stands for, when the endpoint takes budgeted thinking
+/// and the person chose an effort.
+fn budget_for_effort(effort: &str) -> u64 {
+    match effort {
+        "low" => 1_024,
+        "medium" => 8_192,
+        _ => 32_768,
+    }
+}
+
+/// The `options` / `compat` table's accepted names, for the error that
+/// lists them.
+const OPTIONS: &[&str] = &[
+    "output_config.effort",
+    "thinking.display",
+    "cache_control.ttl",
+    "service_tier",
+    "speed",
+    "inference_geo",
+];
+const COMPAT: &[&str] = &[
+    "cache_control",
+    "cache_control.ttl",
+    "thinking.type",
+    "output_config.effort",
+    "anthropic-beta",
+];
+
+/// A `true` / `false` value from a table, named on failure.
+fn flag(key: &str, raw: &str) -> Result<bool, ProviderError> {
+    match raw.trim() {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        other => Err(ProviderError::BadRequest(format!(
+            "`{key} = \"{other}\"` is not a flag: use true or false in [providers.<name>]"
+        ))),
+    }
+}
+
+/// One choice from a table, named on failure with the values it takes.
+fn choice(
+    key: &str,
+    raw: &str,
+    choices: &'static [&'static str],
+) -> Result<&'static str, ProviderError> {
+    choices
+        .iter()
+        .find(|c| **c == raw.trim())
+        .copied()
+        .ok_or_else(|| {
+            ProviderError::BadRequest(format!(
+                "`{key} = \"{}\"` is not accepted: use {} in [providers.<name>]",
+                raw.trim(),
+                choices.join(", ")
+            ))
+        })
+}
 
 impl Options {
     /// Read `reasoning` (or its older name `thinking`), `effort` and
-    /// `cache_ttl` (`cacheTtl`). `effort` wins over both: it is the adaptive
-    /// form, for models that take it.
+    /// `cache_ttl` (`cacheTtl`), then the `options` and `compat` tables.
+    /// `options.output_config.effort` wins over `effort`, and
+    /// `options."cache_control.ttl"` over `cache_ttl`. `effort` is the
+    /// adaptive form, for models that take it.
     ///
     /// # Errors
     ///
     /// [`ProviderError::BadRequest`] for a value outside the accepted set,
-    /// naming the key and the values it takes.
+    /// or a key nothing in the table knows, naming the key and what it takes.
     pub fn from_settings(settings: &ProviderSettings) -> Result<Self, ProviderError> {
         let value = |k: &str| settings.get(k).map(str::trim).filter(|v| !v.is_empty());
+        let options = entries(settings, "options");
+        let compat_entries = entries(settings, "compat");
+        for (name, _) in &options {
+            if !OPTIONS.contains(&name.as_str()) {
+                return Err(ProviderError::BadRequest(format!(
+                    "`options.{name}` is not a provider option: use {} in [providers.<name>.options]",
+                    OPTIONS.join(", ")
+                )));
+            }
+        }
+        for (name, _) in &compat_entries {
+            if !COMPAT.contains(&name.as_str()) {
+                return Err(ProviderError::BadRequest(format!(
+                    "`compat.{name}` is not a compatibility key: use {} in [providers.<name>.compat]",
+                    COMPAT.join(", ")
+                )));
+            }
+        }
+        let opt = |name: &str| {
+            entry(&options, name)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+        };
+
         // `reasoning` (decision 0049) wins over `thinking`, its older name.
         let level = match settings.reasoning()? {
             Some(Reasoning::Off) => Some("off"),
@@ -99,28 +247,125 @@ impl Options {
                     ))
                 })?,
         };
-        if let Some(effort) = value("effort") {
-            let effort = EFFORTS.iter().find(|e| **e == effort).ok_or_else(|| {
-                ProviderError::BadRequest(format!(
-                    "`effort = \"{effort}\"` is not an effort: use low, medium, high or max in \
-                     [providers.anthropic]"
-                ))
-            })?;
+        let effort = match opt("output_config.effort") {
+            Some(effort) => Some(EFFORTS.iter().find(|e| **e == effort).copied().ok_or_else(
+                || {
+                    ProviderError::BadRequest(format!(
+                        "`options.output_config.effort = \"{effort}\"` is not an effort: use {} \
+                             in [providers.<name>.options]",
+                        EFFORTS.join(", ")
+                    ))
+                },
+            )?),
+            None => value("effort")
+                .map(|effort| {
+                    EFFORTS
+                        .iter()
+                        .find(|e| **e == effort)
+                        .copied()
+                        .ok_or_else(|| {
+                            ProviderError::BadRequest(format!(
+                                "`effort = \"{effort}\"` is not an effort: use {} in \
+                                 [providers.anthropic] (or options.output_config.effort)",
+                                EFFORTS.join(", ")
+                            ))
+                        })
+                })
+                .transpose()?,
+        };
+        if let Some(effort) = effort {
             thinking = Thinking::Adaptive(effort);
         }
-        let cache_ttl = match value("cache_ttl") {
-            None | Some("5m") => CacheTtl::FiveMinutes,
-            Some("1h") => CacheTtl::OneHour,
+
+        // `compat."thinking.type"` shapes the thinking the person asked for; it
+        // never turns thinking on by itself.
+        let thinking_type = match entry(&compat_entries, "thinking.type").map(str::trim) {
+            None => None,
+            Some("adaptive") => Some(ThinkingType::Adaptive),
+            Some("enabled") => Some(ThinkingType::Enabled),
+            Some("disabled") => Some(ThinkingType::Disabled),
             Some(other) => {
                 return Err(ProviderError::BadRequest(format!(
-                    "`cacheTtl = \"{other}\"` is not a lifetime: use \"5m\" or \"1h\" in \
-                     [providers.anthropic]"
+                    "`compat.thinking.type = \"{other}\"` is not a thinking type: use adaptive, \
+                     enabled or disabled in [providers.<name>.compat]"
                 )));
             }
         };
+        thinking = match (thinking_type, thinking) {
+            (Some(ThinkingType::Disabled), _) => Thinking::Off,
+            (Some(ThinkingType::Adaptive), Thinking::Budget(b)) => {
+                Thinking::Adaptive(effort_for_budget(b))
+            }
+            (Some(ThinkingType::Enabled), Thinking::Adaptive(e)) => {
+                Thinking::Budget(budget_for_effort(e))
+            }
+            (_, unchanged) => unchanged,
+        };
+
+        let ttl = match opt("cache_control.ttl") {
+            Some(ttl) => Some((
+                ttl,
+                "options.cache_control.ttl",
+                "in [providers.<name>.options]",
+            )),
+            None => value("cache_ttl").map(|ttl| (ttl, "cacheTtl", "in [providers.anthropic]")),
+        };
+        let cache_ttl = match ttl {
+            None | Some(("5m", _, _)) => CacheTtl::FiveMinutes,
+            Some(("1h", _, _)) => CacheTtl::OneHour,
+            Some((other, key, place)) => {
+                return Err(ProviderError::BadRequest(format!(
+                    "`{key} = \"{other}\"` is not a lifetime: use 5m or 1h {place}"
+                )));
+            }
+        };
+
+        // An empty list is "no betas": the key is present, its value empty.
+        let betas = entry(&compat_entries, "anthropic-beta").map(|list| {
+            list.split(',')
+                .map(str::trim)
+                .filter(|b| !b.is_empty())
+                .map(str::to_owned)
+                .collect()
+        });
+        let compat = Compat {
+            cache_control: match entry(&compat_entries, "cache_control") {
+                Some(v) => flag("compat.cache_control", v)?,
+                None => true,
+            },
+            cache_control_ttl: match entry(&compat_entries, "cache_control.ttl") {
+                Some(v) => flag("compat.\"cache_control.ttl\"", v)?,
+                None => true,
+            },
+            thinking_type,
+            output_config_effort: match entry(&compat_entries, "output_config.effort") {
+                Some(v) => flag("compat.\"output_config.effort\"", v)?,
+                None => true,
+            },
+            betas,
+        };
+
         Ok(Self {
             thinking,
             cache_ttl,
+            compat,
+            display: opt("thinking.display")
+                .map(|v| choice("options.\"thinking.display\"", v, DISPLAYS))
+                .transpose()?,
+            service_tier: opt("service_tier")
+                .map(|v| choice("options.service_tier", v, SERVICE_TIERS))
+                .transpose()?,
+            inference_geo: opt("inference_geo").map(str::to_owned),
+            fast: match opt("speed") {
+                None => false,
+                Some("fast") => true,
+                Some(other) => {
+                    return Err(ProviderError::BadRequest(format!(
+                        "`options.speed = \"{other}\"` is not accepted: use \"fast\" or leave it \
+                         unset in [providers.<name>.options]"
+                    )));
+                }
+            },
         })
     }
 }
@@ -130,22 +375,24 @@ impl Options {
     /// that effort when the settings chose adaptive thinking, else the budget
     /// of that level. An effort neither knows leaves them as they are.
     #[must_use]
-    pub fn with_effort(mut self, effort: Option<&str>) -> Self {
+    pub fn with_effort(&self, effort: Option<&str>) -> Self {
+        let mut out = self.clone();
         let Some(effort) = effort.map(str::trim) else {
-            return self;
+            return out;
         };
         if let Thinking::Adaptive(_) = self.thinking {
             if let Some(e) = EFFORTS.iter().find(|e| **e == effort) {
-                self.thinking = Thinking::Adaptive(e);
+                out.thinking = Thinking::Adaptive(e);
             }
         } else if let Some((_, budget)) = THINKING_LEVELS.iter().find(|(name, _)| *name == effort) {
-            self.thinking = Thinking::Budget(*budget);
+            out.thinking = Thinking::Budget(*budget);
         }
-        self
+        out
     }
 }
 
-/// The `anthropic-beta` values a request needs.
+/// The `anthropic-beta` values a request needs, after the `compat` allow list
+/// (`None` lets them all through; `Some(list)` keeps only those on it).
 #[must_use]
 pub fn betas(opts: &Options, has_tools: bool, oauth: bool) -> Vec<&'static str> {
     let mut out = Vec::new();
@@ -154,7 +401,12 @@ pub fn betas(opts: &Options, has_tools: bool, oauth: bool) -> Vec<&'static str> 
     }
     if has_tools && opts.thinking.is_on() {
         out.push(INTERLEAVED_THINKING_BETA);
-        out.push(FINE_GRAINED_TOOL_STREAMING_BETA);
+    }
+    if opts.fast {
+        out.push(FAST_MODE_BETA);
+    }
+    if let Some(allowed) = &opts.compat.betas {
+        out.retain(|b| allowed.iter().any(|a| a == b));
     }
     out
 }
@@ -231,7 +483,7 @@ pub fn build_body_with(
             }
             continue;
         }
-        let mark = caps.cache && req.cache_breakpoint == Some(i);
+        let mark = caps.cache && opts.compat.cache_control && req.cache_breakpoint == Some(i);
         if let Some(value) = message(m, caps, mark, opts, memory)? {
             messages.push(value);
         }
@@ -245,11 +497,12 @@ pub fn build_body_with(
     if !system.is_empty() {
         body.insert("system".to_owned(), json!(system));
     }
-    match opts.thinking {
+    let thinking = match opts.thinking {
         Thinking::Off => {
             if let Some(t) = req.temperature {
                 body.insert("temperature".to_owned(), json!(t));
             }
+            None
         }
         // With thinking on the API takes no temperature but its own.
         Thinking::Budget(budget) => {
@@ -264,21 +517,37 @@ pub fn build_body_with(
                 .max(MIN_THINKING_BUDGET);
             let max = max.max(budget + 1);
             body.insert("max_tokens".to_owned(), json!(max));
-            body.insert(
-                "thinking".to_owned(),
-                json!({ "type": "enabled", "budget_tokens": budget }),
-            );
+            Some(json!({ "type": "enabled", "budget_tokens": budget }))
         }
         Thinking::Adaptive(effort) => {
-            body.insert("thinking".to_owned(), json!({ "type": "adaptive" }));
-            body.insert("output_config".to_owned(), json!({ "effort": effort }));
+            // `compat.output_config.effort = false`: the endpoint is never sent it.
+            if opts.compat.output_config_effort {
+                body.insert("output_config".to_owned(), json!({ "effort": effort }));
+            }
+            Some(json!({ "type": "adaptive" }))
         }
+    };
+    if let Some(mut thinking) = thinking {
+        if let Some(display) = opts.display {
+            thinking["display"] = json!(display);
+        }
+        body.insert("thinking".to_owned(), thinking);
+    }
+    if let Some(tier) = opts.service_tier {
+        body.insert("service_tier".to_owned(), json!(tier));
+    }
+    if let Some(geo) = &opts.inference_geo {
+        body.insert("inference_geo".to_owned(), json!(geo));
+    }
+    if opts.fast {
+        body.insert("speed".to_owned(), json!("fast"));
     }
     if !req.stop.is_empty() {
         body.insert("stop_sequences".to_owned(), json!(req.stop));
     }
     // A provider without `tools` is never sent tool descriptors — not an empty
-    // array, no key at all.
+    // array, no key at all. Tool input streams eagerly on the tool itself, so
+    // no beta is needed for it.
     if caps.tools && !req.tools.is_empty() {
         body.insert(
             "tools".to_owned(),
@@ -290,6 +559,7 @@ pub fn build_body_with(
                             "name": wire_tool_name(&t.name),
                             "description": t.description,
                             "input_schema": t.input_schema,
+                            "eager_input_streaming": true,
                         })
                     })
                     .collect(),
@@ -333,8 +603,11 @@ fn message(
         // including it is cacheable.
         if let Some(Value::Object(last)) = blocks.last_mut() {
             let control = match opts.cache_ttl {
-                CacheTtl::FiveMinutes => json!({ "type": "ephemeral" }),
-                CacheTtl::OneHour => json!({ "type": "ephemeral", "ttl": "1h" }),
+                CacheTtl::OneHour if opts.compat.cache_control_ttl => {
+                    json!({ "type": "ephemeral", "ttl": "1h" })
+                }
+                // `compat."cache_control.ttl" = false`: the default lifetime.
+                _ => json!({ "type": "ephemeral" }),
             };
             last.insert("cache_control".to_owned(), control);
         }

@@ -8,8 +8,8 @@ use orrery_ext_api::def::ProviderSettings;
 use orrery_ext_provider_anthropic::map::EventMapper;
 use orrery_ext_provider_anthropic::reasoning::{Reasoning, ReasoningMemory};
 use orrery_ext_provider_anthropic::request::{
-    CacheTtl, FINE_GRAINED_TOOL_STREAMING_BETA, INTERLEAVED_THINKING_BETA, Options, Thinking,
-    betas, build_body_with, sanitize_tool_id,
+    CacheTtl, INTERLEAVED_THINKING_BETA, Options, Thinking, betas, build_body_with,
+    sanitize_tool_id,
 };
 use orrery_ext_provider_anthropic::sse::SseParser;
 use orrery_proto::{CallId, ContentBlock, Message, MessageRole, Outcome};
@@ -145,17 +145,12 @@ fn betas_follow_tools_thinking_and_oauth() {
         betas(&thinking, false, false).is_empty(),
         "no tools, no tool betas"
     );
-    assert_eq!(
-        betas(&thinking, true, false),
-        [INTERLEAVED_THINKING_BETA, FINE_GRAINED_TOOL_STREAMING_BETA]
-    );
+    // Tool input streams eagerly on the tool (`eager_input_streaming`), so the
+    // legacy fine-grained beta is no longer sent.
+    assert_eq!(betas(&thinking, true, false), [INTERLEAVED_THINKING_BETA]);
     assert_eq!(
         betas(&opts(&[("effort", "low")]), true, true),
-        [
-            "oauth-2025-04-20",
-            INTERLEAVED_THINKING_BETA,
-            FINE_GRAINED_TOOL_STREAMING_BETA
-        ]
+        ["oauth-2025-04-20", INTERLEAVED_THINKING_BETA]
     );
 }
 

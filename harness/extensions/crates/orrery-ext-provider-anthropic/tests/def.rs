@@ -39,7 +39,26 @@ fn the_setup_is_declared() {
         Some("https://console.anthropic.com/settings/keys")
     );
     let keys: Vec<&str> = def.settings.iter().map(|s| s.key.as_str()).collect();
-    assert_eq!(keys, ["reasoning", "effort", "cacheTtl", "oauthClientId"]);
+    assert_eq!(
+        keys,
+        [
+            "reasoning",
+            "effort",
+            "cacheTtl",
+            "options.output_config.effort",
+            "options.thinking.display",
+            "options.cache_control.ttl",
+            "options.service_tier",
+            "options.speed",
+            "options.inference_geo",
+            "compat.cache_control",
+            "compat.\"cache_control.ttl\"",
+            "compat.\"thinking.type\"",
+            "compat.\"output_config.effort\"",
+            "compat.anthropic-beta",
+            "oauthClientId",
+        ]
+    );
     let names: Vec<&str> = def.vars.iter().map(|v| v.name).collect();
     assert_eq!(names, ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"]);
     assert_eq!(def.vars[1].grant_name("anthropic"), "anthropic.token");

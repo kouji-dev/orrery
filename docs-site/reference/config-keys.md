@@ -63,6 +63,19 @@ summariser = "summariser"
 | `providers.<name>.models` | Extra model ids `/model` offers. |
 | `providers.<name>.reasoning` | `off`, `low`, `medium` or `high`. `--reasoning <level>` overrides it for one run. |
 | `providers.<name>.oauthClientId` | The OAuth client id, for a provider with a sign-in. |
+| `providers.<name>.headers.<name>` | Anthropic: a header sent on every request, a literal or `"$VAR"`. Not `x-api-key`, `authorization`, `anthropic-version`, `anthropic-beta`, `accept` or `content-type`. |
+| `providers.<name>.query.<name>` | Anthropic: a query pair appended to every request, a literal or `"$VAR"`. |
+| `providers.<name>.compat."cache_control"` | Anthropic: `false` when the endpoint refuses `cache_control`. Default `true`. |
+| `providers.<name>.compat."cache_control.ttl"` | Anthropic: `false` when the endpoint refuses a `1h` lifetime. Default `true`. |
+| `providers.<name>.compat."thinking.type"` | Anthropic: `adaptive`, `enabled` (a budget) or `disabled`. Default: as asked. |
+| `providers.<name>.compat."output_config.effort"` | Anthropic: `false` when the endpoint refuses `output_config`. Default `true`. |
+| `providers.<name>.compat.anthropic-beta` | Anthropic: the betas the endpoint accepts, comma-separated. `""` for none. Default: all. |
+| `providers.<name>.options."output_config.effort"` | Anthropic: `low`, `medium`, `high`, `xhigh` or `max`. Replaces `effort`. |
+| `providers.<name>.options."thinking.display"` | Anthropic: `summarized` or `omitted`. |
+| `providers.<name>.options."cache_control.ttl"` | Anthropic: `5m` or `1h`. Replaces `cacheTtl`. |
+| `providers.<name>.options.service_tier` | Anthropic: `auto` or `standard_only`. |
+| `providers.<name>.options.speed` | Anthropic: `fast`, which adds the fast-mode beta. |
+| `providers.<name>.options.inference_geo` | Anthropic: sent as written. |
 | `providers.<name>.<setting>` | Any setting the provider declares, such as Ollama's `contextLength`. |
 
 ## `[profile.<name>]` and `[profiles]`

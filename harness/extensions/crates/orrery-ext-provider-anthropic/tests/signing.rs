@@ -249,9 +249,8 @@ async fn an_expiring_oauth_token_is_renewed_before_it_signs() {
         seen.0
     );
     assert!(
-        seen.0.contains(
-            "anthropic-beta: oauth-2025-04-20,interleaved-thinking-2025-05-14,fine-grained-tool-streaming-2025-05-14"
-        ),
+        seen.0
+            .contains("anthropic-beta: oauth-2025-04-20,interleaved-thinking-2025-05-14"),
         "{}",
         seen.0
     );

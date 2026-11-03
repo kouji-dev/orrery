@@ -91,7 +91,7 @@ pub fn def() -> ProviderDef {
             SettingSpec::new(
                 "effort",
                 "Effort",
-                "Adaptive thinking at this effort, for models that support it. Overrides `reasoning`. Default unset.",
+                "Adaptive thinking at this effort, for models that support it. Overrides `reasoning`. Default unset. Older name of `options.output_config.effort`.",
             )
             .one_of(crate::request::EFFORTS),
         )
@@ -99,10 +99,92 @@ pub fn def() -> ProviderDef {
             SettingSpec::new(
                 "cacheTtl",
                 "Cache lifetime",
+                "How long a prompt-cache entry lives. Default 5m. Older name of `options.cache_control.ttl`.",
+            )
+            .one_of(&["5m", "1h"]),
+        )
+        .with_setting(
+            SettingSpec::new(
+                "options.output_config.effort",
+                "Effort",
+                "Adaptive thinking at this effort, sent as Anthropic names it. Default unset.",
+            )
+            .one_of(crate::request::EFFORTS),
+        )
+        .with_setting(
+            SettingSpec::new(
+                "options.thinking.display",
+                "Thinking display",
+                "Whether thinking comes back summarized or omitted. Default: the API's.",
+            )
+            .one_of(crate::request::DISPLAYS),
+        )
+        .with_setting(
+            SettingSpec::new(
+                "options.cache_control.ttl",
+                "Cache lifetime",
                 "How long a prompt-cache entry lives. Default 5m.",
             )
             .one_of(&["5m", "1h"]),
         )
+        .with_setting(
+            SettingSpec::new(
+                "options.service_tier",
+                "Service tier",
+                "auto, or standard_only to never use priority capacity. Default: the API's.",
+            )
+            .one_of(crate::request::SERVICE_TIERS),
+        )
+        .with_setting(
+            SettingSpec::new(
+                "options.speed",
+                "Speed",
+                "fast turns on fast mode, which adds its beta. Default unset.",
+            )
+            .one_of(&["fast"]),
+        )
+        .with_setting(SettingSpec::new(
+            "options.inference_geo",
+            "Inference geography",
+            "Where inference runs, sent as the API takes it. Default unset.",
+        ))
+        .with_setting(
+            SettingSpec::new(
+                "compat.cache_control",
+                "Cache marks",
+                "false when the endpoint refuses cache_control. Default true.",
+            )
+            .one_of(&["true", "false"]),
+        )
+        .with_setting(
+            SettingSpec::new(
+                "compat.\"cache_control.ttl\"",
+                "Cache lifetime support",
+                "false when the endpoint refuses a 1h lifetime. Default true.",
+            )
+            .one_of(&["true", "false"]),
+        )
+        .with_setting(
+            SettingSpec::new(
+                "compat.\"thinking.type\"",
+                "Thinking type",
+                "The thinking form the endpoint takes: adaptive, enabled (a budget) or disabled. Default: as asked.",
+            )
+            .one_of(&["adaptive", "enabled", "disabled"]),
+        )
+        .with_setting(
+            SettingSpec::new(
+                "compat.\"output_config.effort\"",
+                "Effort support",
+                "false when the endpoint refuses output_config. Default true.",
+            )
+            .one_of(&["true", "false"]),
+        )
+        .with_setting(SettingSpec::new(
+            "compat.anthropic-beta",
+            "Betas",
+            "The betas the endpoint accepts, comma-separated; empty for none. Default: all.",
+        ))
         .with_setting(SettingSpec::new(
             "oauthClientId",
             "OAuth client id",

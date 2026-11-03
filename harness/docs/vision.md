@@ -257,6 +257,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0106](decisions/0106-extension-sources-and-validated-local-installs.md) | `[registry] extensionSources`: folders Orrery's own extensions resolve and are listed from (a dev build points at its staged extensions); `orrery install <path>` (folder, release zip, folder `#id`) checked like a release install | accepted · 2026-11-02 | decision 0104 §6 §8 |
 | [0107](decisions/0107-extensions-list-rows-search-box-and-arrows.md) | The extensions list: two-line rows (name (version); kinds · by author · description), a search box always at the top, focus search / filters / list with ↑↓←→, Space and i/u/x/l on a selection, batch consent and progress | accepted · 2026-11-02 | decision 0100 §1 §2 |
 | [0108](decisions/0108-extensions-attach-on-reload.md) | An installed or updated extension attaches to a running session only on `/extensions reload` (which attaches, restarts the updated, detaches the removed and says what changed, providers included); a removal detaches at once | accepted · 2026-11-02 | decision 0060 §5, 0100 §4 |
+| [0109](decisions/0109-anthropic-provider-endpoint-compat-and-options.md) | The Anthropic provider reaches gateways: `headers` and `query` on every request, `compat` for what an endpoint accepts, `options` under Anthropic's names (old `effort`, `cacheTtl` still work); tool input streams eagerly, the fine-grained beta is gone | accepted · 2026-11-02 | nothing (extends 0003, 0049) |
 
 ## 6 · Open questions
 
