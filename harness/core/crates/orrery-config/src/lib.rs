@@ -323,9 +323,9 @@ impl ResolvedConfig {
             .map(PathBuf::from);
         let mut out = Vec::new();
         for item in items {
-            let text = item.as_str().ok_or_else(|| {
-                bad(format!("each entry is a folder path in quotes; got {item}"))
-            })?;
+            let text = item
+                .as_str()
+                .ok_or_else(|| bad(format!("each entry is a folder path in quotes; got {item}")))?;
             let path = match (text.strip_prefix("~/").or(text.strip_prefix("~\\")), &home) {
                 (Some(rest), Some(home)) => home.join(rest),
                 _ if text == "~" => home.clone().unwrap_or_default(),

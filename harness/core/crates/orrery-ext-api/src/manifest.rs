@@ -736,9 +736,15 @@ pub fn listing_problems(title: &str, description: &str) -> Vec<String> {
     let d = description.trim();
     let n = d.chars().count();
     if !(20..=140).contains(&n) {
-        out.push(format!("description: 20 to 140 characters, this one has {n}"));
+        out.push(format!(
+            "description: 20 to 140 characters, this one has {n}"
+        ));
     }
-    if !d.chars().next().is_some_and(|c| c.is_uppercase() || c.is_ascii_digit()) {
+    if !d
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_uppercase() || c.is_ascii_digit())
+    {
         out.push("description: start with a capital letter or a digit".to_owned());
     }
     if !d.ends_with('.') {
@@ -750,7 +756,9 @@ pub fn listing_problems(title: &str, description: &str) -> Vec<String> {
     let lower = d.to_lowercase();
     let words: Vec<&str> = lower.split(|c: char| !c.is_alphanumeric()).collect();
     let numbered = |word: &str| {
-        words.windows(2).any(|w| w[0] == word && w[1].chars().all(|c| c.is_ascii_digit()) && !w[1].is_empty())
+        words
+            .windows(2)
+            .any(|w| w[0] == word && w[1].chars().all(|c| c.is_ascii_digit()) && !w[1].is_empty())
     };
     if numbered("decision") || numbered("plan") {
         out.push("description: no decision or plan numbers; say what it does".to_owned());
@@ -994,7 +1002,10 @@ impl ExtensionManifest {
             return Ok(Some((key.as_str(), lang)));
         }
         let have = if self.langs.is_empty() {
-            format!("it has no [lang.*] table and runs as `runtime = \"{}\"`", self.runtime)
+            format!(
+                "it has no [lang.*] table and runs as `runtime = \"{}\"`",
+                self.runtime
+            )
         } else {
             format!("it has {}", self.languages().join(", "))
         };
@@ -1339,7 +1350,11 @@ fn drop_unknown_key(table: &mut toml::Table, message: &str) -> Option<String> {
     let known = if known.is_empty() {
         "no keys".to_owned()
     } else {
-        known.iter().map(|k| format!("`{k}`")).collect::<Vec<_>>().join(", ")
+        known
+            .iter()
+            .map(|k| format!("`{k}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
     };
     Some(format!(
         "unknown key `{path}` ignored (from a newer Orrery, or a typo): its table knows {known}"
@@ -1349,7 +1364,11 @@ fn drop_unknown_key(table: &mut toml::Table, message: &str) -> Option<String> {
 /// Remove `key` from the first table holding it whose other keys are all
 /// `known`, depth first; its dotted path.
 fn remove_in(table: &mut toml::Table, key: &str, known: &[&str], at: &str) -> Option<String> {
-    if table.contains_key(key) && table.keys().all(|k| k == key || known.contains(&k.as_str())) {
+    if table.contains_key(key)
+        && table
+            .keys()
+            .all(|k| k == key || known.contains(&k.as_str()))
+    {
         table.remove(key);
         return Some(format!("{at}{key}"));
     }

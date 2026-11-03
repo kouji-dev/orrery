@@ -795,11 +795,7 @@ impl Flows {
             orrery_proto::InputMode::Answer,
             "↑↓ to choose · enter to select · esc to cancel",
         );
-        let cancel = self
-            .cancel
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let cancel = self.question_cancel();
         let answer = tokio::select! {
             answer = rx => answer.map_err(|_| FlowError::Cancelled),
             () = cancel.cancelled() => Err(FlowError::Cancelled),
@@ -875,11 +871,7 @@ impl Flows {
             None,
             Some("↑↓ move · enter choose · esc cancel"),
         );
-        let cancel = self
-            .cancel
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let cancel = self.question_cancel();
         let answer = tokio::select! {
             answer = rx => answer.map_err(|_| FlowError::Cancelled),
             () = cancel.cancelled() => Err(FlowError::Cancelled),
@@ -921,6 +913,19 @@ impl Flows {
                 props,
             }),
         );
+    }
+
+    /// What cancels a question on screen. A question no flow asked (an install's
+    /// consent from `/extensions`, an extension's `person/ask`) gets a token of its
+    /// own when the last one was cancelled: an earlier Esc must not close it
+    /// before it is seen. Esc while it is up still cancels it, through [`Self::cancel`].
+    fn question_cancel(&self) -> CancellationToken {
+        let mut token = self
+            .cancel
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        renew_if_stale(&mut token, self.busy());
+        token.clone()
     }
 
     /// Stop the flow in flight, if there is one.
@@ -1163,11 +1168,7 @@ impl Flows {
         if multiline {
             self.publisher.ui_multiline(true);
         }
-        let cancel = self
-            .cancel
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
+        let cancel = self.question_cancel();
         let answer = tokio::select! {
             answer = rx => answer.map_err(|_| FlowError::Cancelled),
             () = cancel.cancelled() => Err(FlowError::Cancelled),
@@ -1959,8 +1960,40 @@ fn group_status(listed: &Listed, none_listed: bool, label: &str) -> (String, boo
     }
 }
 
+/// Outside a flow (`busy` false), a cancelled token is replaced by a fresh one; inside
+/// a flow it is kept, so a cancelled flow stays cancelled.
+fn renew_if_stale(token: &mut CancellationToken, busy: bool) {
+    if !busy && token.is_cancelled() {
+        *token = CancellationToken::new();
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    /// A question asked outside a flow after an Esc is not closed by that Esc;
+    /// inside a cancelled flow it is; a live token is never swapped (the Esc
+    /// that comes while the question is up must still reach it).
+    #[test]
+    fn an_earlier_esc_does_not_close_a_question_asked_outside_a_flow() {
+        use tokio_util::sync::CancellationToken;
+        let stale = CancellationToken::new();
+        stale.cancel();
+        let mut t = stale.clone();
+        super::renew_if_stale(&mut t, false);
+        assert!(!t.is_cancelled(), "outside a flow: a fresh token");
+        let mut t = stale.clone();
+        super::renew_if_stale(&mut t, true);
+        assert!(t.is_cancelled(), "inside a cancelled flow: still cancelled");
+        let live = CancellationToken::new();
+        let mut t = live.clone();
+        super::renew_if_stale(&mut t, false);
+        live.cancel();
+        assert!(
+            t.is_cancelled(),
+            "a live token is the same token: a later Esc reaches it"
+        );
+    }
+
     /// Decision 0083 §1: the hint says what the keys do for each ask kind.
     #[test]
     fn the_hint_names_the_keys_of_a_multiline_or_many_ask() {

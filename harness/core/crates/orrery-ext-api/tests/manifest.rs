@@ -124,8 +124,10 @@ fn an_unknown_provides_field_warns_and_names_the_known_keys() {
     let src = CANONICAL.replace("tools = [\"impacted\", \"deps\"]", "toolz = [\"impacted\"]");
     let m = ExtensionManifest::from_toml_str(&src, "typo/orrery.toml").expect("warns, loads");
     assert!(m.provides.tools.is_empty());
-    let w = m.warnings.join("
-");
+    let w = m.warnings.join(
+        "
+",
+    );
     assert!(w.contains("provides.toolz") && w.contains("`tools`"), "{w}");
 }
 
@@ -479,10 +481,12 @@ fn listing_is_optional_and_checked() {
         assert!(err.to_string().contains(needle), "{table}: {err}");
     }
     // An unknown [listing] key warns (0104 §10).
-    let src = format!("{CANONICAL}
+    let src = format!(
+        "{CANONICAL}
 [listing]
 colour = \"red\"
-");
+"
+    );
     let m = ExtensionManifest::from_toml_str(&src, "orrery.toml").expect("warns, loads");
     assert!(m.warnings.iter().any(|w| w.contains("listing.colour")));
 }
@@ -742,7 +746,10 @@ fn an_unknown_top_level_key_warns_and_is_ignored() {
     let m = ExtensionManifest::from_toml_str(&src, "bg/orrery.toml").expect("warns, loads");
     assert_eq!(m.warnings.len(), 1, "{:?}", m.warnings);
     let w = &m.warnings[0];
-    assert!(w.contains("`future_table_key`") && w.contains("`extension`"), "{w}");
+    assert!(
+        w.contains("`future_table_key`") && w.contains("`extension`"),
+        "{w}"
+    );
     assert!(m.notes().contains(w), "warnings surface through notes()");
 }
 
@@ -752,7 +759,10 @@ fn an_unknown_key_in_process_warns_and_names_the_known_keys() {
     let m = ExtensionManifest::from_toml_str(&src, "bg/orrery.toml").expect("warns, loads");
     assert_eq!(m.process.unwrap().command, "./bg");
     let w = &m.warnings[0];
-    assert!(w.contains("`process.comand_typo`") && w.contains("`command`"), "{w}");
+    assert!(
+        w.contains("`process.comand_typo`") && w.contains("`command`"),
+        "{w}"
+    );
 }
 
 #[test]
@@ -783,9 +793,15 @@ fn a_wrong_value_still_fails() {
 fn a_newer_api_says_update_orrery_even_with_fields_this_build_cannot_read() {
     let src = PROCESS.replacen("orrery-ext/1", "orrery-ext/9", 1) + "[process.future]\nx = 1\n";
     let err = ExtensionManifest::from_toml_str(&src, "bg/orrery.toml").unwrap_err();
-    assert!(matches!(err, ManifestError::UnknownApi { found: 9, .. }), "{err:?}");
+    assert!(
+        matches!(err, ManifestError::UnknownApi { found: 9, .. }),
+        "{err:?}"
+    );
     let msg = err.to_string();
-    assert!(msg.contains("needs an Orrery newer than") && msg.contains("update Orrery"), "{msg}");
+    assert!(
+        msg.contains("needs an Orrery newer than") && msg.contains("update Orrery"),
+        "{msg}"
+    );
 }
 
 const LANGS: &str = r#"
@@ -842,7 +858,11 @@ fn a_lang_table_is_checked() {
     assert!(err.to_string().contains("no `-`"), "{err}");
     let unknown = LANGS.replacen("[lang.rust]", "[lang.rust]\ntarget_cpu = \"x\"", 1);
     let m = ExtensionManifest::from_toml_str(&unknown, "git/orrery.toml").unwrap();
-    assert!(m.warnings[0].contains("lang.rust.target_cpu"), "{:?}", m.warnings);
+    assert!(
+        m.warnings[0].contains("lang.rust.target_cpu"),
+        "{:?}",
+        m.warnings
+    );
 }
 
 #[test]
@@ -850,7 +870,11 @@ fn hidden_defaults_off() {
     let m = ExtensionManifest::from_toml_str(PROCESS, "bg/orrery.toml").unwrap();
     assert!(!m.hidden);
     let src = PROCESS.replacen("[extension]", "[extension]\nhidden = true", 1);
-    assert!(ExtensionManifest::from_toml_str(&src, "bg/orrery.toml").unwrap().hidden);
+    assert!(
+        ExtensionManifest::from_toml_str(&src, "bg/orrery.toml")
+            .unwrap()
+            .hidden
+    );
 }
 
 #[test]
@@ -893,17 +917,29 @@ fn a_hidden_package_offering_nothing_is_a_program_only() {
 #[test]
 fn listing_text_follows_the_conventions() {
     use orrery_ext_api::manifest::listing_problems;
-    assert!(listing_problems("Git", "Git status, diffs, commits and branches as agent tools.").is_empty());
+    assert!(
+        listing_problems(
+            "Git",
+            "Git status, diffs, commits and branches as agent tools."
+        )
+        .is_empty()
+    );
     let bad = |d: &str| listing_problems("Agents", d).join("; ");
     assert!(bad("Decision 0021: agents as Markdown files, run through core.").contains("decision"));
-    assert!(bad("Git tools reusing the knowledge in ade/src-tauri/src/git/.").contains("file paths"));
+    assert!(
+        bad("Git tools reusing the knowledge in ade/src-tauri/src/git/.").contains("file paths")
+    );
     assert!(bad("Runs `orrery-ratatui` with no components at all.").contains("no code"));
     assert!(bad("Ollama, as an Orrery provider: no credential needed.").contains("filler"));
     assert!(bad("No full stop at the end of this one").contains("full stop"));
     assert!(bad("two sentences here. And another one.").contains("capital"));
     assert!(bad("Two sentences here. And another one.").contains("one sentence"));
     assert!(bad("Too short.").contains("20 to 140"));
-    assert!(listing_problems("Git.", "Git status, diffs and commits as tools.").join(";").contains("title"));
+    assert!(
+        listing_problems("Git.", "Git status, diffs and commits as tools.")
+            .join(";")
+            .contains("title")
+    );
     let m = ExtensionManifest::from_toml_str(
         &format!("{CANONICAL}\n[listing]\ntitle = \"Build graph\"\ndescription = \"Which targets a change touches.\"\n"),
         "orrery.toml",
