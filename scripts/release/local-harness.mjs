@@ -169,7 +169,13 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       archive.on('error', fail);
       tar.on('error', fail);
       tar.on('close', (code) => (code === 0 ? ok() : fail(new Error(`copying the source into WSL exited with ${code}`))));
-    });
+    }).then(() =>
+      // The helper belongs with this script, not the tag: a --resume must get a fix made since.
+      run('wsl.exe', ['-d', 'Ubuntu', '--exec', 'bash', '-c', 'cat > "$HOME/orrery-build/src/scripts/release/local-linux.sh"'], {
+        cwd: REPO_DIR,
+        input: (stdin) => stdin.end(readFileSync(join(REPO_DIR, 'scripts/release/local-linux.sh'), 'utf8').replaceAll('\r\n', '\n')),
+      }),
+    );
 
   /** The repo's own clean checkout at `rev`, kept between releases: its path stays in cargo's cache. */
   const syncWorktree = async (rev) => {

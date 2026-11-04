@@ -98,7 +98,8 @@ install_test() {
     "$work/dist/harness-latest.json" > "$work/dist/local.json"
   (cd "$work/dist" && exec python3 -m http.server 8765 >/dev/null 2>&1) &
   server=$!
-  trap 'kill "$server" 2>/dev/null || true' EXIT
+  # Expanded now: `server` is a local, gone by the time the shell exits.
+  trap "kill $server 2>/dev/null || true" EXIT
   sleep 1
   ORRERY_MANIFEST_URL=http://127.0.0.1:8765/local.json ORRERY_INSTALL_DIR="$work/bin" \
     ORRERY_TARGET=x86_64-unknown-linux-musl sh "$ROOT/src/landing/install.sh"
