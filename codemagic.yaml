@@ -50,7 +50,9 @@ workflows:
           set -euo pipefail
           # rust-toolchain.toml names the version; rustup fetches it on first use.
           command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
-          echo "PATH=$HOME/.cargo/bin:$PATH" >> "$CM_ENV"
+          export PATH="$HOME/.cargo/bin:$PATH"
+          rustup toolchain install
+          echo "PATH=$PATH" >> "$CM_ENV"
       - name: Build, package and smoke
         script: |
           set -euo pipefail
