@@ -94,15 +94,20 @@ CREATE TABLE IF NOT EXISTS meta (
 /// - `foreign_keys=ON` — declared for the day the schema grows a `REFERENCES`.
 /// - `busy_timeout` — one writer per session, several sessions per file: a
 ///   writer that arrives mid-commit waits rather than returning `SQLITE_BUSY`.
+///   First, so that switching to WAL waits too.
+/// - Every transaction takes the write lock first. A deferred one that reads
+///   and then writes is refused at once, with no busy wait, when another
+///   connection wrote in between: `database is locked`.
 ///
 /// # Errors
 ///
 /// Anything SQLite refuses.
-pub fn prepare(conn: &Connection) -> rusqlite::Result<()> {
+pub fn prepare(conn: &mut Connection) -> rusqlite::Result<()> {
+    conn.busy_timeout(std::time::Duration::from_secs(10))?;
+    conn.set_transaction_behavior(rusqlite::TransactionBehavior::Immediate);
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
-    conn.busy_timeout(std::time::Duration::from_secs(10))?;
     Ok(())
 }
 
@@ -112,11 +117,7 @@ pub fn prepare(conn: &Connection) -> rusqlite::Result<()> {
 ///
 /// Anything SQLite refuses.
 pub fn apply(conn: &mut Connection) -> rusqlite::Result<()> {
-    // Immediate: the write lock first. A deferred one reads the schema, then
-    // upgrades to write, and WAL refuses that upgrade at once (no busy wait)
-    // when another connection wrote in between: an outbox pushing on the same
-    // file made opening the store fail `database is locked`.
-    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let tx = conn.transaction()?;
     tx.execute_batch(DDL)?;
     tx.execute(
         "INSERT INTO meta (key, value) VALUES ('schema_version', ?1) \
@@ -133,7 +134,7 @@ pub fn apply(conn: &mut Connection) -> rusqlite::Result<()> {
 /// Anything SQLite refuses.
 pub fn open_write(path: &std::path::Path) -> rusqlite::Result<Connection> {
     let mut conn = Connection::open(path)?;
-    prepare(&conn)?;
+    prepare(&mut conn)?;
     apply(&mut conn)?;
     Ok(conn)
 }

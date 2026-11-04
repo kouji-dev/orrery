@@ -191,8 +191,9 @@ impl Outbox {
     ///
     /// Anything SQLite refuses (the file missing included).
     pub fn open(db: &Path) -> rusqlite::Result<Self> {
-        let conn = Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        crate::schema::prepare(&conn)?;
+        let mut conn =
+            Connection::open_with_flags(db, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        crate::schema::prepare(&mut conn)?;
         conn.execute_batch(DDL)?;
         Ok(Self { conn })
     }

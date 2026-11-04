@@ -6,16 +6,37 @@ use rusqlite::Connection;
 
 fn conn(dir: &tempfile::TempDir) -> Connection {
     let mut c = Connection::open(dir.path().join("session.db")).expect("open");
-    schema::prepare(&c).expect("pragmas");
+    schema::prepare(&mut c).expect("pragmas");
     schema::apply(&mut c).expect("apply");
     c
+}
+
+/// Two connections on one file, as an outbox and a session's writer are: a
+/// transaction holds the write lock from its start, so it can never be refused
+/// when it goes from reading to writing.
+#[test]
+fn a_transaction_takes_the_write_lock_from_its_start() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mut first = conn(&dir);
+    let other = conn(&dir);
+    other
+        .busy_timeout(std::time::Duration::ZERO)
+        .expect("no waiting, so the lock shows at once");
+
+    let tx = first.transaction().expect("begin");
+    let refused = other.execute("INSERT INTO meta (key, value) VALUES ('probe', 1)", []);
+    assert!(
+        refused.is_err(),
+        "the first transaction has not taken the write lock yet"
+    );
+    drop(tx);
 }
 
 #[test]
 fn schema_applies_and_is_idempotent() {
     let dir = tempfile::tempdir().expect("tempdir");
     let mut c = Connection::open(dir.path().join("session.db")).expect("open");
-    schema::prepare(&c).expect("pragmas");
+    schema::prepare(&mut c).expect("pragmas");
 
     schema::apply(&mut c).expect("first apply");
     schema::apply(&mut c).expect("second apply is a no-op, not an error");
