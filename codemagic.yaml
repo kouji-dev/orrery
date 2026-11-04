@@ -1,0 +1,69 @@
+# The harness for Mac, on Codemagic's free 500 Mac minutes a month (personal account, one build at
+# a time), shared with the ADE. `pnpm release:harness:local` starts it from the tag once the tag is
+# pushed, and it uploads into that tag's draft. Started from a branch it only builds, which tests
+# this file without a release. The same job by hand on GitHub is
+# .github/workflows/harness-release-mac.yml, the way out if Codemagic is lost.
+#
+# The group `harness_release` holds GH_TOKEN (orrery-releases, contents only).
+# `pnpm release:mac:secrets` writes it.
+#
+# Limits: no `target/` in the cache, because a personal account gets 3 GB per workflow, so every
+# build compiles from scratch. Reproducible as on GitHub: pinned toolchain, --locked, paths
+# remapped, SOURCE_DATE_EPOCH from the commit.
+workflows:
+  harness-mac:
+    name: Harness for Mac
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      groups:
+        - harness_release
+      vars:
+        CARGO_TERM_COLOR: never
+        CARGO_INCREMENTAL: "0"
+        CARGO_PROFILE_RELEASE_STRIP: symbols
+        CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+        FEATURES: orrery-cli/k8s
+        TARGET: aarch64-apple-darwin
+    cache:
+      cache_paths:
+        - ~/.cargo/registry
+        - ~/.cargo/git
+    scripts:
+      - name: The tag matches the crates, and its draft is open
+        script: |
+          set -euo pipefail
+          v=$(sed -n 's/^version = "\(.*\)"/\1/p' harness/core/crates/orrery-cli/Cargo.toml | head -n1)
+          echo "VERSION=$v" >> "$CM_ENV"
+          echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)" >> "$CM_ENV"
+          if [ -z "${CM_TAG:-}" ]; then echo "no tag: this only builds $v"; exit 0; fi
+          for c in orrery-cli orrery-relay; do
+            got=$(sed -n 's/^version = "\(.*\)"/\1/p' "harness/core/crates/$c/Cargo.toml" | head -n1)
+            if [ "harness-v$got" != "$CM_TAG" ]; then echo "$CM_TAG but $c is $got: release with pnpm release:harness:local"; exit 1; fi
+          done
+          command -v gh >/dev/null || brew install gh
+          if [ "$(gh release view "$CM_TAG" --repo kouji-dev/orrery-releases --json isDraft --jq .isDraft 2>/dev/null)" != "true" ]; then
+            echo "no draft of $CM_TAG in orrery-releases: pnpm release:harness:local opens it before it pushes the tag"; exit 1
+          fi
+      - name: Rust
+        script: |
+          set -euo pipefail
+          # rust-toolchain.toml names the version; rustup fetches it on first use.
+          command -v rustup >/dev/null || curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+          echo "PATH=$HOME/.cargo/bin:$PATH" >> "$CM_ENV"
+      - name: Build, package and smoke
+        script: |
+          set -euo pipefail
+          export RUSTFLAGS="--remap-path-prefix=$CM_BUILD_DIR=/build"
+          rustup target add "$TARGET"
+          cargo xtask dev-extensions --shipped --no-install --profile release --target "$TARGET" \
+            --features "$FEATURES" --package orrery-relay --locked
+          cargo xtask package-extensions --version "$VERSION" --target "$TARGET" --out dist
+          ls -l dist
+          "target/$TARGET/release/orrery" --version
+          "target/$TARGET/release/orrery-relay" --version
+      - name: Upload to the draft release
+        script: |
+          set -euo pipefail
+          if [ -z "${CM_TAG:-}" ]; then echo "no tag: nothing to upload"; exit 0; fi
+          gh release upload "$CM_TAG" dist/* --repo kouji-dev/orrery-releases --clobber

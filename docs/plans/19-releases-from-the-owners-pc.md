@@ -1,4 +1,4 @@
-# 19 · Releases from the owner's PC, GitHub for Mac only
+# 19 · Releases from the owner's PC, Codemagic for Mac only
 
 Proposed 2026-11-04, from the discussion after the `harness-v0.3.1` release. **Built. `harness-v0.3.2` and ADE `v0.26.0`
 went through it on 2026-11-04.** The decision it needs is written once the owner says it is settled.
@@ -45,8 +45,11 @@ for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client,
 - **Updater key:** `~/.orrery/signing.key` is gone. It was exported from the GitHub secret and verified against
   `C5721A0218E730E5`. It is at `~/.tauri/orrery-ade.key`, and `~/.tauri/release.env` holds it with its password and the
   npm and crates.io tokens.
-- **Workflows:** the harness has `harness-release-mac.yml` (a `harness-v*` tag builds Mac into the draft), and the ADE has
-  `release-mac.yml` (by hand). `harness-release.yml`, `release-npm.yml`, `release-crates.yml`, `test.yml` and the ADE's
+- **Mac moved to Codemagic, 2026-11-04:** GitHub's $12 ran out on the first of the month's fourth day, and a harness Mac run
+  costs $0.87, so a tag could no longer finish a release. Each repo has a `codemagic.yaml` and shares 500 free minutes a
+  month on a personal account. The script starts the build after the tag is pushed and waits for it.
+- **Workflows:** the harness has `harness-release-mac.yml` and the ADE has `release-mac.yml`, both by hand, the way out if
+  Codemagic is lost. `harness-release.yml`, `release-npm.yml`, `release-crates.yml`, `test.yml` and the ADE's
   `release.yml` are ignored: their automatic triggers are commented out and they still run by hand. A push to main
   starts only `deploy-landing.yml`.
 - **Scripts that carry over:** `bump-harness.mjs`, `publish-npm.mjs`, `publish-crates.mjs`, `merge-list.mjs`,
@@ -64,8 +67,8 @@ for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client,
 | Harness Linux x86_64 and arm64 | PC, one WSL instance, one cache |
 | npm, crates.io, the ADE's dependency bump | PC |
 | Checksums, install test, `harness-latest.json`, extensions list, publishing, changelog | PC |
-| Harness Mac | GitHub, started by the tag: the install scripts expect all four targets |
-| ADE Mac | GitHub, only when asked for |
+| Harness Mac | Codemagic, started by the script after the push: the install scripts expect all four targets |
+| ADE Mac | Codemagic, only when asked for |
 | Site deploy | GitHub, under a minute a deploy |
 
 ### The harness flow
@@ -77,8 +80,8 @@ that fails stays behind, as `harness-v0.3.0` did.
 2. **Stamp, commit, tag, locally** (`bump-harness.mjs --no-push`).
 3. **Test and build:** the tests, Windows, then both Linux targets, then the npm and crates dry runs.
    A failure here removes the local tag and commit, and nothing was public.
-4. **Open the draft, push the commit and tag.** The tag starts the Mac job, which uploads into the draft.
-5. **Upload** the local archives into the draft, and wait for the Mac job.
+4. **Open the draft, push the commit and tag.**
+5. **Upload** the local archives into the draft, start the Mac build, which uploads into the draft, and wait for it.
 6. **Publish, last:** crates.io, npm, then checksums, install test, un-draft, `harness-latest.json`, extensions list.
 7. **Open the ADE bump**, as the `ade-bump` job does today.
 
@@ -199,6 +202,9 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
   up; `bind@0.2.2` took about 55 minutes. The packages that need it cannot install until then. `--resume` finishes.
 - **A crash nobody explained.** The first attempt at 0.3.2 died in checkout with exit 139 while its output went through a
   pipe, with no Windows crash record. Writing to a file, the same run went through. Nothing was public yet.
+- **Codemagic.** 500 minutes are shared by both products, one build at a time, and no `target/` fits its 3 GB cache, so every
+  build is cold. Past the minutes a release stops after its tag is public, until they refill or GitHub's job runs it. It
+  also holds the ADE's updater key.
 - **Mac still unproven.** Nothing has run on a real Mac, and the one at hand is a client's. Whether it can run a test
   `.dmg` is open, and so is the fallback.
 - **GitHub's self-hosted fee** does not apply: no runner is self-hosted here.

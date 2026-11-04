@@ -1,19 +1,18 @@
 name: Harness release for Mac
 
-# The harness for Mac, the one target that needs a Mac (plan 19). A release runs from the
-# owner's PC, `pnpm release:harness:local` (scripts/release/local-harness.mjs): it builds
-# Windows and Linux, publishes npm and crates.io, and finishes the release. It opens the
-# draft, then pushes the tag, which runs this workflow; this uploads into that draft.
+# The harness for Mac, on GitHub: the way out if Codemagic (codemagic.yaml) is lost. A release
+# runs from the owner's PC, `pnpm release:harness:local` (scripts/release/local-harness.mjs): it
+# starts Codemagic, or this workflow when release.env names no Codemagic app. This uploads into
+# the draft the script opened.
 #
-# By hand, for a tag whose Mac build failed: dispatch with the tag, then
-# `pnpm release:harness:local --resume <tag>`.
+# Ignored for now (plan 19): a tag no longer starts it. Uncomment the trigger to bring it back.
 #
 # Reproducible: pinned toolchain (RUST_VERSION), --locked, paths remapped, SOURCE_DATE_EPOCH
 # from the tagged commit, archives with sorted entries, fixed mtimes and owners, gzip
 # without a timestamp.
 on:
-  push:
-    tags: ["harness-v*"]
+  # push:
+  #   tags: ["harness-v*"]
   workflow_dispatch:
     inputs:
       tag:

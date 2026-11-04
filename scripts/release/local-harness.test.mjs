@@ -1,7 +1,7 @@
 // node --test scripts/release/local-harness.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { buildEnv, parseArgs, parseEnvFile, releaseNotes, toWslPath } from './local-harness.mjs';
+import { buildEnv, parseArgs, parseEnvFile, releaseNotes, toWslPath, codemagicBuild } from './local-harness.mjs';
 
 test('one thing to do, and the flags around it', () => {
   assert.equal(parseArgs(['patch']).kind, 'patch');
@@ -46,4 +46,8 @@ test('the notes name the version and hold the commits', () => {
   assert.match(notes, /^Orrery harness v1\.2\.3:/);
   assert.match(notes, /install\.ps1/);
   assert.match(notes, /- a change\n$/);
+});
+
+test('codemagicBuild builds the tag itself, so a draft check can match it', () => {
+  assert.deepEqual(codemagicBuild('app', 'harness-v0.3.3'), { appId: 'app', workflowId: 'harness-mac', tag: 'harness-v0.3.3' });
 });

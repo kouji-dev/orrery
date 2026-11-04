@@ -6,7 +6,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { cargoVersion } from './bump-harness.mjs';
 
 // A harness release from this PC, by the flow GitHub ran (plan 19): stamp, commit, tag,
-// push, build, publish. Only the Mac build stays on GitHub.
+// push, build, publish. Only the Mac build runs elsewhere: on Codemagic (codemagic.yaml) when
+// release.env names it, else on GitHub.
 //
 //   pnpm release:harness:local release|patch   a release
 //   pnpm release:harness:local --dry-run       tests and builds this working tree: nothing is stamped or public
@@ -72,6 +73,11 @@ Install: ${bt}curl -fsSL https://getorrery.dev/install.sh | sh${bt}
 
 ${commits}
 `;
+}
+
+/** What starts the Mac build of `tag` on Codemagic. */
+export function codemagicBuild(appId, tag) {
+  return { appId, workflowId: 'harness-mac', tag };
 }
 
 /** The profile a release builds with: the same as the Mac job's on GitHub. */
@@ -335,9 +341,28 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
       if (state !== 'false') await run('gh', ['release', 'upload', tag, ...files, '--repo', REPO, '--clobber']);
     });
 
-    await step('wait for the Mac build on GitHub', async () => {
+    await step('the Mac build', async () => {
       const assets = out('gh', ['release', 'view', tag, '--repo', REPO, '--json', 'assets', '--jq', '.assets[].name'], REPO_DIR);
       if (assets.includes(`-${MAC}.tar.gz`)) return console.log('Mac is already in the draft');
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      if (secrets.CODEMAGIC_API_TOKEN && secrets.CODEMAGIC_HARNESS_APP_ID) {
+        const api = (path, init) => fetch(`https://api.codemagic.io${path}`, { ...init, headers: { 'x-auth-token': secrets.CODEMAGIC_API_TOKEN, 'Content-Type': 'application/json' } });
+        const started = await api('/builds', { method: 'POST', body: JSON.stringify(codemagicBuild(secrets.CODEMAGIC_HARNESS_APP_ID, tag)) });
+        if (!started.ok) throw new Error(`Codemagic answered ${started.status} when asked to build ${tag}: check CODEMAGIC_API_TOKEN and CODEMAGIC_HARNESS_APP_ID, then --resume ${tag}`);
+        const { buildId } = await started.json();
+        const url = `https://codemagic.io/app/${secrets.CODEMAGIC_HARNESS_APP_ID}/build/${buildId}`;
+        console.log(`Mac is building: ${url}`);
+        for (let i = 0; i < 120; i++) {
+          await pause(30000);
+          // A failed poll is not a failed build: ask again.
+          const r = await api(`/builds/${buildId}`).catch(() => null);
+          const status = r?.ok ? (await r.json()).build?.status : null;
+          if (status === 'finished') return;
+          if (['failed', 'canceled', 'timeout', 'skipped'].includes(status)) throw new Error(`the Mac build ${status}: ${url}. Fix it, then --resume ${tag}`);
+        }
+        throw new Error(`the Mac build has not finished after an hour: ${url}. When it has, --resume ${tag}`);
+      }
+      await run('gh', ['workflow', 'run', 'harness-release-mac.yml', '--repo', 'kouji-dev/orrery', '--ref', tag, '-f', `tag=${tag}`], { cwd: REPO_DIR });
       let id = '';
       for (let i = 0; i < 30 && !id; i++) {
         id = out('gh', ['run', 'list', '--repo', 'kouji-dev/orrery', '--workflow', 'harness-release-mac.yml', '--branch', tag, '--limit', '1', '--json', 'databaseId', '--jq', '.[0].databaseId // ""'], REPO_DIR);
