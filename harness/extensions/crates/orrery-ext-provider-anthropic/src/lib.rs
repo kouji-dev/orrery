@@ -236,8 +236,6 @@ impl Provider for AnthropicProvider {
         let child = cancel.child_token();
         let guard = child.clone().drop_guard();
         let client = self.client.clone();
-        // shortcut: a non-Anthropic base URL needs its host granted net and the
-        // key's grant; that consent is decision 0109's host half, not yet built.
         let url = self
             .extra
             .append_query(&format!("{}/v1/messages", self.base_url));

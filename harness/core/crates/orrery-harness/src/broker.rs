@@ -115,6 +115,28 @@ pub struct PolicyBroker {
     /// What the one request this copy is for is granted outside the rules
     /// (`BrokerFacade::with_granted`); nothing for every other copy.
     granted: orrery_ext_api::Granted,
+    /// The answers about where a key may go, shared by every copy.
+    endpoints: Arc<Endpoints>,
+}
+
+/// What this session was told about sending a key to an endpoint its manifest
+/// does not name (decision 0110). The lasting answers live in the trust store.
+#[derive(Debug, Default)]
+struct Endpoints {
+    /// `allow once` and `deny`: good until the session ends.
+    answered: parking_lot::Mutex<std::collections::HashMap<String, bool>>,
+    /// One question at a time: two requests to one origin must not ask twice.
+    asking: tokio::sync::Mutex<()>,
+}
+
+/// What a refusal says: how to send the key there after all.
+fn endpoint_refused(origin: &str, cred: &str, why: &str) -> BrokerError {
+    BrokerError::Denied {
+        rule: orrery_policy::no_rule(),
+        reason: format!(
+            "`{cred}` was not sent to {origin}: {why}. To allow it: `orrery trust endpoint {origin}`"
+        ),
+    }
 }
 
 impl std::fmt::Debug for PolicyBroker {
@@ -152,6 +174,7 @@ impl PolicyBroker {
             secrets: Arc::default(),
             renewing: Arc::default(),
             granted: orrery_ext_api::Granted::default(),
+            endpoints: Arc::default(),
         })
     }
 
@@ -258,6 +281,7 @@ impl PolicyBroker {
             secrets: Arc::clone(&self.secrets),
             renewing: Arc::clone(&self.renewing),
             granted: orrery_ext_api::Granted::default(),
+            endpoints: Arc::clone(&self.endpoints),
         })
     }
 
@@ -695,6 +719,66 @@ impl BrokerFacade for PolicyBroker {
         })
     }
 
+    async fn approve_endpoint(&self, origin: &str, cred: &str, ask: bool) -> BrokerResult<()> {
+        use orrery_proto::ConsentAnswerKind as Kind;
+        let settled = |approved: bool| {
+            if approved {
+                Ok(())
+            } else {
+                Err(endpoint_refused(origin, cred, "you refused it"))
+            }
+        };
+        let _one_at_a_time = self.endpoints.asking.lock().await;
+        if let Some(approved) = self.endpoints.answered.lock().get(origin).copied() {
+            return settled(approved);
+        }
+        let store = orrery_config::layer::user_dir()
+            .and_then(|dir| orrery_config::TrustStore::open_outside_project(dir).ok());
+        if let Some(approved) = store.as_ref().and_then(|s| s.endpoint(origin)) {
+            return settled(approved);
+        }
+        if !ask {
+            return Err(endpoint_refused(
+                origin,
+                cred,
+                "it is not one of the provider's own hosts, and nobody has approved it",
+            ));
+        }
+        // `<name>: <what>` is how a consent bar reads its title and its line.
+        let prompt = orrery_proto::ConsentPrompt {
+            id: orrery_proto::PromptId::new(),
+            subject: self.subject.clone(),
+            capabilities: vec![orrery_proto::Capability::scoped(
+                orrery_proto::Aspect::Net,
+                [origin.to_owned()],
+            )],
+            reason: format!(
+                "{cred}: send your key to {origin}, which is not one of the provider's own hosts"
+            ),
+            rule: None,
+            surface: None,
+        };
+        let Some(answer) = self.engine.ask_person(&prompt).await else {
+            return Err(endpoint_refused(
+                origin,
+                cred,
+                "it is not one of the provider's own hosts, and nobody here could answer",
+            ));
+        };
+        let approved = matches!(answer, Kind::AllowOnce | Kind::AllowAlways);
+        self.endpoints
+            .answered
+            .lock()
+            .insert(origin.to_owned(), approved);
+        if matches!(answer, Kind::AllowAlways | Kind::DenyAlways)
+            && let Some(mut store) = store
+            && let Err(e) = store.record_endpoint(origin, approved)
+        {
+            tracing::warn!(error = %e, origin, "the answer holds for this session only: it could not be stored");
+        }
+        settled(approved)
+    }
+
     async fn credential(&self, name: &str) -> BrokerResult<String> {
         // `Broker::creds` resolves a name at the point of use and never returns
         // the value, which is the whole design: there is nothing here to hand
@@ -731,6 +815,7 @@ impl BrokerFacade for PolicyBroker {
             secrets: Arc::new(parking_lot::RwLock::new(Some(secrets))),
             renewing: Arc::clone(&self.renewing),
             granted: self.granted,
+            endpoints: Arc::clone(&self.endpoints),
         }))
     }
 
@@ -749,6 +834,7 @@ impl BrokerFacade for PolicyBroker {
             secrets: Arc::clone(&self.secrets),
             renewing: Arc::clone(&self.renewing),
             granted,
+            endpoints: Arc::clone(&self.endpoints),
         }))
     }
 }

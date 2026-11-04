@@ -88,6 +88,9 @@ pub struct TrustDecision {
 pub struct TrustStore {
     path: PathBuf,
     answers: BTreeMap<String, bool>,
+    /// Where a key may go beyond its provider's own hosts, by origin (decision
+    /// 0110): `[endpoints]` beside `[paths]`.
+    endpoints: BTreeMap<String, bool>,
 }
 
 impl TrustStore {
@@ -130,9 +133,11 @@ impl TrustStore {
     fn at(user_dir: &Path) -> Result<Self, ConfigError> {
         let resolved = dunce::canonicalize(user_dir).unwrap_or_else(|_| user_dir.to_path_buf());
         let path = resolved.join(TRUST_FILE);
-        let answers = match std::fs::read_to_string(&path) {
+        let (answers, endpoints) = match std::fs::read_to_string(&path) {
             Ok(text) => parse(&text, &path)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => BTreeMap::new(),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                (BTreeMap::new(), BTreeMap::new())
+            }
             Err(source) => {
                 return Err(ConfigError::Io {
                     file: path.clone(),
@@ -140,7 +145,11 @@ impl TrustStore {
                 });
             }
         };
-        Ok(Self { path, answers })
+        Ok(Self {
+            path,
+            answers,
+            endpoints,
+        })
     }
 
     /// Where the answers are kept.
@@ -201,6 +210,39 @@ impl TrustStore {
         self.flush()
     }
 
+    /// The stored answer for an endpoint's origin, if there is one.
+    #[must_use]
+    pub fn endpoint(&self, origin: &str) -> Option<bool> {
+        self.endpoints.get(origin).copied()
+    }
+
+    /// Every stored endpoint answer, in origin order.
+    pub fn endpoints(&self) -> impl Iterator<Item = (&str, bool)> {
+        self.endpoints
+            .iter()
+            .map(|(origin, allowed)| (origin.as_str(), *allowed))
+    }
+
+    /// Record whether a key may go to `origin`, and persist it.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be written.
+    pub fn record_endpoint(&mut self, origin: &str, allowed: bool) -> Result<(), ConfigError> {
+        self.endpoints.insert(origin.to_owned(), allowed);
+        self.flush()
+    }
+
+    /// Forget the answer for `origin`, so it is asked again, and persist that.
+    ///
+    /// # Errors
+    ///
+    /// When the store cannot be written.
+    pub fn forget_endpoint(&mut self, origin: &str) -> Result<(), ConfigError> {
+        self.endpoints.remove(origin);
+        self.flush()
+    }
+
     fn flush(&self) -> Result<(), ConfigError> {
         let mut doc = toml_edit::DocumentMut::new();
         let mut table = toml_edit::Table::new();
@@ -208,6 +250,13 @@ impl TrustStore {
             table.insert(path, toml_edit::value(*trusted));
         }
         doc.insert("paths", toml_edit::Item::Table(table));
+        if !self.endpoints.is_empty() {
+            let mut table = toml_edit::Table::new();
+            for (origin, allowed) in &self.endpoints {
+                table.insert(origin, toml_edit::value(*allowed));
+            }
+            doc.insert("endpoints", toml_edit::Item::Table(table));
+        }
         if let Some(parent) = self.path.parent() {
             std::fs::create_dir_all(parent).map_err(|source| ConfigError::Io {
                 file: parent.to_path_buf(),
@@ -221,7 +270,9 @@ impl TrustStore {
     }
 }
 
-fn parse(text: &str, path: &Path) -> Result<BTreeMap<String, bool>, ConfigError> {
+type Answers = BTreeMap<String, bool>;
+
+fn parse(text: &str, path: &Path) -> Result<(Answers, Answers), ConfigError> {
     let doc: toml::Value = text
         .parse()
         .map_err(|e: toml::de::Error| ConfigError::Syntax {
@@ -231,15 +282,17 @@ fn parse(text: &str, path: &Path) -> Result<BTreeMap<String, bool>, ConfigError>
             line: crate::layer::line_of_toml(text, &e),
             message: e.to_string(),
         })?;
-    let mut out = BTreeMap::new();
-    if let Some(paths) = doc.get("paths").and_then(toml::Value::as_table) {
-        for (k, v) in paths {
-            if let Some(b) = v.as_bool() {
-                out.insert(k.clone(), b);
-            }
-        }
-    }
-    Ok(out)
+    let table = |name: &str| -> Answers {
+        doc.get(name)
+            .and_then(toml::Value::as_table)
+            .map(|t| {
+                t.iter()
+                    .filter_map(|(k, v)| v.as_bool().map(|b| (k.clone(), b)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    Ok((table("paths"), table("endpoints")))
 }
 
 fn key(path: &Path) -> String {
@@ -319,4 +372,51 @@ pub fn decide(base: &Provenanced, store: Option<&TrustStore>, workspace: &Path) 
 #[must_use]
 pub fn is_trust_claim(key: &str) -> bool {
     key == "trust" || key.starts_with("trust.")
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::*;
+
+    /// Decision 0110: an endpoint's answer lives beside the workspaces', and
+    /// neither disturbs the other, across a reopen.
+    #[test]
+    fn an_endpoint_answer_is_kept_beside_the_paths() {
+        let dir = tempfile::tempdir().expect("a user directory");
+        let work = tempfile::tempdir().expect("a workspace");
+        let mut store = TrustStore::open_outside_project(dir.path()).expect("opens");
+        assert_eq!(store.endpoint("https://g.example"), None);
+        store.record(work.path(), true).expect("written");
+        store
+            .record_endpoint("https://g.example:8443", true)
+            .expect("written");
+        store
+            .record_endpoint("https://no.example", false)
+            .expect("written");
+
+        let mut again = TrustStore::open_outside_project(dir.path()).expect("reopens");
+        assert_eq!(again.answer(work.path()), Some(true));
+        assert_eq!(again.endpoint("https://g.example:8443"), Some(true));
+        assert_eq!(again.endpoint("https://no.example"), Some(false));
+        assert_eq!(again.endpoints().count(), 2);
+
+        again.forget_endpoint("https://no.example").expect("written");
+        let last = TrustStore::open_outside_project(dir.path()).expect("reopens");
+        assert_eq!(last.endpoint("https://no.example"), None);
+        assert_eq!(last.answer(work.path()), Some(true));
+    }
+
+    /// A store from before endpoints reads as it always did.
+    #[test]
+    fn a_store_without_endpoints_still_reads() {
+        let dir = tempfile::tempdir().expect("a user directory");
+        std::fs::write(
+            dir.path().join(TRUST_FILE),
+            "[paths]\n\"/some/where\" = true\n",
+        )
+        .expect("written");
+        let store = TrustStore::open_outside_project(dir.path()).expect("opens");
+        assert_eq!(store.answers().count(), 1);
+        assert_eq!(store.endpoints().count(), 0);
+    }
 }

@@ -53,6 +53,7 @@ pub mod creds;
 pub mod ctx;
 pub mod def;
 pub mod elements;
+pub mod endpoint;
 pub mod error;
 pub mod events;
 pub mod facades;

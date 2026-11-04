@@ -554,6 +554,21 @@ pub trait BrokerFacade: Send + Sync {
         })
     }
 
+    /// Whether a key may go to `origin`, a configured endpoint its manifest does
+    /// not bind it to (decision 0110). Asked once per origin and remembered in
+    /// the trust store; `ask` false refuses rather than asks, for a request made
+    /// where no answer can be waited for (a model list).
+    ///
+    /// # Errors
+    ///
+    /// [`BrokerError::Denied`], saying how to approve it.
+    async fn approve_endpoint(&self, origin: &str, cred: &str, ask: bool) -> BrokerResult<()> {
+        let _ = ask;
+        Err(BrokerError::denied(format!(
+            "nothing here can approve sending `{cred}` to {origin}: `orrery trust endpoint {origin}`"
+        )))
+    }
+
     /// This broker, resolving the credentials it signs with and reports from
     /// `secrets` — a configured provider instance's store (its `apiKey`, its
     /// grant) — under the same checks. `None` when it resolves none itself.

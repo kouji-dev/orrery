@@ -14,7 +14,20 @@ use crate::provenance::{Fold, Origin, Provenanced, Slot};
 /// Whether a key holds a secret: a provider's `apiKey` (decision 0003).
 #[must_use]
 pub fn is_secret_key(key: &str) -> bool {
-    key.rsplit('.').next() == Some("apiKey")
+    key.rsplit('.').next() == Some("apiKey") || is_provider_table_value(key)
+}
+
+/// A value under a provider's `headers` or `query`, which can be a secret
+/// (decision 0109 §8): `providers.<name>.headers.<h>`, `provider.query.<q>`, and
+/// the same under a profile.
+fn is_provider_table_value(key: &str) -> bool {
+    let parts: Vec<&str> = key.split('.').collect();
+    let table = |i: usize| parts.get(i).is_some_and(|p| matches!(*p, "headers" | "query"));
+    parts.iter().enumerate().any(|(i, part)| match *part {
+        "providers" => table(i + 2) && parts.len() > i + 3,
+        "provider" => table(i + 1) && parts.len() > i + 2,
+        _ => false,
+    })
 }
 
 /// A value as it may be printed: a literal secret is `••••`; a `$VAR`
@@ -240,6 +253,29 @@ mod tests {
     use orrery_proto::Layer;
 
     use crate::layer::LayerFile;
+
+    /// Decision 0109 §8: what `config explain` prints masks a provider's table
+    /// values as it masks `apiKey`, and only those.
+    #[test]
+    fn a_providers_headers_and_query_count_as_secret() {
+        for key in [
+            "providers.anthropic.apiKey",
+            "providers.work.headers.X-Key",
+            "providers.work.query.subscription-key",
+            "provider.headers.X-Key",
+            "profile.p.providers.work.headers.X-Key",
+        ] {
+            assert!(is_secret_key(key), "{key}");
+        }
+        for key in [
+            "providers.work.baseUrl",
+            "providers.work.compat.cache_control",
+            "providers.headers.model",
+            "mcp_servers.gh.url",
+        ] {
+            assert!(!is_secret_key(key), "{key}");
+        }
+    }
 
     fn values(files: &[LayerFile]) -> Provenanced {
         crate::merge::merge(files)

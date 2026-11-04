@@ -177,6 +177,14 @@ impl BrokerFacade for Routed {
     async fn has_credential(&self, name: &str) -> orrery_ext_api::BrokerResult<bool> {
         self.broker().has_credential(name).await
     }
+    async fn approve_endpoint(
+        &self,
+        origin: &str,
+        cred: &str,
+        ask: bool,
+    ) -> orrery_ext_api::BrokerResult<()> {
+        self.broker().approve_endpoint(origin, cred, ask).await
+    }
     fn with_secrets(
         &self,
         secrets: Arc<dyn orrery_ext_api::creds::CredStore>,
@@ -582,11 +590,18 @@ impl BrokerBridge {
         // The endpoint the person configured for this provider (decision 0003):
         // its origin is theirs to reach, and its credential may go there.
         let setup = self.setup_for(&params).unwrap_or_default();
-        let p: protocol::FetchStreamParams = serde_json::from_value(params).map_err(bad_params)?;
+        let mut p: protocol::FetchStreamParams =
+            serde_json::from_value(params).map_err(bad_params)?;
         let to_configured = setup
             .base_url
             .as_deref()
             .is_some_and(|base| same_origin(base, &p.request.url));
+        // The setup's `headers` and `query`, on its own endpoint only: a value
+        // can be a secret, and the process never held it (decision 0110).
+        if to_configured || setup.base_url.is_none() {
+            p.request.url = setup.extra.append_query(&p.request.url);
+            p.request.headers.extend_from_slice(setup.extra.headers());
+        }
         let own_cred = p.cred.as_ref().is_some_and(|c| setup.owns_cred(c.name()));
         // What this request is granted outside the rules (plan 39 P7,
         // provisional): a shipped extension's declared `net`/`creds`, and the
@@ -615,6 +630,21 @@ impl BrokerBridge {
             };
             if let Some(reason) = refusal {
                 return Err(to_rpc(BrokerError::denied(reason)));
+            }
+            // A key its manifest binds elsewhere, going to the endpoint the setup
+            // names: once per origin, a person says so (decision 0110).
+            let leaves = self
+                .manifest
+                .as_ref()
+                .is_some_and(|m| m.cred_refusal(cred.name(), &p.request.url).is_some());
+            if leaves
+                && let Some(origin) = orrery_ext_api::endpoint::origin_of(&p.request.url)
+                && !orrery_ext_api::endpoint::is_this_machine(&origin)
+            {
+                broker
+                    .approve_endpoint(&origin, cred.name(), setup.asks)
+                    .await
+                    .map_err(to_rpc)?;
             }
         }
         let Some(peer) = self.peer.lock().clone() else {

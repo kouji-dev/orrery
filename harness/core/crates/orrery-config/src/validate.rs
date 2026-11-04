@@ -142,7 +142,7 @@ fn secrets(values: &Provenanced) -> Result<(), ConfigError> {
                     slot.origin.line,
                     format!(
                         "`{key}` holds a key in a workspace file, which gets committed. \
-                         Write the name of a variable instead (`apiKey = \"$MY_KEY\"`), \
+                         Write the name of a variable instead (`\"$MY_KEY\"`), \
                          or move the key to your user config (~/.orrery/config.toml)"
                     ),
                 ));
@@ -400,6 +400,29 @@ paramz = { maxIterations = 2 }
         assert_eq!(err.line(), Some(14), "{err}");
         assert!(err.to_string().starts_with("config.toml:14:"), "{err}");
         assert!(err.to_string().contains("paramz"), "{err}");
+    }
+
+    /// Decision 0109 §8: a provider's `headers` and `query` follow `apiKey`.
+    #[test]
+    fn a_literal_header_or_query_is_refused_in_a_workspace_file() {
+        for table in ["headers", "query"] {
+            for head in ["[providers.work.", "[provider.", "[profile.p.providers.work."] {
+                let literal = format!("{head}{table}]\n\"X-Key\" = \"s3cret\"\n");
+                let vals = values(&[LayerFile::new(Layer::Workspace, "config.toml", &literal)]);
+                let err = validate(&vals, &DiscoveryManifest::default())
+                    .expect_err(&literal)
+                    .to_string();
+                assert!(err.contains("X-Key") && err.contains("$MY_KEY"), "{err}");
+                assert!(!err.contains("s3cret"), "never echo it: {err}");
+
+                let vals = values(&[LayerFile::new(Layer::User, "config.toml", &literal)]);
+                assert!(validate(&vals, &DiscoveryManifest::default()).is_ok(), "{literal}");
+
+                let var = format!("{head}{table}]\n\"X-Key\" = \"$MY_KEY\"\n");
+                let vals = values(&[LayerFile::new(Layer::Workspace, "config.toml", &var)]);
+                assert!(validate(&vals, &DiscoveryManifest::default()).is_ok(), "{var}");
+            }
+        }
     }
 
     #[test]

@@ -77,6 +77,27 @@ const ADD_MODEL: &str = "\u{0}add ";
 // shortcut: a config resolve per session every 2 s; a filesystem watch if many sessions make that cost.
 const DETACH_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
+/// A person typed this endpoint into a setup: keys may go there, as if a session
+/// had asked (decision 0110). A store that cannot be written leaves the question
+/// for the first request.
+pub(crate) fn approve_typed_endpoint(url: &str) {
+    let Some(origin) = orrery_ext_api::endpoint::origin_of(url) else {
+        return;
+    };
+    let stored = orrery_config::layer::user_dir()
+        .ok_or_else(|| "no user directory".to_owned())
+        .and_then(|dir| {
+            let mut store =
+                orrery_config::TrustStore::open_outside_project(dir).map_err(|e| e.to_string())?;
+            store
+                .record_endpoint(&origin, true)
+                .map_err(|e| e.to_string())
+        });
+    if let Err(e) = stored {
+        tracing::warn!(error = %e, %origin, "the endpoint will be asked about on first use");
+    }
+}
+
 /// Why a flow stopped before it finished.
 #[derive(Debug, thiserror::Error)]
 pub enum FlowError {

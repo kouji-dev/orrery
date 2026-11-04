@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use async_trait::async_trait;
 use futures_util::stream::BoxStream;
 use orrery_ext_api::def::{ProviderCtx, ProviderDef, ProviderSettings};
+use orrery_ext_api::endpoint::{Extra, without_tables};
 use orrery_jsonrpc::RpcError;
 use orrery_proto::ExtId;
 use orrery_proto::{AuthVar, Field, FieldKind, Surface, SurfaceKind};
@@ -57,6 +58,12 @@ pub(crate) struct Setup {
     pub(crate) base_url: Option<String>,
     /// Its own grant: the credential it signs with, and its parts.
     pub(crate) grant: Option<String>,
+    /// The `headers` and `query` the host adds to its requests: a process never
+    /// sees their values (decision 0110).
+    pub(crate) extra: Arc<Extra>,
+    /// Whether a person can be asked while this waits. A model list cannot: it
+    /// runs under a timeout, often before any turn (decision 0110).
+    pub(crate) asks: bool,
 }
 
 impl Setup {
@@ -170,6 +177,7 @@ pub struct RpcProvider {
     streams: ProviderStreams,
     secrets: Secrets,
     grant: Option<String>,
+    extra: Arc<Extra>,
 }
 
 impl std::fmt::Debug for RpcProvider {
@@ -201,14 +209,24 @@ impl RpcProvider {
             streams,
             secrets: None,
             grant: None,
+            extra: Arc::default(),
         }
     }
 
-    fn setup(&self) -> Setup {
+    /// The `headers` and `query` the host adds to this provider's requests.
+    #[must_use]
+    pub fn with_extra(mut self, extra: Extra) -> Self {
+        self.extra = Arc::new(extra);
+        self
+    }
+
+    fn setup(&self, asks: bool) -> Setup {
         Setup {
             base_url: self.settings.base_url().map(str::to_owned),
             // Only a setup with a store of its own owns a credential.
             grant: self.secrets.as_ref().and(self.grant.clone()),
+            extra: Arc::clone(&self.extra),
+            asks,
         }
     }
 
@@ -261,7 +279,7 @@ impl Provider for RpcProvider {
     ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
         let (open, rx) = self
             .streams
-            .open(self.ext.clone(), self.secrets.clone(), self.setup());
+            .open(self.ext.clone(), self.secrets.clone(), self.setup(true));
         let params = serde_json::json!(protocol::ProviderStreamParams {
             stream: open.stream,
             provider: self.id.clone(),
@@ -356,7 +374,7 @@ impl Provider for RpcProvider {
     fn models(&self) -> ModelList {
         let (open, _rx) = self
             .streams
-            .open(self.ext.clone(), self.secrets.clone(), self.setup());
+            .open(self.ext.clone(), self.secrets.clone(), self.setup(false));
         let params = serde_json::json!(protocol::ProviderModelsParams {
             stream: open.stream,
             provider: self.id.clone(),
@@ -591,17 +609,21 @@ pub fn provider_defs(
                 wire.id.clone(),
                 wire.label.clone(),
                 Arc::new(move |settings: &ProviderSettings, ctx: &ProviderCtx| {
+                    // Read here, on the host: a bad table fails when the provider
+                    // is built, and its values never cross to the process.
+                    let extra = Extra::from_settings(settings)?;
                     Ok(Arc::new(
                         RpcProvider::new(
                             id.clone(),
                             ext.clone(),
-                            settings.clone(),
+                            without_tables(settings),
                             capabilities,
                             guest.clone(),
                             streams.clone(),
                         )
                         .with_secrets(ctx.creds())
-                        .with_grant(grant.clone()),
+                        .with_grant(grant.clone())
+                        .with_extra(extra),
                     ) as Arc<dyn Provider>)
                 }),
             )

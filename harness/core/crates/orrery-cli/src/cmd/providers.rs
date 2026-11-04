@@ -685,6 +685,11 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
         auth: None,
         extra,
     };
+    // The person named this endpoint on this command line: that is the answer a
+    // session would ask for, and the check below reaches it (decision 0110).
+    if let Some(url) = base_url {
+        crate::flows::approve_typed_endpoint(url);
+    }
     if let Some(KeyRef::Var(var)) = written.api_key.as_deref().and_then(KeyRef::parse)
         && std::env::var(&var).map_or(true, |v| v.trim().is_empty())
         && a.verify

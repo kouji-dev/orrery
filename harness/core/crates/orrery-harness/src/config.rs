@@ -482,7 +482,7 @@ fn settings_under(
             if skip.contains(&rest) {
                 continue;
             }
-            if let Some(value) = values.str(key) {
+            if let Some(value) = setting_text(values, key, rest) {
                 settings = settings.with(snake_case(rest), value);
             }
         }
@@ -490,9 +490,30 @@ fn settings_under(
     settings
 }
 
-/// `baseUrl` → `base_url`. A dot in the key is left alone, so a nested table a
-/// provider declares for itself keeps its shape.
+/// A setting as the provider reads it: settings are strings. In a table a
+/// provider declares for itself (`compat`, decision 0109) a boolean is `true` or
+/// `false` and a list is comma-joined; at the top level only a string counts,
+/// because `models = [...]` and its like are the host's own.
+fn setting_text(values: &Provenanced, key: &str, rest: &str) -> Option<String> {
+    let slot = values.winner(key)?;
+    if let Some(text) = slot.value.as_str() {
+        return Some(text.to_owned());
+    }
+    if !rest.contains('.') {
+        return None;
+    }
+    if let Some(flag) = slot.value.as_bool() {
+        return Some(flag.to_string());
+    }
+    let list = slot.value.as_array()?;
+    let texts: Option<Vec<&str>> = list.iter().map(|v| v.as_str()).collect();
+    Some(texts?.join(","))
+}
+
+/// `baseUrl` → `base_url`. Only the key itself: past the first dot is a table a
+/// provider declares for itself, whose names are its own (a header's case, say).
 fn snake_case(key: &str) -> String {
+    let (key, nested) = key.split_once('.').map_or((key, None), |(k, n)| (k, Some(n)));
     let mut out = String::with_capacity(key.len() + 2);
     for c in key.chars() {
         if c.is_ascii_uppercase() {
@@ -501,6 +522,10 @@ fn snake_case(key: &str) -> String {
         } else {
             out.push(c);
         }
+    }
+    if let Some(nested) = nested {
+        out.push('.');
+        out.push_str(nested);
     }
     out
 }
@@ -596,6 +621,44 @@ mod tests {
         orrery_config::merge::merge(&[LayerFile::new(Layer::User, "user.toml", text)])
             .expect("the fixture parses")
             .values
+    }
+
+    /// Decision 0109: a provider's own tables cross with their names and their
+    /// values intact; the top level stays as it was.
+    #[test]
+    fn a_providers_own_tables_keep_their_names_and_their_values() {
+        let vals = values(
+            "[providers.work]\nkind = \"anthropic\"\nbaseUrl = \"https://g\"\n\
+             models = [\"a\", \"b\"]\nretries = true\n\
+             [providers.work.headers]\n\"Ocp-Apim-Subscription-Key\" = \"$KEY\"\n\
+             [providers.work.compat]\ncache_control = false\n\"cache_control.ttl\" = true\n\
+             \"thinking.type\" = \"adaptive\"\n\"anthropic-beta\" = [\"b1\", \"b2\"]\n\
+             [providers.other]\nkind = \"anthropic\"\n[providers.other.compat]\n\"anthropic-beta\" = []\n",
+        );
+        let all = configured_providers(&vals, "");
+        let settings = |id: &str| {
+            all.iter()
+                .find(|(name, _)| name == id)
+                .map(|(_, s)| s.clone())
+                .expect("set up")
+        };
+        let work = settings("work");
+        assert_eq!(work.base_url(), Some("https://g"), "the key itself is snake-cased");
+        assert_eq!(work.get("headers.Ocp-Apim-Subscription-Key"), Some("$KEY"));
+        // As the provider reads them: a dotted name's quotes come off there.
+        let compat = orrery_ext_api::endpoint::entries(&work, "compat");
+        let of = |name: &str| compat.iter().find(|(k, _)| k == name).map(|(_, v)| *v);
+        assert_eq!(of("cache_control"), Some("false"));
+        assert_eq!(of("cache_control.ttl"), Some("true"));
+        assert_eq!(of("thinking.type"), Some("adaptive"));
+        assert_eq!(of("anthropic-beta"), Some("b1,b2"));
+        assert_eq!(work.get("models"), None, "the top level's lists are the host's");
+        assert_eq!(work.get("retries"), None);
+        assert_eq!(
+            settings("other").get("compat.anthropic-beta"),
+            Some(""),
+            "an empty list is there, and says none"
+        );
     }
 
     #[test]

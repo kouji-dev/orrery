@@ -888,6 +888,20 @@ pub enum TrustCommand {
         #[arg(value_name = "PATH")]
         path: Option<std::path::PathBuf>,
     },
+    /// Let keys go to an endpoint that is not one of their provider's own hosts.
+    /// A session asks this once; this is the same answer, for a run that cannot
+    /// be asked.
+    Endpoint {
+        /// The endpoint: a URL, of which its scheme, host and port count.
+        #[arg(value_name = "URL")]
+        url: String,
+    },
+    /// Forget the answer for an endpoint, so the next request asks again.
+    ForgetEndpoint {
+        /// The endpoint: a URL, of which its scheme, host and port count.
+        #[arg(value_name = "URL")]
+        url: String,
+    },
     /// Every stored answer, and what this workspace's is.
     List,
 }

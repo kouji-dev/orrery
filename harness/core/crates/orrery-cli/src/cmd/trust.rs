@@ -1,4 +1,5 @@
-//! `orrery trust grant|revoke|list` — the verb the trust store never had.
+//! `orrery trust grant|revoke|endpoint|forget-endpoint|list` — the verb the trust
+//! store never had.
 //!
 //! # Why this exists
 //!
@@ -33,10 +34,11 @@ use crate::style::{self, Report};
 pub fn dispatch(cli: &Cli, command: &TrustCommand) -> ! {
     let (mut store, workspace, is_project) = open(cli, target(cli, command));
 
-    // `trust list` answers about every path in the store, so it works from
-    // anywhere. Granting or revoking answers about *one* path, and a path that
-    // holds your user directory is not a project that could have asked.
-    if !is_project && !matches!(command, TrustCommand::List) {
+    // `trust list` answers about every path in the store, and an endpoint is no
+    // path, so those work from anywhere. Granting or revoking answers about *one*
+    // path, and a path that holds your user directory is not a project that could
+    // have asked.
+    if !is_project && matches!(command, TrustCommand::Grant { .. } | TrustCommand::Revoke { .. }) {
         fail_with(
             Exit::Usage,
             &Report::failure(format!(
@@ -69,6 +71,27 @@ pub fn dispatch(cli: &Cli, command: &TrustCommand) -> ! {
                 .eprint();
             println!("{}", style::path(&workspace.display().to_string()));
         }
+        TrustCommand::Endpoint { url } => {
+            let origin = origin(url);
+            store
+                .record_endpoint(&origin, true)
+                .unwrap_or_else(|e| fail(Exit::Kernel, e));
+            Report::success(format!("keys may go to {origin}"))
+                .step("take it back", format!("orrery trust forget-endpoint {origin}"))
+                .note("for a provider whose baseUrl names it; its own hosts never needed this")
+                .eprint();
+            println!("{origin}");
+        }
+        TrustCommand::ForgetEndpoint { url } => {
+            let origin = origin(url);
+            store
+                .forget_endpoint(&origin)
+                .unwrap_or_else(|e| fail(Exit::Kernel, e));
+            Report::warning(format!("{origin} will be asked about again"))
+                .step("allow it again", format!("orrery trust endpoint {origin}"))
+                .eprint();
+            println!("{origin}");
+        }
         TrustCommand::List => list(cli, &store, &workspace),
     }
     Exit::Ok.exit()
@@ -79,9 +102,22 @@ pub fn dispatch(cli: &Cli, command: &TrustCommand) -> ! {
 fn target(cli: &Cli, command: &TrustCommand) -> Option<PathBuf> {
     let own = match command {
         TrustCommand::Grant { path } | TrustCommand::Revoke { path } => path.clone(),
-        TrustCommand::List => None,
+        TrustCommand::Endpoint { .. }
+        | TrustCommand::ForgetEndpoint { .. }
+        | TrustCommand::List => None,
     };
     own.or_else(|| cli.workspace.clone())
+}
+
+/// A URL's origin, or the usage failure that says what was wanted.
+fn origin(url: &str) -> String {
+    orrery_ext_api::endpoint::origin_of(url).unwrap_or_else(|| {
+        fail_with(
+            Exit::Usage,
+            &Report::failure(format!("`{url}` is not a URL"))
+                .step("name it in full", "orrery trust endpoint https://gateway.example.com"),
+        )
+    })
 }
 
 /// The store in the user directory, and the workspace it is being asked about.
@@ -146,10 +182,32 @@ fn list(cli: &Cli, store: &TrustStore, workspace: &Path) {
                         "is_workspace": *path == here,
                     }))
                     .collect::<Vec<_>>(),
+                "endpoints": store
+                    .endpoints()
+                    .map(|(origin, allowed)| serde_json::json!({
+                        "origin": origin,
+                        "allowed": allowed,
+                    }))
+                    .collect::<Vec<_>>(),
             })
         );
         return;
     }
+    let endpoints: Vec<(String, bool)> = store
+        .endpoints()
+        .map(|(origin, allowed)| (origin.to_owned(), allowed))
+        .collect();
+    let print_endpoints = || {
+        for (origin, allowed) in &endpoints {
+            let word = format!("{:<9}", if *allowed { "allowed" } else { "refused" });
+            let word = if *allowed {
+                style::good(&word)
+            } else {
+                style::caution(&word)
+            };
+            println!("  {word} {}", style::path(origin));
+        }
+    };
 
     if entries.is_empty() {
         // Not an error and not silence: an empty store is the normal state, and
@@ -170,6 +228,7 @@ fn list(cli: &Cli, store: &TrustStore, workspace: &Path) {
             style::quiet("which is             "),
             style::path(&workspace.display().to_string())
         );
+        print_endpoints();
         return;
     }
     println!("{}", style::path(&store.path().display().to_string()));
@@ -191,4 +250,5 @@ fn list(cli: &Cli, store: &TrustStore, workspace: &Path) {
         };
         println!("  {word} {}{}", style::path(&path), style::strong(mark));
     }
+    print_endpoints();
 }

@@ -713,6 +713,32 @@ impl PolicyEngine {
         }
     }
 
+    /// Put `prompt` to the person, for a question no rule decides (decision
+    /// 0110). `--consent always` allows it once; `never`, nobody to ask, or no
+    /// answer in time is `None`. The caller keeps the answer.
+    pub async fn ask_person(&self, prompt: &ConsentPrompt) -> Option<ConsentAnswerKind> {
+        match self.consent {
+            ConsentMode::Always => {
+                self.audit_answer(prompt, "allow-once");
+                return Some(ConsentAnswerKind::AllowOnce);
+            }
+            ConsentMode::Never => return None,
+            _ => {}
+        }
+        let prompter = self.prompter.read().expect("prompter").clone()?;
+        match prompter.ask(prompt, CONSENT_DEADLINE_MS).await {
+            Asked::Answered(kind) => {
+                self.audit_answer(prompt, answer_word(kind));
+                Some(kind)
+            }
+            Asked::TimedOut => {
+                self.audit_answer(prompt, "timeout");
+                None
+            }
+            Asked::Nobody(_) => None,
+        }
+    }
+
     fn audit_answer(&self, prompt: &ConsentPrompt, answer: &str) {
         self.audit.append(AuditEvent::ConsentAnswer {
             prompt: prompt.id,
