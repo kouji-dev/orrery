@@ -33,6 +33,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use toml_edit::{DocumentMut, Item, Table, Value};
 
+use orrery_platform::{Files, Os};
+
 use crate::ConfigError;
 use crate::journal::{leaves, to_json, value_hash};
 
@@ -621,11 +623,7 @@ pub fn write_private(path: &Path, text: &str) -> Result<(), ConfigError> {
     };
     let tmp = std::path::PathBuf::from(format!("{}.tmp", path.display()));
     std::fs::write(&tmp, text).map_err(io)?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600)).map_err(io)?;
-    }
+    Os::restrict(&tmp).map_err(io)?;
     std::fs::rename(&tmp, path).map_err(io)
 }
 

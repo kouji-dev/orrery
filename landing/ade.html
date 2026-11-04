@@ -51,6 +51,20 @@ body{margin:0;background:#07080d}
 .lp-btn--ghost:not(.live *){background:rgba(255,255,255,.02);color:var(--ink);border-color:var(--hair-2)}
 .lp-btn--ghost:hover:not(.live *){border-color:var(--ink-4);color:var(--ink)}
 .lp-btn--sm:not(.live *){height:36px;padding:0 14px;font-size:13.5px;border-radius:9px}
+.dl-split:not(.live *){position:relative;display:inline-flex;gap:1px}
+.dl-split .js-dl:not(.live *){border-radius:11px 0 0 11px}
+.dl-split .dl-arrow:not(.live *){width:44px;padding:0;border-radius:0 11px 11px 0;cursor:pointer}
+.dl-split .dl-arrow svg:not(.live *){width:15px;height:15px;transition:transform .15s var(--ease)}
+.dl-split.open .dl-arrow svg:not(.live *){transform:rotate(180deg)}
+.dl-sub:not(.live *){font-size:12px;font-weight:500;opacity:.72}
+.dl-menu:not(.live *){display:none;position:absolute;z-index:30;top:calc(100% + 6px);left:0;min-width:100%;width:max-content;padding:6px;border:1px solid var(--hair-2);border-radius:11px;background:var(--panel-3);box-shadow:0 18px 40px -12px rgba(0,0,0,.6)}
+.dl-split.open .dl-menu:not(.live *){display:block}
+/* The site's motion gives the hero's children their own layers: lift the open one over the next. */
+.wrap>*:has(.dl-split.open):not(.live *){position:relative;z-index:40}
+.dl-item:not(.live *){display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:7px;font-size:14px;color:var(--ink);text-decoration:none}
+a.dl-item:hover:not(.live *){background:var(--elev);color:var(--ink);text-decoration:none}
+.dl-item.soon:not(.live *){color:var(--ink-4);cursor:default}
+.dl-item-sub:not(.live *){margin-left:auto;padding-left:18px;font-size:12px;color:var(--ink-4)}
 a:not(.live *){color:#c39afc}
 .pg:not(.live *){position:relative;overflow:hidden;box-sizing:border-box;color:var(--ink);font:var(--fw-normal) var(--fs-body)/1.6 var(--font-ui);-webkit-font-smoothing:antialiased;}
 .pg *:not(.live *),.pg *:not(.live *)::before,.pg *:not(.live *)::after{box-sizing:border-box;}
@@ -430,7 +444,7 @@ a:not(.live *){color:#c39afc}
       <span class="eyebrow-pill"><span class="o-dot o-dot--running o-dot--sm" role="img" aria-label="running"></span>Beta · the ADE · desktop app</span>
       <h1>Every agent, <em>on one screen</em>.</h1>
       <p class="lead">The Orrery desktop app, with the harness inside. Run harness sessions, Claude Code, Codex, Gemini, Cursor and pi side by side, each on its own worktree and branch.</p>
-      <div class="ctas"><a class="lp-btn lp-btn--fill" href="https://github.com/kouji-dev/orrery-releases/releases/latest"><span class="o-icon o-icon--sm" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></span>Download for Windows</a><span class="meta-line"><span class="js-ver">latest</span> · Windows 10/11 · macOS later · free beta</span></div>
+      <div class="ctas"><orrery-download><a class="lp-btn lp-btn--fill" href="https://github.com/kouji-dev/orrery-releases/releases/latest"><span class="o-icon o-icon--sm" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></span>Download</a></orrery-download><span class="meta-line"><span class="js-ver">latest</span> · <span class="js-platforms">Windows 10/11 · macOS coming soon</span> · free beta</span></div>
     </div>
     <figure>
       <div class="mode-tabs"><div class="o-tabs" role="tablist" aria-label="Mode">
@@ -486,7 +500,7 @@ a:not(.live *){color:#c39afc}
     <h2 class="h2">Free on your machine.</h2>
     <div class="prices">
       <div class="price" style="--pc: #22d3ee; --pcr: 34,211,238">
-        <div class="price-top"><div><h3>The ADE</h3><div class="p">€0<small> forever</small></div><div class="spec">on your machine · Windows 10/11</div></div><span class="orb" style="width: 54px; height: 54px"><orr-logo size="38" color="var(--pc)" shader></orr-logo></span></div>
+        <div class="price-top"><div><h3>The ADE</h3><div class="p">€0<small> forever</small></div><div class="spec">on your machine · <span class="js-platforms">Windows 10/11 · macOS coming soon</span></div></div><span class="orb" style="width: 54px; height: 54px"><orr-logo size="38" color="var(--pc)" shader></orr-logo></span></div>
         <ul><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>The desktop app, with the harness inside</li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Every agent and repository on this machine</li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Any model, on your own keys</li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"></path></svg>Updates itself</li></ul>
         <a class="lp-btn pb-ghost" href="https://github.com/kouji-dev/orrery-releases/releases/latest">Download free</a>
       </div>
@@ -505,8 +519,8 @@ a:not(.live *){color:#c39afc}
   <div class="wrap">
     <div class="dl">
       <h2 class="h2">Download the ADE.</h2>
-      <p>Windows 10 and 11 today; macOS later. It updates itself, and the harness inside it comes along.</p>
-      <div class="ctas"><a class="lp-btn lp-btn--fill" href="https://github.com/kouji-dev/orrery-releases/releases/latest"><span class="o-icon o-icon--sm" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></span>Download for Windows</a><span class="meta-line"><span class="js-ver">latest</span> · Windows 10/11 · macOS later · free beta</span></div>
+      <p><span class="js-platforms">Windows 10/11 · macOS coming soon</span>. It updates itself, and the harness inside it comes along.</p>
+      <div class="ctas"><orrery-download><a class="lp-btn lp-btn--fill" href="https://github.com/kouji-dev/orrery-releases/releases/latest"><span class="o-icon o-icon--sm" style="width:auto;height:auto;display:inline-flex;line-height:0"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg></span>Download</a></orrery-download><span class="meta-line"><span class="js-ver">latest</span> · <span class="js-platforms">Windows 10/11 · macOS coming soon</span> · free beta</span></div>
       <p class="meta-line">Only want the terminal? <a href="/#install">Install the harness</a></p>
     </div>
   </div>
@@ -531,6 +545,8 @@ a:not(.live *){color:#c39afc}
 <script src="orr-logo.js" defer></script>
 <script src="site.js" defer></script>
 <script src="ade.js" defer></script>
+<script src="platform.js" defer></script>
+<script src="dl-button.js" defer></script>
 <script src="version.js" defer></script>
 </body>
 </html>

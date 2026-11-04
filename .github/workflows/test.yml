@@ -58,6 +58,7 @@ jobs:
       # One cargo run: one build of the test binaries, not six.
       - run: cargo test -p orrery-cli -p xtask -p orrery-agui -p orrery-transport -p orrery-client -p orrery-client-json
       - run: cargo xtask deps-check
+      - run: cargo xtask platform-check
       # Plan 18. The offline half: the manifest preconditions `cargo publish`
       # evaluates before it opens a socket. `cargo test -p xtask` covers it too;
       # this line is here so a red build names the rule rather than a test file.

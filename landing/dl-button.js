@@ -1,27 +1,15 @@
-/* Orrery landing — <orrery-download>: the split download button + installer dropdown.
+/* Orrery landing — <orrery-download>: the ADE's download button, a split button and a list.
  *
- * Native custom element, light DOM (no shadow root) so the page's design tokens
- * and .o-btn/.dl-* styles apply as-is. Used in the nav (size="sm"), the hero
- * and the bottom CTA band — one implementation, three placements.
+ * Native custom element, light DOM, so the page's .lp-btn and .dl-* styles apply. Its
+ * default is the visitor's platform and the others are in the list (landing/platform.js
+ * chooses; it needs loading first). version.js calls update({tag, exe, msi, dmg}) on every
+ * instance once it knows the latest release, so a Mac release needs no change here: the Mac
+ * default appears with the first .dmg.
  *
- * Baked state (no JS data yet / API failed): primary CTA links the GitHub
- * /releases/latest PAGE in a new tab; the dropdown holds the macOS
- * "coming soon" row and "All releases". version.js fetches the latest release
- * and calls update(data) on every instance with {tag, exe, msi, dmg} — the CTA
- * then becomes a direct download of the NSIS -setup.exe and the dropdown is
- * rebuilt with the .msi.
- *
- * macOS is NOT offered yet: the CTA is the Windows installer for every visitor
- * (a mac visitor gets the same button — there is nothing else to hand them),
- * and the dropdown carries a disabled "macOS · coming soon" row so the plan is
- * visible without a dead link. A .dmg asset in a release is ignored until the
- * mac build ships; to re-enable, restore the per-OS branch in update().
- *
- * Attributes: size="sm" — nav-sized button, dropdown right-aligned. */
+ * Limits: without JS the anchor inside the element stands, pointing at the releases page. It
+ * offers Windows and macOS only, since those are what the ADE publishes. */
 (function () {
   "use strict";
-  var LATEST_PAGE = "https://github.com/kouji-dev/orrery-releases/releases/latest";
-  var RELEASES_PAGE = "https://github.com/kouji-dev/orrery-releases/releases";
 
   var ICONS = {
     win: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M3 5.5 10.2 4.5V11H3V5.5ZM10.2 12v6.5L3 17.5V12h7.2ZM11.4 4.3 21 3v8.5h-9.6V4.3ZM21 12.5V21l-9.6-1.3V12.5H21Z"/></svg>',
@@ -29,70 +17,46 @@
     gh: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.75.4-1.25.72-1.54-2.55-.29-5.23-1.28-5.23-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.05 0 0 .96-.31 3.15 1.18.92-.26 1.9-.38 2.88-.39.98 0 1.96.13 2.88.39 2.19-1.49 3.15-1.18 3.15-1.18.62 1.59.23 2.76.11 3.05.73.81 1.18 1.83 1.18 3.09 0 4.42-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.14 0 1.54-.01 2.79-.01 3.17 0 .31.21.67.8.56A10.51 10.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"/></svg>'
   };
 
-  function menuItem(icon, label, href, opts) {
-    var a = document.createElement("a");
-    a.className = "dl-item";
-    a.innerHTML = ICONS[icon]; // fixed markup — label/href attached safely below
-    a.appendChild(document.createTextNode(label));
-    if (opts && opts.sub) {
-      var s = document.createElement("span");
-      s.className = "dl-item-sub";
-      s.textContent = opts.sub;
-      a.appendChild(s);
+  function row(item) {
+    var el = document.createElement(item.soon ? "span" : "a");
+    el.className = "dl-item" + (item.soon ? " soon" : "");
+    if (item.soon) el.setAttribute("aria-disabled", "true");
+    el.innerHTML = ICONS[item.icon]; // fixed markup: labels are attached as text below
+    el.appendChild(document.createTextNode(item.label));
+    if (item.sub) {
+      var sub = document.createElement("span");
+      sub.className = "dl-item-sub";
+      sub.textContent = item.sub;
+      el.appendChild(sub);
     }
-    a.href = href;
-    if (opts && opts.blank) { a.target = "_blank"; a.rel = "noopener"; }
-    return a;
-  }
-
-  /** The disabled macOS row: same layout as a .dl-item, but a <span> — no href,
-   *  no click — flagged aria-disabled so assistive tech reads it as such. */
-  function macSoonItem() {
-    var s = document.createElement("span");
-    s.className = "dl-item soon";
-    s.setAttribute("aria-disabled", "true");
-    s.innerHTML = ICONS.mac; // fixed markup — text attached safely below
-    s.appendChild(document.createTextNode("macOS · Apple Silicon"));
-    var sub = document.createElement("span");
-    sub.className = "dl-item-sub";
-    sub.textContent = "coming soon";
-    s.appendChild(sub);
-    return s;
+    if (!item.soon) {
+      el.href = item.href;
+      if (item.blank) { el.target = "_blank"; el.rel = "noopener"; }
+    }
+    return el;
   }
 
   function closeAll() {
-    var open = document.querySelectorAll(".dl-split.open");
-    for (var i = 0; i < open.length; i++) {
-      open[i].classList.remove("open");
-      var b = open[i].querySelector(".js-dl-arrow");
+    document.querySelectorAll(".dl-split.open").forEach(function (open) {
+      open.classList.remove("open");
+      var b = open.querySelector(".js-dl-arrow");
       if (b) b.setAttribute("aria-expanded", "false");
-    }
+    });
   }
   document.addEventListener("click", closeAll);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeAll(); });
-
-  // Windows is the only installer on offer (see the header note on macOS).
-  var OS_ICON = ICONS.win;
-  var OS_LABEL = "Windows";
 
   class OrreryDownload extends HTMLElement {
     connectedCallback() {
       if (this.dataset.rendered) return;
       this.dataset.rendered = "1";
-      var sm = this.getAttribute("size") === "sm";
-
       var split = (this._split = document.createElement("div"));
-      split.className = "dl-split" + (sm ? " sm" : "");
+      split.className = "dl-split";
       split.innerHTML =
-        '<a class="o-btn o-btn--default' + (sm ? "" : " o-btn--lg") + ' js-dl" href="' + LATEST_PAGE + '" target="_blank" rel="noopener">' +
-        OS_ICON + '<span class="js-dl-label">' + OS_LABEL + '</span><span class="ol-btn-sub js-ver">v0.4.0</span></a>' +
-        '<button class="o-btn o-btn--default' + (sm ? "" : " o-btn--lg") + ' dl-arrow js-dl-arrow" type="button" aria-haspopup="true" aria-expanded="false" aria-label="More download options">' +
-        '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg></button>' +
-        '<div class="dl-menu js-dl-menu"></div>';
-      var menu = split.querySelector(".js-dl-menu");
-      menu.appendChild(macSoonItem());
-      menu.appendChild(menuItem("gh", "All releases on GitHub", RELEASES_PAGE, { blank: true }));
-
+        '<a class="lp-btn lp-btn--fill js-dl"></a>' +
+        '<button class="lp-btn lp-btn--fill dl-arrow js-dl-arrow" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Other downloads">' +
+        '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>' +
+        '<div class="dl-menu js-dl-menu" role="menu"></div>';
       var arrow = split.querySelector(".js-dl-arrow");
       arrow.addEventListener("click", function (e) {
         e.stopPropagation();
@@ -103,25 +67,35 @@
           arrow.setAttribute("aria-expanded", "true");
         }
       });
+      this.textContent = "";
       this.appendChild(split);
+      this.update({});
     }
 
-    /** data: {tag, exe, msi, dmg} — installer asset URLs from the latest release.
-     *  `dmg` is deliberately unused while macOS is "coming soon" (header note). */
+    /** data: {tag, exe, msi, dmg}: installer URLs from the latest release. */
     update(data) {
-      if (!data || !this._split) return;
-      var split = this._split;
+      if (!this._split) return;
+      var choice = window.orreryPlatform.chooseDownload(window.orreryPlatform.detectOs(navigator), data);
+      var cta = this._split.querySelector(".js-dl");
+      cta.innerHTML = ICONS[choice.primary.icon];
+      cta.appendChild(document.createTextNode(choice.primary.label));
+      if (choice.primary.sub) {
+        var sub = document.createElement("span");
+        sub.className = "dl-sub";
+        sub.textContent = choice.primary.sub;
+        cta.appendChild(sub);
+      }
+      cta.href = choice.primary.href;
+      // A direct download leaves the page where it is; a page opens beside it.
+      if (choice.primary.direct) { cta.removeAttribute("target"); cta.removeAttribute("rel"); }
+      else { cta.target = "_blank"; cta.rel = "noopener"; }
 
-      var menu = split.querySelector(".js-dl-menu");
+      var menu = this._split.querySelector(".js-dl-menu");
       menu.textContent = "";
-      if (data.msi) menu.appendChild(menuItem("win", ".msi installer", data.msi, { sub: "per-machine" }));
-      menu.appendChild(macSoonItem());
-      menu.appendChild(menuItem("gh", "All releases on GitHub", RELEASES_PAGE, { blank: true }));
+      choice.items.forEach(function (item) { menu.appendChild(row(item)); });
 
-      if (!data.exe) return; // no installer asset — baked CTA fallback stands
-      var cta = split.querySelector(".js-dl");
-      cta.href = data.exe;
-      cta.removeAttribute("target"); // direct download: the page stays, the file lands
+      var line = window.orreryPlatform.platformsLine(data);
+      document.querySelectorAll(".js-platforms").forEach(function (el) { el.textContent = line; });
     }
   }
   customElements.define("orrery-download", OrreryDownload);

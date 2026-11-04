@@ -13,6 +13,11 @@
       panels.forEach(function (p) { p.hidden = p.getAttribute("data-os-panel") !== t.getAttribute("data-os"); });
     });
   });
+  // Start on the visitor's OS; the other tab stays one click away.
+  if (window.orreryPlatform && window.orreryPlatform.detectOs(navigator) === "win") {
+    var winTab = document.querySelector('[data-os="win"]');
+    if (winTab) winTab.click();
+  }
   var install = document.getElementById("install");
   if (install) install.querySelectorAll("[data-copy]").forEach(function (b) {
     b.addEventListener("click", function () {

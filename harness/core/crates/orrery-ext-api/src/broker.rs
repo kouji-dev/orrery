@@ -271,11 +271,7 @@ pub struct SpawnOutput {
 /// `("cmd", "/C")` on Windows, `("/bin/sh", "-c")` elsewhere.
 #[must_use]
 pub fn shell_program() -> (&'static str, &'static str) {
-    if cfg!(windows) {
-        ("cmd", "/C")
-    } else {
-        ("/bin/sh", "-c")
-    }
+    <orrery_platform::Os as orrery_platform::Shell>::LINE
 }
 
 /// One HTTP request.

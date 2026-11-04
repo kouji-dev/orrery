@@ -29,6 +29,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use orrery_client_host::{Control, Frames, RenderCtx, RenderError, Renderer, RendererFactory};
+use orrery_platform::{Os, Terminal};
 
 use crate::app::App;
 use crate::event::Outgoing;
@@ -121,7 +122,7 @@ pub fn detect_theme() -> crate::paint::ThemeKind {
     let truecolor = var("COLORTERM").is_some_and(|c| c == "truecolor" || c == "24bit")
         || var("WT_SESSION").is_some()
         || var("TERM_PROGRAM").is_some()
-        || cfg!(windows);
+        || <Os as Terminal>::TRUECOLOR_DEFAULT;
     if truecolor {
         ThemeKind::Graphite
     } else {

@@ -35,6 +35,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use async_trait::async_trait;
+use orrery_platform::{Os, Shell};
 use orrery_proto::{ContentBlock, SessionRef, Usage, UserInput};
 use orrery_session::SessionStore;
 use orrery_session::turn::{NewTurn, TurnKind};
@@ -250,26 +251,7 @@ fn builtin_spec(id: &str) -> Option<AdapterSpec> {
 /// first is how detection used to find the shell script.
 #[must_use]
 pub fn exe_extensions() -> Vec<String> {
-    if !cfg!(windows) {
-        return vec![String::new()];
-    }
-    let preferred = [".exe", ".com", ".cmd", ".bat", ".ps1"];
-    let mut exts: Vec<String> = preferred.iter().map(|s| (*s).to_owned()).collect();
-    if let Some(pathext) = std::env::var_os("PATHEXT") {
-        for raw in pathext.to_string_lossy().split(';') {
-            let ext = raw.trim().to_ascii_lowercase();
-            // `.js`, `.vbs` and `.wsf` are in a default PATHEXT and would
-            // resolve to something Windows opens rather than something it runs.
-            if ext.is_empty() || matches!(ext.as_str(), ".js" | ".vbs" | ".wsf" | ".msc") {
-                continue;
-            }
-            if !exts.iter().any(|e| e.eq_ignore_ascii_case(&ext)) {
-                exts.push(ext);
-            }
-        }
-    }
-    exts.push(String::new());
-    exts
+    Os::exe_extensions()
 }
 
 /// The `(program, leading args)` an OS process launcher can actually start.
@@ -281,45 +263,7 @@ pub fn exe_extensions() -> Vec<String> {
 /// program.
 #[must_use]
 pub fn launch_prefix(path: &Path) -> (String, Vec<String>) {
-    if !cfg!(windows) {
-        return (path.display().to_string(), Vec::new());
-    }
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(str::to_ascii_lowercase);
-    match ext.as_deref() {
-        Some("cmd" | "bat") => (
-            "cmd.exe".to_owned(),
-            vec![
-                "/c".to_owned(),
-                "call".to_owned(),
-                path.display().to_string(),
-            ],
-        ),
-        Some("ps1") => (
-            powershell_program(),
-            vec![
-                "-NoProfile".to_owned(),
-                "-ExecutionPolicy".to_owned(),
-                "Bypass".to_owned(),
-                "-File".to_owned(),
-                path.display().to_string(),
-            ],
-        ),
-        Some(_) => (path.display().to_string(), Vec::new()),
-        // Extensionless: `CreateProcessW` will not take it. Look for a sibling
-        // that it will, in our own preference order, and only then give up.
-        None => {
-            for candidate in [".exe", ".cmd", ".bat", ".ps1"] {
-                let sibling = path.with_extension(candidate.trim_start_matches('.'));
-                if sibling.is_file() {
-                    return launch_prefix(&sibling);
-                }
-            }
-            (path.display().to_string(), Vec::new())
-        }
-    }
+    Os::launch_prefix(path, &powershell_program)
 }
 
 /// PowerShell 7 when it is on PATH, Windows PowerShell otherwise. The ADE's

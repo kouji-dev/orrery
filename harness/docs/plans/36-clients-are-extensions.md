@@ -450,8 +450,10 @@ fallbacks, safe defaults, the capability tier, the attach line or
 
 - No typegen: `orrery-ext-api` has no schemars; the types are plain serde.
   Task 10 owns the SDK schemas.
-- Unix `tty` clients: containment puts the child in its own process group, so
-  a foreground terminal hand-off (`tcsetpgrp`) is not done; Windows verified.
+- Unix `tty` clients: not in a process group of their own, because the kernel
+  stops a background group at its first touch of the terminal (bare `orrery`
+  hung on Linux and macOS). They stay in the host's foreground group, so ending
+  one reaches the client alone; proved by `orrery-cli/tests/pty/bare_orrery.py`.
 - The channel is a loopback TCP socket, not a named pipe / unix socket.
   *Amended by [decision 0066](../decisions/0066-every-extension-is-a-process.md) §4: it becomes
   a per-spawn named pipe or Unix socket, still checked by `ORRERY_TOKEN`

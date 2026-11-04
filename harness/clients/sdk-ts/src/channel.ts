@@ -11,26 +11,17 @@
 
 import net from "node:net";
 
-import { CLIENT_PROTOCOL, connect, type Client, type ConnectOptions } from "@getorrery/ext";
+import { CLIENT_PROTOCOL, connect, pipePath, type Client, type ConnectOptions } from "@getorrery/ext";
 
 import { type Frame, frameOf } from "./events.js";
 
-export { CLIENT_PROTOCOL };
+export { CLIENT_PROTOCOL, pipePath };
 
 /** The channel to the host, with frames typed as this package's [`Frame`]. */
 export interface ClientChannel extends Omit<Client, "frames"> {
   frames(): AsyncIterable<Frame>;
 }
 
-/**
- * The socket a `pipe:<name>` endpoint names: `\\.\pipe\<name>` on Windows,
- * the socket's path elsewhere; `undefined` for any other endpoint.
- */
-export function pipePath(endpoint: string, platform: string = process.platform): string | undefined {
-  if (!endpoint.startsWith("pipe:")) return undefined;
-  const name = endpoint.slice("pipe:".length);
-  return platform === "win32" && !name.startsWith("\\\\") ? `\\\\.\\pipe\\${name}` : name;
-}
 
 /** Attach over `ORRERY_ENDPOINT` + `ORRERY_TOKEN`, or the `input` / `output` given. */
 export async function connectClient(options: ConnectOptions = {}): Promise<ClientChannel> {

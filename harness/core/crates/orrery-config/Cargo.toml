@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+orrery-platform = { workspace = true }
 orrery-proto = { workspace = true }
 orrery-policy = { workspace = true }
 serde = { workspace = true }

@@ -14,11 +14,11 @@
 //!   extension has to be killable on its own.
 //! - **Unix**: the child leads its own process group, and the group is signalled.
 //!
-//! This is the only module in the harness that writes `unsafe`, and it writes it
-//! for exactly one reason: there is no safe wrapper for `AssignProcessToJobObject`.
+//! The system calls are in [`orrery_platform`].
 
 use std::io;
 
+use orrery_platform::{Lead, Limits, Os, Processes, Tree};
 use tokio::process::{Child, Command};
 
 /// Holds whatever the OS needs held for a child's tree to die with us.
@@ -28,25 +28,14 @@ use tokio::process::{Child, Command};
 #[derive(Debug)]
 pub struct Containment {
     pid: u32,
-    #[cfg(windows)]
-    job: imp::OwnedJob,
+    tree: Tree,
 }
 
 impl Containment {
-    /// Set up the command *before* it is spawned.
-    ///
-    /// On unix this is where the child is given its own process group; on
-    /// Windows nothing is needed until the child exists.
+    /// Set up the command *before* it is spawned: on Unix this gives the child
+    /// its own process group; on Windows nothing is needed until the child exists.
     pub fn configure(command: &mut Command) {
-        #[cfg(unix)]
-        {
-            // Safe: `process_group` is a plain pre-exec setting, not a closure.
-            command.process_group(0);
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = command;
-        }
+        Os::isolate(command.as_std_mut(), Lead::Group, Limits::default());
     }
 
     /// Take ownership of a spawned child's tree.
@@ -60,15 +49,8 @@ impl Containment {
         let pid = child
             .id()
             .ok_or_else(|| io::Error::other("the child has already exited"))?;
-        #[cfg(windows)]
-        {
-            let job = imp::assign(child)?;
-            Ok(Self { pid, job })
-        }
-        #[cfg(not(windows))]
-        {
-            Ok(Self { pid })
-        }
+        let tree = Os::hold(Limits::default())?.attach(Some(pid))?;
+        Ok(Self { pid, tree })
     }
 
     /// The contained process's id.
@@ -79,131 +61,7 @@ impl Containment {
 
     /// Kill the child and everything it spawned, now.
     pub fn kill_tree(&self) {
-        #[cfg(windows)]
-        {
-            self.job.terminate();
-        }
-        #[cfg(unix)]
-        {
-            // The negative pid is the process group: the child leads its own,
-            // so this reaches the grandchildren a `kill(pid)` would leave.
-            // SAFETY: `kill` on a pid we spawned; a dead group answers ESRCH,
-            // which is the outcome we wanted anyway.
-            unsafe {
-                libc::kill(-(self.pid as i32), libc::SIGKILL);
-            }
-        }
-        #[cfg(not(any(windows, unix)))]
-        {
-            tracing::warn!(
-                target: "orrery.host.rpc",
-                pid = self.pid,
-                "no containment on this platform; the child may outlive us"
-            );
-        }
-    }
-}
-
-impl Drop for Containment {
-    fn drop(&mut self) {
-        self.kill_tree();
-    }
-}
-
-#[cfg(windows)]
-mod imp {
-    use std::io;
-
-    use tokio::process::Child;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
-        SetInformationJobObject, TerminateJobObject,
-    };
-    use windows_sys::Win32::System::Threading::{
-        OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
-    };
-
-    /// A job handle that kills its processes when it closes.
-    #[derive(Debug)]
-    pub struct OwnedJob(HANDLE);
-
-    // A HANDLE is a raw pointer. We only ever assign to it, terminate it and
-    // close it, all of which are safe from any thread.
-    unsafe impl Send for OwnedJob {}
-    unsafe impl Sync for OwnedJob {}
-
-    impl OwnedJob {
-        fn is_valid(&self) -> bool {
-            !self.0.is_null() && self.0 != INVALID_HANDLE_VALUE
-        }
-
-        /// Kill everything in the job without waiting for the handle to close.
-        pub fn terminate(&self) {
-            if self.is_valid() {
-                // SAFETY: a valid job handle; an exit code of 1 for a killed
-                // tree is what every other kill path reports.
-                unsafe {
-                    TerminateJobObject(self.0, 1);
-                }
-            }
-        }
-    }
-
-    impl Drop for OwnedJob {
-        fn drop(&mut self) {
-            if self.is_valid() {
-                // Closing the last handle to a kill-on-close job terminates its
-                // processes, which is the teardown we want on a crash as much
-                // as on a clean exit.
-                // SAFETY: a valid handle we own, closed exactly once.
-                unsafe {
-                    CloseHandle(self.0);
-                }
-            }
-        }
-    }
-
-    /// Create a kill-on-close job and put this child in it.
-    pub fn assign(child: &Child) -> io::Result<OwnedJob> {
-        let pid = child
-            .id()
-            .ok_or_else(|| io::Error::other("the child has already exited"))?;
-
-        // SAFETY: standard Win32 FFI. Null name and attributes, every returned
-        // handle checked, and a zeroed struct of exactly the size declared.
-        unsafe {
-            let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-            if job.is_null() {
-                return Err(io::Error::last_os_error());
-            }
-            let owned = OwnedJob(job);
-
-            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            let ok = SetInformationJobObject(
-                job,
-                JobObjectExtendedLimitInformation,
-                std::ptr::from_mut(&mut info).cast(),
-                u32::try_from(std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>())
-                    .expect("the struct is smaller than 4GB"),
-            );
-            if ok == 0 {
-                return Err(io::Error::last_os_error());
-            }
-
-            let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
-            if process.is_null() {
-                return Err(io::Error::last_os_error());
-            }
-            let assigned = AssignProcessToJobObject(job, process);
-            CloseHandle(process);
-            if assigned == 0 {
-                return Err(io::Error::last_os_error());
-            }
-            Ok(owned)
-        }
+        self.tree.kill();
     }
 }
 

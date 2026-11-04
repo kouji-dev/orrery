@@ -1,0 +1,228 @@
+//! What macOS and Linux share. System calls only: their own files hold their text.
+
+use std::io;
+use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _};
+use std::os::unix::process::CommandExt as _;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use crate::{Lead, Limits, PrivateChannel};
+
+/// Nothing to prepare on Unix: the group exists once the child does.
+#[derive(Debug)]
+pub struct Hold;
+
+impl Hold {
+    /// Take hold of the child that was just started.
+    ///
+    /// # Errors
+    ///
+    /// Never on Unix.
+    pub fn attach(self, pid: Option<u32>) -> io::Result<Tree> {
+        Ok(Tree {
+            group: pid.and_then(|p| i32::try_from(p).ok()),
+        })
+    }
+}
+
+/// The grip on one spawned tree: its process group. Dropping it kills the tree,
+/// since Unix has no handle that does: that is what makes a cancelled call take
+/// its grandchildren with it instead of leaving them under `init`.
+#[derive(Debug)]
+pub struct Tree {
+    group: Option<i32>,
+}
+
+impl Tree {
+    /// Kill the child and everything it spawned, now.
+    pub fn kill(&self) {
+        if let Some(group) = self.group {
+            // SAFETY: `killpg` has no memory-safety contract. A group already gone
+            // answers ESRCH, the outcome wanted anyway.
+            unsafe {
+                libc::killpg(group, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+impl Drop for Tree {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+pub(crate) fn isolate(cmd: &mut Command, lead: Lead, limits: Limits) {
+    let memory = limits.memory_bytes;
+    match lead {
+        Lead::Group if memory.is_none() => {
+            cmd.process_group(0);
+        }
+        _ => {
+            let session = lead == Lead::Session;
+            // SAFETY: the closure runs between `fork` and `exec` in the child,
+            // where only async-signal-safe calls are allowed. `setsid`, `setpgid`
+            // and `setrlimit` are all on that list, and nothing here allocates.
+            unsafe {
+                cmd.pre_exec(move || {
+                    if session {
+                        libc::setsid();
+                    } else {
+                        libc::setpgid(0, 0);
+                    }
+                    if let Some(bytes) = memory {
+                        let limit = libc::rlimit {
+                            rlim_cur: bytes as libc::rlim_t,
+                            rlim_max: bytes as libc::rlim_t,
+                        };
+                        libc::setrlimit(libc::RLIMIT_AS, &limit);
+                    }
+                    Ok(())
+                });
+            }
+        }
+    }
+}
+
+pub(crate) fn detach(cmd: &mut Command) {
+    // Its own process group: a terminal's hangup is not its.
+    cmd.process_group(0);
+}
+
+pub(crate) fn restrict(path: &Path) -> io::Result<()> {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
+}
+
+pub(crate) fn create_private(path: &Path, text: &str) -> io::Result<()> {
+    use std::io::Write as _;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)?;
+    file.write_all(text.as_bytes())
+}
+
+pub(crate) fn set_executable(path: &Path) -> io::Result<()> {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
+}
+
+pub(crate) fn is_executable(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
+}
+
+pub(crate) fn no_follow(options: &mut std::fs::OpenOptions) {
+    options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+}
+
+pub(crate) fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+/// A socket in a folder only this user can enter, under `$TMPDIR`, or `/tmp`
+/// when `$TMPDIR` would make the path too long for a socket.
+pub(crate) fn private_channel(unique: &str, file: &str, max: usize) -> io::Result<PrivateChannel> {
+    use std::os::unix::fs::DirBuilderExt as _;
+    let dirs = [std::env::temp_dir(), PathBuf::from("/tmp")];
+    let dir = crate::socket_dir(&dirs, unique, file, max).ok_or_else(|| {
+        io::Error::other(format!(
+            "no temporary folder gives a socket path under {max} bytes: set TMPDIR to a shorter folder, such as /tmp"
+        ))
+    })?;
+    std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
+    Ok(PrivateChannel {
+        name: dir.join(file).to_string_lossy().into_owned(),
+        dir: Some(dir),
+    })
+}
+
+pub(crate) fn channel_name(name: &str) -> io::Result<interprocess::local_socket::Name<'_>> {
+    use interprocess::local_socket::{GenericFilePath, ToFsName as _};
+    name.to_fs_name::<GenericFilePath>()
+}
+
+/// See [`crate::Channels::shared_name`]. Fixed under `/tmp` rather than `$TMPDIR`: a
+/// launchd agent, a systemd unit and a shell must all find the same socket.
+pub(crate) fn shared_name(
+    name: &str,
+    listening: bool,
+) -> io::Result<interprocess::local_socket::Name<'static>> {
+    use interprocess::local_socket::{GenericFilePath, ToFsName as _};
+    use std::os::unix::fs::DirBuilderExt as _;
+    // SAFETY: `geteuid` takes nothing and cannot fail.
+    let me = unsafe { libc::geteuid() };
+    let dir = PathBuf::from(format!("/tmp/orrery-{me}"));
+    if listening {
+        match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+    }
+    // Not following a link: `/tmp` is anyone's, so the name may be a trap.
+    match std::fs::symlink_metadata(&dir) {
+        Ok(m) => {
+            if let Some(why) = crate::folder_problem(&dir, m.is_dir(), m.uid(), me, m.mode()) {
+                return Err(io::Error::other(why));
+            }
+        }
+        // Nothing listens yet: the dial below says so as any missing socket does.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    let path = dir.join(name);
+    if listening
+        && std::os::unix::net::UnixStream::connect(&path)
+            .is_err_and(|e| e.kind() == io::ErrorKind::ConnectionRefused)
+    {
+        let _ = std::fs::remove_file(&path);
+    }
+    path.to_fs_name::<GenericFilePath>()
+}
+
+/// Reads the terminal's replies from stdin with a deadline. Create it after raw
+/// mode is on and drop it before the key reader starts.
+#[derive(Debug, Default)]
+pub struct StdinReplies;
+
+impl StdinReplies {
+    /// Ready to read.
+    #[must_use]
+    pub fn new() -> Self {
+        Self
+    }
+
+    /// `Ok(0)` when nothing arrived in time.
+    ///
+    /// # Errors
+    ///
+    /// Reading stdin failed.
+    pub fn read_timeout(&mut self, buf: &mut [u8], timeout: Duration) -> io::Result<usize> {
+        let mut fd = libc::pollfd {
+            fd: 0,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let ms = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
+        // SAFETY: `fd` is a valid pollfd and the count is 1.
+        let ready = unsafe { libc::poll(&mut fd, 1, ms) };
+        if ready < 0 {
+            let e = io::Error::last_os_error();
+            return if e.kind() == io::ErrorKind::Interrupted {
+                Ok(0)
+            } else {
+                Err(e)
+            };
+        }
+        if ready == 0 || fd.revents & libc::POLLIN == 0 {
+            return Ok(0);
+        }
+        // SAFETY: `buf` is valid for `buf.len()` bytes.
+        let n = unsafe { libc::read(0, buf.as_mut_ptr().cast(), buf.len()) };
+        if n < 0 {
+            Err(io::Error::last_os_error())
+        } else {
+            Ok(n as usize)
+        }
+    }
+}

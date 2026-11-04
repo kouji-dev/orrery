@@ -2,6 +2,7 @@
 
 use std::path::{Path, PathBuf};
 
+use orrery_platform::{Os, Paths};
 use orrery_proto::Layer;
 
 use crate::error::ConfigError;
@@ -274,21 +275,7 @@ impl ConfigPaths {
 /// The OS-managed path for this platform.
 #[must_use]
 pub fn managed_path() -> PathBuf {
-    #[cfg(windows)]
-    {
-        let base = std::env::var_os("ProgramData")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("C:\\ProgramData"));
-        base.join("Orrery").join("managed.toml")
-    }
-    #[cfg(target_os = "macos")]
-    {
-        PathBuf::from("/Library/Application Support/Orrery/managed.toml")
-    }
-    #[cfg(all(not(windows), not(target_os = "macos")))]
-    {
-        PathBuf::from("/etc/orrery/managed.toml")
-    }
+    Os::managed_config()
 }
 
 /// The user layer: `ORRERY_HOME` when set (a separate home, e.g. for a dev build
@@ -298,10 +285,7 @@ pub fn user_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("ORRERY_HOME").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
     }
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)?;
-    Some(home.join(CONFIG_DIR))
+    Some(Os::home()?.join(CONFIG_DIR))
 }
 
 /// The test-only extra extensions folder, `ORRERY_SHIPPED_DIR`, one `<id>/`

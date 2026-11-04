@@ -46,7 +46,6 @@
 pub mod broker_bridge;
 pub mod client;
 pub mod connection;
-#[allow(unsafe_code, reason = "there is no safe AssignProcessToJobObject")]
 pub mod contain;
 pub mod first_party;
 pub mod grader;

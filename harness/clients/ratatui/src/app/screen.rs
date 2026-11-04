@@ -26,6 +26,7 @@ use orrery_cells::el::chrome::{
 };
 use orrery_cells::from::{self, Local, TurnOpts};
 use orrery_cells::{Item as CItem, Line, dim, pad, t};
+use orrery_platform::{Os, Paths};
 use orrery_proto::{AgentState as HostState, InputMode, NodeKind, SurfaceKind, UiDoc};
 
 use super::App;
@@ -1852,8 +1853,8 @@ fn is_marker(l: &Line) -> bool {
 
 /// `~/northwind/payments` for a path under the home directory.
 fn tilde(path: &str) -> String {
-    let home = std::env::var("HOME")
-        .or_else(|_| std::env::var("USERPROFILE"))
+    let home = Os::home()
+        .map(|h| h.to_string_lossy().into_owned())
         .unwrap_or_default();
     if !home.is_empty() && path.starts_with(&home) {
         return format!("~{}", path[home.len()..].replace('\\', "/"));

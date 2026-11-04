@@ -38,6 +38,7 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use orrery_ext_api::creds::CredStore;
 use orrery_ext_api::{BrokerError, BrokerResult};
+use orrery_platform::{Files, Os};
 use parking_lot::Mutex;
 
 /// The file, under the state directory.
@@ -288,18 +289,10 @@ fn io(path: &Path, e: &std::io::Error) -> BrokerError {
     }
 }
 
-#[cfg(unix)]
+/// Owner-only where the OS has modes. Windows has none: the file keeps the user
+/// profile's ACL, and a real keychain backend is what `CredStore` exists to allow.
 fn restrict(path: &Path) -> BrokerResult<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).map_err(|e| io(path, &e))
-}
-
-#[cfg(not(unix))]
-fn restrict(_path: &Path) -> BrokerResult<()> {
-    // Windows has no mode bits; the file inherits the user profile's ACL. The
-    // same note `orrery_broker::FileCredStore` carries, and the same answer: a
-    // real keychain backend is what `CredStore` exists to allow.
-    Ok(())
+    Os::restrict(path).map_err(|e| io(path, &e))
 }
 
 #[cfg(test)]

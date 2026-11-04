@@ -268,47 +268,7 @@ pub(crate) const SETTLE: std::time::Duration = std::time::Duration::from_secs(2)
 /// a host whose terminal is not in raw mode (`serve`, `run -p`). Never
 /// resolves when none of them can be listened for.
 pub(crate) async fn quit_signal(ctrl_c: bool) {
-    // Each listened for on its own: one this process cannot have is not a
-    // reason to miss the others.
-    macro_rules! on {
-        ($listener:expr) => {
-            async {
-                match $listener {
-                    Ok(mut l) => {
-                        l.recv().await;
-                    }
-                    Err(_) => std::future::pending::<()>().await,
-                }
-            }
-        };
-    }
-    let interrupt = async {
-        if !ctrl_c || tokio::signal::ctrl_c().await.is_err() {
-            std::future::pending::<()>().await;
-        }
-    };
-    #[cfg(windows)]
-    {
-        use tokio::signal::windows;
-        tokio::select! {
-            () = on!(windows::ctrl_close()) => {}
-            () = on!(windows::ctrl_shutdown()) => {}
-            () = on!(windows::ctrl_logoff()) => {}
-            () = on!(windows::ctrl_break()) => {}
-            () = interrupt => {}
-        }
-    }
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{SignalKind, signal};
-        tokio::select! {
-            () = on!(signal(SignalKind::hangup())) => {}
-            () = on!(signal(SignalKind::terminate())) => {}
-            () = interrupt => {}
-        }
-    }
-    #[cfg(not(any(windows, unix)))]
-    interrupt.await;
+    orrery_platform::signals::quit(ctrl_c).await;
 }
 
 /// What an interrupted run is continued with.
@@ -392,12 +352,13 @@ struct Channel {
     listener: interprocess::local_socket::tokio::Listener,
     /// `pipe:<name>` (Windows) or `pipe:<socket path>` (Unix).
     endpoint: String,
-    /// The private folder the Unix socket lives in, removed with the channel.
-    dir: Option<std::path::PathBuf>,
+    /// Holds the private folder the Unix socket lives in, removed with the channel.
+    _private: orrery_platform::PrivateChannel,
 }
 
 impl Channel {
     fn open() -> std::io::Result<Self> {
+        use orrery_platform::{Channels as _, Os};
         let id = orrery_proto::CallId::new().to_string();
         // The uuid's tail is its random part; the pid keeps two hosts apart.
         let unique = format!(
@@ -405,44 +366,19 @@ impl Channel {
             std::process::id(),
             &id[id.len() - 12..]
         );
-        #[cfg(windows)]
-        let (name, dir) = (unique, None);
-        #[cfg(unix)]
-        let (name, dir) = {
-            use std::os::unix::fs::DirBuilderExt;
-            let dir = std::env::temp_dir().join(&unique);
-            std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
-            (dir.join("c.sock").to_string_lossy().into_owned(), Some(dir))
-        };
-        let listener = Self::listen(&name).inspect_err(|_| {
-            if let Some(dir) = &dir {
-                let _ = std::fs::remove_dir_all(dir);
-            }
-        })?;
+        let private = Os::private(&unique, "c.sock")?;
+        // interprocess's defaults are what a private channel wants: on Windows
+        // the first instance only (`FILE_FLAG_FIRST_PIPE_INSTANCE`, so a squatter
+        // on the name fails this) and remote clients refused
+        // (`PIPE_REJECT_REMOTE_CLIENTS`).
+        let listener = interprocess::local_socket::ListenerOptions::new()
+            .name(Os::name(&private.name)?)
+            .create_tokio()?;
         Ok(Self {
             listener,
-            endpoint: format!("pipe:{name}"),
-            dir,
+            endpoint: format!("pipe:{}", private.name),
+            _private: private,
         })
-    }
-
-    /// interprocess's defaults are what a private channel wants: on Windows
-    /// the first instance only (`FILE_FLAG_FIRST_PIPE_INSTANCE`, so a squatter
-    /// on the name fails this) and remote clients refused
-    /// (`PIPE_REJECT_REMOTE_CLIENTS`).
-    fn listen(name: &str) -> std::io::Result<interprocess::local_socket::tokio::Listener> {
-        use interprocess::local_socket::ListenerOptions;
-        #[cfg(windows)]
-        let name = {
-            use interprocess::local_socket::{GenericNamespaced, ToNsName};
-            name.to_ns_name::<GenericNamespaced>()?
-        };
-        #[cfg(unix)]
-        let name = {
-            use interprocess::local_socket::{GenericFilePath, ToFsName};
-            name.to_fs_name::<GenericFilePath>()?
-        };
-        ListenerOptions::new().name(name).create_tokio()
     }
 
     /// The one connection. The channel is dropped after it: nothing listens
@@ -450,14 +386,6 @@ impl Channel {
     async fn accept(self) -> std::io::Result<interprocess::local_socket::tokio::Stream> {
         use interprocess::local_socket::traits::tokio::Listener as _;
         self.listener.accept().await
-    }
-}
-
-impl Drop for Channel {
-    fn drop(&mut self) {
-        if let Some(dir) = &self.dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
     }
 }
 
@@ -978,17 +906,9 @@ mod tests {
 
     /// What a client does with `$ORRERY_ENDPOINT`.
     async fn dial(endpoint: &str) -> std::io::Result<Stream> {
+        use orrery_platform::Channels as _;
         let name = endpoint.strip_prefix("pipe:").expect("a pipe endpoint");
-        #[cfg(windows)]
-        let name = {
-            use interprocess::local_socket::{GenericNamespaced, ToNsName};
-            name.to_ns_name::<GenericNamespaced>()?
-        };
-        #[cfg(unix)]
-        let name = {
-            use interprocess::local_socket::{GenericFilePath, ToFsName};
-            name.to_fs_name::<GenericFilePath>()?
-        };
+        let name = orrery_platform::Os::name(name)?;
         Stream::connect(name).await
     }
 
@@ -1123,7 +1043,10 @@ mod tests {
     async fn a_unix_channel_lives_in_a_private_folder_gone_after_accept() {
         use std::os::unix::fs::PermissionsExt;
         let channel = Channel::open().unwrap();
-        let dir = channel.dir.clone().unwrap();
+        let dir = std::path::Path::new(channel.endpoint.strip_prefix("pipe:").unwrap())
+            .parent()
+            .unwrap()
+            .to_path_buf();
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
         let endpoint = channel.endpoint.clone();

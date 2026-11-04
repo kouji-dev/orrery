@@ -28,6 +28,7 @@
 use std::path::{Path, PathBuf};
 
 use orrery_ext_api::ExtensionManifest;
+use orrery_platform::{Files, Os};
 use orrery_proto::{Capability, ExtId, LoadOutcome};
 
 use crate::diff::{Approval, Decision, GrantDiff};
@@ -830,23 +831,13 @@ fn remove_path(path: &Path) -> Result<(), RegistryError> {
     let result = if meta.file_type().is_symlink() {
         // A symlink to a directory must be unlinked, not walked: removing its
         // contents would delete the developer's working copy.
-        remove_symlink(path)
+        Os::remove_symlink(path)
     } else if meta.is_dir() {
         std::fs::remove_dir_all(path)
     } else {
         std::fs::remove_file(path)
     };
     result.map_err(|e| RegistryError::io(path, &e))
-}
-
-#[cfg(windows)]
-fn remove_symlink(path: &Path) -> std::io::Result<()> {
-    std::fs::remove_dir(path).or_else(|_| std::fs::remove_file(path))
-}
-
-#[cfg(not(windows))]
-fn remove_symlink(path: &Path) -> std::io::Result<()> {
-    std::fs::remove_file(path)
 }
 
 /// Create a directory symlink, or say why it could not be created.
@@ -856,11 +847,7 @@ fn remove_symlink(path: &Path) -> std::io::Result<()> {
 /// both — an install that silently copied instead would be an install whose
 /// `--link` did not link.
 pub fn symlink_dir(target: &Path, link: &Path) -> Result<(), RegistryError> {
-    #[cfg(windows)]
-    let result = std::os::windows::fs::symlink_dir(target, link);
-    #[cfg(not(windows))]
-    let result = std::os::unix::fs::symlink(target, link);
-    result.map_err(|e| RegistryError::SymlinkUnavailable {
+    Os::symlink_dir(target, link).map_err(|e| RegistryError::SymlinkUnavailable {
         path: link.to_path_buf(),
         message: e.to_string(),
     })

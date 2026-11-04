@@ -7,6 +7,7 @@
 //! ask; **this** is where what can run is decided.
 
 use orrery_ext_api::{CallCtx, SpawnRequest};
+use orrery_platform::{Os, Shell};
 use orrery_proto::Outcome;
 use serde_json::Value;
 
@@ -16,23 +17,13 @@ use crate::{string_arg, text_outcome};
 /// What the model reads about `bash`: which OS, which shell, and what to
 /// reach for instead of the unix tools a Windows shell does not have.
 pub(crate) fn description() -> String {
-    let shell = if cfg!(windows) {
-        "This machine is Windows and the command runs in cmd.exe (`cmd /C`): use cmd \
-         syntax (dir, type, findstr, where, set), not du, ls, grep or cat. For PowerShell, \
-         call it: powershell -NoProfile -Command \"<script>\"."
-            .to_owned()
-    } else {
-        format!(
-            "This machine is {} and the command runs in /bin/sh (`sh -c`).",
-            std::env::consts::OS
-        )
-    };
     format!(
-        "Run a shell command, contained and under the call's wall clock. {shell} \
+        "Run a shell command, contained and under the call's wall clock. {} \
          It may run for the call's wall clock (5 minutes unless configured); pass \
          `timeout_ms` to shorten or lengthen that. A command still running then is \
          stopped with everything it started and reported as timed out, with what it \
-         printed so far; start a server or a watcher with tasks.start instead."
+         printed so far; start a server or a watcher with tasks.start instead.",
+        Os::tool_note()
     )
 }
 

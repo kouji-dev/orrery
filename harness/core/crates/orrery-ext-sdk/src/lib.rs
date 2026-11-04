@@ -75,6 +75,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 
 use orrery_ext_api::NativeExtension;
+use orrery_platform::{Channels, Os};
 use serde_json::Value;
 
 pub use agents::RpcAgents;
@@ -188,17 +189,7 @@ async fn dial(endpoint: &str) -> std::io::Result<interprocess::local_socket::tok
             "{ENDPOINT_ENV} `{endpoint}` is not an endpoint: expected `pipe:<name>`"
         )));
     };
-    #[cfg(windows)]
-    let socket = {
-        use interprocess::local_socket::{GenericNamespaced, ToNsName};
-        name.to_ns_name::<GenericNamespaced>()?
-    };
-    #[cfg(unix)]
-    let socket = {
-        use interprocess::local_socket::{GenericFilePath, ToFsName};
-        name.to_fs_name::<GenericFilePath>()?
-    };
-    interprocess::local_socket::tokio::Stream::connect(socket)
+    interprocess::local_socket::tokio::Stream::connect(Os::name(name)?)
         .await
         .map_err(|e| std::io::Error::other(format!("cannot reach the host at {endpoint} ({e})")))
 }

@@ -66,50 +66,9 @@ pub fn fill(statuses: &mut [SupervisorStatus], sampled: &HashMap<u32, ProcStats>
     }
 }
 
-/// Private bytes: what the process committed that no other process shares.
-#[cfg(windows)]
-#[allow(unsafe_code, reason = "there is no safe K32GetProcessMemoryInfo")]
+/// What the process holds that no other shares; `None` and the resident set stands in.
 fn private_bytes(pid: u32) -> Option<u64> {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::ProcessStatus::{
-        K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
-    };
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-    // SAFETY: a null handle is checked before use and closed exactly once;
-    // `counters` is a live, correctly sized out-parameter whose `cb` says so.
-    unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-        if handle.is_null() {
-            return None;
-        }
-        let mut counters: PROCESS_MEMORY_COUNTERS_EX = std::mem::zeroed();
-        let size = u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>()).ok()?;
-        counters.cb = size;
-        let ok = K32GetProcessMemoryInfo(
-            handle,
-            std::ptr::from_mut(&mut counters).cast::<PROCESS_MEMORY_COUNTERS>(),
-            size,
-        );
-        CloseHandle(handle);
-        (ok != 0).then_some(counters.PrivateUsage as u64)
-    }
-}
-
-/// The proportional set: each shared page split between the processes that
-/// map it. `None` (and the resident set instead) where the kernel has no
-/// `smaps_rollup`.
-#[cfg(target_os = "linux")]
-fn private_bytes(pid: u32) -> Option<u64> {
-    let text = std::fs::read_to_string(format!("/proc/{pid}/smaps_rollup")).ok()?;
-    let line = text.lines().find(|l| l.starts_with("Pss:"))?;
-    let kb: u64 = line.split_whitespace().nth(1)?.parse().ok()?;
-    Some(kb * 1024)
-}
-
-/// The resident set stands in.
-#[cfg(not(any(windows, target_os = "linux")))]
-fn private_bytes(_pid: u32) -> Option<u64> {
-    None
+    <orrery_platform::Os as orrery_platform::Stats>::private_bytes(pid)
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+orrery-platform = { workspace = true }
 orrery-proto = { workspace = true }
 orrery-provider = { workspace = true }
 # The two traits a contributed session store and a contributed grader are

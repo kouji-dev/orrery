@@ -32,6 +32,8 @@ struct Cli {
 enum Task {
     /// Check the core / extensions / clients dependency direction.
     DepsCheck,
+    /// Check that nothing outside `orrery-platform` asks which OS it is on.
+    PlatformCheck,
     /// Check that every `publish = true` crate could actually be published.
     ///
     /// Offline: the manifest preconditions `cargo publish` evaluates before it
@@ -147,6 +149,26 @@ fn main() -> ExitCode {
                 }
                 eprintln!(
                     "deps-check: {} violation(s) — see harness/docs/plans/00-overview.md",
+                    violations.len()
+                );
+                ExitCode::FAILURE
+            }
+        },
+        Task::PlatformCheck => match xtask::platform_check::check(&root) {
+            Err(e) => {
+                eprintln!("platform-check: {e}");
+                ExitCode::from(2)
+            }
+            Ok(violations) if violations.is_empty() => {
+                println!("platform-check: ok");
+                ExitCode::SUCCESS
+            }
+            Ok(violations) => {
+                for v in &violations {
+                    eprintln!("platform-check: {v}");
+                }
+                eprintln!(
+                    "platform-check: {} violation(s): add a method to a trait in orrery-platform and call it (decision 0110)",
                     violations.len()
                 );
                 ExitCode::FAILURE

@@ -650,7 +650,7 @@ pub fn join(cli: &Cli, args: &JoinArgs<'_>) -> ! {
     let key = NodeKey::load_or_create(&key_dir).unwrap_or_else(|e| fail(Exit::Kernel, e));
     let public_key = base64::engine::general_purpose::STANDARD.encode(key.public());
     let fingerprint = super::cloud_wire::fingerprint(home_of(&dir));
-    let os = std::env::consts::OS;
+    let os = <orrery_platform::Os as orrery_platform::Target>::NAME;
     let version = env!("CARGO_PKG_VERSION");
     let (enrolment, issued, applied, pushed) = rt.block_on(async {
         let (cloud_url, relay_url, issued) = if let (Some(env), Some(file)) = (&env, args.env_file)
@@ -887,7 +887,12 @@ pub fn login(cli: &Cli, relay: &str, cloud: Option<&str>, name: Option<&str>) ->
         let api = Cloud::new(&cloud_url);
         let name = name.map_or_else(|| format!("orrery CLI on {}", host_name()), str::to_owned);
         let start = api
-            .pair_start("client", &name, Some(std::env::consts::OS), None)
+            .pair_start(
+                "client",
+                &name,
+                Some(<orrery_platform::Os as orrery_platform::Target>::NAME),
+                None,
+            )
             .await
             .unwrap_or_else(|e| cloud_failed(&e));
         let issued = issued_of(pair(&cloud_url, cli, start, "this terminal").await);
@@ -1870,10 +1875,10 @@ const INSTANCE_HOMES: &str = "/var/lib/orrery/homes";
 /// Why this node cannot add or remove a machine (`None`: it can): only a
 /// Linux cloud instance's node, running as root, does.
 fn instance_only() -> Option<String> {
-    if !cfg!(target_os = "linux") {
+    if !<orrery_platform::Os as orrery_platform::Target>::IS_LINUX {
         return Some(format!(
             "a machine is added or removed on a Linux cloud instance; this node runs on {}",
-            std::env::consts::OS
+            <orrery_platform::Os as orrery_platform::Target>::NAME
         ));
     }
     if !crate::cmd::node::is_root() {

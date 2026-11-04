@@ -1,0 +1,34 @@
+[package]
+name = "orrery-platform"
+version = "0.2.3"
+description = "What differs per operating system: one trait per concern, one implementation per OS."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+
+[features]
+# `signals::quit`: only the host waits on signals, so only it pays for tokio's.
+signals = ["dep:tokio"]
+
+[dependencies]
+# The local-socket name only: whoever listens or dials brings the tokio half.
+interprocess = { version = "2", default-features = false }
+tokio = { workspace = true, optional = true, features = ["signal", "macros"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_System_Console",
+  "Win32_System_JobObjects",
+  "Win32_System_ProcessStatus",
+  "Win32_System_Threading",
+] }
+
+[dev-dependencies]
+tempfile = { workspace = true }

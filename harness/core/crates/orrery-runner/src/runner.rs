@@ -39,6 +39,7 @@ use serde::Serialize;
 use crate::cache;
 use crate::manifest::{EnvironmentManifest, Resources};
 use orrery_config::session::NetworkPolicy;
+use orrery_platform::{Os, Paths, Processes};
 
 /// The universal image's repository.
 pub const UNIVERSAL: &str = "ghcr.io/kouji-dev/orrery-universal";
@@ -114,9 +115,7 @@ pub struct ExtraMount {
 
 impl Default for RunnerConfig {
     fn default() -> Self {
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map_or_else(|| PathBuf::from("."), PathBuf::from);
+        let home = Os::home().unwrap_or_else(|| PathBuf::from("."));
         Self {
             image: format!("{UNIVERSAL}:latest"),
             cache_root: std::env::var_os("ORRERY_HOME")
@@ -652,8 +651,7 @@ impl Runner {
             let _ = std::fs::create_dir_all(&dir);
             // The session user writes it; a node that is not root cannot
             // hand it over, and the serve then keeps its state in its home.
-            #[cfg(unix)]
-            let _ = std::os::unix::fs::chown(&dir, Some(1000), Some(1000));
+            Os::chown_session(&dir);
             mounts.push(Mount {
                 target: Some(SESSION_STATE.to_owned()),
                 source: Some(host_path(&dir)),

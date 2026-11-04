@@ -7,6 +7,7 @@
 
 use ratatui::style::{Color, Modifier, Style};
 
+use orrery_platform::{Os, Terminal};
 use orrery_proto::{DiffLineKind, Status, TextStyle};
 
 /// Whether this terminal shows 24-bit colour: the same test as `detect_theme`
@@ -26,7 +27,7 @@ fn truecolor() -> bool {
         var("COLORTERM").is_some_and(|c| c == "truecolor" || c == "24bit")
             || var("WT_SESSION").is_some()
             || var("TERM_PROGRAM").is_some()
-            || cfg!(windows)
+            || <Os as Terminal>::TRUECOLOR_DEFAULT
     })
 }
 

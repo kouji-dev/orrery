@@ -223,12 +223,7 @@ pub fn safe_directory(workspace: &Path) -> String {
     let real = workspace
         .canonicalize()
         .unwrap_or_else(|_| workspace.to_path_buf());
-    let text = real.display().to_string();
-    if cfg!(windows) {
-        text.trim_start_matches(r"\\?\").replace('\\', "/")
-    } else {
-        text
-    }
+    <orrery_platform::Os as orrery_platform::Paths>::for_git(real.display().to_string())
 }
 
 /// A host-side git command on a session's workspace: trusted for this one

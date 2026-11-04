@@ -4142,12 +4142,11 @@ name = "orrery-anim"
 version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
- "libc",
  "miniz_oxide",
+ "orrery-platform",
  "orrery-proto",
  "resvg",
  "serde_json",
- "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4186,9 +4185,9 @@ dependencies = [
  "dunce",
  "futures-core",
  "futures-util",
- "libc",
  "orrery-audit",
  "orrery-ext-api",
+ "orrery-platform",
  "orrery-policy",
  "orrery-proto",
  "orrery-tools",
@@ -4200,7 +4199,6 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
- "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4244,6 +4242,7 @@ dependencies = [
  "orrery-jsonrpc",
  "orrery-kernel",
  "orrery-mcp",
+ "orrery-platform",
  "orrery-policy",
  "orrery-proto",
  "orrery-provider",
@@ -4338,6 +4337,7 @@ dependencies = [
  "orrery-client-host",
  "orrery-ext-api",
  "orrery-jsonrpc",
+ "orrery-platform",
  "orrery-ported",
  "orrery-proto",
  "ratatui",
@@ -4392,6 +4392,7 @@ version = "0.2.3"
 dependencies = [
  "dunce",
  "indexmap 2.14.0",
+ "orrery-platform",
  "orrery-policy",
  "orrery-proto",
  "serde",
@@ -4413,6 +4414,7 @@ dependencies = [
  "orrery-ext-api",
  "orrery-grader",
  "orrery-memory",
+ "orrery-platform",
  "orrery-policy",
  "orrery-proto",
  "orrery-provider",
@@ -4462,6 +4464,7 @@ dependencies = [
  "futures-core",
  "globset",
  "orrery-grader",
+ "orrery-platform",
  "orrery-proto",
  "orrery-provider",
  "orrery-session",
@@ -4665,6 +4668,7 @@ dependencies = [
  "orrery-grader",
  "orrery-host-rpc",
  "orrery-jsonrpc",
+ "orrery-platform",
  "orrery-proto",
  "orrery-provider",
  "orrery-session",
@@ -4681,6 +4685,7 @@ dependencies = [
  "async-trait",
  "dashmap",
  "orrery-ext-api",
+ "orrery-platform",
  "orrery-proto",
  "orrery-session",
  "regex",
@@ -4727,6 +4732,7 @@ dependencies = [
  "globset",
  "orrery-ext-api",
  "orrery-ext-sdk",
+ "orrery-platform",
  "orrery-proto",
  "serde",
  "serde_json",
@@ -4814,6 +4820,7 @@ dependencies = [
  "orrery-oauth",
  "orrery-openai-wire",
  "orrery-orchestrator",
+ "orrery-platform",
  "orrery-policy",
  "orrery-proto",
  "orrery-provider",
@@ -4875,6 +4882,7 @@ dependencies = [
  "orrery-host",
  "orrery-jsonrpc",
  "orrery-oauth",
+ "orrery-platform",
  "orrery-proto",
  "orrery-provider",
  "orrery-session",
@@ -4889,7 +4897,6 @@ dependencies = [
  "toml 0.8.2",
  "tracing",
  "uuid",
- "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5049,6 +5056,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "orrery-platform"
+version = "0.2.3"
+dependencies = [
+ "interprocess",
+ "libc",
+ "tempfile",
+ "tokio",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "orrery-policy"
 version = "0.2.3"
 dependencies = [
@@ -5060,6 +5078,7 @@ dependencies = [
  "globset",
  "indexmap 2.14.0",
  "orrery-audit",
+ "orrery-platform",
  "orrery-proto",
  "proptest",
  "regex",
@@ -5131,6 +5150,7 @@ dependencies = [
  "miniz_oxide",
  "orrery-config",
  "orrery-ext-api",
+ "orrery-platform",
  "orrery-proto",
  "ring",
  "semver",
@@ -5204,10 +5224,10 @@ dependencies = [
  "insta",
  "k8s-openapi",
  "kube",
- "libc",
  "notify",
  "orrery-agui",
  "orrery-config",
+ "orrery-platform",
  "orrery-policy",
  "orrery-proto",
  "serde",
@@ -5302,6 +5322,7 @@ dependencies = [
  "interprocess",
  "orrery-agui",
  "orrery-config",
+ "orrery-platform",
  "orrery-proto",
  "reqwest 0.13.4",
  "ring",
@@ -8950,6 +8971,7 @@ dependencies = [
  "flate2",
  "orrery-agui",
  "orrery-ext-api",
+ "orrery-platform",
  "orrery-proto",
  "orrery-registry",
  "schemars 0.8.22",

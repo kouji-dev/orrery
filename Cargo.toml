@@ -125,6 +125,7 @@ proptest = "1"
 tokio-test = "0.4"
 
 # --- harness crates, by path + version (both halves) ----------------------
+orrery-platform = { version = "0.2.3", path = "harness/core/crates/orrery-platform" }
 orrery-proto = { version = "0.2.3", path = "harness/core/crates/orrery-proto" }
 # SDK crates the release stamps (scripts/release/bump-harness.mjs SDK_CRATES); members may still name them by path.
 orrery-wit = { version = "0.2.3", path = "harness/core/crates/orrery-wit" }

@@ -107,9 +107,7 @@ fn offering(report: Report, registry: &Importers) -> Report {
 /// Where the def says the file lives, closest first: under the workspace, then
 /// under the home directory.
 fn candidates(def: &ImporterDef, workspace: &Path) -> Vec<PathBuf> {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from);
+    let home = <orrery_platform::Os as orrery_platform::Paths>::home();
     let mut out: Vec<PathBuf> = def
         .candidates
         .iter()

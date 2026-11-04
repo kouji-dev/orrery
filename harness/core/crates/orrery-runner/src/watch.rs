@@ -50,6 +50,7 @@ use std::time::{Duration, Instant};
 use gix::bstr::{BStr, ByteSlice};
 use gix::diff::blob::{Algorithm, Diff, InternedInput};
 use notify::{RecursiveMode, Watcher as _};
+use orrery_platform::{Files, Os};
 use serde::{Deserialize, Serialize};
 
 /// The AG-UI `CUSTOM` event name.
@@ -757,19 +758,15 @@ fn read_disk(path: &Path) -> OnDisk {
     }
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        // Swapped for a link or a FIFO since the `lstat`: refuse, never block.
-        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
-    }
+    // Swapped for a link or a FIFO since the `lstat`: refuse, never block.
+    Os::no_follow(&mut options);
     let Ok(file) = options.open(path) else {
         return OnDisk::Missing;
     };
     let Ok(opened) = file.metadata() else {
         return OnDisk::Missing;
     };
-    if !opened.is_file() || !same_file(&meta, &opened) {
+    if !opened.is_file() || !Os::same_file(&meta, &opened) {
         return OnDisk::Special;
     }
     if opened.len() > MAX_READ {
@@ -782,18 +779,6 @@ fn read_disk(path: &Path) -> OnDisk {
         Ok(_) => OnDisk::Bytes(bytes),
         Err(_) => OnDisk::Missing,
     }
-}
-
-/// Whether two metadata are of one file (Unix: device and inode).
-#[cfg(unix)]
-fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt as _;
-    a.dev() == b.dev() && a.ino() == b.ino()
-}
-
-#[cfg(not(unix))]
-fn same_file(_: &std::fs::Metadata, _: &std::fs::Metadata) -> bool {
-    true
 }
 
 fn diff_against(repo: Option<&Repo>, root: &Path, rel: &str) -> Option<FileChanged> {

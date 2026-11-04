@@ -1112,7 +1112,7 @@ fn docker_runner(
 ) -> Result<Runner, String> {
     let binary = match &settings.orrery_binary {
         Some(path) => path.clone(),
-        None if cfg!(target_os = "linux") => {
+        None if <orrery_platform::Os as orrery_platform::Target>::IS_LINUX => {
             std::env::current_exe().map_err(|e| format!("where is this binary? {e}"))?
         }
         None => {
@@ -1487,7 +1487,6 @@ impl Containers {
         };
         // The container's user is uid 1000 (the universal image's `orrery`);
         // a node running as root hands it the workspace.
-        #[cfg(unix)]
         if crate::cmd::node::is_root() {
             let _ = orrery_ext_api::proc::command("chown")
                 .args(["-R", "1000:1000"])
@@ -3368,7 +3367,6 @@ impl Containers {
         prepared.profile =
             Some(record.agent.clone()).filter(|a| a != orrery_config::profile::DEFAULT_PROFILE);
         // The container's user is uid 1000 (the universal image's `orrery`).
-        #[cfg(unix)]
         if crate::cmd::node::is_root() {
             for dir in [&prepared.workspace, &state] {
                 let _ = orrery_ext_api::proc::command("chown")

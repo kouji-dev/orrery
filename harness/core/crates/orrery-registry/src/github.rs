@@ -37,6 +37,7 @@
 use std::path::Path;
 
 use orrery_ext_api::{ExtensionManifest, RuntimeKind};
+use orrery_platform::{Os, Target};
 use semver::Version;
 use sha2::{Digest, Sha256};
 
@@ -149,13 +150,7 @@ pub struct Scan {
 // shortcut: built from OS/arch, not the build's own triple; linux always reads musl (what Orrery ships). Upgrade with a build.rs TARGET when another libc ships.
 #[must_use]
 pub fn this_target() -> String {
-    let arch = std::env::consts::ARCH;
-    match std::env::consts::OS {
-        "windows" => format!("{arch}-pc-windows-msvc"),
-        "macos" => format!("{arch}-apple-darwin"),
-        "linux" => format!("{arch}-unknown-linux-musl"),
-        os => format!("{arch}-unknown-{os}"),
-    }
+    Os::triple(std::env::consts::ARCH)
 }
 
 /// `GITHUB_TOKEN`, else what `gh auth token` prints; `None` when neither has

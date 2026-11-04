@@ -82,3 +82,7 @@ An administrator can take a grant away from every client: `[ui] refuse_grants = 
 ## A client over the network
 
 A client that connects to `orrery serve` or a node over HTTP or WebSocket has no manifest. It declares what it draws when it attaches: `?client=<name>&draws=<id>,<id>,...`. One that declares nothing can watch but cannot answer consent. See [The wire protocol](../automate/wire.md).
+
+## Limits
+
+- **A `tty` client on Linux and macOS shares `orrery`'s process group,** because only the terminal's foreground group may use it. When `orrery` ends the client, a process the client started is not ended with it: end your own children. Closing the terminal still reaches them.

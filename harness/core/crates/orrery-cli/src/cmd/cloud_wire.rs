@@ -40,46 +40,9 @@ fn canonical(path: &Path) -> String {
 /// `/etc/machine-id` (else `/var/lib/dbus/machine-id`), macOS
 /// `IOPlatformUUID`. `None` when unreadable.
 fn os_machine_id() -> Option<String> {
-    let id = if cfg!(windows) {
-        let out = orrery_ext_api::proc::command("reg")
-            .args([
-                "query",
-                r"HKLM\SOFTWARE\Microsoft\Cryptography",
-                "/v",
-                "MachineGuid",
-            ])
-            .output()
-            .ok()?;
-        reg_value(&String::from_utf8_lossy(&out.stdout), "MachineGuid")
-    } else if cfg!(target_os = "macos") {
-        let out = orrery_ext_api::proc::command("ioreg")
-            .args(["-rd1", "-c", "IOPlatformExpertDevice"])
-            .output()
-            .ok()?;
-        ioreg_uuid(&String::from_utf8_lossy(&out.stdout))
-    } else {
-        ["/etc/machine-id", "/var/lib/dbus/machine-id"]
-            .iter()
-            .find_map(|f| std::fs::read_to_string(f).ok())
-    }?;
+    let id = <orrery_platform::Os as orrery_platform::Desktop>::machine_id()?;
     let id = id.trim().to_owned();
     (!id.is_empty()).then_some(id)
-}
-
-/// `    MachineGuid    REG_SZ    <id>` from `reg query`.
-fn reg_value(out: &str, name: &str) -> Option<String> {
-    out.lines().find_map(|l| {
-        let mut parts = l.split_whitespace();
-        (parts.next() == Some(name) && parts.next()?.starts_with("REG_"))
-            .then(|| parts.collect::<Vec<_>>().join(" "))
-    })
-}
-
-/// `"IOPlatformUUID" = "<id>"` from `ioreg`.
-fn ioreg_uuid(out: &str) -> Option<String> {
-    let line = out.lines().find(|l| l.contains("\"IOPlatformUUID\""))?;
-    let value = line.split('=').nth(1)?.trim().trim_matches('"');
-    Some(value.to_owned())
 }
 
 /// `POST <api><path>` with JSON, the answer as JSON (`{}` when empty). An
@@ -159,12 +122,7 @@ mod tests {
     }
 
     #[test]
-    fn the_os_ids_are_read_from_reg_and_ioreg() {
-        let reg = "\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Microsoft\\Cryptography\r\n    MachineGuid    REG_SZ    1f2e-33\r\n\r\n";
-        assert_eq!(reg_value(reg, "MachineGuid").as_deref(), Some("1f2e-33"));
-        assert_eq!(reg_value("nothing", "MachineGuid"), None);
-        let io = "+-o J314sAP  <class IOPlatformExpertDevice>\n    {\n      \"IOPlatformUUID\" = \"AB-CD\"\n    }";
-        assert_eq!(ioreg_uuid(io).as_deref(), Some("AB-CD"));
+    fn sha256_hex_is_the_standard_digest() {
         assert_eq!(
             sha256_hex("abc"),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"

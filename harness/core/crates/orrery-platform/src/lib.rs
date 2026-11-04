@@ -1,0 +1,400 @@
+//! What differs per operating system: one trait per concern, one implementation
+//! per OS. Nothing else in the harness asks which OS it is on (`cargo xtask
+//! platform-check` refuses a `cfg` outside this crate and tests).
+//!
+//! ```no_run
+//! use orrery_platform::{Os, Paths};
+//! let home = Os::home();
+//! ```
+//!
+//! [`Os`] is chosen at compile time, so a call costs what a plain function does.
+//! A method with no macOS answer does not compile, rather than quietly doing nothing.
+//!
+//! The traits of logic and text ([`Target`], [`Paths`], [`Env`], [`Shell`],
+//! [`Service`], [`Desktop`]) are implemented for [`windows::Windows`],
+//! [`macos::MacOs`] and [`linux::Linux`] on every machine, so each OS's rules
+//! are tested anywhere. The traits that call the system ([`Processes`], [`Files`],
+//! [`Stats`], [`Channels`], [`Terminal`]) exist only for the OS being built.
+//!
+//! # Limits
+//!
+//! - Published to crates.io with the SDK, since `orrery-ext-api`, `orrery-config`
+//!   and `orrery-policy` depend on it. Not an API for extension authors.
+//! - Not shared with the ADE, which keeps its own layer: a fix here is not a fix there.
+//! - Any Unix that is not macOS gets the Linux implementation, unsupported.
+//! - [`Paths::CASE_INSENSITIVE`] is a fixed answer per OS. A case-sensitive macOS
+//!   volume is still folded, so a rule for `/A` also matches `/a` there.
+//! - macOS does not enforce a memory ceiling ([`Processes::ENFORCES_MEMORY`]).
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+pub mod linux;
+pub mod macos;
+#[cfg(feature = "signals")]
+pub mod signals;
+#[cfg(unix)]
+mod unix;
+pub mod windows;
+
+/// This machine's implementation of every trait.
+#[cfg(windows)]
+pub type Os = windows::Windows;
+/// This machine's implementation of every trait.
+#[cfg(target_os = "macos")]
+pub type Os = macos::MacOs;
+/// This machine's implementation of every trait.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub type Os = linux::Linux;
+
+#[cfg(unix)]
+pub use unix::{Hold, StdinReplies, Tree};
+#[cfg(windows)]
+pub use windows::{Hold, StdinReplies, Tree};
+
+/// Names this OS and its release builds.
+pub trait Target {
+    /// `windows`, `macos` or `linux`, as `std::env::consts::OS` says them.
+    const NAME: &'static str;
+    /// Whether a cloud instance or a container node may run on it.
+    const IS_LINUX: bool = false;
+    /// The release triple for a CPU, as `install.sh` spells it.
+    fn triple(arch: &str) -> String;
+    /// This machine's release triple.
+    #[must_use]
+    fn this_triple() -> String {
+        Self::triple(std::env::consts::ARCH)
+    }
+}
+
+/// Where things are, and how a path is written.
+pub trait Paths {
+    /// Where the filesystem folds case, so a rule must fold it too.
+    const CASE_INSENSITIVE: bool;
+    /// The home folder. `HOME` wins everywhere, so a test or a dev home can move it.
+    #[must_use]
+    fn home() -> Option<PathBuf> {
+        std::env::var_os("HOME")
+            .filter(|h| !h.is_empty())
+            .map(PathBuf::from)
+    }
+    /// Where an administrator's `managed.toml` lives.
+    fn managed_config() -> PathBuf;
+    /// A path with no verbatim prefix: the form a rule compiles to.
+    fn plain(path: &Path) -> PathBuf {
+        path.to_path_buf()
+    }
+    /// A path as git writes it in `safe.directory`.
+    fn for_git(text: String) -> String {
+        text
+    }
+    /// A path that may be opened whatever its length.
+    fn long(path: &Path) -> PathBuf {
+        path.to_path_buf()
+    }
+    /// A tool's file name: `pnpm`, or `pnpm.cmd` where it is a shim.
+    fn script(stem: &str) -> String {
+        stem.to_owned()
+    }
+}
+
+/// What a child process inherits.
+pub trait Env {
+    /// What an extension's process may inherit from the host (decision 0066 §5).
+    /// The OS needs these to run anything; nothing else crosses.
+    const GUEST_VARS: &'static [&'static str];
+}
+
+/// How a command line is run.
+pub trait Shell {
+    /// The shell, and the flag that makes it take one command line.
+    const LINE: (&'static str, &'static str);
+    /// What the `bash` tool's command is: shown to the model.
+    const LINE_DESCRIPTION: &'static str;
+    /// Hand a shell line (flags, then the line) to the command.
+    fn line_args(cmd: &mut Command, args: &[String]) {
+        cmd.args(args);
+    }
+    /// What a model must know to write a command here.
+    fn tool_note() -> String;
+    /// Extensions to try for a bare program name, best first.
+    fn exe_extensions() -> Vec<String> {
+        vec![String::new()]
+    }
+    /// The `(program, leading args)` that can actually start `path`.
+    /// `powershell` names PowerShell, asked for only when one is needed.
+    fn launch_prefix(path: &Path, powershell: &dyn Fn() -> String) -> (String, Vec<String>) {
+        let _ = powershell;
+        (path.display().to_string(), Vec::new())
+    }
+}
+
+/// How a spawned tree is isolated from this process.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Lead {
+    /// It leads a process group, in this session (and this terminal).
+    Group,
+    /// It leads a session of its own, with no controlling terminal.
+    Session,
+}
+
+/// What containment is asked to do.
+#[derive(Copy, Clone, Debug, Default)]
+pub struct Limits {
+    /// The per-process memory ceiling, when one was granted.
+    pub memory_bytes: Option<u64>,
+    /// A child started with breakaway may leave the job (Windows). Only a node
+    /// that restarts itself needs it: its successor must outlive it.
+    pub allow_breakaway: bool,
+}
+
+/// Spawning, containing and ending processes.
+pub trait Processes {
+    /// Whether the kernel enforces a memory ceiling here.
+    const ENFORCES_MEMORY: bool;
+    /// Whether a detached start needs a hop through the shell (Windows, whose
+    /// child inherits the handles of a pipe a script reads to its end).
+    const DETACH_NEEDS_HOP: bool = false;
+    /// Never open a console window for this child.
+    fn no_console(cmd: &mut Command) {
+        let _ = cmd;
+    }
+    /// Share this process's console with the child: a TUI with no console never
+    /// draws. Undoes [`Self::no_console`].
+    fn share_console(cmd: &mut Command) {
+        let _ = cmd;
+    }
+    /// Set the command up before it is spawned.
+    fn isolate(cmd: &mut Command, lead: Lead, limits: Limits);
+    /// What must exist before the spawn for the tree to be held after it.
+    ///
+    /// # Errors
+    ///
+    /// The OS will not create it.
+    fn hold(limits: Limits) -> io::Result<Hold>;
+    /// Hold this process's own descendants until it ends, however it ends.
+    ///
+    /// # Errors
+    ///
+    /// An outer job forbids it. The caller carries on without it.
+    fn contain_self() -> io::Result<()> {
+        Ok(())
+    }
+    /// Start it so it outlives this process and this terminal.
+    fn detach(cmd: &mut Command, breakaway: bool);
+    /// Whether this process runs as root.
+    fn is_root() -> bool {
+        false
+    }
+    /// Give a folder to the session user of a container (uid 1000).
+    fn chown_session(path: &Path) {
+        let _ = path;
+    }
+}
+
+/// Files and their rights.
+pub trait Files {
+    /// Whether a running process holds its working directory, so that removing
+    /// it fails until the process lets go.
+    const DIRS_STAY_HELD: bool = false;
+    /// Owner-only, where the system has modes. On Windows the user profile's ACL
+    /// is the mode.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be changed.
+    fn restrict(path: &Path) -> io::Result<()>;
+    /// Create a file only its owner can read.
+    ///
+    /// # Errors
+    ///
+    /// It exists, or cannot be written.
+    fn create_private(path: &Path, text: &str) -> io::Result<()>;
+    /// Mark it executable, where the system has such a mark.
+    ///
+    /// # Errors
+    ///
+    /// The file cannot be changed.
+    fn set_executable(path: &Path) -> io::Result<()>;
+    /// Whether it carries an executable mark. `false` where there is none.
+    fn is_executable(path: &Path) -> bool;
+    /// A symlink to a directory.
+    ///
+    /// # Errors
+    ///
+    /// The OS refused (on Windows it needs Developer Mode or a privilege).
+    fn symlink_dir(target: &Path, link: &Path) -> io::Result<()>;
+    /// Remove a symlink to a directory.
+    ///
+    /// # Errors
+    ///
+    /// It cannot be removed.
+    fn remove_symlink(path: &Path) -> io::Result<()>;
+    /// A link to a directory, or where links need rights, a file naming it.
+    ///
+    /// # Errors
+    ///
+    /// It cannot be written.
+    fn link_or_note(target: &Path, link: &Path) -> io::Result<()>;
+    /// Refuse a link or a FIFO when this is opened, and never block on one.
+    fn no_follow(options: &mut std::fs::OpenOptions) {
+        let _ = options;
+    }
+    /// Whether two metadata are of one file, where the system can say.
+    fn same_file(a: &std::fs::Metadata, b: &std::fs::Metadata) -> bool {
+        let _ = (a, b);
+        true
+    }
+}
+
+/// Starting a program at login.
+pub trait Service {
+    /// Whether registration is a scheduled task rather than a file.
+    const USES_TASK_SCHEDULER: bool = false;
+    /// Where the definition goes. `None` where the system keeps none in a file.
+    fn file(home: &Path, xdg_config: Option<&Path>, name: &str) -> Option<PathBuf>;
+    /// The definition's text. `path` is the search path the program runs with.
+    fn definition(exe: &Path, args: &[String], path: Option<&str>) -> String;
+    /// The commands that register it, in order: `(tool, args, must succeed)`.
+    fn register(file: &Path, name: &str) -> Vec<(String, Vec<String>, bool)>;
+    /// The commands that unregister it, in order: `(tool, args, must succeed)`.
+    fn unregister(file: &Path, name: &str) -> Vec<(String, Vec<String>, bool)>;
+    /// How a person calls what starts it.
+    fn label(file: &Path) -> String;
+}
+
+/// What a person's desktop offers.
+pub trait Desktop {
+    /// What opens a link or a folder, given one argument.
+    const OPENER: &'static str;
+    /// A stable id for this machine. `None` when unreadable.
+    fn machine_id() -> Option<String>;
+}
+
+/// A process's memory.
+pub trait Stats {
+    /// What it holds that no other process shares. `None` when the OS will not
+    /// say, and the caller's resident set stands in.
+    fn private_bytes(pid: u32) -> Option<u64>;
+}
+
+/// A private local channel: a named pipe on Windows, a Unix socket in a private
+/// folder elsewhere. The folder goes when the value does.
+#[derive(Debug)]
+pub struct PrivateChannel {
+    /// What goes in [`Channels::name`], and after `pipe:` in an endpoint.
+    pub name: String,
+    dir: Option<PathBuf>,
+}
+
+impl Drop for PrivateChannel {
+    fn drop(&mut self) {
+        if let Some(dir) = &self.dir {
+            let _ = std::fs::remove_dir_all(dir);
+        }
+    }
+}
+
+/// Listening and dialling a local channel.
+pub trait Channels {
+    /// A new channel's name, and its folder. `unique` keeps two apart; `file`
+    /// names the socket inside its folder.
+    ///
+    /// # Errors
+    ///
+    /// The folder cannot be made, or no temporary folder gives a path short
+    /// enough for a socket: the message says what to set.
+    fn private(unique: &str, file: &str) -> io::Result<PrivateChannel>;
+    /// The name interprocess takes, to listen on or to dial.
+    ///
+    /// # Errors
+    ///
+    /// The name is not valid here.
+    fn name(name: &str) -> io::Result<interprocess::local_socket::Name<'_>>;
+    /// The name of a channel that outlives one spawn (a node, `serve`), reachable only
+    /// by this user. On Unix a socket in `/tmp/orrery-<uid>/`, a folder only they can
+    /// enter; on Windows a named pipe. `listening` makes the folder and clears a socket
+    /// a crash left, if nothing answers on it.
+    ///
+    /// # Errors
+    ///
+    /// The folder belongs to someone else or others can enter it: dialling it would
+    /// hand them what the client sends. The message says what to do.
+    fn shared_name(
+        name: &str,
+        listening: bool,
+    ) -> io::Result<interprocess::local_socket::Name<'static>>;
+}
+
+/// Why a folder cannot hold a private socket. `None` when it can. Text only, so the
+/// rule is tested on every OS.
+#[cfg(any(unix, test))]
+#[must_use]
+fn folder_problem(dir: &Path, is_real_dir: bool, owner: u32, me: u32, mode: u32) -> Option<String> {
+    let why = if !is_real_dir {
+        "is not a folder"
+    } else if owner != me {
+        "belongs to another user"
+    } else if mode & 0o077 != 0 {
+        "can be entered by other users"
+    } else {
+        return None;
+    };
+    Some(format!(
+        "{} {why}, so a socket there would not be private: remove it, then run this again",
+        dir.display()
+    ))
+}
+
+/// The terminal.
+pub trait Terminal {
+    /// Colour is 24-bit here unless something says otherwise.
+    const TRUECOLOR_DEFAULT: bool;
+    /// Whether a client given the terminal must stay in this process's group.
+    /// Unix: only the foreground group may touch a terminal, and the kernel
+    /// stops any other with SIGTTOU or SIGTTIN.
+    const CLIENT_SHARES_GROUP: bool;
+}
+
+/// `<dir>/<unique>/<file>` is short enough to be a socket, from the first of
+/// `dirs` that gives one. Text only, so each OS's limit is tested anywhere.
+#[cfg(any(unix, test))]
+#[must_use]
+fn socket_dir(dirs: &[PathBuf], unique: &str, file: &str, max: usize) -> Option<PathBuf> {
+    dirs.iter()
+        .map(|d| d.join(unique))
+        .find(|d| d.join(file).as_os_str().len() < max)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_folder_that_is_yours_alone_holds_a_socket() {
+        let dir = Path::new("/tmp/orrery-501");
+        assert_eq!(folder_problem(dir, true, 501, 501, 0o700), None);
+        let squatted = folder_problem(dir, true, 0, 501, 0o700).unwrap();
+        assert!(squatted.contains("another user") && squatted.contains("remove it"));
+        assert!(
+            folder_problem(dir, true, 501, 501, 0o755)
+                .unwrap()
+                .contains("other users")
+        );
+        assert!(
+            folder_problem(dir, false, 501, 501, 0o700)
+                .unwrap()
+                .contains("not a folder")
+        );
+    }
+
+    #[test]
+    fn a_long_temp_folder_falls_back_to_a_short_one_and_none_is_refused() {
+        let long = PathBuf::from(format!("/var/{}", "x".repeat(90)));
+        let dirs = [long.clone(), PathBuf::from("/tmp")];
+        let picked = socket_dir(&dirs, "orrery-ext-1-abcdef", "e.sock", 104).unwrap();
+        assert!(picked.starts_with("/tmp"));
+        assert!(socket_dir(&[long], "orrery-ext-1-abcdef", "e.sock", 104).is_none());
+    }
+}
