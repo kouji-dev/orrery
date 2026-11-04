@@ -20,9 +20,9 @@ http = ["orrery-openai-wire/http"]
 # build in-tree. See harness/extensions/README.md.
 [dependencies]
 orrery-openai-wire = { version = "0.1", path = "../orrery-openai-wire" }
-orrery-provider = { version = "0.2.0", path = "../../../core/crates/orrery-provider" }
-orrery-proto = { version = "0.2.0", path = "../../../core/crates/orrery-proto" }
-orrery-ext-api = { version = "0.2.0", path = "../../../core/crates/orrery-ext-api" }
+orrery-provider = { version = "0.3.1", path = "../../../core/crates/orrery-provider" }
+orrery-proto = { version = "0.3.1", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.3.1", path = "../../../core/crates/orrery-ext-api" }
 orrery-ext-sdk = { workspace = true }
 async-trait = { workspace = true }
 serde_json = { workspace = true }
