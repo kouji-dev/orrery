@@ -3,10 +3,12 @@ Decide whether a workspace's own configuration and code may load
 Usage: orrery trust [OPTIONS] <COMMAND>
 
 Commands:
-  grant   Trust a workspace: its own configuration and code load from now on
-  revoke  Forget the answer for a workspace, so it is untrusted again
-  list    Every stored answer, and what this workspace's is
-  help    Print this message or the help of the given subcommand(s)
+  grant            Trust a workspace: its own configuration and code load from now on
+  revoke           Forget the answer for a workspace, so it is untrusted again
+  endpoint         Let keys go to an endpoint that is not one of their provider's own hosts. A session asks this once; this is the same answer, for a run that cannot be asked
+  forget-endpoint  Forget the answer for an endpoint, so the next request asks again
+  list             Every stored answer, and what this workspace's is
+  help             Print this message or the help of the given subcommand(s)
 
 Options:
       --profile <NAME>

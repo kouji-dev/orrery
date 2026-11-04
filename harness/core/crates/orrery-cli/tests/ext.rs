@@ -849,14 +849,17 @@ fn a_shipped_extension_is_listed_and_loaded_under_managed_refuse() {
         "dropped",
         "node",
     );
-    // `orrery` links no provider (plan 39 P9): the run below needs the shipped
-    // `fixture` process beside the one under test.
-    let fixture = shipped.join("fixture");
-    std::fs::create_dir_all(&fixture).expect("the fixture folder");
-    for entry in std::fs::read_dir(common::shipped().join("fixture")).expect("the staged fixture") {
-        let from = entry.expect("a directory entry").path();
-        std::fs::copy(&from, fixture.join(from.file_name().expect("a file name")))
-            .expect("the fixture is copied");
+    // `orrery` links no provider (plan 39 P9), and a first run installs `builtin`
+    // unless something fills that role: the run below needs both shipped beside
+    // the one under test.
+    for id in ["fixture", "builtin"] {
+        let to = shipped.join(id);
+        std::fs::create_dir_all(&to).expect("the shipped folder");
+        for entry in std::fs::read_dir(common::shipped().join(id)).expect("the staged extension") {
+            let from = entry.expect("a directory entry").path();
+            std::fs::copy(&from, to.join(from.file_name().expect("a file name")))
+                .expect("the staged extension is copied");
+        }
     }
 
     let managed = home.path().join("ProgramData").join("Orrery");

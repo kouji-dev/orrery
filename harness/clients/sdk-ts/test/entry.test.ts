@@ -56,7 +56,7 @@ describe("entries", () => {
     expect(typeof node.connectClient).toBe("function");
     expect(typeof node.conformance.loadAll).toBe("function");
     expect(typeof node.AguiSession).toBe("function");
-  });
+  }, 30_000); // the import compiles the whole entry: seconds on a busy machine
 
   it("the default entry's conformance parses text but does not read disk", async () => {
     const browser = await import("../src/index.js");

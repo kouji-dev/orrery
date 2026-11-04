@@ -2232,7 +2232,7 @@ async fn a_dead_nodes_session_is_read_from_cloud_by_attach() {
 /// session runs, and that session's next turn calls the new tool — no node
 /// restart, no new session. Needs `node` (the extension is a node one).
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_cloud_install_reaches_the_running_sessions_next_turn() {
+async fn a_cloud_install_reaches_the_running_session_after_its_reload() {
     if !Command::new("node")
         .arg("--version")
         .output()
@@ -2331,7 +2331,15 @@ async fn a_cloud_install_reaches_the_running_sessions_next_turn() {
     };
     assert_eq!(body["ok"], json!(true), "{body}");
 
-    // The node's first session, started before the install: its next turn.
+    // The node's first session, started before the install, attaches it when
+    // the chat sends the reload (decision 0108): its next turn has the tool.
+    let out = orrery(
+        dir.path(),
+        home.path(),
+        &["attach", "box/", "--ui", "json", "-p", "/extensions reload"],
+    )
+    .await;
+    assert!(out.status.success(), "{}", said(&out));
     let out = orrery(
         dir.path(),
         home.path(),

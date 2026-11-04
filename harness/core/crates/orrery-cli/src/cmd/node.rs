@@ -59,7 +59,6 @@ use std::time::{Duration, Instant};
 
 use orrery_harness::Harness;
 use orrery_platform::linux::Linux;
-use orrery_platform::macos::MacOs;
 use orrery_platform::{Os, Paths, Processes, Service, Target};
 use orrery_transport::auth::NodeKey;
 use orrery_transport::listener::ControlHandler;
@@ -2165,12 +2164,6 @@ pub fn systemd_unit(exe: &Path, args: &[String]) -> String {
     <Linux as Service>::definition(exe, args, None)
 }
 
-/// A launchd agent that runs the node at login, with `path` as its search path.
-#[must_use]
-pub fn launchd_plist(exe: &Path, args: &[String], path: Option<&str>) -> String {
-    <MacOs as Service>::definition(exe, args, path)
-}
-
 /// The scheduled task's name for the node kept in `dir`: the node's pipe
 /// name, so two homes on one machine (a test's, a person's) register two
 /// tasks and never replace each other's.
@@ -2537,7 +2530,7 @@ mod tests {
         let unit = systemd_unit(exe, &args);
         assert!(unit.contains("ExecStart=\"/usr/local/bin/orrery\" \"--workspace\" \"/home/me/my repo\" \"node\" \"run\""), "{unit}");
         assert!(unit.contains("WantedBy=default.target"));
-        let plist = launchd_plist(exe, &args, None);
+        let plist = <orrery_platform::macos::MacOs as Service>::definition(exe, &args, None);
         assert!(
             plist.contains("<string>/home/me/my repo</string>"),
             "{plist}"

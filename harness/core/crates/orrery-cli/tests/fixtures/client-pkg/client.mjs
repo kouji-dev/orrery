@@ -37,7 +37,7 @@ let finished = false;
 
 const onFrames = async (frames) => {
   for (const f of frames) {
-    seen.seqs.push(f.seq);
+    seen.seqs.push(f.metadata?.orrery?.seq);
     if (f.type === 'TEXT_MESSAGE_CONTENT') seen.text += f.delta;
     if (f.type === 'CUSTOM' && f.name === 'orrery.ui.anim') seen.anims.push(f.value.id);
     if (f.type === 'RUN_FINISHED' && !finished) {

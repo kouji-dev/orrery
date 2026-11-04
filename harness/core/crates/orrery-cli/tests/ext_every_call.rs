@@ -161,15 +161,6 @@ impl Rig {
             "install: {}",
             String::from_utf8_lossy(&installed.stderr)
         );
-        // Declared (decision 0010), or its state, hooks and sections never load.
-        let id = match ext {
-            Ext::Node => "every-call",
-            Ext::Rust => "showcase",
-        };
-        let config = rig.home.path().join(".orrery/config.toml");
-        let mut text = std::fs::read_to_string(&config).unwrap_or_default();
-        text.push_str(&format!("\n[extensions.{id}]\n"));
-        std::fs::write(&config, text).expect("the user config");
         // An unanswered workspace is not trusted, and `run` exits 4 for it.
         let workspace = rig.work.path().display().to_string();
         let trusted = rig.orrery(&own(&["--workspace", &workspace, "trust", "grant"]), &[]);
