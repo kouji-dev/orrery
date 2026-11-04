@@ -1,7 +1,7 @@
 # 19 · Releases from the owner's PC, GitHub for Mac only
 
-Proposed 2026-11-04, from the discussion after the `harness-v0.3.1` release. **Built, and dry-run; no real release
-has gone through it yet.** The decision it needs is written once the owner says it is settled.
+Proposed 2026-11-04, from the discussion after the `harness-v0.3.1` release. **Built. `harness-v0.3.2` and ADE `v0.26.0`
+went through it on 2026-11-04.** The decision it needs is written once the owner says it is settled.
 
 ## Target
 
@@ -36,6 +36,8 @@ for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client,
   | ADE Windows, NSIS and MSI, signed, with its tests | 11.7 min (build 10.3) | 34 min |
 
   An earlier 14-minute Windows figure lacked `CODEGEN_UNITS=1` and strip, so it was not CI's profile.
+- **First real releases, 2026-11-04, warm cache, WSL at 4 GB:** harness tests 10.9 min, dry runs 6.0, Windows 16.6,
+  Linux 20.7, Mac on GitHub 11.5, crates.io 3.3. ADE 9.6 in all: tests 2.4, build 6.9.
 - **This PC:** i7-12700H, 14 cores, 32 GB RAM. WSL Ubuntu is capped at 4 GB RAM with 8 GB of swap (`~/.wslconfig`).
   The Linux timings above predate the cap.
 - **WSL:** `~/orrery-build/{cargo,rustup,target,src,tools,dist}` and `env.sh`, with Rust 1.95.0, Zig 0.13.0,
@@ -120,7 +122,7 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 | | Today | New |
 |---|---|---|
 | Windows-only ADE release | 34 min, $0.33 | PC, $0 |
-| Harness release | 26–41 min, about $1.35 | About 61 min with an empty cache plus the tests (Windows 23, Linux 31, dry runs 7), and the Mac job on GitHub, about $0.60. The PC is slower than GitHub's parallel jobs because it runs one build at a time |
+| Harness release | 26–41 min, about $1.35 | About 70 min measured, with a warm cache and the tests, and the Mac job on GitHub, about $0.60. The PC is slower than GitHub's parallel jobs because it runs one build at a time |
 | ADE Mac release | Part of each tag | When asked for, about $1.20–2.20 |
 | $12 a month covers | 3–4 pairs | About 4–6 pairs with Mac, or 20 harness releases alone, with Windows free |
 
@@ -134,16 +136,16 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 ### 2 · Measure
 - [x] Both Linux targets in WSL, empty, publishing nothing.
 - [x] The ADE on Windows, NSIS and MSI. WiX works on this PC.
-- [ ] Linux under the 4 GB cap, and with a warm cache.
+- [x] Linux under the 4 GB cap, with a warm cache: 20.7 min for both targets.
 
 ### 3 · Clear the ground
 - [x] Fix `a_package_client_receives_the_definition_first` (`orrery-cli/tests/anim.rs`), red on main since 2026-11-02.
-- [ ] Run the rest of `test.yml`'s list locally and fix what that uncovers.
+- [x] Run the rest of `test.yml`'s list locally and fix what that uncovers.
 
 ### 4 · The harness script
 - [x] `pnpm release:harness:local <kind> [--dry-run] [--resume <tag>] [--no-tests] [--parallel] [--jobs N]`.
 - [x] Same pins, flags and smoke tests as CI: toolchain, `--remap-path-prefix`, `SOURCE_DATE_EPOCH`, arm64 under QEMU.
-- [ ] A dry run with the test gate passing.
+- [x] The test gate passing, in the real release.
 
 ### 5 · The ADE script
 - [x] `pnpm release:local <kind> [--dry-run] [--resume]`, following the flow above.
@@ -163,9 +165,10 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 - [x] Tests for the file.
 
 ### 8 · First real run
-- [ ] Next harness release through the script. Install the published binary and run it.
-- [ ] Next ADE release: Windows only, then update an old install in Windows Sandbox. This is also the first
-      real test of `adopt_icon.rs`.
+- [x] `harness-v0.3.2` through the script. The Linux x86_64 install test passed.
+- [ ] Install the published Windows and Mac binaries and run them.
+- [x] ADE `v0.26.0`: Windows only.
+- [ ] Update an old install in Windows Sandbox. This is also the first real test of `adopt_icon.rs`.
 - [ ] First Mac build on GitHub, then the checklist in the ADE's `docs/platform.md` on a real Mac.
 
 ### 9 · Paper
@@ -192,6 +195,10 @@ One `latest.json` holds one version, so a Windows-only release would leave Mac a
 - **Disk.** Caches grow, and `C:` is at 72%. Without pruning, a release fails partway through a build.
 - **Windows build path.** The MSI needs WiX, and WiX needs VBScript, which Windows is phasing out. It works on this PC
   today. If Windows removes it, existing MSI installs are the problem to solve first.
+- **npm can hold a version.** It accepted `@getorrery/bind@0.3.2` and served it minutes after the 10-minute check gave
+  up; `bind@0.2.2` took about 55 minutes. The packages that need it cannot install until then. `--resume` finishes.
+- **A crash nobody explained.** The first attempt at 0.3.2 died in checkout with exit 139 while its output went through a
+  pipe, with no Windows crash record. Writing to a file, the same run went through. Nothing was public yet.
 - **Mac still unproven.** Nothing has run on a real Mac, and the one at hand is a client's. Whether it can run a test
   `.dmg` is open, and so is the fallback.
 - **GitHub's self-hosted fee** does not apply: no runner is self-hosted here.
