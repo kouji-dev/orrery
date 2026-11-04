@@ -39,7 +39,7 @@ jobs:
     timeout-minutes: 180 # new crates: one every 10 minutes after the first few
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
-      DRY: ${{ (github.event_name == 'push' || inputs.publish) && '' || '--dry-run' }}
+      DRY: ${{ !(github.event_name == 'push' || inputs.publish) && '--dry-run' || '' }}
     steps:
       - uses: actions/checkout@v6
         with:
