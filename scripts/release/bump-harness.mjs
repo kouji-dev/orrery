@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 
@@ -110,6 +110,15 @@ export function stampSdk(files, version) {
   return { ...out, 'Cargo.toml': root, 'Cargo.lock': lock };
 }
 
+/** What a crate's manifest requires of the crates this release stamps, written as
+ *  `{ version = "x", path = … }`. A patch bump still satisfies an old requirement, a minor does not. */
+export function stampRequirements(content, version) {
+  return [...SDK_CRATES, ...CRATES].reduce(
+    (text, c) => text.replace(new RegExp(`^(${c.name} = \\{ version = )"[^"]*"`, 'gm'), `$1"${version}"`),
+    content,
+  );
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const kind = process.argv[2];
   const push = !process.argv.includes('--no-push');
@@ -141,7 +150,22 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const stamped = stamp(files, next);
   const sdkFiles = Object.fromEntries([...SDK_CRATES.map((c) => c.toml), ...PACKAGES, 'Cargo.toml'].map((p) => [p, read(p)]));
   Object.assign(stamped, stampSdk({ ...sdkFiles, 'Cargo.lock': stamped['Cargo.lock'] }, next));
+  const cargoJson = (...args) =>
+    JSON.parse(execFileSync('cargo', ['metadata', ...args, '--format-version', '1'], { cwd: ROOT, maxBuffer: 1 << 28 }));
+  for (const pkg of cargoJson('--no-deps').packages) {
+    const p = relative(ROOT, pkg.manifest_path).replaceAll('\\', '/');
+    const before = stamped[p] ?? read(p);
+    const after = stampRequirements(before, next);
+    if (after !== before) stamped[p] = after;
+  }
   for (const [p, content] of Object.entries(stamped)) writeFileSync(join(ROOT, p), content);
+  // Resolve for real: a requirement this missed would otherwise only fail on the tag's builds.
+  try {
+    cargoJson('--locked');
+  } catch {
+    console.error('the stamped workspace does not resolve: nothing committed, see cargo metadata --locked');
+    process.exit(1);
+  }
   console.log(`stamped harness ${next}: binaries, ${SDK_CRATES.length} SDK crates, ${PACKAGES.length} packages`);
   git('add', ...Object.keys(stamped));
   git('commit', '-m', `release(harness): v${next}`);

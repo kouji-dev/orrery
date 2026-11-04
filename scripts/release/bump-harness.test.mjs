@@ -1,7 +1,7 @@
 // node --test scripts/release/bump-harness.test.mjs
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CRATES, cargoVersion, currentVersion, stamp } from './bump-harness.mjs';
+import { CRATES, cargoVersion, currentVersion, stamp, stampRequirements } from './bump-harness.mjs';
 
 const toml = (name, v) =>
   `[package]\nname = "${name}"\nversion = "${v}"\n\n[dependencies]\nserde = { version = "1" }\n`;
@@ -11,6 +11,12 @@ test('the current version is the highest shipped crate', () => {
   assert.equal(currentVersion(['0.0.0', '0.1.0']), '0.1.0');
   assert.equal(currentVersion(['0.10.0', '0.9.3']), '0.10.0');
   assert.equal(cargoVersion(toml('orrery-cli', '1.2.3')), '1.2.3');
+});
+
+test('a requirement on a stamped crate follows a minor bump, others stay', () => {
+  const others = 'orrery-tools = { version = "0.1.0", path = "../orrery-tools" }\nserde = { version = "1" }\n';
+  const agui = (v) => `orrery-agui = { version = "${v}", path = "../orrery-agui" }\n`;
+  assert.equal(stampRequirements(agui('0.2.0') + others, '0.3.0'), agui('0.3.0') + others);
 });
 
 test('stamp sets both crates and their lock entries, nothing else', () => {
