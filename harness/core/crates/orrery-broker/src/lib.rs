@@ -278,7 +278,7 @@ fn scope_covers(held: &str, wanted: &str) -> bool {
     }
     let fold = |s: &str| {
         let s = s.replace('\\', "/");
-        if cfg!(any(windows, target_os = "macos")) {
+        if <orrery_platform::Os as orrery_platform::Paths>::CASE_INSENSITIVE {
             s.to_lowercase()
         } else {
             s

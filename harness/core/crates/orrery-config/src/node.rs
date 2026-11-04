@@ -35,6 +35,7 @@
 
 use std::path::PathBuf;
 
+use orrery_platform::{Os, Paths};
 use serde::{Deserialize, Serialize};
 
 /// Where a node runs its sessions.
@@ -379,9 +380,7 @@ impl NodeSettings {
 /// `~/x` → the home directory's `x`.
 pub(crate) fn expand_home(p: &str) -> PathBuf {
     match p.strip_prefix("~/").or_else(|| p.strip_prefix("~\\")) {
-        Some(rest) => std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map_or_else(|| PathBuf::from(p), |h| PathBuf::from(h).join(rest)),
+        Some(rest) => Os::home().map_or_else(|| PathBuf::from(p), |h| h.join(rest)),
         None => PathBuf::from(p),
     }
 }

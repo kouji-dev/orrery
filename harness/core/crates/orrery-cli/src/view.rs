@@ -1218,18 +1218,13 @@ pub(crate) fn link_target(
     }
 }
 
-/// Open `target` (checked by [`link_target`]) with the system's opener, the
-/// target passed as one argument and never through a shell: `explorer` on
-/// Windows, `open` on macOS, `xdg-open` elsewhere. What it opened, or why not.
+/// Open `target` (checked by [`link_target`]) with the system's opener
+/// ([`Desktop::OPENER`]), the target passed as one argument and never through
+/// a shell. What it opened, or why not.
 pub(crate) fn open_target(target: &str, workspace: &std::path::Path) -> Result<String, String> {
+    use orrery_platform::{Desktop, Os};
     let checked = link_target(target, workspace)?;
-    let opener = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
+    let opener = <Os as Desktop>::OPENER;
     let mut child = std::process::Command::new(opener)
         .arg(&checked)
         .stdin(std::process::Stdio::null())

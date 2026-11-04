@@ -23,10 +23,11 @@
 //! them from a copy is the host's job (orrery-host-rpc `run_copy`), so a rebuild
 //! can relink the executable while an extension is still running.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use orrery_platform::{Os, Paths};
 use toml_edit::{DocumentMut, Item, Table, value};
 
 /// What `dev-extensions` was asked to do.
@@ -168,7 +169,7 @@ fn run_shipped(
     let home = if options.no_install {
         None
     } else {
-        Some(user_home(std::env::var_os("HOME"), userprofile.clone())?)
+        Some(user_home()?)
     };
     // One cargo run for everything: separate runs with different feature sets
     // rebuild the shared dependencies once per run. Always rebuilt: the shipped
@@ -244,19 +245,16 @@ fn finish(failed: Vec<String>) -> Result<(), String> {
     }
 }
 
-/// The home that holds `.orrery/extensions`: `HOME`, else `USERPROFILE`. An empty
-/// value counts as unset.
+/// The home that holds `.orrery/extensions`: `Os::home()`, which is `HOME`, else
+/// `USERPROFILE` on Windows. An empty value counts as unset.
 ///
 /// # Errors
 ///
-/// When neither is set, naming both so the person knows which to set.
-fn user_home(home: Option<OsString>, userprofile: Option<OsString>) -> Result<PathBuf, String> {
-    home.filter(|h| !h.is_empty())
-        .or_else(|| userprofile.filter(|u| !u.is_empty()))
-        .map(PathBuf::from)
-        .ok_or_else(|| {
-            "neither HOME nor USERPROFILE is set; set HOME to the folder whose .orrery/extensions should receive the extensions".to_owned()
-        })
+/// When none is set, naming both so the person knows which to set.
+fn user_home() -> Result<PathBuf, String> {
+    Os::home().ok_or_else(|| {
+        "neither HOME nor USERPROFILE is set; set HOME to the folder whose .orrery/extensions should receive the extensions".to_owned()
+    })
 }
 
 /// Whether `home` is the real user profile (`USERPROFILE`) rather than a sandbox
@@ -786,16 +784,5 @@ mod tests {
         assert_eq!(read("git/bin/git"), "exe");
         assert_eq!(read("other/keep.txt"), "keep");
         let _ = std::fs::remove_dir_all(&base);
-    }
-
-    /// `HOME` wins over `USERPROFILE`; with neither set, the error names both.
-    #[test]
-    fn home_prefers_home_and_names_both_when_unset() {
-        let home = user_home(Some("/sandbox".into()), Some("/real".into())).unwrap();
-        assert_eq!(home, PathBuf::from("/sandbox"));
-        let fallback = user_home(None, Some("/real".into())).unwrap();
-        assert_eq!(fallback, PathBuf::from("/real"));
-        let err = user_home(None, None).unwrap_err();
-        assert!(err.contains("HOME") && err.contains("USERPROFILE"), "{err}");
     }
 }

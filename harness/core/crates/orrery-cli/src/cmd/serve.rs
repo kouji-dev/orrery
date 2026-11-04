@@ -99,22 +99,11 @@ impl InnerBridge {
             Err(_) => {}
         }
         if let Some(target) = target {
-            link_dir(&target, &link).map_err(io)?;
+            <orrery_platform::Os as orrery_platform::Files>::link_or_note(&target, &link)
+                .map_err(io)?;
         }
         Ok(serde_json::json!({ "reloading": true }))
     }
-}
-
-#[cfg(unix)]
-fn link_dir(target: &std::path::Path, link: &std::path::Path) -> std::io::Result<()> {
-    std::os::unix::fs::symlink(target, link)
-}
-
-// shortcut: a container `serve` is Linux; elsewhere (tests) the link is a
-// file naming the target, which discovery does not follow.
-#[cfg(not(unix))]
-fn link_dir(target: &std::path::Path, link: &std::path::Path) -> std::io::Result<()> {
-    std::fs::write(link, target.display().to_string())
 }
 
 /// Start a kernel with no client attached.

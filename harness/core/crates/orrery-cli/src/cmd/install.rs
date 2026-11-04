@@ -617,7 +617,9 @@ pub(crate) fn remove_folder(
     // On Windows a running session's guest holds the directory (its working
     // directory). Without its manifest it is no extension any more, so every
     // session detaches it within its next tick (decision 0108) and lets go.
-    if cfg!(windows) && matches!(removed, Err(RegistryError::Io { .. })) {
+    if <orrery_platform::Os as orrery_platform::Files>::DIRS_STAY_HELD
+        && matches!(removed, Err(RegistryError::Io { .. }))
+    {
         for (_, dir) in layout
             .installed(name)
             .iter()

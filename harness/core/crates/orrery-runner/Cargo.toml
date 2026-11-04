@@ -13,6 +13,7 @@ name = "orrery-runner"
 path = "src/main.rs"
 
 [dependencies]
+orrery-platform = { workspace = true }
 serde = { workspace = true }
 orrery-proto = { path = "../orrery-proto" }
 orrery-config = { path = "../orrery-config" }
@@ -39,10 +40,6 @@ notify = "6.1.1"
 [features]
 # One pod per session on Kubernetes, and the warm pool (decision 0015).
 k8s = ["dep:kube", "dep:k8s-openapi", "dep:http"]
-
-[target.'cfg(unix)'.dependencies]
-# `O_NOFOLLOW | O_NONBLOCK` for the watcher's reads (security review M6).
-libc = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

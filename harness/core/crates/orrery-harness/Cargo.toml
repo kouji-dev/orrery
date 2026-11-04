@@ -115,6 +115,7 @@ graders = ["in-process-extensions", "dep:orrery-ext-graders"]
 tinygo-examples = []
 
 [dependencies]
+orrery-platform = { workspace = true }
 orrery-proto = { workspace = true }
 # The person's own workspace actions (decision 0051), for `workspace.rs`.
 orrery-workspace = { path = "../orrery-workspace" }

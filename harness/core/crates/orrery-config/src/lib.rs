@@ -44,6 +44,7 @@ pub mod validate;
 
 use std::path::{Path, PathBuf};
 
+use orrery_platform::{Os, Paths};
 use orrery_policy::ResolvedRules;
 use orrery_proto::Layer;
 
@@ -318,9 +319,7 @@ impl ResolvedConfig {
                 slot.value
             ))
         })?;
-        let home = std::env::var_os("HOME")
-            .or_else(|| std::env::var_os("USERPROFILE"))
-            .map(PathBuf::from);
+        let home = Os::home();
         let mut out = Vec::new();
         for item in items {
             let text = item

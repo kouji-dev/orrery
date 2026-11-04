@@ -24,7 +24,7 @@ One HTTP listener serves every route:
 | `POST /control` | One request in, its reply as JSON out. |
 | `GET /ws` | A WebSocket: the pipe's protocol, one JSON frame per message. |
 
-A pipe (`pipe:<name>`) speaks the same protocol as `/ws`, one JSON object per line.
+A pipe (`pipe:<name>`) speaks the same protocol as `/ws`, one JSON object per line. On Windows it is the named pipe `<name>`. On Linux and macOS it is the socket `/tmp/orrery-<uid>/<name>`, in a folder only your user can enter; `orrery` refuses a folder that is anyone else's. Only you can reach it, so it needs no token.
 
 ### `POST /run` is one run
 
@@ -97,6 +97,7 @@ Components (decision 0092) use the same state:
 
 ### Limits
 
+- **Loopback HTTP is open to every user on the machine:** a request from loopback needs no token, so on a shared machine another person can reach a node's HTTP listener. The pipe is not affected.
 - `/data` is in the snapshot only while some component has data. Hiding the last one removes `/data` itself.
 - An intent on a component whose extension is not running is refused, and the refusal names the fix.
 - An intent on a component the agent showed becomes a hidden note the model sees on its next turn (`[ext:ui] <id>: <action> <value>`). It is never the person's message and starts no turn ([The agent's route](../extend/placements.md#the-agents-route)).

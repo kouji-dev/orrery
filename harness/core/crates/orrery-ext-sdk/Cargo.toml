@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+orrery-platform = { workspace = true }
 orrery-ext-api = { workspace = true }
 orrery-jsonrpc = { workspace = true }
 orrery-proto = { workspace = true }

@@ -49,6 +49,7 @@ use std::path::{Path, PathBuf};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+use orrery_platform::{Files, Os};
 use ring::rand::SystemRandom;
 use ring::signature::{ED25519, Ed25519KeyPair, KeyPair as _, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
@@ -271,7 +272,7 @@ impl NodeKey {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 std::fs::create_dir_all(dir).map_err(io)?;
                 let (key, pkcs8) = Self::generate_pkcs8()?;
-                write_private(&path, &B64.encode(pkcs8)).map_err(io)?;
+                Os::create_private(&path, &B64.encode(pkcs8)).map_err(io)?;
                 let public = dir.join("node.pub");
                 std::fs::write(&public, B64.encode(key.public())).map_err(|source| {
                     KeyError::Io {
@@ -330,26 +331,6 @@ impl NodeKey {
 
 fn fingerprint_of(public: &[u8]) -> String {
     B64.encode(public).chars().take(12).collect()
-}
-
-/// Write a private file: owner-only where the system has modes.
-fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::io::Write as _;
-        use std::os::unix::fs::OpenOptionsExt as _;
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o600)
-            .open(path)?;
-        file.write_all(text.as_bytes())
-    }
-    #[cfg(not(unix))]
-    {
-        // The user profile is the user's own on Windows; its ACL is the mode.
-        std::fs::write(path, text)
-    }
 }
 
 /// Checks tokens against one node's public key.

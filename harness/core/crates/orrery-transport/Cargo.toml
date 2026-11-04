@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 
 [dependencies]
+orrery-platform = { workspace = true }
 orrery-proto = { workspace = true }
 orrery-agui = { version = "0.2.0", path = "../orrery-agui" }
 orrery-config = { version = "0.2.0", path = "../orrery-config" }

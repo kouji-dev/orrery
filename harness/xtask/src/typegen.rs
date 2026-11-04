@@ -12,6 +12,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use orrery_platform::{Os, Paths};
 use orrery_proto::{
     AnimDef, Budget, Event, Grant, LoadOutcome, Message, Request, SessionChanges, Surface,
     SurfacePatch, ToolDescriptor, UiDoc, Usage, WorkspaceCommitted, WorkspaceFailure,
@@ -103,10 +104,10 @@ pub fn write_to(dir: &Path) -> Result<(), String> {
     run_json2ts(&schema_path, &types_path)
 }
 
-fn pnpm() -> &'static str {
-    // On Windows `pnpm` is a `.cmd` shim, which `CreateProcess` will not find
-    // by the bare name.
-    if cfg!(windows) { "pnpm.cmd" } else { "pnpm" }
+/// On Windows `pnpm` is a `.cmd` shim, which `CreateProcess` will not find by
+/// the bare name.
+fn pnpm() -> String {
+    Os::script("pnpm")
 }
 
 fn run_json2ts(schema_path: &Path, types_path: &Path) -> Result<(), String> {

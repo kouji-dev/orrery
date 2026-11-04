@@ -13,5 +13,6 @@ pub mod deps_check;
 pub mod dev_extensions;
 pub mod list_entries;
 pub mod package_extensions;
+pub mod platform_check;
 pub mod publish_check;
 pub mod typegen;

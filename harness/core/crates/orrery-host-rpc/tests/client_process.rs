@@ -106,12 +106,34 @@ async fn a_tty_client_keeps_the_terminal_and_has_no_stdio_channel() {
     assert!(gone(pid).await, "the child outlived its owner");
 }
 
+/// A group of its own is what left bare `orrery` hanging on Unix: the kernel
+/// stops a background group at its first touch of the terminal.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_tty_client_stays_in_our_process_group_and_any_other_leads_its_own() {
+    let group_of = |pid: u32| {
+        // SAFETY: plain query on a child we hold.
+        unsafe { libc::getpgid(pid as i32) }
+    };
+    // SAFETY: plain query.
+    let ours = unsafe { libc::getpgrp() };
+
+    let tty = ClientProcess::start(sleeper(), true).expect("starts");
+    assert_eq!(group_of(tty.pid().unwrap()), ours);
+
+    let piped = ClientProcess::start(sleeper(), false).expect("starts");
+    let pid = piped.pid().unwrap();
+    assert_eq!(group_of(pid), pid as i32);
+}
+
 #[tokio::test]
 async fn any_other_client_keeps_stdio_as_its_channel() {
     let mut p = ClientProcess::start(sleeper(), false).expect("starts");
     assert!(p.take_stdio().is_some());
     let pid = p.pid().unwrap();
     p.kill();
+    // Reaped first: on Unix a killed child unwaited-for still answers `kill -0`.
+    let _ = p.wait().await;
     assert!(gone(pid).await);
     assert!(!p.is_alive());
 }

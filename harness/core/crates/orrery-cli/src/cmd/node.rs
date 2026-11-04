@@ -58,6 +58,9 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use orrery_harness::Harness;
+use orrery_platform::linux::Linux;
+use orrery_platform::macos::MacOs;
+use orrery_platform::{Os, Paths, Processes, Service, Target};
 use orrery_transport::auth::NodeKey;
 use orrery_transport::listener::ControlHandler;
 use orrery_transport::listener::{http, pipe};
@@ -1573,11 +1576,7 @@ impl NodeRt {
 
 /// Whether this process runs as root (a cloud instance's cloud-init does).
 pub(crate) fn is_root() -> bool {
-    cfg!(target_os = "linux")
-        && orrery_ext_api::proc::command("id")
-            .arg("-u")
-            .output()
-            .is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() == "0")
+    Os::is_root()
 }
 
 /// `orrery node up`, from the arguments it was started with (`argv`, after
@@ -1739,7 +1738,7 @@ fn announce(dir: &Path, exe: &Path, args: &[String], install: bool, file: &NodeF
 /// end, or a file), and it is not already that copy.
 fn needs_hop() -> bool {
     use std::io::IsTerminal as _;
-    cfg!(windows)
+    Os::DETACH_NEEDS_HOP
         && std::env::var_os(HOP_ENV).is_none()
         && !(std::io::stdout().is_terminal() && std::io::stderr().is_terminal())
 }
@@ -1920,27 +1919,7 @@ fn spawn_detached_env(
             .stdin(std::process::Stdio::null())
             .stdout(log.try_clone()?)
             .stderr(log.try_clone()?);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt as _;
-            const DETACHED_PROCESS: u32 = 0x0000_0008;
-            const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-            const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-            let mut flags = DETACHED_PROCESS
-                | CREATE_NEW_PROCESS_GROUP
-                | orrery_ext_api::proc::CREATE_NO_WINDOW;
-            if breakaway {
-                flags |= CREATE_BREAKAWAY_FROM_JOB;
-            }
-            cmd.creation_flags(flags);
-        }
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt as _;
-            // Its own process group: a terminal's hangup is not its.
-            cmd.process_group(0);
-            let _ = breakaway;
-        }
+        Os::detach(&mut cmd, breakaway);
         cmd.spawn()
     };
     // Out of whatever job started this shell, when that job allows it; in
@@ -2009,7 +1988,7 @@ pub fn still_starts_note(at: &str) -> String {
 /// What starts this home's node at login, if anything: the scheduled task,
 /// the system unit, the user unit or the launchd agent.
 fn registration(dir: &Path) -> Option<String> {
-    if cfg!(windows) {
+    if Os::USES_TASK_SCHEDULER {
         let name = task_name(dir);
         let found = orrery_ext_api::proc::command("schtasks")
             .args(["/Query", "/TN", &name])
@@ -2020,15 +1999,11 @@ fn registration(dir: &Path) -> Option<String> {
             .is_ok_and(|s| s.success());
         return found.then(|| format!("scheduled task `{name}`"));
     }
-    if cfg!(target_os = "linux") && Path::new(SYSTEM_UNIT).exists() && is_root() {
+    if Os::IS_LINUX && Path::new(SYSTEM_UNIT).exists() && is_root() {
         return Some(format!("system unit {SYSTEM_UNIT}"));
     }
     let file = service_file().filter(|f| f.exists())?;
-    Some(if cfg!(target_os = "macos") {
-        format!("launchd agent {}", file.display())
-    } else {
-        format!("systemd user unit {}", file.display())
-    })
+    Some(Os::label(&file))
 }
 
 /// Kill one process by id, after checking its image is `orrery`.
@@ -2187,32 +2162,13 @@ fn token(name: &str) -> ! {
 /// A systemd user unit that runs the node at login.
 #[must_use]
 pub fn systemd_unit(exe: &Path, args: &[String]) -> String {
-    let quote = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
-    let exec: Vec<String> = std::iter::once(exe.display().to_string())
-        .chain(args.iter().cloned())
-        .map(|a| quote(&a))
-        .collect();
-    format!(
-        "[Unit]\nDescription=Orrery node: this machine's sessions\nAfter=network-online.target\n\n[Service]\nType=simple\nExecStart={}\nRestart=on-failure\nRestartSec=3\n\n[Install]\nWantedBy=default.target\n",
-        exec.join(" ")
-    )
+    <Linux as Service>::definition(exe, args, None)
 }
 
-/// A launchd agent that runs the node at login.
+/// A launchd agent that runs the node at login, with `path` as its search path.
 #[must_use]
-pub fn launchd_plist(exe: &Path, args: &[String]) -> String {
-    let escape = |s: &str| {
-        s.replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;")
-    };
-    let program: String = std::iter::once(exe.display().to_string())
-        .chain(args.iter().cloned())
-        .map(|a| format!("    <string>{}</string>\n", escape(&a)))
-        .collect();
-    format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\">\n<dict>\n  <key>Label</key>\n  <string>dev.orrery.node</string>\n  <key>ProgramArguments</key>\n  <array>\n{program}  </array>\n  <key>RunAtLoad</key>\n  <true/>\n  <key>KeepAlive</key>\n  <dict>\n    <key>SuccessfulExit</key>\n    <false/>\n  </dict>\n</dict>\n</plist>\n"
-    )
+pub fn launchd_plist(exe: &Path, args: &[String], path: Option<&str>) -> String {
+    <MacOs as Service>::definition(exe, args, path)
 }
 
 /// The scheduled task's name for the node kept in `dir`: the node's pipe
@@ -2334,10 +2290,8 @@ pub fn schtasks_create(name: &str, xml: &Path) -> Vec<String> {
 
 /// Register the logon task for the node kept in `dir`.
 fn install_task(dir: &Path, exe: &Path, args: &[String]) -> Result<(), String> {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .ok_or_else(|| "no home directory (set HOME or USERPROFILE)".to_owned())?;
+    let home =
+        Os::home().ok_or_else(|| "no home directory (set HOME or USERPROFILE)".to_owned())?;
     let user = match (std::env::var("USERDOMAIN"), std::env::var("USERNAME")) {
         (Ok(d), Ok(u)) if !d.is_empty() => Some(format!("{d}\\{u}")),
         (_, Ok(u)) => Some(u),
@@ -2381,16 +2335,20 @@ fn workspace_of(args: &[String]) -> Option<&str> {
 
 /// Where the service definition goes, on systems that keep one in a file.
 fn service_file() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME").map(PathBuf::from)?;
-    if cfg!(target_os = "macos") {
-        Some(home.join("Library/LaunchAgents/dev.orrery.node.plist"))
-    } else if cfg!(unix) {
-        let config =
-            std::env::var_os("XDG_CONFIG_HOME").map_or_else(|| home.join(".config"), PathBuf::from);
-        Some(config.join(format!("systemd/user/{SERVICE}.service")))
-    } else {
-        None
+    let home = Os::home()?;
+    let xdg = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+    Os::file(&home, xdg.as_deref(), SERVICE)
+}
+
+/// Run each `(tool, args, must succeed)`; the first required one to fail stops it.
+fn run_steps(steps: Vec<(String, Vec<String>, bool)>) -> Result<(), String> {
+    for (tool, args, must) in steps {
+        let result = system(&tool, &args);
+        if must {
+            result?;
+        }
     }
+    Ok(())
 }
 
 /// Run a system tool; a missing one is said, not fatal: the node already
@@ -2419,42 +2377,22 @@ fn install_service(dir: &Path, exe: &Path, args: &[String]) -> bool {
             .eprint();
         return false;
     }
-    let result = if cfg!(windows) {
+    let result = if Os::USES_TASK_SCHEDULER {
         install_task(dir, exe, args)
     } else if let Some(file) = service_file() {
-        let text = if cfg!(target_os = "macos") {
-            launchd_plist(exe, args)
-        } else {
-            systemd_unit(exe, args)
-        };
+        // The search path this install runs with: launchd would give it a bare one.
+        let path = std::env::var("PATH").ok();
+        let text = Os::definition(exe, args, path.as_deref());
         file.parent()
             .map_or(Ok(()), std::fs::create_dir_all)
             .and_then(|()| std::fs::write(&file, text))
             .map_err(|e| format!("could not write {}: {e}", file.display()))
-            .and_then(|()| {
-                if cfg!(target_os = "macos") {
-                    system(
-                        "launchctl",
-                        &["load".into(), "-w".into(), file.display().to_string()],
-                    )
-                } else {
-                    system("systemctl", &["--user".into(), "daemon-reload".into()]).and_then(|()| {
-                        system(
-                            "systemctl",
-                            &[
-                                "--user".into(),
-                                "enable".into(),
-                                format!("{SERVICE}.service"),
-                            ],
-                        )
-                    })
-                }
-            })
+            .and_then(|()| run_steps(Os::register(&file, SERVICE)))
     } else {
         Err("no home directory to register a service in".to_owned())
     };
     match result {
-        Ok(()) if cfg!(windows) => {
+        Ok(()) if Os::USES_TASK_SCHEDULER => {
             Report::success(format!(
                 "the node starts at every login (scheduled task `{}`)",
                 task_name(dir)
@@ -2474,27 +2412,13 @@ fn install_service(dir: &Path, exe: &Path, args: &[String]) -> bool {
 }
 
 fn uninstall_service(dir: &Path) {
-    let result = if cfg!(windows) {
+    let result = if Os::USES_TASK_SCHEDULER {
         system(
             "schtasks",
             &["/Delete".into(), "/F".into(), "/TN".into(), task_name(dir)],
         )
     } else if let Some(file) = service_file() {
-        let unregistered = if cfg!(target_os = "macos") {
-            system(
-                "launchctl",
-                &["unload".into(), "-w".into(), file.display().to_string()],
-            )
-        } else {
-            system(
-                "systemctl",
-                &[
-                    "--user".into(),
-                    "disable".into(),
-                    format!("{SERVICE}.service"),
-                ],
-            )
-        };
+        let unregistered = run_steps(Os::unregister(&file, SERVICE));
         let _ = std::fs::remove_file(&file);
         unregistered
     } else {
@@ -2613,7 +2537,7 @@ mod tests {
         let unit = systemd_unit(exe, &args);
         assert!(unit.contains("ExecStart=\"/usr/local/bin/orrery\" \"--workspace\" \"/home/me/my repo\" \"node\" \"run\""), "{unit}");
         assert!(unit.contains("WantedBy=default.target"));
-        let plist = launchd_plist(exe, &args);
+        let plist = launchd_plist(exe, &args, None);
         assert!(
             plist.contains("<string>/home/me/my repo</string>"),
             "{plist}"

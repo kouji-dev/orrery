@@ -11,9 +11,10 @@
 
 use std::time::Duration;
 
+use interprocess::local_socket::ListenerOptions;
 use interprocess::local_socket::tokio::prelude::*;
-use interprocess::local_socket::{GenericNamespaced, ListenerOptions, ToNsName};
 use orrery_agui::Frame;
+use orrery_platform::{Channels as _, Os};
 use orrery_proto::Request;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::task::JoinHandle;
@@ -108,9 +109,9 @@ where
 ///
 /// The `Hello` selects the session (`session`: an id, `new`, or nothing for
 /// the node's first), presents the client's token, and declares what it
-/// draws; see [`crate::node`] and [`crate::auth`]. A named pipe is on this
-/// machine by construction, so a client without a token is let in and one
-/// with a token is held to it.
+/// draws; see [`crate::node`] and [`crate::auth`]. Only this user can reach the
+/// name ([`orrery_platform::Channels::shared_name`]), so a client without a token
+/// is let in and one with a token is held to it.
 ///
 /// # Errors
 ///
@@ -120,9 +121,7 @@ pub fn serve_node(
     sessions: Arc<Sessions>,
     tick: Duration,
 ) -> Result<PipeServer, TransportError> {
-    let ns = name
-        .to_ns_name::<GenericNamespaced>()
-        .map_err(TransportError::Io)?;
+    let ns = Os::shared_name(name, true).map_err(TransportError::Io)?;
     let listener = ListenerOptions::new()
         .name(ns)
         .create_tokio()
@@ -187,7 +186,7 @@ where
         )
         .await;
     }
-    // On this machine by construction: no token is fine, a bad one is not.
+    // This user's by construction: no token is fine, a bad one is not.
     if let Err(why) = crate::auth::admit(sessions.auth(), hello.token.as_deref(), true) {
         return refuse(&mut writer, &hello, why).await;
     }
@@ -336,9 +335,7 @@ pub async fn connect(
     name: &str,
     hello: Hello,
 ) -> Result<PipeClient<interprocess::local_socket::tokio::Stream>, TransportError> {
-    let ns = name
-        .to_ns_name::<GenericNamespaced>()
-        .map_err(TransportError::Io)?;
+    let ns = Os::shared_name(name, false).map_err(TransportError::Io)?;
     let conn = interprocess::local_socket::tokio::Stream::connect(ns)
         .await
         .map_err(TransportError::Io)?;

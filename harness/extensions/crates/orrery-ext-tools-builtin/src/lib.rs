@@ -41,6 +41,7 @@ mod search;
 
 use async_trait::async_trait;
 use orrery_ext_api::{CallCtx, HostError, NativeExtension, ToolDef};
+use orrery_platform::{Os, Shell};
 use orrery_proto::{Aspect, CancelReason, Outcome};
 use serde_json::Value;
 
@@ -168,11 +169,7 @@ impl NativeExtension for BuiltinTools {
                     "properties": {
                         "command": {
                             "type": "string",
-                            "description": if cfg!(windows) {
-                                "One cmd.exe command line, passed as written."
-                            } else {
-                                "One /bin/sh command line, passed as written."
-                            }
+                            "description": Os::LINE_DESCRIPTION
                         },
                         "cwd": { "type": "string" },
                         "timeout_ms": {

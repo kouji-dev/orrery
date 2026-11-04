@@ -9,6 +9,8 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+use orrery_platform::{Os, Shell};
+
 use crate::contain::{Containment, Guard, MemoryEnforcement, contain};
 use crate::error::BrokerError;
 use crate::limit::LimitedReader;
@@ -92,28 +94,15 @@ impl SpawnSpec {
 /// The platform's shell, and the flag that makes it take one command line.
 #[must_use]
 pub fn shell_program() -> (&'static str, &'static str) {
-    if cfg!(windows) {
-        ("cmd", "/C")
-    } else {
-        ("/bin/sh", "-c")
-    }
+    <Os as Shell>::LINE
 }
 
 /// Hand the arguments to the command: escaped for the C runtime, or — for a
 /// shell line on Windows — as written (see [`SpawnSpec::shell_line`]).
 fn add_args(command: &mut tokio::process::Command, spec: &SpawnSpec) {
-    #[cfg(windows)]
     if spec.shell_line {
-        if let Some((line, flags)) = spec.args.split_last() {
-            // `/S` first: cmd then strips the outer pair of quotes and nothing
-            // else, whatever the line holds.
-            command.raw_arg("/S");
-            for flag in flags {
-                command.raw_arg(flag);
-            }
-            command.raw_arg(format!("\"{line}\""));
-            return;
-        }
+        Os::line_args(command.as_std_mut(), &spec.args);
+        return;
     }
     command.args(&spec.args);
 }

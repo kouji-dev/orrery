@@ -1,68 +1,27 @@
 //! The one way the harness spawns a child process.
 //!
 //! On Windows a process with no console (the `orrery node` daemon the ADE
-//! starts with `CREATE_NO_WINDOW`, or `node up` detached) gets a fresh console
-//! window for every console-subsystem child it spawns, so `git`, a shell or an
-//! LSP flashes a window each time. [`command`] / [`tokio_command`] pre-set
-//! `CREATE_NO_WINDOW`; every other platform gets a plain `Command`.
-//!
-//! Children talk over pipes, so their output is unaffected. A caller that sets
-//! its own creation flags (e.g. `DETACHED_PROCESS`) must OR them with
-//! [`CREATE_NO_WINDOW`], because `creation_flags` replaces rather than merges.
+//! starts with no window, or `node up` detached) gets a fresh console window for
+//! every console-subsystem child it spawns, so `git`, a shell or an LSP flashes a
+//! window each time. [`command`] / [`tokio_command`] prevent that; every other
+//! platform gets a plain `Command`. Children talk over pipes, so their output is
+//! unaffected.
 
-/// `CREATE_NO_WINDOW` from the Win32 process-creation flags.
-pub const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+use orrery_platform::{Env, Os, Processes};
 
 /// A `std::process::Command` that never opens a console window on Windows.
 pub fn command<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process::Command {
-    #[allow(unused_mut)]
     let mut cmd = std::process::Command::new(program);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
-    }
+    Os::no_console(&mut cmd);
     cmd
 }
 
 /// A `tokio::process::Command` that never opens a console window on Windows.
 pub fn tokio_command<S: AsRef<std::ffi::OsStr>>(program: S) -> tokio::process::Command {
-    #[allow(unused_mut)]
     let mut cmd = tokio::process::Command::new(program);
-    #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
+    Os::no_console(cmd.as_std_mut());
     cmd
 }
-
-/// What an extension's process may inherit from the host, on Windows (decision
-/// 0066 §5). The OS needs these to run anything; nothing else crosses.
-#[cfg(windows)]
-const OS_ENV: &[&str] = &[
-    "PATH",
-    "PATHEXT",
-    "SystemRoot",
-    "SystemDrive",
-    "windir",
-    "ComSpec",
-    "TEMP",
-    "TMP",
-    "USERPROFILE",
-    "HOMEDRIVE",
-    "HOMEPATH",
-    "APPDATA",
-    "LOCALAPPDATA",
-    "ProgramData",
-    "ProgramFiles",
-    "NUMBER_OF_PROCESSORS",
-    "PROCESSOR_ARCHITECTURE",
-    "OS",
-];
-
-/// What an extension's process may inherit from the host, off Windows.
-#[cfg(not(windows))]
-const OS_ENV: &[&str] = &[
-    "PATH", "HOME", "TMPDIR", "USER", "LANG", "LC_ALL", "LC_CTYPE", "TZ",
-];
 
 /// Inherited on every platform.
 const ANY_ENV: &[&str] = &["RUST_BACKTRACE"];
@@ -89,7 +48,11 @@ const TTY_ENV: &[&str] = &[
 pub fn guest_env(cmd: &mut tokio::process::Command, tty: bool) {
     cmd.env_clear();
     let tty_vars: &[&str] = if tty { TTY_ENV } else { &[] };
-    for name in OS_ENV.iter().chain(ANY_ENV.iter()).chain(tty_vars.iter()) {
+    for name in <Os as Env>::GUEST_VARS
+        .iter()
+        .chain(ANY_ENV.iter())
+        .chain(tty_vars.iter())
+    {
         if let Some(value) = std::env::var_os(name) {
             cmd.env(name, value);
         }
@@ -135,7 +98,7 @@ mod guest_env_tests {
     /// cannot add one; the process's own environment is always large enough.
     fn host_variable_outside_the_allowlist() -> String {
         let named = |k: &str| {
-            OS_ENV
+            <Os as Env>::GUEST_VARS
                 .iter()
                 .chain(ANY_ENV)
                 .chain(TTY_ENV)
@@ -209,12 +172,5 @@ mod tests {
             .unwrap();
         assert!(out.status.success());
         assert!(String::from_utf8_lossy(&out.stdout).contains("hi"));
-    }
-
-    /// The flag itself: Debug of the std command shows no accessor for it, so
-    /// assert the constant matches the Win32 value the ADE helper uses.
-    #[test]
-    fn flag_is_create_no_window() {
-        assert_eq!(CREATE_NO_WINDOW, 0x0800_0000);
     }
 }

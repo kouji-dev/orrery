@@ -42,6 +42,7 @@ deleted, not left to rot. Say in the reply which checklist was updated.
 | [providers.md](checklists/providers.md) | `/providers`, `/model`, `providers add/status/remove`, keys and variables |
 | [runs-agents.md](checklists/runs-agents.md) | Steer / queue / cancel, sub-agents and the agents panel, caps, `--continue` / `--resume` |
 | [extensions.md](checklists/extensions.md) | Every built-in extension: tools, git, lsp, theme, subagents, workflows, memory, skills, MCP, Node extensions |
+| [macos.md](checklists/macos.md) | The proof on a Mac: install, the first run that used to hang, the terminal, launchd, the site |
 | [permissions-trust.md](checklists/permissions-trust.md) | Trust, consent bar, `permissions explain`, ledger |
 
 ## Scripts

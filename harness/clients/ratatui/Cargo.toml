@@ -12,6 +12,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+orrery-platform = { workspace = true }
 orrery-proto = { workspace = true }
 orrery-cells = { path = "../cells" }
 orrery-anim = { path = "../anim" }

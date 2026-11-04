@@ -1895,12 +1895,7 @@ mod pack {
 
     /// Orrery's own target for this machine (the static musl build on Linux).
     pub fn host_target() -> String {
-        let arch = std::env::consts::ARCH;
-        match std::env::consts::OS {
-            "windows" => format!("{arch}-pc-windows-msvc"),
-            "macos" => format!("{arch}-apple-darwin"),
-            _ => format!("{arch}-unknown-linux-musl"),
-        }
+        <orrery_platform::Os as orrery_platform::Target>::triple(std::env::consts::ARCH)
     }
 
     /// Check `dir` and write its zip into `out`.
@@ -2032,15 +2027,8 @@ mod pack {
         })
     }
 
-    #[cfg(unix)]
     fn has_exec_bit(p: &Path) -> bool {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::metadata(p).is_ok_and(|m| m.permissions().mode() & 0o111 != 0)
-    }
-
-    #[cfg(not(unix))]
-    fn has_exec_bit(_: &Path) -> bool {
-        false
+        <orrery_platform::Os as orrery_platform::Files>::is_executable(p)
     }
 
     /// Every regular file under `dir` but the root `orrery.toml`, sorted.

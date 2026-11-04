@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use orrery_jsonrpc::framing::{StderrRing, pump_stderr, read_frame, write_frame};
 use orrery_jsonrpc::{Framing, Handler, Peer};
+use orrery_platform::{Channels, Os, Paths, PrivateChannel};
 use parking_lot::Mutex;
 use tokio::process::{Child, Command};
 
@@ -281,15 +282,13 @@ async fn hello(
 
 /// The folder a copy of a linked guest's executable goes in: `<home>/run`.
 ///
-/// shortcut: `ORRERY_HOME`, else `$HOME` (or `%USERPROFILE%`) + `.orrery`, the same folder as
+/// shortcut: `ORRERY_HOME`, else the home folder + `.orrery`, the same folder as
 /// `orrery_config::layer::user_dir`; host-rpc does not depend on orrery-config.
 fn run_home() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("ORRERY_HOME").filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
     }
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(|home| PathBuf::from(home).join(".orrery"))
+    Os::home().map(|home| home.join(".orrery"))
 }
 
 /// The copy of `exe` a guest runs from: `<home>/run/<id>-<hash>.<ext>`, where the
@@ -375,8 +374,8 @@ struct ExtChannel {
     listener: interprocess::local_socket::tokio::Listener,
     /// `pipe:<name>` (Windows) or `pipe:<socket path>` (Unix).
     endpoint: String,
-    /// The private folder the Unix socket lives in, removed with the channel.
-    dir: Option<std::path::PathBuf>,
+    /// Holds the private folder the Unix socket lives in, removed with the channel.
+    _private: PrivateChannel,
 }
 
 impl ExtChannel {
@@ -384,44 +383,19 @@ impl ExtChannel {
         let random = uuid::Uuid::new_v4().simple().to_string();
         // The pid keeps two hosts apart; the random part keeps two spawns apart.
         let unique = format!("orrery-ext-{}-{}", std::process::id(), &random[..16]);
-        #[cfg(windows)]
-        let (name, dir) = (unique, None);
-        #[cfg(unix)]
-        let (name, dir) = {
-            use std::os::unix::fs::DirBuilderExt;
-            let dir = std::env::temp_dir().join(&unique);
-            std::fs::DirBuilder::new().mode(0o700).create(&dir)?;
-            (dir.join("e.sock").to_string_lossy().into_owned(), Some(dir))
-        };
-        let listener = Self::listen(&name).inspect_err(|_| {
-            if let Some(dir) = &dir {
-                let _ = std::fs::remove_dir_all(dir);
-            }
-        })?;
+        let private = Os::private(&unique, "e.sock")?;
+        // interprocess's defaults are what a private channel wants: on Windows
+        // the first instance only (`FILE_FLAG_FIRST_PIPE_INSTANCE`, so a squatter
+        // on the name fails this) and remote clients refused
+        // (`PIPE_REJECT_REMOTE_CLIENTS`).
+        let listener = interprocess::local_socket::ListenerOptions::new()
+            .name(Os::name(&private.name)?)
+            .create_tokio()?;
         Ok(Self {
             listener,
-            endpoint: format!("pipe:{name}"),
-            dir,
+            endpoint: format!("pipe:{}", private.name),
+            _private: private,
         })
-    }
-
-    /// interprocess's defaults are what a private channel wants: on Windows
-    /// the first instance only (`FILE_FLAG_FIRST_PIPE_INSTANCE`, so a squatter
-    /// on the name fails this) and remote clients refused
-    /// (`PIPE_REJECT_REMOTE_CLIENTS`).
-    fn listen(name: &str) -> std::io::Result<interprocess::local_socket::tokio::Listener> {
-        use interprocess::local_socket::ListenerOptions;
-        #[cfg(windows)]
-        let name = {
-            use interprocess::local_socket::{GenericNamespaced, ToNsName};
-            name.to_ns_name::<GenericNamespaced>()?
-        };
-        #[cfg(unix)]
-        let name = {
-            use interprocess::local_socket::{GenericFilePath, ToFsName};
-            name.to_fs_name::<GenericFilePath>()?
-        };
-        ListenerOptions::new().name(name).create_tokio()
     }
 
     /// The one connection. The channel is dropped after it: nothing listens
@@ -429,14 +403,6 @@ impl ExtChannel {
     async fn accept(self) -> std::io::Result<PipeStream> {
         use interprocess::local_socket::traits::tokio::Listener as _;
         self.listener.accept().await
-    }
-}
-
-impl Drop for ExtChannel {
-    fn drop(&mut self) {
-        if let Some(dir) = &self.dir {
-            let _ = std::fs::remove_dir_all(dir);
-        }
     }
 }
 

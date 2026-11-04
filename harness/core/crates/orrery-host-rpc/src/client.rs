@@ -9,6 +9,14 @@
 //!   `ORRERY_ENDPOINT`);
 //! - every other client keeps stdio as its channel, as an extension does.
 //!
+//! # Limits
+//!
+//! On Unix a `tty` client stays in this process's group instead of leading its
+//! own: only the terminal's foreground group may use the terminal, and the
+//! kernel stops any other with SIGTTOU or SIGTTIN. So ending it reaches the
+//! client alone, not a process it started; closing the terminal still reaches
+//! them all (SIGHUP goes to the foreground group).
+//!
 //! What the client and the host say over the channel is
 //! `orrery_ext_api::client`, served by `orrery-client-host`.
 
@@ -22,6 +30,7 @@ use orrery_ext_api::manifest::RuntimeKind;
 use orrery_ext_api::runtime::{LaunchCtx, RuntimeDef};
 use orrery_jsonrpc::StderrRing;
 use orrery_jsonrpc::framing::pump_stderr;
+use orrery_platform::{Os, Processes, Terminal};
 use parking_lot::Mutex;
 use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
@@ -120,10 +129,7 @@ impl ClientProcess {
                 .stdout(Stdio::inherit())
                 .stderr(Stdio::inherit());
             // The terminal is this client's display: it must share our console.
-            // `tokio_command` sets CREATE_NO_WINDOW, which starts a child with
-            // no console at all, and a console TUI then never draws.
-            #[cfg(windows)]
-            command.creation_flags(0);
+            Os::share_console(command.as_std_mut());
         } else {
             command
                 .stdin(Stdio::piped())
@@ -131,14 +137,23 @@ impl ClientProcess {
                 .stderr(Stdio::piped());
         }
         command.kill_on_drop(true);
-        Containment::configure(&mut command);
+        // Unix: a group of its own would leave the client stopped at its first
+        // touch of the terminal (see Limits); `kill_on_drop` ends it instead.
+        let contain = !(tty && <Os as Terminal>::CLIENT_SHARES_GROUP);
+        if contain {
+            Containment::configure(&mut command);
+        }
         let mut child = command.spawn()?;
-        let containment = match Containment::capture(&child) {
-            Ok(c) => Some(c),
-            Err(e) => {
-                let _ = child.start_kill();
-                return Err(e);
+        let containment = if contain {
+            match Containment::capture(&child) {
+                Ok(c) => Some(c),
+                Err(e) => {
+                    let _ = child.start_kill();
+                    return Err(e);
+                }
             }
+        } else {
+            None
         };
         let (stdio, stderr) = if tty {
             (None, None)
@@ -172,7 +187,10 @@ impl ClientProcess {
     /// Its process id.
     #[must_use]
     pub fn pid(&self) -> Option<u32> {
-        self.containment.as_ref().map(Containment::pid)
+        self.containment
+            .as_ref()
+            .map(Containment::pid)
+            .or_else(|| self.child.lock().id())
     }
 
     /// The last of what it wrote to stderr (empty for a `tty` client, whose

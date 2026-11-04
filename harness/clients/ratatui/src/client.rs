@@ -29,6 +29,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use orrery_client_host::{RenderCtx, RendererFactory};
+use orrery_platform::{Channels, Os};
 
 use crate::components::{self, Component};
 use crate::host::Factory;
@@ -186,17 +187,7 @@ async fn attach(tty: bool, interactive: bool) -> Result<(), String> {
 /// socket's path elsewhere (decision 0066 §4).
 async fn dial(name: &str) -> std::io::Result<interprocess::local_socket::tokio::Stream> {
     use interprocess::local_socket::traits::tokio::Stream as _;
-    #[cfg(windows)]
-    let name = {
-        use interprocess::local_socket::{GenericNamespaced, ToNsName};
-        name.to_ns_name::<GenericNamespaced>()?
-    };
-    #[cfg(unix)]
-    let name = {
-        use interprocess::local_socket::{GenericFilePath, ToFsName};
-        name.to_fs_name::<GenericFilePath>()?
-    };
-    interprocess::local_socket::tokio::Stream::connect(name).await
+    interprocess::local_socket::tokio::Stream::connect(Os::name(name)?).await
 }
 
 /// One fixture case: `Ok` when this client draws `element` from `props`.

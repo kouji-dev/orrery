@@ -7,6 +7,8 @@
 
 use std::path::{Component, Path};
 
+use orrery_platform::{Files, Os};
+
 use crate::error::RegistryError;
 use crate::fetch::{DirFetcher, PackageFetcher};
 use crate::index::EntrySource;
@@ -287,13 +289,9 @@ pub fn unpack_zip(bytes: &[u8], into: &Path) -> Result<(), String> {
             std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
         std::fs::write(&path, &data).map_err(|e| format!("{}: {e}", path.display()))?;
-        #[cfg(unix)]
         if mode & 0o111 != 0 {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+            let _ = Os::set_executable(&path);
         }
-        #[cfg(not(unix))]
-        let _ = mode;
     }
     Ok(())
 }

@@ -51,6 +51,7 @@ cloud = ["orrery-harness/sqlite", "dep:reqwest", "dep:sha2"]
 k8s = ["orrery-runner/k8s"]
 
 [dependencies]
+orrery-platform = { workspace = true, features = ["signals"] }
 async-trait = { workspace = true }
 clap = { workspace = true }
 crossterm = { workspace = true }

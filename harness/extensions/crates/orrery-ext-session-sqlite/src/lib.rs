@@ -32,6 +32,7 @@ use std::path::{Path, PathBuf};
 
 use async_trait::async_trait;
 use dashmap::DashMap;
+use orrery_platform::{Os, Paths};
 use orrery_proto::{BranchId, Seq, SessionId, TokenBudget, TurnId};
 use orrery_session::algebra::{self, Materialised, TokenCounter};
 use orrery_session::lease::{BranchLease, BranchStatus, LeaseRegistry};
@@ -453,21 +454,7 @@ impl SessionStore for SqliteSessionStore {
 /// comparing paths and exactly wrong for opening a long one.
 #[must_use]
 fn extended(path: &Path) -> PathBuf {
-    #[cfg(windows)]
-    {
-        let raw = path.as_os_str().to_string_lossy().into_owned();
-        if raw.starts_with(r"\\?\") || raw.starts_with(r"\\.\") {
-            return path.to_path_buf();
-        }
-        if let Ok(absolute) = std::path::absolute(path) {
-            let text = absolute.as_os_str().to_string_lossy().into_owned();
-            if let Some(share) = text.strip_prefix(r"\\") {
-                return PathBuf::from(format!(r"\\?\UNC\{share}"));
-            }
-            return PathBuf::from(format!(r"\\?\{text}"));
-        }
-    }
-    path.to_path_buf()
+    Os::long(path)
 }
 
 /// Build the `session` singleton.

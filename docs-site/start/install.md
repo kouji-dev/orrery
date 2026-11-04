@@ -15,7 +15,7 @@ You only need the ADE if you want the desktop app. Everything in these docs work
 
 ## Install `orrery`
 
-On Linux, macOS (Apple silicon) or Git Bash:
+On Linux, macOS (Apple silicon, M1 and newer) or Git Bash:
 
 ```bash
 curl -fsSL https://getorrery.dev/install.sh | sh
@@ -68,14 +68,28 @@ orrery providers
 - **Only `openai-compat` is a provider by default.** Set its base URL and key, or install another provider.
 - **`ORRERY_WITH_RELAY` needs the network and a release that carries the relay.** If `orrery install relay` fails, the installer says so and the `orrery` binary stays installed. The relay no longer lands on `PATH`: it is an extension.
 - **Linux builds are the static musl ones.**
+- **No Intel Mac build.** The installer says so and stops. To know which Mac you have: Apple menu → About This Mac shows `Chip: Apple M…` on Apple silicon and `Processor: Intel` on Intel.
+- **macOS builds are not notarized yet.** `curl | sh` is not stopped by Gatekeeper; an archive downloaded in a browser is, until you clear it (see [Open the ADE on a Mac](#open-the-ade-on-a-mac)).
+- **A memory limit is not enforced on macOS,** which has no such ceiling: it is reported as unenforced.
+- **On Linux and macOS, a node or `serve` socket lives in `/tmp/orrery-<uid>/`,** a folder only you can enter. If something else already holds that name, `orrery` refuses it and says to remove it. A socket left by a crash is cleared at the next start.
+- **A very long `TMPDIR` falls back to `/tmp`** for private sockets; if that fails too, the error says to set a shorter one.
 - Extensions left unpacked by harness-v0.2.x beside the old `orrery` are ignored by the new one; the first run installs from the release.
 
 
 ## Install the ADE
 
-Download the installer from the [latest release](https://github.com/kouji-dev/orrery-releases/releases/latest): `-setup.exe` or `.msi` on Windows. A macOS build is not published yet.
+Download it from the [ADE page](https://getorrery.dev/ade.html), whose button defaults to your platform, or from the [latest release](https://github.com/kouji-dev/orrery-releases/releases/latest): `-setup.exe` or `.msi` on Windows. A macOS build (`.dmg`, Apple silicon) is not published yet; the button offers it from the first release that has one.
 
 The ADE does not ship `orrery`. The first time you open Agent mode without it, the ADE offers to install it into `~/.orrery/bin`, from the same release files and checksums as the scripts above. See [Agent mode](../ade/agent-mode.md).
+
+### Open the ADE on a Mac
+
+Once a macOS build is published: it is not notarized until Orrery has an Apple Developer account, so macOS refuses it the first time.
+
+1. Open the `.dmg` and drag Orrery to Applications.
+2. Open Orrery. macOS says it cannot verify it, or that it is damaged. Close that.
+3. In Terminal: `xattr -dr com.apple.quarantine /Applications/Orrery.app`, or use System Settings → Privacy & Security → **Open Anyway**.
+4. Open Orrery again.
 
 ### ADE updates
 
@@ -87,7 +101,7 @@ The ADE installs its updates for you, into `%LOCALAPPDATA%\Programs\Orrery`, wit
 - **An install for all users from 0.1.x or 0.2.0 (`C:\Program Files\Orrery`) cannot update itself.** The update package is per-user, so the old copy restarted itself, found the same update and asked for administrator rights again. From 0.25.1, once you allow that prompt, the update disables the old copy, so it cannot restart, and uninstalls it. If you refuse the prompt each time, the old copy keeps asking: uninstall "Orrery" (version 0.1.x or 0.2.0) from **Settings → Apps**.
 - **Updating from 0.24.x to 0.25.0, the ADE did not start again by itself.** Open Orrery from the Start menu. From 0.25.1 the installer starts it.
 - **A taskbar pin you made before 0.25.0 no longer opens the ADE.** Pin Orrery again.
-- The step that runs after an install logs to `%TEMP%\orrery-after-install.log`. All of this is Windows-only; macOS is not published.
+- The step that runs after an install logs to `%TEMP%\orrery-after-install.log`. All of this is Windows-only; macOS is not published yet.
 
 ## Next
 
