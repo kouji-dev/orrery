@@ -45,7 +45,7 @@ for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client,
 - **Updater key:** `~/.orrery/signing.key` is gone. It was exported from the GitHub secret and verified against
   `C5721A0218E730E5`. It is at `~/.tauri/orrery-ade.key`, and `~/.tauri/release.env` holds it with its password and the
   npm and crates.io tokens.
-- **Mac moved to Codemagic, 2026-11-04:** GitHub's $12 ran out on the first of the month's fourth day, and a harness Mac run
+- **Mac moved to Codemagic, 2026-11-04:** GitHub's $12 ran out on the fourth day of the month, and a harness Mac run
   costs $0.87, so a tag could no longer finish a release. Each repo has a `codemagic.yaml` and shares 500 free minutes a
   month on a personal account. The script starts the build after the tag is pushed and waits for it.
 - **Workflows:** the harness has `harness-release-mac.yml` and the ADE has `release-mac.yml`, both by hand, the way out if

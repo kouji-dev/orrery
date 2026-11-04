@@ -4,8 +4,8 @@
 # this file without a release. The same job by hand on GitHub is
 # .github/workflows/harness-release-mac.yml, the way out if Codemagic is lost.
 #
-# The group `harness_release` holds GH_TOKEN (orrery-releases, contents only).
-# `pnpm release:mac:secrets` writes it.
+# The group `harness_release` holds GH_TOKEN (orrery-releases, contents only), set in the app's
+# settings on Codemagic.
 #
 # Limits: no `target/` in the cache, because a personal account gets 3 GB per workflow, so every
 # build compiles from scratch. Reproducible as on GitHub: pinned toolchain, --locked, paths
