@@ -131,6 +131,7 @@
   --tool-codex: #10a37f;
   --tool-cursor: #6e9bff;
   --tool-gemini: #8a7cff;
+  --tool-copilot: #db61a2;
   --tool-pi: var(--ink-3);
   --tool-orrery: var(--accent-ink);
 

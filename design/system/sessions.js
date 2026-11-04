@@ -24,6 +24,7 @@
     claude: { name: 'Claude Code', glyph: '✳', ink: 'var(--tool-claude)', provs: ['anthropic'] },
     codex: { name: 'Codex', glyph: '◆', ink: 'var(--tool-codex)', provs: ['openai'] },
     gemini: { name: 'Gemini', glyph: '✦', ink: 'var(--tool-gemini)', provs: ['google'] },
+    copilot: { name: 'Copilot', glyph: '⬡', ink: 'var(--tool-copilot)', provs: ['anthropic', 'openai', 'google'] },
     cursor: { name: 'Cursor', glyph: '▸', ink: 'var(--tool-cursor)', provs: ['cursor', 'anthropic', 'openai'] },
     orrery: { name: 'Orrery', glyph: '', logo: true, ink: 'var(--accent-ink)', provs: ['anthropic', 'openai', 'google', 'ollama'] },
   };
