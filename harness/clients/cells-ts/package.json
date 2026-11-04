@@ -1,6 +1,6 @@
 {
   "name": "@getorrery/cells",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "The terminal design as cells: every harness element drawn as rows of styled cells, checked against the design's own goldens. A port of the orrery-cells crate.",
   "type": "module",
   "main": "src/index.ts",
