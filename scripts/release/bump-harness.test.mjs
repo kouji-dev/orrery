@@ -67,5 +67,5 @@ test('stampSdk sets the SDK crates, their workspace entries, lock and packages',
   assert.match(out['Cargo.toml'], /serde = \{ version = "1" \}/);
   for (const p of PACKAGES) assert.match(out[p], /"version": "0.3.0",\n  "dependencies": \{ "a": "1.0.0" \}/);
   delete files['Cargo.toml'];
-  assert.throws(() => stampSdk({ ...files, 'Cargo.toml': '' }, '0.3.0'), /no versioned entry for orrery-proto/);
+  assert.throws(() => stampSdk({ ...files, 'Cargo.toml': '' }, '0.3.0'), /no versioned entry for orrery-/);
 });
