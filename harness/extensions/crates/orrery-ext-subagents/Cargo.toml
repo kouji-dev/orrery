@@ -12,7 +12,7 @@ repository.workspace = true
 # `orrery_ext_api::offer::AgentsFacade`, which the host implements.
 [dependencies]
 orrery-ext-sdk = { workspace = true }
-orrery-ext-api = { version = "0.3.1", path = "../../../core/crates/orrery-ext-api" }
+orrery-ext-api = { version = "0.3.2", path = "../../../core/crates/orrery-ext-api" }
 orrery-proto = { workspace = true }
 async-trait = { workspace = true }
 parking_lot = { workspace = true }

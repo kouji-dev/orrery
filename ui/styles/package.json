@@ -1,6 +1,6 @@
 {
   "name": "@getorrery/styles",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "The Orrery design system as CSS: tokens (Graphite + Paper), base, layout, the .o-* component classes and the kouji-ui theme + overrides. Also the token values for JS (tokens.ts / tokens.json) and the syntax highlighter (syntax.ts). The token and syntax JS ship built, in dist/.",
   "type": "module",
   "main": "index.ts",
