@@ -34,7 +34,7 @@ body{margin:0}
 .mac-row{display:flex;gap:16px;margin:0 16px 20px}
 .mac-card{flex:1;box-sizing:border-box;padding:16px;background:var(--panel);border:1px solid var(--hair);border-radius:var(--r-lg);font:12px var(--font-ui);color:var(--ink-3)}
 .mac-card b{display:block;margin-bottom:12px;font-weight:600;color:var(--ink)}
-.mac-dock{position:relative;display:inline-block;width:56px;height:56px;margin:4px 0 12px;border-radius:13px;background:var(--accent)}
+.mac-dock{position:relative;display:inline-block;width:56px;height:56px;margin:4px 0 12px}
 .mac-badge{position:absolute;right:-6px;top:-6px;min-width:20px;height:20px;border-radius:10px;background:#ff3b30;color:#fff;font:600 12px/20px var(--font-ui);text-align:center}
 .mac-menu{display:inline-flex;flex-direction:column;min-width:120px;margin-bottom:12px;padding:4px;background:var(--elev);border:1px solid var(--hair-2);border-radius:var(--r-md);color:var(--ink-2)}
 .mac-menu span{padding:4px 8px}
@@ -66,8 +66,8 @@ body{margin:0}
 <div class="mac-sec">The red button hides; agents keep running</div>
 <div class="mac-sub">Only Cmd+Q and the tray's Quit stop them.</div>
 <div class="mac-row">
-  <div class="mac-card"><b>Window closed, 3 sessions running</b><span class="mac-dock"><span class="mac-badge">3</span></span><br>The Dock badge counts what still runs and costs memory and tokens. It follows as they end.</div>
-  <div class="mac-card"><b>Nothing running</b><span class="mac-dock"></span><br>No badge. The app stays in the Dock until you quit it.</div>
+  <div class="mac-card"><b>Window closed, 3 sessions running</b><span class="mac-dock"><orr-logo plate size="56"></orr-logo><span class="mac-badge">3</span></span><br>The Dock badge counts what still runs and costs memory and tokens. It follows as they end.</div>
+  <div class="mac-card"><b>Nothing running</b><span class="mac-dock"><orr-logo plate size="56"></orr-logo></span><br>No badge. The app stays in the Dock until you quit it.</div>
   <div class="mac-card"><b>Coming back</b><span class="mac-menu"><span>Show</span><span>Quit</span></span><br>A Dock click or the tray's Show brings the window back and clears the badge. The tray's Quit stops the agents and leaves.</div>
 </div>
 </div>

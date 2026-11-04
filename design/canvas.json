@@ -1879,6 +1879,14 @@
       "h": 2980,
       "page": "logos",
       "title": "Logo 21 · Relay R · the mark spelled for Orrery Relay"
+    },
+    "Logo-30-App-icon.dc.html": {
+      "x": 3000,
+      "y": 3610,
+      "w": 1120,
+      "h": 800,
+      "page": "logos",
+      "title": "Logo 30 · App icon · the Monogram on its plate, Windows and macOS"
     }
   },
   "createdOnFiles": {
@@ -2335,6 +2343,7 @@
     "Logo-12-Prism-Hex-O.dc.html",
     "Logo-20-Round-3.dc.html",
     "Logo-21-Relay-R.dc.html",
+    "Logo-30-App-icon.dc.html",
     "Motion-01-Monogram.dc.html",
     "Motion-02-Eccentric.dc.html",
     "Motion-03-Rings.dc.html",
