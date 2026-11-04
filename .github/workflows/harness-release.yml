@@ -34,9 +34,11 @@ name: Harness release
 # Reproducible: pinned toolchain (RUST_VERSION, ZIG_VERSION, ZIGBUILD_VERSION),
 # --locked, paths remapped, SOURCE_DATE_EPOCH from the tagged commit, archives
 # with sorted entries, fixed mtimes and owners, gzip without a timestamp.
+# Ignored for now (plan 19): a release runs from the owner's PC. Nothing here was removed:
+# uncomment the trigger to bring this back, or run it by hand if that PC is lost.
 on:
-  push:
-    tags: ["harness-v*"]
+  # push:
+  #   tags: ["harness-v*"]
   workflow_dispatch:
     inputs:
       tag:

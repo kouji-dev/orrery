@@ -1,10 +1,13 @@
 name: test
 # A push to main and by hand only (platform decision 0033, amends 0027 §2): a pull request is
 # checked locally, and main's run keeps the cache warm for the next one.
+# Ignored for now (plan 19): a release runs from the owner's PC. Nothing here was removed:
+# uncomment the trigger to bring this back, or run it by hand if that PC is lost.
+# A release runs this list first (scripts/release/local-harness.mjs): a step added here goes there too.
 on:
-  push:
-    branches: [main]
-    paths-ignore: ["docs-site/**", "design/**", "landing/**", "docs/**", "**/*.md"]
+  # push:
+  #   branches: [main]
+  #   paths-ignore: ["docs-site/**", "design/**", "landing/**", "docs/**", "**/*.md"]
   workflow_dispatch:
 jobs:
   test:
@@ -55,6 +58,7 @@ jobs:
       # Plan 39 P5: the tool extensions load as processes from the shipped
       # folder beside `orrery`; stage it before the CLI tests run the binary.
       - run: cargo xtask dev-extensions --shipped --no-install
+      - run: cargo xtask dev-extensions --no-install --only example-workspace-census,example-patch-review,example-release-train
       # One cargo run: one build of the test binaries, not six.
       - run: cargo test -p orrery-cli -p xtask -p orrery-agui -p orrery-transport -p orrery-client -p orrery-client-json
       - run: cargo xtask deps-check

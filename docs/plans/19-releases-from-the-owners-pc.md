@@ -1,0 +1,221 @@
+# 19 · Releases from the owner's PC, GitHub for Mac only
+
+Proposed 2026-11-04, from the discussion after the `harness-v0.3.1` release. **Built, and dry-run; no real release
+has gone through it yet.** The decision it needs is written once the owner says it is settled.
+
+## Target
+
+- The harness and the ADE release from the owner's PC, by the same flow GitHub runs today: stamp, commit, tag, push,
+  build, publish. Windows and Linux builds, npm, crates.io and finishing a release all run here.
+- GitHub builds only what needs a Mac, for both products. Nothing else runs there on a tag or a push, apart from
+  the site deploy.
+- Windows can release as often as wanted, at no cost. Mac is built when asked for and can lag behind.
+- A failed build publishes nothing, and a release that fails partway finishes on a rerun.
+
+## Why
+
+All GitHub budgets are $0, with $12 of compute included a month. That covers 3 to 4 release pairs, and $11.08 went
+in the first 4 days of November. Renting is not the answer: a Linux machine cannot build the ADE's `.msi` or anything
+for Mac, and a Mac costs about $99 a month. The Mac at hand belongs to a client, so it cannot be a builder.
+
+| One release, today | Time | Cost |
+|---|---|---|
+| Harness: Windows 39 min, 2 Linux 24 min each, Mac 10 min (v0.2.3) | 26–41 min | about $1.35 |
+| ADE Windows (v0.25.1) | 34 min | $0.33 |
+| ADE Mac (never timed on this workflow) | 20–35 min, estimated | about $1.20–2.20 |
+
+## Today
+
+- **Measured on this PC, dry runs:**
+
+  | | PC | GitHub |
+  |---|---|---|
+  | Harness Windows, with CI's profile (`CODEGEN_UNITS=1`, strip), `-j 6` | 22.9 min | 39 min |
+  | Harness Linux, x86_64 then arm64, first build, WSL at 15 GB | 15.5 + 15.4 min | 24 min each |
+  | npm and crates.io dry runs | 7.0 min | |
+  | ADE Windows, NSIS and MSI, signed, with its tests | 11.7 min (build 10.3) | 34 min |
+
+  An earlier 14-minute Windows figure lacked `CODEGEN_UNITS=1` and strip, so it was not CI's profile.
+- **This PC:** i7-12700H, 14 cores, 32 GB RAM. WSL Ubuntu is capped at 4 GB RAM with 8 GB of swap (`~/.wslconfig`).
+  The Linux timings above predate the cap.
+- **WSL:** `~/orrery-build/{cargo,rustup,target,src,tools,dist}` and `env.sh`, with Rust 1.95.0, Zig 0.13.0,
+  cargo-zigbuild 0.23.4, a C compiler and QEMU.
+- **Updater key:** `~/.orrery/signing.key` is gone. It was exported from the GitHub secret and verified against
+  `C5721A0218E730E5`. It is at `~/.tauri/orrery-ade.key`, and `~/.tauri/release.env` holds it with its password and the
+  npm and crates.io tokens.
+- **Workflows:** the harness has `harness-release-mac.yml` (a `harness-v*` tag builds Mac into the draft), and the ADE has
+  `release-mac.yml` (by hand). `harness-release.yml`, `release-npm.yml`, `release-crates.yml`, `test.yml` and the ADE's
+  `release.yml` are ignored: their automatic triggers are commented out and they still run by hand. A push to main
+  starts only `deploy-landing.yml`.
+- **Scripts that carry over:** `bump-harness.mjs`, `publish-npm.mjs`, `publish-crates.mjs`, `merge-list.mjs`,
+  `make-manifest.mjs`; in the ADE `bump.mjs`, `make-latest-json.mjs`, `changelog-json.mjs`, `stage-updater-stub.mjs`.
+
+## New
+
+### Where each step runs
+
+| Step | Where |
+|---|---|
+| Stamp, commit, tag, push | PC |
+| Tests | PC, the commands in `test.yml`, as a gate before anything is pushed |
+| Harness Windows; ADE Windows (NSIS and MSI) | PC, in a clean checkout |
+| Harness Linux x86_64 and arm64 | PC, one WSL instance, one cache |
+| npm, crates.io, the ADE's dependency bump | PC |
+| Checksums, install test, `harness-latest.json`, extensions list, publishing, changelog | PC |
+| Harness Mac | GitHub, started by the tag: the install scripts expect all four targets |
+| ADE Mac | GitHub, only when asked for |
+| Site deploy | GitHub, under a minute a deploy |
+
+### The harness flow
+
+Like GitHub's, with one change of order: the tag is pushed only after the local builds pass, because a pushed tag
+that fails stays behind, as `harness-v0.3.0` did.
+
+1. **Check first:** clean tree on the right commit, pinned tools, tokens, the key, free disk. Each failure says the fix.
+2. **Stamp, commit, tag, locally** (`bump-harness.mjs --no-push`).
+3. **Test and build:** the tests, Windows, then both Linux targets, then the npm and crates dry runs.
+   A failure here removes the local tag and commit, and nothing was public.
+4. **Open the draft, push the commit and tag.** The tag starts the Mac job, which uploads into the draft.
+5. **Upload** the local archives into the draft, and wait for the Mac job.
+6. **Publish, last:** crates.io, npm, then checksums, install test, un-draft, `harness-latest.json`, extensions list.
+7. **Open the ADE bump**, as the `ade-bump` job does today.
+
+A rerun carries on: published versions are skipped, uploads replace, an unchanged file is left alone.
+
+### The ADE flow
+
+1. Check, stamp, commit, tag locally (`bump.mjs --no-push`), test.
+2. Build in the clean checkout, with `release.env` loaded by the script alone. Keep both `.exe` and `.msi`.
+3. Push, open the draft, upload, write `latest.json` with Windows only, publish as latest, append the changelog.
+4. `pnpm release:mac <tag>` starts the Mac workflow when wanted.
+
+### Mac gets its own update file
+
+One `latest.json` holds one version, so a Windows-only release would leave Mac apps with no entry.
+
+- Installed Windows apps keep reading `releases/latest/download/latest.json`. That URL is built into them.
+- The Mac app reads `ade-mac-latest.json` on `orrery-releases` main, as the harness has `harness-latest.json`, through
+  `tauri.macos.conf.json`. No Mac install exists yet, so this costs nothing now and would be hard to change later.
+- The Mac workflow builds from the tag, uploads into that version's release and updates the file. It signs with
+  the GitHub secret.
+- The site's Mac button reads the same file, because the latest release may have no `.dmg`.
+
+### Cache
+
+- **WSL:** one fixed folder, `~/orrery-build`, on WSL's own disk, never `/mnt/c`. The source is unpacked with
+  `git archive <tag>` into the same `src/` each time, so cargo keeps its dependencies between releases.
+- **Windows:** a fixed clean worktree per repo, and the repo's shared cargo cache.
+- **Cap:** prune above 60 GB. WSL's disk file does not shrink by itself, and the real limit is the free space on `C:`.
+- **Lost cache:** one slow rebuild. `wsl --unregister` is the only thing that wipes the WSL one.
+
+### Secrets
+
+- `~/.tauri/release.env` holds the updater key and password, `NODE_AUTH_TOKEN` and `CARGO_REGISTRY_TOKEN`, copied from
+  the GitHub secrets. Only this account can read it.
+- Only the release scripts load it, and they pass values to the step that needs them. It never goes into a shell
+  profile or a Windows-wide variable, since every process would inherit it, agents included.
+
+### Cost and time
+
+| | Today | New |
+|---|---|---|
+| Windows-only ADE release | 34 min, $0.33 | PC, $0 |
+| Harness release | 26–41 min, about $1.35 | About 61 min with an empty cache plus the tests (Windows 23, Linux 31, dry runs 7), and the Mac job on GitHub, about $0.60. The PC is slower than GitHub's parallel jobs because it runs one build at a time |
+| ADE Mac release | Part of each tag | When asked for, about $1.20–2.20 |
+| $12 a month covers | 3–4 pairs | About 4–6 pairs with Mac, or 20 harness releases alone, with Windows free |
+
+## Work
+
+### 1 · Prepare
+- [x] Install the C compiler and QEMU in WSL.
+- [x] Copy the npm and crates.io tokens from GitHub into `release.env`.
+- [ ] Back up `~/.tauri/release.env` outside this PC (owner).
+
+### 2 · Measure
+- [x] Both Linux targets in WSL, empty, publishing nothing.
+- [x] The ADE on Windows, NSIS and MSI. WiX works on this PC.
+- [ ] Linux under the 4 GB cap, and with a warm cache.
+
+### 3 · Clear the ground
+- [x] Fix `a_package_client_receives_the_definition_first` (`orrery-cli/tests/anim.rs`), red on main since 2026-11-02.
+- [ ] Run the rest of `test.yml`'s list locally and fix what that uncovers.
+
+### 4 · The harness script
+- [x] `pnpm release:harness:local <kind> [--dry-run] [--resume <tag>] [--no-tests] [--parallel] [--jobs N]`.
+- [x] Same pins, flags and smoke tests as CI: toolchain, `--remap-path-prefix`, `SOURCE_DATE_EPOCH`, arm64 under QEMU.
+- [ ] A dry run with the test gate passing.
+
+### 5 · The ADE script
+- [x] `pnpm release:local <kind> [--dry-run] [--resume]`, following the flow above.
+- [x] `make-latest-json.mjs`: `--only windows|darwin`, and the Mac file written separately.
+- [x] `pnpm release:mac <tag>`.
+
+### 6 · GitHub becomes Mac only
+- [x] `harness-release-mac.yml`: a tag builds Mac and uploads into the draft.
+- [x] `release-mac.yml`: by hand, Mac only, writing `ade-mac-latest.json`.
+- [x] The old workflows are ignored, not removed: triggers commented out, runnable by hand as the way out if this
+      PC is lost.
+- [x] A published release accepts new assets on `orrery-releases`: immutable releases are off.
+
+### 7 · The Mac's update file
+- [x] `tauri.macos.conf.json` points at `ade-mac-latest.json`.
+- [x] The site's Mac button reads it (`landing/version.js`).
+- [x] Tests for the file.
+
+### 8 · First real run
+- [ ] Next harness release through the script. Install the published binary and run it.
+- [ ] Next ADE release: Windows only, then update an old install in Windows Sandbox. This is also the first
+      real test of `adopt_icon.rs`.
+- [ ] First Mac build on GitHub, then the checklist in the ADE's `docs/platform.md` on a real Mac.
+
+### 9 · Paper
+- [ ] Platform decision: releases run from the owner's PC. It amends 0027 (builds on GitHub) and 0033 (tests on main).
+- [ ] ADE decision amending 0003: Mac ships when asked for, not from every tag.
+- [ ] Update `docs/platform.md` in the ADE.
+
+## Risks
+
+- **One personal machine.** Malware here reaches the updater key and the npm and crates tokens, so it could publish in
+  the owner's name or sign an update for every user. On GitHub those secrets sat apart from daily work.
+- **No outside record.** A GitHub run shows what was built from which commit, and a local build does not. The script
+  can only reduce this: clean checkout, the tag only, and the tag's commit named in the release notes.
+- **A crash partway.** npm and crates.io versions cannot be reused or deleted, so publishing comes last and reruns skip
+  what is done. A half-published version still cannot be taken back.
+- **Busy PC.** A release takes the machine over for over an hour, even at `-j 6`, and it has to stay on until it
+  finishes. On 2026-11-04 a test run was stopped for low memory with 5.7 GB free, so close heavy apps first.
+- **WSL at 4 GB.** Docker Desktop shares the cap, and a Linux build that overflows into swap gets slower. `--jobs 4`
+  lowers the peak if it crawls.
+- **Not the same bytes as CI.** Same pins and flags, but a different machine. The first local release needs its install
+  tested, not only its build.
+- **Versions drift.** A Mac user can sit versions behind Windows. Harness Mac cannot lag without changing the install
+  scripts, which is why it keeps its $0.60.
+- **Disk.** Caches grow, and `C:` is at 72%. Without pruning, a release fails partway through a build.
+- **Windows build path.** The MSI needs WiX, and WiX needs VBScript, which Windows is phasing out. It works on this PC
+  today. If Windows removes it, existing MSI installs are the problem to solve first.
+- **Mac still unproven.** Nothing has run on a real Mac, and the one at hand is a client's. Whether it can run a test
+  `.dmg` is open, and so is the fallback.
+- **GitHub's self-hosted fee** does not apply: no runner is self-hosted here.
+
+## Open questions
+
+- Who tests Mac, and on what.
+- Whether `release.env` in plain text is enough, or it should be encrypted and ask for a passphrase at release time.
+- Whether `deploy-landing.yml` also moves, for GitHub to be strictly Mac only.
+
+## Not in this plan
+
+Self-hosted runners and a rented VPS, which the discussion ruled out. The rest of the logo sync. The consent for
+variables in decision 0112's open questions. Merging the ADE branch to main and its next release, which step 8 uses
+but does not depend on.
+
+## Depends on
+
+Nothing.
+
+## Done when
+
+- One command on this PC releases the harness, with every target live and installable, and the same for ADE Windows.
+- `orrery --version` from the published install works on Windows, Linux and Mac.
+- An installed ADE updates itself from a release built here.
+- A failure injected at each step leaves nothing public or finishes on a rerun.
+- A month of normal releases stays inside the $12.

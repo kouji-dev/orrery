@@ -4,6 +4,7 @@
   "description": "Orrery root: the harness runtime (harness/), Orrery Cloud (cloud/), the site (landing/, docs-site/) and the mockups (design/). The ADE is kouji-dev/orrery-ade.",
   "scripts": {
     "release:harness": "node scripts/release/bump-harness.mjs",
+    "release:harness:local": "node scripts/release/local-harness.mjs",
     "design": "node scripts/design/serve.mjs",
     "orrery:build": "node scripts/dev/orrery-dev.mjs build",
     "orrery:build:release": "node scripts/dev/orrery-dev.mjs build:release",

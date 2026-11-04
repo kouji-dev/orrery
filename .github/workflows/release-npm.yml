@@ -5,9 +5,11 @@ name: Release npm
 # release (the same `harness-vX.Y.Z` tag, in parallel), or by hand for an existing tag.
 # Re-runnable: a version already on npm is skipped. A dry run builds and packs each
 # package without uploading, and opens no pull request.
+# Ignored for now (plan 19): a release runs from the owner's PC. Nothing here was removed:
+# uncomment the trigger to bring this back, or run it by hand if that PC is lost.
 on:
-  push:
-    tags: ["harness-v*"]
+  # push:
+  #   tags: ["harness-v*"]
   workflow_dispatch:
     inputs:
       tag:

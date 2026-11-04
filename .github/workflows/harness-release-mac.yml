@@ -1,0 +1,98 @@
+name: Harness release for Mac
+
+# The harness for Mac, the one target that needs a Mac (plan 19). A release runs from the
+# owner's PC, `pnpm release:harness:local` (scripts/release/local-harness.mjs): it builds
+# Windows and Linux, publishes npm and crates.io, and finishes the release. It opens the
+# draft, then pushes the tag, which runs this workflow; this uploads into that draft.
+#
+# By hand, for a tag whose Mac build failed: dispatch with the tag, then
+# `pnpm release:harness:local --resume <tag>`.
+#
+# Reproducible: pinned toolchain (RUST_VERSION), --locked, paths remapped, SOURCE_DATE_EPOCH
+# from the tagged commit, archives with sorted entries, fixed mtimes and owners, gzip
+# without a timestamp.
+on:
+  push:
+    tags: ["harness-v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag (harness-vX.Y.Z)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: harness-release-mac-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RUST_VERSION: "1.95.0"
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_RELEASE_STRIP: symbols
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "1"
+  # The cluster runner (`node.sessions = "k8s"`, platform decision 0015). The
+  # providers are not features: they ship in `extensions/` (plan 39 P9).
+  FEATURES: orrery-cli/k8s
+  TARGET: aarch64-apple-darwin
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - name: The tag matches the crates, and its draft is open
+        env:
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          case "$TAG" in harness-v*) ;; *) echo "::error::$TAG is not a harness-vX.Y.Z tag"; exit 1 ;; esac
+          v="${TAG#harness-v}"
+          for c in orrery-cli orrery-relay; do
+            got=$(sed -n 's/^version = "\(.*\)"/\1/p' "harness/core/crates/$c/Cargo.toml" | head -n1)
+            if [ "$got" != "$v" ]; then
+              echo "::error::$TAG but $c is $got: release with pnpm release:harness:local"; exit 1
+            fi
+          done
+          if [ "$(gh release view "$TAG" --repo kouji-dev/orrery-releases --json isDraft --jq .isDraft 2>/dev/null)" != "true" ]; then
+            echo "::error::no draft of $TAG in orrery-releases: pnpm release:harness:local opens it before it pushes the tag"; exit 1
+          fi
+          { echo "VERSION=$v"; echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)"; } >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_VERSION }}
+          targets: ${{ env.TARGET }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: .
+          key: harness-${{ env.TARGET }}
+      # Plan 39 P5 (decision 0066): the tool extensions are not compiled into `orrery`;
+      # each is staged in `<target>/release/extensions/<id>/`, which the Package step turns
+      # into one zip per extension (decision 0104).
+      - name: Build orrery, orrery-relay and the shipped extensions
+        env:
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build"
+        run: |
+          cargo xtask dev-extensions --shipped --no-install --profile release --target "$TARGET" \
+            --features "$FEATURES" --package orrery-relay --locked
+      - name: Package (deterministic)
+        env:
+          # The same as the build step's, so the xtask built there is reused.
+          RUSTFLAGS: "--remap-path-prefix=${{ github.workspace }}=/build"
+        run: |
+          cargo xtask package-extensions --version "$VERSION" --target "$TARGET" --out dist
+          ls -l dist
+      - name: Smoke the binaries
+        run: |
+          "target/$TARGET/release/orrery" --version
+          "target/$TARGET/release/orrery-relay" --version
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
+        run: gh release upload "$TAG" dist/* --repo kouji-dev/orrery-releases --clobber

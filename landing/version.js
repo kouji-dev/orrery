@@ -21,6 +21,8 @@
   var TTL = 6 * 60 * 60 * 1000; // 6 hours
   var API = "https://api.github.com/repos/kouji-dev/orrery-releases/releases/latest";
   var API_ALL = "https://api.github.com/repos/kouji-dev/orrery-releases/releases?per_page=100";
+  var MAC_LATEST =
+    "https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/ade-mac-latest.json";
   var HARNESS_KEY = "orrery:harness-ver:1";
   var HARNESS =
     "https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/harness-latest.json";
@@ -107,11 +109,21 @@
         t: Date.now()
       };
       apply(data);
-      try {
-        localStorage.setItem(KEY, JSON.stringify(data));
-      } catch (e) {
-        /* storage full / unavailable — the live values still applied */
-      }
+      // A Mac build has its own file, because the latest release may be Windows only (plan 19).
+      return fetch(MAC_LATEST)
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .catch(function () { return null; })
+        .then(function (mac) {
+          if (!data.dmg && mac && mac.dmg) {
+            data.dmg = mac.dmg;
+            apply(data);
+          }
+          try {
+            localStorage.setItem(KEY, JSON.stringify(data));
+          } catch (e) {
+            /* storage full / unavailable — the live values still applied */
+          }
+        });
     })
     .catch(function () {
       /* offline or rate-limited — the baked/cached fallback stays in place */
