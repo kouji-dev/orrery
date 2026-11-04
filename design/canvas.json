@@ -1592,6 +1592,14 @@
       "x": 7600,
       "y": 0
     },
+    "App-12-macOS.dc.html": {
+      "h": 640,
+      "page": "ade-screens",
+      "title": "macOS: traffic lights, close hides, Dock badge",
+      "w": 1120,
+      "x": 9120,
+      "y": 0
+    },
     "CloudApp-16-Placements.dc.html": {
       "h": 908,
       "page": "cloud-screens",
@@ -2140,6 +2148,7 @@
     "App-09-Feedback.dc.html",
     "App-10-Light-theme.dc.html",
     "App-11-Placements.dc.html",
+    "App-12-macOS.dc.html",
     "HX-System.dc.html",
     "HX-Light.dc.html",
     "HS-Screen-first.dc.html",
