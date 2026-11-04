@@ -59,10 +59,10 @@ pub(crate) struct Setup {
     /// Its own grant: the credential it signs with, and its parts.
     pub(crate) grant: Option<String>,
     /// The `headers` and `query` the host adds to its requests: a process never
-    /// sees their values (decision 0110).
+    /// sees their values (decision 0112).
     pub(crate) extra: Arc<Extra>,
     /// Whether a person can be asked while this waits. A model list cannot: it
-    /// runs under a timeout, often before any turn (decision 0110).
+    /// runs under a timeout, often before any turn (decision 0112).
     pub(crate) asks: bool,
 }
 
@@ -277,9 +277,9 @@ impl Provider for RpcProvider {
         req: ModelRequest,
         cancel: CancellationToken,
     ) -> BoxStream<'static, Result<ModelEvent, ProviderError>> {
-        let (open, rx) = self
-            .streams
-            .open(self.ext.clone(), self.secrets.clone(), self.setup(true));
+        let (open, rx) =
+            self.streams
+                .open(self.ext.clone(), self.secrets.clone(), self.setup(true));
         let params = serde_json::json!(protocol::ProviderStreamParams {
             stream: open.stream,
             provider: self.id.clone(),
@@ -372,9 +372,9 @@ impl Provider for RpcProvider {
     /// this instance's store, as a stream's do. A guest that does not know the
     /// method cannot list.
     fn models(&self) -> ModelList {
-        let (open, _rx) = self
-            .streams
-            .open(self.ext.clone(), self.secrets.clone(), self.setup(false));
+        let (open, _rx) =
+            self.streams
+                .open(self.ext.clone(), self.secrets.clone(), self.setup(false));
         let params = serde_json::json!(protocol::ProviderModelsParams {
             stream: open.stream,
             provider: self.id.clone(),

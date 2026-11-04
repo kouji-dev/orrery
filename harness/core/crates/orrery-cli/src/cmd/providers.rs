@@ -686,7 +686,7 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
         extra,
     };
     // The person named this endpoint on this command line: that is the answer a
-    // session would ask for, and the check below reaches it (decision 0110).
+    // session would ask for, and the check below reaches it (decision 0112).
     if let Some(url) = base_url {
         crate::flows::approve_typed_endpoint(url);
     }

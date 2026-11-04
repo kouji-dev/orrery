@@ -406,7 +406,11 @@ paramz = { maxIterations = 2 }
     #[test]
     fn a_literal_header_or_query_is_refused_in_a_workspace_file() {
         for table in ["headers", "query"] {
-            for head in ["[providers.work.", "[provider.", "[profile.p.providers.work."] {
+            for head in [
+                "[providers.work.",
+                "[provider.",
+                "[profile.p.providers.work.",
+            ] {
                 let literal = format!("{head}{table}]\n\"X-Key\" = \"s3cret\"\n");
                 let vals = values(&[LayerFile::new(Layer::Workspace, "config.toml", &literal)]);
                 let err = validate(&vals, &DiscoveryManifest::default())
@@ -416,11 +420,17 @@ paramz = { maxIterations = 2 }
                 assert!(!err.contains("s3cret"), "never echo it: {err}");
 
                 let vals = values(&[LayerFile::new(Layer::User, "config.toml", &literal)]);
-                assert!(validate(&vals, &DiscoveryManifest::default()).is_ok(), "{literal}");
+                assert!(
+                    validate(&vals, &DiscoveryManifest::default()).is_ok(),
+                    "{literal}"
+                );
 
                 let var = format!("{head}{table}]\n\"X-Key\" = \"$MY_KEY\"\n");
                 let vals = values(&[LayerFile::new(Layer::Workspace, "config.toml", &var)]);
-                assert!(validate(&vals, &DiscoveryManifest::default()).is_ok(), "{var}");
+                assert!(
+                    validate(&vals, &DiscoveryManifest::default()).is_ok(),
+                    "{var}"
+                );
             }
         }
     }

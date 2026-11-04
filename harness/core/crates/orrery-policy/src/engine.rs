@@ -714,7 +714,7 @@ impl PolicyEngine {
     }
 
     /// Put `prompt` to the person, for a question no rule decides (decision
-    /// 0110). `--consent always` allows it once; `never`, nobody to ask, or no
+    /// 0112). `--consent always` allows it once; `never`, nobody to ask, or no
     /// answer in time is `None`. The caller keeps the answer.
     pub async fn ask_person(&self, prompt: &ConsentPrompt) -> Option<ConsentAnswerKind> {
         match self.consent {

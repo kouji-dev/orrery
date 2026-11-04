@@ -38,7 +38,12 @@ pub fn dispatch(cli: &Cli, command: &TrustCommand) -> ! {
     // path, so those work from anywhere. Granting or revoking answers about *one*
     // path, and a path that holds your user directory is not a project that could
     // have asked.
-    if !is_project && matches!(command, TrustCommand::Grant { .. } | TrustCommand::Revoke { .. }) {
+    if !is_project
+        && matches!(
+            command,
+            TrustCommand::Grant { .. } | TrustCommand::Revoke { .. }
+        )
+    {
         fail_with(
             Exit::Usage,
             &Report::failure(format!(
@@ -77,7 +82,10 @@ pub fn dispatch(cli: &Cli, command: &TrustCommand) -> ! {
                 .record_endpoint(&origin, true)
                 .unwrap_or_else(|e| fail(Exit::Kernel, e));
             Report::success(format!("keys may go to {origin}"))
-                .step("take it back", format!("orrery trust forget-endpoint {origin}"))
+                .step(
+                    "take it back",
+                    format!("orrery trust forget-endpoint {origin}"),
+                )
                 .note("for a provider whose baseUrl names it; its own hosts never needed this")
                 .eprint();
             println!("{origin}");
@@ -114,8 +122,10 @@ fn origin(url: &str) -> String {
     orrery_ext_api::endpoint::origin_of(url).unwrap_or_else(|| {
         fail_with(
             Exit::Usage,
-            &Report::failure(format!("`{url}` is not a URL"))
-                .step("name it in full", "orrery trust endpoint https://gateway.example.com"),
+            &Report::failure(format!("`{url}` is not a URL")).step(
+                "name it in full",
+                "orrery trust endpoint https://gateway.example.com",
+            ),
         )
     })
 }

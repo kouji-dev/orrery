@@ -460,7 +460,7 @@ impl Flows {
                 return Ok(None);
             }
             if is_url(&typed) {
-                // Typing it is the answer a session would ask for (decision 0110).
+                // Typing it is the answer a session would ask for (decision 0112).
                 super::approve_typed_endpoint(&typed);
                 return Ok(Some(typed));
             }

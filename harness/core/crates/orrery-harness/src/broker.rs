@@ -120,7 +120,7 @@ pub struct PolicyBroker {
 }
 
 /// What this session was told about sending a key to an endpoint its manifest
-/// does not name (decision 0110). The lasting answers live in the trust store.
+/// does not name (decision 0112). The lasting answers live in the trust store.
 #[derive(Debug, Default)]
 struct Endpoints {
     /// `allow once` and `deny`: good until the session ends.

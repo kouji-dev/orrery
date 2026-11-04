@@ -94,7 +94,9 @@ These work on every subcommand.
 | `orrery import [--from <harness>]` | Import configuration from another harness. |
 | `orrery trust grant [<path>]` | Trust a workspace. |
 | `orrery trust revoke [<path>]` | Forget the answer for a workspace. |
-| `orrery trust list` | Every stored answer. |
+| `orrery trust endpoint <url>` | Let keys go to an endpoint that is not their provider's own host. |
+| `orrery trust forget-endpoint <url>` | Forget the answer for an endpoint, so the next request asks again. |
+| `orrery trust list` | Every stored answer, workspaces and endpoints. |
 | `orrery permissions explain <call> [--subject <s>]` | Which rule decides a call. |
 
 ## Extensions

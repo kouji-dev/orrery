@@ -16,7 +16,7 @@ Until you answer, every command says the workspace is not trusted, and only the 
 orrery trust grant              # the current workspace (or the one --workspace names)
 orrery trust grant ~/code/app
 orrery trust revoke ~/code/app  # forget the answer: untrusted again
-orrery trust list               # every stored answer, and this workspace's
+orrery trust list               # every stored answer, this workspace's and the endpoints'
 ```
 
 Answers are stored in `~/.orrery/trust.toml`, never inside a workspace, so a project cannot vote itself trusted.
@@ -37,6 +37,36 @@ The trust decision is made from the managed, organisation and user layers alone,
 Everything from your user layer: your providers, your extensions in `~/.orrery/extensions`, your skills and agents. That is why setup guides put providers in `~/.orrery/config.toml`.
 
 Running `orrery` from your home folder, or above it, has no workspace layer at all: its `.orrery` would be your user folder.
+
+## Endpoints a key may go to
+
+A provider's key goes to the hosts its manifest names. When a setup's `baseUrl` is somewhere else, the first request asks you, naming the key and the endpoint. Nothing is sent until you answer.
+
+| Answer | What it does |
+|---|---|
+| Allow once | For this session. |
+| Allow always | Kept: no later session asks. |
+| Deny | Refused for this session. |
+| Deny always | Kept: refused from now on, without asking. |
+
+For a run nobody can answer, say it first:
+
+```bash
+orrery trust endpoint https://gateway.example.com          # the same as allow always
+orrery trust forget-endpoint https://gateway.example.com   # ask again
+orrery trust list                                          # workspaces and endpoints
+```
+
+Answers are stored in `~/.orrery/trust.toml`, under `[endpoints]`, and a `baseUrl` you type into `orrery providers add --base-url` or the setup flow counts as allow always.
+
+### Limits
+
+- **Nobody to ask means refused.** `orrery run`, `--consent never`, no answer in time, and a model list all refuse, and the error gives the command above. `--consent always` allows it for that run and keeps nothing.
+- **A setup in a file now asks.** An Anthropic `baseUrl` written in `config.toml` used to go through. A CI job needs `orrery trust endpoint` once.
+- **Per origin:** scheme, host and port. `http://` and `https://` are asked separately, and an origin allowed for one setup is allowed for all of them.
+- **Not asked:** `localhost`, `127.0.0.1` and `[::1]`, where the key stays on this machine, and a provider whose manifest lets its key go anywhere, such as `openai-compat`.
+- **Only the key asks.** A `"$VAR"` in a setup's `headers` or `query` is not covered when the setup has no key.
+- **A provider linked into a custom build** dials by itself and does not ask.
 
 ## Secrets in a workspace file
 

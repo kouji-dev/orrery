@@ -513,7 +513,9 @@ fn setting_text(values: &Provenanced, key: &str, rest: &str) -> Option<String> {
 /// `baseUrl` → `base_url`. Only the key itself: past the first dot is a table a
 /// provider declares for itself, whose names are its own (a header's case, say).
 fn snake_case(key: &str) -> String {
-    let (key, nested) = key.split_once('.').map_or((key, None), |(k, n)| (k, Some(n)));
+    let (key, nested) = key
+        .split_once('.')
+        .map_or((key, None), |(k, n)| (k, Some(n)));
     let mut out = String::with_capacity(key.len() + 2);
     for c in key.chars() {
         if c.is_ascii_uppercase() {
@@ -643,7 +645,11 @@ mod tests {
                 .expect("set up")
         };
         let work = settings("work");
-        assert_eq!(work.base_url(), Some("https://g"), "the key itself is snake-cased");
+        assert_eq!(
+            work.base_url(),
+            Some("https://g"),
+            "the key itself is snake-cased"
+        );
         assert_eq!(work.get("headers.Ocp-Apim-Subscription-Key"), Some("$KEY"));
         // As the provider reads them: a dotted name's quotes come off there.
         let compat = orrery_ext_api::endpoint::entries(&work, "compat");
@@ -652,7 +658,11 @@ mod tests {
         assert_eq!(of("cache_control.ttl"), Some("true"));
         assert_eq!(of("thinking.type"), Some("adaptive"));
         assert_eq!(of("anthropic-beta"), Some("b1,b2"));
-        assert_eq!(work.get("models"), None, "the top level's lists are the host's");
+        assert_eq!(
+            work.get("models"),
+            None,
+            "the top level's lists are the host's"
+        );
         assert_eq!(work.get("retries"), None);
         assert_eq!(
             settings("other").get("compat.anthropic-beta"),

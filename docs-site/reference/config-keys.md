@@ -63,8 +63,8 @@ summariser = "summariser"
 | `providers.<name>.models` | Extra model ids `/model` offers. |
 | `providers.<name>.reasoning` | `off`, `low`, `medium` or `high`. `--reasoning <level>` overrides it for one run. |
 | `providers.<name>.oauthClientId` | The OAuth client id, for a provider with a sign-in. |
-| `providers.<name>.headers.<name>` | Anthropic: a header sent on every request, a literal or `"$VAR"`. Not `x-api-key`, `authorization`, `anthropic-version`, `anthropic-beta`, `accept` or `content-type`. |
-| `providers.<name>.query.<name>` | Anthropic: a query pair appended to every request, a literal or `"$VAR"`. |
+| `providers.<name>.headers.<name>` | A header sent on every request, a literal or `"$VAR"`. Not `x-api-key`, `authorization`, `anthropic-version`, `anthropic-beta`, `accept` or `content-type`. |
+| `providers.<name>.query.<name>` | A query pair appended to every request, a literal or `"$VAR"`. |
 | `providers.<name>.compat."cache_control"` | Anthropic: `false` when the endpoint refuses `cache_control`. Default `true`. |
 | `providers.<name>.compat."cache_control.ttl"` | Anthropic: `false` when the endpoint refuses a `1h` lifetime. Default `true`. |
 | `providers.<name>.compat."thinking.type"` | Anthropic: `adaptive`, `enabled` (a budget) or `disabled`. Default: as asked. |

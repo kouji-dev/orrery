@@ -89,7 +89,7 @@ pub struct TrustStore {
     path: PathBuf,
     answers: BTreeMap<String, bool>,
     /// Where a key may go beyond its provider's own hosts, by origin (decision
-    /// 0110): `[endpoints]` beside `[paths]`.
+    /// 0112): `[endpoints]` beside `[paths]`.
     endpoints: BTreeMap<String, bool>,
 }
 
@@ -378,7 +378,7 @@ pub fn is_trust_claim(key: &str) -> bool {
 mod endpoint_tests {
     use super::*;
 
-    /// Decision 0110: an endpoint's answer lives beside the workspaces', and
+    /// Decision 0112: an endpoint's answer lives beside the workspaces', and
     /// neither disturbs the other, across a reopen.
     #[test]
     fn an_endpoint_answer_is_kept_beside_the_paths() {
@@ -400,7 +400,9 @@ mod endpoint_tests {
         assert_eq!(again.endpoint("https://no.example"), Some(false));
         assert_eq!(again.endpoints().count(), 2);
 
-        again.forget_endpoint("https://no.example").expect("written");
+        again
+            .forget_endpoint("https://no.example")
+            .expect("written");
         let last = TrustStore::open_outside_project(dir.path()).expect("reopens");
         assert_eq!(last.endpoint("https://no.example"), None);
         assert_eq!(last.answer(work.path()), Some(true));

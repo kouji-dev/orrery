@@ -1,4 +1,4 @@
-//! The endpoint beyond its base URL: `headers` and `query` (decisions 0109, 0110).
+//! The endpoint beyond its base URL: `headers` and `query` (decisions 0109, 0112).
 //!
 //! The host reads them and adds them to each request, as it adds the key, so
 //! in a process this provider sees neither; a linked one applies them itself.

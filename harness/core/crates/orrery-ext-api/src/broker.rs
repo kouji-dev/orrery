@@ -551,7 +551,7 @@ pub trait BrokerFacade: Send + Sync {
     }
 
     /// Whether a key may go to `origin`, a configured endpoint its manifest does
-    /// not bind it to (decision 0110). Asked once per origin and remembered in
+    /// not bind it to (decision 0112). Asked once per origin and remembered in
     /// the trust store; `ask` false refuses rather than asks, for a request made
     /// where no answer can be waited for (a model list).
     ///

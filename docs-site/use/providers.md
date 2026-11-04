@@ -116,7 +116,7 @@ Each provider maps it to its own parameter. Providers without one (`openai-compa
 
 ## Gateways and compatible endpoints
 
-Anthropic's provider can sit behind a gateway or a compatible endpoint. Four tables say what to send and what it accepts:
+Anthropic's provider can sit behind a gateway or a compatible endpoint. Four tables say what to send and what it accepts (`headers` and `query` work on any provider in its own process; `compat` and `options` are Anthropic's):
 
 ```toml
 [providers.work]
@@ -154,9 +154,10 @@ query = { "api-version" = "2025-01-01" }
 - **`"$VAR"` is read when the provider starts.** An unset variable (or one that is blank) fails at start, naming the key. To change a value, restart or run `/extensions reload`.
 - **No commands.** A value starting with `!` is refused; write the value, or `"$VAR"` for a variable.
 - **Refused options come from the endpoint.** An endpoint that rejects `cache_control`, a `1h` lifetime, `output_config` or a beta answers with an error. Set the matching `compat` key to `false` and the field stops being sent.
-- **Literal values belong in your user config.** A literal `apiKey` is accepted only in the user layer; the same rule for literal header and query values is not checked yet, so keep them out of a committed workspace file.
-- **Config must carry each value.** A `compat` flag or a `compat.anthropic-beta` list set in a file is not yet passed to the provider in full, and header names with capital letters may arrive lower-cased. Until that is fixed, set those in the user layer and check with `orrery config explain`.
-- **Other hosts are not granted yet.** A `baseUrl` on a host other than `api.anthropic.com` is not yet allowed network access or your key. That consent step is coming.
+- **Literal values belong in your user config.** A literal `apiKey`, `headers` or `query` value is accepted only in the user layer. In a workspace file it is refused, and `config explain` masks these values.
+- **Your key waits for your answer.** The first request to a `baseUrl` on another host asks whether your key may go there. Without an answer it is refused and nothing is sent: see [Endpoints a key may go to](../work-safely/trust.md#endpoints-a-key-may-go-to).
+- **Only the key asks.** A `"$VAR"` in `headers` or `query` goes to that endpoint with no question when the setup has no key, so check the `baseUrl` of a setup you did not write.
+- **On the endpoint only.** `headers` and `query` go to the configured `baseUrl` (or, with none, the provider's own requests), and never to another URL the provider calls.
 - **The fine-grained tool-streaming beta is no longer sent.** Tools stream their input without it, as `eager_input_streaming` on each tool. An endpoint that needs that beta has to accept tools without it.
 - **Thinking shapes only what you asked for.** `compat."thinking.type"` never turns thinking on; with no `reasoning` or `effort`, nothing is sent.
 - `options.inference_geo` takes any value and is sent as written; `options.speed` takes only `fast`.

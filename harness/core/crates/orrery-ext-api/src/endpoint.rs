@@ -1,5 +1,5 @@
 //! A provider's endpoint beyond its base URL: the `headers` and `query` tables a
-//! gateway needs on every request (decisions 0109, 0110).
+//! gateway needs on every request (decisions 0109, 0112).
 //!
 //! ```toml
 //! [providers.work]
@@ -233,7 +233,9 @@ fn is_header_name(name: &str) -> bool {
 
 /// No control character but a tab: a line break would start another header.
 fn is_header_value(value: &str) -> bool {
-    value.bytes().all(|b| b == b'\t' || (b >= 0x20 && b != 0x7f))
+    value
+        .bytes()
+        .all(|b| b == b'\t' || (b >= 0x20 && b != 0x7f))
 }
 
 /// A literal, or the value of a `"$VAR"`, read now.
@@ -337,11 +339,10 @@ mod tests {
         .expect("builds");
         assert_eq!(extra.headers()[0].0, "Ocp-Apim-Subscription-Key");
         for name in ["X-API-KEY", "authorization", "Anthropic-Version"] {
-            let err = Extra::from_settings(
-                &ProviderSettings::new().with(format!("headers.{name}"), "x"),
-            )
-            .expect_err("refused")
-            .to_string();
+            let err =
+                Extra::from_settings(&ProviderSettings::new().with(format!("headers.{name}"), "x"))
+                    .expect_err("refused")
+                    .to_string();
             assert!(
                 err.contains(&format!("headers.{name}")) && err.contains("refused"),
                 "{err}"

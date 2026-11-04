@@ -22,7 +22,11 @@ pub fn is_secret_key(key: &str) -> bool {
 /// the same under a profile.
 fn is_provider_table_value(key: &str) -> bool {
     let parts: Vec<&str> = key.split('.').collect();
-    let table = |i: usize| parts.get(i).is_some_and(|p| matches!(*p, "headers" | "query"));
+    let table = |i: usize| {
+        parts
+            .get(i)
+            .is_some_and(|p| matches!(*p, "headers" | "query"))
+    };
     parts.iter().enumerate().any(|(i, part)| match *part {
         "providers" => table(i + 2) && parts.len() > i + 3,
         "provider" => table(i + 1) && parts.len() > i + 2,

@@ -1,6 +1,6 @@
 # 0109 · The Anthropic provider reaches gateways: endpoint headers and query, `compat` for what an endpoint accepts, `options` for what the person chose
 
-**Status.** accepted · 2026-11-02 (the user, in session)
+**Status.** accepted · 2026-11-02 (the user, in session). Amended by [0112](0112-a-key-leaves-its-providers-hosts-only-once-a-person-says-so.md): the host half of its Consequences.
 **Date.** 2026-11-02
 **Amends.** nothing. It extends decision [0003](0003-config-is-the-setup.md) (every setting is a
 config key, with both routes) and decision [0049](0049-reasoning-is-one-key.md) (`reasoning` stays

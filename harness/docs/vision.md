@@ -260,6 +260,7 @@ Every settled discussion is a numbered record in [`decisions/`](decisions/README
 | [0109](decisions/0109-anthropic-provider-endpoint-compat-and-options.md) | The Anthropic provider reaches gateways: `headers` and `query` on every request, `compat` for what an endpoint accepts, `options` under Anthropic's names (old `effort`, `cacheTtl` still work); tool input streams eagerly, the fine-grained beta is gone | accepted · 2026-11-02 | nothing (extends 0003, 0049) |
 | [0110](decisions/0110-one-platform-layer.md) | What differs per OS lives in `orrery-platform`: one trait per concern, one implementation per OS, and `cargo xtask platform-check` refuses a `cfg` anywhere else. A terminal client stays in the host's process group on Unix. macOS means Apple silicon. Not shared with the ADE. |
 | [0111](decisions/0111-a-node-socket-is-private-to-its-user.md) | On Unix a node's or `serve`'s pipe is a socket in `/tmp/orrery-<uid>/`, `0700`, refused by both ends if it is not that user's alone. Names on the wire are unchanged. Loopback HTTP is still open to other local users. |
+| [0112](decisions/0112-a-key-leaves-its-providers-hosts-only-once-a-person-says-so.md) | A key goes to an endpoint its manifest does not name only once a person says so, per origin: asked once, kept in `trust.toml` when always, `orrery trust endpoint` for a run that cannot ask, refused with that command when nobody can answer. The host carries `headers` and `query`, so a process never holds them. |
 
 ## 6 · Open questions
 

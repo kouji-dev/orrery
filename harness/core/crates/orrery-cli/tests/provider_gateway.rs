@@ -1,4 +1,4 @@
-//! Decisions 0109 and 0110, end to end: the real binary, the real Anthropic
+//! Decisions 0109 and 0112, end to end: the real binary, the real Anthropic
 //! process, a config file, and a stub on this machine in place of the gateway.
 //!
 //! **Nothing here leaves the machine.** The stub answers `/v1/messages` and
@@ -143,7 +143,11 @@ fn a_gateway_setup_from_the_file_alone_reaches_the_wire() {
 
     let out = orrery(home.path(), work.path(), &["run", "-p", "hi"]);
     assert!(out.status.success(), "{}", said(&out));
-    assert!(said(&out).contains("hello from the gateway"), "{}", said(&out));
+    assert!(
+        said(&out).contains("hello from the gateway"),
+        "{}",
+        said(&out)
+    );
 
     let log = seen.lock().expect("log").clone();
     let turn = log
@@ -163,7 +167,11 @@ fn a_gateway_setup_from_the_file_alone_reaches_the_wire() {
         "the host read the variable: {}",
         turn.head
     );
-    assert!(turn.head.contains("x-api-key: sk-test-key"), "{}", turn.head);
+    assert!(
+        turn.head.contains("x-api-key: sk-test-key"),
+        "{}",
+        turn.head
+    );
     assert!(
         !turn.head.contains("anthropic-beta"),
         "compat.anthropic-beta = [] sends none: {}",
@@ -235,7 +243,11 @@ fn a_literal_header_in_a_committed_file_is_refused() {
     .expect("written");
     let out = orrery(home.path(), work.path(), &["run", "-p", "hi"]);
     assert!(!out.status.success(), "{}", said(&out));
-    assert!(said(&out).contains("providers.work.headers.X-Key"), "{}", said(&out));
+    assert!(
+        said(&out).contains("providers.work.headers.X-Key"),
+        "{}",
+        said(&out)
+    );
     assert!(!said(&out).contains("committed-secret"), "{}", said(&out));
 }
 
@@ -273,15 +285,24 @@ fn a_key_does_not_reach_another_host_until_it_is_approved() {
     let out = orrery(home.path(), work.path(), &["--json", "trust", "list"]);
     let listed: serde_json::Value =
         serde_json::from_slice(&out.stdout).unwrap_or_else(|_| panic!("{}", said(&out)));
-    assert_eq!(listed["endpoints"][0]["origin"], origin.as_str(), "{listed}");
+    assert_eq!(
+        listed["endpoints"][0]["origin"],
+        origin.as_str(),
+        "{listed}"
+    );
     assert_eq!(listed["endpoints"][0]["allowed"], true, "{listed}");
 
     let out = orrery(home.path(), work.path(), &["run", "-p", "hi"]);
     assert!(out.status.success(), "{}", said(&out));
-    assert!(said(&out).contains("hello from the gateway"), "{}", said(&out));
+    assert!(
+        said(&out).contains("hello from the gateway"),
+        "{}",
+        said(&out)
+    );
     let log = seen.lock().expect("log").clone();
     assert!(
-        log.iter().any(|s| s.head.contains("x-api-key: sk-test-key")),
+        log.iter()
+            .any(|s| s.head.contains("x-api-key: sk-test-key")),
         "{log:?}"
     );
 
@@ -331,7 +352,8 @@ fn typing_the_endpoint_into_a_setup_is_the_answer() {
     assert!(stored.contains(&origin), "{stored}");
     let log = seen.lock().expect("log").clone();
     assert!(
-        log.iter().any(|s| s.head.contains("x-api-key: sk-test-key")),
+        log.iter()
+            .any(|s| s.head.contains("x-api-key: sk-test-key")),
         "the check reached it: {log:?}"
     );
 }

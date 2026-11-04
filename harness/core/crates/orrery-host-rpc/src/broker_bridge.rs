@@ -597,7 +597,7 @@ impl BrokerBridge {
             .as_deref()
             .is_some_and(|base| same_origin(base, &p.request.url));
         // The setup's `headers` and `query`, on its own endpoint only: a value
-        // can be a secret, and the process never held it (decision 0110).
+        // can be a secret, and the process never held it (decision 0112).
         if to_configured || setup.base_url.is_none() {
             p.request.url = setup.extra.append_query(&p.request.url);
             p.request.headers.extend_from_slice(setup.extra.headers());
@@ -632,7 +632,7 @@ impl BrokerBridge {
                 return Err(to_rpc(BrokerError::denied(reason)));
             }
             // A key its manifest binds elsewhere, going to the endpoint the setup
-            // names: once per origin, a person says so (decision 0110).
+            // names: once per origin, a person says so (decision 0112).
             let leaves = self
                 .manifest
                 .as_ref()

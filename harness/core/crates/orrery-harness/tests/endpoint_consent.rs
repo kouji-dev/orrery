@@ -1,4 +1,4 @@
-//! Decision 0110: a key goes to an endpoint its manifest does not name only once
+//! Decision 0112: a key goes to an endpoint its manifest does not name only once
 //! a person has said so. What the person sees, what each answer does, and what is
 //! kept. One test, in a test binary of its own: it points `ORRERY_HOME` at a
 //! temporary folder, which is the whole process's.
@@ -38,7 +38,10 @@ fn broker(harness: &Harness, dir: &std::path::Path) -> Arc<PolicyBroker> {
 }
 
 fn harness(dir: &std::path::Path, mode: ConsentMode) -> Harness {
-    let mut config = ResolvedConfig::fixture(dir, Vec::new());
+    // No turn runs here, but the fixture provider will not build with no stream.
+    let stream = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../clients/conformance/streams/text-turn.jsonl");
+    let mut config = ResolvedConfig::fixture(dir, vec![stream]);
     config.consent = mode;
     Harness::build(config).expect("a harness")
 }
@@ -54,10 +57,14 @@ fn each_answer_does_what_it_says_and_only_always_is_kept() {
             .expect("the store")
             .endpoint(origin)
     };
+    // A harness owns a runtime: it is built and dropped outside this one.
+    let ask = harness(work.path(), ConsentMode::Ask);
+    let again = harness(work.path(), ConsentMode::Ask);
+    let always = harness(work.path(), ConsentMode::Always);
+    let never = harness(work.path(), ConsentMode::Never);
     let runtime = tokio::runtime::Runtime::new().expect("a runtime");
 
     runtime.block_on(async {
-        let ask = harness(work.path(), ConsentMode::Ask);
         let script = Arc::new(Script::default());
         ask.engine().set_prompter(Some(script.clone()));
         let broker_ask = broker(&ask, work.path());
@@ -83,7 +90,9 @@ fn each_answer_does_what_it_says_and_only_always_is_kept() {
             .lock()
             .unwrap()
             .push(Asked::Answered(ConsentAnswerKind::AllowOnce));
-        approve("https://once.example", true).await.expect("allowed");
+        approve("https://once.example", true)
+            .await
+            .expect("allowed");
         approve("https://once.example", true)
             .await
             .expect("allowed, not asked again");
@@ -118,7 +127,10 @@ fn each_answer_does_what_it_says_and_only_always_is_kept() {
             .await
             .expect_err("refused")
             .to_string();
-        assert!(err.contains("orrery trust endpoint https://no.example"), "{err}");
+        assert!(
+            err.contains("orrery trust endpoint https://no.example"),
+            "{err}"
+        );
         assert_eq!(stored("https://no.example"), None);
 
         // Deny always: kept, so it refuses without asking from now on.
@@ -134,7 +146,6 @@ fn each_answer_does_what_it_says_and_only_always_is_kept() {
         let asked = script.seen.lock().unwrap().len();
 
         // A new session: what was kept holds, unasked; what was not is asked again.
-        let again = harness(work.path(), ConsentMode::Ask);
         let script2 = Arc::new(Script::default());
         again.engine().set_prompter(Some(script2.clone()));
         let next = broker(&again, work.path());
@@ -155,7 +166,6 @@ fn each_answer_does_what_it_says_and_only_always_is_kept() {
         assert_eq!(stored("https://slow.example"), None);
 
         // `--consent always`: the operator decided, for this run alone.
-        let always = harness(work.path(), ConsentMode::Always);
         broker(&always, work.path())
             .approve_endpoint("https://operator.example", "anthropic", true)
             .await
@@ -163,12 +173,14 @@ fn each_answer_does_what_it_says_and_only_always_is_kept() {
         assert_eq!(stored("https://operator.example"), None);
 
         // `--consent never` (a run): refused, with the command.
-        let never = harness(work.path(), ConsentMode::Never);
         let err = broker(&never, work.path())
             .approve_endpoint("https://ci.example", "anthropic", true)
             .await
             .expect_err("refused")
             .to_string();
-        assert!(err.contains("orrery trust endpoint https://ci.example"), "{err}");
+        assert!(
+            err.contains("orrery trust endpoint https://ci.example"),
+            "{err}"
+        );
     });
 }
