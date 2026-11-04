@@ -533,6 +533,8 @@ kj-button.kj-icon .kj-button { --kj-button-justify: center; --kj-button-padding-
 .kj-input-group:hover { border-color: var(--hair-2); }
 .kj-input-group:focus-within { border-color: var(--ui-focus); box-shadow: var(--ui-ring); }
 .kj-input-group .kj-input-group__addon { border-color: transparent; color: var(--ink-3); }
+/* a group given a height (one control height beside a select): its parts fill it */
+.kj-input-group :is(input, .kj-input-group__addon) { height: 100%; box-sizing: border-box; }
 .kj-input-group .kj-input { --kj-input-bg: transparent; --kj-input-border-color: transparent; box-shadow: none; }
 .kj-input-group[data-size="xs"] .kj-input { --kj-input-font-size: var(--fs-badge); --kj-input-height: var(--ctl-h); --kj-input-padding-y: 0; }
 .kj-input-group[data-size="sm"] .kj-input,
