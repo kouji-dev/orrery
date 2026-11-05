@@ -504,7 +504,7 @@ fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
                 crossterm::event::Event::Key(key)
                     if key.kind != crossterm::event::KeyEventKind::Release =>
                 {
-                    Input::Key(key)
+                    Input::Key(without_caps_lock(key))
                 }
                 crossterm::event::Event::Paste(text) => Input::Paste(text),
                 crossterm::event::Event::FocusGained => Input::Focus(true),
@@ -533,10 +533,37 @@ fn key_reader() -> tokio::sync::mpsc::UnboundedReceiver<Input> {
     rx
 }
 
+/// Caps Lock must not change a chord. On Windows crossterm reports Ctrl+C under Caps Lock as
+/// `Char('C')`; every binding matches the lowercase letter, so it would type a C instead of
+/// stopping the agent. Shift, or Alt (AltGr is Ctrl+Alt), means another key: left as it came.
+fn without_caps_lock(mut key: crossterm::event::KeyEvent) -> crossterm::event::KeyEvent {
+    use crossterm::event::{KeyCode, KeyModifiers};
+    if let KeyCode::Char(c) = key.code
+        && key.modifiers.contains(KeyModifiers::CONTROL)
+        && !key.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT)
+    {
+        key.code = KeyCode::Char(c.to_ascii_lowercase());
+    }
+    key
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
     use orrery_client_host::NoControl;
+
+    #[test]
+    fn caps_lock_does_not_change_a_chord() {
+        let key = |c, m| without_caps_lock(KeyEvent::new(KeyCode::Char(c), m)).code;
+        assert_eq!(key('C', KeyModifiers::CONTROL), KeyCode::Char('c'));
+        assert_eq!(key('K', KeyModifiers::CONTROL), KeyCode::Char('k'));
+        // Typing is still typing, and a chord with Shift or AltGr is another key.
+        assert_eq!(key('C', KeyModifiers::NONE), KeyCode::Char('C'));
+        assert_eq!(key('C', KeyModifiers::SHIFT), KeyCode::Char('C'));
+        assert_eq!(key('C', KeyModifiers::CONTROL | KeyModifiers::SHIFT), KeyCode::Char('C'));
+        assert_eq!(key('Ä', KeyModifiers::CONTROL | KeyModifiers::ALT), KeyCode::Char('Ä'));
+    }
 
     /// Frames already in hand.
     struct Vecs(std::collections::VecDeque<orrery_agui::Frame>);
