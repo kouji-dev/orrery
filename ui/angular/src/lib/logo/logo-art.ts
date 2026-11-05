@@ -29,7 +29,7 @@ export const OrrLogo = (() => {
     // the shader field: the colours, then the streaks on top (overlay), one pattern in the mark's own 200 × 200 space
     const field = (id, t) => lin(id + 'c', t) + '<pattern id="' + id + '" patternUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">'
       + '<rect width="200" height="200" fill="url(#' + id + 'c)"/><image href="' + TEX + '" x="-120" y="-10" width="440" height="220" preserveAspectRatio="none" style="mix-blend-mode:overlay">'
-      + (still() ? '' : '<animate attributeName="x" values="-120;-40;-120" dur="16s" repeatCount="indefinite" calcMode="spline" keySplines=".45 0 .55 1;.45 0 .55 1"/>') + '</image></pattern>';
+      + '' + '</image></pattern>';
     const grad = (id, t) => SHADE ? field(id, t) : lin(id, t);
     const mask = (id, inner) => '<mask id="' + id + '" maskUnits="userSpaceOnUse" x="-20" y="-20" width="240" height="240"><rect x="-20" y="-20" width="240" height="240" fill="#fff"/>' + inner + '</mask>';
 
@@ -324,11 +324,11 @@ export const OrrLogo = (() => {
       for (let i = 0; i < N; i++) { const [L, dx] = S[logo](s === 'static' ? 'thinking' : s, s === 'static' ? .5 : i / N, light); grids.push(raster(L.filter(Boolean), dx, G)); }
       return { N, D, grids };
     }
-    function pixel(logo, s, light) {
-      const { N, D, grids } = frames(logo, s, light, 20);
-      if (N === 1) return { css: '', defs: '', body: '<g shape-rendering="crispEdges">' + framePaths(grids[0], 20) + '</g>' };
+    function pixel(logo, s, light, G = 20) {
+      const { N, D, grids } = frames(logo, s, light, G);
+      if (N === 1) return { css: '', defs: '', body: '<g shape-rendering="crispEdges">' + framePaths(grids[0], G) + '</g>' };
       const dt = D / N;
-      const body = grids.map((g, i) => '<g class="f f' + i + '" style="animation-delay:-' + (((N - i) % N) * dt).toFixed(3) + 's">' + framePaths(g, 20) + '</g>').join('');
+      const body = grids.map((g, i) => '<g class="f f' + i + '" style="animation-delay:-' + (((N - i) % N) * dt).toFixed(3) + 's">' + framePaths(g, G) + '</g>').join('');
       return { css: '.f{visibility:hidden;animation:fr ' + D + 's step-end infinite}@keyframes fr{0%{visibility:visible}' + (100 / N).toFixed(4) + '%{visibility:hidden}100%{visibility:hidden}}@media (prefers-reduced-motion:reduce){.f{animation:none}.f0{visibility:visible}}',
         defs: '', body: '<g shape-rendering="crispEdges">' + body + '</g>' };
     }
@@ -374,11 +374,11 @@ export const OrrLogo = (() => {
       },
       light(el) { for (let n = el; n; n = n.parentNode || n.host) if (n.nodeType === 1 && n.hasAttribute('data-theme')) return n.getAttribute('data-theme') === 'paper'; return false; },
       state(v) { v = (v || 'static').toLowerCase(); if (v.indexOf('{{') === 0) return 'static'; v = ALIAS[v] || v; if (!STATES.includes(v)) { warnOnce('state:' + v, '[orr-logo] state="' + v + '" is unknown. Use one of: ' + STATES.join(', ') + '.'); v = 'static'; } return v; },
-      /** markup for one mark: { css, defs, body } in a 200-unit box (memoised) */
-      draw(logo, state, type, light, color, shader) {
+      /** markup for one mark: { css, defs, body } in a 200-unit box (memoised); `grid`: squares across it, pixel type only, 20 by default */
+      draw(logo, state, type, light, color, shader, grid) {
         const s = KEY[state] || state;
         const sh = !!shader && type !== 'pixel';
-        return memo([logo, s, type, light, color || '', sh ? 'sh' : ''].join('/'), () => { TINT = color || null; SHADE = sh; try { return type === 'pixel' ? pixel(logo, s, light) : V[logo](s, light); } finally { TINT = null; SHADE = false; } });
+        return memo([logo, s, type, light, color || '', sh ? 'sh' : '', grid || ''].join('/'), () => { TINT = color || null; SHADE = sh; try { return type === 'pixel' ? pixel(logo, s, light, grid) : V[logo](s, light); } finally { TINT = null; SHADE = false; } });
       },
       word(logo, state, light, color) { const s = KEY[state] || state; return memo(['w', logo, s, light, color || ''].join('/'), () => { TINT = color || null; try { return pixelWord(logo, s, light); } finally { TINT = null; } }); },
       /** switch the mark everywhere in this document */

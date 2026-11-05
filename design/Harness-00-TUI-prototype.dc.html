@@ -67,8 +67,8 @@ body{margin:0}
   <textarea class="kbd" ref="{{setKbd}}" aria-label="Terminal input" value="{{input}}" onChange="{{onInput}}" onKeyDown="{{onKey}}" onSelect="{{onCaret}}" onKeyUp="{{onCaret}}" autoComplete="off" spellCheck="false"></textarea>
   <div class="grid">
     <sc-for list="{{rows}}" as="r" hint-placeholder-count="30">
-      <sc-if value="{{r.isLine}}" hint-placeholder-val="{{ true }}"><div class="ln"><sc-for list="{{r.s}}" as="g" hint-placeholder-count="4"><sc-if value="{{g.txt}}" hint-placeholder-val="{{ true }}"><span class="{{g.c}}" style="{{g.st}}">{{g.t}}</span></sc-if><sc-if value="{{g.px}}" hint-placeholder-val="{{ false }}"><span class="px"><orr-logo type="pixel" size="14"></orr-logo></span></sc-if></sc-for></div></sc-if>
-      <sc-if value="{{r.isBlk}}" hint-placeholder-val="{{ false }}"><div class="lnb"><div class="mk" style="flex: none; width: {{r.bw}}; height: {{r.bh}}"><orr-logo type="pixel" size="{{r.mark}}"></orr-logo></div><div style="min-width: 0; flex: 1"><sc-for list="{{r.lines}}" as="l" hint-placeholder-count="8"><div class="ln"><sc-for list="{{l.s}}" as="g" hint-placeholder-count="3"><span class="{{g.c}}" style="{{g.st}}">{{g.t}}</span></sc-for></div></sc-for></div></div></sc-if>
+      <sc-if value="{{r.isLine}}" hint-placeholder-val="{{ true }}"><div class="ln"><sc-for list="{{r.s}}" as="g" hint-placeholder-count="4"><sc-if value="{{g.txt}}" hint-placeholder-val="{{ true }}"><span class="{{g.c}}" style="{{g.st}}">{{g.t}}</span></sc-if><sc-if value="{{g.px}}" hint-placeholder-val="{{ false }}"><span class="px"><orr-logo size="16"></orr-logo></span></sc-if></sc-for></div></sc-if>
+      <sc-if value="{{r.isBlk}}" hint-placeholder-val="{{ false }}"><div class="lnb"><div class="mk" style="flex: none; width: {{r.bw}}; height: {{r.bh}}"><orr-logo type="pixel" grid="40" size="{{r.mark}}" style="margin:-16px"></orr-logo></div><div style="min-width: 0; flex: 1"><sc-for list="{{r.lines}}" as="l" hint-placeholder-count="8"><div class="ln"><sc-for list="{{l.s}}" as="g" hint-placeholder-count="3"><span class="{{g.c}}" style="{{g.st}}">{{g.t}}</span></sc-for></div></sc-for></div></div></sc-if>
     </sc-for>
   </div>
 </div>
@@ -806,7 +806,7 @@ class Component extends DCLogic {
     const rows = [];
     lines.forEach((l) => {
       if (l && l.skip) return;
-      if (l && l.blk) { const b = l.blk; const h = b.h || (l.lines || []).length; rows.push({ isLine: false, isBlk: true, bw: b.w + 'ch', bh: h * 16 + 'px', mark: Math.min(96, h * 12), lines: (l.lines || []).map((x) => ({ s: this.segs(x, W - b.w) })) }); return; }
+      if (l && l.blk) { const b = l.blk; const h = b.h || (l.lines || []).length; rows.push({ isLine: false, isBlk: true, bw: b.w + 'ch', bh: h * 16 + 'px', mark: Math.min(160, h * 20), lines: (l.lines || []).map((x) => ({ s: this.segs(x, W - b.w) })) }); return; }
       rows.push({ isLine: true, isBlk: false, s: this.segs(l || [], W) });
     });
     return {

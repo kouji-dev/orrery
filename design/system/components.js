@@ -1102,11 +1102,11 @@
       for (let i = 0; i < N; i++) { const [L, dx] = S[logo](s === 'static' ? 'thinking' : s, s === 'static' ? .5 : i / N, light); grids.push(raster(L.filter(Boolean), dx, G)); }
       return { N, D, grids };
     }
-    function pixel(logo, s, light) {
-      const { N, D, grids } = frames(logo, s, light, 20);
-      if (N === 1) return { css: '', defs: '', body: '<g shape-rendering="crispEdges">' + framePaths(grids[0], 20) + '</g>' };
+    function pixel(logo, s, light, G = 20) {
+      const { N, D, grids } = frames(logo, s, light, G);
+      if (N === 1) return { css: '', defs: '', body: '<g shape-rendering="crispEdges">' + framePaths(grids[0], G) + '</g>' };
       const dt = D / N;
-      const body = grids.map((g, i) => '<g class="f f' + i + '" style="animation-delay:-' + (((N - i) % N) * dt).toFixed(3) + 's">' + framePaths(g, 20) + '</g>').join('');
+      const body = grids.map((g, i) => '<g class="f f' + i + '" style="animation-delay:-' + (((N - i) % N) * dt).toFixed(3) + 's">' + framePaths(g, G) + '</g>').join('');
       return { css: '.f{visibility:hidden;animation:fr ' + D + 's step-end infinite}@keyframes fr{0%{visibility:visible}' + (100 / N).toFixed(4) + '%{visibility:hidden}100%{visibility:hidden}}@media (prefers-reduced-motion:reduce){.f{animation:none}.f0{visibility:visible}}',
         defs: '', body: '<g shape-rendering="crispEdges">' + body + '</g>' };
     }
@@ -1152,11 +1152,11 @@
       },
       light(el) { for (let n = el; n; n = n.parentNode || n.host) if (n.nodeType === 1 && n.hasAttribute('data-theme')) return n.getAttribute('data-theme') === 'paper'; return false; },
       state(v) { v = (v || 'static').toLowerCase(); if (v.indexOf('{{') === 0) return 'static'; v = ALIAS[v] || v; if (!STATES.includes(v)) { warnOnce('state:' + v, '[orr-logo] state="' + v + '" is unknown. Use one of: ' + STATES.join(', ') + '.'); v = 'static'; } return v; },
-      /** markup for one mark: { css, defs, body } in a 200-unit box (memoised) */
-      draw(logo, state, type, light, color, shader) {
+      /** markup for one mark: { css, defs, body } in a 200-unit box (memoised); `grid`: squares across it, pixel type only, 20 by default */
+      draw(logo, state, type, light, color, shader, grid) {
         const s = KEY[state] || state;
         const sh = !!shader && type !== 'pixel';
-        return memo([logo, s, type, light, color || '', sh ? 'sh' : ''].join('/'), () => { TINT = color || null; SHADE = sh; try { return type === 'pixel' ? pixel(logo, s, light) : V[logo](s, light); } finally { TINT = null; SHADE = false; } });
+        return memo([logo, s, type, light, color || '', sh ? 'sh' : '', grid || ''].join('/'), () => { TINT = color || null; SHADE = sh; try { return type === 'pixel' ? pixel(logo, s, light, grid) : V[logo](s, light); } finally { TINT = null; SHADE = false; } });
       },
       word(logo, state, light, color) { const s = KEY[state] || state; return memo(['w', logo, s, light, color || ''].join('/'), () => { TINT = color || null; try { return pixelWord(logo, s, light); } finally { TINT = null; } }); },
       /** switch the mark everywhere in this document */
@@ -1172,7 +1172,7 @@
 
   const logoLive = new Set();
   def('orr-logo', class extends OrrElement {
-    static attrs = ['state', 'type', 'size', 'wordmark', 'plate', 'label', 'color', 'shader'];
+    static attrs = ['state', 'type', 'size', 'wordmark', 'plate', 'label', 'color', 'shader', 'grid'];
     static css = ':host{display:inline-flex;align-items:center;vertical-align:middle;line-height:1} :host([wordmark]){display:inline;vertical-align:baseline;line-height:inherit}'
       + ' .m{display:inline-block;flex:none;position:relative} .m svg{display:block;width:100%;height:100%;overflow:visible}'
       + ' .plate{border-radius:22%;background:var(--brand-plate,#090a0f);display:inline-flex;align-items:center;justify-content:center}'
@@ -1200,7 +1200,7 @@
         this.html('<style>' + d.css + '</style><span class="w" role="img" aria-label="' + esc(label) + '"><span class="m"><svg viewBox="26 26 148 148" fill="none"><defs>' + d.defs + '</defs>' + d.body + '</svg></span><span aria-hidden="true">rrery</span></span>'); this.syncMotion();
         return;
       }
-      const d = OrrLogo.draw(logo, state, type, light, this.a('color'), this.has('shader'));
+      const d = OrrLogo.draw(logo, state, type, light, this.a('color'), this.has('shader'), parseInt(this.a('grid'), 10) || undefined);
       const svg = '<svg viewBox="0 0 200 200" fill="none" role="img" aria-label="' + esc(label) + '"><defs>' + d.defs + '</defs>' + d.body + '</svg>';
       const inner = this.has('plate')
         ? '<span class="m plate" style="' + box(1) + '"><span class="m" style="' + box(.78) + '">' + svg + '</span></span>'
