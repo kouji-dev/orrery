@@ -65,7 +65,8 @@ describe("the marker", () => {
     const rows = s.draw(100, 30);
     const markers = rows.flatMap((l) => l.flatMap((x) => (x.k === "t" && x.cls.startsWith("pixel:") ? [x.cls] : [])));
     expect(markers).toHaveLength(8);
-    markers.forEach((m, r) => expect(m).toMatch(new RegExp(`^pixel:orrery:[a-z]+:${r}:8$`)));
+    // At rest the banner is the logo, in brand colours, not the status line's grey `idle`.
+    markers.forEach((m, r) => expect(m).toBe(`pixel:orrery:static:${r}:8`));
   });
 });
 
@@ -74,7 +75,7 @@ describe("the boxes an image is drawn over", () => {
     const rows = [...block("idle"), [t("x", "")], [t("ab ", ""), { k: "px" as const, anim: "orrery", state: "thinking" }]];
     const boxes = findBoxes(rows, 100, anims, "graphite");
     expect(boxes.map(({ def: _d, ...b }) => b)).toEqual([
-      { theme: "graphite", state: "idle", col: 2, row: 0, w: 15, h: 8 },
+      { theme: "graphite", state: "idle", col: 2, row: 0, w: 16, h: 8 },
       { theme: "graphite", state: "thinking", col: 3, row: 9, w: 2, h: 1 },
     ]);
   });
@@ -90,8 +91,8 @@ describe("the boxes an image is drawn over", () => {
   });
 
   it("has none where the width cuts the box off", () => {
-    expect(boxWidth(mark, 17)).toBe(15);
-    expect(findBoxes(block("idle"), 8, anims, "graphite")[0]!.w).toBeLessThan(15);
+    expect(boxWidth(mark, 17)).toBe(16);
+    expect(findBoxes(block("idle"), 8, anims, "graphite")[0]!.w).toBeLessThan(16);
   });
 });
 
@@ -112,7 +113,7 @@ describe("the pixel path", () => {
   });
 
   it("animates on the clock, and the paper frames differ", () => {
-    const at = (ms: number) => JSON.stringify(markCells(anims, "graphite", "orrery", "thinking", ms, 3, 17, 8));
+    const at = (ms: number) => JSON.stringify(markCells(anims, "graphite", "orrery", "executing", ms, 3, 17, 8));
     expect(at(0)).not.toBe(at(500));
     const paper = markCells(anims, "paper", "orrery", "idle", 0, 3, 17, 8);
     expect(JSON.stringify(paper)).not.toBe(JSON.stringify(markCells(anims, "graphite", "orrery", "idle", 0, 3, 17, 8)));
@@ -153,7 +154,7 @@ describe("the image path", () => {
     });
     layer.boxes = findBoxes(block("thinking"), 100, anims, "graphite");
     layer.draw(0);
-    expect(writes[0]).toContain('"1;1;150;160');
+    expect(writes[0]).toContain('"1;1;160;160');
     expect(writes[0]!.startsWith("\x1b[?2026h\x1b7\x1b[1;3H\x1bP")).toBe(true);
   });
 });

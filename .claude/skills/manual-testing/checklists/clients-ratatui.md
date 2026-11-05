@@ -26,12 +26,12 @@ too (`clients-ink.md`).
 - [ ] [ratatui] Animated mark (plan 38, decision 0043). ConPTY (no GUI):
   `python .claude/skills/manual-testing/scripts/anim_marks.py --bin <orrery.exe>`
   → 0 failed (none/auto/kitty/sixel/glyph, 100 and 40 columns). By hand:
-  `ORRERY_GRAPHICS=none` → pixel half-blocks in the 15 x 8 box (braille in the
+  `ORRERY_GRAPHICS=none` → pixel half-blocks in the 16 x 8 box (braille in the
   title at 40 columns); `ORRERY_THEME=ansi-16` → one glyph; `NO_COLOR=1` → the
   word, no mark.
 - [ ] [ratatui] Windows Terminal >= 1.22 (Sixel), real window: run
-  `orrery` bare (no override). The vector mark shows in the banner, not
-  half-blocks; it animates (type a prompt: `thinking` comet, then `done`);
+  `orrery` bare (no override). The pixel Monogram, in brand colours and fine 4 px squares (6 px on a 13 px cell, centred), shows in the banner as a picture (the status line's mark is the sharp vector, about 11.5 px, smooth-edged), not
+  half-blocks; it stays still at rest and the status mark animates (type a prompt: `thinking` planet pulse, then `done`);
   scroll the thread up until the banner leaves: the mark disappears with no
   leftover pixels, and a scroll back shows it again; resize the window: the
   mark re-scales once, no smear; the mark in a 2-cell status never moves the

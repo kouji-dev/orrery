@@ -13,7 +13,7 @@ const mode = choose(caps.protocol, truecolor, mono);   // image | pixel | glyphs
 // image: reserve the cell box in your UI, tell the layer where it is
 const layer = new ImageLayer({ write, protocol: caps.protocol!, cellPx: { w, h }, screen });
 layer.install(process.stdout);
-layer.boxes = [{ def, theme: "graphite", state: "thinking", col, row, w: 15, h: 8 }];
+layer.boxes = [{ def, theme: "graphite", state: "thinking", col, row, w: 16, h: 8 }];
 
 // pixel / glyphs: cells from the definition
 pixelCells(def, "graphite", "thinking", Date.now(), 15, 8);   // rows of { ch, fg?, bg? }

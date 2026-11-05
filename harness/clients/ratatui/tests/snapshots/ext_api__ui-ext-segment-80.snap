@@ -1,13 +1,12 @@
 ---
 source: harness/clients/ratatui/tests/ext_api.rs
-assertion_line: 64
 expression: "replay(&s, width)"
 ---
 ━━ checkpoint 1 ━━
 ── live ──
      ▸ ✓ git · model
-⠶⣾⡿⡄ thinking · 0s
-⠛⠻⠿⠁ esc to interrupt
+⣾⠛⢑⡄ thinking · 0s
+⠻⠶⠾⠃ esc to interrupt
 
 
 

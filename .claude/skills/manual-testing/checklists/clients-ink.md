@@ -93,7 +93,7 @@ Open ratatui in one terminal and Ink in another, same provider, same prompt.
 
 ## E · The mark (plan 38, decision 0043)
 
-Ink draws the banner's logo (15 × 8 cells) and the status line's 2 cells from
+Ink draws the banner's logo (16 × 8 cells) and the status line's 2 cells from
 the host's `orrery.ui.anim` definition, through `@getorrery/anim`: an **image**
 (Kitty, iTerm2, Sixel) where the terminal answers for one, the **pixel** mark
 (`▀` half blocks) in truecolor, a **glyph** in mono. Rebuild the binary and
@@ -119,7 +119,7 @@ By hand, in a terminal that shows images (the fixture provider; no key):
 ```
 
 - [ ] **Windows Terminal >= 1.22 (Sixel).** Open a new tab, run the line above.
-  The vector mark (gradient ring, glow) sits in the banner's 15 × 8 box, the
+  The vector mark (gradient ring, glow) sits in the banner's 16 × 8 box, the
   facts to its right untouched, and pulses about every 3 s. Type `hi`, Enter: a
   2-cell mark in the status line animates for the turn and the banner mark
   stays. Resize the window and drag the divider: the mark is redrawn once at the

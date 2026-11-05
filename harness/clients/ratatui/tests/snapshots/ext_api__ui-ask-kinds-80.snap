@@ -1,6 +1,5 @@
 ---
 source: harness/clients/ratatui/tests/ext_api.rs
-assertion_line: 64
 expression: "replay(&s, width)"
 ---
 ━━ checkpoint 1 ━━
@@ -9,7 +8,7 @@ expression: "replay(&s, width)"
 
 
 
-⠶⡷ Ready · just now
+⣏⣱ Ready · just now
    type a prompt · / commands
 ── Which checks? ───────────────────────────────────────────────────────────────
 
@@ -28,7 +27,7 @@ default  ↑↓ move · space tick · enter send · esc cancel    — tok · $ �
 
 ✓ Which checks? lint, test
 
-⠶⡷ Ready · just now
+⣏⣱ Ready · just now
    type a prompt · / commands
 ── Force-push fix/retry? ───────────────────────────────────────────────────────
   It rewrites 3 commits on origin.
@@ -49,7 +48,7 @@ default  ↑↓ move · enter choose · esc cancel               — tok · $ �
 
 ✓ Force-push fix/retry? No
 
-⠶⡷ Ready · just now
+⣏⣱ Ready · just now
    type a prompt · / commands
 ── Commit message? ─────────────────────────────────────────────────────────────
 ╭──────────────────────────────────────────────────────────────────────────────╮
@@ -64,7 +63,7 @@ default  enter answer · esc cancel                         — tok · $ —  no
 
 ✓ Commit message? fix: retry webhooks
 
-⠶⡷ Ready · just now
+⣏⣱ Ready · just now
    type a prompt · / commands
 ── Open a pull request ─────────────────────────────────────────────────────────
 ❯ Title
@@ -86,7 +85,7 @@ default  enter next · esc cancel                           — tok · $ —  no
 
 ✓ Title: Retry webhooks · Draft: true · Base: main
 
-⠶⡷ Ready · just now
+⣏⣱ Ready · just now
    type a prompt · / commands
 ╭──────────────────────────────────────────────────────────────────────────────╮
 │ ›  Ask anything · / commands                                                 │

@@ -1,6 +1,6 @@
 # 0043 · Animations travel as a definition; every client draws them with one component
 
-**Status.** accepted — settled with the user on 2026-10-10
+**Status.** accepted — settled with the user on 2026-10-10; §4 (which picture each box shows) and §6 (the source: the Monogram) amended by [0113](0113-the-monogram-is-the-mark.md)
 **Date.** 2026-10-10
 **Amends.** decision [0007](0007-design-elements-are-the-contract.md) §2 (the mark is no longer drawn from frames each client carries) and §6 (a fact the host adds: the animation definitions); the design's banner and status (`design/harness/comp-chrome.js`, synced 2026-10-10: the vector mark, `mark: "image" | "pixel" | "none"`)
 

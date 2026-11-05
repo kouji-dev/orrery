@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { type Box, ImageLayer, type LayerOpts } from "../src/index";
+import { type Box, ImageLayer, type LayerOpts, backgroundOf, flatten, kitty, rasterize, sixel, spriteImage, svgFor } from "../src/index";
 import { mark, toy } from "./def";
 
 const box = (o: Partial<Box> = {}): Box => ({ def: toy, theme: "graphite", state: "spin", col: 5, row: 2, w: 3, h: 1, ...o });
@@ -119,10 +119,52 @@ describe("ImageLayer", () => {
     expect(errors).toHaveLength(1);
   });
 
+  it("plays the pixel frames in a taller box, on their clock", () => {
+    const { l, writes } = layer("kitty", { cellPx: { w: 10, h: 20 } });
+    l.boxes = [box({ def: mark, state: "thinking", w: 16, h: 8 })];
+    l.draw(0);
+    expect(writes[0]).toContain(kitty(spriteImage(mark, "graphite", "thinking", 0, 160, 160)!, 1, 16, 8));
+    writes.length = 0;
+    l.draw(200); // past pixel frame 0 at 175 ms
+    expect(writes[0]).toContain(kitty(spriteImage(mark, "graphite", "thinking", 1, 160, 160)!, 1, 16, 8));
+  });
+
+  it("draws a one-row box as the vector at four times its size, sized by what is displayed", () => {
+    const { l, writes } = layer("kitty", { cellPx: { w: 10, h: 20 } });
+    l.boxes = [box({ def: mark, state: "thinking", w: 2, h: 1 })];
+    l.draw(100); // the vector's frame 1, at 12 fps
+    const svg = svgFor(mark, "graphite", "thinking", 1, 20);
+    expect(writes[0]).toContain(kitty(rasterize(svg, 80, 80), 1, 2, 1));
+  });
+
+  it("draws the banner's picture from the fine frames, 4 px squares on an 8 px cell", () => {
+    const { l, writes } = layer("kitty", { cellPx: { w: 8, h: 16 } });
+    l.boxes = [box({ def: mark, state: "static", w: 16, h: 8 })];
+    l.draw(0);
+    expect(writes[0]).toContain(kitty(spriteImage(mark, "graphite", "static", 0, 128, 128)!, 1, 16, 8));
+    expect(mark.pixelFine!.size).toBe(32);
+  });
+
+  it("draws a banner from an older host's coarse frames", () => {
+    const old = { ...mark, pixelFine: undefined };
+    const { l, writes } = layer("kitty", { cellPx: { w: 8, h: 16 } });
+    l.boxes = [box({ def: old, state: "static", w: 16, h: 8 })];
+    l.draw(0);
+    expect(writes[0]).toContain(kitty(spriteImage(old, "graphite", "static", 0, 128, 128)!, 1, 16, 8));
+  });
+
+  it("draws a one-row box in native pixels on Sixel, which cannot scale", () => {
+    const { l, writes } = layer("sixel", { cellPx: { w: 10, h: 20 } });
+    l.boxes = [box({ def: mark, state: "thinking", w: 2, h: 1 })];
+    l.draw(0);
+    expect(writes[0]).toContain(sixel(flatten(rasterize(svgFor(mark, "graphite", "thinking", 0, 20), 20, 20), backgroundOf("graphite"))));
+  });
+
   it("draws the real mark in the banner box", () => {
     const { l, writes } = layer("sixel", { cellPx: { w: 10, h: 20 } });
-    l.boxes = [box({ def: mark, state: "thinking", w: 15, h: 8 })];
+    l.boxes = [box({ def: mark, state: "thinking", w: 16, h: 8 })];
     l.draw(0);
-    expect(writes[0]!.length).toBeGreaterThan(2000);
+    // The pixel frames at 16 x 8 cells of 10 x 20: a real picture, in its raster size.
+    expect(writes[0]).toContain('"1;1;160;160');
   });
 });

@@ -94,7 +94,7 @@ export interface AnimPlayerOptions {
   /** The size it is drawn at, in CSS pixels (picks the definition's size entry). */
   px?: number;
   mode?: BrowserMode;
-  /** Hold the first frame: the page asked for reduced motion. */
+  /** Hold the last frame: the page asked for reduced motion. */
   still?: boolean;
   scheduler?: Scheduler;
 }
@@ -161,7 +161,8 @@ export class AnimPlayer {
   /** The frame now, without waiting for the timer. */
   current(): AnimFrame {
     const ms = this.still ? 0 : this.scheduler.now() - this.started;
-    const index = frameAt(this.def, this.state, ms);
+    // Still holds the last frame: a state's end is its rest, and `loading` starts blank.
+    const index = this.still ? Math.max(0, (this.def.states[this.state]?.frames ?? 1) - 1) : frameAt(this.def, this.state, ms);
     return this.mode.mode === "glyphs"
       ? { state: this.state, index, svg: null, glyph: glyphAt(this.def, this.state, ms) }
       : { state: this.state, index, svg: svgFor(this.def, this.theme, this.state, index, this.px), glyph: null };

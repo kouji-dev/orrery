@@ -8,6 +8,16 @@ mark as an animation definition over AG-UI; ratatui and Ink draw it with one
 component per language, which works for any definition. Decision
 [0043](../decisions/0043-animations-on-the-wire.md).
 
+> Amended by decision [0113](../decisions/0113-the-monogram-is-the-mark.md): the
+> mark is now the Monogram, generated from `ui/angular/src/lib/logo/logo-art.ts`
+> and `ui/styles/tokens.css` (no `orrery-mark.js`, `orrery-pixel.js`, `sizes` or
+> `loopFrom` in the definition), with eight states (`static`, the banner at rest),
+> on image terminals the banner's picture plays the pixel frames and the status
+> line's is the vector's whole 200 box, at 4x on Kitty and iTerm2. The banner uses
+> the new `pixelFine` (grid 40, 32 x 32) for `static`, `loading`, `error`; Sixel
+> blends edges onto the theme's background. The tasks and state below
+> describe the first build and stay as history.
+
 **Covers.** Decision 0007 §2, §6 (amended); the design's banner and status
 (`design/harness/comp-chrome.js`, synced 2026-10-10).
 
@@ -179,9 +189,10 @@ the goldens (`NOT_YET` in `design/generate.mjs`) until a cells element draws it.
    marks the box cells `skip` (blank, never overwritten; when the box leaves, the
    cells differ and ratatui rewrites them, which erases a Sixel), writes the
    escape inside the synchronized update before the cursor is shown, wrapped in
-   DECSC/DECRC; Sixel also in DECSDM (?80h) so a mark on the last row cannot
+   DECSC/DECRC. Sixel is not in DECSDM (?80h): that draws at the screen's top
+   left, not at the box, and no mark sits on the last row, where a Sixel would
    scroll. Kitty: fixed ids, deleted when the box goes and on exit. The image is
-   the sprite size (15 x 8 of the banner's 17-column block, same rule as Ink),
+   the sprite size (16 x 8 of the banner's 17-column block, same rule as Ink),
    fit to the smaller side, centred. Ticks: `App::advance` is dirty only when
    `marks::due` (the frame changed at the state's fps, box visible). Ansi-16 draws
    the glyph; mono draws nothing (the element says the word). `pixel_frames.rs`

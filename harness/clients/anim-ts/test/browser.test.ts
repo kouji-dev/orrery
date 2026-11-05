@@ -93,14 +93,13 @@ describe("frame timing", () => {
   });
 
   it("loops, loops back to loopFrom, and holds a one-shot's last frame", () => {
-    // idle: 8 fps, 24 frames, loops → 3 s per loop.
-    expect(frameAt(mark, "idle", 3000)).toBe(0);
-    expect(frameAt(mark, "idle", 3125)).toBe(1);
-    // error: 10 fps, 28 frames, loops from 14.
-    expect(frameAt(mark, "error", 2800)).toBe(14);
-    expect(frameAt(mark, "error", 4200)).toBe(14);
-    // done: 12 fps, 24 frames, once.
-    expect(frameAt(mark, "done", 60_000)).toBe(23);
+    // idle: 8 fps, 26 frames, loops → 3.25 s per loop.
+    expect(frameAt(mark, "idle", 3250)).toBe(0);
+    expect(frameAt(mark, "idle", 3375)).toBe(1);
+    // done: 12 fps, 36 frames, once.
+    expect(frameAt(mark, "done", 60_000)).toBe(35);
+    // static: one still frame.
+    expect(frameAt(mark, "static", 60_000)).toBe(0);
     // An unknown state plays idle.
     expect(playing(mark, "nope")).toEqual(playing(mark, "idle"));
   });
@@ -147,8 +146,9 @@ describe("AnimPlayer", () => {
     const frames: AnimFrame[] = [];
     const p = new AnimPlayer(mark, "done", (f) => frames.push(f), { scheduler: clock });
     clock.advance(10_000);
-    expect(frames.at(-1)!.index).toBe(23);
-    expect(frames).toHaveLength(24);
+    const last = mark.states["done"]!.frames - 1;
+    expect(frames.at(-1)!.index).toBe(last);
+    expect(frames).toHaveLength(last + 1);
     expect(clock.pending()).toBe(0);
     p.setState("thinking");
     expect(frames.at(-1)).toMatchObject({ state: "thinking", index: 0 });
@@ -156,12 +156,13 @@ describe("AnimPlayer", () => {
     p.destroy();
   });
 
-  it("holds the first frame when still, and draws glyphs in mono", () => {
+  it("holds the last frame when still, and draws glyphs in mono", () => {
     const clock = fakeClock();
     const frames: AnimFrame[] = [];
     const p = new AnimPlayer(toy, "spin", (f) => frames.push(f), { scheduler: clock, still: true });
     clock.advance(5000);
     expect(frames).toHaveLength(1);
+    expect(frames[0]!.index).toBe(toy.states["spin"]!.frames - 1);
     expect(clock.pending()).toBe(0);
     p.setMode({ mode: "glyphs" });
     // Still: the first glyph.

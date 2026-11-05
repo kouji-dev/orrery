@@ -1,10 +1,10 @@
 #!/usr/bin/env node
-// Generate the `orrery` animation definition (decision 0043, plan 38 task 1)
-// from the design's own scripts:
+// Generate the `orrery` animation definition (decisions 0043, 0113) from the
+// design's Monogram, as the app's own logo draws it:
 //
-//   harness/clients/conformance/anim/source/orrery-mark.js   the vector mark: run headless, each layer's
-//                               attribute and style writes captured per frame
-//   harness/clients/conformance/anim/source/orrery-pixel.js  the 13 px pixel mark: its frames
+//   ui/angular/src/lib/logo/logo-art.ts   the generator (from design/system/components.js):
+//                                         its vector markup and CSS keyframes, its pixel shapes
+//   ui/styles/tokens.css                  what its colour tokens are, per theme
 //
 //   node harness/clients/conformance/anim/generate.mjs           write
 //   node harness/clients/conformance/anim/generate.mjs --check   fail on drift
@@ -17,17 +17,15 @@
 //   template  the SVG, with `{{slot}}` where a value comes in. No width/height:
 //             the drawer scales it to its box.
 //   slots     the per-frame slot names, in the order a frame lists its values
-//   sizes     the design draws thicker strokes and no glow on small marks; the
-//             first entry whose `below` (CSS px) exceeds the drawn size applies
-//             (the last has no `below`) and supplies the `sw` and `filter` slots
-//   themes    graphite | paper: `statics` (`defs`, `glow`, `glowOpacity`) and,
-//             per state, `frames`: rows of values in `slots` order. Every colour
-//             is resolved to #rrggbb; no CSS variable or color-mix is left.
-//   states    per state: fps, frames (count), loop (repeat, or hold the last
-//             frame), loopFrom (first frame of the repeat, default 0)
+//   themes    graphite | paper: per state, `frames`: rows of values in `slots`
+//             order. Every colour is resolved to #rrggbb; no CSS variable or
+//             color-mix is left.
+//   states    per state: fps, frames (count), loop (repeat, or hold the last frame)
 //   pixel     the fallback: per theme, per state, fps + palette + frames of rows
 //             of palette keys (`.` transparent, `a`.. index the palette); the
-//             13 px sprite with its 1 px margin, 15 x 15
+//             design's own 20 px raster, cropped to the 16 x 16 its motion stays in
+//   pixelFine the same shape, finer, for the banner on an image terminal: its 40 px
+//             raster, cropped to 32 x 32, for the states the banner shows
 //   glyphs    the last fallback: per state, a frame every `ms`
 import fs from 'node:fs';
 import path from 'node:path';
@@ -39,66 +37,37 @@ const root = path.resolve(here, '../../../..');
 const target = path.join(root, 'harness/core/crates/orrery-client-host/assets/orrery.anim.json');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
-// ---- a browser just big enough to build the mark and tick it -----------------
-
-// Numbers the design computed, to three decimals: no frame needs more.
-const tidy = (v) => String(v).replace(/-?\d+\.\d{4,}/g, (n) => String(+Number(n).toFixed(3)));
-
-class El {
-  constructor() {
-    this.props = {};
-    this.innerHTML = '';
-    this.style = new Proxy({}, { set: (_, k, v) => ((this.props[k] = tidy(v)), true), get: (_, k) => this.props[k] });
-  }
-  setAttribute(k, v) {
-    this.props[k] = tidy(v);
-  }
-  getAttribute(k) {
-    return this.props[k] ?? null;
-  }
-  hasAttribute(k) {
-    return k in this.props;
-  }
-  closest() {
-    return null;
-  }
-  querySelector(sel) {
-    this.kids ??= {};
-    return (this.kids[sel] ??= new El());
-  }
+// The generator's shapes and timings stay private to it: expose them here, so
+// the ui/ file stays a verbatim copy of the design's.
+const LOGO = 'ui/angular/src/lib/logo/logo-art.ts';
+function loadLogo() {
+  const tail = 'return api;\n  })();';
+  const src = read(LOGO).replace(/\r/g, '');
+  if (!src.includes(tail)) throw new Error(`${LOGO}: no "${tail}" to hook; update loadLogo in generate.mjs`);
+  const box = { console };
+  vm.createContext(box);
+  vm.runInContext(src.replace(/^export const OrrLogo/m, 'const OrrLogo').replace(tail, `api.S = S; api.TIMING = TIMING; ${tail}\nglobalThis.OrrLogo = OrrLogo;`), box, { filename: LOGO });
+  return box.OrrLogo;
 }
-
-function load(file) {
-  const window = {};
-  let Class;
-  const sandbox = {
-    window,
-    HTMLElement: El,
-    customElements: { define: (_, c) => (Class = c) },
-    matchMedia: () => ({ matches: false }),
-    requestAnimationFrame: () => 0,
-    performance: { now: () => 0 },
-    document: { documentElement: {}, getElementById: () => null, createElement: () => new El(), head: { appendChild() {} } },
-    MutationObserver: class {
-      observe() {}
-    },
-  };
-  vm.createContext(sandbox);
-  vm.runInContext(read(file), sandbox, { filename: file });
-  return { window, Class };
-}
+const logo = loadLogo();
+const { S: shapes, TIMING } = logo;
 
 // ---- colours -----------------------------------------------------------------
 
-const markSrc = read('harness/clients/conformance/anim/source/orrery-mark.js');
-function themeVars(selector) {
-  const at = markSrc.indexOf(selector + '{');
-  const end = markSrc.indexOf('}', at);
-  if (at < 0) throw new Error(`orrery-mark.js: no ${selector} block of --om-* variables`);
-  const block = markSrc.slice(at, end);
-  return Object.fromEntries([...block.matchAll(/--om-(\w+):([^;}]+)/g)].map((m) => [m[1], m[2].trim()]));
+function themeTokens(theme) {
+  const css = read('ui/styles/tokens.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const selectors = new Set([':root', '[data-theme]', `[data-theme="${theme}"]`]);
+  const vars = {};
+  for (const [, sel, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (!sel.split(',').some((s) => selectors.has(s.trim()))) continue;
+    for (const [, k, v] of body.matchAll(/--([\w-]+)\s*:\s*([^;]+);/g)) vars[k] = v.trim();
+  }
+  return vars;
 }
-const VARS = { graphite: themeVars(':root,[data-theme=dark]'), paper: themeVars('[data-theme=light]') };
+const TOKENS = { graphite: themeTokens('graphite'), paper: themeTokens('paper') };
+// The terminal's background per theme (decision 0017): what a translucent pixel
+// is blended onto, since a palette is plain hex.
+const BG = { graphite: '#121315', paper: '#f2f2f2' };
 
 const hex2 = (n) => Math.round(Math.max(0, Math.min(255, n))).toString(16).padStart(2, '0');
 const parseHex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
@@ -118,228 +87,227 @@ function fromOklab([L, a, b]) {
   const rgb = [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s];
   return '#' + rgb.map((c) => hex2(gam(Math.max(0, Math.min(1, c))) * 255)).join('');
 }
-// color-mix(in oklch, a, b p%): b weighs p, a the rest; the hue takes the short way.
-function mixOklch(a, b, p) {
-  const [La, Aa, Ba] = toOklab(parseHex(a));
-  const [Lb, Ab, Bb] = toOklab(parseHex(b));
-  const [Ca, Cb] = [Math.hypot(Aa, Ba), Math.hypot(Ab, Bb)];
-  let [ha, hb] = [Math.atan2(Ba, Aa), Math.atan2(Bb, Ab)];
-  if (Ca < 2e-4) ha = hb;
-  if (Cb < 2e-4) hb = ha;
-  let d = hb - ha;
-  if (d > Math.PI) d -= 2 * Math.PI;
-  if (d < -Math.PI) d += 2 * Math.PI;
-  const t = p / 100;
-  const [L, C, h] = [La + (Lb - La) * t, Ca + (Cb - Ca) * t, ha + d * t];
-  return fromOklab([L, C * Math.cos(h), C * Math.sin(h)]);
-}
+const NAMED = { white: '#ffffff', black: '#000000' };
 
-// A value the mark wrote, with every CSS variable and color-mix resolved.
-function resolve(v, theme) {
-  const vars = VARS[theme];
-  const one = (s) => {
-    const m = /^var\(--om-(\w+)\)$/.exec(s.trim());
-    if (!m || !(m[1] in vars)) throw new Error(`orrery-mark.js: unresolved colour ${s}`);
-    return vars[m[1]];
+// A colour the generator wrote, with every token and color-mix resolved.
+function colour(c, theme) {
+  const deref = (name) => {
+    const v = TOKENS[theme][name];
+    if (v === undefined) throw new Error(`ui/styles/tokens.css: no --${name} for ${theme}`);
+    const inner = /^var\(--([\w-]+)\)$/.exec(v);
+    return inner ? deref(inner[1]) : v;
   };
-  const mix = /^color-mix\(in oklch,\s*(var\([^)]*\)),\s*(var\([^)]*\))\s+(\d+)%\)$/.exec(v);
-  if (mix) return mixOklch(one(mix[1]), one(mix[2]), +mix[3]);
-  v = v.replace(/var\(--om-(\w+)\)/g, (_, k) => vars[k]);
-  if (/color-mix|var\(/.test(v)) throw new Error(`orrery-mark.js: unresolved value ${v}`);
-  return v.replace(/url\(#g\d+\)/g, 'url(#g)');
+  const s = c.replace(/var\(--([\w-]+), [^)]*\)/g, (_, k) => deref(k));
+  const mix = /^color-mix\(in oklab, (#[0-9a-fA-F]{6}) (\d+)%, (white|black)\)$/.exec(s);
+  if (mix) {
+    const [A, B] = [toOklab(parseHex(mix[1])), toOklab(parseHex(NAMED[mix[3]]))];
+    return fromOklab(A.map((v, i) => v * (+mix[2] / 100) + B[i] * (1 - +mix[2] / 100)));
+  }
+  if (/^#[0-9a-fA-F]{3}$/.test(s)) return '#' + [...s.slice(1)].map((h) => h + h).join('').toLowerCase();
+  if (/^#[0-9a-fA-F]{6}$/.test(s)) return s.toLowerCase();
+  throw new Error(`${LOGO}: unresolved colour ${c}`);
 }
+const blend = (hex, alpha, onto) => {
+  const [a, b] = [parseHex(hex), parseHex(onto)];
+  return '#' + a.map((v, i) => hex2((v * alpha + b[i] * (1 - alpha)) * 255)).join('');
+};
 
-// ---- the vector mark ---------------------------------------------------------
+// ---- the states --------------------------------------------------------------
 
-const { Class: Mark, window: markWindow } = load('harness/clients/conformance/anim/source/orrery-mark.js');
-// The mark draws its dashes in `pathLength="1000"` units, which resvg ignores:
-// it reads them in user units. So every dash value is written in user units
-// here, scaled by the path's real length, and `pathLength` is dropped.
-const PATH_LEN = (() => {
-  const pts = [...markWindow.OrreryMark.path.matchAll(/[ML]([\d.-]+) ([\d.-]+)/g)].map((m) => [+m[1], +m[2]]);
-  let len = 0;
-  for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-  return len + Math.hypot(pts[0][0] - pts.at(-1)[0], pts[0][1] - pts.at(-1)[1]);
-})();
-const DASH_KEYS = new Set(['stroke-dasharray', 'stroke-dashoffset']);
-const toUserUnits = (v) =>
-  v === 'none' ? v : String(v).split(/[\s,]+/).filter(Boolean).map((n) => +((+n * PATH_LEN) / 1000).toFixed(3)).join(' ');
-const LAYERS = ['g', 'r', 's', 's2', 'c', 'h', 'n'];
-// What an SVG attribute is when the design never set it.
-const SVG_DEFAULT = { 'stroke-dasharray': 'none', 'stroke-dashoffset': '0', opacity: '1', transform: '', fill: 'none', stroke: 'none', cx: '0', cy: '0' };
-const num = (v) => (typeof v === 'string' ? v : String(+Number(v).toFixed(3)));
-
-function newMark(state, size) {
-  const el = new Mark();
-  el.setAttribute('state', state);
-  el.setAttribute('size', size);
-  el._build();
-  el._apply();
-  el._t0 = 0;
-  return el;
-}
-const snap = (el) => Object.fromEntries(LAYERS.map((k) => [k, { ...el._E[k].props }]));
-
-// The design's states: speed, how long one pass is, and whether it repeats.
-// Frames are spread evenly over `duration`, so a loop is seamless to the frame.
-// `error` shakes once, then blinks every 1.4 s: its repeat starts at 1.4 s.
-// `thinking`'s core pulses every 1.3 s against a 2.4 s comet, which never
-// meet: the pulse jumps at the seam.
+// Harness state to the design's. `fps` is the vector's: the design's own CSS is
+// continuous, the definition samples it. `static` is the banner at rest.
 const STATES = {
-  idle: { fps: 8, duration: 3, loop: true },
-  loading: { fps: 12, duration: 2.9, loop: true },
-  thinking: { fps: 12, duration: 2.4, loop: true },
-  executing: { fps: 12, duration: 1.1, loop: true },
-  waiting: { fps: 8, duration: 8, loop: true },
-  done: { fps: 12, duration: 2, loop: false },
-  error: { fps: 10, duration: 2.8, loop: true, loopAt: 1.4 },
+  static: { design: 'static', fps: 1, loop: false },
+  idle: { design: 'idle', fps: 8, loop: true },
+  loading: { design: 'boot', fps: 12, loop: true },
+  thinking: { design: 'thinking', fps: 12, loop: true },
+  executing: { design: 'running', fps: 12, loop: true },
+  waiting: { design: 'waiting', fps: 8, loop: true },
+  done: { design: 'done', fps: 12, loop: false },
+  error: { design: 'error', fps: 12, loop: true },
 };
 const names = Object.keys(STATES);
+const THEMES = { graphite: false, paper: true }; // theme: is it light?
 
-// Sample every state: per frame, every layer's properties as the design left them.
-const sampled = {};
-for (const [state, spec] of Object.entries(STATES)) {
-  const el = newMark(state, 112);
-  const n = Math.round(spec.duration * spec.fps);
-  sampled[state] = { n, init: snap(el), frames: [] };
-  for (let i = 0; i < n; i++) {
-    el._tick((i * spec.duration * 1000) / n);
-    sampled[state].frames.push(snap(el));
-  }
-}
+// ---- the vector: the generator's markup, its CSS keyframes sampled -----------
 
-// What _build wrote into the markup itself (`<circle class="n" r="3.4" …>`).
-const written = {};
-for (const m of newMark('idle', 112).innerHTML.matchAll(/<(?:g|circle|path) class="(\w+)"([^>]*?)\/?>/g)) {
-  written[m[1]] = new Map([...m[2].matchAll(/([\w-]+)="([^"]*)"/g)].map((a) => [a[1], a[2]]));
-}
+// The whole box, as <orr-logo size="16"> in the status line's 2-cell slot: the mark about 11.5 px.
+const VIEW = [0, 0, 200, 200];
+const num = (v) => String(+v.toFixed(3));
 
-// What varies is a slot; what does not is written into the template.
-const valueOf = (state, f, layer, k) => {
-  const v = sampled[state].frames[f][layer][k] ?? sampled[state].init[layer][k] ?? written[layer]?.get(k) ?? SVG_DEFAULT[k];
-  if (v === undefined) throw new Error(`no default for ${layer}.${k}`);
-  return DASH_KEYS.has(k) ? toUserUnits(v) : v;
-};
-const keys = Object.fromEntries(LAYERS.map((l) => [l, new Set()]));
-for (const s of names) for (const fr of sampled[s].frames) for (const l of LAYERS) for (const k of Object.keys(fr[l])) keys[l].add(k);
-const slots = [];
-const staticValue = {};
-for (const l of LAYERS) {
-  for (const k of keys[l]) {
-    if (k === 'stroke-width') continue;
-    const seen = new Set();
-    for (const s of names) for (let f = 0; f < sampled[s].n; f++) for (const th of Object.keys(VARS)) seen.add(resolve(valueOf(s, f, l, k), th));
-    if (seen.size > 1) slots.push(`${l}.${k}`);
-    else staticValue[`${l}.${k}`] = [...seen][0];
-  }
-}
-
-// The template: the mark's own markup, its changing attributes as slots.
-const built = newMark('idle', 112);
-const markup = built.innerHTML;
-const svgOpen = /^<svg viewBox="([^"]+)"/.exec(markup);
-if (!svgOpen) throw new Error('orrery-mark.js: _build no longer writes <svg viewBox=…>');
-const viewBox = svgOpen[1].split(' ').map(Number);
-const inner = /<g class="g">[\s\S]*<\/g>(?=<\/svg>)/.exec(markup)?.[0];
-if (!inner) throw new Error('orrery-mark.js: _build no longer writes <g class="g">…</g>');
-const STROKED = new Set(['r', 's', 's2']);
-const body = inner.replace(/<(g|circle|path) class="(\w+)"([^>]*?)(\/?)>/g, (_, tag, cls, rest, close) => {
-  const attrs = new Map([...rest.matchAll(/([\w-]+)="([^"]*)"/g)].map((m) => [m[1], m[2]]));
-  attrs.delete('pathLength');
-  for (const k of keys[cls]) {
-    if (k === 'stroke-width') continue;
-    const full = `${cls}.${k}`;
-    attrs.set(k, slots.includes(full) ? `{{${full}}}` : staticValue[full]);
-  }
-  if (STROKED.has(cls)) attrs.set('stroke-width', '{{sw}}');
-  const out = [...attrs].filter(([, v]) => v !== '').map(([k, v]) => ` ${k}="${v}"`).join('');
-  return `<${tag}${out}${close}>`;
-});
-const template =
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox.join(' ')}" fill="none">` +
-  `<defs>{{defs}}<filter id="glow" x="-40%" y="-40%" width="180%" height="180%">` +
-  `<feDropShadow dx="0" dy="0" stdDeviation="2.7" flood-color="{{glow}}" flood-opacity="{{glowOpacity}}"/></filter></defs>` +
-  `<g {{filter}}>${body}</g></svg>`;
-
-// Strokes are thicker and the glow is off on small marks (_apply, by size).
-const probes = [16, 32, 64, 112].map((px) => {
-  const el = newMark('idle', px);
-  const glow = el._E.svg.props.filter;
-  return { sw: el._E.r.props['stroke-width'], glow: !!glow && glow !== 'none' };
-});
-const BELOW = [24, 40, 80];
-const sizes = probes.map((p, i) => ({
-  ...(i < BELOW.length ? { below: BELOW[i] } : {}),
-  statics: { sw: String(p.sw), filter: p.glow ? 'filter="url(#glow)"' : '' },
-}));
-
-// The gradient and glow, per theme.
-const gradSource = built._E.defs.innerHTML;
-const themes = {};
-for (const th of Object.keys(VARS)) {
-  const glow = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(VARS[th].glow);
-  themes[th] = {
-    statics: {
-      defs: resolve(gradSource, th).replace(/id="g\d+"/, 'id="g"'),
-      glow: '#' + [1, 2, 3].map((i) => hex2(+glow[i])).join(''),
-      glowOpacity: glow[4],
-    },
-    frames: {},
-  };
-  for (const s of names) {
-    themes[th].frames[s] = Array.from({ length: sampled[s].n }, (_, f) =>
-      slots.map((slot) => {
-        const [l, ...k] = slot.split('.');
-        return num(resolve(valueOf(s, f, l, k.join('.')), th));
-      }),
-    );
-  }
-}
-const states = Object.fromEntries(
-  names.map((s) => {
-    const sp = STATES[s];
-    const o = { fps: sp.fps, frames: sampled[s].n, loop: sp.loop };
-    if (sp.loopAt) o.loopFrom = Math.round((sp.loopAt * sampled[s].n) / sp.duration);
-    return [s, o];
-  }),
-);
-if (!/id="g"/.test(themes.graphite.statics.defs)) throw new Error('orrery-mark.js: the gradient no longer has an id');
-
-// ---- the pixel fallback ------------------------------------------------------
-
-const { window: pw } = load('harness/clients/conformance/anim/source/orrery-pixel.js');
-const OP = pw.OrreryPixel;
-const SIZE = 13;
-const pixel = { size: SIZE + 2, themes: {} };
-for (const [th, key] of [['graphite', 'dark'], ['paper', 'light']]) {
-  pixel.themes[th] = {};
-  for (const st of OP.states) {
-    const palette = [];
-    const frames = [];
-    for (let i = 0; i < st.n; i++) {
-      frames.push(
-        OP.frame(st.k, SIZE, i, key).map((row) =>
-          row
-            .map((c) => {
-              if (!c) return '.';
-              let j = palette.indexOf(c);
-              if (j < 0) j = palette.push(c) - 1;
-              return String.fromCharCode(97 + j);
-            })
-            .join(''),
-        ),
-      );
+const curve = (p, a, b) => 3 * (1 - p) * (1 - p) * p * a + 3 * (1 - p) * p * p * b + p * p * p;
+const NAMED_EASE = { 'ease-in-out': [0.42, 0, 0.58, 1], 'ease-out': [0, 0, 0.58, 1] };
+function easing(name) {
+  if (name === 'linear') return (p) => p;
+  const bez = /^cubic-bezier\((.+)\)$/.exec(name)?.[1].split(',').map(Number) ?? NAMED_EASE[name];
+  if (!bez) throw new Error(`${LOGO}: unknown easing ${name}`);
+  return (p) => {
+    let [lo, hi] = [0, 1];
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2;
+      if (curve(mid, bez[0], bez[2]) < p) lo = mid;
+      else hi = mid;
     }
-    pixel.themes[th][st.k] = { fps: st.fps, palette, frames };
-  }
+    return curve((lo + hi) / 2, bez[1], bez[3]);
+  };
 }
-for (const s of names) if (!pixel.themes.graphite[s]) throw new Error(`orrery-pixel.js has no ${s} state`);
+
+// What the CSS of one state animates: element class, property, keyframes.
+function animations(css, len) {
+  const kf = {};
+  for (const [, name, body] of css.matchAll(/@keyframes (\w+)\{((?:[^{}]*\{[^{}]*\})*)\}/g)) {
+    const props = {};
+    for (const [, at, decls] of body.matchAll(/([\w%.,\s]+)\{([^{}]*)\}/g)) {
+      for (const decl of decls.split(';')) {
+        const [prop, raw] = decl.split(':');
+        const value = raw.startsWith('var(--len)') ? len : Number(/-?\d*\.?\d+/.exec(raw.replace(/^[A-Za-z]+\(/, ''))[0]);
+        for (const pos of at.split(',')) (props[prop] ??= []).push([{ from: 0, to: 1 }[pos.trim()] ?? parseFloat(pos) / 100, value]);
+      }
+    }
+    for (const stops of Object.values(props)) stops.sort((a, b) => a[0] - b[0]);
+    kf[name] = props;
+  }
+  const out = {};
+  for (const [, el, name, , ease] of css.matchAll(/\.(\w+)\{animation:(\w+) ([\d.]+)s (.+?) infinite\}/g)) {
+    out[el] = { props: kf[name], ease: easing(ease) };
+  }
+  return (el, prop, t, rest) => {
+    const stops = out[el]?.props[prop];
+    if (!stops) return rest;
+    const i = stops.findLastIndex(([at]) => at <= t);
+    const [at0, v0] = stops[i];
+    const [at1, v1] = stops[i + 1] ?? stops[i];
+    return at1 === at0 ? v0 : v0 + (v1 - v0) * out[el].ease((t - at0) / (at1 - at0));
+  };
+}
+
+// The template: `waiting` has every layer (ring, ripple, planet).
+const full = logo.draw('monogram', 'waiting', 'vector', false);
+const LEN = Number(/--len:([\d.]+)px/.exec(full.body)?.[1]);
+const [, CX, CY] = /class="pl self" cx="([\d.]+)" cy="([\d.]+)"/.exec(full.body) ?? [];
+if (!LEN || !CX) throw new Error(`${LOGO}: the Monogram's band or planet moved; update generate.mjs`);
+let stopAt = 0;
+const slotted = `<defs>${full.defs}</defs>${full.body}`
+  .replace(/style="stop-color:[^"]*"/g, () => `stop-color="{{stop${++stopAt}}}"`)
+  .replace(/<g class="orb rot">/g, '<g transform="{{orb.transform}}">')
+  .replace('<g class="mark">', '<g transform="{{mark.transform}}" opacity="{{mark.opacity}}">')
+  .replace(/<circle class="band"([^>]*?) style="[^"]*"([^>]*)\/>/, '<circle$1$2 stroke-dashoffset="{{band.offset}}"/>')
+  .replace(/<circle class="rip self"([^>]*?) stroke="[^"]*"([^>]*?) opacity="0"\/>/, '<circle$1 stroke="{{rip.stroke}}"$2 opacity="{{rip.opacity}}" transform="{{rip.transform}}"/>')
+  .replace(/<circle class="pl self"([^>]*?) fill="[^"]*"\/>/, '<circle$1 fill="{{pl.fill}}" transform="{{pl.transform}}"/>');
+if (/class=|style=|var\(/.test(slotted)) throw new Error(`${LOGO}: the Monogram's markup moved: ${slotted}`);
+const template = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${VIEW.join(' ')}" fill="none">${slotted}</svg>`;
+const slots = [...new Set([...template.matchAll(/\{\{([^}]+)\}\}/g)].map((m) => m[1]))];
+
+// About the planet's own centre, as the CSS's transform-box: fill-box.
+const self = (s) => `translate(${CX} ${CY}) scale(${num(s)}) translate(-${CX} -${CY})`;
+
+function vectorFrames(state, theme) {
+  const { design, fps } = STATES[state];
+  const v = logo.draw('monogram', design, 'vector', THEMES[theme]);
+  const paint = (c) => (c === undefined ? 'none' : c.startsWith('url(') ? c : colour(c, theme));
+  const stops = [...v.defs.matchAll(/stop-color:([^"]+)"/g)].map((m) => paint(m[1]));
+  const ripStroke = paint(/class="rip self"[^>]*? stroke="([^"]+)"/.exec(v.body)?.[1]);
+  const plFill = paint(/class="pl self"[^>]*? fill="([^"]+)"/.exec(v.body)?.[1]);
+  const at = animations(v.css, LEN);
+  const n = Math.max(1, Math.round(TIMING[design][1] * fps));
+  return Array.from({ length: design === 'static' ? 1 : n }, (_, i) => {
+    const t = i / n;
+    const value = {
+      'orb.transform': `rotate(${num(at('orb', 'transform', t, 0))} 100 100)`,
+      'mark.transform': `translate(${num(at('mark', 'transform', t, 0))} 0)`,
+      'mark.opacity': num(at('mark', 'opacity', t, 1)),
+      'band.offset': num(at('band', 'stroke-dashoffset', t, 0)),
+      'rip.stroke': ripStroke,
+      'rip.opacity': num(at('rip', 'opacity', t, 0)),
+      'rip.transform': self(at('rip', 'transform', t, 1)),
+      'pl.fill': plFill,
+      'pl.transform': self(at('pl', 'transform', t, 1)),
+    };
+    return slots.map((s) => (s.startsWith('stop') ? stops[+s.slice(4) - 1] : value[s]));
+  });
+}
+
+const themes = Object.fromEntries(
+  Object.keys(THEMES).map((theme) => [
+    theme,
+    { statics: {}, frames: Object.fromEntries(names.map((s) => [s, vectorFrames(s, theme)])) },
+  ]),
+);
+const states = Object.fromEntries(names.map((s) => [s, { fps: STATES[s].fps, frames: themes.graphite.frames[s].length, loop: STATES[s].loop }]));
+
+// ---- the pixel fallback: the generator's shapes on the terminal's grid --------
+
+// The design's raster, unchanged, so every pixel sits where <orr-logo type="pixel"> puts it: a
+// 20 x 20 grid over the 200 box, a pixel being what most of its subsamples show, or transparent
+// under 40 %. Only the crop is ours: the mark is 14 x 14 and its motion stays in these 16 x 16.
+// The fine frames are the same at twice the grid, as <orr-logo type="pixel" grid="40">.
+const SUB = 4;
+function raster(layers, dx, theme, grid, crop) {
+  const cell = 200 / grid;
+  const rows = [];
+  for (let gy = 0; gy < grid; gy++) {
+    const row = [];
+    for (let gx = 0; gx < grid; gx++) {
+      const votes = new Map();
+      const [cx, cy] = [(gx + 0.5) * cell, (gy + 0.5) * cell];
+      for (let j = 0; j < SUB; j++) {
+        for (let i = 0; i < SUB; i++) {
+          const x = (gx + (i + 0.5) / SUB) * cell - dx;
+          const y = (gy + (j + 0.5) / SUB) * cell;
+          let key = null;
+          for (const [shape, col, al] of layers) {
+            if (shape(x, y)) key = blend(colour(typeof col === 'function' ? col(cx, cy) : col, theme), Math.round(al * 100) / 100, BG[theme]);
+          }
+          votes.set(key, (votes.get(key) ?? 0) + 1);
+        }
+      }
+      let [best, most] = [null, 0];
+      for (const [k, v] of votes) if (k !== null && v > most) [best, most] = [k, v];
+      row.push(most >= SUB * SUB * 0.4 ? best : null);
+    }
+    rows.push(row.slice(...crop));
+  }
+  return rows.slice(...crop);
+}
+
+const pixelSet = (stateNames, grid, crop) => {
+  const set = { size: crop[1] - crop[0], themes: {} };
+  for (const [theme, light] of Object.entries(THEMES)) {
+    set.themes[theme] = {};
+    for (const state of stateNames) {
+      const { design } = STATES[state];
+      const [N, D] = TIMING[design];
+      const palette = [];
+      const frames = [];
+      for (let i = 0; i < N; i++) {
+        const [layers, dx] = design === 'static' ? shapes.monogram('thinking', 0.5, light) : shapes.monogram(design, i / N, light);
+        frames.push(
+          raster(layers.filter(Boolean), dx, theme, grid, crop).map((row) =>
+            row
+              .map((c) => {
+                if (c === null) return '.';
+                let j = palette.indexOf(c);
+                if (j < 0) j = palette.push(c) - 1;
+                return String.fromCharCode(97 + j);
+              })
+              .join(''),
+          ),
+        );
+      }
+      set.themes[theme][state] = { fps: +(N / D).toFixed(3), palette, frames };
+    }
+  }
+  return set;
+};
+const pixel = pixelSet(names, 20, [2, 18]);
+const pixelFine = pixelSet(['static', 'loading', 'error'], 40, [4, 36]);
 
 // ---- glyphs ------------------------------------------------------------------
 // The design's spinner (`·✢✳∗✻✽` at 140 ms) for the states that work; a still
 // glyph for the states that rest (the thread's own ✻ and ✗).
 const SPIN = ['·', '✢', '✳', '∗', '✻', '✽'];
 const glyphs = {
+  static: { ms: 1000, frames: ['✻'] },
   idle: { ms: 1000, frames: ['✻'] },
   loading: { ms: 140, frames: SPIN },
   thinking: { ms: 140, frames: SPIN },
@@ -349,18 +317,18 @@ const glyphs = {
   error: { ms: 1000, frames: ['✗'] },
 };
 
-const def = { id: 'orrery', viewBox, template, slots, sizes, themes, states, pixel, glyphs };
+const def = { id: 'orrery', viewBox: VIEW, template, slots, themes, states, pixel, pixelFine, glyphs };
 const text = JSON.stringify(def) + '\n';
 
 if (process.argv.includes('--check')) {
   const have = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
   if (have.replace(/\r\n/g, '\n') !== text) {
-    console.error(`${path.relative(root, target)} is out of date with harness/clients/conformance/anim/source/orrery-mark.js and orrery-pixel.js. Run: node harness/clients/conformance/anim/generate.mjs`);
+    console.error(`${path.relative(root, target)} is out of date with ${LOGO} and ui/styles/tokens.css. Run: node harness/clients/conformance/anim/generate.mjs`);
     process.exit(1);
   }
   console.log('orrery.anim.json matches the design');
 } else {
   fs.mkdirSync(path.dirname(target), { recursive: true });
   fs.writeFileSync(target, text);
-  console.log(`wrote ${path.relative(root, target)}: ${slots.length} slots, ${names.map((s) => `${s}x${sampled[s].n}`).join(' ')}, ${(text.length / 1024).toFixed(0)} KiB`);
+  console.log(`wrote ${path.relative(root, target)}: ${slots.length} slots, ${names.map((s) => `${s}x${states[s].frames}`).join(' ')}, ${(text.length / 1024).toFixed(0)} KiB`);
 }

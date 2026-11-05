@@ -1031,12 +1031,16 @@ pub struct AnimDef {
     pub sizes: Vec<AnimSize>,
     /// Per theme (`graphite`, `paper`): its colours, resolved, and every frame.
     pub themes: BTreeMap<String, AnimTheme>,
-    /// Per state (`idle`, `loading`, `thinking`, `executing`, `waiting`,
-    /// `done`, `error` for the mark): how its frames play.
+    /// Per state (`static`, `idle`, `loading`, `thinking`, `executing`,
+    /// `waiting`, `done`, `error` for the mark): how its frames play.
     pub states: BTreeMap<String, AnimState>,
     /// What a truecolor terminal without images draws.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pixel: Option<AnimPixel>,
+    /// A finer `pixel` for a large box on a terminal that shows images, for the
+    /// states it has: any other state draws from `pixel`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pixel_fine: Option<AnimPixel>,
     /// What a terminal without truecolor draws, per state.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub glyphs: BTreeMap<String, AnimGlyphs>,
@@ -1093,7 +1097,7 @@ pub struct AnimPixel {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AnimPixelState {
-    /// Frames per second. They always repeat.
+    /// Frames per second. They repeat, unless the state's `loop` is off: then they hold the last.
     pub fps: f64,
     /// `#rrggbb` per palette key, `a` first.
     pub palette: Vec<String>,
@@ -1151,6 +1155,23 @@ impl AnimDef {
                 return Err(format!(
                     "anim `{id}`: `states.{state}.loopFrom` is past its last frame"
                 ));
+            }
+        }
+        if let Some(fine) = &self.pixel_fine {
+            for (theme, states) in &fine.themes {
+                for (state, st) in states {
+                    if !self.states.contains_key(state) {
+                        return Err(format!(
+                            "anim `{id}`: `pixelFine.themes.{theme}.{state}` names a state `states` lacks; add it there or remove the frames"
+                        ));
+                    }
+                    if st.frames.iter().any(|f| f.len() != fine.size as usize) {
+                        return Err(format!(
+                            "anim `{id}`: `pixelFine.themes.{theme}.{state}` has a frame that is not `pixelFine.size` ({}) rows",
+                            fine.size
+                        ));
+                    }
+                }
             }
         }
         let mut rest = self.template.as_str();

@@ -1,13 +1,16 @@
 //! The animated mark, drawn through `orrery-anim` (decision 0043, plan 38).
 //!
-//! The banner's 15 × 8 box and the status line's 2 × 1 box name an animation
+//! The banner's 16 × 8 box and the status line's 2 × 1 box name an animation
 //! and a state (`{ anim: "orrery", state }`). What goes in the box depends on
 //! what the terminal can show, settled once at startup ([`configure`]):
 //!
 //! * **image** (Kitty, iTerm2, Sixel): ratatui keeps the box's cells blank and
 //!   marked `skip`, so it never writes over the picture; after each frame
-//!   [`emit`] writes the image escape at the box. The frame is rasterised from
-//!   the definition's SVG at the cell size and cached.
+//!   [`emit`] writes the image escape at the box. The banner's frame is the
+//!   definition's fine pixel frame (`pixelFine`, else `pixel`), nearest-neighbour
+//!   by a whole number, centred; the status line's is its SVG, the whole 200 box,
+//!   rasterised at four times the box where the terminal scales a picture down
+//!   (Kitty, iTerm2) and at the box's own pixels on Sixel. Both cached.
 //! * **pixel**: truecolor without images, half-blocks from the definition's
 //!   pixel frames (braille in the 2-cell box).
 //! * **glyphs**: no truecolor, the definition's glyph for the state.
@@ -21,7 +24,7 @@ use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use orrery_anim::{Caps, Draw, Mode, Player, Protocol, encode, frame_at};
+use orrery_anim::{Caps, Draw, Mode, Player, Protocol, encode, frame_at, picture_frame_at};
 use orrery_cells::AnimRef;
 use orrery_proto::AnimDef;
 use ratatui::buffer::Buffer;
@@ -34,7 +37,7 @@ use crate::widgets::pixel;
 /// Which box a mark fills.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Kind {
-    /// The banner's 15 × 8 fill.
+    /// The banner's 16 × 8 fill.
     Block,
     /// The status line's 2 × 1 mark.
     Tiny,
@@ -153,6 +156,16 @@ fn builtin(id: &str) -> Option<Arc<AnimDef>> {
         .cloned()
 }
 
+/// Which frame a picture of `kind` shows: the banner's counts the fine pixel frames,
+/// when the definition has them; the status line's the vector's.
+fn image_frame(def: &AnimDef, kind: Kind, theme: &str, state: &str, elapsed: u64) -> usize {
+    (kind == Kind::Block)
+        .then(|| picture_frame_at(def, theme, state, elapsed))
+        .flatten()
+        .or_else(|| def.states.get(state).map(|s| frame_at(s, elapsed)))
+        .unwrap_or(0)
+}
+
 /// The definition `id` names: the one the host sent, else the host's built-in
 /// copy (a client that has not heard the definition still draws).
 ///
@@ -246,7 +259,18 @@ pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
     let Some(def) = g.def_of(&spot.mark.anim) else {
         return;
     };
-    let (elapsed, since_at) = g.elapsed(spot.kind, spot.mark, spot.now_ms);
+    // An older host's definition has no `static`: the banner plays its `idle`.
+    let idle;
+    let mark = if def.states.contains_key(&spot.mark.state) {
+        spot.mark
+    } else {
+        idle = AnimRef {
+            anim: spot.mark.anim.clone(),
+            state: "idle".into(),
+        };
+        &idle
+    };
+    let (elapsed, since_at) = g.elapsed(spot.kind, mark, spot.now_ms);
     let theme = if spot.theme == ThemeKind::Paper {
         "paper"
     } else {
@@ -261,7 +285,7 @@ pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
     let caps = g.caps;
     let plan = match mode {
         Mode::Image(_) => {
-            // The picture is as big as the sprite (15 x 8 cells for the mark)
+            // The picture is as big as the sprite (16 x 8 cells for the mark)
             // at the box's top left, where the pixel mark sits: a wider box
             // (the banner leaves room beside it) does not stretch it.
             let (cw, ch) = match (spot.kind, &def.pixel) {
@@ -274,18 +298,16 @@ pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
             let slot = u16::try_from(g.placed.iter().filter(|p| p.kind == spot.kind).count())
                 .unwrap_or(MAX_SLOTS);
             if spot.area.width >= cw && spot.area.height >= ch && slot < MAX_SLOTS {
-                let frame = g
-                    .player(&spot.mark.anim, spot.kind, slot, def)
-                    .frame(&spot.mark.state, elapsed);
+                let frame = image_frame(&def, spot.kind, theme, &mark.state, elapsed);
                 g.placed.push(Placed {
                     kind: spot.kind,
                     slot,
                     rect: Rect::new(spot.area.x, spot.area.y, cw, ch),
-                    anim: spot.mark.anim.clone(),
-                    state: spot.mark.state.clone(),
+                    anim: mark.anim.clone(),
+                    state: mark.state.clone(),
                     theme,
                     at: since_at,
-                    frame: frame.unwrap_or(0),
+                    frame,
                 });
                 Plan::Image(Rect::new(spot.area.x, spot.area.y, cw, ch))
             } else {
@@ -293,8 +315,8 @@ pub fn draw(spot: &Spot<'_>, buf: &mut Buffer) {
                 Plan::Nothing
             }
         }
-        m => match g.player(&spot.mark.anim, spot.kind, 0, def).draw(
-            &spot.mark.state,
+        m => match g.player(&mark.anim, spot.kind, 0, def).draw(
+            &mark.state,
             elapsed,
             spot.full,
             &caps,
@@ -367,13 +389,9 @@ pub fn picture(rect: Rect, key: &str, buf: &mut Buffer) {
 pub fn due(now_ms: u64) -> bool {
     let g = lock();
     g.placed.iter().any(|p| {
-        g.def_of(&p.anim)
-            .and_then(|d| {
-                d.states
-                    .get(&p.state)
-                    .map(|s| frame_at(s, now_ms.saturating_sub(p.at)))
-            })
-            .is_some_and(|f| f != p.frame)
+        g.def_of(&p.anim).is_some_and(|d| {
+            image_frame(&d, p.kind, p.theme, &p.state, now_ms.saturating_sub(p.at)) != p.frame
+        })
     })
 }
 
@@ -427,17 +445,22 @@ pub fn emit<W: Write>(out: &mut W, size: (u16, u16)) -> io::Result<()> {
             continue;
         };
         let cells = (p.rect.width, p.rect.height);
-        let seq = g
-            .player(&p.anim, p.kind, p.slot, def)
-            .image(&p.state, p.frame, cells, &caps, protocol, p.theme)
-            .to_vec();
-        // Sixel scrolls the screen when it reaches the last line; DECSDM
-        // (?80) switches that off for the picture.
-        let seq = if protocol == Protocol::Sixel {
-            [b"\x1b[?80h".as_slice(), &seq, b"\x1b[?80l"].concat()
-        } else {
-            seq
+        let player = g.player(&p.anim, p.kind, p.slot, def);
+        let sprite = (p.kind == Kind::Block)
+            .then(|| player.sprite_image(&p.state, p.frame, cells, &caps, protocol, p.theme))
+            .flatten()
+            .map(<[u8]>::to_vec);
+        let seq = match (sprite, p.kind) {
+            (Some(s), _) => s,
+            (None, Kind::Block) => player
+                .image(&p.state, p.frame, cells, &caps, protocol, p.theme)
+                .to_vec(),
+            (None, Kind::Tiny) => player
+                .image_hd(&p.state, p.frame, cells, &caps, protocol, p.theme)
+                .to_vec(),
         };
+        // No DECSDM (?80): it draws a Sixel at the screen's top left, not at the cursor,
+        // and no mark sits on the last line, where a Sixel would scroll the screen.
         bytes.extend(encode::at_cell(p.rect.x, p.rect.y, &seq));
         g.sent.insert((p.kind, p.slot), Sent { rect: p.rect, key });
     }
@@ -543,7 +566,7 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
         begin_frame();
         draw(
-            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite),
             &mut buf,
         );
         let drawn = buf.content.iter().filter(|c| c.symbol() != " ").count();
@@ -583,10 +606,10 @@ mod tests {
         let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
         begin_frame();
         draw(
-            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite),
             &mut buf,
         );
-        assert!(buf[(2, 1)].skip && buf[(16, 8)].skip && !buf[(17, 8)].skip && !buf[(2, 9)].skip);
+        assert!(buf[(2, 1)].skip && buf[(17, 8)].skip && !buf[(18, 8)].skip && !buf[(2, 9)].skip);
         assert!(
             buf.content.iter().all(|c| c.symbol() == " "),
             "the cells stay blank"
@@ -601,7 +624,7 @@ mod tests {
             &text[..40]
         );
         assert!(
-            text.contains(",c=15,r=8,") && text.ends_with("\x1b8"),
+            text.contains(",c=16,r=8,") && text.ends_with("\x1b8"),
             "sized in cells, cursor restored"
         );
 
@@ -609,17 +632,17 @@ mod tests {
         begin_frame();
         let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
         draw(
-            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite),
             &mut buf,
         );
         let mut again = Vec::new();
         emit(&mut again, (30, 12)).unwrap();
         assert!(again.is_empty());
         begin_frame();
-        let mut later = spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite);
+        let mut later = spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite);
         later.now_ms = 3000;
         draw(&later, &mut Buffer::empty(Rect::new(0, 0, 30, 12)));
-        // `idle` blinks its core at the end of a 3 s loop: a different frame.
+        // `idle` breathes over 3.25 s: a different frame.
         let mut moved = Vec::new();
         emit(&mut moved, (30, 12)).unwrap();
         let mut resized = Vec::new();
@@ -634,13 +657,13 @@ mod tests {
         let mark = AnimRef::orrery("idle");
         begin_frame();
         draw(
-            &spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite),
+            &spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite),
             &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
         );
         emit(&mut Vec::new(), (30, 12)).unwrap();
         // Scrolled half off: the visible part is shorter than the box.
         begin_frame();
-        let mut half = spot(Kind::Block, &mark, (15, 8), ThemeKind::Graphite);
+        let mut half = spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite);
         half.area.height = 4;
         draw(&half, &mut Buffer::empty(Rect::new(0, 0, 30, 12)));
         assert!(!due(10_000), "nothing placed: nothing to tick");
@@ -652,7 +675,7 @@ mod tests {
     }
 
     #[test]
-    fn sixel_is_written_with_scrolling_off() {
+    fn a_sixel_is_drawn_at_its_box_not_at_the_top_left_of_the_screen() {
         let _t = lock_tests();
         configure(caps(Some(Protocol::Sixel)), true, false);
         let mark = AnimRef::orrery("idle");
@@ -664,17 +687,16 @@ mod tests {
         let mut out = Vec::new();
         emit(&mut out, (30, 12)).unwrap();
         let text = String::from_utf8_lossy(&out).into_owned();
-        assert!(
-            text.contains("\x1b[?80h\x1bP0;1;0q") && text.contains("\x1b\\\x1b[?80l"),
-            "{text:?}"
-        );
+        assert!(text.contains("\x1b[2;3H\x1bP0;1;0q"), "at the box: {text:?}");
+        // DECSDM puts the picture at the screen's origin, whatever the cursor says.
+        assert!(!text.contains("\x1b[?80h"), "{text:?}");
     }
 
     #[test]
     fn the_tick_is_due_only_when_the_frame_changed_and_the_box_is_visible() {
         let _t = lock_tests();
         configure(caps(Some(Protocol::Kitty)), true, false);
-        let mark = AnimRef::orrery("thinking"); // 12 fps
+        let mark = AnimRef::orrery("thinking"); // the status line's picture: 12 fps
         begin_frame();
         draw(
             &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Graphite),
@@ -682,6 +704,144 @@ mod tests {
         );
         assert!(!due(40), "still frame 0");
         assert!(due(90), "frame 1 at 83 ms");
+    }
+
+    #[test]
+    fn the_status_lines_picture_is_the_vector_at_four_times_the_box() {
+        let _t = lock_tests();
+        configure(caps(Some(Protocol::Kitty)), true, false);
+        let mark = AnimRef::orrery("thinking");
+        begin_frame();
+        draw(
+            &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Graphite),
+            &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
+        );
+        let mut out = Vec::new();
+        emit(&mut out, (30, 12)).unwrap();
+        let d = def("orrery");
+        // Displayed at 16 x 16: that picks the size entry; rasterised at 64 x 64.
+        let svg = orrery_anim::svg_for(&d, "graphite", "thinking", 0, (16, 16));
+        let want = orrery_anim::rasterize(&svg, 64, 64);
+        let kitty = encode::kitty(&want, 0x4f10, 2, 1);
+        assert!(
+            out.windows(kitty.len()).any(|w| w == kitty),
+            "the sharp vector, scaled down by c= and r="
+        );
+    }
+
+    #[test]
+    fn on_sixel_the_status_lines_picture_is_native_pixels() {
+        let _t = lock_tests();
+        configure(caps(Some(Protocol::Sixel)), true, false);
+        let mark = AnimRef::orrery("thinking");
+        begin_frame();
+        draw(
+            &spot(Kind::Tiny, &mark, (2, 1), ThemeKind::Graphite),
+            &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
+        );
+        let mut out = Vec::new();
+        emit(&mut out, (30, 12)).unwrap();
+        // The raster size in the Sixel header: Sixel cannot scale.
+        let text = String::from_utf8_lossy(&out);
+        assert!(text.contains("\"1;1;16;16"), "{}", &text[..40]);
+    }
+
+    #[test]
+    fn the_banners_picture_is_the_fine_frames_nearest_neighbour() {
+        let _t = lock_tests();
+        let d = def("orrery");
+        let sprite = orrery_anim::picture_for(&d, "graphite", "static", 0).unwrap();
+        assert_eq!((sprite.w, sprite.h), (32, 32), "4 x 4 squares in 128 px");
+        assert_eq!(banner_picture("static"), sprite_seq(&sprite));
+    }
+
+    /// What a banner in `state` writes on Kitty, at 8 x 16 cells.
+    fn banner_picture(state: &str) -> Vec<u8> {
+        configure(caps(Some(Protocol::Kitty)), true, false);
+        let mark = AnimRef::orrery(state);
+        begin_frame();
+        draw(
+            &spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite),
+            &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
+        );
+        let mut out = Vec::new();
+        emit(&mut out, (30, 12)).unwrap();
+        out
+    }
+
+    fn sprite_seq(sprite: &orrery_anim::Sprite) -> Vec<u8> {
+        let img = orrery_anim::sprite_image(sprite, 128, 128);
+        encode::at_cell(2, 1, &encode::kitty(&img, 0x4f00, 16, 8))
+    }
+
+    #[test]
+    fn a_state_without_fine_frames_plays_the_coarse_ones_in_the_picture() {
+        let _t = lock_tests();
+        let d = def("orrery");
+        let sprite = orrery_anim::pixel_for(&d, "graphite", "thinking", 0).unwrap();
+        assert_eq!(sprite.w, 16);
+        assert_eq!(banner_picture("thinking"), sprite_seq(&sprite));
+    }
+
+    #[test]
+    fn a_definition_without_fine_frames_still_draws_the_banner() {
+        let _t = lock_tests();
+        let mut d = (*def("orrery")).clone();
+        d.pixel_fine = None;
+        set_def(d);
+        let d = def("orrery");
+        let sprite = orrery_anim::pixel_for(&d, "graphite", "static", 0).unwrap();
+        assert_eq!(banner_picture("static"), sprite_seq(&sprite));
+    }
+
+    #[test]
+    fn the_text_path_keeps_the_coarse_frames() {
+        let _t = lock_tests();
+        configure(caps(None), true, false);
+        let mark = AnimRef::orrery("static");
+        let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
+        begin_frame();
+        draw(
+            &spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite),
+            &mut buf,
+        );
+        let d = def("orrery");
+        let sprite = orrery_anim::pixel_for(&d, "graphite", "static", 0).unwrap();
+        assert_eq!(sprite.w, 16);
+        let mut want = Buffer::empty(Rect::new(0, 0, 30, 12));
+        pixel::paint_sprite(&sprite, Rect::new(2, 1, 16, 8), &mut want);
+        assert_eq!(buf, want);
+    }
+
+    #[test]
+    fn the_banners_picture_ticks_at_the_pixel_frames_fps() {
+        let _t = lock_tests();
+        configure(caps(Some(Protocol::Kitty)), true, false);
+        let mark = AnimRef::orrery("thinking"); // pixel frames: 8 over 1.4 s
+        begin_frame();
+        draw(
+            &spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite),
+            &mut Buffer::empty(Rect::new(0, 0, 30, 12)),
+        );
+        assert!(!due(90), "the vector would have moved on at 83 ms");
+        assert!(due(180), "pixel frame 1 at 175 ms");
+    }
+
+    #[test]
+    fn a_definition_without_static_plays_idle_in_the_banner() {
+        let _t = lock_tests();
+        let mut d = (*def("orrery")).clone();
+        d.states.remove("static");
+        set_def(d);
+        configure(caps(None), true, false);
+        let mark = AnimRef::orrery("static");
+        let mut buf = Buffer::empty(Rect::new(0, 0, 30, 12));
+        begin_frame();
+        draw(
+            &spot(Kind::Block, &mark, (16, 8), ThemeKind::Graphite),
+            &mut buf,
+        );
+        assert!(buf.content.iter().any(|c| c.symbol() != " "), "not blank");
     }
 
     #[test]

@@ -1,6 +1,7 @@
 import type { AnimDef } from "@getorrery/protocol";
 
 import { frameIndex } from "./player.js";
+import type { Rgba } from "./raster.js";
 import { stateOf, themeOf } from "./svg.js";
 
 /** One painted cell: a glyph and its colours (`0xRRGGBB`). */
@@ -31,6 +32,63 @@ export function glyphAt(def: AnimDef, state: string, ms: number): string {
   return g.frames[Math.floor(ms / Math.max(g.ms, 1)) % g.frames.length]!;
 }
 
+function pixelState(def: AnimDef, theme: string, state: string) {
+  const px = def.pixel;
+  if (!px) return null;
+  const set = px.themes[themeOf(def, theme).name] ?? Object.values(px.themes)[0];
+  const st = set?.[stateOf(def, state)] ?? set?.["idle"] ?? Object.values(set ?? {})[0];
+  return st && st.frames.length > 0 ? st : null;
+}
+
+/** The frames a large box's picture draws: `pixelFine` when it has the state, else `pixel`. */
+function pictureState(def: AnimDef, theme: string, state: string) {
+  const fine = def.pixelFine;
+  const set = fine ? (fine.themes[themeOf(def, theme).name] ?? Object.values(fine.themes)[0]) : undefined;
+  const st = set?.[stateOf(def, state)];
+  return st && st.frames.length > 0 ? st : pixelState(def, theme, state);
+}
+
+/** As `pixelFrame`, of the frames a large box's picture draws. */
+export function pictureFrame(def: AnimDef, theme: string, state: string, ms: number): number | null {
+  const st = pictureState(def, theme, state);
+  if (!st) return null;
+  return frameIndex({ fps: st.fps, frames: st.frames.length, loop: def.states[stateOf(def, state)]?.loop ?? true }, ms);
+}
+
+/** Which pixel frame plays `ms` into `state`: they repeat, and a state whose `loop` is off holds its last. `null` without frames. */
+export function pixelFrame(def: AnimDef, theme: string, state: string, ms: number): number | null {
+  const st = pixelState(def, theme, state);
+  if (!st) return null;
+  return frameIndex({ fps: st.fps, frames: st.frames.length, loop: def.states[stateOf(def, state)]?.loop ?? true }, ms);
+}
+
+/**
+ * Frame `frame` of what `pictureFrame` counts (`pixelFine`, else `pixel`) as a picture: scaled nearest-neighbour by a whole number to
+ * the largest square in `w` x `h`, centred, so every pixel is the same size. A box
+ * smaller than the sprite scales down, unevenly. `null` without frames.
+ */
+export function spriteImage(def: AnimDef, theme: string, state: string, frame: number, w: number, h: number): Rgba | null {
+  const st = pictureState(def, theme, state);
+  const rows = st?.frames[frame];
+  if (!st || !rows) return null;
+  const data = new Uint8Array(w * h * 4);
+  const size = rows.length;
+  const fit = Math.min(w, h);
+  const side = fit >= size ? Math.floor(fit / size) * size : fit;
+  const [ox, oy] = [Math.floor((w - side) / 2), Math.floor((h - side) / 2)];
+  for (let y = 0; y < side; y += 1) {
+    for (let x = 0; x < side; x += 1) {
+      const k = rows[Math.floor((y * size) / side)]?.[Math.floor((x * size) / side)];
+      const hex = k === undefined || k === "." ? undefined : st.palette[k.charCodeAt(0) - 97];
+      if (hex === undefined) continue;
+      const at = ((y + oy) * w + x + ox) * 4;
+      const c = parseInt(hex.slice(1), 16);
+      data.set([(c >> 16) & 0xff, (c >> 8) & 0xff, c & 0xff, 0xff], at);
+    }
+  }
+  return { w, h, data };
+}
+
 /**
  * The pixel path: the definition's sprite for `state` at `ms`, drawn into a
  * `w` x `h` cell box.
@@ -45,11 +103,9 @@ export function glyphAt(def: AnimDef, state: string, ms: number): string {
 export function pixelCells(def: AnimDef, theme: string, state: string, ms: number, w: number, h: number): Cell[][] {
   const blank = (): Cell[][] => Array.from({ length: h }, () => Array.from({ length: w }, BLANK));
   const px = def.pixel;
-  if (!px) return blank();
-  const set = px.themes[themeOf(def, theme).name] ?? Object.values(px.themes)[0];
-  const st = set?.[stateOf(def, state)] ?? set?.["idle"] ?? Object.values(set ?? {})[0];
-  if (!st || st.frames.length === 0) return blank();
-  const rows = st.frames[frameIndex({ fps: st.fps, frames: st.frames.length, loop: true }, ms)]!;
+  const st = pixelState(def, theme, state);
+  if (!px || !st) return blank();
+  const rows = st.frames[pixelFrame(def, theme, state, ms)!]!;
   const palette = st.palette.map((c) => parseInt(c.slice(1), 16));
   const at = (x: number, y: number): number | null => {
     const k = rows[y]?.[x];

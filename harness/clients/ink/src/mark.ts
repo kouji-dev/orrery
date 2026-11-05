@@ -6,7 +6,9 @@
  * What the terminal showed us at startup decides how (`setGraphics`, once):
  *
  * - **image** — Kitty, iTerm2 or Sixel: Ink reserves the box as blank cells and
- *   `ImageLayer` writes the picture over it after every paint (fullscreen.tsx);
+ *   `ImageLayer` writes the picture over it after every paint (fullscreen.tsx):
+ *   fine pixel frames in the banner (`pixelFine`, else `pixel`), the vector's whole
+ *   box in the status line's two cells;
  * - **pixel** — truecolor without images: the definition's sprite, `▀` cells;
  * - **glyphs** — mono or no truecolor: the definition's glyph.
  *

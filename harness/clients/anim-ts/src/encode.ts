@@ -143,6 +143,30 @@ function medianCut(bins: Bin[], max: number): Bin[][] {
 }
 
 /**
+ * The background a picture is flattened onto for a theme. Paper sets the
+ * terminal's default background to this (decision 0017); graphite draws on the
+ * terminal's own, which nothing asks for, so this is the theme's.
+ */
+export function backgroundOf(theme: string): [number, number, number] {
+  return theme === "paper" ? [0xf2, 0xf2, 0xf2] : [0x12, 0x13, 0x15];
+}
+
+/**
+ * `img` with its partly transparent pixels blended onto `bg`, for Sixel, whose
+ * pixels are on or off. A fully transparent pixel stays so.
+ */
+export function flatten(img: Rgba, bg: [number, number, number]): Rgba {
+  const data = img.data.slice();
+  for (let p = 0; p < data.length; p += 4) {
+    const a = data[p + 3]!;
+    if (a === 0) continue;
+    for (let c = 0; c < 3; c += 1) data[p + c] = Math.floor((data[p + c]! * a + bg[c]! * (255 - a) + 127) / 255);
+    data[p + 3] = 255;
+  }
+  return { w: img.w, h: img.h, data };
+}
+
+/**
  * Sixel with at most 256 colours, picked from the picture by median cut (a
  * picture with fewer colours keeps them exactly). `P2=1`: pixels with alpha under
  * 128 are left unset, so the terminal's background shows through.

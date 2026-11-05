@@ -80,6 +80,8 @@ export function banner(p: BannerView, w: number, m: boolean): Item[] {
       : p.model != null
         ? [t("model ", "d"), t(p.model, "i"), t(` · ${p.provider ?? ""}`, "d")]
         : [g(m, "▲", "no model", "at"), t(" none · /model to pick one", "at")];
+  // At rest the banner is the logo, in brand colours; grey `idle` is the status line's.
+  const mark = state === "idle" ? "static" : state;
   const br = p.branch ?? null;
   if (w >= 64 && !m) {
     const rw = w - 17;
@@ -89,7 +91,7 @@ export function banner(p: BannerView, w: number, m: boolean): Item[] {
     if (br != null) where.push(t(`  ⎇ ${br}`, "d"));
     const last: Line = p.error != null ? [t(`✗ ${p.error}`, "er")] : [t("/help · /model · /providers · ? keys", "d")];
     const ls: Line[] = [[], [t("orrery", "b"), t(`  ${p.harness}`, "i")], [t(`harness ${versionLabel(p)}`, "d")], [], where, tl, ml, last];
-    return [{ k: "blk", blk: { w: 17, h: 8, fill: { k: "pixel", anim: "orrery", state }, lines: ls.map((l) => fit(l, rw)) } }];
+    return [{ k: "blk", blk: { w: 17, h: 8, fill: { k: "pixel", anim: "orrery", state: mark }, lines: ls.map((l) => fit(l, rw)) } }];
   }
   const iw = w - 4;
   const body: Line[] = [[t(p.harness, "i")], [t(trL(p.path, iw), "d2")]];
@@ -97,7 +99,7 @@ export function banner(p: BannerView, w: number, m: boolean): Item[] {
   body.push(tl);
   body.push(ml);
   if (p.error != null) for (const x of wrap(`✗ ${p.error}`, iw)) body.push([t(x, "er")]);
-  const title: Line = m ? [t("orrery", "b")] : [px(state), t(" orrery", "b")];
+  const title: Line = m ? [t("orrery", "b")] : [px(mark), t(" orrery", "b")];
   return out(boxed(body, w, { t: title, r: [t(versionLabel(p), "d")], c: p.error != null ? "er" : "dd" }));
 }
 

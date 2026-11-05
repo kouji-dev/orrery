@@ -4,7 +4,7 @@
  "no": "1",
  "name": "Banner",
  "group": "Chrome · Tier 1",
- "desc": "The first thread item. Vector mark (image-capable terminals: Kitty, iTerm2, WezTerm, Ghostty; core pulses every 3 s) or the 8-row pixel mark as the truecolor fallback, then wordmark, harness, version, workspace, trust and model. Scrolls away with the thread.",
+ "desc": "The first thread item. Vector mark (image-capable terminals: Kitty, iTerm2, WezTerm, Ghostty; Monogram, still at rest) or the 8-row pixel mark as the truecolor fallback, then wordmark, harness, version, workspace, trust and model. Scrolls away with the thread.",
  "node": {
   "type": "banner",
   "props": {
@@ -46,7 +46,7 @@
        ],
        [
         2,
-        "px:idle"
+        "px:static"
        ],
        [
         7,
@@ -198,7 +198,7 @@
       "blk": {
        "w": 17,
        "h": 8,
-       "state": "idle",
+       "state": "static",
        "kind": "pixel",
        "anim": "orrery"
       },
@@ -1173,7 +1173,7 @@
        ],
        [
         2,
-        "px:idle"
+        "px:static"
        ],
        [
         7,
@@ -1317,7 +1317,7 @@
       "blk": {
        "w": 17,
        "h": 8,
-       "state": "idle",
+       "state": "static",
        "kind": "pixel",
        "anim": "orrery"
       },
@@ -2367,7 +2367,7 @@
        ],
        [
         2,
-        "px:idle"
+        "px:static"
        ],
        [
         7,
@@ -2519,7 +2519,7 @@
       "blk": {
        "w": 17,
        "h": 8,
-       "state": "idle",
+       "state": "static",
        "kind": "pixel",
        "anim": "orrery"
       },
@@ -2935,7 +2935,7 @@
        ],
        [
         2,
-        "px:idle"
+        "px:static"
        ],
        [
         7,
@@ -3083,7 +3083,7 @@
       "blk": {
        "w": 17,
        "h": 8,
-       "state": "idle",
+       "state": "static",
        "kind": "pixel",
        "anim": "orrery"
       },

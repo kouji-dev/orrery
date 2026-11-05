@@ -2,14 +2,14 @@
 source: harness/clients/ratatui/tests/marks.rs
 expression: text(&buf)
 ---
-        ▄▄
-  ▄▄▄  ▀  ▀      orrery  orrery
-  ▀▄▀▀▄▀▀▀       harness v0.1.0 · ratatui
-   ▀▀▀▀▀▀▀▀▀▀▀
-  ▄▀▀▀▀▀▀▀▀▀▀▀   ~/w
-  ▀▄▀▀ ▀▀▀▄      ✓ trusted workspace
-       ▀▄▄▀      model m · local
-                 /help · /model · /providers · ? keys
+     ▄▄▄▄▄
+  ▄▀▀▀▀▀▀▀▄▄▄    orrery  orrery
+ ▄▀▀▀▀    ▀▀▀    harness v0.1.0 · ratatui
+ ▀▀▀        ▄▀▀
+ ▀▀▀        ▀▀▀  ~/w
+ ▀▀▀▀▄    ▄▀▀▀▀  ✓ trusted workspace
+  ▀▀▀▀▀▀▀▀▀▀▀▀   model m · local
+     ▀▀▀▀▀▀      /help · /model · /providers · ? keys
 
 
 

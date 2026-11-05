@@ -2677,6 +2677,10 @@ export interface AnimDef {
    */
   pixel?: AnimPixel | null;
   /**
+   * A finer `pixel` for a large box on a terminal that shows images, for the states it has: any other state draws from `pixel`.
+   */
+  pixelFine?: AnimPixel | null;
+  /**
    * Values that depend on the size it is drawn at (thicker strokes, no glow when small). The first entry whose `below` exceeds the size in CSS px applies; the last has no `below`.
    */
   sizes?: AnimSize[];
@@ -2685,7 +2689,7 @@ export interface AnimDef {
    */
   slots: string[];
   /**
-   * Per state (`idle`, `loading`, `thinking`, `executing`, `waiting`, `done`, `error` for the mark): how its frames play.
+   * Per state (`static`, `idle`, `loading`, `thinking`, `executing`, `waiting`, `done`, `error` for the mark): how its frames play.
    */
   states: {
     [k: string]: AnimState;
@@ -2746,7 +2750,7 @@ export interface AnimPixel {
  */
 export interface AnimPixelState {
   /**
-   * Frames per second. They always repeat.
+   * Frames per second. They repeat, unless the state's `loop` is off: then they hold the last.
    */
   fps: number;
   /**

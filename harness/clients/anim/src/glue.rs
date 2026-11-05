@@ -112,20 +112,74 @@ fn pixel_state<'a>(def: &'a AnimDef, theme: &str, state: &str) -> Option<&'a Ani
         .get(state)
 }
 
-/// Which pixel frame plays `elapsed_ms` in (they always repeat).
+/// The frames a large box's picture draws: `pixelFine` when it has the state,
+/// else `pixel`.
+fn picture_state<'a>(def: &'a AnimDef, theme: &str, state: &str) -> Option<&'a AnimPixelState> {
+    def.pixel_fine
+        .as_ref()
+        .and_then(|p| p.themes.get(theme).or_else(|| p.themes.values().next())?.get(state))
+        .or_else(|| pixel_state(def, theme, state))
+}
+
+/// Which pixel frame of a state plays `elapsed_ms` in: they repeat at their own
+/// fps, and a state whose `loop` is off holds its last. `None` without frames.
 #[must_use]
-pub fn pixel_frame_at(st: &AnimPixelState, elapsed_ms: u64) -> usize {
-    if st.frames.is_empty() || st.fps <= 0.0 {
-        return 0;
+pub fn pixel_frame_at(def: &AnimDef, theme: &str, state: &str, elapsed_ms: u64) -> Option<usize> {
+    frame_in(def, pixel_state(def, theme, state)?, state, elapsed_ms)
+}
+
+/// As [`pixel_frame_at`], of the frames a large box's picture draws.
+#[must_use]
+pub fn picture_frame_at(def: &AnimDef, theme: &str, state: &str, elapsed_ms: u64) -> Option<usize> {
+    frame_in(def, picture_state(def, theme, state)?, state, elapsed_ms)
+}
+
+/// The sprite a large box's picture draws `elapsed_ms` into a state.
+#[must_use]
+pub fn picture_for(def: &AnimDef, theme: &str, state: &str, elapsed_ms: u64) -> Option<Sprite> {
+    let frame = picture_frame_at(def, theme, state, elapsed_ms)?;
+    sprite_of(picture_state(def, theme, state)?, frame)
+}
+
+fn frame_in(def: &AnimDef, st: &AnimPixelState, state: &str, elapsed_ms: u64) -> Option<usize> {
+    let n = st.frames.len() as u64;
+    if n == 0 {
+        return None;
     }
-    ((elapsed_ms as f64 * st.fps / 1000.0) as u64 % st.frames.len() as u64) as usize
+    if st.fps <= 0.0 {
+        return Some(0);
+    }
+    let at = (elapsed_ms as f64 * st.fps / 1000.0) as u64;
+    let holds = def.states.get(state).is_some_and(|s| !s.looping);
+    Some((if holds { at.min(n - 1) } else { at % n }) as usize)
 }
 
 /// The pixel sprite of a state's frame, from the definition's fallback.
 #[must_use]
 pub fn pixel_for(def: &AnimDef, theme: &str, state: &str, elapsed_ms: u64) -> Option<Sprite> {
-    let st = pixel_state(def, theme, state)?;
-    sprite_of(st, pixel_frame_at(st, elapsed_ms))
+    let frame = pixel_frame_at(def, theme, state, elapsed_ms)?;
+    sprite_of(pixel_state(def, theme, state)?, frame)
+}
+
+/// A sprite as a picture: scaled nearest-neighbour by a whole number to the largest
+/// square in `w` x `h`, centred, so every pixel is the same size. A box smaller than
+/// the sprite scales down, unevenly: nothing else fits.
+#[must_use]
+pub fn sprite_image(sprite: &Sprite, w: u32, h: u32) -> RgbaImage {
+    let mut data = vec![0; (w * h * 4) as usize];
+    let fit = w.min(h) as usize;
+    let side = if sprite.w > 0 && fit >= sprite.w { fit / sprite.w * sprite.w } else { fit };
+    let (ox, oy) = ((w as usize - side) / 2, (h as usize - side) / 2);
+    for y in 0..side {
+        for x in 0..side {
+            if let Some(c) = sprite.at(x * sprite.w / side, y * sprite.h / side) {
+                let at = ((y + oy) * w as usize + x + ox) * 4;
+                let [_, r, g, b] = c.to_be_bytes();
+                data[at..at + 4].copy_from_slice(&[r, g, b, 0xff]);
+            }
+        }
+    }
+    RgbaImage { w, h, data }
 }
 
 /// Frame `index` of a pixel state as a sprite.
@@ -163,6 +217,9 @@ pub fn glyph_for<'a>(def: &'a AnimDef, state: &str, elapsed_ms: u64) -> Option<&
     let i = (elapsed_ms / u64::from(g.ms.max(1))) % g.frames.len() as u64;
     Some(g.frames[i as usize].as_str())
 }
+
+/// How many times over [`Player::image_hd`] rasterises where the terminal scales.
+pub const HD_SCALE: u32 = 4;
 
 /// What to draw this instant.
 #[derive(Debug, PartialEq, Eq)]
@@ -226,7 +283,77 @@ impl Player {
         protocol: Protocol,
         theme: &str,
     ) -> &[u8] {
+        self.vector(state, frame, cells, caps, protocol, theme, 1)
+    }
+
+    /// As [`Player::image`], for a box too small to rasterise at its own size:
+    /// [`HD_SCALE`] times over where the terminal scales a picture down to its
+    /// cells (Kitty, iTerm2). Sixel cannot: native pixels.
+    pub fn image_hd(
+        &mut self,
+        state: &str,
+        frame: usize,
+        cells: (u16, u16),
+        caps: &Caps,
+        protocol: Protocol,
+        theme: &str,
+    ) -> &[u8] {
+        let scale = if protocol == Protocol::Sixel { 1 } else { HD_SCALE };
+        self.vector(state, frame, cells, caps, protocol, theme, scale)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn vector(
+        &mut self,
+        state: &str,
+        frame: usize,
+        cells: (u16, u16),
+        caps: &Caps,
+        protocol: Protocol,
+        theme: &str,
+        scale: u32,
+    ) -> &[u8] {
+        let (def, theme_owned, state_owned) = (self.def.clone(), theme.to_owned(), state.to_owned());
+        // The size entry goes by what is displayed, not by what is rasterised.
+        let shown = Self::box_px(cells, caps);
+        self.encoded(state, frame, cells, caps, protocol, theme, scale, |w, h| {
+            rasterize(&svg_for(&def, &theme_owned, &state_owned, frame, shown), w, h)
+        })
+    }
+
+    /// As [`Player::image`], drawn from pixel frames instead of the vector: frame
+    /// `frame` of what [`picture_frame_at`] counts, `pixelFine` when it has the
+    /// state, else `pixel`. `None` when the definition has neither.
+    pub fn sprite_image(
+        &mut self,
+        state: &str,
+        frame: usize,
+        cells: (u16, u16),
+        caps: &Caps,
+        protocol: Protocol,
+        theme: &str,
+    ) -> Option<&[u8]> {
+        let sprite = sprite_of(picture_state(&self.def, theme, state)?, frame)?;
+        Some(self.encoded(state, frame, cells, caps, protocol, theme, 1, |w, h| {
+            sprite_image(&sprite, w, h)
+        }))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn encoded(
+        &mut self,
+        state: &str,
+        frame: usize,
+        cells: (u16, u16),
+        caps: &Caps,
+        protocol: Protocol,
+        theme: &str,
+        scale: u32,
+        draw: impl FnOnce(u32, u32) -> RgbaImage,
+    ) -> &[u8] {
         let (w, h) = Self::box_px(cells, caps);
+        // The scale is in the key's size: a sharper raster is another entry.
+        let (w, h) = (w * scale, h * scale);
         let key = FrameKey {
             state: state.to_owned(),
             frame,
@@ -238,18 +365,15 @@ impl Player {
         if self.cache.len() > 512 {
             self.cache.retain_size(w, h, theme);
         }
-        let (def, id) = (self.def.clone(), self.kitty_id);
-        let (theme_owned, state_owned) = (theme.to_owned(), state.to_owned());
+        let id = self.kitty_id;
         self.cache.get_or_insert_with(key, || {
-            let img: RgbaImage = rasterize(
-                &svg_for(&def, &theme_owned, &state_owned, frame, (w, h)),
-                w,
-                h,
-            );
+            let img = draw(w, h);
             match protocol {
                 Protocol::Kitty => encode::kitty(&img, id, cells.0, cells.1),
                 Protocol::Iterm2 => encode::iterm2(&img, cells.0, cells.1),
-                Protocol::Sixel => encode::sixel(&img),
+                Protocol::Sixel => {
+                    encode::sixel(&encode::flatten(&img, encode::background_of(theme)))
+                }
             }
         })
     }
@@ -389,6 +513,89 @@ mod tests {
         assert_eq!(glyph_for(&d, "a", 0), Some("x"));
         assert_eq!(glyph_for(&d, "a", 150), Some("y"));
         assert_eq!(glyph_for(&d, "zzz", 0), None);
+    }
+
+    #[test]
+    fn a_one_shot_holds_its_last_pixel_frame_and_a_loop_wraps() {
+        let mut d = def();
+        assert_eq!(
+            pixel_frame_at(&d, "graphite", "a", 300),
+            Some(0),
+            "3 of 3 wraps"
+        );
+        d.states.get_mut("a").unwrap().looping = false;
+        assert_eq!(pixel_frame_at(&d, "graphite", "a", 300), Some(2));
+        assert_eq!(pixel_frame_at(&d, "graphite", "b", 0), None);
+    }
+
+    #[test]
+    fn a_sprite_image_is_nearest_neighbour_square_and_centred() {
+        let s = Sprite {
+            w: 2,
+            h: 2,
+            px: vec![Some(0xff_0000), None, None, Some(0x00_ff00)],
+        };
+        let img = sprite_image(&s, 8, 4);
+        assert_eq!((img.w, img.h), (8, 4));
+        assert_eq!(img.pixel(1, 0), [0, 0, 0, 0], "outside the square");
+        assert_eq!(img.pixel(2, 0), [0xff, 0, 0, 0xff]);
+        assert_eq!(img.pixel(3, 1), [0xff, 0, 0, 0xff], "no blending");
+        assert_eq!(img.pixel(4, 1), [0, 0, 0, 0]);
+        assert_eq!(img.pixel(5, 3), [0, 0xff, 0, 0xff]);
+    }
+
+    #[test]
+    fn a_sprite_scales_by_a_whole_number_and_centres_what_is_left() {
+        let s = Sprite {
+            w: 32,
+            h: 32,
+            px: vec![Some(0x11_2233); 32 * 32],
+        };
+        // A 13 px cell: 16 x 8 cells is 208 px, 6 px squares are 192, 8 px each side.
+        let img = sprite_image(&s, 208, 208);
+        assert_eq!(img.pixel(7, 8)[3], 0);
+        assert_eq!(img.pixel(8, 8), [0x11, 0x22, 0x33, 0xff]);
+        assert_eq!(img.pixel(199, 199)[3], 0xff);
+        assert_eq!(img.pixel(200, 199)[3], 0);
+    }
+
+    #[test]
+    fn fine_frames_serve_the_states_they_have_and_pixel_the_rest() {
+        let mut d = def();
+        let fine = |rows: &str| {
+            serde_json::from_value::<orrery_proto::AnimPixel>(serde_json::json!({
+                "size": 1,
+                "themes": {"graphite": {"a": {"fps": 10.0, "palette": ["#0000ff"], "frames": [[rows]]}}}
+            }))
+            .unwrap()
+        };
+        d.pixel_fine = Some(fine("a"));
+        assert_eq!(picture_for(&d, "graphite", "a", 0).unwrap().w, 1, "fine");
+        assert_eq!(pixel_for(&d, "graphite", "a", 0).unwrap().w, 2, "text path");
+        assert_eq!(picture_frame_at(&d, "graphite", "a", 0), Some(0));
+        assert!(picture_for(&d, "graphite", "b", 0).is_none());
+        d.pixel_fine = None;
+        assert_eq!(picture_for(&d, "graphite", "a", 0).unwrap().w, 2, "older host");
+    }
+
+    #[test]
+    fn sixel_blends_an_edge_onto_the_themes_background() {
+        let d = Arc::new(serde_json::from_value::<AnimDef>(serde_json::json!({
+            "id": "t",
+            "viewBox": [0, 0, 8, 16],
+            "template": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 8 16\"><rect width=\"8\" height=\"16\" fill=\"#ffffff\" fill-opacity=\"0.2\"/></svg>",
+            "slots": [],
+            "themes": {"paper": {"statics": {}, "frames": {"a": [[]]}}},
+            "states": {"a": {"fps": 1.0, "frames": 1, "loop": false}}
+        })).unwrap());
+        let caps = Caps {
+            protocol: Some(Protocol::Sixel),
+            cell_px: (8, 16),
+        };
+        let mut p = Player::new(d, 1);
+        let seq = p.image("a", 0, (1, 1), &caps, Protocol::Sixel, "paper").to_vec();
+        // A fifth of white on paper's #f2f2f2: 245, 96 %, drawn; it used to be dropped.
+        assert!(String::from_utf8_lossy(&seq).contains(";2;96;96;96"));
     }
 
     #[test]

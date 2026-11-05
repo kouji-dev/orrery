@@ -32,7 +32,7 @@ export type Line = Seg[];
 
 /** What fills a {@link Blk}. */
 export type Fill =
-  /** The mark, large (15 × 8 cells): an animation and a state. */
+  /** The mark, large (16 × 8 cells): an animation and a state. */
   | { k: "pixel"; anim: string; state: string }
   | { k: "preview"; lines: Item[]; theme: string };
 

@@ -94,6 +94,16 @@ Something shown with a placement (by an extension, by the agent, or by your conf
 - `ORRERY_THEME=<name>` starts in a palette.
 - `NO_COLOR` (or `TERM=dumb`) draws in mono.
 - `ORRERY_GRAPHICS=kitty|iterm2|sixel|none` overrides how the animated mark is drawn.
+- The banner shows the Orrery mark still, in brand colours, and animates only while it loads or after an error. The mark in the status line follows the agent: grey at rest, then thinking, running, waiting, done or error.
+- On Kitty, iTerm2 and Sixel terminals the banner's mark is fine pixel art (4 px squares on an 8 px cell) and the status line's is the full vector logo, sharpest on Kitty and iTerm2, with smooth edges on Sixel too. Otherwise the banner uses half blocks and the status line braille; without truecolor, a single glyph; in mono, the word.
+
+### Limits of the mark
+
+- A terminal without images cannot show a vector in one row: the status line's mark is 4 x 4 braille dots. `thinking` does not visibly move there, and the status text and timer carry it. Image terminals show the pulse.
+- Colours are blended for the theme's own background, so a terminal with another background shows slightly different translucent pixels, and a faint fringe round the status mark on Sixel. Orrery does not ask the terminal for its background.
+- The banner's squares scale by a whole number: a cell size that is not a multiple leaves a small margin round the mark.
+- The fine frames add about 90 KB to what a host sends once at attach. An older host sends none: the banner uses coarser squares.
+- Attached to an older host, you see that host's mark: the host sends it.
 
 ## Down a pipe
 

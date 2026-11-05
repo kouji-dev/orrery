@@ -31,6 +31,22 @@ fn the_banner_block_names_the_animation_and_the_state() {
 }
 
 #[test]
+fn the_banner_at_rest_names_static_and_the_status_keeps_idle() {
+    let items = banner("idle", 80);
+    let Some(Item::Blk(b)) = items.first() else {
+        panic!("a block first: {items:?}")
+    };
+    assert_eq!(b.fill, Fill::Pixel(AnimRef::orrery("static")));
+    let row = golden::rows(&banner("idle", 40), 40).remove(0);
+    assert!(row.to_string().contains("px:static"), "{row}");
+    let items = status("idle");
+    let Some(Item::Line(l)) = items.first() else {
+        panic!("a line: {items:?}")
+    };
+    assert_eq!(l.first(), Some(&Seg::Px(AnimRef::orrery("idle"))));
+}
+
+#[test]
 fn the_status_mark_is_two_cells_naming_the_animation() {
     let items = status("thinking");
     let Some(Item::Line(l)) = items.first() else {

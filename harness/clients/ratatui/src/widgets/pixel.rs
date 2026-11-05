@@ -21,19 +21,19 @@ use ratatui::style::{Color, Style};
 /// What the agent is doing, as the design names its states.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum AgentState {
-    /// Ready. Static mark; the core blinks every three seconds.
+    /// Ready. The mark in grey, breathing; the banner at rest shows `static`.
     Idle,
-    /// Connecting or booting: the pen traces the curve, as in the splash.
+    /// Connecting or booting: the ring draws itself, the planet pops in and orbits.
     Loading,
-    /// The model is reasoning: a comet orbits the dimmed curve.
+    /// The model is reasoning: the planet pulses.
     Thinking,
-    /// Running tools or commands: light chases round the petals.
+    /// Running tools or commands: the planet orbits the ring.
     Executing,
-    /// Needs a human: approval or a question. Dims, bobs, amber core.
+    /// Needs a human: approval or a question. Amber, a ripple off the planet.
     Waiting,
-    /// The turn finished: green sweeps along the curve, a hop, then holds.
+    /// The turn finished: green, the planet settles and pops, then holds.
     Done,
-    /// Failed or interrupted: a shake, a torn frame, the core goes out.
+    /// Failed or interrupted: red, a shake every 2.4 s.
     Error,
 }
 
@@ -71,12 +71,13 @@ impl AgentState {
     pub fn cycle_ms(self) -> u64 {
         let def = crate::marks::def("orrery");
         // The pixel frames' own cycle: it is what plays when `done` and
-        // `error` hold the live region for their one play.
+        // `error` hold the live region for their one play. Rounded up, so the
+        // cycle's end is past the last frame at a fractional fps.
         def.pixel
             .as_ref()
             .and_then(|p| p.themes.get("graphite")?.get(self.name()))
             .map_or(1000, |s| {
-                (s.frames.len() as f64 * 1000.0 / s.fps.max(1.0)) as u64
+                (s.frames.len() as f64 * 1000.0 / s.fps.max(1.0)).ceil() as u64
             })
     }
 }
@@ -154,8 +155,7 @@ fn bands(m: usize) -> Vec<Vec<usize>> {
 
 /// A sprite pooled to a text line's dots: a dot is lit when any pixel under it
 /// is, so the 1 px strokes survive; it takes the colour that covers it most,
-/// weighted by how bright it is, so a comet, a lit petal or the core wins over
-/// the dimmed curve around it.
+/// weighted by how bright it is, so the planet wins over the ring around it.
 #[must_use]
 pub fn pool(sprite: &Sprite) -> Sprite {
     let b = bands(sprite.w.max(3));
@@ -406,7 +406,7 @@ mod tests {
             assert_eq!(AgentState::named(s.name()), s);
             for light in [false, true] {
                 let sprite = frame(s, light, 0).unwrap_or_else(|| panic!("{}", s.name()));
-                assert_eq!((sprite.w, sprite.h), (15, 15), "{}", s.name());
+                assert_eq!((sprite.w, sprite.h), (16, 16), "{}", s.name());
             }
         }
     }
@@ -427,17 +427,17 @@ mod tests {
             .flat_map(|y| (0..15).map(move |x| (x, y)))
             .filter(|&(x, y)| buf[(x, y)].symbol() != " ")
             .count();
-        assert!(drawn > 20, "the curve and core are drawn: {drawn}");
+        assert!(drawn > 20, "the ring and planet are drawn: {drawn}");
     }
 
-    /// The light frames: the same states and sizes, the core in deep violet,
-    /// and a mark drawn from them on paper.
+    /// The light frames: the same states and sizes, the status colour paper's
+    /// own, no white planet, and a mark drawn from them on paper.
     #[test]
     fn on_paper_the_mark_uses_the_light_frames() {
         let colours = |light| -> Vec<Color> {
             let mut buf = Buffer::empty(Rect::new(0, 0, 20, 10));
             mark(
-                AgentState::Idle,
+                AgentState::Waiting,
                 light,
                 0,
                 Rect::new(0, 0, 20, 10),
@@ -449,13 +449,11 @@ mod tests {
                 .collect()
         };
         let (dark, light) = (colours(false), colours(true));
-        assert!(
-            light.contains(&rgb(0xd4_2f7c)),
-            "drawn in the light gradient"
-        );
-        assert!(!light.contains(&rgb(0xff_5d9e)), "not the dark one");
-        assert!(dark.contains(&rgb(0xff_5d9e)));
-        assert!(!light.contains(&rgb(0xff_ffff)), "no white core on paper");
+        assert!(light.contains(&rgb(0x99_6100)), "paper's amber");
+        assert!(!light.contains(&rgb(0xd9_a441)), "not graphite's");
+        assert!(dark.contains(&rgb(0xd9_a441)));
+        assert!(dark.contains(&rgb(0xff_ffff)), "a white planet on graphite");
+        assert!(!light.contains(&rgb(0xff_ffff)), "none on paper");
     }
 
     #[test]
@@ -488,7 +486,7 @@ mod tests {
             .flat_map(|y| (0..8).map(move |x| (x, y)))
             .filter(|&(x, y)| buf[(x, y)].symbol() != " ")
             .collect();
-        assert!(drawn.len() >= 6, "the curve and core are drawn: {drawn:?}");
+        assert!(drawn.len() >= 6, "the ring and planet are drawn: {drawn:?}");
         assert!(
             drawn.iter().all(|&(x, y)| x < PIN_COLS && y < PIN_ROWS),
             "and nothing outside it: {drawn:?}"
@@ -496,14 +494,14 @@ mod tests {
     }
 
     #[test]
-    fn the_comet_carries_its_cell_round_the_small_mark() {
+    fn the_planet_carries_its_cell_round_the_small_mark() {
         let white = Color::Rgb(0xff, 0xff, 0xff);
-        let lit: std::collections::BTreeSet<(u16, u16)> = (0..30)
+        let lit: std::collections::BTreeSet<(u16, u16)> = (0..16)
             .flat_map(|i| {
                 let mut buf = Buffer::empty(Rect::new(0, 0, 4, 2));
                 mark_small(
-                    AgentState::Thinking,
-                    i * 1000 / 12,
+                    AgentState::Executing,
+                    i * 1800 / 16 + 1,
                     Rect::new(0, 0, 4, 2),
                     &mut buf,
                 );
@@ -514,22 +512,29 @@ mod tests {
             })
             .collect();
         assert!(
-            lit.len() >= 6,
-            "white visits most cells in one orbit: {lit:?}"
+            lit.len() >= 4,
+            "white visits the cells round one orbit: {lit:?}"
         );
     }
 
     #[test]
     fn states_animate_and_loop() {
         assert_ne!(
-            frame(AgentState::Thinking, false, 0),
-            frame(AgentState::Thinking, false, 200)
+            frame(AgentState::Executing, false, 0),
+            frame(AgentState::Executing, false, 200)
         );
-        let cycle = AgentState::Thinking.cycle_ms();
+        let cycle = AgentState::Executing.cycle_ms();
         assert_eq!(
-            frame(AgentState::Thinking, false, 0),
-            frame(AgentState::Thinking, false, cycle)
+            frame(AgentState::Executing, false, 0),
+            frame(AgentState::Executing, false, cycle)
         );
+    }
+
+    #[test]
+    fn done_settles_and_holds() {
+        let last = frame(AgentState::Done, false, 2_950);
+        assert_ne!(frame(AgentState::Done, false, 0), last);
+        assert_eq!(frame(AgentState::Done, false, 60_000), last);
     }
 
     #[test]

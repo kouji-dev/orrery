@@ -1,11 +1,10 @@
 ---
 source: harness/clients/ratatui/tests/ext_api.rs
-assertion_line: 64
 expression: "replay(&s, width)"
 ---
 ━━ checkpoint 1 ━━
 ── live ──
-╭─ ⠶⡷ orrery ────── v0.1.0 · ratatui ─╮
+╭─ ⣏⣱ orrery ────── v0.1.0 · ratatui ─╮
 │ orrery                              │
 │ ~/projects/app                      │
 │ ✓ trusted workspace                 │
@@ -23,7 +22,7 @@ default  ? keys · / commands
 — tok                           no model
 ━━ checkpoint 2 ━━
 ── live ──
-╭─ ⠶⡷ orrery ────── v0.1.0 · ratatui ─╮
+╭─ ⣏⣱ orrery ────── v0.1.0 · ratatui ─╮
 │ orrery                              │
 │ ~/projects/app                      │
 │ ✓ trusted workspace                 │
@@ -41,7 +40,7 @@ default  ? keys
 — tok  git · ⎇ main  ci · ci ✓  no model
 ━━ checkpoint 3 ━━
 ── live ──
-╭─ ⠶⡷ orrery ────── v0.1.0 · ratatui ─╮
+╭─ ⣏⣱ orrery ────── v0.1.0 · ratatui ─╮
 │ orrery                              │
 │ ~/projects/app                      │
 │ ✓ trusted workspace                 │
@@ -59,7 +58,7 @@ default  ? keys
 — tok     git · ⎇ fix/retry *2  no model
 ━━ checkpoint 4 ━━
 ── live ──
-╭─ ⠶⡷ orrery ────── v0.1.0 · ratatui ─╮
+╭─ ⣏⣱ orrery ────── v0.1.0 · ratatui ─╮
 │ orrery                              │
 │ ~/projects/app                      │
 │ ✓ trusted workspace                 │

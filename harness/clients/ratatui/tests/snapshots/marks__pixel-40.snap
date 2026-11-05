@@ -2,7 +2,7 @@
 source: harness/clients/ratatui/tests/marks.rs
 expression: text(&buf)
 ---
-╭─ ⠶⡷ orrery ────── v0.1.0 · ratatui ─╮
+╭─ ⣏⣱ orrery ────── v0.1.0 · ratatui ─╮
 │ orrery                              │
 │ ~/w                                 │
 │ ✓ trusted workspace                 │

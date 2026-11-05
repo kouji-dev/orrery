@@ -17,7 +17,7 @@
       ],
       [
        2,
-       "px:idle"
+       "px:static"
       ],
       [
        7,
@@ -666,7 +666,7 @@
      "blk": {
       "w": 17,
       "h": 8,
-      "state": "idle",
+      "state": "static",
       "kind": "pixel",
       "anim": "orrery"
      },
@@ -5074,7 +5074,7 @@
       ],
       [
        2,
-       "px:idle"
+       "px:static"
       ],
       [
        7,
@@ -5743,7 +5743,7 @@
      "blk": {
       "w": 17,
       "h": 8,
-      "state": "idle",
+      "state": "static",
       "kind": "pixel",
       "anim": "orrery"
      },
@@ -13377,7 +13377,7 @@
       ],
       [
        2,
-       "px:idle"
+       "px:static"
       ],
       [
        7,
@@ -14002,7 +14002,7 @@
      "blk": {
       "w": 17,
       "h": 8,
-      "state": "idle",
+      "state": "static",
       "kind": "pixel",
       "anim": "orrery"
      },

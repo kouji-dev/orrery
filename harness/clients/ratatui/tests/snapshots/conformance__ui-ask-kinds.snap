@@ -1,6 +1,5 @@
 ---
 source: harness/clients/ratatui/tests/conformance.rs
-assertion_line: 47
 expression: screen
 ---
 ── live ──
@@ -10,7 +9,7 @@ expression: screen
 
 ✓ Title: Retry webhooks · Draft: true · Base: main
 
-⠶⡷ Ready · just now
+⣏⣱ Ready · just now
    type a prompt · / commands
 ╭──────────────────────────────────────────────────────────╮
 │ ›  Ask anything · / commands                             │

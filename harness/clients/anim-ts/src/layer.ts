@@ -1,7 +1,8 @@
 import type { AnimDef } from "@getorrery/protocol";
 
-import { atCell, iterm2, kitty, kittyDelete, kittyDeleteAll, sixel } from "./encode.js";
+import { atCell, backgroundOf, flatten, iterm2, kitty, kittyDelete, kittyDeleteAll, sixel } from "./encode.js";
 import type { Protocol } from "./detect.js";
+import { pictureFrame, spriteImage } from "./fallback.js";
 import { FrameCache, frameIndex } from "./player.js";
 import { rasterize } from "./raster.js";
 import { stateOf, svgFor, themeOf } from "./svg.js";
@@ -16,6 +17,9 @@ export interface Box {
   w: number;
   h: number;
 }
+
+/** How many times over a one-row box is rasterised where the terminal scales. */
+export const HD_SCALE = 4;
 
 export interface LayerOpts {
   /** Where the sequences go: the terminal's stdout. */
@@ -39,7 +43,11 @@ export interface LayerOpts {
  * cells the image sits on), the layer writes the current frame into every box
  * (save cursor, move, image, restore, all inside a synchronized-output
  * bracket), and on its own clock while any box is visible. A box not wholly on
- * screen is skipped; a Kitty placement whose box left is deleted.
+ * screen is skipped; a Kitty placement whose box left is deleted. A box of more
+ * than one row (the banner's mark) plays the definition's fine pixel frames
+ * (`pixelFine`, else `pixel`), nearest-neighbour by a whole number, when it has them. A one-row box (the status line's) is the
+ * vector, rasterised at `HD_SCALE` times the box where the terminal scales a
+ * picture down (Kitty, iTerm2); Sixel cannot, so native pixels.
  */
 export class ImageLayer {
   private list: Box[] = [];
@@ -131,6 +139,8 @@ export class ImageLayer {
   }
 
   private frameOf(b: Box, ms: number): number {
+    const px = b.h > 1 ? pictureFrame(b.def, b.theme, b.state, ms) : null;
+    if (px !== null) return px;
     const spec = b.def.states[stateOf(b.def, b.state)];
     return spec ? frameIndex(spec, ms) : 0;
   }
@@ -146,12 +156,15 @@ export class ImageLayer {
     const ph = b.h * cellPx.h;
     const theme = themeOf(b.def, b.theme).name;
     const state = stateOf(b.def, b.state);
-    const key = `${b.def.id}|${theme}|${state}|${frame}|${pw}x${ph}|${protocol}|${protocol === "kitty" ? slot : 0}`;
+    const scale = b.h === 1 && protocol !== "sixel" ? HD_SCALE : 1;
+    const key = `${b.def.id}|${theme}|${state}|${frame}|${pw * scale}x${ph * scale}|${protocol}|${protocol === "kitty" ? slot : 0}`;
     if (this.failed.has(key)) return null;
     try {
       return this.cache.getOrBuild(key, () => {
-        const img = rasterize(svgFor(b.def, theme, state, frame, Math.min(pw, ph)), pw, ph);
-        return protocol === "sixel" ? sixel(img) : protocol === "kitty" ? kitty(img, slot + 1, b.w, b.h) : iterm2(img, b.w, b.h);
+        const sprite = b.h > 1 ? spriteImage(b.def, theme, state, frame, pw, ph) : null;
+        // The size entry goes by what is displayed, not by what is rasterised.
+        const img = sprite ?? rasterize(svgFor(b.def, theme, state, frame, Math.min(pw, ph)), pw * scale, ph * scale);
+        return protocol === "sixel" ? sixel(flatten(img, backgroundOf(theme))) : protocol === "kitty" ? kitty(img, slot + 1, b.w, b.h) : iterm2(img, b.w, b.h);
       });
     } catch (e) {
       this.failed.add(key);

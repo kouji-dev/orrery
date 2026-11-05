@@ -203,6 +203,17 @@
             }
           ]
         },
+        "pixelFine": {
+          "description": "A finer `pixel` for a large box on a terminal that shows images, for the states it has: any other state draws from `pixel`.",
+          "anyOf": [
+            {
+              "$ref": "#/definitions/AnimPixel"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "sizes": {
           "description": "Values that depend on the size it is drawn at (thicker strokes, no glow when small). The first entry whose `below` exceeds the size in CSS px applies; the last has no `below`.",
           "type": "array",
@@ -218,7 +229,7 @@
           }
         },
         "states": {
-          "description": "Per state (`idle`, `loading`, `thinking`, `executing`, `waiting`, `done`, `error` for the mark): how its frames play.",
+          "description": "Per state (`static`, `idle`, `loading`, `thinking`, `executing`, `waiting`, `done`, `error` for the mark): how its frames play.",
           "type": "object",
           "additionalProperties": {
             "$ref": "#/definitions/AnimState"
@@ -306,7 +317,7 @@
       ],
       "properties": {
         "fps": {
-          "description": "Frames per second. They always repeat.",
+          "description": "Frames per second. They repeat, unless the state's `loop` is off: then they hold the last.",
           "type": "number",
           "format": "double"
         },

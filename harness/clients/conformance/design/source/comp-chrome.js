@@ -3,7 +3,7 @@ const {len,sp,fit,pad,lr,center,tr,trL,ps,pr,wrap,box,rule,g,mark,spin,sel,dim,c
 const G='Chrome · Tier 1';
 /* 1 Banner */
 def({id:'banner',list:1,no:'1',name:'Banner',grp:G,
-desc:'The first thread item. Vector mark (image-capable terminals: Kitty, iTerm2, WezTerm, Ghostty; core pulses every 3 s) or the 8-row pixel mark as the truecolor fallback, then wordmark, harness, version, workspace, trust and model. Scrolls away with the thread.',
+desc:'The first thread item. Pixel mark in the brand colours: 4 x 4 squares as an image on image-capable terminals (Kitty, iTerm2, WezTerm, Ghostty, Sixel), 8 x 8 half blocks as the truecolor fallback, then wordmark, harness, version, workspace, trust and model. Scrolls away with the thread.',
 vs:'Claude Code and Gemini CLI spend 6–10 rows on an ASCII logo at every launch. Orrery draws the mark only at ≥64 cols (inline image where the terminal supports it, ▀ half-blocks where it does not) and falls back to a 6-row box, so the first prompt stays above the fold at 40×24.',
 node:['banner',{harness:'string',version:'string',workspace:'{ path, branch? }',trust:'"trusted" | "untrusted"',model:'{ id, provider } | null',state:'"idle" | "loading" | "error"',error:'string?',mark:'"image" | "pixel" | "none" (resolved from terminal capabilities)'}],
 base:{name:'payments-agent',ver:'0.9.2',path:'~/northwind/payments',br:'fix/stripe-retry',trust:1,model:'claude-opus-4.1',prov:'anthropic',st:'idle',mark:'image'},
@@ -12,17 +12,17 @@ fn:(p,W,M)=>{
  const ml=p.st==='loading'?[spin('lv'),[' resolving model…','d']]:p.model?[['model ','d'],[p.model,'i'],[' · '+p.prov,'d']]:[g(M,'▲','no model','at'),[' none · /model to pick one','at']];
  const last=p.err?null:[['/help · /model · /providers · ? keys','d']];
  if(W>=64&&!M){const rw=W-17;const ls=[[],[['orrery','b'],['  '+p.name,'i']],[['harness v'+p.ver,'d']],[],[[p.path,'d2'],['  ⎇ '+p.br,'d']],tl,ml,p.err?[['✗ '+p.err,'er']]:last];
-  const mk=p.mark==='pixel'?'<orrery-pixel size="13" render="tui" state="'+p.st+'"></orrery-pixel>':'<div style="width:15ch;height:128px;display:flex;align-items:center;justify-content:center"><orrery-mark size="112" state="'+p.st+'"></orrery-mark></div>';
+  const mk=p.mark==='pixel'?'<orrery-pixel size="13" render="tui" state="'+(p.st==='idle'?'static':p.st)+'"></orrery-pixel>':'<div style="width:15ch;height:128px;display:flex;align-items:center;justify-content:center"><orrery-mark size="112" state="'+(p.st==='idle'?'static':p.st)+'"></orrery-mark></div>';
   return[{blk:{w:17,h:8,html:mk},lines:ls.map(l=>fit(l,rw))}]}
  const iw=W-4;const body=[[[p.name,'i']],[[trL(p.path,iw-2-p.br.length>12?iw:iw),'d2']],[['⎇ '+p.br,'d']],tl,ml];
  if(p.err)wrap('✗ '+p.err,iw).forEach(w=>body.push([[w,'er']]));
- return box(body,W,{t:M?[['orrery','b']]:[{px:p.st},[' orrery','b']],r:[['v'+p.ver,'d']],c:p.err?'er':'dd'})},
+ return box(body,W,{t:M?[['orrery','b']]:[{px:p.st==='idle'?'static':p.st},[' orrery','b']],r:[['v'+p.ver,'d']],c:p.err?'er':'dd'})},
 st:[['default',{},'home back to banner|pgup scroll'],
 ['focused',null,'','Not focusable. Home scrolls the thread back to it; it never takes keys.'],
 ['loading',{st:'loading'},'ctrl+c quit'],
 ['empty',{model:null},'/model pick a model|/providers sign in'],
 ['error',{st:'error',err:'harness.toml:12 unknown key "toolz". Fix it, then /reload'},'/reload retry|ctrl+c quit'],
-['pixel fallback',{mark:'pixel'},'home back to banner','Terminal has truecolor but no inline-image protocol (Terminal.app, tmux without passthrough): the 8-row ▀ pixel mark replaces the image.'],
+['pixel fallback',{mark:'pixel'},'home back to banner','Terminal has truecolor but no inline-image protocol (Alacritty, tmux without passthrough): the logo draws in ▀ half blocks, 8 x 8 squares where an image has 4 x 4.'],
 ['disabled',{trust:0},'/trust trust this folder|ctrl+c quit','Untrusted workspace: tools and hooks are off until /trust.']]});
 
 /* 2 Thread */
@@ -73,7 +73,7 @@ st:[['default',{},'↑ edit last prompt|ctrl+o expand'],
 /* 4 Agent status pin */
 const PS={idle:['Ready','d'],loading:['Loading','lv'],thinking:['Thinking','ac'],executing:['Executing','lv'],waiting:['Waiting','at'],done:['Done','ok'],error:['Error','er']};
 def({id:'status',list:1,no:'4',name:'Agent status pin',grp:G,
-desc:'Pinned to the newest turn. Seven agent states, each with an animated mark in a 2-cell slot (vector on image-capable terminals, 13-px pixel art on truecolor, spinner glyph elsewhere), a title, a dim detail line and elapsed time. The row is reserved once a turn exists, so state changes never shift the layout.',
+desc:'Pinned to the newest turn. Seven agent states, each with an animated mark in a 2-cell slot (vector on image-capable terminals, braille dots on truecolor, spinner glyph elsewhere), a title, a dim detail line and elapsed time. The row is reserved once a turn exists, so state changes never shift the layout.',
 vs:'Claude Code shows one spinner line with a whimsical verb. Orrery keeps the verb slot (title) but adds a fixed detail line that says what is happening, and the mark encodes state by motion as well as colour so it survives monochrome.',
 node:['status',{state:'"idle" | "loading" | "thinking" | "executing" | "waiting" | "done" | "error"',title:'string',detail:'string?',startedAt:'epoch ms',tokens:'{ in, out }?',mark:'"image" | "pixel" | "spinner"'}],
 base:{st:'thinking',title:'Thinking',t:'3s',det:'planning the retry wrapper',tok:'↑ 1.2k  ↓ 340'},

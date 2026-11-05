@@ -96,6 +96,12 @@ pub fn banner(p: &BannerView, w: usize, m: bool) -> Vec<Item> {
             t(" none · /model to pick one", "at"),
         ]
     };
+    // At rest the banner is the logo, in brand colours; grey `idle` is the status line's.
+    let mark = crate::AnimRef::orrery(if p.state == "idle" {
+        "static"
+    } else {
+        p.state.as_str()
+    });
     let br = p.branch.as_deref();
     if w >= 64 && !m {
         let rw = w - 17;
@@ -122,7 +128,7 @@ pub fn banner(p: &BannerView, w: usize, m: bool) -> Vec<Item> {
         return vec![Item::Blk(Blk {
             w: 17,
             h: Some(8),
-            fill: Fill::Pixel(crate::AnimRef::orrery(p.state.clone())),
+            fill: Fill::Pixel(mark),
             lines: ls.into_iter().map(|l| fit(l, rw)).collect(),
         })];
     }
@@ -141,10 +147,7 @@ pub fn banner(p: &BannerView, w: usize, m: bool) -> Vec<Item> {
     let title = if m {
         vec![t("orrery", "b")]
     } else {
-        vec![
-            crate::Seg::Px(crate::AnimRef::orrery(p.state.clone())),
-            t(" orrery", "b"),
-        ]
+        vec![crate::Seg::Px(mark), t(" orrery", "b")]
     };
     out(boxed(
         body,

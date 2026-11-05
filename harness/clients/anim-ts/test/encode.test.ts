@@ -2,8 +2,29 @@ import { inflateSync } from "node:zlib";
 
 import { describe, expect, it } from "vitest";
 
-import { type Rgba, atCell, iterm2, kitty, kittyDelete, pngOf, rasterize, sixel, svgFor } from "../src/index";
+import { type Rgba, atCell, backgroundOf, flatten, iterm2, kitty, kittyDelete, pngOf, rasterize, sixel, svgFor } from "../src/index";
 import { mark } from "./def";
+
+describe("flatten", () => {
+  it("blends an edge pixel onto the background and leaves a clear one clear", () => {
+    const img: Rgba = { w: 3, h: 1, data: Uint8Array.from([255, 255, 255, 128, 10, 20, 30, 255, 9, 9, 9, 0]) };
+    const { data } = flatten(img, [0, 0, 0]);
+    expect([...data.slice(0, 4)]).toEqual([128, 128, 128, 255]);
+    expect([...data.slice(4, 8)]).toEqual([10, 20, 30, 255]);
+    expect(data[11]).toBe(0);
+  });
+
+  it("makes a faint edge a Sixel used to drop into a colour it draws", () => {
+    const faint: Rgba = { w: 1, h: 1, data: Uint8Array.from([255, 255, 255, 51]) };
+    expect(sixel(faint)).not.toContain("#0;2;");
+    expect(sixel(flatten(faint, [0, 0, 0]))).toContain("#0;2;20;20;20");
+  });
+
+  it("knows each theme's background", () => {
+    expect(backgroundOf("paper")).toEqual([0xf2, 0xf2, 0xf2]);
+    expect(backgroundOf("graphite")).toEqual([0x12, 0x13, 0x15]);
+  });
+});
 
 const solid = (w: number, h: number, px: number[]): Rgba => ({
   w,

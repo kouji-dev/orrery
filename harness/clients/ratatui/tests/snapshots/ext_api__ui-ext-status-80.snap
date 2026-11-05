@@ -1,18 +1,17 @@
 ---
 source: harness/clients/ratatui/tests/ext_api.rs
-assertion_line: 64
 expression: "replay(&s, width)"
 ---
 ━━ checkpoint 1 ━━
 ── live ──
-        ▄▄
-  ▄▄▄  ▀  ▀      orrery  orrery
-  ▀▄▀▀▄▀▀▀       harness v0.1.0 · ratatui
-   ▀▀▀▀▀▀▀▀▀▀▀
-  ▄▀▀▀▀▀▀▀▀▀▀▀   ~/projects/app
-  ▀▄▀▀ ▀▀▀▄      ✓ trusted workspace
-       ▀▄▄▀      ▲ none · /model to pick one
-                 /help · /model · /providers · ? keys
+     ▄▄▄▄▄
+  ▄▀▀▀▀▀▀▀▄▄▄    orrery  orrery
+ ▄▀▀▀▀    ▀▀▀    harness v0.1.0 · ratatui
+ ▀▀▀        ▄▀▀
+ ▀▀▀        ▀▀▀  ~/projects/app
+ ▀▀▀▀▄    ▄▀▀▀▀  ✓ trusted workspace
+  ▀▀▀▀▀▀▀▀▀▀▀▀   ▲ none · /model to pick one
+     ▀▀▀▀▀▀      /help · /model · /providers · ? keys
 
 
 
@@ -23,14 +22,14 @@ expression: "replay(&s, width)"
 default  ? keys · / commands · shift+tab mode              — tok · $ —  no model
 ━━ checkpoint 2 ━━
 ── live ──
-        ▄▄
-  ▄▄▄  ▀  ▀      orrery  orrery
-  ▀▄▀▀▄▀▀▀       harness v0.1.0 · ratatui
-   ▀▀▀▀▀▀▀▀▀▀▀
-  ▄▀▀▀▀▀▀▀▀▀▀▀   ~/projects/app
-  ▀▄▀▀ ▀▀▀▄      ✓ trusted workspace
-       ▀▄▄▀      ▲ none · /model to pick one
-                 /help · /model · /providers · ? keys
+     ▄▄▄▄▄
+  ▄▀▀▀▀▀▀▀▄▄▄    orrery  orrery
+ ▄▀▀▀▀    ▀▀▀    harness v0.1.0 · ratatui
+ ▀▀▀        ▄▀▀
+ ▀▀▀        ▀▀▀  ~/projects/app
+ ▀▀▀▀▄    ▄▀▀▀▀  ✓ trusted workspace
+  ▀▀▀▀▀▀▀▀▀▀▀▀   ▲ none · /model to pick one
+     ▀▀▀▀▀▀      /help · /model · /providers · ? keys
 
 
 
@@ -41,14 +40,14 @@ default  ? keys · / commands · shift+tab mode              — tok · $ —  n
 default  ? keys                   git · ⎇ main  ci · ci ✓  — tok · $ —  no model
 ━━ checkpoint 3 ━━
 ── live ──
-        ▄▄
-  ▄▄▄  ▀  ▀      orrery  orrery
-  ▀▄▀▀▄▀▀▀       harness v0.1.0 · ratatui
-   ▀▀▀▀▀▀▀▀▀▀▀
-  ▄▀▀▀▀▀▀▀▀▀▀▀   ~/projects/app
-  ▀▄▀▀ ▀▀▀▄      ✓ trusted workspace
-       ▀▄▄▀      ▲ none · /model to pick one
-                 /help · /model · /providers · ? keys
+     ▄▄▄▄▄
+  ▄▀▀▀▀▀▀▀▄▄▄    orrery  orrery
+ ▄▀▀▀▀    ▀▀▀    harness v0.1.0 · ratatui
+ ▀▀▀        ▄▀▀
+ ▀▀▀        ▀▀▀  ~/projects/app
+ ▀▀▀▀▄    ▄▀▀▀▀  ✓ trusted workspace
+  ▀▀▀▀▀▀▀▀▀▀▀▀   ▲ none · /model to pick one
+     ▀▀▀▀▀▀      /help · /model · /providers · ? keys
 
 
 
@@ -59,14 +58,14 @@ default  ? keys                   git · ⎇ main  ci · ci ✓  — tok · $ �
 default  ? keys           git · ⎇ fix/retry *2  ci · ci ✓  — tok · $ —  no model
 ━━ checkpoint 4 ━━
 ── live ──
-        ▄▄
-  ▄▄▄  ▀  ▀      orrery  orrery
-  ▀▄▀▀▄▀▀▀       harness v0.1.0 · ratatui
-   ▀▀▀▀▀▀▀▀▀▀▀
-  ▄▀▀▀▀▀▀▀▀▀▀▀   ~/projects/app
-  ▀▄▀▀ ▀▀▀▄      ✓ trusted workspace
-       ▀▄▄▀      ▲ none · /model to pick one
-                 /help · /model · /providers · ? keys
+     ▄▄▄▄▄
+  ▄▀▀▀▀▀▀▀▄▄▄    orrery  orrery
+ ▄▀▀▀▀    ▀▀▀    harness v0.1.0 · ratatui
+ ▀▀▀        ▄▀▀
+ ▀▀▀        ▀▀▀  ~/projects/app
+ ▀▀▀▀▄    ▄▀▀▀▀  ✓ trusted workspace
+  ▀▀▀▀▀▀▀▀▀▀▀▀   ▲ none · /model to pick one
+     ▀▀▀▀▀▀      /help · /model · /providers · ? keys
 
 
 

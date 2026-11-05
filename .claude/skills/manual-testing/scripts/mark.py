@@ -10,6 +10,7 @@ Ink writes (the picture itself needs a real terminal: see `clients-ink.md` §E).
            the box animates; nothing image-like is written
   narrow   40 cols: the banner box drops, the status mark stays
   glyphs   mono: no half blocks; one glyph in the box's middle
+  (image paths: the banner box is the pixel frames, the status mark the vector)
   sixel    ORRERY_GRAPHICS=sixel: DCS Sixel in the bytes, inside ?2026, at the
            banner box; the box itself is blank cells on the grid
   kitty    ORRERY_GRAPHICS=kitty: APC graphics with a placement id, deleted on exit
@@ -60,30 +61,18 @@ def footer_row(tui):
     return rows[-1] if rows else ""
 
 
-def status_mark(tui):
-    """The braille cells below the banner, with their colours: what the status mark looks like now."""
-    out = []
-    for y in range(10, tui.screen.lines):
-        for x in range(tui.screen.columns):
-            c = tui.screen.buffer[y][x]
-            if BRAILLE.match(c.data):
-                out.append((x, y, c.data, c.fg))
-    return tuple(out)
 
 
 def pixel(tui, check, raw):
     box = lambda: "\n".join(banner_rows(tui))
     check("the banner's mark is half blocks", len(HALF.findall(box())) > 20)
-    # A turn that takes a while: the mark moves with the state (thinking), and
-    # the status line shows its two-cell mark.
+    # A turn that takes a while: the status line shows its two-cell mark. Its
+    # braille need not change: `thinking`'s pulse is under one dot (decision 0113).
     tui.type("hi")
-    seen = set()
     braille = False
     for _ in range(10):
         tui.pump(0.4)
-        seen.add(status_mark(tui))
         braille = braille or bool(BRAILLE.search("\n".join(tui.lines()[10:])))
-    check("the status mark animates while the agent works (its cells change between frames)", len(seen) > 1)
     check("the status line has its braille mark during the turn", braille)
     check("nothing image-like was written", "\x1bP0;" not in raw() and "a=T" not in raw())
 

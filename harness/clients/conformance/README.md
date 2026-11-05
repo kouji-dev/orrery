@@ -219,7 +219,7 @@ mono, and its nine screens, as the design's own renderer draws them.
 | Path | What |
 | --- | --- |
 | `design/generate.mjs` | Runs the design's JS headless and writes `golden/`. |
-| `anim/generate.mjs` | Samples `anim/source/orrery-mark.js` and `orrery-pixel.js` (frozen from the old `design/ADE/`) into the `orrery` animation definition the host embeds and sends (decision 0043). `--check` fails when it is out of date. |
+| `anim/generate.mjs` | Derives the `orrery` animation definition the host embeds and sends from the Monogram: `ui/angular/src/lib/logo/logo-art.ts` and `ui/styles/tokens.css` (decisions 0043, 0113): the vector's whole 200 box, `pixel` (grid 20, 16 x 16) and `pixelFine` (grid 40, 32 x 32; `static`, `loading`, `error`). `--check` fails when it is out of date. |
 | `design/golden/<element>.json` | Each state's rows: text, and the classes on each cell. |
 | `design/props/<element>.json` | The view model that draws each state (`base` + per-state overrides). |
 | `design/props/screens.json` | The nine screens as regions of elements. |

@@ -20,7 +20,10 @@ pub mod raster;
 pub mod stdin;
 
 pub use detect::{Caps, Protocol, ReplySource, probe, resolve};
-pub use glue::{Draw, Player, Sprite, frame_at, glyph_for, pixel_for, sprite_of, svg_for};
+pub use glue::{
+    Draw, Player, Sprite, frame_at, glyph_for, picture_for, picture_frame_at, pixel_for,
+    pixel_frame_at, sprite_image, sprite_of, svg_for,
+};
 pub use mode::{Mode, choose};
 pub use player::{FrameCache, FrameKey, frame_index};
 pub use raster::{RgbaImage, rasterize};

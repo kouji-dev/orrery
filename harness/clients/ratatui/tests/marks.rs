@@ -111,13 +111,13 @@ fn image_path_reserves_the_boxes_and_writes_the_escape_at_them() {
     marks::configure(caps(Some(Protocol::Kitty)), true, false);
     let mut a = app(ThemeKind::Graphite, "idle", 100);
     let buf = draw(&mut a, 100);
-    // The banner box is 15 x 8 and ratatui must not write into it.
+    // The banner box is 16 x 8 and ratatui must not write into it.
     let reserved: Vec<(u16, u16)> = (0..20u16)
         .flat_map(|y| (0..100u16).map(move |x| (x, y)))
         .filter(|&(x, y)| buf[(x, y)].skip)
         .collect();
     assert!(
-        reserved.len() >= 15 * 8,
+        reserved.len() >= 16 * 8,
         "the banner box and the status mark: {}",
         reserved.len()
     );
@@ -131,7 +131,7 @@ fn image_path_reserves_the_boxes_and_writes_the_escape_at_them() {
         &text[..text.len().min(80)]
     );
     assert!(
-        text.contains(",c=15,r=8,"),
+        text.contains(",c=16,r=8,"),
         "sized to the box: {:?}",
         &text[..text.len().min(90)]
     );
@@ -157,7 +157,7 @@ fn the_two_cell_mark_is_an_image_too_when_the_banner_box_is_dropped() {
     marks::emit(&mut out, (40, 20)).unwrap();
     let text = String::from_utf8_lossy(&out).into_owned();
     assert!(
-        text.starts_with("7[1;4H[?80hP0;1;0q"),
+        text.starts_with("7[1;4HP0;1;0q"),
         "{:?}",
         &text[..text.len().min(60)]
     );
@@ -170,7 +170,7 @@ fn the_image_ticks_at_the_states_fps_and_only_while_on_screen() {
     let mut a = app(ThemeKind::Graphite, "thinking", 100);
     draw(&mut a, 100);
     assert!(!marks::due(20), "inside frame 0");
-    assert!(marks::due(100), "past 83 ms (12 fps)");
+    assert!(marks::due(200), "the banner's pixel frames: past 175 ms");
     // Nothing placed once the frame has no mark in it: the tick is not due.
     marks::begin_frame();
     assert!(!marks::due(1_000_000));
@@ -180,7 +180,7 @@ fn the_image_ticks_at_the_states_fps_and_only_while_on_screen() {
 fn a_definition_the_host_sends_is_drawn_from() {
     let _t = turn();
     let mut def = (*marks::def("orrery")).clone();
-    def.glyphs.get_mut("idle").unwrap().frames = vec!["Z".into()];
+    def.glyphs.get_mut("static").unwrap().frames = vec!["Z".into()];
     marks::configure(caps(None), false, false);
     let mut a = app(ThemeKind::Ansi16, "idle", 100);
     a.apply(&orrery_agui::anim_frame(&def));

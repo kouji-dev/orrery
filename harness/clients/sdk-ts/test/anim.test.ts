@@ -22,9 +22,9 @@ describe("animation definitions (decision 0043)", () => {
     const def = parseAnim(orrery());
     expect(def.id).toBe("orrery");
     expect(Object.keys(def.states).sort()).toEqual([
-      "done", "error", "executing", "idle", "loading", "thinking", "waiting",
+      "done", "error", "executing", "idle", "loading", "static", "thinking", "waiting",
     ]);
-    expect(def.states.error!.loopFrom).toBe(14);
+    expect(def.states.static!.frames).toBe(1);
     expect(def.states.done!.loop).toBe(false);
     expect(Object.keys(def.pixel!.themes)).toEqual(["graphite", "paper"]);
   });
@@ -34,8 +34,8 @@ describe("animation definitions (decision 0043)", () => {
     short.themes.paper.frames.idle.pop();
     expect(() => parseAnim(short)).toThrow(/themes\.paper\.frames\.idle.*states\.idle\.frames/);
     const typo = orrery();
-    typo.template = typo.template.replace("{{g.transform}}", "{{g.transfrom}}");
-    expect(() => parseAnim(typo)).toThrow(/template.*g\.transfrom/);
+    typo.template = typo.template.replace("{{orb.transform}}", "{{orb.transfrom}}");
+    expect(() => parseAnim(typo)).toThrow(/template.*orb\.transfrom/);
     expect(() => parseAnim({ id: "x" })).toThrow(/viewBox/);
   });
 

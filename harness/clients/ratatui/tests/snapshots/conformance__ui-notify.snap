@@ -1,10 +1,9 @@
 ---
 source: harness/clients/ratatui/tests/conformance.rs
-assertion_line: 47
 expression: screen
 ---
 ── live ──
-╭─ ⠶⡷ orrery ────────────────────────── v0.1.0 · ratatui ─╮
+╭─ ⣏⣱ orrery ────────────────────────── v0.1.0 · ratatui ─╮
 │ orrery                                                  │
 │ ~/projects/app                                          │
 │ ✓ trusted workspace                                     │

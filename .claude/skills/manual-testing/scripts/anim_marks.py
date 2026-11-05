@@ -7,10 +7,10 @@ ConPTY is not a terminal that shows images, so this checks what the client
                                  the 2-cell braille mark at 40; no image escape
   auto    (no override)          the startup probe: what ConPTY answers, how long
                                  the probe took, and that the TUI came up
-  kitty   ORRERY_GRAPHICS=kitty  the Kitty escape at the banner box (c=15,r=8),
+  kitty   ORRERY_GRAPHICS=kitty  the Kitty escape at the banner box (c=16,r=8),
                                  the box left blank, frames while the agent thinks,
                                  the image deleted on exit
-  sixel   ORRERY_GRAPHICS=sixel  the Sixel escape wrapped in DECSDM (?80)
+  sixel   ORRERY_GRAPHICS=sixel  the Sixel escape, never DECSDM (?80): it draws at the top left
   glyph   ORRERY_THEME=ansi-16   the definition's glyph instead of any sprite
 
 Fixture provider only - no key, no paid call.
@@ -35,7 +35,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from sub_agents import Tui, default_bin, said_pass, setup  # noqa: E402
 
 KITTY = "\x1b_Ga=T,f=32"
-SIXEL = "\x1b[?80h\x1bP0;1;0q"
+SIXEL = "\x1bP0;1;0q"
+DECSDM = "\x1b[?80h"
 KITTY_DELETE = "\x1b_Ga=d,d=A"
 BLOCKS = "▀▄"
 BRAILLE = re.compile("[⠁-⣿]")
@@ -105,14 +106,20 @@ def run(mode, cols, binary, out):
             check("glyph mode: no half-blocks, no braille", not any(c in top for c in BLOCKS) and not BRAILLE.search(top))
         if mode == "kitty":
             if cols >= 64:
-                check("kitty: image escape at the 15 x 8 box", KITTY in raw and ",c=15,r=8," in raw)
+                check("kitty: image escape at the 16 x 8 box", KITTY in raw and ",c=16,r=8," in raw)
                 check("kitty: the box itself is blank text", not any(c in top[:300] for c in BLOCKS))
             else:
                 check("kitty: image escape for the 2 x 1 mark", KITTY in raw and ",c=2,r=1," in raw)
         if mode == "sixel":
-            check("sixel: escape inside DECSDM", SIXEL in raw)
-        before = raw.count(KITTY)
+            check("sixel: the escape, at its box and not in display mode", SIXEL in raw and DECSDM not in raw)
         tui.type("hello")
+        # A fresh home starts its extensions first (seconds, more under a virus scan):
+        # the agent only thinks, and the mark only plays, after that.
+        for _ in range(60):
+            if not any("starting extensions" in line for line in tui.lines()):
+                break
+            tui.pump(0.5)
+        before = "".join(tui.raw).count(KITTY)
         tui.pump(3)
         tui.dump("thinking")
         if mode == "kitty":

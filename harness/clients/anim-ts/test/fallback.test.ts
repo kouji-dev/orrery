@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { frameIndex, glyphAt, pixelCells } from "../src/index";
+import { frameIndex, glyphAt, pictureFrame, pixelCells, pixelFrame, spriteImage } from "../src/index";
 import { mark, toy } from "./def";
 
 describe("frameIndex", () => {
@@ -49,12 +49,55 @@ describe("the pixel path, from the definition", () => {
 
   it("uses the paper frames on paper", () => {
     const flat = (t: string) =>
-      pixelCells(mark, t, "idle", 0, 15, 8)
+      pixelCells(mark, t, "waiting", 0, 15, 8)
         .flat()
         .flatMap((c) => [c.fg, c.bg]);
-    expect(flat("paper")).toContain(0xd42f7c);
-    expect(flat("graphite")).not.toContain(0xd42f7c);
+    expect(flat("paper")).toContain(0x996100);
+    expect(flat("graphite")).not.toContain(0x996100);
     expect(pixelCells(mark, "graphite", "idle", 0, 15, 8).flat().some((c) => c.fg !== undefined && c.bg !== undefined)).toBe(true);
+  });
+
+  it("holds the last frame of a state that does not loop, and wraps the others", () => {
+    expect(pixelFrame(mark, "graphite", "done", 60_000)).toBe(19);
+    expect(pixelFrame(mark, "graphite", "static", 60_000)).toBe(0);
+    const executing = pixelFrame(mark, "graphite", "executing", 60_000)!;
+    expect(executing).toBeLessThan(16);
+    expect(pixelFrame({ ...toy, pixel: undefined }, "graphite", "spin", 0)).toBeNull();
+  });
+
+  it("makes a picture of a frame, nearest-neighbour, square and centred", () => {
+    const img = spriteImage(mark, "graphite", "static", 0, 64, 32)!;
+    expect([img.w, img.h]).toEqual([64, 32]);
+    const px = (x: number, y: number) => [...img.data.slice((y * 64 + x) * 4, (y * 64 + x) * 4 + 4)];
+    expect(px(5, 10)).toEqual([0, 0, 0, 0]);
+    const inks = new Set<string>();
+    for (let i = 3; i < img.data.length; i += 4) {
+      expect([0, 255]).toContain(img.data[i]);
+      if (img.data[i] === 255) inks.add([...img.data.slice(i - 3, i)].join());
+    }
+    expect(inks.size).toBe(mark.pixelFine!.themes.graphite!.static!.palette.length);
+    expect(spriteImage({ ...toy, pixel: undefined }, "graphite", "spin", 0, 20, 20)).toBeNull();
+  });
+
+  it("draws a picture from the fine frames when they have the state, else the coarse ones", () => {
+    const old = { ...mark, pixelFine: undefined };
+    expect(spriteImage(mark, "graphite", "thinking", 0, 128, 128)).toEqual(spriteImage(old, "graphite", "thinking", 0, 128, 128));
+    expect(spriteImage(mark, "graphite", "static", 0, 128, 128)).not.toEqual(spriteImage(old, "graphite", "static", 0, 128, 128));
+    expect(spriteImage(old, "graphite", "static", 0, 128, 128)).not.toBeNull();
+    expect(pictureFrame(mark, "graphite", "loading", 200)).toBe(pixelFrame(mark, "graphite", "loading", 200));
+  });
+
+  it("scales by a whole number and centres what is left: a 13 px cell", () => {
+    const img = spriteImage(mark, "graphite", "static", 0, 208, 208)!;
+    // 6 px squares, 192 px, 8 px each side: the top-left of the ring's widest row.
+    const lit = (x: number, y: number) => img.data[(y * 208 + x) * 4 + 3];
+    const row = 8 + 15 * 6;
+    expect(lit(8 + 1 * 6 - 1, row)).toBe(0);
+    expect(lit(8 + 1 * 6, row)).toBe(255);
+  });
+
+  it("keeps the text path on the coarse frames", () => {
+    expect(pixelCells(mark, "graphite", "static", 0, 16, 8)).toEqual(pixelCells({ ...mark, pixelFine: undefined }, "graphite", "static", 0, 16, 8));
   });
 
   it("is blank when the definition has no pixel sprite", () => {

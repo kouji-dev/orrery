@@ -68,7 +68,7 @@ impl Seg {
 }
 
 /// An animation and the state it is in: what a mark names (decision 0043).
-/// The cell box it fills belongs to the element (15 x 8 in the banner, 2 x 1
+/// The cell box it fills belongs to the element (16 x 8 in the banner, 2 x 1
 /// in the status), never to what the client picks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnimRef {
@@ -98,7 +98,8 @@ pub type Line = Vec<Seg>;
 pub enum Item {
     /// A row of runs.
     Line(Line),
-    /// A fixed-width block beside rows: the banner's pixel logo, the theme
+    /// A fixed-width block beside rows: the banner's logo (half blocks, or a
+    /// picture of finer pixels on an image terminal: the client's choice), the theme
     /// preview.
     Blk(Blk),
     /// A row a block above already covers.
@@ -121,7 +122,7 @@ pub struct Blk {
 /// What fills a [`Blk`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Fill {
-    /// The mark, large (15 × 8 cells), naming an animation and a state.
+    /// The mark, large (16 × 8 cells), naming an animation and a state.
     Pixel(AnimRef),
     /// Rows drawn in another theme: the theme picker's preview.
     Preview {

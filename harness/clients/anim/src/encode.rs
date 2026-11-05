@@ -156,6 +156,36 @@ fn quantise(img: &RgbaImage, max: usize) -> (Vec<[u8; 3]>, Vec<u16>) {
     (palette, idx)
 }
 
+/// The background a picture is flattened onto for a theme. Paper sets the
+/// terminal's default background to this (decision 0017); graphite draws on the
+/// terminal's own, which nothing asks for, so this is the theme's.
+#[must_use]
+pub fn background_of(theme: &str) -> [u8; 3] {
+    if theme == "paper" {
+        [0xf2, 0xf2, 0xf2]
+    } else {
+        [0x12, 0x13, 0x15]
+    }
+}
+
+/// `img` with its partly transparent pixels blended onto `bg`, for Sixel, whose
+/// pixels are on or off. A fully transparent pixel stays so.
+#[must_use]
+pub fn flatten(img: &RgbaImage, bg: [u8; 3]) -> RgbaImage {
+    let mut data = img.data.clone();
+    for p in data.chunks_exact_mut(4) {
+        let a = u32::from(p[3]);
+        if a == 0 {
+            continue;
+        }
+        for (c, b) in p.iter_mut().zip(bg) {
+            *c = ((u32::from(*c) * a + u32::from(b) * (255 - a) + 127) / 255) as u8;
+        }
+        p[3] = 0xff;
+    }
+    RgbaImage { w: img.w, h: img.h, data }
+}
+
 /// Sixel with at most 255 colours chosen by median cut. `P2=1`: pixels with
 /// alpha under 128 are left unset, so the terminal background shows through.
 pub fn sixel(img: &RgbaImage) -> Vec<u8> {
@@ -233,6 +263,27 @@ pub fn at_cell(col: u16, row: u16, seq: &[u8]) -> Vec<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_edge_pixel_is_blended_onto_the_background_and_a_clear_one_stays_clear() {
+        let img = RgbaImage {
+            w: 3,
+            h: 1,
+            data: vec![255, 255, 255, 128, 10, 20, 30, 255, 9, 9, 9, 0],
+        };
+        let flat = flatten(&img, [0, 0, 0]);
+        assert_eq!(flat.pixel(0, 0), [128, 128, 128, 255], "half white on black");
+        assert_eq!(flat.pixel(1, 0), [10, 20, 30, 255], "opaque is untouched");
+        assert_eq!(flat.pixel(2, 0)[3], 0, "transparent stays");
+        // Under the 128 the encoder used to drop: drawn now, as a faint edge.
+        let faint = RgbaImage {
+            w: 1,
+            h: 1,
+            data: vec![255, 255, 255, 51],
+        };
+        let seq = String::from_utf8(sixel(&flatten(&faint, [0, 0, 0]))).unwrap();
+        assert!(seq.contains(";2;20;20;20"), "{seq}");
+    }
 
     #[test]
     fn png_data_goes_to_kitty_and_iterm2_as_it_came() {
