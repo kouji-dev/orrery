@@ -99,6 +99,7 @@ export {
   diffOverviewRulerOptions,
   langId,
   loadMonaco,
+  setMonacoWorker,
   monacoLanguage,
   monacoLanguageFor,
   monacoScrollbarOptions,

@@ -19,6 +19,17 @@ export type MonacoApi = typeof monacoApi;
 
 let corePromise: Promise<MonacoApi> | null = null;
 let cssAttached = false;
+let makeWorker: (() => Worker) | null = null;
+
+/**
+ * Hand Monaco the app's worker, once, before the first editor. The app must own it: Angular only
+ * bundles a `new Worker(new URL(...))` written in the app's own source, never one inside a package,
+ * so a worker here would 404 and every diff would stay uncoloured.
+ * `setMonacoWorker(() => new Worker(new URL("./monaco.worker", import.meta.url), { type: "module" }))`
+ */
+export function setMonacoWorker(make: () => Worker): void {
+  makeWorker = make;
+}
 
 /** Attach (once) the complete Monaco stylesheet — built as the non-injected
  *  "monaco" style bundle in angular.json, so it loads with the first editor
@@ -38,8 +49,10 @@ export function loadMonaco(): Promise<MonacoApi> {
     attachMonacoCss();
     // Must be in place before the first editor module executes.
     (self as unknown as { MonacoEnvironment?: unknown }).MonacoEnvironment = {
-      getWorker: () =>
-        new Worker(new URL("./monaco.worker", import.meta.url), { type: "module" }),
+      getWorker: () => {
+        if (!makeWorker) throw new Error("Monaco has no worker: call setMonacoWorker() in the app's main.ts.");
+        return makeWorker();
+      },
     };
     corePromise = import(
       "monaco-editor/esm/vs/editor/edcore.main.js"
@@ -104,14 +117,15 @@ export function applyMonacoTheme(monaco: MonacoApi, appTheme: "dark" | "light"):
   // green/red the rest of the app uses for added/removed.
   put("diffEditorOverview.insertedForeground", "--code-add-ink");
   put("diffEditorOverview.removedForeground", "--code-del-ink");
-  // The scrollbar slider is the one piece of Monaco chrome that sits right
-  // beside an app scrollbar (editor pane next to the file tree), so a mismatch
-  // reads as two different widgets. Same tokens styles.css gives
-  // ::-webkit-scrollbar-thumb; Monaco has no hover/active default that lands
-  // anywhere near --hair-2, so all three states are pinned.
-  put("scrollbarSlider.background", "--hair-2");
-  put("scrollbarSlider.hoverBackground", "--ink-4");
-  put("scrollbarSlider.activeBackground", "--ink-4");
+  // The slider and the diff ruler's viewport box both paint these colours OVER the change marks,
+  // so they stay translucent: the marks must read without scrolling. Hex alpha on a solid token.
+  const slider = (key: string, alpha: string): void => {
+    const v = tokenHex(styles, "--ink-4");
+    if (v) colors[key] = v.slice(0, 7) + alpha;
+  };
+  slider("scrollbarSlider.background", "40");
+  slider("scrollbarSlider.hoverBackground", "66");
+  slider("scrollbarSlider.activeBackground", "80");
   // Belt and braces with monacoScrollbarOptions()' overviewRulerBorder:false —
   // any surface that leaves the rule on gets the app hairline rather than
   // Monaco's default, which is a hard seam against --panel.

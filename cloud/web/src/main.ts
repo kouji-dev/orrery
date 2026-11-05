@@ -1,10 +1,12 @@
 import { isDevMode } from "@angular/core";
 import { bootstrapApplication } from "@angular/platform-browser";
+import { setMonacoWorker } from "@getorrery/ui";
 
 import { AppComponent } from "./app/app.component";
 import { appConfig } from "./app/app.config";
 import { cacheLoaded, registerWorker } from "./app/state/pwa";
 
+setMonacoWorker(() => new Worker(new URL("./monaco.worker", import.meta.url), { type: "module" }));
 bootstrapApplication(AppComponent, appConfig).catch((err) => console.error(err));
 
 // The PWA (platform plan 06): the shell is cached so the installed app opens

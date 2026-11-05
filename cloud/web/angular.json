@@ -26,6 +26,7 @@
             "outputPath": "dist/cloud-web",
             "browser": "src/main.ts",
             "tsConfig": "tsconfig.app.json",
+            "webWorkerTsConfig": "tsconfig.worker.json",
             "inlineStyleLanguage": "css",
             "loader": {
               ".ttf": "file"
