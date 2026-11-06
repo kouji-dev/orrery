@@ -129,7 +129,37 @@ function isNotice(t: unknown): t is Notice {
                 @if (p()["warn"]) {
                   <div class="warn">▲ {{ p()["warn"] }}</div>
                 }
+                @if (hintRuns().length > 0) {
+                  <div class="muted w-hint">@for (r of hintRuns(); track $index) {@if (r[1] === "") {<code>{{ r[0] }}</code>} @else {{{ r[0] }}}}</div>
+                }
               </section>
+            }
+            @case ("oauth") {
+              <!-- L2·24: a login the person runs themselves; the command is the large thing. -->
+              @if (p()["command"]) {
+                <section class="card signin" [attr.data-state]="p()['state'] ?? 'waiting'" aria-label="Sign in">
+                  <div class="title">{{ p()["title"] }}@if (p()["step"]) {<span class="muted signin-step"> {{ p()["step"] }}</span>}</div>
+                  @if (p()["state"] === "approved") {
+                    <div>✓ {{ p()["note"] }}</div>
+                  } @else if (p()["state"] === "error") {
+                    <div>✕ {{ p()["note"] }}</div>
+                  }
+                  @for (l of signInLead(); track $index) {
+                    <p class="muted">{{ l }}</p>
+                  }
+                  @if (p()["state"] !== "approved" && p()["state"] !== "error") {
+                    <p class="muted">Run this in any terminal, then come back:</p>
+                    <code class="signin-command">{{ p()["command"] }}</code>
+                    <div class="muted" role="status">{{ p()["note"] }}</div>
+                  }
+                  @if (p()["warn"]) {
+                    <div class="warn">▲ {{ p()["warn"] }}</div>
+                  }
+                  @if (p()["foot"]) {
+                    <p class="muted">{{ p()["foot"] }}</p>
+                  }
+                </section>
+              }
             }
             @case ("trust") {
               <section class="card trust" aria-label="Trust this folder">
@@ -217,6 +247,9 @@ function isNotice(t: unknown): t is Notice {
                     @for (r of g.rows; track r.index) {
                       <button type="button" role="option" class="row" [disabled]="r.blocked || choosing() !== null" [attr.aria-selected]="r.index === modelsSelected()" (click)="choose(r.index)">
                         <span class="label">{{ r.id }}</span>
+                        @if (r.price) {
+                          <span class="detail mprice">{{ r.price }}</span>
+                        }
                         @if (r.note) {
                           <span class="detail" [class.ok]="r.note === 'in use'">{{ r.note }}</span>
                         }
@@ -333,6 +366,8 @@ function isNotice(t: unknown): t is Notice {
       .mempty { padding: 6px 11px; font-size: 12px; }
       .welcome { display: flex; flex-direction: column; gap: 8px; padding: 32px 0 8px; }
       .w-title { font-size: 16px; font-weight: 500; color: var(--ink); }
+      .signin-command { display: block; width: fit-content; padding: 8px 12px; border: 1px solid var(--accent-ink); border-radius: 6px; font: 13px var(--font-mono); font-weight: 600; user-select: all; }
+      .signin-step { font-weight: 400; }
       .welcome code { font: 12px var(--font-mono); }
       .sugs { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
       .sug { all: unset; box-sizing: border-box; display: flex; align-items: baseline; gap: 10px; padding: 9px 12px; border: 1px solid var(--hair); border-radius: var(--r-md); background: var(--panel); cursor: pointer; color: var(--ink-2); }
@@ -357,6 +392,16 @@ export class OrreryUiNodeComponent {
   readonly fill = output<string>();
 
   protected readonly modes = MODES;
+  /** L2·28's static line under the warning: runs of text and class; no class is the command. */
+  protected readonly hintRuns = computed((): [string, string][] => {
+    const h = this.p()["hint"];
+    return Array.isArray(h) ? (h as [string, string][]) : [];
+  });
+  /** L2·24's paragraphs, for a login the person runs themselves. */
+  protected readonly signInLead = computed((): string[] => {
+    const l = this.p()["lead"];
+    return Array.isArray(l) ? l.filter((x): x is string => typeof x === "string") : [];
+  });
   protected readonly suggestions = computed(() => {
     const s = (this.p() as unknown as el.sessions.WelcomeView).suggestions;
     return Array.isArray(s) ? s.filter((x): x is string => typeof x === "string") : [];
@@ -378,7 +423,7 @@ export class OrreryUiNodeComponent {
     const groups = (this.p() as unknown as el.context.ModelsView).groups ?? [];
     let k = 0;
     return groups.map((g) => {
-      const rows = (g.models ?? []).map((m) => ({ index: k++, id: m.id, note: m.note ?? null, blocked: m.blocked != null }));
+      const rows = (g.models ?? []).map((m) => ({ index: k++, id: m.id, note: m.note ?? null, price: m.price || null, blocked: m.blocked != null }));
       // The empty state: nothing to pick but the "add one" row.
       const empty = g.provider !== "+" && rows.every((r) => r.id.startsWith("+"));
       return { provider: g.provider, status: g.status, attention: g.attention === true, rows, empty };

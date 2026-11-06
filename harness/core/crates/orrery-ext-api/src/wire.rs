@@ -1065,6 +1065,15 @@ pub struct ProviderWire {
     /// Its OAuth sign-in, which the host runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub oauth: Option<crate::def::OAuthDecl>,
+    /// A login the person runs themselves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_command: Option<String>,
+    /// What the screen before using it warns of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_warning: Option<String>,
+    /// That screen's last line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub login_foot: Option<String>,
     /// The variables its credential is read from, first that answers wins.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vars: Vec<AuthVarWire>,

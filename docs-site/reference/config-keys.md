@@ -76,6 +76,8 @@ summariser = "summariser"
 | `providers.<name>.options.service_tier` | Anthropic: `auto` or `standard_only`. |
 | `providers.<name>.options.speed` | Anthropic: `fast`, which adds the fast-mode beta. |
 | `providers.<name>.options.inference_geo` | Anthropic: sent as written. |
+| `providers.claude-code.command` | The `claude` program, a path or a name on the search path. Default `claude`. |
+| `providers.claude-code.allowUsageCredits` | `true` lets a response draw on usage credits. Default `false`: the turn stops and says so. |
 | `providers.<name>.<setting>` | Any setting the provider declares, such as Ollama's `contextLength`. |
 
 ## `[profile.<name>]` and `[profiles]`

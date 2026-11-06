@@ -10,7 +10,9 @@
   "props": {
    "suggestions": "string[]",
    "tips": "string[]",
-   "state": "\"ready\" | \"scanning\""
+   "state": "\"ready\" | \"scanning\"",
+   "warn": "string?",
+   "hint": "[text, class][]? one static line under the warning"
   }
  },
  "base": {},
@@ -2247,6 +2249,721 @@
        [
         33,
         "at"
+       ]
+      ]
+     }
+    ]
+   }
+  },
+  {
+   "name": "hint",
+   "keys": "/providers",
+   "note": "",
+   "props": {
+    "v": "err",
+    "hint": 1
+   },
+   "renders": {
+    "40": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    src/webhooks",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        12,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "▲ No provider yet. /providers to sign in",
+      "c": [
+       [
+        1,
+        "at"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        38,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "  before your first prompt.",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        25,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "  Already use Claude Code? ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        25,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  orrery install claude-code",
+      "c": [
+       [
+        28,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "  (experimental)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        14,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in src/webhooks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        48,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "▲ No provider yet. /providers to sign in before your first prompt.",
+      "c": [
+       [
+        1,
+        "at"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        64,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "  Already use Claude Code? orrery install claude-code (experimental)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        25,
+        "d"
+       ],
+       [
+        26,
+        ""
+       ],
+       [
+        15,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "80m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in src/webhooks",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        48,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ? keys",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        39,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery asks first",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        44,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[warn] No provider yet. /providers to sign in before your first prompt.",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        64,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "  Already use Claude Code? orrery install claude-code (experimental)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        25,
+        "d"
+       ],
+       [
+        26,
+        ""
+       ],
+       [
+        15,
+        "d"
+       ]
+      ]
+     }
+    ],
+    "40m": [
+     {
+      "t": "Try",
+      "c": [
+       [
+        3,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  1 Explain how webhooks are handled in",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        35,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "    src/webhooks",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        12,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  2 Finish PAY-412 on fix/stripe-retry",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        34,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "  3 Why does test/retry.test.ts fail?",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        2,
+        "b"
+       ],
+       [
+        33,
+        "i"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "Tips",
+      "c": [
+       [
+        4,
+        "b"
+       ]
+      ]
+     },
+     {
+      "t": "  · / commands · @ files · ! shell · ?",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        34,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    keys",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        4,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  · shift+tab changes how much Orrery",
+      "c": [
+       [
+        4,
+        "dd"
+       ],
+       [
+        33,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "    asks first",
+      "c": [
+       [
+        4,
+        ""
+       ],
+       [
+        10,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "",
+      "c": []
+     },
+     {
+      "t": "[warn] No provider yet. /providers to",
+      "c": [
+       [
+        6,
+        "b"
+       ],
+       [
+        1,
+        ""
+       ],
+       [
+        30,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "       sign in before your first prompt.",
+      "c": [
+       [
+        7,
+        ""
+       ],
+       [
+        33,
+        "at"
+       ]
+      ]
+     },
+     {
+      "t": "  Already use Claude Code? ",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        25,
+        "d"
+       ]
+      ]
+     },
+     {
+      "t": "  orrery install claude-code",
+      "c": [
+       [
+        28,
+        ""
+       ]
+      ]
+     },
+     {
+      "t": "  (experimental)",
+      "c": [
+       [
+        2,
+        ""
+       ],
+       [
+        14,
+        "d"
        ]
       ]
      }

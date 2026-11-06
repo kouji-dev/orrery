@@ -166,7 +166,7 @@ What the extension asks for, by aspect. Each key takes `true` (the whole aspect)
 | Key | Asks for |
 |---|---|
 | `read` · `write` | Paths, such as `"$WORKSPACE/**"`. |
-| `spawn` | Programs it may start, such as `"git"`. |
+| `spawn` | Programs it may start, such as `"git"`. `claude-code` asks for `["claude"]` and nothing else: no `net`, no `creds`. A rule narrower than `spawn(*)` sees the program's full path, not the name. |
 | `net` | Hosts it may reach. |
 | `creds` | Named credentials. |
 | `mem.read` · `mem.write` | Memory scopes. |

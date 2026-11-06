@@ -20,6 +20,35 @@
   "disabled": {
    "state": "expired",
    "note": "Code expired · r gets a new one"
+  },
+  "command": {
+   "title": "Sign in through Claude Code",
+   "short_title": "Claude Code",
+   "step": "experimental",
+   "command": "claude auth login",
+   "lead": ["Orrery uses your own Claude Code login. It never sees or stores it."],
+   "note": "waiting for Claude Code · not logged in yet",
+   "short_note": "not logged in yet"
+  },
+  "command-approved": {
+   "title": "Use Claude Code with Orrery",
+   "short_title": "Claude Code",
+   "step": "experimental",
+   "command": "claude auth login",
+   "state": "approved",
+   "note": "Logged in to Claude Code with a Claude subscription",
+   "lead": ["Orrery runs the agent, its tools and your approvals.", "Claude Code only makes the model calls, on your plan's limits."],
+   "warn": "Not made or supported by Anthropic. A Claude Code update can break it, and Anthropic can change how this use is billed.",
+   "foot": "If a response draws on usage credits, Orrery stops and tells you."
+  },
+  "command-missing": {
+   "title": "Sign in through Claude Code",
+   "short_title": "Claude Code",
+   "step": "experimental",
+   "command": "claude auth login",
+   "state": "error",
+   "note": "Claude Code is not on this machine's search path.",
+   "lead": ["Install it from https://code.claude.com/docs, log in, then check again."]
   }
  }
 }

@@ -347,7 +347,7 @@
   "list": 2,
   "no": "24",
   "name": "Provider / OAuth screen",
-  "states": 7
+  "states": 10
  },
  {
   "id": "mcp",
@@ -375,7 +375,7 @@
   "list": 2,
   "no": "28",
   "name": "First-run / empty state",
-  "states": 6
+  "states": 7
  },
  {
   "id": "theme",

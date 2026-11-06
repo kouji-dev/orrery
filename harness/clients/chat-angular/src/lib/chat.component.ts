@@ -206,6 +206,7 @@ export function looksLikeId(text: string): boolean {
                 <div class="empty no-provider" role="note">
                   <div class="e-title">No provider yet</div>
                   <div class="e-sub">Type <code>/providers</code> to add one, or set one in Cloud.</div>
+                  <div class="e-sub e-hint">Already use Claude Code? <code>orrery install claude-code</code> (experimental)</div>
                 </div>
               } @else if (s.items().length === 0 && !s.error()) {
                 <div class="empty" role="note">

@@ -490,20 +490,20 @@ fn settings_under(
     settings
 }
 
-/// A setting as the provider reads it: settings are strings. In a table a
-/// provider declares for itself (`compat`, decision 0109) a boolean is `true` or
-/// `false` and a list is comma-joined; at the top level only a string counts,
+/// A setting as the provider reads it: settings are strings, and a boolean is
+/// `true` or `false`. In a table a provider declares for itself (`compat`,
+/// decision 0109) a list is comma-joined; at the top level it does not count,
 /// because `models = [...]` and its like are the host's own.
 fn setting_text(values: &Provenanced, key: &str, rest: &str) -> Option<String> {
     let slot = values.winner(key)?;
     if let Some(text) = slot.value.as_str() {
         return Some(text.to_owned());
     }
-    if !rest.contains('.') {
-        return None;
-    }
     if let Some(flag) = slot.value.as_bool() {
         return Some(flag.to_string());
+    }
+    if !rest.contains('.') {
+        return None;
     }
     let list = slot.value.as_array()?;
     let texts: Option<Vec<&str>> = list.iter().map(|v| v.as_str()).collect();
@@ -663,7 +663,11 @@ mod tests {
             None,
             "the top level's lists are the host's"
         );
-        assert_eq!(work.get("retries"), None);
+        assert_eq!(
+            work.get("retries"),
+            Some("true"),
+            "a top-level boolean is a setting: `allowUsageCredits = true`"
+        );
         assert_eq!(
             settings("other").get("compat.anthropic-beta"),
             Some(""),

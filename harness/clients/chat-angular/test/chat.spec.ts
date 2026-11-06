@@ -458,6 +458,63 @@ describe("orrery-chat empty state (platform decision 0012 §7)", () => {
     expect(note?.querySelector(".e-sub")?.textContent).toBe("Type /providers to add one, or set one in Cloud.");
   });
 
+  it("a model on the person's own login shows sub, and the group whose login it is", async () => {
+    const d = doc("localco · small-1");
+    (d.nodes as Record<string, unknown>)["models"] = {
+      type: "element",
+      el: "models",
+      props: { groups: [{ provider: "claude-code", status: "your Claude Code login · experimental", models: [{ id: "sonnet", price: "sub" }] }], selected: 0 },
+    };
+    d.nodes.thread.children = ["models"] as never;
+    const { el } = await mount(new FixtureConnection(new Script().ui(d as never).frames));
+    expect(el.querySelector(".mhead")?.textContent).toContain("your Claude Code login · experimental");
+    expect(el.querySelector(".mprice")?.textContent).toBe("sub");
+  });
+
+  it("no provider also names the Claude Code route, as experimental", async () => {
+    const { el } = await mount(new FixtureConnection(new Script().ui(doc() as never).frames));
+    const hint = el.querySelector(".empty.no-provider .e-hint");
+    expect(hint?.textContent).toBe("Already use Claude Code? orrery install claude-code (experimental)");
+  });
+
+  it("the welcome draws its hint, the command as code", async () => {
+    const d = doc("localco · small-1");
+    (d.nodes as Record<string, unknown>)["welcome"] = {
+      type: "element",
+      el: "firstrun",
+      props: {
+        suggestions: [],
+        warn: "No provider yet. /providers to sign in before your first prompt.",
+        hint: [["Already use Claude Code? ", "d"], ["orrery install claude-code", ""], [" (experimental)", "d"]],
+      },
+    };
+    d.nodes.thread.children = ["welcome"] as never;
+    const { el } = await mount(new FixtureConnection(new Script().ui(d as never).frames));
+    expect(el.querySelector(".w-hint")?.textContent).toBe("Already use Claude Code? orrery install claude-code (experimental)");
+    expect(el.querySelector(".w-hint code")?.textContent).toBe("orrery install claude-code");
+  });
+
+  it("a login the person runs themselves shows the command, the wait and the label", async () => {
+    const d = doc("localco · small-1");
+    (d.nodes as Record<string, unknown>)["signin"] = {
+      type: "element",
+      el: "oauth",
+      props: {
+        title: "Sign in through Claude Code",
+        step: "experimental",
+        command: "claude auth login",
+        lead: ["Orrery uses your own Claude Code login. It never sees or stores it."],
+        note: "waiting for Claude Code · not logged in yet",
+      },
+    };
+    d.nodes.thread.children = ["signin"] as never;
+    const { el } = await mount(new FixtureConnection(new Script().ui(d as never).frames));
+    const card = el.querySelector(".signin");
+    expect(card?.querySelector(".signin-command")?.textContent).toBe("claude auth login");
+    expect(card?.querySelector(".signin-step")?.textContent?.trim()).toBe("experimental");
+    expect(card?.querySelector("[role=status]")?.textContent).toContain("not logged in yet");
+  });
+
   it("the first-run welcome draws its suggestions; one picked goes into the composer, not sent", async () => {
     const d = doc("localco · small-1");
     (d.nodes as Record<string, unknown>)["welcome"] = { type: "element", el: "firstrun", props: { suggestions: ["Run the tests and fix what fails"], state: "ready" } };

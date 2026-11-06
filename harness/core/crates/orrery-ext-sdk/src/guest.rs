@@ -237,6 +237,9 @@ fn provider_wire(def: &ProviderDef) -> wire::ProviderWire {
         capabilities: def.capabilities,
         signs_in: def.auth.is_some() || def.oauth.is_some(),
         oauth: def.oauth.clone(),
+        login_command: def.login_command.clone(),
+        login_warning: def.login_warning.clone(),
+        login_foot: def.login_foot.clone(),
         vars: def
             .vars
             .iter()

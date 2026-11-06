@@ -242,9 +242,11 @@ pub struct OAuthView {
     /// `1/2`.
     #[serde(default)]
     pub step: Option<String>,
-    /// Where to approve.
+    /// Where to approve. Unused with `command`.
+    #[serde(default)]
     pub url: String,
-    /// The code.
+    /// The code. Unused with `command`.
+    #[serde(default)]
     pub code: String,
     /// `waiting`, `approved`, `error`, `expired`.
     #[serde(default = "waiting")]
@@ -252,6 +254,28 @@ pub struct OAuthView {
     /// The line under the code: the wait, who signed in, what failed.
     #[serde(default)]
     pub note: String,
+    /// A command the person runs themselves, instead of a URL and a code.
+    #[serde(default)]
+    pub command: Option<String>,
+    /// The title below 64 columns.
+    #[serde(default)]
+    pub short_title: Option<String>,
+    /// The note below 64 columns.
+    #[serde(default)]
+    pub short_note: Option<String>,
+    /// With `command`: what stands first, one paragraph each.
+    #[serde(default)]
+    pub lead: Vec<String>,
+    /// With `command`: what the person must know before going on.
+    #[serde(default)]
+    pub warn: Option<String>,
+    /// With `command`: the dim line above the keys.
+    #[serde(default)]
+    pub foot: Option<String>,
+    /// With `command`: the key row, when a host binds other keys than the
+    /// screen's own.
+    #[serde(default)]
+    pub keys: Option<String>,
 }
 
 fn waiting() -> String {
@@ -261,6 +285,9 @@ fn waiting() -> String {
 /// The URL, the code large in a heavy box, a spinner with the expiry.
 #[must_use]
 pub fn oauth(p: &OAuthView, w: usize, m: bool) -> Vec<Item> {
+    if let Some(command) = &p.command {
+        return oauth_command(p, command, w, m);
+    }
     let code = if w >= 64 {
         p.code
             .chars()
@@ -314,6 +341,82 @@ pub fn oauth(p: &OAuthView, w: usize, m: bool) -> Vec<Item> {
         &p.title,
         if w >= 64 { p.step.as_deref() } else { None },
     ))
+}
+
+/// A login the person runs themselves: no URL and no code, the command is the
+/// large thing, and the state comes from watching for it.
+fn oauth_command(p: &OAuthView, command: &str, w: usize, m: bool) -> Vec<Item> {
+    let wide = w >= 64;
+    let iw = w - 4;
+    let title = p.short_title.as_ref().filter(|_| !wide).unwrap_or(&p.title);
+    let note = p.short_note.as_ref().filter(|_| !wide).unwrap_or(&p.note);
+    let mut rows: Vec<Line> = Vec::new();
+    let lead = |rows: &mut Vec<Line>| {
+        for l in &p.lead {
+            rows.extend(para(vec![], l, iw, "i", None));
+        }
+    };
+    match p.state.as_str() {
+        "approved" => {
+            rows.push(vec![g(m, "✓", "done", "ok"), t(format!(" {note}"), "i")]);
+            rows.push(vec![]);
+            lead(&mut rows);
+            if let Some(warn) = &p.warn {
+                rows.push(vec![]);
+                rows.extend(warn_lines(warn, iw, m, "warn"));
+            }
+            if let Some(foot) = &p.foot {
+                rows.push(vec![]);
+                rows.extend(para(vec![], foot, iw, "d", None));
+            }
+            rows.push(keys(
+                p.keys.as_deref().unwrap_or("enter continue|esc cancel"),
+                iw,
+                0,
+            ));
+        }
+        "error" => {
+            rows.push(vec![g(m, "✕", "missing", "er"), t(format!(" {note}"), "i")]);
+            rows.push(vec![]);
+            lead(&mut rows);
+            rows.push(keys(
+                p.keys.as_deref().unwrap_or("r check now|esc cancel"),
+                iw,
+                0,
+            ));
+        }
+        _ => {
+            lead(&mut rows);
+            rows.push(vec![]);
+            let run = if wide {
+                "Run this in any terminal, then come back:"
+            } else {
+                "Run in any terminal, then come back:"
+            };
+            rows.extend(para(vec![], run, iw, "i", None));
+            if wide {
+                let c = if m { "i" } else { "ac" };
+                let rule = "━".repeat(len(&[t(command, "")]));
+                rows.push(vec![t(format!("┏━ {rule} ━┓"), c)]);
+                rows.push(vec![t("┃  ", c), t(command, "b"), t("  ┃", c)]);
+                rows.push(vec![t(format!("┗━ {rule} ━┛"), c)]);
+            } else {
+                rows.push(vec![t(command, "b")]);
+            }
+            rows.push(vec![]);
+            rows.push(vec![spin("lv"), t(format!(" {note}"), "d")]);
+            rows.push(keys(
+                p.keys.as_deref().unwrap_or(if wide {
+                    "c copy command|r check now|esc cancel"
+                } else {
+                    "c copy|r check|esc cancel"
+                }),
+                iw,
+                0,
+            ));
+        }
+    }
+    out(ov(rows, w, m, title, p.step.as_deref()))
 }
 
 // ── L2·25 · MCP servers view ────────────────────────────────────────────────
@@ -705,6 +808,9 @@ pub struct WelcomeView {
     /// What stands in the way of a first prompt.
     #[serde(default)]
     pub warn: Option<String>,
+    /// One static line under the warning, as runs of text and class.
+    #[serde(default)]
+    pub hint: Runs,
 }
 
 /// Three suggestions, tips, and what is missing.
@@ -748,7 +854,26 @@ pub fn welcome(p: &WelcomeView, w: usize, m: bool) -> Vec<Item> {
         o.push(vec![]);
         o.extend(warn_lines(x, w, m, "warn"));
     }
+    if !p.hint.is_empty() {
+        o.extend(hint_lines(&p.hint, w));
+    }
     out(o)
+}
+
+/// Runs under the warning, indented; a run that does not fit starts a new row.
+fn hint_lines(hint: &Runs, w: usize) -> Vec<Line> {
+    let mut rows: Vec<Line> = Vec::new();
+    let mut row: Line = vec![sp(2)];
+    for (text, class) in hint {
+        if row.len() > 1 && len(&row) + len(&[t(text, "")]) > w {
+            rows.push(std::mem::replace(&mut row, vec![sp(2)]));
+            row.push(t(text.trim_start(), class));
+        } else {
+            row.push(t(text, class));
+        }
+    }
+    rows.push(row);
+    rows
 }
 
 // ── L2·29 · Theme picker ────────────────────────────────────────────────────

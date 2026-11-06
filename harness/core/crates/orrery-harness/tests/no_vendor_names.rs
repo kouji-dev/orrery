@@ -155,6 +155,11 @@ const ALLOWED: &[Allowed] = &[
         reason: "known_adapter's hardcoded argv - plan 19 Task G-adapter",
     },
     Allowed {
+        file: "harness/core/crates/orrery-cli/src/flows.rs",
+        vendor: "claude",
+        reason: "PERMANENT. The first-run hint (decision 0114, plan 48 step 12): one static line naming an opt-in install, as `orrery install anthropic` is named in the setup text. Prose a person reads, not a lookup: nothing here looks for the program or branches on the name.",
+    },
+    Allowed {
         file: "harness/core/crates/orrery-cli/src/cmd/init.rs",
         vendor: "claude",
         reason: "PERMANENT. The scaffold template's sample `model =` line. Example prose a person edits, not a lookup core performs: a starter config with no model in it teaches nothing.",

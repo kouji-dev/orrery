@@ -86,6 +86,82 @@ fn choice(value: impl Into<String>, label: impl Into<String>) -> Choice {
     }
 }
 
+/// How often a login the person runs themselves is checked for.
+const LOGIN_RECHECK: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// A label's name and its note: `Claude Code (experimental)`.
+fn login_words(def: &ProviderDef) -> (String, String) {
+    match def.label.split_once(" (") {
+        Some((name, tag)) => (name.to_owned(), tag.trim_end_matches(')').to_owned()),
+        None => (def.label.clone(), String::new()),
+    }
+}
+
+/// What `/model` says beside a provider on the person's own login.
+pub(super) fn own_login_tail(def: &ProviderDef) -> String {
+    match login_words(def) {
+        (name, tag) if tag.is_empty() => format!("your {name} login"),
+        (name, tag) => format!("your {name} login · {tag}"),
+    }
+}
+
+/// The logout that goes with a login command.
+fn logout_command(login: &str) -> String {
+    login
+        .strip_suffix("login")
+        .map_or_else(|| login.to_owned(), |head| format!("{head}logout"))
+}
+
+/// The `oauth` element for a login that is not ready. A refusal naming the
+/// command is "not logged in yet"; anything else is what stands in its way, and
+/// a "not found" is the program itself missing. `question` is the words under it.
+fn login_props(def: &ProviderDef, command: &str, why: &str) -> serde_json::Value {
+    let (name, tag) = login_words(def);
+    let base = serde_json::json!({
+        "title": format!("Sign in through {name}"),
+        "short_title": name,
+        "step": tag,
+        "command": command,
+    });
+    let mut props = base;
+    let o = props.as_object_mut().expect("an object");
+    if why.contains(command) {
+        o.insert(
+            "lead".into(),
+            serde_json::json!([format!(
+                "Orrery uses your own {name} login. It never sees or stores it."
+            )]),
+        );
+        o.insert(
+            "note".into(),
+            format!("waiting for {name} · not logged in yet").into(),
+        );
+        o.insert("short_note".into(), "not logged in yet".into());
+        o.insert("keys".into(), "enter check now|esc cancel".into());
+        o.insert(
+            "question".into(),
+            format!("Run `{command}` in any terminal, then come back.").into(),
+        );
+        return props;
+    }
+    let missing = why.contains("not found");
+    let note = if missing {
+        format!("{name} is not on this machine's search path.")
+    } else {
+        why.to_owned()
+    };
+    let lead = match (&def.key_help, missing) {
+        (Some(page), true) => format!("Install it from {page}, log in, then check again."),
+        _ => format!("Fix that, run `{command}`, then check again."),
+    };
+    o.insert("state".into(), "error".into());
+    o.insert("lead".into(), serde_json::json!([lead]));
+    o.insert("keys".into(), "enter check now|esc cancel".into());
+    o.insert("question".into(), format!("{note} {lead}").into());
+    o.insert("note".into(), note.into());
+    props
+}
+
 /// A method that reads a variable holds a key, which is what `apiKey` holds;
 /// one that reads none ends in a stored token.
 fn takes_a_key(method: Option<&AuthMethod>) -> bool {
@@ -265,6 +341,9 @@ impl Flows {
     /// Set a provider up: the steps its declaration asks for, checked, then
     /// saved as one table and put in use.
     async fn setup(&self, def: &ProviderDef, setups: &[Configured]) -> Result<String, FlowError> {
+        if let Some(command) = &def.login_command {
+            return self.setup_by_login(def, command).await;
+        }
         let short = short_label(def);
         let methods: Vec<AuthMethod> = match &def.auth {
             Some(_) => orrery_harness::features::named_auth(
@@ -357,6 +436,146 @@ impl Flows {
         Ok(format!(
             "**{name}** is set up as `[providers.{name}]`; `/providers {name}` changes it.\n"
         ))
+    }
+
+    /// A provider whose login the person runs themselves: not ready shows the
+    /// command and watches for it; ready asks once and writes the table.
+    async fn setup_by_login(&self, def: &ProviderDef, command: &str) -> Result<String, FlowError> {
+        let written = Written {
+            name: def.id.clone(),
+            kind: def.id.clone(),
+            ..Written::default()
+        };
+        let row = self.wait_for_login(def, command, &written).await?;
+        self.consent_to_login(def, command).await?;
+        let (name, _) = login_words(def);
+        let model = self
+            .pick_model(&format!("Set up {name}"), &name, &row)
+            .await?;
+        let mut written = written;
+        written.model = Some(model.clone());
+        let mut user = self.config.user_config()?;
+        written.write(&mut user);
+        user.save()?;
+        let settings = self.settings_of(&written.name)?;
+        self.use_model(&written.name, &model, settings)?;
+        Ok(format!(
+            "**{0}** is set up as `[providers.{0}]`; `/providers {0}` changes it.\n",
+            written.name
+        ))
+    }
+
+    /// Ask the provider until it answers. Rechecked every [`LOGIN_RECHECK`], and
+    /// on "check now"; Esc stops it. A script gets the same question, with the
+    /// command in its words.
+    async fn wait_for_login(
+        &self,
+        def: &ProviderDef,
+        command: &str,
+        written: &Written,
+    ) -> Result<Listing, FlowError> {
+        const NODE: &str = "login";
+        let base = ProviderSettings::new();
+        loop {
+            let row = self.listing(written, &base).await;
+            if self.cancel_token().is_cancelled() {
+                return Err(FlowError::Cancelled);
+            }
+            let why = match &row.listed {
+                Listed::Models(_) | Listed::CannotList => return Ok(row),
+                Listed::Failed(why) | Listed::Refused(why) => why.clone(),
+            };
+            let props = login_props(def, command, &why);
+            let prompt = props["question"].as_str().unwrap_or_default().to_owned();
+            self.publisher.ui_notice(
+                NODE,
+                orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+                    el: "oauth".to_owned(),
+                    props,
+                }),
+            );
+            let close = tokio_util::sync::CancellationToken::new();
+            let stop = tokio_util::sync::CancellationToken::new();
+            let question = Surface::new(SurfaceKind::Question {
+                prompt,
+                choices: vec![choice("check", "check now")],
+                multi: false,
+                free: false,
+                default: Some("check".to_owned()),
+                deadline_ms: None,
+            });
+            let (answer, changed) = tokio::join!(
+                async {
+                    let answer = self.ask_closing(question, &close).await;
+                    stop.cancel();
+                    answer
+                },
+                async {
+                    loop {
+                        tokio::select! {
+                            () = stop.cancelled() => return false,
+                            () = tokio::time::sleep(LOGIN_RECHECK) => {}
+                        }
+                        let again = tokio::select! {
+                            () = stop.cancelled() => return false,
+                            again = self.listing(written, &base) => again,
+                        };
+                        let same = matches!(
+                            &again.listed,
+                            Listed::Failed(w) | Listed::Refused(w) if *w == why
+                        );
+                        if !same {
+                            close.cancel();
+                            return true;
+                        }
+                    }
+                }
+            );
+            self.publisher.ui_drop(NODE);
+            if !changed {
+                answer?;
+            }
+        }
+    }
+
+    /// The screen before using it: what runs what, and what it can cost.
+    async fn consent_to_login(&self, def: &ProviderDef, command: &str) -> Result<(), FlowError> {
+        const NODE: &str = "login-consent";
+        let (name, tag) = login_words(def);
+        self.publisher.ui_notice(
+            NODE,
+            orrery_proto::Node::new(orrery_proto::NodeKind::Element {
+                el: "oauth".to_owned(),
+                props: serde_json::json!({
+                    "title": format!("Use {name} with Orrery"),
+                    "short_title": name,
+                    "step": tag,
+                    "command": command,
+                    "state": "approved",
+                    "note": format!("Logged in to {name}"),
+                    "lead": [
+                        "Orrery runs the agent, its tools and your approvals.",
+                        format!("{name} only makes the model calls, on your plan's limits."),
+                    ],
+                    "warn": def.login_warning,
+                    "foot": def.login_foot,
+                    "keys": "enter continue|esc cancel",
+                }),
+            }),
+        );
+        let picked = self
+            .choose(
+                &format!("Use {name} with Orrery?"),
+                vec![choice("continue", "continue"), choice("cancel", "cancel")],
+                Some("continue".to_owned()),
+            )
+            .await;
+        self.publisher.ui_drop(NODE);
+        if picked? == "continue" {
+            Ok(())
+        } else {
+            Err(FlowError::Cancelled)
+        }
     }
 
     /// The resolved table of one setup.
@@ -808,6 +1027,10 @@ impl Flows {
         if def.auth.is_some() {
             choices.push(choice("key", "change key"));
         }
+        if def.login_command.is_some() {
+            choices.push(choice("login", "sign in again"));
+            choices.push(choice("logout", "sign out"));
+        }
         if !matches!(def.endpoint, Endpoint::Fixed(_)) {
             choices.push(choice("endpoint", "change endpoint"));
         }
@@ -844,6 +1067,16 @@ impl Flows {
             "advanced" => self.advanced(c, &def, &title).await,
             "signin" => self.sign_in_again(c, &def, &title).await,
             "signout" => self.sign_out(c, &key).await,
+            "login" => {
+                let command = def.login_command.clone().unwrap_or_default();
+                self.wait_for_login(&def, &command, &Self::written_for(c))
+                    .await?;
+                Ok(format!("**{}** is logged in.\n", c.name))
+            }
+            "logout" => Ok(format!(
+                "Orrery holds no login here: run `{}`.\n",
+                logout_command(def.login_command.as_deref().unwrap_or_default())
+            )),
             "remove" => self.remove(c, in_use).await,
             _ => Ok(String::new()),
         }
@@ -1264,6 +1497,57 @@ mod tests {
             "api-key", "Key", VARS
         ))));
         assert!(!takes_a_key(Some(&AuthMethod::oauth("oauth", "Browser"))));
+    }
+
+    fn login_def() -> ProviderDef {
+        ProviderDef::new(
+            "routed",
+            "Some Program (experimental)",
+            std::sync::Arc::new(
+                |_: &ProviderSettings, _: &orrery_ext_api::def::ProviderCtx| {
+                    Err(ProviderError::Auth("never built".to_owned()))
+                },
+            ),
+        )
+        .with_login_command("some login")
+        .with_key_help("https://example.test/install")
+    }
+
+    #[test]
+    fn a_login_command_draws_its_three_states() {
+        let def = login_def();
+        let waiting = login_props(&def, "some login", "not logged in · run some login");
+        assert_eq!(waiting["title"], "Sign in through Some Program");
+        assert_eq!(waiting["step"], "experimental");
+        assert_eq!(waiting["command"], "some login");
+        assert!(waiting.get("state").is_none());
+        assert!(waiting["question"].as_str().unwrap().contains("some login"));
+
+        let missing = login_props(&def, "some login", "Some Program not found · /providers");
+        assert_eq!(missing["state"], "error");
+        assert_eq!(
+            missing["note"],
+            "Some Program is not on this machine's search path."
+        );
+        assert!(
+            missing["lead"][0]
+                .as_str()
+                .unwrap()
+                .contains("https://example.test/install")
+        );
+
+        let other = login_props(&def, "some login", "no answer in 8s");
+        assert_eq!(other["note"], "no answer in 8s");
+    }
+
+    #[test]
+    fn sign_out_is_the_programs_own_word() {
+        assert_eq!(logout_command("some auth login"), "some auth logout");
+        assert_eq!(logout_command("sign-me-in"), "sign-me-in");
+        assert_eq!(
+            own_login_tail(&login_def()),
+            "your Some Program login · experimental"
+        );
         assert!(
             takes_a_key(None),
             "a provider that lists no method takes a key"

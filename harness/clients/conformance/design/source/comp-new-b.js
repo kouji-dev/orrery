@@ -109,9 +109,20 @@ st:[['default',{},'↑↓ move|enter switch|f fork here'],['focused',{s:4},'ente
 def({id:'oauth',list:2,no:'24',name:'Provider / OAuth screen',grp:GS,
 desc:'Device-code sign-in. URL first, then the code large inside a heavy box (letters spaced for reading aloud), a waiting spinner with expiry, and copy/open keys.',
 vs:'Most CLIs print the code inline in normal text. A large boxed code is readable across a room, and c copies it so SSH users are not stuck.',
-node:['oauth',{provider:'string',url:'string',code:'string',expiresAt:'epoch ms',state:'"waiting" | "approved" | "expired" | "error"'}],
+node:['oauth',{provider:'string',url:'string',code:'string',expiresAt:'epoch ms',state:'"waiting" | "approved" | "expired" | "error"',command:'string, instead of url and code: a command the person runs themselves'}],
 base:{},
-fn:(p,W,M)=>{const code=W>=64?'K 7 F 2 - Q X 9 A':'K7F2-QX9A';const cb=box([[[code,'b']]],len([[code]])+4,{k:'h',c:p.v==='dis'?'dd':M?'i':'ac'});
+fn:(p,W,M)=>{if(p.cmd){const wide=W>=64,iw=W-4;const rows=[];const lead=L=>L.forEach(l=>rows.push(...para([],l,iw,'i')));
+ if(p.cmd==='ok'){rows.push([g(M,'✓','done','ok'),[' Logged in to Claude Code with a Claude subscription','i']],[]);lead(['Orrery runs the agent, its tools and your approvals.','Claude Code only makes the model calls, on your plan\'s limits.']);
+  rows.push([],...para([g(M,'▲','warn','at'),sp(1)],'Not made or supported by Anthropic. A Claude Code update can break it, and Anthropic can change how this use is billed.',iw,'at'));
+  rows.push([],...para([],'If a response draws on usage credits, Orrery stops and tells you.',iw,'d'));rows.push(keys('enter continue|esc cancel',iw));
+  return ov(rows,W,M,wide?'Use Claude Code with Orrery':'Claude Code','experimental')}
+ if(p.cmd==='miss'){rows.push([g(M,'✕','missing','er'),[' Claude Code is not on this machine\'s search path.','i']],[]);lead(['Install it from https://code.claude.com/docs, log in, then check again.']);rows.push(keys('r check now|esc cancel',iw));
+  return ov(rows,W,M,wide?'Sign in through Claude Code':'Claude Code','experimental')}
+ lead(['Orrery uses your own Claude Code login. It never sees or stores it.']);rows.push([]);rows.push(...para([],wide?'Run this in any terminal, then come back:':'Run in any terminal, then come back:',iw,'i'));
+ if(wide){const c=M?'i':'ac',r='━'.repeat(17);rows.push([['┏━ '+r+' ━┓',c]],[['┃  ',c],['claude auth login','b'],['  ┃',c]],[['┗━ '+r+' ━┛',c]])}else rows.push([['claude auth login','b']]);
+ rows.push([],[spin('lv'),[wide?' waiting for Claude Code · not logged in yet':' not logged in yet','d']]);rows.push(keys(wide?'c copy command|r check now|esc cancel':'c copy|r check|esc cancel',iw));
+ return ov(rows,W,M,wide?'Sign in through Claude Code':'Claude Code','experimental')}
+ const code=W>=64?'K 7 F 2 - Q X 9 A':'K7F2-QX9A';const cb=box([[[code,'b']]],len([[code]])+4,{k:'h',c:p.v==='dis'?'dd':M?'i':'ac'});
  const rows=[[['Open this URL on any device:','i']],[['https://auth.openai.com/device','u ac']],[],...cb.map(l=>center(l,W-4)),[]];
  if(p.v==='ok')rows.push([g(M,'✓','done','ok'),[' Signed in as maya@northwind.dev','i']]);
  else if(p.v==='err')rows.push(...err('OpenAI returned access_denied. Approve on the device page, or esc and pick API key.',W-4,M));
@@ -119,7 +130,7 @@ fn:(p,W,M)=>{const code=W>=64?'K 7 F 2 - Q X 9 A':'K7F2-QX9A';const cb=box([[[co
  else rows.push([spin('lv'),[' waiting for approval · expires 14:32','d']]);
  rows.push(keys('c copy code|o open browser|esc cancel',W-4));
  return ov(rows,W,M,'Sign in to OpenAI',W>=64?'1/2':null)},
-st:[['default',{},'c copy code|o open browser|esc cancel'],['focused',null,'','The whole screen is one focus target.'],['loading',{},'c copy|esc cancel'],['approved',{v:'ok'},'enter continue'],['empty',null,'','Never shown without a code.'],['error',{v:'err'},'r retry|esc'],['disabled',{v:'dis'},'r new code|esc']]});
+st:[['default',{},'c copy code|o open browser|esc cancel'],['focused',null,'','The whole screen is one focus target.'],['loading',{},'c copy|esc cancel'],['approved',{v:'ok'},'enter continue'],['empty',null,'','Never shown without a code.'],['error',{v:'err'},'r retry|esc'],['disabled',{v:'dis'},'r new code|esc'],['command',{cmd:'wait'},'c copy command|r check now|esc cancel'],['command-approved',{cmd:'ok'},'enter continue|esc cancel'],['command-missing',{cmd:'miss'},'r check now|esc cancel']]});
 
 /* L2·25 MCP */
 def({id:'mcp',list:2,no:'25',name:'MCP servers view',grp:GS,
@@ -167,14 +178,16 @@ st:[['default',{},'1-3 pick|enter confirm|esc exit'],['focused',{s:1},'↑↓ mo
 def({id:'firstrun',list:2,no:'28',name:'First-run / empty state',grp:GS,
 desc:'Under the banner on an empty thread: three suggested prompts derived from the repo, a few tips, and "type / for commands". Numbers insert a suggestion. It disappears when the first prompt is sent.',
 vs:'Claude Code shows static tips. Suggestions from the actual repo (README, open branch, failing test) give a first prompt that works.',
-node:['welcome',{suggestions:'string[]',tips:'string[]',state:'"ready" | "scanning"'}],
+node:['welcome',{suggestions:'string[]',tips:'string[]',state:'"ready" | "scanning"',warn:'string?',hint:'[text, class][]? one static line under the warning'}],
 base:{},
 fn:(p,W,M)=>{const S=['Explain how webhooks are handled in src/webhooks','Finish PAY-412 on fix/stripe-retry','Why does test/retry.test.ts fail?'];const out=[fit([['Try','b']],W)];
  if(p.v==='load')out.push([sp(2),spin('d'),[' reading the repo for suggestions…','d']]);else if(p.v==='empty')out.push([sp(2),['This folder is empty. Ask for a new project, or /help.','d']]);
  else S.forEach((s,i)=>{const on=p.v==='sel'&&i===1;const l=fit([sp(2),[(i+1)+' ','b'],[s,on?'b':'i']],W);out.push(on?sel(l):l)});
  out.push([],fit([['Tips','b']],W),...para([['  · ','dd']],'/ commands · @ files · ! shell · ? keys',W,'d'),...para([['  · ','dd']],'shift+tab changes how much Orrery asks first',W,'d'));
- if(p.v==='err')out.push([],...para([g(M,'▲','warn','at'),sp(1)],'No provider yet. /providers to sign in before your first prompt.',W,'at'));return out},
-st:[['default',{},'1-3 use suggestion|/ commands|? keys'],['focused',{v:'sel'},'↑↓ move|enter use|tab edit first'],['loading',{v:'load'},'type anytime'],['empty',{v:'empty'},'/help'],['error',{v:'err'},'/providers'],['disabled',null,'','—']]});
+ if(p.v==='err')out.push([],...para([g(M,'▲','warn','at'),sp(1)],'No provider yet. /providers to sign in before your first prompt.',W,'at'));
+ if(p.hint){let row=[sp(2)];for(const [x,c] of [['Already use Claude Code? ','d'],['orrery install claude-code',''],[' (experimental)','d']]){if(row.length>1&&len(row)+[...x].length>W){out.push(row);row=[sp(2),[x.trimStart(),c]]}else row.push([x,c])}out.push(row)}
+ return out},
+st:[['default',{},'1-3 use suggestion|/ commands|? keys'],['focused',{v:'sel'},'↑↓ move|enter use|tab edit first'],['loading',{v:'load'},'type anytime'],['empty',{v:'empty'},'/help'],['error',{v:'err'},'/providers'],['hint',{v:'err',hint:1},'/providers'],['disabled',null,'','—']]});
 
 /* L2·29 theme */
 def({id:'theme',list:2,no:'29',name:'Theme picker',grp:GS,

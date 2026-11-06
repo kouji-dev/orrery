@@ -3,7 +3,7 @@
  * workspace trust, the first run, the theme picker — port of `el/sessions.rs`.
  */
 
-import { type Item, type Line, boxed, center, chars, dim, fit, g, keys, lineItem, lr, pad, para, ps, sel, sp, spin, t } from "../cells";
+import { type Item, type Line, boxed, center, chars, dim, fit, g, keys, len, lineItem, lr, pad, para, ps, sel, sp, spin, t } from "../cells";
 import { blocks } from "./block";
 import { type Runs, bar, runs } from "./content";
 import { arrow, errLines, out, ov, warnLines } from "./helpers";
@@ -111,22 +111,76 @@ export function sessionTree(p: SessionTreeView, w: number, m: boolean): Item[] {
 export interface OAuthView {
   title: string;
   step?: string | null;
-  url: string;
-  code: string;
+  /** Unused with `command`. */
+  url?: string;
+  /** Unused with `command`. */
+  code?: string;
   /** `waiting`, `approved`, `error`, `expired`; `waiting` when absent. */
   state?: string;
   note?: string;
+  /** A command the person runs themselves, instead of a URL and a code. */
+  command?: string | null;
+  /** The title below 64 columns. */
+  short_title?: string | null;
+  /** The note below 64 columns. */
+  short_note?: string | null;
+  /** With `command`: what stands first, one paragraph each. */
+  lead?: string[];
+  /** With `command`: what the person must know before going on. */
+  warn?: string | null;
+  /** With `command`: the dim line above the keys. */
+  foot?: string | null;
+  /** With `command`: the key row, when a host binds other keys than the screen's own. */
+  keys?: string | null;
+}
+
+/** A login the person runs themselves: the command is the large thing. */
+function oauthCommand(p: OAuthView, command: string, w: number, m: boolean): Item[] {
+  const wide = w >= 64;
+  const iw = w - 4;
+  const state = p.state ?? "waiting";
+  const title = (!wide && p.short_title) || p.title;
+  const note = (!wide && p.short_note) || (p.note ?? "");
+  const rows: Line[] = [];
+  const lead = () => {
+    for (const l of p.lead ?? []) rows.push(...para([], l, iw, "i", null));
+  };
+  if (state === "approved") {
+    rows.push([g(m, "✓", "done", "ok"), t(` ${note}`, "i")], []);
+    lead();
+    if (p.warn != null) rows.push([], ...warnLines(p.warn, iw, m, "warn"));
+    if (p.foot != null) rows.push([], ...para([], p.foot, iw, "d", null));
+    rows.push(keys(p.keys ?? "enter continue|esc cancel", iw, 0));
+  } else if (state === "error") {
+    rows.push([g(m, "✕", "missing", "er"), t(` ${note}`, "i")], []);
+    lead();
+    rows.push(keys(p.keys ?? "r check now|esc cancel", iw, 0));
+  } else {
+    lead();
+    rows.push([]);
+    rows.push(...para([], wide ? "Run this in any terminal, then come back:" : "Run in any terminal, then come back:", iw, "i", null));
+    if (wide) {
+      const c = m ? "i" : "ac";
+      const rule = "━".repeat(chars(command));
+      rows.push([t(`┏━ ${rule} ━┓`, c)], [t("┃  ", c), t(command, "b"), t("  ┃", c)], [t(`┗━ ${rule} ━┛`, c)]);
+    } else rows.push([t(command, "b")]);
+    rows.push([], [spin("lv"), t(` ${note}`, "d")]);
+    rows.push(keys(p.keys ?? (wide ? "c copy command|r check now|esc cancel" : "c copy|r check|esc cancel"), iw, 0));
+  }
+  return out(ov(rows, w, m, title, p.step ?? null));
 }
 
 /** The URL, the code large in a heavy box, a spinner with the expiry. */
 export function oauth(p: OAuthView, w: number, m: boolean): Item[] {
+  if (p.command != null) return oauthCommand(p, p.command, w, m);
   const state = p.state ?? "waiting";
   const note = p.note ?? "";
-  const code = w >= 64 ? Array.from(p.code).join(" ") : p.code;
+  const codeText = p.code ?? "";
+  const code = w >= 64 ? Array.from(codeText).join(" ") : codeText;
   const expired = state === "expired";
   const cw = chars(code) + 4;
   const cb = boxed([[t(code, "b")]], cw, { k: "heavy", c: expired ? "dd" : m ? "i" : "ac" });
-  const rows: Line[] = [[t("Open this URL on any device:", "i")], [t(p.url, "u ac")], []];
+  const rows: Line[] = [[t("Open this URL on any device:", "i")], [t(p.url ?? "", "u ac")], []];
   rows.push(...cb.map((l) => center(l, w - 4)));
   rows.push([]);
   if (state === "approved") rows.push([g(m, "✓", "done", "ok"), t(` ${note}`, "i")]);
@@ -322,6 +376,24 @@ export interface WelcomeView {
   state?: string;
   selected?: number | null;
   warn?: string | null;
+  /** One static line under the warning, as runs of text and class. */
+  hint?: Runs;
+}
+
+/** Runs under the warning, indented; a run that does not fit starts a new row. */
+function hintLines(hint: Runs, w: number): Line[] {
+  const rows: Line[] = [];
+  let row: Line = [sp(2)];
+  for (const [text, cls] of hint) {
+    if (row.length > 1 && len(row) + chars(text) > w) {
+      rows.push(row);
+      row = [sp(2), t(text.trimStart(), cls)];
+    } else {
+      row.push(t(text, cls));
+    }
+  }
+  rows.push(row);
+  return rows;
 }
 
 /** Three suggestions, tips, and what is missing. */
@@ -346,6 +418,7 @@ export function welcome(p: WelcomeView, w: number, m: boolean): Item[] {
     o.push([]);
     o.push(...warnLines(p.warn, w, m, "warn"));
   }
+  if ((p.hint ?? []).length > 0) o.push(...hintLines(p.hint ?? [], w));
   return out(o);
 }
 

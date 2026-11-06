@@ -1,0 +1,33 @@
+[package]
+publish = false
+name = "orrery-ext-provider-claude-code"
+version = "0.0.0"
+description = "Run Orrery's agent on your own Claude Code login: the claude program makes the model calls, Orrery runs everything else."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+orrery-provider = { version = "0.3.2", path = "../../../core/crates/orrery-provider" }
+orrery-proto = { version = "0.3.2", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.3.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-ext-sdk = { workspace = true }
+orrery-platform = { workspace = true }
+async-trait = { workspace = true }
+futures-core = { workspace = true }
+futures-util = { workspace = true }
+serde_json = { workspace = true }
+# The private folder for the system prompt and settings files a process reads.
+tempfile = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+
+# The scripted `claude` the tests point the `command` setting at. `cargo test`
+# builds examples, so a test finds it beside its own binary.
+[[example]]
+name = "fake_claude"

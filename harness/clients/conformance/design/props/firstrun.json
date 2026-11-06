@@ -23,6 +23,10 @@
   },
   "error": {
    "warn": "No provider yet. /providers to sign in before your first prompt."
+  },
+  "hint": {
+   "warn": "No provider yet. /providers to sign in before your first prompt.",
+   "hint": [["Already use Claude Code? ", "d"], ["orrery install claude-code", ""], [" (experimental)", "d"]]
   }
  }
 }

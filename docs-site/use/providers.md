@@ -162,6 +162,59 @@ query = { "api-version" = "2025-01-01" }
 - **Thinking shapes only what you asked for.** `compat."thinking.type"` never turns thinking on; with no `reasoning` or `effort`, nothing is sent.
 - `options.inference_geo` takes any value and is sent as written; `options.speed` takes only `fast`.
 
+## Your Claude Code login (experimental)
+
+With Claude Code installed and logged in, the `claude-code` provider runs Orrery's own agent on that login. `claude` only makes the model calls, on your plan's limits. Orrery runs the agent, its tools and your approvals. It is opt-in, a second route beside `anthropic`, and never offered as a default.
+
+```bash
+claude auth login                 # Claude Code's own login; Orrery never sees or stores it
+orrery install claude-code        # shows that it may start the claude program
+orrery providers add claude-code --model sonnet --use
+```
+
+Until it is on the extension list, install it from a build: `pnpm orrery:build`, then `orrery install <target>/debug/extensions/claude-code`.
+
+**By hand**, the same:
+
+```toml
+[providers]
+default = "claude-code"
+
+[providers.claude-code]
+model = "sonnet"                  # an alias Claude Code offers: /model lists them
+# command = "/opt/bin/claude"     # when it is not on the search path
+# allowUsageCredits = true        # default false: see below
+```
+
+**Usage credits.** A response marked as drawing on usage credits fails the turn and says so, before any further model call. `orrery config set providers.claude-code.allowUsageCredits true` allows it. That one response is already charged: the signal comes with it.
+
+**When it stops working**, the message says what to do:
+
+| You see | Do |
+|---|---|
+| `not logged in · run claude auth login` | Run `claude auth login` in any terminal, then send your message again. `claude auth logout` is how you log out. |
+| `Claude Code not found · /providers` | Install it from <https://code.claude.com/docs>, or set `command`. |
+| `Claude Code 2.1.318 sent … which this build cannot read` (a frame it needs; one it has no use for is ignored) | A `claude` update changed its wire. Update Orrery, or use another provider. |
+
+### Limits
+
+- **Not supported by Anthropic.** Anthropic's legal page does not address wrapping `claude -p`. A `claude` update can break this route, and Anthropic can change how this use is billed or whether it is allowed. Nothing has been verified on a real subscription yet: every check so far ran against a local mock.
+- **Narrow terminals.** At 40 columns an error line is cut before its fix, as for every provider. Run `orrery run -p` or widen the terminal to read it.
+- **No fallback.** The wire is what Anthropic's own SDK speaks, not a documented contract. A change fails the turn, naming the version found.
+- **Sign-in keys.** `/providers claude-code` shows `claude auth login` and rechecks every 5 seconds: each check starts `claude` two or three times, for about a second each. Enter checks at once and Esc stops. The screen has no copy key yet: select the command with your terminal.
+- **`orrery providers add claude-code`** refuses with the command as its fix when not logged in, and writes the table when logged in. `--no-verify` writes it unchecked.
+- **What Orrery cannot remove:** a one-line `claude` agent preface, the billing header line and an environment note with the working directory, platform, OS version and date. A few hundred tokens on every call.
+- **A replay loses thinking and the cache.** A tool call stays open while Orrery works, so a tool loop keeps both. Anything else replays the history into a fresh process: a crash, an edit, compaction, a change of model, prompt, tools or output limit, or a process closed while idle. The model then does not see its earlier thinking, and that call is uncached.
+- **Memory:** about 210 MB for each live process, measured on Windows. At most three stay open; idle ones close after five minutes.
+- **Startup:** about 3 s to the first request of a fresh process. Opening `/model` starts one too, and makes no model call.
+- **Long waits.** Orrery parks an extension after 10 idle minutes, which ends its processes, so a long approval or tool run costs a replay.
+- **Only the login comes across.** Your Claude Code settings, hooks, MCP servers and skills do not apply. `CLAUDE_CONFIG_DIR`, proxy and custom-certificate variables do not reach the extension, so those setups fail.
+- **`ANTHROPIC_API_KEY` in your shell is not a login.** It is removed from both the status check and the live process, so with no login of Claude Code's own the route says not logged in.
+- **Not contained by the broker.** The live process is a child of the extension, outside per-call broker checks. The extension holds no credential, but `claude` has the network. Denying `spawn` to `ext:claude-code` stops the route.
+- **Ignored here:** `temperature` and stop sequences. A tool result reaches the model as text; an image in one does not arrive as an image.
+- **No price or exact window.** `/model` shows `sub` and spend counts as zero, and the windows come from a small sheet (`sonnet`, `opus` and `haiku` at 200K; another alias has none until `[windows]` names it).
+- **Windows first.** Tested on Windows with `claude` 2.1.318. macOS and Linux, including a keychain login, are untested.
+
 ## Rate limits
 
 A 429 or quota error is retried with back-off, 3 attempts by default (`[retry] maxAttempts`). Then the run stops and says when to try again.

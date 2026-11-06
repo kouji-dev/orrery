@@ -183,7 +183,10 @@ w('tree2',{"turns":N,"selected":3},
 w('oauth',{"title":"Sign in to OpenAI","step":"1/2","url":"https://auth.openai.com/device","code":"K7F2-QX9A","note":"waiting for approval · expires 14:32"},
  {"default":{},"loading":{},"approved":{"state":"approved","note":"Signed in as maya@northwind.dev"},
   "error":{"state":"error","note":"OpenAI returned access_denied. Approve on the device page, or esc and pick API key."},
-  "disabled":{"state":"expired","note":"Code expired · r gets a new one"}})
+  "disabled":{"state":"expired","note":"Code expired · r gets a new one"},
+  "command":{"title":"Sign in through Claude Code","short_title":"Claude Code","step":"experimental","command":"claude auth login","lead":["Orrery uses your own Claude Code login. It never sees or stores it."],"note":"waiting for Claude Code · not logged in yet","short_note":"not logged in yet"},
+  "command-approved":{"title":"Use Claude Code with Orrery","short_title":"Claude Code","step":"experimental","command":"claude auth login","state":"approved","note":"Logged in to Claude Code with a Claude subscription","lead":["Orrery runs the agent, its tools and your approvals.","Claude Code only makes the model calls, on your plan's limits."],"warn":"Not made or supported by Anthropic. A Claude Code update can break it, and Anthropic can change how this use is billed.","foot":"If a response draws on usage credits, Orrery stops and tells you."},
+  "command-missing":{"title":"Sign in through Claude Code","short_title":"Claude Code","step":"experimental","command":"claude auth login","state":"error","note":"Claude Code is not on this machine's search path.","lead":["Install it from https://code.claude.com/docs, log in, then check again."]}})
 
 # ── L2·25 mcp
 SV=[{"name":"github","transport":"stdio","state":"ok","detail":"26 tools"},{"name":"linear","transport":"http","state":"auth","detail":"sign in"},{"name":"postgres","transport":"stdio","state":"failed","detail":"ECONNREFUSED :5432"},{"name":"sentry","transport":"http","state":"off","detail":"disabled"}]
@@ -207,7 +210,8 @@ w('trust',{"path":"~/northwind/payments","hooks":["pre-edit.sh","post-turn.sh"],
 # ── L2·28 first run
 w('firstrun',{"suggestions":["Explain how webhooks are handled in src/webhooks","Finish PAY-412 on fix/stripe-retry","Why does test/retry.test.ts fail?"],"tips":["/ commands · @ files · ! shell · ? keys","shift+tab changes how much Orrery asks first"]},
  {"default":{},"focused":{"selected":1},"loading":{"state":"scanning"},"empty":{"state":"empty"},
-  "error":{"warn":"No provider yet. /providers to sign in before your first prompt."}})
+  "error":{"warn":"No provider yet. /providers to sign in before your first prompt."},
+  "hint":{"warn":"No provider yet. /providers to sign in before your first prompt.","hint":[["Already use Claude Code? ","d"],["orrery install claude-code",""],[" (experimental)","d"]]}})
 
 # ── L2·29 theme
 TH=[{"id":"graphite","label":"dark · default"},{"id":"paper","label":"light"},{"id":"ansi-16","label":"your terminal palette"},{"id":"mono","label":"no colour · words for marks"}]

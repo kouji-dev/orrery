@@ -381,6 +381,15 @@ pub struct ProviderDef {
     /// own process never sees the authorization code or either token
     /// (decision 0066 open question 1, answered (b)).
     pub oauth: Option<OAuthDecl>,
+    /// A login the person runs themselves, in a terminal, for a provider that
+    /// holds no credential at all. Its `models` says whether it worked: a
+    /// refusal that names this command is "not logged in yet".
+    pub login_command: Option<String>,
+    /// What the screen before using a [`login_command`](Self::login_command)
+    /// provider warns of.
+    pub login_warning: Option<String>,
+    /// That screen's last line.
+    pub login_foot: Option<String>,
 }
 
 /// An OAuth authorization-code sign-in with PKCE, as data: everything but the
@@ -608,7 +617,25 @@ impl ProviderDef {
             windows: WindowSheet::default(),
             capabilities: None,
             oauth: None,
+            login_command: None,
+            login_warning: None,
+            login_foot: None,
         }
+    }
+
+    /// Declare a login the person runs themselves: `claude auth login`.
+    #[must_use]
+    pub fn with_login_command(mut self, command: &str) -> Self {
+        self.login_command = Some(command.to_owned());
+        self
+    }
+
+    /// What the screen before using it warns of, and its last line.
+    #[must_use]
+    pub fn with_login_notes(mut self, warning: &str, foot: &str) -> Self {
+        self.login_warning = Some(warning.to_owned());
+        self.login_foot = Some(foot.to_owned());
+        self
     }
 
     /// Declare its OAuth sign-in, which the host runs and renews.

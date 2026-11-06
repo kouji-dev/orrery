@@ -730,6 +730,13 @@ fn add(cli: &Cli, a: &Add<'_>) -> ! {
             &state_dir,
             models::DEFAULT_TIMEOUT,
         ));
+        if let (Some(command), Listed::Refused(why)) = (&def.login_command, &row.listed) {
+            fail_with(
+                Exit::NeedsLogin,
+                &Report::failure(format!("{name} is not ready ({why}); nothing was saved"))
+                    .step("log in, then again", command.clone()),
+            );
+        }
         match &row.listed {
             Listed::Refused(why) => fail_with(
                 Exit::NeedsLogin,

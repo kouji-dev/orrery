@@ -1039,7 +1039,10 @@ impl Flows {
             crate::view::WELCOME,
             orrery_proto::Node::new(orrery_proto::NodeKind::Element {
                 el: "firstrun".to_owned(),
-                props: crate::view::welcome(&dir),
+                props: first_run_props(
+                    crate::view::welcome(&dir),
+                    self.switcher.current().is_some(),
+                ),
             }),
         );
     }
@@ -1157,14 +1160,39 @@ impl Flows {
         self.ask_typed(surface, None, false).await
     }
 
+    /// [`Self::ask`], closed as Esc closes it when `close` is cancelled.
+    async fn ask_closing(
+        &self,
+        surface: Surface,
+        close: &CancellationToken,
+    ) -> Result<serde_json::Value, FlowError> {
+        self.ask_with(surface, None, false, Some(close)).await
+    }
+
     /// [`Self::ask`], with what the empty box says and whether the answer
     /// may span lines (an extension's `text` ask).
     async fn ask_typed(
         &self,
-        mut surface: Surface,
+        surface: Surface,
         placeholder: Option<&str>,
         multiline: bool,
     ) -> Result<serde_json::Value, FlowError> {
+        self.ask_with(surface, placeholder, multiline, None).await
+    }
+
+    async fn ask_with(
+        &self,
+        mut surface: Surface,
+        placeholder: Option<&str>,
+        multiline: bool,
+        close: Option<&CancellationToken>,
+    ) -> Result<serde_json::Value, FlowError> {
+        let closed_from_here = async {
+            match close {
+                Some(close) => close.cancelled().await,
+                None => std::future::pending().await,
+            }
+        };
         let id = SurfaceId::new();
         surface.id = Some(id);
         surface.status = Some(Status::Pending);
@@ -1193,6 +1221,7 @@ impl Flows {
         let answer = tokio::select! {
             answer = rx => answer.map_err(|_| FlowError::Cancelled),
             () = cancel.cancelled() => Err(FlowError::Cancelled),
+            () = closed_from_here => Err(FlowError::Cancelled),
         };
         self.waiting
             .lock()
@@ -1430,6 +1459,11 @@ impl Flows {
         let mut groups = Vec::new();
         let mut selected = 0usize;
         for row in &rows {
+            let own_login = orrery_harness::features::provider(&row.id)
+                .filter(|def| def.login_command.is_some())
+                .map(|def| setup::own_login_tail(&def));
+            // The person's plan pays: there is no price to show (L2·20).
+            let price = own_login.as_ref().map(|_| "sub");
             let mut models = Vec::new();
             let offered = row.offered();
             let none_listed = offered.is_empty();
@@ -1449,6 +1483,7 @@ impl Flows {
                 models.push(serde_json::json!({
                     "id": model.id,
                     "note": if in_use { Some("in use".to_owned()) } else { model.label.clone() },
+                    "price": price,
                 }));
                 values.push(format!("{} {}", row.id, model.id));
             }
@@ -1462,7 +1497,8 @@ impl Flows {
             {
                 self.say(&format!("{}: {why}", row.id), TextStyle::Warning);
             }
-            let (status, attention) = group_status(&row.listed, none_listed, &row.label);
+            let (status, attention) =
+                group_status(&row.listed, none_listed, &row.label, own_login.as_deref());
             groups.push(serde_json::json!({ "provider": row.id, "status": status, "attention": attention, "models": models }));
         }
         groups.push(serde_json::json!({
@@ -1972,13 +2008,42 @@ fn element_answer(
 /// The line under a provider in `/model`'s picker, and whether it needs the
 /// person's attention: why it could not list, that it cannot, that it listed
 /// none (the empty state), or its own label.
-fn group_status(listed: &Listed, none_listed: bool, label: &str) -> (String, bool) {
+fn group_status(
+    listed: &Listed,
+    none_listed: bool,
+    label: &str,
+    own_login: Option<&str>,
+) -> (String, bool) {
     match listed {
+        Listed::Models(_) if !none_listed && own_login.is_some() => {
+            (own_login.unwrap_or_default().to_owned(), false)
+        }
         Listed::Failed(why) | Listed::Refused(why) => (why.clone(), true),
         Listed::CannotList => ("cannot list · add one by id".to_owned(), false),
         Listed::Models(_) if none_listed => ("lists no models · add one by id".to_owned(), false),
         Listed::Models(_) => (label.to_owned(), false),
     }
+}
+
+/// A first run's welcome: what stands in the way of a first prompt when nothing
+/// is set up, and one static line naming the route that needs no key. Nothing
+/// looks for the program here, so a first run costs nothing more.
+fn first_run_props(mut props: serde_json::Value, has_provider: bool) -> serde_json::Value {
+    if !has_provider && let Some(o) = props.as_object_mut() {
+        o.insert(
+            "warn".into(),
+            "No provider yet. /providers to sign in before your first prompt.".into(),
+        );
+        o.insert(
+            "hint".into(),
+            serde_json::json!([
+                ["Already use Claude Code? ", "d"],
+                ["orrery install claude-code", ""],
+                [" (experimental)", "d"],
+            ]),
+        );
+    }
+    props
 }
 
 /// Outside a flow (`busy` false), a cancelled token is replaced by a fresh one; inside
@@ -1991,6 +2056,32 @@ fn renew_if_stale(token: &mut CancellationToken, busy: bool) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_first_run_with_nothing_set_up_says_so_and_names_the_route() {
+        let bare = || serde_json::json!({ "suggestions": [] });
+        let shown = super::first_run_props(bare(), false);
+        assert!(shown["warn"].as_str().unwrap().contains("/providers"));
+        assert_eq!(shown["hint"][1][0], "orrery install claude-code");
+        let set_up = super::first_run_props(bare(), true);
+        assert!(set_up.get("warn").is_none() && set_up.get("hint").is_none());
+    }
+
+    #[test]
+    fn a_login_command_group_says_whose_login_it_is() {
+        use orrery_harness::models::Listed;
+        let tail = "your Claude Code login · experimental";
+        let listed = Listed::Models(vec![orrery_provider::ModelInfo::new("sonnet")]);
+        assert_eq!(
+            super::group_status(&listed, false, "Label", Some(tail)).0,
+            tail
+        );
+        let refused = Listed::Refused("not logged in".to_owned());
+        assert_eq!(
+            super::group_status(&refused, true, "Label", Some(tail)),
+            ("not logged in".to_owned(), true)
+        );
+    }
+
     /// A question asked outside a flow after an Esc is not closed by that Esc;
     /// inside a cancelled flow it is; a live token is never swapped (the Esc
     /// that comes while the question is up must still reach it).
@@ -2114,15 +2205,15 @@ mod tests {
     fn a_provider_that_lists_no_models_says_so() {
         let empty = Listed::Models(Vec::new());
         assert_eq!(
-            group_status(&empty, true, "gemini"),
+            group_status(&empty, true, "gemini", None),
             ("lists no models · add one by id".to_owned(), false)
         );
         assert_eq!(
-            group_status(&empty, false, "gemini"),
+            group_status(&empty, false, "gemini", None),
             ("gemini".to_owned(), false)
         );
         assert_eq!(
-            group_status(&Listed::Failed("offline".into()), true, "x"),
+            group_status(&Listed::Failed("offline".into()), true, "x", None),
             ("offline".to_owned(), true)
         );
     }

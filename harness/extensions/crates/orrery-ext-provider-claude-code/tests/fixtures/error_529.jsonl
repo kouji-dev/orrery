@@ -1,0 +1,3 @@
+{"type":"system","subtype":"init","tools":["mcp__orrery__echo"],"model":"claude-opus-5-5","claude_code_version":"2.1.318"}
+{"type":"assistant","error":"unknown","message":{"id":"err","role":"assistant","content":[{"type":"text","text":"API Error: 529 mock overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:61820)."}]}}
+{"type":"result","subtype":"success","is_error":true,"api_error_status":529,"result":"API Error: 529 mock overloaded. This is a server-side issue, usually temporary — try again in a moment. If it persists, check your inference gateway (127.0.0.1:61820).","num_turns":1,"stop_reason":"stop_sequence"}

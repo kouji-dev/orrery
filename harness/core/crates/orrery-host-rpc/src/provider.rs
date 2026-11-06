@@ -637,6 +637,9 @@ pub fn provider_defs(
             def.multi = wire.multi;
             def.settings = wire.settings.clone();
             def.capabilities = wire.capabilities;
+            def.login_command = wire.login_command.clone();
+            def.login_warning = wire.login_warning.clone();
+            def.login_foot = wire.login_foot.clone();
             if wire.signs_in || wire.oauth.is_some() {
                 // The host keeps the key and runs a declared OAuth sign-in;
                 // the provider names a credential per request and never sees
