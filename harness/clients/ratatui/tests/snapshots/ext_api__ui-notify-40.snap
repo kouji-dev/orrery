@@ -4,7 +4,7 @@ expression: "replay(&s, width)"
 ---
 ━━ checkpoint 1 ━━
 ── live ──
-╭─ ⣏⣱ orrery ────── v0.1.0 · ratatui ─╮
+╭─ ◉  orrery ────── v0.1.0 · ratatui ─╮
 │ orrery                              │
 │ ~/projects/app                      │
 │ ✓ trusted workspace                 │
@@ -22,7 +22,7 @@ default  ? keys · / commands
 — tok                           no model
 ━━ checkpoint 2 ━━
 ── live ──
-╭─ ⣏⣱ orrery ────── v0.1.0 · ratatui ─╮
+╭─ ◉  orrery ────── v0.1.0 · ratatui ─╮
 │ orrery                              │
 │ ~/projects/app                      │
 │ ✓ trusted workspace                 │
@@ -40,7 +40,7 @@ default  ? keys · / commands
 — tok                           no model
 ━━ checkpoint 3 ━━
 ── live ──
-╭─ ⣏⣱ orrery ────── v0.1.0 · ratatui ─╮
+╭─ ◉  orrery ────── v0.1.0 · ratatui ─╮
 │ orrery                              │
 │ ~/projects/app                      │
 │ ✓ trusted workspace                 │
@@ -58,7 +58,7 @@ default  ? keys · / commands
 — tok                           no model
 ━━ checkpoint 4 ━━
 ── live ──
-╭─ ⣏⣱ orrery ────── v0.1.0 · ratatui ─╮
+╭─ ◉  orrery ────── v0.1.0 · ratatui ─╮
 │ orrery                              │
 │ ~/projects/app                      │
 │ ✓ trusted workspace                 │
@@ -76,7 +76,7 @@ default  ? keys · / commands
 — tok                           no model
 ━━ checkpoint 5 ━━
 ── live ──
-╭─ ⣏⣱ orrery ────── v0.1.0 · ratatui ─╮
+╭─ ◉  orrery ────── v0.1.0 · ratatui ─╮
 │ orrery                              │
 │ ~/projects/app                      │
 │ ✓ trusted workspace                 │

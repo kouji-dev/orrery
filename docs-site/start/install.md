@@ -34,7 +34,7 @@ It installs `orrery` to:
 - `/usr/local/bin` when you are root or it is writable, otherwise `~/.local/bin`;
 - `~\.orrery\bin` on Windows, added to your user `PATH`.
 
-Run the installer again to upgrade the binary in place. Extensions are separate downloads: see [what the first run installs](../extend/install.md#what-the-first-run-installs).
+Run the installer again to upgrade the binary in place. The next `orrery` updates Orrery's own extensions to match: see [updates](../extend/install.md#orrerys-own-extensions-follow-it).
 
 ### Installer settings
 

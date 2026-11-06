@@ -19,7 +19,7 @@ import { GRAPHITE, PAPER, type Palette } from "./palette.js";
 import { Text } from "ink";
 import type { ReactElement } from "react";
 
-import { type Line, hfit } from "@getorrery/cells";
+import { type Line, el, hfit } from "@getorrery/cells";
 
 import type { Cell } from "@getorrery/anim";
 
@@ -338,10 +338,10 @@ export function paint(rows: Line[], kind: ThemeKind): string {
 }
 
 /** The mark's cells (`mark.ts` chose how: blank for an image to be drawn over, the sprite, or the glyph). */
-function cells(cs: Cell[], key: number): ReactElement[] {
+function cells(cs: Cell[], key: number, ink?: string): ReactElement[] {
   if (cs.every((c) => c.ch === " " && c.fg === undefined && c.bg === undefined)) return [<Text key={key}>{" ".repeat(cs.length)}</Text>];
   return cs.map((c, j) => (
-    <Text key={`${key}.${j}`} color={c.fg !== undefined ? hex(c.fg) : undefined} backgroundColor={c.bg !== undefined ? hex(c.bg) : undefined}>
+    <Text key={`${key}.${j}`} color={c.fg !== undefined ? hex(c.fg) : ink} backgroundColor={c.bg !== undefined ? hex(c.bg) : undefined}>
       {c.ch}
     </Text>
   ));
@@ -416,7 +416,7 @@ export function Row({ line, w, kind, now, anims }: { line: Line; w: number; kind
       }
       case "px":
         // The 2-cell mark; mono never reaches here (the element says the word).
-        kids.push(...cells(markCells(anims, k, s.anim, s.state, now, 0, 2, 1), i));
+        kids.push(...cells(markCells(anims, k, s.anim, s.state, now, 0, 2, 1), i, styleOf(k, el.stateClass(s.state)).color));
         break;
       case "blank":
         kids.push(<Text key={i}>{" ".repeat(s.w)}</Text>);

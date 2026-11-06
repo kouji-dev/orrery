@@ -58,7 +58,7 @@ ADE agent, in `after_pivot`:
 After, only if the user approves each:
 
 - [ ] 16. One real call on the user's login: a tool loop, then a forced replay, then the overage field.
-- [ ] 17. The list entry in `extensions.json`, at a release.
+- [x] 17. The list entry in `extensions.json`, at a release: 0.3.4, ahead of step 16, by the user's call (decision 0121).
 
 ## Impact check
 
@@ -91,8 +91,8 @@ Everything in decision 0114's Limits, plus:
   `login_command`, and `/providers` draws the sign-in from it.
 - **No `c` or `r` key on the sign-in screen.** Flows take no keys on an element, so it is the element above a
   question: Enter checks, Esc stops, every 5 s it rechecks by itself.
-- **`hidden = true` until step 17:** `cargo xtask list-entries` lists every visible staged extension at a
-  release, so the manifest is hidden. `orrery install claude-code` by name works from step 17 on.
+- **Listed before the real call.** Since 0.3.4 `/extensions` offers it and `orrery install claude-code` works
+  by name (decision 0121), while step 16 is still open.
 - **A rule narrower than `spawn(*)`** sees the program's full path, not `claude`, so `spawn(claude *)` does not
   match. The floor allows it, and a denial says how.
 

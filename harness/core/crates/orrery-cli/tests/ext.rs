@@ -542,13 +542,13 @@ fn list_does_not_claim_a_guest_it_never_started() {
         .lines()
         .find(|l| l.starts_with("degrade  "))
         .unwrap_or_else(|| panic!("the extension is not listed: {listing}"));
-    let state = line.split_whitespace().nth(3).unwrap_or_default();
+    let state = line.split_whitespace().nth(4).unwrap_or_default();
     assert!(
         matches!(state, "stopped" | "degraded"),
         "a guest never started is not running: {line}"
     );
     assert_eq!(
-        line.split_whitespace().nth(4),
+        line.split_whitespace().nth(5),
         Some("—"),
         "no PID for a guest that never started: {line}"
     );
@@ -565,7 +565,7 @@ fn a_compiled_in_bundle_is_not_hedged() {
         .find(|l| l.starts_with("builtin "))
         .unwrap_or_else(|| panic!("the builtin bundle is not listed: {stdout}"));
     assert_eq!(
-        line.split_whitespace().nth(3),
+        line.split_whitespace().nth(4),
         Some("stopped"),
         "there is nothing to start, so no hedge word: {line}"
     );
@@ -733,7 +733,7 @@ fn an_unchecked_extension_does_not_scan_as_ok() {
         .unwrap_or_else(|| panic!("the extension is not listed: {listing}"));
     let status = line
         .split_whitespace()
-        .nth(3)
+        .nth(4)
         .unwrap_or_else(|| panic!("no status word in `{line}`"));
     assert!(
         matches!(status, "stopped" | "degraded"),
@@ -1129,14 +1129,17 @@ fn the_listing_keeps_a_hidden_copy_under_its_row_at_every_width() {
             copy.contains("shadowed"),
             "{cols} columns: the copy row: {copy}"
         );
-        // The second cell is FROM where it shows, else the STATE the copy reads.
-        let second = copy.split_whitespace().nth(1);
-        let want = if has.contains(&"FROM") {
-            "shipped"
+        // FROM follows VERSION where it shows; else the second cell is the STATE the copy reads.
+        let (at, want) = if has.contains(&"FROM") {
+            (2, "shipped")
         } else {
-            "shadowed"
+            (1, "shadowed")
         };
-        assert_eq!(second, Some(want), "{cols} columns: {copy}");
+        assert_eq!(
+            copy.split_whitespace().nth(at),
+            Some(want),
+            "{cols} columns: {copy}"
+        );
         assert!(
             stdout.contains(" · 1 shadowed · "),
             "{cols} columns: {stdout}"

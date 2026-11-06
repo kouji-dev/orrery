@@ -26,6 +26,11 @@
 //!   table in the user layer (it was installed, then turned off) or a folder
 //!   under `~/.orrery/extensions` is never put back. A role missing later is
 //!   the ordinary error naming its commands (0099 §2).
+//! - Later starts only update: one of Orrery's own that came from its releases,
+//!   at another version, is replaced on the same line (decision 0121). A folder
+//!   install, a link, one turned off and `[registry] extensionSources` are left
+//!   alone, `[registry] autoUpdate = false` stops it, and a failure opens with
+//!   what is there and tries again in an hour.
 //! - Needs the network. Offline, or with no release for this version, it
 //!   names what is missing and the commands, and exits 6; each request gives up
 //!   after 20 seconds, so it never hangs.
@@ -73,6 +78,19 @@ const HIDE_CURSOR: &str = "\x1b[?25l";
 const SHOW_CURSOR: &str = "\x1b[?25h";
 /// How long the done line stays before anything else draws.
 const HOLD: Duration = Duration::from_millis(500);
+/// How long a failed update waits, so offline does not cost every start its wait.
+const RETRY: Duration = Duration::from_secs(60 * 60);
+/// Where Orrery's own extensions come from when a person installs them.
+const RELEASES: &str = "github:kouji-dev/orrery-releases#";
+
+/// What the one line is doing.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Job {
+    /// The first run: a failure stops it, there is nothing to open with.
+    Defaults,
+    /// A later start: a failure opens with what is there (decision 0121).
+    Update,
+}
 
 /// Set up the user layer and install the defaults this run needs. `client`:
 /// whether this run draws for a person (bare `orrery`, no `--json`).
@@ -117,18 +135,127 @@ pub fn ensure(cli: &Cli, client: bool) {
     .filter(|(missing, id)| *missing && first_time(id))
     .map(|(_, id)| id)
     .collect();
-    if wanted.is_empty() {
-        return;
-    }
-
     let sources = resolved
         .extension_sources()
         .unwrap_or_else(|e| crate::exit::fail(Exit::Usage, e));
+    if !wanted.is_empty() {
+        run_job(cli, &config, &wanted, sources.as_deref(), Job::Defaults);
+    }
+    if sources.is_some()
+        || !resolved
+            .auto_update()
+            .unwrap_or_else(|e| crate::exit::fail(Exit::Usage, e))
+    {
+        return;
+    }
+    let tried = failed_marker(&user_dir);
+    let waiting = std::fs::metadata(&tried)
+        .and_then(|m| m.modified())
+        .is_ok_and(|at| at.elapsed().is_ok_and(|age| age < RETRY));
+    if waiting {
+        return;
+    }
+    let off: Vec<String> = resolved
+        .manifest
+        .disabled
+        .iter()
+        .map(|d| d.name.to_string())
+        .collect();
+    let stale = out_of_date(&user_dir, user.as_ref(), &off);
+    if !stale.is_empty() {
+        let wanted: Vec<&str> = stale.iter().map(String::as_str).collect();
+        run_job(cli, &config, &wanted, None, Job::Update);
+    }
+}
+
+fn run_job(cli: &Cli, config: &Path, wanted: &[&str], sources: Option<&[PathBuf]>, job: Job) {
     // stderr: a `--json` run's stdout is its events.
     if live_terminal(cli) {
-        install_live(cli, &config, &wanted, sources.as_deref());
+        install_live(cli, config, wanted, sources, job);
     } else {
-        install_plain(cli, &config, &wanted, sources.as_deref());
+        install_plain(cli, config, wanted, sources, job);
+    }
+}
+
+fn failed_marker(user_dir: &Path) -> PathBuf {
+    user_dir.join("registry").join("update-failed")
+}
+
+/// Orrery's own in the user layer, from its releases, at another version than
+/// this Orrery's, and not turned off. Reads local files only.
+fn out_of_date(
+    user_dir: &Path,
+    user: Option<&orrery_config::UserConfig>,
+    off: &[String],
+) -> Vec<String> {
+    let Ok(dirs) = std::fs::read_dir(user_dir.join("extensions")) else {
+        return Vec::new();
+    };
+    let mut stale: Vec<String> = dirs
+        .flatten()
+        .filter_map(|dir| {
+            let id = dir.file_name().into_string().ok()?;
+            if !install::is_builtin(&id) || off.contains(&id) {
+                return None;
+            }
+            // A folder or a link is the person's own copy, whatever its id.
+            let source = user?.get_key(&format!("extensions.{id}.source"))?;
+            if !source.trim_matches(['"', '\'']).starts_with(RELEASES) {
+                return None;
+            }
+            let file = dir.path().join(orrery_registry::install::MANIFEST_FILE);
+            let manifest = orrery_ext_api::ExtensionManifest::from_path(file).ok()?;
+            (manifest.version.to_string() != env!("CARGO_PKG_VERSION")).then_some(id)
+        })
+        .collect();
+    stale.sort();
+    stale
+}
+
+/// A failed update: the run goes on with what is there.
+fn update_failed(lost: &[Failed], config: &Path) {
+    if let Some(dir) = config.parent() {
+        let marker = failed_marker(dir);
+        if let Some(parent) = marker.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(marker, "");
+    }
+    let ids: Vec<String> = lost.iter().map(|f| f.id.clone()).collect();
+    let mut report = Report::warning(format!(
+        "could not update {}: they stay as they are, trying again in an hour",
+        and(&ids)
+    ));
+    for id in &ids {
+        report = report.step("update it", format!("orrery install {id}"));
+    }
+    if let Some(first) = lost.first() {
+        report = report.note(first.reason.clone());
+    }
+    report
+        .note("to stop these updates: orrery config set registry.autoUpdate false")
+        .eprint();
+}
+
+/// A job that ended with nothing lost clears what a failed update left.
+fn job_done(job: Job, config: &Path) {
+    if job == Job::Update
+        && let Some(dir) = config.parent()
+    {
+        let _ = std::fs::remove_file(failed_marker(dir));
+    }
+}
+
+fn install_one(
+    cli: &Cli,
+    id: &str,
+    sources: Option<&[PathBuf]>,
+    job: Job,
+    on_step: &dyn Fn(InstallStep),
+) -> Result<orrery_registry::InstallRecord, RegistryError> {
+    match job {
+        Job::Defaults => install::install_default(cli, id, sources, on_step),
+        Job::Update => install::update_own(cli, id, on_step),
     }
 }
 
@@ -175,11 +302,15 @@ fn failed(id: &str, e: &RegistryError) -> Failed {
 }
 
 /// Not a terminal, or `--json`: nothing is rewritten, one line per extension.
-fn install_plain(cli: &Cli, config: &Path, wanted: &[&str], sources: Option<&[PathBuf]>) {
+fn install_plain(cli: &Cli, config: &Path, wanted: &[&str], sources: Option<&[PathBuf]>, job: Job) {
     let (mut kept, mut lost) = (Vec::new(), Vec::new());
+    let (doing, did) = match job {
+        Job::Defaults => ("installing", "installed"),
+        Job::Update => ("updating", "updated"),
+    };
     for (i, id) in wanted.iter().enumerate() {
-        eprintln!("installing {id} ({} of {})", i + 1, wanted.len());
-        match install::install_default(cli, id, sources, &|_| {}) {
+        eprintln!("{doing} {id} ({} of {})", i + 1, wanted.len());
+        match install_one(cli, id, sources, job, &|_| {}) {
             Ok(_) => {
                 after_install(config, id);
                 kept.push((*id).to_owned());
@@ -188,7 +319,12 @@ fn install_plain(cli: &Cli, config: &Path, wanted: &[&str], sources: Option<&[Pa
         }
     }
     if lost.is_empty() {
-        eprintln!("installed {}", kept.join(", "));
+        eprintln!("{did} {}", kept.join(", "));
+        job_done(job, config);
+        return;
+    }
+    if job == Job::Update {
+        update_failed(&lost, config);
         return;
     }
     eprint!("{}", failure(&kept, &lost, usize::MAX));
@@ -208,7 +344,7 @@ struct Now {
 }
 
 /// A terminal: one line, changed in place until it ends on `✓` or `✗`.
-fn install_live(cli: &Cli, config: &Path, wanted: &[&str], sources: Option<&[PathBuf]>) {
+fn install_live(cli: &Cli, config: &Path, wanted: &[&str], sources: Option<&[PathBuf]>, job: Job) {
     let started = Instant::now();
     let total = wanted.len();
     let now = Mutex::new(Now {
@@ -221,7 +357,7 @@ fn install_live(cli: &Cli, config: &Path, wanted: &[&str], sources: Option<&[Pat
     });
     let finished = AtomicBool::new(false);
     let lost = std::thread::scope(|scope| {
-        scope.spawn(|| tick(&now, &finished, started, total));
+        scope.spawn(|| tick(&now, &finished, started, total, job));
         let mut lost = Vec::new();
         for (i, id) in wanted.iter().enumerate() {
             {
@@ -238,7 +374,7 @@ fn install_live(cli: &Cli, config: &Path, wanted: &[&str], sources: Option<&[Pat
                     n.since = Instant::now();
                 }
             };
-            match install::install_default(cli, id, sources, &on_step) {
+            match install_one(cli, id, sources, job, &on_step) {
                 Ok(_) => {
                     after_install(config, id);
                     lock(&now).kept.push((*id).to_owned());
@@ -247,7 +383,7 @@ fn install_live(cli: &Cli, config: &Path, wanted: &[&str], sources: Option<&[Pat
             }
             let n = lock(&now);
             if n.stop {
-                stopped(&n.kept);
+                stopped(&n.kept, job);
             }
         }
         finished.store(true, Ordering::Release);
@@ -256,10 +392,17 @@ fn install_live(cli: &Cli, config: &Path, wanted: &[&str], sources: Option<&[Pat
     let kept = lock(&now).kept.clone();
     eprint!("{CLEAR}{SHOW_CURSOR}");
     if lost.is_empty() {
-        let line = done_line(&kept, started.elapsed().as_secs(), columns());
+        let line = done_line(&kept, started.elapsed().as_secs(), columns(), job);
         eprintln!("{line}");
+        job_done(job, config);
         // Long enough to read before a client takes the screen.
         std::thread::sleep(HOLD);
+        return;
+    }
+    if job == Job::Update {
+        update_failed(&lost, config);
+        // Longer: it has commands in it.
+        std::thread::sleep(HOLD * 4);
         return;
     }
     eprint!("{}", failure(&kept, &lost, columns()));
@@ -267,7 +410,7 @@ fn install_live(cli: &Cli, config: &Path, wanted: &[&str], sources: Option<&[Pat
 }
 
 /// Redraw the line until the installs finish; Ctrl+C stops them.
-fn tick(now: &Mutex<Now>, finished: &AtomicBool, started: Instant, total: usize) {
+fn tick(now: &Mutex<Now>, finished: &AtomicBool, started: Instant, total: usize, job: Job) {
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -286,7 +429,7 @@ fn tick(now: &Mutex<Now>, finished: &AtomicBool, started: Instant, total: usize)
                     let n = lock(now);
                     let slow = n.step == InstallStep::Downloading && n.since.elapsed() >= SLOW;
                     let step = if slow { None } else { Some(n.step) };
-                    let line = live_line(frame, &n.id, n.index, total, step, started.elapsed().as_secs(), columns());
+                    let line = live_line(job, frame, &n.id, n.index, total, step, started.elapsed().as_secs(), columns());
                     eprint!("{CLEAR}{line}");
                     frame += 1;
                 }
@@ -294,7 +437,7 @@ fn tick(now: &Mutex<Now>, finished: &AtomicBool, started: Instant, total: usize)
                     // Holding the lock: the install cannot start placing while this exits.
                     let mut n = lock(now);
                     if n.step != InstallStep::Installing {
-                        stopped(&n.kept);
+                        stopped(&n.kept, job);
                     }
                     n.stop = true;
                 }
@@ -304,8 +447,10 @@ fn tick(now: &Mutex<Now>, finished: &AtomicBool, started: Instant, total: usize)
 }
 
 /// Ctrl+C: nothing half placed, what finished stays.
-fn stopped(kept: &[String]) -> ! {
-    let tail = if kept.is_empty() {
+fn stopped(kept: &[String], job: Job) -> ! {
+    let tail = if job == Job::Update {
+        "Stopped. Run orrery to finish the update.".to_owned()
+    } else if kept.is_empty() {
         "Stopped. Run orrery to install the defaults.".to_owned()
     } else {
         format!(
@@ -410,7 +555,9 @@ fn plain(text: &str) -> String {
 
 /// The line itself. `step` `None` is a slow download. Never fills the last
 /// column: a wrapped line could not be rewritten.
+#[allow(clippy::too_many_arguments)]
 fn live_line(
+    job: Job,
     frame: usize,
     id: &str,
     index: usize,
@@ -425,7 +572,12 @@ fn live_line(
         let mut p: Vec<Piece> = vec![
             (
                 style::quiet,
-                if colour { "Installing " } else { "" }.to_owned(),
+                match (colour, job) {
+                    (false, _) => "",
+                    (true, Job::Defaults) => "Installing ",
+                    (true, Job::Update) => "Updating ",
+                }
+                .to_owned(),
             ),
             (style::strong, id.to_owned()),
             (plain, format!(" {index}/{total}")),
@@ -443,7 +595,14 @@ fn live_line(
             Some(InstallStep::Installing) => (style::quiet, "installing"),
         };
         vec![
-            (style::quiet, "Installing defaults · ".to_owned()),
+            (
+                style::quiet,
+                match job {
+                    Job::Defaults => "Installing defaults · ",
+                    Job::Update => "Updating · ",
+                }
+                .to_owned(),
+            ),
             (style::strong, id.to_owned()),
             (plain, format!(" {index} of {total}")),
             (style::quiet, " · ".to_owned()),
@@ -454,13 +613,17 @@ fn live_line(
     format!("{} {}", mark_loading(frame), fit(&pieces, room))
 }
 
-fn done_line(kept: &[String], secs: u64, cols: usize) -> String {
+fn done_line(kept: &[String], secs: u64, cols: usize, job: Job) -> String {
+    let (did, noun) = match job {
+        Job::Defaults => ("Installed", "default"),
+        Job::Update => ("Updated", "extension"),
+    };
     let what = if cols >= WIDE {
-        format!("Installed {}", kept.join(", "))
+        format!("{did} {}", kept.join(", "))
     } else if kept.len() == 1 {
-        "Installed 1 default".to_owned()
+        format!("{did} 1 {noun}")
     } else {
-        format!("Installed {} defaults", kept.len())
+        format!("{did} {} {noun}s", kept.len())
     };
     format!(
         "{} {what}{}",
@@ -598,18 +761,42 @@ mod tests {
 
     #[test]
     fn the_line_says_what_how_far_and_how_long() {
-        let line = live_line(0, "ratatui", 1, 3, Some(InstallStep::Downloading), 2, 80);
+        let line = live_line(
+            Job::Defaults,
+            0,
+            "ratatui",
+            1,
+            3,
+            Some(InstallStep::Downloading),
+            2,
+            80,
+        );
         assert!(
             line.contains("Installing defaults · ratatui 1 of 3 · downloading · 2s"),
             "{line}"
         );
-        let slow = live_line(0, "ratatui", 1, 3, None, 14, 80);
+        let slow = live_line(Job::Defaults, 0, "ratatui", 1, 3, None, 14, 80);
+        let update = live_line(
+            Job::Update,
+            0,
+            "ratatui",
+            1,
+            2,
+            Some(InstallStep::Verifying),
+            3,
+            80,
+        );
+        assert!(
+            update.contains("Updating · ratatui 1 of 2 · verifying · 3s"),
+            "{update}"
+        );
         assert!(slow.contains("slow connection · 14s"), "{slow}");
     }
 
     #[test]
     fn a_narrow_line_keeps_the_extension_the_count_and_the_time() {
         let line = live_line(
+            Job::Defaults,
             0,
             "openai-compat",
             2,
@@ -626,7 +813,7 @@ mod tests {
     fn the_line_never_reaches_the_last_column() {
         // Tests run with no colour, so the text is what is printed.
         for cols in [10, 40, 59, 60, 80] {
-            let line = live_line(0, "openai-compat", 2, 3, None, 14, cols);
+            let line = live_line(Job::Defaults, 0, "openai-compat", 2, 3, None, 14, cols);
             assert!(line.chars().count() < cols.max(11), "{cols}: {line}");
         }
     }

@@ -242,6 +242,7 @@ Usually in the managed layer.
 | `registry.index` | The index bare names resolve against: a path or an `https://` URL. Ending in `.json`, a list like Orrery's (unsigned, names a source); otherwise a signed `index.toml`. Default: Orrery's list, `https://raw.githubusercontent.com/kouji-dev/orrery-releases/main/extensions.json`. |
 | `registry.key` | The public key a signed index is signed with, as hex. Required for a signed index; not used for a list. |
 | `registry.extensionSources` | Folders Orrery's own extensions come from instead of the release on GitHub, searched in order: each holds `<id>/orrery.toml` folders (what `cargo xtask dev-extensions --shipped --no-install` stages). The first run, `orrery install <id>`, updates and the list's built-in entries use them; third parties' entries still come from the list. A dev build's scripts set it ([Install and manage](../extend/install.md#local-extensions)). Unset: GitHub. |
+| `registry.autoUpdate` | `true` (default): a start updates Orrery's own extensions from its releases to this Orrery's version, granting nothing new. `false` leaves them as they are. Also `orrery config set registry.autoUpdate false`. |
 | `registry.public` | `false` (managed) forbids Orrery's list. |
 | `registry.unpinned` | `allow` (default), `warn` or `refuse` for extensions not in the index. |
 

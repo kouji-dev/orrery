@@ -292,6 +292,28 @@ impl ResolvedConfig {
         Ok(out)
     }
 
+    /// `[registry] autoUpdate`: whether a start updates Orrery's own extensions
+    /// to this Orrery's version (decision 0121). `true` when unset.
+    ///
+    /// # Errors
+    ///
+    /// A value that is not a boolean, naming the file, the line and the fix.
+    pub fn auto_update(&self) -> Result<bool, ConfigError> {
+        let Some(slot) = self.values.winner("registry.autoUpdate") else {
+            return Ok(true);
+        };
+        slot.value.as_bool().ok_or_else(|| {
+            ConfigError::invalid(
+                &slot.origin.file,
+                slot.origin.line,
+                format!(
+                    "`[registry] autoUpdate`: must be true or false; got {}",
+                    slot.value
+                ),
+            )
+        })
+    }
+
     /// `[registry] extensionSources`: folders of extension folders
     /// (`<id>/orrery.toml`, as `pnpm orrery:build` stages them) that Orrery's
     /// own extensions install and list from instead of `orrery-releases`.

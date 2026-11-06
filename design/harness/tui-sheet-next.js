@@ -1083,9 +1083,9 @@ const band0=(w,M,o)=>band([{owner:'ci-watch',life:'config',body:o.load?()=>[spin
 const sh=(c,W)=>para([['$ ','dd']],c,W,'i');
 const fsMark=(M,st)=>M?['['+st+']','b']:st==='loading'?['⣎⣹','ac']:st==='done'?['✓','ok']:['✗','er'];
 // The one line. Narrow drops the words and the step first; the extension, the count and the time stay.
-const fsLine=(M,st,id,i,n,step,s,W,c)=>W<60
- ?[fsMark(M,st),sp(1),...(M?[]:[['Installing ','d']]),[id,'b'],[' '+i+'/'+n,'i'],[' · '+s+'s','d']]
- :[fsMark(M,st),sp(1),['Installing defaults · ','d'],[id,'b'],[' '+i+' of '+n,'i'],[' · ','d'],[step,c||'d'],[' · '+s+'s','d']];
+const fsLine=(M,st,id,i,n,step,s,W,c,up)=>W<60
+ ?[fsMark(M,st),sp(1),...(M?[]:[[up?'Updating ':'Installing ','d']]),[id,'b'],[' '+i+'/'+n,'i'],[' · '+s+'s','d']]
+ :[fsMark(M,st),sp(1),[up?'Updating · ':'Installing defaults · ','d'],[id,'b'],[' '+i+' of '+n,'i'],[' · ','d'],[step,c||'d'],[' · '+s+'s','d']];
 const fsCmds=ids=>ids.map(i=>[sp(2),['orrery install '+i,'ac b']]);
 const fsFail=(M,head,ids,why,W)=>[...para([fsMark(M,'error'),sp(1)],head,W,'b'),...para([],'Run orrery again once connected, or install them yourself:',W,'i'),...fsCmds(ids),...para([],why,W,'d'),...sh('echo $?',W),[['6','i']]];
 const fsTui=(W,M)=>{const B=T.get('banner');
@@ -1109,6 +1109,9 @@ fn:(p,W,M)=>{const v=p.v||'dl',cur=[[' ','cur']],O=sh('orrery',W);
  if(v==='off')return[...O,...fsFail(M,'Could not install the defaults: no network','ratatui openai-compat builtin'.split(' '),'Could not reach api.github.com for harness-v0.3.2.',W)];
  if(v==='one')return[...O,...fsFail(M,'Installed ratatui and builtin. Could not install openai-compat.',['openai-compat'],'Could not reach api.github.com for harness-v0.3.2.',W)];
  if(v==='stop')return[...O,...para([fsMark(M,'error'),sp(1)],'Stopped. Kept ratatui; run orrery to install the rest.',W,'i'),...sh('',W).map(l=>[l[0],...cur])];
+ if(v==='up')return[...O,fsLine(M,'loading','ratatui',1,3,'downloading',2,W,0,1)];
+ if(v==='upok')return[...O,W<60?[fsMark(M,'done'),sp(1),['Updated 3 extensions','i'],[' · 4s','d']]:[fsMark(M,'done'),sp(1),['Updated ratatui, openai-compat, builtin','i'],[' · 4s','d']]];
+ if(v==='upoff')return[...O,...para([g(M,'▲','warn','at'),sp(1)],'Could not update ratatui and builtin: they stay as they are. Trying again in an hour.',W,'at'),...fsCmds(['ratatui','builtin']),...para([],'To stop these updates: orrery config set registry.autoUpdate false',W,'d')];
  if(v==='pipe')return[...sh(W<60?'orrery run -p "…" 2> log':'orrery run -p "summarise the open PR" 2> install.log',W),...sh('cat install.log',W),[['installing openai-compat (1 of 2)','i']],[['installing builtin (2 of 2)','i']],[['installed openai-compat, builtin','i']]];
  return[]},
 st:[['default',{v:'dl'},'ctrl+c stop','Bare orrery on a new install: nothing to answer. The ring is the agent\'s loading state: its gap goes round. This line changes in place, and the seconds keep ticking, so a wait never looks like a hang.',{figs:F3}],
@@ -1120,9 +1123,12 @@ st:[['default',{v:'dl'},'ctrl+c stop','Bare orrery on a new install: nothing to 
  ['error',{v:'off'},'—','Offline: the same line ends on ✗. One command per extension, and the reason once. Nothing opens; exit 6. A refused zip gives its own reason and does not mention the network.',{figs:F3}],
  ['one failed',{v:'one'},'—','What finished stays. The next orrery names and fetches only what is still missing.',{tag:'variant',figs:F3}],
  ['ctrl+c',{v:'stop'},'—','Stopped by the person, exit 130: what finished stays, nothing is half placed, and the line says how to carry on.',{tag:'variant',figs:[[80,0],[40,0]]}],
+ ['updating',{v:'up'},'ctrl+c stop','An upgraded orrery with its own extensions at another version: the same line says Updating, and the session opens after it. Only what came from Orrery\'s releases, not what is turned off. Decision 0121.'],
+ ['updated',{v:'upok'},'—','The same line ends on ✓, then the TUI opens. Nothing to answer. A capability the new version newly asks for is not granted by this.'],
+ ['update failed',{v:'upoff'},'—','Offline or refused: orrery still opens with what it has. The warning names the commands, and it is tried again in an hour, not on every start.'],
  ['not a terminal',{v:'pipe'},'—','Stderr piped or redirected, CI, --json: nothing is rewritten and nothing animates. One plain line per extension, and a --json run\'s stdout stays its events. run -p never installs a client, so its count is 2.',{tag:'variant',figs:[[80,0],[40,0]]}],
  NA('focused','Plain text before any client: nothing to focus. Ctrl+C is the only key.'),
  NA('empty','The defaults are in, or were installed and then removed: no line, and orrery opens. A removed default is never put back.'),
- NA('disabled','The first run cannot be turned off. With [registry] extensionSources it installs from a folder, with the same line and no network.')]});
+ NA('disabled','[registry] autoUpdate = false stops the updates. The first run cannot be turned off. With [registry] extensionSources it installs from a folder, with the same line and no network.')]});
 
 })();

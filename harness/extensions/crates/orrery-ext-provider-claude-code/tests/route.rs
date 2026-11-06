@@ -615,8 +615,8 @@ fn the_manifest_declares_spawn_and_nothing_else_it_could_hold() {
         "no network of its own"
     );
     assert!(
-        toml.contains("hidden = true"),
-        "off the list until plan 48 step 17"
+        !toml.contains("hidden = true"),
+        "on the list, so /extensions can install it (decision 0121)"
     );
 }
 

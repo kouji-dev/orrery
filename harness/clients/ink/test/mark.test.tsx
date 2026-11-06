@@ -106,10 +106,11 @@ describe("the pixel path", () => {
     expect(rows.every((r) => r[15]!.ch === " " && r[16]!.ch === " ")).toBe(true);
   });
 
-  it("draws the status mark in two braille cells", () => {
+  it("draws the status mark as one dot that grows and shrinks, not braille (decision 0121)", () => {
     const cells = markCells(anims, "graphite", "orrery", "idle", 0, 0, 2, 1);
-    expect(cells).toHaveLength(2);
-    expect(cells.some((c) => c.ch !== " ")).toBe(true);
+    expect(cells.map((c) => c.ch)).toEqual(["◉", " "]);
+    const seen = [0, 140, 280, 420, 560, 700].map((ms) => markCells(anims, "graphite", "orrery", "thinking", ms, 0, 2, 1)[0]!.ch);
+    expect(seen).toEqual(["·", "•", "●", "◉", "●", "•"]);
   });
 
   it("animates on the clock, and the paper frames differ", () => {
@@ -163,12 +164,12 @@ describe("the glyph path", () => {
   it("draws the state's glyph in the middle of the box without truecolor", () => {
     const rows = Array.from({ length: 8 }, (_, r) => markCells(anims, "ansi-16", "orrery", "error", 0, r, 17, 8));
     const lit = rows.flatMap((r, i) => r.flatMap((c, j) => (c.ch !== " " ? [[i, j, c.ch]] : [])));
-    expect(lit).toEqual([[3, 8, "✗"]]);
+    expect(lit).toEqual([[3, 8, "◉"]]);
   });
 
   it("is the status' glyph in two cells", () => {
     const cells = markCells(anims, "ansi-16", "orrery", "idle", 0, 0, 2, 1);
-    expect(cells.map((c) => c.ch)).toEqual(["✻", " "]);
+    expect(cells.map((c) => c.ch)).toEqual(["◉", " "]);
   });
 });
 

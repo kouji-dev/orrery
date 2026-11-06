@@ -4,9 +4,6 @@ runtime = "process"
 [extension]
 id = "claude-code"
 version = "0.0.0"
-# Off the list until plan 48 step 17: `cargo xtask list-entries` lists every
-# visible staged extension at a release.
-hidden = true
 
 [provides]
 providers = ["claude-code"]

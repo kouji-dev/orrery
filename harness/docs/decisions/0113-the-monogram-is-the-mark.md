@@ -1,6 +1,6 @@
 # 0113 · The Monogram is the mark, generated from the design
 
-**Status.** accepted — mockups validated by the user on 2026-11-05
+**Status.** accepted — mockups validated by the user on 2026-11-05; §4's braille in the status line amended by [0121](0121-own-extensions-follow-orrery-and-the-status-dot.md)
 **Date.** 2026-11-05
 **Amends.** decision [0043](0043-animations-on-the-wire.md) §4 (which picture each box shows) and §6 (what the definition is generated from); plan [38](../plans/38-animations-on-the-wire.md)
 

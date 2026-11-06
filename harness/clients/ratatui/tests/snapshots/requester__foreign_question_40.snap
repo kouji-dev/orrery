@@ -2,14 +2,14 @@
 source: harness/clients/ratatui/tests/requester.rs
 expression: s
 ---
-╭─ ⣏⣱ orrery ────── v0.1.0 · ratatui ─╮
+╭─ ◉  orrery ────── v0.1.0 · ratatui ─╮
 │ orrery                              │
 │ ~/w                                 │
 │ ✓ trusted workspace                 │
 │ model m · local                     │
 ╰─────────────────────────────────────╯
 
-⣏⣱ Ready · just now
+◉  Ready · just now
    type a prompt · / commands
 
 

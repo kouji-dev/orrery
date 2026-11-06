@@ -90,6 +90,11 @@ struct Allowed {
 /// **This list only shrinks.** Each entry names the plan task that removes it.
 const ALLOWED: &[Allowed] = &[
     Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/install.rs",
+        vendor: "claude",
+        reason: "PERMANENT. Decision 0121: `claude-code` installs by name at this Orrery's version, as one of its own, without joining OURS.",
+    },
+    Allowed {
         file: "harness/core/crates/orrery-cli/src/cmd/first_run.rs",
         vendor: "openai",
         reason: "PERMANENT. Decision 0103 §3: `openai-compat` is the one default provider the first run installs, by id.",

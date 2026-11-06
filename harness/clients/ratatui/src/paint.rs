@@ -388,7 +388,8 @@ impl Paint {
                                 area: Rect::new(cx, y, 2, 1),
                                 full: (2, 1),
                                 theme: self.kind,
-                                glyph: self.style("ac"),
+                                glyph: self
+                                    .style(orrery_cells::el::chrome::state_class(&mark.state)),
                                 now_ms: self.now_ms,
                             },
                             buf,

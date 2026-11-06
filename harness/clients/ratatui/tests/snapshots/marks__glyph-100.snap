@@ -6,7 +6,7 @@ expression: text(&buf)
                  orrery  orrery
                  harness v0.1.0 · ratatui
 
-        ✗        ~/w
+        ◉        ~/w
                  ✓ trusted workspace
                  model m · local
                  /help · /model · /providers · ? keys

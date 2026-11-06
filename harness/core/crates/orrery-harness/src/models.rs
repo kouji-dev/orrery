@@ -27,6 +27,19 @@ const NOT_LISTED: &str = "not on the server yet";
 /// How long one provider gets to answer before its row says so.
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// The least a provider that starts a local program gets: `claude` starts three
+/// times to list its models, once each for its version, its login and `initialize`.
+const PROGRAM_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// A provider with a login command runs a program on this machine, not a server.
+fn deadline(has_login_command: bool, timeout: Duration) -> Duration {
+    if has_login_command {
+        timeout.max(PROGRAM_TIMEOUT)
+    } else {
+        timeout
+    }
+}
+
 /// What one provider said.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Listed {
@@ -110,7 +123,12 @@ pub async fn list_one(
     state_dir: &Path,
     timeout: Duration,
 ) -> Listing {
-    let label = crate::features::provider(id).map_or_else(|| id.to_owned(), |def| def.label);
+    let def = crate::features::provider(id);
+    let timeout = deadline(
+        def.as_ref().is_some_and(|d| d.login_command.is_some()),
+        timeout,
+    );
+    let label = def.map_or_else(|| id.to_owned(), |def| def.label);
     let configured = settings.model().map(str::to_owned);
     let choice = ProviderChoice::Named {
         id: id.to_owned(),
@@ -182,6 +200,18 @@ pub async fn list(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_local_program_gets_longer_than_a_server() {
+        assert_eq!(deadline(false, DEFAULT_TIMEOUT), DEFAULT_TIMEOUT);
+        assert_eq!(deadline(true, DEFAULT_TIMEOUT), PROGRAM_TIMEOUT);
+        let longer = PROGRAM_TIMEOUT * 2;
+        assert_eq!(
+            deadline(true, longer),
+            longer,
+            "never shortens what was asked"
+        );
+    }
 
     #[tokio::test]
     async fn an_id_this_build_lacks_is_a_row_that_says_so() {

@@ -102,7 +102,7 @@ fn glyph_path_draws_the_definitions_glyph() {
     let mut a = app(ThemeKind::Ansi16, "error", 100);
     let buf = draw(&mut a, 100);
     insta::assert_snapshot!("glyph-100", text(&buf));
-    assert!(text(&buf).contains('✗'), "the error glyph");
+    assert!(text(&buf).contains('◉'), "the error glyph");
 }
 
 #[test]
