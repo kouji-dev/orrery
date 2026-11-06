@@ -815,7 +815,7 @@ mod tests {
         // Without `run.send`, a `send` action is refused naming the grant.
         let text = std::fs::read_to_string(fixture().join("orrery.toml")).expect("fixture");
         let ungranted =
-            ExtensionManifest::from_toml_str(&text.replace("\"run.send\" = true\n", ""), "x")
+            ExtensionManifest::from_toml_str(&text.replace("\"run.send\" = true", ""), "x")
                 .expect("parses");
         let why = action(&ungranted, "explain").expect_err("no grant");
         assert!(

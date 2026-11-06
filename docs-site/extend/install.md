@@ -213,6 +213,7 @@ list shows what it holds. A dev build is tested this way; a mirror or an offline
 - **First 100 releases only**, and a repository tree GitHub truncates may miss a manifest.
 - **GitHub only.** Another host needs `npm:`, a git URL or a path.
 - **A folder is not hash-checked.** It has no `SHA256SUMS`; install the release zip to have the hash checked.
+- **Linked folders are not copied.** `orrery install <folder>` fails with `Access is denied` on a folder holding a link to a directory, such as a `node_modules` made by pnpm on Windows. Install from the release zip or `npm:`, or use `npm install --install-links` in the folder first.
 - **A path source must stay put.** `[extensions.<id>] source = "path:…"` is where an update looks again; a moved folder is reported missing.
 - **`extensionSources` serves Orrery's own ids only.** A third party's id still resolves through its list entry.
 - **Linux means musl.** Zips for Linux are the static musl builds; another libc is not matched.

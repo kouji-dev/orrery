@@ -90,6 +90,66 @@ struct Allowed {
 /// **This list only shrinks.** Each entry names the plan task that removes it.
 const ALLOWED: &[Allowed] = &[
     Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/first_run.rs",
+        vendor: "openai",
+        reason: "PERMANENT. Decision 0103 §3: `openai-compat` is the one default provider the first run installs, by id.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
+        vendor: "anthropic",
+        reason: "PERMANENT. An install hint: the error names the providers a person can install, as `orrery install <id>`. Text only, nothing here calls one.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
+        vendor: "gemini",
+        reason: "PERMANENT. An install hint: the error names the providers a person can install, as `orrery install <id>`. Text only, nothing here calls one.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
+        vendor: "openai",
+        reason: "PERMANENT. An install hint: the error names the providers a person can install, as `orrery install <id>`. Text only, nothing here calls one.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
+        vendor: "ollama",
+        reason: "PERMANENT. An install hint: the error names the providers a person can install, as `orrery install <id>`. Text only, nothing here calls one.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/cmd/providers.rs",
+        vendor: "vllm",
+        reason: "PERMANENT. An install hint: the error names the providers a person can install, as `orrery install <id>`. Text only, nothing here calls one.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
+        vendor: "anthropic",
+        reason: "PERMANENT. The provider list has nothing to show until one is installed, so the message names what to install. Text only.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
+        vendor: "gemini",
+        reason: "PERMANENT. The provider list has nothing to show until one is installed, so the message names what to install. Text only.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
+        vendor: "openai",
+        reason: "PERMANENT. The provider list has nothing to show until one is installed, so the message names what to install. Text only.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
+        vendor: "ollama",
+        reason: "PERMANENT. The provider list has nothing to show until one is installed, so the message names what to install. Text only.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-cli/src/flows/setup.rs",
+        vendor: "vllm",
+        reason: "PERMANENT. The provider list has nothing to show until one is installed, so the message names what to install. Text only.",
+    },
+    Allowed {
+        file: "harness/core/crates/orrery-ext-api/src/endpoint.rs",
+        vendor: "anthropic",
+        reason: "PERMANENT. The compat table refuses headers that only make sense for this wire format (`anthropic-version`, `anthropic-beta`), naming the setting to use instead.",
+    },
+    Allowed {
         file: "harness/core/crates/orrery-config/src/layer.rs",
         vendor: "anthropic",
         reason: "PERMANENT. `OURS` (decision 0069 §5) lists the ids of our own shipped extensions so the user layer trusts them by id; the provider extensions are among them. An id, not an implementation: nothing here calls a vendor.",
