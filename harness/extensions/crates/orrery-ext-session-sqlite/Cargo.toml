@@ -13,8 +13,8 @@ repository.workspace = true
 # nothing else changes. See harness/extensions/README.md.
 [dependencies]
 orrery-platform = { workspace = true }
-orrery-ext-api = { version = "0.3.2", path = "../../../core/crates/orrery-ext-api" }
-orrery-session = { version = "0.3.2", path = "../../../core/crates/orrery-session" }
+orrery-ext-api = { version = "0.3.3", path = "../../../core/crates/orrery-ext-api" }
+orrery-session = { version = "0.3.3", path = "../../../core/crates/orrery-session" }
 orrery-proto = { workspace = true }
 rusqlite = { workspace = true }
 tokio = { workspace = true }

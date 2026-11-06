@@ -9,9 +9,9 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-orrery-provider = { version = "0.3.2", path = "../../../core/crates/orrery-provider" }
-orrery-proto = { version = "0.3.2", path = "../../../core/crates/orrery-proto" }
-orrery-ext-api = { version = "0.3.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-provider = { version = "0.3.3", path = "../../../core/crates/orrery-provider" }
+orrery-proto = { version = "0.3.3", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.3.3", path = "../../../core/crates/orrery-ext-api" }
 orrery-ext-sdk = { workspace = true }
 orrery-platform = { workspace = true }
 async-trait = { workspace = true }

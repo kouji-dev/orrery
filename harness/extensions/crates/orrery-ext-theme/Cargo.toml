@@ -10,7 +10,7 @@ repository.workspace = true
 
 [dependencies]
 orrery-ext-sdk = { workspace = true }
-orrery-ext-api = { version = "0.3.2", path = "../../../core/crates/orrery-ext-api" }
+orrery-ext-api = { version = "0.3.3", path = "../../../core/crates/orrery-ext-api" }
 orrery-proto = { workspace = true }
 async-trait = { workspace = true }
 serde = { workspace = true }

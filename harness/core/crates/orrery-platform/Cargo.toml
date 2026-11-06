@@ -1,6 +1,6 @@
 [package]
 name = "orrery-platform"
-version = "0.3.2"
+version = "0.3.3"
 description = "What differs per operating system: one trait per concern, one implementation per OS."
 edition.workspace = true
 rust-version.workspace = true

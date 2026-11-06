@@ -12,10 +12,10 @@ repository.workspace = true
 # publishable, `path` makes it build in-tree. At split time the path goes and
 # nothing else changes. See harness/extensions/README.md.
 [dependencies]
-orrery-provider = { version = "0.3.2", path = "../../../core/crates/orrery-provider" }
-orrery-proto = { version = "0.3.2", path = "../../../core/crates/orrery-proto" }
-orrery-ext-api = { version = "0.3.2", path = "../../../core/crates/orrery-ext-api" }
-orrery-oauth = { version = "0.3.2", path = "../../../core/crates/orrery-oauth" }
+orrery-provider = { version = "0.3.3", path = "../../../core/crates/orrery-provider" }
+orrery-proto = { version = "0.3.3", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.3.3", path = "../../../core/crates/orrery-ext-api" }
+orrery-oauth = { version = "0.3.3", path = "../../../core/crates/orrery-oauth" }
 orrery-ext-sdk = { workspace = true }
 async-trait = { workspace = true }
 bytes = { workspace = true }
