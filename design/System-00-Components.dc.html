@@ -42,6 +42,14 @@ body{margin:0}
 </section>
 <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 40px 48px">
 
+<section class="sx-sec" data-testid="brand-fills">
+<div class="eyebrow">Brand fills · two different things, picked by name</div>
+<div class="sx-row" style="gap:16px;align-items:flex-start">
+<div style="display:flex;flex-direction:column;gap:6px;width:300px"><div class="o-fill-gradient" style="display:flex;align-items:center;height:44px;padding:0 14px;border-radius:var(--r-md);font-weight:500">Gradient</div><span class="sx-cap">.o-fill-gradient</span><span style="font-size:12px;color:var(--ink-3)">Three brand colours, flat and clean. The mark's own colours.</span></div>
+<div style="display:flex;flex-direction:column;gap:6px;width:300px"><div class="o-fill-shader" style="display:flex;align-items:center;height:44px;padding:0 14px;border-radius:var(--r-md);font-weight:500">Shader</div><span class="sx-cap">.o-fill-shader</span><span style="font-size:12px;color:var(--ink-3)">Nine colours under the streak texture, as on Join the waitlist and &lt;orr-logo shader&gt;. For one-off calls to action.</span></div>
+</div>
+</section>
+
 <section class="sx-sec">
 <div class="eyebrow">Button · orr-button</div>
 <div class="sx-row">
@@ -506,7 +514,7 @@ Use `safePath` and **never** trust `next`.</pre></orr-code>
 </sc-for>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2560,"height":6080}}'>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":2560,"height":8111}}'>
 class Component extends DCLogic {
   renderVals() {
     const files = [

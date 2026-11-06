@@ -220,3 +220,19 @@ One element draws the Orrery mark everywhere — in every agent state, as vector
   font, pixel uses a matching pixel font.
 - Motion stops under `prefers-reduced-motion`. Unknown `data-logo`, `state` or `type` warn once in the
   console with the valid values and fall back to the default.
+
+## Brand fills
+
+Two different things, so two classes. Both take dark ink, because white fails contrast on them.
+
+| Class | What | Use |
+|---|---|---|
+| `.o-fill-gradient` | The three brand colours, flat | The mark's own colours; not for chrome |
+| `.o-fill-shader` | Nine colours under the streak texture, as on `<orr-logo shader>` | A rare call to action |
+
+Limits:
+- `.o-fill-shader` embeds the texture, about 16 KB in `components.css`.
+- The texture is the logo's 320 × 160 copy, stretched to 420 × 210, so it looks soft on a very large area.
+- A 30% white veil over the shader keeps dark ink at 4.5:1, so it is a little softer than the landing page's button. Measured on the tray row; check again on a new size, because the streaks vary.
+- `.o-fill-shader` sets `position: relative`, and uses `::before` for the veil, so it can't take its own `::before`.
+- Static: an animated drift is the landing page's own, and the Motion spec has no decorative loops in the app.
