@@ -16,7 +16,7 @@ tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 
 [dependencies]
 async-trait = { workspace = true }
-orrery-agui = { version = "0.3.3", path = "../orrery-agui" }
+orrery-agui = { version = "0.3.4", path = "../orrery-agui" }
 orrery-proto = { workspace = true }
 orrery-ext-api = { workspace = true }
 orrery-jsonrpc = { path = "../orrery-jsonrpc" }

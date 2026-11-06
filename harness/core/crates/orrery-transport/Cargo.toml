@@ -1,6 +1,6 @@
 [package]
 name = "orrery-transport"
-version = "0.3.3"
+version = "0.3.4"
 description = "Framing, seq authority, the replay ring, the per-client coalescer and every listener."
 edition.workspace = true
 rust-version.workspace = true
@@ -11,8 +11,8 @@ homepage.workspace = true
 [dependencies]
 orrery-platform = { workspace = true }
 orrery-proto = { workspace = true }
-orrery-agui = { version = "0.3.3", path = "../orrery-agui" }
-orrery-config = { version = "0.3.3", path = "../orrery-config" }
+orrery-agui = { version = "0.3.4", path = "../orrery-agui" }
+orrery-config = { version = "0.3.4", path = "../orrery-config" }
 serde = { workspace = true }
 serde_json = { workspace = true }
 ciborium = { workspace = true }

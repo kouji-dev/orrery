@@ -23,13 +23,13 @@ http = ["orrery-openai-wire/http"]
 # publishable, `path` makes it build in-tree. See harness/extensions/README.md.
 [dependencies]
 orrery-openai-wire = { version = "0.1", path = "../orrery-openai-wire" }
-orrery-provider = { version = "0.3.3", path = "../../../core/crates/orrery-provider" }
-orrery-proto = { version = "0.3.3", path = "../../../core/crates/orrery-proto" }
-orrery-ext-api = { version = "0.3.3", path = "../../../core/crates/orrery-ext-api" }
+orrery-provider = { version = "0.3.4", path = "../../../core/crates/orrery-provider" }
+orrery-proto = { version = "0.3.4", path = "../../../core/crates/orrery-proto" }
+orrery-ext-api = { version = "0.3.4", path = "../../../core/crates/orrery-ext-api" }
 orrery-ext-sdk = { workspace = true }
 uuid = { workspace = true }
 # Google OAuth with the person's own client: authorization code + PKCE, refresh.
-orrery-oauth = { version = "0.3.3", path = "../../../core/crates/orrery-oauth" }
+orrery-oauth = { version = "0.3.4", path = "../../../core/crates/orrery-oauth" }
 async-trait = { workspace = true }
 futures-core = { workspace = true }
 futures-util = { workspace = true }
