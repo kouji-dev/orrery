@@ -130,6 +130,15 @@ describe("orrery-chat", () => {
     expect([...el.querySelectorAll(".banner button")].some((b) => b.textContent!.includes("Stop"))).toBe(true);
   });
 
+  it("draws the banner's mark in brand colours at rest, and in the host's state while it runs", async () => {
+    const atRest = await mount(new FixtureConnection(new Script().anim(MARK).frames));
+    expect(atRest.el.querySelector(".banner orrery-mark")!.getAttribute("data-state")).toBe("static");
+    const s = new Script().anim(MARK);
+    s.started("turn-1").ev({ type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" });
+    const { el } = await mount(new FixtureConnection(s.frames));
+    expect(el.querySelector(".banner orrery-mark")!.getAttribute("data-state")).toBe("thinking");
+  });
+
   it("queues what is typed behind a run that does not take input, says so, and sends it after", async () => {
     const start = apiRefactor();
     const conn = new FixtureConnection(start.frames);
