@@ -183,7 +183,11 @@ pub fn flatten(img: &RgbaImage, bg: [u8; 3]) -> RgbaImage {
         }
         p[3] = 0xff;
     }
-    RgbaImage { w: img.w, h: img.h, data }
+    RgbaImage {
+        w: img.w,
+        h: img.h,
+        data,
+    }
 }
 
 /// Sixel with at most 255 colours chosen by median cut. `P2=1`: pixels with
@@ -272,7 +276,11 @@ mod tests {
             data: vec![255, 255, 255, 128, 10, 20, 30, 255, 9, 9, 9, 0],
         };
         let flat = flatten(&img, [0, 0, 0]);
-        assert_eq!(flat.pixel(0, 0), [128, 128, 128, 255], "half white on black");
+        assert_eq!(
+            flat.pixel(0, 0),
+            [128, 128, 128, 255],
+            "half white on black"
+        );
         assert_eq!(flat.pixel(1, 0), [10, 20, 30, 255], "opaque is untouched");
         assert_eq!(flat.pixel(2, 0)[3], 0, "transparent stays");
         // Under the 128 the encoder used to drop: drawn now, as a faint edge.

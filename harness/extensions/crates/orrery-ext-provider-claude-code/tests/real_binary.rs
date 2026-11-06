@@ -104,9 +104,10 @@ impl Home {
         // Never the machine's own `claude`: the sandbox's comes first, when it has one.
         if self.bin.is_dir() {
             let path = std::env::var_os("PATH").unwrap_or_default();
-            let joined =
-                std::env::join_paths(std::iter::once(self.bin.clone()).chain(std::env::split_paths(&path)))
-                    .expect("a search path");
+            let joined = std::env::join_paths(
+                std::iter::once(self.bin.clone()).chain(std::env::split_paths(&path)),
+            )
+            .expect("a search path");
             command.env("PATH", joined);
         }
         command

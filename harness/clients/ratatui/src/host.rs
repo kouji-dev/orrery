@@ -540,7 +540,9 @@ fn without_caps_lock(mut key: crossterm::event::KeyEvent) -> crossterm::event::K
     use crossterm::event::{KeyCode, KeyModifiers};
     if let KeyCode::Char(c) = key.code
         && key.modifiers.contains(KeyModifiers::CONTROL)
-        && !key.modifiers.intersects(KeyModifiers::SHIFT | KeyModifiers::ALT)
+        && !key
+            .modifiers
+            .intersects(KeyModifiers::SHIFT | KeyModifiers::ALT)
     {
         key.code = KeyCode::Char(c.to_ascii_lowercase());
     }
@@ -561,8 +563,14 @@ mod tests {
         // Typing is still typing, and a chord with Shift or AltGr is another key.
         assert_eq!(key('C', KeyModifiers::NONE), KeyCode::Char('C'));
         assert_eq!(key('C', KeyModifiers::SHIFT), KeyCode::Char('C'));
-        assert_eq!(key('C', KeyModifiers::CONTROL | KeyModifiers::SHIFT), KeyCode::Char('C'));
-        assert_eq!(key('Ä', KeyModifiers::CONTROL | KeyModifiers::ALT), KeyCode::Char('Ä'));
+        assert_eq!(
+            key('C', KeyModifiers::CONTROL | KeyModifiers::SHIFT),
+            KeyCode::Char('C')
+        );
+        assert_eq!(
+            key('Ä', KeyModifiers::CONTROL | KeyModifiers::ALT),
+            KeyCode::Char('Ä')
+        );
     }
 
     /// Frames already in hand.

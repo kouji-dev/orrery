@@ -54,7 +54,11 @@ fn the_pixel_mark_is_the_designs_to_the_pixel() {
     let pixel = def.pixel.expect("pixel frames");
     let rows: Vec<String> = pixel.themes["graphite"]["static"].frames[0]
         .iter()
-        .map(|r| r.chars().map(|c| if c == '.' { ' ' } else { '#' }).collect())
+        .map(|r| {
+            r.chars()
+                .map(|c| if c == '.' { ' ' } else { '#' })
+                .collect()
+        })
         .collect();
     assert_eq!(
         rows,
@@ -89,12 +93,19 @@ fn the_fine_pixel_mark_is_the_designs_to_the_pixel() {
         let names: Vec<&str> = states.keys().map(String::as_str).collect();
         assert_eq!(names, ["error", "loading", "static"]);
         for (state, st) in states {
-            assert_eq!(st.fps, def.pixel.as_ref().unwrap().themes["graphite"][state].fps);
+            assert_eq!(
+                st.fps,
+                def.pixel.as_ref().unwrap().themes["graphite"][state].fps
+            );
         }
     }
     let rows: Vec<String> = fine.themes["graphite"]["static"].frames[0]
         .iter()
-        .map(|r| r.chars().map(|c| if c == '.' { ' ' } else { '#' }).collect())
+        .map(|r| {
+            r.chars()
+                .map(|c| if c == '.' { ' ' } else { '#' })
+                .collect()
+        })
         .collect();
     assert_eq!(
         rows,
@@ -209,7 +220,9 @@ fn validate_names_the_field_and_the_fix() {
     );
 
     let mut def = orrery();
-    def.template = def.template.replace("{{orb.transform}}", "{{orb.transfrom}}");
+    def.template = def
+        .template
+        .replace("{{orb.transform}}", "{{orb.transfrom}}");
     let e = def.validate().unwrap_err();
     assert!(e.contains("template") && e.contains("orb.transfrom"), "{e}");
 }

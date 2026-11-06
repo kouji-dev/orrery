@@ -687,7 +687,10 @@ mod tests {
         let mut out = Vec::new();
         emit(&mut out, (30, 12)).unwrap();
         let text = String::from_utf8_lossy(&out).into_owned();
-        assert!(text.contains("\x1b[2;3H\x1bP0;1;0q"), "at the box: {text:?}");
+        assert!(
+            text.contains("\x1b[2;3H\x1bP0;1;0q"),
+            "at the box: {text:?}"
+        );
         // DECSDM puts the picture at the screen's origin, whatever the cursor says.
         assert!(!text.contains("\x1b[?80h"), "{text:?}");
     }

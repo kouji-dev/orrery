@@ -117,7 +117,12 @@ fn pixel_state<'a>(def: &'a AnimDef, theme: &str, state: &str) -> Option<&'a Ani
 fn picture_state<'a>(def: &'a AnimDef, theme: &str, state: &str) -> Option<&'a AnimPixelState> {
     def.pixel_fine
         .as_ref()
-        .and_then(|p| p.themes.get(theme).or_else(|| p.themes.values().next())?.get(state))
+        .and_then(|p| {
+            p.themes
+                .get(theme)
+                .or_else(|| p.themes.values().next())?
+                .get(state)
+        })
         .or_else(|| pixel_state(def, theme, state))
 }
 
@@ -168,7 +173,11 @@ pub fn pixel_for(def: &AnimDef, theme: &str, state: &str, elapsed_ms: u64) -> Op
 pub fn sprite_image(sprite: &Sprite, w: u32, h: u32) -> RgbaImage {
     let mut data = vec![0; (w * h * 4) as usize];
     let fit = w.min(h) as usize;
-    let side = if sprite.w > 0 && fit >= sprite.w { fit / sprite.w * sprite.w } else { fit };
+    let side = if sprite.w > 0 && fit >= sprite.w {
+        fit / sprite.w * sprite.w
+    } else {
+        fit
+    };
     let (ox, oy) = ((w as usize - side) / 2, (h as usize - side) / 2);
     for y in 0..side {
         for x in 0..side {
@@ -298,7 +307,11 @@ impl Player {
         protocol: Protocol,
         theme: &str,
     ) -> &[u8] {
-        let scale = if protocol == Protocol::Sixel { 1 } else { HD_SCALE };
+        let scale = if protocol == Protocol::Sixel {
+            1
+        } else {
+            HD_SCALE
+        };
         self.vector(state, frame, cells, caps, protocol, theme, scale)
     }
 
@@ -313,11 +326,16 @@ impl Player {
         theme: &str,
         scale: u32,
     ) -> &[u8] {
-        let (def, theme_owned, state_owned) = (self.def.clone(), theme.to_owned(), state.to_owned());
+        let (def, theme_owned, state_owned) =
+            (self.def.clone(), theme.to_owned(), state.to_owned());
         // The size entry goes by what is displayed, not by what is rasterised.
         let shown = Self::box_px(cells, caps);
         self.encoded(state, frame, cells, caps, protocol, theme, scale, |w, h| {
-            rasterize(&svg_for(&def, &theme_owned, &state_owned, frame, shown), w, h)
+            rasterize(
+                &svg_for(&def, &theme_owned, &state_owned, frame, shown),
+                w,
+                h,
+            )
         })
     }
 
@@ -334,9 +352,11 @@ impl Player {
         theme: &str,
     ) -> Option<&[u8]> {
         let sprite = sprite_of(picture_state(&self.def, theme, state)?, frame)?;
-        Some(self.encoded(state, frame, cells, caps, protocol, theme, 1, |w, h| {
-            sprite_image(&sprite, w, h)
-        }))
+        Some(
+            self.encoded(state, frame, cells, caps, protocol, theme, 1, |w, h| {
+                sprite_image(&sprite, w, h)
+            }),
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -575,7 +595,11 @@ mod tests {
         assert_eq!(picture_frame_at(&d, "graphite", "a", 0), Some(0));
         assert!(picture_for(&d, "graphite", "b", 0).is_none());
         d.pixel_fine = None;
-        assert_eq!(picture_for(&d, "graphite", "a", 0).unwrap().w, 2, "older host");
+        assert_eq!(
+            picture_for(&d, "graphite", "a", 0).unwrap().w,
+            2,
+            "older host"
+        );
     }
 
     #[test]
@@ -593,7 +617,9 @@ mod tests {
             cell_px: (8, 16),
         };
         let mut p = Player::new(d, 1);
-        let seq = p.image("a", 0, (1, 1), &caps, Protocol::Sixel, "paper").to_vec();
+        let seq = p
+            .image("a", 0, (1, 1), &caps, Protocol::Sixel, "paper")
+            .to_vec();
         // A fifth of white on paper's #f2f2f2: 245, 96 %, drawn; it used to be dropped.
         assert!(String::from_utf8_lossy(&seq).contains(";2;96;96;96"));
     }
