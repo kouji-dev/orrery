@@ -213,7 +213,7 @@ impl DefaultTop {
         let mut out = format!(
             "Working folder: {}\nOperating system: {}\nShell: {shell}\nGit repository: {}",
             self.cwd().display(),
-            std::env::consts::OS,
+            <orrery_platform::Os as orrery_platform::Target>::NAME,
             if repository { "yes" } else { "no" },
         );
         if self.cwd() != self.root {
