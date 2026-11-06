@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing tag (harness-vX.Y.Z)"
+        description: "The release (harness-vX.Y.Z). Run from its tag, or from release/harness-vX.Y.Z before the tag is pushed"
         required: true
         type: string
 
@@ -45,7 +45,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          # Before the push the tag does not exist yet: the private branch holds the commit.
+          ref: ${{ startsWith(github.ref_name, 'release/harness-v') && github.ref || inputs.tag || github.ref }}
       - name: The tag matches the crates, and its draft is open
         env:
           GH_TOKEN: ${{ secrets.ORRERY_GH_TOKEN }}
@@ -60,7 +61,7 @@ jobs:
             fi
           done
           if [ "$(gh release view "$TAG" --repo kouji-dev/orrery-releases --json isDraft --jq .isDraft 2>/dev/null)" != "true" ]; then
-            echo "::error::no draft of $TAG in orrery-releases: pnpm release:harness:local opens it before it pushes the tag"; exit 1
+            echo "::error::no draft of $TAG in orrery-releases: pnpm release:harness:local opens it first"; exit 1
           fi
           { echo "VERSION=$v"; echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct HEAD)"; } >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@master
