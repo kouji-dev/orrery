@@ -176,6 +176,13 @@ by hand does the same ([decision 0003](harness/docs/decisions/0003-config-is-the
 
 None, not even a WIP commit, until the user has reviewed the working tree.
 
+**`main` stays up to date.** A reviewed commit reaches `main` in the same step as its branch:
+`git push origin HEAD:main`, fast-forward only and never forced, then the local branch too:
+`git fetch origin main:main`. A push is not done until local `main` and `origin/main` are the same
+commit: check it, every time. If `main` has moved, merge it into the branch first, then push. During
+a release, add nothing to `main`: the release pushes its own
+commit there by SHA, so a commit in between stops it. Push it once the release has finished.
+
 ## Repo layout
 
 - `harness/`: the runtime (the `orrery` CLI and its crates); `harness/docs/`: its vision,
